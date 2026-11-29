@@ -6347,7 +6347,6 @@ struct MenuInputs {
     ranked_ffa_search_active: bool,
     ranked_search_elapsed_secs: u32,
     ranked_matchup: Option<sow_core::protocol::LobbyInfo>,
-    update_available: bool,
     match_preparing: bool,
     player_name: String,
     selected_leader: sow_core::player::Leader,
@@ -6422,7 +6421,6 @@ fn menu_inputs(app: &SowApp) -> MenuInputs {
         } else {
             None
         },
-        update_available: app.ui.update_available,
         match_preparing: app
             .ui
             .app
@@ -6633,7 +6631,6 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         "boot_campaign": inputs.boot_campaign,
         "connected": inputs.connected,
         "connecting": inputs.connecting,
-        "update_available": inputs.update_available,
         "waiting": inputs.waiting,
         "ranked_search_active": inputs.ranked_search_active,
         "ranked_ffa_search_active": inputs.ranked_ffa_search_active,

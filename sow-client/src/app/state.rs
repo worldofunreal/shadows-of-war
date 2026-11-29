@@ -263,17 +263,6 @@ pub struct NetState {
     pub lobby_owner_release_id: Option<String>,
     pub lobby_owner_ws_url: Option<String>,
     pub lobby_owner_reconnect_failures: u8,
-    #[cfg(target_arch = "wasm32")]
-    pub published_version_tx: WakeSender<bool>,
-    #[cfg(target_arch = "wasm32")]
-    pub published_version_rx: crossbeam_channel::Receiver<bool>,
-    #[cfg(target_arch = "wasm32")]
-    pub published_version_checked_at: Option<web_time::Instant>,
-    #[cfg(target_arch = "wasm32")]
-    pub published_version_check_pending: bool,
-    /// When a manifest diff first showed up, so the update banner waits out the grace window.
-    #[cfg(target_arch = "wasm32")]
-    pub published_version_diff_since: Option<web_time::Instant>,
     pub is_offline: bool,
     /// Idle orchestrator socket kept through an offline match; the menu return takes it back.
     pub parked_client: Option<sow_net::client::SowClient>,
@@ -895,7 +884,6 @@ pub struct UiState {
     pub leaderboard_publish_revision: u64,
     pub show_dev_sidebar: bool,
     pub dev_vfx_preview: DevVfxPreview,
-    pub update_available: bool,
     pub is_spectating: bool,
     /// Cached once per turn from the snapshot: true when my player is dead or otherwise observing.
     pub observing: bool,

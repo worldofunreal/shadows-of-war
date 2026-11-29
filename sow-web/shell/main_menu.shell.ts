@@ -1083,19 +1083,14 @@ function syncDisconnectNotice(nextState: MenuState) {
 
 function renderSystemNotice() {
     if (!menuUi.state || menuUi.state.phase !== "MainMenu") return "";
-    const updateAvailable = menuUi.state.update_available === true;
-    const disconnected = !updateAvailable && disconnectNoticeVisible && !menuUi.state.connected;
-    if (!updateAvailable && !disconnected) return "";
-    const title = updateAvailable ? SOW_t("menu.version_update_title") : SOW_t("menu.connection_lost");
-    const description = updateAvailable
-        ? SOW_t("menu.version_update_body")
-        : SOW_t("menu.connection_lost_body");
-    const primaryLabel = updateAvailable ? SOW_t("menu.update_now") : SOW_t("menu.retry_connection");
-    const offlineAction = disconnected
-        ? "<button class='sow-menu__secondary sow-menu__system-secondary' type='button' data-command='system_notice_continue_offline'>" +
-          esc(SOW_t("menu.continue_offline")) +
-          "</button>"
-        : "";
+    if (!disconnectNoticeVisible || menuUi.state.connected) return "";
+    const title = SOW_t("menu.connection_lost");
+    const description = SOW_t("menu.connection_lost_body");
+    const primaryLabel = SOW_t("menu.retry_connection");
+    const offlineAction =
+        "<button class='sow-menu__secondary sow-menu__system-secondary' type='button' data-command='system_notice_continue_offline'>" +
+        esc(SOW_t("menu.continue_offline")) +
+        "</button>";
     return (
         "<div class='sow-menu__overlay sow-menu__system-overlay' data-menu-overlay='system-notice'>" +
         "<section class='sow-menu__modal sow-menu__system-modal' role='alertdialog' aria-modal='true' aria-labelledby='sow-system-notice-title' aria-describedby='sow-system-notice-copy' tabindex='-1'>" +
@@ -1125,8 +1120,6 @@ function dismissDisconnectNotice() {
 
 function handleSystemNoticeCommand(command: string | undefined) {
     if (command === "system_notice_refresh") {
-        const state = menuUi.state;
-        if (state?.update_available && state.phase !== "MainMenu") return true;
         window.location.reload();
         return true;
     }

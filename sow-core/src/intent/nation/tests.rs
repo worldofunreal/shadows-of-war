@@ -3828,4 +3828,265 @@ mod bot_iq_alliance_tests {
         engine.state.tick = 600 + u64::from(crate::diplomacy::AI_POST_AID_COOLDOWN_TICKS);
         assert!(engine.can_ai_ask_for_help(2));
     }
+
+    #[test]
+    fn large_continent_ghost_skips_domestic_lake_and_launches_from_nearest_strait_shore() {
+        use crate::map::MapTile;
+
+        let (w, h) = (200u32, 48u32);
+        let config = crate::game_config::GameConfig::default();
+        let mut game = GameState::new(77, w, h, config.clone());
+        game.phase = GamePhase::Playing;
+        game.map.terrain.fill(MapTile::from_byte(0x20));
+
+        let mut p1 = Player::new_human(1, "Ghost1".into(), [1.0, 0.2, 0.2], &config);
+        p1.is_ai_controlled = true;
+        p1.iq = 175;
+        p1.troops = 5_000.0;
+        p1.max_troops = 10_000.0;
+        let mut p2 = Player::new_human(2, "Ghost2".into(), [0.2, 0.4, 1.0], &config);
+        p2.is_ai_controlled = true;
+        p2.iq = 175;
+        p2.troops = 2_000.0;
+        p2.max_troops = 10_000.0;
+        game.register_player(p1);
+        game.register_player(p2);
+
+        // Large continent for p1 (x in 4..180, y in 4..20), creating >300 ocean shoreline tiles.
+        for y in 4..=20 {
+            for x in 4..180 {
+                // Carve an enclosed domestic lake inside p1's mainland.
+                if (60..=66).contains(&x) && (10..=14).contains(&y) {
+                    continue;
+                }
+                game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                game.set_tile_owner(x, y, 1);
+            }
+        }
+        // Enemy landmass right across a 4-tile southern strait (y in 25..34, x in 90..108).
+        for y in 25..=34 {
+            for x in 90..=108 {
+                game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                game.set_tile_owner(x, y, 2);
+            }
+        }
+        game.map.compute_shorelines();
+        let water = WaterComponents::compute(&game.map, |_| {});
+        let ocean_comp = water.component_of(20 * w + 95);
+        let lake_comp = water.component_of(9 * w + 62);
+        assert_ne!(ocean_comp, 0);
+        assert_ne!(lake_comp, 0);
+        assert_ne!(ocean_comp, lake_comp);
+
+        let mut engine = SowEngine::new(game, water);
+        engine.state.tick = 1_500;
+        engine.bot_naval_slots_used.resize(engine.state.player_lookup.len(), 0);
+        engine.bot_naval_cursors = vec![
+            Default::default(),
+            crate::engine::BotNavalCursor {
+                source_cursor: 0,
+                next_component: 0,
+                // Put the domestic lake first AND the ocean source tile far west at (5, 20).
+                components: vec![
+                    crate::engine::BotNavalComponentCursor {
+                        water_component: lake_comp,
+                        source_tile: 9 * w + 62,
+                        shoreline_cursor: 0,
+                    },
+                    crate::engine::BotNavalComponentCursor {
+                        water_component: ocean_comp,
+                        source_tile: 20 * w + 5,
+                        shoreline_cursor: 0,
+                    },
+                ],
+            },
+            Default::default(),
+        ];
+
+        let slot = AiSlot {
+            bot_id: 1,
+            tier: AiTier::Ghost,
+            do_attack: true,
+            do_structures: false,
+            is_under_attack: false,
+            ghost_retaliation: None,
+            profile: ai_profile_for(&config.ai, AiTier::Ghost, BotDifficulty::Terminator),
+        };
+        let mut decisions = Vec::new();
+        engine.nation_run_combat_for_slot(&slot, (1, 175), (5.0, 5.0), &[], false, &mut decisions);
+
+        let launch_target = decisions.iter().find_map(|d| match d.intent {
+            GameplayIntent::LaunchFleet { target_tile, .. } => Some(target_tile),
+            _ => None,
+        });
+        let target_tile = launch_target.expect("must skip domestic lake and launch across strait");
+        assert_eq!(engine.state.map.owner_id(target_tile % w, target_tile / w), 2);
+        assert!(
+            engine.bot_naval_cursors[1]
+                .components
+                .iter()
+                .all(|c| c.water_component != lake_comp),
+            "domestic lake component must be pruned"
+        );
+        let route = engine
+            .bot_route_cache
+            .iter()
+            .find(|(pid, tile, _)| *pid == 1 && *tile == target_tile)
+            .map(|(_, _, r)| r)
+            .expect("cached route");
+        assert!(
+            route.src_tile % w >= 80,
+            "route must depart from closer strait coast instead of x=5 (got src_x={})",
+            route.src_tile % w
+        );
+        assert!(engine.bot_work.shoreline_candidates_examined <= 256);
+    }
+
+    #[test]
+    fn late_game_ffa_capped_stalemate_breaks_out_by_sea() {
+        use crate::map::MapTile;
+
+        for enemy_troops in [48_000.0, 55_000.0] {
+            let (w, h) = (32u32, 16u32);
+            let config = crate::game_config::GameConfig::default();
+            let mut game = GameState::new(91, w, h, config.clone());
+            game.phase = GamePhase::Playing;
+            game.map.terrain.fill(MapTile::from_byte(0x20));
+
+            let mut p1 = Player::new_human(1, "Ghost1".into(), [1.0; 3], &config);
+            p1.is_ai_controlled = true;
+            p1.iq = 175;
+            p1.troops = 48_000.0;
+            p1.max_troops = 50_000.0;
+            let mut p2 = Player::new_human(2, "Ghost2".into(), [0.5; 3], &config);
+            p2.is_ai_controlled = true;
+            p2.iq = 175;
+            p2.troops = enemy_troops;
+            p2.max_troops = 60_000.0;
+            game.register_player(p1);
+            game.register_player(p2);
+
+            for y in 2..=6 {
+                for x in 2..=6 {
+                    game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                    game.set_tile_owner(x, y, 1);
+                }
+            }
+            for y in 2..=6 {
+                for x in 14..=18 {
+                    game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                    game.set_tile_owner(x, y, 2);
+                }
+            }
+            game.map.compute_shorelines();
+            let water = WaterComponents::compute(&game.map, |_| {});
+            let mut engine = SowEngine::new(game, water);
+            engine.state.tick = 2_000;
+            engine.bot_naval_slots_used.resize(engine.state.player_lookup.len(), 0);
+            engine
+                .bot_naval_cursors
+                .resize(engine.state.player_lookup.len(), Default::default());
+
+            let slot = AiSlot {
+                bot_id: 1,
+                tier: AiTier::Ghost,
+                do_attack: true,
+                do_structures: false,
+                is_under_attack: false,
+                ghost_retaliation: None,
+                profile: ai_profile_for(&config.ai, AiTier::Ghost, BotDifficulty::Terminator),
+            };
+            let mut decisions = Vec::new();
+            engine.nation_run_combat_for_slot(&slot, (1, 175), (5.0, 5.0), &[], false, &mut decisions);
+            let wave = decisions.iter().find_map(|d| match d.intent {
+                GameplayIntent::LaunchFleet {
+                    troops: Some(send), ..
+                } => Some(send),
+                _ => None,
+            });
+            let send = wave.expect("capped FFA ghost must break out by sea");
+            assert!(
+                send > 48_000.0 * 0.20,
+                "expected breakout wave > 20% for enemy_troops={enemy_troops}, got {send}"
+            );
+        }
+    }
+
+    #[test]
+    fn pro_fleet_reserves_transport_slots_when_buying_warships() {
+        use crate::building::Building;
+        use crate::game::CityArsenalKind;
+        use crate::map::MapTile;
+
+        let (w, h) = (16u32, 16u32);
+        let config = crate::game_config::GameConfig::default();
+        let mut game = GameState::new(33, w, h, config.clone());
+        game.phase = GamePhase::Playing;
+        game.map.terrain.fill(MapTile::from_byte(0x20));
+        for y in 4..10 {
+            for x in 4..10 {
+                game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                game.set_tile_owner(x, y, 1);
+            }
+        }
+        let mut ghost = Player::new_human(1, "Ghost".into(), [1.0; 3], &config);
+        ghost.is_ai_controlled = true;
+        ghost.iq = 175;
+        ghost.gold = 200_000.0;
+        game.register_player(ghost);
+        game.map.compute_shorelines();
+        let water = WaterComponents::compute(&game.map, |_| {});
+        let mut engine = SowEngine::new(game, water);
+        engine.add_building(Building {
+            id: 1,
+            owner_id: 1,
+            tile_idx: 4 * w + 4,
+            kind: BuildingKind::Port,
+            level: 1,
+            under_construction: false,
+            ticks_until_complete: 0,
+        });
+        engine.refresh_building_aggregates();
+
+        // Lv1 Port -> capacity = 3 + 1 = 4, reserve = (4/3).clamp(2, 6).min(3) = 2 -> max 2 Warships.
+        for _ in 0..5 {
+            let agg = engine.building_aggregates[1];
+            let cap = crate::building::cost::player_fleet_capacity_from_port_slots(agg.port_fleet_slots);
+            assert_eq!(cap, 4);
+            let queued: u32 = engine
+                .building_productions
+                .get(&1)
+                .map_or(0, |s| s.warship_queue_len() as u32);
+            let owned = engine
+                .fleets
+                .iter()
+                .filter(|f| f.owner_id == 1 && f.unit_type == crate::game::UnitType::Warship)
+                .count() as u32;
+            let shared = crate::intent::nation::AiTickShared {
+                buildings_by_owner: vec![vec![], vec![0]],
+                ..Default::default()
+            };
+            let mut decisions = Vec::new();
+            engine.pro_fleet_decisions(1, owned, queued, owned, &shared, &mut decisions);
+            for d in decisions {
+                match d.intent {
+                    GameplayIntent::BuildingProduction {
+                        building_id,
+                        kind: CityArsenalKind::Warship,
+                    } => engine.apply_building_production_intent(1, building_id, CityArsenalKind::Warship),
+                    GameplayIntent::BuildingProductionMax {
+                        building_id,
+                        kind: CityArsenalKind::Warship,
+                    } => engine.apply_building_production_max_intent(1, building_id, CityArsenalKind::Warship),
+                    _ => {}
+                }
+            }
+        }
+
+        let total_warships = engine
+            .building_productions
+            .get(&1)
+            .map_or(0, |s| s.warship_queue_len());
+        assert_eq!(total_warships, 2, "must reserve 2 transport slots out of cap=4");
+    }
 }

@@ -424,6 +424,35 @@ pub fn evaluate_city_site_traits(
     traits
 }
 
+/// Fast necessary check for whether any Port (2x2 footprint touching water) can sit inside `radius` of `(cx, cy)`.
+pub fn city_has_coastal_water_in_range(map: &GameMap, cx: u32, cy: u32, radius: u32) -> bool {
+    if map.width == 0 || map.height == 0 || cx >= map.width || cy >= map.height {
+        return false;
+    }
+    // A 2x2 Port footprint centered at (x, y) touches tiles up to offset 2, so any adjacent water
+    // tile is within Euclidean distance < radius + 3 of the city center.
+    let scan_r = radius.saturating_add(2);
+    let max_dist_r = i64::from(radius.saturating_add(3));
+    let max_dist_sq = max_dist_r * max_dist_r;
+    let min_x = cx.saturating_sub(scan_r);
+    let max_x = cx.saturating_add(scan_r).min(map.width - 1);
+    let min_y = cy.saturating_sub(scan_r);
+    let max_y = cy.saturating_add(scan_r).min(map.height - 1);
+    let cxi = i64::from(cx);
+    let cyi = i64::from(cy);
+    for y in min_y..=max_y {
+        let dy = i64::from(y) - cyi;
+        let row_offset = (y * map.width) as usize;
+        for x in min_x..=max_x {
+            let dx = i64::from(x) - cxi;
+            if dx * dx + dy * dy <= max_dist_sq && !map.terrain[row_offset + x as usize].is_land() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Calls `visit(water_tile)` for every water tile immediately bordering a structure footprint.
 pub fn for_each_structure_coastal_water_tile(
     map: &GameMap,
@@ -561,6 +590,25 @@ pub fn validate_structure_site(
     )
 }
 
+/// Counts existing non-city districts of `kind` owned by `owner_id` inside `city`'s radius.
+#[inline]
+pub fn count_district_kind_in_city(
+    map: &GameMap,
+    owner_id: u16,
+    kind: BuildingKind,
+    existing: &BuildingGrid,
+    city: CityAnchor,
+    cfg: &GameConfig,
+) -> u32 {
+    let radius = city_construction_radius(city.active_level, cfg);
+    existing
+        .iter_non_city_in_range(city.x, city.y, radius)
+        .filter(|b| {
+            b.kind == kind && city_covers_coord(city, b.x, b.y, cfg) && map.owner_id(b.x, b.y) == owner_id
+        })
+        .count() as u32
+}
+
 /// Full match validation: footprint + City spacing or City construction radius.
 pub fn validate_match_structure_site(
     map: &GameMap,
@@ -584,17 +632,7 @@ pub fn validate_match_structure_site(
             cities,
             required_city_id,
             cfg,
-            |city| {
-                let radius = city_construction_radius(city.active_level, cfg);
-                existing
-                    .iter_non_city_in_range(city.x, city.y, radius)
-                    .filter(|b| {
-                        b.kind == kind
-                            && city_covers_coord(city, b.x, b.y, cfg)
-                            && map.owner_id(b.x, b.y) == owner_id
-                    })
-                    .count() as u32
-            },
+            |city| count_district_kind_in_city(map, owner_id, kind, existing, city, cfg),
         )
     }
 }
@@ -802,7 +840,35 @@ pub fn nearest_structure_site_in_bounds(
     })
 }
 
+#[inline]
+fn clamped_search_box(
+    map: &GameMap,
+    x: i32,
+    y: i32,
+    radius: i32,
+    (bound_x_min, bound_y_min, bound_x_max, bound_y_max): (i32, i32, i32, i32),
+) -> Option<(i32, i32, i32, i32)> {
+    if radius < 0 || map.width == 0 || map.height == 0 {
+        return None;
+    }
+    let w = map.width as i32;
+    let h = map.height as i32;
+    let x_min = x.saturating_sub(radius).max(0).max(bound_x_min);
+    let x_max = x.saturating_add(radius).min(w - 1).min(bound_x_max);
+    let y_min = y.saturating_sub(radius).max(0).max(bound_y_min);
+    let y_max = y.saturating_add(radius).min(h - 1).min(bound_y_max);
+    (x_min <= x_max && y_min <= y_max).then_some((x_min, y_min, x_max, y_max))
+}
+
+#[inline]
+fn min_box_dist_sq(cx: i64, cy: i64, x_min: i32, y_min: i32, x_max: i32, y_max: i32) -> i64 {
+    let min_dx = (i64::from(x_min) - cx).max(0).max(cx - i64::from(x_max));
+    let min_dy = (i64::from(y_min) - cy).max(0).max(cy - i64::from(y_max));
+    min_dx * min_dx + min_dy * min_dy
+}
+
 /// Closest legal foundation obeying City spacing / City radius rules within bounds.
+#[allow(clippy::too_many_arguments)]
 pub fn nearest_match_structure_site_in_bounds(
     map: &GameMap,
     owner_id: u16,
@@ -816,18 +882,94 @@ pub fn nearest_match_structure_site_in_bounds(
     cfg: &GameConfig,
     bounds: (i32, i32, i32, i32),
 ) -> Option<u32> {
+    let (x_min, y_min, x_max, y_max) = clamped_search_box(map, x, y, radius, bounds)?;
+    if kind == BuildingKind::City {
+        // Pre-filter exclusion zones once for the box instead of scanning all cities per tile.
+        let mut nearby_cities = Vec::new();
+        for &city in cities {
+            let excl =
+                i64::from(city_exclusion_radius(city.active_level.max(city.level).max(1), cfg));
+            let excl_sq = excl * excl;
+            let cx = i64::from(city.x);
+            let cy = i64::from(city.y);
+            let max_dx = (cx - i64::from(x_min))
+                .abs()
+                .max((cx - i64::from(x_max)).abs());
+            let max_dy = (cy - i64::from(y_min))
+                .abs()
+                .max((cy - i64::from(y_max)).abs());
+            if max_dx * max_dx + max_dy * max_dy < excl_sq {
+                return None;
+            }
+            if min_box_dist_sq(cx, cy, x_min, y_min, x_max, y_max) < excl_sq {
+                nearby_cities.push(city);
+            }
+        }
+        return nearest_site_in_bounds_with(map, x, y, radius, bounds, |tile| {
+            let (tx, ty) = idx_xy(tile, map.width);
+            validate_city_spacing(tx, ty, &nearby_cities, cfg).is_ok()
+                && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
+        });
+    }
+
+    // Precompute covering cities with district capacity once instead of counting per candidate tile.
+    let eligible_cities: Vec<CityAnchor> = cities
+        .iter()
+        .copied()
+        .filter(|&city| {
+            if city.owner_id != owner_id
+                || required_city_id.is_some_and(|id| city.id != id)
+                || city.active_level == 0
+            {
+                return false;
+            }
+            let city_r = i64::from(city_construction_radius(city.active_level, cfg));
+            if min_box_dist_sq(
+                i64::from(city.x),
+                i64::from(city.y),
+                x_min,
+                y_min,
+                x_max,
+                y_max,
+            ) > city_r * city_r
+            {
+                return false;
+            }
+            count_district_kind_in_city(map, owner_id, kind, existing, city, cfg)
+                < city_district_kind_limit(city.active_level)
+        })
+        .collect();
+    if eligible_cities.is_empty() {
+        return None;
+    }
+
     nearest_site_in_bounds_with(map, x, y, radius, bounds, |tile| {
-        validate_match_structure_site(
-            map,
-            owner_id,
-            kind,
-            tile,
-            existing,
-            cities,
-            required_city_id,
-            cfg,
-        )
-        .is_ok()
+        let (tx, ty) = idx_xy(tile, map.width);
+        eligible_cities
+            .iter()
+            .any(|&city| city_covers_coord(city, tx, ty, cfg))
+            && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
+    })
+}
+
+/// Zero-allocation site search inside one pre-validated owned City's bounds.
+#[allow(clippy::too_many_arguments)]
+pub fn nearest_site_in_city_bounds(
+    map: &GameMap,
+    owner_id: u16,
+    kind: BuildingKind,
+    x: i32,
+    y: i32,
+    radius: i32,
+    existing: &BuildingGrid,
+    city: CityAnchor,
+    cfg: &GameConfig,
+    bounds: (i32, i32, i32, i32),
+) -> Option<u32> {
+    nearest_site_in_bounds_with(map, x, y, radius, bounds, |tile| {
+        let (tx, ty) = idx_xy(tile, map.width);
+        city_covers_coord(city, tx, ty, cfg)
+            && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
     })
 }
 
@@ -836,21 +978,10 @@ fn nearest_site_in_bounds_with(
     x: i32,
     y: i32,
     radius: i32,
-    (bound_x_min, bound_y_min, bound_x_max, bound_y_max): (i32, i32, i32, i32),
+    bounds: (i32, i32, i32, i32),
     is_valid: impl Fn(u32) -> bool,
 ) -> Option<u32> {
-    if radius < 0 || map.width == 0 || map.height == 0 {
-        return None;
-    }
-    let w = map.width as i32;
-    let h = map.height as i32;
-    let x_min = x.saturating_sub(radius).max(0).max(bound_x_min);
-    let x_max = x.saturating_add(radius).min(w - 1).min(bound_x_max);
-    let y_min = y.saturating_sub(radius).max(0).max(bound_y_min);
-    let y_max = y.saturating_add(radius).min(h - 1).min(bound_y_max);
-    if x_min > x_max || y_min > y_max {
-        return None;
-    }
+    let (x_min, y_min, x_max, y_max) = clamped_search_box(map, x, y, radius, bounds)?;
 
     let min_r = (x_min - x)
         .max(0)

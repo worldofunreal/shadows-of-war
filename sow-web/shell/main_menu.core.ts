@@ -1103,7 +1103,6 @@ export function renderKey(): string {
         },
         account_id: state.account_id,
         connected: state.connected,
-        update_available: state.update_available,
         joined: state.joined_lobby_id,
         pending: state.pending_lobby_id,
         host: state.is_lobby_host,

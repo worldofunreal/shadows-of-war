@@ -1,4 +1,4 @@
-use crate::building::{city_anchors_from_buildings, find_structure_site_near};
+use crate::building::find_structure_site_near;
 use crate::engine::SowEngine;
 use crate::game::BuildingKind;
 use crate::protocol::GameplayIntent;
@@ -32,6 +32,9 @@ impl SowEngine {
                     }
                 };
                 if player_gold >= cheapest_gold_cost(&self.state.config) {
+                    let fallback_shared = (!shared.populated)
+                        .then(|| self.build_single_structure_shared(bot_id));
+                    let shared = fallback_shared.as_ref().unwrap_or(shared);
                     let agg = self
                         .building_aggregates
                         .get(bot_id as usize)
@@ -51,53 +54,69 @@ impl SowEngine {
                     let sam_defense_enabled = bot_iq >= 100
                         && has_enemy_nuclear_capability
                         && self.campaign_allows_building(BuildingKind::Tower, 5);
+                    let pid = usize::from(bot_id);
+                    let owner_indices = shared
+                        .buildings_by_owner
+                        .get(pid)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    let owned_cities = shared
+                        .cities_by_owner
+                        .get(pid)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
                     let mut all_owned_buildings_covered = false;
                     if sam_defense_enabled && !self.legacy_building_rules {
                         let width = self.state.map.width.max(1);
-                        let sams: Vec<_> = self
-                            .buildings
+                        let sams: Vec<_> = owner_indices
                             .iter()
-                            .filter(|t| {
-                                t.owner_id == bot_id
-                                    && t.kind == BuildingKind::Tower
-                                    && t.active_level() >= 5
-                            })
-                            .map(|t| (t.tile_idx, t.active_level()))
-                            .collect();
-                        all_owned_buildings_covered = true;
-                        let mut uncovered_tile = None;
-                        for building in self.buildings.iter().filter(|b| b.owner_id == bot_id) {
-                            let covered = sams.iter().any(|&(tile, level)| {
+                            .filter_map(|&idx| self.buildings.get(idx))
+                            .filter(|t| t.kind == BuildingKind::Tower && t.active_level() >= 5)
+                            .map(|t| {
                                 let range = crate::building::tower_range_for_level(
-                                    level,
+                                    t.active_level(),
                                     &self.state.config,
                                     1.0,
                                 )
                                 .max(0) as u32;
-                                crate::execution::sam::sam_tile_distance(tile, building.tile_idx, width)
-                                    <= range
+                                (t.tile_idx, range)
+                            })
+                            .collect();
+                        all_owned_buildings_covered = true;
+                        let mut uncovered_tile = None;
+                        for building in owner_indices.iter().filter_map(|&idx| self.buildings.get(idx))
+                        {
+                            let covered = sams.iter().any(|&(tile, range)| {
+                                crate::execution::sam::sam_tile_distance(
+                                    tile,
+                                    building.tile_idx,
+                                    width,
+                                ) <= range
                             });
                             if !covered {
                                 all_owned_buildings_covered = false;
-                                uncovered_tile.get_or_insert(building.tile_idx);
+                                uncovered_tile = Some(building.tile_idx);
+                                break;
                             }
                         }
                         if let Some(target) = uncovered_tile {
-                            if let Some(upgrade_tower) = self
-                                .buildings
+                            if let Some(upgrade_tower) = owner_indices
                                 .iter()
+                                .filter_map(|&idx| self.buildings.get(idx))
                                 .filter(|b| {
-                                    b.owner_id == bot_id
-                                        && b.kind == BuildingKind::Tower
+                                    b.kind == BuildingKind::Tower
                                         && !b.under_construction
                                         && b.level < 5
                                 })
                                 .min_by_key(|b| {
-                                    crate::execution::sam::sam_tile_distance(b.tile_idx, target, width)
+                                    crate::execution::sam::sam_tile_distance(
+                                        b.tile_idx, target, width,
+                                    )
                                 })
                                 .copied()
                             {
-                                let cap = self.building_upgrade_level_cap(upgrade_tower);
+                                let cap = self
+                                    .building_upgrade_level_cap_with_cities(upgrade_tower, owned_cities);
                                 if upgrade_tower.level < cap {
                                     let (cost, _) = self.paid_structure_upgrade_quote(upgrade_tower);
                                     if player_gold >= cost {
@@ -113,12 +132,11 @@ impl SowEngine {
                                         });
                                         return;
                                     }
-                                } else if let Some(city) = self
-                                    .buildings
+                                } else if let Some(city) = owner_indices
                                     .iter()
+                                    .filter_map(|&idx| self.buildings.get(idx))
                                     .filter(|c| {
-                                        c.owner_id == bot_id
-                                            && c.kind == BuildingKind::City
+                                        c.kind == BuildingKind::City
                                             && !c.under_construction
                                             && c.level < 5
                                     })
@@ -154,6 +172,7 @@ impl SowEngine {
                                     bot_id,
                                     BuildingKind::Tower,
                                     Some(target),
+                                    shared,
                                 )
                             {
                                 if let Some(player) = self.state.player_mut(bot_id) {
@@ -189,6 +208,7 @@ impl SowEngine {
                             BuildingKind::City,
                             player_gold,
                             5,
+                            Some(shared),
                         )
                     {
                         if let Some(player) = self.state.player_mut(bot_id) {
@@ -208,6 +228,7 @@ impl SowEngine {
                             BuildingKind::MilitaryCamp,
                             player_gold,
                             5,
+                            Some(shared),
                         ) {
                             if let Some(player) = self.state.player_mut(bot_id) {
                                 player.iq_points = (player.iq_points - build_cost).max(0.0);
@@ -385,6 +406,7 @@ impl SowEngine {
                                     .map_or(kind.max_level(), |unlocks| {
                                         unlocks.building_level(kind)
                                     }),
+                                Some(shared),
                             ) {
                                 if let Some(p_me) = self.state.player_mut(bot_id) {
                                     p_me.iq_points = (p_me.iq_points - build_cost).max(0.0);
@@ -412,6 +434,7 @@ impl SowEngine {
                                 self.campaign_unlocks
                                     .as_ref()
                                     .map_or(kind.max_level(), |unlocks| unlocks.building_level(kind)),
+                                Some(shared),
                             ) {
                                 if let Some(p_me) = self.state.player_mut(bot_id) {
                                     p_me.iq_points = (p_me.iq_points - build_cost).max(0.0);
@@ -422,28 +445,7 @@ impl SowEngine {
                             continue;
                         }
                         let mut target_tile = if !self.legacy_building_rules && kind.is_non_city() {
-                            let preferred_probe = if kind == BuildingKind::Port {
-                                let w = self.state.map.width.max(1);
-                                let cities = city_anchors_from_buildings(&self.buildings, w);
-                                cities
-                                    .into_iter()
-                                    .find(|c| {
-                                        c.owner_id == bot_id
-                                            && c.active_level >= 1
-                                            && crate::building::evaluate_city_site_traits(
-                                                &self.state.map,
-                                                c.x,
-                                                c.y,
-                                                &[],
-                                                &self.state.config,
-                                            )
-                                            .has_coastal_port_access
-                                    })
-                                    .map(|c| c.y * w + c.x)
-                            } else {
-                                None
-                            };
-                            find_district_site_in_owned_cities(self, bot_id, kind, preferred_probe)
+                            find_district_site_in_owned_cities(self, bot_id, kind, None, shared)
                         } else if kind == BuildingKind::TradingPost {
                             let anchor = self
                                 .buildings
@@ -505,7 +507,12 @@ impl SowEngine {
                                     interior: &interior_candidates,
                                 };
                                 let resolved = if !self.legacy_building_rules && kind == BuildingKind::City {
-                                    find_city_site_from_candidates(self, bot_id, candidates)
+                                    find_city_site_from_candidates(
+                                        self,
+                                        bot_id,
+                                        candidates,
+                                        &shared.all_cities,
+                                    )
                                 } else if kind == BuildingKind::MilitaryCamp && self.legacy_building_rules {
                                     resolve_military_camp_from_candidates(
                                         &self.state.map,
@@ -552,6 +559,7 @@ impl SowEngine {
                             self.campaign_unlocks
                                 .as_ref()
                                 .map_or(kind.max_level(), |unlocks| unlocks.building_level(kind)),
+                            Some(shared),
                         ) {
                             if let Some(p_me) = self.state.player_mut(bot_id) {
                                 p_me.iq_points = (p_me.iq_points - build_cost).max(0.0);
@@ -575,6 +583,7 @@ impl SowEngine {
                                 .map_or(BuildingKind::Tower.max_level(), |unlocks| {
                                     unlocks.building_level(BuildingKind::Tower)
                                 }),
+                            Some(shared),
                         ) {
                             if let Some(player) = self.state.player_mut(bot_id) {
                                 player.iq_points = (player.iq_points - build_cost).max(0.0);

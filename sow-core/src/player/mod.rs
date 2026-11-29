@@ -193,6 +193,8 @@ pub struct Player {
     #[serde(default)]
     pub alive_ticks: u32,
     #[serde(default)]
+    pub eliminated_tick: Option<u64>,
+    #[serde(default)]
     pub peak_territory_rank: Option<u16>,
     #[serde(default)]
     pub structures_built: u32,
@@ -258,6 +260,7 @@ impl Player {
             gold_received: config.starting_gold.max(0.0),
             troops_received: config.starting_troops.max(0.0),
             alive_ticks: 0,
+            eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
             structure_levels_built: [0; crate::game::BUILDING_KIND_COUNT],
@@ -323,6 +326,7 @@ impl Player {
             gold_received: starting_gold.max(0.0),
             troops_received: starting_troops.max(0.0),
             alive_ticks: 0,
+            eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
             structure_levels_built: [0; crate::game::BUILDING_KIND_COUNT],
@@ -385,6 +389,7 @@ impl Player {
             gold_received: config.starting_gold.max(0.0),
             troops_received: config.starting_troops.max(0.0),
             alive_ticks: 0,
+            eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
             structure_levels_built: [0; crate::game::BUILDING_KIND_COUNT],
@@ -482,6 +487,7 @@ mod avatar_identity_tests {
             team: None,
             has_spawned: true,
             alive: true,
+            eliminated_tick: None,
             iq: 100,
             alliances: Vec::new(),
             alliance_timers: Default::default(),

@@ -293,7 +293,9 @@ impl SowEngine {
             }
             let tiles_owned = self.state.players[idx].tile_count;
             if tiles_owned == 0 {
+                let tick = self.state.tick;
                 self.state.players[idx].alive = false;
+                self.state.players[idx].eliminated_tick.get_or_insert(tick);
                 continue;
             }
 

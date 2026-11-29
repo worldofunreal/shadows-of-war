@@ -1,6 +1,6 @@
 use crate::building::{
-    Building, CityArsenalBuild, city_anchors_from_buildings, city_arsenal_cost_gold,
-    max_covering_city_level, structure_max_affordable_upgrade,
+    Building, CityAnchor, CityArsenalBuild, city_anchors_from_buildings, city_arsenal_cost_gold,
+    city_covers_coord, max_covering_city_level, structure_max_affordable_upgrade,
     structure_multi_upgrade_cost_and_ticks, structure_upgrade_cost_gold,
     validate_match_structure_site,
 };
@@ -103,34 +103,54 @@ impl SowEngine {
         if w == 0 {
             return 0;
         }
-        let cities = city_anchors_from_buildings(&self.buildings, w);
+        let bx = building.tile_idx % w;
+        let by = building.tile_idx / w;
+        let covering = self
+            .buildings
+            .iter()
+            .filter(|c| c.owner_id == building.owner_id)
+            .filter_map(|c| CityAnchor::from_building(c, w))
+            .filter(|&city| city_covers_coord(city, bx, by, &self.state.config))
+            .map(|city| city.active_level)
+            .max()
+            .unwrap_or(0);
+        kind_cap.min(covering)
+    }
+
+    #[inline]
+    pub(crate) fn building_upgrade_level_cap_with_cities(
+        &self,
+        building: Building,
+        owned_cities: &[CityAnchor],
+    ) -> u8 {
+        let kind_cap = building.kind.max_level();
+        if self.legacy_building_rules || building.kind == BuildingKind::City {
+            return kind_cap;
+        }
+        let w = self.state.map.width;
+        if w == 0 {
+            return 0;
+        }
         let covering = max_covering_city_level(
             building.owner_id,
             building.tile_idx % w,
             building.tile_idx / w,
-            &cities,
+            owned_cities,
             &self.state.config,
         );
         kind_cap.min(covering)
     }
 
-    /// Cumulative `(cost, total_ticks, any_hero_discount)` to upgrade `building_id` from its
-    /// current reserved level through `target_level`.
-    pub fn structure_upgrade_to_quote(
+    fn structure_upgrade_to_quote_with_cap(
         &self,
-        building_id: u64,
+        building: Building,
         target_level: u8,
+        level_cap: u8,
     ) -> Option<(f64, u32, bool)> {
-        let index = self
-            .buildings
-            .binary_search_by_key(&building_id, |building| building.id)
-            .ok()?;
-        let building = self.buildings[index];
         if building.active_level() < 1 && building.under_construction {
             return None;
         }
         let from_level = self.building_reserved_level(building);
-        let level_cap = self.building_upgrade_level_cap(building);
         if target_level <= from_level
             || target_level > level_cap
             || !self.campaign_allows_building(building.kind, target_level)
@@ -152,6 +172,22 @@ impl SowEngine {
             self.state.config.tutorial,
             &self.state.config,
         )
+    }
+
+    /// Cumulative `(cost, total_ticks, any_hero_discount)` to upgrade `building_id` from its
+    /// current reserved level through `target_level`.
+    pub fn structure_upgrade_to_quote(
+        &self,
+        building_id: u64,
+        target_level: u8,
+    ) -> Option<(f64, u32, bool)> {
+        let index = self
+            .buildings
+            .binary_search_by_key(&building_id, |building| building.id)
+            .ok()?;
+        let building = self.buildings[index];
+        let level_cap = self.building_upgrade_level_cap(building);
+        self.structure_upgrade_to_quote_with_cap(building, target_level, level_cap)
     }
 
     /// Highest level in `(reserved + 1)..=cap` affordable with `gold`: `(target_level, cost, ticks)`.
@@ -380,8 +416,9 @@ impl SowEngine {
         }
         let current_reserved = self.building_reserved_level(building);
         let target_level = requested_target_level.unwrap_or_else(|| current_reserved.saturating_add(1));
+        let level_cap = self.building_upgrade_level_cap(building);
         if target_level <= current_reserved
-            || target_level > self.building_upgrade_level_cap(building)
+            || target_level > level_cap
             || !self.campaign_allows_building(building.kind, target_level)
         {
             return;
@@ -389,7 +426,7 @@ impl SowEngine {
 
         let levels_bought = u32::from(target_level.saturating_sub(current_reserved));
         let Some((cost, _total_ticks, discounted)) =
-            self.structure_upgrade_to_quote(building_id, target_level)
+            self.structure_upgrade_to_quote_with_cap(building, target_level, level_cap)
         else {
             return;
         };

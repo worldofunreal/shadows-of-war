@@ -1,6 +1,7 @@
 use crate::building::{
-    CityAnchor, city_anchors_from_buildings, city_construction_radius, find_structure_site_near,
-    nearest_match_structure_site_in_bounds, structure_build_cost_gold, validate_match_structure_site,
+    CityAnchor, city_construction_radius, city_district_kind_limit, count_district_kind_in_city,
+    find_structure_site_near, nearest_match_structure_site_in_bounds, nearest_site_in_city_bounds,
+    structure_build_cost_gold, validate_city_spacing, validate_structure_site,
 };
 use crate::engine::SowEngine;
 
@@ -84,30 +85,57 @@ pub(super) fn stack_build_decision(
     kind: BuildingKind,
     player_gold: f64,
     max_level: u8,
+    shared: Option<&super::AiTickShared>,
 ) -> Option<BotDecision> {
-    let mut best: Option<(u8, u64, &crate::building::Building)> = None;
-    for b in &engine.buildings {
+    let mut best: Option<(u8, u64, crate::building::Building)> = None;
+    let pid = usize::from(bot_id);
+    let consider = |best: &mut Option<(u8, u64, crate::building::Building)>,
+                    b: crate::building::Building,
+                    cap: u8| {
         if b.owner_id != bot_id
             || b.kind != kind
             || b.under_construction
+            || b.level >= cap
             || engine
                 .building_productions
                 .get(&b.id)
                 .is_some_and(|state| state.is_building())
         {
-            continue;
-        }
-        let cap = max_level.min(engine.building_upgrade_level_cap(*b));
-        if b.level >= cap {
-            continue;
+            return;
         }
         let cand = (b.level, b.id, b);
         if best.is_none_or(|(bl, bid, _)| b.level < bl || (b.level == bl && b.id < bid)) {
-            best = Some(cand);
+            *best = Some(cand);
+        }
+    };
+    if let Some(shared) = shared.filter(|s| s.populated) {
+        let owner_indices = shared
+            .buildings_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let owned_cities = shared
+            .cities_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for &idx in owner_indices {
+            if let Some(&b) = engine.buildings.get(idx) {
+                let cap = max_level.min(engine.building_upgrade_level_cap_with_cities(b, owned_cities));
+                consider(&mut best, b, cap);
+            }
+        }
+    } else {
+        for &b in &engine.buildings {
+            if b.owner_id != bot_id || b.kind != kind || b.under_construction {
+                continue;
+            }
+            let cap = max_level.min(engine.building_upgrade_level_cap(b));
+            consider(&mut best, b, cap);
         }
     }
     let building = best?.2;
-    let (cost, _) = engine.paid_structure_upgrade_quote(*building);
+    let (cost, _) = engine.paid_structure_upgrade_quote(building);
     if player_gold < cost {
         return None;
     }
@@ -120,48 +148,118 @@ pub(super) fn stack_build_decision(
     })
 }
 
+/// Fast O(owned_cities) pre-check before site scoring so full cities skip spatial scans.
+#[inline]
+pub(super) fn has_district_capacity_in_owned_cities(
+    shared: &super::AiTickShared,
+    bot_id: u16,
+    kind: BuildingKind,
+) -> bool {
+    let pid = usize::from(bot_id);
+    let owned_cities = shared
+        .cities_by_owner
+        .get(pid)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let owned_counts = shared
+        .city_district_counts_by_owner
+        .get(pid)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let kind_idx = kind as usize;
+    owned_cities.iter().enumerate().any(|(ci, city)| {
+        city.active_level >= 1
+            && owned_counts.get(ci).is_none_or(|counts| {
+                u32::from(counts[kind_idx]) < city_district_kind_limit(city.active_level)
+            })
+    })
+}
+
 /// Finds a valid district placement inside an owned active City's construction radius,
 /// preferring the City closest to `preferred_probe` (or any owned City if `None`).
 pub(super) fn find_district_site_in_owned_cities(
-    engine: &SowEngine,
+    engine: &mut SowEngine,
     bot_id: u16,
     kind: BuildingKind,
     preferred_probe: Option<u32>,
+    shared: &super::AiTickShared,
 ) -> Option<u32> {
-    let map = &engine.state.map;
-    if map.width == 0 || map.height == 0 || !kind.is_non_city() {
+    let w = engine.state.map.width;
+    let h = engine.state.map.height;
+    if w == 0 || h == 0 || !kind.is_non_city() {
         return None;
     }
-    let cities = city_anchors_from_buildings(&engine.buildings, map.width);
-    let mut owned_cities: Vec<CityAnchor> = cities
-        .iter()
-        .copied()
-        .filter(|c| c.owner_id == bot_id && c.active_level >= 1)
-        .collect();
+    let pid = usize::from(bot_id);
+    let owned_cities = shared
+        .cities_by_owner
+        .get(pid)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     if owned_cities.is_empty() {
         return None;
     }
-    if let Some(probe) = preferred_probe {
-        let px = probe % map.width;
-        let py = probe / map.width;
-        owned_cities.sort_by_key(|c| {
+    let owned_counts = shared
+        .city_district_counts_by_owner
+        .get(pid)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let kind_idx = kind as usize;
+    let mut eligible: Vec<CityAnchor> = Vec::new();
+    for (ci, &city) in owned_cities.iter().enumerate() {
+        if city.active_level < 1 {
+            continue;
+        }
+        let count = owned_counts.get(ci).map_or_else(
+            || {
+                count_district_kind_in_city(
+                    &engine.state.map,
+                    bot_id,
+                    kind,
+                    &engine.building_grid,
+                    city,
+                    &engine.state.config,
+                )
+            },
+            |counts| u32::from(counts[kind_idx]),
+        );
+        if count >= city_district_kind_limit(city.active_level) {
+            continue;
+        }
+        if kind == BuildingKind::Port {
+            let radius = city_construction_radius(city.active_level, &engine.state.config);
+            if !engine.city_has_coastal_access(city.y * w + city.x, radius) {
+                continue;
+            }
+        }
+        eligible.push(city);
+    }
+    if eligible.is_empty() {
+        return None;
+    }
+    if eligible.len() > 1
+        && let Some(probe) = preferred_probe
+    {
+        let px = probe % w;
+        let py = probe / w;
+        eligible.sort_by_key(|c| {
             let dx = c.x.abs_diff(px);
             let dy = c.y.abs_diff(py);
             (dx * dx + dy * dy, c.id)
         });
     }
+    let map = &engine.state.map;
     let cfg = &engine.state.config;
-    for city in owned_cities {
+    for city in eligible {
         let radius = city_construction_radius(city.active_level, cfg) as i32;
         let (ax, ay) = preferred_probe
-            .map(|p| ((p % map.width) as i32, (p / map.width) as i32))
+            .map(|p| ((p % w) as i32, (p / w) as i32))
             .filter(|&(px, py)| {
                 let dx = i64::from(px) - i64::from(city.x as i32);
                 let dy = i64::from(py) - i64::from(city.y as i32);
                 dx * dx + dy * dy <= i64::from(radius) * i64::from(radius)
             })
             .unwrap_or((city.x as i32, city.y as i32));
-        if let Some(site) = nearest_match_structure_site_in_bounds(
+        if let Some(site) = nearest_site_in_city_bounds(
             map,
             bot_id,
             kind,
@@ -169,8 +267,7 @@ pub(super) fn find_district_site_in_owned_cities(
             ay,
             radius * 2,
             &engine.building_grid,
-            &cities,
-            Some(city.id),
+            city,
             cfg,
             (
                 city.x as i32 - radius,
@@ -189,30 +286,23 @@ pub(super) fn find_city_site_from_candidates(
     engine: &SowEngine,
     bot_id: u16,
     candidates: StructureCandidates<'_>,
+    all_cities: &[CityAnchor],
 ) -> Option<u32> {
     let map = &engine.state.map;
     let w = map.width;
     if w == 0 || map.height == 0 {
         return None;
     }
-    let cities = city_anchors_from_buildings(&engine.buildings, w);
     let cfg = &engine.state.config;
     for &(nx, ny) in candidates.interior {
         if !map.is_valid_coord(nx, ny) {
             continue;
         }
-        let idx = ny as u32 * w + nx as u32;
-        if validate_match_structure_site(
-            map,
-            bot_id,
-            BuildingKind::City,
-            idx,
-            &engine.building_grid,
-            &cities,
-            None,
-            cfg,
-        )
-        .is_ok()
+        let (ux, uy) = (nx as u32, ny as u32);
+        let idx = uy * w + ux;
+        if validate_city_spacing(ux, uy, all_cities, cfg).is_ok()
+            && validate_structure_site(map, bot_id, BuildingKind::City, idx, &engine.building_grid)
+                .is_ok()
         {
             return Some(idx);
         }
@@ -224,7 +314,7 @@ pub(super) fn find_city_site_from_candidates(
             ny,
             8,
             &engine.building_grid,
-            &cities,
+            all_cities,
             None,
             cfg,
             (0, 0, map.width as i32 - 1, map.height as i32 - 1),
@@ -242,7 +332,7 @@ pub(super) fn find_city_site_from_candidates(
             by,
             8,
             &engine.building_grid,
-            &cities,
+            all_cities,
             None,
             cfg,
             (0, 0, map.width as i32 - 1, map.height as i32 - 1),

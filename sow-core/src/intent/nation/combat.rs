@@ -12,16 +12,17 @@ const GHOST_RETALIATION_DELAY_SALT: u64 = 0x4752_4459_0000_0001;
 const GHOST_RETALIATION_FORCE_SALT: u64 = 0x4752_4643_0000_0002;
 const BOT_NAVAL_CANDIDATE_BUDGET: usize = 256;
 const BOT_NAVAL_LOCAL_BUDGET: usize = 192;
-const BOT_NAVAL_LOCAL_RADIUS: u32 = 150;
+const BOT_NAVAL_LOCAL_RADIUS: u32 = 220;
 const BOT_NAVAL_CHANCE_SALT: u64 = 0x4E41_5641_4C00_0003;
 const BOT_NAVAL_SOURCE_SALT: u64 = 0x4E41_5653_5243_0001;
 const VANILLA_TRIBE_TARGET_SALT: u64 = 0x5452_4942_455F_0001;
 const HUMAN_ATTACK_GRACE_MS: f64 = 120_000.0;
 
-struct NavalDecisionContext {
+struct NavalDecisionContext<'a> {
     attacks_players: bool,
     campaign_target: Option<u16>,
     defender_target: Option<u16>,
+    land_neighbors: &'a [u16],
     has_land_move: bool,
     force_naval: bool,
     has_hostile_neighbors: bool,
@@ -657,6 +658,7 @@ impl SowEngine {
         bots
     }
 
+    #[allow(dead_code)]
     pub(super) fn nation_run_combat_for_slot(
         &mut self,
         slot: &AiSlot,
@@ -664,6 +666,28 @@ impl SowEngine {
         costs: (f64, f64),
         neighbor_players: &[u16],
         has_neutral: bool,
+        decisions: &mut Vec<BotDecision>,
+    ) {
+        self.nation_run_combat_for_slot_with_shared(
+            slot,
+            bot,
+            costs,
+            neighbor_players,
+            has_neutral,
+            None,
+            decisions,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn nation_run_combat_for_slot_with_shared(
+        &mut self,
+        slot: &AiSlot,
+        bot: (u16, u32),
+        costs: (f64, f64),
+        neighbor_players: &[u16],
+        has_neutral: bool,
+        shared: Option<&super::AiTickShared>,
         decisions: &mut Vec<BotDecision>,
     ) {
         let (bot_id, bot_iq) = bot;
@@ -1176,12 +1200,34 @@ impl SowEngine {
                     }
                 }
 
+                let is_team_game = self.state.config.game_mode != "FFA";
                 let has_land_attack = !attackable_targets.is_empty()
                     && (trigger_met || ghost_tribe_target.is_some());
                 let local_defense =
                     defender_target.is_some_and(|target| neighbor_players.contains(&target));
                 let has_land_move = has_neutral || has_land_attack || local_defense;
+                let stalled_land_only = !self.legacy_building_rules
+                    && !is_team_game
+                    && bot_iq >= 130
+                    && !has_neutral
+                    && !local_defense
+                    && has_land_attack
+                    && trigger_met
+                    && ghost_tribe_target.is_none()
+                    && max_troops > 0.0
+                    && troops >= max_troops * 0.90
+                    && {
+                        let affordable = troops * (1.0 - slot.profile.reserve_ratio);
+                        !attackable_targets.iter().any(|&tid| {
+                            self.state.player(tid).is_some_and(|t| {
+                                let tt = t.troops.max(0.0);
+                                t.player_type == crate::player::PlayerType::Bot
+                                    || (affordable >= tt * 0.20 && tt < troops)
+                            })
+                        })
+                    };
                 let force_naval = !has_land_move
+                    || stalled_land_only
                     || defender_target.is_some_and(|target| !neighbor_players.contains(&target));
                 if can_fleet
                     && !(vanilla_tribe && has_neutral)
@@ -1195,6 +1241,7 @@ impl SowEngine {
                             attacks_players,
                             campaign_target,
                             defender_target,
+                            land_neighbors: neighbor_players,
                             has_land_move,
                             force_naval,
                             has_hostile_neighbors: !attackable_targets.is_empty(),
@@ -1357,12 +1404,13 @@ impl SowEngine {
                     (0, true)
                 } else if targets.is_empty() {
                     if policy.launches_nukes {
-                        self.maybe_launch_nuke(
+                        self.maybe_launch_nuke_with_shared(
                             bot_id,
                             decisions,
                             bot_iq,
                             &targets,
                             defender_target,
+                            shared,
                         );
                     }
                     return;
@@ -1404,7 +1452,6 @@ impl SowEngine {
                 // OF parity: troopSendCap/isAttackTooWeak return
                 // Infinity/false when teammates back the attack. The tribe
                 // window applies everywhere (tribes are the map's food).
-                let is_team_game = self.state.config.game_mode != "FFA";
                 let ghost_tribe_subtrigger_attack = policy.uses_tribe_bypass
                     && ghost_tribe_target.is_some_and(|id| id == target_owner);
                 if !is_neutral
@@ -1530,7 +1577,12 @@ impl SowEngine {
                             p_me.iq_points = (p_me.iq_points - attack_cost).max(0.0);
                         }
                         let target_tile = if is_pro {
-                            self.pro_choose_attack_target_tile(bot_id, target_owner, is_defending)
+                            self.pro_choose_attack_target_tile(
+                                bot_id,
+                                target_owner,
+                                is_defending,
+                                shared,
+                            )
                         } else {
                             None
                         };
@@ -1546,7 +1598,14 @@ impl SowEngine {
                     }
                 }
                 if policy.launches_nukes && !assault_controls_attacks {
-                    self.maybe_launch_nuke(bot_id, decisions, bot_iq, &targets, defender_target);
+                    self.maybe_launch_nuke_with_shared(
+                        bot_id,
+                        decisions,
+                        bot_iq,
+                        &targets,
+                        defender_target,
+                        shared,
+                    );
                 }
             }
         }
@@ -1559,7 +1618,7 @@ impl SowEngine {
         slot: &AiSlot,
         bot_id: u16,
         attack_cost: f64,
-        context: NavalDecisionContext,
+        context: NavalDecisionContext<'_>,
         decisions: &mut Vec<BotDecision>,
     ) -> bool {
         if !self.campaign_allows_action(crate::campaign::CampaignAction::TransportFleet) {
@@ -1681,267 +1740,366 @@ impl SowEngine {
             }
         }
 
-        if cursor.components.is_empty() {
+        if self.bot_naval_cursors[player_index].components.is_empty() {
             return false;
         }
-        cursor.next_component %= cursor.components.len();
-        let component_index = cursor.next_component;
-        cursor.next_component = (component_index + 1) % cursor.components.len();
-        let component_cursor = &mut cursor.components[component_index];
-        let component = component_cursor.water_component;
-        let mut sources: Vec<u32> = self
-            .bot_naval_shore_sample
-            .iter()
-            .copied()
-            .filter(|&tile| {
-                self.state
-                    .map
-                    .owner_id(tile % self.state.map.width, tile / self.state.map.width)
-                    == bot_id
-                    && self.state.map.terrain[tile as usize].is_land()
-                    && self.state.map.terrain[tile as usize].is_shoreline()
-                    && self.water.component_of(tile) == component
-            })
-            .collect();
-        if !sources.is_empty() {
-            // Keep source selection independent of the bot's combat/diplomacy RNG.
-            let mut rng = WyRand::new(
-                self.state.seed
-                    ^ u64::from(bot_id).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                    ^ self.state.tick.wrapping_mul(0xD6E8_FEB8_6659_FD93)
-                    ^ BOT_NAVAL_SOURCE_SALT,
-            );
-            component_cursor.source_tile = sources[rng.next_int(0, sources.len() as i32) as usize];
-        }
-        let source_tile = component_cursor.source_tile;
-        let source_is_valid = self.state.map.owner_id(
-            source_tile % self.state.map.width,
-            source_tile / self.state.map.width,
-        ) == bot_id
-            && self
-                .state
-                .map
-                .terrain
-                .get(source_tile as usize)
-                .is_some_and(|tile| tile.is_land() && tile.is_shoreline())
-            && self.water.component_of(source_tile) == component;
-        if !source_is_valid {
-            cursor.components.remove(component_index);
-            if !cursor.components.is_empty() {
-                cursor.next_component %= cursor.components.len();
-            } else {
-                cursor.next_component = 0;
-            }
-            return false;
-        }
-        if sources.is_empty() {
-            sources.push(source_tile);
-        }
-
-        let Some(shoreline) = self.water.shoreline_tiles.get(component as usize) else {
-            return false;
-        };
-        if shoreline.is_empty() {
-            return false;
-        }
-        let start = component_cursor.shoreline_cursor % shoreline.len();
-        let nearby = self.water.nearby_shores(
-            &self.state.map,
-            component,
-            source_tile,
-            BOT_NAVAL_LOCAL_RADIUS,
-            BOT_NAVAL_LOCAL_BUDGET,
-        );
-
+        let w = self.state.map.width;
+        let (bot_team, bot_alliances) = self
+            .state
+            .player(bot_id)
+            .map(|p| (p.team, p.alliances.clone()))
+            .unwrap_or((None, Vec::new()));
         let policy = slot.policy();
         let reserve_ratio = slot.profile.reserve_ratio;
         let expand_ratio = slot.profile.expand_ratio;
         let trigger_met = troops >= max_troops * slot.profile.trigger_ratio;
+        let capped_breakout = max_troops > 0.0 && troops >= max_troops * 0.85;
         let team_game = self.state.config.game_mode != "FFA";
-        let mut chosen: Option<(u8, u32, f64, u32, u16, f64)> = None;
-        for local_search in [true, false] {
-            let examined = if local_search {
-                nearby.len()
-            } else {
-                let remaining = BOT_NAVAL_CANDIDATE_BUDGET - nearby.len();
-                let examined = shoreline.len().min(remaining);
-                self.bot_naval_cursors[player_index].components[component_index].shoreline_cursor =
-                    (start + examined) % shoreline.len();
-                examined
-            };
-            #[cfg(test)]
-            {
-                self.bot_work.shoreline_candidates_examined += examined as u64;
-            }
-            for offset in 0..examined {
-                let target_tile = if local_search {
-                    nearby[offset]
-                } else {
-                    shoreline[(start + offset) % shoreline.len()]
-                };
-                let target_owner = self.state.map.owner_id(
-                    target_tile % self.state.map.width,
-                    target_tile / self.state.map.width,
-                );
-                if target_owner == bot_id {
-                    continue;
-                }
-                if target_owner == 0
-                    && (context.defender_target.is_some() || context.campaign_target.is_some())
-                {
-                    continue;
-                }
+        let components_to_try = self.bot_naval_cursors[player_index].components.len();
+        let mut remaining_budget = BOT_NAVAL_CANDIDATE_BUDGET;
+        let mut attempts = 0usize;
+        let mut chosen: Option<(u32, Vec<u32>, u32, u16, f64)> = None;
 
-                let is_defending = context.defender_target == Some(target_owner);
-                let send = if target_owner == 0 {
-                    (troops * 0.20).min((troops - max_troops * expand_ratio).max(0.0))
-                } else {
-                    let Some(target) = self.state.player(target_owner) else {
-                        continue;
-                    };
-                    if !target.alive
-                        || target.id == bot_id
-                        || context.defender_target.is_some_and(|id| id != target_owner)
-                        || context.campaign_target.is_some_and(|id| {
-                            id != target_owner && context.defender_target.is_none()
-                        })
-                    {
-                        continue;
-                    }
-                    let Some(attacker) = self.state.player(bot_id) else {
-                        continue;
-                    };
-                    if attacker.alliances.contains(&target_owner)
-                        || (attacker.team.is_some() && attacker.team == target.team)
-                    {
-                        continue;
-                    }
-                    if is_real_human(target)
-                        && !self.ai_target_allowed(bot_id, target_owner, context.defender_target)
-                    {
-                        continue;
-                    }
-                    if context.vanilla_tribe
-                        && !is_defending
-                        && vanilla_tribe_reluctant_target(target)
-                        && vanilla_tribe_skips_target(
-                            self.state.seed,
-                            bot_id,
-                            target_owner,
-                            self.state.tick,
-                            slot.profile.refuse_human_chance,
-                        )
-                    {
-                        continue;
-                    }
-                    if policy.uses_retaliation_ai
-                        && slot.ghost_retaliation.is_some_and(|retaliation| {
-                            target_owner == retaliation.attacker_id
-                                && !retaliation.is_ready_at(self.state.tick)
-                        })
-                    {
-                        continue;
-                    }
-                    let can_attack_player = context.attacks_players || is_real_human(target);
-                    let ghost_tribe_subtrigger_attack = policy.uses_tribe_bypass
-                        && context.ghost_tribe_bypass
-                        && target.player_type == crate::player::PlayerType::Bot;
-                    if slot.tier == AiTier::Tribe && is_defending && !trigger_met {
-                        continue;
-                    }
-                    if !is_defending
-                        && (!can_attack_player
-                            || (!trigger_met && !ghost_tribe_subtrigger_attack))
-                    {
-                        continue;
-                    }
-
-                    if let Some(retaliation) = slot.ghost_retaliation.filter(|retaliation| {
-                        is_defending
-                            && target_owner == retaliation.attacker_id
-                            && retaliation.is_ready_at(self.state.tick)
-                    }) {
-                        ghost_retaliation_send_troops(
-                            self.state.seed,
-                            bot_id,
-                            retaliation,
-                            troops,
-                            max_troops,
-                            reserve_ratio,
-                        )
-                    } else if is_defending {
-                        let reserve = if policy.desperate_defense_half_reserve {
-                            reserve_ratio * 0.5
-                        } else {
-                            reserve_ratio
-                        };
-                        (troops - max_troops * reserve)
-                            .max(0.0)
-                            .min(troops * 0.20)
-                    } else {
-                        (troops - max_troops * reserve_ratio)
-                            .max(0.0)
-                            .min(troops * 0.20)
-                    }
-                };
-                if send < self.state.config.attack_cost_neutral {
-                    continue;
-                }
-
-                let (category, neg_prey_score) = if target_owner == 0 {
-                    (0, 0.0)
-                } else {
-                    let target = self.state.player(target_owner).unwrap();
-                    let odds_ok = is_defending
-                        || team_game
-                        || (target.troops < troops && send >= target.troops.max(0.0) * 0.20);
-                    if !odds_ok {
-                        continue;
-                    }
-                    (
-                        if target.player_type == crate::player::PlayerType::Bot {
-                            0
-                        } else {
-                            1
-                        },
-                        -self.ai_target_prey_score(troops, target_owner),
-                    )
-                };
-                let distance = (source_tile % self.state.map.width)
-                    .abs_diff(target_tile % self.state.map.width)
-                    + (source_tile / self.state.map.width)
-                        .abs_diff(target_tile / self.state.map.width);
-                let distance_band = distance / 8;
-                let is_better = chosen.is_none_or(
-                    |(best_category, best_band, best_neg_score, best_tile, _, _)| {
-                        category < best_category
-                            || (category == best_category
-                                && (distance_band < best_band
-                                    || (distance_band == best_band
-                                        && (neg_prey_score.total_cmp(&best_neg_score).is_lt()
-                                            || (neg_prey_score == best_neg_score
-                                                && target_tile < best_tile)))))
-                    },
-                );
-                if is_better {
-                    chosen = Some((
-                        category,
-                        distance_band,
-                        neg_prey_score,
-                        target_tile,
-                        target_owner,
-                        send,
-                    ));
-                }
-            }
-            if chosen.is_some() {
+        while attempts < components_to_try && remaining_budget > 0 && chosen.is_none() {
+            attempts += 1;
+            let cur_len = self.bot_naval_cursors[player_index].components.len();
+            if cur_len == 0 {
                 break;
+            }
+            let component_index =
+                self.bot_naval_cursors[player_index].next_component % cur_len;
+            let component =
+                self.bot_naval_cursors[player_index].components[component_index].water_component;
+
+            let mut sources: Vec<u32> = self
+                .bot_naval_shore_sample
+                .iter()
+                .copied()
+                .filter(|&tile| {
+                    self.state.map.owner_id(tile % w, tile / w) == bot_id
+                        && self.state.map.terrain[tile as usize].is_land()
+                        && self.state.map.terrain[tile as usize].is_shoreline()
+                        && self.water.component_of(tile) == component
+                })
+                .collect();
+            if !sources.is_empty() {
+                // Keep source selection independent of the bot's combat/diplomacy RNG.
+                let mut rng = WyRand::new(
+                    self.state.seed
+                        ^ u64::from(bot_id).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                        ^ self.state.tick.wrapping_mul(0xD6E8_FEB8_6659_FD93)
+                        ^ BOT_NAVAL_SOURCE_SALT
+                        ^ u64::from(component),
+                );
+                self.bot_naval_cursors[player_index].components[component_index].source_tile =
+                    sources[rng.next_int(0, sources.len() as i32) as usize];
+            }
+            let source_tile =
+                self.bot_naval_cursors[player_index].components[component_index].source_tile;
+            let source_is_valid = self.state.map.owner_id(source_tile % w, source_tile / w)
+                == bot_id
+                && self
+                    .state
+                    .map
+                    .terrain
+                    .get(source_tile as usize)
+                    .is_some_and(|tile| tile.is_land() && tile.is_shoreline())
+                && self.water.component_of(source_tile) == component;
+            let shoreline_empty = self
+                .water
+                .shoreline_tiles
+                .get(component as usize)
+                .is_none_or(Vec::is_empty);
+            if !source_is_valid || shoreline_empty {
+                self.bot_naval_cursors[player_index]
+                    .components
+                    .remove(component_index);
+                let new_len = self.bot_naval_cursors[player_index].components.len();
+                self.bot_naval_cursors[player_index].next_component = if new_len > 0 {
+                    component_index % new_len
+                } else {
+                    0
+                };
+                continue;
+            }
+            if sources.is_empty() {
+                sources.push(source_tile);
+            }
+
+            let mut comp_chosen: Option<(u8, u32, f64, u32, u16, f64)> = None;
+            let mut local_count = 0usize;
+            let mut scanned_full_shoreline = false;
+            let mut saw_foreign_coast = false;
+            for local_search in [true, false] {
+                if remaining_budget == 0 {
+                    break;
+                }
+                let (local_candidates, start, examined) = if local_search {
+                    let local = self.water.nearby_shores_filtered(
+                        &self.state.map,
+                        component,
+                        source_tile,
+                        BOT_NAVAL_LOCAL_RADIUS,
+                        BOT_NAVAL_LOCAL_BUDGET.min(remaining_budget),
+                        4_096,
+                        |tile| {
+                            let owner = self.state.map.owner_id(tile % w, tile / w);
+                            if owner == bot_id {
+                                return false;
+                            }
+                            if owner == 0 {
+                                return context.defender_target.is_none()
+                                    && context.campaign_target.is_none();
+                            }
+                            !bot_alliances.contains(&owner)
+                                && (bot_team.is_none()
+                                    || self
+                                        .state
+                                        .player(owner)
+                                        .is_none_or(|p| p.team != bot_team))
+                        },
+                    );
+                    local_count = local.len();
+                    if local_count > 0 {
+                        saw_foreign_coast = true;
+                    }
+                    (local, 0usize, local_count)
+                } else {
+                    let shoreline_len = self.water.shoreline_tiles[component as usize].len();
+                    let start = self.bot_naval_cursors[player_index].components[component_index]
+                        .shoreline_cursor
+                        % shoreline_len;
+                    let examined = shoreline_len.min(remaining_budget);
+                    scanned_full_shoreline = examined >= shoreline_len;
+                    self.bot_naval_cursors[player_index].components[component_index]
+                        .shoreline_cursor = (start + examined) % shoreline_len;
+                    (Vec::new(), start, examined)
+                };
+                remaining_budget = remaining_budget.saturating_sub(examined);
+                #[cfg(test)]
+                {
+                    self.bot_work.shoreline_candidates_examined += examined as u64;
+                }
+                let shoreline_len = self.water.shoreline_tiles[component as usize].len();
+                for offset in 0..examined {
+                    let target_tile = if local_search {
+                        local_candidates[offset]
+                    } else {
+                        self.water.shoreline_tiles[component as usize]
+                            [(start + offset) % shoreline_len]
+                    };
+                    let target_owner = self.state.map.owner_id(target_tile % w, target_tile / w);
+                    if target_owner == bot_id {
+                        continue;
+                    }
+                    if target_owner == 0 {
+                        saw_foreign_coast = true;
+                        if context.defender_target.is_some() || context.campaign_target.is_some() {
+                            continue;
+                        }
+                    } else if let Some(target) = self.state.player(target_owner)
+                        && (bot_team.is_none() || bot_team != target.team)
+                    {
+                        saw_foreign_coast = true;
+                    }
+
+                    let is_defending = context.defender_target == Some(target_owner);
+                    let overseas_breakout = target_owner != 0
+                        && !self.legacy_building_rules
+                        && context.force_naval
+                        && !context.land_neighbors.contains(&target_owner);
+                    let send = if target_owner == 0 {
+                        (troops * 0.20).min((troops - max_troops * expand_ratio).max(0.0))
+                    } else {
+                        let Some(target) = self.state.player(target_owner) else {
+                            continue;
+                        };
+                        if !target.alive
+                            || target.id == bot_id
+                            || context.defender_target.is_some_and(|id| id != target_owner)
+                            || context.campaign_target.is_some_and(|id| {
+                                id != target_owner && context.defender_target.is_none()
+                            })
+                        {
+                            continue;
+                        }
+                        if bot_alliances.contains(&target_owner)
+                            || (bot_team.is_some() && bot_team == target.team)
+                        {
+                            continue;
+                        }
+                        if is_real_human(target)
+                            && !self.ai_target_allowed(bot_id, target_owner, context.defender_target)
+                        {
+                            continue;
+                        }
+                        if context.vanilla_tribe
+                            && !is_defending
+                            && vanilla_tribe_reluctant_target(target)
+                            && vanilla_tribe_skips_target(
+                                self.state.seed,
+                                bot_id,
+                                target_owner,
+                                self.state.tick,
+                                slot.profile.refuse_human_chance,
+                            )
+                        {
+                            continue;
+                        }
+                        if policy.uses_retaliation_ai
+                            && slot.ghost_retaliation.is_some_and(|retaliation| {
+                                target_owner == retaliation.attacker_id
+                                    && !retaliation.is_ready_at(self.state.tick)
+                            })
+                        {
+                            continue;
+                        }
+                        let can_attack_player = context.attacks_players || is_real_human(target);
+                        let ghost_tribe_subtrigger_attack = policy.uses_tribe_bypass
+                            && context.ghost_tribe_bypass
+                            && target.player_type == crate::player::PlayerType::Bot;
+                        if slot.tier == AiTier::Tribe && is_defending && !trigger_met {
+                            continue;
+                        }
+                        if !is_defending
+                            && (!can_attack_player
+                                || (!trigger_met && !ghost_tribe_subtrigger_attack))
+                        {
+                            continue;
+                        }
+
+                        if let Some(retaliation) = slot.ghost_retaliation.filter(|retaliation| {
+                            is_defending
+                                && target_owner == retaliation.attacker_id
+                                && retaliation.is_ready_at(self.state.tick)
+                        }) {
+                            ghost_retaliation_send_troops(
+                                self.state.seed,
+                                bot_id,
+                                retaliation,
+                                troops,
+                                max_troops,
+                                reserve_ratio,
+                            )
+                        } else if is_defending {
+                            let reserve = if policy.desperate_defense_half_reserve {
+                                reserve_ratio * 0.5
+                            } else {
+                                reserve_ratio
+                            };
+                            (troops - max_troops * reserve)
+                                .max(0.0)
+                                .min(troops * 0.20)
+                        } else {
+                            let max_wave_pct = if capped_breakout
+                                && overseas_breakout
+                                && target.player_type != crate::player::PlayerType::Bot
+                            {
+                                0.45
+                            } else {
+                                0.20
+                            };
+                            (troops - max_troops * reserve_ratio)
+                                .max(0.0)
+                                .min(troops * max_wave_pct)
+                        }
+                    };
+                    if send < self.state.config.attack_cost_neutral {
+                        continue;
+                    }
+
+                    let (category, neg_prey_score) = if target_owner == 0 {
+                        (0, 0.0)
+                    } else {
+                        let target = self.state.player(target_owner).unwrap();
+                        let odds_ok = is_defending
+                            || team_game
+                            || (target.troops < troops && send >= target.troops.max(0.0) * 0.20)
+                            || (overseas_breakout
+                                && ((capped_breakout && send >= target.troops.max(0.0) * 0.20)
+                                    || (max_troops > 0.0
+                                        && troops >= max_troops * 0.92
+                                        && target.troops <= troops * 2.0)));
+                        if !odds_ok {
+                            continue;
+                        }
+                        (
+                            if target.player_type == crate::player::PlayerType::Bot {
+                                0
+                            } else {
+                                1
+                            },
+                            -self.ai_target_prey_score(troops, target_owner),
+                        )
+                    };
+                    let distance = (source_tile % w).abs_diff(target_tile % w)
+                        + (source_tile / w).abs_diff(target_tile / w);
+                    let distance_band = distance / 8;
+                    let is_better = comp_chosen.is_none_or(
+                        |(best_category, best_band, best_neg_score, best_tile, _, _)| {
+                            category < best_category
+                                || (category == best_category
+                                    && (distance_band < best_band
+                                        || (distance_band == best_band
+                                            && (neg_prey_score.total_cmp(&best_neg_score).is_lt()
+                                                || (neg_prey_score == best_neg_score
+                                                    && target_tile < best_tile)))))
+                        },
+                    );
+                    if is_better {
+                        comp_chosen = Some((
+                            category,
+                            distance_band,
+                            neg_prey_score,
+                            target_tile,
+                            target_owner,
+                            send,
+                        ));
+                    }
+                }
+                if comp_chosen.is_some() {
+                    break;
+                }
+            }
+
+            if let Some((_, _, _, target_tile, target_owner, send)) = comp_chosen {
+                self.bot_naval_cursors[player_index].next_component =
+                    (component_index + 1) % cur_len;
+                chosen = Some((component, sources, target_tile, target_owner, send));
+            } else if local_count == 0 && scanned_full_shoreline && !saw_foreign_coast {
+                self.bot_naval_cursors[player_index]
+                    .components
+                    .remove(component_index);
+                let new_len = self.bot_naval_cursors[player_index].components.len();
+                self.bot_naval_cursors[player_index].next_component = if new_len > 0 {
+                    component_index % new_len
+                } else {
+                    0
+                };
+            } else {
+                self.bot_naval_cursors[player_index].next_component =
+                    (component_index + 1) % cur_len;
             }
         }
 
-        let Some((_, _, _, target_tile, target_owner, send)) = chosen else {
+        let Some((chosen_component, mut chosen_sources, target_tile, target_owner, send)) = chosen
+        else {
             return false;
         };
+        let closer_sources = self.water.nearby_shores_filtered(
+            &self.state.map,
+            chosen_component,
+            target_tile,
+            BOT_NAVAL_LOCAL_RADIUS,
+            8,
+            2_048,
+            |tile| self.state.map.owner_id(tile % w, tile / w) == bot_id,
+        );
+        for tile in closer_sources {
+            if !chosen_sources.contains(&tile) {
+                chosen_sources.push(tile);
+            }
+        }
         #[cfg(test)]
         {
             self.bot_work.naval_routes_calculated += 1;
@@ -1949,7 +2107,7 @@ impl SowEngine {
         let Ok(route) = crate::warp_fleet::resolve_fleet_route_between_shores(
             &self.state.map,
             &mut self.path_scratch,
-            &sources,
+            &chosen_sources,
             target_tile,
         ) else {
             return false;
@@ -1975,6 +2133,7 @@ impl SowEngine {
         true
     }
 
+    #[allow(dead_code)]
     pub(super) fn maybe_launch_nuke(
         &mut self,
         bot_id: u16,
@@ -1982,6 +2141,25 @@ impl SowEngine {
         bot_iq: u32,
         targets: &[u16],
         defender_target: Option<u16>,
+    ) {
+        self.maybe_launch_nuke_with_shared(
+            bot_id,
+            decisions,
+            bot_iq,
+            targets,
+            defender_target,
+            None,
+        );
+    }
+
+    pub(super) fn maybe_launch_nuke_with_shared(
+        &mut self,
+        bot_id: u16,
+        decisions: &mut Vec<BotDecision>,
+        bot_iq: u32,
+        targets: &[u16],
+        defender_target: Option<u16>,
+        shared: Option<&super::AiTickShared>,
     ) {
         if !self.campaign_allows_action(crate::campaign::CampaignAction::Nuke) {
             return;
@@ -2287,6 +2465,7 @@ impl SowEngine {
                 } else {
                     BuildingKind::MilitaryCamp.max_level()
                 },
+                shared,
             )
         {
             decisions.push(upgrade);

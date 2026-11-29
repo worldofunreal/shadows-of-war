@@ -689,6 +689,8 @@ pub struct SowEngine {
     #[serde(skip)]
     pub(crate) active_naval_ports_cache: ActiveNavalPortsCache,
     #[serde(skip)]
+    pub(crate) city_coastal_access_cache: std::collections::HashMap<(u32, u32), bool>,
+    #[serde(skip)]
     pub(crate) enclosure_scratch: EnclosureScratch,
     /// Large-empire victims (`tile_count >= 100`) queued for their staggered enclosure check.
     #[serde(default)]
@@ -1469,6 +1471,7 @@ impl SowEngine {
             finish_threshold_cache: None,
             port_topology_cache: PortTopologyCache::default(),
             active_naval_ports_cache: ActiveNavalPortsCache::default(),
+            city_coastal_access_cache: std::collections::HashMap::new(),
             enclosure_scratch: EnclosureScratch::default(),
             pending_enclosure_victims: crate::bitset::DenseBitSet::new(),
             bot_work: BotWorkCounters::default(),
@@ -1988,6 +1991,25 @@ impl SowEngine {
         self.building_grid.rebuild(self.buildings.iter(), w, h);
     }
 
+    pub(crate) fn city_has_coastal_access(&mut self, city_tile: u32, radius: u32) -> bool {
+        let w = self.state.map.width;
+        if w == 0 || city_tile >= w.saturating_mul(self.state.map.height) {
+            return false;
+        }
+        let map = &self.state.map;
+        *self
+            .city_coastal_access_cache
+            .entry((city_tile, radius))
+            .or_insert_with(|| {
+                crate::building::city_has_coastal_water_in_range(
+                    map,
+                    city_tile % w,
+                    city_tile / w,
+                    radius,
+                )
+            })
+    }
+
     pub(crate) fn refresh_defense_grid(&mut self) {
         if !self.defense_grid_dirty && self.defense_grid.grid_w > 0 {
             return;
@@ -2009,8 +2031,10 @@ impl SowEngine {
     }
 
     pub fn kill_player(&mut self, player_id: u16) {
+        let tick = self.state.tick;
         if let Some(player) = self.state.player_mut(player_id) {
             player.alive = false;
+            player.eliminated_tick.get_or_insert(tick);
             player.active_emote = None;
         }
         let mut to_clear = Vec::new();
@@ -2155,9 +2179,11 @@ impl SowEngine {
         };
 
         // 1. Zero out defeated player and award death
+        let elimination_tick = self.state.tick;
         if let Some(target_player) = self.state.player_mut(victim_id) {
             target_player.gold = 0.0;
             target_player.alive = false;
+            target_player.eliminated_tick.get_or_insert(elimination_tick);
             target_player.deaths += 1;
         }
         self.clear_campaign_assaults_for(victim_id);

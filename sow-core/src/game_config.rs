@@ -367,6 +367,7 @@ const MATCH_OWNED_KEYS: &[&str] = &[
     "campaign_revive_boost",
     "tutorial",
     "ranked_1v1",
+    "ranked_ffa",
     "ranked_bot_iq",
 ];
 
@@ -646,6 +647,9 @@ pub struct GameConfig {
     /// Server-assigned ranked duel rules; ordinary matches retain their rules.
     #[serde(default)]
     pub ranked_1v1: bool,
+    /// Server-assigned Ranked FFA rules (human + backfill contenders scored by placement).
+    #[serde(default)]
+    pub ranked_ffa: bool,
     /// Fixed IQ of the server-assigned ranked opponent, if the rival is a bot.
     #[serde(default)]
     pub ranked_bot_iq: Option<u32>,
@@ -668,6 +672,12 @@ impl GameConfig {
             "the Nation color palette needs one slot per spawnable Bot Hero"
         );
         count as u32
+    }
+
+    /// True for multi-contender FFA matches where outcomes are placements (`#X of Y`) rather than binary Victory/Defeat.
+    #[inline]
+    pub fn is_ffa_placement_mode(&self) -> bool {
+        self.game_mode == "FFA" && !self.ranked_1v1 && !self.tutorial
     }
 
     pub fn clamp_bot_counts(&mut self) {
@@ -810,6 +820,7 @@ impl Default for GameConfig {
             campaign_streak_tier: 0,
             campaign_revive_boost: false,
             ranked_1v1: false,
+            ranked_ffa: false,
             ranked_bot_iq: None,
             ai: AiTuning::default(),
         }
@@ -899,6 +910,7 @@ mod tests {
             r#"{"ai": {"think_ghost": [0, 1]}}"#,
             r#"{"ai": {"nation": {"trigger": 2.0, "reserve": 0.2, "expand": 0.1, "refuse_human_chance": 0}}}"#,
             r#"{"global_speed_multiplier": "fast"}"#,
+            r#"{"ranked_ffa": true}"#,
             "[]",
         ] {
             assert!(GameConfig::with_overrides(bad).is_err(), "{bad}");

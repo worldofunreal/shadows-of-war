@@ -324,8 +324,9 @@ impl SowApp {
                         }
                     }
                     ServerMessage::VersionUpdate { version } => {
-                        log::info!("Received version update: {}", version);
-                        self.ui.update_available = true;
+                        // Portal builds (CrazyGames and others) cannot update on demand.
+                        // Detection is logged; the player keeps this client.
+                        log::warn!("[VERSION] Server announced version {version}; keeping this client");
                     }
                     ServerMessage::RankedSearching { elapsed_secs } => {
                         self.ui.app.main_menu_state.ranked_matchup = None;
@@ -351,8 +352,12 @@ impl SowApp {
                         {
                             self.asset_config.maps_base = url.to_string();
                         }
-                        if gameplay_identity != crate::get_build_version() {
-                            self.ui.update_available = true;
+                        let local_identity = crate::get_build_version();
+                        if gameplay_identity != local_identity {
+                            log::warn!(
+                                "[VERSION] Server gameplay {gameplay_identity} differs from client \
+                                 {local_identity}; online joins will be refused, local play continues"
+                            );
                         }
                     }
                     ServerMessage::LobbyClosed(closed) => {
@@ -493,11 +498,6 @@ impl SowApp {
                         );
                         log::warn!("[JOIN] Failed: {}", fail.reason);
                         crate::store_portals::left_room();
-                        let version_mismatch = fail.reason == "VERSION_MISMATCH";
-                        if version_mismatch {
-                            log::info!("[JOIN] Version mismatch — prompting user to update...");
-                            self.ui.update_available = true;
-                        }
                         self.join_matchmaking = false;
                         self.join_public_matchmaking = false;
                         self.join_ranked_ffa = false;
@@ -512,10 +512,7 @@ impl SowApp {
                         menu.is_lobby_host = false;
                         menu.my_player_id = None;
                         menu.in_private_match = false;
-                        if version_mismatch {
-                            menu.error_message = None;
-                            menu.notice = None;
-                        } else if reconnect_failed {
+                        if reconnect_failed {
                             menu.error_message = None;
                             menu.notice = Some(crate::LobbyNotice::HostLeft);
                             menu.notice_at = None;

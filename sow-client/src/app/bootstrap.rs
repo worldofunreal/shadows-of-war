@@ -81,8 +81,6 @@ impl SowApp {
         }
         let (connect_tx_raw, connect_rx) = crossbeam_channel::unbounded();
         let connect_tx = WakeSender::new(connect_tx_raw);
-        let (published_version_tx_raw, published_version_rx) = crossbeam_channel::unbounded();
-        let published_version_tx = WakeSender::new(published_version_tx_raw);
 
         // Reconnect scheduling (idle drop / resume / failed handshake).
         let ws_connect_fail_backoff_ms: u64 = 400;
@@ -179,16 +177,6 @@ impl SowApp {
                 lobby_owner_release_id: None,
                 lobby_owner_ws_url: None,
                 lobby_owner_reconnect_failures: 0,
-                #[cfg(target_arch = "wasm32")]
-                published_version_tx,
-                #[cfg(target_arch = "wasm32")]
-                published_version_rx,
-                #[cfg(target_arch = "wasm32")]
-                published_version_checked_at: None,
-                #[cfg(target_arch = "wasm32")]
-                published_version_check_pending: false,
-                #[cfg(target_arch = "wasm32")]
-                published_version_diff_since: None,
                 is_offline: false,
                 parked_client: None,
                 ws_connect_fail_backoff_ms,
@@ -279,7 +267,6 @@ impl SowApp {
                 leaderboard_publish_revision: 0,
                 show_dev_sidebar: false,
                 dev_vfx_preview: crate::app::DevVfxPreview::new(web_time::Instant::now()),
-                update_available: false,
                 is_spectating: false,
                 observing: false,
                 indicators: Default::default(),

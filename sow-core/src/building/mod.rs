@@ -808,4 +808,110 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn nearest_match_structure_site_in_bounds_skips_full_city_and_exclusion_zone_boxes() {
+        let (w, h) = (64u32, 64u32);
+        let mut map = GameMap::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                map.set_owner_id(x, y, 1);
+                let ri = map.ref_id(x, y);
+                map.terrain[ri] = MapTile::from_byte(0x80);
+            }
+        }
+        let existing = vec![
+            Building {
+                id: 1,
+                owner_id: 1,
+                tile_idx: xy_idx(20, 20, w),
+                kind: BuildingKind::City,
+                level: 1,
+                under_construction: false,
+                ticks_until_complete: 0,
+            },
+            Building {
+                id: 2,
+                owner_id: 1,
+                tile_idx: xy_idx(22, 20, w),
+                kind: BuildingKind::Farm,
+                level: 1,
+                under_construction: false,
+                ticks_until_complete: 0,
+            },
+        ];
+        let mut grid = BuildingGrid::default();
+        grid.rebuild(existing.iter(), w, h);
+        let cfg = crate::game_config::GameConfig::default();
+        let cities = city_anchors_from_buildings(&existing, w);
+
+        // City Lv1 already has 1 Farm (at limit), so Farm placement returns None.
+        assert_eq!(
+            nearest_match_structure_site_in_bounds(
+                &map,
+                1,
+                BuildingKind::Farm,
+                20,
+                20,
+                8,
+                &grid,
+                &cities,
+                None,
+                &cfg,
+                (12, 12, 28, 28),
+            ),
+            None
+        );
+        // Same city has 0 Towers (< limit 1), so Tower placement finds a legal site.
+        assert!(
+            nearest_match_structure_site_in_bounds(
+                &map,
+                1,
+                BuildingKind::Tower,
+                20,
+                20,
+                8,
+                &grid,
+                &cities,
+                None,
+                &cfg,
+                (12, 12, 28, 28),
+            )
+            .is_some()
+        );
+        // A radius-8 City search centered at (20, 20) sits entirely inside exclusion radius 16.
+        assert_eq!(
+            nearest_match_structure_site_in_bounds(
+                &map,
+                1,
+                BuildingKind::City,
+                20,
+                20,
+                8,
+                &grid,
+                &cities,
+                None,
+                &cfg,
+                (0, 0, 63, 63),
+            ),
+            None
+        );
+        // Farther box beyond exclusion distance still places a City.
+        assert!(
+            nearest_match_structure_site_in_bounds(
+                &map,
+                1,
+                BuildingKind::City,
+                40,
+                40,
+                8,
+                &grid,
+                &cities,
+                None,
+                &cfg,
+                (0, 0, 63, 63),
+            )
+            .is_some()
+        );
+    }
 }

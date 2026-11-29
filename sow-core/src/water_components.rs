@@ -46,6 +46,7 @@ impl WaterComponents {
     /// Merge the two distance-ordered halves of each shoreline row. Only the
     /// returned shores consume the caller's candidate budget; row bounds use
     /// binary searches on the existing, row-major component index.
+    #[cfg(test)]
     pub(crate) fn nearby_shores(
         &self,
         map: &GameMap,
@@ -54,10 +55,30 @@ impl WaterComponents {
         radius: u32,
         limit: usize,
     ) -> Vec<u32> {
+        self.nearby_shores_filtered(map, component, source, radius, limit, limit, |_| true)
+    }
+
+    /// Distance-ordered shoreline scan that skips rejected tiles (e.g. own/allied coast) so
+    /// large domestic continents do not exhaust `limit` before reaching a nearby strait.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn nearby_shores_filtered(
+        &self,
+        map: &GameMap,
+        component: u32,
+        source: u32,
+        radius: u32,
+        limit: usize,
+        max_pops: usize,
+        mut matches: impl FnMut(u32) -> bool,
+    ) -> Vec<u32> {
         let Some(shores) = self.shoreline_tiles.get(component as usize) else {
             return Vec::new();
         };
-        if limit == 0 || map.width == 0 || source >= map.width.saturating_mul(map.height) {
+        if limit == 0
+            || max_pops == 0
+            || map.width == 0
+            || source >= map.width.saturating_mul(map.height)
+        {
             return Vec::new();
         }
         let (sx, sy) = (source % map.width, source / map.width);
@@ -65,12 +86,33 @@ impl WaterComponents {
         let max_x = sx.saturating_add(radius).min(map.width - 1);
         let min_y = sy.saturating_sub(radius);
         let max_y = sy.saturating_add(radius).min(map.height - 1);
+        let y_begin = shores.partition_point(|&tile| tile < min_y * map.width + min_x);
+        let y_end =
+            y_begin + shores[y_begin..].partition_point(|&tile| tile <= max_y * map.width + max_x);
         let distance = |tile: u32| sx.abs_diff(tile % map.width) + sy.abs_diff(tile / map.width);
         let mut heads = BinaryHeap::new();
+        let mut row_cursor = y_begin;
         for y in min_y..=max_y {
+            if row_cursor >= y_end {
+                break;
+            }
             let row = y * map.width;
-            let begin = shores.partition_point(|&tile| tile < row + min_x);
-            let end = shores.partition_point(|&tile| tile <= row + max_x);
+            let lo_bound = row + min_x;
+            let hi_bound = row + max_x;
+            if shores[row_cursor] > hi_bound {
+                continue;
+            }
+            let begin = if shores[row_cursor] >= lo_bound {
+                row_cursor
+            } else {
+                row_cursor + shores[row_cursor..y_end].partition_point(|&tile| tile < lo_bound)
+            };
+            if begin >= y_end || shores[begin] > hi_bound {
+                row_cursor = begin;
+                continue;
+            }
+            let end = begin + shores[begin..y_end].partition_point(|&tile| tile <= hi_bound);
+            row_cursor = end;
             let split = begin + shores[begin..end].partition_point(|&tile| tile < row + sx);
             for (index, bound, right) in [
                 (split.checked_sub(1).filter(|&i| i >= begin), begin, false),
@@ -82,12 +124,16 @@ impl WaterComponents {
                 }
             }
         }
-        let mut nearby = Vec::with_capacity(limit);
-        while nearby.len() < limit {
+        let mut nearby = Vec::with_capacity(limit.min(max_pops));
+        let mut pops = 0usize;
+        while nearby.len() < limit && pops < max_pops {
             let Some(Reverse((_, tile, index, bound, right))) = heads.pop() else {
                 break;
             };
-            nearby.push(tile);
+            pops += 1;
+            if matches(tile) {
+                nearby.push(tile);
+            }
             let next = if right {
                 (index + 1 < bound).then_some(index + 1)
             } else {

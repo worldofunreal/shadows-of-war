@@ -2,12 +2,13 @@ use super::profile::{AiStrategyWeights, BotDecision, BotDecisionKind};
 use super::structures::{
     PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_count,
     find_city_site_from_candidates, find_district_site_in_owned_cities,
+    has_district_capacity_in_owned_cities,
 };
 use crate::building::{
-    Building, BuildingAggregate, MAX_WARSHIP_QUEUE, city_anchors_from_buildings, city_capacity_level_weight, city_gold_level_weight,
-    city_income_level_weight, evaluate_city_site_traits, farm_gold_level_weight,
-    farm_troop_level_weight, military_camp_troop_level_weight, port_income_level_weight,
-    structure_max_affordable_upgrade, trading_post_gold_level_weight,
+    BuildingAggregate, CityAnchor, MAX_WARSHIP_QUEUE, city_capacity_level_weight,
+    city_district_kind_limit, city_gold_level_weight, city_income_level_weight,
+    farm_gold_level_weight, farm_troop_level_weight, military_camp_troop_level_weight,
+    port_income_level_weight, structure_max_affordable_upgrade, trading_post_gold_level_weight,
 };
 use crate::engine::SowEngine;
 use crate::execution::income_rates::gold_income_per_second;
@@ -50,12 +51,13 @@ impl SowEngine {
         AiStrategyWeights::PRO
     }
 
-    /// Scores how safe an interior candidate tile is (higher = further from hostile anchors)
-    /// using the spatial `building_grid` (`O(local)`) plus cached alive enemy capitals (`O(players)`).
+    /// Scores how safe an interior candidate tile is (higher = further from hostile cities/capitals)
+    /// using pre-indexed `shared.all_cities` plus cached alive enemy capitals.
     fn pro_site_safety_score(
         &self,
         bot_id: u16,
         tile_idx: u32,
+        all_cities: &[CityAnchor],
         alive_homes: &[(u16, u32, u32)],
     ) -> u64 {
         let w = self.state.map.width;
@@ -65,16 +67,16 @@ impl SowEngine {
         let x = tile_idx % w;
         let y = tile_idx / w;
         let mut min_dist_sq = u64::MAX;
-        for entry in self.building_grid.iter_all_in_range(x, y, 48) {
-            let owner = self.state.map.owner_id(entry.x, entry.y);
+        for city in all_cities {
+            let owner = city.owner_id;
             if owner == 0
                 || owner == bot_id
                 || crate::execution::hero_effects::allied(&self.state, bot_id, owner)
             {
                 continue;
             }
-            let dx = u64::from(x.abs_diff(entry.x));
-            let dy = u64::from(y.abs_diff(entry.y));
+            let dx = u64::from(x.abs_diff(city.x));
+            let dy = u64::from(y.abs_diff(city.y));
             min_dist_sq = min_dist_sq.min(dx * dx + dy * dy);
         }
         for &(owner, ax, ay) in alive_homes {
@@ -103,9 +105,10 @@ impl SowEngine {
         shared: &super::AiTickShared,
     ) -> Option<u32> {
         let alive_homes = &shared.alive_homes;
+        let pid = usize::from(bot_id);
         let owner_indices = shared
             .buildings_by_owner
-            .get(usize::from(bot_id))
+            .get(pid)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         let w = self.state.map.width;
@@ -115,6 +118,10 @@ impl SowEngine {
         }
 
         if kind.is_non_city() {
+            if !has_district_capacity_in_owned_cities(shared, bot_id, kind) {
+                return None;
+            }
+
             if kind == BuildingKind::Tower && !alive_homes.is_empty() {
                 let mut best_anchor_tile: Option<(u64, u32)> = None;
                 for &idx in owner_indices {
@@ -125,54 +132,68 @@ impl SowEngine {
                     ) {
                         continue;
                     }
-                    let dist_sq = self.pro_site_safety_score(bot_id, b.tile_idx, alive_homes);
+                    let dist_sq = self.pro_site_safety_score(
+                        bot_id,
+                        b.tile_idx,
+                        &shared.all_cities,
+                        alive_homes,
+                    );
                     if best_anchor_tile.is_none_or(|(best_d, _)| dist_sq < best_d) {
                         best_anchor_tile = Some((dist_sq, b.tile_idx));
                     }
                 }
                 if let Some((_, protect_tile)) = best_anchor_tile
-                    && let Some(site) =
-                        find_district_site_in_owned_cities(self, bot_id, kind, Some(protect_tile))
+                    && let Some(site) = find_district_site_in_owned_cities(
+                        self,
+                        bot_id,
+                        kind,
+                        Some(protect_tile),
+                        shared,
+                    )
                 {
                     return Some(site);
                 }
             }
 
             if kind == BuildingKind::Port {
-                let cities = city_anchors_from_buildings(&self.buildings, w);
-                for city in cities
-                    .into_iter()
-                    .filter(|c| c.owner_id == bot_id && c.active_level >= 1)
-                {
-                    if evaluate_city_site_traits(
-                        &self.state.map,
-                        city.x,
-                        city.y,
-                        &[],
-                        &self.state.config,
-                    )
-                    .has_coastal_port_access
-                        && let Some(site) = find_district_site_in_owned_cities(
-                            self,
-                            bot_id,
-                            BuildingKind::Port,
-                            Some(city.y * w + city.x),
-                        )
-                    {
-                        return Some(site);
-                    }
-                }
-                return None;
+                return find_district_site_in_owned_cities(
+                    self,
+                    bot_id,
+                    BuildingKind::Port,
+                    None,
+                    shared,
+                );
             }
 
+            let owned_cities = shared
+                .cities_by_owner
+                .get(pid)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let owned_counts = shared
+                .city_district_counts_by_owner
+                .get(pid)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let kind_idx = kind as usize;
             let mut best_city: Option<(u64, u32)> = None;
-            for &idx in owner_indices {
-                let b = &self.buildings[idx];
-                if b.kind == BuildingKind::City && b.active_level() >= 1 {
-                    let safety = self.pro_site_safety_score(bot_id, b.tile_idx, alive_homes);
-                    if best_city.is_none_or(|(best_s, _)| safety > best_s) {
-                        best_city = Some((safety, b.tile_idx));
-                    }
+            for (ci, &city) in owned_cities.iter().enumerate() {
+                if city.active_level < 1
+                    || owned_counts.get(ci).is_some_and(|counts| {
+                        u32::from(counts[kind_idx]) >= city_district_kind_limit(city.active_level)
+                    })
+                {
+                    continue;
+                }
+                let city_tile = city.y * w + city.x;
+                let safety = self.pro_site_safety_score(
+                    bot_id,
+                    city_tile,
+                    &shared.all_cities,
+                    alive_homes,
+                );
+                if best_city.is_none_or(|(best_s, _)| safety > best_s) {
+                    best_city = Some((safety, city_tile));
                 }
             }
             return find_district_site_in_owned_cities(
@@ -180,6 +201,7 @@ impl SowEngine {
                 bot_id,
                 kind,
                 best_city.map(|(_, t)| t),
+                shared,
             );
         }
 
@@ -216,7 +238,8 @@ impl SowEngine {
             border: &border_candidates,
             interior: &interior_candidates,
         };
-        let resolved = find_city_site_from_candidates(self, bot_id, candidates);
+        let resolved =
+            find_city_site_from_candidates(self, bot_id, candidates, &shared.all_cities);
         self.placement_scratch.border_scratch = border_candidates;
         self.placement_scratch.interior_scratch = interior_candidates;
         resolved
@@ -361,35 +384,40 @@ impl SowEngine {
         let mut best_overall: Option<EvaluatedCandidate> = None;
 
         // 2. Evaluate upgrades first (pure O(owned_buildings) math via preindexed owner list).
+        let pid = usize::from(bot_id);
         let owner_indices = shared
             .buildings_by_owner
-            .get(usize::from(bot_id))
+            .get(pid)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let buildings_snapshot: Vec<Building> = owner_indices
-            .iter()
-            .filter_map(|&idx| self.buildings.get(idx))
-            .filter(|b| {
-                !b.under_construction
-                    && b.level < b.kind.max_level()
-                    && !self
-                        .building_productions
-                        .get(&b.id)
-                        .is_some_and(|state| state.is_building())
-            })
-            .copied()
-            .collect();
+        let owned_cities = shared
+            .cities_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let has_rail = built_tp_exists && all_structures >= 2;
 
-        for b in buildings_snapshot {
+        for &idx in owner_indices {
+            let Some(&b) = self.buildings.get(idx) else {
+                continue;
+            };
+            if b.under_construction
+                || b.level >= b.kind.max_level()
+                || self
+                    .building_productions
+                    .get(&b.id)
+                    .is_some_and(|state| state.is_building())
+            {
+                continue;
+            }
             let max_allowed = self
                 .campaign_unlocks
                 .as_ref()
                 .map_or(b.kind.max_level(), |unlocks| unlocks.building_level(b.kind))
-                .min(self.building_upgrade_level_cap(b));
+                .min(self.building_upgrade_level_cap_with_cities(b, owned_cities));
             if b.level >= max_allowed {
                 continue;
             }
-            let has_rail = built_tp_exists && all_structures >= 2;
             let (single_cost, _) = self.paid_structure_upgrade_quote(b);
             if single_cost.is_finite() && single_cost <= lookahead_budget {
                 let value = self.marginal_value_for_upgrade(
@@ -606,6 +634,7 @@ impl SowEngine {
         bot_id: u16,
         target_owner: u16,
         is_defending: bool,
+        shared: Option<&super::AiTickShared>,
     ) -> Option<u32> {
         if target_owner == 0 || self.state.map.width == 0 {
             return None;
@@ -635,9 +664,9 @@ impl SowEngine {
             .unwrap_or((w / 2, self.state.map.height / 2));
 
         let mut best: Option<(f64, u32)> = None;
-        for b in &self.buildings {
+        let mut consider_building = |b: &crate::building::Building| {
             if b.owner_id != target_owner {
-                continue;
+                return;
             }
             let base_val = match b.kind {
                 BuildingKind::MissileSilo => 140.0,
@@ -647,7 +676,9 @@ impl SowEngine {
                 BuildingKind::Farm => 75.0 + 16.0 * f64::from(b.level),
                 BuildingKind::MilitaryCamp => 70.0 + 18.0 * f64::from(b.level),
                 BuildingKind::SAM => 60.0 + 12.0 * f64::from(b.level),
-                BuildingKind::Tower => 12.0 * f64::from(b.level) + if b.level >= 5 { 45.0 } else { 0.0 },
+                BuildingKind::Tower => {
+                    12.0 * f64::from(b.level) + if b.level >= 5 { 45.0 } else { 0.0 }
+                }
             };
             let bx = b.tile_idx % w;
             let by = b.tile_idx / w;
@@ -666,6 +697,19 @@ impl SowEngine {
             let score = base_val / ((1.0 + dist * 0.035) * defense_penalty);
             if best.is_none_or(|(best_score, _)| score > best_score) {
                 best = Some((score, b.tile_idx));
+            }
+        };
+        if let Some(target_indices) =
+            shared.and_then(|s| s.buildings_by_owner.get(usize::from(target_owner)))
+        {
+            for &idx in target_indices {
+                if let Some(b) = self.buildings.get(idx) {
+                    consider_building(b);
+                }
+            }
+        } else {
+            for b in &self.buildings {
+                consider_building(b);
             }
         }
         best.map(|(_, tile)| tile)
@@ -700,12 +744,14 @@ impl SowEngine {
             .min(3)
             .saturating_mul(weights.warship_target_per_port)
             .min(cap);
+        let transport_reserve = (cap / 3).clamp(2, 6).min(cap.saturating_sub(1));
+        let max_warships = desired_warships.min(cap.saturating_sub(transport_reserve));
 
-        // 1. Scale Warships up to desired target (using BuildingProductionMax when gold covers 2+).
+        // 1. Scale Warships up to desired target while reserving boat slots for TransportShips.
         if !self.legacy_building_rules
             && !super::structures::has_pending_build(decisions, bot_id)
-            && owned_warships.saturating_add(queued_warships) < desired_warships
-            && used_slots.saturating_add(queued_warships) < cap
+            && owned_warships.saturating_add(queued_warships) < max_warships
+            && used_slots.saturating_add(queued_warships).saturating_add(transport_reserve) < cap
         {
             let mut chosen_port: Option<u64> = None;
             let mut port_queued = 0u32;
@@ -752,10 +798,13 @@ impl SowEngine {
                         player.leader,
                         &self.state.config,
                     );
+                let batch_count = (MAX_WARSHIP_QUEUE as u32)
+                    .saturating_sub(port_queued)
+                    .min(cap.saturating_sub(used_slots.saturating_add(queued_warships)));
                 if player.gold >= second_cost
-                    && port_queued + 1 < MAX_WARSHIP_QUEUE as u32
-                    && owned_warships + queued_warships + 1 < desired_warships
-                    && used_slots + queued_warships + 1 < cap
+                    && batch_count >= 2
+                    && owned_warships + queued_warships + batch_count <= max_warships
+                    && used_slots + queued_warships + batch_count + transport_reserve <= cap
                 {
                     decisions.push(BotDecision {
                         bot_id,
@@ -781,7 +830,15 @@ impl SowEngine {
         // 2. Micro active Warships: intercept nearby enemy TradeShips / TransportShips, otherwise patrol.
         let tick = self.state.tick;
         let w = self.state.map.width.max(1);
-        for fleet in &self.fleets {
+        let warship_indices = shared
+            .warships_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for &fleet_idx in warship_indices {
+            let Some(fleet) = self.fleets.get(fleet_idx) else {
+                continue;
+            };
             if fleet.owner_id != bot_id
                 || fleet.unit_type != UnitType::Warship
                 || fleet.troops <= 0.0
