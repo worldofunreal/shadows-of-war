@@ -1934,18 +1934,18 @@ fn split_tracks_at_station_tile_cached<S: BuildHasher>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn replace_track_node_cached(
+fn replace_track_node_cached<S: BuildHasher>(
     old_node: u64,
     new_node: u64,
     tracks: &mut BTreeMap<(u64, u64), RailwayTrack>,
-    edge_distances: &mut HashMap<(u64, u64), u32>,
-    track_index: &mut HashMap<u32, Vec<(u64, u64)>>,
+    edge_distances: &mut FxHashMap<(u64, u64), u32>,
+    track_index: &mut HashMap<u32, Vec<(u64, u64)>, S>,
     tile_counts: &mut Vec<u16>,
     mut graph: Option<&mut TrackGraphCache>,
-    stations_by_id: &HashMap<u64, Building>,
+    stations_by_id: &FxHashMap<u64, Building>,
     map_width: u32,
     dirty_nodes: &mut Vec<u64>,
-    dirty_seen: &mut HashSet<u64>,
+    dirty_seen: &mut FxHashSet<u64>,
 ) {
     let edges: Vec<_> = tracks
         .values()
@@ -1996,18 +1996,18 @@ fn replace_track_node_cached(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn split_tracks_at_tile_cached(
+fn split_tracks_at_tile_cached<S: BuildHasher>(
     tile: u32,
     preferred_junction: Option<u64>,
     tracks: &mut BTreeMap<(u64, u64), RailwayTrack>,
-    edge_distances: &mut HashMap<(u64, u64), u32>,
-    track_index: &mut HashMap<u32, Vec<(u64, u64)>>,
+    edge_distances: &mut FxHashMap<(u64, u64), u32>,
+    track_index: &mut HashMap<u32, Vec<(u64, u64)>, S>,
     tile_counts: &mut Vec<u16>,
     mut graph: Option<&mut TrackGraphCache>,
-    stations_by_id: &HashMap<u64, Building>,
+    stations_by_id: &FxHashMap<u64, Building>,
     map_width: u32,
     dirty_nodes: &mut Vec<u64>,
-    dirty_seen: &mut HashSet<u64>,
+    dirty_seen: &mut FxHashSet<u64>,
 ) -> u64 {
     let keys = track_index.get(&tile).cloned().unwrap_or_default();
     let endpoint = keys.iter().find_map(|key| {
@@ -2077,16 +2077,16 @@ fn split_tracks_at_tile_cached(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn insert_track_cached(
+fn insert_track_cached<S: BuildHasher>(
     from: u64,
     to: u64,
     path: &[u32],
     tracks: &mut BTreeMap<(u64, u64), RailwayTrack>,
-    edge_distances: &mut HashMap<(u64, u64), u32>,
-    track_index: &mut HashMap<u32, Vec<(u64, u64)>>,
+    edge_distances: &mut FxHashMap<(u64, u64), u32>,
+    track_index: &mut HashMap<u32, Vec<(u64, u64)>, S>,
     tile_counts: &mut Vec<u16>,
     graph: Option<&mut TrackGraphCache>,
-    stations_by_id: &HashMap<u64, Building>,
+    stations_by_id: &FxHashMap<u64, Building>,
     map_width: u32,
 ) -> bool {
     if from == to || path.is_empty() {
@@ -2135,11 +2135,11 @@ fn insert_track_cached(
     true
 }
 
-fn remove_track_cached(
+fn remove_track_cached<S: BuildHasher>(
     key: (u64, u64),
     tracks: &mut BTreeMap<(u64, u64), RailwayTrack>,
-    edge_distances: &mut HashMap<(u64, u64), u32>,
-    track_index: &mut HashMap<u32, Vec<(u64, u64)>>,
+    edge_distances: &mut FxHashMap<(u64, u64), u32>,
+    track_index: &mut HashMap<u32, Vec<(u64, u64)>, S>,
     tile_counts: &mut Vec<u16>,
     graph: Option<&mut TrackGraphCache>,
     map_width: u32,
@@ -2167,8 +2167,11 @@ fn remove_track_cached(
     }
 }
 
-pub fn index_tracks(tracks: &[RailwayTrack], map_width: u32) -> HashMap<u32, Vec<(u64, u64)>> {
-    let mut index = HashMap::<u32, Vec<(u64, u64)>>::new();
+fn index_tracks_into<S: BuildHasher + Default>(
+    tracks: &[RailwayTrack],
+    map_width: u32,
+) -> HashMap<u32, Vec<(u64, u64)>, S> {
+    let mut index = HashMap::<u32, Vec<(u64, u64)>, S>::default();
     for track in tracks {
         let key = track_key(track.from_node_id, track.to_node_id);
         for tile in expand_path(&track.path, map_width) {
@@ -2182,12 +2185,16 @@ pub fn index_tracks(tracks: &[RailwayTrack], map_width: u32) -> HashMap<u32, Vec
     index
 }
 
+pub fn index_tracks(tracks: &[RailwayTrack], map_width: u32) -> HashMap<u32, Vec<(u64, u64)>> {
+    index_tracks_into(tracks, map_width)
+}
+
 fn index_tracks_with_counts(
     tracks: &[RailwayTrack],
     map_width: u32,
     tile_counts: &mut Vec<u16>,
-) -> HashMap<u32, Vec<(u64, u64)>> {
-    let index = index_tracks(tracks, map_width);
+) -> FxHashMap<u32, Vec<(u64, u64)>> {
+    let index: FxHashMap<u32, Vec<(u64, u64)>> = index_tracks_into(tracks, map_width);
     for (&tile, keys) in &index {
         if let Some(slot) = tile_counts.get_mut(tile as usize) {
             *slot = keys.len().min(usize::from(u16::MAX)) as u16;
