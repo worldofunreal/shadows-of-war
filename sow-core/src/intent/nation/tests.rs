@@ -196,6 +196,7 @@ mod bot_iq_alliance_tests {
             level: crate::building::NUCLEAR_CITY_LEVEL,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
     }
 
@@ -1512,6 +1513,7 @@ mod bot_iq_alliance_tests {
             level: 5,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
 
         // Give bot 2 a city
@@ -1523,6 +1525,7 @@ mod bot_iq_alliance_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
 
         // Give bot 2 a SAM covering the city
@@ -1534,6 +1537,7 @@ mod bot_iq_alliance_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
 
         for _ in 0..30 {
@@ -1583,6 +1587,7 @@ mod bot_iq_alliance_tests {
             level: 5,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
 
         // Give bot 2 a city
@@ -1594,6 +1599,7 @@ mod bot_iq_alliance_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
 
         // Make sure bot 2 actually owns tile 1 so they are neighbors!
@@ -1642,6 +1648,7 @@ mod bot_iq_alliance_tests {
                 level: 5,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             crate::building::Building {
                 id: 101,
@@ -1651,6 +1658,7 @@ mod bot_iq_alliance_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             crate::building::Building {
                 id: 102,
@@ -1660,6 +1668,7 @@ mod bot_iq_alliance_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
         ]);
 
@@ -1689,6 +1698,7 @@ mod bot_iq_alliance_tests {
             level: 5,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.buildings.push(crate::building::Building {
             id: 101,
@@ -1698,6 +1708,7 @@ mod bot_iq_alliance_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
 
         engine.refresh_building_grid();
@@ -1798,6 +1809,7 @@ mod bot_iq_alliance_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             });
         }
         engine.refresh_building_grid();
@@ -2028,6 +2040,7 @@ mod bot_iq_alliance_tests {
             level: 2,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.buildings.push(crate::building::Building {
             id: 2,
@@ -2037,6 +2050,7 @@ mod bot_iq_alliance_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.refresh_building_grid();
 
@@ -2075,6 +2089,7 @@ mod bot_iq_alliance_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.building_aggregates_dirty = true;
         engine.execute_income();
@@ -4180,6 +4195,7 @@ mod bot_iq_alliance_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.refresh_building_aggregates();
 

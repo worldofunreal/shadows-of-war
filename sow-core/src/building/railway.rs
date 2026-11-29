@@ -16,6 +16,7 @@ const STATION_GRID_CELL: i32 = RAILWAY_LINK_DISTANCE as i32;
 const RAIL_JOIN_RADIUS: i32 = 3;
 const PATH_SEARCH_LIMIT: usize = 512;
 const JUNCTION_ID_BIT: u64 = 1 << 63;
+pub(crate) const NUKED_CART_RESPAWN_TICKS: u64 = 10;
 
 pub fn is_railway_station(building: &Building) -> bool {
     building.kind.is_enabled() && building.active_level() > 0
@@ -52,6 +53,9 @@ pub fn phase_continuous_opened_at(
 
 /// Computes the tile currently occupied by a cart rendered from `(tick - opened_at) % period_ticks`.
 pub fn cart_tile_at_tick(link: &RailwayLink, tick: u64, map_width: u32) -> Option<u32> {
+    if tick < link.opened_at {
+        return None;
+    }
     if link.period_ticks == 0 || link.route_path.len() < 2 || map_width == 0 {
         return link.route_path.first().copied();
     }
@@ -197,6 +201,8 @@ pub struct RailwayRuntimeCache {
     graph: TrackGraphCache,
     pub link_index_by_post: FxHashMap<u64, usize>,
     post_ids_by_edge: FxHashMap<(u64, u64), Vec<u64>>,
+    /// The edges each post is filed under in `post_ids_by_edge`, so one post can be re-filed alone.
+    edges_by_post: FxHashMap<u64, Vec<(u64, u64)>>,
     dijkstra: DijkstraScratch,
     astar: AStarScratch,
     candidates_scratch: Vec<(i64, u64, u32)>,
@@ -266,29 +272,46 @@ impl RailwayRuntimeCache {
     ) {
         self.link_index_by_post.clear();
         self.post_ids_by_edge.clear();
+        self.edges_by_post.clear();
         for (idx, link) in links.iter().enumerate() {
             self.link_index_by_post.insert(link.from_building_id, idx);
-            if link.period_ticks > 0 {
-                for pair in link.station_path.windows(2) {
-                    let key = track_key(pair[0], pair[1]);
-                    let posts = self.post_ids_by_edge.entry(key).or_default();
-                    if posts.last().copied() != Some(link.from_building_id) {
-                        posts.push(link.from_building_id);
-                    }
-                }
-            }
-            if let Some(pending_route) = pending.get(idx).and_then(|p| p.route.as_ref())
-                && pending_route.period_ticks > 0
-            {
-                for pair in pending_route.station_path.windows(2) {
-                    let key = track_key(pair[0], pair[1]);
-                    let posts = self.post_ids_by_edge.entry(key).or_default();
-                    if !posts.contains(&pending_route.from_building_id) {
-                        posts.push(pending_route.from_building_id);
+            let pending_route = pending.get(idx).and_then(|p| p.route.as_ref());
+            self.reindex_post(link.from_building_id, [Some(link), pending_route]);
+        }
+    }
+
+    /// Files one Trading Post under the edges of its active and pending itineraries, replacing
+    /// whatever it was filed under before. Each post owns its entries, so others are untouched.
+    pub fn reindex_post(&mut self, post_id: u64, routes: [Option<&RailwayLink>; 2]) {
+        let mut edges: Vec<(u64, u64)> = routes
+            .into_iter()
+            .flatten()
+            .filter(|link| link.period_ticks > 0)
+            .flat_map(|link| link.station_path.windows(2).map(|pair| track_key(pair[0], pair[1])))
+            .collect();
+        edges.sort_unstable();
+        edges.dedup();
+        let previous = self.edges_by_post.get(&post_id);
+        if previous.map_or(edges.is_empty(), |previous| *previous == edges) {
+            return;
+        }
+        if let Some(previous) = self.edges_by_post.remove(&post_id) {
+            for key in previous {
+                if let Some(posts) = self.post_ids_by_edge.get_mut(&key) {
+                    posts.retain(|&id| id != post_id);
+                    if posts.is_empty() {
+                        self.post_ids_by_edge.remove(&key);
                     }
                 }
             }
         }
+        if edges.is_empty() {
+            return;
+        }
+        for &key in &edges {
+            self.post_ids_by_edge.entry(key).or_default().push(post_id);
+        }
+        self.edges_by_post.insert(post_id, edges);
     }
 
     /// Collects Trading Post IDs whose current route traverses any of `edges`.
@@ -572,7 +595,7 @@ impl RailwayRuntimeCache {
             if link.period_ticks == 0 {
                 continue;
             }
-            for &node in &link.station_path {
+            for &node in link.station_path.iter() {
                 if alive.insert(node) {
                     queue.push(node);
                 }
@@ -580,7 +603,7 @@ impl RailwayRuntimeCache {
         }
         for pending in pending_links {
             if let Some(route) = &pending.route {
-                for &node in &route.station_path {
+                for &node in route.station_path.iter() {
                     if alive.insert(node) {
                         queue.push(node);
                     }
@@ -615,6 +638,54 @@ impl RailwayRuntimeCache {
             );
         }
         any_pruned
+    }
+
+    /// Removes each complete station-to-station track edge touched by the blast.
+    pub(crate) fn destroy_tracks_in_radius(
+        &mut self,
+        center_x: u32,
+        center_y: u32,
+        radius: u32,
+        map_width: u32,
+        map_height: u32,
+    ) -> Vec<(u64, u64)> {
+        if !self.ready || map_width == 0 || map_height == 0 {
+            return Vec::new();
+        }
+
+        let radius_sq = i64::from(radius) * i64::from(radius);
+        let x_min = center_x.saturating_sub(radius);
+        let x_max = center_x.saturating_add(radius).min(map_width - 1);
+        let y_min = center_y.saturating_sub(radius);
+        let y_max = center_y.saturating_add(radius).min(map_height - 1);
+        let mut damaged = FxHashSet::default();
+        for y in y_min..=y_max {
+            for x in x_min..=x_max {
+                let dx = i64::from(x) - i64::from(center_x);
+                let dy = i64::from(y) - i64::from(center_y);
+                if dx * dx + dy * dy > radius_sq {
+                    continue;
+                }
+                if let Some(keys) = self.track_index.get(&(y * map_width + x)) {
+                    damaged.extend(keys.iter().copied());
+                }
+            }
+        }
+
+        let mut damaged: Vec<_> = damaged.into_iter().collect();
+        damaged.sort_unstable();
+        for &key in &damaged {
+            remove_track_cached(
+                key,
+                &mut self.tracks,
+                &mut self.edge_distances,
+                &mut self.track_index,
+                &mut self.tile_counts,
+                Some(&mut self.graph),
+                map_width,
+            );
+        }
+        damaged
     }
 
     pub fn tracks_vec(&self) -> Vec<RailwayTrack> {
@@ -1072,7 +1143,7 @@ fn make_link_cached(
             continue;
         };
         if track.from_node_id == pair[0] {
-            for &tile in &track.path {
+            for &tile in track.path.iter() {
                 if route_path.last().copied() != Some(tile) {
                     route_path.push(tile);
                 }
@@ -1103,8 +1174,8 @@ fn make_link_cached(
             })
             .collect(),
         station_stop_count,
-        route_path,
-        station_path,
+        route_path: route_path.into(),
+        station_path: station_path.into(),
         period_ticks,
         opened_at: state.tick,
     };
@@ -2115,7 +2186,7 @@ fn insert_track_cached<S: BuildHasher>(
         RailwayTrack {
             from_node_id: key.0,
             to_node_id: key.1,
-            path: compressed,
+            path: compressed.into(),
         },
     );
     edge_distances.insert(key, dist);
@@ -2485,6 +2556,7 @@ mod incremental_tests {
                     },
                     under_construction: false,
                     ticks_until_complete: 0,
+                    base_level: 1,
                 });
                 next_id += 1;
             }
@@ -2564,8 +2636,8 @@ mod incremental_tests {
                             l.owner_id,
                             l.level,
                             l.distance,
-                            l.station_path.clone(),
-                            l.route_path.clone(),
+                            l.station_path.to_vec(),
+                            l.route_path.to_vec(),
                             l.station_stop_count,
                             l.period_ticks,
                         )
@@ -2614,6 +2686,7 @@ mod incremental_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.add_building(Building {
             id: 2,
@@ -2623,6 +2696,7 @@ mod incremental_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.add_building(Building {
             id: 3,
@@ -2632,6 +2706,7 @@ mod incremental_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.building_aggregates_dirty = true;
         engine.refresh_building_aggregates();
@@ -2714,6 +2789,7 @@ mod incremental_tests {
                     level: 1,
                     under_construction: false,
                     ticks_until_complete: 0,
+                    base_level: 1,
                 });
                 id += 1;
             }
@@ -2770,6 +2846,7 @@ mod incremental_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             });
             engine.building_aggregates_dirty = true;
             engine.refresh_building_aggregates();
@@ -2906,6 +2983,7 @@ mod incremental_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             Building {
                 id: 2,
@@ -2915,6 +2993,7 @@ mod incremental_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             Building {
                 id: 3,
@@ -2924,6 +3003,7 @@ mod incremental_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             Building {
                 id: 4,
@@ -2933,6 +3013,7 @@ mod incremental_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
         ];
         // Note: stations 1..2 are separated from stations 3..4 only vertically by 3 tiles (y=16 vs y=19),
@@ -2993,6 +3074,7 @@ mod incremental_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         let delta = cache.apply_topology_delta(&all_stations, &state, &[], &[], false);
         assert!(delta.tracks_mutated);
@@ -3016,6 +3098,7 @@ mod incremental_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             Building {
                 id: 2,
@@ -3025,6 +3108,7 @@ mod incremental_tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
         ];
         let mut cache = RailwayRuntimeCache::default();
@@ -3045,6 +3129,7 @@ mod incremental_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         let pending = vec![PendingTradeRoute::default()];
         let delta1 = cache.apply_topology_delta(&stations, &state, &inc_links, &pending, false);
@@ -3054,7 +3139,7 @@ mod incremental_tests {
         let link1 = cache
             .plan_single_trading_post_route(stations[0], &state, Some(&inc_links[0]))
             .unwrap();
-        assert_eq!(link1.station_path, vec![1, 3, 2]);
+        assert_eq!(*link1.station_path, [1, 3, 2]);
         assert_eq!(link1.distance, 20);
         let full = populate_trading_post_routes(&stations, &cache.tracks_vec(), &state, &[]);
         assert_eq!(link1.station_path, full[0].station_path);

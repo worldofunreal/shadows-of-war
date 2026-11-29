@@ -19,7 +19,7 @@ mod diplomacy_engine_tests;
 pub mod emote;
 pub mod engine;
 pub mod execution;
-pub(crate) mod fast_hash;
+pub mod fast_hash;
 pub mod game;
 pub mod game_config;
 pub mod geo_entities;

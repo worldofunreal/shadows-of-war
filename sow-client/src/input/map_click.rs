@@ -1,6 +1,7 @@
 use crate::app::{MapContextMenu, MapContextMenuView, SowApp};
 use crate::ui::hud::state::TransferMode;
 use serde::Deserialize;
+use sow_core::diplomacy::AllianceActionState;
 
 pub(crate) const TOUCH_HOLD_MS: u128 = 300;
 pub(crate) const LAND_BORDER_NEIGHBORS: [(i32, i32); 8] = [
@@ -130,33 +131,25 @@ struct MapTarget {
     is_betrayer: bool,
     me_can_retaliate: bool,
     team_betrayal_enabled: bool,
-    has_alliance_request: bool,
-    has_proposed_alliance: bool,
-    is_in_renewal_window: bool,
+    alliance_state: Option<AllianceActionState>,
 }
 
 impl MapTarget {
-    fn alliance_action_state(self) -> sow_core::diplomacy::AllianceActionState {
-        sow_core::diplomacy::AllianceActionState::resolve(
-            self.is_allied,
-            self.is_in_renewal_window,
-            self.has_alliance_request,
-            self.has_proposed_alliance,
-        )
-    }
-
     fn alliance_intent(self) -> Option<sow_core::protocol::GameplayIntent> {
-        use sow_core::diplomacy::AllianceActionState as State;
         use sow_core::protocol::GameplayIntent;
 
-        match self.alliance_action_state() {
-            State::Request | State::Renew => Some(GameplayIntent::ProposeAlliance {
+        match self.alliance_state? {
+            AllianceActionState::Request | AllianceActionState::Renew => {
+                Some(GameplayIntent::ProposeAlliance {
+                    target_player: self.owner,
+                })
+            }
+            AllianceActionState::Accept => Some(GameplayIntent::AcceptAlliance {
                 target_player: self.owner,
             }),
-            State::Accept => Some(GameplayIntent::AcceptAlliance {
-                target_player: self.owner,
-            }),
-            State::Pending | State::Active => None,
+            AllianceActionState::Pending
+            | AllianceActionState::Active
+            | AllianceActionState::Cooldown => None,
         }
     }
 
@@ -243,7 +236,7 @@ impl MapTarget {
             }
             actions.push(MapMenuAction::Fleet);
         }
-        if !self.is_teammate {
+        if self.alliance_state.is_some() {
             actions.push(MapMenuAction::Alliance);
         }
         actions
@@ -269,12 +262,8 @@ impl SowApp {
             .is_none_or(|engine| engine.campaign_allows_action(action))
     }
 
-    pub(crate) fn map_menu_alliance_state(
-        &self,
-        tile_idx: u32,
-    ) -> Option<sow_core::diplomacy::AllianceActionState> {
-        let target = self.map_target(tile_idx)?;
-        (target.is_player() && !target.is_teammate).then(|| target.alliance_action_state())
+    pub(crate) fn map_menu_alliance_state(&self, tile_idx: u32) -> Option<AllianceActionState> {
+        self.map_target(tile_idx)?.alliance_state
     }
 
     /// Who owns the tile, from the local player's point of view; the HUD
@@ -1100,7 +1089,21 @@ impl SowApp {
                 }
             }
             MapMenuAction::Alliance => {
-                self.alliance_from_tile(tile_idx);
+                let Some(intent) = self
+                    .map_target(tile_idx)
+                    .and_then(MapTarget::alliance_intent)
+                else {
+                    return;
+                };
+                let is_proposal = matches!(
+                    intent,
+                    sow_core::protocol::GameplayIntent::ProposeAlliance { .. }
+                );
+                self.send_intent(intent);
+                if is_proposal {
+                    // Keep the control visible when the next turn confirms the request.
+                    return;
+                }
             }
             MapMenuAction::BuildCity => {
                 self.start_building_from_map_menu(sow_core::game::BuildingKind::City, tile_idx);
@@ -1736,18 +1739,9 @@ impl SowApp {
                     .and_then(|engine| engine.structure_upgrade_quote(building.id))
                     .map_or_else(
                         || {
-                            let built_levels = snapshot
-                                .players
-                                .iter()
-                                .find(|player| player.id == building.owner_id)
-                                .map_or(0, |player| {
-                                    player.structure_levels_built[building.kind as usize]
-                                });
                             sow_core::building::cost::structure_upgrade_cost_gold(
                                 building.kind,
                                 building.active_level().saturating_add(1),
-                                built_levels,
-                                &self.sim.config,
                             )
                         },
                         |(cost, _)| cost,
@@ -1950,26 +1944,14 @@ impl SowApp {
             .is_some_and(|me| me.trade_partners(&snapshot.players).next().is_some())
     }
 
-    fn alliance_from_tile(&mut self, tile_idx: u32) -> bool {
-        let Some(target) = self.map_target(tile_idx) else {
-            return false;
-        };
-        if !target.is_player() || target.is_teammate {
-            return false;
-        }
-        let Some(intent) = target.alliance_intent() else {
-            return false;
-        };
-        self.send_intent(intent)
-    }
-
     pub(super) fn is_water_map_target(&self, tile_idx: u32) -> bool {
         self.map_target(tile_idx)
             .is_some_and(|target| !target.is_land)
     }
 
     fn map_target(&self, tile_idx: u32) -> Option<MapTarget> {
-        let map = &self.sim.engine.as_ref()?.state.map;
+        let engine = self.sim.engine.as_ref()?;
+        let map = &engine.state.map;
         let map_len = map.width.checked_mul(map.height)?;
         if tile_idx >= map_len {
             return None;
@@ -1992,11 +1974,6 @@ impl SowApp {
                 .as_ref()
                 .is_some_and(|engine| engine.campaign_unlocks.is_none());
         let is_allied = me.is_some_and(|player| player.alliances.contains(&owner) && !is_betrayer);
-        let has_alliance_request =
-            me.is_some_and(|player| player.alliance_requests.contains(&owner));
-        let has_proposed_alliance =
-            other.is_some_and(|player| player.alliance_requests.contains(&my_id));
-        let alliance_timer = me.and_then(|player| player.alliance_timers.get(&owner).copied());
         Some(MapTarget {
             owner,
             is_land,
@@ -2006,12 +1983,7 @@ impl SowApp {
             is_betrayer,
             me_can_retaliate,
             team_betrayal_enabled,
-            has_alliance_request,
-            has_proposed_alliance,
-            is_in_renewal_window: sow_core::diplomacy::alliance_can_renew(
-                is_allied,
-                alliance_timer,
-            ),
+            alliance_state: engine.alliance_action_state(my_id, owner),
         })
     }
 
@@ -2346,25 +2318,13 @@ impl SowApp {
                 self.add_map_feedback(crate::ui::UiText::new("hud.campaign_unlock_required"));
                 return;
             }
-            let built_levels = snapshot
-                .players
-                .iter()
-                .find(|player| player.id == owner_id)
-                .map_or(0, |player| player.structure_levels_built[kind as usize]);
             let cost = self
                 .sim
                 .engine
                 .as_ref()
                 .and_then(|engine| engine.structure_upgrade_quote(district.id))
                 .map_or_else(
-                    || {
-                        sow_core::building::cost::structure_upgrade_cost_gold(
-                            kind,
-                            next_level,
-                            built_levels,
-                            &self.sim.config,
-                        )
-                    },
+                    || sow_core::building::cost::structure_upgrade_cost_gold(kind, next_level),
                     |(cost, _)| cost,
                 );
             if !cost.is_finite() || player_gold < cost {

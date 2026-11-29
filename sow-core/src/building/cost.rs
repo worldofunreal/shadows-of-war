@@ -2,14 +2,19 @@ use super::core::Building;
 use crate::game::BuildingKind;
 use crate::game_config::GameConfig;
 
-fn building_cost_progression_multiplier(built_levels: u32, cfg: &GameConfig) -> f64 {
-    let multiplier = 1.0 + 0.1 * (f64::from(built_levels) + 1.0).log2();
-    multiplier.min(cfg.cost_scale_cap_multiplier.max(1.0))
+/// Price added per building of the same kind already owned, as a share of the base price.
+/// Cities anchor every district, so each one owned raises the next City's price most.
+const fn owned_cost_step(kind: BuildingKind) -> f64 {
+    match kind {
+        BuildingKind::City => 0.5,
+        _ => 0.25,
+    }
 }
 
-/// Gold price for a new structure, scaled by levels the player has built or upgraded.
+/// Gold price for a new structure: `base × (1 + step × owned)`, where `owned` counts every
+/// structure of this kind the player holds now, captured and under construction included.
 #[inline]
-pub fn structure_build_cost_gold(kind: BuildingKind, built_levels: u32, cfg: &GameConfig) -> f64 {
+pub fn structure_build_cost_gold(kind: BuildingKind, owned: u32, cfg: &GameConfig) -> f64 {
     let base_cost = match kind {
         BuildingKind::City => cfg.cost_city,
         BuildingKind::Tower => cfg.cost_tower,
@@ -20,17 +25,13 @@ pub fn structure_build_cost_gold(kind: BuildingKind, built_levels: u32, cfg: &Ga
         BuildingKind::SAM => cfg.cost_sam,
         BuildingKind::MissileSilo => 375.0,
     };
-    base_cost * building_cost_progression_multiplier(built_levels, cfg)
+    base_cost * (1.0 + owned_cost_step(kind) * f64::from(owned))
 }
 
-/// Each upgrade is priced for one structure, then adjusted for levels the player built or paid for.
+/// Upgrade price for one structure, set by its tier alone: paid levels always pay in full,
+/// so how many buildings the player owns never changes what an upgrade costs.
 #[inline]
-pub fn structure_upgrade_cost_gold(
-    kind: BuildingKind,
-    target_level: u8,
-    built_levels: u32,
-    cfg: &GameConfig,
-) -> f64 {
+pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 {
     if !(2..=kind.max_level()).contains(&target_level) {
         return f64::INFINITY;
     }
@@ -42,11 +43,7 @@ pub fn structure_upgrade_cost_gold(
         BuildingKind::SAM => 700.0,
         BuildingKind::MissileSilo => 750.0,
     };
-    let baseline = building_cost_progression_multiplier(u32::from(target_level - 1), cfg);
-    let own_progression =
-        building_cost_progression_multiplier(built_levels.max(u32::from(target_level - 1)), cfg);
-    let tier_cost = first_upgrade_cost * 2.0_f64.powi(i32::from(target_level - 2));
-    tier_cost * (own_progression / baseline)
+    first_upgrade_cost * 2.0_f64.powi(i32::from(target_level - 2))
 }
 
 #[inline]
@@ -57,13 +54,13 @@ pub fn structure_build_duration_ticks(kind: BuildingKind) -> u32 {
 pub fn structure_foundation_quote(
     kind: BuildingKind,
     level: u8,
-    built_levels: u32,
+    owned: u32,
     cfg: &GameConfig,
 ) -> Option<(f64, u32)> {
     if !(1..=kind.max_level()).contains(&level) {
         return None;
     }
-    let mut cost = structure_build_cost_gold(kind, built_levels, cfg);
+    let mut cost = structure_build_cost_gold(kind, owned, cfg);
     let base_ticks = structure_build_duration_ticks(kind);
     let mut ticks = if cfg.tutorial {
         (base_ticks / 2).max(1)
@@ -71,16 +68,8 @@ pub fn structure_foundation_quote(
         base_ticks
     };
     if level > 1 {
-        let (upgrade_cost, upgrade_ticks, _) = structure_multi_upgrade_cost_and_ticks(
-            kind,
-            1,
-            level,
-            built_levels.saturating_add(1),
-            false,
-            0,
-            cfg.tutorial,
-            cfg,
-        )?;
+        let (upgrade_cost, upgrade_ticks, _) =
+            structure_multi_upgrade_cost_and_ticks(kind, 1, level, false, 0, cfg.tutorial)?;
         cost += upgrade_cost;
         ticks = ticks.saturating_add(upgrade_ticks);
     }
@@ -93,16 +82,14 @@ pub fn structure_upgrade_duration_ticks(kind: BuildingKind, target_level: u8) ->
 }
 
 /// Cumulative cost and duration for upgrading one structure from `from_level` through
-/// `target_level` (inclusive), advancing `built_levels` by `+1` on each step.
+/// `target_level` (inclusive).
 pub fn structure_multi_upgrade_cost_and_ticks(
     kind: BuildingKind,
     from_level: u8,
     target_level: u8,
-    mut built_levels: u32,
     free_lv2_tutorial: bool,
     discount_pct: u32,
     tutorial_half_time: bool,
-    cfg: &GameConfig,
 ) -> Option<(f64, u32, bool)> {
     if target_level <= from_level || target_level > kind.max_level() {
         return None;
@@ -121,10 +108,9 @@ pub fn structure_multi_upgrade_cost_and_ticks(
         total_ticks = total_ticks.saturating_add(step_ticks);
 
         if free_lv2_tutorial && kind == BuildingKind::City && lvl == 2 {
-            built_levels = built_levels.saturating_add(1);
             continue;
         }
-        let raw_cost = structure_upgrade_cost_gold(kind, lvl, built_levels, cfg);
+        let raw_cost = structure_upgrade_cost_gold(kind, lvl);
         if !raw_cost.is_finite() {
             return None;
         }
@@ -135,7 +121,6 @@ pub fn structure_multi_upgrade_cost_and_ticks(
             raw_cost
         };
         total_cost += step_cost;
-        built_levels = built_levels.saturating_add(1);
     }
     Some((total_cost, total_ticks, any_discounted))
 }
@@ -146,12 +131,10 @@ pub fn structure_max_affordable_upgrade(
     kind: BuildingKind,
     from_level: u8,
     max_allowed_level: u8,
-    built_levels: u32,
     free_lv2_tutorial: bool,
     discount_pct: u32,
     tutorial_half_time: bool,
     gold: f64,
-    cfg: &GameConfig,
 ) -> Option<(u8, f64, u32)> {
     let cap = max_allowed_level.min(kind.max_level());
     if cap <= from_level || !gold.is_finite() {
@@ -163,11 +146,9 @@ pub fn structure_max_affordable_upgrade(
             kind,
             from_level,
             target,
-            built_levels,
             free_lv2_tutorial,
             discount_pct,
             tutorial_half_time,
-            cfg,
         ) else {
             break;
         };
@@ -261,6 +242,7 @@ mod tests {
             level,
             under_construction,
             ticks_until_complete: 0,
+            base_level: 1,
         }
     }
 
@@ -333,8 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn every_upgrade_level_applies_built_level_growth_to_its_base_price() {
-        let cfg = crate::game_config::GameConfig::default();
+    fn every_upgrade_level_is_priced_by_its_tier_alone() {
         for (kind, expected) in [
             (
                 BuildingKind::City,
@@ -360,16 +341,10 @@ mod tests {
             (BuildingKind::MissileSilo, vec![750.0, 1_500.0, 3_000.0]),
         ] {
             for target_level in 2..=kind.max_level() {
-                let previous_built_levels = u32::from(target_level - 1);
-                let upgrade =
-                    structure_upgrade_cost_gold(kind, target_level, previous_built_levels, &cfg);
-                assert_eq!(upgrade, expected[usize::from(target_level - 2)]);
-                for built_levels in [10, 100, 1_000] {
-                    let cost = structure_upgrade_cost_gold(kind, target_level, built_levels, &cfg);
-                    let scale = structure_build_cost_gold(kind, built_levels, &cfg)
-                        / structure_build_cost_gold(kind, previous_built_levels, &cfg);
-                    assert!((cost - upgrade * scale).abs() < 1e-9);
-                }
+                assert_eq!(
+                    structure_upgrade_cost_gold(kind, target_level),
+                    expected[usize::from(target_level - 2)]
+                );
             }
         }
     }

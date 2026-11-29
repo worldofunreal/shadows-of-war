@@ -130,6 +130,7 @@ mod tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             crate::building::Building {
                 id: 100_002,
@@ -139,6 +140,7 @@ mod tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
         ]);
         original.building_aggregates_dirty = true;
@@ -181,6 +183,7 @@ mod tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         original.building_aggregates_dirty = true;
         original.refresh_building_aggregates();

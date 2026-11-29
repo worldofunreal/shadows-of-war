@@ -26,10 +26,6 @@ fn default_troop_base_income() -> f64 {
     1_600.0
 }
 
-fn default_cost_scale_cap_multiplier() -> f64 {
-    1.40
-}
-
 fn default_troop_upkeep_per_1000() -> f64 {
     0.0
 }
@@ -268,9 +264,9 @@ impl Default for AiTuning {
     fn default() -> Self {
         Self {
             think_tribe: [80, 120],        // 8–12 s
-            think_nation: [1, 10],         // 0.1–1 s (Bot Hero)
+            think_nation: [30, 50],        // 3–5 s (OpenFront cadence)
             think_nation_attacked: [5, 6], // 0.5–0.6 s
-            think_ghost: [1, 10],          // 0.1–1 s
+            think_ghost: [30, 50],         // 3–5 s
             think_ghost_attacked: [5, 6],  // 0.5–0.6 s
             ghost: AiPosture {
                 trigger: 0.40,
@@ -608,9 +604,6 @@ pub struct GameConfig {
     /// Legacy upgrade-price field retained for saved configs.
     #[serde(default = "default_structure_upgrade_scale")]
     pub structure_upgrade_scale: f64,
-    /// Max multiplier applied to structure base cost as count grows (cost plateaus at base × this).
-    #[serde(default = "default_cost_scale_cap_multiplier")]
-    pub cost_scale_cap_multiplier: f64,
     /// Gold cost to launch a nuke.
     pub nuke_cost: f64,
 
@@ -807,7 +800,6 @@ impl Default for GameConfig {
             first_economic_structure_cost: None,
             progressive_defense_upgrades: true,
             structure_upgrade_scale: default_structure_upgrade_scale(),
-            cost_scale_cap_multiplier: default_cost_scale_cap_multiplier(),
             nuke_cost: 500.0,
 
             player_leader: crate::player::Leader::default(),

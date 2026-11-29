@@ -3687,7 +3687,7 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
             if level == 1 {
                 sow_core::building::structure_build_cost_gold(kind, 0, &config)
             } else {
-                sow_core::building::structure_upgrade_cost_gold(kind, level, u32::from(level - 1), &config)
+                sow_core::building::structure_upgrade_cost_gold(kind, level)
             }
         }).collect::<Vec<_>>();
         (kind.as_str(), prices)
@@ -3697,18 +3697,17 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
             if level == 1 {
                 return 0;
             }
-            let mut remaining = sow_core::building::structure_upgrade_cost_gold(
-                kind, level, u32::from(level - 1), &config,
-            );
-            let mut built_levels = u32::from(level - 1);
+            let mut remaining = sow_core::building::structure_upgrade_cost_gold(kind, level);
+            // New structures priced as if the player owns only the one being upgraded.
+            let mut owned = 1u32;
             let mut count = 0;
             loop {
-                let cost = sow_core::building::structure_build_cost_gold(kind, built_levels, &config);
+                let cost = sow_core::building::structure_build_cost_gold(kind, owned, &config);
                 if cost > remaining + 1e-9 {
                     break;
                 }
                 remaining -= cost;
-                built_levels = built_levels.saturating_add(1);
+                owned = owned.saturating_add(1);
                 count += 1;
             }
             count
@@ -3716,12 +3715,7 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
         (kind.as_str(), alternatives)
     }).collect::<std::collections::BTreeMap<_, _>>();
     use sow_core::{building, game::BuildingKind};
-    let credited_rate = |base: f64, contribution: f64, cap: f64, excess: f64| {
-        let credited = |rate| {
-            sow_core::execution::income_rates::diminishing_passive_income(rate, cap, excess)
-        };
-        (credited(base + contribution) - credited(base)).max(0.0) * config.global_speed_multiplier
-    };
+    let credited_rate = |contribution: f64| contribution * config.global_speed_multiplier;
     let building_effects = BuildingKind::ALL.into_iter().map(|kind| {
         let tiers = (1..=kind.max_level()).map(|level| {
             let troop_capacity = if kind.grants_building_troop_capacity() {
@@ -3733,62 +3727,27 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
             match kind {
                 BuildingKind::City => serde_json::json!({
                     "reserve": config.city_max_troops * building::city_capacity_level_weight(level),
-                    "troops": credited_rate(
-                        config.troop_base_income,
-                        config.city_troop_income * building::city_income_level_weight(level),
-                        sow_core::execution::income_rates::TROOP_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::TROOP_PASSIVE_EXCESS_RATE,
-                    ),
-                    "gold": credited_rate(
-                        config.gold_base_income,
-                        config.city_gold_income * building::city_gold_level_weight(level),
-                        sow_core::execution::income_rates::GOLD_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::GOLD_PASSIVE_EXCESS_RATE,
-                    ),
+                    "troops": credited_rate(config.city_troop_income * building::city_income_level_weight(level)),
+                    "gold": credited_rate(config.city_gold_income * building::city_gold_level_weight(level)),
                     "radius": building::city_construction_radius(level, &config),
                     "exclusion": building::city_exclusion_radius(level, &config),
                     "district_limit": building::city_district_kind_limit(level),
                     "reinforcements": building::city_upgrade_reinforcements(level, config.city_max_troops),
                 }),
                 BuildingKind::MilitaryCamp => serde_json::json!({
-                    "troops": credited_rate(
-                        config.troop_base_income,
-                        config.military_camp_troop_income * building::military_camp_troop_level_weight(level),
-                        sow_core::execution::income_rates::TROOP_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::TROOP_PASSIVE_EXCESS_RATE,
-                    ),
-                    "gold": credited_rate(
-                        config.gold_base_income,
-                        config.military_camp_gold_income * building::military_camp_gold_level_weight(level),
-                        sow_core::execution::income_rates::GOLD_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::GOLD_PASSIVE_EXCESS_RATE,
-                    ),
+                    "troops": credited_rate(config.military_camp_troop_income * building::military_camp_troop_level_weight(level)),
+                    "gold": credited_rate(config.military_camp_gold_income * building::military_camp_gold_level_weight(level)),
                     "capture": (building::camp_conquest_multiplier(config.camp_capture_base_points.max(0.0) * building::camp_capture_level_weight(level)) - 1.0) * 100.0,
                     "charges": if level >= 5 { level.saturating_sub(4) } else { 0 },
                     "reserve": troop_capacity,
                 }),
                 BuildingKind::Farm => serde_json::json!({
-                    "troops": credited_rate(
-                        config.troop_base_income,
-                        config.farm_troop_income * building::farm_troop_level_weight(level),
-                        sow_core::execution::income_rates::TROOP_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::TROOP_PASSIVE_EXCESS_RATE,
-                    ),
-                    "gold": credited_rate(
-                        config.gold_base_income,
-                        config.farm_gold_income * building::farm_gold_level_weight(level),
-                        sow_core::execution::income_rates::GOLD_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::GOLD_PASSIVE_EXCESS_RATE,
-                    ),
+                    "troops": credited_rate(config.farm_troop_income * building::farm_troop_level_weight(level)),
+                    "gold": credited_rate(config.farm_gold_income * building::farm_gold_level_weight(level)),
                     "reserve": troop_capacity,
                 }),
                 BuildingKind::TradingPost => serde_json::json!({
-                    "trade": credited_rate(
-                        config.gold_base_income,
-                        config.trading_post_gold_income * building::trading_post_gold_level_weight(level),
-                        sow_core::execution::income_rates::GOLD_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::GOLD_PASSIVE_EXCESS_RATE,
-                    ),
+                    "trade": credited_rate(config.trading_post_gold_income * building::trading_post_gold_level_weight(level)),
                     "travel": building::trading_post_speed_multiplier(level),
                     "reserve": troop_capacity,
                 }),
@@ -3804,18 +3763,8 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
                     "docks": building::port_dock_capacity(level),
                     "repair": building::port_repair_per_second(level),
                     "speed": building::boat_speed_bonus_from_port_levels(u32::from(level)) * 100.0,
-                    "gold": credited_rate(
-                        config.gold_base_income,
-                        config.port_gold_income * building::port_income_level_weight(level),
-                        sow_core::execution::income_rates::GOLD_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::GOLD_PASSIVE_EXCESS_RATE,
-                    ),
-                    "troops": credited_rate(
-                        config.troop_base_income,
-                        config.port_troop_income * building::port_income_level_weight(level),
-                        sow_core::execution::income_rates::TROOP_PASSIVE_FULL_RATE_CAP,
-                        sow_core::execution::income_rates::TROOP_PASSIVE_EXCESS_RATE,
-                    ),
+                    "gold": credited_rate(config.port_gold_income * building::port_income_level_weight(level)),
+                    "troops": credited_rate(config.port_troop_income * building::port_income_level_weight(level)),
                     "reserve": troop_capacity,
                 }),
                 BuildingKind::SAM => {

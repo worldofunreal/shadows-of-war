@@ -56,11 +56,7 @@ pub(crate) fn player_income_rates(
             player.leader,
             config,
         );
-    let troop_rate = sow_core::execution::income_rates::diminishing_passive_income(
-        troop_rate,
-        sow_core::execution::income_rates::TROOP_PASSIVE_FULL_RATE_CAP,
-        sow_core::execution::income_rates::TROOP_PASSIVE_EXCESS_RATE,
-    ) * config.global_speed_multiplier;
+    let troop_rate = troop_rate * config.global_speed_multiplier;
 
     let hero_gold_rate = engine.hero_gold_per_second(player_id);
     let gold_rate = (sow_core::execution::income_rates::gold_income_per_second(
@@ -81,22 +77,10 @@ pub(crate) fn player_income_rates(
             config,
         )
         + hero_gold_rate;
-    let credited_gold_rate = sow_core::execution::income_rates::diminishing_passive_income(
-        gold_rate,
-        sow_core::execution::income_rates::GOLD_PASSIVE_FULL_RATE_CAP,
-        sow_core::execution::income_rates::GOLD_PASSIVE_EXCESS_RATE,
-    );
-    let gold_rate_without_hero = sow_core::execution::income_rates::diminishing_passive_income(
-        gold_rate - hero_gold_rate,
-        sow_core::execution::income_rates::GOLD_PASSIVE_FULL_RATE_CAP,
-        sow_core::execution::income_rates::GOLD_PASSIVE_EXCESS_RATE,
-    );
-
     Some(PlayerIncomeRates {
         troops_per_second: troop_rate,
-        gold_per_second: credited_gold_rate * config.global_speed_multiplier,
-        hero_gold_per_second: (credited_gold_rate - gold_rate_without_hero)
-            * config.global_speed_multiplier,
+        gold_per_second: gold_rate * config.global_speed_multiplier,
+        hero_gold_per_second: hero_gold_rate * config.global_speed_multiplier,
     })
 }
 
@@ -315,19 +299,8 @@ impl SowApp {
 
         let my_player_id = self.sim.my_player_id.unwrap_or(1);
         use sow_core::game::BuildingKind;
-        let counts = self
-            .sim
-            .current_snapshot
-            .as_ref()
-            .and_then(|snapshot| {
-                snapshot
-                    .players
-                    .iter()
-                    .find(|player| player.id == my_player_id)
-            })
-            .map_or([0u32; BuildingKind::ALL.len()], |player| {
-                player.structure_levels_built
-            });
+        // Prices grow with every structure of a kind the player holds now.
+        let mut counts = [0u32; BuildingKind::ALL.len()];
         let mut city_level = 0;
         if let Some(snapshot) = self.sim.current_snapshot.as_ref() {
             for building in snapshot
@@ -335,6 +308,7 @@ impl SowApp {
                 .iter()
                 .filter(|b| b.owner_id == my_player_id)
             {
+                counts[building.kind as usize] += 1;
                 if building.kind == BuildingKind::City {
                     city_level = city_level.max(building.active_level());
                 }

@@ -1785,6 +1785,18 @@ impl SowEngine {
             let component =
                 self.bot_naval_cursors[player_index].components[component_index].water_component;
 
+            if context.defender_target.is_none()
+                && context.campaign_target.is_none()
+                && self
+                    .bot_naval_empty_until
+                    .get(&(bot_id, component))
+                    .is_some_and(|&until| self.state.tick < until)
+            {
+                self.bot_naval_cursors[player_index].next_component =
+                    (component_index + 1) % cur_len;
+                continue;
+            }
+
             let mut sources: Vec<u32> = self
                 .bot_naval_shore_sample
                 .iter()
@@ -2084,6 +2096,16 @@ impl SowEngine {
                     0
                 };
             } else {
+                if context.defender_target.is_none()
+                    && context.campaign_target.is_none()
+                    && scanned_full_shoreline
+                    && !saw_foreign_coast
+                {
+                    self.bot_naval_empty_until.insert(
+                        (bot_id, component),
+                        self.state.tick.saturating_add(30),
+                    );
+                }
                 self.bot_naval_cursors[player_index].next_component =
                     (component_index + 1) % cur_len;
             }

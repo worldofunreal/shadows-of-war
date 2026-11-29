@@ -1,5 +1,5 @@
 use crate::building::{
-    Building, CityAnchor, CityArsenalBuild, city_anchors_from_buildings, city_arsenal_cost_gold,
+    Building, CityAnchor, CityArsenalBuild, city_arsenal_cost_gold,
     city_covers_coord, max_covering_city_level, structure_max_affordable_upgrade,
     structure_multi_upgrade_cost_and_ticks, structure_upgrade_cost_gold,
     validate_match_structure_site,
@@ -30,7 +30,7 @@ impl SowEngine {
         let (cost, ticks) = crate::building::cost::structure_foundation_quote(
             kind,
             level,
-            self.paid_kind_levels(owner_id, kind),
+            self.owned_kind_count(owner_id, kind),
             &self.state.config,
         )?;
         Some((level, cost, ticks))
@@ -45,12 +45,18 @@ impl SowEngine {
             .map_or(building.level, |target| target.max(building.level))
     }
 
-    /// Lifetime levels of this kind that the player constructed or paid to upgrade.
-    /// Captured structures are deliberately excluded.
-    pub(crate) fn paid_kind_levels(&self, owner_id: u16, kind: BuildingKind) -> u32 {
-        self.state
-            .player(owner_id)
-            .map_or(0, |player| player.structure_levels_built[kind as usize])
+    /// Structures of this kind the player holds now, captured and under construction included.
+    pub(crate) fn owned_kind_count(&self, owner_id: u16, kind: BuildingKind) -> u32 {
+        match self.building_aggregates.get(usize::from(owner_id)) {
+            Some(aggregate) if !self.building_aggregates_dirty => {
+                aggregate.total_structures_of_kind(kind)
+            }
+            _ => self
+                .buildings
+                .iter()
+                .filter(|building| building.owner_id == owner_id && building.kind == kind)
+                .count() as u32,
+        }
     }
 
     fn tutorial_city_upgrade_free_available(&self, player_id: u16) -> bool {
@@ -162,7 +168,6 @@ impl SowEngine {
         {
             return None;
         }
-        let built_levels = self.paid_kind_levels(building.owner_id, building.kind);
         let free_lv2 = building.kind == BuildingKind::City
             && from_level < 2
             && self.tutorial_city_upgrade_free_available(building.owner_id);
@@ -171,11 +176,9 @@ impl SowEngine {
             building.kind,
             from_level,
             target_level,
-            built_levels,
             free_lv2,
             discount,
             self.state.config.tutorial,
-            &self.state.config,
         )
     }
 
@@ -216,7 +219,6 @@ impl SowEngine {
         {
             max_allowed -= 1;
         }
-        let built_levels = self.paid_kind_levels(building.owner_id, building.kind);
         let free_lv2 = building.kind == BuildingKind::City
             && from_level < 2
             && self.tutorial_city_upgrade_free_available(building.owner_id);
@@ -225,23 +227,15 @@ impl SowEngine {
             building.kind,
             from_level,
             max_allowed,
-            built_levels,
             free_lv2,
             discount,
             self.state.config.tutorial,
             gold,
-            &self.state.config,
         )
     }
 
     pub(super) fn paid_structure_upgrade_quote(&self, building: Building) -> (f64, bool) {
-        let built_levels = self.paid_kind_levels(building.owner_id, building.kind);
-        let cost = structure_upgrade_cost_gold(
-            building.kind,
-            building.level.saturating_add(1),
-            built_levels,
-            &self.state.config,
-        );
+        let cost = structure_upgrade_cost_gold(building.kind, building.level.saturating_add(1));
         let discount = self.hero_city_upgrade_discount(building);
         if discount > 0 && cost.is_finite() && cost > 0.0 {
             (cost * f64::from(100 - discount) / 100.0, true)
@@ -344,8 +338,6 @@ impl SowEngine {
         }
         player_mut.gold = (player_mut.gold - cost).max(0.0);
         player_mut.structures_built = player_mut.structures_built.saturating_add(1);
-        let built_levels = &mut player_mut.structure_levels_built[kind as usize];
-        *built_levels = built_levels.saturating_add(u32::from(level));
         let id = self.state.next_building_id;
         self.state.next_building_id = self.state.next_building_id.wrapping_add(1).max(1);
         if level > 1 {
@@ -368,6 +360,7 @@ impl SowEngine {
             } else {
                 dur
             },
+            base_level: 1,
         });
         self.state.events.push(GameEvent::StructureSpawned {
             id,
@@ -430,7 +423,6 @@ impl SowEngine {
             return;
         }
 
-        let levels_bought = u32::from(target_level.saturating_sub(current_reserved));
         let Some((cost, _total_ticks, discounted)) =
             self.structure_upgrade_to_quote_with_cap(building, target_level, level_cap)
         else {
@@ -443,8 +435,6 @@ impl SowEngine {
             return;
         }
         player_mut.gold = (player_mut.gold - cost).max(0.0);
-        let built_levels = &mut player_mut.structure_levels_built[building.kind as usize];
-        *built_levels = built_levels.saturating_add(levels_bought);
 
         if extending_active_upgrade {
             if target_level > self.buildings[idx].level {
@@ -988,6 +978,7 @@ mod tests {
             level,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         }
     }
 
@@ -1000,8 +991,7 @@ mod tests {
             ..building(2, BuildingKind::TradingPost, 1)
         });
         let before = game.state.player(1).unwrap().gold;
-        let expected =
-            structure_upgrade_cost_gold(BuildingKind::TradingPost, 2, 1, &game.state.config);
+        let expected = structure_upgrade_cost_gold(BuildingKind::TradingPost, 2);
 
         game.apply_upgrade_structure_intent(1, 2);
 
@@ -1104,6 +1094,7 @@ mod tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         let gold = game.state.player(1).unwrap().gold;
         game.apply_build_structure_intent(1, BuildingKind::TradingPost, district_tile);
@@ -1531,15 +1522,15 @@ mod tests {
                 game.state.tick = tick;
                 game.execute_income();
                 if include_assisted_defeat && tick == 1_200 {
+                    let bounty = game.state.player(2).unwrap().gold;
+                    let assistant_before = game.state.player(3).unwrap().gold;
                     game.eliminate_player(2, 1, 0, 0, false);
-                    assert!(matches!(
-                        game.state.events.last(),
-                        Some(crate::game::GameEvent::PlayerEliminated {
-                            gold_bounty: 75,
-                            assists,
-                            ..
-                        }) if assists == &vec![(3, 75)]
-                    ));
+                    // Five of six captured tiles: the killer takes 5/6 of the victim's gold.
+                    assert!(
+                        (game.state.player(3).unwrap().gold - assistant_before - bounty / 6.0)
+                            .abs()
+                            < 1e-9
+                    );
                 }
                 if matches!(tick, 300 | 1_200 | 3_600 | 6_000) {
                     let player = game.state.player(1).unwrap();
@@ -1879,6 +1870,7 @@ mod tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.refresh_building_grid();
 

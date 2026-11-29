@@ -433,7 +433,30 @@ impl SowEngine {
             }
             keep
         });
-        if !destroyed_ids.is_empty() || !self.railway_links.is_empty() {
+
+        if !self.railway_cache.ready {
+            self.railway_cache.hydrate(
+                &self.trade_stations,
+                &self.railway_tracks,
+                &self.railway_links,
+                w,
+                h,
+            );
+        }
+        let damaged_tracks = self
+            .railway_cache
+            .destroy_tracks_in_radius(cx, cy, inner, w, h);
+        if !damaged_tracks.is_empty() {
+            self.railway_tracks = std::sync::Arc::new(self.railway_cache.tracks_vec());
+            // Cutting a track only lengthens paths through it, so only posts within route range
+            // of the cut ends can pick a new destination; replan those, not every post on the map.
+            let cut_ends: Vec<u64> = damaged_tracks.iter().flat_map(|&(a, b)| [a, b]).collect();
+            let affected = self.railway_cache.collect_affected_trading_posts(&cut_ends);
+            self.railway_dirty_posts.extend(affected);
+            self.railway_sync_dirty = true;
+        }
+
+        if !destroyed_ids.is_empty() || !self.railway_links.is_empty() || !damaged_tracks.is_empty() {
             let destroyed_set: std::collections::HashSet<u64> =
                 destroyed_ids.iter().copied().collect();
             for link in self.railway_links.iter() {
@@ -441,6 +464,10 @@ impl SowEngine {
                     continue;
                 }
                 let dest_destroyed = destroyed_set.contains(&link.to_building_id);
+                let route_damaged = link.station_path.windows(2).any(|pair| {
+                    let key = (pair[0].min(pair[1]), pair[0].max(pair[1]));
+                    damaged_tracks.binary_search(&key).is_ok()
+                });
                 let cart_hit = !dest_destroyed
                     && crate::building::cart_tile_at_tick(link, self.state.tick, w).is_some_and(
                         |tile| {
@@ -448,10 +475,10 @@ impl SowEngine {
                             let ty = tile / w;
                             let dx = tx as i64 - cx as i64;
                             let dy = ty as i64 - cy as i64;
-                            dx * dx + dy * dy <= inner_sq
+                            dx * dx + dy * dy <= outer_sq
                         },
                     );
-                if (dest_destroyed || cart_hit)
+                if (dest_destroyed || route_damaged || cart_hit)
                     && !self
                         .nuked_interrupted_posts
                         .contains(&link.from_building_id)
@@ -803,6 +830,7 @@ mod tests {
             level: 4,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.buildings.push(crate::building::Building {
             id: 202,
@@ -812,6 +840,7 @@ mod tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.building_productions.insert(
             101,

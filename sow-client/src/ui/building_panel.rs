@@ -57,9 +57,12 @@ impl BuildingMetric {
 }
 
 /// Effects a building grants at `level`; the single source for the panel and its gains.
+/// `falloff` scales the building's unpaid base by its rank among the owner's buildings of
+/// this kind, so the numbers are what the building really adds.
 pub(crate) fn building_metrics(
     kind: BuildingKind,
     level: u8,
+    falloff: sow_core::building::BaseFalloff,
     leader: sow_core::player::Leader,
     config: &sow_core::game_config::GameConfig,
 ) -> Vec<BuildingMetric> {
@@ -67,11 +70,15 @@ pub(crate) fn building_metrics(
         return Vec::new();
     }
     use sow_core::geo_entities::{District, Resource, Source};
-    let level_weight = sow_core::building::city_income_level_weight(level);
-    let city_gold_level_weight = sow_core::building::city_gold_level_weight(level);
-    let capacity_level_weight = sow_core::building::city_capacity_level_weight(level);
+    let lvl_u8 = level;
+    let weight = |curve: fn(u8) -> f64| falloff.weight(lvl_u8, curve);
+    let level_weight = weight(sow_core::building::city_income_level_weight);
+    let city_gold_level_weight = weight(sow_core::building::city_gold_level_weight);
+    let capacity_level_weight = weight(sow_core::building::city_capacity_level_weight);
     let district_capacity = config.district_max_troops
-        * sow_core::building::district_capacity_weight_for_kind(kind, level);
+        * falloff.weight(lvl_u8, |level| {
+            sow_core::building::district_capacity_weight_for_kind(kind, level)
+        });
     let level = f64::from(level);
     let per_second = config.global_speed_multiplier;
     let hero =
@@ -112,7 +119,8 @@ pub(crate) fn building_metrics(
             metrics
         }
         BuildingKind::Port => {
-            let weight = sow_core::building::port_income_level_weight(level as u8);
+            let hero_levels = falloff.weight(lvl_u8, |level| f64::from(level.min(4)));
+            let weight = weight(sow_core::building::port_income_level_weight);
             let metrics = vec![
                 BuildingMetric::new(
                     Icon::Boat,
@@ -146,7 +154,7 @@ pub(crate) fn building_metrics(
                     Icon::Troops,
                     (config.port_troop_income * weight * hero(District::Port, Resource::Troops)
                         + config.hero_port_troop_income
-                            * level.min(4.0)
+                            * hero_levels
                             * hero_bonus(District::Port, Resource::Troops).unwrap_or(0.0))
                         * per_second,
                     "+",
@@ -159,7 +167,7 @@ pub(crate) fn building_metrics(
             let mut metrics = vec![BuildingMetric::new(
                 Icon::Gold,
                 config.trading_post_gold_income
-                    * sow_core::building::trading_post_gold_level_weight(level as u8)
+                    * weight(sow_core::building::trading_post_gold_level_weight)
                     * hero(District::TradingPost, Resource::Gold)
                     * per_second,
                 "+",
@@ -168,7 +176,10 @@ pub(crate) fn building_metrics(
             if let Some(bonus) = hero_bonus(District::TradingPost, Resource::Troops) {
                 metrics.push(BuildingMetric::new(
                     Icon::Troops,
-                    config.hero_trading_post_troop_income * level * bonus * per_second,
+                    config.hero_trading_post_troop_income
+                        * falloff.weight(lvl_u8, f64::from)
+                        * bonus
+                        * per_second,
                     "+",
                     "/s",
                 ));
@@ -176,7 +187,6 @@ pub(crate) fn building_metrics(
             metrics
         }
         BuildingKind::Tower => {
-            let lvl_u8 = level as u8;
             let range = f64::from(sow_core::building::tower_range_for_level(
                 lvl_u8,
                 config,
@@ -214,7 +224,7 @@ pub(crate) fn building_metrics(
             BuildingMetric::new(
                 Icon::Troops,
                 config.farm_troop_income
-                    * sow_core::building::farm_troop_level_weight(level as u8)
+                    * weight(sow_core::building::farm_troop_level_weight)
                     * hero(District::Farm, Resource::Troops)
                     * per_second,
                 "+",
@@ -223,7 +233,7 @@ pub(crate) fn building_metrics(
             BuildingMetric::new(
                 Icon::Gold,
                 config.farm_gold_income
-                    * sow_core::building::farm_gold_level_weight(level as u8)
+                    * weight(sow_core::building::farm_gold_level_weight)
                     * hero(District::Farm, Resource::Gold)
                     * per_second,
                 "+",
@@ -231,12 +241,11 @@ pub(crate) fn building_metrics(
             ),
         ],
         BuildingKind::MilitaryCamp => {
-            let lvl_u8 = level as u8;
             let mut stats = vec![
                 BuildingMetric::new(
                     Icon::Troops,
                     config.military_camp_troop_income
-                        * sow_core::building::military_camp_troop_level_weight(lvl_u8)
+                        * weight(sow_core::building::military_camp_troop_level_weight)
                         * hero(District::MilitaryCamp, Resource::Troops)
                         * per_second,
                     "+",
@@ -245,7 +254,7 @@ pub(crate) fn building_metrics(
                 BuildingMetric::new(
                     Icon::Speed,
                     (sow_core::building::camp_conquest_multiplier(
-                        sow_core::building::camp_capture_level_weight(lvl_u8)
+                        weight(sow_core::building::camp_capture_level_weight)
                             * config.camp_capture_base_points.max(0.0),
                     ) - 1.0)
                         * 100.0,
@@ -327,51 +336,6 @@ pub(crate) fn upgrade_gains(
             }
         })
         .collect()
-}
-
-fn metric_income_rate(metrics: &[BuildingMetric], icon: Icon, speed: f64) -> f64 {
-    metrics
-        .iter()
-        .filter(|metric| metric.icon == icon && metric.unit == "/s")
-        .filter_map(|metric| metric.value)
-        .sum::<f64>()
-        / speed.max(f64::EPSILON)
-}
-
-fn apply_credited_income(
-    metrics: &mut [BuildingMetric],
-    gold_before_building: f64,
-    troops_before_building: f64,
-    rate_multiplier: f64,
-    speed: f64,
-) {
-    for metric in metrics {
-        let Some(value) = metric.value.filter(|_| metric.unit == "/s") else {
-            continue;
-        };
-        let (baseline, cap, excess) = match metric.icon {
-            Icon::Gold => (
-                gold_before_building,
-                sow_core::execution::income_rates::GOLD_PASSIVE_FULL_RATE_CAP,
-                sow_core::execution::income_rates::GOLD_PASSIVE_EXCESS_RATE,
-            ),
-            Icon::Troops => (
-                troops_before_building,
-                sow_core::execution::income_rates::TROOP_PASSIVE_FULL_RATE_CAP,
-                sow_core::execution::income_rates::TROOP_PASSIVE_EXCESS_RATE,
-            ),
-            _ => continue,
-        };
-        let contribution = value / speed.max(f64::EPSILON) * rate_multiplier;
-        let credited = sow_core::execution::income_rates::diminishing_passive_income(
-            baseline + contribution,
-            cap,
-            excess,
-        ) - sow_core::execution::income_rates::diminishing_passive_income(
-            baseline, cap, excess,
-        );
-        metric.value = Some(credited.max(0.0) * speed);
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -483,11 +447,23 @@ impl crate::app::SowApp {
             .unwrap_or_default();
         let config = &self.sim.config;
         let level = building.active_level();
-        let mut current = building_metrics(building.kind, level, leader, config);
+        let aggregate = self
+            .sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.building_aggregates.get(usize::from(my_id)).copied())
+            .unwrap_or_default();
+        // Upgrades never change the unpaid base, so the next level keeps the same falloff.
+        let falloff = if level == 0 {
+            sow_core::building::BaseFalloff::FULL
+        } else {
+            aggregate.base_falloff(building.kind, building.base_level.clamp(1, level))
+        };
+        let mut current = building_metrics(building.kind, level, falloff, leader, config);
         let seconds = |ticks: u32| f64::from(ticks) * config.tick_rate_ms as f64 / 1000.0;
         let reserved_level = building.level.max(building.upgrade_target_level);
         let next_level = reserved_level.saturating_add(1);
-        let mut next = building_metrics(building.kind, next_level, leader, config);
+        let mut next = building_metrics(building.kind, next_level, falloff, leader, config);
         let trade_route = if building.kind == BuildingKind::TradingPost {
             snapshot
                 .railway_links
@@ -516,20 +492,6 @@ impl crate::app::SowApp {
         if let Some(engine) = self.sim.engine.as_ref()
             && let Some(player) = engine.state.player(my_id)
         {
-            let agg = engine
-                .building_aggregates
-                .get(usize::from(my_id))
-                .copied()
-                .unwrap_or_default();
-            let trade_ships = engine
-                .fleets
-                .iter()
-                .filter(|fleet| {
-                    fleet.owner_id == my_id
-                        && fleet.unit_type == sow_core::game::UnitType::TradeShip
-                        && fleet.captured_trade_return.is_none()
-                })
-                .count() as u32;
             let council = sow_core::execution::income_rates::tafaifa_council_multiplier(
                 leader,
                 sow_core::execution::hero_effects::living_allies(&engine.state, my_id),
@@ -539,67 +501,13 @@ impl crate::app::SowApp {
             } else {
                 1.0
             };
-            let rate_multiplier = council * bot_multiplier;
-            let (_, standard_troops) =
-                sow_core::execution::income_rates::imperial_standard_income(agg, leader, config);
-            let gold_total = (sow_core::execution::income_rates::gold_income_per_second(
-                player.tile_count,
-                agg,
-                leader,
-                config,
-            ) * council
-                + sow_core::execution::income_rates::alliance_gold_per_second(
-                    player.alliances.len(),
-                    leader,
-                    config,
-                ))
-                * bot_multiplier
-                + sow_core::execution::income_rates::trade_income_per_second(
-                    trade_ships,
-                    leader,
-                    config,
-                )
-                + engine.hero_gold_per_second(my_id);
-            let troops_total = (sow_core::execution::income_rates::troop_income_per_second(
-                player.tile_count,
-                agg,
-                leader,
-                config,
-            ) * council
-                + sow_core::execution::income_rates::alliance_troops_per_second(
-                    player.alliances.len(),
-                    leader,
-                    config,
-                )
-                + standard_troops)
-                * bot_multiplier
-                + sow_core::execution::income_rates::trade_troops_per_second(
-                    trade_ships,
-                    leader,
-                    config,
-                );
-            let gold_before_building = (gold_total
-                - metric_income_rate(&current, Icon::Gold, config.global_speed_multiplier)
-                    * rate_multiplier)
-                .max(0.0);
-            let troops_before_building = (troops_total
-                - metric_income_rate(&current, Icon::Troops, config.global_speed_multiplier)
-                    * rate_multiplier)
-                .max(0.0);
-            apply_credited_income(
-                &mut current,
-                gold_before_building,
-                troops_before_building,
-                rate_multiplier,
-                config.global_speed_multiplier,
-            );
-            apply_credited_income(
-                &mut next,
-                gold_before_building,
-                troops_before_building,
-                rate_multiplier,
-                config.global_speed_multiplier,
-            );
+            for metric in current.iter_mut().chain(next.iter_mut()) {
+                if metric.unit == "/s" && matches!(metric.icon, Icon::Gold | Icon::Troops) {
+                    if let Some(value) = metric.value.as_mut() {
+                        *value *= council * bot_multiplier;
+                    }
+                }
+            }
         }
         if let Some(route) = trade_route
             && let Some(rate) = current
@@ -869,8 +777,9 @@ mod tests {
         let expected_deltas = ["+2%", "+2.5%", "+3%", "+3.5%", "+3.5%", "+4%", "+4.5%"];
         for (idx, expected) in expected_deltas.iter().enumerate() {
             let level = (idx + 1) as u8;
-            let current = building_metrics(BuildingKind::MilitaryCamp, level, leader, &cfg);
-            let next = building_metrics(BuildingKind::MilitaryCamp, level + 1, leader, &cfg);
+            let full = sow_core::building::BaseFalloff::FULL;
+            let current = building_metrics(BuildingKind::MilitaryCamp, level, full, leader, &cfg);
+            let next = building_metrics(BuildingKind::MilitaryCamp, level + 1, full, leader, &cfg);
             let gains = upgrade_gains(&current, &next);
             let speed_chip = gains
                 .iter()

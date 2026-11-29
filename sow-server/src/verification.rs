@@ -122,6 +122,8 @@ struct Resident {
     snapshot_bytes: u64,
     checkpoint_required: bool,
     restored_previous: bool,
+    checkpoint_recovery_required: bool,
+    checkpoint_recovery_announced: bool,
 }
 
 pub(super) struct Sessions {
@@ -129,6 +131,7 @@ pub(super) struct Sessions {
     root: PathBuf,
     budget: AtomicU64,
     bytes: AtomicU64,
+    checkpoint_limit: u64,
 }
 
 impl Sessions {
@@ -137,11 +140,16 @@ impl Sessions {
     }
 
     fn at(root: PathBuf, budget: u64) -> Self {
+        Self::at_with_checkpoint_limit(root, budget, RESIDENT_BYTES)
+    }
+
+    fn at_with_checkpoint_limit(root: PathBuf, budget: u64, checkpoint_limit: u64) -> Self {
         Self {
             resident: Mutex::new(HashMap::new()),
             root,
             budget: AtomicU64::new(budget),
             bytes: AtomicU64::new(0),
+            checkpoint_limit,
         }
     }
 
@@ -160,13 +168,15 @@ impl Sessions {
                     snapshot_bytes: 0,
                     checkpoint_required: false,
                     restored_previous: false,
+                    checkpoint_recovery_required: false,
+                    checkpoint_recovery_announced: false,
                 }))
             })
             .clone())
     }
 
     fn load(&self, id: &str, entry: &mut Resident) -> Result<(), ReplayVerificationError> {
-        if entry.progress.is_some() {
+        if entry.progress.is_some() || entry.checkpoint_recovery_required {
             return Ok(());
         }
         let mut errors = Vec::new();
@@ -177,6 +187,17 @@ impl Sessions {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(ReplayVerificationError::Unavailable(error.to_string())),
             };
+            let file_bytes = file
+                .metadata()
+                .map_err(|error| ReplayVerificationError::Unavailable(error.to_string()))?
+                .len();
+            if file_bytes > self.checkpoint_limit {
+                errors.push(format!(
+                    "checkpoint state is unreadable: file size {file_bytes} exceeds size limit {} bytes",
+                    self.checkpoint_limit
+                ));
+                continue;
+            }
             let mut reader = std::io::BufReader::new(file);
             let format = bincode::DefaultOptions::new()
                 .with_fixint_encoding()
@@ -207,7 +228,7 @@ impl Sessions {
             let decoded = match format {
                 CHECKPOINT_FORMAT => bincode::DefaultOptions::new()
                     .with_fixint_encoding()
-                    .with_limit(RESIDENT_BYTES)
+                    .with_limit(self.checkpoint_limit)
                     .deserialize_from::<_, VerifiedPrefix>(&mut reader)
                     .map_err(|error| error.to_string()),
                 _ => {
@@ -232,6 +253,16 @@ impl Sessions {
         }
         if errors.is_empty() {
             Ok(())
+        } else if errors.iter().all(|error| {
+            error.contains("checkpoint state is unreadable")
+                || error.contains("checkpoint format is unreadable")
+                || error.contains("checkpoint identity is unreadable")
+                || error.contains("file size")
+                || error.contains("unsupported checkpoint format")
+        }) {
+            // Keep the files as evidence and rebuild once from the durable replay.
+            entry.checkpoint_recovery_required = true;
+            Ok(())
         } else {
             Err(ReplayVerificationError::Unavailable(errors.join("; ")))
         }
@@ -241,15 +272,21 @@ impl Sessions {
         let Some(progress) = &entry.progress else {
             return Ok(0);
         };
+        let snapshot = (CHECKPOINT_FORMAT, sow_core::SIMULATION_RULES_ID, progress);
+        let expected_bytes = bincode::serialized_size(&snapshot)
+            .map_err(|error| ReplayVerificationError::Unavailable(error.to_string()))?;
+        if expected_bytes > self.checkpoint_limit {
+            return Err(ReplayVerificationError::Unavailable(format!(
+                "checkpoint save: serialized size {expected_bytes} exceeds size limit {} bytes",
+                self.checkpoint_limit
+            )));
+        }
         let save = || -> Result<u64, Box<dyn std::error::Error>> {
             std::fs::create_dir_all(&self.root)?;
             let path = self.root.join(format!("{id}.checkpoint"));
             let temporary = path.with_extension("checkpoint.tmp");
             let mut file = std::io::BufWriter::new(std::fs::File::create(&temporary)?);
-            bincode::serialize_into(
-                &mut file,
-                &(CHECKPOINT_FORMAT, sow_core::SIMULATION_RULES_ID, progress),
-            )?;
+            bincode::serialize_into(&mut file, &snapshot)?;
             file.flush()?;
             file.get_ref().sync_all()?;
             let bytes = file.get_ref().metadata()?.len();
@@ -354,9 +391,9 @@ impl Sessions {
         })?;
         registry.retain(|_, slot| {
             Arc::strong_count(slot) > 1
-                || slot
-                    .try_lock()
-                    .map_or(true, |entry| entry.progress.is_some())
+                || slot.try_lock().map_or(true, |entry| {
+                    entry.progress.is_some() || entry.checkpoint_recovery_required
+                })
         });
         Ok(())
     }
@@ -411,6 +448,10 @@ impl Sessions {
             .lock()
             .map_err(|_| ReplayVerificationError::Unavailable("match state lock failed".into()))?;
         self.load(&batch.match_id, &mut entry)?;
+        if entry.checkpoint_recovery_required && !entry.checkpoint_recovery_announced {
+            entry.checkpoint_recovery_announced = true;
+            return Err(ReplayVerificationError::CheckpointRecoveryRequired);
+        }
         let recovery = {
             let saved = entry.progress.as_ref();
             let verified_turns = saved.map_or(0, |progress| progress.turns as u64);
@@ -529,6 +570,8 @@ impl Sessions {
                 return Err(error);
             }
         };
+        entry.checkpoint_recovery_required = false;
+        entry.checkpoint_recovery_announced = false;
         let progress = entry.progress.as_mut().unwrap();
         if progress.active_progress.is_none() {
             progress.active_progress = Some(ActiveProgress {
@@ -798,6 +841,36 @@ mod tests {
         );
         drop(entry);
         drop(slot);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unreadable_checkpoint_is_preserved_for_one_replay_recovery_attempt() {
+        let root = temporary("checkpoint-recovery-once");
+        let start = fixture("424264", &root);
+        let checkpoint_root = root.join("checkpoints");
+        std::fs::create_dir_all(&checkpoint_root).unwrap();
+        let checkpoint = checkpoint_root.join("424264.checkpoint");
+        let unreadable = b"checkpoint evidence";
+        std::fs::write(&checkpoint, unreadable).unwrap();
+        let sessions = Sessions::at_with_checkpoint_limit(checkpoint_root, RESIDENT_BYTES, 8);
+        let turn = Turn {
+            turn_number: 0,
+            intents: Vec::new(),
+        };
+        let batch = batch(&start, 0, &[turn], true);
+
+        assert!(matches!(
+            sessions.advance(&batch, &start, &root),
+            Err(ReplayVerificationError::CheckpointRecoveryRequired)
+        ));
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), unreadable);
+        assert!(matches!(
+            sessions.advance(&batch, &start, &root),
+            Err(ReplayVerificationError::Unavailable(reason))
+                if reason.contains("checkpoint save") && reason.contains("size limit")
+        ));
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), unreadable);
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -1691,6 +1764,17 @@ pub(super) async fn handle_progress(
                 "error": "verified history required",
                 "expected_sequence": expected_sequence,
                 "verified_turns": verified_turns,
+                "checkpoint_recovery": false,
+            })),
+        )
+            .into_response(),
+        Ok(Err(ReplayVerificationError::CheckpointRecoveryRequired)) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": "verified history required",
+                "expected_sequence": 0,
+                "verified_turns": 0,
+                "checkpoint_recovery": true,
             })),
         )
             .into_response(),

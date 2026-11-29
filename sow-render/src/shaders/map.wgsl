@@ -172,26 +172,8 @@ fn placement_own(cell: vec2<i32>) -> bool {
     return get_cell_owner(cell) == u32(globals.my_player_id) && (get_cell_terrain(cell) & 128u) != 0u;
 }
 
-// ── Procedural biome noise (render-only, no per-tile biome data) ─────────────
-// Cheap sin-free hash + value noise. Two octaves max so the full-screen pass
-// stays inside the mobile/WebGL fragment budget. Everything below is gated by
-// the biome/wave flags so an idle effect costs nothing.
-fn biome_hash(p: vec2<f32>) -> f32 {
-    var q = fract(p * vec2<f32>(0.1031, 0.1030));
-    q = q + dot(q, q.yx + 33.33);
-    return fract((q.x + q.y) * q.x);
-}
-
-fn biome_vnoise(p: vec2<f32>) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (3.0 - 2.0 * f);
-    let a = biome_hash(i);
-    let b = biome_hash(i + vec2<f32>(1.0, 0.0));
-    let c = biome_hash(i + vec2<f32>(0.0, 1.0));
-    let d = biome_hash(i + vec2<f32>(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
+// Pre-biome shader restored: no procedural sub-tile biome noise.
+// (Terrain colour is driven by the painted palette + elevation bands only.)
 
 fn world_to_hex(world_pos: vec2<f32>) -> vec2<i32> {
     return vec2<i32>(floor(world_pos));
@@ -644,19 +626,8 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                 mag_center * globals.shader_params[__MAP_WATER_DEPTH_SCALE__].x,
                 globals.shader_params[__MAP_WATER_DEPTH_CAP__].x
             );
-            var color_flat = max(vec3<f32>(0.0), ocean - vec3<f32>(m / 255.0)) * globals.shader_params[__MAP_WATER_BRIGHTNESS__].x;
-            // Animated procedural swell + a moving sun glint. Gated by the wave
-            // strength slider so calm water costs nothing.
-            let wave_strength = globals.shader_params[__MAP_WATER_WAVE_STRENGTH__].x;
-            if wave_strength > 0.0001 {
-                let ws = globals.shader_params[__MAP_WATER_WAVE_SCALE__].x;
-                let t = globals.time;
-                let w = biome_vnoise(in.world * ws + vec2<f32>(t * 0.35, t * 0.22)) * 0.6
-                    + biome_vnoise(in.world * (ws * 2.3) - vec2<f32>(t * 0.28, t * 0.11)) * 0.4;
-                color_flat = color_flat * (1.0 + (w - 0.5) * wave_strength * 2.0);
-                let glint = smoothstep_safe(0.78, 0.95, w);
-                color_flat = color_flat + vec3<f32>(0.9, 0.95, 1.0) * glint * wave_strength * 0.6;
-            }
+            // Pre-biome: flat ocean depth, no procedural swell/glint.
+            let color_flat = max(vec3<f32>(0.0), ocean - vec3<f32>(m / 255.0)) * globals.shader_params[__MAP_WATER_BRIGHTNESS__].x;
             terrain_color = vec4<f32>(color_flat, 1.0);
         } else {
             let inland = globals.shader_params[__MAP_WATER_INLAND__].rgb * globals.shader_params[__MAP_WATER_INLAND_BRIGHTNESS__].x;
@@ -669,45 +640,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     // then convert once to linear RGB before lighting, borders, and output.
     var base_srgb = clamp(terrain_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 
-    // ── Procedural biome detail: flat elevation bands -> textured biome patches ──
-    // A low-frequency moisture field plus elevation selects lush vegetation, arid
-    // ground, snow or volcanic rock; a sub-tile noise adds the micro-texture so a
-    // tile reads as a piece of forest/desert instead of one flat color. Skipped when
-    // the painted Petén art overlay is active (it replaces the base entirely).
-    if is_land
-        && globals.shader_params[__MAP_BIOME_DETAIL__].x > 0.5
-        && globals.shader_params[__MAP_PETEN_CANOPY__].x <= 0.5
-    {
-        let scale = globals.shader_params[__MAP_BIOME_SCALE__].x;
-        let moisture = biome_vnoise(in.world * 0.12 + vec2<f32>(17.3, 9.1));
-        let detail = biome_vnoise(in.world * scale) * 0.65
-            + biome_vnoise(in.world * (scale * 2.7) + vec2<f32>(5.2, 1.3)) * 0.35;
-
-        // Climate weights: wet lowlands grow vegetation, dry lowlands turn arid,
-        // high ground turns to rock then snow.
-        let veg = clamp(moisture * 1.5 - mag_center * 0.045, 0.0, 1.0);
-        let arid = clamp((1.0 - moisture) * 1.3 - mag_center * 0.03, 0.0, 1.0);
-        let hi = globals.shader_params[__MAP_LAND_HIGHLANDS_LIMIT__].x;
-        let rock = smoothstep_safe(hi, 30.0, mag_center);
-        let snow = smoothstep_safe(hi + 4.0, 30.0, mag_center);
-
-        var col = base_srgb;
-        // Lush vegetation: deepen toward a green tint and clump into canopy blobs.
-        let veg_tint = globals.shader_params[__MAP_VEGETATION_TINT__].rgb;
-        col = mix(col, col * veg_tint * 1.7, veg * 0.55);
-        let canopy = smoothstep_safe(0.45, 0.75, detail);
-        col = mix(col, col * 0.70, veg * canopy * 0.45);
-        col = mix(col, col * 1.20, veg * (1.0 - canopy) * 0.22);
-        // Arid ground: warm tan with a fine grain.
-        col = mix(col, globals.shader_params[__MAP_ARID_TINT__].rgb, arid * 0.45);
-        col = col * (1.0 + (detail - 0.5) * arid * 0.35);
-        // Volcanic rock and snow caps on the peaks.
-        col = mix(col, col * vec3<f32>(0.45, 0.40, 0.42), rock * (1.0 - snow) * 0.5);
-        col = mix(col, vec3<f32>(0.93, 0.95, 0.98), snow * 0.8);
-        // Generic micro-relief so every biome has a grain, scaled by the dev slider.
-        col = col * (1.0 + (detail - 0.5) * globals.shader_params[__MAP_BIOME_STRENGTH__].x);
-        base_srgb = clamp(col, vec3<f32>(0.0), vec3<f32>(1.0));
-    }
+    // Pre-biome: no procedural biome detail; base_srgb stays palette + elevation.
 
     if is_land && globals.shader_params[__MAP_PETEN_CANOPY__].x > 0.5 {
         if globals.shader_params[__MAP_PETEN_CANOPY__].y > 0.5 {

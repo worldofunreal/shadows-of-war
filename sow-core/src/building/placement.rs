@@ -918,8 +918,16 @@ pub fn nearest_match_structure_site_in_bounds(
                 nearby_cities.push(city);
             }
         }
+        let w = map.width;
+        let owners = map.owner_states();
         return nearest_site_in_bounds_with(map, x, y, radius, bounds, |tile| {
-            let (tx, ty) = idx_xy(tile, map.width);
+            if owners
+                .get(tile as usize)
+                .is_none_or(|&raw| (raw & GameMap::PLAYER_ID_MASK) != owner_id)
+            {
+                return false;
+            }
+            let (tx, ty) = idx_xy(tile, w);
             validate_city_spacing(tx, ty, &nearby_cities, cfg).is_ok()
                 && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
         });
@@ -956,8 +964,16 @@ pub fn nearest_match_structure_site_in_bounds(
         return None;
     }
 
+    let w = map.width;
+    let owners = map.owner_states();
     nearest_site_in_bounds_with(map, x, y, radius, bounds, |tile| {
-        let (tx, ty) = idx_xy(tile, map.width);
+        if owners
+            .get(tile as usize)
+            .is_none_or(|&raw| (raw & GameMap::PLAYER_ID_MASK) != owner_id)
+        {
+            return false;
+        }
+        let (tx, ty) = idx_xy(tile, w);
         eligible_cities
             .iter()
             .any(|&city| city_covers_coord(city, tx, ty, cfg))
@@ -979,9 +995,24 @@ pub fn nearest_site_in_city_bounds(
     cfg: &GameConfig,
     bounds: (i32, i32, i32, i32),
 ) -> Option<u32> {
+    if city.active_level == 0 {
+        return None;
+    }
+    let w = map.width;
+    let owners = map.owner_states();
+    let city_r = i64::from(city_construction_radius(city.active_level, cfg));
+    let city_r_sq = city_r * city_r;
+    let cx = i64::from(city.x);
+    let cy = i64::from(city.y);
     nearest_site_in_bounds_with(map, x, y, radius, bounds, |tile| {
-        let (tx, ty) = idx_xy(tile, map.width);
-        city_covers_coord(city, tx, ty, cfg)
+        if owners
+            .get(tile as usize)
+            .is_none_or(|&raw| (raw & GameMap::PLAYER_ID_MASK) != owner_id)
+        {
+            return false;
+        }
+        let (tx, ty) = idx_xy(tile, w);
+        euclid_sq(i64::from(tx), i64::from(ty), cx, cy) <= city_r_sq
             && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
     })
 }

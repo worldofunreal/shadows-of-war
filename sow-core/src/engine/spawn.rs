@@ -988,6 +988,7 @@ impl SowEngine {
                 level,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: level,
             });
             if kind == BuildingKind::City
                 && let Some(player) = self.state.player_mut(owner_id)

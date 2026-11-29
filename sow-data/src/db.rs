@@ -3236,6 +3236,7 @@ impl PlayerDb {
                                 &mut record,
                                 participant,
                                 account,
+                                &start_for_write.player_ids,
                                 usize::from(participant.tie_count.max(1)),
                                 closure.result.total_contenders,
                                 now,
@@ -5863,6 +5864,7 @@ impl PlayerDb {
         let txn = db.begin_write()?;
         let mut table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
         let mut suspended_matches = std::collections::HashMap::new();
+        let mut recovering_matches = std::collections::BTreeSet::new();
         for entry in table.iter()? {
             let (_, value) = entry?;
             let record: crate::profile::MatchWorkRecord =
@@ -5877,6 +5879,9 @@ impl PlayerDb {
                         record.suspended_at_ms,
                     ),
                 );
+            }
+            if record.checkpoint_recovery_attempted {
+                recovering_matches.insert(record.work.match_id().to_owned());
             }
         }
         let mut records = Vec::with_capacity(works.len());
@@ -5899,6 +5904,8 @@ impl PlayerDb {
                     record.last_progress_at_ms = *progressed_at;
                     record.last_verified_turn = *verified_turn;
                     record.suspended_at_ms = *suspended_at;
+                } else if recovering_matches.contains(record.work.match_id()) {
+                    record.checkpoint_recovery_attempted = true;
                 }
                 let bytes = serde_json::to_vec(&record)?;
                 table.insert(key.as_str(), bytes.as_slice())?;
@@ -5919,9 +5926,31 @@ impl PlayerDb {
         let mut table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
         let key = record.work.key();
         // Never resurrect a job already completed by another operation.
-        if table.get(key.as_str())?.is_some() {
-            let bytes = serde_json::to_vec(record)?;
-            table.insert(key.as_str(), bytes.as_slice())?;
+        let existing = table
+            .get(key.as_str())?
+            .map(|value| serde_json::from_slice::<crate::profile::MatchWorkRecord>(value.value()))
+            .transpose()?;
+        if let Some(existing) = existing {
+            if !matches!(
+                existing.state,
+                crate::profile::MatchExitState::Confirmed
+                    | crate::profile::MatchExitState::Suspended
+            ) {
+                let mut saved = record.clone();
+                let advanced = saved.last_progress_at_ms > existing.last_progress_at_ms;
+                saved.last_verified_turn = saved
+                    .last_verified_turn
+                    .max(existing.last_verified_turn);
+                saved.last_progress_at_ms =
+                    saved.last_progress_at_ms.max(existing.last_progress_at_ms);
+                if !advanced {
+                    saved.retry_attempts = saved.retry_attempts.max(existing.retry_attempts);
+                    saved.stalled_alerted |= existing.stalled_alerted;
+                }
+                saved.checkpoint_recovery_attempted |= existing.checkpoint_recovery_attempted;
+                let bytes = serde_json::to_vec(&saved)?;
+                table.insert(key.as_str(), bytes.as_slice())?;
+            }
         }
         drop(table);
         txn.commit()?;
@@ -5951,15 +5980,16 @@ impl PlayerDb {
         use crate::profile::{MatchExitState, MatchStartRecord, MatchWork, MatchWorkRecord};
         let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
         let txn = db.begin_write()?;
-        let starts = txn.open_table(MATCH_STARTS_TABLE)?;
-        let Some(start) = starts.get(match_id)? else {
-            return Err("trusted match registration unavailable".into());
+        let start: MatchStartRecord = {
+            let starts = txn.open_table(MATCH_STARTS_TABLE)?;
+            let Some(value) = starts.get(match_id)? else {
+                return Err("trusted match registration unavailable".into());
+            };
+            serde_json::from_slice(value.value())?
         };
-        let start: MatchStartRecord = serde_json::from_slice(start.value())?;
         if start.replay_status != ReplayVerificationStatus::Pending {
             return Err("match verification is already terminal".into());
         }
-        drop(starts);
 
         let mut table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
         let mut updates = Vec::new();
@@ -5989,6 +6019,47 @@ impl PlayerDb {
         drop(table);
         txn.commit()?;
         Ok(updates.len())
+    }
+
+    /// Persist the one allowed replay-from-zero recovery for a corrupt checkpoint.
+    /// Returns false if this match has already started that recovery.
+    pub fn begin_match_checkpoint_recovery(
+        &self,
+        match_id: &str,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        use crate::profile::{MatchExitState, MatchWork, MatchWorkRecord};
+        let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
+        let txn = db.begin_write()?;
+        let mut table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
+        let mut found = false;
+        let mut already_attempted = false;
+        let mut updates = Vec::new();
+        for entry in table.iter()? {
+            let (key, value) = entry?;
+            let mut record: MatchWorkRecord = serde_json::from_slice(value.value())?;
+            if record.work.match_id() != match_id
+                || !matches!(record.work, MatchWork::Progress { .. })
+            {
+                continue;
+            }
+            found = true;
+            already_attempted |= record.checkpoint_recovery_attempted
+                || record.state == MatchExitState::Suspended;
+            if record.state != MatchExitState::Suspended {
+                record.checkpoint_recovery_attempted = true;
+                updates.push((key.value().to_owned(), record));
+            }
+        }
+        if !found {
+            return Err("no pending replay progress to recover".into());
+        }
+        for (key, record) in updates {
+            let bytes = serde_json::to_vec(&record)?;
+            table.insert(key.as_str(), bytes.as_slice())?;
+        }
+        drop(table);
+        txn.commit()?;
+        Ok(!already_attempted)
     }
 
     pub fn suspended_match_work(
@@ -6038,7 +6109,7 @@ impl PlayerDb {
             .into_values()
             .filter(|job| {
                 let since = job.last_progress_at_ms.max(job.queued_at_ms);
-                since > 0 && now_ms.saturating_sub(since) >= stale_after_ms
+                now_ms.saturating_sub(since) >= stale_after_ms
             })
             .collect())
     }
@@ -6982,9 +7053,14 @@ fn settle_ranked_ratings(
                 Some(_) => 0.0,
                 None => 0.5,
             };
-            let points_breakdown =
-                crate::profile::ranked_points_breakdown(&before[i], &before[1 - i], outcome);
-            crate::profile::apply_ranked_result(&mut ratings[i], &before[1 - i], outcome, now)?;
+            let points_breakdown = crate::profile::apply_ranked_result(
+                &mut ratings[i],
+                std::slice::from_ref(&before[1 - i]),
+                outcome,
+                outcome == 1.0,
+                false,
+                now,
+            )?;
             let participant = record
                 .participants
                 .iter_mut()
@@ -7019,29 +7095,14 @@ fn settle_ranked_ratings(
     Ok(())
 }
 
-fn settle_ranked_ffa_participant(
-    txn: &WriteTransaction,
-    record: &mut MatchRecord,
-    participant: &crate::profile::VerifiedMatchParticipant,
-    account: &PlayerAccount,
-    tie_count: usize,
-    total: u16,
+fn load_ranked_ffa_rating(
+    table: &impl ReadableTable<&'static str, &'static [u8]>,
+    season_id: u32,
+    account_id: &str,
     now: u64,
-) -> Result<Option<(Option<(u16, u32)>, SeasonRating)>, Box<dyn std::error::Error + Send + Sync>> {
-    if participant.placement == 0 || participant.placement > total {
-        return Err("invalid ranked FFA participant placement".into());
-    }
-    let saved = record
-        .participants
-        .iter_mut()
-        .find(|saved| saved.account_id == participant.account_id)
-        .ok_or("ranked FFA history participant missing")?;
-    if saved.rating_after.is_some() {
-        return Ok(None);
-    }
-    let key = format!("rating:{}:{}:RankedFFA:FFA", account.id, record.season_id);
-    let mut table = txn.open_table(SEASON_RATINGS_TABLE)?;
-    let (previous, mut rating) = match table.get(key.as_str())? {
+) -> Result<(Option<(u16, u32)>, SeasonRating), Box<dyn std::error::Error + Send + Sync>> {
+    let key = format!("rating:{account_id}:{season_id}:RankedFFA:FFA");
+    let (previous, rating) = match table.get(key.as_str())? {
         Some(value) => {
             let mut rating = serde_json::from_slice::<SeasonRating>(value.value())?;
             rating.normalize_ladder();
@@ -7049,39 +7110,79 @@ fn settle_ranked_ffa_participant(
         }
         None => (
             None,
-            crate::profile::initial_ranked_ffa_rating(account.id.clone(), 1000.0, now),
+            crate::profile::initial_ranked_ffa_rating(account_id.to_string(), 1000.0, now),
         ),
     };
-    if rating.account_id != account.id
-        || rating.season_id != record.season_id
+    if rating.account_id != account_id
+        || rating.season_id != season_id
         || rating.queue != "RankedFFA"
         || rating.mode != "FFA"
         || rating.schema_version != 2
     {
         return Err("ranked FFA rating identity mismatch".into());
     }
-    let before = rating.score;
-    let breakdown = crate::profile::ranked_ffa_points_breakdown(
-        &rating,
-        participant.placement,
-        tie_count.max(1),
-        total,
-        participant.resigned,
-    );
-    let (tier_before, division_before) = crate::profile::tier_for_score(before);
-    rating.score = (i32::from(before) + i32::from(breakdown.total()))
-        .clamp(0, i32::from(crate::profile::RANKED_MAX_SCORE)) as u16;
-    rating.mu = 1000.0 + f64::from(rating.score) / 3.0;
-    rating.games_played = rating.games_played.saturating_add(1);
-    rating.wins = rating.wins.saturating_add(u32::from(participant.won));
-    rating.win_streak = if participant.won {
-        rating.win_streak.saturating_add(1)
-    } else {
-        0
+    Ok((previous, rating))
+}
+
+/// Settle one Ranked FFA contender against the rest of `field` (every
+/// contender's account id), each as they stood before the match.
+#[allow(clippy::too_many_arguments)]
+fn settle_ranked_ffa_participant(
+    txn: &WriteTransaction,
+    record: &mut MatchRecord,
+    participant: &crate::profile::VerifiedMatchParticipant,
+    account: &PlayerAccount,
+    field: &[String],
+    tie_count: usize,
+    total: u16,
+    now: u64,
+) -> Result<Option<(Option<(u16, u32)>, SeasonRating)>, Box<dyn std::error::Error + Send + Sync>> {
+    if participant.placement == 0 || participant.placement > total {
+        return Err("invalid ranked FFA participant placement".into());
+    }
+    let settled = |id: &str| {
+        record
+            .participants
+            .iter()
+            .find(|saved| saved.account_id == id)
+            .filter(|saved| saved.rating_after.is_some())
     };
-    rating.updated_at = now;
-    rating.normalize_ladder();
+    if settled(&account.id).is_some() {
+        return Ok(None);
+    }
+    let mut table = txn.open_table(SEASON_RATINGS_TABLE)?;
+    let (previous, mut rating) = load_ranked_ffa_rating(&table, record.season_id, &account.id, now)?;
+    let opponents = field
+        .iter()
+        .filter(|id| **id != account.id)
+        .map(|id| {
+            let (_, mut opponent) = load_ranked_ffa_rating(&table, record.season_id, id, now)?;
+            if let Some(saved) = settled(id) {
+                opponent.mu = saved.mu_before.unwrap_or(opponent.mu);
+                opponent.sigma = saved.sigma_before.unwrap_or(opponent.sigma);
+            }
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(opponent)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let (mu_before, sigma_before) = (rating.mu, rating.sigma);
+    let before = rating.score;
+    let (tier_before, division_before) = crate::profile::tier_for_score(before);
+    let breakdown = crate::profile::apply_ranked_result(
+        &mut rating,
+        &opponents,
+        crate::profile::ranked_ffa_score(participant.placement, tie_count, total),
+        participant.won,
+        participant.resigned,
+        now,
+    )?;
     let actual_delta = (i32::from(rating.score) - i32::from(before)) as i16;
+    let saved = record
+        .participants
+        .iter_mut()
+        .find(|saved| saved.account_id == participant.account_id)
+        .ok_or("ranked FFA history participant missing")?;
+    saved.mu_before = Some(mu_before);
+    saved.sigma_before = Some(sigma_before);
     saved.placement = participant.placement.max(if participant.won { 1 } else { 0 });
     saved.rating_delta = Some(actual_delta);
     saved.rating_before = Some(before);
@@ -7093,6 +7194,7 @@ fn settle_ranked_ffa_participant(
     saved.games_played_after = Some(rating.games_played);
     saved.placements_complete_after = Some(rating.placements_complete);
     saved.ranked_points_breakdown = Some(breakdown);
+    let key = format!("rating:{}:{}:RankedFFA:FFA", account.id, record.season_id);
     table.insert(key.as_str(), serde_json::to_vec(&rating)?.as_slice())?;
     Ok(Some((previous, rating)))
 }
@@ -7120,6 +7222,7 @@ fn settle_ranked_ffa_ratings(
         return Err("invalid verified ranked FFA result".into());
     }
     let total = result.participants.len().min(usize::from(u16::MAX)) as u16;
+    let field: Vec<String> = accounts.iter().map(|account| account.id.clone()).collect();
     let mut updated_entries = Vec::with_capacity(accounts.len());
     for (participant, account) in result.participants.iter().zip(accounts) {
         if participant.account_id != account.id {
@@ -7131,7 +7234,7 @@ fn settle_ranked_ffa_ratings(
             .filter(|other| other.placement == participant.placement)
             .count();
         if let Some((previous, rating)) =
-            settle_ranked_ffa_participant(txn, record, participant, account, tied, total, now)?
+            settle_ranked_ffa_participant(txn, record, participant, account, &field, tied, total, now)?
         {
             updated_entries.push((previous, rating, account));
         }
@@ -7722,7 +7825,7 @@ mod tests {
             );
             db.save_match_start_record(MatchStartRecord { match_id:"42".into(), player_ids:vec![account.into()],
                 metadata:serde_json::json!({"relay_players":[{"database_account_id":account,"is_internal":false}]}),
-                replay_status:ReplayVerificationStatus::Pending }).unwrap();
+                replay_status:ReplayVerificationStatus::Pending, registration_cancelled:false }).unwrap();
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
             std::thread::scope(|scope| {
                 for _ in 0..4 {
@@ -7762,7 +7865,7 @@ mod tests {
         assert_eq!(db.match_work(&work.key()).unwrap().unwrap().work, work);
         for id in 100..180 {
             db.save_match_start_record(MatchStartRecord { match_id:id.to_string(), player_ids:vec![account.into()],
-                metadata:serde_json::json!({"relay_players":[{"database_account_id":account,"is_internal":false}]}), replay_status:ReplayVerificationStatus::Pending }).unwrap();
+                metadata:serde_json::json!({"relay_players":[{"database_account_id":account,"is_internal":false}]}), replay_status:ReplayVerificationStatus::Pending, registration_cancelled:false }).unwrap();
             db.queue_match_work(MatchWork::Progress {
                 match_id: id.to_string(),
                 sequence: 0,
@@ -7825,6 +7928,118 @@ mod tests {
         db.remove_match_work(&work.key()).unwrap();
         assert!(db.match_work(&work.key()).unwrap().is_none());
     }
+
+    #[test]
+    fn checkpoint_recovery_is_once_only_and_suspension_retains_rewards_and_release() {
+        use crate::profile::{MatchExitState, MatchStartRecord, MatchWork};
+        let temp = tempfile::tempdir().unwrap();
+        let db = super::PlayerDb::new(
+            "redis://127.0.0.1/",
+            None,
+            Some(std::sync::Arc::new(
+                crate::redb_store::init_database(temp.path().join("recovery.redb")).unwrap(),
+            )),
+        );
+        let match_id = "424268";
+        db.save_match_start_record(MatchStartRecord {
+            match_id: match_id.into(),
+            player_ids: vec!["account".into()],
+            metadata: serde_json::json!({"server_release_id":"release-recovery"}),
+            replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
+        })
+        .unwrap();
+        let work = |sequence| MatchWork::Progress {
+            match_id: match_id.into(),
+            sequence,
+            sha256: format!("{sequence:064x}"),
+            closing: sequence == 2,
+        };
+        for sequence in 0..2 {
+            db.queue_match_work(work(sequence)).unwrap();
+        }
+
+        assert!(db.begin_match_checkpoint_recovery(match_id).unwrap());
+        assert!(!db.begin_match_checkpoint_recovery(match_id).unwrap());
+        let later = db.queue_match_work(work(2)).unwrap();
+        assert!(later.checkpoint_recovery_attempted);
+
+        assert_eq!(
+            db.suspend_match_progress(match_id, 11008, "checkpoint recovery failed", 12345)
+                .unwrap(),
+            3
+        );
+        assert!(db.pending_match_work(u64::MAX).unwrap().is_empty());
+        assert!(db.pending_reward_calculations().unwrap().0.is_empty());
+        assert_eq!(
+            db.release_work_counts("release-recovery").unwrap(),
+            (0, 1)
+        );
+        for sequence in 0..3 {
+            let record = db.match_work(&work(sequence).key()).unwrap().unwrap();
+            assert_eq!(record.state, MatchExitState::Suspended);
+            assert_eq!(record.last_verified_turn, 11008);
+            assert_eq!(record.last_error.as_deref(), Some("checkpoint recovery failed"));
+        }
+    }
+
+    #[test]
+    fn only_unstarted_matches_without_replay_work_can_be_cancelled() {
+        use crate::profile::{MatchStartRecord, MatchWork};
+        let temp = tempfile::tempdir().unwrap();
+        let db = super::PlayerDb::new(
+            "redis://127.0.0.1/",
+            None,
+            Some(std::sync::Arc::new(
+                crate::redb_store::init_database(temp.path().join("cancel.redb")).unwrap(),
+            )),
+        );
+        let players = vec!["human-account".to_string()];
+        let metadata = serde_json::json!({
+            "relay_players":[{"database_account_id":"human-account","is_internal":false}]
+        });
+        db.save_match_start_record(MatchStartRecord {
+            match_id: "424269".into(),
+            player_ids: players.clone(),
+            metadata: metadata.clone(),
+            replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
+        })
+        .unwrap();
+        assert!(db
+            .cancel_unstarted_match_start("424269", players.clone(), metadata.clone())
+            .unwrap());
+        assert!(db
+            .cancel_unstarted_match_start("424269", players.clone(), metadata.clone())
+            .unwrap());
+        let cancelled = db.match_start_record("424269").unwrap().unwrap();
+        assert!(cancelled.registration_cancelled);
+        assert_eq!(cancelled.replay_status, ReplayVerificationStatus::Rejected);
+        assert!(db
+            .registered_human_participant("424269", "human-account")
+            .is_err());
+        assert!(db.save_match_start_record(cancelled.clone()).is_err());
+
+        db.save_match_start_record(MatchStartRecord {
+            match_id: "424270".into(),
+            player_ids: players.clone(),
+            metadata: metadata.clone(),
+            replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
+        })
+        .unwrap();
+        db.queue_match_work(MatchWork::Progress {
+            match_id: "424270".into(),
+            sequence: 0,
+            sha256: "a".repeat(64),
+            closing: true,
+        })
+        .unwrap();
+        assert!(!db
+            .cancel_unstarted_match_start("424270", players, metadata)
+            .unwrap());
+    }
+
     use super::{
         AD_DOUBLE_RECEIPT_PREFIX, AD_DOUBLE_WINDOW_SECS, AD_DOUBLES_PER_DAY,
         double_match_reward_in_profile,
@@ -7961,6 +8176,7 @@ mod tests {
                 "config": {"game_mode": "FFA", "map_name": "world", "ranked_bot_iq": 60}
             }),
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         };
         let mut record = super::provisional_match_record(&start, 10);
         record.participants = vec![
@@ -8067,6 +8283,7 @@ mod tests {
                 ]
             }),
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         };
         db.save_match_start_record(start.clone()).unwrap();
         let result = VerifiedMatchResult {
@@ -8185,6 +8402,7 @@ mod tests {
                 }).collect::<Vec<_>>()
             }),
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         };
         db.save_match_start_record(start).unwrap();
 
@@ -8234,7 +8452,7 @@ mod tests {
             .iter()
             .find(|rating| rating.queue == "RankedFFA")
             .unwrap();
-        assert_eq!(ffa_rating.score, 180);
+        assert_eq!(ffa_rating.score, 250);
         assert_eq!(ffa_rating.games_played, 1);
         let presentation = db
             .ranked_match_result(winner_id, match_id)
@@ -8244,7 +8462,7 @@ mod tests {
         assert_eq!(presentation.placement, 1);
         assert_eq!(presentation.total_contenders, 16);
         assert_eq!(profile.recent_matches[0].placement, 1);
-        assert_eq!(profile.recent_matches[0].rating_delta, Some(180));
+        assert_eq!(profile.recent_matches[0].rating_delta, Some(250));
 
         let history = db
             .public_match_history(winner_id, 0, 20, Some("RankedFFA"), None)
@@ -8284,7 +8502,7 @@ mod tests {
             .iter()
             .find(|entry| entry.account_id == *winner_id)
             .unwrap();
-        assert_eq!(winner_row.score, 180);
+        assert_eq!(winner_row.score, 250);
         assert!(!winner_row.is_bot);
     }
 
@@ -8333,6 +8551,7 @@ mod tests {
                 }).collect::<Vec<_>>()
             }),
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         };
         db.save_match_start_record(start).unwrap();
         let human_id = accounts[0].id.clone();
@@ -8372,8 +8591,8 @@ mod tests {
         assert_eq!(presentation.placement, 4);
         assert_eq!(presentation.total_contenders, 16);
         assert_eq!(presentation.score_before, 0);
-        assert_eq!(presentation.score_after, 119);
-        assert_eq!(presentation.rating_delta, 119);
+        assert_eq!(presentation.score_after, 150);
+        assert_eq!(presentation.rating_delta, 150);
         assert_eq!(presentation.games_played, 1);
         assert!(presentation.points_breakdown.is_some());
 
@@ -8424,7 +8643,7 @@ mod tests {
             .ranked_match_result(&human_id, match_id)
             .unwrap()
             .unwrap();
-        assert_eq!(presentation_after.score_after, 119);
+        assert_eq!(presentation_after.score_after, 150);
         assert_eq!(presentation_after.games_played, 1);
 
         let detail = db.public_match_detail(match_id).unwrap().unwrap();
@@ -8472,6 +8691,7 @@ mod tests {
                 ]
             }),
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         })
         .unwrap();
 
@@ -8640,6 +8860,7 @@ mod tests {
                 ]
             }),
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         })
         .unwrap();
         let final_result = VerifiedMatchResult {
@@ -8753,6 +8974,7 @@ mod tests {
                 "relay_players": roster
             }),
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         })
         .unwrap();
 
@@ -9464,6 +9686,7 @@ mod tests {
             player_ids: vec!["account".into()],
             metadata: serde_json::json!({"server_release_id":"release-a"}),
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         };
         let start_bytes = serde_json::to_vec(&start).unwrap();
         let txn = metadata.begin_write().unwrap();

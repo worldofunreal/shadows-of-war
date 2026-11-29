@@ -550,7 +550,13 @@ ids = sorted({re.fullmatch(r"([0-9]+)\.checkpoint(?:\.previous)?", name).group(1
 if ids:
     secret = jail("__SITE_DATABASE_JAIL__", "/bin/sh", "-c", '. /usr/local/etc/sow/sow.env; printf "%s" "$SOW_DB_SECRET"')
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(urllib.request.Request("http://__SITE_LOOPBACK__:25585/internal/stats",
+            headers={"Authorization": "Bearer " + secret}), timeout=10) as response:
+        rewards = json.load(response).get("rewards", {})
+    suspended = set(rewards.get("suspended_match_ids", []))
     for match_id in ids:
+        if match_id in suspended:
+            continue
         request = urllib.request.Request("http://__SITE_LOOPBACK__:25585/internal/stats?match_id=" + match_id,
             headers={"Authorization": "Bearer " + secret})
         with opener.open(request, timeout=10) as response:
@@ -3063,6 +3069,10 @@ if sudo test -x /usr/local/etc/periodic/hourly/__SITE_PERIODIC_GENERATIONS__; th
     sudo env SOW_SERVER_GENERATION_LOCKED=1 /usr/local/etc/periodic/hourly/__SITE_PERIODIC_GENERATIONS__
 fi
 current=$(sudo readlink __SITE_RELEASE_ROOT__/current)
+db_env=__SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env
+db_url=$(sudo awk -F= '$1 == "SOW_DB_URL" { sub(/^[^=]*=/, ""); print; exit }' "$db_env")
+db_secret=$(sudo awk -F= '$1 == "SOW_DB_SECRET" { sub(/^[^=]*=/, ""); print; exit }' "$db_env")
+[ -n "$db_url" ] && [ -n "$db_secret" ] || { echo "release retention error: database endpoint credentials are unavailable" >&2; exit 1; }
 live=$(sudo jexec __SITE_SERVER_JAIL__ sh -c 'pids=$(pgrep -x sow-relay || true); if [ -n "$pids" ]; then procstat -b $pids; fi' | awk '{ path=$NF; prefix="/srv/sow/releases/"; suffix="/bin/sow-relay"; if (substr(path,1,length(prefix)) == prefix && substr(path,length(path)-length(suffix)+1) == suffix) print "__SITE_RELEASE_ROOT__/releases/" substr(path,length(prefix)+1,length(path)-length(prefix)-length(suffix)); }')
 server_live=$(sudo jexec __SITE_SERVER_JAIL__ sh -c 'pids=$(pgrep -x sow-server || true); if [ -n "$pids" ]; then procstat -b $pids; fi' | awk '{ path=$NF; prefix="/srv/sow/releases/"; suffix="/bin/sow-server"; if (substr(path,1,length(prefix)) == prefix && substr(path,length(path)-length(suffix)+1) == suffix) print "__SITE_RELEASE_ROOT__/releases/" substr(path,length(prefix)+1,length(path)-length(prefix)-length(suffix)); }')
 live=$(printf '%s\n%s\n' "$live" "$server_live")
@@ -3072,6 +3082,13 @@ for dir in $(sudo ls -dt __SITE_RELEASE_ROOT__/releases/* 2>/dev/null || true); 
     [ "$i" -le 5 ] && continue
     [ "__SITE_RELEASE_ROOT__/$current" = "$dir" ] && continue
     if printf '%s\n' "$live" | grep -Fxq "$dir"; then continue; fi
+    id=${dir##*/}
+    case "$id" in ''|*[!A-Za-z0-9._-]*) echo "release retention error: invalid release id $id" >&2; exit 1 ;; esac
+    work_status=$(printf 'header = "Authorization: Bearer %s"\n' "$db_secret" | sudo curl --noproxy '*' -fsS --max-time 10 --config - "${db_url%/}/internal/release-work/$id") || { echo "release retention error: could not inspect pending work for $id" >&2; exit 1; }
+    retained=$(printf '%s' "$work_status" | sed -n 's/.*"retained_matches"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+    if [ -z "$retained" ]; then retained=$(printf '%s' "$work_status" | sed -n 's/.*"outstanding_matches"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p'); fi
+    case "$retained" in ''|*[!0-9]*) echo "release retention error: unexpected release-work response for $id: $work_status" >&2; exit 1 ;; esac
+    [ "$retained" = 0 ] || continue
     case "$dir" in __SITE_RELEASE_ROOT__/releases/*) sudo rm -rf -- "$dir";; esac
 done"#;
     let locked_command = format!(

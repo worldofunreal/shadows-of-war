@@ -459,18 +459,15 @@ impl SowEngine {
             }
 
             // Evaluate atomic multi-level jump via UpgradeStructureTo when gold covers 2+ levels.
-            let built_levels = self.paid_kind_levels(bot_id, b.kind);
             let discount = self.hero_city_upgrade_discount(b);
             if let Some((target_lvl, multi_cost, _)) = structure_max_affordable_upgrade(
                 b.kind,
                 b.level,
                 max_allowed,
-                built_levels,
                 false,
                 discount,
                 self.state.config.tutorial,
                 player_gold,
-                &self.state.config,
             ) && target_lvl >= b.level + 2
             {
                 let value = self.marginal_value_for_upgrade(
@@ -576,9 +573,33 @@ impl SowEngine {
                 continue;
             }
 
+            let fail_key = (bot_id, kind as u8);
+            let fail_sig = (
+                self.state.player(bot_id).map_or(0, |p| p.tile_count as u32),
+                shared
+                    .buildings_by_owner
+                    .get(usize::from(bot_id))
+                    .map_or(0, Vec::len),
+            );
+            if self.bot_build_fail_until.get(&fail_key).is_some_and(
+                |&(until, tiles, blds)| {
+                    self.state.tick < until && (tiles, blds) == fail_sig
+                },
+            ) {
+                continue;
+            }
             let Some(site) = self.pro_find_site_for_kind(bot_id, kind, shared) else {
+                self.bot_build_fail_until.insert(
+                    fail_key,
+                    (
+                        self.state.tick.saturating_add(30),
+                        fail_sig.0,
+                        fail_sig.1,
+                    ),
+                );
                 continue;
             };
+            self.bot_build_fail_until.remove(&fail_key);
             if beats_overall {
                 best_overall = Some(EvaluatedCandidate {
                     action: CandidateAction::Build { kind, site },

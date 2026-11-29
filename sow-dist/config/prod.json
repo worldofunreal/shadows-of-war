@@ -13,16 +13,16 @@
       "trigger": 0.45
     },
     "think_ghost": [
-      1,
-      10
+      30,
+      50
     ],
     "think_ghost_attacked": [
       5,
       6
     ],
     "think_nation": [
-      1,
-      10
+      30,
+      50
     ],
     "think_nation_attacked": [
       5,

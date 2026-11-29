@@ -74,6 +74,7 @@ pub enum AllianceActionState {
     Pending,
     Active,
     Renew,
+    Cooldown,
 }
 
 impl AllianceActionState {
@@ -107,6 +108,7 @@ impl AllianceActionState {
             Self::Pending => "pending",
             Self::Active => "active",
             Self::Renew => "renew",
+            Self::Cooldown => "cooldown",
         }
     }
 }

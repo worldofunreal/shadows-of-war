@@ -1,11 +1,9 @@
 use crate::building::BuildingAggregate;
 use crate::engine::SowEngine;
 use crate::execution::income_rates::{
-    GOLD_PASSIVE_EXCESS_RATE, GOLD_PASSIVE_FULL_RATE_CAP, TROOP_PASSIVE_EXCESS_RATE,
-    TROOP_PASSIVE_FULL_RATE_CAP, alliance_gold_per_second, alliance_troops_per_second,
-    diminishing_passive_income, gold_income_per_second, imperial_standard_income,
-    land_trade_gold_per_second, tafaifa_council_multiplier, trade_income_per_second,
-    trade_troops_per_second, troop_income_per_second,
+    alliance_gold_per_second, alliance_troops_per_second, gold_income_per_second,
+    imperial_standard_income, land_trade_gold_per_second, tafaifa_council_multiplier,
+    trade_income_per_second, trade_troops_per_second, troop_income_per_second,
 };
 use crate::game::GamePhase;
 
@@ -31,6 +29,7 @@ impl SowEngine {
         self.trade_last_delivery_tick = tick;
         let mut payments: Option<LandTradeBatch> = None;
         let mut updated_links: Option<Vec<crate::building::RailwayLink>> = None;
+        let mut refiled: Vec<usize> = Vec::new();
         while let Some(&Reverse((due, index))) = self.trade_delivery_queue.peek() {
             if due > tick {
                 break;
@@ -178,6 +177,7 @@ impl SowEngine {
                         .cloned()
                     {
                         self.trade_route_pending[index] = Default::default();
+                        refiled.push(index);
                         if let Some(mut next) = pending.route {
                             next.opened_at = tick;
                             let next_progress = crate::building::initial_trade_route_progress(
@@ -195,9 +195,9 @@ impl SowEngine {
                             let mut inactive = link;
                             inactive.distance = 0;
                             inactive.period_ticks = 0;
-                            inactive.station_path.clear();
-                            inactive.route_path.clear();
-                            inactive.station_path_edge_distances.clear();
+                            inactive.station_path = Default::default();
+                            inactive.route_path = Default::default();
+                            inactive.station_path_edge_distances = Default::default();
                             inactive.station_stop_count = 0;
                             updated_links
                                 .get_or_insert_with(|| self.railway_links.as_ref().clone())
@@ -236,6 +236,13 @@ impl SowEngine {
         }
         if let Some(links) = updated_links {
             self.railway_links = std::sync::Arc::new(links);
+        }
+        // A delivered pending route became the active one (or the link went idle): re-file
+        // only those posts.
+        for index in refiled {
+            if let Some(link) = self.railway_links.get(index) {
+                self.railway_cache.reindex_post(link.from_building_id, [Some(link), None]);
+            }
         }
         payments
     }
@@ -373,11 +380,7 @@ impl SowEngine {
                 + standards_troops)
                 * bot_income_multiplier
                 + trade_troops_per_second(trade_ships, leader, &config);
-            let troop_income = config.per_tick(diminishing_passive_income(
-                troop_ps,
-                TROOP_PASSIVE_FULL_RATE_CAP,
-                TROOP_PASSIVE_EXCESS_RATE,
-            ));
+            let troop_income = config.per_tick(troop_ps);
             let player = &mut self.state.players[idx];
             player.troops = safe_troops;
             player.troops = (safe_troops + troop_income).min(max_tr);
@@ -396,18 +399,9 @@ impl SowEngine {
                 * bot_income_multiplier
                 + trade_income_per_second(trade_ships, leader, &config)
                 + hero_gold;
-            let combined_rate = diminishing_passive_income(
-                gold_ps,
-                GOLD_PASSIVE_FULL_RATE_CAP,
-                GOLD_PASSIVE_EXCESS_RATE,
-            );
             let land_trade_rate = land_trade_gold_per_second(agg, leader, &config);
             let scaled_trade_rate = land_trade_rate * council_multiplier * bot_income_multiplier;
-            let passive_rate = diminishing_passive_income(
-                gold_ps - scaled_trade_rate,
-                GOLD_PASSIVE_FULL_RATE_CAP,
-                GOLD_PASSIVE_EXCESS_RATE,
-            );
+            let passive_rate = gold_ps - scaled_trade_rate;
             let delivered = deliveries
                 .as_ref()
                 .and_then(|batch| batch.totals.get(usize::from(player_id)))
@@ -418,9 +412,11 @@ impl SowEngine {
                 .and_then(|batch| batch.fixed_totals.get(usize::from(player_id)))
                 .copied()
                 .unwrap_or(0.0);
+            // Carts carry gold for the raw railway weight; scale it to the credited trade rate,
+            // which includes the Trading Post falloff and the owner's multipliers.
             let trade_scale = if land_trade_rate > 0.0 {
-                (combined_rate - passive_rate).max(0.0)
-                    / (agg.land_trade_income_weight * config.trading_post_gold_income)
+                scaled_trade_rate.max(0.0)
+                    / (agg.land_trade_raw_weight * config.trading_post_gold_income)
             } else {
                 0.0
             };
@@ -631,6 +627,7 @@ mod zero_troop_bot_income_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.buildings.push(Building {
             id: 2,
@@ -640,6 +637,7 @@ mod zero_troop_bot_income_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.buildings.push(Building {
             id: 3,
@@ -649,6 +647,7 @@ mod zero_troop_bot_income_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.buildings.push(Building {
             id: 4,
@@ -658,6 +657,7 @@ mod zero_troop_bot_income_tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.attacks.push(crate::execution::AttackExecution {
             id: 1,

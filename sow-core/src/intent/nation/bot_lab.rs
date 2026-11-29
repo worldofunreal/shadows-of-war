@@ -926,6 +926,7 @@ fn naval_full_quota_skips_route_then_uses_released_slot() {
         level: 1,
         under_construction: true,
         ticks_until_complete: 10,
+        base_level: 1,
     });
 
     let fleet_before = engine.state.next_fleet_id;

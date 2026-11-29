@@ -31,6 +31,67 @@ fn now() -> u64 {
         .as_secs()
 }
 
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+const MAX_RETRY_DELAY_SECS: u64 = 5 * 60;
+const VERIFICATION_STALL_MS: u64 = 5 * 60 * 1000;
+
+fn retry_delay_secs(attempts: u32) -> u64 {
+    5u64.saturating_mul(1u64 << attempts.saturating_sub(1).min(6))
+        .min(MAX_RETRY_DELAY_SECS)
+}
+
+fn defer_work(job: &mut MatchWorkRecord, error: String) {
+    job.state = MatchExitState::AwaitingResult;
+    job.retry_attempts = job.retry_attempts.saturating_add(1);
+    job.retry_at = now().saturating_add(retry_delay_secs(job.retry_attempts));
+    job.last_error = Some(error);
+}
+
+fn checkpoint_size_failure(status: reqwest::StatusCode, body: &str) -> Option<String> {
+    if status != reqwest::StatusCode::SERVICE_UNAVAILABLE {
+        return None;
+    }
+    let reason = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("error")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| body.to_owned());
+    let normalized = reason.to_ascii_lowercase();
+    let unreadable_oversize = normalized.contains("checkpoint state is unreadable")
+        && (normalized.contains("size limit")
+            || normalized.contains("sizelimit")
+            || normalized.contains("exceeds"));
+    let oversized_save = normalized.contains("checkpoint save")
+        && normalized.contains("limit")
+        && normalized.contains("exceeds");
+    (unreadable_oversize || oversized_save).then_some(reason)
+}
+
+#[derive(Debug)]
+struct CheckpointRecoveryFailure {
+    reason: String,
+    last_verified_turn: u64,
+    release_id: String,
+}
+
+impl std::fmt::Display for CheckpointRecoveryFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+impl std::error::Error for CheckpointRecoveryFailure {}
+
 fn replay_dir() -> PathBuf {
     PathBuf::from(std::env::var("SOW_REPLAY_DIR").unwrap_or_else(|_| "replays".to_string()))
 }
@@ -132,14 +193,17 @@ pub(super) async fn handle_unstarted_match_cancel(
         }
         Ok(false) => {}
     }
-    match state.db.cancel_unstarted_match_start(
-        &match_id,
-        payload.player_ids,
-        payload.metadata,
-    ) {
+    match state
+        .db
+        .cancel_unstarted_match_start(&match_id, payload.player_ids, payload.metadata)
+    {
         Ok(true) => {
             info!("[match-start] cancelled unstarted registration match={match_id}");
-            (StatusCode::OK, Json(serde_json::json!({"status":"cancelled"}))).into_response()
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({"status":"cancelled"})),
+            )
+                .into_response()
         }
         Ok(false) => (
             StatusCode::CONFLICT,
@@ -571,6 +635,8 @@ fn invalid_verified_result(error: &dyn std::error::Error) -> bool {
 struct VerifierHistoryRequired {
     expected_sequence: u64,
     verified_turns: u64,
+    #[serde(default)]
+    checkpoint_recovery: bool,
 }
 
 async fn complete_progress_chunk(
@@ -631,36 +697,39 @@ async fn reject_progress(
     complete_progress_chunk(state, batch).await
 }
 
-async fn verify_progress(state: &AppState, work: &MatchWork) -> WorkResult<bool> {
-    let MatchWork::Progress {
-        match_id,
-        sequence,
-        sha256,
-        ..
-    } = work
-    else {
-        return Err("invalid turn stream work".into());
+async fn verify_progress(state: &AppState, job: &mut MatchWorkRecord) -> WorkResult<bool> {
+    let (match_id, sequence, sha256) = match &job.work {
+        MatchWork::Progress {
+            match_id,
+            sequence,
+            sha256,
+            ..
+        } => (match_id.clone(), *sequence, sha256.clone()),
+        _ => return Err("invalid turn stream work".into()),
     };
-    if archived_chunk_matches(match_id, *sequence, sha256).await? {
+    if archived_chunk_matches(&match_id, sequence, &sha256).await? {
         return Ok(true);
     }
-    let bytes = tokio::fs::read(progress_path(match_id, *sequence)).await?;
+    let bytes = tokio::fs::read(progress_path(&match_id, sequence)).await?;
     let batch = decode_progress(&bytes)?;
-    if &batch.sha256 != sha256 || hex::encode(Sha256::digest(batch.signing_bytes()?)) != *sha256 {
+    if batch.sha256 != sha256 || hex::encode(Sha256::digest(batch.signing_bytes()?)) != sha256 {
         return Err("saved turn stream checksum mismatch".into());
     }
     let start = state
         .db
-        .match_start_record(match_id)?
+        .match_start_record(&match_id)?
         .ok_or("trusted match registration unavailable")?;
+    if start.registration_cancelled {
+        return Err("match registration was cancelled before relay start".into());
+    }
     match start.replay_status {
         ReplayVerificationStatus::Rejected => {
             settle_rejected_progress_closures(state, &batch, &[]).await?;
-            durable_marker(&match_result_path(match_id), match_id).await?;
+            durable_marker(&match_result_path(&match_id), &match_id).await?;
             return complete_progress_chunk(state, &batch).await;
         }
         ReplayVerificationStatus::Verified => {
-            durable_marker(&match_result_path(match_id), match_id).await?;
+            durable_marker(&match_result_path(&match_id), &match_id).await?;
             return complete_progress_chunk(state, &batch).await;
         }
         ReplayVerificationStatus::Pending => {}
@@ -685,19 +754,37 @@ async fn verify_progress(state: &AppState, work: &MatchWork) -> WorkResult<bool>
     if response.status() == reqwest::StatusCode::CONFLICT {
         let required: VerifierHistoryRequired = serde_json::from_str(&response.text().await?)?;
         let first_sequence = required.expected_sequence;
-        if first_sequence >= *sequence {
+        if first_sequence > sequence
+            || (!required.checkpoint_recovery && first_sequence >= sequence)
+        {
             return Err(format!(
                 "verifier history cursor does not precede requested block: expected={first_sequence} requested={sequence}"
             )
             .into());
         }
-        let mut recovery = Vec::with_capacity((*sequence - first_sequence) as usize);
-        for prior in first_sequence..*sequence {
-            let bytes = tokio::fs::read(progress_path(match_id, prior)).await?;
+        let mut recovery = Vec::with_capacity((sequence - first_sequence) as usize);
+        for prior in first_sequence..sequence {
+            let bytes = tokio::fs::read(progress_path(&match_id, prior)).await?;
             let saved = decode_progress(&bytes)?;
             recovery.push(progress_work(&saved));
         }
         state.db.queue_match_work_batch(recovery)?;
+        if required.checkpoint_recovery {
+            if !state.db.begin_match_checkpoint_recovery(&match_id)? {
+                let release_id = start
+                    .metadata
+                    .get("server_release_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_owned();
+                return Err(Box::new(CheckpointRecoveryFailure {
+                    reason: "checkpoint recovery was already attempted; preserving replay evidence and rewards".into(),
+                    last_verified_turn: job.last_verified_turn.max(required.verified_turns),
+                    release_id,
+                }));
+            }
+            job.checkpoint_recovery_attempted = true;
+        }
         info!(
             "[rewards] verifier recovery match={match_id} requeue_from={first_sequence} requested={sequence} verified_turns={}",
             required.verified_turns
@@ -719,17 +806,32 @@ async fn verify_progress(state: &AppState, work: &MatchWork) -> WorkResult<bool>
         .await;
     }
     if !response.status().is_success() {
-        return Err(format!(
-            "turn stream verifier HTTP {}: {}",
-            response.status(),
-            response.text().await?
-        )
-        .into());
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .unwrap_or_else(|error| format!("response unavailable: {error}"));
+        if let Some(reason) = checkpoint_size_failure(status, &body) {
+            let release_id = start
+                .metadata
+                .get("server_release_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown")
+                .to_owned();
+            return Err(Box::new(CheckpointRecoveryFailure {
+                reason,
+                last_verified_turn: job
+                    .last_verified_turn
+                    .max(batch.first_turn.saturating_sub(1)),
+                release_id,
+            }));
+        }
+        return Err(format!("turn stream verifier HTTP {status}: {body}").into());
     }
     let checked = response
         .json::<sow_data::profile::VerifiedProgress>()
         .await?;
-    if checked.match_id != *match_id || checked.sequence != *sequence || checked.sha256 != *sha256 {
+    if checked.match_id != match_id || checked.sequence != sequence || checked.sha256 != sha256 {
         return reject_progress(
             state,
             &batch,
@@ -739,12 +841,18 @@ async fn verify_progress(state: &AppState, work: &MatchWork) -> WorkResult<bool>
         .await;
     }
     for outcome in &checked.participants {
-        if outcome.result.match_id != *match_id {
+        if outcome.result.match_id != match_id {
             return reject_progress(state, &batch, &[], "verifier returned another match").await;
         }
         if outcome.result.personal_closure_turn.is_none() {
             return reject_progress(state, &batch, &[], "verified closure turn missing").await;
         }
+    }
+    if checked.verified_turns > job.last_verified_turn {
+        job.last_verified_turn = checked.verified_turns;
+        job.last_progress_at_ms = now_ms();
+        job.retry_attempts = 0;
+        job.stalled_alerted = false;
     }
     let closures = checked
         .participants
@@ -796,7 +904,7 @@ async fn verify_progress(state: &AppState, work: &MatchWork) -> WorkResult<bool>
             .personal_closure_turn
             .expect("validated above");
         durable_marker(
-            &closure_result_path(match_id, &outcome.account_id, turn),
+            &closure_result_path(&match_id, &outcome.account_id, turn),
             &format!("{match_id}:{}:{turn}", outcome.account_id),
         )
         .await?;
@@ -831,8 +939,8 @@ async fn verify_progress(state: &AppState, work: &MatchWork) -> WorkResult<bool>
     if checked.result.is_some() {
         state
             .db
-            .finish_match_verification(match_id, ReplayVerificationStatus::Verified)?;
-        durable_marker(&match_result_path(match_id), match_id).await?;
+            .finish_match_verification(&match_id, ReplayVerificationStatus::Verified)?;
+        durable_marker(&match_result_path(&match_id), &match_id).await?;
     }
     let _ = state.match_results.send(match_id.clone());
     if checked.complete {
@@ -1082,7 +1190,11 @@ pub(super) async fn handle_result(
                 if let Some(work) = state.db.match_work(&request.match_id)? {
                     return Ok((StatusCode::ACCEPTED, serde_json::json!({
                         "account_id":account_id, "match_id":request.match_id,
-                        "state":work.state,
+                        "state":if work.state == MatchExitState::Suspended {
+                            MatchExitState::AwaitingResult
+                        } else {
+                            work.state
+                        },
                         "closure_recorded":true,
                     })));
                 }
@@ -1101,7 +1213,13 @@ pub(super) async fn handle_result(
             };
             if timed_out {
                 let job = state.db.match_work(&request.match_id)?;
-                let phase = job.as_ref().map_or(MatchExitState::AwaitingResult, |job| job.state);
+                let phase = job.as_ref().map_or(MatchExitState::AwaitingResult, |job| {
+                    if job.state == MatchExitState::Suspended {
+                        MatchExitState::AwaitingResult
+                    } else {
+                        job.state
+                    }
+                });
                 return Ok((StatusCode::ACCEPTED, serde_json::json!({
                     "account_id":account_id, "match_id":request.match_id, "state":phase,
                 })));
@@ -1141,6 +1259,7 @@ pub(super) async fn worker(
         std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1));
     let mut closure_streak = 0u8;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
+    let mut stall_scan = tokio::time::interval(Duration::from_secs(30));
     loop {
         if !confirmed_notifications_pruned {
             match state.db.remove_confirmed_match_notifications() {
@@ -1157,6 +1276,32 @@ pub(super) async fn worker(
         }
         tokio::select! {
             _ = retry.tick() => {},
+            _ = stall_scan.tick() => {
+                match state.db.stalled_match_work(now_ms(), VERIFICATION_STALL_MS) {
+                    Ok(jobs) => for mut job in jobs {
+                        if job.stalled_alerted { continue; }
+                        job.stalled_alerted = true;
+                        match state.db.save_match_work(&job) {
+                            Ok(()) => {
+                                let release = state.db.match_start_record(job.work.match_id())
+                                    .ok().flatten()
+                                    .and_then(|start| start.metadata.get("server_release_id").and_then(serde_json::Value::as_str).map(str::to_owned))
+                                    .unwrap_or_else(|| "unknown".into());
+                                let sequence = match &job.work {
+                                    MatchWork::Progress { sequence, .. } => *sequence,
+                                    _ => continue,
+                                };
+                                error!("[rewards] verifier stalled match={} release={} sequence={} last_verified_turn={} last_progress_at_ms={} error={}",
+                                    job.work.match_id(), release, sequence, job.last_verified_turn,
+                                    job.last_progress_at_ms.max(job.queued_at_ms),
+                                    job.last_error.as_deref().unwrap_or("no progress reported"));
+                            }
+                            Err(error) => error!("[rewards] stalled alert state save failed for {}: {error}", job.work.key()),
+                        }
+                    },
+                    Err(error) => error!("[rewards] stalled verification scan failed: {error}"),
+                }
+            },
             Some(_) = notifications.recv() => {},
             Some((mut job, result)) = done_rx.recv() => {
                 let key = job.work.key();
@@ -1168,8 +1313,7 @@ pub(super) async fn worker(
                         if matches!(job.work, MatchWork::Notify { .. }) {
                             if let Err(error) = state.db.remove_match_work(&key) {
                                 error!("[rewards] applied notification {key} could not be removed: {error}");
-                                job.retry_at = now() + 5;
-                                job.last_error = Some(error.to_string());
+                                defer_work(&mut job, error.to_string());
                                 if let Err(save_error) = state.db.save_match_work(&job) {
                                     error!("[rewards] notification {key} retry state could not be saved: {save_error}");
                                 }
@@ -1184,14 +1328,35 @@ pub(super) async fn worker(
                     Ok(false) => {
                         job.state = MatchExitState::AwaitingResult;
                         job.retry_at = 0;
-                        job.queued_at_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-                        job.last_error = None;
                         if let Err(error) = state.db.save_match_work(&job) { error!("[rewards] work {key} state save failed: {error}"); }
                     }
                     Err(error) => {
+                        if let Some(failure) = error.downcast_ref::<CheckpointRecoveryFailure>() {
+                            let sequence = match &job.work {
+                                MatchWork::Progress { sequence, .. } => *sequence,
+                                _ => 0,
+                            };
+                            match state.db.suspend_match_progress(
+                                job.work.match_id(),
+                                failure.last_verified_turn,
+                                &failure.reason,
+                                now_ms(),
+                            ) {
+                                Ok(suspended_jobs) => error!("[rewards] verifier suspended match={} release={} sequence={} last_verified_turn={} jobs={} reason={}",
+                                    job.work.match_id(), failure.release_id, sequence,
+                                    failure.last_verified_turn, suspended_jobs, failure.reason),
+                                Err(suspend_error) => {
+                                    warn!("[rewards] could not persist checkpoint suspension for {key}: {suspend_error}");
+                                    defer_work(&mut job, format!("{}; suspension write failed: {suspend_error}", failure.reason));
+                                    if let Err(save_error) = state.db.save_match_work(&job) {
+                                        error!("[rewards] work {key} retry state could not be saved: {save_error}");
+                                    }
+                                }
+                            }
+                            continue;
+                        }
                         warn!("[rewards] work {key} remains pending: {error}");
-                        job.last_error = Some(error.to_string());
-                        job.retry_at = now() + 5;
+                        defer_work(&mut job, error.to_string());
                         if let Err(error) = state.db.save_match_work(&job) { error!("[rewards] work {key} retry save failed: {error}"); }
                     }
                 }
@@ -1247,24 +1412,24 @@ pub(super) async fn worker(
             let state = Arc::clone(&state);
             let done = done_tx.clone();
             tokio::spawn(async move {
-                let current_ms = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as u64;
                 info!(
                     "[rewards-timing] work={key} stage=queue_age elapsed_ms={}",
                     if job.queued_at_ms == 0 {
                         0
                     } else {
-                        current_ms.saturating_sub(job.queued_at_ms)
+                        now_ms().saturating_sub(job.queued_at_ms)
                     }
                 );
                 info!("[rewards] work {key} starting");
                 let attempt_started = Instant::now();
-                let result = match &job.work {
-                    MatchWork::Progress { .. } => verify_progress(&state, &job.work).await,
-                    MatchWork::Archive { .. } => archive_progress_work(&state, &job.work).await,
-                    MatchWork::Notify { command } => notify_result(&state, command).await,
+                let result = if matches!(&job.work, MatchWork::Progress { .. }) {
+                    verify_progress(&state, &mut job).await
+                } else {
+                    match &job.work {
+                        MatchWork::Archive { .. } => archive_progress_work(&state, &job.work).await,
+                        MatchWork::Notify { command } => notify_result(&state, command).await,
+                        MatchWork::Progress { .. } => unreachable!(),
+                    }
                 };
                 let outcome = match &result {
                     Ok(true) => "complete",
@@ -1283,7 +1448,10 @@ pub(super) async fn worker(
 
 #[cfg(test)]
 mod progress_rejection_tests {
-    use super::{invalid_verified_result, permanent_progress_rejection, verifier_url};
+    use super::{
+        checkpoint_size_failure, invalid_verified_result, permanent_progress_rejection,
+        retry_delay_secs, verifier_url,
+    };
     use sow_data::profile::MatchStartRecord;
 
     #[test]
@@ -1301,6 +1469,33 @@ mod progress_rejection_tests {
         assert!(!permanent_progress_rejection(
             reqwest::StatusCode::SERVICE_UNAVAILABLE
         ));
+    }
+
+    #[test]
+    fn checkpoint_failures_suspend_and_transient_failures_keep_capped_backoff() {
+        let oversized = r#"{"error":"checkpoint state is unreadable: file size 2147483649 exceeds size limit 2147483648 bytes"}"#;
+        assert!(
+            checkpoint_size_failure(reqwest::StatusCode::SERVICE_UNAVAILABLE, oversized).is_some()
+        );
+        let write_limit = r#"{"error":"checkpoint save: serialized size 2147483649 exceeds size limit 2147483648 bytes"}"#;
+        assert!(
+            checkpoint_size_failure(reqwest::StatusCode::SERVICE_UNAVAILABLE, write_limit)
+                .is_some()
+        );
+        assert!(
+            checkpoint_size_failure(
+                reqwest::StatusCode::SERVICE_UNAVAILABLE,
+                r#"{"error":"database temporarily unavailable"}"#
+            )
+            .is_none()
+        );
+        assert!(checkpoint_size_failure(reqwest::StatusCode::CONFLICT, oversized).is_none());
+
+        assert_eq!(retry_delay_secs(1), 5);
+        assert_eq!(retry_delay_secs(2), 10);
+        assert_eq!(retry_delay_secs(6), 160);
+        assert_eq!(retry_delay_secs(7), 300);
+        assert_eq!(retry_delay_secs(50), 300);
     }
 
     #[test]

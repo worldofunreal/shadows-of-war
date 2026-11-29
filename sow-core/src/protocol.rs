@@ -809,8 +809,6 @@ pub struct PlayerSnapshot {
     pub help_calls: Vec<HelpCall>,
     #[serde(default)]
     pub help_cooldown_ticks: u32,
-    #[serde(default)]
-    pub structure_levels_built: [u32; crate::game::BUILDING_KIND_COUNT],
 }
 
 impl PlayerSnapshot {
@@ -891,6 +889,9 @@ pub struct BuildingSnapshot {
     /// Queued final target level when upgrading across multiple levels (`0` if none beyond `level`).
     #[serde(default)]
     pub upgrade_target_level: u8,
+    /// Levels the owner did not pay for; see [`crate::building::Building::base_level`].
+    #[serde(default)]
+    pub base_level: u8,
 }
 
 impl BuildingSnapshot {

@@ -28,7 +28,7 @@ export const RANKED_LEAGUES: RankedLeagueSpec[] = [
     { key: "chieftain", tier: "Chieftain", culture: "bronze", badge: "chieftain", minScore: 1000, maxScore: 1999, safe: true, cultureKey: "site.ranked_culture_bronze", loreKey: "site.ranked_lore_bronze" },
     { key: "commander", tier: "Commander", culture: "silver", badge: "commander", minScore: 2000, maxScore: 2999, safe: true, cultureKey: "site.ranked_culture_silver", loreKey: "site.ranked_lore_silver" },
     { key: "governor", tier: "Governor", culture: "silver", badge: "governor", minScore: 3000, maxScore: 3999, safe: true, cultureKey: "site.ranked_culture_silver", loreKey: "site.ranked_lore_silver" },
-    { key: "king", tier: "King", culture: "gold", badge: "king", minScore: 4000, maxScore: 4999, safe: true, cultureKey: "site.ranked_culture_gold", loreKey: "site.ranked_lore_gold" },
+    { key: "king", tier: "King", culture: "gold", badge: "king", minScore: 4000, maxScore: 4999, safe: false, cultureKey: "site.ranked_culture_gold", loreKey: "site.ranked_lore_gold" },
     { key: "emperor", tier: "Emperor", culture: "gold", badge: "emperor", minScore: 5000, maxScore: 5999, safe: false, cultureKey: "site.ranked_culture_gold", loreKey: "site.ranked_lore_gold" },
     { key: "sovereign", tier: "Sovereign", culture: "platinum", badge: "sovereign", minScore: 6000, maxScore: 6999, safe: false, cultureKey: "site.ranked_culture_platinum", loreKey: "site.ranked_lore_platinum" },
     { key: "overlord", tier: "Overlord", culture: "diamond", badge: "overlord", minScore: 7000, maxScore: 7999, safe: false, cultureKey: "site.ranked_culture_diamond", loreKey: "site.ranked_lore_diamond" },

@@ -5122,12 +5122,14 @@ async fn handle_internal_stats(
             else {
                 continue;
             };
-            let start = match state.db.match_start_record(match_id) {
+            let match_id = match_id.clone();
+            let sequence = *sequence;
+            let start = match state.db.match_start_record(&match_id) {
                 Ok(start) => start,
                 Err(error) => return Err(error),
             };
             let detail = serde_json::json!({
-                "match_id": match_id,
+                "match_id": match_id.clone(),
                 "server_release_id": start.as_ref().and_then(|record| record.metadata.get("server_release_id")).and_then(serde_json::Value::as_str),
                 "sequence": sequence,
                 "last_verified_turn": job.last_verified_turn,
@@ -5136,7 +5138,7 @@ async fn handle_internal_stats(
                 "suspended_at_ms": job.suspended_at_ms,
             });
             details
-                .entry(match_id.clone())
+                .entry(match_id)
                 .or_insert((sequence, detail));
         }
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(

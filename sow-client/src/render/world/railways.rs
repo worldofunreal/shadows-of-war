@@ -480,7 +480,8 @@ pub(crate) fn render(
                 }
                 state.train_seen[index] = state.frame;
                 let route = &state.train_routes[index];
-                if !route_visible(route, input, screen_w, screen_h, width * 2.0)
+                if snapshot.tick < route.opened_at
+                    || !route_visible(route, input, screen_w, screen_h, width * 2.0)
                     || (dev.fog_of_war
                         && !route
                             .path_tiles
@@ -1377,7 +1378,7 @@ mod tests {
         let tracks = std::sync::Arc::new(vec![RailwayTrack {
             from_node_id: 1,
             to_node_id: 2,
-            path: vec![2 * map_w + 2, 2 * map_w + 40],
+            path: vec![2 * map_w + 2, 2 * map_w + 40].into(),
         }]);
         let link1 = RailwayLink {
             from_building_id: 1,

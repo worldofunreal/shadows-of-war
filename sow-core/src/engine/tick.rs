@@ -41,7 +41,9 @@ impl SowEngine {
                 let kind = b.kind;
 
                 // Transfer ownership and drop any prepaid queued follow-up upgrades.
+                // The capturer paid for none of its levels, so all of them fall off.
                 b.owner_id = new_owner;
+                b.base_level = b.level.max(1);
                 if b.active_level() != 0 {
                     self.upgrade_targets.remove(&b.id);
                 }

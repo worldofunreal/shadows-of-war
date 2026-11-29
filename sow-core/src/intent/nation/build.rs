@@ -372,7 +372,7 @@ impl SowEngine {
                             crate::building::cost::structure_foundation_quote(
                                 kind,
                                 level,
-                                self.paid_kind_levels(bot_id, kind),
+                                self.owned_kind_count(bot_id, kind),
                                 &self.state.config,
                             )
                             .map_or(f64::INFINITY, |(value, _)| value)
@@ -471,7 +471,22 @@ impl SowEngine {
                             }
                             continue;
                         }
-                        let mut target_tile = if !self.legacy_building_rules && kind.is_non_city() {
+                        let fail_key = (bot_id, kind as u8);
+                        let fail_sig = (
+                            self.state.player(bot_id).map_or(0, |p| p.tile_count as u32),
+                            shared
+                                .buildings_by_owner
+                                .get(usize::from(bot_id))
+                                .map_or(0, Vec::len),
+                        );
+                        let backed_off = self.bot_build_fail_until.get(&fail_key).is_some_and(
+                            |&(until, tiles, blds)| {
+                                self.state.tick < until && (tiles, blds) == fail_sig
+                            },
+                        );
+                        let mut target_tile = if backed_off {
+                            None
+                        } else if !self.legacy_building_rules && kind.is_non_city() {
                             find_district_site_in_owned_cities(self, bot_id, kind, None, shared)
                         } else if kind == BuildingKind::TradingPost {
                             let anchor = self
@@ -496,6 +511,7 @@ impl SowEngine {
                             None
                         };
                         if target_tile.is_none()
+                            && !backed_off
                             && (self.legacy_building_rules || kind == BuildingKind::City)
                         {
                             target_tile = {
@@ -570,6 +586,14 @@ impl SowEngine {
                                 self.placement_scratch.interior_scratch = interior_candidates;
                                 resolved
                             };
+                        }
+                        if target_tile.is_none() && !backed_off {
+                            self.bot_build_fail_until.insert(
+                                fail_key,
+                                (self.state.tick.saturating_add(30), fail_sig.0, fail_sig.1),
+                            );
+                        } else if target_tile.is_some() {
+                            self.bot_build_fail_until.remove(&fail_key);
                         }
                         if let Some(target_tile) = target_tile {
                             if let Some(p_me) = self.state.player_mut(bot_id) {

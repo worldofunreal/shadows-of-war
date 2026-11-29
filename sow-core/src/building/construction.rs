@@ -1004,6 +1004,7 @@ pub(crate) mod tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         }
     }
 
@@ -1071,6 +1072,7 @@ pub(crate) mod tests {
                 level: 1,
                 under_construction: true,
                 ticks_until_complete: 1,
+                base_level: 1,
             });
             engine.execute_construction();
             let shown = engine

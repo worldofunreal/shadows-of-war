@@ -221,7 +221,6 @@ impl SowEngine {
                         .unwrap_or(0),
                     help_calls,
                     help_cooldown_ticks,
-                    structure_levels_built: p.structure_levels_built,
                 }
             })
             .collect();
@@ -339,6 +338,7 @@ impl SowEngine {
                     warship_queue,
                     sam_cooldown_ticks,
                     upgrade_target_level,
+                    base_level: b.base_level,
                 }
             })
             .collect();

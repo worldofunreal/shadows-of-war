@@ -145,14 +145,16 @@ pub fn merge_frontiers(
     a: BinaryHeap<PrioritizedTile>,
     b: BinaryHeap<PrioritizedTile>,
 ) -> BinaryHeap<PrioritizedTile> {
-    if b.is_empty() {
-        return a;
+    let mut heap = a;
+    heap.extend(b);
+    deduplicate_frontier(heap)
+}
+
+pub fn deduplicate_frontier(heap: BinaryHeap<PrioritizedTile>) -> BinaryHeap<PrioritizedTile> {
+    if heap.len() < 2 {
+        return heap;
     }
-    if a.is_empty() {
-        return b;
-    }
-    let mut tiles = a.into_vec();
-    tiles.extend(b);
+    let mut tiles = heap.into_vec();
     tiles.sort_unstable_by_key(|t| (t.y, t.x));
     let mut write = 0usize;
     for read in 1..tiles.len() {
@@ -229,7 +231,7 @@ pub fn build_attack_frontier(
             });
         });
     }
-    to_conquer
+    deduplicate_frontier(to_conquer)
 }
 
 pub fn spawn_attack_for_fleet_arrival(
@@ -557,8 +559,9 @@ impl SowEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_attack_frontier, spawn_attack_for_fleet_arrival};
+    use super::{build_attack_frontier, merge_frontiers, spawn_attack_for_fleet_arrival};
     use crate::building::{Building, DEFENSE_GRID_CELL_SIZE, DefenseGrid};
+    use crate::execution::PrioritizedTile;
     use crate::game::{BuildingKind, GamePhase, GameState};
     use crate::game_config::GameConfig;
     use crate::map::MapTile;
@@ -567,6 +570,36 @@ mod tests {
     use crate::rng::NextIntExt;
     use crate::water_components::WaterComponents;
     use wyrand::WyRand;
+
+    #[test]
+    fn reinforcements_keep_one_best_candidate_per_tile() {
+        let first = PrioritizedTile {
+            priority: 12,
+            insert_seq: 4,
+            x: 7,
+            y: 9,
+        };
+        let better = PrioritizedTile {
+            priority: 6,
+            insert_seq: 12,
+            x: 7,
+            y: 9,
+        };
+        let other = PrioritizedTile {
+            priority: 20,
+            insert_seq: 2,
+            x: 8,
+            y: 9,
+        };
+        let expected = std::cmp::max(first, better);
+        let merged = merge_frontiers(
+            std::collections::BinaryHeap::from([first, other]),
+            std::collections::BinaryHeap::from([better]),
+        );
+        assert_eq!(merged.len(), 2);
+        assert!(merged.iter().any(|tile| *tile == expected));
+        assert!(merged.iter().any(|tile| *tile == other));
+    }
 
     #[test]
     fn initial_frontier_uses_the_same_tower_priority_sample() {
@@ -593,10 +626,12 @@ mod tests {
             level: 2,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         };
         let mut grid = DefenseGrid::default();
         grid.rebuild(&[tower], width, width, DEFENSE_GRID_CELL_SIZE, &game.config);
         let border = game.player(1).unwrap().border_tiles.clone();
+        let border_tiles = border.ones().collect::<Vec<_>>();
         let mut rng = WyRand::new(91);
         let mut sequence = 0;
         let frontier = build_attack_frontier(
@@ -604,7 +639,10 @@ mod tests {
             &grid,
             1,
             2,
-            border.ones(),
+            border_tiles
+                .iter()
+                .copied()
+                .chain(border_tiles.iter().copied()),
             None,
             &mut rng,
             &mut sequence,
@@ -613,12 +651,21 @@ mod tests {
 
         let influence = grid.influence(3, 3, width, 2, 1, game.seed, &game.config);
         let mut base_rng = WyRand::new(91);
-        let random = base_rng.next_int(0, 7) as i64;
-        let expected_base = (random + 10) * 4 + (game.tick as i64 * 4);
-        assert_eq!(
-            frontier.peek().unwrap().priority,
-            expected_base + influence.priority_bonus as i64
-        );
+        let candidates = (0..2)
+            .map(|insert_seq| {
+                let random = base_rng.next_int(0, 7) as i64;
+                PrioritizedTile {
+                    priority: (random + 10) * 4
+                        + (game.tick as i64 * 4)
+                        + influence.priority_bonus as i64,
+                    insert_seq,
+                    x: 3,
+                    y: 3,
+                }
+            })
+            .collect::<Vec<_>>();
+        let expected = std::cmp::max(candidates[0], candidates[1]);
+        assert_eq!(frontier.peek().unwrap(), &expected);
     }
 
     #[test]
@@ -647,6 +694,7 @@ mod tests {
             level: 2,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         let fleet_id = 9;
         spawn_attack_for_fleet_arrival(&mut engine, 1, 2, 10_000.0, fleet_id, false, 3 * width + 2);

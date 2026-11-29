@@ -8,7 +8,7 @@ use crate::game_config::max_tiles_cap_for_troops;
 use crate::geo_entities::{Ability, LossWhen, Side, Source, Target};
 use crate::map::TerrainType;
 use crate::rng::{NextIntExt, stable_tile_sample};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
 
 const CAPTURE_COST_VARIATION_SALT: u64 = 0xA076_1D64_78BD_642F;
 const CAPTURE_COST_VARIATION: f64 = 0.10;
@@ -16,6 +16,51 @@ const NEUTRAL_CAPTURE_SPEED_MULTIPLIER: f64 = 3.0;
 const FINISHING_TILES_AT_START: u32 = 8;
 const FINISHING_TILES_MAX: u32 = 36;
 const FINISHING_TILES_MAX_COUNT: usize = FINISHING_TILES_MAX as usize;
+
+type PendingFrontier = HashMap<(u32, u32), PrioritizedTile>;
+
+fn index_pending_frontier(execution: &mut AttackExecution) -> PendingFrontier {
+    let mut pending = HashMap::with_capacity(execution.to_conquer.len());
+    for tile in execution.to_conquer.iter().copied() {
+        pending
+            .entry((tile.x, tile.y))
+            .and_modify(|current| *current = std::cmp::max(*current, tile))
+            .or_insert(tile);
+    }
+    if pending.len() != execution.to_conquer.len() {
+        execution.to_conquer = BinaryHeap::from(pending.values().copied().collect::<Vec<_>>());
+    }
+    pending
+}
+
+fn push_pending_tile(
+    pending: &mut PendingFrontier,
+    heap: &mut BinaryHeap<PrioritizedTile>,
+    tile: PrioritizedTile,
+) {
+    match pending.entry((tile.x, tile.y)) {
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            entry.insert(tile);
+            heap.push(tile);
+        }
+        std::collections::hash_map::Entry::Occupied(mut entry) if tile > *entry.get() => {
+            entry.insert(tile);
+            heap.push(tile);
+        }
+        std::collections::hash_map::Entry::Occupied(_) => {}
+    }
+}
+
+fn compact_pending_frontier(heap: &mut BinaryHeap<PrioritizedTile>, pending: &PendingFrontier) {
+    if heap.len() > pending.len() {
+        *heap = BinaryHeap::from(
+            heap.iter()
+                .copied()
+                .filter(|tile| pending.get(&(tile.x, tile.y)) == Some(tile))
+                .collect::<Vec<_>>(),
+        );
+    }
+}
 const ENCLOSURE_IMMEDIATE_TILE_THRESHOLD: u32 = 100;
 const ENCLOSURE_CHECK_INTERVAL_TICKS: u64 = 10;
 
@@ -1573,6 +1618,7 @@ impl SowEngine {
             {
                 continue;
             }
+            let mut pending_frontier = index_pending_frontier(&mut self.attacks[i]);
             let finish_now = target_owner != 0
                 && self.state.player(target_owner).is_some_and(|target| {
                     target.alive && target.tile_count > 0 && target.tile_count <= finish_threshold
@@ -1901,6 +1947,12 @@ impl SowEngine {
                 }
 
                 if let Some(target_tile) = execution.to_conquer.pop() {
+                    let target_key = (target_tile.x, target_tile.y);
+                    if pending_frontier.get(&target_key) != Some(&target_tile) {
+                        stale_pops += 1;
+                        continue;
+                    }
+                    pending_frontier.remove(&target_key);
                     // Check if target tile still belongs to the exact target
                     if self.state.map.owner_id(target_tile.x, target_tile.y)
                         != execution.target_owner
@@ -1948,13 +2000,21 @@ impl SowEngine {
                             pre_defeat_pending = Some(execution.target_owner);
                             self.campaign_pre_defeat_since = tick_now;
                         }
-                        execution.to_conquer.push(target_tile);
+                        push_pending_tile(
+                            &mut pending_frontier,
+                            &mut execution.to_conquer,
+                            target_tile,
+                        );
                         break;
                     }
                     let committed_force = execution.troops;
 
                     if budget <= 0.0 {
-                        execution.to_conquer.push(target_tile);
+                        push_pending_tile(
+                            &mut pending_frontier,
+                            &mut execution.to_conquer,
+                            target_tile,
+                        );
                         break;
                     }
 
@@ -2067,7 +2127,11 @@ impl SowEngine {
                             budget = 0.0; // Round up: successfully conquer, consume remaining budget
                         } else {
                             // Round down: terminate loop and push tile back to the queue
-                            execution.to_conquer.push(target_tile);
+                            push_pending_tile(
+                                &mut pending_frontier,
+                                &mut execution.to_conquer,
+                                target_tile,
+                            );
                             break;
                         }
                     } else {
@@ -2093,7 +2157,11 @@ impl SowEngine {
                         )
                     {
                         execution.troops = (execution.troops - loss).max(0.0);
-                        execution.to_conquer.push(target_tile);
+                        push_pending_tile(
+                            &mut pending_frontier,
+                            &mut execution.to_conquer,
+                            target_tile,
+                        );
                         break;
                     }
 
@@ -2338,12 +2406,16 @@ impl SowEngine {
                             execution.insert_seq_counter =
                                 execution.insert_seq_counter.wrapping_add(1);
 
-                            execution.to_conquer.push(PrioritizedTile {
-                                priority: prio,
-                                insert_seq: seq,
-                                x: nx,
-                                y: ny,
-                            });
+                            push_pending_tile(
+                                &mut pending_frontier,
+                                &mut execution.to_conquer,
+                                PrioritizedTile {
+                                    priority: prio,
+                                    insert_seq: seq,
+                                    x: nx,
+                                    y: ny,
+                                },
+                            );
                         }
                     }
 
@@ -2489,6 +2561,7 @@ impl SowEngine {
                     break;
                 }
             }
+            compact_pending_frontier(&mut execution.to_conquer, &pending_frontier);
         }
 
         // Remove dead attacks in O(1) and re-sort to preserve deterministic order
@@ -2622,9 +2695,10 @@ impl SowEngine {
 mod tests {
     use super::{
         CAPTURE_COST_VARIATION, CAPTURE_COST_VARIATION_SALT, NEUTRAL_CAPTURE_SPEED_MULTIPLIER,
-        attack_pacing_multiplier, endgame_conquest_multiplier, finishing_tile_threshold,
-        neutral_expansion_pacing_multiplier, occupied_land_share, pvp_troop_speed_multiplier,
-        terrain_capture_speed, terrain_loss_multiplier,
+        attack_pacing_multiplier, compact_pending_frontier, endgame_conquest_multiplier,
+        finishing_tile_threshold, neutral_expansion_pacing_multiplier, occupied_land_share,
+        push_pending_tile, pvp_troop_speed_multiplier, terrain_capture_speed,
+        terrain_loss_multiplier,
     };
     use crate::building::Building;
     use crate::execution::{AttackExecution, PrioritizedTile};
@@ -2635,8 +2709,35 @@ mod tests {
     use crate::player::{Player, PlayerType};
     use crate::rng::NextIntExt;
     use crate::water_components::WaterComponents;
-    use std::collections::{BinaryHeap, HashSet};
+    use std::collections::{BinaryHeap, HashMap, HashSet};
     use wyrand::WyRand;
+
+    #[test]
+    fn conquest_expansion_keeps_only_the_best_pending_tile() {
+        let first = PrioritizedTile {
+            priority: 12,
+            insert_seq: 4,
+            x: 7,
+            y: 9,
+        };
+        let better = PrioritizedTile {
+            priority: 6,
+            insert_seq: 12,
+            x: 7,
+            y: 9,
+        };
+        let mut pending = HashMap::new();
+        let mut heap = BinaryHeap::new();
+        push_pending_tile(&mut pending, &mut heap, first);
+        push_pending_tile(&mut pending, &mut heap, better);
+        push_pending_tile(&mut pending, &mut heap, first);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(heap.len(), 2);
+
+        compact_pending_frontier(&mut heap, &pending);
+        assert_eq!(heap.len(), 1);
+        assert_eq!(heap.pop(), Some(std::cmp::max(first, better)));
+    }
 
     fn finishing_fixture(
         victim_id: u16,
@@ -3019,6 +3120,8 @@ mod tests {
         let initial_gold: Vec<f64> = (1..=4)
             .map(|id| engine.state.player(id).unwrap().gold)
             .collect();
+        let bounty = engine.state.player(5).unwrap().gold;
+        assert!(bounty > 0.0);
 
         engine.execute_combat_using(|_, _| 1, |_, _, _| 1.0);
 
@@ -3026,19 +3129,15 @@ mod tests {
         assert_eq!(engine.state.player(1).unwrap().kills, 1);
         assert_eq!(engine.state.player(1).unwrap().tile_count, 2);
         assert_eq!(engine.state.player(2).unwrap().tile_count, 2);
+        let gains: Vec<f64> = (1..=4)
+            .map(|id| engine.state.player(id).unwrap().gold - initial_gold[id as usize - 1])
+            .collect();
         for id in 2..=4 {
-            let player = engine.state.player(id).unwrap();
-            assert_eq!(player.assists, 1, "player {id}");
-            assert_eq!(
-                player.gold - initial_gold[id as usize - 1],
-                50.0,
-                "player {id}"
-            );
+            assert_eq!(engine.state.player(id).unwrap().assists, 1, "player {id}");
+            assert!(gains[id as usize - 1] > 0.0, "player {id}");
         }
-        assert_eq!(
-            engine.state.player(1).unwrap().gold - initial_gold[0],
-            150.0
-        );
+        // The victim's gold is split among everyone who fought, and none is lost.
+        assert!((gains.iter().sum::<f64>() - bounty).abs() < 1e-9);
         assert!(
             engine
                 .state
@@ -4231,6 +4330,7 @@ mod tests {
             level: 2,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         engine.refresh_defense_grid();
 
@@ -4435,6 +4535,7 @@ mod tests {
                         level: 8,
                         under_construction: false,
                         ticks_until_complete: 0,
+                        base_level: 1,
                     });
                 }
                 engine.refresh_building_aggregates();

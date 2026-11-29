@@ -104,7 +104,7 @@ impl SowApp {
                                         ),
                                     ),
                                     [Some(my_id), Some(*ally_id)],
-                                    3,
+                                    4,
                                     format!("alliance-formed:{ally_id}"),
                                     false,
                                 ));
@@ -136,7 +136,7 @@ impl SowApp {
                                     ),
                                 ),
                                 [Some(my_id), Some(*ally_id)],
-                                3,
+                                4,
                                 format!("alliance-renewed:{ally_id}"),
                                 false,
                             ));

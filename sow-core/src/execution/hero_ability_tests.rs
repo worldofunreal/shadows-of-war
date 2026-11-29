@@ -124,6 +124,7 @@ fn add_building(engine: &mut SowEngine, owner_id: u16, x: u32, y: u32, kind: Bui
         level: 2,
         under_construction: false,
         ticks_until_complete: 0,
+        base_level: 1,
     });
 }
 
@@ -508,6 +509,7 @@ fn ivan_streltsy_muster_waits_for_room_and_triggers_only_once() {
         level: 1,
         under_construction: false,
         ticks_until_complete: 0,
+        base_level: 1,
     });
     assert_eq!(engine.hero_ability_feedback(1).unwrap().state, Conditional);
     engine.state.set_tile_owner(40, 40, 1);
@@ -1078,6 +1080,7 @@ fn redesigned_effect(leader: Leader, situation: Ability) -> (f64, usize) {
         level,
         under_construction: under,
         ticks_until_complete: u32::from(under),
+        base_level: 1,
     };
     match situation {
         Ability::CoastalFounding => {
@@ -1351,12 +1354,7 @@ fn redesigned_effect(leader: Leader, situation: Ability) -> (f64, usize) {
             );
             let city = make(1, 1, BuildingKind::Tower, 16, 16, 1, false);
             e.add_building(city);
-            let full_cost = crate::building::structure_upgrade_cost_gold(
-                BuildingKind::Tower,
-                2,
-                1,
-                &e.state.config,
-            );
+            let full_cost = crate::building::structure_upgrade_cost_gold(BuildingKind::Tower, 2);
             e.state.player_mut(1).unwrap().gold = full_cost;
             e.add_building(make(2, 2, BuildingKind::TradingPost, 22, 16, 1, false));
             e.add_building(make(3, 1, BuildingKind::TradingPost, 16, 28, 1, true));
@@ -3045,6 +3043,7 @@ fn redesigned_building(
         level,
         under_construction: false,
         ticks_until_complete: 0,
+        base_level: 1,
     }
 }
 

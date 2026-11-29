@@ -197,6 +197,7 @@ mod tests {
                 level: 1 + (i % 4) as u8,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             });
             owner_tiles[owner_id as usize].push((x, y));
         }
@@ -416,6 +417,7 @@ mod tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         };
         let mut grid = BuildingGrid::default();
         grid.rebuild([&city].into_iter(), w, h);
@@ -467,6 +469,7 @@ mod tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             Building {
                 id: 2,
@@ -476,6 +479,7 @@ mod tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             Building {
                 id: 3,
@@ -485,6 +489,7 @@ mod tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
         ];
         let mut grid = BuildingGrid::default();
@@ -545,6 +550,7 @@ mod tests {
             level: 1,
             under_construction: true,
             ticks_until_complete: 1,
+            base_level: 1,
         };
         let mut grid = BuildingGrid::default();
         grid.rebuild([&city].into_iter(), 40, 40);
@@ -622,6 +628,7 @@ mod tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         };
         let mut grid = BuildingGrid::default();
         grid.rebuild([&city].into_iter(), 20, 20);
@@ -699,6 +706,7 @@ mod tests {
             level: 1,
             under_construction: true,
             ticks_until_complete: 1,
+            base_level: 1,
         });
         engine.execute_construction();
         assert!(
@@ -721,6 +729,7 @@ mod tests {
                 level: 1,
                 under_construction: true,
                 ticks_until_complete: 3,
+                base_level: 1,
             },
             Building {
                 id: 2,
@@ -730,6 +739,7 @@ mod tests {
                 level: 2,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
         ];
         let aggs = aggregate_buildings_per_player(b.into_iter(), 2);
@@ -775,45 +785,15 @@ mod tests {
     }
 
     #[test]
-    fn structure_build_cost_uses_a_log_curve_below_the_late_game_cap() {
+    fn structure_build_cost_rises_with_every_owned_structure_of_the_kind() {
         let cfg = crate::game_config::GameConfig::default();
-        let city_base = cfg.cost_city;
-        let cap = city_base * cfg.cost_scale_cap_multiplier;
-
-        assert_eq!(
-            structure_build_cost_gold(BuildingKind::City, 0, &cfg),
-            city_base
-        );
-        let mut previous = city_base;
-        for count in [1, 3, 7, 14] {
-            let cost = structure_build_cost_gold(BuildingKind::City, count, &cfg);
-            assert!(cost > previous && cost < cap);
-            previous = cost;
-        }
-        assert_eq!(structure_build_cost_gold(BuildingKind::City, 15, &cfg), cap);
-        assert_eq!(
-            structure_build_cost_gold(BuildingKind::City, 100, &cfg),
-            cap
-        );
-    }
-
-    #[test]
-    fn structure_build_cost_curve_is_shared_by_each_kind() {
-        let cfg = crate::game_config::GameConfig::default();
-        let cases = [
-            (BuildingKind::City, cfg.cost_city),
-            (BuildingKind::Tower, cfg.cost_tower),
-            (BuildingKind::TradingPost, cfg.cost_trading_post),
-            (BuildingKind::Port, cfg.cost_port),
-        ];
-        for (kind, base) in cases {
-            assert_eq!(structure_build_cost_gold(kind, 0, &cfg), base);
-            let expected = base * cfg.cost_scale_cap_multiplier;
-            let actual = structure_build_cost_gold(kind, 100, &cfg);
-            assert!(
-                (actual - expected).abs() < 1e-12,
-                "{kind:?}: expected {expected}, got {actual}"
-            );
+        for kind in BuildingKind::ALL {
+            let mut previous = structure_build_cost_gold(kind, 0, &cfg);
+            for owned in [1, 3, 7, 15, 100] {
+                let cost = structure_build_cost_gold(kind, owned, &cfg);
+                assert!(cost > previous, "{kind:?} with {owned} owned");
+                previous = cost;
+            }
         }
     }
 
@@ -837,6 +817,7 @@ mod tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
             Building {
                 id: 2,
@@ -846,6 +827,7 @@ mod tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             },
         ];
         let mut grid = BuildingGrid::default();

@@ -395,6 +395,12 @@ pub struct MatchParticipantRecord {
     pub rating_before: Option<u16>,
     #[serde(default)]
     pub rating_after: Option<u16>,
+    /// Hidden skill rating before the match, so Ranked FFA contenders settled
+    /// later still score against the field as it started.
+    #[serde(default)]
+    pub mu_before: Option<f64>,
+    #[serde(default)]
+    pub sigma_before: Option<f64>,
     #[serde(default)]
     pub tier_before: Option<String>,
     #[serde(default)]
@@ -492,7 +498,7 @@ pub struct RankedLadder {
     pub max_score: u16,
 }
 
-pub const RANKED_COMPETITIVE_FLOOR: u16 = 5000;
+pub const RANKED_COMPETITIVE_FLOOR: u16 = 4000;
 pub const RANKED_MAX_SCORE: u16 = 10000;
 pub const RANKED_LEAGUE_STEP: u16 = 1000;
 
@@ -682,6 +688,8 @@ pub struct MatchWorkRecord {
     #[serde(default)]
     pub retry_attempts: u32,
     #[serde(default)]
+    pub checkpoint_recovery_attempted: bool,
+    #[serde(default)]
     pub last_progress_at_ms: u64,
     #[serde(default)]
     pub last_verified_turn: u64,
@@ -705,6 +713,7 @@ impl MatchWorkRecord {
             queued_at_ms,
             urgent: false,
             retry_attempts: 0,
+            checkpoint_recovery_attempted: false,
             last_progress_at_ms: queued_at_ms,
             last_verified_turn: 0,
             stalled_alerted: false,
@@ -1012,22 +1021,27 @@ pub fn kda(kills: u32, deaths: u32, assists: u32) -> f32 {
     ((kills + assists) as f32 / deaths.max(1) as f32 * 100.0).round() / 100.0
 }
 
-/// Update one ranked 1v1 rating using the original Glicko formula.
-/// The caller supplies both ratings as they stood before the match.
+/// Update a hidden ranked rating with the original Glicko formula, scoring the
+/// match as `score` against each opponent as they stood before the match.
+// ponytail: an FFA counts as one game per opponent with the same average
+// score, so correlated results tighten sigma faster than true pairwise games.
 pub fn ranked_glicko(
     rating: f64,
     deviation: f64,
-    opponent: f64,
-    opponent_deviation: f64,
+    opponents: &[SeasonRating],
     score: f64,
 ) -> (f64, f64) {
     let q = 10_f64.ln() / 400.0;
     let deviation = deviation.clamp(50.0, 350.0);
-    let opponent_deviation = opponent_deviation.clamp(50.0, 350.0);
-    let expected = ranked_expected_score(rating, opponent, opponent_deviation);
-    let g = ranked_glicko_g(opponent_deviation);
-    let precision = 1.0 / (deviation * deviation) + q * q * g * g * expected * (1.0 - expected);
-    let next = rating + q * g * (score - expected) / precision;
+    let (mut information, mut movement) = (0.0, 0.0);
+    for opponent in opponents {
+        let expected = ranked_expected_score(rating, opponent.mu, opponent.sigma);
+        let g = ranked_glicko_g(opponent.sigma);
+        information += q * q * g * g * expected * (1.0 - expected);
+        movement += g * (score - expected);
+    }
+    let precision = 1.0 / (deviation * deviation) + information;
+    let next = rating + q * movement / precision;
     (next, (1.0 / precision).sqrt().clamp(50.0, 350.0))
 }
 
@@ -1042,96 +1056,60 @@ pub fn ranked_expected_score(rating: f64, opponent: f64, opponent_deviation: f64
     1.0 / (1.0 + 10_f64.powf(-g * (rating - opponent) / 400.0))
 }
 
-const RANKED_POINT_CURVE: [(u16, i16, i16); 11] = [
-    (0, 120, 0),
-    (1000, 115, 0),
-    (2000, 110, 0),
-    (3000, 105, 0),
-    (4000, 100, 0),
-    (5000, 95, 55),
-    (6000, 90, 65),
-    (7000, 85, 75),
-    (8000, 80, 85),
-    (9000, 75, 90),
-    (10000, 70, 95),
-];
+/// Points for beating an equal 1v1 opponent are half of this.
+pub const RANKED_1V1_K: f64 = 50.0;
+/// Points for winning against an equal Ranked FFA field are half of this.
+pub const RANKED_FFA_K: f64 = 500.0;
 
-fn ranked_point_base(score: u16, won: bool) -> i16 {
-    for pair in RANKED_POINT_CURVE.windows(2) {
-        let (start, win, loss) = pair[0];
-        let (end, next_win, next_loss) = pair[1];
-        if score <= end {
-            if !won && score < RANKED_COMPETITIVE_FLOOR {
-                return 0;
-            }
-            let progress = f64::from(score.saturating_sub(start)) / f64::from(end - start);
-            let start_value = if won { win } else { loss };
-            let end_value = if won { next_win } else { next_loss };
-            return (f64::from(start_value) + f64::from(end_value - start_value) * progress).round()
-                as i16;
-        }
-    }
-    if won { 70 } else { 95 }
-}
-
-pub fn ranked_points_breakdown(
+/// Chess-style ranked points shared by 1v1 and FFA. `score` is the average
+/// result against `opponents` (1 beat, 0.5 tied, 0 lost to); points are
+/// `k × (score − expected)`, shrinking from 100% at Nomad to 60% at Deity.
+/// Safe Climb (`0..3999`) never subtracts; Competitive stops at the floor.
+pub fn ranked_points(
     rating: &SeasonRating,
-    opponent: &SeasonRating,
-    result: f64,
+    opponents: &[SeasonRating],
+    score: f64,
+    k: f64,
+    won: bool,
+    resigned: bool,
 ) -> RankedPointsBreakdown {
-    if result == 0.5 {
+    if opponents.is_empty() {
         return RankedPointsBreakdown::default();
     }
-    if result == 0.0 && rating.score < RANKED_COMPETITIVE_FLOOR {
+    let league = 1.0 - 0.4 * f64::from(rating.score.min(RANKED_MAX_SCORE)) / f64::from(RANKED_MAX_SCORE);
+    let expected = opponents
+        .iter()
+        .map(|opponent| ranked_expected_score(rating.mu, opponent.mu, opponent.sigma))
+        .sum::<f64>()
+        / opponents.len() as f64;
+    let mut breakdown = RankedPointsBreakdown {
+        base: (k * league * (score - 0.5)).round() as i16,
+        opponent: (k * league * (0.5 - expected)).round() as i16,
+        streak: if won {
+            (f64::from(rating.win_streak.min(3) * 5) * league).round() as i16
+        } else {
+            0
+        },
+        ..Default::default()
+    };
+    let raw = breakdown.total();
+    if resigned && raw > 0 {
+        breakdown.limit = -raw;
+        return breakdown;
+    }
+    if raw < 0 && rating.score < RANKED_COMPETITIVE_FLOOR {
         return RankedPointsBreakdown {
             protected_loss: true,
             ..Default::default()
         };
     }
-
-    let won = result == 1.0;
-    let expected = ranked_expected_score(rating.mu, opponent.mu, opponent.sigma);
-    let opponent_adjustment = (40.0 * (0.5 - expected)).round() as i16;
-    let expected_mu = 1000.0 + f64::from(rating.score) * 0.2;
-    let league_adjustment = if rating.score >= RANKED_COMPETITIVE_FLOOR {
-        ((rating.mu - expected_mu) / 50.0)
-            .round()
-            .clamp(-15.0, 15.0) as i16
+    let after = (i32::from(rating.score) + i32::from(raw))
+        .clamp(i32::from(RANKED_COMPETITIVE_FLOOR.min(rating.score)), i32::from(RANKED_MAX_SCORE));
+    let clamp = (after - i32::from(rating.score)) as i16 - raw;
+    if raw < 0 {
+        breakdown.protection = clamp;
     } else {
-        0
-    };
-    let base = if won {
-        ranked_point_base(rating.score, true)
-    } else {
-        -ranked_point_base(rating.score, false)
-    };
-    let streak = if won {
-        (rating.win_streak.saturating_add(1).min(3) as i16) * 10
-    } else {
-        0
-    };
-    let raw = base + opponent_adjustment + league_adjustment + streak;
-    let mut breakdown = RankedPointsBreakdown {
-        base,
-        opponent: opponent_adjustment,
-        league: league_adjustment,
-        streak,
-        ..Default::default()
-    };
-    if won {
-        let bounded = raw.clamp(35, 160);
-        breakdown.limit = bounded - raw;
-        let actual = (i32::from(rating.score) + i32::from(bounded))
-            .min(i32::from(RANKED_MAX_SCORE))
-            - i32::from(rating.score);
-        breakdown.limit += actual as i16 - bounded;
-    } else {
-        let bounded = raw.clamp(-140, -10);
-        breakdown.limit = bounded - raw;
-        let actual = (i32::from(rating.score) + i32::from(bounded))
-            .max(i32::from(RANKED_COMPETITIVE_FLOOR))
-            - i32::from(rating.score);
-        breakdown.protection = actual as i16 - bounded;
+        breakdown.limit = clamp;
     }
     breakdown
 }
@@ -1196,129 +1174,48 @@ pub fn initial_ranked_ffa_rating(account_id: String, initial_mmr: f64, now: u64)
     rating
 }
 
-fn ranked_ffa_place_delta(score: u16, place: usize, total: u16) -> f64 {
-    let p_i = if total <= 1 {
-        0.0
-    } else {
-        (place as f64 - 1.0) / f64::from(total - 1)
-    };
-    if score < RANKED_COMPETITIVE_FLOOR {
-        if place == usize::from(total) && total > 1 {
-            0.0
-        } else {
-            let max_gain =
-                180.0 - 30.0 * (f64::from(score) / f64::from(RANKED_COMPETITIVE_FLOOR));
-            (max_gain * (1.0 - p_i).powf(1.85)).round().max(5.0)
-        }
-    } else {
-        let progress = (f64::from(score - RANKED_COMPETITIVE_FLOOR)
-            / f64::from(RANKED_MAX_SCORE - RANKED_COMPETITIVE_FLOOR))
-        .clamp(0.0, 1.0);
-        let max_gain = 150.0 - 30.0 * progress;
-        let max_loss = 75.0 + 30.0 * progress;
-        let p_break = 0.50 - 0.10 * progress;
-        if p_i <= p_break {
-            let t = ((p_break - p_i) / p_break).clamp(0.0, 1.0);
-            (max_gain * t.powf(1.45)).round()
-        } else {
-            let t = ((p_i - p_break) / (1.0 - p_break)).clamp(0.0, 1.0);
-            -(max_loss * t.powf(1.35)).round()
-        }
+/// Average Ranked FFA result against the rest of the field: beat everyone
+/// placed below, tie the rest of the tied group, lose to everyone above.
+pub fn ranked_ffa_score(placement: u16, tie_count: usize, total: u16) -> f64 {
+    if total <= 1 {
+        return 0.5;
     }
+    let tied = tie_count.max(1) - 1;
+    let below = usize::from(total).saturating_sub(usize::from(placement.max(1)) + tied);
+    (below as f64 + 0.5 * tied as f64) / f64::from(total - 1)
 }
 
-/// Convert a competition place, tied-place count, current ladder score, and
-/// voluntary resignation flag into Ranked FFA points with floor/ceiling bounds.
-/// Safe Climb (`0..4999`) never subtracts points; Competitive (`5000..=10000`)
-/// enforces the `5000` floor and punishes bottom placements.
-pub fn ranked_ffa_points_breakdown(
-    rating: &SeasonRating,
-    placement: u16,
-    tie_count: usize,
-    total: u16,
-    resigned: bool,
-) -> RankedPointsBreakdown {
-    if placement == 0 || tie_count == 0 || total == 0 || placement > total {
-        return RankedPointsBreakdown::default();
-    }
-    if rating.score < RANKED_COMPETITIVE_FLOOR && resigned {
-        return RankedPointsBreakdown::default();
-    }
-    let end_place = (usize::from(placement) + tie_count - 1).min(usize::from(total));
-    let count = (end_place - usize::from(placement) + 1) as f64;
-    let sum: f64 = (usize::from(placement)..=end_place)
-        .map(|place| ranked_ffa_place_delta(rating.score, place, total))
-        .sum();
-    let mut raw = (sum / count).round() as i16;
-    if rating.score < RANKED_COMPETITIVE_FLOOR {
-        if raw == 0 {
-            return RankedPointsBreakdown {
-                protected_loss: true,
-                ..Default::default()
-            };
-        }
-        let actual = (i32::from(rating.score) + i32::from(raw)).min(i32::from(RANKED_MAX_SCORE))
-            - i32::from(rating.score);
-        return RankedPointsBreakdown {
-            base: raw,
-            limit: actual as i16 - raw,
-            ..Default::default()
-        };
-    }
-    if resigned && raw > 0 {
-        raw = 0;
-    }
-    let (protection, limit) = if raw >= 0 {
-        let actual = (i32::from(rating.score) + i32::from(raw)).min(i32::from(RANKED_MAX_SCORE))
-            - i32::from(rating.score);
-        (0, actual as i16 - raw)
-    } else {
-        let actual = (i32::from(rating.score) + i32::from(raw))
-            .max(i32::from(RANKED_COMPETITIVE_FLOOR))
-            - i32::from(rating.score);
-        (actual as i16 - raw, 0)
-    };
-    RankedPointsBreakdown {
-        base: raw,
-        protection,
-        limit,
-        ..Default::default()
-    }
-}
-
-/// Convenience helper evaluating Ranked FFA point delta from Nomad (`0` pts).
-pub fn ranked_ffa_placement_delta(placement: u16, tie_count: usize, total: u16) -> i16 {
-    ranked_ffa_points_breakdown(
-        &initial_ranked_ffa_rating(String::new(), 1000.0, 0),
-        placement,
-        tie_count,
-        total,
-        false,
-    )
-    .total()
-}
-
-/// Apply a verified result using the opponent's rating before this match.
+/// Apply a verified 1v1 or FFA result. `opponents` are the other contenders
+/// as they stood before the match and `score` is the average result against
+/// them (see [`ranked_points`]).
 pub fn apply_ranked_result(
     rating: &mut SeasonRating,
-    opponent: &SeasonRating,
-    result: f64,
+    opponents: &[SeasonRating],
+    score: f64,
+    won: bool,
+    resigned: bool,
     now: u64,
-) -> Result<(), &'static str> {
-    if rating.queue != "Ranked1v1"
-        || opponent.queue != "Ranked1v1"
-        || rating.season_id != opponent.season_id
-        || rating.account_id == opponent.account_id
-        || ![0.0, 0.5, 1.0].contains(&result)
+) -> Result<RankedPointsBreakdown, &'static str> {
+    let k = match rating.queue.as_str() {
+        "Ranked1v1" if [0.0, 0.5, 1.0].contains(&score) => RANKED_1V1_K,
+        "RankedFFA" if (0.0..=1.0).contains(&score) => RANKED_FFA_K,
+        _ => return Err("invalid ranked result"),
+    };
+    if opponents.is_empty()
         || !rating.mu.is_finite()
         || !rating.sigma.is_finite()
-        || !opponent.mu.is_finite()
-        || !opponent.sigma.is_finite()
+        || opponents.iter().any(|opponent| {
+            opponent.queue != rating.queue
+                || opponent.season_id != rating.season_id
+                || opponent.account_id == rating.account_id
+                || !opponent.mu.is_finite()
+                || !opponent.sigma.is_finite()
+        })
     {
         return Err("invalid ranked result");
     }
-    let points = ranked_points_breakdown(rating, opponent, result);
-    let (mu, sigma) = ranked_glicko(rating.mu, rating.sigma, opponent.mu, opponent.sigma, result);
+    let points = ranked_points(rating, opponents, score, k, won, resigned);
+    let (mu, sigma) = ranked_glicko(rating.mu, rating.sigma, opponents, score);
     rating.mu = mu;
     rating.sigma = sigma;
     rating.score = (i32::from(rating.score) + i32::from(points.total()))
@@ -1327,16 +1224,16 @@ pub fn apply_ranked_result(
     rating.tier = tier.to_string();
     rating.division = division;
     rating.games_played = rating.games_played.saturating_add(1);
-    rating.wins = rating.wins.saturating_add(u32::from(result == 1.0));
-    match result {
-        1.0 => rating.win_streak = rating.win_streak.saturating_add(1).min(3),
-        0.0 => rating.win_streak = 0,
-        _ => {}
+    rating.wins = rating.wins.saturating_add(u32::from(won));
+    if won {
+        rating.win_streak = rating.win_streak.saturating_add(1);
+    } else if score != 0.5 {
+        rating.win_streak = 0;
     }
     rating.placements_complete = true;
     rating.peak_score = rating.peak_score.max(rating.score);
     rating.updated_at = now;
-    Ok(())
+    Ok(points)
 }
 
 pub fn tier_for_score(score: u16) -> (&'static str, Option<String>) {
@@ -1365,85 +1262,45 @@ mod tests {
 
     #[test]
     fn ranked_ffa_points_follow_place_and_average_ties() {
-        assert_eq!(super::ranked_ffa_placement_delta(1, 1, 16), 180);
-        assert_eq!(super::ranked_ffa_placement_delta(2, 1, 16), 158);
-        assert_eq!(super::ranked_ffa_placement_delta(3, 1, 16), 138);
-        assert_eq!(super::ranked_ffa_placement_delta(4, 1, 16), 119);
-        assert_eq!(super::ranked_ffa_placement_delta(8, 1, 16), 56);
-        assert_eq!(super::ranked_ffa_placement_delta(16, 1, 16), 0);
-        assert_eq!(super::ranked_ffa_placement_delta(4, 1, 32), 149);
-        // 2-way tie for #2-#3 averages +158 and +138 -> +148.
-        assert_eq!(super::ranked_ffa_placement_delta(2, 2, 16), 148);
-        assert_eq!(super::ranked_ffa_placement_delta(0, 1, 16), 0);
+        let ffa = |score: u16, mu: f64| {
+            let mut rating = ranked_rating(score, mu, 30, 0);
+            rating.queue = "RankedFFA".into();
+            rating
+        };
+        let points = |rating: &super::SeasonRating, place: u16, resigned: bool| {
+            let field = vec![ffa(rating.score, rating.mu); 15];
+            let score = super::ranked_ffa_score(place, 1, 16);
+            super::ranked_points(rating, &field, score, super::RANKED_FFA_K, place == 1, resigned)
+        };
+        assert_eq!(super::ranked_ffa_score(1, 1, 16), 1.0);
+        assert_eq!(super::ranked_ffa_score(16, 1, 16), 0.0);
+        let tied = super::ranked_ffa_score(2, 2, 16);
+        let apart = super::ranked_ffa_score(2, 1, 16) + super::ranked_ffa_score(3, 1, 16);
+        assert!((tied - apart / 2.0).abs() < 1e-9);
 
-        let nomad = ranked_rating(0, 1000.0, 0, 0);
-        let last_safe = super::ranked_ffa_points_breakdown(&nomad, 16, 1, 16, false);
+        let nomad = ffa(0, 1000.0);
+        let by_place: Vec<i16> = (1..=16).map(|place| points(&nomad, place, false).total()).collect();
+        assert_eq!(by_place[0], 250);
+        assert!(by_place.windows(2).all(|pair| pair[0] >= pair[1]));
+        let last_safe = points(&nomad, 16, false);
         assert!(last_safe.protected_loss);
         assert_eq!(last_safe.total(), 0);
-        let resigned_safe = super::ranked_ffa_points_breakdown(&nomad, 4, 1, 16, true);
-        assert!(!resigned_safe.protected_loss);
-        assert_eq!(resigned_safe.total(), 0);
+        assert_eq!(points(&nomad, 4, true).total(), 0);
 
-        let king = ranked_rating(4000, 1800.0, 20, 0);
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&king, 1, 1, 16, false).total(),
-            156
-        );
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&king, 4, 1, 16, false).total(),
-            103
-        );
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&king, 16, 1, 16, false).total(),
-            0
-        );
-
-        let emperor = ranked_rating(5000, 2000.0, 30, 0);
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&emperor, 1, 1, 16, false).total(),
-            150
-        );
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&emperor, 4, 1, 16, false).total(),
-            72
-        );
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&emperor, 8, 1, 16, false).total(),
-            3
-        );
-        let emperor_nine = super::ranked_ffa_points_breakdown(&emperor, 9, 1, 16, false);
-        assert_eq!((emperor_nine.base, emperor_nine.protection, emperor_nine.total()), (-2, 2, 0));
-        let emperor_last = super::ranked_ffa_points_breakdown(&emperor, 16, 1, 16, false);
-        assert_eq!(emperor_last.base, -75);
-        assert_eq!(emperor_last.protection, 75);
+        let emperor = ffa(4000, 2000.0);
+        assert!(points(&emperor, 1, false).total() < by_place[0]);
+        let emperor_last = points(&emperor, 16, false);
+        assert!(emperor_last.base < 0);
         assert_eq!(emperor_last.total(), 0);
-        let emperor_mid = ranked_rating(5100, 2020.0, 31, 0);
-        assert!(super::ranked_ffa_points_breakdown(&emperor_mid, 9, 1, 16, false).total() < 0);
 
-        let near_floor = ranked_rating(5020, 2004.0, 31, 0);
-        let clamped_loss = super::ranked_ffa_points_breakdown(&near_floor, 16, 1, 16, false);
-        assert_eq!(clamped_loss.base, -75);
-        assert_eq!(clamped_loss.protection, 55);
-        assert_eq!(clamped_loss.total(), -20);
         // Resigning denies positive points in Competitive while still applying losses.
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&near_floor, 4, 1, 16, true).total(),
-            0
-        );
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&near_floor, 16, 1, 16, true).total(),
-            -20
-        );
+        let near_floor = ffa(4020, 2000.0);
+        assert_eq!(points(&near_floor, 16, false).total(), -20);
+        assert_eq!(points(&near_floor, 4, true).total(), 0);
+        assert_eq!(points(&near_floor, 16, true).total(), -20);
 
-        let deity = ranked_rating(9500, 2900.0, 100, 0);
-        assert!(super::ranked_ffa_points_breakdown(&deity, 7, 1, 16, false).total() > 0);
-        assert!(super::ranked_ffa_points_breakdown(&deity, 8, 1, 16, false).total() < 0);
-        assert_eq!(
-            super::ranked_ffa_points_breakdown(&deity, 16, 1, 16, false).total(),
-            -102
-        );
-        let at_cap = ranked_rating(9990, 3000.0, 150, 0);
-        let capped = super::ranked_ffa_points_breakdown(&at_cap, 1, 1, 16, false);
+        let at_cap = ffa(9990, 3000.0);
+        let capped = points(&at_cap, 1, false);
         assert_eq!(capped.total(), 10);
         assert_eq!(capped.base + capped.limit, 10);
     }
@@ -1478,8 +1335,8 @@ mod tests {
         assert!(winner.placements_complete);
         let winner_before = winner.clone();
         let loser_before = loser.clone();
-        super::apply_ranked_result(&mut winner, &loser_before, 1.0, 2).unwrap();
-        super::apply_ranked_result(&mut loser, &winner_before, 0.0, 2).unwrap();
+        super::apply_ranked_result(&mut winner, std::slice::from_ref(&loser_before), 1.0, true, false, 2).unwrap();
+        super::apply_ranked_result(&mut loser, std::slice::from_ref(&winner_before), 0.0, false, false, 2).unwrap();
         assert!(winner.mu > 1000.0 && loser.mu < 1000.0);
         assert!(winner.score > 0);
         assert_eq!(loser.score, 0);
@@ -1487,7 +1344,7 @@ mod tests {
         assert_eq!(loser.wins, 0);
         assert!(winner.placements_complete);
         let before = winner.clone();
-        assert!(super::apply_ranked_result(&mut winner, &loser_before, 0.25, 4).is_err());
+        assert!(super::apply_ranked_result(&mut winner, std::slice::from_ref(&loser_before), 0.25, false, false, 4).is_err());
         assert_eq!(winner, before);
     }
 
@@ -1507,66 +1364,65 @@ mod tests {
 
     #[test]
     fn ranked_point_gains_change_with_rival_and_streak() {
-        let player = ranked_rating(2000, 1400.0, 5, 1);
+        let nomad = ranked_rating(0, 1000.0, 5, 0);
+        assert_eq!(one_v_one(&nomad, &nomad, 1.0).total(), 25);
+        let player = ranked_rating(2000, 1400.0, 5, 0);
         let stronger = ranked_rating(2500, 1550.0, 5, 0);
         let weaker = ranked_rating(1500, 1250.0, 5, 0);
-        let favored = super::ranked_points_breakdown(&player, &stronger, 1.0);
-        let underdog = super::ranked_points_breakdown(&player, &weaker, 1.0);
-        assert_eq!(
-            (
-                favored.base,
-                favored.opponent,
-                favored.streak,
-                favored.total()
-            ),
-            (110, 8, 20, 138)
-        );
-        assert_eq!(
-            (
-                underdog.base,
-                underdog.opponent,
-                underdog.streak,
-                underdog.total()
-            ),
-            (110, -8, 20, 122)
-        );
-        let veteran_streak = ranked_rating(2000, 1400.0, 5, 8);
-        assert_eq!(
-            super::ranked_points_breakdown(&veteran_streak, &stronger, 1.0).streak,
-            30
-        );
+        let favored = one_v_one(&player, &stronger, 1.0);
+        let underdog = one_v_one(&player, &weaker, 1.0);
+        assert!(favored.opponent > 0 && underdog.opponent < 0);
+        assert_eq!(favored.streak, 0);
+        let on_streak = ranked_rating(2000, 1400.0, 5, 8);
+        assert!(one_v_one(&on_streak, &stronger, 1.0).streak > 0);
+        assert!(one_v_one(&on_streak, &stronger, 1.0).total() > favored.total());
+    }
+
+    fn one_v_one(
+        rating: &super::SeasonRating,
+        opponent: &super::SeasonRating,
+        result: f64,
+    ) -> super::RankedPointsBreakdown {
+        super::ranked_points(
+            rating,
+            std::slice::from_ref(opponent),
+            result,
+            super::RANKED_1V1_K,
+            result == 1.0,
+            false,
+        )
     }
 
     #[test]
-    fn ranked_losses_are_protected_below_five_thousand_points() {
+    fn ranked_losses_are_protected_below_four_thousand_points() {
         let player = ranked_rating(0, 1000.0, 0, 3);
         let opponent = ranked_rating(0, 1000.0, 5, 0);
-        let initial_loss = super::ranked_points_breakdown(&player, &opponent, 0.0);
+        let initial_loss = one_v_one(&player, &opponent, 0.0);
         assert!(initial_loss.protected_loss);
         assert_eq!(initial_loss.total(), 0);
 
-        let republic = ranked_rating(4999, 1800.0, 20, 0);
-        let republic_loss = super::ranked_points_breakdown(&republic, &opponent, 0.0);
+        let republic = ranked_rating(3999, 1800.0, 20, 0);
+        let republic_loss = one_v_one(&republic, &opponent, 0.0);
         assert!(republic_loss.protected_loss);
         assert_eq!(republic_loss.total(), 0);
     }
 
     #[test]
-    fn ranked_competitive_losses_scale_by_rival_and_stop_at_the_five_thousand_floor() {
+    fn ranked_competitive_losses_scale_by_rival_and_stop_at_the_four_thousand_floor() {
         let player = ranked_rating(6000, 2200.0, 50, 0);
         let stronger = ranked_rating(6500, 2350.0, 50, 0);
         let weaker = ranked_rating(5500, 2050.0, 50, 0);
-        let against_stronger = super::ranked_points_breakdown(&player, &stronger, 0.0);
-        let against_weaker = super::ranked_points_breakdown(&player, &weaker, 0.0);
+        let against_stronger = one_v_one(&player, &stronger, 0.0);
+        let against_weaker = one_v_one(&player, &weaker, 0.0);
         assert!(against_stronger.total() < 0);
         assert!(against_weaker.total() < against_stronger.total());
 
-        let near_floor = ranked_rating(5015, 2003.0, 45, 0);
-        let floor_result = super::ranked_points_breakdown(&near_floor, &near_floor, 0.0);
+        let near_floor = ranked_rating(4015, 2003.0, 45, 0);
+        let floor_result = one_v_one(&near_floor, &near_floor, 0.0);
         assert_eq!(floor_result.total(), -15);
         assert_eq!(
             i32::from(near_floor.score) + i32::from(floor_result.total()),
-            5000
+            4000
         );
         assert_eq!(
             floor_result.total(),
@@ -1583,16 +1439,16 @@ mod tests {
     fn ranked_mmr_moves_separately_while_points_stay_protected_and_streaks_settle_once() {
         let mut player = ranked_rating(1000, 1000.0, 0, 0);
         let opponent = ranked_rating(1000, 1000.0, 5, 0);
-        super::apply_ranked_result(&mut player, &opponent, 0.0, 2).unwrap();
+        super::apply_ranked_result(&mut player, std::slice::from_ref(&opponent), 0.0, false, false, 2).unwrap();
         assert_eq!(player.score, 1000);
         assert!(player.mu < 1000.0);
         assert_eq!(player.win_streak, 0);
 
         player.win_streak = 2;
         let streak_before_draw = player.win_streak;
-        super::apply_ranked_result(&mut player, &opponent, 0.5, 3).unwrap();
+        super::apply_ranked_result(&mut player, std::slice::from_ref(&opponent), 0.5, false, false, 3).unwrap();
         assert_eq!(player.win_streak, streak_before_draw);
-        super::apply_ranked_result(&mut player, &opponent, 1.0, 4).unwrap();
+        super::apply_ranked_result(&mut player, std::slice::from_ref(&opponent), 1.0, true, false, 4).unwrap();
         assert_eq!(player.win_streak, 3);
     }
 

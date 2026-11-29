@@ -537,8 +537,6 @@ pub struct SowEngine {
     pub building_grid: BuildingGrid,
     /// Enabled only by the trusted reader of pre-v3 recordings.
     pub legacy_building_rules: bool,
-    /// Preserve pre-v4 elimination payouts while verifying historical recordings.
-    pub legacy_elimination_rewards: bool,
     pub building_aggregates: Vec<BuildingAggregate>,
     pub building_aggregates_dirty: bool,
     #[serde(default)]
@@ -557,6 +555,9 @@ pub struct SowEngine {
     pub(crate) railway_sync_dirty: bool,
     #[serde(skip)]
     pub(crate) nuked_interrupted_posts: Vec<u64>,
+    /// Trading Posts whose best route may change after track damage; replanned on the next sync.
+    #[serde(default)]
+    pub(crate) railway_dirty_posts: Vec<u64>,
     #[serde(skip)]
     pub(crate) railway_cache: crate::building::RailwayRuntimeCache,
     #[serde(default)]
@@ -775,17 +776,7 @@ impl SowEngine {
             .map(|player| player.id as usize)
             .max()
             .unwrap_or(0);
-        self.building_aggregates =
-            aggregate_buildings_per_player(self.buildings.iter().copied(), max_pid);
-        for link in self.railway_links.iter() {
-            if link.period_ticks == 0 {
-                continue;
-            }
-            if let Some(aggregate) = self.building_aggregates.get_mut(usize::from(link.owner_id)) {
-                aggregate.land_trade_income_weight += link.weight(self.state.map.width);
-                aggregate.railway_connections += 1;
-            }
-        }
+        self.rebuild_building_aggregates(max_pid);
         self.railway_sync_dirty = true;
         self.building_aggregates_dirty = false;
     }
@@ -795,7 +786,8 @@ impl SowEngine {
             || self.building_aggregates_dirty
             || self.railway_sync_dirty
             || self.railway_routes_dirty
-            || !self.nuked_interrupted_posts.is_empty();
+            || !self.nuked_interrupted_posts.is_empty()
+            || !self.railway_dirty_posts.is_empty();
         if !needs_railway_sync {
             return;
         }
@@ -808,22 +800,25 @@ impl SowEngine {
                 .map(|player| player.id as usize)
                 .max()
                 .unwrap_or(0);
-            self.building_aggregates =
-                aggregate_buildings_per_player(self.buildings.iter().copied(), max_pid);
-            for link in self.railway_links.iter() {
-                if link.period_ticks == 0 {
-                    continue;
-                }
-                if let Some(aggregate) =
-                    self.building_aggregates.get_mut(usize::from(link.owner_id))
-                {
-                    aggregate.land_trade_income_weight += link.weight(self.state.map.width);
-                    aggregate.railway_connections += 1;
-                }
-            }
+            self.rebuild_building_aggregates(max_pid);
         }
         self.railway_sync_dirty = false;
         self.building_aggregates_dirty = false;
+    }
+
+    /// Folds every building, then every active railway link, into per-player aggregates.
+    fn rebuild_building_aggregates(&mut self, max_pid: usize) {
+        self.building_aggregates =
+            aggregate_buildings_per_player(self.buildings.iter().copied(), max_pid);
+        for link in self.railway_links.iter() {
+            let post_base_level = self
+                .buildings
+                .binary_search_by_key(&link.from_building_id, |building| building.id)
+                .map_or(1, |index| self.buildings[index].base_level);
+            if let Some(aggregate) = self.building_aggregates.get_mut(usize::from(link.owner_id)) {
+                aggregate.add_railway_link(link, post_base_level);
+            }
+        }
     }
 
     /// Incrementally synchronizes railway tracks, trading post routes, and active cart schedules.
@@ -841,6 +836,7 @@ impl SowEngine {
                 },
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
                 ..*building
             })
             .collect();
@@ -858,9 +854,11 @@ impl SowEngine {
 
         let nuked_posts: std::collections::HashSet<u64> =
             self.nuked_interrupted_posts.drain(..).collect();
+        let dirty_posts = std::mem::take(&mut self.railway_dirty_posts);
         if self.railway_network_initialized
             && !self.railway_routes_dirty
             && nuked_posts.is_empty()
+            && dirty_posts.is_empty()
             && stations == self.trade_stations
         {
             return false;
@@ -876,6 +874,7 @@ impl SowEngine {
             && tp_meta_changed.is_empty()
             && !self.railway_routes_dirty
             && nuked_posts.is_empty()
+            && dirty_posts.is_empty()
         {
             self.trade_stations = stations;
             if !changed_stations.is_empty() {
@@ -889,6 +888,7 @@ impl SowEngine {
             && !station_topology_changed
             && !self.railway_routes_dirty
             && nuked_posts.is_empty()
+            && dirty_posts.is_empty()
         {
             self.trade_stations = stations;
             if !changed_stations.is_empty() {
@@ -931,7 +931,7 @@ impl SowEngine {
                     .collect_affected_trading_posts(&delta.dirty_nodes)
             };
             let mut set: std::collections::HashSet<u64> = affected_list.into_iter().collect();
-            for &id in &nuked_posts {
+            for &id in nuked_posts.iter().chain(&dirty_posts) {
                 set.insert(id);
             }
             if !delta.removed_station_ids.is_empty() {
@@ -1048,12 +1048,18 @@ impl SowEngine {
                             .copied()
                             .unwrap_or_default();
                         if was_nuked {
-                            next.opened_at = self.state.tick;
-                            let next_progress = crate::building::initial_trade_route_progress(
+                            next.opened_at = self
+                                .state
+                                .tick
+                                .saturating_add(crate::building::NUKED_CART_RESPAWN_TICKS);
+                            let mut next_progress = crate::building::initial_trade_route_progress(
                                 &self.state,
                                 &next,
                                 &stations,
                             );
+                            next_progress.next_arrival_tick = next_progress
+                                .next_arrival_tick
+                                .saturating_add(crate::building::NUKED_CART_RESPAWN_TICKS);
                             slot_updates.push((old_idx, next, next_progress, Default::default()));
                         } else if old.period_ticks == 0 || old.owner_id != post.owner_id {
                             let next_progress = crate::building::initial_trade_route_progress(
@@ -1106,16 +1112,13 @@ impl SowEngine {
             }
             if !membership_changed {
                 let mut any_link_differs = false;
-                let mut any_route_edges_changed = false;
+                let touched: Vec<(usize, u64)> = slot_updates
+                    .iter()
+                    .map(|(idx, link, _, _)| (*idx, link.from_building_id))
+                    .collect();
                 for (idx, link, prog, pend) in &slot_updates {
                     if self.railway_links[*idx] != *link {
                         any_link_differs = true;
-                        if self.railway_links[*idx].station_path != link.station_path {
-                            any_route_edges_changed = true;
-                        }
-                    }
-                    if pend.changed {
-                        any_route_edges_changed = true;
                     }
                     if let Some(old_p) = self.trade_route_progress.get_mut(*idx) {
                         if old_p.next_arrival_tick != prog.next_arrival_tick
@@ -1139,9 +1142,16 @@ impl SowEngine {
                     }
                     links_changed = true;
                 }
-                if any_route_edges_changed {
-                    self.railway_cache
-                        .rebuild_link_index(&self.railway_links, &self.trade_route_pending);
+                for &(idx, post_id) in &touched {
+                    self.railway_cache.reindex_post(
+                        post_id,
+                        [
+                            self.railway_links.get(idx),
+                            self.trade_route_pending
+                                .get(idx)
+                                .and_then(|p| p.route.as_ref()),
+                        ],
+                    );
                 }
                 self.railway_routes_dirty = false;
                 self.trade_stations = stations;
@@ -1187,12 +1197,18 @@ impl SowEngine {
                 let planned = planned_by_post.remove(&post.id);
                 if was_nuked {
                     if let Some(mut next) = planned {
-                        next.opened_at = self.state.tick;
-                        let next_progress = crate::building::initial_trade_route_progress(
+                        next.opened_at = self
+                            .state
+                            .tick
+                            .saturating_add(crate::building::NUKED_CART_RESPAWN_TICKS);
+                        let mut next_progress = crate::building::initial_trade_route_progress(
                             &self.state,
                             &next,
                             &stations,
                         );
+                        next_progress.next_arrival_tick = next_progress
+                            .next_arrival_tick
+                            .saturating_add(crate::building::NUKED_CART_RESPAWN_TICKS);
                         (next, next_progress, Default::default())
                     } else {
                         continue;
@@ -1286,13 +1302,11 @@ impl SowEngine {
         }
 
         if self.railway_links.as_ref() != &links {
+            self.reindex_changed_links(&links, &pending);
             self.railway_links = std::sync::Arc::new(links);
-            self.railway_cache
-                .rebuild_link_index(&self.railway_links, &pending);
             links_changed = true;
         } else if pending.iter().any(|p| p.changed) {
-            self.railway_cache
-                .rebuild_link_index(&self.railway_links, &pending);
+            self.reindex_changed_links(&links, &pending);
         }
         self.trade_route_progress = progress;
         self.trade_route_pending = pending;
@@ -1301,6 +1315,38 @@ impl SowEngine {
         self.trade_stations = stations;
         self.railway_network_initialized = true;
         links_changed
+    }
+
+    /// Points the railway index at `links`, re-filing only posts whose route or pending route
+    /// changed; unchanged posts keep their entries. Same result as `rebuild_link_index`.
+    fn reindex_changed_links(
+        &mut self,
+        links: &[crate::building::RailwayLink],
+        pending: &[crate::building::PendingTradeRoute],
+    ) {
+        let old_index = std::mem::take(&mut self.railway_cache.link_index_by_post);
+        for (idx, link) in links.iter().enumerate() {
+            let post_id = link.from_building_id;
+            self.railway_cache.link_index_by_post.insert(post_id, idx);
+            let new_pending = pending.get(idx).and_then(|p| p.route.as_ref());
+            let unchanged = old_index.get(&post_id).is_some_and(|&old_idx| {
+                self.railway_links.get(old_idx) == Some(link)
+                    && self
+                        .trade_route_pending
+                        .get(old_idx)
+                        .and_then(|p| p.route.as_ref())
+                        == new_pending
+            });
+            if !unchanged {
+                self.railway_cache
+                    .reindex_post(post_id, [Some(link), new_pending]);
+            }
+        }
+        for &post_id in old_index.keys() {
+            if !self.railway_cache.link_index_by_post.contains_key(&post_id) {
+                self.railway_cache.reindex_post(post_id, [None, None]);
+            }
+        }
     }
 
     fn apply_tp_metadata_updates_in_place(&mut self, changed_tps: &[Building]) -> bool {
@@ -1379,6 +1425,15 @@ impl SowEngine {
                     );
                 }
             }
+            self.railway_cache.reindex_post(
+                post.id,
+                [
+                    self.railway_links.get(idx),
+                    self.trade_route_pending
+                        .get(idx)
+                        .and_then(|p| p.route.as_ref()),
+                ],
+            );
             any_link_updated = true;
         }
         any_link_updated
@@ -1418,7 +1473,6 @@ impl SowEngine {
             render_defense_dirty: true,
             building_grid: BuildingGrid::default(),
             legacy_building_rules: false,
-            legacy_elimination_rewards: false,
             building_aggregates: Vec::with_capacity(256),
             building_aggregates_dirty: true,
             railway_links: std::sync::Arc::new(Vec::new()),
@@ -1426,6 +1480,7 @@ impl SowEngine {
             trade_route_progress: Vec::new(),
             trade_route_pending: Vec::new(),
             railway_routes_dirty: false,
+            railway_dirty_posts: Vec::new(),
             railway_sync_dirty: false,
             railway_network_initialized: false,
             nuked_interrupted_posts: Vec::new(),
@@ -2110,104 +2165,63 @@ impl SowEngine {
         by_nuke: bool,
         active_attackers: &[u16],
     ) {
-        let mut base_reward: u32 = 0;
-        let mut is_alive = false;
-        if let Some(target_player) = self.state.player(victim_id) {
-            is_alive = target_player.alive;
-            base_reward = match target_player.player_type {
-                crate::player::PlayerType::Bot => 25,
-                crate::player::PlayerType::Nation => 75,
-                crate::player::PlayerType::Human => 150,
-            };
-        }
-
-        if !is_alive {
+        let Some(victim) = self.state.player(victim_id).filter(|player| player.alive) else {
             return;
-        }
-
-        let configured_reward = if let Some(gold) = self.campaign_gold_loot_override.get(&victim_id)
-        {
-            *gold
-        } else {
-            base_reward.saturating_add(
-                self.campaign_gold_loot_bonus
-                    .get(&victim_id)
-                    .copied()
-                    .unwrap_or(0),
-            )
         };
-        let total_reward = if self.legacy_elimination_rewards {
-            configured_reward
-        } else {
-            configured_reward.saturating_mul(2)
+        // The bounty is everything the victim holds. A scripted campaign faction can add a
+        // fixed bonus on top, or replace the bounty with a fixed amount.
+        let bounty = match self.campaign_gold_loot_override.get(&victim_id) {
+            Some(gold) => f64::from(*gold),
+            None => {
+                victim.gold.max(0.0)
+                    + f64::from(
+                        self.campaign_gold_loot_bonus
+                            .get(&victim_id)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+            }
         };
 
-        // Gather tile conquest contributions (deterministic by player id)
+        // Each living contributor's weight is the tiles it took from the victim; active
+        // attackers without captures weigh one tile, and the conqueror always counts.
         let mut contributors: Vec<(u16, u32)> = self
             .state
             .players
             .iter()
-            .filter_map(|p| {
-                if !p.alive {
-                    return None;
-                }
-                p.tile_conquests
-                    .get(&victim_id)
-                    .copied()
-                    .filter(|&c| c > 0)
-                    .map(|c| (p.id, c))
+            .filter(|player| player.alive && player.id != victim_id)
+            .filter_map(|player| {
+                let tiles = player.tile_conquests.get(&victim_id).copied().unwrap_or(0);
+                let weight = if player.id == conqueror_id || active_attackers.contains(&player.id) {
+                    tiles.max(1)
+                } else {
+                    tiles
+                };
+                (weight > 0).then_some((player.id, weight))
             })
             .collect();
-        for &attacker_id in active_attackers {
-            if attacker_id != victim_id
-                && self
-                    .state
-                    .player(attacker_id)
-                    .is_some_and(|player| player.alive)
-                && !contributors
-                    .iter()
-                    .any(|(contributor_id, _)| *contributor_id == attacker_id)
-            {
-                // Active forces without past captures count only toward reward shares.
-                contributors.push((attacker_id, 1));
-            }
-        }
-        contributors.sort_by_key(|(id, _)| *id);
-
-        let others: Vec<(u16, u32)> = contributors
+        contributors.sort_unstable_by_key(|(id, _)| *id);
+        let total_weight: f64 = contributors
             .iter()
-            .filter(|(id, _)| *id != conqueror_id && *id != victim_id)
-            .copied()
-            .collect();
-        let assist_tiles: u64 = others.iter().map(|(_, count)| u64::from(*count)).sum();
-
-        let (killer_gold, assist_rewards) = if assist_tiles == 0 {
-            (total_reward, Vec::new())
-        } else {
-            let killer_share = total_reward / 2;
-            let assist_pool = total_reward - killer_share;
-            let mut rewards: Vec<(u16, u32, u64)> = Vec::with_capacity(others.len());
-            let mut distributed = 0u32;
-            for (id, count) in &others {
-                let numerator = u64::from(assist_pool) * u64::from(*count);
-                let share = (numerator / assist_tiles) as u32;
-                distributed += share;
-                rewards.push((*id, share, numerator % assist_tiles));
+            .map(|(_, weight)| f64::from(*weight))
+            .sum();
+        // The bounty splits in proportion to tiles taken; the shares sum to the bounty.
+        let share_of = |weight: u32| {
+            if total_weight > 0.0 {
+                bounty * f64::from(weight) / total_weight
+            } else {
+                0.0
             }
-            rewards.sort_by_key(|(id, _, remainder)| (std::cmp::Reverse(*remainder), *id));
-            for (_, share, _) in rewards
-                .iter_mut()
-                .take((assist_pool - distributed) as usize)
-            {
-                *share += 1;
-            }
-            rewards.sort_by_key(|(id, _, _)| *id);
-            let rewards = rewards
-                .into_iter()
-                .map(|(id, share, _)| (id, share))
-                .collect();
-            (killer_share, rewards)
         };
+        let killer_gold = contributors
+            .iter()
+            .find(|(id, _)| *id == conqueror_id)
+            .map_or(0.0, |(_, weight)| share_of(*weight));
+        let assist_rewards: Vec<(u16, f64)> = contributors
+            .iter()
+            .filter(|(id, _)| *id != conqueror_id)
+            .map(|(id, weight)| (*id, share_of(*weight)))
+            .collect();
 
         // 1. Zero out defeated player and award death
         let elimination_tick = self.state.tick;
@@ -2246,9 +2260,9 @@ impl SowEngine {
         if killer_multiplier != 1.0 || troop_bounty > 0.0 {
             self.state.announce_leader_ability(conqueror_id, None);
         }
-        let killer_final_gold = (f64::from(killer_gold) * killer_multiplier) as u32;
+        let killer_final_gold = killer_gold * killer_multiplier;
         if let Some(attacker) = self.state.player_mut(conqueror_id) {
-            attacker.credit_gold(f64::from(killer_final_gold));
+            attacker.credit_gold(killer_final_gold);
             attacker.credit_troops_capped(troop_bounty + campaign_troop_loot, attacker.max_troops);
             attacker.kills += 1;
         }
@@ -2264,9 +2278,9 @@ impl SowEngine {
         let mut assist_event_rewards = Vec::new();
         for (assist_id, share) in &assist_rewards {
             if let Some(p) = self.state.player_mut(*assist_id) {
-                p.credit_gold(f64::from(*share));
+                p.credit_gold(*share);
                 p.assists += 1;
-                assist_event_rewards.push((*assist_id, *share));
+                assist_event_rewards.push((*assist_id, *share as u32));
             }
         }
 
@@ -2281,7 +2295,7 @@ impl SowEngine {
             .push(crate::game::GameEvent::PlayerEliminated {
                 player_id: victim_id,
                 conqueror_id,
-                gold_bounty: killer_final_gold,
+                gold_bounty: killer_final_gold as u32,
                 elimination_x: ex,
                 elimination_y: ey,
                 assists: assist_event_rewards,
@@ -3610,23 +3624,17 @@ mod tests {
     }
 
     #[test]
-    fn elimination_bounty_doubles_base_and_campaign_loot_but_keeps_legacy_payouts() {
-        let reward = |victim_type: PlayerType,
-                      tick: u64,
-                      loot_bonus: Option<u32>,
-                      loot_override: Option<u32>,
-                      legacy: bool,
-                      is_ghost: bool| {
+    fn elimination_bounty_is_the_victims_gold_plus_campaign_loot() {
+        let reward = |victim_gold: f64, loot_bonus: Option<u32>, loot_override: Option<u32>| {
             let config = GameConfig::default();
             let mut state = GameState::new(1, 4, 4, config.clone());
-            state.tick = tick;
             let mut human = Player::new_human(1, "Boudica".into(), [1.0; 3], &config);
             human.gold = 100.0;
             let received_before = human.gold_received;
             state.register_player(human);
             let mut victim = Player::new_human(2, "Outpost".into(), [0.5; 3], &config);
-            victim.player_type = victim_type;
-            victim.is_ai_controlled = is_ghost;
+            victim.player_type = PlayerType::Bot;
+            victim.gold = victim_gold;
             state.register_player(victim);
             let mut engine = SowEngine::new(state, WaterComponents::default());
             if let Some(bonus) = loot_bonus {
@@ -3635,84 +3643,20 @@ mod tests {
             if let Some(override_gold) = loot_override {
                 engine.campaign_gold_loot_override.insert(2, override_gold);
             }
-            engine.legacy_elimination_rewards = legacy;
             engine.eliminate_player(2, 1, 0, 0, false);
-            let bounty = engine
-                .state
-                .events
-                .iter()
-                .find_map(|event| match event {
-                    GameEvent::PlayerEliminated { gold_bounty, .. } => Some(*gold_bounty),
-                    _ => None,
-                })
-                .unwrap();
-            assert_eq!(
-                engine.state.player(1).unwrap().gold_received - received_before,
-                f64::from(bounty)
-            );
-            (engine.state.player(1).unwrap().gold, bounty)
+            let killer = engine.state.player(1).unwrap();
+            assert_eq!(engine.state.player(2).unwrap().gold, 0.0);
+            killer.gold_received - received_before
         };
 
-        assert_eq!(
-            reward(PlayerType::Bot, 100, None, None, false, false),
-            (150.0, 50)
-        );
-        assert_eq!(
-            reward(PlayerType::Bot, 100, None, None, true, false),
-            (125.0, 25)
-        );
-        assert_eq!(
-            reward(PlayerType::Bot, 10_000, None, None, false, false),
-            (150.0, 50)
-        );
-        assert_eq!(
-            reward(PlayerType::Nation, 1_000, None, None, false, false),
-            (250.0, 150)
-        );
-        assert_eq!(
-            reward(PlayerType::Nation, 1_000, None, None, true, false),
-            (175.0, 75)
-        );
-        assert_eq!(
-            reward(PlayerType::Human, 10_000, None, None, false, false),
-            (400.0, 300)
-        );
-        assert_eq!(
-            reward(PlayerType::Human, 10_000, None, None, true, false),
-            (250.0, 150)
-        );
-        assert_eq!(
-            reward(PlayerType::Human, 10_000, None, None, false, true),
-            (400.0, 300)
-        );
-        assert_eq!(
-            reward(PlayerType::Human, 10_000, None, None, true, true),
-            (250.0, 150)
-        );
-        assert_eq!(
-            reward(PlayerType::Bot, 100, Some(125), None, false, false),
-            (400.0, 300)
-        );
-        assert_eq!(
-            reward(PlayerType::Bot, 100, None, Some(200), false, false),
-            (500.0, 400)
-        );
-        assert_eq!(
-            reward(PlayerType::Bot, 100, None, Some(200), true, false),
-            (300.0, 200)
-        );
-        assert_eq!(
-            reward(PlayerType::Bot, 100, None, Some(125), false, false),
-            (350.0, 250)
-        );
-        assert_eq!(
-            reward(PlayerType::Bot, 100, None, Some(125), true, false),
-            (225.0, 125)
-        );
+        assert_eq!(reward(0.0, None, None), 0.0);
+        assert_eq!(reward(1_234.5, None, None), 1_234.5);
+        assert_eq!(reward(300.0, Some(125), None), 425.0);
+        assert_eq!(reward(300.0, Some(125), Some(200)), 200.0);
     }
 
     #[test]
-    fn elimination_assist_payments_are_integer_exact_and_conserve_the_bounty() {
+    fn elimination_gold_splits_in_proportion_to_tiles_taken() {
         let config = GameConfig::default();
         let mut state = GameState::new(1, 4, 4, config.clone());
         for id in 1..=5 {
@@ -3720,14 +3664,10 @@ mod tests {
             player.gold = 0.0;
             state.register_player(player);
         }
-        let received_before: Vec<_> = (1..=3)
-            .map(|id| state.player(id).unwrap().gold_received)
-            .collect();
         state.player_mut(1).unwrap().tile_conquests.insert(4, 5);
         state.player_mut(2).unwrap().tile_conquests.insert(4, 1);
         state.player_mut(3).unwrap().tile_conquests.insert(4, 1);
-        state.player_mut(4).unwrap().tile_conquests.insert(4, 100);
-        state.player_mut(4).unwrap().player_type = PlayerType::Bot;
+        state.player_mut(4).unwrap().gold = 70.0;
         state.player_mut(5).unwrap().alive = false;
         state
             .player_mut(5)
@@ -3738,31 +3678,19 @@ mod tests {
 
         engine.eliminate_player(4, 1, 0, 0, false);
 
-        assert_eq!(engine.state.player(1).unwrap().gold, 25.0);
-        assert_eq!(engine.state.player(2).unwrap().gold, 13.0);
-        assert_eq!(engine.state.player(3).unwrap().gold, 12.0);
-        assert_eq!(engine.state.player(4).unwrap().gold, 0.0);
-        assert_eq!(engine.state.player(5).unwrap().gold, 0.0);
-        for (index, id, amount) in [(0, 1, 25.0), (1, 2, 13.0), (2, 3, 12.0)] {
-            assert_eq!(
-                engine.state.player(id).unwrap().gold_received,
-                received_before[index] + amount
-            );
-        }
+        let gold = |id| engine.state.player(id).unwrap().gold;
+        assert_eq!(
+            (gold(1), gold(2), gold(3), gold(4), gold(5)),
+            (50.0, 10.0, 10.0, 0.0, 0.0)
+        );
         assert!(matches!(
             engine.state.events.last(),
             Some(GameEvent::PlayerEliminated {
-                gold_bounty: 25,
+                gold_bounty: 50,
                 assists,
                 ..
-            }) if assists == &vec![(2, 13), (3, 12)]
+            }) if assists == &vec![(2, 10), (3, 10)]
         ));
-        assert_eq!(
-            engine.state.player(1).unwrap().gold
-                + engine.state.player(2).unwrap().gold
-                + engine.state.player(3).unwrap().gold,
-            50.0
-        );
     }
 
     fn all_land_state(seed: u64, map_name: &str) -> GameState {

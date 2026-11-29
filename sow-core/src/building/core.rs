@@ -24,13 +24,13 @@ pub struct RailwayLink {
     pub distance: u32,
     /// Building and junction node IDs from this Trading Post to the destination.
     #[serde(default)]
-    pub station_path: Vec<u64>,
+    pub station_path: std::sync::Arc<[u64]>,
     /// Turn points for the complete trip, retained if the network is rebuilt mid-trip.
     #[serde(default)]
-    pub route_path: Vec<u32>,
+    pub route_path: std::sync::Arc<[u32]>,
     /// Lengths of the rail segments between consecutive station_path nodes.
     #[serde(default)]
-    pub station_path_edge_distances: Vec<u16>,
+    pub station_path_edge_distances: std::sync::Arc<[u16]>,
     /// Number of active City/Port stops in this itinerary, used to split the per-trip cap.
     #[serde(default)]
     pub station_stop_count: u16,
@@ -62,8 +62,9 @@ impl RailwayLink {
 pub struct RailwayTrack {
     pub from_node_id: u64,
     pub to_node_id: u64,
-    /// Turn points along a land path. Endpoints are included.
-    pub path: Vec<u32>,
+    /// Turn points along a land path. Endpoints are included. Shared so publishing the
+    /// network to snapshots copies pointers, not tiles; serializes like a `Vec<u32>`.
+    pub path: std::sync::Arc<[u32]>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,6 +242,10 @@ pub struct Building {
     pub level: u8,
     pub under_construction: bool,
     pub ticks_until_complete: u32,
+    /// Levels the current owner received without paying: 1 for a foundation they built,
+    /// the level at capture or grant otherwise. Only this base falls off with buildings owned;
+    /// levels above it were paid for and always pay in full.
+    pub base_level: u8,
 }
 
 impl Building {
@@ -456,7 +461,70 @@ pub fn district_capacity_weight_for_kind(kind: BuildingKind, level: u8) -> f64 {
     }
 }
 
+/// Rank `r` (1-based, largest base first) keeps `1/√r` of a building's base value.
+/// Returns the summed share of ranks `1..=n`.
+fn rank_share_sum(n: u32) -> f64 {
+    // Prefix sums built in the same order as summing `1..=n`, so lookups are bit-identical.
+    static EXACT: std::sync::LazyLock<[f64; 65]> = std::sync::LazyLock::new(|| {
+        let mut sums = [0.0; 65];
+        for rank in 1..=64u32 {
+            sums[rank as usize] = sums[rank as usize - 1] + 1.0 / f64::from(rank).sqrt();
+        }
+        sums
+    });
+    if n <= 64 {
+        return EXACT[n as usize];
+    }
+    // Euler-Maclaurin tail; differs from the exact sum by under 1e-6 at n = 65.
+    const ZETA_HALF: f64 = -1.460_354_508_809_586_8;
+    let root = f64::from(n).sqrt();
+    2.0 * root + ZETA_HALF + 0.5 / root - 1.0 / (24.0 * f64::from(n) * root)
+}
+
+/// Summed rank share of every base-level group, largest base first.
+fn base_group_shares(counts: &[u16; 9]) -> [f64; 9] {
+    let mut shares = [0.0; 9];
+    let mut ranked = 0u32;
+    let mut before = 0.0;
+    for level in (1..=8).rev() {
+        if counts[level] == 0 {
+            continue;
+        }
+        ranked += u32::from(counts[level]);
+        let after = rank_share_sum(ranked);
+        shares[level] = after - before;
+        before = after;
+    }
+    shares
+}
+
+/// How much of one building's unpaid base still pays, given the owner's other buildings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BaseFalloff {
+    pub base_level: u8,
+    /// Average rank share of the buildings in this base-level group, `0..=1`.
+    pub share: f64,
+}
+
+impl BaseFalloff {
+    pub const FULL: Self = Self {
+        base_level: 1,
+        share: 1.0,
+    };
+
+    /// `weight(level)` with the base part scaled by its rank share and paid levels in full.
+    #[inline]
+    pub fn weight(self, level: u8, weight: impl Fn(u8) -> f64) -> f64 {
+        if level == 0 {
+            return 0.0;
+        }
+        let base = self.base_level.clamp(1, level);
+        weight(level) - weight(base) * (1.0 - self.share)
+    }
+}
+
 /// Per-player totals for income / fleet gates (only **ready** structures count).
+/// Weight fields hold effective values: paid levels in full plus each base at its rank share.
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct BuildingAggregate {
@@ -476,16 +544,20 @@ pub struct BuildingAggregate {
     pub farm_troop_level_weight: f64,
     pub farm_gold_level_weight: f64,
     pub port_income_level_weight: f64,
-    /// Sum of the Trading Post's gold-specific marginal weights.
+    /// Trading Post gold weight.
     pub trading_post_income_level_weight: f64,
-    /// Sum of 1.5x marginal level weights across active Cities.
+    /// City troop income weight.
     pub city_income_level_weight: f64,
-    /// Sum of City gold weights, kept separate from troop production.
+    /// City gold weight, kept separate from troop production.
     pub city_gold_level_weight: f64,
     /// City troop capacity continues growing beyond the level-four income cap.
     pub city_capacity_level_weight: f64,
     /// Port levels used by hero-only income bonuses, capped at level four each.
-    pub port_income_levels: u32,
+    pub port_hero_level_weight: f64,
+    /// Trading Post levels used by hero-only troop income.
+    pub trading_post_hero_level_weight: f64,
+    /// Ready buildings per kind by `base_level`, the input to the rank falloff.
+    pub base_level_counts: [[u16; 9]; crate::game::BUILDING_KIND_COUNT],
     /// Shared small capacity bonus from completed non-City upgrades.
     pub district_capacity_level_weight: f64,
     pub has_completed_port: bool,
@@ -504,7 +576,10 @@ pub struct BuildingAggregate {
     pub count_silo: u32,
     /// Number of owned TradingPost stations connected to another building over land.
     pub railway_connections: u32,
+    /// Railway weight after the Trading Post falloff; pays the passive trade rate.
     pub land_trade_income_weight: f64,
+    /// Railway weight before the falloff; what carts carry before scaling to the rate.
+    pub land_trade_raw_weight: f64,
 }
 
 impl BuildingAggregate {
@@ -539,8 +614,58 @@ impl BuildingAggregate {
 }
 
 impl BuildingAggregate {
+    /// Falloff for one ready building of `kind` whose unpaid base is `base_level`.
+    pub fn base_falloff(&self, kind: BuildingKind, base_level: u8) -> BaseFalloff {
+        let counts = &self.base_level_counts[kind as usize];
+        let base_level = base_level.clamp(1, 8);
+        let count = counts[usize::from(base_level)];
+        if count == 0 {
+            return BaseFalloff::FULL;
+        }
+        BaseFalloff {
+            base_level,
+            share: base_group_shares(counts)[usize::from(base_level)] / f64::from(count),
+        }
+    }
+
+    /// Adds one railway link, its Trading Post base falling off like any other building.
+    pub fn add_railway_link(&mut self, link: &RailwayLink, post_base_level: u8) {
+        if link.period_ticks == 0 {
+            return;
+        }
+        let falloff = self.base_falloff(BuildingKind::TradingPost, post_base_level);
+        self.land_trade_raw_weight += link.weight(0);
+        self.land_trade_income_weight +=
+            falloff.weight(link.level, trading_post_gold_level_weight) * link.distance_bonus(0);
+        self.railway_connections += 1;
+    }
+
     /// Incrementally folds a single `Building` into this owner's aggregate summary.
     pub fn add_building(&mut self, b: Building) {
+        let Some((kind, base, active_lvl)) = self.add_building_counts(b) else {
+            return;
+        };
+        // Paid levels add in full; the unpaid base joins its kind's rank falloff, which
+        // re-ranks only that kind's base groups. Adding a building never lowers a total.
+        let counts = &mut self.base_level_counts[kind as usize];
+        let before = base_group_shares(counts);
+        counts[usize::from(base)] = counts[usize::from(base)].saturating_add(1);
+        let after = base_group_shares(counts);
+        // Only the touched group and those ranked after it move; unchanged levels add exactly 0.
+        self.add_weights(kind, &|weight| {
+            weight(active_lvl) - weight(base)
+                + (1..=8u8)
+                    .filter(|&level| after[usize::from(level)] != before[usize::from(level)])
+                    .map(|level| {
+                        weight(level) * (after[usize::from(level)] - before[usize::from(level)])
+                    })
+                    .sum::<f64>()
+        });
+    }
+
+    /// Counts, levels and flags for one building. Returns `(kind, base, active level)` when it
+    /// is ready, so the caller can add its weights.
+    fn add_building_counts(&mut self, b: Building) -> Option<(BuildingKind, u8, u8)> {
         match b.kind {
             BuildingKind::City => self.count_city += 1,
             BuildingKind::Tower => self.count_tower += 1,
@@ -553,19 +678,13 @@ impl BuildingAggregate {
         }
         let active_lvl = b.active_level();
         if active_lvl == 0 {
-            return;
+            return None;
         }
-        if b.kind.grants_building_troop_capacity() {
-            self.district_capacity_level_weight +=
-                district_capacity_weight_for_kind(b.kind, active_lvl);
-        }
-        match b.kind {
+        let kind = b.kind;
+        match kind {
             BuildingKind::City => {
                 self.highest_city_level = self.highest_city_level.max(active_lvl);
                 self.city_levels += active_lvl as u32;
-                self.city_income_level_weight += city_income_level_weight(active_lvl);
-                self.city_gold_level_weight += city_gold_level_weight(active_lvl);
-                self.city_capacity_level_weight += city_capacity_level_weight(active_lvl);
                 self.ready_city_count += 1;
             }
             BuildingKind::Tower => {
@@ -577,39 +696,65 @@ impl BuildingAggregate {
             }
             BuildingKind::TradingPost => {
                 self.trading_post_levels += active_lvl as u32;
-                self.trading_post_income_level_weight += trading_post_gold_level_weight(active_lvl);
                 self.ready_trading_post_count += 1;
             }
             BuildingKind::Port => {
                 self.port_levels += active_lvl as u32;
-                self.port_income_level_weight += port_income_level_weight(active_lvl);
-                self.port_income_levels += u32::from(active_lvl.min(4));
                 self.port_fleet_slots += super::cost::port_fleet_slots(active_lvl);
                 self.has_completed_port = true;
             }
             BuildingKind::MilitaryCamp => {
-                self.camp_conquest_weight += camp_capture_level_weight(active_lvl);
                 self.military_camp_levels += active_lvl as u32;
-                self.military_camp_troop_level_weight +=
-                    military_camp_troop_level_weight(active_lvl);
-                self.military_camp_gold_level_weight += military_camp_gold_level_weight(active_lvl);
                 if active_lvl >= 5 {
                     self.silo_levels += u32::from(active_lvl - 4);
                     self.count_silo += 1;
                 }
             }
-            BuildingKind::Farm => {
-                self.farm_levels += active_lvl as u32;
-                self.farm_troop_level_weight += farm_troop_level_weight(active_lvl);
-                self.farm_gold_level_weight += farm_gold_level_weight(active_lvl);
-            }
+            BuildingKind::Farm => self.farm_levels += active_lvl as u32,
             BuildingKind::SAM => self.sam_levels += u32::from(active_lvl),
             BuildingKind::MissileSilo => self.silo_levels += u32::from(active_lvl),
+        }
+        Some((kind, b.base_level.clamp(1, active_lvl), active_lvl))
+    }
+
+    /// Adds `gain(weight)` to every weight field `kind` feeds.
+    fn add_weights(&mut self, kind: BuildingKind, gain: &dyn Fn(&dyn Fn(u8) -> f64) -> f64) {
+        if kind.grants_building_troop_capacity() {
+            self.district_capacity_level_weight +=
+                gain(&|level| district_capacity_weight_for_kind(kind, level));
+        }
+        match kind {
+            BuildingKind::City => {
+                self.city_income_level_weight += gain(&city_income_level_weight);
+                self.city_gold_level_weight += gain(&city_gold_level_weight);
+                self.city_capacity_level_weight += gain(&city_capacity_level_weight);
+            }
+            BuildingKind::TradingPost => {
+                self.trading_post_income_level_weight += gain(&trading_post_gold_level_weight);
+                self.trading_post_hero_level_weight += gain(&|level| f64::from(level));
+            }
+            BuildingKind::Port => {
+                self.port_income_level_weight += gain(&port_income_level_weight);
+                self.port_hero_level_weight += gain(&|level| f64::from(level.min(4)));
+            }
+            BuildingKind::MilitaryCamp => {
+                self.camp_conquest_weight += gain(&camp_capture_level_weight);
+                self.military_camp_troop_level_weight += gain(&military_camp_troop_level_weight);
+                self.military_camp_gold_level_weight += gain(&military_camp_gold_level_weight);
+            }
+            BuildingKind::Farm => {
+                self.farm_troop_level_weight += gain(&farm_troop_level_weight);
+                self.farm_gold_level_weight += gain(&farm_gold_level_weight);
+            }
+            BuildingKind::Tower | BuildingKind::SAM | BuildingKind::MissileSilo => {}
         }
     }
 }
 
 /// `out[v]` is aggregate for owner id `v` (resize to `max_player_id + 1`).
+///
+/// Same totals as folding each building with `add_building`, in two passes: paid levels and
+/// counts per building, then each kind's base groups at their final rank shares once.
 pub fn aggregate_buildings_per_player(
     buildings: impl Iterator<Item = Building>,
     max_player_id: usize,
@@ -617,8 +762,28 @@ pub fn aggregate_buildings_per_player(
     let mut out = vec![BuildingAggregate::default(); max_player_id.saturating_add(1)];
     for b in buildings {
         let i = b.owner_id as usize;
-        if i < out.len() {
-            out[i].add_building(b);
+        let Some(agg) = out.get_mut(i) else {
+            continue;
+        };
+        if let Some((kind, base, active_lvl)) = agg.add_building_counts(b) {
+            let count = &mut agg.base_level_counts[kind as usize][usize::from(base)];
+            *count = count.saturating_add(1);
+            agg.add_weights(kind, &|weight| weight(active_lvl) - weight(base));
+        }
+    }
+    for agg in &mut out {
+        for kind in BuildingKind::ALL {
+            let counts = &agg.base_level_counts[kind as usize];
+            if counts.iter().all(|&count| count == 0) {
+                continue;
+            }
+            let shares = base_group_shares(counts);
+            agg.add_weights(kind, &|weight| {
+                (1..=8u8)
+                    .filter(|&level| shares[usize::from(level)] != 0.0)
+                    .map(|level| weight(level) * shares[usize::from(level)])
+                    .sum::<f64>()
+            });
         }
     }
     out
@@ -1121,6 +1286,7 @@ mod defense_influence_tests {
             level,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         }
     }
 
@@ -1242,6 +1408,7 @@ mod trading_post_route_tests {
             level,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         }
     }
 
@@ -1334,7 +1501,7 @@ mod trading_post_route_tests {
         .find(|link| link.from_building_id == 10)
         .expect("new Trading Post should activate prebuilt stations");
         assert_eq!(link.to_building_id, 30);
-        assert_eq!(link.station_path, [10, 20, 30]);
+        assert_eq!(*link.station_path, [10, 20, 30]);
     }
 
     #[test]

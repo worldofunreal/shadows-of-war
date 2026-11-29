@@ -310,7 +310,38 @@ impl RelayPortAllocator {
 /// Register a lobby with its assigned relay worker over mgmt HTTP. The worker
 /// confirms with 200 OK before the server broadcasts Start to the clients.
 /// Retries with exponential backoff (same resilience as the old spawn path).
-async fn register_relay(rc: &RelayCandidate, worker: &RelayWorker) -> Result<(), String> {
+#[derive(Debug)]
+enum RelayRegistrationFailure {
+    Rejected(String),
+    NotAttempted(String),
+    Indeterminate(String),
+}
+
+impl RelayRegistrationFailure {
+    fn may_cancel_match_start(&self) -> bool {
+        !matches!(self, Self::Indeterminate(_))
+    }
+}
+
+impl std::fmt::Display for RelayRegistrationFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rejected(error) | Self::NotAttempted(error) | Self::Indeterminate(error) => {
+                f.write_str(error)
+            }
+        }
+    }
+}
+
+fn relay_registration_rejection_is_definitive(status: reqwest::StatusCode) -> bool {
+    (status.is_client_error() && status != reqwest::StatusCode::CONFLICT)
+        || status == reqwest::StatusCode::SERVICE_UNAVAILABLE
+}
+
+async fn register_relay(
+    rc: &RelayCandidate,
+    worker: &RelayWorker,
+) -> Result<(), RelayRegistrationFailure> {
     let url = format!(
         "{}/internal/lobby/register",
         worker.mgmt_url.trim_end_matches('/')
@@ -339,14 +370,20 @@ async fn register_relay(rc: &RelayCandidate, worker: &RelayWorker) -> Result<(),
         "kind": rc.kind,
     });
 
-    let secret = std::env::var("SOW_RELAY_CONTROL_SECRET")
-        .map_err(|_| "SOW_RELAY_CONTROL_SECRET missing while registering relay".to_string())?;
+    let secret = std::env::var("SOW_RELAY_CONTROL_SECRET").map_err(|_| {
+        RelayRegistrationFailure::NotAttempted(
+            "SOW_RELAY_CONTROL_SECRET missing while registering relay".into(),
+        )
+    })?;
     let path = "/internal/lobby/register";
-    let body = serde_json::to_vec(&relay_config)
-        .map_err(|e| format!("serialize relay registration: {e}"))?;
-    let client = relay_mgmt_client(&url)?;
+    let body = serde_json::to_vec(&relay_config).map_err(|e| {
+        RelayRegistrationFailure::NotAttempted(format!("serialize relay registration: {e}"))
+    })?;
+    let client = relay_mgmt_client(&url).map_err(RelayRegistrationFailure::NotAttempted)?;
+    let mut all_rejections = true;
     for attempt in 1..=5 {
-        let (timestamp, nonce, signature) = relay_mgmt_headers(&secret, "POST", path, &body)?;
+        let (timestamp, nonce, signature) = relay_mgmt_headers(&secret, "POST", path, &body)
+            .map_err(RelayRegistrationFailure::NotAttempted)?;
         match client
             .post(&url)
             .header("Content-Type", "application/json")
@@ -370,6 +407,7 @@ async fn register_relay(rc: &RelayCandidate, worker: &RelayWorker) -> Result<(),
                     );
                     return Ok(());
                 }
+                all_rejections = false;
                 log::warn!(
                     "[RELAY] registration for lobby {} did not confirm port {}",
                     rc.lobby_id,
@@ -379,6 +417,7 @@ async fn register_relay(rc: &RelayCandidate, worker: &RelayWorker) -> Result<(),
             Ok(res) => {
                 let status = res.status();
                 let err_text = res.text().await.unwrap_or_default();
+                all_rejections &= relay_registration_rejection_is_definitive(status);
                 log::warn!(
                     "[RELAY] register lobby {}: relay returned HTTP {status}: {err_text} (attempt {}/5)",
                     rc.lobby_id,
@@ -386,6 +425,7 @@ async fn register_relay(rc: &RelayCandidate, worker: &RelayWorker) -> Result<(),
                 );
             }
             Err(e) => {
+                all_rejections = false;
                 log::warn!(
                     "[RELAY] register lobby {}: relay unreachable: {e} (attempt {}/5)",
                     rc.lobby_id,
@@ -397,10 +437,12 @@ async fn register_relay(rc: &RelayCandidate, worker: &RelayWorker) -> Result<(),
             tokio::time::sleep(Duration::from_secs(2u64.pow(attempt as u32))).await;
         }
     }
-    Err(format!(
-        "relay registration failed for lobby {}",
-        rc.lobby_id
-    ))
+    let message = format!("relay registration failed for lobby {}", rc.lobby_id);
+    if all_rejections {
+        Err(RelayRegistrationFailure::Rejected(message))
+    } else {
+        Err(RelayRegistrationFailure::Indeterminate(message))
+    }
 }
 
 /// Deliver the capability before Start, preserving wire order and refusing to
@@ -434,15 +476,19 @@ async fn verify_identity(
         .await
 }
 
-async fn register_match_start(rc: &RelayCandidate) -> Result<(), String> {
+#[derive(serde::Serialize, serde::Deserialize)]
+struct InternalMatchStartRequest {
+    match_id: String,
+    player_ids: Vec<String>,
+    metadata: serde_json::Value,
+}
+
+async fn build_match_start_request(
+    rc: &RelayCandidate,
+) -> Result<Option<InternalMatchStartRequest>, String> {
     if rc.player_ids.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
-    let db_base_url =
-        std::env::var("SOW_DB_URL").unwrap_or_else(|_| "http://127.0.0.1:25585".to_string());
-    let secret_token = std::env::var("SOW_DB_SECRET")
-        .map_err(|_| "SOW_DB_SECRET missing while registering match".to_string())?;
-    let url = format!("{}/match/start", db_base_url.trim_end_matches('/'));
     let trusted_players = rc
         .relay_players_json
         .iter()
@@ -457,10 +503,10 @@ async fn register_match_start(rc: &RelayCandidate) -> Result<(), String> {
         })
         .collect::<Vec<_>>();
     let map_sha256 = verification::register_map(&rc.config).await?;
-    let payload = serde_json::json!({
-        "match_id": rc.lobby_id.to_string(),
-        "player_ids": rc.player_ids,
-        "metadata": {
+    Ok(Some(InternalMatchStartRequest {
+        match_id: rc.lobby_id.to_string(),
+        player_ids: rc.player_ids.clone(),
+        metadata: serde_json::json!({
             "replay_format": sow_core::protocol::GAMEPLAY_FORMAT_VERSION,
             "simulation_rules_id": sow_core::SIMULATION_RULES_ID,
             "server_release_id": std::env::var("SOW_SERVER_RELEASE_ID")
@@ -479,33 +525,44 @@ async fn register_match_start(rc: &RelayCandidate) -> Result<(), String> {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs(),
-        },
-    });
+        }),
+    }))
+}
+
+async fn register_match_start(request: &InternalMatchStartRequest) -> Result<(), String> {
+    let db_base_url =
+        std::env::var("SOW_DB_URL").unwrap_or_else(|_| "http://127.0.0.1:25585".to_string());
+    let secret_token = std::env::var("SOW_DB_SECRET")
+        .map_err(|_| "SOW_DB_SECRET missing while registering match".to_string())?;
+    let url = format!("{}/match/start", db_base_url.trim_end_matches('/'));
     let client = reqwest::Client::new();
 
     for attempt in 1..=5 {
         match client
             .post(&url)
             .header("Authorization", format!("Bearer {secret_token}"))
-            .json(&payload)
+            .json(request)
             .send()
             .await
         {
             Ok(res) if res.status().is_success() => {
-                log::info!("[DB] Match {} registered before relay handoff", rc.lobby_id);
+                log::info!(
+                    "[DB] Match {} registered before relay handoff",
+                    request.match_id
+                );
                 return Ok(());
             }
             Ok(res) => {
                 log::warn!(
                     "[DB] match {} registration returned HTTP {} (attempt {attempt}/5)",
-                    rc.lobby_id,
+                    request.match_id,
                     res.status()
                 );
             }
             Err(e) => {
                 log::warn!(
                     "[DB] match {} registration failed: {e} (attempt {attempt}/5)",
-                    rc.lobby_id
+                    request.match_id
                 );
             }
         }
@@ -515,7 +572,53 @@ async fn register_match_start(rc: &RelayCandidate) -> Result<(), String> {
     }
     Err(format!(
         "database match registration failed for lobby {}",
-        rc.lobby_id
+        request.match_id
+    ))
+}
+
+async fn cancel_unstarted_match_start(request: &InternalMatchStartRequest) -> Result<(), String> {
+    let db_base_url =
+        std::env::var("SOW_DB_URL").unwrap_or_else(|_| "http://127.0.0.1:25585".to_string());
+    let secret_token = std::env::var("SOW_DB_SECRET")
+        .map_err(|_| "SOW_DB_SECRET missing while cancelling match".to_string())?;
+    let url = format!(
+        "{}/internal/match-start/{}/cancel",
+        db_base_url.trim_end_matches('/'),
+        request.match_id
+    );
+    let client = reqwest::Client::new();
+    for attempt in 1..=3 {
+        match client
+            .post(&url)
+            .bearer_auth(&secret_token)
+            .json(request)
+            .send()
+            .await
+        {
+            Ok(response) if response.status().is_success() => return Ok(()),
+            Ok(response) if response.status() == reqwest::StatusCode::CONFLICT => {
+                return Err(format!(
+                    "database retained match {} because replay work exists",
+                    request.match_id
+                ));
+            }
+            Ok(response) => {
+                let status = response.status();
+                let body = response.text().await.unwrap_or_default();
+                if attempt == 3 {
+                    return Err(format!("database match cancellation HTTP {status}: {body}"));
+                }
+            }
+            Err(error) if attempt == 3 => {
+                return Err(format!("database match cancellation failed: {error}"));
+            }
+            Err(_) => {}
+        }
+        tokio::time::sleep(Duration::from_millis(250 * attempt)).await;
+    }
+    Err(format!(
+        "database match cancellation failed for {}",
+        request.match_id
     ))
 }
 
@@ -1699,16 +1802,43 @@ async fn main() {
             let workers = relay_workers_for_task.clone();
             let relay_ports = relay_ports_for_task.clone();
             tokio::spawn(async move {
-                if let Err(e) = register_match_start(&rc).await {
+                let match_start = match build_match_start_request(&rc).await {
+                    Ok(request) => request,
+                    Err(error) => {
+                        log::error!("[DB] lobby {} will not start: {error}", rc.lobby_id);
+                        relay_ports.lock().await.release(rc.relay_port);
+                        let closed_msg = sow_core::protocol::ServerLobbyClosedMessage {
+                            lobby_id: rc.lobby_id,
+                            reason: format!("DB_REGISTRATION_FAILED: {error}"),
+                        };
+                        if let Ok(closed_json) = bincode::serialize(
+                            &sow_core::protocol::ServerMessage::LobbyClosed(closed_msg),
+                        ) {
+                            for (_player_id, tx) in &rc.players_tx {
+                                let _ = tx.try_send(closed_json.clone());
+                            }
+                        }
+                        return;
+                    }
+                };
+                if let Some(request) = &match_start
+                    && let Err(error) = register_match_start(request).await
+                {
+                    if let Err(cancel_error) = cancel_unstarted_match_start(request).await {
+                        log::error!(
+                            "[DB] lobby {} registration failed and tombstone was not confirmed: {cancel_error}",
+                            rc.lobby_id
+                        );
+                    }
                     log::error!(
                         "[DB] lobby {} will not start without match registration: {}",
                         rc.lobby_id,
-                        e
+                        error
                     );
                     relay_ports.lock().await.release(rc.relay_port);
                     let closed_msg = sow_core::protocol::ServerLobbyClosedMessage {
                         lobby_id: rc.lobby_id,
-                        reason: format!("DB_REGISTRATION_FAILED: {e}"),
+                        reason: format!("DB_REGISTRATION_FAILED: {error}"),
                     };
                     if let Ok(closed_json) = bincode::serialize(
                         &sow_core::protocol::ServerMessage::LobbyClosed(closed_msg),
@@ -1728,6 +1858,14 @@ async fn main() {
                         rc.relay_port
                     );
                     relay_ports.lock().await.release(rc.relay_port);
+                    if let Some(request) = &match_start
+                        && let Err(error) = cancel_unstarted_match_start(request).await
+                    {
+                        log::error!(
+                            "[DB] lobby {} worker lookup failed and registration tombstone was not confirmed: {error}",
+                            rc.lobby_id
+                        );
+                    }
                     return;
                 };
 
@@ -1805,6 +1943,15 @@ async fn main() {
                         }
                     }
                     Err(e) => {
+                        if e.may_cancel_match_start()
+                            && let Some(request) = &match_start
+                            && let Err(cancel_error) = cancel_unstarted_match_start(request).await
+                        {
+                            log::error!(
+                                "[DB] relay rejected lobby {} but its unstarted registration was not cancelled: {cancel_error}",
+                                rc.lobby_id
+                            );
+                        }
                         log::error!(
                             "[RELAY] lobby {} port {} registration failed: {}",
                             rc.lobby_id,
@@ -2814,6 +2961,7 @@ enum ReplayVerificationError {
         expected_sequence: u64,
         verified_turns: u64,
     },
+    CheckpointRecoveryRequired,
     Unavailable(String),
     /// The match map is not on disk. This is retryable: a later release may
     /// ship the map (campaign maps once missed a release this way). It logs
@@ -2834,6 +2982,9 @@ impl std::fmt::Display for ReplayVerificationError {
                 f,
                 "verified history required: sequence={expected_sequence} turns={verified_turns}"
             ),
+            Self::CheckpointRecoveryRequired => {
+                f.write_str("checkpoint unreadable; replay history recovery required")
+            }
         }
     }
 }
@@ -3443,7 +3594,8 @@ mod relay_worker_tests {
     use super::{
         RELAY_PORT_MAX, RELAY_PORT_MIN, RankedQueueEntry, RankedQueueMessage, RankedQueuePlayer,
         RelayPortAllocator, ReplayStartPlayer, cancel_ranked_search, consume_ranked_queue_message,
-        parse_relay_worker, send_relay_handoff_frame, verified_winner_identity,
+        parse_relay_worker, relay_registration_rejection_is_definitive, send_relay_handoff_frame,
+        verified_winner_identity,
     };
     use crate::lobby::{LobbyPhase, PlayerConnection, ServerLobby};
     use std::collections::HashSet;
@@ -3710,6 +3862,25 @@ mod relay_worker_tests {
         assert!(parse_relay_worker("relay-a.example:mgmt.example:not-a-port", 0).is_none());
         assert!(parse_relay_worker("http://relay-a.example:mgmt.example:8080", 0).is_none());
         assert!(parse_relay_worker("[::1]:mgmt.example:8080", 0).is_none());
+    }
+
+    #[test]
+    fn only_definitive_relay_rejections_allow_unstarted_match_cancellation() {
+        assert!(relay_registration_rejection_is_definitive(
+            reqwest::StatusCode::SERVICE_UNAVAILABLE
+        ));
+        assert!(relay_registration_rejection_is_definitive(
+            reqwest::StatusCode::TOO_MANY_REQUESTS
+        ));
+        assert!(relay_registration_rejection_is_definitive(
+            reqwest::StatusCode::BAD_REQUEST
+        ));
+        assert!(!relay_registration_rejection_is_definitive(
+            reqwest::StatusCode::CONFLICT
+        ));
+        assert!(!relay_registration_rejection_is_definitive(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR
+        ));
     }
 
     #[tokio::test]

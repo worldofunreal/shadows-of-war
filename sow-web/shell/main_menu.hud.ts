@@ -2954,6 +2954,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       icon: "ring_pending",
       disabled: true,
     },
+    cooldown: {
+      state: "cooldown",
+      key: "hud.transfer_request_cooldown",
+      icon: "ring_pending",
+      disabled: true,
+    },
     active: {
       state: "active",
       key: "hud.map_action_alliance_active",
@@ -4855,7 +4861,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           ? ""
           : SOW_t("hud.map_relation_" + (mapMenu.relation || "neutral"));
       title = mapMenu.target_name || relation;
-      detail = relation && title !== relation ? escapeHudText(relation) : "";
+      detail = mapMenu.alliance_state === "pending"
+        ? escapeHudText(SOW_t("hud.map_action_alliance_pending"))
+        : relation && title !== relation ? escapeHudText(relation) : "";
     }
     readout.dataset.state = slot
       ? ringSlotDisabled(slot)
@@ -4983,7 +4991,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (button.getAttribute("aria-label") !== accessibleLabel)
         button.setAttribute("aria-label", accessibleLabel);
       let blocked = "";
-      if (slot.type === "action" && slot.item.disabled)
+      if (slot.type === "action" && slot.item.disabled && !slot.presentation?.disabled)
         blocked =
           slot.item.reason_seconds != null
             ? "clock"

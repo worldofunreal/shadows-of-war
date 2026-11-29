@@ -7,41 +7,6 @@ fn ability_is_visible_to_player(owner_id: u16, affected: &[u16], my_id: u16) -> 
 use crate::app::SowApp;
 use sow_core::protocol::SimSnapshot;
 
-fn suppress_submitted_notice_if_formed(
-    status: sow_core::game::AllianceRequestStatus,
-    was_allied: bool,
-    is_allied: bool,
-) -> bool {
-    status == sow_core::game::AllianceRequestStatus::Submitted && !was_allied && is_allied
-}
-
-fn alliance_request_notification(
-    proposer_id: u16,
-    target_id: u16,
-    status: sow_core::game::AllianceRequestStatus,
-    my_id: u16,
-    target_name: String,
-) -> Option<(crate::ui::UiText, [Option<u16>; 2])> {
-    if my_id == 0 || proposer_id != my_id {
-        return None;
-    }
-    let text = match status {
-        sow_core::game::AllianceRequestStatus::Submitted => {
-            crate::ui::UiText::new("hud.alliance_request_sent")
-        }
-        sow_core::game::AllianceRequestStatus::Rejected => {
-            crate::ui::UiText::new("hud.alliance_request_rejected")
-        }
-        sow_core::game::AllianceRequestStatus::Expired => {
-            crate::ui::UiText::new("hud.alliance_request_expired")
-        }
-    };
-    Some((
-        text.with("name", target_name),
-        [Some(proposer_id), Some(target_id)],
-    ))
-}
-
 impl SowApp {
     pub(crate) fn process_tick_events(
         &mut self,
@@ -565,25 +530,12 @@ impl SowApp {
                     if proposer_id != my_id || my_id == 0 {
                         continue;
                     }
-                    let was_allied = self
-                        .sim
-                        .current_snapshot
-                        .as_ref()
-                        .and_then(|previous| {
-                            previous
-                                .players
-                                .iter()
-                                .find(|player| player.id == proposer_id)
-                        })
-                        .is_some_and(|player| player.alliances.contains(&target_id));
-                    let is_allied = snap
-                        .players
-                        .iter()
-                        .find(|player| player.id == proposer_id)
-                        .is_some_and(|player| player.alliances.contains(&target_id));
-                    if suppress_submitted_notice_if_formed(status, was_allied, is_allied) {
-                        continue;
-                    }
+                    use sow_core::game::AllianceRequestStatus;
+                    let key = match status {
+                        AllianceRequestStatus::Submitted => "hud.alliance_request_sent",
+                        AllianceRequestStatus::Rejected => "hud.alliance_request_rejected",
+                        AllianceRequestStatus::Expired => "hud.alliance_request_expired",
+                    };
                     let target_name = snap
                         .players
                         .iter()
@@ -596,24 +548,15 @@ impl SowApp {
                             )
                         })
                         .unwrap_or_else(|| format!("Player {target_id}"));
-                    if let Some((text, players)) = alliance_request_notification(
-                        proposer_id,
-                        target_id,
-                        status,
-                        my_id,
-                        target_name,
-                    ) {
-                        self.ui
-                            .app
-                            .hud_state
-                            .push_notification_for_players(text, players, 3, None, false);
-                        if matches!(
-                            status,
-                            sow_core::game::AllianceRequestStatus::Rejected
-                                | sow_core::game::AllianceRequestStatus::Expired
-                        ) {
-                            self.sfx.play_alliance_ended(now_instant);
-                        }
+                    self.ui.app.hud_state.push_notification_for_players(
+                        crate::ui::UiText::new(key).with("name", target_name),
+                        [Some(proposer_id), Some(target_id)],
+                        4,
+                        None,
+                        false,
+                    );
+                    if status != AllianceRequestStatus::Submitted {
+                        self.sfx.play_alliance_ended(now_instant);
                     }
                 }
                 sow_core::game::GameEvent::StructureCaptured {

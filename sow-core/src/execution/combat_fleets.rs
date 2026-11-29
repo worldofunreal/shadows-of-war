@@ -14,7 +14,6 @@ impl SowEngine {
         }
         let w = self.state.map.width;
         let finish_threshold = self.current_finish_threshold();
-
         self.refresh_building_aggregates();
 
         let held_target = self
@@ -1484,6 +1483,7 @@ mod tests {
             level: 1,
             under_construction: false,
             ticks_until_complete: 0,
+            base_level: 1,
         });
         let water_tile = 9 * 32 + 10;
         engine.add_fleet(WarpFleet::new(
@@ -1987,7 +1987,8 @@ mod tests {
             state.map.terrain.fill(MapTile::from_byte(0x20));
             for id in [1, 2] {
                 let mut player = Player::new_human(id, format!("P{id}"), [1.0; 3], &state.config);
-                player.gold = 0.0;
+                // The victim's gold is the bounty.
+                player.gold = if id == 2 { 300.0 } else { 0.0 };
                 player.has_spawned = true;
                 state.register_player(player);
             }
@@ -2073,7 +2074,8 @@ mod tests {
                 ] {
                     let mut player =
                         Player::new_human(id, format!("P{id}"), [1.0; 3], &state.config);
-                    player.gold = 0.0;
+                    // The victim's gold is the bounty.
+                    player.gold = if id == 2 { 300.0 } else { 0.0 };
                     player.has_spawned = true;
                     player.team = Some(team);
                     state.register_player(player);
@@ -2199,7 +2201,8 @@ mod tests {
             state.map.terrain.fill(MapTile::from_byte(0x20));
             for (id, team) in [(1, Team::BLUE), (2, Team::RED)] {
                 let mut player = Player::new_human(id, format!("P{id}"), [1.0; 3], &state.config);
-                player.gold = 0.0;
+                // The victim's gold is the bounty.
+                player.gold = if id == 2 { 300.0 } else { 0.0 };
                 player.has_spawned = true;
                 player.team = Some(team);
                 state.register_player(player);
@@ -2430,6 +2433,7 @@ mod tests {
                     engine.state.config.global_speed_multiplier = 100.0;
                     engine.state.player_mut(1).unwrap().gold = 0.0;
                     engine.state.player_mut(2).unwrap().player_type = victim_type;
+                    engine.state.player_mut(2).unwrap().gold = 300.0;
                     if by_fleet {
                         let tile = gap.1 * engine.state.map.width + gap.0;
                         engine.add_fleet(WarpFleet::new(
@@ -2477,14 +2481,7 @@ mod tests {
                     assert_eq!(victim.deaths, 1);
                     let captor = engine.state.player(1).unwrap();
                     assert_eq!(captor.kills, 1);
-                    assert_eq!(
-                        captor.gold,
-                        match victim_type {
-                            PlayerType::Human => 300.0,
-                            PlayerType::Nation => 150.0,
-                            PlayerType::Bot => 50.0,
-                        }
-                    );
+                    assert_eq!(captor.gold, 300.0, "the victim's gold is the bounty");
                     assert_eq!(
                         engine
                             .state

@@ -1,6 +1,6 @@
 use crate::diplomacy::{
-    ALLIANCE_DURATION_TICKS, BOT_BETRAYAL_RETALIATION_TICKS, HUMAN_BETRAYAL_RETALIATION_TICKS,
-    TRAITOR_STATUS_TICKS, alliance_can_renew,
+    ALLIANCE_DURATION_TICKS, AllianceActionState, BOT_BETRAYAL_RETALIATION_TICKS,
+    HUMAN_BETRAYAL_RETALIATION_TICKS, TRAITOR_STATUS_TICKS, alliance_can_renew,
 };
 use crate::engine::SowEngine;
 use crate::execution::hero_effects::allied;
@@ -9,6 +9,51 @@ use crate::player::PlayerType;
 use crate::protocol::{GameplayIntent, StampedIntent};
 
 impl SowEngine {
+    fn alliance_request_allowed(&self, proposer: u16, target: u16) -> bool {
+        proposer != target
+            && self
+                .state
+                .player(proposer)
+                .zip(self.state.player(target))
+                .is_some_and(|(proposer, target)| {
+                    proposer.alive
+                        && target.alive
+                        && (proposer.team.is_none() || proposer.team != target.team)
+                        && !(self.state.config.ranked_1v1
+                            && proposer.is_human()
+                            && target.is_human())
+                })
+            && [proposer, target].into_iter().all(|id| {
+                self.campaign_relations.get(&id) != Some(&crate::protocol::CampaignRelation::Enemy)
+            })
+    }
+
+    pub fn alliance_action_state(
+        &self,
+        player_id: u16,
+        target: u16,
+    ) -> Option<AllianceActionState> {
+        if target == 0 || !self.alliance_request_allowed(player_id, target) {
+            return None;
+        }
+        let player = self.state.player(player_id)?;
+        let is_allied = player.alliances.contains(&target);
+        let state = AllianceActionState::resolve(
+            is_allied,
+            alliance_can_renew(is_allied, player.alliance_timers.get(&target).copied()),
+            self.has_alliance_proposal(target, player_id),
+            self.has_alliance_proposal(player_id, target),
+        );
+        if matches!(
+            state,
+            AllianceActionState::Request | AllianceActionState::Renew
+        ) && !self.can_send_alliance_request(player_id, target)
+        {
+            return Some(AllianceActionState::Cooldown);
+        }
+        Some(state)
+    }
+
     fn campaign_alliance_members(&self, player_id: u16) -> Vec<u16> {
         let Some(group) = self.campaign_alliance_groups.get(&player_id) else {
             return vec![player_id];
@@ -602,8 +647,7 @@ impl SowEngine {
     pub fn apply_stamped_intent(&mut self, stamped: &StampedIntent, intent_index: u32) {
         if self.state.config.ranked_1v1 {
             let target = match &stamped.intent {
-                GameplayIntent::ProposeAlliance { target_player }
-                | GameplayIntent::AcceptAlliance { target_player }
+                GameplayIntent::AcceptAlliance { target_player }
                 | GameplayIntent::SendResources { target_player, .. }
                 | GameplayIntent::RequestResources { target_player, .. }
                 | GameplayIntent::OfferTrade { target_player, .. }
@@ -839,65 +883,25 @@ impl SowEngine {
             GameplayIntent::ProposeAlliance { target_player } => {
                 let proposer = stamped.player_id;
                 let target = *target_player;
-                if proposer != target
-                    && self.campaign_relations.get(&proposer)
-                        != Some(&crate::protocol::CampaignRelation::Enemy)
-                    && self.campaign_relations.get(&target)
-                        != Some(&crate::protocol::CampaignRelation::Enemy)
+                if !self.alliance_request_allowed(proposer, target) {
+                    return;
+                }
+                let player = self.state.player(proposer).unwrap();
+                if player.alliances.contains(&target)
+                    && !alliance_can_renew(true, player.alliance_timers.get(&target).copied())
                 {
-                    let proposer_alive = self
-                        .state
-                        .player(proposer)
-                        .map(|p| p.alive)
-                        .unwrap_or(false);
-                    let target_alive = self.state.player(target).map(|p| p.alive).unwrap_or(false);
-                    if proposer_alive && target_alive {
-                        let is_teammate = {
-                            let p_prop = self.state.player(proposer).unwrap();
-                            let p_target = self.state.player(target).unwrap();
-                            p_prop.team.is_some() && p_prop.team == p_target.team
-                        };
-                        let (is_allied, can_renew) = self
-                            .state
-                            .player(proposer)
-                            .map(|p| {
-                                let allied = p.alliances.contains(&target);
-                                let remaining_ticks = p.alliance_timers.get(&target).copied();
-                                (allied, alliance_can_renew(allied, remaining_ticks))
-                            })
-                            .unwrap_or((false, false));
-
-                        if is_teammate {
-                            log::warn!(
-                                "ABERRATION: Player {} tried to propose alliance to teammate/ally {} in team game",
-                                proposer,
-                                target
-                            );
-                            return;
-                        }
-
-                        if is_allied && !can_renew {
-                            // Benign race: another bot's AcceptAlliance in the same
-                            // tick batch already created this alliance before our
-                            // ProposeAlliance was applied. Silently skip.
-                            return;
-                        }
-
-                        if !is_allied || can_renew {
-                            if self.has_alliance_proposal(target, proposer) {
-                                // Mutual request! Accept/Renew it immediately.
-                                let idx = self
-                                    .alliances_proposed
-                                    .iter()
-                                    .position(|p| p.proposer == target && p.target == proposer)
-                                    .unwrap();
-                                self.alliances_proposed.remove(idx);
-                                self.form_campaign_alliance(proposer, target);
-                            } else if self.can_send_alliance_request(proposer, target) {
-                                self.push_alliance_proposal(proposer, target);
-                            }
-                        }
-                    }
+                    return;
+                }
+                if let Some(idx) = self
+                    .alliances_proposed
+                    .iter()
+                    .position(|p| p.proposer == target && p.target == proposer)
+                {
+                    // Mutual requests form or renew the alliance immediately.
+                    self.alliances_proposed.remove(idx);
+                    self.form_campaign_alliance(proposer, target);
+                } else if self.can_send_alliance_request(proposer, target) {
+                    self.push_alliance_proposal(proposer, target);
                 }
             }
             GameplayIntent::AcceptAlliance { target_player } => {

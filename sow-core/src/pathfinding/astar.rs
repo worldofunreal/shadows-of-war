@@ -16,7 +16,7 @@ const CARDINAL_DELTAS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, -1), (0, 1)];
 const LOS_MIN_MAG_PASS1: u8 = 2;
 const LOS_MIN_MAG_PASS2: u8 = 3;
 const WATER_PATH_MEMO_MAX_ENTRIES: usize = 16_384;
-const WATER_PATH_MEMO_MAX_BYTES: usize = 32_000_000;
+const WATER_PATH_MEMO_MAX_BYTES: usize = 8_000_000;
 const WATER_SEGMENT_CACHE_MAX_ENTRIES: usize = 32_768;
 const WATER_SEGMENT_CACHE_MAX_BYTES: usize = 16_000_000;
 

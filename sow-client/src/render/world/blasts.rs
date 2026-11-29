@@ -1286,6 +1286,7 @@ mod tests {
                 warship_queue: Vec::new(),
                 sam_cooldown_ticks: 0,
                 upgrade_target_level: 0,
+                base_level: 1,
             },
             BuildingSnapshot {
                 id: 2,
@@ -1301,6 +1302,7 @@ mod tests {
                 warship_queue: Vec::new(),
                 sam_cooldown_ticks: 0,
                 upgrade_target_level: 0,
+                base_level: 1,
             },
         ];
         scene.register_dying_buildings(&vanished, 200, t0, true);
@@ -1404,6 +1406,7 @@ mod tests {
             warship_queue: Vec::new(),
             sam_cooldown_ticks: 0,
             upgrade_target_level: 0,
+            base_level: 1,
         };
         scene.register_dying_buildings(&[tower.clone()], 100, t0, true);
         let immediate: Vec<_> = scene.dying_buildings_for_render(t0).collect();

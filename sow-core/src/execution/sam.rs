@@ -315,6 +315,7 @@ mod tests {
                 level: 1,
                 under_construction: false,
                 ticks_until_complete: 0,
+                base_level: 1,
             });
         }
         // Twenty incoming targets approach along deterministic paths:
