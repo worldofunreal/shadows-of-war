@@ -691,6 +691,14 @@ pub struct SowEngine {
     #[serde(skip)]
     pub(crate) city_coastal_access_cache: std::collections::HashMap<(u32, u32), bool>,
     #[serde(skip)]
+    pub(crate) ai_building_cache: crate::intent::nation::AiTickShared,
+    #[serde(default)]
+    pub(crate) bot_build_fail_until: std::collections::HashMap<(PlayerId, u8), (u64, u32, usize)>,
+    #[serde(default)]
+    pub(crate) bot_naval_empty_until: std::collections::HashMap<(PlayerId, u32), u64>,
+    #[serde(default)]
+    pub(crate) ai_schedule_cursor: u16,
+    #[serde(skip)]
     pub(crate) enclosure_scratch: EnclosureScratch,
     /// Large-empire victims (`tile_count >= 100`) queued for their staggered enclosure check.
     #[serde(default)]
@@ -1491,6 +1499,10 @@ impl SowEngine {
             port_topology_cache: PortTopologyCache::default(),
             active_naval_ports_cache: ActiveNavalPortsCache::default(),
             city_coastal_access_cache: std::collections::HashMap::new(),
+            ai_building_cache: crate::intent::nation::AiTickShared::default(),
+            bot_build_fail_until: std::collections::HashMap::new(),
+            bot_naval_empty_until: std::collections::HashMap::new(),
+            ai_schedule_cursor: 0,
             enclosure_scratch: EnclosureScratch::default(),
             pending_enclosure_victims: crate::bitset::DenseBitSet::new(),
             bot_work: BotWorkCounters::default(),
@@ -2288,8 +2300,21 @@ impl SowEngine {
             self.state.map.width,
             self.state.map.height,
         );
-        self.building_aggregates_dirty = true;
-        self.bot_sam_tiles_cache = None;
+        if !self.building_aggregates_dirty
+            && let Some(agg) = self.building_aggregates.get_mut(usize::from(b.owner_id))
+        {
+            agg.add_building(b);
+            if crate::building::is_railway_station(&b) {
+                self.railway_sync_dirty = true;
+            }
+        } else {
+            self.building_aggregates_dirty = true;
+        }
+        if (b.kind == crate::game::BuildingKind::Tower && b.active_level() >= 5)
+            || (b.kind == crate::game::BuildingKind::SAM && b.active_level() > 0)
+        {
+            self.bot_sam_tiles_cache = None;
+        }
         if !b.under_construction && b.kind == crate::game::BuildingKind::Port {
             self.sea_lanes_dirty = true;
         }

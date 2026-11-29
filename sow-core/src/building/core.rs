@@ -538,6 +538,77 @@ impl BuildingAggregate {
     }
 }
 
+impl BuildingAggregate {
+    /// Incrementally folds a single `Building` into this owner's aggregate summary.
+    pub fn add_building(&mut self, b: Building) {
+        match b.kind {
+            BuildingKind::City => self.count_city += 1,
+            BuildingKind::Tower => self.count_tower += 1,
+            BuildingKind::TradingPost => self.count_trading_post += 1,
+            BuildingKind::Port => self.count_port += 1,
+            BuildingKind::MilitaryCamp => self.count_military_camp += 1,
+            BuildingKind::Farm => self.count_farm += 1,
+            BuildingKind::SAM => self.count_sam += 1,
+            BuildingKind::MissileSilo => self.count_silo += 1,
+        }
+        let active_lvl = b.active_level();
+        if active_lvl == 0 {
+            return;
+        }
+        if b.kind.grants_building_troop_capacity() {
+            self.district_capacity_level_weight +=
+                district_capacity_weight_for_kind(b.kind, active_lvl);
+        }
+        match b.kind {
+            BuildingKind::City => {
+                self.highest_city_level = self.highest_city_level.max(active_lvl);
+                self.city_levels += active_lvl as u32;
+                self.city_income_level_weight += city_income_level_weight(active_lvl);
+                self.city_gold_level_weight += city_gold_level_weight(active_lvl);
+                self.city_capacity_level_weight += city_capacity_level_weight(active_lvl);
+                self.ready_city_count += 1;
+            }
+            BuildingKind::Tower => {
+                self.tower_levels += active_lvl as u32;
+                if active_lvl >= 5 {
+                    self.sam_levels += u32::from(active_lvl - 4);
+                    self.count_sam += 1;
+                }
+            }
+            BuildingKind::TradingPost => {
+                self.trading_post_levels += active_lvl as u32;
+                self.trading_post_income_level_weight += trading_post_gold_level_weight(active_lvl);
+                self.ready_trading_post_count += 1;
+            }
+            BuildingKind::Port => {
+                self.port_levels += active_lvl as u32;
+                self.port_income_level_weight += port_income_level_weight(active_lvl);
+                self.port_income_levels += u32::from(active_lvl.min(4));
+                self.port_fleet_slots += super::cost::port_fleet_slots(active_lvl);
+                self.has_completed_port = true;
+            }
+            BuildingKind::MilitaryCamp => {
+                self.camp_conquest_weight += camp_capture_level_weight(active_lvl);
+                self.military_camp_levels += active_lvl as u32;
+                self.military_camp_troop_level_weight +=
+                    military_camp_troop_level_weight(active_lvl);
+                self.military_camp_gold_level_weight += military_camp_gold_level_weight(active_lvl);
+                if active_lvl >= 5 {
+                    self.silo_levels += u32::from(active_lvl - 4);
+                    self.count_silo += 1;
+                }
+            }
+            BuildingKind::Farm => {
+                self.farm_levels += active_lvl as u32;
+                self.farm_troop_level_weight += farm_troop_level_weight(active_lvl);
+                self.farm_gold_level_weight += farm_gold_level_weight(active_lvl);
+            }
+            BuildingKind::SAM => self.sam_levels += u32::from(active_lvl),
+            BuildingKind::MissileSilo => self.silo_levels += u32::from(active_lvl),
+        }
+    }
+}
+
 /// `out[v]` is aggregate for owner id `v` (resize to `max_player_id + 1`).
 pub fn aggregate_buildings_per_player(
     buildings: impl Iterator<Item = Building>,
@@ -546,74 +617,8 @@ pub fn aggregate_buildings_per_player(
     let mut out = vec![BuildingAggregate::default(); max_player_id.saturating_add(1)];
     for b in buildings {
         let i = b.owner_id as usize;
-        if i >= out.len() {
-            continue;
-        }
-        let a = &mut out[i];
-        match b.kind {
-            BuildingKind::City => a.count_city += 1,
-            BuildingKind::Tower => a.count_tower += 1,
-            BuildingKind::TradingPost => a.count_trading_post += 1,
-            BuildingKind::Port => a.count_port += 1,
-            BuildingKind::MilitaryCamp => a.count_military_camp += 1,
-            BuildingKind::Farm => a.count_farm += 1,
-            BuildingKind::SAM => a.count_sam += 1,
-            BuildingKind::MissileSilo => a.count_silo += 1,
-        }
-        let active_lvl = b.active_level();
-        if active_lvl == 0 {
-            continue;
-        }
-        let a = &mut out[i];
-        if b.kind.grants_building_troop_capacity() {
-            a.district_capacity_level_weight +=
-                district_capacity_weight_for_kind(b.kind, active_lvl);
-        }
-        match b.kind {
-            BuildingKind::City => {
-                a.highest_city_level = a.highest_city_level.max(active_lvl);
-                a.city_levels += active_lvl as u32;
-                a.city_income_level_weight += city_income_level_weight(active_lvl);
-                a.city_gold_level_weight += city_gold_level_weight(active_lvl);
-                a.city_capacity_level_weight += city_capacity_level_weight(active_lvl);
-                a.ready_city_count += 1;
-            }
-            BuildingKind::Tower => {
-                a.tower_levels += active_lvl as u32;
-                if active_lvl >= 5 {
-                    a.sam_levels += u32::from(active_lvl - 4);
-                    a.count_sam += 1;
-                }
-            }
-            BuildingKind::TradingPost => {
-                a.trading_post_levels += active_lvl as u32;
-                a.trading_post_income_level_weight += trading_post_gold_level_weight(active_lvl);
-                a.ready_trading_post_count += 1;
-            }
-            BuildingKind::Port => {
-                a.port_levels += active_lvl as u32;
-                a.port_income_level_weight += port_income_level_weight(active_lvl);
-                a.port_income_levels += u32::from(active_lvl.min(4));
-                a.port_fleet_slots += super::cost::port_fleet_slots(active_lvl);
-                a.has_completed_port = true;
-            }
-            BuildingKind::MilitaryCamp => {
-                a.camp_conquest_weight += camp_capture_level_weight(active_lvl);
-                a.military_camp_levels += active_lvl as u32;
-                a.military_camp_troop_level_weight += military_camp_troop_level_weight(active_lvl);
-                a.military_camp_gold_level_weight += military_camp_gold_level_weight(active_lvl);
-                if active_lvl >= 5 {
-                    a.silo_levels += u32::from(active_lvl - 4);
-                    a.count_silo += 1;
-                }
-            }
-            BuildingKind::Farm => {
-                a.farm_levels += active_lvl as u32;
-                a.farm_troop_level_weight += farm_troop_level_weight(active_lvl);
-                a.farm_gold_level_weight += farm_gold_level_weight(active_lvl);
-            }
-            BuildingKind::SAM => a.sam_levels += u32::from(active_lvl),
-            BuildingKind::MissileSilo => a.silo_levels += u32::from(active_lvl),
+        if i < out.len() {
+            out[i].add_building(b);
         }
     }
     out

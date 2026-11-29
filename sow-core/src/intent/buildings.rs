@@ -303,14 +303,14 @@ impl SowEngine {
         // Placement is intentionally separate from upgrades. A nearby building
         // never absorbs a new foundation order.
         let spawn_idx = if !self.legacy_building_rules {
-            let cities = city_anchors_from_buildings(&self.buildings, w);
+            self.refresh_ai_building_cache();
             if validate_match_structure_site(
                 &self.state.map,
                 player_id,
                 kind,
                 target_tile,
                 &self.building_grid,
-                &cities,
+                &self.ai_building_cache.all_cities,
                 None,
                 &self.state.config,
             )
@@ -479,11 +479,6 @@ impl SowEngine {
         } else {
             self.upgrade_targets.remove(&b_id);
         }
-        if b_kind == BuildingKind::Tower {
-            self.defense_grid_dirty = true;
-        }
-        self.building_aggregates_dirty = true;
-        self.bot_sam_tiles_cache = None;
         if b_kind == BuildingKind::Port {
             self.sea_lanes_dirty = true;
         }
