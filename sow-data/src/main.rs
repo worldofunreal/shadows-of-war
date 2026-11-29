@@ -2060,6 +2060,10 @@ async fn main() {
             get(handle_internal_match_start),
         )
         .route(
+            "/internal/match-start/{match_id}/cancel",
+            post(match_exit::handle_unstarted_match_cancel),
+        )
+        .route(
             "/internal/match-turns",
             post(match_exit::handle_relay_progress)
                 .layer(DefaultBodyLimit::max(sow_data::MAX_MATCH_CHUNK_BYTES * 5)),
@@ -4642,10 +4646,13 @@ async fn handle_release_work(
         )
             .into_response();
     }
-    match state.db.outstanding_release_matches(&release_id) {
-        Ok(outstanding_matches) => (
+    match state.db.release_work_counts(&release_id) {
+        Ok((outstanding_matches, retained_matches)) => (
             StatusCode::OK,
-            Json(serde_json::json!({"outstanding_matches": outstanding_matches})),
+            Json(serde_json::json!({
+                "outstanding_matches": outstanding_matches,
+                "retained_matches": retained_matches,
+            })),
         )
             .into_response(),
         Err(error) => {
@@ -5086,6 +5093,70 @@ async fn handle_internal_stats(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
+    let suspended_jobs = match state.db.suspended_match_work() {
+        Ok(jobs) => jobs,
+        Err(error) => {
+            error!("[rewards] suspended verification inventory failed: {error}");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let stalled_jobs = match state.db.stalled_match_work(now_ms, 5 * 60 * 1000) {
+        Ok(jobs) => jobs,
+        Err(error) => {
+            error!("[rewards] stalled verification inventory failed: {error}");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    let verification_details = |jobs: Vec<sow_data::profile::MatchWorkRecord>| {
+        let mut details = std::collections::BTreeMap::new();
+        for job in jobs {
+            let sow_data::profile::MatchWork::Progress {
+                match_id,
+                sequence,
+                ..
+            } = &job.work
+            else {
+                continue;
+            };
+            let start = match state.db.match_start_record(match_id) {
+                Ok(start) => start,
+                Err(error) => return Err(error),
+            };
+            let detail = serde_json::json!({
+                "match_id": match_id,
+                "server_release_id": start.as_ref().and_then(|record| record.metadata.get("server_release_id")).and_then(serde_json::Value::as_str),
+                "sequence": sequence,
+                "last_verified_turn": job.last_verified_turn,
+                "last_progress_at_ms": job.last_progress_at_ms.max(job.queued_at_ms),
+                "error": job.last_error,
+                "suspended_at_ms": job.suspended_at_ms,
+            });
+            details
+                .entry(match_id.clone())
+                .or_insert((sequence, detail));
+        }
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(
+            details.into_values().map(|(_, detail)| detail).collect::<Vec<_>>(),
+        )
+    };
+    let suspended = match verification_details(suspended_jobs) {
+        Ok(details) => details,
+        Err(error) => {
+            error!("[rewards] suspended verification owner lookup failed: {error}");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    let stalled = match verification_details(stalled_jobs) {
+        Ok(details) => details,
+        Err(error) => {
+            error!("[rewards] stalled verification owner lookup failed: {error}");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
     let checkpoint = if let Some(id) = query.get("match_id") {
         if id.len() > 20 || id.parse::<u64>().is_err() {
             return StatusCode::BAD_REQUEST.into_response();
@@ -5122,6 +5193,9 @@ async fn handle_internal_stats(
             "pending_payments": payments.len(),
             "match_ids": calculations,
             "closing_match_ids": payments,
+            "suspended_match_ids": suspended.iter().filter_map(|item| item.get("match_id").and_then(serde_json::Value::as_str).map(str::to_owned)).collect::<Vec<_>>(),
+            "suspended_verifications": suspended,
+            "stalled_verifications": stalled,
         }
     }))
     .into_response()
