@@ -532,8 +532,7 @@ impl NameplateLandCache {
     }
 
     pub fn has_result_for(&self, map: &sow_core::map::GameMap) -> bool {
-        MapIdentity::of(map)
-            .is_some_and(|identity| self.completed_map_identity == Some(identity))
+        MapIdentity::of(map).is_some_and(|identity| self.completed_map_identity == Some(identity))
     }
 
     pub fn rebuild_in_progress(&self) -> bool {
@@ -556,7 +555,8 @@ impl NameplateLandCache {
         spawn_y: u32,
     ) -> Option<TileRect> {
         let owner_id = player_id & sow_core::map::GameMap::PLAYER_ID_MASK;
-        let landmass = spawn_landmass(map, owner_id, spawn_x, spawn_y, &mut self.spawn_flood_stack)?;
+        let landmass =
+            spawn_landmass(map, owner_id, spawn_x, spawn_y, &mut self.spawn_flood_stack)?;
         let owner_index = usize::from(owner_id);
         self.largest_by_owner.set(owner_index, landmass);
         landmass.name_rect
@@ -577,7 +577,8 @@ impl NameplateLandCache {
         if !self.has_result_for(map) || tile_count as usize > SPAWN_LOCAL_AREA {
             return false;
         }
-        let Some(landmass) = spawn_landmass(map, owner_id, x, y, &mut self.spawn_flood_stack) else {
+        let Some(landmass) = spawn_landmass(map, owner_id, x, y, &mut self.spawn_flood_stack)
+        else {
             return false;
         };
         if landmass.tile_count != tile_count as usize {
@@ -808,7 +809,10 @@ impl NameplateLandCache {
                     let row = self.rebuild_work.as_ref().unwrap().row;
                     if row == height {
                         let work = self.rebuild_work.take().unwrap();
-                        std::mem::swap(&mut self.largest_by_owner, &mut self.staging_largest_by_owner);
+                        std::mem::swap(
+                            &mut self.largest_by_owner,
+                            &mut self.staging_largest_by_owner,
+                        );
                         self.map_width = identity.width;
                         self.map_height = identity.height;
                         self.ownership_revision = work.ownership_revision;
@@ -1673,4 +1677,3 @@ impl NameplateLayout {
         self.badge_count += 1;
     }
 }
-

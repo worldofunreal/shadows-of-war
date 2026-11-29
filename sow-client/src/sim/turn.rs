@@ -51,8 +51,8 @@ fn take_resource_transfer_events(events: &mut Vec<GameEvent>) -> Vec<GameEvent> 
         if matches!(
             event,
             GameEvent::ResourceRequestSubmitted { .. }
-            | GameEvent::ResourceTransferred { .. }
-            | GameEvent::ResourceTransferRejected { .. }
+                | GameEvent::ResourceTransferred { .. }
+                | GameEvent::ResourceTransferRejected { .. }
         ) {
             transfer_events.push(event.clone());
             false
@@ -157,15 +157,22 @@ impl TutorialObservation {
             .iter()
             .filter(|building| {
                 building.owner_id == my_id
-                    && engine.building_productions.get(&building.id).is_some_and(|p| {
-                        p.arsenal_build.is_some_and(|build| {
-                            build.kind == sow_core::game::CityArsenalKind::Warship
+                    && engine
+                        .building_productions
+                        .get(&building.id)
+                        .is_some_and(|p| {
+                            p.arsenal_build.is_some_and(|build| {
+                                build.kind == sow_core::game::CityArsenalKind::Warship
+                            })
                         })
-                    })
             })
             .count() as u64;
-        let warships_total = queued_warships
-            .saturating_add(self.seen_fleets_by_type.get("Warship").copied().unwrap_or(0));
+        let warships_total = queued_warships.saturating_add(
+            self.seen_fleets_by_type
+                .get("Warship")
+                .copied()
+                .unwrap_or(0),
+        );
         self.warship_queues_started = self.warship_queues_started.max(warships_total);
         let nukes_armed_now = engine
             .buildings
@@ -184,10 +191,14 @@ impl TutorialObservation {
             .iter()
             .filter(|building| {
                 building.owner_id == my_id
-                    && engine.building_productions.get(&building.id).is_some_and(|p| {
-                        p.arsenal_build
-                            .is_some_and(|build| build.kind == sow_core::game::CityArsenalKind::Nuke)
-                    })
+                    && engine
+                        .building_productions
+                        .get(&building.id)
+                        .is_some_and(|p| {
+                            p.arsenal_build.is_some_and(|build| {
+                                build.kind == sow_core::game::CityArsenalKind::Nuke
+                            })
+                        })
             })
             .count() as u64;
         self.nuke_queues_started = self.nuke_queues_started.max(
@@ -316,8 +327,10 @@ impl TutorialObservation {
 
     pub(crate) fn observe_events(&mut self, engine: &SowEngine, my_id: u16) {
         for event in &engine.state.events {
-            if matches!(event, GameEvent::AllianceRequestLifecycle { proposer_id, status: sow_core::game::AllianceRequestStatus::Submitted, .. } if *proposer_id == my_id) {
-                self.alliance_requests_submitted = self.alliance_requests_submitted.saturating_add(1);
+            if matches!(event, GameEvent::AllianceRequestLifecycle { proposer_id, status: sow_core::game::AllianceRequestStatus::Submitted, .. } if *proposer_id == my_id)
+            {
+                self.alliance_requests_submitted =
+                    self.alliance_requests_submitted.saturating_add(1);
             }
             if let GameEvent::ResourceRequestSubmitted {
                 proposer_id,
@@ -403,7 +416,7 @@ impl TutorialObservation {
                         sow_core::game::BuildingKind::MilitaryCamp => "military_camps",
                         sow_core::game::BuildingKind::Farm => "farms",
                         sow_core::game::BuildingKind::SAM => "sams",
-                    sow_core::game::BuildingKind::MissileSilo => "missile_silos",
+                        sow_core::game::BuildingKind::MissileSilo => "missile_silos",
                     };
                     self.seen_buildings_by_kind
                         .entry(key.to_string())
@@ -493,8 +506,7 @@ impl SowApp {
                 player_id: actor_id,
                 intent,
             }];
-            let troops_spent =
-                engine.apply_intents_tracking_troop_spend(&intents, Some(my_id));
+            let troops_spent = engine.apply_intents_tracking_troop_spend(&intents, Some(my_id));
             let placement_result =
                 building_confirmation_result(pending, my_id, &intents, &engine.state.events);
             if let Some(before) = neutral_attack_troops_before {
@@ -520,11 +532,9 @@ impl SowApp {
             let events = std::mem::take(&mut engine.state.events);
             (snap, events, placement_result, troops_spent)
         };
-        self.ui.nameplates.animate_troop_change(
-            my_id,
-            -troops_spent,
-            web_time::Instant::now(),
-        );
+        self.ui
+            .nameplates
+            .animate_troop_change(my_id, -troops_spent, web_time::Instant::now());
         self.process_tick_events(events, &snap, my_id);
         self.apply_snapshot_fx(&mut snap, my_id);
         self.sim.current_snapshot = Some(snap);
@@ -575,8 +585,7 @@ impl SowApp {
                 } else {
                     Vec::new()
                 };
-            let troops_spent =
-                e.apply_intents_tracking_troop_spend(&turn.intents, Some(my_id));
+            let troops_spent = e.apply_intents_tracking_troop_spend(&turn.intents, Some(my_id));
             let placement_result =
                 building_confirmation_result(pending, my_id, &turn.intents, &e.state.events);
             let local_spawn_target = local_spawn_targets
@@ -617,14 +626,18 @@ impl SowApp {
             let mut events = std::mem::take(&mut e.state.events);
             events.append(&mut lifecycle_events);
             events.append(&mut ability_events);
-            (snap, events, local_spawn_target, placement_result, troops_spent)
+            (
+                snap,
+                events,
+                local_spawn_target,
+                placement_result,
+                troops_spent,
+            )
         };
 
-        self.ui.nameplates.animate_troop_change(
-            my_id,
-            -troops_spent,
-            web_time::Instant::now(),
-        );
+        self.ui
+            .nameplates
+            .animate_troop_change(my_id, -troops_spent, web_time::Instant::now());
 
         let turn_defeats = self.process_tick_events(events, &snap, my_id);
 
@@ -710,4 +723,3 @@ impl SowApp {
         self.time.interp.stamp_applied(web_time::Instant::now());
     }
 }
-

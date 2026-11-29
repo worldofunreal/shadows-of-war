@@ -14,14 +14,14 @@ const NO_REGION: u32 = u32::MAX;
 const CARDINAL_DELTAS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, -1), (0, 1)];
 const LOS_MIN_MAG_PASS1: u8 = 2;
 const LOS_MIN_MAG_PASS2: u8 = 3;
-const WATER_PATH_MEMO_MAX_ENTRIES: usize = 4_096;
-const WATER_PATH_MEMO_MAX_BYTES: usize = 12_000_000;
+const WATER_PATH_MEMO_MAX_ENTRIES: usize = 16_384;
+const WATER_PATH_MEMO_MAX_BYTES: usize = 32_000_000;
 
 #[inline]
 fn is_water_min_mag(map: &GameMap, tile: u32, min_magnitude: u8) -> bool {
-    map.terrain.get(tile as usize).is_some_and(|t| {
-        !t.is_land() && (t.as_byte() & MAGNITUDE_MASK) >= min_magnitude
-    })
+    map.terrain
+        .get(tile as usize)
+        .is_some_and(|t| !t.is_land() && (t.as_byte() & MAGNITUDE_MASK) >= min_magnitude)
 }
 
 /// Strictly 4-connected cardinal line-of-sight over water with depth >= `min_magnitude`.
@@ -232,7 +232,10 @@ fn smooth_water_path(map: &GameMap, path: Vec<u32>) -> Vec<u32> {
     }
     let water = &path[water_start..water_end];
     // Fast skip for synthetic test maps whose water tiles have magnitude 0.
-    if !water.iter().any(|&t| is_water_min_mag(map, t, LOS_MIN_MAG_PASS1)) {
+    if !water
+        .iter()
+        .any(|&t| is_water_min_mag(map, t, LOS_MIN_MAG_PASS1))
+    {
         return path;
     }
     let pass1 = los_smooth_cardinal(map, water, LOS_MIN_MAG_PASS1);
@@ -240,7 +243,8 @@ fn smooth_water_path(map: &GameMap, path: Vec<u32>) -> Vec<u32> {
     if !lead_land && !trail_land {
         return pass2;
     }
-    let mut out = Vec::with_capacity(pass2.len() + usize::from(lead_land) + usize::from(trail_land));
+    let mut out =
+        Vec::with_capacity(pass2.len() + usize::from(lead_land) + usize::from(trail_land));
     if lead_land {
         out.push(path[0]);
     }
@@ -782,9 +786,7 @@ impl WaterAStar {
 
         self.ensure_capacity(map);
         // Fast path: direct open-water cardinal line-of-sight skips cluster A* completely.
-        if starts.len() == 1
-            && can_see_cardinal(map, starts[0], goal, LOS_MIN_MAG_PASS1)
-        {
+        if starts.len() == 1 && can_see_cardinal(map, starts[0], goal, LOS_MIN_MAG_PASS1) {
             let mut direct = Vec::with_capacity(
                 manhattan(
                     starts[0] % map.width,
@@ -795,13 +797,8 @@ impl WaterAStar {
                     + 1,
             );
             direct.push(starts[0]);
-            if trace_cardinal_los_after_start(
-                map,
-                starts[0],
-                goal,
-                LOS_MIN_MAG_PASS1,
-                &mut direct,
-            ) {
+            if trace_cardinal_los_after_start(map, starts[0], goal, LOS_MIN_MAG_PASS1, &mut direct)
+            {
                 return Some(direct);
             }
         }
@@ -871,12 +868,9 @@ impl WaterAStar {
         let mut previous_water = None;
         for pair in self.route_regions.windows(2) {
             let crossing = match previous_water {
-                Some(tile) => graph.edge_tiles(
-                    pair[0],
-                    pair[1],
-                    std::slice::from_ref(&tile),
-                    goal_water,
-                ),
+                Some(tile) => {
+                    graph.edge_tiles(pair[0], pair[1], std::slice::from_ref(&tile), goal_water)
+                }
                 None => graph.edge_tiles(pair[0], pair[1], &source_water_tiles, goal_water),
             };
             let Some(crossing) = crossing else {
@@ -1022,6 +1016,7 @@ impl WaterAStar {
         self.push_seq = 0;
         let goal_x = goal % width;
         let goal_y = goal / width;
+        let h_scale = self.heuristic_weight.saturating_mul(BASE_COST);
 
         for &start in starts {
             if start as usize >= map.terrain.len()
@@ -1041,10 +1036,7 @@ impl WaterAStar {
             self.came_from[index] = -1;
             self.push_seq = self.push_seq.wrapping_add(1);
             self.heap.push(AStarNode {
-                f_score: self
-                    .heuristic_weight
-                    .saturating_mul(BASE_COST)
-                    .saturating_mul(manhattan(start % width, start / width, goal_x, goal_y)),
+                f_score: h_scale.saturating_mul(manhattan(start % width, start / width, goal_x, goal_y)),
                 insert_seq: self.push_seq,
                 idx: start,
             });
@@ -1066,18 +1058,26 @@ impl WaterAStar {
             }
 
             let current_g = self.gscore[current];
-            for_each_cardinal_neighbor(width, height, node.idx, |neighbor| {
+            let cx = node.idx % width;
+            let cy = node.idx / width;
+            let neighbors = [
+                (cx + 1 < width).then(|| (cx + 1, cy, node.idx + 1)),
+                (cx > 0).then(|| (cx - 1, cy, node.idx - 1)),
+                (cy > 0).then(|| (cx, cy - 1, node.idx - width)),
+                (cy + 1 < height).then(|| (cx, cy + 1, node.idx + width)),
+            ];
+            for (nx, ny, neighbor) in neighbors.into_iter().flatten() {
                 let index = neighbor as usize;
                 if region_filter.is_some_and(|(graph, region)| graph.tile_regions[index] != region)
                 {
-                    return;
+                    continue;
                 }
                 let terrain = map.terrain[index];
                 if neighbor != goal && terrain.is_land() {
-                    return;
+                    continue;
                 }
                 if self.closed_stamp[index] == stamp {
-                    return;
+                    continue;
                 }
 
                 let cost =
@@ -1087,25 +1087,9 @@ impl WaterAStar {
                     self.came_from[index] = current as i32;
                     self.gscore[index] = tentative_g;
                     self.gscore_stamp[index] = stamp;
-                    let h = self
-                        .heuristic_weight
-                        .saturating_mul(BASE_COST)
-                        .saturating_mul(manhattan(
-                            neighbor % width,
-                            neighbor / width,
-                            goal_x,
-                            goal_y,
-                        ));
+                    let h = h_scale.saturating_mul(manhattan(nx, ny, goal_x, goal_y));
                     let cross = if use_cross_tie_breaker {
-                        cross_tie_breaker(
-                            neighbor % width,
-                            neighbor / width,
-                            goal_x,
-                            goal_y,
-                            start_x,
-                            start_y,
-                            cross_norm,
-                        )
+                        cross_tie_breaker(nx, ny, goal_x, goal_y, start_x, start_y, cross_norm)
                     } else {
                         0
                     };
@@ -1116,7 +1100,7 @@ impl WaterAStar {
                         idx: neighbor,
                     });
                 }
-            });
+            }
         }
         None
     }

@@ -24,6 +24,7 @@ pub(super) struct AiTickShared {
     pub(super) all_cities: Vec<crate::building::CityAnchor>,
     pub(super) cities_by_owner: Vec<Vec<crate::building::CityAnchor>>,
     pub(super) city_district_counts_by_owner: Vec<Vec<[u16; 8]>>,
+    pub(super) building_covering_level_by_owner: Vec<Vec<u8>>,
     pub(super) warships_by_owner: Vec<Vec<usize>>,
 }
 
@@ -82,7 +83,6 @@ impl SowEngine {
         let tick = self.state.tick;
         self.bot_work = Default::default();
         self.bot_route_cache.clear();
-        self.bot_sam_tiles_cache = None;
         self.bot_crown_leader = None;
         self.rebuild_ai_attack_index();
 
@@ -102,7 +102,11 @@ impl SowEngine {
             let profile = if ranked_ghost {
                 profile::ranked_ghost_profile(p.iq)
             } else {
-                ai_profile_for(&self.state.config.ai, tier, self.state.config.bot_difficulty)
+                ai_profile_for(
+                    &self.state.config.ai,
+                    tier,
+                    self.state.config.bot_difficulty,
+                )
             };
 
             // Unified metronomic scheduler for Nations, Tribes, AND ghost
@@ -145,21 +149,22 @@ impl SowEngine {
                 ghost_retaliation.is_some_and(|retaliation| retaliation.is_ready_at(tick));
             let do_attack = scheduled_attack || retaliation_due;
 
-            let do_structures = !self.campaign_structures_held(bot_id) && if p.iq >= 100 {
-                let one_third = (offset + interval / 3) % interval;
-                let two_thirds = (offset + (interval * 2) / 3) % interval;
-                scheduled_attack || phase == one_third || phase == two_thirds
-            } else {
-                scheduled_attack
-            };
+            let do_structures = !self.campaign_structures_held(bot_id)
+                && if p.iq >= 100 {
+                    let one_third = (offset + interval / 3) % interval;
+                    let two_thirds = (offset + (interval * 2) / 3) % interval;
+                    scheduled_attack || phase == one_third || phase == two_thirds
+                } else {
+                    scheduled_attack
+                };
 
-            if !do_attack && !do_structures {
+            let cheapest_gold = cheapest_gold_cost(&self.state.config);
+            let can_build = do_structures && p.gold >= cheapest_gold;
+            if !do_attack && !can_build {
                 continue; // Nothing to do this tick for this entity
             }
 
-            if do_structures && p.gold >= cheapest_gold_cost(&self.state.config) {
-                any_structures = true;
-            }
+            any_structures |= can_build;
 
             schedule.push(AiSlot {
                 bot_id,
@@ -209,6 +214,11 @@ impl SowEngine {
             } else {
                 Vec::new()
             },
+            building_covering_level_by_owner: if any_structures {
+                vec![Vec::new(); num_lookup]
+            } else {
+                Vec::new()
+            },
             warships_by_owner: if any_attacks {
                 vec![Vec::new(); num_lookup]
             } else {
@@ -229,9 +239,7 @@ impl SowEngine {
                 let pid = usize::from(b.owner_id);
                 if pid < num_lookup {
                     shared.buildings_by_owner[pid].push(idx);
-                    if check_productions
-                        && let Some(state) = self.building_productions.get(&b.id)
-                    {
+                    if check_productions && let Some(state) = self.building_productions.get(&b.id) {
                         let queued = state.warship_queue_len() as u32;
                         if queued > 0 {
                             queued_warships_by_player[pid] =
@@ -263,8 +271,14 @@ impl SowEngine {
             }
         }
         if any_structures && map_w > 0 {
+            let cheapest_gold = cheapest_gold_cost(&self.state.config);
             for slot in &schedule {
-                if !slot.do_structures {
+                if !slot.do_structures
+                    || !self
+                        .state
+                        .player(slot.bot_id)
+                        .is_some_and(|p| p.gold >= cheapest_gold)
+                {
                     continue;
                 }
                 self.populate_city_district_counts_for_owner(&mut shared, slot.bot_id, map_w);
@@ -338,35 +352,48 @@ impl SowEngine {
                 (10.0, 10.0, 10.0, 999.0)
             };
 
-            let (neighbor_players, has_neutral) = self.nation_scan_neighbors(bot_id);
+            if slot.do_attack {
+                let (neighbor_players, has_neutral) = self.nation_scan_neighbors(bot_id);
 
-            self.nation_run_diplomacy_for_slot(
-                (bot_id, bot_iq),
-                (alliance_cost, send_cost),
-                &neighbor_players,
-                has_neutral,
-                slot.is_under_attack,
-                &mut decisions,
-            );
+                self.nation_run_diplomacy_for_slot(
+                    (bot_id, bot_iq),
+                    (alliance_cost, send_cost),
+                    &neighbor_players,
+                    has_neutral,
+                    slot.is_under_attack,
+                    &mut decisions,
+                );
 
-            self.nation_run_structure_build_for_slot(
-                slot,
-                bot_id,
-                bot_iq,
-                build_cost,
-                &shared,
-                &mut decisions,
-            );
+                self.nation_run_structure_build_for_slot(
+                    slot,
+                    bot_id,
+                    bot_iq,
+                    build_cost,
+                    &shared,
+                    &mut decisions,
+                );
 
-            self.nation_run_combat_for_slot_with_shared(
-                slot,
-                (bot_id, bot_iq),
-                (attack_cost, alliance_cost),
-                &neighbor_players,
-                has_neutral,
-                Some(&shared),
-                &mut decisions,
-            );
+                self.nation_run_combat_for_slot_with_shared(
+                    slot,
+                    (bot_id, bot_iq),
+                    (attack_cost, alliance_cost),
+                    &neighbor_players,
+                    has_neutral,
+                    Some(&shared),
+                    &mut decisions,
+                );
+
+                self.placement_scratch.neighbor_scratch = neighbor_players;
+            } else {
+                self.nation_run_structure_build_for_slot(
+                    slot,
+                    bot_id,
+                    bot_iq,
+                    build_cost,
+                    &shared,
+                    &mut decisions,
+                );
+            }
 
             let is_pro = slot.is_pro(
                 bot_iq,
@@ -387,7 +414,8 @@ impl SowEngine {
                     &mut decisions,
                 );
             } else if slot.do_attack
-                && (self.legacy_building_rules || !structures::has_pending_build(&decisions, bot_id))
+                && (self.legacy_building_rules
+                    || !structures::has_pending_build(&decisions, bot_id))
                 && !alive_warships_by_player
                     .get(usize::from(bot_id))
                     .copied()
@@ -439,10 +467,7 @@ impl SowEngine {
                     });
                 }
             }
-
-            self.placement_scratch.neighbor_scratch = neighbor_players;
         }
-
 
         // ── Apply decisions deterministically ───────────────────────────────
         decisions.sort_by_key(|d| (d.bot_id, d.kind));
@@ -569,28 +594,77 @@ impl SowEngine {
         let Some(owned_cities) = shared.cities_by_owner.get(pid) else {
             return;
         };
+        let owner_indices = shared
+            .buildings_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
         if owned_cities.is_empty() {
+            if let Some(slot) = shared.building_covering_level_by_owner.get_mut(pid) {
+                slot.resize(owner_indices.len(), 0);
+            }
             return;
         }
         let mut counts = vec![[0u16; 8]; owned_cities.len()];
-        for &b_idx in &shared.buildings_by_owner[pid] {
+        let mut covering = vec![0u8; owner_indices.len()];
+        let mut active_cities: Vec<(u32, u32, u32, u64, u8, usize)> = Vec::new();
+        let mut max_r = 0u32;
+        for (orig_ci, &city) in owned_cities.iter().enumerate() {
+            if city.active_level < 1 {
+                continue;
+            }
+            let r = crate::building::city_construction_radius(city.active_level, &self.state.config);
+            max_r = max_r.max(r);
+            active_cities.push((
+                city.x,
+                city.y,
+                r,
+                u64::from(r) * u64::from(r),
+                city.active_level,
+                orig_ci,
+            ));
+        }
+        if active_cities.is_empty() {
+            shared.city_district_counts_by_owner[pid] = counts;
+            shared.building_covering_level_by_owner[pid] = covering;
+            return;
+        }
+        active_cities.sort_unstable_by_key(|c| c.0);
+        let owners = self.state.map.owner_states();
+        for (local_i, &b_idx) in owner_indices.iter().enumerate() {
             let b = self.buildings[b_idx];
             if !b.kind.is_non_city() {
                 continue;
             }
+            let tile_owner = owners
+                .get(b.tile_idx as usize)
+                .map_or(0, |raw| raw & crate::map::GameMap::PLAYER_ID_MASK);
+            let owner_matches = tile_owner == bot_id;
             let bx = b.tile_idx % map_w;
             let by = b.tile_idx / map_w;
-            if self.state.map.owner_id(bx, by) != bot_id {
-                continue;
-            }
             let kind_idx = b.kind as usize;
-            for (ci, &city) in owned_cities.iter().enumerate() {
-                if crate::building::city_covers_coord(city, bx, by, &self.state.config) {
-                    counts[ci][kind_idx] = counts[ci][kind_idx].saturating_add(1);
+            let x_limit = bx.saturating_add(max_r);
+            let mut max_cov = 0u8;
+            for &(cx, cy, r, r_sq, active_level, orig_ci) in &active_cities {
+                if cx > x_limit {
+                    break;
+                }
+                if cx.saturating_add(r) < bx || by.abs_diff(cy) > r {
+                    continue;
+                }
+                let dx = u64::from(bx.abs_diff(cx));
+                let dy = u64::from(by.abs_diff(cy));
+                if dx * dx + dy * dy <= r_sq {
+                    if owner_matches {
+                        counts[orig_ci][kind_idx] = counts[orig_ci][kind_idx].saturating_add(1);
+                    }
+                    max_cov = max_cov.max(active_level);
                 }
             }
+            covering[local_i] = max_cov;
         }
         shared.city_district_counts_by_owner[pid] = counts;
+        shared.building_covering_level_by_owner[pid] = covering;
     }
 
     /// Fallback snapshot for unit tests invoking `nation_run_structure_build_for_slot` directly.
@@ -609,6 +683,7 @@ impl SowEngine {
             all_cities: Vec::new(),
             cities_by_owner: vec![Vec::new(); num_lookup],
             city_district_counts_by_owner: vec![Vec::new(); num_lookup],
+            building_covering_level_by_owner: vec![Vec::new(); num_lookup],
             warships_by_owner: Vec::new(),
         };
         let mut seen_silo = std::collections::HashSet::new();

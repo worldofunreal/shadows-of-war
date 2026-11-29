@@ -42,6 +42,38 @@ pub struct WaterComponents {
     pub(crate) shoreline_tiles: Vec<Vec<u32>>,
 }
 
+#[inline]
+fn gallop_partition_point(slice: &[u32], mut pred: impl FnMut(u32) -> bool) -> usize {
+    let n = slice.len();
+    if n == 0 || !pred(slice[0]) {
+        return 0;
+    }
+    let mut lo = 0usize;
+    let mut step = 1usize;
+    while lo + step < n && pred(slice[lo + step]) {
+        lo += step;
+        step <<= 1;
+    }
+    let hi = (lo + step + 1).min(n);
+    lo + 1 + slice[lo + 1..hi].partition_point(|&v| pred(v))
+}
+
+#[derive(Clone, Copy)]
+struct ShoreHead {
+    tile: u32,
+    row_base: u32,
+    y_dist: u32,
+    index: usize,
+    bound: usize,
+    right: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ShoreHeadNode {
+    head: ShoreHead,
+    next: usize,
+}
+
 impl WaterComponents {
     /// Merge the two distance-ordered halves of each shoreline row. Only the
     /// returned shores consume the caller's candidate budget; row bounds use
@@ -81,22 +113,131 @@ impl WaterComponents {
         {
             return Vec::new();
         }
-        let (sx, sy) = (source % map.width, source / map.width);
+        let width = map.width;
+        let (sx, sy) = (source % width, source / width);
         let min_x = sx.saturating_sub(radius);
-        let max_x = sx.saturating_add(radius).min(map.width - 1);
+        let max_x = sx.saturating_add(radius).min(width - 1);
         let min_y = sy.saturating_sub(radius);
         let max_y = sy.saturating_add(radius).min(map.height - 1);
-        let y_begin = shores.partition_point(|&tile| tile < min_y * map.width + min_x);
-        let y_end =
-            y_begin + shores[y_begin..].partition_point(|&tile| tile <= max_y * map.width + max_x);
-        let distance = |tile: u32| sx.abs_diff(tile % map.width) + sy.abs_diff(tile / map.width);
+        let y_begin = shores.partition_point(|&tile| tile < min_y * width + min_x);
+        let y_end = y_begin
+            + shores[y_begin..].partition_point(|&tile| tile <= max_y * width + max_x);
+
+        if radius <= 2048 {
+            let num_buckets = (2 * radius as usize) + 1;
+            let mut heads_by_dist = vec![usize::MAX; num_buckets];
+            let row_span = (max_y - min_y + 1) as usize;
+            let mut nodes = Vec::with_capacity(row_span * 2 + max_pops.min(256));
+            let mut row_cursor = y_begin;
+            for y in min_y..=max_y {
+                if row_cursor >= y_end {
+                    break;
+                }
+                let row = y * width;
+                let lo_bound = row + min_x;
+                let hi_bound = row + max_x;
+                if shores[row_cursor] > hi_bound {
+                    continue;
+                }
+                let begin = if shores[row_cursor] >= lo_bound {
+                    row_cursor
+                } else {
+                    row_cursor + gallop_partition_point(&shores[row_cursor..y_end], |tile| tile < lo_bound)
+                };
+                if begin >= y_end || shores[begin] > hi_bound {
+                    row_cursor = begin;
+                    continue;
+                }
+                let end = begin + gallop_partition_point(&shores[begin..y_end], |tile| tile <= hi_bound);
+                row_cursor = end;
+                let y_dist = sy.abs_diff(y);
+                let split = begin + shores[begin..end].partition_point(|&tile| tile < row + sx);
+                for (index, bound, right) in [
+                    (split.checked_sub(1).filter(|&i| i >= begin), begin, false),
+                    ((split < end).then_some(split), end, true),
+                ] {
+                    if let Some(index) = index {
+                        let tile = shores[index];
+                        let dist = (y_dist + (tile - row).abs_diff(sx)) as usize;
+                        let node_idx = nodes.len();
+                        nodes.push(ShoreHeadNode {
+                            head: ShoreHead {
+                                tile,
+                                row_base: row,
+                                y_dist,
+                                index,
+                                bound,
+                                right,
+                            },
+                            next: heads_by_dist[dist],
+                        });
+                        heads_by_dist[dist] = node_idx;
+                    }
+                }
+            }
+            let mut nearby = Vec::with_capacity(limit.min(max_pops));
+            let mut pops = 0usize;
+            let mut level = Vec::new();
+            for dist in 0..num_buckets {
+                if nearby.len() >= limit || pops >= max_pops {
+                    break;
+                }
+                let mut cur = heads_by_dist[dist];
+                if cur == usize::MAX {
+                    continue;
+                }
+                level.clear();
+                while cur != usize::MAX {
+                    let node = nodes[cur];
+                    level.push(node.head);
+                    cur = node.next;
+                }
+                if level.len() > 1 {
+                    level.sort_unstable_by_key(|h| h.tile);
+                }
+                for &head in &level {
+                    if nearby.len() >= limit || pops >= max_pops {
+                        break;
+                    }
+                    pops += 1;
+                    if matches(head.tile) {
+                        nearby.push(head.tile);
+                    }
+                    let next_index = if head.right {
+                        (head.index + 1 < head.bound).then_some(head.index + 1)
+                    } else {
+                        head.index.checked_sub(1).filter(|&i| i >= head.bound)
+                    };
+                    if let Some(index) = next_index {
+                        let tile = shores[index];
+                        let next_dist = (head.y_dist + (tile - head.row_base).abs_diff(sx)) as usize;
+                        let node_idx = nodes.len();
+                        nodes.push(ShoreHeadNode {
+                            head: ShoreHead {
+                                tile,
+                                row_base: head.row_base,
+                                y_dist: head.y_dist,
+                                index,
+                                bound: head.bound,
+                                right: head.right,
+                            },
+                            next: heads_by_dist[next_dist],
+                        });
+                        heads_by_dist[next_dist] = node_idx;
+                    }
+                }
+            }
+            return nearby;
+        }
+
+        let distance = |tile: u32| sx.abs_diff(tile % width) + sy.abs_diff(tile / width);
         let mut heads = BinaryHeap::new();
         let mut row_cursor = y_begin;
         for y in min_y..=max_y {
             if row_cursor >= y_end {
                 break;
             }
-            let row = y * map.width;
+            let row = y * width;
             let lo_bound = row + min_x;
             let hi_bound = row + max_x;
             if shores[row_cursor] > hi_bound {

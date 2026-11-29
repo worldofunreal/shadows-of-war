@@ -1,5 +1,5 @@
-mod account;
 pub(crate) mod ability_burst;
+mod account;
 pub(crate) mod audio;
 mod bootstrap;
 mod gpu;
@@ -74,7 +74,9 @@ impl SowApp {
             client.send(frame);
             self.net.game_ready_sent = true;
             self.ui.app.hud_state.awaiting_players = true;
-            log::info!("[CLIENT NET] Game load complete; waiting for relay turn lobby={lobby_id} player={player_id}");
+            log::info!(
+                "[CLIENT NET] Game load complete; waiting for relay turn lobby={lobby_id} player={player_id}"
+            );
         }
     }
 }

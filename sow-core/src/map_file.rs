@@ -555,13 +555,8 @@ pub fn parse_header(data: &[u8]) -> Result<MapHeader, MapFileError> {
         .checked_mul(height as usize)
         .and_then(|len| header_bytes.checked_add(len));
     if let Some(terrain_end) = terrain_end.filter(|end| data.len() >= *end) {
-        let (parsed_geo, default, rosters) = parse_map_tail(
-            data,
-            terrain_end,
-            width,
-            height,
-            spawn_count,
-        )?;
+        let (parsed_geo, default, rosters) =
+            parse_map_tail(data, terrain_end, width, height, spawn_count)?;
         geo_bounds = parsed_geo;
         default_roster = default;
         roster_presets = rosters

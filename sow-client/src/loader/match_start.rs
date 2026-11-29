@@ -118,7 +118,10 @@ impl SowApp {
                 {
                     return Err("Campaign support contains an unknown setting.".to_string());
                 }
-                let after_defeated = match support.get("after_defeated").and_then(serde_json::Value::as_str) {
+                let after_defeated = match support
+                    .get("after_defeated")
+                    .and_then(serde_json::Value::as_str)
+                {
                     Some(s) if s.is_empty() || s.eq_ignore_ascii_case("immediate") => s.to_string(),
                     Some(s) => resolve_faction_display_name(s)
                         .ok_or_else(|| "Campaign support milestone is invalid.".to_string())?,
@@ -194,10 +197,8 @@ impl SowApp {
                 .iter()
                 .filter_map(|id| sow_data::commerce::leader_from_id(id))
                 .collect::<Vec<_>>();
-            let available = sow_data::commerce::available_leaders(
-                &self.progress.owned_leaders,
-                &rotation,
-            );
+            let available =
+                sow_data::commerce::available_leaders(&self.progress.owned_leaders, &rotation);
             if available.is_empty() {
                 self.ui.app.main_menu_state.selected_leader
             } else {
@@ -309,10 +310,8 @@ impl SowApp {
                 });
             if !cached_for_map && !already_in_flight {
                 self.ui.app.asset_loader.terrain_tiles = None;
-                self.ui.app.asset_loader.terrain_tiles_in_flight = Some((
-                    self.ui.campaign_session_id,
-                    config.map_name.clone(),
-                ));
+                self.ui.app.asset_loader.terrain_tiles_in_flight =
+                    Some((self.ui.campaign_session_id, config.map_name.clone()));
                 self.start_campaign_terrain_tiles_download(config.map_name.clone());
             }
         } else {

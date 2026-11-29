@@ -100,12 +100,7 @@ fn fleet_sprite_for_unit(unit_type: UnitType) -> MoverSpriteId {
 }
 
 #[inline]
-fn ship_sprite_world_size(
-    base_size: f32,
-    class_scale: f32,
-    min_px: f32,
-    camera_zoom: f32,
-) -> f32 {
+fn ship_sprite_world_size(base_size: f32, class_scale: f32, min_px: f32, camera_zoom: f32) -> f32 {
     let mut size = base_size * class_scale;
     if min_px > 0.0 && size * camera_zoom < min_px {
         size = min_px / camera_zoom.max(0.0001);
@@ -436,15 +431,15 @@ impl MoverScene {
         let w = self.map_w.max(1);
         let sx = split_tile % w;
         let sy = split_tile / w;
-        if let Some(&(_, _, world_pos, _)) = self
-            .mirv_split_origins
-            .iter()
-            .rev()
-            .find(|&&(owner, tile, _, _)| {
-                owner == owner_id
-                    && (tile % w).abs_diff(sx) <= 8
-                    && (tile / w).abs_diff(sy) <= 8
-            })
+        if let Some(&(_, _, world_pos, _)) =
+            self.mirv_split_origins
+                .iter()
+                .rev()
+                .find(|&&(owner, tile, _, _)| {
+                    owner == owner_id
+                        && (tile % w).abs_diff(sx) <= 8
+                        && (tile / w).abs_diff(sy) <= 8
+                })
         {
             world_pos
         } else {
@@ -1514,7 +1509,11 @@ impl MoverScene {
 
                     if ct < 0.22 {
                         let u = ct / 0.22;
-                        let kick = if reduced_motion { 0.0 } else { base_size * 0.26 * u };
+                        let kick = if reduced_motion {
+                            0.0
+                        } else {
+                            base_size * 0.26 * u
+                        };
                         let rot = if reduced_motion {
                             0.0
                         } else {
@@ -1534,7 +1533,10 @@ impl MoverScene {
                             ]
                         };
                         renderer.push_sprite(MoverInstanceGpu {
-                            world_pos: [dying.world_x + dir[0] * kick, dying.world_y + dir[1] * kick],
+                            world_pos: [
+                                dying.world_x + dir[0] * kick,
+                                dying.world_y + dir[1] * kick,
+                            ],
                             size: base_size * swell,
                             rotation: rot,
                             color,

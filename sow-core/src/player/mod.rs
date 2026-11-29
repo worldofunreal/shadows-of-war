@@ -612,7 +612,6 @@ mod avatar_identity_tests {
             })
         );
     }
-
 }
 
 #[cfg(test)]

@@ -263,8 +263,12 @@ pub fn city_covers_coord(city: CityAnchor, x: u32, y: u32, cfg: &GameConfig) -> 
         return false;
     }
     let radius = i64::from(city_construction_radius(city.active_level, cfg));
-    euclid_sq(i64::from(x), i64::from(y), i64::from(city.x), i64::from(city.y))
-        <= radius * radius
+    euclid_sq(
+        i64::from(x),
+        i64::from(y),
+        i64::from(city.x),
+        i64::from(city.y),
+    ) <= radius * radius
 }
 
 pub fn validate_city_spacing(
@@ -274,9 +278,16 @@ pub fn validate_city_spacing(
     cfg: &GameConfig,
 ) -> Result<(), PlacementError> {
     for &city in cities {
-        let excl = i64::from(city_exclusion_radius(city.active_level.max(city.level).max(1), cfg));
-        if euclid_sq(i64::from(x), i64::from(y), i64::from(city.x), i64::from(city.y))
-            < excl * excl
+        let excl = i64::from(city_exclusion_radius(
+            city.active_level.max(city.level).max(1),
+            cfg,
+        ));
+        if euclid_sq(
+            i64::from(x),
+            i64::from(y),
+            i64::from(city.x),
+            i64::from(city.y),
+        ) < excl * excl
         {
             return Err(PlacementError::TooCloseToCity);
         }
@@ -352,12 +363,16 @@ pub fn max_covering_city_level(
     cities: &[CityAnchor],
     cfg: &GameConfig,
 ) -> u8 {
-    cities
-        .iter()
-        .filter(|city| city.owner_id == owner_id && city_covers_coord(**city, x, y, cfg))
-        .map(|city| city.active_level)
-        .max()
-        .unwrap_or(0)
+    let mut best = 0u8;
+    for &city in cities {
+        if city.active_level <= best || city.owner_id != owner_id {
+            continue;
+        }
+        if city_covers_coord(city, x, y, cfg) {
+            best = city.active_level;
+        }
+    }
+    best
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -604,7 +619,9 @@ pub fn count_district_kind_in_city(
     existing
         .iter_non_city_in_range(city.x, city.y, radius)
         .filter(|b| {
-            b.kind == kind && city_covers_coord(city, b.x, b.y, cfg) && map.owner_id(b.x, b.y) == owner_id
+            b.kind == kind
+                && city_covers_coord(city, b.x, b.y, cfg)
+                && map.owner_id(b.x, b.y) == owner_id
         })
         .count() as u32
 }
@@ -625,15 +642,9 @@ pub fn validate_match_structure_site(
     if kind == BuildingKind::City {
         validate_city_spacing(x, y, cities, cfg)
     } else {
-        validate_district_city_placement(
-            owner_id,
-            x,
-            y,
-            cities,
-            required_city_id,
-            cfg,
-            |city| count_district_kind_in_city(map, owner_id, kind, existing, city, cfg),
-        )
+        validate_district_city_placement(owner_id, x, y, cities, required_city_id, cfg, |city| {
+            count_district_kind_in_city(map, owner_id, kind, existing, city, cfg)
+        })
     }
 }
 
@@ -887,8 +898,10 @@ pub fn nearest_match_structure_site_in_bounds(
         // Pre-filter exclusion zones once for the box instead of scanning all cities per tile.
         let mut nearby_cities = Vec::new();
         for &city in cities {
-            let excl =
-                i64::from(city_exclusion_radius(city.active_level.max(city.level).max(1), cfg));
+            let excl = i64::from(city_exclusion_radius(
+                city.active_level.max(city.level).max(1),
+                cfg,
+            ));
             let excl_sq = excl * excl;
             let cx = i64::from(city.x);
             let cy = i64::from(city.y);

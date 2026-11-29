@@ -679,15 +679,17 @@ mod alliance_lifecycle_tests {
         if let Some(p2) = engine.state.player_mut(2) {
             p2.alliances.push(1);
         }
-        engine.resource_requests_proposed.push(crate::engine::ResourceRequestProposed {
-            proposer: 1,
-            target: 2,
-            gold: 100.0,
-            troops: 0.0,
-            pay_gold: 0.0,
-            pay_troops: 0.0,
-            created_tick: 10,
-        });
+        engine
+            .resource_requests_proposed
+            .push(crate::engine::ResourceRequestProposed {
+                proposer: 1,
+                target: 2,
+                gold: 100.0,
+                troops: 0.0,
+                pay_gold: 0.0,
+                pay_troops: 0.0,
+                created_tick: 10,
+            });
         engine.state.tick = 35;
         let snapshot = engine.build_snapshot();
         let p2 = snapshot.players.iter().find(|p| p.id == 2).unwrap();

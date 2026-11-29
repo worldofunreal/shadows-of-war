@@ -267,11 +267,11 @@ pub struct AiTuning {
 impl Default for AiTuning {
     fn default() -> Self {
         Self {
-            think_tribe: [80, 120],       // 8–12 s
-            think_nation: [1, 10],        // 0.1–1 s (Bot Hero)
+            think_tribe: [80, 120],        // 8–12 s
+            think_nation: [1, 10],         // 0.1–1 s (Bot Hero)
             think_nation_attacked: [5, 6], // 0.5–0.6 s
-            think_ghost: [1, 10],         // 0.1–1 s
-            think_ghost_attacked: [5, 6], // 0.5–0.6 s
+            think_ghost: [1, 10],          // 0.1–1 s
+            think_ghost_attacked: [5, 6],  // 0.5–0.6 s
             ghost: AiPosture {
                 trigger: 0.40,
                 reserve: 0.20,
@@ -561,7 +561,10 @@ pub struct GameConfig {
     #[serde(default = "default_hero_city_gold_income")]
     pub hero_city_gold_income: f64,
     /// Troop income per game second per TradingPost level, paid to Ramesses II only.
-    #[serde(default = "default_hero_structure_troop_income", alias = "hero_factory_troop_income")]
+    #[serde(
+        default = "default_hero_structure_troop_income",
+        alias = "hero_factory_troop_income"
+    )]
     pub hero_trading_post_troop_income: f64,
     /// Troop income per game second per Port level, paid to Artemisia I only.
     #[serde(default = "default_hero_structure_troop_income")]
@@ -878,7 +881,10 @@ mod tests {
         assert_eq!(config.ai.think_tribe, [60, 90]);
         assert_eq!(config.ai.ghost.trigger, 0.5);
         assert_eq!(config.ai.think_nation, AiTuning::default().think_nation);
-        assert_eq!(GameConfig::with_overrides("{}").unwrap(), GameConfig::default());
+        assert_eq!(
+            GameConfig::with_overrides("{}").unwrap(),
+            GameConfig::default()
+        );
 
         assert_eq!(NORMAL_GAME_SPEED, 0.12);
         let expected = [

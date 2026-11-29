@@ -214,7 +214,11 @@ pub fn nuke_inner_radius(level: u8) -> u32 {
 
 /// Tiles receiving troop damage only (ownership unchanged).
 pub fn nuke_outer_radius(level: u8) -> u32 {
-    match level { 2 => 100, 4 => 18, _ => 30 }
+    match level {
+        2 => 100,
+        4 => 18,
+        _ => 30,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -791,8 +795,7 @@ impl GameState {
         let r = if self.config.tutorial
             && sow_data::campaign::CAMPAIGN_EPISODES.iter().any(|episode| {
                 episode.map_id == self.config.map_name && episode.has_local_peten_map()
-            })
-        {
+            }) {
             6
         } else {
             config::SPAWN_RADIUS as i32
@@ -1078,7 +1081,6 @@ mod naval_requirement_tests {
     fn naval_builds_unlock_at_the_first_port_level() {
         assert_eq!(UnitType::TradeShip.required_port_level(), 1);
         assert_eq!(UnitType::Warship.required_port_level(), 1);
-
     }
 
     #[test]
@@ -1117,22 +1119,46 @@ mod match_summary_stats_tests {
     #[test]
     fn ffa_placement_ranks_winner_then_live_tiles_then_eliminated_tick_with_exact_ties() {
         let contenders = vec![
-            (1, true, 900, None),        // winner #1
-            (2, true, 400, None),        // #2 living
-            (3, true, 120, None),        // #3 living
-            (4, false, 0, Some(350)),    // #4 eliminated latest
-            (5, false, 0, Some(200)),    // #5 tied at tick 200
-            (6, false, 0, Some(200)),    // #5 tied at tick 200
-            (7, false, 0, Some(100)),    // #7 eliminated earliest
+            (1, true, 900, None),     // winner #1
+            (2, true, 400, None),     // #2 living
+            (3, true, 120, None),     // #3 living
+            (4, false, 0, Some(350)), // #4 eliminated latest
+            (5, false, 0, Some(200)), // #5 tied at tick 200
+            (6, false, 0, Some(200)), // #5 tied at tick 200
+            (7, false, 0, Some(100)), // #7 eliminated earliest
         ];
-        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 1), Some((1, 1, 7)));
-        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 2), Some((2, 1, 7)));
-        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 3), Some((3, 1, 7)));
+        assert_eq!(
+            ffa_placement_for_contenders(Some(1), &contenders, 1),
+            Some((1, 1, 7))
+        );
+        assert_eq!(
+            ffa_placement_for_contenders(Some(1), &contenders, 2),
+            Some((2, 1, 7))
+        );
+        assert_eq!(
+            ffa_placement_for_contenders(Some(1), &contenders, 3),
+            Some((3, 1, 7))
+        );
         // Dead player's placement at tick 350 is immutable even before winner is declared
-        assert_eq!(ffa_placement_for_contenders(None, &contenders, 4), Some((4, 1, 7)));
-        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 4), Some((4, 1, 7)));
-        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 5), Some((5, 2, 7)));
-        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 6), Some((5, 2, 7)));
-        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 7), Some((7, 1, 7)));
+        assert_eq!(
+            ffa_placement_for_contenders(None, &contenders, 4),
+            Some((4, 1, 7))
+        );
+        assert_eq!(
+            ffa_placement_for_contenders(Some(1), &contenders, 4),
+            Some((4, 1, 7))
+        );
+        assert_eq!(
+            ffa_placement_for_contenders(Some(1), &contenders, 5),
+            Some((5, 2, 7))
+        );
+        assert_eq!(
+            ffa_placement_for_contenders(Some(1), &contenders, 6),
+            Some((5, 2, 7))
+        );
+        assert_eq!(
+            ffa_placement_for_contenders(Some(1), &contenders, 7),
+            Some((7, 1, 7))
+        );
     }
 }

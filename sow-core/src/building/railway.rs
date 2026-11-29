@@ -61,18 +61,10 @@ pub fn cart_tile_at_tick(link: &RailwayLink, tick: u64, map_width: u32) -> Optio
     let cycle = f64::from(total_len) * 2.0;
     let unfolded = (elapsed as f64 / f64::from(link.period_ticks)) * cycle;
     let forward = unfolded <= f64::from(total_len);
-    let mut remaining = if forward {
-        unfolded
-    } else {
-        cycle - unfolded
-    };
+    let mut remaining = if forward { unfolded } else { cycle - unfolded };
     let pair_count = link.route_path.len() - 1;
     for step in 0..pair_count {
-        let idx = if forward {
-            step
-        } else {
-            pair_count - step - 1
-        };
+        let idx = if forward { step } else { pair_count - step - 1 };
         let (a, b) = if forward {
             (link.route_path[idx], link.route_path[idx + 1])
         } else {
@@ -140,29 +132,21 @@ impl TrackGraphCache {
         idx
     }
 
-    fn upsert_edge(
-        &mut self,
-        a: u64,
-        b: u64,
-        dist: u32,
-        stations_by_id: &HashMap<u64, Building>,
-    ) {
+    fn upsert_edge(&mut self, a: u64, b: u64, dist: u32, stations_by_id: &HashMap<u64, Building>) {
         if !self.ready {
             return;
         }
         let ia = self.ensure_node(a, stations_by_id.get(&a).copied());
         let ib = self.ensure_node(b, stations_by_id.get(&b).copied());
-        let insert_sorted = |adj: &mut Vec<(usize, u32)>,
-                             target: usize,
-                             weight: u32,
-                             node_ids: &[u64]| {
-            if let Some(slot) = adj.iter_mut().find(|(idx, _)| *idx == target) {
-                slot.1 = weight;
-            } else {
-                adj.push((target, weight));
-            }
-            adj.sort_unstable_by_key(|&(idx, d)| (node_ids[idx], d));
-        };
+        let insert_sorted =
+            |adj: &mut Vec<(usize, u32)>, target: usize, weight: u32, node_ids: &[u64]| {
+                if let Some(slot) = adj.iter_mut().find(|(idx, _)| *idx == target) {
+                    slot.1 = weight;
+                } else {
+                    adj.push((target, weight));
+                }
+                adj.sort_unstable_by_key(|&(idx, d)| (node_ids[idx], d));
+            };
         insert_sorted(&mut self.adjacency[ia], ib, dist, &self.node_ids);
         insert_sorted(&mut self.adjacency[ib], ia, dist, &self.node_ids);
     }
@@ -415,7 +399,8 @@ impl RailwayRuntimeCache {
 
         if !removed_ids.is_empty() || !changed.is_empty() {
             self.station_ids_sorted.clear();
-            self.station_ids_sorted.extend(stations.iter().map(|s| s.id));
+            self.station_ids_sorted
+                .extend(stations.iter().map(|s| s.id));
         }
 
         let mut tracks_mutated = false;
@@ -654,10 +639,9 @@ impl RailwayRuntimeCache {
             .adjacency
             .resize_with(self.graph.node_ids.len(), Vec::new);
         for (&(a, b), &dist) in &self.edge_distances {
-            if let (Some(&ia), Some(&ib)) = (
-                self.graph.node_index.get(&a),
-                self.graph.node_index.get(&b),
-            ) {
+            if let (Some(&ia), Some(&ib)) =
+                (self.graph.node_index.get(&a), self.graph.node_index.get(&b))
+            {
                 self.graph.adjacency[ia].push((ib, dist));
                 self.graph.adjacency[ib].push((ia, dist));
             }
@@ -938,13 +922,9 @@ fn connect_station_to_network(
             .filter(|(_, id, _)| processed.contains(id))
             .map(|(_, id, tile)| (*id, *tile)),
     );
-    if let Ok((target_id, path, _explored)) = find_land_path_to_any_cached(
-        &state.map,
-        station.tile_idx,
-        goals,
-        remaining_search,
-        astar,
-    ) && path.len() >= 2
+    if let Ok((target_id, path, _explored)) =
+        find_land_path_to_any_cached(&state.map, station.tile_idx, goals, remaining_search, astar)
+        && path.len() >= 2
     {
         if let Some(intersection) =
             first_track_intersection(&path, station.tile_idx, tile_counts, track_index)
@@ -1028,7 +1008,13 @@ pub fn populate_trading_post_routes(
     previous: &[RailwayLink],
 ) -> Vec<RailwayLink> {
     let mut cache = RailwayRuntimeCache::default();
-    cache.hydrate(stations, tracks, previous, state.map.width, state.map.height);
+    cache.hydrate(
+        stations,
+        tracks,
+        previous,
+        state.map.width,
+        state.map.height,
+    );
     cache.ensure_graph();
 
     let previous_by_post: HashMap<_, _> = previous
@@ -1169,9 +1155,7 @@ pub fn next_trade_stop_index(route: &RailwayLink, stations: &[Building], from: u
             stations
                 .binary_search_by_key(id, |station| station.id)
                 .ok()
-                .filter(|&position| {
-                    stations[position].kind.is_enabled()
-                })
+                .filter(|&position| stations[position].kind.is_enabled())
                 .map(|_| index)
         })
         .unwrap_or(last)
@@ -1530,7 +1514,9 @@ fn connect_station_to_existing_track_cached(
     for dy in -RAIL_JOIN_RADIUS..=RAIL_JOIN_RADIUS {
         for dx in -RAIL_JOIN_RADIUS..=RAIL_JOIN_RADIUS {
             let distance_squared = (dx * dx + dy * dy) as u32;
-            if distance_squared == 0 || distance_squared > (RAIL_JOIN_RADIUS * RAIL_JOIN_RADIUS) as u32 {
+            if distance_squared == 0
+                || distance_squared > (RAIL_JOIN_RADIUS * RAIL_JOIN_RADIUS) as u32
+            {
                 continue;
             }
             let tx = x + dx;
@@ -1769,9 +1755,11 @@ fn find_path_a_star_cached(
     }
 
     let (sx, sy) = tile_xy(start, map.width);
-    scratch
-        .open
-        .push(Reverse((heuristic_xy(sx, sy, &scratch.goal_xy), 0u32, start)));
+    scratch.open.push(Reverse((
+        heuristic_xy(sx, sy, &scratch.goal_xy),
+        0u32,
+        start,
+    )));
     scratch.seen_gen[start as usize] = gen_id;
     scratch.cost[start as usize] = 0u32;
     scratch.previous[start as usize] = start;
@@ -2321,12 +2309,17 @@ pub fn preview_building_rail_connection(
         candidates.truncate(RAILWAY_MAX_CANDIDATES_PER_STATION);
     }
     candidates.sort_unstable_by_key(|c| (c.0, c.1));
-    let goals: Vec<(u64, u32)> = candidates.into_iter().map(|(_, id, tile)| (id, tile)).collect();
+    let goals: Vec<(u64, u32)> = candidates
+        .into_iter()
+        .map(|(_, id, tile)| (id, tile))
+        .collect();
     if let Ok((_, path, _)) = find_land_path_to_any_cached(map, tile_idx, &goals, budget, astar)
         && path.len() >= 2
     {
         if let Some(intersection) = first_track_intersection(&path, tile_idx, &[], track_index) {
-            if let Some(end) = path.iter().position(|&t| t == intersection) && end > 0 {
+            if let Some(end) = path.iter().position(|&t| t == intersection)
+                && end > 0
+            {
                 preview.ghost_paths.push(path[..=end].to_vec());
             }
             if let Some(keys) = track_index.get(&intersection) {
@@ -2469,7 +2462,11 @@ mod incremental_tests {
                     owner_id: ((rng.rand() % 4) + 1) as u16,
                     tile_idx: tile,
                     kind,
-                    level: if kind == BuildingKind::TradingPost { 1 } else { 1 },
+                    level: if kind == BuildingKind::TradingPost {
+                        1
+                    } else {
+                        1
+                    },
                     under_construction: false,
                     ticks_until_complete: 0,
                 });
@@ -2493,24 +2490,16 @@ mod incremental_tests {
                 &mut full_index,
                 &mut full_ready,
             );
-            let full_links =
-                populate_trading_post_routes(&stations, &full_tracks, &state, &[]);
+            let full_links = populate_trading_post_routes(&stations, &full_tracks, &state, &[]);
             prev_stations = stations.clone();
 
             // Incremental computation
-            let pending: Vec<PendingTradeRoute> = vec![PendingTradeRoute::default(); inc_links.len()];
-            let delta = cache.apply_topology_delta(
-                &stations,
-                &state,
-                &inc_links,
-                &pending,
-                step == 0,
-            );
+            let pending: Vec<PendingTradeRoute> =
+                vec![PendingTradeRoute::default(); inc_links.len()];
+            let delta =
+                cache.apply_topology_delta(&stations, &state, &inc_links, &pending, step == 0);
             let inc_tracks = cache.tracks_vec();
-            assert_eq!(
-                inc_tracks, full_tracks,
-                "tracks diverged at step {step}"
-            );
+            assert_eq!(inc_tracks, full_tracks, "tracks diverged at step {step}");
 
             let affected: HashSet<u64> = if delta.only_non_commercial_splits {
                 cache
@@ -2942,8 +2931,14 @@ mod incremental_tests {
             populate_railway_network(&base[..2], &[], &state, &[], &mut index, &mut ready);
         let mut line_b_index = HashMap::new();
         let mut line_b_ready = false;
-        let line_b_tracks =
-            populate_railway_network(&base[2..], &[], &state, &[], &mut line_b_index, &mut line_b_ready);
+        let line_b_tracks = populate_railway_network(
+            &base[2..],
+            &[],
+            &state,
+            &[],
+            &mut line_b_index,
+            &mut line_b_ready,
+        );
         let mut combined_tracks = line_a_tracks;
         combined_tracks.extend(line_b_tracks);
         let combined_index = index_tracks(&combined_tracks, w);
@@ -2959,8 +2954,16 @@ mod incremental_tests {
             17 * w + 16,
             &mut astar,
         );
-        assert_eq!(preview.snap_tracks.len(), 2, "preview should highlight both tracks");
-        assert_eq!(preview.ghost_paths.len(), 2, "preview should draw spurs to both tracks");
+        assert_eq!(
+            preview.snap_tracks.len(),
+            2,
+            "preview should highlight both tracks"
+        );
+        assert_eq!(
+            preview.ghost_paths.len(),
+            2,
+            "preview should draw spurs to both tracks"
+        );
 
         // Now place that Tower in incremental cache starting from Line A + Line B.
         let mut cache = RailwayRuntimeCache::default();

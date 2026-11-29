@@ -438,17 +438,17 @@ impl SowApp {
                     splash_show_loading_progress(&mut self.ui.app.splash_state, 0.80);
                 } else if step == 3 && self.sim.current_snapshot.is_some() {
                     self.net.load_telemetry.mark_snapshot_available();
-                    let land_cache_ready = match (
-                        self.sim.engine.as_ref(),
-                        self.sim.current_snapshot.as_ref(),
-                    ) {
-                        (Some(engine), Some(snapshot)) => self.ui.nameplates.prepare_land_cache(
-                            &engine.state.map,
-                            snapshot.tick,
-                            &snapshot.players,
-                        ),
-                        _ => false,
-                    };
+                    let land_cache_ready =
+                        match (self.sim.engine.as_ref(), self.sim.current_snapshot.as_ref()) {
+                            (Some(engine), Some(snapshot)) => {
+                                self.ui.nameplates.prepare_land_cache(
+                                    &engine.state.map,
+                                    snapshot.tick,
+                                    &snapshot.players,
+                                )
+                            }
+                            _ => false,
+                        };
                     // Every player's first face, so the deployment phase starts with the portraits in place.
                     let avatars_ready = self.gfx.avatars.first_faces_settled();
                     let ready_to_release = enter_game_ready_to_release(
@@ -516,4 +516,3 @@ impl SowApp {
         }
     }
 }
-

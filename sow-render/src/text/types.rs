@@ -130,6 +130,71 @@ pub const KIND_BUILDING_MARKER: f32 = 15.0;
 /// Procedural road or railway leg, styled by level in `shade_route`.
 pub const KIND_ROUTE: f32 = 16.0;
 
+/// Procedural building range field (`shade_range_field`): area of influence on the ground.
+pub const KIND_RANGE_FIELD: f32 = 17.0;
+
+/// Motif of a range field. The game rule behind the radius stays with the caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeFieldStyle {
+    /// City build area: hex lattice toward the edge, slow pulse.
+    Territory,
+    /// Tower fire range: radar sweep, range bands, cardinal brackets.
+    Defense,
+    /// SAM interception dome: latitude rings, spokes, twin sweeps.
+    AirDefense,
+    /// Blocked area: moving hazard hatch.
+    Forbidden,
+}
+
+impl RangeFieldStyle {
+    fn shader_id(self) -> f32 {
+        match self {
+            Self::Territory => 0.0,
+            Self::Defense => 1.0,
+            Self::AirDefense => 2.0,
+            Self::Forbidden => 3.0,
+        }
+    }
+}
+
+/// One range field instance. Lengths are physical pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct RangeField {
+    pub center: [f32; 2],
+    pub radius: f32,
+    pub style: RangeFieldStyle,
+    /// Monotonic seconds; drives sweeps and pulses.
+    pub time_secs: f32,
+    /// Opening animation `0..1`; `1` is fully deployed.
+    pub deploy: f32,
+    pub reduced_motion: bool,
+    /// Field tint; alpha is the overall opacity.
+    pub color: [f32; 4],
+    /// Highlight rgb; alpha is the bloom gain.
+    pub accent: [f32; 4],
+    /// Physical pixels per CSS pixel, for fixed-size details.
+    pub px_scale: f32,
+    pub rim_px: f32,
+}
+
+impl RangeField {
+    pub(crate) fn packed_style(self) -> [f32; 4] {
+        [
+            self.style.shader_id(),
+            if self.reduced_motion {
+                0.0
+            } else {
+                self.time_secs.rem_euclid(RANGE_FIELD_TIME_WRAP)
+            },
+            self.deploy.clamp(0.0, 1.0),
+            if self.reduced_motion { 1.0 } else { 0.0 },
+        ]
+    }
+}
+
+/// Every shader period divides this, so the wrap is seamless.
+const RANGE_FIELD_TIME_WRAP: f32 = 240.0;
+
 /// Geometric SDF shape assigned to each building type in `shade_building_marker`.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

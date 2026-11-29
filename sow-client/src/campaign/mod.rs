@@ -331,7 +331,9 @@ pub(crate) fn tutorial_camera_frame(
             spawn.campaign_relation == Some(sow_core::protocol::CampaignRelation::Enemy)
         }
     });
-    let target_pt = target.map_or(player_pt, |spawn| (spawn.x as f32 + 0.5, spawn.y as f32 + 0.5));
+    let target_pt = target.map_or(player_pt, |spawn| {
+        (spawn.x as f32 + 0.5, spawn.y as f32 + 0.5)
+    });
     let (center, zoom) = camera_frame(
         player_pt,
         target_pt,
@@ -340,12 +342,8 @@ pub(crate) fn tutorial_camera_frame(
         0.0,
     );
     let dpr = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
-    let min_zoom = crate::camera_zoom_lower_bound(
-        screen_w,
-        screen_h,
-        config.map_width,
-        config.map_height,
-    );
+    let min_zoom =
+        crate::camera_zoom_lower_bound(screen_w, screen_h, config.map_width, config.map_height);
     // Petén opens wide enough to frame the groves around both starting territories.
     let max_tile_css = if campaign == CampaignId::intro() {
         13.5
@@ -373,8 +371,8 @@ pub(crate) fn camera_frame(
     let dpr = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
     let fit_css =
         ((screen_w.max(1.0) / dpr) / (dx + 7.0)).min((screen_h.max(1.0) / dpr) / (dy + 7.0));
-    let fit_zoom = (fit_css.max(min_tile_css) * dpr)
-        .min(crate::camera_zoom_upper_bound(screen_w, screen_h));
+    let fit_zoom =
+        (fit_css.max(min_tile_css) * dpr).min(crate::camera_zoom_upper_bound(screen_w, screen_h));
     let min_zoom = crate::camera_zoom_lower_bound(screen_w, screen_h, map_w, map_h);
     (center, fit_zoom.max(min_zoom))
 }
@@ -421,7 +419,9 @@ pub fn parse_roster(text: &str) -> Option<(Vec<Faction>, (u32, u32), [f32; 3])> 
             let kind = match raw_kind.trim().to_ascii_lowercase().as_str() {
                 "city" => sow_core::game::BuildingKind::City,
                 "tower" | "defense_tower" => sow_core::game::BuildingKind::Tower,
-                "tradingpost" | "trading_post" | "factory" => sow_core::game::BuildingKind::TradingPost,
+                "tradingpost" | "trading_post" | "factory" => {
+                    sow_core::game::BuildingKind::TradingPost
+                }
                 "port" => sow_core::game::BuildingKind::Port,
                 "militarycamp" | "military_camp" => sow_core::game::BuildingKind::MilitaryCamp,
                 "farm" => sow_core::game::BuildingKind::Farm,
@@ -477,7 +477,11 @@ pub fn parse_roster(text: &str) -> Option<(Vec<Faction>, (u32, u32), [f32; 3])> 
         Some(color) => parse_campaign_color(color)?,
         None => PLAYER_COLOR,
     };
-    Some((factions, rf.player_spawn.unwrap_or((1243, 80)), player_color))
+    Some((
+        factions,
+        rf.player_spawn.unwrap_or((1243, 80)),
+        player_color,
+    ))
 }
 
 pub fn parse_campaign_color(value: &str) -> Option<[f32; 3]> {
@@ -513,4 +517,3 @@ fn valid_campaign_group_id(value: &str) -> bool {
     matches!(chars.next(), Some('a'..='z'))
         && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
-

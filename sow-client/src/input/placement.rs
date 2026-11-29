@@ -74,8 +74,8 @@ pub(crate) fn placement_controls(
         footprint.left as f32 + footprint.width as f32 * 0.5,
         footprint.top as f32 + footprint.height as f32 * 0.5,
     ]);
-    let grab_half = (footprint.width.max(footprint.height) as f32 * 0.5 * input.camera_zoom)
-        .max(24.0 * sf);
+    let grab_half =
+        (footprint.width.max(footprint.height) as f32 * 0.5 * input.camera_zoom).max(24.0 * sf);
     let arrow_offset = grab_half + 20.0 * sf;
     PlacementControls {
         center,
@@ -112,24 +112,23 @@ impl crate::app::SowApp {
         &self,
         kind: sow_core::game::BuildingKind,
     ) -> Option<(i32, i32, i32, i32)> {
-        visible_building_anchor_bounds(
-            kind,
-            self.sim.map_w,
-            self.sim.map_h,
-            &self.input,
-        )
+        visible_building_anchor_bounds(kind, self.sim.map_w, self.sim.map_h, &self.input)
     }
 
-    pub(crate) fn building_footprint_is_visible(&self, kind: sow_core::game::BuildingKind, tile: u32) -> bool {
+    pub(crate) fn building_footprint_is_visible(
+        &self,
+        kind: sow_core::game::BuildingKind,
+        tile: u32,
+    ) -> bool {
         let map_w = self.sim.map_w;
         map_w > 0
-            && self
-                .visible_building_anchor_bounds(kind)
-                .is_some_and(|(min_x, min_y, max_x, max_y)| {
+            && self.visible_building_anchor_bounds(kind).is_some_and(
+                |(min_x, min_y, max_x, max_y)| {
                     let x = (tile % map_w) as i32;
                     let y = (tile / map_w) as i32;
                     (min_x..=max_x).contains(&x) && (min_y..=max_y).contains(&y)
-                })
+                },
+            )
     }
 
     /// Controls for the live (not yet submitted) preview at the current camera.
@@ -163,7 +162,6 @@ pub struct BuildingPlacementCache {
 }
 
 impl BuildingPlacementCache {
-
     pub fn is_legal_site(&mut self, tick: u64, query: &PlacementQuery, tile_idx: u32) -> bool {
         self.rebuild_index(tick, query);
         let Some(map_area) = query.map_w.checked_mul(query.map_h) else {
@@ -342,4 +340,3 @@ fn resolve_building_placement_tile_indexed(
         .map(|()| query.click_y as u32 * query.map_w + query.click_x as u32)
         .map_err(|error| error.reason_key())
 }
-

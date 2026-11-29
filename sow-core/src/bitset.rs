@@ -475,7 +475,6 @@ mod tests {
             }
         }
     }
-
 }
 
 // Custom Serialize: send only active indices (Sparse)

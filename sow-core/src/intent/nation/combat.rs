@@ -181,8 +181,7 @@ impl SowEngine {
         };
         let (prize_tiles, tower_levels) = self.ai_capturable_structure_prize(target_id);
         let target_troops = target.troops.max(0.0);
-        let effective_troops =
-            target_troops.max(25.0) * (1.0 + 0.15 * f64::from(tower_levels));
+        let effective_troops = target_troops.max(25.0) * (1.0 + 0.15 * f64::from(tower_levels));
         let base_yield = (f64::from(target.tile_count.max(1)) + prize_tiles) / effective_troops;
         let depletion = (1.0 - (target_troops / target.max_troops.max(1.0))).clamp(0.0, 1.0);
         let mut mult = 1.0 + depletion;
@@ -695,8 +694,7 @@ impl SowEngine {
         let policy = slot.policy();
         let campaign_relation = self.campaign_relations.get(&bot_id).copied();
         let vanilla_tribe = slot.tier == AiTier::Tribe
-            && self.state.config.bot_difficulty
-                == crate::game_config::BotDifficulty::Vanilla
+            && self.state.config.bot_difficulty == crate::game_config::BotDifficulty::Vanilla
             && campaign_relation.is_none();
         let attacks_players = campaign_attacks_players(
             campaign_relation,
@@ -805,7 +803,10 @@ impl SowEngine {
                                 continue;
                             }
                             if p_ally.is_human()
-                                && !human_betrayal_allowed(policy.betrays_human_allies, campaign_relation)
+                                && !human_betrayal_allowed(
+                                    policy.betrays_human_allies,
+                                    campaign_relation,
+                                )
                             {
                                 continue;
                             }
@@ -1055,7 +1056,8 @@ impl SowEngine {
                         })
                     })
                 });
-                let trigger_cap = pro_weights.map_or(trigger_ratio, |w| trigger_ratio.min(w.overcap_expand_ratio));
+                let trigger_cap = pro_weights
+                    .map_or(trigger_ratio, |w| trigger_ratio.min(w.overcap_expand_ratio));
                 let trigger_met = troops >= max_troops * trigger_cap || pro_punish_ready;
                 let ghost_tribe_bypass = policy.uses_tribe_bypass
                     && !trigger_met
@@ -1102,9 +1104,10 @@ impl SowEngine {
                     for &target_id in &attackable_targets {
                         let (prize_tiles, _) = self.ai_capturable_structure_prize(target_id);
                         if prize_tiles > 0.0
-                            && self.state.player(target_id).is_some_and(|target| {
-                                target.troops.max(0.0) <= troops * 0.25
-                            })
+                            && self
+                                .state
+                                .player(target_id)
+                                .is_some_and(|target| target.troops.max(0.0) <= troops * 0.25)
                         {
                             let score = self.ai_target_prey_score(troops, target_id);
                             if best.is_none_or(|(bid, bscore)| {
@@ -1118,50 +1121,47 @@ impl SowEngine {
                 } else {
                     None
                 };
-                let vanilla_tribe_target = if vanilla_tribe
-                    && !has_neutral
-                    && trigger_met
-                    && defender_target.is_none()
-                {
-                    let mut chosen = None;
-                    if !attackable_targets.is_empty() {
-                        let start = self
-                            .state
-                            .player_mut(bot_id)
-                            .unwrap()
-                            .bot_rng
-                            .next_int(0, attackable_targets.len() as i32)
-                            as usize;
-                        for offset in 0..attackable_targets.len() {
-                            let target_id = attackable_targets
-                                [(start + offset) % attackable_targets.len()];
-                            let defensive_target = defender_target == Some(target_id)
-                                || defensive_player_attackers.contains(&target_id)
-                                || self.is_attacked_by(bot_id, target_id);
-                            let reluctant = self
+                let vanilla_tribe_target =
+                    if vanilla_tribe && !has_neutral && trigger_met && defender_target.is_none() {
+                        let mut chosen = None;
+                        if !attackable_targets.is_empty() {
+                            let start = self
                                 .state
-                                .player(target_id)
-                                .is_some_and(vanilla_tribe_reluctant_target);
-                            if reluctant
-                                && !defensive_target
-                                && vanilla_tribe_skips_target(
-                                    self.state.seed,
-                                    bot_id,
-                                    target_id,
-                                    self.state.tick,
-                                    refuse_human_chance,
-                                )
-                            {
-                                continue;
+                                .player_mut(bot_id)
+                                .unwrap()
+                                .bot_rng
+                                .next_int(0, attackable_targets.len() as i32)
+                                as usize;
+                            for offset in 0..attackable_targets.len() {
+                                let target_id =
+                                    attackable_targets[(start + offset) % attackable_targets.len()];
+                                let defensive_target = defender_target == Some(target_id)
+                                    || defensive_player_attackers.contains(&target_id)
+                                    || self.is_attacked_by(bot_id, target_id);
+                                let reluctant = self
+                                    .state
+                                    .player(target_id)
+                                    .is_some_and(vanilla_tribe_reluctant_target);
+                                if reluctant
+                                    && !defensive_target
+                                    && vanilla_tribe_skips_target(
+                                        self.state.seed,
+                                        bot_id,
+                                        target_id,
+                                        self.state.tick,
+                                        refuse_human_chance,
+                                    )
+                                {
+                                    continue;
+                                }
+                                chosen = Some(target_id);
+                                break;
                             }
-                            chosen = Some(target_id);
-                            break;
                         }
-                    }
-                    chosen
-                } else {
-                    None
-                };
+                        chosen
+                    } else {
+                        None
+                    };
 
                 let nation_bot_order = if policy.uses_regional_nation_planning {
                     self.nation_bot_attack_order(bot_id, &targets)
@@ -1201,8 +1201,8 @@ impl SowEngine {
                 }
 
                 let is_team_game = self.state.config.game_mode != "FFA";
-                let has_land_attack = !attackable_targets.is_empty()
-                    && (trigger_met || ghost_tribe_target.is_some());
+                let has_land_attack =
+                    !attackable_targets.is_empty() && (trigger_met || ghost_tribe_target.is_some());
                 let local_defense =
                     defender_target.is_some_and(|target| neighbor_players.contains(&target));
                 let has_land_move = has_neutral || has_land_attack || local_defense;
@@ -1341,7 +1341,8 @@ impl SowEngine {
                             if let Some(w) = pro_weights
                                 && let Some(target) = self.state.player(t_id)
                             {
-                                if target.troops < target.max_troops * w.punish_depletion_threshold {
+                                if target.troops < target.max_troops * w.punish_depletion_threshold
+                                {
                                     s *= w.punish_depletion_mult;
                                 }
                                 let distracted = self.attacks.iter().any(|a| {
@@ -1420,8 +1421,8 @@ impl SowEngine {
                     return;
                 };
 
-                let is_defending = land_defender_target.is_some()
-                    && (slot.tier != AiTier::Tribe || trigger_met);
+                let is_defending =
+                    land_defender_target.is_some() && (slot.tier != AiTier::Tribe || trigger_met);
                 let target_is_real_human =
                     self.state.player(target_owner).is_some_and(is_real_human);
                 let can_initiate = !assault_controls_attacks
@@ -1480,43 +1481,42 @@ impl SowEngine {
                     // for PLAYER targets only, and team games are exempt
                     // (OF: troopSendCap/isAttackTooWeak are FFA-only).
                     let affordable = troops * (1.0 - slot.profile.reserve_ratio);
-                    let committed = if target_is_tribe {
-                        Some((target_troops * 4.0).min(affordable))
-                    } else if is_team_game
-                        || (affordable >= target_troops * 0.20 && target_troops < troops)
-                    {
-                        Some(affordable)
-                    } else if let Some(tribe_alt) = {
-                        let mut best: Option<(u16, f64)> = None;
-                        for &id in &targets {
-                            if self
-                                .state
-                                .player(id)
-                                .is_some_and(|p| p.player_type == crate::player::PlayerType::Bot)
-                            {
-                                let score = self.ai_target_prey_score(troops, id);
-                                if best.is_none_or(|(_, bscore)| score > bscore) {
-                                    best = Some((id, score));
+                    let committed =
+                        if target_is_tribe {
+                            Some((target_troops * 4.0).min(affordable))
+                        } else if is_team_game
+                            || (affordable >= target_troops * 0.20 && target_troops < troops)
+                        {
+                            Some(affordable)
+                        } else if let Some(tribe_alt) = {
+                            let mut best: Option<(u16, f64)> = None;
+                            for &id in &targets {
+                                if self.state.player(id).is_some_and(|p| {
+                                    p.player_type == crate::player::PlayerType::Bot
+                                }) {
+                                    let score = self.ai_target_prey_score(troops, id);
+                                    if best.is_none_or(|(_, bscore)| score > bscore) {
+                                        best = Some((id, score));
+                                    }
                                 }
                             }
-                        }
-                        best.map(|(id, _)| id)
-                    } {
-                        // Odds-locked player target (FFA): swing at a tribe
-                        // neighbor instead of banking — the attrition war on
-                        // tribes is always open, and picking a locked target
-                        // used to stall the whole AI while an attackable
-                        // tribe sat on the same border.
-                        let tt = self
-                            .state
-                            .player(tribe_alt)
-                            .map(|p| p.troops.max(0.0))
-                            .unwrap_or(0.0);
-                        target_owner = tribe_alt;
-                        Some((tt * 4.0).min(affordable))
-                    } else {
-                        None
-                    };
+                            best.map(|(id, _)| id)
+                        } {
+                            // Odds-locked player target (FFA): swing at a tribe
+                            // neighbor instead of banking — the attrition war on
+                            // tribes is always open, and picking a locked target
+                            // used to stall the whole AI while an attackable
+                            // tribe sat on the same border.
+                            let tt = self
+                                .state
+                                .player(tribe_alt)
+                                .map(|p| p.troops.max(0.0))
+                                .unwrap_or(0.0);
+                            target_owner = tribe_alt;
+                            Some((tt * 4.0).min(affordable))
+                        } else {
+                            None
+                        };
                     match committed {
                         Some(s) => odds_send = Some(s),
                         None if has_neutral => {
@@ -1749,6 +1749,21 @@ impl SowEngine {
             .player(bot_id)
             .map(|p| (p.team, p.alliances.clone()))
             .unwrap_or((None, Vec::new()));
+        let num_lookup = self.state.player_lookup.len();
+        let mut hostile_lut = vec![false; num_lookup];
+        if num_lookup > 0 {
+            hostile_lut[0] =
+                context.defender_target.is_none() && context.campaign_target.is_none();
+        }
+        for (o_idx, hostile) in hostile_lut.iter_mut().enumerate().skip(1) {
+            let owner = o_idx as u16;
+            if owner == bot_id {
+                continue;
+            }
+            *hostile = !bot_alliances.contains(&owner)
+                && (bot_team.is_none()
+                    || self.state.player(owner).is_none_or(|p| p.team != bot_team));
+        }
         let policy = slot.policy();
         let reserve_ratio = slot.profile.reserve_ratio;
         let expand_ratio = slot.profile.expand_ratio;
@@ -1766,8 +1781,7 @@ impl SowEngine {
             if cur_len == 0 {
                 break;
             }
-            let component_index =
-                self.bot_naval_cursors[player_index].next_component % cur_len;
+            let component_index = self.bot_naval_cursors[player_index].next_component % cur_len;
             let component =
                 self.bot_naval_cursors[player_index].components[component_index].water_component;
 
@@ -1835,6 +1849,7 @@ impl SowEngine {
                     break;
                 }
                 let (local_candidates, start, examined) = if local_search {
+                    let owners = self.state.map.owner_states();
                     let local = self.water.nearby_shores_filtered(
                         &self.state.map,
                         component,
@@ -1843,20 +1858,8 @@ impl SowEngine {
                         BOT_NAVAL_LOCAL_BUDGET.min(remaining_budget),
                         4_096,
                         |tile| {
-                            let owner = self.state.map.owner_id(tile % w, tile / w);
-                            if owner == bot_id {
-                                return false;
-                            }
-                            if owner == 0 {
-                                return context.defender_target.is_none()
-                                    && context.campaign_target.is_none();
-                            }
-                            !bot_alliances.contains(&owner)
-                                && (bot_team.is_none()
-                                    || self
-                                        .state
-                                        .player(owner)
-                                        .is_none_or(|p| p.team != bot_team))
+                            let owner = (owners[tile as usize] & crate::map::GameMap::PLAYER_ID_MASK) as usize;
+                            hostile_lut.get(owner).copied().unwrap_or(false)
                         },
                     );
                     local_count = local.len();
@@ -1929,7 +1932,11 @@ impl SowEngine {
                             continue;
                         }
                         if is_real_human(target)
-                            && !self.ai_target_allowed(bot_id, target_owner, context.defender_target)
+                            && !self.ai_target_allowed(
+                                bot_id,
+                                target_owner,
+                                context.defender_target,
+                            )
                         {
                             continue;
                         }
@@ -1987,9 +1994,7 @@ impl SowEngine {
                             } else {
                                 reserve_ratio
                             };
-                            (troops - max_troops * reserve)
-                                .max(0.0)
-                                .min(troops * 0.20)
+                            (troops - max_troops * reserve).max(0.0).min(troops * 0.20)
                         } else {
                             let max_wave_pct = if capped_breakout
                                 && overseas_breakout
@@ -2041,7 +2046,9 @@ impl SowEngine {
                                 || (category == best_category
                                     && (distance_band < best_band
                                         || (distance_band == best_band
-                                            && (neg_prey_score.total_cmp(&best_neg_score).is_lt()
+                                            && (neg_prey_score
+                                                .total_cmp(&best_neg_score)
+                                                .is_lt()
                                                 || (neg_prey_score == best_neg_score
                                                     && target_tile < best_tile)))))
                         },
@@ -2167,7 +2174,11 @@ impl SowEngine {
         if bot_iq < 100 {
             return;
         }
-        if !crate::building::player_has_nuclear_launch_city(&self.buildings, bot_id, self.campaign_unlocks.is_some()) {
+        if !crate::building::player_has_nuclear_launch_city(
+            &self.buildings,
+            bot_id,
+            self.campaign_unlocks.is_some(),
+        ) {
             return;
         }
 
@@ -2198,17 +2209,36 @@ impl SowEngine {
         let player_home = player.home;
         let nuke_cost = self.nuclear_price(NukeKind::AtomBomb);
         self.refresh_building_grid();
-        let silos: Vec<_> = self
-            .buildings
-            .iter()
-            .filter(|b| {
-                b.owner_id == bot_id
-                    && ((b.kind == BuildingKind::MilitaryCamp && b.active_level() >= 5)
-                        || (self.legacy_building_rules
-                            && b.kind == BuildingKind::MissileSilo
-                            && b.active_level() > 0))
-            })
-            .collect();
+        let silos: Vec<_> = if let Some(shared_data) = shared.filter(|s| s.populated) {
+            shared_data
+                .buildings_by_owner
+                .get(usize::from(bot_id))
+                .map(|indices| {
+                    indices
+                        .iter()
+                        .filter_map(|&idx| self.buildings.get(idx).copied())
+                        .filter(|b| {
+                            (b.kind == BuildingKind::MilitaryCamp && b.active_level() >= 5)
+                                || (self.legacy_building_rules
+                                    && b.kind == BuildingKind::MissileSilo
+                                    && b.active_level() > 0)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            self.buildings
+                .iter()
+                .copied()
+                .filter(|b| {
+                    b.owner_id == bot_id
+                        && ((b.kind == BuildingKind::MilitaryCamp && b.active_level() >= 5)
+                            || (self.legacy_building_rules
+                                && b.kind == BuildingKind::MissileSilo
+                                && b.active_level() > 0))
+                })
+                .collect()
+        };
         if silos.is_empty() {
             if self.legacy_building_rules {
                 let silo_cost = self
@@ -2290,36 +2320,25 @@ impl SowEngine {
             .player(bot_id)
             .map(|p| p.alliances.clone())
             .unwrap_or_default();
-        if self.bot_sam_tiles_cache.is_none() {
-            self.bot_sam_tiles_cache = Some(
-                self.buildings
-                    .iter()
-                    .filter_map(|b| {
-                        let lvl = b.active_level();
-                        if b.kind == BuildingKind::Tower && lvl >= 5 {
-                            let mult = self
-                                .state
-                                .player(b.owner_id)
-                                .map_or(1.0, |p| p.leader.tower_range_multiplier());
-                            let range = crate::building::tower_range_for_level(
-                                lvl,
-                                &self.state.config,
-                                mult,
-                            )
-                            .max(0) as u32;
-                            Some((b.tile_idx, b.owner_id, range, b.id, lvl.saturating_sub(4)))
-                        } else if b.kind == BuildingKind::SAM && lvl > 0 {
-                            let range = crate::execution::sam::sam_range(lvl) as u32;
-                            Some((b.tile_idx, b.owner_id, range, b.id, lvl))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect(),
-            );
-        }
-        let shielded_cities = self.bot_sam_tiles_cache.as_ref().unwrap();
-        let silo_capacity: usize = silos.iter().map(|silo| usize::from(silo_charges(silo))).sum();
+        let width = self.state.map.width.max(1);
+        self.ensure_sam_tiles_cache();
+        let enemy_sams: Vec<(u32, u32, u32, usize)> = self
+            .bot_sam_tiles_cache
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|&(sam_tile, sam_owner, range, id, level)| {
+                if sam_owner == bot_id || bot_alliances.contains(&sam_owner) {
+                    return None;
+                }
+                let ch = usize::from(self.nuclear_charges(id, level));
+                (ch > 0).then_some((sam_tile % width, sam_tile / width, range, ch))
+            })
+            .collect();
+        let silo_capacity: usize = silos
+            .iter()
+            .map(|silo| usize::from(silo_charges(silo)))
+            .sum();
 
         // Find best structure to nuke
         let mut best_score = -1.0;
@@ -2335,7 +2354,37 @@ impl SowEngine {
         });
         let mirv_price = self.nuclear_price(NukeKind::MIRV);
 
-        for b in &self.buildings {
+        let target_buildings: Vec<crate::building::Building> =
+            if let Some(shared_data) = shared.filter(|s| s.populated) {
+                shared_data
+                    .buildings_by_owner
+                    .get(usize::from(primary_target))
+                    .map(|indices| {
+                        indices
+                            .iter()
+                            .filter_map(|&idx| self.buildings.get(idx).copied())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            } else {
+                self.buildings
+                    .iter()
+                    .copied()
+                    .filter(|b| b.owner_id == primary_target)
+                    .collect()
+            };
+        let owners = self.state.map.owner_states();
+        let target_coords: Vec<(u32, u32)> = target_buildings
+            .iter()
+            .filter(|b| {
+                owners
+                    .get(b.tile_idx as usize)
+                    .is_some_and(|raw| (raw & crate::map::GameMap::PLAYER_ID_MASK) == primary_target)
+            })
+            .map(|b| (b.tile_idx % width, b.tile_idx / width))
+            .collect();
+
+        for b in target_buildings {
             if b.owner_id != primary_target || b.under_construction {
                 continue;
             }
@@ -2344,27 +2393,40 @@ impl SowEngine {
                 BuildingKind::Tower => 5000.0 * (b.level as f64),
                 BuildingKind::TradingPost => 15000.0 * (b.level as f64),
                 BuildingKind::Port => 10000.0 * (b.level as f64),
-                BuildingKind::MilitaryCamp => 7000.0 * (b.level as f64) + if b.level >= 5 { 15000.0 } else { 0.0 },
+                BuildingKind::MilitaryCamp => {
+                    7000.0 * (b.level as f64) + if b.level >= 5 { 15000.0 } else { 0.0 }
+                }
                 BuildingKind::Farm => 9000.0 * (b.level as f64),
                 BuildingKind::SAM | BuildingKind::MissileSilo => 4500.0 * (b.level as f64),
             };
 
-            let bx = b.tile_idx % self.state.map.width;
-            let by = b.tile_idx / self.state.map.width;
+            let bx = b.tile_idx % width;
+            let by = b.tile_idx / width;
 
             // SAM avoidance
-            let covering: usize = shielded_cities.iter().filter(|&&(sam_tile, sam_owner, range, _, _)| {
-                sam_owner != bot_id && !bot_alliances.contains(&sam_owner)
-                    && crate::execution::sam::sam_tile_distance(b.tile_idx, sam_tile, self.state.map.width) <= range
-            }).map(|&(_, _, _, id, level)| usize::from(self.nuclear_charges(id, level))).sum();
-            let nearby = self.building_grid.iter_all_in_range(bx, by, 80).filter(|other| {
-                self.state.map.owner_id(other.x, other.y) == primary_target
-                    && other.x.abs_diff(bx).pow(2) + other.y.abs_diff(by).pow(2) <= 80 * 80
-            }).take(8).count();
+            let mut covering = 0usize;
+            for &(sx, sy, range, ch) in &enemy_sams {
+                if bx.abs_diff(sx).max(by.abs_diff(sy)) <= range {
+                    covering += ch;
+                }
+            }
+            let mut nearby = 0usize;
+            for &(ox, oy) in &target_coords {
+                let dx = ox.abs_diff(bx);
+                let dy = oy.abs_diff(by);
+                if dx <= 80 && dy <= 80 && dx * dx + dy * dy <= 80 * 80 {
+                    nearby += 1;
+                    if nearby >= 8 {
+                        break;
+                    }
+                }
+            }
             let mut kind = NukeKind::AtomBomb;
             let mut shots = covering + 1;
-            let can_mirv = self.legacy_building_rules || max_camp_level >= NukeKind::MIRV.required_military_camp_level();
-            let can_hydro = self.legacy_building_rules || max_camp_level >= NukeKind::HydrogenBomb.required_military_camp_level();
+            let can_mirv = self.legacy_building_rules
+                || max_camp_level >= NukeKind::MIRV.required_military_camp_level();
+            let can_hydro = self.legacy_building_rules
+                || max_camp_level >= NukeKind::HydrogenBomb.required_military_camp_level();
             if can_mirv
                 && !mirv_in_flight
                 && covering >= 2
@@ -2373,7 +2435,10 @@ impl SowEngine {
             {
                 kind = NukeKind::MIRV;
                 shots = 1;
-            } else if can_hydro && nearby >= 3 && gold >= self.nuclear_price(NukeKind::HydrogenBomb) * shots as f64 {
+            } else if can_hydro
+                && nearby >= 3
+                && gold >= self.nuclear_price(NukeKind::HydrogenBomb) * shots as f64
+            {
                 kind = NukeKind::HydrogenBomb;
             }
             if gold < self.nuclear_price(kind) * shots as f64 {
@@ -2391,18 +2456,27 @@ impl SowEngine {
             }
             if shots > 1 {
                 let width = self.state.map.width;
-                let mut launchers: Vec<_> = silos.iter().filter_map(|silo| {
-                    if !self.legacy_building_rules && silo.active_level() < min_lvl {
-                        return None;
-                    }
-                    let ready = usize::from(self.nuclear_charges(silo.id, silo_charges(silo)));
-                    (ready > 0).then_some((
-                        (silo.tile_idx % width).abs_diff(bx) + (silo.tile_idx / width).abs_diff(by),
-                        silo.id,
-                        crate::execution::sam::sam_tile_distance(silo.tile_idx, b.tile_idx, width).div_ceil(2),
-                        ready,
-                    ))
-                }).collect();
+                let mut launchers: Vec<_> = silos
+                    .iter()
+                    .filter_map(|silo| {
+                        if !self.legacy_building_rules && silo.active_level() < min_lvl {
+                            return None;
+                        }
+                        let ready = usize::from(self.nuclear_charges(silo.id, silo_charges(silo)));
+                        (ready > 0).then_some((
+                            (silo.tile_idx % width).abs_diff(bx)
+                                + (silo.tile_idx / width).abs_diff(by),
+                            silo.id,
+                            crate::execution::sam::sam_tile_distance(
+                                silo.tile_idx,
+                                b.tile_idx,
+                                width,
+                            )
+                            .div_ceil(2),
+                            ready,
+                        ))
+                    })
+                    .collect();
                 launchers.sort_unstable();
                 let mut available = 0;
                 let mut earliest = u32::MAX;
@@ -2444,7 +2518,10 @@ impl SowEngine {
                 decisions.push(BotDecision {
                     bot_id,
                     kind: BotDecisionKind::Attack,
-                    intent: GameplayIntent::LaunchNuke { kind: best_kind, target_tile: best_tile },
+                    intent: GameplayIntent::LaunchNuke {
+                        kind: best_kind,
+                        target_tile: best_tile,
+                    },
                 });
             }
             let p_me = self.state.player_mut(bot_id).unwrap();
@@ -2519,10 +2596,7 @@ mod campaign_relationship_tests {
             true,
             Some(CampaignRelation::Neutral)
         ));
-        assert!(!human_betrayal_allowed(
-            true,
-            Some(CampaignRelation::Enemy)
-        ));
+        assert!(!human_betrayal_allowed(true, Some(CampaignRelation::Enemy)));
         assert!(!human_betrayal_allowed(false, None));
         assert!(human_betrayal_allowed(true, None));
     }

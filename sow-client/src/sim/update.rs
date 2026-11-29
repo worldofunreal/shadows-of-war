@@ -73,7 +73,8 @@ pub(crate) fn player_income_rates(
             player.alliances.len(),
             player.leader,
             config,
-        )) * bot_income_multiplier
+        ))
+        * bot_income_multiplier
         + sow_core::execution::income_rates::trade_income_per_second(
             trade_ships,
             player.leader,
@@ -303,7 +304,6 @@ impl SowApp {
                 }
             }
         }
-
     }
 
     pub(in crate::sim) fn sync_building_costs(&mut self) {
@@ -319,25 +319,48 @@ impl SowApp {
             .sim
             .current_snapshot
             .as_ref()
-            .and_then(|snapshot| snapshot.players.iter().find(|player| player.id == my_player_id))
-            .map_or([0u32; BuildingKind::ALL.len()], |player| player.structure_levels_built);
+            .and_then(|snapshot| {
+                snapshot
+                    .players
+                    .iter()
+                    .find(|player| player.id == my_player_id)
+            })
+            .map_or([0u32; BuildingKind::ALL.len()], |player| {
+                player.structure_levels_built
+            });
         let mut city_level = 0;
         if let Some(snapshot) = self.sim.current_snapshot.as_ref() {
-            for building in snapshot.buildings.iter().filter(|b| b.owner_id == my_player_id) {
+            for building in snapshot
+                .buildings
+                .iter()
+                .filter(|b| b.owner_id == my_player_id)
+            {
                 if building.kind == BuildingKind::City {
                     city_level = city_level.max(building.active_level());
                 }
             }
         }
 
-        let campaign = self.sim.engine.as_ref().and_then(|engine| engine.campaign_unlocks.as_ref());
+        let campaign = self
+            .sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.campaign_unlocks.as_ref());
         for kind in BuildingKind::ALL {
-            let level = if campaign.is_some() { 1 } else { kind.foundation_level(city_level) };
+            let level = if campaign.is_some() {
+                1
+            } else {
+                kind.foundation_level(city_level)
+            };
             self.ui.app.hud_state.building_foundation_levels[kind as usize] = level;
             self.ui.app.hud_state.building_costs[kind as usize] =
                 sow_core::building::cost::structure_foundation_quote(
-                    kind, level, counts[kind as usize], &self.sim.config,
-                ).map_or(f64::INFINITY, |(cost, _)| cost);
+                    kind,
+                    level,
+                    counts[kind as usize],
+                    &self.sim.config,
+                )
+                .map_or(f64::INFINITY, |(cost, _)| cost);
         }
     }
 

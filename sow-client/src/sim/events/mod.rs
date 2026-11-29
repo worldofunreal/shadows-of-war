@@ -248,20 +248,21 @@ impl SowApp {
                     );
                     self.sfx.play_action_error(now_instant);
                 }
-                sow_core::game::GameEvent::WarshipSpawned { owner_id, fleet_id, tile }
-                    if my_id != 0 && owner_id == my_id =>
-                {
-                    let (x, y) = crate::render::world::movers::tile_to_world(
-                        tile, self.sim.map_w.max(1),
-                    );
+                sow_core::game::GameEvent::WarshipSpawned {
+                    owner_id,
+                    fleet_id,
+                    tile,
+                } if my_id != 0 && owner_id == my_id => {
+                    let (x, y) =
+                        crate::render::world::movers::tile_to_world(tile, self.sim.map_w.max(1));
                     if !self.ui.app.settings_state.reduced_motion {
-                        self.ui.mover_scene.warship_launch_pulse([x, y], owner_id, now_instant);
+                        self.ui
+                            .mover_scene
+                            .warship_launch_pulse([x, y], owner_id, now_instant);
                     }
                     self.ui.app.hud_state.push_warship_launch(fleet_id);
-                    self.sfx.play_warship_spawned(
-                        now_instant,
-                        self.spatial_sound_params(x, y),
-                    );
+                    self.sfx
+                        .play_warship_spawned(now_instant, self.spatial_sound_params(x, y));
                 }
                 sow_core::game::GameEvent::NavalShot { owner_id, tile, .. } => {
                     let x = tile % self.sim.map_w.max(1);
@@ -452,14 +453,16 @@ impl SowApp {
                                 - crate::app::MAX_LAND_TRADE_POPUPS;
                             self.ui.land_trade_popups.drain(0..overflow);
                         }
-                        self.ui.land_trade_popups.push(crate::app::LandTradeGoldPopup {
-                            amount: format!("+{}", crate::utils::format_number(gold)),
-                            world_x: wx,
-                            world_y: wy,
-                            start_time: now_instant,
-                            prepared_amount: None,
-                            text_style_key: None,
-                        });
+                        self.ui
+                            .land_trade_popups
+                            .push(crate::app::LandTradeGoldPopup {
+                                amount: format!("+{}", crate::utils::format_number(gold)),
+                                world_x: wx,
+                                world_y: wy,
+                                start_time: now_instant,
+                                prepared_amount: None,
+                                text_style_key: None,
+                            });
                     }
                 }
                 sow_core::game::GameEvent::AbilityTriggered {

@@ -216,8 +216,7 @@ pub fn fractional_extra_tiles_milli(max_tiles_f64: f64, roll_milli: u32) -> u32 
     }
 }
 
-impl SowEngine {
-}
+impl SowEngine {}
 
 pub fn refund_fleet_troops_to_player(game: &mut GameState, owner_id: u16, troops: f64) {
     if let Some(p) = game.player_mut(owner_id) {

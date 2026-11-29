@@ -121,7 +121,10 @@ impl SowEngine {
                     if is_teammate {
                         continue;
                     }
-                    if self.campaign_accepts_alliance_requests_ids.contains(&bot_id) {
+                    if self
+                        .campaign_accepts_alliance_requests_ids
+                        .contains(&bot_id)
+                    {
                         proposals_to_accept.push(proposer);
                         continue;
                     }
@@ -193,12 +196,20 @@ impl SowEngine {
         for idx in 0..self.help_calls_proposed.len() {
             let (caller, target, created_tick, call_id, ghost_decided) = {
                 let h = &self.help_calls_proposed[idx];
-                (h.caller, h.target, h.created_tick, h.call_id, h.ghost_decided)
+                (
+                    h.caller,
+                    h.target,
+                    h.created_tick,
+                    h.call_id,
+                    h.ghost_decided,
+                )
             };
             if target != bot_id || !self.resources_can_move(bot_id, caller) {
                 continue;
             }
-            let campaign_auto_accept = self.campaign_accepts_alliance_requests_ids.contains(&bot_id)
+            let campaign_auto_accept = self
+                .campaign_accepts_alliance_requests_ids
+                .contains(&bot_id)
                 || (self.state.config.tutorial
                     && self.campaign_relations.get(&bot_id)
                         == Some(&crate::protocol::CampaignRelation::Allied));
@@ -335,7 +346,9 @@ impl SowEngine {
                 }
 
                 let campaign_auto_accept = !req.is_trade()
-                    && (self.campaign_accepts_alliance_requests_ids.contains(&bot_id)
+                    && (self
+                        .campaign_accepts_alliance_requests_ids
+                        .contains(&bot_id)
                         || (self.state.config.tutorial
                             && self.campaign_relations.get(&bot_id)
                                 == Some(&crate::protocol::CampaignRelation::Allied)));
@@ -343,10 +356,11 @@ impl SowEngine {
                     && uses_probabilistic_diplomacy
                     && !(req.is_trade() && !self.trade_settles(req))
                 {
-                    if self
-                        .ghost_resource_request_ignored
-                        .contains(&(requester, bot_id, req.created_tick))
-                    {
+                    if self.ghost_resource_request_ignored.contains(&(
+                        requester,
+                        bot_id,
+                        req.created_tick,
+                    )) {
                         continue;
                     }
                     let delay = crate::diplomacy::ghost_think_delay_ticks(
@@ -481,9 +495,9 @@ impl SowEngine {
             && p_me.max_troops > 0.0
         {
             let troop_ratio = p_me.troops / p_me.max_troops;
-            let has_hostile_neighbor = neighbor_players
-                .iter()
-                .any(|&nid| !self.resources_can_move(bot_id, nid) && !p_me.alliances.contains(&nid));
+            let has_hostile_neighbor = neighbor_players.iter().any(|&nid| {
+                !self.resources_can_move(bot_id, nid) && !p_me.alliances.contains(&nid)
+            });
             let extreme_emergency = (is_under_attack && troop_ratio < 0.35)
                 || (troop_ratio < 0.12 && has_hostile_neighbor);
 

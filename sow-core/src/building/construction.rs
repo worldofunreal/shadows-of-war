@@ -60,7 +60,8 @@ impl SowEngine {
             return;
         }
 
-        let upgrade_ticks = crate::building::structure_upgrade_duration_ticks(building.kind, next_level);
+        let upgrade_ticks =
+            crate::building::structure_upgrade_duration_ticks(building.kind, next_level);
         let ticks = if self.state.config.tutorial {
             (upgrade_ticks / 2).max(1)
         } else {
@@ -139,7 +140,10 @@ impl SowEngine {
                 completed.push(*b);
             }
         }
-        if completed.iter().any(|b| b.kind == BuildingKind::City && b.level > 1) {
+        if completed
+            .iter()
+            .any(|b| b.kind == BuildingKind::City && b.level > 1)
+        {
             self.refresh_building_aggregates();
         }
         for building in completed {
@@ -188,16 +192,17 @@ impl SowEngine {
             let Some(port) = self.buildings.iter().find(|b| b.id == building_id).copied() else {
                 continue;
             };
-            if port.kind != BuildingKind::Port || port.under_construction || port.active_level() < 1 {
+            if port.kind != BuildingKind::Port || port.under_construction || port.active_level() < 1
+            {
                 continue;
             }
             let (source, landing, patrol, path) = if let (Some(source), Some(target)) =
                 (build.warship_source_tile, build.warship_target_tile)
             {
-                let Some(path) = self
-                    .path_scratch
-                    .astar
-                    .find_path(&self.state.map, &[source], target)
+                let Some(path) =
+                    self.path_scratch
+                        .astar
+                        .find_path(&self.state.map, &[source], target)
                 else {
                     continue;
                 };
@@ -211,14 +216,7 @@ impl SowEngine {
             } else {
                 continue;
             };
-            self.spawn_warship_fleet(
-                port.owner_id,
-                port.id,
-                source,
-                landing,
-                patrol,
-                path,
-            );
+            self.spawn_warship_fleet(port.owner_id, port.id, source, landing, patrol, path);
         }
     }
 }
@@ -257,12 +255,13 @@ impl SowEngine {
             if b.under_construction || active_level < 1 {
                 continue;
             }
-            let (water_tile, water_component) = crate::sea_lane::adjacent_water_tile_with_component(
-                &self.state.map,
-                &self.water,
-                b.tile_idx,
-            )
-            .unwrap_or((b.tile_idx, 0));
+            let (water_tile, water_component) =
+                crate::sea_lane::adjacent_water_tile_with_component(
+                    &self.state.map,
+                    &self.water,
+                    b.tile_idx,
+                )
+                .unwrap_or((b.tile_idx, 0));
             let idx = cache.ready_ports.len();
             cache.ready_ports.push(crate::engine::IndexedTradePort {
                 id: b.id,
@@ -276,7 +275,11 @@ impl SowEngine {
             });
             cache.by_tile.insert(b.tile_idx, idx);
             if water_component > 0 {
-                cache.by_component.entry(water_component).or_default().push(idx);
+                cache
+                    .by_component
+                    .entry(water_component)
+                    .or_default()
+                    .push(idx);
                 cache
                     .component_unique_owner
                     .entry(water_component)
@@ -374,7 +377,10 @@ impl SowEngine {
                         .component_unique_owner
                         .get(&port.water_component)
                         .is_some_and(|&only| only != port.owner_id)
-                    && ships_per_port_tile.get(&port.tile_idx).copied().unwrap_or(0)
+                    && ships_per_port_tile
+                        .get(&port.tile_idx)
+                        .copied()
+                        .unwrap_or(0)
                         < u32::from(port.active_level)
             });
 
@@ -433,7 +439,10 @@ impl SowEngine {
                                 .component_unique_owner
                                 .get(&port.water_component)
                                 .is_some_and(|&only| only != owner_id)
-                            && ships_per_port_tile.get(&port.tile_idx).copied().unwrap_or(0)
+                            && ships_per_port_tile
+                                .get(&port.tile_idx)
+                                .copied()
+                                .unwrap_or(0)
                                 < u32::from(port.active_level)
                     })
                     .min_by_key(|port| {
@@ -505,7 +514,10 @@ impl SowEngine {
             {
                 continue;
             }
-            let existing = ships_per_port_tile.get(&port.tile_idx).copied().unwrap_or(0);
+            let existing = ships_per_port_tile
+                .get(&port.tile_idx)
+                .copied()
+                .unwrap_or(0);
             if existing >= u32::from(port.active_level) {
                 continue;
             }
@@ -670,11 +682,10 @@ impl SowEngine {
         // Try the weighted pick first; fall back through remaining regional candidates only if A* fails.
         for offset in 0..n {
             let (_, dst) = candidates[(start_idx + offset) % n];
-            if let Some(path) = self.path_scratch.find_path_cached(
-                &self.state.map,
-                src.water_tile,
-                dst.water_tile,
-            ) && !path.is_empty()
+            if let Some(path) =
+                self.path_scratch
+                    .find_path_cached(&self.state.map, src.water_tile, dst.water_tile)
+                && !path.is_empty()
             {
                 return Some(TradeRoute {
                     src_tile: src.tile_idx,

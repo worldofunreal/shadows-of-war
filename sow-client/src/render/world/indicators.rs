@@ -137,20 +137,33 @@ impl TargetIndicators {
         }
         // Under saturation keep a threat beacon for every occupied screen region.
         // A capped prefix would silently hide entire sectors of the battlefield.
-        let area: f32 = self
+        // Only zones that look small on screen crowd; a zoomed-in zone is the warning
+        // itself, so it always keeps its full radius.
+        let (screen_w, screen_h) = (input.screen_w.max(1.0), input.screen_h.max(1.0));
+        let small_px = 0.2 * screen_w.min(screen_h);
+        let is_small = |m: &BlastInstanceGpu| m.bound_radius * zoom < small_px;
+        let on_screen_area = |m: &BlastInstanceGpu| {
+            let r = m.bound_radius * zoom;
+            let sx = m.world_pos[0] * zoom + input.camera_x;
+            let sy = m.world_pos[1] * zoom + input.camera_y;
+            let w = ((sx + r).min(screen_w) - (sx - r).max(0.0)).max(0.0);
+            let h = ((sy + r).min(screen_h) - (sy - r).max(0.0)).max(0.0);
+            w * h
+        };
+        let (small_count, small_area) = self
             .markers
             .iter()
-            .map(|m| (2.0 * m.bound_radius * zoom).powi(2))
-            .sum();
-        if self.markers.len() > 900
-            || (self.markers.len() > 4 && area > 0.85 * input.screen_w * input.screen_h)
-        {
+            .filter(|m| is_small(m))
+            .fold((0usize, 0.0f32), |(n, a), m| (n + 1, a + on_screen_area(m)));
+        let saturated = self.markers.len() > 900
+            || (small_count > 4 && small_area > 0.85 * screen_w * screen_h);
+        if saturated {
             let mut sectors = [None::<usize>; 32 * 24];
-            for (i, m) in self.markers.iter().enumerate() {
-                let col = ((m.world_pos[0] * zoom + input.camera_x) * 32.0
-                    / input.screen_w.max(1.0)) as usize;
-                let row = ((m.world_pos[1] * zoom + input.camera_y) * 24.0
-                    / input.screen_h.max(1.0)) as usize;
+            for (i, m) in self.markers.iter().enumerate().filter(|(_, m)| is_small(m)) {
+                let col =
+                    ((m.world_pos[0] * zoom + input.camera_x) * 32.0 / screen_w).max(0.0) as usize;
+                let row =
+                    ((m.world_pos[1] * zoom + input.camera_y) * 24.0 / screen_h).max(0.0) as usize;
                 let slot = &mut sectors[row.min(23) * 32 + col.min(31)];
                 if slot.is_none_or(|j| {
                     m.expand_dur > self.markers[j].expand_dur
@@ -168,13 +181,12 @@ impl TargetIndicators {
                 m.kind = sow_render::BLAST_KIND_SALVO_BEACON;
                 renderer.push_ground(m);
             }
-        } else {
-            // Draw hostile rims last when multiple diplomatic classes share a target.
-            for relation in [0.0, 1.0, 2.0] {
-                for &m in &self.markers {
-                    if m.expand_dur == relation {
-                        renderer.push_ground(m);
-                    }
+        }
+        // Draw hostile rims last when multiple diplomatic classes share a target.
+        for relation in [0.0, 1.0, 2.0] {
+            for m in &self.markers {
+                if m.expand_dur == relation && !(saturated && is_small(m)) {
+                    renderer.push_ground(*m);
                 }
             }
         }

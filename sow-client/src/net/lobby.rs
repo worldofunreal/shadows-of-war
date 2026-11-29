@@ -19,8 +19,8 @@ pub(crate) fn seed_joined_lobby_entry(
     state: &mut MainMenuState,
     ack: &sow_core::protocol::ServerJoinAckMessage,
 ) {
-    state.ranked_matchup = (ack.lobby_info.kind == LobbyKind::Ranked1v1)
-        .then(|| ack.lobby_info.clone());
+    state.ranked_matchup =
+        (ack.lobby_info.kind == LobbyKind::Ranked1v1).then(|| ack.lobby_info.clone());
     normalize_lobby_list(&mut state.lobbies);
     if let Some(existing) = state.lobbies.iter_mut().find(|l| l.id == ack.lobby_id) {
         *existing = ack.lobby_info.clone();

@@ -457,17 +457,14 @@ impl SowApp {
             team_betrayal_enabled,
         );
         if my_id != 0
-            && snap
-                .players
-                .iter()
-                .any(|player| {
-                    player.id == my_id
-                        && if team_betrayal_enabled {
-                            player.can_retaliate
-                        } else {
-                            player.traitor
-                        }
-                })
+            && snap.players.iter().any(|player| {
+                player.id == my_id
+                    && if team_betrayal_enabled {
+                        player.can_retaliate
+                    } else {
+                        player.traitor
+                    }
+            })
         {
             self.ui.local_betrayal_owners.insert(my_id);
         }
@@ -671,20 +668,17 @@ fn retain_active_local_betrayal_owners(
         return;
     }
     owners.retain(|owner_id| {
-        players
-            .iter()
-            .any(|player| {
-                player.id == *owner_id
-                    && if retaliation_only {
-                        player.can_retaliate
-                    } else {
-                        player.traitor
-                    }
-            })
+        players.iter().any(|player| {
+            player.id == *owner_id
+                && if retaliation_only {
+                    player.can_retaliate
+                } else {
+                    player.traitor
+                }
+        })
     });
 }
 
 fn nuke_alert_targets_player(attacker_id: u16, victim_id: u16, my_id: u16) -> bool {
     my_id != 0 && (attacker_id == my_id || victim_id == my_id)
 }
-

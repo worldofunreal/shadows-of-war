@@ -3,7 +3,7 @@ pub mod crater;
 mod gpu;
 mod tabletop;
 
-pub use cpu_prep::{MapGlobals, PlayerColors, PlayerSkinStyles, PLAYER_COLOR_SLOTS};
+pub use cpu_prep::{MapGlobals, PLAYER_COLOR_SLOTS, PlayerColors, PlayerSkinStyles};
 pub use crater::{crater_expand_duration, crater_front_fraction};
 pub use gpu::MapRenderer;
 pub use tabletop::{TABLETOP_Y_SCALE, Tabletop};

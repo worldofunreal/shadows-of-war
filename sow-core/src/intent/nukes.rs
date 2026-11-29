@@ -3,21 +3,32 @@ use crate::game::{BuildingKind, GamePhase, NuclearActionFailure, NukeKind, Proje
 
 impl SowEngine {
     pub fn nuclear_price(&self, kind: NukeKind) -> f64 {
-        let launched = self.mirv_launches.values().copied().fold(0, u32::saturating_add);
+        let launched = self
+            .mirv_launches
+            .values()
+            .copied()
+            .fold(0, u32::saturating_add);
         kind.gold_cost(launched) * (self.state.config.nuke_cost / 500.0)
     }
 
     pub fn nuclear_charges(&self, building_id: u64, level: u8) -> u8 {
         let used = self.nuclear_reload.get(&building_id).map_or(0, |ticks| {
-            ticks.iter().filter(|&&ready| ready > self.state.tick).count()
+            ticks
+                .iter()
+                .filter(|&&ready| ready > self.state.tick)
+                .count()
         });
         level.saturating_sub(used as u8)
     }
 
     pub fn nuclear_wait_ticks(&self, building_id: u64) -> u32 {
-        self.nuclear_reload.get(&building_id).into_iter().flatten()
+        self.nuclear_reload
+            .get(&building_id)
+            .into_iter()
+            .flatten()
             .filter_map(|&ready| ready.checked_sub(self.state.tick).filter(|&left| left > 0))
-            .min().unwrap_or(0) as u32
+            .min()
+            .unwrap_or(0) as u32
     }
 
     pub fn spend_nuclear_charge(&mut self, building_id: u64) {
@@ -27,7 +38,11 @@ impl SowEngine {
         reload.push(tick.saturating_add(u64::from(crate::execution::nukes::SILO_COOLDOWN_TICKS)));
     }
 
-    pub fn ready_nuclear_silo(&self, player_id: u16, target_tile: u32) -> Option<crate::building::Building> {
+    pub fn ready_nuclear_silo(
+        &self,
+        player_id: u16,
+        target_tile: u32,
+    ) -> Option<crate::building::Building> {
         self.ready_nuclear_silo_for_kind(player_id, NukeKind::AtomBomb, target_tile)
     }
 
@@ -106,35 +121,43 @@ impl SowEngine {
                 self.campaign_unlocks.is_some(),
             )
         {
-            self.state.events.push(crate::game::GameEvent::NuclearActionRejected {
-                player_id,
-                reason: NuclearActionFailure::CityRequirement,
-                cost: reported_cost,
-            });
+            self.state
+                .events
+                .push(crate::game::GameEvent::NuclearActionRejected {
+                    player_id,
+                    reason: NuclearActionFailure::CityRequirement,
+                    cost: reported_cost,
+                });
             return;
         }
         if !self.player_has_nuclear_capability(player_id, kind) {
-            self.state.events.push(crate::game::GameEvent::NuclearActionRejected {
-                player_id,
-                reason: NuclearActionFailure::CityRequirement,
-                cost: reported_cost,
-            });
+            self.state
+                .events
+                .push(crate::game::GameEvent::NuclearActionRejected {
+                    player_id,
+                    reason: NuclearActionFailure::CityRequirement,
+                    cost: reported_cost,
+                });
             return;
         }
         let Some(silo) = self.ready_nuclear_silo_for_kind(player_id, kind, target_tile) else {
-            self.state.events.push(crate::game::GameEvent::NuclearActionRejected {
-                player_id,
-                reason: NuclearActionFailure::NoReadySilo,
-                cost: reported_cost,
-            });
+            self.state
+                .events
+                .push(crate::game::GameEvent::NuclearActionRejected {
+                    player_id,
+                    reason: NuclearActionFailure::NoReadySilo,
+                    cost: reported_cost,
+                });
             return;
         };
         if !cost.is_finite() || cost < 0.0 || player_gold < cost {
-            self.state.events.push(crate::game::GameEvent::NuclearActionRejected {
-                player_id,
-                reason: NuclearActionFailure::InsufficientGold,
-                cost: reported_cost,
-            });
+            self.state
+                .events
+                .push(crate::game::GameEvent::NuclearActionRejected {
+                    player_id,
+                    reason: NuclearActionFailure::InsufficientGold,
+                    cost: reported_cost,
+                });
             return;
         }
 

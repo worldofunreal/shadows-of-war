@@ -230,7 +230,9 @@ impl SfxDirector {
         target_owner: u16,
         spatial: SpatialSoundParams,
     ) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_attack_order, now, ATTACK_ORDER_GAP) {
+        if !self.playing_allowed()
+            || !Self::open_gap(&mut self.last_attack_order, now, ATTACK_ORDER_GAP)
+        {
             return;
         }
         let archetype = target_archetype & 0x03;
@@ -344,9 +346,9 @@ impl SfxDirector {
         if !self.client_active || self.result_played {
             return;
         }
-        let replace = self.pending_elimination.is_none_or(|pending| {
-            (player_type as u8) > (pending.player_type as u8)
-        });
+        let replace = self
+            .pending_elimination
+            .is_none_or(|pending| (player_type as u8) > (pending.player_type as u8));
         if replace {
             self.pending_elimination = Some(PendingElimination {
                 player_type,
@@ -369,13 +371,22 @@ impl SfxDirector {
             .last_cascade_at
             .is_some_and(|last| now.duration_since(last).as_secs_f32() <= 4.5)
         {
-            self.cascade_chain.saturating_add(1).max(chain_step).clamp(1, 8)
+            self.cascade_chain
+                .saturating_add(1)
+                .max(chain_step)
+                .clamp(1, 8)
         } else {
             chain_step.clamp(1, 8)
         };
         self.cascade_chain = step;
         self.last_cascade_at = Some(now);
-        self.push_spatial(AudioCue::CascadeStep, step, spatial, f32::from(step) / 8.0, None);
+        self.push_spatial(
+            AudioCue::CascadeStep,
+            step,
+            spatial,
+            f32::from(step) / 8.0,
+            None,
+        );
     }
 
     pub(crate) fn play_kill_streak(&mut self, chain_step: u8, spatial: SpatialSoundParams) {
@@ -383,7 +394,13 @@ impl SfxDirector {
             return;
         }
         let step = chain_step.clamp(2, 8);
-        self.push_spatial(AudioCue::KillStreak, step, spatial, f32::from(step) / 8.0, None);
+        self.push_spatial(
+            AudioCue::KillStreak,
+            step,
+            spatial,
+            f32::from(step) / 8.0,
+            None,
+        );
     }
 
     // ── Naval & Trade ──────────────────────────────────────────────────
@@ -426,7 +443,9 @@ impl SfxDirector {
     }
 
     pub(crate) fn play_warship_spawned(&mut self, now: Instant, spatial: SpatialSoundParams) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_completion, now, COMPLETION_GAP) {
+        if !self.playing_allowed()
+            || !Self::open_gap(&mut self.last_completion, now, COMPLETION_GAP)
+        {
             return;
         }
         self.push_spatial(AudioCue::WarshipSpawned, 0, spatial, 0.9, None);
@@ -486,7 +505,13 @@ impl SfxDirector {
         if !self.playing_allowed() || !Self::open_gap(&mut self.last_trade, now, TRADE_GAP) {
             return;
         }
-        self.push_spatial(AudioCue::TradeCaptured, u8::from(won_prize), spatial, 0.8, None);
+        self.push_spatial(
+            AudioCue::TradeCaptured,
+            u8::from(won_prize),
+            spatial,
+            0.8,
+            None,
+        );
     }
 
     // ── Buildings & Economy ────────────────────────────────────────────
@@ -497,26 +522,42 @@ impl SfxDirector {
         kind: BuildingSoundKind,
         spatial: SpatialSoundParams,
     ) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_placement, now, PLACEMENT_GAP) {
+        if !self.playing_allowed() || !Self::open_gap(&mut self.last_placement, now, PLACEMENT_GAP)
+        {
             return;
         }
         self.push_spatial(AudioCue::BuildingPlace, kind as u8, spatial, 0.85, None);
     }
 
     pub(crate) fn play_upgrade_start(&mut self, now: Instant, spatial: SpatialSoundParams) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_placement, now, PLACEMENT_GAP) {
+        if !self.playing_allowed() || !Self::open_gap(&mut self.last_placement, now, PLACEMENT_GAP)
+        {
             return;
         }
         self.last_upgrade_progress = Some(now);
         self.push_spatial(AudioCue::BuildingUpgrade, 0, spatial, 0.85, None);
     }
 
-    pub(crate) fn update_upgrade_progress(&mut self, now: Instant, active: Option<(BuildingSoundKind, SpatialSoundParams)>) {
-        let Some((kind, spatial)) = active else { return };
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_upgrade_progress, now, UPGRADE_PROGRESS_GAP) {
+    pub(crate) fn update_upgrade_progress(
+        &mut self,
+        now: Instant,
+        active: Option<(BuildingSoundKind, SpatialSoundParams)>,
+    ) {
+        let Some((kind, spatial)) = active else {
+            return;
+        };
+        if !self.playing_allowed()
+            || !Self::open_gap(&mut self.last_upgrade_progress, now, UPGRADE_PROGRESS_GAP)
+        {
             return;
         }
-        self.push_spatial(AudioCue::BuildingUpgradeProgress, kind as u8, spatial, 0.7, None);
+        self.push_spatial(
+            AudioCue::BuildingUpgradeProgress,
+            kind as u8,
+            spatial,
+            0.7,
+            None,
+        );
     }
 
     pub(crate) fn play_building_mode(&mut self, subtype: u8) {
@@ -525,8 +566,15 @@ impl SfxDirector {
         }
     }
 
-    pub(crate) fn play_building_select(&mut self, now: Instant, kind: BuildingSoundKind, spatial: SpatialSoundParams) {
-        if self.playing_allowed() && Self::open_gap(&mut self.last_building_select, now, BUILDING_SELECT_GAP) {
+    pub(crate) fn play_building_select(
+        &mut self,
+        now: Instant,
+        kind: BuildingSoundKind,
+        spatial: SpatialSoundParams,
+    ) {
+        if self.playing_allowed()
+            && Self::open_gap(&mut self.last_building_select, now, BUILDING_SELECT_GAP)
+        {
             self.push_spatial(AudioCue::BuildingSelect, kind as u8, spatial, 0.85, None);
         }
     }
@@ -537,7 +585,9 @@ impl SfxDirector {
         kind: BuildingSoundKind,
         spatial: SpatialSoundParams,
     ) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_completion, now, COMPLETION_GAP) {
+        if !self.playing_allowed()
+            || !Self::open_gap(&mut self.last_completion, now, COMPLETION_GAP)
+        {
             return;
         }
         self.push_spatial(AudioCue::BuildingComplete, kind as u8, spatial, 0.9, None);
@@ -589,7 +639,11 @@ impl SfxDirector {
 
     pub(crate) fn play_sam_intercept(&mut self, now: Instant, spatial: SpatialSoundParams) {
         if !self.playing_allowed()
-            || !Self::open_gap(&mut self.last_sam_intercept, now, Duration::from_millis(180))
+            || !Self::open_gap(
+                &mut self.last_sam_intercept,
+                now,
+                Duration::from_millis(180),
+            )
         {
             return;
         }
@@ -618,21 +672,24 @@ impl SfxDirector {
     // ── Diplomacy, Abilities & Emotes ──────────────────────────────────
 
     pub(crate) fn play_alliance_request(&mut self, now: Instant) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_diplomacy, now, DIPLOMACY_GAP) {
+        if !self.playing_allowed() || !Self::open_gap(&mut self.last_diplomacy, now, DIPLOMACY_GAP)
+        {
             return;
         }
         self.push_ui(AudioCue::AllianceRequest, 0, 0.85, None);
     }
 
     pub(crate) fn play_alliance_formed(&mut self, now: Instant) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_diplomacy, now, DIPLOMACY_GAP) {
+        if !self.playing_allowed() || !Self::open_gap(&mut self.last_diplomacy, now, DIPLOMACY_GAP)
+        {
             return;
         }
         self.push_ui(AudioCue::AllianceFormed, 0, 0.95, None);
     }
 
     pub(crate) fn play_alliance_ended(&mut self, now: Instant) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_diplomacy, now, DIPLOMACY_GAP) {
+        if !self.playing_allowed() || !Self::open_gap(&mut self.last_diplomacy, now, DIPLOMACY_GAP)
+        {
             return;
         }
         self.push_ui(AudioCue::AllianceEnded, 0, 0.75, None);
@@ -685,7 +742,11 @@ impl SfxDirector {
         }
         self.result_played = true;
         self.push_ui(
-            if won { AudioCue::Victory } else { AudioCue::Defeat },
+            if won {
+                AudioCue::Victory
+            } else {
+                AudioCue::Defeat
+            },
             0,
             1.0,
             None,

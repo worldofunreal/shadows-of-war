@@ -326,7 +326,9 @@ impl SowApp {
                     ServerMessage::VersionUpdate { version } => {
                         // Portal builds (CrazyGames and others) cannot update on demand.
                         // Detection is logged; the player keeps this client.
-                        log::warn!("[VERSION] Server announced version {version}; keeping this client");
+                        log::warn!(
+                            "[VERSION] Server announced version {version}; keeping this client"
+                        );
                     }
                     ServerMessage::RankedSearching { elapsed_secs } => {
                         self.ui.app.main_menu_state.ranked_matchup = None;

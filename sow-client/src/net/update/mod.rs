@@ -106,7 +106,9 @@ impl SowApp {
                             client.send(bytes);
                         }
                         if self.ui.app.phase == crate::ClientPhase::Playing {
-                            log::info!("Orchestrator reconnected while the relay session is active");
+                            log::info!(
+                                "Orchestrator reconnected while the relay session is active"
+                            );
                         } else if self.ui.app.main_menu_state.host_private_pending {
                             log::info!("Hosting private lobby from portal instant");
                             let join_msg = self.make_join_message(None, true, None, None);
@@ -125,11 +127,11 @@ impl SowApp {
                                 && (self.progress_account_id.is_some() || self.net.is_offline)
                             {
                                 log::info!("Joining lobby {} from portal invite", id);
-                                let password = Some(
-                                    self.ui.app.main_menu_state.custom_game_password.clone(),
-                                )
-                                .filter(|password| !password.is_empty());
-                                let join_msg = self.make_join_message(Some(id), false, None, password);
+                                let password =
+                                    Some(self.ui.app.main_menu_state.custom_game_password.clone())
+                                        .filter(|password| !password.is_empty());
+                                let join_msg =
+                                    self.make_join_message(Some(id), false, None, password);
                                 if let Some(join_msg) = join_msg
                                     && let Ok(json) = bincode::serialize(&join_msg)
                                 {
@@ -147,8 +149,9 @@ impl SowApp {
                             let join_msg = self.make_join_message(
                                 None,
                                 self.ui.app.main_menu_state.custom_game_is_private,
-                                (!self.join_matchmaking && !self.join_public_matchmaking)
-                                    .then(|| self.ui.app.main_menu_state.custom_game_config.clone()),
+                                (!self.join_matchmaking && !self.join_public_matchmaking).then(
+                                    || self.ui.app.main_menu_state.custom_game_config.clone(),
+                                ),
                                 Some(self.ui.app.main_menu_state.custom_game_password.clone())
                                     .filter(|password| !password.is_empty()),
                             );
@@ -181,9 +184,12 @@ impl SowApp {
                             self.net.lobby_owner_reconnect_failures =
                                 self.net.lobby_owner_reconnect_failures.saturating_add(1);
                             if self.net.lobby_owner_reconnect_failures >= 5 {
-                                log::warn!("[LOBBY] Owner release unreachable; checking active server for lobby closure");
+                                log::warn!(
+                                    "[LOBBY] Owner release unreachable; checking active server for lobby closure"
+                                );
                                 self.net.ws_url = self.net.orchestrator_url.clone();
-                                self.ui.app.main_menu_state.server_address = self.net.ws_url.clone();
+                                self.ui.app.main_menu_state.server_address =
+                                    self.net.ws_url.clone();
                                 self.net.lobby_owner_reconnect_failures = 0;
                             }
                         }

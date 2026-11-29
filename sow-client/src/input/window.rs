@@ -80,12 +80,7 @@ impl SowApp {
                 ..
             } => {
                 let scale = crate::web_canvas::input_coordinate_scale();
-                self.handle_pointer_move(
-                    source,
-                    position.x * scale,
-                    position.y * scale,
-                    primary,
-                )
+                self.handle_pointer_move(source, position.x * scale, position.y * scale, primary)
             }
             WindowEvent::MouseWheel {
                 delta: MouseScrollDelta::LineDelta(x, y),
@@ -97,10 +92,7 @@ impl SowApp {
             } => {
                 let scale = crate::web_canvas::input_coordinate_scale();
                 self.handle_wheel(MouseScrollDelta::PixelDelta(
-                    winit::dpi::PhysicalPosition::new(
-                        position.x * scale,
-                        position.y * scale,
-                    ),
+                    winit::dpi::PhysicalPosition::new(position.x * scale, position.y * scale),
                 ))
             }
             _ => {}
@@ -212,7 +204,10 @@ impl SowApp {
             self.input.key_pan_right = false;
             return;
         }
-        if pressed && self.ui.app.hud_state.building_placement.is_some() && !self.ui.tutorial_camera_only {
+        if pressed
+            && self.ui.app.hud_state.building_placement.is_some()
+            && !self.ui.tutorial_camera_only
+        {
             use super::placement::PlacementDirection;
             let direction = match code {
                 winit::keyboard::KeyCode::ArrowUp => Some(PlacementDirection::Up),
@@ -475,7 +470,10 @@ impl SowApp {
             && self.ui.app.phase == ClientPhase::Playing
             && !self.ui.tutorial_camera_only
         {
-            let since_ms = self.input.last_right_press.map(|at| at.elapsed().as_millis());
+            let since_ms = self
+                .input
+                .last_right_press
+                .map(|at| at.elapsed().as_millis());
             let repeated = since_ms.is_some_and(|ms| ms < RIGHT_PRESS_LOCKOUT_MS);
             log::info!(
                 "[RIGHT TRACE] press x={x:.0} y={y:.0} since_last_ms={since_ms:?} repeated={repeated} radial_open={}",
@@ -517,11 +515,15 @@ impl SowApp {
         primary: bool,
     ) {
         if let winit::event::PointerSource::Touch { finger_id, .. } = source {
-            let previous = self.input
+            let previous = self
+                .input
                 .active_touches
                 .insert(finger_id.into_raw() as u64, (x, y));
             if previous == Some((x, y))
-                && self.input.building_drag.is_some_and(|drag| drag.mobile_touch)
+                && self
+                    .input
+                    .building_drag
+                    .is_some_and(|drag| drag.mobile_touch)
             {
                 return;
             }
@@ -704,4 +706,3 @@ fn single_touch_position(
         .then(|| active_touches.values().next().copied())
         .flatten()
 }
-

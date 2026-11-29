@@ -471,9 +471,7 @@ impl SowEngine {
         let y = current / width;
         let nearest = ports
             .iter()
-            .filter(|port| {
-                port.owner_id == owner_id && port.water_components.contains(&component)
-            })
+            .filter(|port| port.owner_id == owner_id && port.water_components.contains(&component))
             .flat_map(|port| {
                 port.water_tiles.iter().copied().map(move |shore| {
                     let distance = (shore % width).abs_diff(x) + (shore / width).abs_diff(y);
@@ -552,10 +550,8 @@ impl SowEngine {
         let max_cell_x =
             cx.saturating_add(WARSHIP_TARGET_RANGE).min(width - 1) / FLEET_SPATIAL_CELL;
         let min_cell_y = cy.saturating_sub(WARSHIP_TARGET_RANGE) / FLEET_SPATIAL_CELL;
-        let max_cell_y = cy
-            .saturating_add(WARSHIP_TARGET_RANGE)
-            .min(map_height - 1)
-            / FLEET_SPATIAL_CELL;
+        let max_cell_y =
+            cy.saturating_add(WARSHIP_TARGET_RANGE).min(map_height - 1) / FLEET_SPATIAL_CELL;
         candidate_indices.clear();
         for by in min_cell_y..=max_cell_y {
             for bx in min_cell_x..=max_cell_x {
@@ -573,8 +569,7 @@ impl SowEngine {
             .filter(|&candidate| candidate != index)
             .filter(|&candidate| {
                 self.warship_target_is_valid(index, candidate, ports)
-                    && (self.fleets[candidate].unit_type
-                        != crate::game::UnitType::TransportShip
+                    && (self.fleets[candidate].unit_type != crate::game::UnitType::TransportShip
                         || (!pending_transport_targets.contains(&self.fleets[candidate].id)
                             && !assigned_transport_targets
                                 .contains_key(&self.fleets[candidate].id)))
@@ -624,19 +619,19 @@ impl SowEngine {
         }
         match target.unit_type {
             crate::game::UnitType::TransportShip => true,
-            crate::game::UnitType::Warship => !target.warship.as_ref().is_some_and(|state| {
-                state.mode == crate::warp_fleet::WarshipMode::Docked
-            }),
+            crate::game::UnitType::Warship => !target
+                .warship
+                .as_ref()
+                .is_some_and(|state| state.mode == crate::warp_fleet::WarshipMode::Docked),
             crate::game::UnitType::TradeShip => {
-                if source.warship.as_ref().is_some_and(|state| {
-                    state.mode == crate::warp_fleet::WarshipMode::Retreating
-                }) {
-                    return false;
-                }
-                let Some(home_port) = source
+                if source
                     .warship
                     .as_ref()
-                    .and_then(|state| state.home_port_id)
+                    .is_some_and(|state| state.mode == crate::warp_fleet::WarshipMode::Retreating)
+                {
+                    return false;
+                }
+                let Some(home_port) = source.warship.as_ref().and_then(|state| state.home_port_id)
                 else {
                     return false;
                 };
@@ -650,10 +645,8 @@ impl SowEngine {
                 target.piracy_safe_until <= self.state.tick
                     && patrol_dx * patrol_dx + patrol_dy * patrol_dy
                         <= WARSHIP_PATROL_RANGE * WARSHIP_PATROL_RANGE
-                    && !self.trade_ship_destination_is_friendly(
-                        source.owner_id,
-                        target.target_owner,
-                    )
+                    && !self
+                        .trade_ship_destination_is_friendly(source.owner_id, target.target_owner)
                     && !self.trade_ship_is_protected_by_port(target_index, ports)
                     && ports.iter().any(|port| {
                         port.id == home_port
@@ -672,9 +665,11 @@ impl SowEngine {
         if width == 0 {
             return;
         }
-        if !self.fleets.iter().any(|fleet| {
-            fleet.unit_type == crate::game::UnitType::Warship && fleet.troops > 0.0
-        }) {
+        if !self
+            .fleets
+            .iter()
+            .any(|fleet| fleet.unit_type == crate::game::UnitType::Warship && fleet.troops > 0.0)
+        {
             return;
         }
 
@@ -751,8 +746,7 @@ impl SowEngine {
                 .map_or(1_000.0, crate::warp_fleet::WarshipState::max_health);
             if home_port_available
                 && mode == crate::warp_fleet::WarshipMode::Patrolling
-                && self.fleets[index].troops * 100.0
-                    < max_health * WARSHIP_RETREAT_HEALTH_PERCENT
+                && self.fleets[index].troops * 100.0 < max_health * WARSHIP_RETREAT_HEALTH_PERCENT
                 && let Some((port_id, port_tile, path)) =
                     self.nearest_port_route(owner_id, current, Some(&docked_per_port))
             {
@@ -784,9 +778,9 @@ impl SowEngine {
                 .as_ref()
                 .and_then(|state| state.target_fleet);
             let mut target_index = current_target_id.and_then(|id| fleet_indices.get(&id).copied());
-            if target_index.is_some_and(|target| {
-                !self.warship_target_is_valid(index, target, &ports)
-            }) {
+            if target_index
+                .is_some_and(|target| !self.warship_target_is_valid(index, target, &ports))
+            {
                 target_index = None;
                 if let Some(state) = self.fleets[index].warship.as_mut() {
                     state.target_fleet = None;
@@ -841,7 +835,10 @@ impl SowEngine {
                 && self.fleets[index].path_cursor >= self.fleets[index].path.len()
             {
                 self.set_next_patrol_route(index);
-            } else if !home_port_available && !is_retreating && mode == crate::warp_fleet::WarshipMode::Patrolling {
+            } else if !home_port_available
+                && !is_retreating
+                && mode == crate::warp_fleet::WarshipMode::Patrolling
+            {
                 self.fleets[index].dst_tile = current;
                 self.fleets[index].replace_path(Vec::new());
             }
@@ -966,10 +963,10 @@ impl SowEngine {
             let path = if current == target_tile {
                 Vec::new()
             } else {
-                let Some(path) = self
-                    .path_scratch
-                    .astar
-                    .find_path(&self.state.map, &[current], target_tile)
+                let Some(path) =
+                    self.path_scratch
+                        .astar
+                        .find_path(&self.state.map, &[current], target_tile)
                 else {
                     continue;
                 };
@@ -979,9 +976,9 @@ impl SowEngine {
             fleet_mut.retreating = false;
             fleet_mut.dst_tile = target_tile;
             fleet_mut.replace_path(path);
-            let state = fleet_mut.warship.get_or_insert_with(|| {
-                crate::warp_fleet::WarshipState::new(target_tile)
-            });
+            let state = fleet_mut
+                .warship
+                .get_or_insert_with(|| crate::warp_fleet::WarshipState::new(target_tile));
             state.mode = crate::warp_fleet::WarshipMode::Holding;
             state.patrol_tile = target_tile;
             state.patrol_target = None;
@@ -1008,9 +1005,9 @@ impl SowEngine {
             fleet.retreating = false;
             fleet.dst_tile = current;
             fleet.replace_path(Vec::new());
-            let state = fleet.warship.get_or_insert_with(|| {
-                crate::warp_fleet::WarshipState::new(current)
-            });
+            let state = fleet
+                .warship
+                .get_or_insert_with(|| crate::warp_fleet::WarshipState::new(current));
             state.mode = crate::warp_fleet::WarshipMode::Patrolling;
             state.patrol_tile = current;
             state.patrol_target = None;

@@ -225,4 +225,3 @@ impl HudState {
         self.notification_revision = self.notification_revision.wrapping_add(1);
     }
 }
-

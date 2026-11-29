@@ -78,7 +78,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: false,
             ghost_retaliation: None,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Nation, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Nation,
+                BotDifficulty::Vanilla,
+            ),
         };
         let mut decisions = Vec::new();
         engine.nation_run_combat_for_slot(
@@ -105,7 +109,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack,
             ghost_retaliation: None,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Tribe, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Tribe,
+                BotDifficulty::Vanilla,
+            ),
         };
         let mut decisions = Vec::new();
         engine.nation_run_combat_for_slot(
@@ -127,7 +135,11 @@ mod bot_iq_alliance_tests {
     ) -> Vec<crate::intent::nation::profile::BotDecision> {
         let bot_id = 1;
         let iq = engine.state.player(bot_id).unwrap().iq;
-        let mut profile = ai_profile_for(&crate::game_config::AiTuning::default(), tier, BotDifficulty::Vanilla);
+        let mut profile = ai_profile_for(
+            &crate::game_config::AiTuning::default(),
+            tier,
+            BotDifficulty::Vanilla,
+        );
         profile.refuse_human_chance = 0;
         let slot = AiSlot {
             bot_id,
@@ -325,11 +337,17 @@ mod bot_iq_alliance_tests {
 
     #[test]
     fn ghost_retaliation_delay_and_force_are_seeded_and_bounded() {
-        let delay = ghost_retaliation_delay_ticks(&crate::game_config::AiTuning::default(), 42, 7, 91);
+        let delay =
+            ghost_retaliation_delay_ticks(&crate::game_config::AiTuning::default(), 42, 7, 91);
         assert!((5..=6).contains(&delay));
-        assert_eq!(delay, ghost_retaliation_delay_ticks(&crate::game_config::AiTuning::default(), 42, 7, 91));
+        assert_eq!(
+            delay,
+            ghost_retaliation_delay_ticks(&crate::game_config::AiTuning::default(), 42, 7, 91)
+        );
         let delays: std::collections::BTreeSet<_> = (0..32)
-            .map(|seed| ghost_retaliation_delay_ticks(&crate::game_config::AiTuning::default(), seed, 7, 91))
+            .map(|seed| {
+                ghost_retaliation_delay_ticks(&crate::game_config::AiTuning::default(), seed, 7, 91)
+            })
             .collect();
         assert!(delays.len() > 1);
 
@@ -505,7 +523,12 @@ mod bot_iq_alliance_tests {
             focus: None,
         });
 
-        let due_tick = ghost_retaliation_delay_ticks(&crate::game_config::AiTuning::default(), seed, 1, attack_id);
+        let due_tick = ghost_retaliation_delay_ticks(
+            &crate::game_config::AiTuning::default(),
+            seed,
+            1,
+            attack_id,
+        );
         engine.state.tick = due_tick - 1;
         engine.execute_ai_think();
         assert!(!engine.test_last_ai_intents.iter().any(|intent| matches!(
@@ -551,7 +574,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: true,
             ghost_retaliation: Some(retaliation),
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Ghost, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Ghost,
+                BotDifficulty::Vanilla,
+            ),
         };
         let mut decisions = Vec::new();
 
@@ -643,7 +670,8 @@ mod bot_iq_alliance_tests {
             let mut engine = human_target_engine(seed, tier);
             engine.state.tick = 1_200;
             engine.state.player_mut(1).unwrap().bot_rng = wyrand::WyRand::new(seed);
-            let profile = ai_profile_for(&crate::game_config::AiTuning::default(), tier, difficulty);
+            let profile =
+                ai_profile_for(&crate::game_config::AiTuning::default(), tier, difficulty);
             let iq = engine.state.player(1).unwrap().iq;
             let slot = AiSlot {
                 bot_id: 1,
@@ -667,19 +695,39 @@ mod bot_iq_alliance_tests {
         }
 
         assert_eq!(
-            ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Tribe, BotDifficulty::Vanilla).refuse_human_chance,
+            ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Tribe,
+                BotDifficulty::Vanilla
+            )
+            .refuse_human_chance,
             50
         );
         assert_eq!(
-            ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Nation, BotDifficulty::Vanilla).refuse_human_chance,
+            ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Nation,
+                BotDifficulty::Vanilla
+            )
+            .refuse_human_chance,
             0
         );
         assert_eq!(
-            ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Ghost, BotDifficulty::Vanilla).refuse_human_chance,
+            ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Ghost,
+                BotDifficulty::Vanilla
+            )
+            .refuse_human_chance,
             0
         );
         assert_eq!(
-            ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Tribe, BotDifficulty::Terminator).refuse_human_chance,
+            ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Tribe,
+                BotDifficulty::Terminator
+            )
+            .refuse_human_chance,
             50
         );
         for (tier, difficulty) in [
@@ -765,17 +813,24 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: false,
             ghost_retaliation: None,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Nation, BotDifficulty::Terminator),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Nation,
+                BotDifficulty::Terminator,
+            ),
         };
         let mut decisions = Vec::new();
         engine.nation_run_combat_for_slot(&slot, (1, 150), (5.0, 5.0), &[2], false, &mut decisions);
 
-        assert!(matches!(
-            decisions.as_slice(),
-            [decision] if matches!(&decision.intent, GameplayIntent::Attack(attack)
-                if attack.target_owner == 2
-                    && attack.troops.is_some_and(|troops| (troops - 8_000.0).abs() < 0.01))
-        ), "expected the 4x Tribe commit capped by reserve, got {decisions:?}");
+        assert!(
+            matches!(
+                decisions.as_slice(),
+                [decision] if matches!(&decision.intent, GameplayIntent::Attack(attack)
+                    if attack.target_owner == 2
+                        && attack.troops.is_some_and(|troops| (troops - 8_000.0).abs() < 0.01))
+            ),
+            "expected the 4x Tribe commit capped by reserve, got {decisions:?}"
+        );
     }
 
     #[test]
@@ -876,7 +931,10 @@ mod bot_iq_alliance_tests {
                 let decisions = run_vanilla_tribe_attack(&mut engine, &[2], false, false);
                 attacked += usize::from(attack_targets(&decisions) == [2]);
             }
-            assert!((5..=27).contains(&attacked), "target {target_type:?}: {attacked}/32");
+            assert!(
+                (5..=27).contains(&attacked),
+                "target {target_type:?}: {attacked}/32"
+            );
         }
 
         // Ghosts can take a Tribe below their usual trigger on a seeded
@@ -1000,7 +1058,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: false,
             ghost_retaliation: None,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), tier, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                tier,
+                BotDifficulty::Vanilla,
+            ),
         };
         let actor_iq = engine.state.player(1).unwrap().iq;
         let mut decisions = Vec::new();
@@ -1047,8 +1109,11 @@ mod bot_iq_alliance_tests {
                 tribe.max_troops = 10_000.0;
             }
             engine.state.tick = 1_350;
-            let mut profile =
-                ai_profile_for(&crate::game_config::AiTuning::default(), tier, BotDifficulty::Vanilla);
+            let mut profile = ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                tier,
+                BotDifficulty::Vanilla,
+            );
             // This scenario isolates grace permission and naval reach; human
             // refusal is covered separately with its default 50% setting.
             if tier == AiTier::Tribe {
@@ -1093,8 +1158,11 @@ mod bot_iq_alliance_tests {
                 tribe.troops = 8_000.0;
                 tribe.max_troops = 10_000.0;
             }
-            let mut profile =
-                ai_profile_for(&crate::game_config::AiTuning::default(), tier, BotDifficulty::Vanilla);
+            let mut profile = ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                tier,
+                BotDifficulty::Vanilla,
+            );
             // Test disconnected-player eligibility independently of the
             // Tribe's separately covered refusal chance.
             if tier == AiTier::Tribe {
@@ -1219,7 +1287,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: true,
             ghost_retaliation: retaliation,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), tier, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                tier,
+                BotDifficulty::Vanilla,
+            ),
         };
         let actor_iq = engine.state.player(1).unwrap().iq;
         let mut decisions = Vec::new();
@@ -1543,9 +1615,11 @@ mod bot_iq_alliance_tests {
         };
         let mut decisions = Vec::new();
         engine.nation_run_combat_for_slot(&slot, (1, 135), (5.0, 5.0), &[2], false, &mut decisions);
-        assert!(decisions
-            .iter()
-            .any(|decision| matches!(decision.intent, GameplayIntent::LaunchNuke { .. })));
+        assert!(
+            decisions
+                .iter()
+                .any(|decision| matches!(decision.intent, GameplayIntent::LaunchNuke { .. }))
+        );
         assert_eq!(engine.recent_nuke_targets.get(&(2, 1)), Some(&1));
     }
 
@@ -1851,7 +1925,10 @@ mod bot_iq_alliance_tests {
         let cfg = crate::game_config::GameConfig::default();
         assert_eq!(cfg.starting_gold, 100.0);
         assert_eq!(Player::new_bot(99, "T".into(), [0.0; 3], &cfg).gold, 75.0);
-        assert_eq!(Player::new_nation(98, "N".into(), [0.0; 3], &cfg).gold, 100.0);
+        assert_eq!(
+            Player::new_nation(98, "N".into(), [0.0; 3], &cfg).gold,
+            100.0
+        );
     }
 
     fn run_building_sim_ticks(engine: &mut SowEngine, ticks: u64) {
@@ -1910,7 +1987,10 @@ mod bot_iq_alliance_tests {
         assert_eq!(bot_structure_target_count(BuildingKind::Tower, 10, 85), 1);
         assert_eq!(bot_structure_target_count(BuildingKind::Tower, 1, 85), 1);
         // Mid IQ: 50% of high-IQ quotas, deterministic floor
-        assert_eq!(bot_structure_target_count(BuildingKind::TradingPost, 8, 110), 2);
+        assert_eq!(
+            bot_structure_target_count(BuildingKind::TradingPost, 8, 110),
+            2
+        );
         // High IQ: full quotas
         assert_eq!(bot_structure_target_count(BuildingKind::Port, 10, 140), 3);
     }
@@ -2850,7 +2930,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: false,
             ghost_retaliation: None,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Tribe, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Tribe,
+                BotDifficulty::Vanilla,
+            ),
         };
         let mut decisions = Vec::new();
         engine.nation_run_combat_for_slot(&slot, (1, 85), (5.0, 5.0), &[2], true, &mut decisions);
@@ -2902,7 +2986,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: false,
             ghost_retaliation: None,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Tribe, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Tribe,
+                BotDifficulty::Vanilla,
+            ),
         };
         let mut decisions = Vec::new();
         engine.nation_run_combat_for_slot(
@@ -2956,7 +3044,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: false,
             ghost_retaliation: None,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Tribe, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Tribe,
+                BotDifficulty::Vanilla,
+            ),
         };
         let mut decisions = Vec::new();
         engine.nation_run_combat_for_slot(&slot, (1, 85), (5.0, 5.0), &[], true, &mut decisions);
@@ -3003,7 +3095,11 @@ mod bot_iq_alliance_tests {
             do_structures: false,
             is_under_attack: false,
             ghost_retaliation: None,
-            profile: ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Tribe, BotDifficulty::Vanilla),
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Tribe,
+                BotDifficulty::Vanilla,
+            ),
         };
         let mut decisions = Vec::new();
         engine.nation_run_combat_for_slot(&slot, (1, 85), (5.0, 5.0), &[], true, &mut decisions);
@@ -3030,7 +3126,11 @@ mod bot_iq_alliance_tests {
         engine.campaign_relations.insert(1, CampaignRelation::Enemy);
         engine.campaign_relations.insert(2, CampaignRelation::Enemy);
 
-        let mut profile = ai_profile_for(&crate::game_config::AiTuning::default(), AiTier::Tribe, BotDifficulty::Terminator);
+        let mut profile = ai_profile_for(
+            &crate::game_config::AiTuning::default(),
+            AiTier::Tribe,
+            BotDifficulty::Terminator,
+        );
         profile.refuse_human_chance = 0;
         let slot = AiSlot {
             bot_id: 1,
@@ -3126,15 +3226,24 @@ mod bot_iq_alliance_tests {
         assert_eq!(engine.help_calls_proposed[0].caller, 1);
         assert_eq!(engine.help_calls_proposed[0].target, 2);
         assert_eq!(engine.help_calls_proposed[0].created_tick, 0);
-        assert_eq!(engine.help_call_cooldown_remaining(1), HELP_CALL_COOLDOWN_TICKS);
+        assert_eq!(
+            engine.help_call_cooldown_remaining(1),
+            HELP_CALL_COOLDOWN_TICKS
+        );
 
         let snap = engine.build_snapshot();
         let caller_snap = snap.players.iter().find(|p| p.id == 1).unwrap();
         let ally_snap = snap.players.iter().find(|p| p.id == 2).unwrap();
-        assert_eq!(caller_snap.help_cooldown_ticks, HELP_CALL_COOLDOWN_TICKS as u32);
+        assert_eq!(
+            caller_snap.help_cooldown_ticks,
+            HELP_CALL_COOLDOWN_TICKS as u32
+        );
         assert_eq!(ally_snap.help_calls.len(), 1);
         assert_eq!(ally_snap.help_calls[0].caller, 1);
-        assert_eq!(ally_snap.help_calls[0].remaining_ticks, HELP_CALL_TTL_TICKS as u32);
+        assert_eq!(
+            ally_snap.help_calls[0].remaining_ticks,
+            HELP_CALL_TTL_TICKS as u32
+        );
 
         // Cooldown prevents emitting a second call before 300 ticks elapse.
         engine.state.tick = 100;
@@ -3240,8 +3349,14 @@ mod bot_iq_alliance_tests {
                 break;
             }
         }
-        assert!(saw_accept, "expected at least one seed where bot accepts help call");
-        assert!(saw_decline, "expected at least one seed where bot declines help call");
+        assert!(
+            saw_accept,
+            "expected at least one seed where bot accepts help call"
+        );
+        assert!(
+            saw_decline,
+            "expected at least one seed where bot declines help call"
+        );
 
         // Accepting transfers aid and clears the ally's entry.
         engine.apply_stamped_intent(
@@ -3293,13 +3408,15 @@ mod bot_iq_alliance_tests {
 
         // Before the minimum 20-tick human delay, Ghost must wait quietly on both Help Calls and Resource Requests.
         let mut waiting = setup_ghost(10, u64::from(GHOST_HELP_DELAY_MIN_TICKS - 1));
-        waiting.help_calls_proposed.push(crate::engine::HelpCallProposed {
-            caller: 2,
-            target: 1,
-            created_tick: 0,
-            call_id: 7,
-            ghost_decided: false,
-        });
+        waiting
+            .help_calls_proposed
+            .push(crate::engine::HelpCallProposed {
+                caller: 2,
+                target: 1,
+                created_tick: 0,
+                call_id: 7,
+                ghost_decided: false,
+            });
         waiting
             .resource_requests_proposed
             .push(crate::engine::ResourceRequestProposed {
@@ -3374,15 +3491,16 @@ mod bot_iq_alliance_tests {
         let mut saw_req_ignore = false;
         for seed in 1u64..150 {
             let mut e = setup_ghost(seed, 65);
-            e.resource_requests_proposed.push(crate::engine::ResourceRequestProposed {
-                proposer: 2,
-                target: 1,
-                gold: 100.0,
-                troops: 50.0,
-                pay_gold: 0.0,
-                pay_troops: 0.0,
-                created_tick: 0,
-            });
+            e.resource_requests_proposed
+                .push(crate::engine::ResourceRequestProposed {
+                    proposer: 2,
+                    target: 1,
+                    gold: 100.0,
+                    troops: 50.0,
+                    pay_gold: 0.0,
+                    pay_troops: 0.0,
+                    created_tick: 0,
+                });
             let mut decisions = Vec::new();
             e.nation_run_diplomacy_for_slot(
                 (1, 160),
@@ -3397,7 +3515,10 @@ mod bot_iq_alliance_tests {
                 break;
             }
         }
-        assert!(saw_req_ignore, "Ghost should silently ignore some resource requests after delay");
+        assert!(
+            saw_req_ignore,
+            "Ghost should silently ignore some resource requests after delay"
+        );
     }
 
     fn tvt_aid_test_engine(ghost_count: u16) -> SowEngine {
@@ -3880,7 +4001,9 @@ mod bot_iq_alliance_tests {
 
         let mut engine = SowEngine::new(game, water);
         engine.state.tick = 1_500;
-        engine.bot_naval_slots_used.resize(engine.state.player_lookup.len(), 0);
+        engine
+            .bot_naval_slots_used
+            .resize(engine.state.player_lookup.len(), 0);
         engine.bot_naval_cursors = vec![
             Default::default(),
             crate::engine::BotNavalCursor {
@@ -3920,7 +4043,10 @@ mod bot_iq_alliance_tests {
             _ => None,
         });
         let target_tile = launch_target.expect("must skip domestic lake and launch across strait");
-        assert_eq!(engine.state.map.owner_id(target_tile % w, target_tile / w), 2);
+        assert_eq!(
+            engine.state.map.owner_id(target_tile % w, target_tile / w),
+            2
+        );
         assert!(
             engine.bot_naval_cursors[1]
                 .components
@@ -3982,7 +4108,9 @@ mod bot_iq_alliance_tests {
             let water = WaterComponents::compute(&game.map, |_| {});
             let mut engine = SowEngine::new(game, water);
             engine.state.tick = 2_000;
-            engine.bot_naval_slots_used.resize(engine.state.player_lookup.len(), 0);
+            engine
+                .bot_naval_slots_used
+                .resize(engine.state.player_lookup.len(), 0);
             engine
                 .bot_naval_cursors
                 .resize(engine.state.player_lookup.len(), Default::default());
@@ -3997,7 +4125,14 @@ mod bot_iq_alliance_tests {
                 profile: ai_profile_for(&config.ai, AiTier::Ghost, BotDifficulty::Terminator),
             };
             let mut decisions = Vec::new();
-            engine.nation_run_combat_for_slot(&slot, (1, 175), (5.0, 5.0), &[], false, &mut decisions);
+            engine.nation_run_combat_for_slot(
+                &slot,
+                (1, 175),
+                (5.0, 5.0),
+                &[],
+                false,
+                &mut decisions,
+            );
             let wave = decisions.iter().find_map(|d| match d.intent {
                 GameplayIntent::LaunchFleet {
                     troops: Some(send), ..
@@ -4051,7 +4186,8 @@ mod bot_iq_alliance_tests {
         // Lv1 Port -> capacity = 3 + 1 = 4, reserve = (4/3).clamp(2, 6).min(3) = 2 -> max 2 Warships.
         for _ in 0..5 {
             let agg = engine.building_aggregates[1];
-            let cap = crate::building::cost::player_fleet_capacity_from_port_slots(agg.port_fleet_slots);
+            let cap =
+                crate::building::cost::player_fleet_capacity_from_port_slots(agg.port_fleet_slots);
             assert_eq!(cap, 4);
             let queued: u32 = engine
                 .building_productions
@@ -4073,11 +4209,19 @@ mod bot_iq_alliance_tests {
                     GameplayIntent::BuildingProduction {
                         building_id,
                         kind: CityArsenalKind::Warship,
-                    } => engine.apply_building_production_intent(1, building_id, CityArsenalKind::Warship),
+                    } => engine.apply_building_production_intent(
+                        1,
+                        building_id,
+                        CityArsenalKind::Warship,
+                    ),
                     GameplayIntent::BuildingProductionMax {
                         building_id,
                         kind: CityArsenalKind::Warship,
-                    } => engine.apply_building_production_max_intent(1, building_id, CityArsenalKind::Warship),
+                    } => engine.apply_building_production_max_intent(
+                        1,
+                        building_id,
+                        CityArsenalKind::Warship,
+                    ),
                     _ => {}
                 }
             }
@@ -4087,6 +4231,9 @@ mod bot_iq_alliance_tests {
             .building_productions
             .get(&1)
             .map_or(0, |s| s.warship_queue_len());
-        assert_eq!(total_warships, 2, "must reserve 2 transport slots out of cap=4");
+        assert_eq!(
+            total_warships, 2,
+            "must reserve 2 transport slots out of cap=4"
+        );
     }
 }

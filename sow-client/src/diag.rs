@@ -333,13 +333,10 @@ pub(crate) fn record_startup_perf(metric: StartupMetric, started_at: web_time::I
 pub(crate) fn finish_startup_perf_window_if_due(now: web_time::Instant) {
     STARTUP_PERF.with(|window| {
         let mut window = window.borrow_mut();
-        if window
-            .started_at
-            .is_some_and(|started_at| {
-                now.checked_duration_since(started_at)
-                    .is_some_and(|elapsed| elapsed >= STARTUP_WINDOW)
-            })
-            && !window.reported
+        if window.started_at.is_some_and(|started_at| {
+            now.checked_duration_since(started_at)
+                .is_some_and(|elapsed| elapsed >= STARTUP_WINDOW)
+        }) && !window.reported
         {
             report_startup_perf(&mut window);
         }
@@ -384,23 +381,51 @@ fn report_startup_perf(window: &mut StartupPerfWindow) {
     let text = percentiles(text);
     log::info!(
         "[STARTUP PERF] window_ms=2000 render_frame_us={}/{}/{} update_sim_us={}/{}/{} sample_nameplates_us={}/{}/{} land_cache_rebuild_us={}/{}/{} cache_prepare_cpu_us={} cache_prepare_wall_us={} cache_prepare_step_max_us={} surface_acquire_us={}/{}/{} gpu_wait_us={}/{}/{} gpu_submit_us={}/{}/{} world_render_us={}/{}/{} map_update_us={}/{}/{} ui_render_us={}/{}/{} world_overlays_us={}/{}/{} nameplate_render_us={}/{}/{} menu_publish_us={}/{}/{} text_draw_us={}/{}/{} (p50/p95/max)",
-        frame.0, frame.1, frame.2,
-        update.0, update.1, update.2,
-        sample.0, sample.1, sample.2,
-        rebuild.0, rebuild.1, rebuild.2,
+        frame.0,
+        frame.1,
+        frame.2,
+        update.0,
+        update.1,
+        update.2,
+        sample.0,
+        sample.1,
+        sample.2,
+        rebuild.0,
+        rebuild.1,
+        rebuild.2,
         window.cache_prepare_cpu_us,
         window.cache_prepare_wall_us,
         window.cache_prepare_step_max_us,
-        acquire.0, acquire.1, acquire.2,
-        wait.0, wait.1, wait.2,
-        submit.0, submit.1, submit.2,
-        world.0, world.1, world.2,
-        map_update.0, map_update.1, map_update.2,
-        ui.0, ui.1, ui.2,
-        overlays.0, overlays.1, overlays.2,
-        nameplates.0, nameplates.1, nameplates.2,
-        publish.0, publish.1, publish.2,
-        text.0, text.1, text.2,
+        acquire.0,
+        acquire.1,
+        acquire.2,
+        wait.0,
+        wait.1,
+        wait.2,
+        submit.0,
+        submit.1,
+        submit.2,
+        world.0,
+        world.1,
+        world.2,
+        map_update.0,
+        map_update.1,
+        map_update.2,
+        ui.0,
+        ui.1,
+        ui.2,
+        overlays.0,
+        overlays.1,
+        overlays.2,
+        nameplates.0,
+        nameplates.1,
+        nameplates.2,
+        publish.0,
+        publish.1,
+        publish.2,
+        text.0,
+        text.1,
+        text.2,
     );
 }
 
@@ -459,4 +484,3 @@ pub fn percentiles_recent() -> (u64, u64, u64) {
     let p = |q: f64| v[((v.len() as f64 * q).ceil() as usize).saturating_sub(1)];
     (*v.first().unwrap_or(&0), p(0.95), *v.last().unwrap_or(&0))
 }
-

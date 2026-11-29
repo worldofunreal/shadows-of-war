@@ -1,6 +1,6 @@
 use super::core::Building;
-use crate::game_config::GameConfig;
 use crate::game::BuildingKind;
+use crate::game_config::GameConfig;
 
 fn building_cost_progression_multiplier(built_levels: u32, cfg: &GameConfig) -> f64 {
     let multiplier = 1.0 + 0.1 * (f64::from(built_levels) + 1.0).log2();
@@ -43,10 +43,8 @@ pub fn structure_upgrade_cost_gold(
         BuildingKind::MissileSilo => 750.0,
     };
     let baseline = building_cost_progression_multiplier(u32::from(target_level - 1), cfg);
-    let own_progression = building_cost_progression_multiplier(
-        built_levels.max(u32::from(target_level - 1)),
-        cfg,
-    );
+    let own_progression =
+        building_cost_progression_multiplier(built_levels.max(u32::from(target_level - 1)), cfg);
     let tier_cost = first_upgrade_cost * 2.0_f64.powi(i32::from(target_level - 2));
     tier_cost * (own_progression / baseline)
 }
@@ -67,10 +65,21 @@ pub fn structure_foundation_quote(
     }
     let mut cost = structure_build_cost_gold(kind, built_levels, cfg);
     let base_ticks = structure_build_duration_ticks(kind);
-    let mut ticks = if cfg.tutorial { (base_ticks / 2).max(1) } else { base_ticks };
+    let mut ticks = if cfg.tutorial {
+        (base_ticks / 2).max(1)
+    } else {
+        base_ticks
+    };
     if level > 1 {
         let (upgrade_cost, upgrade_ticks, _) = structure_multi_upgrade_cost_and_ticks(
-            kind, 1, level, built_levels.saturating_add(1), false, 0, cfg.tutorial, cfg,
+            kind,
+            1,
+            level,
+            built_levels.saturating_add(1),
+            false,
+            0,
+            cfg.tutorial,
+            cfg,
         )?;
         cost += upgrade_cost;
         ticks = ticks.saturating_add(upgrade_ticks);
@@ -194,8 +203,9 @@ pub fn port_dock_capacity(active_level: u8) -> u32 {
 }
 
 pub fn port_repair_per_second(active_level: u8) -> f64 {
-    [0.0, 50.0, 100.0, 150.0, 200.0, 400.0, 800.0, 1_600.0, 3_200.0]
-        [usize::from(active_level.min(8))]
+    [
+        0.0, 50.0, 100.0, 150.0, 200.0, 400.0, 800.0, 1_600.0, 3_200.0,
+    ][usize::from(active_level.min(8))]
 }
 
 #[inline]
@@ -232,7 +242,9 @@ pub fn city_arsenal_cost_gold(
     match kind {
         crate::game::CityArsenalKind::Warship => crate::game::UnitType::Warship
             .gold_cost_with_owned_count_for_leader(owned_warships, leader),
-        crate::game::CityArsenalKind::Nuke | crate::game::CityArsenalKind::AntiNuke => cfg.nuke_cost,
+        crate::game::CityArsenalKind::Nuke | crate::game::CityArsenalKind::AntiNuke => {
+            cfg.nuke_cost
+        }
     }
 }
 
@@ -290,7 +302,13 @@ mod tests {
 
     #[test]
     fn building_lines_have_eight_levels_and_nuclear_structures_have_four() {
-        for kind in [BuildingKind::City, BuildingKind::Tower, BuildingKind::Port, BuildingKind::MilitaryCamp, BuildingKind::TradingPost] {
+        for kind in [
+            BuildingKind::City,
+            BuildingKind::Tower,
+            BuildingKind::Port,
+            BuildingKind::MilitaryCamp,
+            BuildingKind::TradingPost,
+        ] {
             assert_eq!(kind.max_level(), 8);
         }
         for kind in [BuildingKind::SAM, BuildingKind::MissileSilo] {
@@ -318,11 +336,26 @@ mod tests {
     fn every_upgrade_level_applies_built_level_growth_to_its_base_price() {
         let cfg = crate::game_config::GameConfig::default();
         for (kind, expected) in [
-            (BuildingKind::City, vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0]),
-            (BuildingKind::MilitaryCamp, vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0]),
-            (BuildingKind::TradingPost, vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0]),
-            (BuildingKind::Port, vec![120.0, 240.0, 480.0, 960.0, 1_920.0, 3_840.0, 7_680.0]),
-            (BuildingKind::Tower, vec![80.0, 160.0, 320.0, 640.0, 1_280.0, 2_560.0, 5_120.0]),
+            (
+                BuildingKind::City,
+                vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0],
+            ),
+            (
+                BuildingKind::MilitaryCamp,
+                vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0],
+            ),
+            (
+                BuildingKind::TradingPost,
+                vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0],
+            ),
+            (
+                BuildingKind::Port,
+                vec![120.0, 240.0, 480.0, 960.0, 1_920.0, 3_840.0, 7_680.0],
+            ),
+            (
+                BuildingKind::Tower,
+                vec![80.0, 160.0, 320.0, 640.0, 1_280.0, 2_560.0, 5_120.0],
+            ),
             (BuildingKind::SAM, vec![700.0, 1_400.0, 2_800.0]),
             (BuildingKind::MissileSilo, vec![750.0, 1_500.0, 3_000.0]),
         ] {

@@ -1394,11 +1394,7 @@ impl SowApp {
     pub(crate) fn double_match_reward(&mut self, match_id: String) {
         let mut fields = serde_json::Map::new();
         fields.insert("match_id".into(), serde_json::Value::String(match_id));
-        self.post_profile_action(
-            "reward double",
-            "/profile/reward-receipts/double",
-            fields,
-        );
+        self.post_profile_action("reward double", "/profile/reward-receipts/double", fields);
     }
 
     pub(crate) fn claim_mission_reward(&mut self, mission_id: &str, doubled_by_ad: bool) {
@@ -1441,7 +1437,11 @@ impl SowApp {
             "leader_id".into(),
             serde_json::Value::String(leader_id.to_string()),
         );
-        self.post_profile_action("claim campaign hero", "/profile/campaign/claim-hero", fields);
+        self.post_profile_action(
+            "claim campaign hero",
+            "/profile/campaign/claim-hero",
+            fields,
+        );
     }
 
     pub(crate) fn complete_campaign_replay(&mut self, episode_id: &str) {

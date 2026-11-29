@@ -101,7 +101,12 @@ fn machinima_move_taken_over(machinima: bool, player_moved_camera: bool) -> bool
 
 impl SowApp {
     /// Film `keys` after the current view over `seconds`; any player camera input ends the shot.
-    pub(crate) fn start_camera_shot(&mut self, keys: Vec<CameraKey>, seconds: f32, machinima: bool) {
+    pub(crate) fn start_camera_shot(
+        &mut self,
+        keys: Vec<CameraKey>,
+        seconds: f32,
+        machinima: bool,
+    ) {
         let zoom = self.input.camera_zoom;
         let [world_x, world_y] = self
             .input
@@ -124,7 +129,10 @@ impl SowApp {
 
     /// True while a code-directed camera move owns the view and player camera input is ignored.
     pub(crate) fn machinima_camera_active(&self) -> bool {
-        self.input.camera_shot.as_ref().is_some_and(|shot| shot.machinima)
+        self.input
+            .camera_shot
+            .as_ref()
+            .is_some_and(|shot| shot.machinima)
     }
 
     pub(super) fn advance_camera(&mut self, dt: f32) {
@@ -277,20 +285,38 @@ impl SowApp {
         }
     }
 
-    pub(crate) fn start_endgame_home(&mut self, snapshot: &sow_core::protocol::SimSnapshot, player_id: u16) {
+    pub(crate) fn start_endgame_home(
+        &mut self,
+        snapshot: &sow_core::protocol::SimSnapshot,
+        player_id: u16,
+    ) {
         let home = [Some(snapshot), self.sim.current_snapshot.as_ref()]
             .into_iter()
             .flatten()
-            .find_map(|snapshot| snapshot.players.iter().find(|player| {
-                player.id == player_id && player.alive && player.tile_count > 0
-            }))
+            .find_map(|snapshot| {
+                snapshot
+                    .players
+                    .iter()
+                    .find(|player| player.id == player_id && player.alive && player.tile_count > 0)
+            })
             .map(|player| (player.centroid_x, player.centroid_y));
-        let home = self.ui.nameplates.anchor_for(player_id)
+        let home = self
+            .ui
+            .nameplates
+            .anchor_for(player_id)
             .map(|[x, y]| (x, y))
             .or(home)
-            .or_else(|| self.sim.latest_local_spawn.map(|(_, x, y)| (x as f32 + 0.5, y as f32 + 0.5)));
+            .or_else(|| {
+                self.sim
+                    .latest_local_spawn
+                    .map(|(_, x, y)| (x as f32 + 0.5, y as f32 + 0.5))
+            });
         let Some(home) = home else { return };
-        self.start_camera_shot(vec![(home, 10.0)], crate::app::ENDGAME_REVEAL_DELAY_SECS, true);
+        self.start_camera_shot(
+            vec![(home, 10.0)],
+            crate::app::ENDGAME_REVEAL_DELAY_SECS,
+            true,
+        );
         if self.ui.app.settings_state.reduced_motion {
             self.advance_camera(crate::app::ENDGAME_REVEAL_DELAY_SECS);
         }
@@ -307,8 +333,7 @@ impl SowApp {
         if seq.revealed {
             return;
         }
-        if now.duration_since(seq.started_at).as_secs_f32()
-            >= crate::app::ENDGAME_REVEAL_DELAY_SECS
+        if now.duration_since(seq.started_at).as_secs_f32() >= crate::app::ENDGAME_REVEAL_DELAY_SECS
         {
             seq.revealed = true;
             let won = seq.won;
@@ -324,9 +349,11 @@ impl SowApp {
             }
             self.sfx.flush_frame();
             if won {
-                self.ui.trigger_viewport_alert(crate::app::ViewportAlertKind::Victory);
+                self.ui
+                    .trigger_viewport_alert(crate::app::ViewportAlertKind::Victory);
             } else if !ffa_placement_mode {
-                self.ui.trigger_viewport_alert(crate::app::ViewportAlertKind::Defeat);
+                self.ui
+                    .trigger_viewport_alert(crate::app::ViewportAlertKind::Defeat);
             }
         }
     }
@@ -388,10 +415,7 @@ impl SowApp {
             crate::web_menu::publish_tutorial_pointer(self);
         }
         if let Some(started_at) = menu_publish_started_at {
-            crate::diag::record_startup_perf(
-                crate::diag::StartupMetric::MenuPublish,
-                started_at,
-            );
+            crate::diag::record_startup_perf(crate::diag::StartupMetric::MenuPublish, started_at);
         }
 
         let Some(mut render_ctx) = self.gfx.render_ctx.take() else {
@@ -452,10 +476,7 @@ impl SowApp {
                 }
             });
             if let Some(started_at) = text_draw_started_at {
-                crate::diag::record_startup_perf(
-                    crate::diag::StartupMetric::TextDraw,
-                    started_at,
-                );
+                crate::diag::record_startup_perf(crate::diag::StartupMetric::TextDraw, started_at);
             }
         }
         if deferred_nuke_trails && !nuke_trails_drawn {
@@ -497,4 +518,3 @@ impl SowApp {
         }
     }
 }
-

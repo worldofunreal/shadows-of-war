@@ -46,7 +46,8 @@ pub(crate) fn poll_arabic_font() {
     let key: JsValue = "SOW_ARABIC_FONT".into();
     match js_sys::Reflect::get(&window, &key) {
         Ok(buffer) if buffer.is_instance_of::<js_sys::ArrayBuffer>() => {
-            let _ = js_sys::Reflect::delete_property(window.unchecked_ref::<js_sys::Object>(), &key);
+            let _ =
+                js_sys::Reflect::delete_property(window.unchecked_ref::<js_sys::Object>(), &key);
             if !super::gpu::set_arabic_font(js_sys::Uint8Array::new(&buffer).to_vec()) {
                 UNUSABLE.store(true, std::sync::atomic::Ordering::Relaxed);
                 log::error!("Arabic font download is not a usable font");

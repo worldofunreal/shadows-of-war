@@ -202,4 +202,3 @@ pub(crate) fn fill_terrain_buffer(
         }
     }
 }
-

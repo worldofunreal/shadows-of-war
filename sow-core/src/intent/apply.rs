@@ -278,7 +278,10 @@ impl SowEngine {
                 .and_then(|id| self.state.player(id).map(|player| player.troops));
             self.apply_stamped_intent(stamped, i as u32);
             if let Some(before) = troops_before
-                && let Some(after) = self.state.player(stamped.player_id).map(|player| player.troops)
+                && let Some(after) = self
+                    .state
+                    .player(stamped.player_id)
+                    .map(|player| player.troops)
             {
                 troops_spent += (before - after).max(0.0);
             }
@@ -383,9 +386,7 @@ impl SowEngine {
             .filter(|p| {
                 self.resources_can_move(p.id, caller)
                     && !(ranked_1v1 && caller_is_human && p.is_human())
-                    && !(caller_is_ai
-                        && p.is_live_human()
-                        && !self.ai_human_recipient_ready(p.id))
+                    && !(caller_is_ai && p.is_live_human() && !self.ai_human_recipient_ready(p.id))
             })
             .map(|p| p.id)
             .collect();
@@ -408,12 +409,7 @@ impl SowEngine {
                     call_id,
                     ghost_decided: false,
                 });
-            if caller_is_ai
-                && self
-                    .state
-                    .player(target)
-                    .is_some_and(|p| p.is_live_human())
-            {
+            if caller_is_ai && self.state.player(target).is_some_and(|p| p.is_live_human()) {
                 self.mark_ai_recipient_intake_pacing(target, caller);
             }
         }
@@ -476,7 +472,10 @@ impl SowEngine {
     /// Troops the payer can give the receiver now. The payer keeps one troop and the
     /// receiver never goes past its max, so whatever does not fit stays with the payer.
     pub(crate) fn troops_transferable(&self, payer: u16, receiver: u16, requested: f64) -> f64 {
-        requested.max(0.0).min(self.troops_spare(payer)).min(self.troop_room(receiver))
+        requested
+            .max(0.0)
+            .min(self.troops_spare(payer))
+            .min(self.troop_room(receiver))
     }
 
     pub(crate) fn troops_spare(&self, payer: u16) -> f64 {
@@ -514,10 +513,7 @@ impl SowEngine {
             .state
             .player(proposer)
             .is_some_and(|p| !p.is_live_human());
-        let target_is_live_human = self
-            .state
-            .player(target)
-            .is_some_and(|p| p.is_live_human());
+        let target_is_live_human = self.state.player(target).is_some_and(|p| p.is_live_human());
         if is_plain_request
             && proposer_is_ai
             && (!self.can_ai_ask_for_help(proposer)
@@ -617,7 +613,10 @@ impl SowEngine {
                 _ => None,
             };
             if let Some(target) = target
-                && self.state.player(stamped.player_id).is_some_and(|p| p.is_human())
+                && self
+                    .state
+                    .player(stamped.player_id)
+                    .is_some_and(|p| p.is_human())
                 && self.state.player(target).is_some_and(|p| p.is_human())
             {
                 return;
@@ -781,6 +780,7 @@ impl SowEngine {
                             b.owner_id == pid && b.kind == crate::game::BuildingKind::Port
                         });
                         self.buildings.retain(|b| b.owner_id != pid);
+                        self.bot_sam_tiles_cache = None;
                         let buildings = &self.buildings;
                         self.building_productions
                             .retain(|id, _| buildings.iter().any(|b| b.id == *id));
@@ -977,10 +977,14 @@ impl SowEngine {
                 let t = *troops;
                 let valid_amounts = (g > 0.0 || t > 0.0) && g.is_finite() && t.is_finite();
                 if valid_amounts && self.resources_can_move(sender, target) {
-                    let (actual_g, actual_t) = self.transfer_resources_clamped(sender, target, g, t);
+                    let (actual_g, actual_t) =
+                        self.transfer_resources_clamped(sender, target, g, t);
                     if (actual_g > 0.0 || actual_t > 0.0)
                         && self.state.player(sender).is_some_and(|p| p.is_live_human())
-                        && self.state.player(target).is_some_and(|p| !p.is_live_human())
+                        && self
+                            .state
+                            .player(target)
+                            .is_some_and(|p| !p.is_live_human())
                     {
                         self.extend_ai_ask_cooldown(
                             target,
@@ -1019,7 +1023,9 @@ impl SowEngine {
                 target_player,
                 gold,
                 troops,
-            } => self.propose_resources(stamped.player_id, *target_player, *gold, *troops, 0.0, 0.0),
+            } => {
+                self.propose_resources(stamped.player_id, *target_player, *gold, *troops, 0.0, 0.0)
+            }
             GameplayIntent::OfferTrade {
                 target_player,
                 gold,
@@ -1232,20 +1238,20 @@ impl SowEngine {
             pid,
         ));
         self.add_fleet(fleet);
-        self.state.events.push(crate::game::GameEvent::WarshipSpawned {
-            owner_id: pid,
-            fleet_id,
-            tile: src_tile,
-        });
+        self.state
+            .events
+            .push(crate::game::GameEvent::WarshipSpawned {
+                owner_id: pid,
+                fleet_id,
+                tile: src_tile,
+            });
         if matches!(
             self.state.player(pid).map(|player| player.leader.ability()),
             Some(crate::geo_entities::Ability::WarshipCost { .. })
         ) {
             let width = self.state.map.width.max(1);
-            self.state.announce_leader_ability(
-                pid,
-                Some((src_tile % width, src_tile / width)),
-            );
+            self.state
+                .announce_leader_ability(pid, Some((src_tile % width, src_tile / width)));
         }
     }
 }
@@ -1319,8 +1325,18 @@ mod tests {
     fn scuttle_only_removes_owned_transports_and_frees_their_slots_without_refund() {
         let config = GameConfig::default();
         let mut state = GameState::new(1, 4, 4, config.clone());
-        state.register_player(Player::new_human(7, "Seven".into(), [1.0, 0.0, 0.0], &config));
-        state.register_player(Player::new_human(8, "Eight".into(), [0.0, 1.0, 0.0], &config));
+        state.register_player(Player::new_human(
+            7,
+            "Seven".into(),
+            [1.0, 0.0, 0.0],
+            &config,
+        ));
+        state.register_player(Player::new_human(
+            8,
+            "Eight".into(),
+            [0.0, 1.0, 0.0],
+            &config,
+        ));
         let initial_troops = state.player(7).unwrap().troops;
         let water = WaterComponents::compute(&state.map, |_| {});
         let mut engine = crate::engine::SowEngine::new(state, water);
@@ -1367,7 +1383,14 @@ mod tests {
             1,
         );
 
-        assert_eq!(engine.fleets.iter().map(|fleet| fleet.id).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(
+            engine
+                .fleets
+                .iter()
+                .map(|fleet| fleet.id)
+                .collect::<Vec<_>>(),
+            [2, 3]
+        );
         assert_eq!(engine.boat_slots_used(7), 0);
         assert_eq!(engine.state.player(7).unwrap().troops, initial_troops);
     }
@@ -1425,9 +1448,15 @@ mod tests {
             assert_eq!(requester.gold, if paid { 120.0 } else { 100.0 });
             assert_eq!(requester.troops, if paid { 110.0 } else { 100.0 });
             assert_eq!(payer.gold_received, payer_gold_received);
-            assert_eq!(requester.gold_received, requester_gold_received + if paid { 20.0 } else { 0.0 });
+            assert_eq!(
+                requester.gold_received,
+                requester_gold_received + if paid { 20.0 } else { 0.0 }
+            );
             assert_eq!(payer.troops_received, payer_troops_received);
-            assert_eq!(requester.troops_received, requester_troops_received + if paid { 10.0 } else { 0.0 });
+            assert_eq!(
+                requester.troops_received,
+                requester_troops_received + if paid { 10.0 } else { 0.0 }
+            );
             assert!(engine.resource_requests_proposed.is_empty());
         }
     }
@@ -1435,25 +1464,41 @@ mod tests {
     #[test]
     fn ranked_duel_blocks_resource_requests_between_competitors() {
         for ranked_1v1 in [false, true] {
-            let config = GameConfig { ranked_1v1, ..Default::default() };
+            let config = GameConfig {
+                ranked_1v1,
+                ..Default::default()
+            };
             let mut state = GameState::new(1, 4, 4, config.clone());
             for id in 1..=2 {
                 state.register_player(Player::new_human(id, format!("P{id}"), [1.0; 3], &config));
             }
             let mut engine = crate::engine::SowEngine::new(state, WaterComponents::default());
             engine.state.player_mut(1).unwrap().alliances.push(2);
-            engine.apply_stamped_intent(&StampedIntent {
-                player_id: 1,
-                intent: GameplayIntent::RequestResources { target_player: 2, gold: 20.0, troops: 0.0 },
-            }, 0);
-            assert_eq!(engine.resource_requests_proposed.len(), usize::from(!ranked_1v1));
+            engine.apply_stamped_intent(
+                &StampedIntent {
+                    player_id: 1,
+                    intent: GameplayIntent::RequestResources {
+                        target_player: 2,
+                        gold: 20.0,
+                        troops: 0.0,
+                    },
+                },
+                0,
+            );
+            assert_eq!(
+                engine.resource_requests_proposed.len(),
+                usize::from(!ranked_1v1)
+            );
         }
     }
 
     #[test]
     fn ranked_duel_blocks_direct_transfers_even_if_an_alliance_exists() {
         for ranked_1v1 in [false, true] {
-            let config = GameConfig { ranked_1v1, ..Default::default() };
+            let config = GameConfig {
+                ranked_1v1,
+                ..Default::default()
+            };
             let mut state = GameState::new(1, 4, 4, config.clone());
             for id in 1..=2 {
                 state.register_player(Player::new_human(id, format!("P{id}"), [1.0; 3], &config));
@@ -1461,11 +1506,21 @@ mod tests {
             state.player_mut(1).unwrap().alliances.push(2);
             let starting_gold = state.player(1).unwrap().gold;
             let mut engine = crate::engine::SowEngine::new(state, WaterComponents::default());
-            engine.apply_stamped_intent(&StampedIntent {
-                player_id: 1,
-                intent: GameplayIntent::SendResources { target_player: 2, gold: 20.0, troops: 0.0 },
-            }, 0);
-            assert_eq!(engine.state.player(1).unwrap().gold, starting_gold - if ranked_1v1 { 0.0 } else { 20.0 });
+            engine.apply_stamped_intent(
+                &StampedIntent {
+                    player_id: 1,
+                    intent: GameplayIntent::SendResources {
+                        target_player: 2,
+                        gold: 20.0,
+                        troops: 0.0,
+                    },
+                },
+                0,
+            );
+            assert_eq!(
+                engine.state.player(1).unwrap().gold,
+                starting_gold - if ranked_1v1 { 0.0 } else { 20.0 }
+            );
         }
     }
 
@@ -1687,7 +1742,11 @@ mod tests {
             0,
         );
         let trade = engine.resource_requests_proposed[0].clone();
-        assert_eq!((trade.gold, trade.pay_troops), (200.0, 300.0), "a trade keeps its price");
+        assert_eq!(
+            (trade.gold, trade.pay_troops),
+            (200.0, 300.0),
+            "a trade keeps its price"
+        );
 
         let accept = StampedIntent {
             player_id: 2,
@@ -1701,7 +1760,10 @@ mod tests {
 
         engine.state.player_mut(2).unwrap().gold = 250.0;
         engine.apply_stamped_intent(&accept, 2);
-        let (seller, buyer) = (engine.state.player(1).unwrap(), engine.state.player(2).unwrap());
+        let (seller, buyer) = (
+            engine.state.player(1).unwrap(),
+            engine.state.player(2).unwrap(),
+        );
         assert_eq!((seller.troops, seller.gold), (200.0, 300.0));
         assert_eq!((buyer.troops, buyer.gold), (800.0, 50.0));
         assert!(engine.resource_requests_proposed.is_empty());
@@ -1744,24 +1806,42 @@ mod tests {
             },
             2,
         );
-        assert!(engine.resource_requests_proposed.is_empty(), "the copy for player 2 is withdrawn");
-        assert_eq!(engine.state.player(1).unwrap().troops, 200.0, "the seller pays once");
+        assert!(
+            engine.resource_requests_proposed.is_empty(),
+            "the copy for player 2 is withdrawn"
+        );
+        assert_eq!(
+            engine.state.player(1).unwrap().troops,
+            200.0,
+            "the seller pays once"
+        );
         assert_eq!(engine.state.player(3).unwrap().troops, 800.0);
 
         engine.state.tick += u64::from(crate::diplomacy::RESOURCE_REQUEST_COOLDOWN_TICKS);
         engine.apply_stamped_intent(
             &StampedIntent {
                 player_id: 2,
-                intent: GameplayIntent::RequestResources { target_player: 1, gold: 50.0, troops: 0.0 },
+                intent: GameplayIntent::RequestResources {
+                    target_player: 1,
+                    gold: 50.0,
+                    troops: 0.0,
+                },
             },
             3,
         );
         engine.state.tick += u64::from(crate::diplomacy::RESOURCE_REQUEST_TTL_TICKS);
         engine.prune_alliance_diplomacy();
-        assert_eq!(engine.resource_requests_proposed.len(), 1, "still answerable at the deadline");
+        assert_eq!(
+            engine.resource_requests_proposed.len(),
+            1,
+            "still answerable at the deadline"
+        );
         engine.state.tick += 1;
         engine.prune_alliance_diplomacy();
-        assert!(engine.resource_requests_proposed.is_empty(), "an unanswered request lapses");
+        assert!(
+            engine.resource_requests_proposed.is_empty(),
+            "an unanswered request lapses"
+        );
     }
 
     #[test]

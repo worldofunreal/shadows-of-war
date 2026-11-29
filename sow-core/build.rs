@@ -110,7 +110,10 @@ fn main() {
     let mut catalog: serde_json::Value =
         serde_json::from_slice(&fs::read(&catalog).expect("read character catalog"))
             .expect("parse character catalog");
-    for entity in catalog["entities"].as_array_mut().expect("catalog entities") {
+    for entity in catalog["entities"]
+        .as_array_mut()
+        .expect("catalog entities")
+    {
         let entity = entity.as_object_mut().expect("catalog entity");
         entity.remove("wikipedia");
         if let Some(hero) = entity.get_mut("hero").and_then(|hero| hero.as_object_mut()) {

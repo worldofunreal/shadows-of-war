@@ -122,10 +122,11 @@ pub fn resolve_warship_route(
             crate::game::BuildingKind::Port,
             port.tile_idx,
             |tile| {
-            if water.component_of(tile) == component {
-                port_sources.push((tile, port.id, port.tile_idx));
-            }
-        });
+                if water.component_of(tile) == component {
+                    port_sources.push((tile, port.id, port.tile_idx));
+                }
+            },
+        );
         port_sources.sort_unstable();
         port_sources.dedup();
         sources.extend(port_sources);
@@ -178,16 +179,17 @@ pub fn coastal_warship_spawn_tile(
         crate::game::BuildingKind::Port,
         port_tile,
         |tile| {
-        let tx = tile % map.width;
-        let ty = tile / map.width;
-        let key = (tx.abs_diff(cx) + ty.abs_diff(cy), tile);
-        if best_any.is_none_or(|cur| key < cur) {
-            best_any = Some(key);
-        }
-        if water.component_of(tile) != 0 && best_connected.is_none_or(|cur| key < cur) {
-            best_connected = Some(key);
-        }
-    });
+            let tx = tile % map.width;
+            let ty = tile / map.width;
+            let key = (tx.abs_diff(cx) + ty.abs_diff(cy), tile);
+            if best_any.is_none_or(|cur| key < cur) {
+                best_any = Some(key);
+            }
+            if water.component_of(tile) != 0 && best_connected.is_none_or(|cur| key < cur) {
+                best_connected = Some(key);
+            }
+        },
+    );
     best_connected.or(best_any).map(|(_, tile)| tile)
 }
 
@@ -741,18 +743,17 @@ impl WarpFleet {
         if let Some(&start) = path.first() {
             self.current_tile = start;
         }
-        self.path_cursor =
-            if matches!(
-                self.unit_type,
-                crate::game::UnitType::TransportShip
-                    | crate::game::UnitType::Warship
-                    | crate::game::UnitType::TradeShip
-            ) && !path.is_empty()
-            {
-                1
-            } else {
-                0
-            };
+        self.path_cursor = if matches!(
+            self.unit_type,
+            crate::game::UnitType::TransportShip
+                | crate::game::UnitType::Warship
+                | crate::game::UnitType::TradeShip
+        ) && !path.is_empty()
+        {
+            1
+        } else {
+            0
+        };
         self.movement_progress = 0.0;
         self.path = path;
         self.eta_seconds_remaining = None;
@@ -931,7 +932,6 @@ mod movement_tests {
         assert!((fleet.remaining_eta_seconds().unwrap() - 4.9).abs() < 1e-5);
     }
 }
-
 
 #[cfg(test)]
 mod route_selection_tests {

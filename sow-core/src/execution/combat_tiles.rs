@@ -160,6 +160,30 @@ fn terrain_loss_multiplier(terrain: TerrainType, config: &crate::game_config::Ga
     }
 }
 
+/// Defender troops per attacking troop at or below which an attack stops getting cheaper.
+const CHEAPEST_DEFENDER_RATIO: f64 = 0.6;
+/// Defender troops per attacking troop at which the loss stops rising.
+const COSTLIEST_DEFENDER_RATIO: f64 = 2.0;
+/// Extra attacker loss per defender troop on each of its tiles. OpenFront's 0.0039 over its
+/// 0.463 base, scaled by its ~25x denser troops per tile: a small full army makes each tile
+/// cost about 4x, a large spread one about 1.5x.
+const ATTACKER_LOSS_PER_DEFENDER_DENSITY: f64 = 0.21;
+
+/// How much the defender's army at home raises the attacker's loss per tile.
+/// Troops already sent in attacks or boats have left the defender's total.
+/// Equal armies on thinly held land cost the base loss.
+fn defender_army_loss_multiplier(
+    defender_troops: f64,
+    defender_tiles: u32,
+    attack_troops: f64,
+) -> f64 {
+    let defender_troops = defender_troops.max(0.0);
+    let ratio = defender_troops / attack_troops.max(1.0);
+    let density = defender_troops / f64::from(defender_tiles.max(1));
+    ratio.clamp(CHEAPEST_DEFENDER_RATIO, COSTLIEST_DEFENDER_RATIO)
+        * (1.0 + ATTACKER_LOSS_PER_DEFENDER_DENSITY * density)
+}
+
 fn occupied_land_share(state: &GameState) -> f64 {
     if state.total_land_tiles == 0 {
         return 0.0;
@@ -930,11 +954,9 @@ impl SowEngine {
                 }
                 if self.state.config.tutorial {
                     self.inject_campaign_troop_cascade(killer_id, victim_id);
-                    if self
-                        .state
-                        .player(victim_id)
-                        .is_some_and(|p| p.player_type == crate::player::PlayerType::Human && !p.is_ai_controlled)
-                    {
+                    if self.state.player(victim_id).is_some_and(|p| {
+                        p.player_type == crate::player::PlayerType::Human && !p.is_ai_controlled
+                    }) {
                         self.calibrate_campaign_near_miss(victim_id);
                     }
                 }
@@ -1157,7 +1179,9 @@ impl SowEngine {
                 continue;
             }
             let len = cluster.tiles.len();
-            if best.is_none_or(|(best_len, best_idx)| len > best_len || (len == best_len && index < best_idx)) {
+            if best.is_none_or(|(best_len, best_idx)| {
+                len > best_len || (len == best_len && index < best_idx)
+            }) {
                 best = Some((len, index));
             }
         }
@@ -1253,7 +1277,8 @@ impl SowEngine {
             map.for_each_neighbor(tile % width, tile / width, |nx, ny| {
                 let neighbor = ny * width + nx;
                 let n_idx = neighbor as usize;
-                if map.owner_id(nx, ny) == player_id && scratch.comp_stamp[n_idx] != comp_stamp_val {
+                if map.owner_id(nx, ny) == player_id && scratch.comp_stamp[n_idx] != comp_stamp_val
+                {
                     scratch.comp_stamp[n_idx] = comp_stamp_val;
                     scratch.comp_id[n_idx] = cid;
                     scratch.queue.push(neighbor);
@@ -1740,10 +1765,9 @@ impl SowEngine {
             );
             if tutorial_mode
                 && streak_tier >= 3
-                && self
-                    .state
-                    .player(execution.owner_id)
-                    .is_some_and(|p| p.player_type == crate::player::PlayerType::Human && !p.is_ai_controlled)
+                && self.state.player(execution.owner_id).is_some_and(|p| {
+                    p.player_type == crate::player::PlayerType::Human && !p.is_ai_controlled
+                })
             {
                 troop_strength *= 1.30;
             }
@@ -1775,10 +1799,7 @@ impl SowEngine {
                     .max(1.0);
                 let ratio = (5.0 * effective_troops) / defender_troops;
                 let power = (ratio * 2.0).clamp(0.01, 0.5);
-                power
-                    * adjacent
-                    * 3.0
-                    * pvp_troop_speed_multiplier(effective_troops)
+                power * adjacent * 3.0 * pvp_troop_speed_multiplier(effective_troops)
             };
 
             // Scale budget to real time (reference baseline is a 100ms standard OpenFront tick)
@@ -1794,7 +1815,10 @@ impl SowEngine {
                 budget *= endgame_conquest_multiplier(&self.state, execution.owner_id);
             }
             budget *= pacing_multiplier(effective_troops, execution, &self.state);
-            if let Some(agg) = self.building_aggregates.get(usize::from(execution.owner_id)) {
+            if let Some(agg) = self
+                .building_aggregates
+                .get(usize::from(execution.owner_id))
+            {
                 budget *= crate::building::camp_conquest_multiplier(
                     agg.camp_conquest_weight * self.state.config.camp_capture_base_points.max(0.0),
                 );
@@ -2137,6 +2161,7 @@ impl SowEngine {
                             .map_or(1.0, |player| {
                                 player.leader.tower_loss_multiplier(Side::Defender)
                             });
+                        let mut defender_army = 1.0;
                         if let Some(target_player) = self.state.player(execution.target_owner)
                             && target_player.tile_count > 0
                         {
@@ -2146,6 +2171,11 @@ impl SowEngine {
                             // subtract, compounding per tick and diverging across clients.
                             def_loss =
                                 target_player.troops.max(0.0) / target_player.tile_count as f64;
+                            defender_army = defender_army_loss_multiplier(
+                                target_player.troops,
+                                target_player.tile_count,
+                                execution.troops,
+                            );
                         }
 
                         // Defense posts increase attacker losses slightly. The defender's
@@ -2185,10 +2215,13 @@ impl SowEngine {
                                 tile,
                             );
                         }
+                        // Hero defense strength makes each tile cost more, as attack strength makes it cost less.
                         let mut atk_loss = (self.state.config.attack_cost_enemy
                             * loss_multiplier
+                            * defender_army
                             * (1.0 + tower_extra)
                             * recapture)
+                            * defense_strength
                             / troop_strength;
 
                         if atk_loss > 0.0
@@ -2353,11 +2386,12 @@ impl SowEngine {
                                     && entry.x == target_tile.x
                                     && entry.y == target_tile.y
                             })
-                        && let Some(trading_post) = self.buildings.iter().copied().find(|building| {
-                            building.kind == crate::game::BuildingKind::TradingPost
-                                && building.owner_id == execution.target_owner
-                                && u64::from(building.tile_idx) == tile_idx
-                        })
+                        && let Some(trading_post) =
+                            self.buildings.iter().copied().find(|building| {
+                                building.kind == crate::game::BuildingKind::TradingPost
+                                    && building.owner_id == execution.target_owner
+                                    && u64::from(building.tile_idx) == tile_idx
+                            })
                     {
                         crate::execution::hero_effects::raid_captured_trading_post(
                             &mut self.state,
@@ -2501,11 +2535,9 @@ impl SowEngine {
             );
             if self.state.config.tutorial {
                 self.inject_campaign_troop_cascade(conqueror, victim);
-                if self
-                    .state
-                    .player(victim)
-                    .is_some_and(|p| p.player_type == crate::player::PlayerType::Human && !p.is_ai_controlled)
-                {
+                if self.state.player(victim).is_some_and(|p| {
+                    p.player_type == crate::player::PlayerType::Human && !p.is_ai_controlled
+                }) {
                     self.calibrate_campaign_near_miss(victim);
                 }
             }
@@ -4390,13 +4422,8 @@ mod tests {
     fn camp_conquest_accelerates_both_neutral_and_pvp_past_cap() {
         for target_owner in [0, 2] {
             let run = |camps: usize| {
-                let mut engine = pacing_experiment_engine_at_share(
-                    99,
-                    500_000.0,
-                    96,
-                    target_owner,
-                    None,
-                );
+                let mut engine =
+                    pacing_experiment_engine_at_share(99, 500_000.0, 96, target_owner, None);
                 // This experiment measures the configured camp bonus; the shared default is off.
                 engine.state.config.camp_capture_base_points = 3.0;
                 for idx in 0..camps {
@@ -4454,8 +4481,7 @@ mod tests {
         assert_eq!(pvp_troop_speed_multiplier(1_000_000_000.0), 1.5);
 
         let run = |troops: f64, share: f64| {
-            let mut engine =
-                pacing_experiment_engine_at_share(42, troops, 48, 2, Some(share));
+            let mut engine = pacing_experiment_engine_at_share(42, troops, 48, 2, Some(share));
             engine.state.total_land_tiles = engine.state.map.width * engine.state.map.height;
             let mut captures = 0u64;
             for tick in 0..5 {
@@ -4479,7 +4505,10 @@ mod tests {
 
         // The ramp is gentle below 1M (1.11x at 25k, 1.17x at 100k), so these
         // two may tie over five ticks; a bigger army never loses ground.
-        assert!(at_100k >= at_25k, "100k ({at_100k}) must not trail 25k ({at_25k})");
+        assert!(
+            at_100k >= at_25k,
+            "100k ({at_100k}) must not trail 25k ({at_25k})"
+        );
         assert!(at_1m > at_25k, "1M ({at_1m}) must beat 25k ({at_25k})");
         assert!(at_1m > at_100k, "1M ({at_1m}) must beat 100k ({at_100k})");
         assert!(

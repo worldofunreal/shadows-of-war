@@ -520,10 +520,9 @@ mod tests {
                 } else {
                     matches!((x, y), (11, 8) | (20, 10)).then_some(())
                 };
-                let actual = validate_match_structure_site(
-                    &map, 1, kind, click, &grid, &cities, None, &cfg,
-                )
-                .ok();
+                let actual =
+                    validate_match_structure_site(&map, 1, kind, click, &grid, &cities, None, &cfg)
+                        .ok();
                 assert_eq!(actual, expected, "kind={kind:?} click=({x},{y})");
             }
         }
@@ -655,7 +654,13 @@ mod tests {
         let military_camp_high = map.ref_id(13, 13);
         map.terrain[military_camp_high] = MapTile::from_byte(0x80 | 10);
         assert_eq!(
-            validate_structure_site(&map, 1, BuildingKind::MilitaryCamp, military_camp_tile, &grid),
+            validate_structure_site(
+                &map,
+                1,
+                BuildingKind::MilitaryCamp,
+                military_camp_tile,
+                &grid
+            ),
             Ok(())
         );
         map.set_owner_id(8, 8, 2);
@@ -786,7 +791,10 @@ mod tests {
             previous = cost;
         }
         assert_eq!(structure_build_cost_gold(BuildingKind::City, 15, &cfg), cap);
-        assert_eq!(structure_build_cost_gold(BuildingKind::City, 100, &cfg), cap);
+        assert_eq!(
+            structure_build_cost_gold(BuildingKind::City, 100, &cfg),
+            cap
+        );
     }
 
     #[test]

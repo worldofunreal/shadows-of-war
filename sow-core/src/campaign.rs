@@ -136,7 +136,10 @@ mod tests {
         let unlocked = CampaignUnlocks {
             buildings: HashMap::from([
                 (BuildingKind::Port, 2),
-                (BuildingKind::TradingPost, BuildingKind::TradingPost.max_level()),
+                (
+                    BuildingKind::TradingPost,
+                    BuildingKind::TradingPost.max_level(),
+                ),
                 (BuildingKind::MissileSilo, 1),
             ]),
             actions: actions.clone(),

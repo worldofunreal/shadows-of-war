@@ -1,6 +1,6 @@
+use super::{Player, PlayerType};
 use sow_data::PREMIUM_COLORS;
 use std::sync::OnceLock;
-use super::{Player, PlayerType};
 
 /// Neutral stone gray (`#D1CDC7`) used for standard tribes (`PlayerType::Bot`),
 /// matching OpenFront's `default-theme.json` `"Bot"` color.
@@ -153,4 +153,3 @@ pub fn campaign_relation_rgb(relation: crate::protocol::CampaignRelation) -> Opt
         crate::protocol::CampaignRelation::Enemy => Some([1.0, 0.2, 0.2]),
     }
 }
-

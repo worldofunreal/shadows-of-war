@@ -706,9 +706,11 @@ pub struct SowEngine {
         std::collections::HashMap<PlayerId, crate::intent::nation::profile::AiStrategyWeights>,
 }
 
-/// O(N) diff between two `id`-sorted station slices: returns `(topology_changed, changed_tps)`.
-fn diff_sorted_stations(prev: &[Building], next: &[Building]) -> (bool, Vec<Building>) {
+/// O(N) diff between two `id`-sorted station slices:
+/// returns `(topology_changed, changed_stations, changed_tps)`.
+fn diff_sorted_stations(prev: &[Building], next: &[Building]) -> (bool, Vec<Building>, Vec<Building>) {
     let mut topology_changed = prev.len() != next.len();
+    let mut changed_stations = Vec::new();
     let mut changed_tps = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);
     while i < prev.len() && j < next.len() {
@@ -717,10 +719,11 @@ fn diff_sorted_stations(prev: &[Building], next: &[Building]) -> (bool, Vec<Buil
         if a.id == b.id {
             if a.kind != b.kind || a.tile_idx != b.tile_idx {
                 topology_changed = true;
-            } else if b.kind == crate::game::BuildingKind::TradingPost
-                && (a.owner_id != b.owner_id || a.level != b.level)
-            {
-                changed_tps.push(b);
+            } else if a != b {
+                changed_stations.push(b);
+                if b.kind == crate::game::BuildingKind::TradingPost {
+                    changed_tps.push(b);
+                }
             }
             i += 1;
             j += 1;
@@ -745,7 +748,7 @@ fn diff_sorted_stations(prev: &[Building], next: &[Building]) -> (bool, Vec<Buil
         }
         j += 1;
     }
-    (topology_changed, changed_tps)
+    (topology_changed, changed_stations, changed_tps)
 }
 
 impl SowEngine {
@@ -803,7 +806,8 @@ impl SowEngine {
                 if link.period_ticks == 0 {
                     continue;
                 }
-                if let Some(aggregate) = self.building_aggregates.get_mut(usize::from(link.owner_id))
+                if let Some(aggregate) =
+                    self.building_aggregates.get_mut(usize::from(link.owner_id))
                 {
                     aggregate.land_trade_income_weight += link.weight(self.state.map.width);
                     aggregate.railway_connections += 1;
@@ -855,7 +859,7 @@ impl SowEngine {
         }
 
         // O(N) two-pointer merge diff over ID-sorted station slices (zero HashMap allocs).
-        let (station_topology_changed, mut tp_meta_changed) =
+        let (station_topology_changed, changed_stations, mut tp_meta_changed) =
             diff_sorted_stations(&self.trade_stations, &stations);
 
         // Fast Path A: Only City/Port ownership changed (no TP/topology/nuke/route dirtiness).
@@ -866,8 +870,9 @@ impl SowEngine {
             && nuked_posts.is_empty()
         {
             self.trade_stations = stations;
-            self.railway_cache
-                .sync_station_metadata(&self.trade_stations);
+            if !changed_stations.is_empty() {
+                self.railway_cache.sync_station_metadata(&changed_stations);
+            }
             return false;
         }
 
@@ -878,8 +883,9 @@ impl SowEngine {
             && nuked_posts.is_empty()
         {
             self.trade_stations = stations;
-            self.railway_cache
-                .sync_station_metadata(&self.trade_stations);
+            if !changed_stations.is_empty() {
+                self.railway_cache.sync_station_metadata(&changed_stations);
+            }
             let updated = self.apply_tp_metadata_updates_in_place(&tp_meta_changed);
             return updated;
         }
@@ -892,7 +898,8 @@ impl SowEngine {
             &self.trade_route_pending,
             !self.railway_network_initialized && self.railway_tracks.is_empty(),
         );
-        if delta.tracks_mutated || (!self.railway_network_initialized && self.railway_tracks.is_empty())
+        if delta.tracks_mutated
+            || (!self.railway_network_initialized && self.railway_tracks.is_empty())
         {
             let tracks = self.railway_cache.tracks_vec();
             if self.railway_tracks.as_ref() != &tracks {
@@ -958,7 +965,11 @@ impl SowEngine {
             .count();
 
         let post_membership_changed = station_topology_changed || !self.railway_network_initialized;
-        if !post_membership_changed && nuked_posts.is_empty() && target_post_ids.is_empty() && !full_route_recompute {
+        if !post_membership_changed
+            && nuked_posts.is_empty()
+            && target_post_ids.is_empty()
+            && !full_route_recompute
+        {
             self.railway_routes_dirty = false;
             self.trade_stations = stations;
             self.railway_network_initialized = true;
@@ -967,18 +978,17 @@ impl SowEngine {
 
         let mut planned_by_post: std::collections::HashMap<u64, crate::building::RailwayLink> =
             std::collections::HashMap::with_capacity(target_post_ids.len());
-        for post in stations
-            .iter()
-            .filter(|s| s.kind == crate::game::BuildingKind::TradingPost && target_post_ids.contains(&s.id))
-        {
+        for post in stations.iter().filter(|s| {
+            s.kind == crate::game::BuildingKind::TradingPost && target_post_ids.contains(&s.id)
+        }) {
             let prev = self
                 .railway_cache
                 .link_index_by_post
                 .get(&post.id)
                 .and_then(|&idx| old_links.get(idx));
-            if let Some(link) = self
-                .railway_cache
-                .plan_single_trading_post_route(*post, &self.state, prev)
+            if let Some(link) =
+                self.railway_cache
+                    .plan_single_trading_post_route(*post, &self.state, prev)
             {
                 planned_by_post.insert(post.id, link);
             }
@@ -1045,17 +1055,17 @@ impl SowEngine {
                             );
                             slot_updates.push((old_idx, next, next_progress, Default::default()));
                         } else if crate::building::same_route(old, &next) {
-                            let next_progress =
-                                if old.level != next.level || old.period_ticks != next.period_ticks
-                                {
-                                    crate::building::reschedule_trade_route_progress(
-                                        &self.state,
-                                        &next,
-                                        old_progress,
-                                    )
-                                } else {
-                                    old_progress
-                                };
+                            let next_progress = if old.level != next.level
+                                || old.period_ticks != next.period_ticks
+                            {
+                                crate::building::reschedule_trade_route_progress(
+                                    &self.state,
+                                    &next,
+                                    old_progress,
+                                )
+                            } else {
+                                old_progress
+                            };
                             slot_updates.push((old_idx, next, next_progress, Default::default()));
                         } else {
                             let mut active = old.clone();
@@ -1100,7 +1110,8 @@ impl SowEngine {
                         any_route_edges_changed = true;
                     }
                     if let Some(old_p) = self.trade_route_progress.get_mut(*idx) {
-                        if old_p.next_arrival_tick != prog.next_arrival_tick && link.period_ticks > 0
+                        if old_p.next_arrival_tick != prog.next_arrival_tick
+                            && link.period_ticks > 0
                         {
                             self.trade_delivery_queue
                                 .push(std::cmp::Reverse((prog.next_arrival_tick, *idx)));
@@ -1152,8 +1163,14 @@ impl SowEngine {
                     }
                     (
                         old_link.clone(),
-                        self.trade_route_progress.get(old_idx).copied().unwrap_or_default(),
-                        self.trade_route_pending.get(old_idx).cloned().unwrap_or_default(),
+                        self.trade_route_progress
+                            .get(old_idx)
+                            .copied()
+                            .unwrap_or_default(),
+                        self.trade_route_pending
+                            .get(old_idx)
+                            .cloned()
+                            .unwrap_or_default(),
                     )
                 } else {
                     continue;
@@ -1220,11 +1237,13 @@ impl SowEngine {
                             .filter(|station| {
                                 matches!(
                                     station.kind,
-                                    crate::game::BuildingKind::City | crate::game::BuildingKind::Port
+                                    crate::game::BuildingKind::City
+                                        | crate::game::BuildingKind::Port
                                 )
                             })
                             .count()
-                            .min(usize::from(u16::MAX)) as u16;
+                            .min(usize::from(u16::MAX))
+                            as u16;
                         (
                             active,
                             old_progress,
@@ -2183,7 +2202,9 @@ impl SowEngine {
         if let Some(target_player) = self.state.player_mut(victim_id) {
             target_player.gold = 0.0;
             target_player.alive = false;
-            target_player.eliminated_tick.get_or_insert(elimination_tick);
+            target_player
+                .eliminated_tick
+                .get_or_insert(elimination_tick);
             target_player.deaths += 1;
         }
         self.clear_campaign_assaults_for(victim_id);

@@ -32,7 +32,8 @@ impl Tabletop {
                 let col = (x as f32 * step_x) as usize;
                 let row = (y as f32 * step_y) as usize;
                 heights[y * stride + x] =
-                    f32::from((terrain[row * width as usize + col] & 31).min(30)) / 30.0 * max_height;
+                    f32::from((terrain[row * width as usize + col] & 31).min(30)) / 30.0
+                        * max_height;
             }
         }
 
@@ -57,7 +58,13 @@ impl Tabletop {
                 }
             }
         }
-        Self { cells_x, cells_y, step_x, step_y, heights }
+        Self {
+            cells_x,
+            cells_y,
+            step_x,
+            step_y,
+            heights,
+        }
     }
 
     pub(super) fn mesh(&self) -> (Vec<TabletopVertex>, Vec<u32>) {

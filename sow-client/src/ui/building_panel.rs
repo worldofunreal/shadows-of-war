@@ -70,8 +70,8 @@ pub(crate) fn building_metrics(
     let level_weight = sow_core::building::city_income_level_weight(level);
     let city_gold_level_weight = sow_core::building::city_gold_level_weight(level);
     let capacity_level_weight = sow_core::building::city_capacity_level_weight(level);
-    let district_capacity =
-        config.district_max_troops * sow_core::building::district_capacity_weight_for_kind(kind, level);
+    let district_capacity = config.district_max_troops
+        * sow_core::building::district_capacity_weight_for_kind(kind, level);
     let level = f64::from(level);
     let per_second = config.global_speed_multiplier;
     let hero =
@@ -671,9 +671,7 @@ impl crate::app::SowApp {
         } else {
             building.kind.max_level()
         };
-        if next_level > city_cap
-            || next_level > self.campaign_building_max_level(building.kind)
-        {
+        if next_level > city_cap || next_level > self.campaign_building_max_level(building.kind) {
             return Some(BuildingPanel {
                 tile_idx: building.tile_idx,
                 kind: building.kind,

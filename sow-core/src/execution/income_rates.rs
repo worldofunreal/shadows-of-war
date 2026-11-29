@@ -11,8 +11,8 @@ pub const TROOP_PASSIVE_EXCESS_RATE: f64 = 1.0;
 #[inline]
 pub fn diminishing_passive_income(rate: f64, full_rate_cap: f64, excess_rate: f64) -> f64 {
     let normal_rate = rate * crate::game_config::NORMAL_GAME_SPEED;
-    let credited_rate = normal_rate.min(full_rate_cap)
-        + (normal_rate - full_rate_cap).max(0.0) * excess_rate;
+    let credited_rate =
+        normal_rate.min(full_rate_cap) + (normal_rate - full_rate_cap).max(0.0) * excess_rate;
     credited_rate / crate::game_config::NORMAL_GAME_SPEED
 }
 
@@ -44,7 +44,10 @@ pub fn troop_income_per_second(
             * leader.resource_bonus_multiplier(Source::District(District::City), Resource::Troops)
         + cfg.military_camp_troop_income
             * agg.military_camp_troop_level_weight
-            * leader.resource_bonus_multiplier(Source::District(District::MilitaryCamp), Resource::Troops)
+            * leader.resource_bonus_multiplier(
+                Source::District(District::MilitaryCamp),
+                Resource::Troops,
+            )
         + cfg.farm_troop_income
             * agg.farm_troop_level_weight
             * leader.resource_bonus_multiplier(Source::District(District::Farm), Resource::Troops)
@@ -52,7 +55,10 @@ pub fn troop_income_per_second(
             * agg.port_income_level_weight
             * leader.resource_bonus_multiplier(Source::District(District::Port), Resource::Troops)
         + hero_only_income(
-            leader.resource_bonus_hero_bonus(Source::District(District::TradingPost), Resource::Troops),
+            leader.resource_bonus_hero_bonus(
+                Source::District(District::TradingPost),
+                Resource::Troops,
+            ),
             cfg.hero_trading_post_troop_income * agg.trading_post_levels as f64,
         )
         + hero_only_income(
@@ -80,10 +86,8 @@ pub fn gold_income_per_second(
             * leader.resource_bonus_multiplier(Source::District(District::City), Resource::Gold)
         + cfg.military_camp_gold_income
             * agg.military_camp_gold_level_weight
-            * leader.resource_bonus_multiplier(
-                Source::District(District::MilitaryCamp),
-                Resource::Gold,
-            )
+            * leader
+                .resource_bonus_multiplier(Source::District(District::MilitaryCamp), Resource::Gold)
         + cfg.farm_gold_income
             * agg.farm_gold_level_weight
             * leader.resource_bonus_multiplier(Source::District(District::Farm), Resource::Gold)
@@ -101,7 +105,8 @@ pub fn gold_income_per_second(
 
 pub fn land_trade_gold_per_second(agg: BuildingAggregate, leader: Leader, cfg: &GameConfig) -> f64 {
     use crate::geo_entities::{District, Resource, Source};
-    agg.land_trade_income_weight * cfg.trading_post_gold_income
+    agg.land_trade_income_weight
+        * cfg.trading_post_gold_income
         * leader.resource_bonus_multiplier(Source::District(District::TradingPost), Resource::Gold)
 }
 
@@ -238,7 +243,12 @@ mod tests {
             cfg.per_tick(per_second) * ticks_per_second * 60.0 / cfg.global_speed_multiplier
         };
 
-        assert!((gold_per_game_minute(cfg.gold_base_income) - 60.0 / crate::game_config::NORMAL_GAME_SPEED).abs() < 1e-9);
+        assert!(
+            (gold_per_game_minute(cfg.gold_base_income)
+                - 60.0 / crate::game_config::NORMAL_GAME_SPEED)
+                .abs()
+                < 1e-9
+        );
         assert!(
             (gold_per_game_minute(cfg.trading_post_gold_income)
                 - 60.0 * (1.25 / crate::game_config::NORMAL_GAME_SPEED))
@@ -250,8 +260,14 @@ mod tests {
             crate::game_config::NORMAL_GAME_SPEED
         );
         assert_eq!(cfg.troop_base_income, 1_600.0);
-        assert_eq!(cfg.city_troop_income, 40.0 / crate::game_config::NORMAL_GAME_SPEED);
-        assert_eq!(cfg.military_camp_troop_income, 60.0 / crate::game_config::NORMAL_GAME_SPEED);
+        assert_eq!(
+            cfg.city_troop_income,
+            40.0 / crate::game_config::NORMAL_GAME_SPEED
+        );
+        assert_eq!(
+            cfg.military_camp_troop_income,
+            60.0 / crate::game_config::NORMAL_GAME_SPEED
+        );
         assert_eq!(cfg.hero_trading_post_troop_income, 600.0);
         assert_eq!(cfg.hero_port_troop_income, 600.0);
         assert_eq!(cfg.city_max_troops, 5_000.0);
@@ -276,7 +292,10 @@ mod tests {
             ((troop_rate - cfg.troop_base_income) * cfg.global_speed_multiplier - 325.0).abs()
                 < 1e-10
         );
-        assert!(crate::building::city_income_level_weight(8) > crate::building::city_income_level_weight(4));
+        assert!(
+            crate::building::city_income_level_weight(8)
+                > crate::building::city_income_level_weight(4)
+        );
         assert_eq!(
             diminishing_passive_income(500.0, GOLD_PASSIVE_FULL_RATE_CAP, GOLD_PASSIVE_EXCESS_RATE),
             500.0
@@ -329,13 +348,30 @@ mod tests {
             crate::geo_entities::Resource::Troops,
         );
         assert!(
-            (troop_rate - (1_600.0 + 4.75 * (cfg.military_camp_troop_income * military_camp_troop_bonus + cfg.port_troop_income))).abs()
+            (troop_rate
+                - (1_600.0
+                    + 4.75
+                        * (cfg.military_camp_troop_income * military_camp_troop_bonus
+                            + cfg.port_troop_income)))
+                .abs()
                 < 1e-12
         );
-        assert!((gold_rate - (cfg.gold_base_income + 4.75 * (cfg.military_camp_gold_income + cfg.port_gold_income))).abs() < 1e-12);
+        assert!(
+            (gold_rate
+                - (cfg.gold_base_income
+                    + 4.75 * (cfg.military_camp_gold_income + cfg.port_gold_income)))
+                .abs()
+                < 1e-12
+        );
 
         let ragnar_gold = gold_income_per_second(0, agg, Leader::of("cleopatra"), &cfg);
-        assert!((ragnar_gold - (cfg.gold_base_income + 4.75 * (cfg.military_camp_gold_income + cfg.port_gold_income * 1.5))).abs() < 1e-12);
+        assert!(
+            (ragnar_gold
+                - (cfg.gold_base_income
+                    + 4.75 * (cfg.military_camp_gold_income + cfg.port_gold_income * 1.5)))
+                .abs()
+                < 1e-12
+        );
     }
 
     #[test]
@@ -369,5 +405,4 @@ mod tests {
                 + cfg.hero_port_troop_income * 4.0 * port_troop_bonus
         );
     }
-
 }

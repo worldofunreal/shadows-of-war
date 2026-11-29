@@ -31,8 +31,7 @@ impl SowEngine {
 
         let is_spaced = |targets: &[u32], tx: u32, ty: u32| -> bool {
             !targets.iter().any(|&tile| {
-                tx.abs_diff(tile % width).pow(2) + ty.abs_diff(tile / width).pow(2)
-                    < MIN_SPREAD_SQ
+                tx.abs_diff(tile % width).pow(2) + ty.abs_diff(tile / width).pow(2) < MIN_SPREAD_SQ
             })
         };
 
@@ -60,8 +59,9 @@ impl SowEngine {
                 }
                 let tile_owner = self.state.map.owner_id(tx, ty);
                 let is_target_owner = tile_owner == primary_target_owner;
-                let is_any_hostile =
-                    tile_owner != 0 && tile_owner != owner && !self.players_friendly(owner, tile_owner);
+                let is_any_hostile = tile_owner != 0
+                    && tile_owner != owner
+                    && !self.players_friendly(owner, tile_owner);
                 if !is_target_owner && (attempt < 500 || !is_any_hostile) {
                     continue;
                 }
@@ -90,17 +90,14 @@ impl SowEngine {
             if dx * dx + dy * dy > RADIUS * RADIUS {
                 continue;
             }
-            let (Some(tx), Some(ty)) = (x.checked_add_signed(dx), y.checked_add_signed(dy))
-            else {
+            let (Some(tx), Some(ty)) = (x.checked_add_signed(dx), y.checked_add_signed(dy)) else {
                 continue;
             };
             if tx >= width || ty >= height {
                 continue;
             }
             let tile_owner = self.state.map.owner_id(tx, ty);
-            if attempt < 400
-                && (tile_owner == owner || self.players_friendly(owner, tile_owner))
-            {
+            if attempt < 400 && (tile_owner == owner || self.players_friendly(owner, tile_owner)) {
                 continue;
             }
             if is_spaced(&targets, tx, ty) {
@@ -221,7 +218,11 @@ impl SowEngine {
             if proj.kind == (ProjectileKind::Nuke { level: 3 })
                 && proj.path_cursor >= proj.path.len() / 2
             {
-                let split = proj.path.get(proj.path_cursor).copied().unwrap_or(proj.dst_tile);
+                let split = proj
+                    .path
+                    .get(proj.path_cursor)
+                    .copied()
+                    .unwrap_or(proj.dst_tile);
                 separations.push((proj.id, proj.owner_id, split, proj.dst_tile));
                 proj.active = false;
                 continue;
@@ -451,7 +452,9 @@ impl SowEngine {
                         },
                     );
                 if (dest_destroyed || cart_hit)
-                    && !self.nuked_interrupted_posts.contains(&link.from_building_id)
+                    && !self
+                        .nuked_interrupted_posts
+                        .contains(&link.from_building_id)
                 {
                     self.nuked_interrupted_posts.push(link.from_building_id);
                 }
@@ -810,12 +813,20 @@ mod tests {
             under_construction: false,
             ticks_until_complete: 0,
         });
-        engine
-            .building_productions
-            .insert(101, crate::building::CityArsenalState { nuke_ready: true, ..Default::default() });
-        engine
-            .building_productions
-            .insert(202, crate::building::CityArsenalState { nuke_ready: true, ..Default::default() });
+        engine.building_productions.insert(
+            101,
+            crate::building::CityArsenalState {
+                nuke_ready: true,
+                ..Default::default()
+            },
+        );
+        engine.building_productions.insert(
+            202,
+            crate::building::CityArsenalState {
+                nuke_ready: true,
+                ..Default::default()
+            },
+        );
         engine.silo_cooldowns.insert(101, 45);
         engine.silo_cooldowns.insert(202, 45);
 
@@ -853,10 +864,12 @@ mod tests {
         engine.state.map.set_owner_id(32, 32, 2);
         engine.release_mirv_warheads(77, 1, 2 * 64 + 2, mirv_target);
         assert!(engine.projectiles.len() > 1 && engine.projectiles.len() <= 28);
-        assert!(engine
-            .projectiles
-            .iter()
-            .all(|p| p.kind == ProjectileKind::Nuke { level: 4 }));
+        assert!(
+            engine
+                .projectiles
+                .iter()
+                .all(|p| p.kind == ProjectileKind::Nuke { level: 4 })
+        );
     }
 
     fn naval_nuke_test_engine() -> SowEngine {
@@ -879,17 +892,61 @@ mod tests {
         let trade_in = 35 * 64 + 32; // dist=3 <= 12
         let friendly_ws_in = 32 * 64 + 28; // dist=4 <= 12
         let safe_outside = 32 * 64 + 63; // dist=31 > 30
-        engine.add_fleet(WarpFleet::new(1, 2, 1, UnitType::TransportShip, 300.0, (transport_in, transport_in), Vec::new()));
-        engine.add_fleet(WarpFleet::new(2, 2, 1, UnitType::TradeShip, 100.0, (trade_in, trade_in), Vec::new()));
-        engine.add_fleet(WarpFleet::new(3, 1, 2, UnitType::Warship, 1000.0, (friendly_ws_in, friendly_ws_in), Vec::new()));
-        engine.add_fleet(WarpFleet::new(4, 2, 1, UnitType::Warship, 1000.0, (safe_outside, safe_outside), Vec::new()));
+        engine.add_fleet(WarpFleet::new(
+            1,
+            2,
+            1,
+            UnitType::TransportShip,
+            300.0,
+            (transport_in, transport_in),
+            Vec::new(),
+        ));
+        engine.add_fleet(WarpFleet::new(
+            2,
+            2,
+            1,
+            UnitType::TradeShip,
+            100.0,
+            (trade_in, trade_in),
+            Vec::new(),
+        ));
+        engine.add_fleet(WarpFleet::new(
+            3,
+            1,
+            2,
+            UnitType::Warship,
+            1000.0,
+            (friendly_ws_in, friendly_ws_in),
+            Vec::new(),
+        ));
+        engine.add_fleet(WarpFleet::new(
+            4,
+            2,
+            1,
+            UnitType::Warship,
+            1000.0,
+            (safe_outside, safe_outside),
+            Vec::new(),
+        ));
 
         engine.detonate_nuke(32, 32, 12, 30, 1);
 
-        assert_eq!(engine.fleets.iter().find(|f| f.id == 1).unwrap().troops, 0.0);
-        assert_eq!(engine.fleets.iter().find(|f| f.id == 2).unwrap().troops, 0.0);
-        assert_eq!(engine.fleets.iter().find(|f| f.id == 3).unwrap().troops, 0.0);
-        assert_eq!(engine.fleets.iter().find(|f| f.id == 4).unwrap().troops, 1000.0);
+        assert_eq!(
+            engine.fleets.iter().find(|f| f.id == 1).unwrap().troops,
+            0.0
+        );
+        assert_eq!(
+            engine.fleets.iter().find(|f| f.id == 2).unwrap().troops,
+            0.0
+        );
+        assert_eq!(
+            engine.fleets.iter().find(|f| f.id == 3).unwrap().troops,
+            0.0
+        );
+        assert_eq!(
+            engine.fleets.iter().find(|f| f.id == 4).unwrap().troops,
+            1000.0
+        );
 
         let nuked_ids: Vec<u64> = engine
             .state
@@ -909,10 +966,42 @@ mod tests {
         // Dist = 20 is between inner=12 and outer=30. ratio = 1 - 400/900 = 5/9.
         let outer_tile = 32 * 64 + 52;
         let low_hp_tile = 52 * 64 + 32; // dist=20
-        engine.add_fleet(WarpFleet::new(10, 2, 1, UnitType::Warship, 1000.0, (outer_tile, outer_tile), Vec::new()));
-        engine.add_fleet(WarpFleet::new(11, 2, 1, UnitType::TransportShip, 900.0, (outer_tile, outer_tile), Vec::new()));
-        engine.add_fleet(WarpFleet::new(12, 1, 2, UnitType::Warship, 1000.0, (outer_tile, outer_tile), Vec::new()));
-        engine.add_fleet(WarpFleet::new(13, 2, 1, UnitType::TradeShip, 50.0, (low_hp_tile, low_hp_tile), Vec::new()));
+        engine.add_fleet(WarpFleet::new(
+            10,
+            2,
+            1,
+            UnitType::Warship,
+            1000.0,
+            (outer_tile, outer_tile),
+            Vec::new(),
+        ));
+        engine.add_fleet(WarpFleet::new(
+            11,
+            2,
+            1,
+            UnitType::TransportShip,
+            900.0,
+            (outer_tile, outer_tile),
+            Vec::new(),
+        ));
+        engine.add_fleet(WarpFleet::new(
+            12,
+            1,
+            2,
+            UnitType::Warship,
+            1000.0,
+            (outer_tile, outer_tile),
+            Vec::new(),
+        ));
+        engine.add_fleet(WarpFleet::new(
+            13,
+            2,
+            1,
+            UnitType::TradeShip,
+            50.0,
+            (low_hp_tile, low_hp_tile),
+            Vec::new(),
+        ));
 
         engine.detonate_nuke(32, 32, 12, 30, 1);
 
@@ -920,8 +1009,14 @@ mod tests {
         let enemy_tp = engine.fleets.iter().find(|f| f.id == 11).unwrap().troops;
         let own_ws = engine.fleets.iter().find(|f| f.id == 12).unwrap().troops;
         let weak_trade = engine.fleets.iter().find(|f| f.id == 13).unwrap().troops;
-        assert!(enemy_ws > 400.0 && enemy_ws < 500.0, "expected ~444 HP, got {enemy_ws}");
-        assert!(enemy_tp > 380.0 && enemy_tp < 420.0, "expected ~400 troops, got {enemy_tp}");
+        assert!(
+            enemy_ws > 400.0 && enemy_ws < 500.0,
+            "expected ~444 HP, got {enemy_ws}"
+        );
+        assert!(
+            enemy_tp > 380.0 && enemy_tp < 420.0,
+            "expected ~400 troops, got {enemy_tp}"
+        );
         assert_eq!(own_ws, 1000.0);
         assert_eq!(weak_trade, 0.0);
         let nuked_ids: Vec<u64> = engine

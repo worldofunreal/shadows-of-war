@@ -229,15 +229,17 @@ impl AvatarAtlasTexture {
         encoder.start();
         encoder.init_texture(texture);
         if keep_cells && self.loaded.contains(&true) {
-            encoder.transfer("avatar_atlas_grow").copy_texture_to_texture(
-                self.texture.into(),
-                texture.into(),
-                gpu::Extent {
-                    width: AVATAR_COLS * AVATAR_CELL,
-                    height: self.rows * AVATAR_CELL,
-                    depth: 1,
-                },
-            );
+            encoder
+                .transfer("avatar_atlas_grow")
+                .copy_texture_to_texture(
+                    self.texture.into(),
+                    texture.into(),
+                    gpu::Extent {
+                        width: AVATAR_COLS * AVATAR_CELL,
+                        height: self.rows * AVATAR_CELL,
+                        depth: 1,
+                    },
+                );
         }
         let sync_point = context.submit(&mut encoder);
         let _ = context.wait_for(&sync_point, !0);
@@ -259,7 +261,10 @@ impl AvatarAtlasTexture {
         image: &web_sys::ImageBitmap,
     ) -> Result<(), String> {
         if slot >= self.loaded.len() {
-            return Err(format!("slot {slot} is outside the {} reserved cells", self.loaded.len()));
+            return Err(format!(
+                "slot {slot} is outside the {} reserved cells",
+                self.loaded.len()
+            ));
         }
         if image.width() != AVATAR_CELL || image.height() != AVATAR_CELL {
             return Err(format!(

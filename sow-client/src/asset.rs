@@ -15,8 +15,8 @@ fn campaign_terrain_tile_dimensions(map: &str) -> Option<(u32, u32)> {
 impl SowApp {
     pub(crate) fn start_terrain_art_download(&self, map: String, expected_dims: (u32, u32)) {
         let base = self.asset_config.maps_base.trim_end_matches('/');
-        let version = crate::asset_config::AssetConfig::js_global("SOW_MAPS_CACHE_BUST")
-            .unwrap_or_default();
+        let version =
+            crate::asset_config::AssetConfig::js_global("SOW_MAPS_CACHE_BUST").unwrap_or_default();
         let url = if version.is_empty() {
             format!("{base}/{map}/terrain.webp")
         } else {
@@ -31,8 +31,9 @@ impl SowApp {
                     return Err(format!("HTTP {}", res.status));
                 }
                 use image::ImageDecoder;
-                let decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(res.bytes))
-                    .map_err(|err| err.to_string())?;
+                let decoder =
+                    image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(res.bytes))
+                        .map_err(|err| err.to_string())?;
                 if decoder.dimensions() != expected_dims {
                     return Err(format!(
                         "invalid dimensions {:?}, expected {:?}",
@@ -44,7 +45,11 @@ impl SowApp {
                     .map(image::DynamicImage::into_rgba8)
                     .map_err(|err| err.to_string())
             });
-            let _ = tx.send(MapDownloadEvent::TerrainArt { session, map, result });
+            let _ = tx.send(MapDownloadEvent::TerrainArt {
+                session,
+                map,
+                result,
+            });
         });
     }
 
@@ -56,8 +61,8 @@ impl SowApp {
             return;
         };
         let base = self.asset_config.maps_base.trim_end_matches('/');
-        let version = crate::asset_config::AssetConfig::js_global("SOW_MAPS_CACHE_BUST")
-            .unwrap_or_default();
+        let version =
+            crate::asset_config::AssetConfig::js_global("SOW_MAPS_CACHE_BUST").unwrap_or_default();
         let session = self.ui.campaign_session_id;
         let tx = self.tasks.map_tx.clone();
         let results = Arc::new(Mutex::new(
@@ -83,8 +88,9 @@ impl SowApp {
                         return Err(format!("HTTP {} for terrain tile {filename}", res.status));
                     }
                     use image::ImageDecoder;
-                    let decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(res.bytes))
-                        .map_err(|err| err.to_string())?;
+                    let decoder =
+                        image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(res.bytes))
+                            .map_err(|err| err.to_string())?;
                     if decoder.dimensions() != expected_dims {
                         return Err(format!(
                             "invalid dimensions {:?}, expected {:?} for terrain tile {filename}",
@@ -100,7 +106,10 @@ impl SowApp {
                 let completed = {
                     let mut pending = results.lock().unwrap();
                     pending[index] = Some(result);
-                    pending.iter().all(Option::is_some).then(|| std::mem::take(&mut *pending))
+                    pending
+                        .iter()
+                        .all(Option::is_some)
+                        .then(|| std::mem::take(&mut *pending))
                 };
                 if let Some(completed) = completed {
                     let result = completed
@@ -114,7 +123,11 @@ impl SowApp {
                                 })
                         })
                         .collect();
-                    let _ = tx.send(MapDownloadEvent::TerrainTiles { session, map, result });
+                    let _ = tx.send(MapDownloadEvent::TerrainTiles {
+                        session,
+                        map,
+                        result,
+                    });
                 }
             });
         }
@@ -232,7 +245,9 @@ impl SowApp {
             && self.ui.app.splash_state.job == crate::ui::loading_screen::SplashJob::EnterGame;
         if self.ui.app.phase == ClientPhase::Playing || match_loader {
             if let Some(snapshot) = self.sim.current_snapshot.as_ref() {
-                self.gfx.avatars.add_players(snapshot, self.sim.my_player_id);
+                self.gfx
+                    .avatars
+                    .add_players(snapshot, self.sim.my_player_id);
             }
         } else {
             self.gfx.avatars.end_match();
@@ -333,15 +348,25 @@ impl SowApp {
                         Err(e) => log::warn!("Failed to ingest portal avatar: {e}"),
                     }
                 }
-                MapDownloadEvent::TerrainArt { session, map, result } => {
+                MapDownloadEvent::TerrainArt {
+                    session,
+                    map,
+                    result,
+                } => {
                     if session == self.ui.campaign_session_id {
                         match result {
                             Ok(image) => self.ui.app.asset_loader.terrain_art = Some((map, image)),
-                            Err(reason) => log::warn!("Terrain art unavailable for '{map}': {reason}"),
+                            Err(reason) => {
+                                log::warn!("Terrain art unavailable for '{map}': {reason}")
+                            }
                         }
                     }
                 }
-                MapDownloadEvent::TerrainTiles { session, map, result } => {
+                MapDownloadEvent::TerrainTiles {
+                    session,
+                    map,
+                    result,
+                } => {
                     if session == self.ui.campaign_session_id {
                         self.ui.app.asset_loader.terrain_tiles_in_flight = None;
                         match result {

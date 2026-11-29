@@ -359,10 +359,8 @@ impl SowApp {
                     self.ui.building_action_pulses.insert(tile_idx, now);
                     let wx = (tile_idx % self.sim.map_w) as f32 + 0.5;
                     let wy = (tile_idx / self.sim.map_w) as f32 + 0.5;
-                    self.sfx.play_upgrade_start(
-                        now,
-                        self.spatial_sound_params(wx, wy),
-                    );
+                    self.sfx
+                        .play_upgrade_start(now, self.spatial_sound_params(wx, wy));
                 }
             }
             _ => {}
@@ -450,4 +448,3 @@ fn record_attack_launch_notice(
         start_time: now,
     });
 }
-

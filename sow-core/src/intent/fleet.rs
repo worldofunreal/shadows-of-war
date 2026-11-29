@@ -14,20 +14,20 @@ impl SowEngine {
     pub(crate) fn boat_slots_used(&self, player_id: u16) -> u32 {
         let mut used = 0u32;
         visit_used_military_boat_slots(&self.fleets, |owner, count| {
-                if owner == player_id {
-                    used = used.saturating_add(count);
-                }
-            });
+            if owner == player_id {
+                used = used.saturating_add(count);
+            }
+        });
         used
     }
 
     pub(crate) fn boat_slots_used_by_player(&self) -> Vec<u32> {
         let mut used = vec![0u32; self.state.player_lookup.len()];
         visit_used_military_boat_slots(&self.fleets, |owner, count| {
-                if let Some(slots) = used.get_mut(owner as usize) {
-                    *slots = slots.saturating_add(count);
-                }
-            });
+            if let Some(slots) = used.get_mut(owner as usize) {
+                *slots = slots.saturating_add(count);
+            }
+        });
         used
     }
 
@@ -37,10 +37,10 @@ impl SowEngine {
         self.bot_naval_slots_used.fill(0);
         let slots = &mut self.bot_naval_slots_used;
         visit_used_military_boat_slots(&self.fleets, |owner, count| {
-                if let Some(slots) = slots.get_mut(owner as usize) {
-                    *slots = slots.saturating_add(count);
-                }
-            });
+            if let Some(slots) = slots.get_mut(owner as usize) {
+                *slots = slots.saturating_add(count);
+            }
+        });
     }
 
     pub(super) fn apply_launch_fleet_intent(

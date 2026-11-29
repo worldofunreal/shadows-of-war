@@ -5,7 +5,9 @@ use crate::building::{
     validate_match_structure_site,
 };
 use crate::engine::SowEngine;
-use crate::game::{BuildingKind, CityArsenalKind, GameEvent, GamePhase, NavalActionFailure, UnitType};
+use crate::game::{
+    BuildingKind, CityArsenalKind, GameEvent, GamePhase, NavalActionFailure, UnitType,
+};
 
 impl SowEngine {
     pub(crate) fn foundation_quote(
@@ -13,7 +15,9 @@ impl SowEngine {
         owner_id: u16,
         kind: BuildingKind,
     ) -> Option<(u8, f64, u32)> {
-        let city_level = self.building_aggregates.get(usize::from(owner_id))
+        let city_level = self
+            .building_aggregates
+            .get(usize::from(owner_id))
             .map_or(0, |aggregate| aggregate.highest_city_level);
         let level = if self.campaign_unlocks.is_some() {
             1
@@ -24,7 +28,10 @@ impl SowEngine {
             return None;
         }
         let (cost, ticks) = crate::building::cost::structure_foundation_quote(
-            kind, level, self.paid_kind_levels(owner_id, kind), &self.state.config,
+            kind,
+            level,
+            self.paid_kind_levels(owner_id, kind),
+            &self.state.config,
         )?;
         Some((level, cost, ticks))
     }
@@ -72,9 +79,7 @@ impl SowEngine {
         else {
             return false;
         };
-        building.kind == BuildingKind::City
-            && building.level == 1
-            && !building.under_construction
+        building.kind == BuildingKind::City && building.level == 1 && !building.under_construction
     }
 
     /// Shared price for the confirmation UI and authoritative upgrade intent.
@@ -415,7 +420,8 @@ impl SowEngine {
             return;
         }
         let current_reserved = self.building_reserved_level(building);
-        let target_level = requested_target_level.unwrap_or_else(|| current_reserved.saturating_add(1));
+        let target_level =
+            requested_target_level.unwrap_or_else(|| current_reserved.saturating_add(1));
         let level_cap = self.building_upgrade_level_cap(building);
         if target_level <= current_reserved
             || target_level > level_cap
@@ -605,7 +611,8 @@ impl SowEngine {
         }
         let capacity = crate::building::player_fleet_capacity(&self.buildings, player_id);
         let queued_total = self.queued_warships_for_player(player_id);
-        let cap_room = capacity.saturating_sub(self.boat_slots_used(player_id).saturating_add(queued_total));
+        let cap_room =
+            capacity.saturating_sub(self.boat_slots_used(player_id).saturating_add(queued_total));
         let max_count = queue_room.min(cap_room as usize);
         if max_count == 0 {
             return None;
@@ -640,12 +647,16 @@ impl SowEngine {
     fn queued_warships_for_player(&self, player_id: u16) -> u32 {
         self.building_productions
             .iter()
-            .filter(|(building_id, _)| {
+            .filter_map(|(building_id, state)| {
+                let queued = state.warship_queue_len() as u32;
+                if queued == 0 {
+                    return None;
+                }
                 self.buildings
                     .iter()
-                    .any(|b| b.id == **building_id && b.owner_id == player_id)
+                    .any(|b| b.id == *building_id && b.owner_id == player_id)
+                    .then_some(queued)
             })
-            .map(|(_, state)| state.warship_queue_len() as u32)
             .sum()
     }
 
@@ -699,13 +710,23 @@ impl SowEngine {
             Ok(route) => route,
             Err(error) => {
                 let reason = match error {
-                    crate::warp_fleet::WarshipLaunchError::InvalidTile => NavalActionFailure::InvalidTarget,
-                    crate::warp_fleet::WarshipLaunchError::TargetNotWater => NavalActionFailure::TargetNotWater,
+                    crate::warp_fleet::WarshipLaunchError::InvalidTile => {
+                        NavalActionFailure::InvalidTarget
+                    }
+                    crate::warp_fleet::WarshipLaunchError::TargetNotWater => {
+                        NavalActionFailure::TargetNotWater
+                    }
                     crate::warp_fleet::WarshipLaunchError::NoPort => NavalActionFailure::NoPort,
-                    crate::warp_fleet::WarshipLaunchError::NoConnectedPort => NavalActionFailure::NoConnectedPort,
-                    crate::warp_fleet::WarshipLaunchError::NoWaterPath => NavalActionFailure::NoWaterPath,
+                    crate::warp_fleet::WarshipLaunchError::NoConnectedPort => {
+                        NavalActionFailure::NoConnectedPort
+                    }
+                    crate::warp_fleet::WarshipLaunchError::NoWaterPath => {
+                        NavalActionFailure::NoWaterPath
+                    }
                 };
-                self.state.events.push(GameEvent::NavalActionRejected { player_id, reason });
+                self.state
+                    .events
+                    .push(GameEvent::NavalActionRejected { player_id, reason });
                 return;
             }
         };
@@ -760,7 +781,7 @@ impl SowEngine {
             return false;
         }
 
-        match kind {
+        let queued_warships = match kind {
             CityArsenalKind::Warship => {
                 if building.kind != BuildingKind::Port || building.active_level() < 1 {
                     self.state.events.push(GameEvent::NavalActionRejected {
@@ -803,11 +824,11 @@ impl SowEngine {
                     });
                     return false;
                 }
+                queued
             }
             CityArsenalKind::Nuke | CityArsenalKind::AntiNuke => return false,
-        }
+        };
 
-        let queued_warships = self.queued_warships_for_player(player_id);
         let owned_warships = (self
             .fleets
             .iter()
@@ -889,10 +910,9 @@ mod tests {
         let mut engine = SowEngine::new(state, WaterComponents::default());
         engine.apply_build_structure_intent(1, BuildingKind::City, 10 * 32 + 10);
         assert!(
-            engine
-                .buildings
-                .iter()
-                .any(|b| b.kind == BuildingKind::City && b.tile_idx == 10 * 32 + 10 && b.level == 1)
+            engine.buildings.iter().any(|b| b.kind == BuildingKind::City
+                && b.tile_idx == 10 * 32 + 10
+                && b.level == 1)
         );
         let max_ticks = engine
             .buildings
@@ -985,7 +1005,8 @@ mod tests {
             ..building(2, BuildingKind::TradingPost, 1)
         });
         let before = game.state.player(1).unwrap().gold;
-        let expected = structure_upgrade_cost_gold(BuildingKind::TradingPost, 2, 1, &game.state.config);
+        let expected =
+            structure_upgrade_cost_gold(BuildingKind::TradingPost, 2, 1, &game.state.config);
 
         game.apply_upgrade_structure_intent(1, 2);
 
@@ -1092,9 +1113,11 @@ mod tests {
         let gold = game.state.player(1).unwrap().gold;
         game.apply_build_structure_intent(1, BuildingKind::TradingPost, district_tile);
         assert_eq!(game.buildings.len(), 2);
-        assert!(game.buildings.iter().any(|b| {
-            b.kind == BuildingKind::TradingPost && b.tile_idx == district_tile
-        }));
+        assert!(
+            game.buildings
+                .iter()
+                .any(|b| { b.kind == BuildingKind::TradingPost && b.tile_idx == district_tile })
+        );
         assert!(game.state.player(1).unwrap().gold < gold);
     }
 
@@ -1171,7 +1194,8 @@ mod tests {
         use crate::game::NukeKind;
         use crate::player::Player;
         let mut game = engine(false);
-        let mut defender = Player::new_human(2, "Defender".into(), [0.0, 0.0, 1.0], &game.state.config);
+        let mut defender =
+            Player::new_human(2, "Defender".into(), [0.0, 0.0, 1.0], &game.state.config);
         defender.tile_count = 1;
         game.state.register_player(defender);
         let mut ally = Player::new_human(3, "Ally".into(), [0.0, 1.0, 0.0], &game.state.config);
@@ -1187,7 +1211,8 @@ mod tests {
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert!(game.projectiles.is_empty());
         assert_eq!(game.state.player(1).unwrap().gold, 1000.0);
-        assert!(game.state.events.iter().any(|event| matches!(event,
+        assert!(game.state.events.iter().any(|event| matches!(
+            event,
             crate::game::GameEvent::NuclearActionRejected {
                 player_id: 1,
                 reason: crate::game::NuclearActionFailure::CityRequirement,
@@ -1200,7 +1225,8 @@ mod tests {
         game.add_building(building(8, BuildingKind::MilitaryCamp, 4));
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert!(game.projectiles.is_empty());
-        assert!(game.state.events.iter().any(|event| matches!(event,
+        assert!(game.state.events.iter().any(|event| matches!(
+            event,
             crate::game::GameEvent::NuclearActionRejected {
                 player_id: 1,
                 reason: crate::game::NuclearActionFailure::CityRequirement,
@@ -1218,7 +1244,8 @@ mod tests {
         game.state.player_mut(1).unwrap().gold = 499.0;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert!(game.projectiles.is_empty());
-        assert!(game.state.events.iter().any(|event| matches!(event,
+        assert!(game.state.events.iter().any(|event| matches!(
+            event,
             crate::game::GameEvent::NuclearActionRejected {
                 player_id: 1,
                 reason: crate::game::NuclearActionFailure::InsufficientGold,
@@ -1233,7 +1260,8 @@ mod tests {
         game.state.player_mut(1).unwrap().gold = 500.0;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert_eq!(game.projectiles.len(), 1);
-        assert!(game.state.events.iter().any(|event| matches!(event,
+        assert!(game.state.events.iter().any(|event| matches!(
+            event,
             crate::game::GameEvent::NuclearActionRejected {
                 player_id: 1,
                 reason: crate::game::NuclearActionFailure::NoReadySilo,
@@ -1253,7 +1281,10 @@ mod tests {
         game.state.player_mut(1).unwrap().gold = 20_000.0;
         game.launch_nuclear_weapon(1, NukeKind::HydrogenBomb, 4);
         assert_eq!(game.projectiles[0].src_tile, 3);
-        assert_eq!(game.projectiles[0].kind, crate::game::ProjectileKind::Nuke { level: 2 });
+        assert_eq!(
+            game.projectiles[0].kind,
+            crate::game::ProjectileKind::Nuke { level: 2 }
+        );
         game.projectiles.clear();
         game.state.tick += 5;
         game.launch_nuclear_weapon(1, NukeKind::MIRV, 4);
@@ -1261,7 +1292,10 @@ mod tests {
         assert_eq!(game.nuclear_price(NukeKind::MIRV), 26_667.0);
         assert_eq!(game.nuclear_charges(4, 3), 1);
         game.execute_projectiles();
-        assert_eq!(game.projectiles[0].kind, crate::game::ProjectileKind::Nuke { level: 4 });
+        assert_eq!(
+            game.projectiles[0].kind,
+            crate::game::ProjectileKind::Nuke { level: 4 }
+        );
         game.state.tick += 85;
         assert_eq!(game.nuclear_charges(4, 3), 2);
         game.state.tick += 5;
@@ -1275,20 +1309,27 @@ mod tests {
         game.add_building(building(5, BuildingKind::MilitaryCamp, 7));
         game.add_building(building(6, BuildingKind::MilitaryCamp, 7));
         for (kind, target) in [
-            (NukeKind::AtomBomb, 6),       // Own land
-            (NukeKind::AtomBomb, 4),       // Enemy land
-            (NukeKind::HydrogenBomb, 7),   // Allied land
-            (NukeKind::HydrogenBomb, 8),   // Neutral land
-            (NukeKind::HydrogenBomb, 12),  // Water
-            (NukeKind::MIRV, 12),          // Water
+            (NukeKind::AtomBomb, 6),      // Own land
+            (NukeKind::AtomBomb, 4),      // Enemy land
+            (NukeKind::HydrogenBomb, 7),  // Allied land
+            (NukeKind::HydrogenBomb, 8),  // Neutral land
+            (NukeKind::HydrogenBomb, 12), // Water
+            (NukeKind::MIRV, 12),         // Water
         ] {
             game.launch_nuclear_weapon(1, kind, target);
         }
         for target in [4, 6, 7, 8, 12] {
-            assert!(game.projectiles.iter().any(|projectile| projectile.dst_tile == target));
+            assert!(
+                game.projectiles
+                    .iter()
+                    .any(|projectile| projectile.dst_tile == target)
+            );
         }
         assert_eq!(
-            game.projectiles.iter().filter(|projectile| projectile.dst_tile == 12).count(),
+            game.projectiles
+                .iter()
+                .filter(|projectile| projectile.dst_tile == 12)
+                .count(),
             2
         );
 
@@ -1326,9 +1367,11 @@ mod tests {
                     projectile.dst_tile / spread_game.state.map.width,
                 ) != 2
         }));
-        assert!(warheads
-            .iter()
-            .all(|projectile| projectile.dst_tile < 256 * 256));
+        assert!(
+            warheads
+                .iter()
+                .all(|projectile| projectile.dst_tile < 256 * 256)
+        );
     }
 
     #[test]
@@ -1362,10 +1405,7 @@ mod tests {
 
         let mut game = SowEngine::new(state, WaterComponents::default());
         assert!(game.set_campaign_unlocks(CampaignUnlocks {
-            buildings: HashMap::from([
-                (BuildingKind::MilitaryCamp, 5),
-                (BuildingKind::City, 5),
-            ]),
+            buildings: HashMap::from([(BuildingKind::MilitaryCamp, 5), (BuildingKind::City, 5),]),
             actions: vec![CampaignAction::Nuke],
         }));
         let camp_tile = 7 * 32 + 10;
@@ -1389,7 +1429,12 @@ mod tests {
             }
         }
         let snapshot = game.build_snapshot();
-        assert!(snapshot.players.iter().any(|p| p.id == 1 && p.nuke_available));
+        assert!(
+            snapshot
+                .players
+                .iter()
+                .any(|p| p.id == 1 && p.nuke_available)
+        );
         assert!(crate::building::snapshot_has_nuclear_launch_city(
             &snapshot.buildings,
             1,
@@ -1540,7 +1585,9 @@ mod tests {
     #[test]
     fn multi_upgrade_quote_matches_sequential_step_costs_and_ownership_scaling() {
         let mut sequential = engine(false);
-        sequential.buildings.push(building(2, BuildingKind::City, 4));
+        sequential
+            .buildings
+            .push(building(2, BuildingKind::City, 4));
         sequential.buildings.push(Building {
             tile_idx: 3,
             ..building(1, BuildingKind::TradingPost, 1)
@@ -1568,7 +1615,10 @@ mod tests {
         assert_eq!(
             total_ticks,
             (2..=4)
-                .map(|lvl| crate::building::structure_upgrade_duration_ticks(BuildingKind::TradingPost, lvl))
+                .map(|lvl| crate::building::structure_upgrade_duration_ticks(
+                    BuildingKind::TradingPost,
+                    lvl
+                ))
                 .sum::<u32>()
         );
     }
@@ -1652,7 +1702,13 @@ mod tests {
         for _ in 0..5 {
             game.apply_building_production_intent(1, 1, CityArsenalKind::Warship);
         }
-        assert_eq!(game.building_productions.get(&1).unwrap().warship_queue_len(), 5);
+        assert_eq!(
+            game.building_productions
+                .get(&1)
+                .unwrap()
+                .warship_queue_len(),
+            5
+        );
         let gold_after_5 = game.state.player(1).unwrap().gold;
         assert!(gold_after_5 < start_gold);
 
@@ -1670,19 +1726,37 @@ mod tests {
         // Cancelling index 2 refunds its exact paid gold.
         let paid_idx2 = game.building_productions.get(&1).unwrap().warship_queue[2].paid_gold();
         game.apply_cancel_warship_queue_intent(1, 1, 2);
-        assert_eq!(game.building_productions.get(&1).unwrap().warship_queue_len(), 4);
+        assert_eq!(
+            game.building_productions
+                .get(&1)
+                .unwrap()
+                .warship_queue_len(),
+            4
+        );
         assert!((game.state.player(1).unwrap().gold - (gold_after_5 + paid_idx2)).abs() < 1e-9);
 
         // Max fills remaining slot back to 5.
         game.apply_building_production_max_intent(1, 1, CityArsenalKind::Warship);
-        assert_eq!(game.building_productions.get(&1).unwrap().warship_queue_len(), 5);
+        assert_eq!(
+            game.building_productions
+                .get(&1)
+                .unwrap()
+                .warship_queue_len(),
+            5
+        );
 
         // Complete the first warship in queue, then test MoveWarships -> Holding & PatrolWarships -> Patrolling.
         let dur = CityArsenalKind::Warship.duration_ticks();
         for _ in 0..dur {
             game.execute_construction();
         }
-        assert_eq!(game.building_productions.get(&1).unwrap().warship_queue_len(), 4);
+        assert_eq!(
+            game.building_productions
+                .get(&1)
+                .unwrap()
+                .warship_queue_len(),
+            4
+        );
         assert_eq!(game.fleets.len(), 1);
         let fleet_id = game.fleets[0].id;
         game.apply_move_warships_intent(1, &[fleet_id], 2);
@@ -1698,7 +1772,8 @@ mod tests {
 
         // Legacy single-slot CityArsenalState JSON (without warship_queue / paid_gold_bits) deserializes & migrates cleanly.
         let legacy_json = r#"{"has_anti_nuke":false,"nuke_ready":false,"arsenal_build":{"kind":"Warship","ticks_until_complete":10,"total_ticks":50}}"#;
-        let mut legacy: crate::building::CityArsenalState = serde_json::from_str(legacy_json).unwrap();
+        let mut legacy: crate::building::CityArsenalState =
+            serde_json::from_str(legacy_json).unwrap();
         assert_eq!(legacy.warship_queue_len(), 1);
         legacy.normalize_legacy_warship();
         assert!(legacy.arsenal_build.is_none());
@@ -1764,14 +1839,26 @@ mod tests {
             crate::building::cart_stop_multiplier(BuildingKind::TradingPost),
             1.50
         );
-        assert_eq!(crate::building::cart_stop_multiplier(BuildingKind::Port), 1.25);
-        assert_eq!(crate::building::cart_stop_multiplier(BuildingKind::City), 1.00);
-        assert_eq!(crate::building::cart_stop_multiplier(BuildingKind::Farm), 0.75);
+        assert_eq!(
+            crate::building::cart_stop_multiplier(BuildingKind::Port),
+            1.25
+        );
+        assert_eq!(
+            crate::building::cart_stop_multiplier(BuildingKind::City),
+            1.00
+        );
+        assert_eq!(
+            crate::building::cart_stop_multiplier(BuildingKind::Farm),
+            0.75
+        );
         assert_eq!(
             crate::building::cart_stop_multiplier(BuildingKind::MilitaryCamp),
             0.50
         );
-        assert_eq!(crate::building::cart_stop_multiplier(BuildingKind::Tower), 0.25);
+        assert_eq!(
+            crate::building::cart_stop_multiplier(BuildingKind::Tower),
+            0.25
+        );
     }
 
     #[test]

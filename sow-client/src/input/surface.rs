@@ -39,7 +39,9 @@ impl SowApp {
     }
 
     pub(crate) fn sync_tabletop_view(&mut self, draw_world: bool) {
-        let enabled = draw_world && self.asset_config.local_map_preview && self.net.is_offline
+        let enabled = draw_world
+            && self.asset_config.local_map_preview
+            && self.net.is_offline
             && crate::theme::dev_config::DevConfig::with(|dev| dev.tabletop_view);
         let projection = if enabled
             && let Some(renderer) = self.gfx.map_renderer.as_mut()

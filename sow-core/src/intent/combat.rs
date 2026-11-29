@@ -107,9 +107,9 @@ pub fn compute_attack_focus(
 
     let (dir_x, dir_y) = normalize_dir_fixed(raw_dx, raw_dy)?;
 
-    let forward_from_origin =
-        ((best_x - origin_x) * i64::from(dir_x) + (best_y - origin_y) * i64::from(dir_y))
-            / ATTACK_DIR_SCALE;
+    let forward_from_origin = ((best_x - origin_x) * i64::from(dir_x)
+        + (best_y - origin_y) * i64::from(dir_y))
+        / ATTACK_DIR_SCALE;
     if forward_from_origin < 2 {
         let mut ox = origin_x;
         let mut oy = origin_y;
@@ -142,14 +142,30 @@ pub fn compute_attack_focus(
 }
 
 pub fn merge_frontiers(
-    mut a: BinaryHeap<PrioritizedTile>,
+    a: BinaryHeap<PrioritizedTile>,
     b: BinaryHeap<PrioritizedTile>,
 ) -> BinaryHeap<PrioritizedTile> {
-    if a.capacity() < b.len() {
-        a.reserve(b.len());
+    if b.is_empty() {
+        return a;
     }
-    a.extend(b);
-    a
+    if a.is_empty() {
+        return b;
+    }
+    let mut tiles = a.into_vec();
+    tiles.extend(b);
+    tiles.sort_unstable_by_key(|t| (t.y, t.x));
+    let mut write = 0usize;
+    for read in 1..tiles.len() {
+        let next = tiles[read];
+        if tiles[write].y == next.y && tiles[write].x == next.x {
+            tiles[write] = std::cmp::max(tiles[write], next);
+        } else {
+            write += 1;
+            tiles[write] = next;
+        }
+    }
+    tiles.truncate(write + 1);
+    BinaryHeap::from(tiles)
 }
 
 pub fn build_attack_frontier(
@@ -467,9 +483,9 @@ impl SowEngine {
         );
 
         self.refresh_defense_grid();
-        let focus = attack
-            .target_tile
-            .and_then(|tile_idx| compute_attack_focus(&self.state, player_id, target_owner, tile_idx));
+        let focus = attack.target_tile.and_then(|tile_idx| {
+            compute_attack_focus(&self.state, player_id, target_owner, tile_idx)
+        });
         let mut rng = WyRand::new(
             self.state
                 .seed
@@ -583,8 +599,16 @@ mod tests {
         let border = game.player(1).unwrap().border_tiles.clone();
         let mut rng = WyRand::new(91);
         let mut sequence = 0;
-        let frontier =
-            build_attack_frontier(&game, &grid, 1, 2, border.ones(), None, &mut rng, &mut sequence);
+        let frontier = build_attack_frontier(
+            &game,
+            &grid,
+            1,
+            2,
+            border.ones(),
+            None,
+            &mut rng,
+            &mut sequence,
+        );
         assert_eq!(frontier.len(), 1);
 
         let influence = grid.influence(3, 3, width, 2, 1, game.seed, &game.config);

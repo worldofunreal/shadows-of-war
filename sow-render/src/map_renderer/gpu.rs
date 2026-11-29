@@ -4,11 +4,11 @@ use super::cpu_prep::{
 };
 use super::crater::CraterRevealQueue;
 use super::tabletop::{Tabletop, TabletopVertex};
-use std::sync::Arc;
 use crate::context::RenderContext;
 use crate::text::FontAtlasTexture;
 use blade_graphics as gpu;
 use blade_macros::ShaderData;
+use std::sync::Arc;
 
 #[derive(ShaderData)]
 struct MapShaderData {
@@ -242,7 +242,11 @@ impl MapRenderer {
             memory: gpu::Memory::Upload,
         });
         unsafe {
-            std::ptr::copy_nonoverlapping(SKIN_ATLAS.as_ptr(), skin_buffer.data(), SKIN_ATLAS.len());
+            std::ptr::copy_nonoverlapping(
+                SKIN_ATLAS.as_ptr(),
+                skin_buffer.data(),
+                SKIN_ATLAS.len(),
+            );
         }
         context.sync_buffer(skin_buffer, 0, skin_buffer.size());
         let skin_sampler = context.create_sampler(gpu::SamplerDesc {
@@ -314,7 +318,11 @@ impl MapRenderer {
         });
         // Zero means "no flash / fully visible", which is the idle state.
         unsafe {
-            std::ptr::write_bytes(clock_buffer.data(), 0, (clock_bytes_per_row * height) as usize)
+            std::ptr::write_bytes(
+                clock_buffer.data(),
+                0,
+                (clock_bytes_per_row * height) as usize,
+            )
         };
         context.sync_buffer(clock_buffer, 0, clock_buffer.size());
 
@@ -408,13 +416,21 @@ impl MapRenderer {
                 });
                 // Upload buffers are host-mapped by Blade.
                 unsafe {
-                    std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.data().cast(), bytes.len());
+                    std::ptr::copy_nonoverlapping(
+                        bytes.as_ptr(),
+                        buffer.data().cast(),
+                        bytes.len(),
+                    );
                 }
                 context.sync_buffer(buffer, 0, buffer.size());
                 buffer
             };
-            let source = crate::shader_params::prepare_shader("MAP_", include_str!("../shaders/map.wgsl"));
-            let shader = context.create_shader(gpu::ShaderDesc { source: &source, naga_module: None });
+            let source =
+                crate::shader_params::prepare_shader("MAP_", include_str!("../shaders/map.wgsl"));
+            let shader = context.create_shader(gpu::ShaderDesc {
+                source: &source,
+                naga_module: None,
+            });
             let pipeline = Self::pipeline(
                 context,
                 &shader,
@@ -531,7 +547,9 @@ impl MapRenderer {
         assert_eq!(tiles.len(), 4, "campaign terrain needs four 2x2 tiles");
         let (width, height) = tiles[0].dimensions();
         assert!(
-            tiles.iter().all(|tile| tile.dimensions() == (width, height)),
+            tiles
+                .iter()
+                .all(|tile| tile.dimensions() == (width, height)),
             "terrain tile dimensions must match"
         );
         let textures = tiles
@@ -622,7 +640,10 @@ impl MapRenderer {
                     ),
                 )
             } else {
-                (owners[i], compute_has_border(tile_idx, owners, width, height))
+                (
+                    owners[i],
+                    compute_has_border(tile_idx, owners, width, height),
+                )
             };
 
             let mut val = owner as u32;
@@ -951,7 +972,14 @@ impl MapRenderer {
         );
         if let Some(draw) = tabletop {
             rc.bind_vertex(0, draw.vertices.at(0));
-            rc.draw_indexed(draw.indices.at(0), gpu::IndexType::U32, draw.index_count, 0, 0, 1);
+            rc.draw_indexed(
+                draw.indices.at(0),
+                gpu::IndexType::U32,
+                draw.index_count,
+                0,
+                0,
+                1,
+            );
         } else {
             rc.draw(0, 3, 0, 1);
         }
@@ -961,7 +989,9 @@ impl MapRenderer {
         if let Some(mut draw) = self.tabletop.take() {
             render_ctx.context.destroy_buffer(draw.vertices);
             render_ctx.context.destroy_buffer(draw.indices);
-            render_ctx.context.destroy_render_pipeline(&mut draw.pipeline);
+            render_ctx
+                .context
+                .destroy_render_pipeline(&mut draw.pipeline);
         }
         render_ctx.context.destroy_texture_view(self.terrain_view);
         render_ctx.context.destroy_texture(self.terrain_texture);
@@ -1106,4 +1136,3 @@ fn upload_rows(
     }
     dirty_chunks.fill(false);
 }
-

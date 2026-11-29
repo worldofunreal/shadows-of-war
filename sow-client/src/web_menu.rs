@@ -2668,8 +2668,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         || has_active_construction
         || has_active_celebrations;
     let endgame_active = endgame_active_for_player(app, snapshot, me);
-    let can_continue_observing =
-        can_player_continue_observing(app, snapshot, me, endgame_active);
+    let can_continue_observing = can_player_continue_observing(app, snapshot, me, endgame_active);
     let player_endgame_stats = if endgame_active {
         endgame_stats_snapshot(app, my_pid)
     } else {

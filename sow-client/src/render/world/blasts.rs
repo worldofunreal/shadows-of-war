@@ -2,9 +2,9 @@ use sow_core::bitset::DenseBitSet;
 use sow_core::game::{BuildingKind, UnitType};
 use sow_core::protocol::{BuildingSnapshot, FleetSnapshot, PlayerSnapshot};
 use sow_render::{
-    BLAST_KIND_BUILDING_POP, BLAST_KIND_ENTITY_DEATH, BLAST_KIND_GROUND_SCORCH, BLAST_KIND_NUKE_AIR,
-    BLAST_KIND_SAM_AIRBURST, BlastInstanceGpu, BlastRenderer, MAX_BLAST_INSTANCES,
-    crater_front_fraction,
+    BLAST_KIND_BUILDING_POP, BLAST_KIND_ENTITY_DEATH, BLAST_KIND_GROUND_SCORCH,
+    BLAST_KIND_NUKE_AIR, BLAST_KIND_SAM_AIRBURST, BlastInstanceGpu, BlastRenderer,
+    MAX_BLAST_INSTANCES, crater_front_fraction,
 };
 use web_time::{Duration, Instant};
 
@@ -81,7 +81,12 @@ fn match_nuke_wave_hit(
             let t_hit = 1.0 - (1.0 - frac).powf(1.0 / 2.6);
             det.start_time + Duration::from_secs_f32((t_hit * wave_dur).max(det.expand_dur))
         } else {
-            building_wave_hit_time(det.start_time, det.expand_dur, dist, det.inner_radius as f32)
+            building_wave_hit_time(
+                det.start_time,
+                det.expand_dur,
+                dist,
+                det.inner_radius as f32,
+            )
         };
         let vx = world_x - (det.tile_x as f32 + 0.5);
         let vy = world_y - (det.tile_y as f32 + 0.5);
@@ -111,12 +116,13 @@ fn collapse_phase(
             .as_secs_f32()
             .max(0.001);
         let elapsed = now.saturating_duration_since(spawn_time).as_secs_f32();
-        Some(DyingBuildingPhase::PreWave((elapsed / total_wait).clamp(0.0, 1.0)))
+        Some(DyingBuildingPhase::PreWave(
+            (elapsed / total_wait).clamp(0.0, 1.0),
+        ))
     } else {
         let collapse_age = now.saturating_duration_since(trigger_at).as_secs_f32();
-        (collapse_age < collapse_secs).then(|| {
-            DyingBuildingPhase::Collapsing((collapse_age / collapse_secs).clamp(0.0, 1.0))
-        })
+        (collapse_age < collapse_secs)
+            .then(|| DyingBuildingPhase::Collapsing((collapse_age / collapse_secs).clamp(0.0, 1.0)))
     }
 }
 
@@ -731,16 +737,16 @@ impl BlastScene {
         now: Instant,
     ) -> impl Iterator<Item = DyingBuildingRender<'_>> {
         self.dying_buildings.iter().filter_map(move |db| {
-            collapse_phase(db.spawn_time, db.trigger_at, BUILDING_COLLAPSE_SECS, now).map(
-                |phase| DyingBuildingRender {
+            collapse_phase(db.spawn_time, db.trigger_at, BUILDING_COLLAPSE_SECS, now).map(|phase| {
+                DyingBuildingRender {
                     building: &db.building,
                     world_x: db.world_x,
                     world_y: db.world_y,
                     blast_dir: db.blast_dir,
                     seed: db.seed,
                     phase,
-                },
-            )
+                }
+            })
         })
     }
 
@@ -1004,7 +1010,14 @@ impl BlastScene {
                 let ds = &mut self.dying_ships[i];
                 let pop_event = if !ds.popped && now >= ds.trigger_at {
                     ds.popped = true;
-                    Some((ds.world_x, ds.world_y, ds.tile_idx, ds.owner_id, ds.unit_type, ds.rgb))
+                    Some((
+                        ds.world_x,
+                        ds.world_y,
+                        ds.tile_idx,
+                        ds.owner_id,
+                        ds.unit_type,
+                        ds.rgb,
+                    ))
                 } else {
                     None
                 };
@@ -1470,7 +1483,10 @@ mod tests {
         assert_eq!(air_out.len(), 18);
         assert_eq!(air_out[0].kind, BLAST_KIND_NUKE_AIR);
         assert!(air_out[0].bound_radius > 20.0);
-        assert!(air_out[0].seed < 1.5, "single nuke should not be forced to fast_lod");
+        assert!(
+            air_out[0].seed < 1.5,
+            "single nuke should not be forced to fast_lod"
+        );
         assert!(
             air_out[1..17]
                 .iter()
@@ -1589,10 +1605,12 @@ mod tests {
         // Once the shockwave hits (~400ms), ship enters Collapsing and emits BuildingPop + splash.
         let hit_time = t0 + Duration::from_millis(450);
         scene.advance_dying_ships(hit_time);
-        assert!(scene
-            .air_blasts
-            .iter()
-            .any(|b| b.kind == BlastKind::BuildingPop && b.tile_idx == 50 * 200 + 62));
+        assert!(
+            scene
+                .air_blasts
+                .iter()
+                .any(|b| b.kind == BlastKind::BuildingPop && b.tile_idx == 50 * 200 + 62)
+        );
         let collapsing: Vec<_> = scene.dying_ships_for_render(hit_time).collect();
         assert_eq!(collapsing.len(), 1);
         assert!(matches!(

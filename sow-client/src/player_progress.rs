@@ -483,4 +483,3 @@ mod blitz_streak_tests {
         assert_eq!(p.best_conquest_streak, 4);
     }
 }
-

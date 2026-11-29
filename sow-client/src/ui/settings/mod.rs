@@ -115,7 +115,10 @@ impl SettingsState {
                 (Self::MUTE_ALL_KEY, self.mute_all.to_string()),
                 (Self::FREE_ZOOM_OUT_KEY, self.free_zoom_out.to_string()),
                 (Self::SHOW_FPS_PING_KEY, self.show_fps_ping.to_string()),
-                (Self::SHOW_MATCH_CLOCK_KEY, self.show_match_clock.to_string()),
+                (
+                    Self::SHOW_MATCH_CLOCK_KEY,
+                    self.show_match_clock.to_string(),
+                ),
                 (Self::SHOW_DEV_TOOLS_KEY, self.show_dev_tools.to_string()),
             ] {
                 if let Err(error) = storage.set_item(key, &value) {
@@ -150,4 +153,3 @@ impl Default for SettingsState {
         }
     }
 }
-

@@ -156,7 +156,10 @@ pub(crate) fn cascade_callout_motion(
     emphatic: bool,
     reduced_motion: bool,
 ) -> Option<CascadeCalloutMotion> {
-    if !elapsed.is_finite() || !duration.is_finite() || duration <= 0.0 || elapsed < 0.0
+    if !elapsed.is_finite()
+        || !duration.is_finite()
+        || duration <= 0.0
+        || elapsed < 0.0
         || elapsed >= duration
     {
         return None;
@@ -346,7 +349,11 @@ pub(crate) fn building_hover_ring_motion(
         let t = (elapsed / BUILDING_HOVER_EXIT_SECS).clamp(0.0, 1.0);
         let ease = ease_out_cubic(t);
         return Some(SelectionRingMotion {
-            scale: if reduced_motion { 1.0 } else { lerp(1.0, 1.05, ease) },
+            scale: if reduced_motion {
+                1.0
+            } else {
+                lerp(1.0, 1.05, ease)
+            },
             alpha: 0.56 * (1.0 - smoothstep(t)),
             phase: 0.0,
             pulse: 0.0,
@@ -897,4 +904,3 @@ fn rank1_exit_motion(p: f32, from: RankSpriteSnapshot) -> RankBadgeMotion {
         sparkles: [None, None],
     }
 }
-

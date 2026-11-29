@@ -1,6 +1,6 @@
 pub mod blasts;
-pub mod indicators;
 mod feedback;
+pub mod indicators;
 pub mod movers;
 pub(crate) mod nameplates;
 pub(crate) mod overlays;

@@ -135,7 +135,9 @@ impl AvatarSlots {
     fn has_room(&self) -> bool {
         let room = self.slots.len() < AVATAR_MAX_SLOTS;
         if !room {
-            log::error!("Avatar atlas is full at {AVATAR_MAX_SLOTS} portraits; new ones show the fallback");
+            log::error!(
+                "Avatar atlas is full at {AVATAR_MAX_SLOTS} portraits; new ones show the fallback"
+            );
         }
         room
     }
@@ -247,7 +249,8 @@ impl AvatarSlots {
             Some(Owner::Hero(leader)) => {
                 let expression_slot = self.heroes.get(&(leader, expression));
                 let calm_slot = self.heroes.get(&(leader, AvatarExpression::Calm));
-                filled_slot(expression_slot).or_else(|| filled_slot(calm_slot))
+                filled_slot(expression_slot)
+                    .or_else(|| filled_slot(calm_slot))
                     .or_else(fallback_slot)
             }
             Some(Owner::Portrait(slug)) => match self.portraits.get(slug) {
@@ -451,4 +454,3 @@ fn valid_avatar_id(value: &str) -> bool {
     matches!(chars.next(), Some('a'..='z'))
         && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
-

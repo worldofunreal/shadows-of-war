@@ -3,9 +3,10 @@ use crate::text::msdf::{FontAtlas, MsdfChar};
 use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages};
 use crate::text::types::{
     BuildingMarkerInstance, KIND_ARC, KIND_BUILDING_MARKER, KIND_BUILDING_SPRITE, KIND_CROSS,
-    KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON, KIND_RECT, KIND_RING, KIND_ROUNDED_RECT,
-    KIND_ROUTE, KIND_SELECTION_RING, KIND_SPRITE, KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite,
-    OutlineStyle, TextGlobals, TextInstanceGpu, TextPaintStyle, TextShaderData,
+    KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON, KIND_RANGE_FIELD, KIND_RECT, KIND_RING,
+    KIND_ROUNDED_RECT, KIND_ROUTE, KIND_SELECTION_RING, KIND_SPRITE, KIND_STATUS_SPRITE,
+    KIND_TRIANGLE, NameplateStatusSprite, OutlineStyle, RangeField, TextGlobals, TextInstanceGpu,
+    TextPaintStyle, TextShaderData,
 };
 use blade_graphics as gpu;
 
@@ -34,7 +35,9 @@ pub fn building_sprite_uv(kind: sow_core::game::BuildingKind, level: u8) -> Opti
             .find_map(|lvl| {
                 crate::text::building_atlas::uv_rect(sow_core::game::BuildingKind::TradingPost, lvl)
             })
-            .or_else(|| crate::text::building_atlas::uv_rect(sow_core::game::BuildingKind::City, 1));
+            .or_else(|| {
+                crate::text::building_atlas::uv_rect(sow_core::game::BuildingKind::City, 1)
+            });
     }
     None
 }
@@ -956,6 +959,37 @@ impl TextRenderer {
             underlay_offset_y: 0.0,
             underlay_softness: 0.0,
             kind: KIND_RING,
+        });
+    }
+
+    /// Ground area of influence (city build area, tower or SAM range, blocked area).
+    /// The quad is padded for the rim bloom; the circle maps to `content_rect`.
+    pub fn push_range_field(&mut self, field: RangeField) {
+        let s = field.px_scale.max(0.5);
+        let rim = field.rim_px.max(1.0);
+        if !field.radius.is_finite() || field.radius <= 1.0 || field.color[3] <= 0.001 {
+            return;
+        }
+        let margin = rim * 0.5 + (rim * 3.0).max(5.0 * s) * 3.2 + 3.0;
+        let outer = field.radius + margin;
+        let content_min = margin / (outer * 2.0);
+        self.push_inst(TextInstanceGpu {
+            screen_pos: [field.center[0] - outer, field.center[1] - outer],
+            size: [outer * 2.0, outer * 2.0],
+            uv_rect: field.packed_style(),
+            content_rect: [
+                content_min,
+                content_min,
+                1.0 - content_min,
+                1.0 - content_min,
+            ],
+            color: field.color,
+            outline_color: field.accent,
+            face_dilate: s,
+            outline_thickness: rim,
+            underlay_offset_y: 0.0,
+            underlay_softness: 0.0,
+            kind: KIND_RANGE_FIELD,
         });
     }
 

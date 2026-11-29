@@ -177,7 +177,8 @@ impl SowApp {
                             tr.upload_atlas(&mut render_ctx.command_encoder, &render_ctx.context);
                         }
                         if let Some(ref mover) = self.gfx.mover_renderer {
-                            mover.upload_atlas(&mut render_ctx.command_encoder, &render_ctx.context);
+                            mover
+                                .upload_atlas(&mut render_ctx.command_encoder, &render_ctx.context);
                         }
                         self.gfx.needs_first_upload = false;
                         mr.upload_terrain(&mut render_ctx.command_encoder);
@@ -206,26 +207,49 @@ impl SowApp {
                         && self.ui.last_projectile_snapshot_tick != Some(snap.tick)
                     {
                         use sow_core::game::ProjectileKind::Nuke;
-                        let effects = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
+                        let effects =
+                            crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
                         let width = self.sim.map_w.max(1);
-                        let elapsed_ticks = self.ui.last_projectile_snapshot_tick
+                        let elapsed_ticks = self
+                            .ui
+                            .last_projectile_snapshot_tick
                             .map_or(1, |tick| snap.tick.saturating_sub(tick).max(1));
                         self.ui.current_projectiles.clear();
                         for p in &snap.projectiles {
                             let Nuke { level } = p.kind else { continue };
                             let new = self.ui.last_projectiles.remove(&p.id).is_none();
-                            if new && level != 4 && (p.path_cursor as u64) <= u64::from(p.steps_per_tick).saturating_mul(elapsed_ticks) {
+                            if new
+                                && level != 4
+                                && (p.path_cursor as u64)
+                                    <= u64::from(p.steps_per_tick).saturating_mul(elapsed_ticks)
+                            {
                                 if effects {
-                                    self.ui.blast_scene.spawn_staging(p.src_tile, width, p.owner_id, false, current_time);
+                                    self.ui.blast_scene.spawn_staging(
+                                        p.src_tile,
+                                        width,
+                                        p.owner_id,
+                                        false,
+                                        current_time,
+                                    );
                                 }
-                                let (x, y) = crate::render::world::movers::tile_to_world(p.src_tile, width);
+                                let (x, y) =
+                                    crate::render::world::movers::tile_to_world(p.src_tile, width);
                                 let [px, py] = self.input.project_board([x, y]);
-                                self.sfx.play_nuke_launch(current_time, level, spatial_audio.params(px, py));
+                                self.sfx.play_nuke_launch(
+                                    current_time,
+                                    level,
+                                    spatial_audio.params(px, py),
+                                );
                             }
-                            self.ui.current_projectiles.insert(p.id, crate::app::TrackedProjectile::from_snapshot(p));
+                            self.ui
+                                .current_projectiles
+                                .insert(p.id, crate::app::TrackedProjectile::from_snapshot(p));
                         }
-                        let impacts: std::collections::HashSet<_> = snap.nuke_alerts.iter()
-                            .map(|a| (a.owner_id, a.tile_x, a.tile_y)).collect();
+                        let impacts: std::collections::HashSet<_> = snap
+                            .nuke_alerts
+                            .iter()
+                            .map(|a| (a.owner_id, a.tile_x, a.tile_y))
+                            .collect();
                         for prev in self.ui.last_projectiles.values() {
                             let Nuke { level } = prev.kind else { continue };
                             if level == 3 {
@@ -243,685 +267,754 @@ impl SowApp {
                                     );
                                 }
                                 let [px, py] = self.input.project_board(split_world);
-                                self.sfx.play_mirv_split(current_time, spatial_audio.params(px, py));
+                                self.sfx
+                                    .play_mirv_split(current_time, spatial_audio.params(px, py));
                                 continue;
                             }
                             let x = prev.dst_tile % width;
                             let y = prev.dst_tile / width;
                             let could_have_arrived = prev.path_cursor.saturating_add(
-                                (prev.steps_per_tick as usize).saturating_mul(elapsed_ticks as usize)
+                                (prev.steps_per_tick as usize)
+                                    .saturating_mul(elapsed_ticks as usize),
                             ) >= prev.path_len;
-                            if impacts.contains(&(prev.owner_id, x, y)) || (elapsed_ticks > 1 && could_have_arrived) {
-                                let [px, py] = self.input.project_board([x as f32 + 0.5, y as f32 + 0.5]);
-                                self.sfx.play_nuke_impact(current_time, level, spatial_audio.params(px, py));
+                            if impacts.contains(&(prev.owner_id, x, y))
+                                || (elapsed_ticks > 1 && could_have_arrived)
+                            {
+                                let [px, py] =
+                                    self.input.project_board([x as f32 + 0.5, y as f32 + 0.5]);
+                                self.sfx.play_nuke_impact(
+                                    current_time,
+                                    level,
+                                    spatial_audio.params(px, py),
+                                );
                             } else {
                                 if effects {
-                                    self.ui.blast_scene.spawn_sam_airburst(prev.current_tile, width, current_time);
+                                    self.ui.blast_scene.spawn_sam_airburst(
+                                        prev.current_tile,
+                                        width,
+                                        current_time,
+                                    );
                                 }
-                                let (ix, iy) = crate::render::world::movers::tile_to_world(prev.current_tile, width);
+                                let (ix, iy) = crate::render::world::movers::tile_to_world(
+                                    prev.current_tile,
+                                    width,
+                                );
                                 let [px, py] = self.input.project_board([ix, iy]);
-                                self.sfx.play_sam_intercept(current_time, spatial_audio.params(px, py));
+                                self.sfx
+                                    .play_sam_intercept(current_time, spatial_audio.params(px, py));
                             }
                         }
-                        std::mem::swap(&mut self.ui.current_projectiles, &mut self.ui.last_projectiles);
+                        std::mem::swap(
+                            &mut self.ui.current_projectiles,
+                            &mut self.ui.last_projectiles,
+                        );
                         self.ui.last_projectile_snapshot_tick = Some(snap.tick);
                         self.sfx.flush_frame();
                     }
 
                     crate::theme::dev_config::DevConfig::with(|dev| {
-                    let border_thickness = dev.thickness;
-                    let border_darkness = dev.darkness;
-                    let shore_thickness = dev.shore_thickness;
-                    let shore_darkness = dev.shore_darkness;
-                    let territory_opacity = dev.territory_opacity;
-                    let blend_mode = dev.blend_mode;
-                    let tribe_blend_mode = dev.tribe_blend_mode;
-                    let conquest_duration = dev.conquest_duration;
-                    let current_time = web_time::Instant::now();
-                    let preview_duration = self.ui.dev_vfx_preview.duration(dev);
-                    let preview_phase = self
-                        .ui
-                        .dev_vfx_preview
-                        .advance(current_time, preview_duration);
-                    let preview_effect = if self.ui.dev_vfx_preview.active {
-                        self.ui.dev_vfx_preview.target
-                    } else {
-                        0
-                    };
-                    let preview_time = preview_phase * preview_duration.max(0.0);
-                    let preview_player_id = self.sim.my_player_id.unwrap_or(0);
-                    let preview_player = self.sim.current_snapshot.as_ref().and_then(|snapshot| {
-                        snapshot
-                            .players
-                            .iter()
-                            .find(|player| {
-                                player.id == preview_player_id
-                                    && player.alive
-                                    && player.tile_count > 0
-                            })
-                            .map(|player| (player.id, player.centroid_x, player.centroid_y))
-                    });
-                    let preview_partner = self.sim.current_snapshot.as_ref().and_then(|snapshot| {
-                        snapshot
-                            .players
-                            .iter()
-                            .find(|player| {
-                                player.id != preview_player_id
-                                    && player.alive
-                                    && player.tile_count > 0
-                            })
-                            .map(|player| (player.id, player.centroid_x, player.centroid_y))
-                    });
-
-                    let my_id = self.sim.my_player_id.unwrap_or(0);
-                    thread_local! {
-                        static LAST_FOG_OF_WAR_TOGGLE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-                    }
-                    let mut force_fog_upload = self.sim.force_fog_upload;
-                    self.sim.force_fog_upload = false;
-                    let toggle_changed = LAST_FOG_OF_WAR_TOGGLE.with(|cell| {
-                        let prev = cell.get();
-                        if prev != Some(dev.fog_of_war) {
-                            cell.set(Some(dev.fog_of_war));
-                            true
+                        let border_thickness = dev.thickness;
+                        let border_darkness = dev.darkness;
+                        let shore_thickness = dev.shore_thickness;
+                        let shore_darkness = dev.shore_darkness;
+                        let territory_opacity = dev.territory_opacity;
+                        let blend_mode = dev.blend_mode;
+                        let tribe_blend_mode = dev.tribe_blend_mode;
+                        let conquest_duration = dev.conquest_duration;
+                        let current_time = web_time::Instant::now();
+                        let preview_duration = self.ui.dev_vfx_preview.duration(dev);
+                        let preview_phase = self
+                            .ui
+                            .dev_vfx_preview
+                            .advance(current_time, preview_duration);
+                        let preview_effect = if self.ui.dev_vfx_preview.active {
+                            self.ui.dev_vfx_preview.target
                         } else {
-                            false
-                        }
-                    });
-                    if toggle_changed {
-                        force_fog_upload = true;
-                    }
-                    if self.sim.fog_dirty || toggle_changed {
-                        if let (Some(snap_ref), Some(mr_ref)) =
-                            (self.sim.current_snapshot.as_ref(), self.gfx.map_renderer.as_ref())
-                        {
-                            crate::sim::visibility::compute_visibility(
-                                (self.sim.map_w, self.sim.map_h),
-                                my_id,
-                                mr_ref.owners.as_slice(),
-                                snap_ref,
-                                &mut self.sim.fog_explored,
-                                &mut self.sim.fog_visible,
-                                dev.fog_of_war,
-                            );
-                            self.sim.fog_dirty = false;
-                        }
-                    }
-
-                    let dirty = self
-                        .sim
-                        .current_snapshot
-                        .as_ref()
-                        .map(|s| s.dirty_tiles.as_slice())
-                        .unwrap_or(&[]);
-
-                    let map_update_started_at = crate::diag::startup_perf_timer();
-                    if let Some(ref mut mr) = self.gfx.map_renderer {
-                        mr.update(
-                            &mut render_ctx.command_encoder,
-                            &render_ctx.context,
-                            dirty,
-                            conquest_duration,
-                            my_id,
-                            &self.sim.fog_visible,
-                            force_fog_upload,
-                        );
-                    }
-                    if let Some(started_at) = map_update_started_at {
-                        crate::diag::record_startup_perf(
-                            crate::diag::StartupMetric::MapUpdate,
-                            started_at,
-                        );
-                    }
-                    if let Some(snap) = &mut self.sim.current_snapshot {
-                        snap.dirty_tiles.clear();
-                    }
-
-                    let (snap_tick, player_count) = self
-                        .sim
-                        .current_snapshot
-                        .as_ref()
-                        .map(|s| (s.tick, s.players.len()))
-                        .unwrap_or((u64::MAX, 0));
-                    let palette_key = crate::app::PlayerPaletteCacheKey {
-                        tick: snap_tick,
-                        blend_mode_bits: blend_mode.to_bits(),
-                        tribe_blend_mode_bits: tribe_blend_mode.to_bits(),
-                        my_player_id: my_id,
-                        player_count,
-                    };
-                    let cache_hit = self
-                        .gfx
-                        .player_palette_cache
-                        .as_ref()
-                        .is_some_and(|c| c.key == palette_key);
-                    if !cache_hit {
-                        let default_player_color = pack_player_territory_color(
-                            sow_core::player::TRIBE_TERRITORY_RGB,
-                            blend_mode,
-                        );
-                        let mut colors = Box::new(crate::render::gpu::PlayerColors {
-                            colors: [[default_player_color; 4];
-                                crate::render::gpu::PLAYER_COLOR_SLOTS / 4],
-                        });
-                        let mut skin_styles = Box::new(crate::render::gpu::PlayerSkinStyles {
-                            styles: [[0.0f32; 4]; 256],
-                        });
-                        if let Some(snap) = &self.sim.current_snapshot {
-                            for p in &snap.players {
-                                if (p.id as usize) < crate::render::gpu::PLAYER_COLOR_SLOTS {
-                                    let rgb = sow_core::player::player_territory_rgb(
-                                        p.player_type,
-                                        p.team,
-                                        p.color,
-                                        p.is_campaign_faction,
-                                    );
-                                    let owner_blend_mode = territory_blend_mode(
-                                        p.player_type,
-                                        p.is_campaign_faction,
-                                        blend_mode,
-                                        tribe_blend_mode,
-                                    );
-                                    let packed =
-                                        pack_player_territory_color(rgb, owner_blend_mode);
-                                    let id = p.id as usize;
-                                    colors.colors[id / 4][id % 4] = packed;
-                                }
-                                if (p.id as usize) < skin_styles.styles.len() {
-                                    skin_styles.styles[p.id as usize] = tile_effect_styles(
-                                        p.skin_style,
-                                        p.leader,
-                                        p.empowered_attack,
-                                        my_id != 0 && p.id == my_id,
-                                    );
-                                }
-                            }
-                        }
-                        self.gfx.player_palette_cache = Some(crate::app::PlayerPaletteCache {
-                            key: palette_key,
-                            colors,
-                            skin_styles,
-                        });
-                    }
-                    let palette_cache = self
-                        .gfx
-                        .player_palette_cache
-                        .as_ref()
-                        .expect("player_palette_cache populated");
-                    let colors_struct = *palette_cache.colors;
-                    let skin_styles_struct = *palette_cache.skin_styles;
-
-                    let mut alliance_celebration_slots = [[0.0f32; 4]; 18];
-                    let snapshot = self.sim.current_snapshot.as_ref();
-                    let mut slot = 0usize;
-                    let alliance_duration = dev.value("alliance.duration")[0];
-                    self.ui.alliance_celebrations.retain(|effect| {
-                        let Some(age) = crate::app::alliance_celebration_age(
-                            effect.start_time,
-                            current_time,
-                            alliance_duration,
-                        ) else {
-                            return false;
+                            0
                         };
-                        let Some(snapshot) = snapshot else {
-                            return true;
-                        };
-                        if slot < crate::app::MAX_ALLIANCE_CELEBRATIONS {
-                            for (participant, player_id) in effect.player_ids.iter().enumerate() {
-                                if let Some(player) =
-                                    snapshot.players.iter().find(|p| p.id == *player_id)
-                                {
-                                    alliance_celebration_slots[slot * 2 + participant] = [
-                                        *player_id as f32,
-                                        player.centroid_x,
-                                        player.centroid_y,
-                                        age,
-                                    ];
-                                }
-                            }
-                        }
-                        slot += 1;
-                        true
-                    });
-                    let mut alliance_count = slot.min(crate::app::MAX_ALLIANCE_CELEBRATIONS) as f32;
-                    if preview_effect == crate::app::DevVfxPreview::ALLIANCE
-                        && let Some((first_id, first_x, first_y)) = preview_player
-                    {
-                        alliance_count = 9.0;
-                        alliance_celebration_slots[16] =
-                            [first_id as f32, first_x, first_y, preview_time];
-                        if let Some((second_id, second_x, second_y)) = preview_partner {
-                            alliance_celebration_slots[17] =
-                                [second_id as f32, second_x, second_y, preview_time];
-                        }
-                    }
+                        let preview_time = preview_phase * preview_duration.max(0.0);
+                        let preview_player_id = self.sim.my_player_id.unwrap_or(0);
+                        let preview_player =
+                            self.sim.current_snapshot.as_ref().and_then(|snapshot| {
+                                snapshot
+                                    .players
+                                    .iter()
+                                    .find(|player| {
+                                        player.id == preview_player_id
+                                            && player.alive
+                                            && player.tile_count > 0
+                                    })
+                                    .map(|player| (player.id, player.centroid_x, player.centroid_y))
+                            });
+                        let preview_partner =
+                            self.sim.current_snapshot.as_ref().and_then(|snapshot| {
+                                snapshot
+                                    .players
+                                    .iter()
+                                    .find(|player| {
+                                        player.id != preview_player_id
+                                            && player.alive
+                                            && player.tile_count > 0
+                                    })
+                                    .map(|player| (player.id, player.centroid_x, player.centroid_y))
+                            });
 
-                    // ── Dialog Terms Border Highlight ──
-                    let mut dialog_border = match (&self.ui.dialog_border_highlight, snapshot) {
-                        (Some(effect), Some(snapshot))
-                            if snapshot
-                                .players
-                                .iter()
-                                .any(|player| player.id == effect.player_id) =>
-                        {
-                            [
-                                effect.player_id as f32,
-                                current_time.duration_since(effect.start_time).as_secs_f32(),
-                                0.0,
-                                0.0,
-                            ]
+                        let my_id = self.sim.my_player_id.unwrap_or(0);
+                        thread_local! {
+                            static LAST_FOG_OF_WAR_TOGGLE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
                         }
-                        _ => [0.0f32; 4],
-                    };
-                    if preview_effect == crate::app::DevVfxPreview::DIALOG && preview_player_id > 0
-                    {
-                        dialog_border = [preview_player_id as f32, preview_time, 0.0, 0.0];
-                    }
-
-                    // Traitor borders are limited to breakups involving the local player.
-                    let mut betrayal_owners = [0.0f32; 4];
-                    if let Some(snapshot) = snapshot {
-                        for (slot, traitor) in snapshot
-                            .players
-                            .iter()
-                            .filter(|p| p.traitor && self.ui.local_betrayal_owners.contains(&p.id))
-                            .take(4)
-                            .enumerate()
-                        {
-                            betrayal_owners[slot] = traitor.id as f32;
-                        }
-                    }
-
-                    // ── Attack Border Flash ──
-                    let (attack_flash_target, attack_flash_t) = {
-                        self.ui.border_flash_intensities.clear();
-                        let intensities = &mut self.ui.border_flash_intensities;
-                        let duration = dev.value("attack.flash.duration")[0];
-                        let base = dev.value("attack.flash.base")[0];
-                        let per_attacker = dev.value("attack.flash.per_attacker")[0];
-                        let max_intensity = dev.value("attack.flash.max")[0].max(0.0);
-                        self.ui.border_flashes.retain(|flash| {
-                            let elapsed =
-                                current_time.duration_since(flash.start_time).as_secs_f32();
-                            if let Some(t) =
-                                crate::app::easeout_flash_with_duration(elapsed, duration)
-                            {
-                                let intensity = (base
-                                    + flash.attacker_count.saturating_sub(1) as f32 * per_attacker)
-                                    .max(0.0)
-                                    .min(max_intensity);
-                                let entry = intensities.entry(flash.player_id).or_insert(0.0);
-                                *entry += t * intensity;
+                        let mut force_fog_upload = self.sim.force_fog_upload;
+                        self.sim.force_fog_upload = false;
+                        let toggle_changed = LAST_FOG_OF_WAR_TOGGLE.with(|cell| {
+                            let prev = cell.get();
+                            if prev != Some(dev.fog_of_war) {
+                                cell.set(Some(dev.fog_of_war));
                                 true
                             } else {
                                 false
                             }
                         });
+                        if toggle_changed {
+                            force_fog_upload = true;
+                        }
+                        if self.sim.fog_dirty || toggle_changed {
+                            if let (Some(snap_ref), Some(mr_ref)) = (
+                                self.sim.current_snapshot.as_ref(),
+                                self.gfx.map_renderer.as_ref(),
+                            ) {
+                                crate::sim::visibility::compute_visibility(
+                                    (self.sim.map_w, self.sim.map_h),
+                                    my_id,
+                                    mr_ref.owners.as_slice(),
+                                    snap_ref,
+                                    &mut self.sim.fog_explored,
+                                    &mut self.sim.fog_visible,
+                                    dev.fog_of_war,
+                                );
+                                self.sim.fog_dirty = false;
+                            }
+                        }
 
-                        intensities
-                            .iter()
-                            .max_by(|a, b| {
-                                a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal)
-                            })
-                            .map(|(&id, &t)| (id as f32, t.min(max_intensity)))
-                            .unwrap_or((0.0, 0.0))
-                    };
-                    let (attack_flash_target, attack_flash_t) = if preview_effect
-                        == crate::app::DevVfxPreview::ATTACK_FLASH
-                        && preview_player_id > 0
-                    {
-                        (preview_player_id as f32, (1.0 - preview_phase).powi(2))
-                    } else {
-                        (attack_flash_target, attack_flash_t)
-                    };
+                        let dirty = self
+                            .sim
+                            .current_snapshot
+                            .as_ref()
+                            .map(|s| s.dirty_tiles.as_slice())
+                            .unwrap_or(&[]);
 
-                    // ── Viewport Alert Vignette ──
-                    let currently_under_attack = if let Some(snap) = &self.sim.current_snapshot {
-                        let my_id = self.sim.my_player_id.unwrap_or(0);
-                        my_id != 0
-                            && snap
-                                .attacks
+                        let map_update_started_at = crate::diag::startup_perf_timer();
+                        if let Some(ref mut mr) = self.gfx.map_renderer {
+                            mr.update(
+                                &mut render_ctx.command_encoder,
+                                &render_ctx.context,
+                                dirty,
+                                conquest_duration,
+                                my_id,
+                                &self.sim.fog_visible,
+                                force_fog_upload,
+                            );
+                        }
+                        if let Some(started_at) = map_update_started_at {
+                            crate::diag::record_startup_perf(
+                                crate::diag::StartupMetric::MapUpdate,
+                                started_at,
+                            );
+                        }
+                        if let Some(snap) = &mut self.sim.current_snapshot {
+                            snap.dirty_tiles.clear();
+                        }
+
+                        let (snap_tick, player_count) = self
+                            .sim
+                            .current_snapshot
+                            .as_ref()
+                            .map(|s| (s.tick, s.players.len()))
+                            .unwrap_or((u64::MAX, 0));
+                        let palette_key = crate::app::PlayerPaletteCacheKey {
+                            tick: snap_tick,
+                            blend_mode_bits: blend_mode.to_bits(),
+                            tribe_blend_mode_bits: tribe_blend_mode.to_bits(),
+                            my_player_id: my_id,
+                            player_count,
+                        };
+                        let cache_hit = self
+                            .gfx
+                            .player_palette_cache
+                            .as_ref()
+                            .is_some_and(|c| c.key == palette_key);
+                        if !cache_hit {
+                            let default_player_color = pack_player_territory_color(
+                                sow_core::player::TRIBE_TERRITORY_RGB,
+                                blend_mode,
+                            );
+                            let mut colors = Box::new(crate::render::gpu::PlayerColors {
+                                colors: [[default_player_color; 4];
+                                    crate::render::gpu::PLAYER_COLOR_SLOTS / 4],
+                            });
+                            let mut skin_styles = Box::new(crate::render::gpu::PlayerSkinStyles {
+                                styles: [[0.0f32; 4]; 256],
+                            });
+                            if let Some(snap) = &self.sim.current_snapshot {
+                                for p in &snap.players {
+                                    if (p.id as usize) < crate::render::gpu::PLAYER_COLOR_SLOTS {
+                                        let rgb = sow_core::player::player_territory_rgb(
+                                            p.player_type,
+                                            p.team,
+                                            p.color,
+                                            p.is_campaign_faction,
+                                        );
+                                        let owner_blend_mode = territory_blend_mode(
+                                            p.player_type,
+                                            p.is_campaign_faction,
+                                            blend_mode,
+                                            tribe_blend_mode,
+                                        );
+                                        let packed =
+                                            pack_player_territory_color(rgb, owner_blend_mode);
+                                        let id = p.id as usize;
+                                        colors.colors[id / 4][id % 4] = packed;
+                                    }
+                                    if (p.id as usize) < skin_styles.styles.len() {
+                                        skin_styles.styles[p.id as usize] = tile_effect_styles(
+                                            p.skin_style,
+                                            p.leader,
+                                            p.empowered_attack,
+                                            my_id != 0 && p.id == my_id,
+                                        );
+                                    }
+                                }
+                            }
+                            self.gfx.player_palette_cache = Some(crate::app::PlayerPaletteCache {
+                                key: palette_key,
+                                colors,
+                                skin_styles,
+                            });
+                        }
+                        let palette_cache = self
+                            .gfx
+                            .player_palette_cache
+                            .as_ref()
+                            .expect("player_palette_cache populated");
+                        let colors_struct = *palette_cache.colors;
+                        let skin_styles_struct = *palette_cache.skin_styles;
+
+                        let mut alliance_celebration_slots = [[0.0f32; 4]; 18];
+                        let snapshot = self.sim.current_snapshot.as_ref();
+                        let mut slot = 0usize;
+                        let alliance_duration = dev.value("alliance.duration")[0];
+                        self.ui.alliance_celebrations.retain(|effect| {
+                            let Some(age) = crate::app::alliance_celebration_age(
+                                effect.start_time,
+                                current_time,
+                                alliance_duration,
+                            ) else {
+                                return false;
+                            };
+                            let Some(snapshot) = snapshot else {
+                                return true;
+                            };
+                            if slot < crate::app::MAX_ALLIANCE_CELEBRATIONS {
+                                for (participant, player_id) in effect.player_ids.iter().enumerate()
+                                {
+                                    if let Some(player) =
+                                        snapshot.players.iter().find(|p| p.id == *player_id)
+                                    {
+                                        alliance_celebration_slots[slot * 2 + participant] = [
+                                            *player_id as f32,
+                                            player.centroid_x,
+                                            player.centroid_y,
+                                            age,
+                                        ];
+                                    }
+                                }
+                            }
+                            slot += 1;
+                            true
+                        });
+                        let mut alliance_count =
+                            slot.min(crate::app::MAX_ALLIANCE_CELEBRATIONS) as f32;
+                        if preview_effect == crate::app::DevVfxPreview::ALLIANCE
+                            && let Some((first_id, first_x, first_y)) = preview_player
+                        {
+                            alliance_count = 9.0;
+                            alliance_celebration_slots[16] =
+                                [first_id as f32, first_x, first_y, preview_time];
+                            if let Some((second_id, second_x, second_y)) = preview_partner {
+                                alliance_celebration_slots[17] =
+                                    [second_id as f32, second_x, second_y, preview_time];
+                            }
+                        }
+
+                        // ── Dialog Terms Border Highlight ──
+                        let mut dialog_border = match (&self.ui.dialog_border_highlight, snapshot) {
+                            (Some(effect), Some(snapshot))
+                                if snapshot
+                                    .players
+                                    .iter()
+                                    .any(|player| player.id == effect.player_id) =>
+                            {
+                                [
+                                    effect.player_id as f32,
+                                    current_time.duration_since(effect.start_time).as_secs_f32(),
+                                    0.0,
+                                    0.0,
+                                ]
+                            }
+                            _ => [0.0f32; 4],
+                        };
+                        if preview_effect == crate::app::DevVfxPreview::DIALOG
+                            && preview_player_id > 0
+                        {
+                            dialog_border = [preview_player_id as f32, preview_time, 0.0, 0.0];
+                        }
+
+                        // Traitor borders are limited to breakups involving the local player.
+                        let mut betrayal_owners = [0.0f32; 4];
+                        if let Some(snapshot) = snapshot {
+                            for (slot, traitor) in snapshot
+                                .players
                                 .iter()
-                                .any(|a| a.target_owner == my_id && a.troops > 0.0)
-                    } else {
-                        false
-                    };
-
-                    if currently_under_attack {
-                        self.ui
-                            .trigger_viewport_alert(crate::app::ViewportAlertKind::UnderAttack);
-                    } else if let Some(ref current) = self.ui.viewport_alert
-                        && current.kind == crate::app::ViewportAlertKind::UnderAttack
-                    {
-                        self.ui.viewport_alert = None;
-                    }
-
-                    let (mut alert_color, mut alert_intensity) = if let Some(ref alert) =
-                        self.ui.viewport_alert
-                    {
-                        let kind = alert.kind;
-                        let elapsed = current_time.duration_since(alert.start_time).as_secs_f32();
-                        let duration = dev.value("alert.duration")[0];
-                        let persistent = kind == crate::app::ViewportAlertKind::UnderAttack
-                            || kind == crate::app::ViewportAlertKind::Victory
-                            || kind == crate::app::ViewportAlertKind::Defeat;
-
-                        let intensity = if persistent {
-                            if duration <= 0.0 {
-                                1.0
-                            } else {
-                                (elapsed / duration).min(1.0)
+                                .filter(|p| {
+                                    p.traitor && self.ui.local_betrayal_owners.contains(&p.id)
+                                })
+                                .take(4)
+                                .enumerate()
+                            {
+                                betrayal_owners[slot] = traitor.id as f32;
                             }
+                        }
+
+                        // ── Attack Border Flash ──
+                        let (attack_flash_target, attack_flash_t) = {
+                            self.ui.border_flash_intensities.clear();
+                            let intensities = &mut self.ui.border_flash_intensities;
+                            let duration = dev.value("attack.flash.duration")[0];
+                            let base = dev.value("attack.flash.base")[0];
+                            let per_attacker = dev.value("attack.flash.per_attacker")[0];
+                            let max_intensity = dev.value("attack.flash.max")[0].max(0.0);
+                            self.ui.border_flashes.retain(|flash| {
+                                let elapsed =
+                                    current_time.duration_since(flash.start_time).as_secs_f32();
+                                if let Some(t) =
+                                    crate::app::easeout_flash_with_duration(elapsed, duration)
+                                {
+                                    let intensity = (base
+                                        + flash.attacker_count.saturating_sub(1) as f32
+                                            * per_attacker)
+                                        .max(0.0)
+                                        .min(max_intensity);
+                                    let entry = intensities.entry(flash.player_id).or_insert(0.0);
+                                    *entry += t * intensity;
+                                    true
+                                } else {
+                                    false
+                                }
+                            });
+
+                            intensities
+                                .iter()
+                                .max_by(|a, b| {
+                                    a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                                .map(|(&id, &t)| (id as f32, t.min(max_intensity)))
+                                .unwrap_or((0.0, 0.0))
+                        };
+                        let (attack_flash_target, attack_flash_t) = if preview_effect
+                            == crate::app::DevVfxPreview::ATTACK_FLASH
+                            && preview_player_id > 0
+                        {
+                            (preview_player_id as f32, (1.0 - preview_phase).powi(2))
                         } else {
-                            crate::app::easeout_flash_with_duration(elapsed, duration)
-                                .unwrap_or(0.0)
+                            (attack_flash_target, attack_flash_t)
                         };
 
-                        let color_id = match kind {
-                            crate::app::ViewportAlertKind::UnderAttack => {
-                                "alert.under_attack.color"
-                            }
-                            crate::app::ViewportAlertKind::Victory => "alert.victory.color",
-                            crate::app::ViewportAlertKind::Defeat => "alert.defeat.color",
-                            crate::app::ViewportAlertKind::ConquerPlayer => "alert.conquer.color",
-                            crate::app::ViewportAlertKind::AllianceRequest => {
-                                "alert.alliance.color"
-                            }
-                            crate::app::ViewportAlertKind::Betrayal => "alert.betrayal.color",
+                        // ── Viewport Alert Vignette ──
+                        let currently_under_attack = if let Some(snap) = &self.sim.current_snapshot
+                        {
+                            let my_id = self.sim.my_player_id.unwrap_or(0);
+                            my_id != 0
+                                && snap
+                                    .attacks
+                                    .iter()
+                                    .any(|a| a.target_owner == my_id && a.troops > 0.0)
+                        } else {
+                            false
                         };
-                        let mut color = dev.value(color_id);
-                        let tint = dev.value("alert.color");
-                        for channel in 0..4 {
-                            color[channel] *= tint[channel];
-                        }
-                        (color, intensity)
-                    } else {
-                        ([0.0f32; 4], 0.0f32)
-                    };
-                    if preview_effect == crate::app::DevVfxPreview::ALERT {
-                        alert_color = dev.value("alert.under_attack.color");
-                        let tint = dev.value("alert.color");
-                        for channel in 0..4 {
-                            alert_color[channel] *= tint[channel];
-                        }
-                        alert_intensity = 1.0 - preview_phase;
-                    }
-                    // Clear expired one-shot alerts
-                    if preview_effect != crate::app::DevVfxPreview::ALERT && alert_intensity <= 0.0
-                    {
-                        self.ui.viewport_alert = None;
-                    }
 
-                    if dev.vfx_blasts {
-                        let shake = self.ui.blast_scene.camera_shake_offset(
-                            current_time,
-                            self.ui.app.settings_state.reduced_motion,
-                        );
-                        self.input.camera_x += shake[0];
-                        self.input.camera_y += shake[1];
-                    }
+                        if currently_under_attack {
+                            self.ui
+                                .trigger_viewport_alert(crate::app::ViewportAlertKind::UnderAttack);
+                        } else if let Some(ref current) = self.ui.viewport_alert
+                            && current.kind == crate::app::ViewportAlertKind::UnderAttack
+                        {
+                            self.ui.viewport_alert = None;
+                        }
 
-                    let terrain_art = self.ui.app.asset_loader.terrain_art
-                        .as_ref()
-                        .filter(|(key, _)| key == &self.sim.config.map_name)
-                        .map(|(_, image)| image)
-                        .filter(|_| dev.value("land.peten_canopy")[0] > 0.5);
-                    let terrain_tiles = self.ui.app.asset_loader.terrain_tiles
-                        .as_ref()
-                        .filter(|(key, _)| {
-                            self.ui.tutorial_active && key == &self.sim.config.map_name
-                        })
-                        .map(|(_, tiles)| tiles);
-                    // Visual clocks the fragment shader uses to fade conquest flashes
-                    // and the fog of war without a per-frame CPU pass over tiles.
-                    let (flash_now_tick, flash_duration_ticks) = self
-                        .gfx
-                        .map_renderer
-                        .as_ref()
-                        .map(|mr| (mr.flash_now_tick as f32, mr.flash_duration_ticks))
-                        .unwrap_or((0.0, 1.0));
-                    let globals = MapGlobals {
-                        camera_pos: [self.input.camera_x, self.input.camera_y],
-                        zoom: self.input.camera_zoom,
-                        time: self.time.start_time.elapsed().as_secs_f32() % 1000.0,
-                        screen_size: [self.input.screen_w, self.input.screen_h],
-                        map_size: [self.sim.map_w as f32, self.sim.map_h as f32],
-                        border_thickness,
-                        border_darkness,
-                        shore_thickness,
-                        shore_darkness,
-                        alliance_celebration_slots,
-                        effect_shockwave: if dev.vfx_conquer { 1.0 } else { 0.0 },
-                        effect_breathe: if dev.vfx_border_breathe { 1.0 } else { 0.0 },
-                        effect_energy_flow: if dev.vfx_energy_flow { 1.0 } else { 0.0 },
-                        my_player_id: self.sim.my_player_id.unwrap_or(0) as f32,
-                        placement_scale: if self
+                        let (mut alert_color, mut alert_intensity) = if let Some(ref alert) =
+                            self.ui.viewport_alert
+                        {
+                            let kind = alert.kind;
+                            let elapsed =
+                                current_time.duration_since(alert.start_time).as_secs_f32();
+                            let duration = dev.value("alert.duration")[0];
+                            let persistent = kind == crate::app::ViewportAlertKind::UnderAttack
+                                || kind == crate::app::ViewportAlertKind::Victory
+                                || kind == crate::app::ViewportAlertKind::Defeat;
+
+                            let intensity = if persistent {
+                                if duration <= 0.0 {
+                                    1.0
+                                } else {
+                                    (elapsed / duration).min(1.0)
+                                }
+                            } else {
+                                crate::app::easeout_flash_with_duration(elapsed, duration)
+                                    .unwrap_or(0.0)
+                            };
+
+                            let color_id = match kind {
+                                crate::app::ViewportAlertKind::UnderAttack => {
+                                    "alert.under_attack.color"
+                                }
+                                crate::app::ViewportAlertKind::Victory => "alert.victory.color",
+                                crate::app::ViewportAlertKind::Defeat => "alert.defeat.color",
+                                crate::app::ViewportAlertKind::ConquerPlayer => {
+                                    "alert.conquer.color"
+                                }
+                                crate::app::ViewportAlertKind::AllianceRequest => {
+                                    "alert.alliance.color"
+                                }
+                                crate::app::ViewportAlertKind::Betrayal => "alert.betrayal.color",
+                            };
+                            let mut color = dev.value(color_id);
+                            let tint = dev.value("alert.color");
+                            for channel in 0..4 {
+                                color[channel] *= tint[channel];
+                            }
+                            (color, intensity)
+                        } else {
+                            ([0.0f32; 4], 0.0f32)
+                        };
+                        if preview_effect == crate::app::DevVfxPreview::ALERT {
+                            alert_color = dev.value("alert.under_attack.color");
+                            let tint = dev.value("alert.color");
+                            for channel in 0..4 {
+                                alert_color[channel] *= tint[channel];
+                            }
+                            alert_intensity = 1.0 - preview_phase;
+                        }
+                        // Clear expired one-shot alerts
+                        if preview_effect != crate::app::DevVfxPreview::ALERT
+                            && alert_intensity <= 0.0
+                        {
+                            self.ui.viewport_alert = None;
+                        }
+
+                        if dev.vfx_blasts {
+                            let shake = self.ui.blast_scene.camera_shake_offset(
+                                current_time,
+                                self.ui.app.settings_state.reduced_motion,
+                            );
+                            self.input.camera_x += shake[0];
+                            self.input.camera_y += shake[1];
+                        }
+
+                        let terrain_art = self
                             .ui
                             .app
-                            .hud_state
-                            .building_placement
-                            .is_some_and(|placement| !placement.pending && self.sim.map_w > 0)
-                        {
-                            sf.max(0.01)
-                        } else {
-                            0.0
-                        },
-                        territory_opacity,
-                        blend_mode,
-                        effect_heartbeat: if dev.vfx_heartbeat { 1.0 } else { 0.0 },
-                        alliance_count,
-                        flash_now_tick,
-                        effect_golden_hour: if dev.vfx_ambient_grade { 1.0 } else { 0.0 },
-                        effect_holo_grid: if dev.vfx_holo_grid { 1.0 } else { 0.0 },
-                        attack_flash_target,
-                        attack_flash_t,
-                        alert_intensity,
-                        fog_of_war: if dev.fog_of_war { 1.0 } else { 0.0 },
-                        tutorial_target_player: if self.ui.tutorial_active
-                            && dev.vfx_tutorial_highlight
-                        {
-                            self.ui.tutorial_marker_player_id.unwrap_or(0) as f32
-                        } else {
-                            0.0
-                        },
-                        flash_duration_ticks,
-                        _pad_alert_color: [0.0; 2],
-                        alert_color,
-                        dialog_border: if dev.vfx_dialog_border {
-                            dialog_border
-                        } else {
-                            [0.0; 4]
-                        },
-                        betrayal_owners,
-                        effect_vignette: if dev.vfx_screen_vignette { 1.0 } else { 0.0 },
-                        preview_effect: preview_effect as f32,
-                        preview_phase,
-                        preview_time,
-                        shader_params: map_shader_params(
-                            &dev.shader_params,
-                            sf,
-                            terrain_art.is_some() || terrain_tiles.is_some(),
-                            terrain_tiles.is_some(),
-                        ),
-                    };
-                    if let Some(mr) = self.gfx.map_renderer.as_mut() {
-                        if let Some(terrain_art) = terrain_art {
-                            mr.load_terrain_art(
-                                &render_ctx.context,
+                            .asset_loader
+                            .terrain_art
+                            .as_ref()
+                            .filter(|(key, _)| key == &self.sim.config.map_name)
+                            .map(|(_, image)| image)
+                            .filter(|_| dev.value("land.peten_canopy")[0] > 0.5);
+                        let terrain_tiles = self
+                            .ui
+                            .app
+                            .asset_loader
+                            .terrain_tiles
+                            .as_ref()
+                            .filter(|(key, _)| {
+                                self.ui.tutorial_active && key == &self.sim.config.map_name
+                            })
+                            .map(|(_, tiles)| tiles);
+                        // Visual clocks the fragment shader uses to fade conquest flashes
+                        // and the fog of war without a per-frame CPU pass over tiles.
+                        let (flash_now_tick, flash_duration_ticks) = self
+                            .gfx
+                            .map_renderer
+                            .as_ref()
+                            .map(|mr| (mr.flash_now_tick as f32, mr.flash_duration_ticks))
+                            .unwrap_or((0.0, 1.0));
+                        let globals = MapGlobals {
+                            camera_pos: [self.input.camera_x, self.input.camera_y],
+                            zoom: self.input.camera_zoom,
+                            time: self.time.start_time.elapsed().as_secs_f32() % 1000.0,
+                            screen_size: [self.input.screen_w, self.input.screen_h],
+                            map_size: [self.sim.map_w as f32, self.sim.map_h as f32],
+                            border_thickness,
+                            border_darkness,
+                            shore_thickness,
+                            shore_darkness,
+                            alliance_celebration_slots,
+                            effect_shockwave: if dev.vfx_conquer { 1.0 } else { 0.0 },
+                            effect_breathe: if dev.vfx_border_breathe { 1.0 } else { 0.0 },
+                            effect_energy_flow: if dev.vfx_energy_flow { 1.0 } else { 0.0 },
+                            my_player_id: self.sim.my_player_id.unwrap_or(0) as f32,
+                            placement_scale: if self
+                                .ui
+                                .app
+                                .hud_state
+                                .building_placement
+                                .is_some_and(|placement| !placement.pending && self.sim.map_w > 0)
+                            {
+                                sf.max(0.01)
+                            } else {
+                                0.0
+                            },
+                            territory_opacity,
+                            blend_mode,
+                            effect_heartbeat: if dev.vfx_heartbeat { 1.0 } else { 0.0 },
+                            alliance_count,
+                            flash_now_tick,
+                            effect_golden_hour: if dev.vfx_ambient_grade { 1.0 } else { 0.0 },
+                            effect_holo_grid: if dev.vfx_holo_grid { 1.0 } else { 0.0 },
+                            attack_flash_target,
+                            attack_flash_t,
+                            alert_intensity,
+                            fog_of_war: if dev.fog_of_war { 1.0 } else { 0.0 },
+                            tutorial_target_player: if self.ui.tutorial_active
+                                && dev.vfx_tutorial_highlight
+                            {
+                                self.ui.tutorial_marker_player_id.unwrap_or(0) as f32
+                            } else {
+                                0.0
+                            },
+                            flash_duration_ticks,
+                            _pad_alert_color: [0.0; 2],
+                            alert_color,
+                            dialog_border: if dev.vfx_dialog_border {
+                                dialog_border
+                            } else {
+                                [0.0; 4]
+                            },
+                            betrayal_owners,
+                            effect_vignette: if dev.vfx_screen_vignette { 1.0 } else { 0.0 },
+                            preview_effect: preview_effect as f32,
+                            preview_phase,
+                            preview_time,
+                            shader_params: map_shader_params(
+                                &dev.shader_params,
+                                sf,
+                                terrain_art.is_some() || terrain_tiles.is_some(),
+                                terrain_tiles.is_some(),
+                            ),
+                        };
+                        if let Some(mr) = self.gfx.map_renderer.as_mut() {
+                            if let Some(terrain_art) = terrain_art {
+                                mr.load_terrain_art(
+                                    &render_ctx.context,
+                                    &mut render_ctx.command_encoder,
+                                    &self.sim.config.map_name,
+                                    terrain_art,
+                                );
+                            }
+                            if let Some(terrain_tiles) = terrain_tiles {
+                                mr.load_terrain_tiles(
+                                    &render_ctx.context,
+                                    &mut render_ctx.command_encoder,
+                                    &self.sim.config.map_name,
+                                    terrain_tiles,
+                                );
+                            } else {
+                                mr.clear_terrain_tiles(&render_ctx.context);
+                            }
+                            mr.draw(
                                 &mut render_ctx.command_encoder,
-                                &self.sim.config.map_name,
-                                terrain_art,
+                                frame.texture_view(),
+                                globals,
+                                colors_struct,
+                                skin_styles_struct,
+                                self.input.tabletop.is_some(),
                             );
+                            map_drawn = true;
                         }
-                        if let Some(terrain_tiles) = terrain_tiles {
-                            mr.load_terrain_tiles(
-                                &render_ctx.context,
-                                &mut render_ctx.command_encoder,
-                                &self.sim.config.map_name,
-                                terrain_tiles,
-                            );
-                        } else {
-                            mr.clear_terrain_tiles(&render_ctx.context);
-                        }
-                        mr.draw(
-                            &mut render_ctx.command_encoder,
-                            frame.texture_view(),
-                            globals,
-                            colors_struct,
-                            skin_styles_struct,
-                            self.input.tabletop.is_some(),
-                        );
-                        map_drawn = true;
-                    }
 
-                    // ── GPU-instanced localized blasts and threat indicators ──
-                    let blast_globals = crate::render::gpu::BlastGlobals {
-                        camera_pos: [self.input.camera_x, self.input.camera_y],
-                        zoom: self.input.camera_zoom,
-                        time: self.time.start_time.elapsed().as_secs_f32() % 1000.0,
-                        screen_size: [self.input.screen_w, self.input.screen_h],
-                        _pad: [0.0; 2],
-                    };
-                    let reduced = self.ui.app.settings_state.reduced_motion;
-                    let selected = self.ui.app.hud_state.selected_nuke_kind;
-                    let dial_phase = self.ui.indicators.pointer_phase(&self.input, selected.is_some());
-                    let aim = selected.and_then(|kind|
-                        crate::render::world::indicators::Aim::at_pointer(
-                            kind, &self.sim, &self.input, reduced, dev.fog_of_war,
-                            dev.value("mover.nuke.arc_height")[0], dial_phase,
-                        )
-                    );
-                    let indicators = aim.is_some() || self.sim.current_snapshot.as_ref()
-                        .is_some_and(|snapshot| !snapshot.projectiles.is_empty());
-                    if dev.vfx_blasts || indicators {
-                        if self.gfx.blast_renderer.is_none() {
-                            let surface_format = s.info().format;
-                            self.gfx.blast_renderer = Some(crate::render::gpu::BlastRenderer::new(
-                                &render_ctx.context, surface_format,
-                            ));
+                        // ── GPU-instanced localized blasts and threat indicators ──
+                        let blast_globals = crate::render::gpu::BlastGlobals {
+                            camera_pos: [self.input.camera_x, self.input.camera_y],
+                            zoom: self.input.camera_zoom,
+                            time: self.time.start_time.elapsed().as_secs_f32() % 1000.0,
+                            screen_size: [self.input.screen_w, self.input.screen_h],
+                            _pad: [0.0; 2],
+                        };
+                        let reduced = self.ui.app.settings_state.reduced_motion;
+                        let selected = self.ui.app.hud_state.selected_nuke_kind;
+                        let dial_phase = self
+                            .ui
+                            .indicators
+                            .pointer_phase(&self.input, selected.is_some());
+                        let aim = selected.and_then(|kind| {
+                            crate::render::world::indicators::Aim::at_pointer(
+                                kind,
+                                &self.sim,
+                                &self.input,
+                                reduced,
+                                dev.fog_of_war,
+                                dev.value("mover.nuke.arc_height")[0],
+                                dial_phase,
+                            )
+                        });
+                        let indicators = aim.is_some()
+                            || self
+                                .sim
+                                .current_snapshot
+                                .as_ref()
+                                .is_some_and(|snapshot| !snapshot.projectiles.is_empty());
+                        if dev.vfx_blasts || indicators {
+                            if self.gfx.blast_renderer.is_none() {
+                                let surface_format = s.info().format;
+                                self.gfx.blast_renderer =
+                                    Some(crate::render::gpu::BlastRenderer::new(
+                                        &render_ctx.context,
+                                        surface_format,
+                                    ));
+                            }
+                            if let Some(blast_r) = self.gfx.blast_renderer.as_mut() {
+                                blast_r.begin_frame();
+                                if dev.vfx_blasts && self.ui.blast_scene.has_active() {
+                                    let blast_pack =
+                                        crate::render::world::blasts::BlastPackParams {
+                                            camera_x: self.input.camera_x,
+                                            camera_y: self.input.camera_y,
+                                            camera_zoom: self.input.camera_zoom,
+                                            screen_w: self.input.screen_w,
+                                            screen_h: self.input.screen_h,
+                                            fog_of_war: dev.fog_of_war,
+                                            reduced_motion: reduced,
+                                            my_player_id: my_id,
+                                            fog_visible: &self.sim.fog_visible,
+                                            now: current_time,
+                                        };
+                                    self.ui.blast_scene.pack_gpu(&blast_pack, blast_r);
+                                }
+                                if let Some(snapshot) = &self.sim.current_snapshot {
+                                    self.ui.indicators.pack(
+                                        &self.sim,
+                                        snapshot,
+                                        &self.input,
+                                        dev.fog_of_war,
+                                        reduced,
+                                        self.time.interp.linear_alpha(current_time),
+                                        blast_r,
+                                    );
+                                }
+                                if let Some(aim) = &aim {
+                                    aim.ground(blast_r);
+                                }
+                                if let Some(tabletop) = self.input.tabletop.as_deref() {
+                                    blast_r.project_tabletop(tabletop);
+                                }
+                                blast_r.draw_ground(
+                                    &mut render_ctx.command_encoder,
+                                    frame.texture_view(),
+                                    blast_globals,
+                                    &render_ctx.context,
+                                );
+                            }
                         }
-                        if let Some(blast_r) = self.gfx.blast_renderer.as_mut() {
-                            blast_r.begin_frame();
-                            if dev.vfx_blasts && self.ui.blast_scene.has_active() {
-                                let blast_pack = crate::render::world::blasts::BlastPackParams {
+
+                        crate::render::text_atlases::poll_arabic_font();
+
+                        // ── GPU-instanced movers (boats, nukes, SAM) ─────────────
+                        if dev.vfx_movers || dev.vfx_mover_trails || aim.is_some() {
+                            if self.gfx.mover_renderer.is_none() {
+                                let surface_format = s.info().format;
+                                self.gfx.mover_renderer =
+                                    Some(crate::render::gpu::MoverRenderer::new(
+                                        &render_ctx.context,
+                                        surface_format,
+                                    ));
+                                if let Some(ref mr_mover) = self.gfx.mover_renderer {
+                                    mr_mover.upload_atlas(
+                                        &mut render_ctx.command_encoder,
+                                        &render_ctx.context,
+                                    );
+                                }
+                            }
+                            if let (Some(mover_r), Some(snap)) =
+                                (&mut self.gfx.mover_renderer, &self.sim.current_snapshot)
+                            {
+                                let now = web_time::Instant::now();
+                                let linear_alpha = self.time.interp.linear_alpha(now);
+                                let pack = crate::render::world::movers::MoverPackParams {
                                     camera_x: self.input.camera_x,
                                     camera_y: self.input.camera_y,
                                     camera_zoom: self.input.camera_zoom,
                                     screen_w: self.input.screen_w,
                                     screen_h: self.input.screen_h,
-                                    fog_of_war: dev.fog_of_war,
-                                    reduced_motion: reduced,
-                                    my_player_id: my_id,
-                                    fog_visible: &self.sim.fog_visible,
-                                    now: current_time,
+                                    linear_alpha,
+                                    shader_params: &dev.shader_params,
+                                    sprites_enabled: dev.vfx_movers,
+                                    trails_enabled: dev.vfx_mover_trails,
                                 };
-                                self.ui.blast_scene.pack_gpu(&blast_pack, blast_r);
-                            }
-                            if let Some(snapshot) = &self.sim.current_snapshot {
-                                self.ui.indicators.pack(
-                                    &self.sim, snapshot, &self.input, dev.fog_of_war, reduced,
-                                    self.time.interp.linear_alpha(current_time), blast_r,
+                                self.ui.mover_scene.on_snapshot(
+                                    snap,
+                                    self.sim.map_w,
+                                    self.sim.map_h,
+                                    dev.fog_of_war,
+                                    self.sim.my_player_id.unwrap_or(0),
+                                    &self.sim.fog_visible,
+                                    &dev.shader_params,
                                 );
-                            }
-                            if let Some(aim) = &aim { aim.ground(blast_r); }
-                            if let Some(tabletop) = self.input.tabletop.as_deref() {
-                                blast_r.project_tabletop(tabletop);
-                            }
-                            blast_r.draw_ground(
-                                &mut render_ctx.command_encoder,
-                                frame.texture_view(), blast_globals, &render_ctx.context,
-                            );
-                        }
-                    }
-
-                    crate::render::text_atlases::poll_arabic_font();
-
-                    // ── GPU-instanced movers (boats, nukes, SAM) ─────────────
-                    if dev.vfx_movers || dev.vfx_mover_trails || aim.is_some() {
-                        if self.gfx.mover_renderer.is_none() {
-                            let surface_format = s.info().format;
-                            self.gfx.mover_renderer = Some(crate::render::gpu::MoverRenderer::new(
-                                &render_ctx.context,
-                                surface_format,
-                            ));
-                            if let Some(ref mr_mover) = self.gfx.mover_renderer {
-                                mr_mover.upload_atlas(
+                                self.ui.mover_scene.pack_gpu(&pack, mover_r);
+                                if dev.vfx_blasts && self.ui.blast_scene.has_active() {
+                                    self.ui.mover_scene.pack_dying_ships(
+                                        self.ui.blast_scene.dying_ships_for_render(now),
+                                        &pack,
+                                        dev.fog_of_war,
+                                        my_id,
+                                        &self.sim.fog_visible,
+                                        reduced,
+                                        mover_r,
+                                    );
+                                }
+                                if let Some(aim) = &aim {
+                                    aim.trajectory(mover_r);
+                                }
+                                if let Some(tabletop) = self.input.tabletop.as_deref() {
+                                    mover_r.project_tabletop(tabletop);
+                                }
+                                let mover_globals = crate::render::gpu::MoverGlobals {
+                                    camera_pos: [self.input.camera_x, self.input.camera_y],
+                                    zoom: self.input.camera_zoom,
+                                    sprite_count: 0,
+                                    screen_size: [self.input.screen_w, self.input.screen_h],
+                                    trail_count: 0,
+                                    _pad: 0.0,
+                                    shader_params: dev.shader_params,
+                                };
+                                mover_r.draw(
                                     &mut render_ctx.command_encoder,
+                                    frame.texture_view(),
+                                    mover_globals,
                                     &render_ctx.context,
                                 );
                             }
                         }
-                        if let (Some(mover_r), Some(snap)) =
-                            (&mut self.gfx.mover_renderer, &self.sim.current_snapshot)
+
+                        // Layer 2: thermal flash, fireball front, Mach shockwave, embers, smoke &
+                        // SAM airbursts OVER movers and UNDER world nameplates.
+                        if dev.vfx_blasts
+                            && let Some(blast_r) = self.gfx.blast_renderer.as_ref()
                         {
-                            let now = web_time::Instant::now();
-                            let linear_alpha = self.time.interp.linear_alpha(now);
-                            let pack = crate::render::world::movers::MoverPackParams {
-                                camera_x: self.input.camera_x,
-                                camera_y: self.input.camera_y,
-                                camera_zoom: self.input.camera_zoom,
-                                screen_w: self.input.screen_w,
-                                screen_h: self.input.screen_h,
-                                linear_alpha,
-                                shader_params: &dev.shader_params,
-                                sprites_enabled: dev.vfx_movers,
-                                trails_enabled: dev.vfx_mover_trails,
-                            };
-                            self.ui.mover_scene.on_snapshot(
-                                snap,
-                                self.sim.map_w,
-                                self.sim.map_h,
-                                dev.fog_of_war,
-                                self.sim.my_player_id.unwrap_or(0),
-                                &self.sim.fog_visible,
-                                &dev.shader_params,
-                            );
-                            self.ui.mover_scene.pack_gpu(&pack, mover_r);
-                            if dev.vfx_blasts && self.ui.blast_scene.has_active() {
-                                self.ui.mover_scene.pack_dying_ships(
-                                    self.ui.blast_scene.dying_ships_for_render(now),
-                                    &pack,
-                                    dev.fog_of_war,
-                                    my_id,
-                                    &self.sim.fog_visible,
-                                    reduced,
-                                    mover_r,
-                                );
-                            }
-                            if let Some(aim) = &aim { aim.trajectory(mover_r); }
-                            if let Some(tabletop) = self.input.tabletop.as_deref() {
-                                mover_r.project_tabletop(tabletop);
-                            }
-                            let mover_globals = crate::render::gpu::MoverGlobals {
-                                camera_pos: [self.input.camera_x, self.input.camera_y],
-                                zoom: self.input.camera_zoom,
-                                sprite_count: 0,
-                                screen_size: [self.input.screen_w, self.input.screen_h],
-                                trail_count: 0,
-                                _pad: 0.0,
-                                shader_params: dev.shader_params,
-                            };
-                            mover_r.draw(
+                            blast_r.draw_air(
                                 &mut render_ctx.command_encoder,
                                 frame.texture_view(),
-                                mover_globals,
+                                blast_globals,
                                 &render_ctx.context,
                             );
                         }
-                    }
-
-                    // Layer 2: thermal flash, fireball front, Mach shockwave, embers, smoke &
-                    // SAM airbursts OVER movers and UNDER world nameplates.
-                    if dev.vfx_blasts
-                        && let Some(blast_r) = self.gfx.blast_renderer.as_ref()
-                    {
-                        blast_r.draw_air(
-                            &mut render_ctx.command_encoder,
-                            frame.texture_view(),
-                            blast_globals,
-                            &render_ctx.context,
-                        );
-                    }
                     });
                 }
             }
@@ -959,10 +1052,7 @@ impl SowApp {
             self.input.camera_x = orig_camera.0;
             self.input.camera_y = orig_camera.1;
             if let Some(started_at) = ui_render_started_at {
-                crate::diag::record_startup_perf(
-                    crate::diag::StartupMetric::UiRender,
-                    started_at,
-                );
+                crate::diag::record_startup_perf(crate::diag::StartupMetric::UiRender, started_at);
             }
         }
     }
@@ -990,4 +1080,3 @@ fn tile_effect_styles(
         0.0,
     ]
 }
-

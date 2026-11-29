@@ -187,8 +187,9 @@ fn render_cascade_callouts(
             return false;
         };
 
-        let world_y =
-            callout.world_y - callout.initial_world_rise - motion.rise_progress * callout.rise_world;
+        let world_y = callout.world_y
+            - callout.initial_world_rise
+            - motion.rise_progress * callout.rise_world;
         let mut screen = world_to_screen(callout.world_x, world_y, input, sf);
         screen[1] += callout.screen_offset_y * font_scale + motion.offset_y_px;
         if screen[0] < -140.0
@@ -257,17 +258,9 @@ fn render_cascade_callouts(
             let gap = 2.5 * sf;
             let total_w = icon_w + gap + measure.width;
             let row_left = center_x - total_w * 0.5;
-            let icon_center = [
-                row_left + icon_w * 0.5,
-                center_y - measure.height * 0.05,
-            ];
+            let icon_center = [row_left + icon_w * 0.5, center_y - measure.height * 0.05];
             let outline = dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, motion.alpha]);
-            let icon_tint = [
-                1.0,
-                1.0 - 0.04 * flash,
-                1.0 - 0.16 * flash,
-                motion.alpha,
-            ];
+            let icon_tint = [1.0, 1.0 - 0.04 * flash, 1.0 - 0.16 * flash, motion.alpha];
             match icon {
                 crate::app::CascadeIcon::Status(NameplateStatusSprite::Troops) => {
                     text.push_troop_icon(icon_center, icon_h * 0.5, motion.alpha, outline);
@@ -294,10 +287,7 @@ fn render_cascade_callouts(
             }
             let _ = text.push_prepared_text(
                 prepared,
-                [
-                    row_left + icon_w + gap,
-                    center_y + measure.height * 0.35,
-                ],
+                [row_left + icon_w + gap, center_y + measure.height * 0.35],
                 font_size,
                 color,
                 dev_text_style(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
@@ -1045,7 +1035,10 @@ fn push_gold_coin_and_amount(
     );
     let _ = text.push_prepared_text(
         prepared,
-        [content_left + coin_size + gap, center_y + measure.height * 0.35],
+        [
+            content_left + coin_size + gap,
+            center_y + measure.height * 0.35,
+        ],
         font_size,
         tint,
         dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]),
@@ -1078,7 +1071,9 @@ fn render_land_trade_popups(
 
     ui.land_trade_popups.retain_mut(|popup| {
         let elapsed = now.duration_since(popup.start_time).as_secs_f32();
-        let Some((progress, _, scale)) = floating_notice_animation(elapsed, LAND_TRADE_POPUP_DURATION) else {
+        let Some((progress, _, scale)) =
+            floating_notice_animation(elapsed, LAND_TRADE_POPUP_DURATION)
+        else {
             return false;
         };
         let rise = progress * LAND_TRADE_POPUP_RISE;
@@ -1098,7 +1093,8 @@ fn render_land_trade_popups(
             return true;
         };
         let reward_scale = font_scale * LAND_TRADE_POPUP_SCALE;
-        let font_size = GOLD_REWARD_FONT_SIZE * scale.min(GOLD_REWARD_MAX_TEXT_SCALE) * reward_scale * sf;
+        let font_size =
+            GOLD_REWARD_FONT_SIZE * scale.min(GOLD_REWARD_MAX_TEXT_SCALE) * reward_scale * sf;
         let coin_size = GOLD_REWARD_COIN_SIZE * reward_scale * sf;
         let gap = DEATH_GOLD_ROW_GAP * 0.5 * reward_scale * sf;
         let measure = prepared.measure_at(font_size);

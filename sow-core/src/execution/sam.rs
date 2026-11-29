@@ -44,7 +44,50 @@ pub fn sam_covers_tile(sam_tile: u32, target_tile: u32, width: u32, level: u8) -
     sam_tile_distance(sam_tile, target_tile, width) <= sam_range(level) as u32
 }
 
+struct SamTarget {
+    id: u64,
+    owner_id: u16,
+    level: u8,
+    dst_tile: u32,
+    path_cursor: usize,
+    stride: usize,
+    path: std::sync::Arc<Vec<u32>>,
+    min_x: u32,
+    max_x: u32,
+    min_y: u32,
+    max_y: u32,
+}
+
 impl SowEngine {
+    pub(crate) fn ensure_sam_tiles_cache(&mut self) -> &[(u32, u16, u32, u64, u8)] {
+        if self.bot_sam_tiles_cache.is_none() {
+            let config = &self.state.config;
+            let entries: Vec<(u32, u16, u32, u64, u8)> = self
+                .buildings
+                .iter()
+                .filter_map(|b| {
+                    let lvl = b.active_level();
+                    if b.kind == BuildingKind::Tower && lvl >= 5 {
+                        let mult = self
+                            .state
+                            .player(b.owner_id)
+                            .map_or(1.0, |p| p.leader.tower_range_multiplier());
+                        let range = crate::building::tower_range_for_level(lvl, config, mult)
+                            .max(0) as u32;
+                        Some((b.tile_idx, b.owner_id, range, b.id, lvl.saturating_sub(4)))
+                    } else if b.kind == BuildingKind::SAM && lvl > 0 {
+                        let range = sam_range(lvl) as u32;
+                        Some((b.tile_idx, b.owner_id, range, b.id, lvl))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            self.bot_sam_tiles_cache = Some(entries);
+        }
+        self.bot_sam_tiles_cache.as_deref().unwrap_or(&[])
+    }
+
     pub fn execute_sam(&mut self) {
         if self.state.phase != GamePhase::Playing || self.state.map.width == 0 {
             return;
@@ -65,19 +108,67 @@ impl SowEngine {
         let mut intercepted = HashSet::new();
         let mut spent = HashSet::new();
         let mut reserved = HashSet::new();
-        let targets: std::collections::HashMap<_, _> = self.projectiles.iter()
-            .filter(|p| p.active && matches!(p.kind, ProjectileKind::Nuke { level } if level != 3))
-            .map(|p| (p.id, p))
-            .collect();
+
+        let mut targets: Vec<SamTarget> = Vec::new();
+        let mut target_index_by_id: std::collections::HashMap<u64, usize> =
+            std::collections::HashMap::new();
+        for p in &self.projectiles {
+            if !p.active {
+                continue;
+            }
+            let ProjectileKind::Nuke { level } = p.kind else {
+                continue;
+            };
+            if level == 3 {
+                continue;
+            }
+            let first = p.path.get(p.path_cursor).copied().unwrap_or(p.dst_tile);
+            let last = p.path.last().copied().unwrap_or(first);
+            let fx = first % width;
+            let fy = first / width;
+            let lx = last % width;
+            let ly = last / width;
+            let idx = targets.len();
+            targets.push(SamTarget {
+                id: p.id,
+                owner_id: p.owner_id,
+                level,
+                dst_tile: p.dst_tile,
+                path_cursor: p.path_cursor,
+                stride: usize::from(p.steps_per_tick.max(1)),
+                path: p.path.clone(),
+                min_x: fx.min(lx),
+                max_x: fx.max(lx),
+                min_y: fy.min(ly),
+                max_y: fy.max(ly),
+            });
+            target_index_by_id.insert(p.id, idx);
+        }
 
         // SAMs store the assigned projectile in the existing target slot.
-        for interceptor in self.projectiles.iter().filter(|p| p.active && p.kind == ProjectileKind::SAMMissile) {
-            let Some(target) = interceptor.target_fleet_id.and_then(|id| targets.get(&id)) else {
+        for interceptor in self
+            .projectiles
+            .iter()
+            .filter(|p| p.active && p.kind == ProjectileKind::SAMMissile)
+        {
+            let Some(&t_idx) = interceptor
+                .target_fleet_id
+                .and_then(|id| target_index_by_id.get(&id))
+            else {
                 spent.insert(interceptor.id);
                 continue;
             };
-            let current = interceptor.path.get(interceptor.path_cursor).copied().unwrap_or(interceptor.dst_tile);
-            let incoming = target.path.get(target.path_cursor).copied().unwrap_or(target.dst_tile);
+            let target = &targets[t_idx];
+            let current = interceptor
+                .path
+                .get(interceptor.path_cursor)
+                .copied()
+                .unwrap_or(interceptor.dst_tile);
+            let incoming = target
+                .path
+                .get(target.path_cursor)
+                .copied()
+                .unwrap_or(target.dst_tile);
             if sam_tile_distance(current, incoming, width) <= 1 {
                 spent.insert(interceptor.id);
                 intercepted.insert(target.id);
@@ -88,57 +179,66 @@ impl SowEngine {
             }
         }
 
-        let batteries: Vec<_> = self.buildings.iter().copied()
-            .filter_map(|b| {
-                let active_level = b.active_level();
-                let (charges_cap, range) = if b.kind == BuildingKind::Tower && active_level >= 5 {
-                    let mult = self
-                        .state
-                        .player(b.owner_id)
-                        .map_or(1.0, |p| p.leader.tower_range_multiplier());
-                    let r = crate::building::tower_range_for_level(
-                        active_level,
-                        &self.state.config,
-                        mult,
-                    )
-                    .max(0) as u32;
-                    (active_level.saturating_sub(4), r)
-                } else if b.kind == BuildingKind::SAM && active_level > 0 {
-                    (active_level, sam_range(active_level) as u32)
-                } else {
+        self.ensure_sam_tiles_cache();
+        let batteries: Vec<_> = self
+            .bot_sam_tiles_cache
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|&(tile_idx, owner_id, range, id, charges_cap)| {
+                if range == 0 {
                     return None;
-                };
-                let charges = self.nuclear_charges(b.id, charges_cap);
-                (charges > 0 && range > 0).then_some((b, charges, range))
+                }
+                let charges = self.nuclear_charges(id, charges_cap);
+                (charges > 0).then_some((
+                    tile_idx,
+                    tile_idx % width,
+                    tile_idx / width,
+                    owner_id,
+                    id,
+                    charges,
+                    range,
+                ))
             })
             .collect();
         let mut shots = Vec::new();
         let mut reloads = Vec::new();
-        for (battery, charges, range) in batteries {
+        for (battery_tile, bx, by, battery_owner, battery_id, charges, range) in batteries {
             let mut candidates = Vec::new();
-            for target in targets.values() {
-                if intercepted.contains(&target.id) || reserved.contains(&target.id)
-                    || battery.owner_id == target.owner_id
-                    || self.players_friendly(battery.owner_id, target.owner_id)
+            let horizon = range.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize;
+            for target in &targets {
+                if bx < target.min_x.saturating_sub(range)
+                    || bx > target.max_x.saturating_add(range)
+                    || by < target.min_y.saturating_sub(range)
+                    || by > target.max_y.saturating_add(range)
                 {
                     continue;
                 }
-                let ProjectileKind::Nuke { level } = target.kind else { continue };
-                let stride = usize::from(target.steps_per_tick.max(1));
-                let horizon = range.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize;
-                let future = target.path.iter().skip(target.path_cursor).step_by(stride).take(horizon + 1);
+                if intercepted.contains(&target.id)
+                    || reserved.contains(&target.id)
+                    || battery_owner == target.owner_id
+                    || self.players_friendly(battery_owner, target.owner_id)
+                {
+                    continue;
+                }
+                let future = target
+                    .path
+                    .iter()
+                    .skip(target.path_cursor)
+                    .step_by(target.stride)
+                    .take(horizon + 1);
                 if let Some((time, &tile)) = future.enumerate().find(|&(time, &tile)| {
-                    let distance = sam_tile_distance(battery.tile_idx, tile, width);
-                    distance <= range && distance.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize == time
+                    let distance = (tile % width).abs_diff(bx).max((tile / width).abs_diff(by));
+                    distance <= range
+                        && distance.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize == time
                 }) {
-                    candidates.push((Reverse(level), time, target.id, tile));
+                    candidates.push((Reverse(target.level), time, target.id, tile));
                 }
             }
             candidates.sort_unstable();
-            for &(_, travel, target_id, tile) in candidates.iter().take(usize::from(charges))
-            {
+            for &(_, travel, target_id, tile) in candidates.iter().take(usize::from(charges)) {
                 reserved.insert(target_id);
-                reloads.push(battery.id);
+                reloads.push(battery_id);
                 if travel == 0 {
                     intercepted.insert(target_id);
                     continue;
@@ -146,11 +246,22 @@ impl SowEngine {
                 let id = self.state.next_projectile_id;
                 self.state.next_projectile_id = id.wrapping_add(1).max(1);
                 shots.push(Projectile {
-                    id, kind: ProjectileKind::SAMMissile, owner_id: battery.owner_id,
-                    src_tile: battery.tile_idx, dst_tile: tile,
-                    path: std::sync::Arc::new(crate::pathfinding::bresenham_line(battery.tile_idx, tile, width)),
-                    path_cursor: 0, steps_per_tick: SAM_STEPS_PER_TICK, active: true,
-                    source_fleet_id: None, target_fleet_id: Some(target_id), damage: 0.0,
+                    id,
+                    kind: ProjectileKind::SAMMissile,
+                    owner_id: battery_owner,
+                    src_tile: battery_tile,
+                    dst_tile: tile,
+                    path: std::sync::Arc::new(crate::pathfinding::bresenham_line(
+                        battery_tile,
+                        tile,
+                        width,
+                    )),
+                    path_cursor: 0,
+                    steps_per_tick: SAM_STEPS_PER_TICK,
+                    active: true,
+                    source_fleet_id: None,
+                    target_fleet_id: Some(target_id),
+                    damage: 0.0,
                     expires_at_tick: tick.saturating_add(travel as u64),
                 });
             }
@@ -158,7 +269,8 @@ impl SowEngine {
         for id in reloads {
             self.spend_nuclear_charge(id);
         }
-        self.projectiles.retain(|p| !spent.contains(&p.id) && !intercepted.contains(&p.id));
+        self.projectiles
+            .retain(|p| !spent.contains(&p.id) && !intercepted.contains(&p.id));
         self.projectiles.extend(shots);
     }
 }
@@ -232,7 +344,11 @@ mod tests {
             owner_id: 2,
             src_tile: prio_dst,
             dst_tile: prio_dst,
-            path: Arc::new(crate::pathfinding::bresenham_line(prio_dst, 100 * 512 + 100, 512)),
+            path: Arc::new(crate::pathfinding::bresenham_line(
+                prio_dst,
+                100 * 512 + 100,
+                512,
+            )),
             path_cursor: 0,
             steps_per_tick: 3,
             active: true,

@@ -128,4 +128,3 @@ impl SpriteAtlas {
         render_ctx.context.destroy_buffer(self.buffer);
     }
 }
-

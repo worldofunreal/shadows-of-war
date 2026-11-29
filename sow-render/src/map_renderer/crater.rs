@@ -40,14 +40,7 @@ fn hash_tile_01(x: u32, y: u32) -> f32 {
 }
 
 #[inline]
-fn reveal_key_for_tile(
-    cx: i32,
-    cy: i32,
-    x: u32,
-    y: u32,
-    radius: u32,
-    seed_phase: f32,
-) -> u16 {
+fn reveal_key_for_tile(cx: i32, cy: i32, x: u32, y: u32, radius: u32, seed_phase: f32) -> u16 {
     let dx = x as i32 - cx;
     let dy = y as i32 - cy;
     let dist = ((dx * dx + dy * dy) as f32).sqrt();

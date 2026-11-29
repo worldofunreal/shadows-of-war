@@ -527,7 +527,12 @@ pub static PARAMS: &[ParamDef] = &[
         "World text",
         true
     ),
-    legacy_bool!("tabletop_view", "Inclined tabletop (local map preview)", "Lighting", false),
+    legacy_bool!(
+        "tabletop_view",
+        "Inclined tabletop (local map preview)",
+        "Lighting",
+        false
+    ),
     legacy_bool!("vfx_world_buildings", "World buildings", "World text", true),
     legacy_bool!("vfx_bot_avatars", "Bot avatars", "World text", true),
     legacy_bool!("vfx_nameplate_names", "Nameplate names", "World text", true),

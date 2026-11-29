@@ -70,4 +70,3 @@ impl SplashState {
         self.gpu_load_step = 0;
     }
 }
-

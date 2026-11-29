@@ -265,7 +265,8 @@ fn resolve_sfx_flush() -> Option<js_sys::Function> {
             return Some(func.clone());
         }
         let window = web_sys::window()?;
-        let val = js_sys::Reflect::get(&window, &wasm_bindgen::JsValue::from_str("SOW_sfxFlush")).ok()?;
+        let val =
+            js_sys::Reflect::get(&window, &wasm_bindgen::JsValue::from_str("SOW_sfxFlush")).ok()?;
         let func = val.dyn_into::<js_sys::Function>().ok()?;
         *slot.borrow_mut() = Some(func.clone());
         Some(func)

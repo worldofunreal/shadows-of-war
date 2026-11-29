@@ -758,7 +758,168 @@ fn shade_route(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(rgb * cov / alpha, alpha * in.color.a * globals.shader_params[__TEXT_OPACITY__].x);
 }
 
+// ── Building range field (KIND_RANGE_FIELD = 17) ─────────────────────────────
+// Ground area of influence in one quad. uv_rect = [style, time_secs, deploy, reduced];
+// face_dilate = px scale; outline_thickness = rim px; color = tint (a = opacity);
+// outline_color = accent rgb + bloom gain. Styles: 0 territory, 1 defense,
+// 2 air defense, 3 forbidden. All periods divide the CPU time wrap (240 s).
+
+// Distance (cell units) from `p` to the nearest edge of a unit hex lattice.
+fn range_hex_edge(p: vec2<f32>) -> f32 {
+    let r = vec2<f32>(1.0, 1.7320508);
+    let h = r * 0.5;
+    let a = p - r * floor(p / r) - h;
+    let q0 = p - h;
+    let b = q0 - r * floor(q0 / r) - h;
+    let g = select(b, a, dot(a, a) < dot(b, b));
+    let q = abs(g);
+    return 0.5 - max(dot(q, vec2<f32>(0.5, 0.8660254)), q.x);
+}
+
+// Front-to-back premultiplied accumulation.
+fn range_over(acc: vec4<f32>, rgb: vec3<f32>, a: f32) -> vec4<f32> {
+    let k = clamp(a, 0.0, 1.0) * (1.0 - acc.a);
+    return vec4<f32>(acc.rgb + rgb * k, acc.a + k);
+}
+
+// 1 on a line of half-width `w` px at distance `dist` px.
+fn range_line(dist: f32, w: f32, aa: f32) -> f32 {
+    return 1.0 - smoothstep(w, w + aa, dist);
+}
+
+fn shade_range_field(in: VertexOutput) -> vec4<f32> {
+    let span = max(in.content_rect.zw - in.content_rect.xy, vec2<f32>(1e-5));
+    let r = max(0.5 * span.x * in.quad_size.x, 1.0);
+    let pp = (in.local_uv - 0.5 * (in.content_rect.xy + in.content_rect.zw)) * in.quad_size;
+    let dpx = length(pp);
+    // Derivatives in uniform control flow, before any early return.
+    let aa = max(fwidth(dpx), 0.6);
+
+    let style = in.uv_rect.x;
+    let t = in.uv_rect.y;
+    let deploy = clamp(in.uv_rect.z, 0.0, 1.0);
+    let moving = 1.0 - step(0.5, in.uv_rect.w);
+    let s = max(in.face_dilate, 0.5);
+    let grow = 1.0 - (1.0 - deploy) * (1.0 - deploy) * (1.0 - deploy);
+    let rr = r * mix(0.70, 1.0, grow);
+    let rim_w = max(in.outline_thickness, 1.0);
+    let glow_w = max(rim_w * 3.0, 5.0 * s);
+    if (dpx > rr + glow_w * 3.2 + rim_w) {
+        return vec4<f32>(0.0);
+    }
+
+    let tau = 6.2831853;
+    let d = dpx / rr;
+    let e = dpx - rr;
+    let bearing = atan2(pp.y, pp.x) / tau + 0.5;
+    let inside = 1.0 - smoothstep(-aa, aa, e);
+    let territory = 1.0 - step(0.5, style);
+    let defense = step(0.5, style) * (1.0 - step(1.5, style));
+    let air = step(1.5, style) * (1.0 - step(2.5, style));
+    let forbid = step(2.5, style);
+
+    let base = in.color.rgb;
+    let accent = in.outline_color.rgb;
+    let gain = max(in.outline_color.a, 0.0);
+    let hot = mix(accent, vec3<f32>(1.0), 0.55);
+
+    // Rim: white-hot core, colored body, bloom on both sides, dark contrast outside.
+    let rim_body = range_line(abs(e), rim_w * 0.5, aa);
+    let rim_core = range_line(abs(e), rim_w * 0.16, aa);
+    let bloom = (exp(-max(e, 0.0) / glow_w) * step(0.0, e) * 0.50
+        + exp(-max(-e, 0.0) / (glow_w * 1.7)) * (1.0 - step(0.0, e)) * 0.62) * gain;
+    let shadow = smoothstep(rim_w * 0.5, rim_w * 0.5 + 1.5 * s, e)
+        * (1.0 - smoothstep(rim_w * 0.5 + 2.0 * s, rim_w * 0.5 + 5.0 * s, e));
+
+    // Bearing ticks inside the rim: 72 minor, every sixth major. Fade out when crowded.
+    let tick_pos = bearing * 72.0;
+    let tick_i = round(tick_pos);
+    let arc_px = tau * rr / 72.0;
+    let major = 1.0 - step(0.01, fract(tick_i / 6.0 + 0.001));
+    let tick_len = mix(4.5, 10.0, major) * s;
+    let ticks = range_line(abs(tick_pos - tick_i) * arc_px, mix(0.5, 0.8, major) * s, aa)
+        * step(0.0, -e) * range_line(-e, tick_len, aa)
+        * smoothstep(3.0 * s, 7.0 * s, arc_px) * (1.0 - forbid);
+
+    // Inner dashed ring at a fixed pixel inset, slowly rotating.
+    let inset = rr - 15.0 * s;
+    let dash = step(fract((bearing - t / 48.0 * moving) * 60.0), 0.55);
+    let inner_ring = range_line(abs(dpx - inset), 0.6 * s, aa) * dash
+        * step(0.0, inset - 6.0 * s) * (1.0 - forbid);
+
+    // Pulse wave from the center outward; while deploying, the opening front instead.
+    let w = fract(t / 2.4);
+    let pulse = exp(-abs(dpx - w * rr) / (2.6 * s)) * (1.0 - w) * (1.0 - w)
+        * smoothstep(0.0, 0.12, w) * moving * (territory + defense) * 0.55 * inside;
+    let front = exp(-abs(d - grow) * rr / (4.0 * s)) * (1.0 - deploy);
+
+    // Territory: hex lattice toward the edge, shimmering with the pulse.
+    let cell = max(rr / 6.0, 12.0 * s);
+    let hex = range_line(range_hex_edge(pp / cell) * cell, 0.45 * s, aa)
+        * smoothstep(0.30, 0.95, d) * inside
+        * (0.40 + 0.60 * exp(-abs(d - w) * 5.0 * moving)) * territory;
+
+    // Defense: radar beam with a fading tail, range bands at 1/3 and 2/3, cardinal brackets.
+    let lag = fract(fract(t / 3.0) - bearing);
+    let lag_px = min(lag, 1.0 - lag) * tau * dpx;
+    let beam = range_line(lag_px, 0.8 * s, aa) * smoothstep(0.05, 0.2, d) * inside;
+    let tail = exp(-lag * 8.0) * smoothstep(0.08, 0.35, d) * inside;
+    let band_px = min(abs(dpx - rr / 3.0), abs(dpx - rr * 2.0 / 3.0));
+    let bands = range_line(band_px, 0.55 * s, aa) * step(fract(bearing * 64.0), 0.4);
+    let quarter_px = abs(fract(bearing * 4.0 + 0.5) - 0.5) * tau * rr / 4.0;
+    let brackets = range_line(quarter_px, 7.0 * s, aa)
+        * smoothstep(rim_w * 0.5, rim_w * 0.5 + aa, e)
+        * range_line(e - rim_w * 0.5, 4.0 * s, aa);
+
+    // Air defense: latitude rings, spokes, two counter-rotating sweeps.
+    let lat = d * 5.0;
+    let lat_px = abs(lat - round(lat)) * rr / 5.0;
+    let lats = range_line(lat_px, 0.5 * s, aa) * smoothstep(0.1, 0.3, d) * inside;
+    let spoke = bearing * 12.0;
+    let spokes = range_line(abs(spoke - round(spoke)) * tau * dpx / 12.0, 0.45 * s, aa)
+        * smoothstep(0.15, 0.4, d) * inside;
+    let lag_a = fract(fract(t / 2.0) - bearing);
+    let lag_b = fract(bearing + fract(t / 3.0));
+    let twin = (exp(-lag_a * 14.0) + exp(-lag_b * 14.0)) * smoothstep(0.1, 0.5, d) * inside;
+
+    // Forbidden: hazard hatch drifting diagonally.
+    let hatch_u = (pp.x + pp.y) * 0.70710678 / (10.0 * s) - t * 0.5 * moving;
+    let hatch = smoothstep(0.28, 0.28 + aa / (10.0 * s), abs(fract(hatch_u) - 0.5)) * inside;
+
+    let fill = (0.045 + 0.13 * d * d * d) * inside * (1.0 - forbid)
+        + (0.10 + 0.06 * d * d) * inside * forbid;
+
+    var acc = vec4<f32>(0.0);
+    acc = range_over(acc, hot, rim_core * (0.95 + 0.05 * gain));
+    acc = range_over(acc, mix(base, accent, 0.45), rim_body);
+    acc = range_over(acc, hot, front * 0.85);
+    acc = range_over(acc, accent, ticks * 0.80);
+    acc = range_over(acc, accent, brackets * 0.90 * defense);
+    acc = range_over(acc, hot, beam * 0.70 * defense * moving);
+    acc = range_over(acc, accent, inner_ring * 0.42);
+    acc = range_over(acc, hot, pulse);
+    acc = range_over(acc, accent, hex * 0.34);
+    acc = range_over(acc, accent, bands * 0.30 * defense);
+    acc = range_over(acc, accent, (lats * 0.24 + spokes * 0.16) * air);
+    acc = range_over(acc, mix(base, accent, 0.5), twin * 0.22 * air * moving);
+    acc = range_over(acc, mix(base, accent, 0.35), tail * 0.24 * defense * moving);
+    acc = range_over(acc, base, hatch * 0.26 * forbid);
+    acc = range_over(acc, base, bloom);
+    acc = range_over(acc, base, fill);
+    acc = range_over(acc, vec3<f32>(0.015, 0.025, 0.035), shadow * 0.42);
+
+    let opacity = in.color.a * smoothstep(0.0, 0.25, deploy) * globals.shader_params[__TEXT_OPACITY__].x;
+    let out_a = acc.a * opacity;
+    if (out_a <= 0.001) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(acc.rgb / max(acc.a, 1e-4), out_a);
+}
+
 fn shade_text(in: VertexOutput) -> vec4<f32> {
+    if (in.kind > 16.5) {
+        return shade_range_field(in);
+    }
     if (in.kind > 15.5) {
         return shade_route(in);
     }

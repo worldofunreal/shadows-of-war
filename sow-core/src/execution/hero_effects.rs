@@ -204,11 +204,7 @@ pub(crate) fn mounted_capture_rate(state: &GameState, owner: u16, rival: u16) ->
     f64::from(percent.min(100)) / 100.0
 }
 
-pub(crate) fn mounted_defense_capture_rate(
-    state: &GameState,
-    defender: u16,
-    attacker: u16,
-) -> f64 {
+pub(crate) fn mounted_defense_capture_rate(state: &GameState, defender: u16, attacker: u16) -> f64 {
     let Some(Ability::MountedDefenseCapture { percent }) =
         state.player(defender).map(|p| p.leader.ability())
     else {
@@ -772,8 +768,10 @@ impl SowEngine {
             Ability::TradingPostRaid { .. } => ready(self.buildings.iter().any(|&trading_post| {
                 let map = &self.state.map;
                 trading_post_raid_reward(&self.state, &self.hero_claims, p, trading_post) > 0.0
-                    && map.owner_id(trading_post.tile_idx % map.width, trading_post.tile_idx / map.width)
-                        == trading_post.owner_id
+                    && map.owner_id(
+                        trading_post.tile_idx % map.width,
+                        trading_post.tile_idx / map.width,
+                    ) == trading_post.owner_id
             })),
             Ability::TradingPostCityUpgradeDiscount { .. } => {
                 ready(self.buildings.iter().any(|b| {
@@ -795,18 +793,19 @@ impl SowEngine {
                 } else {
                     let grid = self.placement_grid();
                     ready(self.active_cities(owner).any(|city| {
-                        !self
-                            .hero_claims
-                            .contains(&(owner, city.id, CITY_MILITARY_CAMP_FOUNDING_CLAIM))
-                            && self
-                                .hero_foundation_near(
-                                    owner,
-                                    city.tile_idx,
-                                    BuildingKind::MilitaryCamp,
-                                    12,
-                                    grid.as_ref(),
-                                )
-                                .is_some()
+                        !self.hero_claims.contains(&(
+                            owner,
+                            city.id,
+                            CITY_MILITARY_CAMP_FOUNDING_CLAIM,
+                        )) && self
+                            .hero_foundation_near(
+                                owner,
+                                city.tile_idx,
+                                BuildingKind::MilitaryCamp,
+                                12,
+                                grid.as_ref(),
+                            )
+                            .is_some()
                     }))
                 }
             }
@@ -1164,7 +1163,12 @@ impl SowEngine {
                 && trading_post.owner_id == target.owner_id
                 && trading_post.kind == BuildingKind::TradingPost
                 && trading_post.active_level() > 0
-                && nearby(target.tile_idx, trading_post.tile_idx, self.state.map.width, 12)
+                && nearby(
+                    target.tile_idx,
+                    trading_post.tile_idx,
+                    self.state.map.width,
+                    12,
+                )
         }) {
             percent.min(100)
         } else {
@@ -1275,7 +1279,10 @@ impl SowEngine {
             self.state.announce_leader_ability_to(
                 owner,
                 &[ally],
-                Some((military_camp.tile_idx % width, military_camp.tile_idx / width)),
+                Some((
+                    military_camp.tile_idx % width,
+                    military_camp.tile_idx / width,
+                )),
             );
         }
     }
@@ -1502,7 +1509,8 @@ impl SowEngine {
                 {
                     return None;
                 }
-                let distance = tile_distance_squared(military_camp.tile_idx, target.tile_idx, map.width);
+                let distance =
+                    tile_distance_squared(military_camp.tile_idx, target.tile_idx, map.width);
                 (distance <= 12 * 12).then_some((distance, target.id, index))
             })
             .min()
@@ -1533,7 +1541,8 @@ impl SowEngine {
                     .state
                     .player(building.owner_id)
                     .is_some_and(|p| p.alive && p.leader.ability() == Ability::CityTowerUpgrade)
-                && let Some(index) = self.nearby_structure_upgrade(building, BuildingKind::Tower, 20)
+                && let Some(index) =
+                    self.nearby_structure_upgrade(building, BuildingKind::Tower, 20)
             {
                 self.hero_upgrade_structure(index, &[]);
             }
@@ -1768,7 +1777,9 @@ impl SowEngine {
         if !BuildingKind::MilitaryCamp.is_enabled()
             || military_camp.kind != BuildingKind::MilitaryCamp
             || military_camp.active_level() == 0
-            || self.hero_claims.contains(&(military_camp.owner_id, military_camp.id, 0))
+            || self
+                .hero_claims
+                .contains(&(military_camp.owner_id, military_camp.id, 0))
         {
             return None;
         }
@@ -1944,7 +1955,9 @@ impl SowEngine {
                     candidate.tile_idx == building.tile_idx
                         && candidate.owner_id == building.owner_id
                         && candidate.active_level() > 1
-                        && !self.hero_claims.contains(&(previous_owner, candidate.id, 0))
+                        && !self
+                            .hero_claims
+                            .contains(&(previous_owner, candidate.id, 0))
                 })
                 .max_by_key(|(_, candidate)| (candidate.active_level(), candidate.id))
                 .map(|(idx, _)| idx)
@@ -2098,7 +2111,9 @@ impl SowEngine {
                         )
                     {
                         let key = (dx * dx + dy * dy) as u32;
-                        if coastal_port_site.is_none_or(|(best_d, best_t)| (key, site) < (best_d, best_t)) {
+                        if coastal_port_site
+                            .is_none_or(|(best_d, best_t)| (key, site) < (best_d, best_t))
+                        {
                             coastal_port_site = Some((key, site));
                         }
                     }
@@ -2240,10 +2255,7 @@ impl SowEngine {
                 let mut stack_len = 0usize;
                 let mut spill_cities = Vec::new();
                 for b in &self.buildings {
-                    if b.owner_id == owner
-                        && b.kind == BuildingKind::City
-                        && b.active_level() > 0
-                    {
+                    if b.owner_id == owner && b.kind == BuildingKind::City && b.active_level() > 0 {
                         if spill_cities.is_empty() && stack_len < stack_cities.len() {
                             stack_cities[stack_len] = b.tile_idx;
                             stack_len += 1;
@@ -2272,9 +2284,9 @@ impl SowEngine {
                             && b.active_level() > 0
                     })
                     .filter(|trading_post| {
-                        cities
-                            .iter()
-                            .any(|&city| nearby(trading_post.tile_idx, city, self.state.map.width, 20))
+                        cities.iter().any(|&city| {
+                            nearby(trading_post.tile_idx, city, self.state.map.width, 20)
+                        })
                     })
                     .map(|b| u32::from(b.active_level()))
                     .sum();

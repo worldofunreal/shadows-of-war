@@ -312,7 +312,8 @@ impl AvatarTransition {
     }
 
     fn progress(self, now: Instant) -> f32 {
-        (now.saturating_duration_since(self.stage_started_at).as_secs_f32()
+        (now.saturating_duration_since(self.stage_started_at)
+            .as_secs_f32()
             / self.duration().as_secs_f32().max(0.001))
         .clamp(0.0, 1.0)
     }
@@ -772,12 +773,9 @@ impl RankBadgeTracker {
         if !self.has_active {
             return None;
         }
-        self.entries
-            .iter()
-            .copied()
-            .find(|entry| {
-                entry.player_id == player_id && (entry.entering.is_some() || entry.exiting.is_some())
-            })
+        self.entries.iter().copied().find(|entry| {
+            entry.player_id == player_id && (entry.entering.is_some() || entry.exiting.is_some())
+        })
     }
 
     fn observe(
@@ -874,7 +872,10 @@ impl RankBadgeTracker {
                     continue;
                 };
                 if !active_ids.contains(&player_id)
-                    || self.entries.iter().any(|entry| entry.player_id == player_id)
+                    || self
+                        .entries
+                        .iter()
+                        .any(|entry| entry.player_id == player_id)
                 {
                     continue;
                 }
@@ -1051,8 +1052,7 @@ impl NameplateSystem {
             return;
         }
         if dedupe_snapshot_pulse {
-            self.pending_local_attack_pulse =
-                Some((player_id, now + Duration::from_millis(1_500)));
+            self.pending_local_attack_pulse = Some((player_id, now + Duration::from_millis(1_500)));
         }
         self.trigger_angry_pulse(player_id, now, reduced_motion);
     }
@@ -1061,7 +1061,8 @@ impl NameplateSystem {
         if player_id == 0 {
             return;
         }
-        self.angry_until.insert(player_id, now + ANGRY_EVENT_COOLDOWN);
+        self.angry_until
+            .insert(player_id, now + ANGRY_EVENT_COOLDOWN);
         self.angry_pulse_dirty = true;
         if self.campaign_base_expressions.contains_key(&player_id)
             || self.fear_under_attack_players.contains(&player_id)
@@ -1109,7 +1110,10 @@ impl NameplateSystem {
         now: Instant,
         reduced_motion: bool,
     ) -> bool {
-        if self.avatar_base_tick.is_some_and(|previous| tick < previous) {
+        if self
+            .avatar_base_tick
+            .is_some_and(|previous| tick < previous)
+        {
             self.last_attack_troops.clear();
             self.angry_until.clear();
             self.pending_local_attack_pulse = None;
@@ -1160,7 +1164,9 @@ impl NameplateSystem {
                 if is_new_or_reinforced {
                     if self
                         .pending_local_attack_pulse
-                        .is_some_and(|(local_id, until)| local_id == attack.owner_id && now <= until)
+                        .is_some_and(|(local_id, until)| {
+                            local_id == attack.owner_id && now <= until
+                        })
                     {
                         self.angry_until.insert(attack.owner_id, angry_deadline);
                         consumed_local_pulse = true;
@@ -1215,7 +1221,10 @@ impl NameplateSystem {
                 fear_under_attack_players.insert(player_id);
             }
         }
-        std::mem::swap(&mut self.fear_under_attack_players, &mut fear_under_attack_players);
+        std::mem::swap(
+            &mut self.fear_under_attack_players,
+            &mut fear_under_attack_players,
+        );
 
         for &pulse_id in &angry_pulses {
             if players
@@ -1230,7 +1239,11 @@ impl NameplateSystem {
         let mut avatar_bases = std::mem::take(&mut self.scratch_avatar_bases);
         avatar_bases.clear();
         for &(player_id, alive, _) in players {
-            let is_angry = alive && self.angry_until.get(&player_id).is_some_and(|&until| now < until);
+            let is_angry = alive
+                && self
+                    .angry_until
+                    .get(&player_id)
+                    .is_some_and(|&until| now < until);
             let expression = self
                 .campaign_base_expressions
                 .get(&player_id)
@@ -1245,13 +1258,22 @@ impl NameplateSystem {
             if let Some(previous) = self.avatar_bases.get(&player_id).copied()
                 && previous != expression
             {
-                self.request_avatar_transition(player_id, previous, expression, now, reduced_motion);
+                self.request_avatar_transition(
+                    player_id,
+                    previous,
+                    expression,
+                    now,
+                    reduced_motion,
+                );
             }
             avatar_bases.insert(player_id, expression);
         }
         std::mem::swap(&mut self.avatar_bases, &mut avatar_bases);
         std::mem::swap(&mut self.last_attack_troops, &mut next_attack_troops);
-        std::mem::swap(&mut self.incoming_force_at_start, &mut incoming_force_at_start);
+        std::mem::swap(
+            &mut self.incoming_force_at_start,
+            &mut incoming_force_at_start,
+        );
         self.scratch_attack_troops = next_attack_troops;
         angry_pulses.clear();
         self.scratch_angry_pulses = angry_pulses;
@@ -1306,7 +1328,8 @@ impl NameplateSystem {
                             stage: AvatarTransitionStage::Exit,
                             stage_started_at: now,
                         };
-                        self.next_avatar_transition_id = self.next_avatar_transition_id.wrapping_add(1);
+                        self.next_avatar_transition_id =
+                            self.next_avatar_transition_id.wrapping_add(1);
                         false
                     }
                     AvatarTransitionStage::Enter => false,
@@ -1362,9 +1385,10 @@ impl NameplateSystem {
             match transition.stage {
                 AvatarTransitionStage::Exit => {
                     transition.stage = AvatarTransitionStage::Enter;
-                    transition.stage_started_at =
-                        transition.stage_started_at + Duration::from_secs_f32(AVATAR_TRANSITION_EXIT_SECS);
-                    now.saturating_duration_since(transition.stage_started_at) < transition.duration()
+                    transition.stage_started_at = transition.stage_started_at
+                        + Duration::from_secs_f32(AVATAR_TRANSITION_EXIT_SECS);
+                    now.saturating_duration_since(transition.stage_started_at)
+                        < transition.duration()
                 }
                 AvatarTransitionStage::Enter => false,
             }
@@ -1579,7 +1603,9 @@ impl NameplateSystem {
                                 raw_age
                             },
                             release_at: None,
-                            suppress_bubble: event.pinned && old.is_none() && raw_age > tick_secs * 2.0,
+                            suppress_bubble: event.pinned
+                                && old.is_none()
+                                && raw_age > tick_secs * 2.0,
                         },
                     );
                 } else if let Some(mut old) = old {
@@ -1623,9 +1649,9 @@ impl NameplateSystem {
                 )
             });
             let transition = if emote.is_none() {
-                self.avatar_transitions.get(&player.id).map(|transition| {
-                    transition.presentation()
-                })
+                self.avatar_transitions
+                    .get(&player.id)
+                    .map(|transition| transition.presentation())
             } else {
                 None
             };
@@ -1791,9 +1817,12 @@ pub(super) fn render_nameplates(
         crate::diag::record_startup_perf(crate::diag::StartupMetric::NameplateSample, started_at);
     }
     system.observe_status_badges(snapshot, my_id, now, reduced_motion);
-    system
-        .rank_animations
-        .observe(leaderboard_top_three, &system.active_ids, now, reduced_motion);
+    system.rank_animations.observe(
+        leaderboard_top_three,
+        &system.active_ids,
+        now,
+        reduced_motion,
+    );
     let active_ids = &system.active_ids;
     system
         .avatar_entries
@@ -1826,8 +1855,9 @@ pub(super) fn render_nameplates(
             continue;
         }
         let is_me = player.id == my_id;
-        let has_human_priority = matches!(player.player_type, PlayerType::Human | PlayerType::Nation)
-            || system.campaign_emotes.contains_key(&player.id);
+        let has_human_priority =
+            matches!(player.player_type, PlayerType::Human | PlayerType::Nation)
+                || system.campaign_emotes.contains_key(&player.id);
         let style = NameplateStyle::for_player(player.player_type, player.is_campaign_faction);
         let Some(state) = visuals.get_mut(&player.id) else {
             continue;
@@ -2151,17 +2181,19 @@ pub(super) fn render_emote_bubbles(
     my_id: u16,
     reduced_motion: bool,
 ) {
-    let campaign_speakers = system.campaign_emotes.keys().copied().collect::<HashSet<_>>();
-    for plan in system
-        .frame_plans
-        .iter()
-        .filter(|plan| campaign_speakers.contains(&snapshot.players[plan.player_index].id))
-        .chain(
-            system
-                .frame_plans
-                .iter()
-                .filter(|plan| !campaign_speakers.contains(&snapshot.players[plan.player_index].id)),
-        )
+    let campaign_speakers = system
+        .campaign_emotes
+        .keys()
+        .copied()
+        .collect::<HashSet<_>>();
+    for plan in
+        system
+            .frame_plans
+            .iter()
+            .filter(|plan| campaign_speakers.contains(&snapshot.players[plan.player_index].id))
+            .chain(system.frame_plans.iter().filter(|plan| {
+                !campaign_speakers.contains(&snapshot.players[plan.player_index].id)
+            }))
     {
         if plan.presentation != NameplatePresentation::Full {
             continue;
@@ -2183,9 +2215,10 @@ pub(super) fn render_emote_bubbles(
         let motion = emote.motion(age, now, reduced_motion);
         avatar = apply_emote_avatar_motion(avatar, motion);
         avatar = apply_avatar_entry(avatar, full.avatar_entry_age, reduced_motion);
-        let campaign_cue = system.campaign_emotes.get(&player.id).filter(|cue| {
-            cue.event_id == emote.event.event_id && emote.event.scripted
-        });
+        let campaign_cue = system
+            .campaign_emotes
+            .get(&player.id)
+            .filter(|cue| cue.event_id == emote.event.event_id && emote.event.scripted);
         let prepared = campaign_cue
             .and_then(|cue| cue.prepared.as_ref().map(|(_, prepared)| prepared))
             .unwrap_or(&system.prepared_emotes[emote.event.kind as usize]);
@@ -2716,9 +2749,8 @@ fn prepare_full_nameplate(
         fit_scale,
     );
     let text_style = crate::render::dev_text_style(dev, sf, [0.0, 0.0, 0.0, 0.9]).scaled(fit_scale);
-    let avatar = (layout.avatar_radius() > 0.0).then(|| {
-        prepare_avatar(text, avatars, player, layout, sf, base_expression)
-    });
+    let avatar = (layout.avatar_radius() > 0.0)
+        .then(|| prepare_avatar(text, avatars, player, layout, sf, base_expression));
     let (badges, badge_count, rank_vfx, rank_vfx_count) = prepare_badges(
         layout,
         sf,
@@ -2791,8 +2823,12 @@ pub(crate) fn prepare_death_avatar(
             sow_core::player::AvatarIdentityRef::Fallback
         }
     };
-    let content =
-        resolve_avatar_content(text, avatars, identity_ref, death_avatar_expression(identity));
+    let content = resolve_avatar_content(
+        text,
+        avatars,
+        identity_ref,
+        death_avatar_expression(identity),
+    );
     avatar_plan(center, radius, content)
 }
 
@@ -3013,7 +3049,13 @@ fn prepare_badges(
             layout.rank_badge_center().0[1] * sf,
         ];
         let diameter_px = layout.rank_badge_diameter() * sf;
-        push_rank_vfx(&mut rank_vfx, &mut rank_vfx_count, anchor, diameter_px, motion);
+        push_rank_vfx(
+            &mut rank_vfx,
+            &mut rank_vfx_count,
+            anchor,
+            diameter_px,
+            motion,
+        );
         if motion.alpha > 0.001 && count < plans.len() {
             plans[count] = Some(BadgePlan {
                 kind: rank_badge_kind(exiting.rank),
@@ -3042,7 +3084,13 @@ fn prepare_badges(
             tint[2] = 1.0;
             if let Some(entering) = rank_animation.and_then(|animation| animation.entering) {
                 let motion = entering.motion(now, reduced_motion);
-                push_rank_vfx(&mut rank_vfx, &mut rank_vfx_count, center, diameter_px, motion);
+                push_rank_vfx(
+                    &mut rank_vfx,
+                    &mut rank_vfx_count,
+                    center,
+                    diameter_px,
+                    motion,
+                );
                 if motion.alpha <= 0.001 {
                     continue;
                 }
@@ -3176,7 +3224,10 @@ fn paint_prepared_nameplate(
             BadgeKind::Star => NameplateStatusSprite::You,
             BadgeKind::Disconnected => NameplateStatusSprite::Disconnected,
         };
-        if matches!(badge.kind, BadgeKind::Rank1 | BadgeKind::Rank2 | BadgeKind::Rank3) {
+        if matches!(
+            badge.kind,
+            BadgeKind::Rank1 | BadgeKind::Rank2 | BadgeKind::Rank3
+        ) {
             let mut outline = plan.emoji_outline;
             outline.color[3] *= badge.tint[3].clamp(0.0, 1.0);
             let glow = badge.outline_glow[3].clamp(0.0, 1.0);
@@ -3677,7 +3728,11 @@ mod tests {
         system.observe_avatar_base_inputs(2, &[combat_attack(10, 1, 2, 20.0)], &players, t0, false);
         assert_eq!(system.avatar_bases.get(&1), Some(&AvatarExpression::Angry));
         assert_eq!(system.avatar_bases.get(&2), Some(&AvatarExpression::Angry));
-        let first_transition_id = system.avatar_transitions.get(&1).expect("transition to angry").id;
+        let first_transition_id = system
+            .avatar_transitions
+            .get(&1)
+            .expect("transition to angry")
+            .id;
 
         // Merged repeat attack against the same target (same id, troops increased) re-triggers!
         let t1 = t0 + Duration::from_millis(350);
@@ -3716,7 +3771,10 @@ mod tests {
             t3 + Duration::from_millis(50),
             false,
         );
-        assert_eq!(system.avatar_transitions.get(&1).map(|t| t.id), Some(click_id));
+        assert_eq!(
+            system.avatar_transitions.get(&1).map(|t| t.id),
+            Some(click_id)
+        );
 
         // Defender (player 2) cools down 3s after t1, while player 1 stays angry until t3 + 3s.
         let t_def_end = t1 + ANGRY_EVENT_COOLDOWN + Duration::from_millis(10);
@@ -3743,4 +3801,3 @@ mod tests {
         assert_eq!(system.avatar_bases.get(&1), Some(&AvatarExpression::Calm));
     }
 }
-

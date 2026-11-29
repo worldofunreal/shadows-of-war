@@ -57,7 +57,9 @@ pub(super) fn bot_structure_target_count(
 
 /// One construction or arsenal order per bot decision cycle avoids competing for a city queue.
 pub(super) fn has_pending_build(decisions: &[BotDecision], bot_id: u16) -> bool {
-    decisions.iter().rev()
+    decisions
+        .iter()
+        .rev()
         .take_while(|decision| decision.bot_id == bot_id)
         .any(|decision| decision.kind == BotDecisionKind::Build)
 }
@@ -119,9 +121,21 @@ pub(super) fn stack_build_decision(
             .get(pid)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        for &idx in owner_indices {
+        for (local_i, &idx) in owner_indices.iter().enumerate() {
             if let Some(&b) = engine.buildings.get(idx) {
-                let cap = max_level.min(engine.building_upgrade_level_cap_with_cities(b, owned_cities));
+                let covering_cap = if b.kind == BuildingKind::City || engine.legacy_building_rules {
+                    b.kind.max_level()
+                } else if let Some(cov) = shared
+                    .building_covering_level_by_owner
+                    .get(pid)
+                    .and_then(|v| v.get(local_i))
+                    .copied()
+                {
+                    b.kind.max_level().min(cov)
+                } else {
+                    engine.building_upgrade_level_cap_with_cities(b, owned_cities)
+                };
+                let cap = max_level.min(covering_cap);
                 consider(&mut best, b, cap);
             }
         }

@@ -566,7 +566,8 @@ pub fn aggregate_buildings_per_player(
         }
         let a = &mut out[i];
         if b.kind.grants_building_troop_capacity() {
-            a.district_capacity_level_weight += district_capacity_weight_for_kind(b.kind, active_lvl);
+            a.district_capacity_level_weight +=
+                district_capacity_weight_for_kind(b.kind, active_lvl);
         }
         match b.kind {
             BuildingKind::City => {

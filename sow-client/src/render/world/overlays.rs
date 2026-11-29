@@ -4,7 +4,7 @@ use crate::render::gpu::{BuildingMarkerInstance, BuildingMarkerShape, TextRender
 use crate::theme::dev_config::DevConfig;
 use sow_core::game::BuildingKind;
 use sow_core::protocol::SimSnapshot;
-use sow_render::text::NameplateStatusSprite;
+use sow_render::text::{NameplateStatusSprite, RangeField, RangeFieldStyle};
 use std::collections::{HashMap, HashSet};
 use web_time::{Duration, Instant};
 
@@ -49,17 +49,7 @@ pub(crate) fn render_overlays(
     let mut foreground_start = None;
 
     DevConfig::with(|dev| {
-        super::railways::render(
-            text,
-            snapshot,
-            sim,
-            ui,
-            input,
-            dev,
-            sf,
-            zoom_scaled,
-            now,
-        );
+        super::railways::render(text, snapshot, sim, ui, input, dev, sf, zoom_scaled, now);
         render_building_selection_focus(
             text,
             sim,
@@ -76,7 +66,7 @@ pub(crate) fn render_overlays(
             ui.hovered_building = None;
             ui.prev_hovered_building = None;
         }
-        render_building_placement_preview(text, sim, ui, input, sf, placement_can_confirm);
+        render_building_placement_preview(text, sim, ui, input, sf, placement_can_confirm, now);
         foreground_start = Some(text.instance_count());
         let nameplate_render_started_at = crate::diag::startup_perf_timer();
         super::nameplates::render_nameplates(
@@ -104,17 +94,7 @@ pub(crate) fn render_overlays(
                 started_at,
             );
         }
-        feedback::render(
-            text,
-            snapshot,
-            sim,
-            ui,
-            input,
-            dev,
-            avatars,
-            sf,
-            now,
-        );
+        feedback::render(text, snapshot, sim, ui, input, dev, avatars, sf, now);
     });
     super::nameplates::render_emote_bubbles(
         text,
@@ -277,7 +257,9 @@ impl BuildingLod {
         let (width, height) = kind.footprint_dimensions();
         let ref_zoom = width.min(height) as f32 / BUILDING_LOD_REFERENCE_SIDE * zoom_scaled;
         let sprite_zoom = self.sprite_zoom;
-        let dot_zoom = self.dot_zoom.min(sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO);
+        let dot_zoom = self
+            .dot_zoom
+            .min(sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO);
         let marker_zoom = (sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO).max(dot_zoom);
         let shape_scale = building_shape_scale(kind);
         let footprint_css = building_footprint_marker_size(
@@ -488,17 +470,10 @@ fn render_buildings(
         && input.last_mouse_x >= 0.0
         && input.last_mouse_y >= 0.0;
     let reduced_motion = ui.app.settings_state.reduced_motion;
-    let buildings = cached_buildings(
-        ui,
-        snapshot,
-        sim,
-        lod,
-        my_id,
-        dev.fog_of_war,
-        selected_tile,
-    );
+    let buildings = cached_buildings(ui, snapshot, sim, lod, my_id, dev.fog_of_war, selected_tile);
     let (next_hovered_building, next_exiting_hover) = if desktop_hover_enabled {
-        let [wx, wy] = input.screen_to_world([input.last_mouse_x as f32, input.last_mouse_y as f32]);
+        let [wx, wy] =
+            input.screen_to_world([input.last_mouse_x as f32, input.last_mouse_y as f32]);
         let pointer_x = input.last_mouse_x as f32 / sf;
         let pointer_y = input.last_mouse_y as f32 / sf;
         let hovered_tile = pick_owned_building_at_pointer(
@@ -524,10 +499,7 @@ fn render_buildings(
         if let Some((exit_tile, exited_at)) = exiting {
             let expired = now.saturating_duration_since(exited_at).as_secs_f32()
                 >= crate::render::motion::BUILDING_HOVER_EXIT_SECS;
-            if expired
-                || Some(exit_tile) == hovered_tile
-                || selected_tile == Some(exit_tile)
-            {
+            if expired || Some(exit_tile) == hovered_tile || selected_tile == Some(exit_tile) {
                 exiting = None;
             }
         }
@@ -646,12 +618,10 @@ fn render_buildings(
                 && menu.tile_idx == tile_idx
             {
                 let elapsed = now.duration_since(menu.opened_at).as_secs_f32();
-                let t = (elapsed / crate::render::motion::BUILDING_SELECTION_TAP_SECS)
-                    .clamp(0.0, 1.0);
-                let (tap_scale, _) = crate::render::motion::building_selection_tap_motion(
-                    elapsed,
-                    reduced_motion,
-                );
+                let t =
+                    (elapsed / crate::render::motion::BUILDING_SELECTION_TAP_SECS).clamp(0.0, 1.0);
+                let (tap_scale, _) =
+                    crate::render::motion::building_selection_tap_motion(elapsed, reduced_motion);
                 // Anticipation squash (t < 0.14) -> stretch & damped wobble.
                 let env = (-6.5 * t).exp();
                 let osc = (t * 22.0 - 0.6).sin();
@@ -749,9 +719,7 @@ fn render_buildings(
             );
         }
 
-        if is_pure_sprite
-            && let Some(started) = building_upgrade_flashes.get(&tile_idx)
-        {
+        if is_pure_sprite && let Some(started) = building_upgrade_flashes.get(&tile_idx) {
             let t = (now.duration_since(*started).as_secs_f32() / 0.3).clamp(0.0, 1.0);
             let flash_alpha = 1.0 - t;
             text.push_status_sprite(
@@ -760,11 +728,12 @@ fn render_buildings(
                 2.0 * marker_extent * sf * (0.5 + 0.35 * t),
                 [1.0, 0.88, 0.46, flash_alpha],
             );
-            if building.owner_id == my_id
-                && !reduced_motion
-                && celebration_budget > 0
-            {
-                let stride = if crate::web_canvas::is_mobile_pointer() { 2 } else { 1 };
+            if building.owner_id == my_id && !reduced_motion && celebration_budget > 0 {
+                let stride = if crate::web_canvas::is_mobile_pointer() {
+                    2
+                } else {
+                    1
+                };
                 let count = BUILDING_CELEBRATION_OFFSETS.len().div_ceil(stride);
                 if celebration_budget >= count {
                     let radius = marker_extent * sf * (0.3 + 0.55 * t);
@@ -803,7 +772,8 @@ fn render_buildings(
             } else {
                 0.0
             };
-            let marker_size = building_footprint_marker_size(building.kind, zoom_scaled, min_marker);
+            let marker_size =
+                building_footprint_marker_size(building.kind, zoom_scaled, min_marker);
             let level = building.active_level().max(1);
             let base_size = building_sprite_size(marker_size, sf, level);
             let margin_w = (base_size[0] / sf) * 1.1 + 18.0;
@@ -824,7 +794,11 @@ fn render_buildings(
 
             match dying.phase {
                 crate::render::world::blasts::DyingBuildingPhase::PreWave(pre_t) => {
-                    let base_alpha = if building.under_construction { 0.5 } else { 1.0 };
+                    let base_alpha = if building.under_construction {
+                        0.5
+                    } else {
+                        1.0
+                    };
                     let (jitter, tint) = if reduced_motion {
                         ([0.0, 0.0], [1.0, 1.0, 1.0, base_alpha])
                     } else {
@@ -843,12 +817,7 @@ fn render_buildings(
                         )
                     };
                     let pre_center = [base_center[0] + jitter[0], base_center[1] + jitter[1]];
-                    text.push_building_sprite(
-                        pre_center,
-                        base_size,
-                        uv_rect,
-                        tint,
-                    );
+                    text.push_building_sprite(pre_center, base_size, uv_rect, tint);
                     if building.kind == BuildingKind::MissileSilo
                         || (building.kind == BuildingKind::MilitaryCamp && building.level >= 5)
                     {
@@ -1017,7 +986,8 @@ fn render_buildings(
                                 } else {
                                     -1.0
                                 };
-                                let vx = dir[0] * vel_scale + perp[0] * spread[0] * 0.52 * phase_sign;
+                                let vx =
+                                    dir[0] * vel_scale + perp[0] * spread[0] * 0.52 * phase_sign;
                                 let vy = dir[1] * vel_scale + perp[1] * spread[1] * 0.45;
                                 let travel = extent_px * 1.15 * p_ease;
                                 // Ballistic parabola: initial upward loft followed by gravity drop.
@@ -1086,15 +1056,7 @@ pub(crate) fn building_at_pointer(
         .map_context_menu
         .filter(|menu| menu.view == MapContextMenuView::BuildingDetails)
         .map(|menu| menu.tile_idx);
-    let buildings = cached_buildings(
-        ui,
-        snapshot,
-        sim,
-        lod,
-        my_id,
-        fog_of_war,
-        selected_tile,
-    );
+    let buildings = cached_buildings(ui, snapshot, sim, lod, my_id, fog_of_war, selected_tile);
     let pointer_x = x as f32 / sf;
     let pointer_y = y as f32 / sf;
     let [pointer_world_x, pointer_world_y] = input.screen_to_world([x as f32, y as f32]);
@@ -1245,19 +1207,16 @@ fn render_warship_selection_overlays(
             .as_ref()
             .map_or(sow_core::warp_fleet::WarshipMode::Patrolling, |w| w.mode);
         let (ring_color, core_glow) = match mode {
-            sow_core::warp_fleet::WarshipMode::Patrolling => (
-                [0.24, 0.96, 0.58, motion.alpha],
-                [0.88, 1.0, 0.94, 0.92],
-            ),
-            sow_core::warp_fleet::WarshipMode::Holding => (
-                [0.35, 0.85, 0.98, motion.alpha],
-                [0.90, 0.98, 1.0, 0.92],
-            ),
+            sow_core::warp_fleet::WarshipMode::Patrolling => {
+                ([0.24, 0.96, 0.58, motion.alpha], [0.88, 1.0, 0.94, 0.92])
+            }
+            sow_core::warp_fleet::WarshipMode::Holding => {
+                ([0.35, 0.85, 0.98, motion.alpha], [0.90, 0.98, 1.0, 0.92])
+            }
             sow_core::warp_fleet::WarshipMode::Retreating
-            | sow_core::warp_fleet::WarshipMode::Docked => (
-                [0.96, 0.80, 0.34, motion.alpha],
-                [1.0, 0.96, 0.85, 0.92],
-            ),
+            | sow_core::warp_fleet::WarshipMode::Docked => {
+                ([0.96, 0.80, 0.34, motion.alpha], [1.0, 0.96, 0.85, 0.92])
+            }
         };
         let r = (14.0 * sf).max(zoom * 1.1);
         text.push_selection_ring(
@@ -1312,6 +1271,53 @@ fn render_warship_selection_overlays(
             (1.8 * sf).max(1.0),
         );
     }
+}
+
+/// Seconds on one clock shared by every range field, so sweeps never restart on redraw.
+fn range_field_clock(now: Instant) -> f32 {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    now.saturating_duration_since(*EPOCH.get_or_init(|| now))
+        .as_secs_f32()
+}
+
+fn range_field_palette(style: RangeFieldStyle) -> ([f32; 3], [f32; 3]) {
+    match style {
+        RangeFieldStyle::Territory => ([0.30, 0.86, 0.66], [0.70, 1.0, 0.86]),
+        RangeFieldStyle::Defense => ([0.94, 0.66, 0.26], [1.0, 0.88, 0.56]),
+        RangeFieldStyle::AirDefense => ([0.30, 0.78, 0.98], [0.74, 0.96, 1.0]),
+        RangeFieldStyle::Forbidden => ([0.95, 0.24, 0.22], [1.0, 0.66, 0.56]),
+    }
+}
+
+/// Draws a building's range on the ground. `accent` overrides the style highlight
+/// (a level 5 tower shows its anti-air reach in cyan on the gold defense field).
+#[allow(clippy::too_many_arguments)]
+fn push_range_field(
+    text: &mut TextRenderer,
+    center: [f32; 2],
+    radius: f32,
+    style: RangeFieldStyle,
+    accent: Option<[f32; 3]>,
+    opacity: f32,
+    deploy: f32,
+    sf: f32,
+    reduced_motion: bool,
+    now: Instant,
+) {
+    let (base, highlight) = range_field_palette(style);
+    let accent = accent.unwrap_or(highlight);
+    text.push_range_field(RangeField {
+        center,
+        radius,
+        style,
+        time_secs: range_field_clock(now),
+        deploy: if reduced_motion { 1.0 } else { deploy },
+        reduced_motion,
+        color: [base[0], base[1], base[2], opacity],
+        accent: [accent[0], accent[1], accent[2], 1.0],
+        px_scale: sf,
+        rim_px: (2.0 * sf).max(1.0),
+    });
 }
 
 fn building_footprint_marker_size(kind: BuildingKind, zoom_scaled: f32, minimum: f32) -> [f32; 2] {
@@ -1442,7 +1448,11 @@ fn render_building_selection_focus(
     let live_building = snapshot_buildings
         .iter()
         .find(|b| b.tile_idx == menu.tile_idx && b.kind == kind)
-        .or_else(|| snapshot_buildings.iter().find(|b| b.tile_idx == menu.tile_idx));
+        .or_else(|| {
+            snapshot_buildings
+                .iter()
+                .find(|b| b.tile_idx == menu.tile_idx)
+        });
     let level = live_building
         .map(|b| b.active_level().max(1))
         .unwrap_or_else(|| menu.building_level.max(1));
@@ -1501,14 +1511,21 @@ fn render_building_selection_focus(
         core_glow,
     );
 
+    let deploy = (elapsed / 0.45).clamp(0.0, 1.0);
     if kind == BuildingKind::City {
         let city_radius =
             sow_core::building::city_construction_radius(level.max(1), &sim.config) as f32 * zoom;
-        text.push_ring(
+        push_range_field(
+            text,
             anchor_center,
             city_radius,
-            [0.32, 0.88, 0.68, 0.34],
-            (1.6 * sf).max(1.0),
+            RangeFieldStyle::Territory,
+            None,
+            1.0,
+            deploy,
+            sf,
+            reduced_motion,
+            now,
         );
     }
 
@@ -1538,34 +1555,38 @@ fn render_building_selection_focus(
             .unwrap_or(1.0);
         let range =
             sow_core::building::tower_range_for_level(tower_level, &sim.config, range_multiplier);
-        text.push_ring(
+        let anti_air =
+            (tower_level >= 5).then(|| range_field_palette(RangeFieldStyle::AirDefense).1);
+        push_range_field(
+            text,
             anchor_center,
             range as f32 * zoom,
-            [0.91, 0.71, 0.34, 0.30],
-            (1.4 * sf).max(1.0),
+            RangeFieldStyle::Defense,
+            anti_air,
+            1.0,
+            deploy,
+            sf,
+            reduced_motion,
+            now,
         );
-        if tower_level >= 5 {
-            text.push_ring(
-                anchor_center,
-                range as f32 * zoom,
-                [0.35, 0.85, 0.98, 0.35],
-                (1.6 * sf).max(1.0),
-            );
-        }
     }
     let sam_level = snapshot_buildings
         .iter()
-        .find(|building| {
-            building.tile_idx == menu.tile_idx && building.kind == BuildingKind::SAM
-        })
+        .find(|building| building.tile_idx == menu.tile_idx && building.kind == BuildingKind::SAM)
         .map_or(0, |building| building.active_level());
     if sam_level > 0 {
         let sam_radius = sow_core::execution::sam::sam_range(sam_level) * zoom;
-        text.push_ring(
+        push_range_field(
+            text,
             anchor_center,
             sam_radius,
-            [0.35, 0.85, 0.98, 0.35],
-            (1.6 * sf).max(1.0),
+            RangeFieldStyle::AirDefense,
+            None,
+            1.0,
+            deploy,
+            sf,
+            reduced_motion,
+            now,
         );
     }
 }
@@ -1592,7 +1613,10 @@ fn placement_footprint_geometry(
 ) -> PlacementFootprintGeometry {
     let left = footprint.left as f32;
     let top = footprint.top as f32;
-    let center_world = [left + footprint.width as f32 * 0.5, top + footprint.height as f32 * 0.5];
+    let center_world = [
+        left + footprint.width as f32 * 0.5,
+        top + footprint.height as f32 * 0.5,
+    ];
     let center = input.world_to_screen(center_world);
     let top_y = input.world_to_screen([center_world[0], top])[1];
     let bottom_y = input.world_to_screen([center_world[0], top + footprint.height as f32])[1];
@@ -1702,8 +1726,13 @@ fn render_placement_conflicts(
     for y in tile_y.saturating_sub(radius)..=tile_y.saturating_add(radius).min(map.height - 1) {
         for x in tile_x.saturating_sub(radius)..=tile_x.saturating_add(radius).min(map.width - 1) {
             let terrain = map.terrain[map.ref_id(x, y)].as_byte();
-            if sow_core::building::validate_building_cell(kind, owner_id, map.owner_id(x, y), terrain)
-                .is_ok()
+            if sow_core::building::validate_building_cell(
+                kind,
+                owner_id,
+                map.owner_id(x, y),
+                terrain,
+            )
+            .is_ok()
                 && !building_grid
                     .iter_all_in_range(x, y, occupancy_radius)
                     .any(|building| {
@@ -1745,11 +1774,13 @@ fn render_building_placement_preview(
     input: &InputState,
     sf: f32,
     can_confirm: bool,
+    now: Instant,
 ) {
     let Some(placement) = ui.app.hud_state.building_placement.filter(|p| !p.pending) else {
         return;
     };
     let kind = placement.kind;
+    let reduced_motion = ui.app.settings_state.reduced_motion;
     let Some(engine) = sim.engine.as_ref() else {
         return;
     };
@@ -1793,12 +1824,8 @@ fn render_building_placement_preview(
         placement.tile_idx % map.width,
         placement.tile_idx / map.width,
     );
-    let visible_bounds = crate::input::placement::visible_building_anchor_bounds(
-        kind,
-        map.width,
-        map.height,
-        input,
-    );
+    let visible_bounds =
+        crate::input::placement::visible_building_anchor_bounds(kind, map.width, map.height, input);
     let target_visible = visible_bounds.is_some_and(|(min_x, min_y, max_x, max_y)| {
         (min_x..=max_x).contains(&(tile_x as i32)) && (min_y..=max_y).contains(&(tile_y as i32))
     });
@@ -1852,11 +1879,17 @@ fn render_building_placement_preview(
     if kind == BuildingKind::City {
         let initial_radius =
             sow_core::building::city_construction_radius(1, &sim.config) as f32 * input.camera_zoom;
-        text.push_ring(
+        push_range_field(
+            text,
             center_px,
             initial_radius,
-            [0.42, 0.92, 0.72, 0.32],
-            (1.5 * sf).max(1.0),
+            RangeFieldStyle::Territory,
+            None,
+            0.9,
+            1.0,
+            sf,
+            reduced_motion,
+            now,
         );
         for city in &cities {
             let excl = sow_core::building::city_exclusion_radius(
@@ -1867,33 +1900,46 @@ fn render_building_placement_preview(
             let dy = tile_y.abs_diff(city.y);
             if dx * dx + dy * dy < excl * excl {
                 let c_screen = input.world_to_screen([city.x as f32 + 0.5, city.y as f32 + 0.5]);
-                text.push_ring(
+                push_range_field(
+                    text,
                     c_screen,
                     excl as f32 * input.camera_zoom,
-                    [0.95, 0.28, 0.28, 0.34],
-                    (1.5 * sf).max(1.0),
+                    RangeFieldStyle::Forbidden,
+                    None,
+                    0.9,
+                    1.0,
+                    sf,
+                    reduced_motion,
+                    now,
                 );
             }
         }
     } else if !engine.legacy_building_rules {
-        let anchor_city = placement.city_id.and_then(|cid| {
-            cities.iter().find(|c| c.id == cid && c.owner_id == my_id)
-        }).or_else(|| {
-            cities.iter().find(|c| {
-                c.owner_id == my_id
-                    && sow_core::building::city_covers_coord(**c, tile_x, tile_y, &sim.config)
-            })
-        });
+        let anchor_city = placement
+            .city_id
+            .and_then(|cid| cities.iter().find(|c| c.id == cid && c.owner_id == my_id))
+            .or_else(|| {
+                cities.iter().find(|c| {
+                    c.owner_id == my_id
+                        && sow_core::building::city_covers_coord(**c, tile_x, tile_y, &sim.config)
+                })
+            });
         if let Some(city) = anchor_city {
             let c_screen = input.world_to_screen([city.x as f32 + 0.5, city.y as f32 + 0.5]);
-            let range =
-                sow_core::building::city_construction_radius(city.active_level, &sim.config) as f32
-                    * input.camera_zoom;
-            text.push_ring(
+            let range = sow_core::building::city_construction_radius(city.active_level, &sim.config)
+                as f32
+                * input.camera_zoom;
+            push_range_field(
+                text,
                 c_screen,
                 range,
-                [0.32, 0.88, 0.68, 0.34],
-                (1.6 * sf).max(1.0),
+                RangeFieldStyle::Territory,
+                None,
+                0.9,
+                1.0,
+                sf,
+                reduced_motion,
+                now,
             );
         }
     }
@@ -1903,18 +1949,30 @@ fn render_building_placement_preview(
             .player(my_id)
             .map_or(1.0, |player| player.leader.tower_range_multiplier());
         let range = sow_core::building::tower_range_for_level(1, &sim.config, range_multiplier);
-        text.push_ring(
+        push_range_field(
+            text,
             center_px,
             range as f32 * input.camera_zoom,
-            [0.75, 0.85, 1.0, 0.32],
-            (1.5 * sf).max(1.0),
+            RangeFieldStyle::Defense,
+            None,
+            0.9,
+            1.0,
+            sf,
+            reduced_motion,
+            now,
         );
     } else if kind == BuildingKind::SAM {
-        text.push_ring(
+        push_range_field(
+            text,
             center_px,
             sow_core::execution::sam::sam_range(1) * input.camera_zoom,
-            [0.35, 0.85, 0.98, 0.35],
-            (1.6 * sf).max(1.0),
+            RangeFieldStyle::AirDefense,
+            None,
+            0.9,
+            1.0,
+            sf,
+            reduced_motion,
+            now,
         );
     }
 }
@@ -2007,10 +2065,7 @@ fn collect_buildings(
         }
         // Filter Fog of War BEFORE spatial thinning so hidden enemy structures never suppress
         // visible nearby structures.
-        if fog_of_war
-            && building.owner_id != my_id
-            && !fog_visible.contains(building.tile_idx)
-        {
+        if fog_of_war && building.owner_id != my_id && !fog_visible.contains(building.tile_idx) {
             continue;
         }
         let active_level = building.active_level();
@@ -2018,8 +2073,8 @@ fn collect_buildings(
             && (building.under_construction
                 || building.arsenal_build.is_some()
                 || cache.under_construction_tiles.contains(&building.tile_idx));
-        let keep_local_progress = building.owner_id == my_id
-            && (building.under_construction || has_active_city_build);
+        let keep_local_progress =
+            building.owner_id == my_id && (building.under_construction || has_active_city_build);
         if !lod.show_districts
             && building.kind.is_non_city()
             && selected_tile != Some(building.tile_idx)
@@ -2086,7 +2141,10 @@ fn collect_buildings(
         if !must_keep {
             'neighbors: for dy in -1..=1 {
                 for dx in -1..=1 {
-                    let mut idx_opt = cache.spatial_heads.get(&(cell_x + dx, cell_y + dy)).copied();
+                    let mut idx_opt = cache
+                        .spatial_heads
+                        .get(&(cell_x + dx, cell_y + dy))
+                        .copied();
                     while let Some(kept_idx) = idx_opt {
                         let kept = &mut cache.buildings[kept_idx];
                         let ddx = candidate.bx - kept.bx;
@@ -2127,4 +2185,3 @@ fn collect_buildings(
     // SAM) paint last on top.
     cache.buildings.reverse();
 }
-

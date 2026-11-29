@@ -314,10 +314,17 @@ impl SowEngine {
                 .get(usize::from(player_id))
                 .copied()
                 .unwrap_or_default();
-            let council_multiplier = tafaifa_council_multiplier(
-                leader,
-                crate::execution::hero_effects::living_allies(&self.state, player_id),
-            );
+            let council_multiplier = if matches!(
+                leader.ability(),
+                crate::geo_entities::Ability::TafaifaCouncil { .. }
+            ) {
+                tafaifa_council_multiplier(
+                    leader,
+                    crate::execution::hero_effects::living_allies(&self.state, player_id),
+                )
+            } else {
+                1.0
+            };
             let council_active = council_multiplier > 1.0;
             let max_tr = self.troop_capacity(&self.state.players[idx], agg);
             self.state.players[idx].max_troops = max_tr;
