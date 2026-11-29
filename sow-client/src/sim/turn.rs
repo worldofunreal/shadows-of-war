@@ -664,9 +664,18 @@ impl SowApp {
                 } else {
                     false
                 };
+                let ffa_placement_mode = self.sim.config.is_ffa_placement_mode();
+                let placement = if ffa_placement_mode {
+                    snap.ffa_contender_placement(my_id, self.sim.config.ranked_ffa)
+                        .map_or(0, |(place, _, _)| place)
+                } else {
+                    0
+                };
                 match &mut self.ui.endgame_sequence {
                     Some(seq) if !seq.revealed => {
                         seq.won = won;
+                        seq.placement = placement;
+                        seq.ffa_placement_mode = ffa_placement_mode;
                     }
                     None => {
                         if !self.sim.config.tutorial {
@@ -675,6 +684,8 @@ impl SowApp {
                         self.ui.endgame_sequence = Some(crate::app::EndgameSequence {
                             started_at: web_time::Instant::now(),
                             won,
+                            placement,
+                            ffa_placement_mode,
                             revealed: false,
                         });
                     }

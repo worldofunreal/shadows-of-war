@@ -193,8 +193,81 @@ export function synthVictory(v: VoiceRenderCtx, _t: CueTrigger): void {
     });
 }
 
-/** `Defeat` — Cinematic solemn D-minor orchestral brass & choir fall over funeral drums. */
-export function synthDefeat(v: VoiceRenderCtx, _t: CueTrigger): void {
+/** `Defeat` / non-victory endgame cues (subtype `1` = FFA podium, `2` = FFA placement, `0` = Defeat). */
+export function synthDefeat(v: VoiceRenderCtx, t: CueTrigger): void {
+    if (t.subtype === 1) {
+        playTaikoHit(v, { heavy: true, pitch: 0.98, delay: 0, gain: 0.56, wetSend: 0.54 });
+        const podiumNotes = [
+            { f: 293.66, d: 0.02, len: 0.34, br: 1.0 }, // D4
+            { f: 369.99, d: 0.15, len: 0.34, br: 1.06 }, // F#4
+            { f: 440.0, d: 0.28, len: 0.42, br: 1.12 }, // A4
+            { f: 587.33, d: 0.44, len: 0.96, br: 1.18 }, // D5
+        ];
+        for (const n of podiumNotes) {
+            playBrassEnsemble(v, {
+                freq: n.f,
+                freqEnd: n.f * 1.003,
+                delay: n.d,
+                attack: 0.024,
+                hold: 0.05,
+                decay: n.len,
+                gain: 0.28,
+                brightness: n.br,
+                width: 0.46,
+                goldenHall: true,
+            });
+        }
+        [587.33, 739.99, 880.0].forEach((freq, i) => {
+            playCasinoChime(v, {
+                freq,
+                delay: 0.46 + i * 0.045,
+                decay: 0.85,
+                gain: 0.2,
+                sparkle: 0.8,
+                pan: -0.35 + i * 0.35,
+                shimmerSend: 0.65,
+            });
+        });
+        playChoirPad(v, [293.66, 369.99, 440.0, 587.33], {
+            delay: 0.42,
+            attack: 0.1,
+            decay: 1.0,
+            gain: 0.26,
+            goldenHall: true,
+        });
+        return;
+    }
+    if (t.subtype === 2) {
+        playTaikoHit(v, { heavy: true, pitch: 0.86, delay: 0, gain: 0.5, wetSend: 0.52 });
+        const neutralNotes = [
+            { f: 293.66, d: 0.02, len: 0.36, br: 0.92 }, // D4
+            { f: 329.63, d: 0.2, len: 0.36, br: 0.94 }, // E4
+            { f: 440.0, d: 0.4, len: 0.92, br: 0.98 }, // A4
+        ];
+        for (const n of neutralNotes) {
+            playBrassEnsemble(v, {
+                freq: n.f,
+                freqEnd: n.f,
+                delay: n.d,
+                attack: 0.03,
+                hold: 0.05,
+                decay: n.len,
+                gain: 0.25,
+                brightness: n.br,
+                width: 0.4,
+                goldenHall: false,
+            });
+        }
+        playChoirPad(v, [220.0, 293.66, 440.0], {
+            delay: 0.38,
+            attack: 0.12,
+            decay: 0.95,
+            gain: 0.22,
+            goldenHall: false,
+        });
+        return;
+    }
+
     // Deep solemn funeral odaiko strokes
     playTaikoHit(v, { heavy: true, pitch: 0.74, delay: 0, gain: 0.6, wetSend: 0.58 });
     playTaikoHit(v, { heavy: true, pitch: 0.66, delay: 0.62, gain: 0.54, wetSend: 0.62 });

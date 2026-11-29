@@ -4681,6 +4681,14 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   border-color: rgba(74, 222, 128, 0.5);
 }
 
+.sow-hud__endgame-card[data-result="podium"] {
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.sow-hud__endgame-card[data-result="placement"] {
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
 /* League of Legends-inspired Victory / Defeat entrance choreography (scoped to #sow-hud-endgame-modal) */
 #sow-hud-endgame-modal {
   -webkit-backdrop-filter: blur(6px);
@@ -4726,6 +4734,42 @@ html[dir="rtl"] .sow-hud__dev-play::before {
     var(--sow-tactical-modal-shadow),
     0 0 42px rgba(220, 38, 38, 0.16),
     inset 0 1px 0 rgba(254, 202, 202, 0.12);
+}
+
+#sow-hud-endgame-modal .sow-hud__endgame-card[data-result="podium"] {
+  border-color: rgba(251, 191, 36, 0.48);
+  border-top-color: rgba(253, 224, 71, 0.76);
+  background:
+    radial-gradient(
+      ellipse at 50% 0%,
+      rgba(245, 158, 11, 0.18) 0%,
+      transparent 60%
+    ),
+    var(--sow-panel-card);
+  box-shadow:
+    var(--sow-tactical-modal-shadow),
+    0 0 42px rgba(245, 158, 11, 0.16),
+    inset 0 1px 0 rgba(254, 243, 199, 0.14);
+}
+
+#sow-hud-endgame-modal .sow-hud__endgame-card[data-result="placement"] {
+  border-color: rgba(148, 163, 184, 0.38);
+  border-top-color: rgba(203, 213, 225, 0.62);
+  background:
+    radial-gradient(
+      ellipse at 50% 0%,
+      rgba(148, 163, 184, 0.14) 0%,
+      transparent 60%
+    ),
+    linear-gradient(
+      170deg,
+      rgba(20, 24, 31, 0.97) 0%,
+      rgba(10, 12, 16, 0.99) 100%
+    );
+  box-shadow:
+    var(--sow-tactical-modal-shadow),
+    0 0 36px rgba(148, 163, 184, 0.14),
+    inset 0 1px 0 rgba(226, 232, 240, 0.12);
 }
 
 #sow-hud-endgame-modal .sow-hud__endgame-fx {
@@ -4784,6 +4828,30 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   .sow-hud__endgame-shockwave {
   border-color: rgba(248, 113, 113, 0.65);
   box-shadow: 0 0 22px rgba(220, 38, 38, 0.42);
+}
+
+#sow-hud-endgame-modal
+  .sow-hud__endgame-card[data-result="podium"]
+  .sow-hud__endgame-shockwave {
+  border-color: rgba(251, 191, 36, 0.72);
+  box-shadow: 0 0 22px rgba(245, 158, 11, 0.36);
+}
+
+#sow-hud-endgame-modal
+  .sow-hud__endgame-card[data-result="placement"]
+  .sow-hud__endgame-shockwave {
+  border-color: rgba(148, 163, 184, 0.55);
+  box-shadow: 0 0 18px rgba(148, 163, 184, 0.28);
+}
+
+#sow-hud-endgame-modal
+  .sow-hud__endgame-card[data-result="placement"]
+  .sow-hud__endgame-rays {
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(148, 163, 184, 0.12) 0deg 8deg,
+    transparent 8deg 28deg
+  );
 }
 
 #sow-hud-endgame-modal .sow-hud__endgame-crest {
@@ -4863,6 +4931,39 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   display: block;
 }
 
+#sow-hud-endgame-modal
+  .sow-hud__endgame-card[data-result="podium"]
+  .sow-hud__endgame-emblem.is-victory {
+  color: #fde68a;
+}
+
+#sow-hud-endgame-modal
+  .sow-hud__endgame-card[data-result="placement"]
+  .sow-hud__endgame-emblem.is-victory {
+  color: #cbd5e1;
+  filter: drop-shadow(0 4px 10px rgba(148, 163, 184, 0.28));
+}
+
+#sow-hud-endgame-modal
+  .sow-hud__endgame-card[data-result="placement"]
+  .sow-hud__endgame-ribbon {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(148, 163, 184, 0.6) 100%
+  );
+}
+
+#sow-hud-endgame-modal
+  .sow-hud__endgame-card[data-result="placement"]
+  .sow-hud__endgame-ribbon.is-right {
+  background: linear-gradient(
+    270deg,
+    transparent 0%,
+    rgba(148, 163, 184, 0.6) 100%
+  );
+}
+
 #sow-hud-endgame-modal .sow-hud__endgame-hero,
 #sow-hud-endgame-modal .sow-hud__endgame-stats,
 #sow-hud-endgame-modal .sow-hud__endgame-actions {
@@ -4881,7 +4982,11 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 }
 
 #sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="victory"] {
+  .sow-hud__endgame-card[data-result="victory"],
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="podium"],
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="placement"] {
   animation: sow-endgame-card-victory 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -4892,6 +4997,12 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 
 #sow-hud-endgame-modal.is-entering
   .sow-hud__endgame-card[data-result="victory"]
+  .sow-hud__endgame-rays,
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="podium"]
+  .sow-hud__endgame-rays,
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="placement"]
   .sow-hud__endgame-rays {
   animation: sow-endgame-rays 2200ms ease-out 60ms both;
 }
@@ -4909,6 +5020,12 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 
 #sow-hud-endgame-modal.is-entering
   .sow-hud__endgame-card[data-result="victory"]
+  .sow-hud__endgame-emblem.is-victory,
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="podium"]
+  .sow-hud__endgame-emblem.is-victory,
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="placement"]
   .sow-hud__endgame-emblem.is-victory {
   animation: sow-endgame-crest-victory 540ms cubic-bezier(0.16, 1, 0.3, 1) 40ms
     both;
@@ -4928,6 +5045,12 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 
 #sow-hud-endgame-modal.is-entering
   .sow-hud__endgame-card[data-result="victory"]
+  .sow-hud__endgame-banner,
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="podium"]
+  .sow-hud__endgame-banner,
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="placement"]
   .sow-hud__endgame-banner {
   animation: sow-endgame-banner-victory 520ms cubic-bezier(0.16, 1, 0.3, 1) 90ms
     both;
@@ -7120,6 +7243,16 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 .sow-hud__endgame-card[data-result="defeat"] .sow-hud__endgame-banner {
   color: #fca5a5;
   text-shadow: 0 0 24px rgba(248, 113, 113, 0.28);
+}
+
+.sow-hud__endgame-card[data-result="podium"] .sow-hud__endgame-banner {
+  color: #fde68a;
+  text-shadow: 0 0 24px rgba(251, 191, 36, 0.32);
+}
+
+.sow-hud__endgame-card[data-result="placement"] .sow-hud__endgame-banner {
+  color: #e2e8f0;
+  text-shadow: 0 0 20px rgba(148, 163, 184, 0.26);
 }
 
 .sow-hud__endgame-desc {

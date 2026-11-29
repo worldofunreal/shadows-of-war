@@ -383,10 +383,16 @@ export function createLeaderboardController(
                             "</span><strong class='sow-lb__podium-score'>" +
                             esc(scoreLine) +
                             "</strong><div class='sow-lb__podium-stats'><span>" +
-                            esc(wins + "W / " + games + "G") +
-                            "</span><span>" +
-                            esc(wr + "% WR") +
-                            "</span></div>",
+                            esc(
+                                filters.board === "RankedFFA"
+                                    ? wins + " #1 / " + games + "G"
+                                    : wins + "W / " + games + "G",
+                            ) +
+                            "</span>" +
+                            (filters.board === "RankedFFA"
+                                ? ""
+                                : "<span>" + esc(wr + "% WR") + "</span>") +
+                            "</div>",
                     );
                 })
                 .join("") +
@@ -430,7 +436,9 @@ export function createLeaderboardController(
             ? tSafe("lobbies.rank_score", "{score} pts", { score: entry.score })
             : wins + " " + tSafe("profile.wins", "Wins");
         const secondaryMetric = ranked
-            ? wins + "W · " + games + "G · " + wr + "%" +
+            ? (filters.board === "RankedFFA"
+                  ? wins + " #1 · " + games + "G"
+                  : wins + "W · " + games + "G · " + wr + "%") +
               (entry.peak_score ? " · " + tSafe("profile.peak_score", "Peak") + " " + entry.peak_score : "")
             : games + " " + tSafe("profile.matches", "Matches") + " · " + wr + "%";
         const subtitleParts = [

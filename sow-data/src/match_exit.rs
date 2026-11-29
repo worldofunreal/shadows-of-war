@@ -971,8 +971,10 @@ pub(super) async fn handle_result(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     let result = async {
         let start = state.db.registered_human_participant(&request.match_id, &account_id)?;
-        let ranked = start.metadata.get("kind").and_then(serde_json::Value::as_str)
-            == Some("Ranked1v1");
+        let ranked = matches!(
+            start.metadata.get("kind").and_then(serde_json::Value::as_str),
+            Some("Ranked1v1" | "RankedFFA")
+        );
         let verified_bonus_id = format!("verified_bonus:{}", request.match_id);
         loop {
             // Both phases form one match-progress summary. Request the bonus

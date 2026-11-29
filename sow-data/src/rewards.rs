@@ -11,6 +11,7 @@
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RewardInput {
     pub won: bool,
+    pub placement: u16,
     pub players_defeated: u32,
     pub empires_defeated: u32,
     pub tribes_defeated: u32,
@@ -872,11 +873,25 @@ pub fn calculate(input: RewardInput) -> MatchReward {
     xp = xp.saturating_add(input.assists.saturating_mul(XP_PER_ASSIST));
     if input.won {
         xp = xp.saturating_add(XP_WIN);
+    } else {
+        xp = xp.saturating_add(match input.placement {
+            2 => 65,
+            3 => 45,
+            4 => 30,
+            _ => 0,
+        });
     }
 
     let mut crowns = CROWNS_PARTICIPATION;
     if input.won {
         crowns = crowns.saturating_add(CROWNS_WIN);
+    } else {
+        crowns = crowns.saturating_add(match input.placement {
+            2 => 20,
+            3 => 15,
+            4 => 10,
+            _ => 0,
+        });
     }
     crowns = crowns.saturating_add((input.kills as u64).saturating_mul(CROWNS_PER_KILL));
     crowns =
@@ -908,11 +923,12 @@ pub const GEMS_MIN_PLAYED_SECONDS: u32 = 300;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GemInput<'a> {
-    /// Match queue: "Matchmaking", "Custom" or "Ranked1v1".
+    /// Match queue: "Matchmaking", "Custom", "Ranked1v1" or "RankedFFA".
     pub queue: &'a str,
     /// Game mode: "FFA", "Teams" or "Coop".
     pub mode: &'a str,
     pub won: bool,
+    pub placement: u16,
     pub players_defeated: u32,
     pub empires_defeated: u32,
     pub played_seconds: u32,
@@ -922,7 +938,7 @@ pub struct GemInput<'a> {
 /// controls the roster, so a win there proves nothing.
 pub fn match_gems(input: GemInput<'_>) -> u64 {
     let public = input.queue == "Matchmaking";
-    if !public && input.queue != "Ranked1v1" {
+    if !public && !matches!(input.queue, "Ranked1v1" | "RankedFFA") {
         return 0;
     }
     let mut gems = 0;
@@ -933,7 +949,17 @@ pub fn match_gems(input: GemInput<'_>) -> u64 {
             GEMS_PLAYED
         };
     }
-    if input.won {
+    if input.queue == "RankedFFA" && input.mode == "FFA" {
+        if input.won || input.played_seconds >= GEMS_MIN_PLAYED_SECONDS {
+            gems += match input.placement {
+                1 => GEMS_WIN_FFA,
+                2 => 2,
+                3 | 4 => 1,
+                _ if input.won => GEMS_WIN_FFA,
+                _ => 0,
+            };
+        }
+    } else if input.won {
         gems += if public && input.mode == "FFA" {
             GEMS_WIN_FFA
         } else {
@@ -1100,6 +1126,55 @@ mod tests {
         // Join-and-resign and host-controlled lobbies pay nothing.
         assert_eq!(match_gems(GemInput { played_seconds: 60, ..played }), 0);
         assert_eq!(match_gems(GemInput { won: true, queue: "Custom", ..played }), 0);
+
+        // Ranked FFA podium XP/Crowns and duration-gated podium Gems.
+        assert_eq!(
+            calculate(RewardInput {
+                won: false,
+                placement: 2,
+                ..Default::default()
+            }),
+            super::MatchReward {
+                xp: 85,
+                leader_xp: 85,
+                crowns: 30,
+                laurels: 0,
+                gems: 0,
+            }
+        );
+        assert_eq!(
+            calculate(RewardInput {
+                won: false,
+                placement: 4,
+                ..Default::default()
+            }),
+            super::MatchReward {
+                xp: 50,
+                leader_xp: 50,
+                crowns: 20,
+                laurels: 0,
+                gems: 0,
+            }
+        );
+        let ffa_ranked = GemInput {
+            queue: "RankedFFA",
+            mode: "FFA",
+            played_seconds: GEMS_MIN_PLAYED_SECONDS,
+            ..Default::default()
+        };
+        assert_eq!(match_gems(GemInput { won: true, placement: 1, ..ffa_ranked }), 3);
+        assert_eq!(match_gems(GemInput { placement: 2, ..ffa_ranked }), 2);
+        assert_eq!(match_gems(GemInput { placement: 3, ..ffa_ranked }), 1);
+        assert_eq!(match_gems(GemInput { placement: 4, ..ffa_ranked }), 1);
+        assert_eq!(match_gems(GemInput { placement: 5, ..ffa_ranked }), 0);
+        assert_eq!(
+            match_gems(GemInput {
+                placement: 2,
+                played_seconds: GEMS_MIN_PLAYED_SECONDS - 1,
+                ..ffa_ranked
+            }),
+            0
+        );
     }
 
     #[test]

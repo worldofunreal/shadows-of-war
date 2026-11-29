@@ -863,6 +863,10 @@ export interface MenuHudPayload {
     is_winner: boolean;
     winner_name: string;
     winning_team?: string | null;
+    ffa_placement_mode?: boolean;
+    ranked_ffa?: boolean;
+    player_placement?: number;
+    total_contenders?: number;
     featured_skin: { id: string; name: string; asset_path: string; cost_gems: number } | null;
     player_leader: string | null;
     /** The local hero's art slug (portrait and ability icon files are named by it, not by the hero id). */

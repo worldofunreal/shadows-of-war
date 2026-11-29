@@ -25,6 +25,8 @@ let createLeaderboardController: typeof import("./sow-leaderboard-view.ts")["cre
 let createProfileController: typeof import("./sow-profile-view.ts")["createProfileController"];
 let filterMatchesByQueue: typeof import("./sow-profile-view.ts")["filterMatchesByQueue"];
 let renderPlayerLookup: typeof import("./sow-profile-view.ts")["renderPlayerLookup"];
+let renderProfileMatchRow: typeof import("./sow-profile-view.ts")["renderProfileMatchRow"];
+let renderProfileMatchDetailModal: typeof import("./sow-profile-view.ts")["renderProfileMatchDetailModal"];
 
 const initialWindow = (globalThis as { window?: unknown }).window;
 const initialDocument = (globalThis as { document?: unknown }).document;
@@ -38,6 +40,8 @@ beforeAll(async () => {
     createProfileController = pvMod.createProfileController;
     filterMatchesByQueue = pvMod.filterMatchesByQueue;
     renderPlayerLookup = pvMod.renderPlayerLookup;
+    renderProfileMatchRow = pvMod.renderProfileMatchRow;
+    renderProfileMatchDetailModal = pvMod.renderProfileMatchDetailModal;
 });
 
 afterAll(() => {
@@ -531,5 +535,113 @@ describe("WASM-free guest profile & lookup views", () => {
         expect(lookupHost.innerHTML).toContain("Ranked 1v1");
         expect(lookupHost.innerHTML).toContain("Ranked FFA");
         lookup.destroy();
+    });
+
+    test("formats all non-1v1 FFA matches by rank instead of Defeat/LOSS and shows Ranked FFA breakdown", () => {
+        const baseMatch: ProfileMatch = {
+            match_id: "m-ffa-4",
+            completed_at: 1700000000,
+            queue: "RankedFFA",
+            mode: "FFA",
+            map_name: "world",
+            duration_seconds: 420,
+            placement: 4,
+            total_contenders: 16,
+            won: false,
+            leader: "Caesar",
+            kills: 3,
+            deaths: 1,
+            assists: 2,
+            verified: true,
+            provisional: false,
+            rating_delta: 119,
+            ranked_points_breakdown: {
+                base: 119,
+                opponent: 0,
+                league: 0,
+                streak: 0,
+                protection: 0,
+                limit: 0,
+                protected_loss: false,
+            },
+        };
+        const rankedFfaRow = renderProfileMatchRow(baseMatch);
+        expect(rankedFfaRow).toContain("#4 / 16");
+        expect(rankedFfaRow).toContain("is-podium");
+        expect(rankedFfaRow).toContain("+119 pts");
+        expect(rankedFfaRow).not.toContain("is-loss");
+        expect(rankedFfaRow).not.toContain("Defeat");
+        expect(rankedFfaRow).not.toContain("MMR");
+
+        const publicFfaRow = renderProfileMatchRow({
+            ...baseMatch,
+            match_id: "m-pub-6",
+            queue: "Matchmaking",
+            placement: 6,
+            total_contenders: 20,
+            rating_delta: null,
+            ranked_points_breakdown: null,
+        });
+        expect(publicFfaRow).toContain("#6 / 20");
+        expect(publicFfaRow).toContain("is-placed");
+        expect(publicFfaRow).not.toContain("is-loss");
+        expect(publicFfaRow).not.toContain("Defeat");
+
+        const ranked1v1LossRow = renderProfileMatchRow({
+            ...baseMatch,
+            match_id: "m-1v1-2",
+            queue: "Ranked1v1",
+            placement: 0,
+            total_contenders: 2,
+            rating_delta: -25,
+            ranked_points_breakdown: null,
+        });
+        expect(ranked1v1LossRow).toContain("is-loss");
+        expect(ranked1v1LossRow).toContain("Defeat");
+        expect(ranked1v1LossRow).toContain("-25 pts");
+
+        const detailHtml = renderProfileMatchDetailModal({
+            mode: "game",
+            detailId: "m-ffa-4",
+            detailLoading: false,
+            detailError: "",
+            detail: {
+                completed_at: 1700000000,
+                queue: "RankedFFA",
+                mode: "FFA",
+                map_name: "world",
+                duration_seconds: 420,
+                verified: true,
+                provisional: false,
+                total_contenders: 16,
+                participants: [
+                    {
+                        account_id: "0123456789abcdef0123456789abcdef",
+                        handle: "FourthPlace",
+                        placement: 4,
+                        leader: "Caesar",
+                        won: false,
+                        kills: 3,
+                        deaths: 1,
+                        assists: 2,
+                        is_bot: false,
+                        rating_delta: 119,
+                        ranked_points_breakdown: baseMatch.ranked_points_breakdown,
+                    },
+                ],
+            },
+        });
+        expect(detailHtml).toContain("<b>#4 / 16</b>");
+        expect(detailHtml).toContain("sow-ranked__breakdown");
+        expect(detailHtml).not.toContain("Defeat");
+
+        const overviewHtml = renderRankedOverview({
+            rating1v1: { score: 2000, tier: "Commander", games_played: 10, wins: 6 },
+            ratingFfa: { score: 1200, tier: "Chieftain", games_played: 8, wins: 2 },
+            activeQueue: "RankedFFA",
+        });
+        expect(overviewHtml).toContain("1st Places");
+        expect(overviewHtml).toContain("2 / 8");
+        expect(overviewHtml).not.toContain("<b>2 / 8 (25%)</b>");
     });
 });

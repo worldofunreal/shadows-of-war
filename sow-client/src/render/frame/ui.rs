@@ -312,16 +312,22 @@ impl SowApp {
         {
             seq.revealed = true;
             let won = seq.won;
+            let placement = seq.placement;
+            let ffa_placement_mode = seq.ffa_placement_mode;
             if !self.sim.config.tutorial && self.machinima_camera_active() {
                 self.advance_camera(crate::app::ENDGAME_REVEAL_DELAY_SECS);
             }
-            self.sfx.play_result(won);
-            self.sfx.flush_frame();
-            self.ui.trigger_viewport_alert(if won {
-                crate::app::ViewportAlertKind::Victory
+            if ffa_placement_mode {
+                self.sfx.play_ffa_placement(if won { 1 } else { placement });
             } else {
-                crate::app::ViewportAlertKind::Defeat
-            });
+                self.sfx.play_result(won);
+            }
+            self.sfx.flush_frame();
+            if won {
+                self.ui.trigger_viewport_alert(crate::app::ViewportAlertKind::Victory);
+            } else if !ffa_placement_mode {
+                self.ui.trigger_viewport_alert(crate::app::ViewportAlertKind::Defeat);
+            }
         }
     }
 

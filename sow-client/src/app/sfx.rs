@@ -684,7 +684,24 @@ impl SfxDirector {
             return;
         }
         self.result_played = true;
-        self.push_ui(if won { AudioCue::Victory } else { AudioCue::Defeat }, 0, 1.0, None);
+        self.push_ui(
+            if won { AudioCue::Victory } else { AudioCue::Defeat },
+            0,
+            1.0,
+            None,
+        );
+    }
+
+    pub(crate) fn play_ffa_placement(&mut self, placement: u16) {
+        if !self.client_active || self.result_played {
+            return;
+        }
+        self.result_played = true;
+        match placement {
+            1 => self.push_ui(AudioCue::Victory, 0, 1.0, None),
+            2..=4 => self.push_ui(AudioCue::Defeat, 1, 1.0, None),
+            _ => self.push_ui(AudioCue::Defeat, 2, 1.0, None),
+        }
     }
 
     // ── Internal Helpers ───────────────────────────────────────────────

@@ -988,6 +988,8 @@ pub const ENDGAME_REVEAL_DELAY_SECS: f32 = 1.25;
 pub struct EndgameSequence {
     pub started_at: web_time::Instant,
     pub won: bool,
+    pub placement: u16,
+    pub ffa_placement_mode: bool,
     pub revealed: bool,
 }
 

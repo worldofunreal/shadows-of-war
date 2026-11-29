@@ -341,6 +341,7 @@ export function renderRankedOverview(options: RankedOverviewOptions): string {
     const winRate = gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0;
     const peakScore = Math.max(activeScore, Number(primary?.peak_score || 0));
 
+    const isFfaBoard = activeQueue === "RankedFFA";
     const statsPills =
         "<div class='sow-ranked__stats-row'>" +
         "<span class='sow-ranked__stat-pill'><span>" +
@@ -349,9 +350,17 @@ export function renderRankedOverview(options: RankedOverviewOptions): string {
         esc(peakScore) +
         "</b></span>" +
         "<span class='sow-ranked__stat-pill'><span>" +
-        esc(tSafe("profile.wins", "Wins")) +
+        esc(
+            isFfaBoard
+                ? tSafe("profile.first_places", "1st Places")
+                : tSafe("profile.wins", "Wins"),
+        ) +
         "</span><b>" +
-        esc(wins + " / " + gamesPlayed + " (" + winRate + "%)") +
+        esc(
+            isFfaBoard
+                ? wins + " / " + gamesPlayed
+                : wins + " / " + gamesPlayed + " (" + winRate + "%)",
+        ) +
         "</b></span>" +
         "</div>";
 

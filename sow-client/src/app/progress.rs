@@ -47,7 +47,13 @@ impl SowApp {
         } else {
             winner_id == my_id
         };
-        let outcome = if won { "win" } else { "loss" };
+        let outcome = if won {
+            "win"
+        } else if self.sim.config.is_ffa_placement_mode() {
+            "placement"
+        } else {
+            "loss"
+        };
         let duration_bucket = crate::store_portals::duration_bucket(self.portal_match_started_at);
         crate::store_portals::gameplay_stop_match_ended();
         crate::store_portals::track_product_event_with(

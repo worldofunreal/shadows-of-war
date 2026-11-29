@@ -1197,10 +1197,12 @@ impl PlayerDb {
         let Some(record) = self.load_match_record(match_id)? else {
             return Ok(None);
         };
-        if !matches!(record.queue.as_str(), "Ranked1v1" | "RankedFFA")
-            || !record.verified
-            || !record.rating_eligible
-        {
+        let ready = match record.queue.as_str() {
+            "Ranked1v1" => record.verified && record.rating_eligible,
+            "RankedFFA" => true,
+            _ => false,
+        };
+        if !ready {
             return Ok(None);
         }
         let Some(participant) = record
@@ -1220,10 +1222,13 @@ impl PlayerDb {
         };
         let (tier_before, division_before) = crate::profile::tier_for_score(score_before);
         let (tier_after, division_after) = crate::profile::tier_for_score(score_after);
+        let total_contenders = record
+            .total_contenders
+            .max(record.participants.len().min(usize::from(u16::MAX)) as u16);
         Ok(Some(crate::profile::RankedResultPresentation {
             queue: record.queue.clone(),
             placement: participant.placement,
-            total_contenders: record.participants.len().min(usize::from(u16::MAX)) as u16,
+            total_contenders,
             ladder: Some(crate::profile::ranked_ladder()),
             score_before,
             score_after,
@@ -1645,6 +1650,9 @@ impl PlayerDb {
             map_name: record.map_name.clone(),
             duration_seconds: record.duration_seconds,
             placement: participant.placement,
+            total_contenders: record
+                .total_contenders
+                .max(record.participants.len().min(usize::from(u16::MAX)) as u16),
             won: participant.won,
             leader: participant
                 .leader
@@ -1906,7 +1914,10 @@ impl PlayerDb {
             return Ok(None);
         };
         let winner_account_id = record.winner_account_id.clone();
-        let participants = record
+        let total_contenders = record
+            .total_contenders
+            .max(record.participants.len().min(usize::from(u16::MAX)) as u16);
+        let mut participants: Vec<PublicMatchParticipant> = record
             .participants
             .iter()
             .map(|participant| PublicMatchParticipant {
@@ -1932,6 +1943,15 @@ impl PlayerDb {
                 ranked_points_breakdown: participant.ranked_points_breakdown.clone(),
             })
             .collect();
+        if record.mode.eq_ignore_ascii_case("FFA") && record.queue != "Ranked1v1" {
+            participants.sort_by(|a, b| {
+                (a.placement == 0)
+                    .cmp(&(b.placement == 0))
+                    .then_with(|| a.placement.cmp(&b.placement))
+                    .then_with(|| b.won.cmp(&a.won))
+                    .then_with(|| a.account_id.cmp(&b.account_id))
+            });
+        }
         Ok(Some(PublicMatchDetail {
             match_id: record.match_id,
             completed_at: record.completed_at,
@@ -1945,6 +1965,7 @@ impl PlayerDb {
             provisional: record.provisional,
             rating_eligible: record.rating_eligible,
             ranked_bot_iq: None,
+            total_contenders,
             participants,
         }))
     }
@@ -3018,6 +3039,7 @@ impl PlayerDb {
                     .and_then(|value| value.get("ranked_bot_iq"))
                     .and_then(serde_json::Value::as_u64)
                     .and_then(|value| u32::try_from(value).ok()),
+                total_contenders: start.player_ids.len().min(usize::from(u16::MAX)) as u16,
                 participants: vec![participant.clone()],
             });
         if !record
@@ -3146,7 +3168,10 @@ impl PlayerDb {
                         .unwrap_or_else(|| provisional_match_record(&start_for_write, now));
                     let mut applied = Vec::with_capacity(closures.len());
                     let mut mission_ops = Vec::new();
-                    for (closure, account) in closures.iter().zip(accounts.iter_mut()) {
+                    let mut ffa_leaderboard_updates = Vec::new();
+                    for (idx, (closure, account)) in
+                        closures.iter().zip(accounts.iter_mut()).enumerate()
+                    {
                         if account.kind != AccountKind::Human {
                             return Err("invalid verified result: closed participant is not human".into());
                         }
@@ -3202,11 +3227,35 @@ impl PlayerDb {
                             participant,
                             Some(turn),
                         );
+                        record.total_contenders = record
+                            .total_contenders
+                            .max(closure.result.total_contenders);
+                        if record.queue == "RankedFFA" && record.mode == "FFA" {
+                            if let Some((previous, rating)) = settle_ranked_ffa_participant(
+                                txn,
+                                &mut record,
+                                participant,
+                                account,
+                                usize::from(participant.tie_count.max(1)),
+                                closure.result.total_contenders,
+                                now,
+                            )? {
+                                ffa_leaderboard_updates.push((previous, rating, idx));
+                            }
+                        }
                         if record.provisional {
                             record.duration_seconds =
                                 record.duration_seconds.max(closure.result.duration_seconds);
                         }
                         applied.push(did_apply);
+                    }
+                    for (previous, rating, idx) in ffa_leaderboard_updates {
+                        account_store::upsert_ranked_leaderboard_entry(
+                            txn,
+                            previous,
+                            &rating,
+                            &accounts[idx],
+                        )?;
                     }
                     write_match_record_in_transaction(txn, &record)?;
                     if let Some(command) = notification_for_write {
@@ -6280,6 +6329,9 @@ impl PlayerDb {
                         );
                     }
                     record.duration_seconds = result_for_write.duration_seconds;
+                    record.total_contenders = record
+                        .total_contenders
+                        .max(result_for_write.total_contenders);
                     record.winner_account_id = result_for_write
                         .winner_player_id
                         .and_then(|winner| {
@@ -6546,11 +6598,17 @@ fn validate_verified_match_result(
         == Some("RankedFFA")
     {
         if result.personal_closure_turn.is_some() {
-            if result
-                .participants
-                .iter()
-                .any(|participant| participant.placement != 0)
+            if result.total_contenders as usize != start.player_ids.len()
+                || (result.total_contenders as usize) < crate::MIN_RANKED_FFA_PARTICIPANTS
+                || result.winning_team.is_some()
             {
+                return Err("invalid ranked FFA closure roster size".to_string());
+            }
+            if result.participants.iter().any(|participant| {
+                participant.placement == 0
+                    || participant.placement > result.total_contenders
+                    || participant.tie_count > result.total_contenders
+            }) {
                 return Err("invalid ranked FFA closure placement".to_string());
             }
         } else {
@@ -6733,6 +6791,84 @@ fn settle_ranked_ratings(
     Ok(())
 }
 
+fn settle_ranked_ffa_participant(
+    txn: &WriteTransaction,
+    record: &mut MatchRecord,
+    participant: &crate::profile::VerifiedMatchParticipant,
+    account: &PlayerAccount,
+    tie_count: usize,
+    total: u16,
+    now: u64,
+) -> Result<Option<(Option<(u16, u32)>, SeasonRating)>, Box<dyn std::error::Error + Send + Sync>> {
+    if participant.placement == 0 || participant.placement > total {
+        return Err("invalid ranked FFA participant placement".into());
+    }
+    let saved = record
+        .participants
+        .iter_mut()
+        .find(|saved| saved.account_id == participant.account_id)
+        .ok_or("ranked FFA history participant missing")?;
+    if saved.rating_after.is_some() {
+        return Ok(None);
+    }
+    let key = format!("rating:{}:{}:RankedFFA:FFA", account.id, record.season_id);
+    let mut table = txn.open_table(SEASON_RATINGS_TABLE)?;
+    let (previous, mut rating) = match table.get(key.as_str())? {
+        Some(value) => {
+            let mut rating = serde_json::from_slice::<SeasonRating>(value.value())?;
+            rating.normalize_ladder();
+            (Some((rating.score, rating.wins)), rating)
+        }
+        None => (
+            None,
+            crate::profile::initial_ranked_ffa_rating(account.id.clone(), 1000.0, now),
+        ),
+    };
+    if rating.account_id != account.id
+        || rating.season_id != record.season_id
+        || rating.queue != "RankedFFA"
+        || rating.mode != "FFA"
+        || rating.schema_version != 2
+    {
+        return Err("ranked FFA rating identity mismatch".into());
+    }
+    let before = rating.score;
+    let breakdown = crate::profile::ranked_ffa_points_breakdown(
+        &rating,
+        participant.placement,
+        tie_count.max(1),
+        total,
+        participant.resigned,
+    );
+    let (tier_before, division_before) = crate::profile::tier_for_score(before);
+    rating.score = (i32::from(before) + i32::from(breakdown.total()))
+        .clamp(0, i32::from(crate::profile::RANKED_MAX_SCORE)) as u16;
+    rating.mu = 1000.0 + f64::from(rating.score) / 3.0;
+    rating.games_played = rating.games_played.saturating_add(1);
+    rating.wins = rating.wins.saturating_add(u32::from(participant.won));
+    rating.win_streak = if participant.won {
+        rating.win_streak.saturating_add(1)
+    } else {
+        0
+    };
+    rating.updated_at = now;
+    rating.normalize_ladder();
+    let actual_delta = (i32::from(rating.score) - i32::from(before)) as i16;
+    saved.placement = participant.placement.max(if participant.won { 1 } else { 0 });
+    saved.rating_delta = Some(actual_delta);
+    saved.rating_before = Some(before);
+    saved.rating_after = Some(rating.score);
+    saved.tier_before = Some(tier_before.to_string());
+    saved.tier_after = Some(rating.tier.clone());
+    saved.division_before = division_before;
+    saved.division_after = rating.division.clone();
+    saved.games_played_after = Some(rating.games_played);
+    saved.placements_complete_after = Some(rating.placements_complete);
+    saved.ranked_points_breakdown = Some(breakdown);
+    table.insert(key.as_str(), serde_json::to_vec(&rating)?.as_slice())?;
+    Ok(Some((previous, rating)))
+}
+
 fn settle_ranked_ffa_ratings(
     txn: &WriteTransaction,
     record: &mut MatchRecord,
@@ -6757,68 +6893,18 @@ fn settle_ranked_ffa_ratings(
     }
     let total = result.participants.len().min(usize::from(u16::MAX)) as u16;
     let mut updated_entries = Vec::with_capacity(accounts.len());
-    {
-        let mut table = txn.open_table(SEASON_RATINGS_TABLE)?;
-        for (participant, account) in result.participants.iter().zip(accounts) {
-            if participant.account_id != account.id {
-                return Err("ranked FFA participant account mismatch".into());
-            }
-            let key = format!("rating:{}:{}:RankedFFA:FFA", account.id, record.season_id);
-            let (previous, mut rating) = match table.get(key.as_str())? {
-                Some(value) => {
-                    let mut rating = serde_json::from_slice::<SeasonRating>(value.value())?;
-                    rating.normalize_ladder();
-                    (Some((rating.score, rating.wins)), rating)
-                }
-                None => (
-                    None,
-                    crate::profile::initial_ranked_ffa_rating(account.id.clone(), 1000.0, now),
-                ),
-            };
-            if rating.account_id != account.id
-                || rating.season_id != record.season_id
-                || rating.queue != "RankedFFA"
-                || rating.mode != "FFA"
-                || rating.schema_version != 2
-            {
-                return Err("ranked FFA rating identity mismatch".into());
-            }
-            let before = rating.score;
-            let tied = result
-                .participants
-                .iter()
-                .filter(|other| other.placement == participant.placement)
-                .count();
-            let points =
-                crate::profile::ranked_ffa_placement_delta(participant.placement, tied, total);
-            rating.score = (i32::from(before) + i32::from(points))
-                .clamp(0, i32::from(crate::profile::RANKED_MAX_SCORE)) as u16;
-            rating.mu = 1000.0 + f64::from(rating.score) / 3.0;
-            rating.games_played = rating.games_played.saturating_add(1);
-            rating.wins = rating.wins.saturating_add(u32::from(participant.won));
-            rating.win_streak = if participant.won {
-                rating.win_streak.saturating_add(1)
-            } else {
-                0
-            };
-            rating.updated_at = now;
-            rating.normalize_ladder();
-            let actual_delta = (i32::from(rating.score) - i32::from(before)) as i16;
-            let saved = record
-                .participants
-                .iter_mut()
-                .find(|saved| saved.account_id == participant.account_id)
-                .ok_or("ranked FFA history participant missing")?;
-            saved.rating_delta = Some(actual_delta);
-            saved.rating_before = Some(before);
-            saved.rating_after = Some(rating.score);
-            saved.tier_before = Some(crate::profile::tier_for_score(before).0.to_string());
-            saved.tier_after = Some(rating.tier.clone());
-            saved.division_before = crate::profile::tier_for_score(before).1;
-            saved.division_after = rating.division.clone();
-            saved.games_played_after = Some(rating.games_played);
-            saved.placements_complete_after = Some(rating.placements_complete);
-            table.insert(key.as_str(), serde_json::to_vec(&rating)?.as_slice())?;
+    for (participant, account) in result.participants.iter().zip(accounts) {
+        if participant.account_id != account.id {
+            return Err("ranked FFA participant account mismatch".into());
+        }
+        let tied = result
+            .participants
+            .iter()
+            .filter(|other| other.placement == participant.placement)
+            .count();
+        if let Some((previous, rating)) =
+            settle_ranked_ffa_participant(txn, record, participant, account, tied, total, now)?
+        {
             updated_entries.push((previous, rating, account));
         }
     }
@@ -6868,6 +6954,7 @@ fn provisional_match_record(start: &MatchStartRecord, now: u64) -> MatchRecord {
             .and_then(|value| value.get("ranked_bot_iq"))
             .and_then(serde_json::Value::as_u64)
             .and_then(|value| u32::try_from(value).ok()),
+        total_contenders: start.player_ids.len().min(usize::from(u16::MAX)) as u16,
         participants: Vec::new(),
     }
 }
@@ -6945,21 +7032,28 @@ fn double_match_reward_in_profile(
     Ok(())
 }
 
-fn update_match_record_participant(
-    record: &mut MatchRecord,
-    account: &PlayerAccount,
+fn verified_participant_reward_earned(
     participant: &crate::profile::VerifiedMatchParticipant,
-    personal_closure_turn: Option<u64>,
-) {
-    let earned = crate::rewards::calculate(crate::rewards::RewardInput {
+) -> crate::rewards::MatchReward {
+    crate::rewards::calculate(crate::rewards::RewardInput {
         won: participant.won,
+        placement: participant.placement,
         players_defeated: participant.players_defeated,
         empires_defeated: participant.empires_defeated,
         tribes_defeated: participant.tribes_defeated,
         kills: participant.kills,
         assists: participant.assists,
         ..Default::default()
-    });
+    })
+}
+
+fn update_match_record_participant(
+    record: &mut MatchRecord,
+    account: &PlayerAccount,
+    participant: &crate::profile::VerifiedMatchParticipant,
+    personal_closure_turn: Option<u64>,
+) {
+    let earned = verified_participant_reward_earned(participant);
     let recorded = record
         .participants
         .iter_mut()
@@ -7013,21 +7107,8 @@ fn match_record_has_participant_result(
     else {
         return false;
     };
-    let earned = crate::rewards::calculate(crate::rewards::RewardInput {
-        won: participant.won,
-        players_defeated: participant.players_defeated,
-        empires_defeated: participant.empires_defeated,
-        tribes_defeated: participant.tribes_defeated,
-        kills: participant.kills,
-        assists: participant.assists,
-        ..Default::default()
-    });
+    let earned = verified_participant_reward_earned(participant);
     saved.personal_closure_turn == personal_closure_turn
-        && (record.queue != "RankedFFA"
-            || saved.placement
-                == participant
-                    .placement
-                    .max(if participant.won { 1 } else { 0 }))
         && saved.leader == participant.leader
         && saved.team == participant.team
         && saved.won == participant.won
@@ -7163,15 +7244,7 @@ fn apply_verified_participant_reward_to_account(
         VerifiedReceiptDecision::Apply => {}
     }
 
-    let earned = crate::rewards::calculate(crate::rewards::RewardInput {
-        won: participant.won,
-        players_defeated: participant.players_defeated,
-        empires_defeated: participant.empires_defeated,
-        tribes_defeated: participant.tribes_defeated,
-        kills: participant.kills,
-        assists: participant.assists,
-        ..Default::default()
-    });
+    let earned = verified_participant_reward_earned(participant);
     let participation = crate::rewards::calculate(crate::rewards::RewardInput::default());
     let bonus = crate::rewards::MatchReward {
         xp: earned.xp.saturating_sub(participation.xp),
@@ -7182,6 +7255,7 @@ fn apply_verified_participant_reward_to_account(
             queue,
             mode,
             won: participant.won,
+            placement: participant.placement,
             players_defeated: participant.players_defeated,
             empires_defeated: participant.empires_defeated,
             played_seconds: result.duration_seconds,
@@ -7266,7 +7340,7 @@ fn apply_verified_participant_reward_to_account(
         leader_stats.wins = leader_stats.wins.saturating_add(1);
         leader_stats.verified_wins = leader_stats.verified_wins.saturating_add(1);
     }
-    if queue == "Ranked1v1" {
+    if matches!(queue, "Ranked1v1" | "RankedFFA") {
         account.profile.ranked_matches = account.profile.ranked_matches.saturating_add(1);
         if participant.won {
             account.profile.ranked_wins = account.profile.ranked_wins.saturating_add(1);
@@ -7932,7 +8006,7 @@ mod tests {
             .iter()
             .find(|rating| rating.queue == "RankedFFA")
             .unwrap();
-        assert_eq!(ffa_rating.score, 30);
+        assert_eq!(ffa_rating.score, 180);
         assert_eq!(ffa_rating.games_played, 1);
         let presentation = db
             .ranked_match_result(winner_id, match_id)
@@ -7942,7 +8016,7 @@ mod tests {
         assert_eq!(presentation.placement, 1);
         assert_eq!(presentation.total_contenders, 16);
         assert_eq!(profile.recent_matches[0].placement, 1);
-        assert_eq!(profile.recent_matches[0].rating_delta, Some(30));
+        assert_eq!(profile.recent_matches[0].rating_delta, Some(180));
 
         let history = db
             .public_match_history(winner_id, 0, 20, Some("RankedFFA"), None)
@@ -7982,8 +8056,161 @@ mod tests {
             .iter()
             .find(|entry| entry.account_id == *winner_id)
             .unwrap();
-        assert_eq!(winner_row.score, 30);
+        assert_eq!(winner_row.score, 180);
         assert!(!winner_row.is_bot);
+    }
+
+    #[tokio::test]
+    async fn ranked_ffa_personal_closure_settles_immediately_without_double_counting() {
+        use crate::profile::{
+            MatchStartRecord, ReplayVerificationStatus, VerifiedMatchParticipant,
+            VerifiedMatchResult, VerifiedParticipantClosure,
+        };
+
+        let temp = tempfile::tempdir().unwrap();
+        let redb = std::sync::Arc::new(
+            crate::redb_store::init_database(temp.path().join("ranked-ffa-closure.redb")).unwrap(),
+        );
+        let db = PlayerDb::new("redis://127.0.0.1:6379/0", None, Some(redb));
+        let mut accounts = Vec::new();
+        for index in 0..16 {
+            let kind = if index == 0 {
+                AccountKind::Human
+            } else {
+                AccountKind::Bot
+            };
+            let mut account = test_account(kind);
+            account.id = format!("{:032x}", index + 101);
+            account.display_name = format!("FFA Contender {:02}", index + 1);
+            db.insert_account_sync(account.clone()).unwrap();
+            accounts.push(account);
+        }
+
+        let match_id = "912348";
+        let start = MatchStartRecord {
+            match_id: match_id.into(),
+            player_ids: accounts.iter().map(|account| account.id.clone()).collect(),
+            metadata: serde_json::json!({
+                "kind": "RankedFFA",
+                "started_at": 100,
+                "config": {"game_mode": "FFA", "map_name": "world"},
+                "relay_players": accounts.iter().enumerate().map(|(index, account)| {
+                    serde_json::json!({
+                        "player_id": index + 1,
+                        "database_account_id": account.id,
+                        "is_internal": index != 0,
+                        "leader": "Caesar",
+                        "team": null
+                    })
+                }).collect::<Vec<_>>()
+            }),
+            replay_status: ReplayVerificationStatus::Pending,
+        };
+        db.save_match_start_record(start).unwrap();
+        let human_id = accounts[0].id.clone();
+
+        let closure = VerifiedParticipantClosure {
+            account_id: human_id.clone(),
+            reason: "eliminated".into(),
+            result: VerifiedMatchResult {
+                match_id: match_id.into(),
+                duration_seconds: 360,
+                personal_closure_turn: Some(420),
+                total_contenders: 16,
+                participants: vec![VerifiedMatchParticipant {
+                    player_id: 1,
+                    account_id: human_id.clone(),
+                    placement: 4,
+                    tie_count: 1,
+                    leader: Some("Caesar".into()),
+                    won: false,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        };
+        db.apply_verified_match_participant_results(&[closure.clone()], None)
+            .await
+            .unwrap();
+        db.apply_verified_match_participant_results(&[closure], None)
+            .await
+            .unwrap();
+
+        let presentation = db
+            .ranked_match_result(&human_id, match_id)
+            .unwrap()
+            .expect("eliminated human receives immediate RankedFFA result");
+        assert_eq!(presentation.queue, "RankedFFA");
+        assert_eq!(presentation.placement, 4);
+        assert_eq!(presentation.total_contenders, 16);
+        assert_eq!(presentation.score_before, 0);
+        assert_eq!(presentation.score_after, 119);
+        assert_eq!(presentation.rating_delta, 119);
+        assert_eq!(presentation.games_played, 1);
+        assert!(presentation.points_breakdown.is_some());
+
+        let saved_human = db.load_account(&human_id).await.unwrap();
+        assert_eq!(saved_human.profile.ranked_matches, 1);
+        assert_eq!(saved_human.profile.ranked_wins, 0);
+        assert_eq!(saved_human.profile.xp, 50);
+        assert_eq!(saved_human.profile.crowns, 20);
+        assert_eq!(saved_human.profile.gems, 1);
+
+        let full = VerifiedMatchResult {
+            match_id: match_id.into(),
+            duration_seconds: 600,
+            winner_player_id: Some(16),
+            total_contenders: 16,
+            participants: accounts
+                .iter()
+                .enumerate()
+                .map(|(index, account)| {
+                    let placement = match index {
+                        0 => 4,
+                        15 => 1,
+                        14 => 2,
+                        13 => 3,
+                        _ => (index + 4) as u16,
+                    };
+                    VerifiedMatchParticipant {
+                        player_id: (index + 1) as u16,
+                        account_id: account.id.clone(),
+                        placement,
+                        tie_count: 1,
+                        leader: Some("Caesar".into()),
+                        won: index == 15,
+                        ..Default::default()
+                    }
+                })
+                .collect(),
+            ..Default::default()
+        };
+        db.apply_verified_match_result(&full, None).await.unwrap();
+
+        // Human was settled at closure time and must not double-count on full finish.
+        let human_after = db.load_account(&human_id).await.unwrap();
+        assert_eq!(human_after.profile.ranked_matches, 1);
+        assert_eq!(human_after.profile.xp, 50);
+        assert_eq!(human_after.profile.gems, 1);
+        let presentation_after = db
+            .ranked_match_result(&human_id, match_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(presentation_after.score_after, 119);
+        assert_eq!(presentation_after.games_played, 1);
+
+        let detail = db.public_match_detail(match_id).unwrap().unwrap();
+        assert_eq!(detail.total_contenders, 16);
+        assert!(detail.verified);
+        assert!(detail.rating_eligible);
+        assert_eq!(
+            detail
+                .participants
+                .iter()
+                .map(|p| p.placement)
+                .collect::<Vec<_>>(),
+            (1..=16).collect::<Vec<_>>()
+        );
     }
 
     #[tokio::test]
@@ -8504,6 +8731,7 @@ mod tests {
             provisional,
             rating_eligible: false,
             ranked_bot_iq: None,
+            total_contenders: accounts.len() as u16,
             participants: accounts
                 .iter()
                 .map(|account_id| crate::profile::MatchParticipantRecord {
@@ -9091,6 +9319,7 @@ mod tests {
             provisional: true,
             rating_eligible: false,
             ranked_bot_iq: None,
+            total_contenders: 2,
             participants: vec![
                 crate::profile::MatchParticipantRecord {
                     account_id: alice.to_string(),

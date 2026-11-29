@@ -2863,6 +2863,8 @@ struct VerifiedPrefix {
     total_intents: usize,
     #[serde(default)]
     outcomes: std::collections::BTreeMap<String, sow_data::profile::VerifiedParticipantClosure>,
+    #[serde(default)]
+    resigned_player_ids: std::collections::BTreeSet<u16>,
     terminal_turn: Option<u64>,
     progress_cursor: Option<ProgressCursor>,
     active_progress: Option<ActiveProgress>,
@@ -3087,6 +3089,7 @@ fn advance_replay(
             defeats: std::collections::HashMap::new(),
             total_intents: 0,
             outcomes: std::collections::BTreeMap::new(),
+            resigned_player_ids: std::collections::BTreeSet::new(),
             terminal_turn: None,
             progress_cursor: None,
             active_progress: None,
@@ -3120,6 +3123,11 @@ fn advance_replay(
         #[cfg(test)]
         VERIFIED_TURN_EXECUTIONS.with(|count| count.set(count.get() + 1));
         replay::apply_turn(engine, turn);
+        for intent in &turn.intents {
+            if matches!(intent.intent, sow_core::protocol::GameplayIntent::Resign) {
+                saved.resigned_player_ids.insert(intent.player_id);
+            }
+        }
         for event in &engine.state.events {
             let sow_core::game::GameEvent::PlayerEliminated {
                 player_id,
@@ -3185,6 +3193,7 @@ fn advance_replay(
                     &relay_players,
                     &config,
                     ranked_ffa,
+                    &saved.resigned_player_ids,
                     Some((turn.turn_number, human.player_id)),
                     game_over_before_turn || (game_over && !resigned),
                 )?;
@@ -3210,6 +3219,7 @@ fn advance_replay(
         &relay_players,
         &config,
         ranked_ffa,
+        &saved.resigned_player_ids,
         None,
         true,
     )?;
@@ -3230,14 +3240,17 @@ fn replay_result(
     relay_players: &[ReplayStartPlayer],
     config: &GameConfig,
     ranked_ffa: bool,
+    resigned_player_ids: &std::collections::BTreeSet<u16>,
     closure: Option<(u64, u16)>,
     allow_winner: bool,
 ) -> Result<sow_data::profile::VerifiedMatchResult, ReplayVerificationError> {
+    let effective_ranked_ffa = ranked_ffa || config.ranked_ffa;
+    let ffa_placement_mode = effective_ranked_ffa || config.is_ffa_placement_mode();
     let (winner_player_id, winning_team) = verified_winner_identity(
         engine.state.winner,
         engine.state.winning_team,
         relay_players,
-        config.ranked_1v1 || ranked_ffa,
+        config.ranked_1v1 || effective_ranked_ffa,
         allow_winner,
     );
     let mut participants = Vec::with_capacity(if closure.is_some() {
@@ -3245,6 +3258,7 @@ fn replay_result(
     } else {
         relay_players.len()
     });
+    let mut ffa_total_contenders: u16 = 0;
     for relay_player in relay_players {
         if closure.is_some_and(|(_, player_id)| player_id != relay_player.player_id) {
             continue;
@@ -3276,10 +3290,26 @@ fn replay_result(
             / 1000.0)
             .round()
             .clamp(0.0, f64::from(u32::MAX)) as u32;
+        let (placement, tie_count) = if ffa_placement_mode {
+            if let Some((place, tied, total)) =
+                engine
+                    .state
+                    .ffa_contender_placement(relay_player.player_id, effective_ranked_ffa)
+            {
+                ffa_total_contenders = ffa_total_contenders.max(total);
+                (place, tied.min(usize::from(u16::MAX)) as u16)
+            } else {
+                (0, 0)
+            }
+        } else {
+            (0, 0)
+        };
         participants.push(sow_data::profile::VerifiedMatchParticipant {
             player_id: relay_player.player_id,
             account_id,
-            placement: 0,
+            placement,
+            tie_count,
+            resigned: resigned_player_ids.contains(&relay_player.player_id),
             leader: Some(relay_player.leader.name().to_string()),
             team: relay_player.team.map(|team| format!("{team:?}")),
             won,
@@ -3294,53 +3324,9 @@ fn replay_result(
             structures_built: player.structures_built,
         });
     }
-    if ranked_ffa && closure.is_none() {
-        let mut order = participants
-            .iter()
-            .map(|participant| {
-                let player = engine
-                    .state
-                    .players
-                    .iter()
-                    .find(|player| player.id == participant.player_id);
-                let (group, value) = if winner_player_id == Some(participant.player_id) {
-                    (0_u8, 0_u32)
-                } else if player.is_some_and(|player| player.alive && player.tile_count > 0) {
-                    (1_u8, player.map_or(0, |player| player.tile_count))
-                } else {
-                    (2_u8, participant.alive_seconds)
-                };
-                (participant.player_id, group, value)
-            })
-            .collect::<Vec<_>>();
-        order.sort_by(|left, right| {
-            left.1
-                .cmp(&right.1)
-                .then_with(|| right.2.cmp(&left.2))
-                .then_with(|| left.0.cmp(&right.0))
-        });
-        let mut index = 0;
-        while index < order.len() {
-            let (_, group, value) = order[index];
-            let end = order[index..]
-                .iter()
-                .position(|entry| entry.1 != group || entry.2 != value)
-                .map_or(order.len(), |offset| index + offset);
-            let place = index.saturating_add(1).min(usize::from(u16::MAX)) as u16;
-            for (player_id, _, _) in &order[index..end] {
-                if let Some(participant) = participants
-                    .iter_mut()
-                    .find(|participant| participant.player_id == *player_id)
-                {
-                    participant.placement = place;
-                }
-            }
-            index = end;
-        }
-    }
     participants.sort_by_key(|participant| participant.player_id);
-    let total_contenders = if ranked_ffa && closure.is_none() {
-        participants.len().min(usize::from(u16::MAX)) as u16
+    let total_contenders = if ffa_placement_mode && ffa_total_contenders > 0 {
+        ffa_total_contenders
     } else {
         engine
             .state

@@ -558,7 +558,106 @@ fn default_one() -> u64 {
     1
 }
 
+/// Pure FFA competition placement (`1, 2, 2, 4...`) over contenders `(id, alive, tile_count, eliminated_tick)`.
+/// Returns `(placement, tie_count, total_contenders)` for `target_id`.
+pub fn ffa_placement_for_contenders(
+    winner: Option<u16>,
+    contenders: &[(u16, bool, u32, Option<u64>)],
+    target_id: u16,
+) -> Option<(u16, usize, u16)> {
+    let total = contenders.len().min(usize::from(u16::MAX)) as u16;
+    if total == 0 || !contenders.iter().any(|&(id, _, _, _)| id == target_id) {
+        return None;
+    }
+    let mut ranked: Vec<(u16, u8, u64)> = contenders
+        .iter()
+        .map(|&(id, alive, tile_count, eliminated_tick)| {
+            let (group, value) = if winner == Some(id) {
+                (0_u8, 0_u64)
+            } else if alive {
+                (1_u8, u64::from(tile_count))
+            } else {
+                (2_u8, eliminated_tick.unwrap_or(0))
+            };
+            (id, group, value)
+        })
+        .collect();
+    ranked.sort_unstable_by(|a, b| {
+        a.1.cmp(&b.1)
+            .then_with(|| b.2.cmp(&a.2))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    let mut index = 0usize;
+    while index < ranked.len() {
+        let (_, group, value) = ranked[index];
+        let end = ranked[index..]
+            .iter()
+            .position(|entry| entry.1 != group || entry.2 != value)
+            .map_or(ranked.len(), |offset| index + offset);
+        let tie_count = end - index;
+        if ranked[index..end].iter().any(|&(id, _, _)| id == target_id) {
+            let placement = index.saturating_add(1).min(usize::from(u16::MAX)) as u16;
+            return Some((placement, tie_count, total));
+        }
+        index = end;
+    }
+    None
+}
+
+/// Selects FFA contenders (`PlayerType::Human`, or `Human | Nation` in solo-vs-Nations non-ranked FFA)
+/// and returns `(placement, tie_count, total_contenders)` for `target_id`.
+pub fn ffa_contender_placement_iter(
+    winner: Option<u16>,
+    ranked_ffa: bool,
+    players: impl Iterator<Item = (u16, crate::player::PlayerType, bool, u32, Option<u64>)>,
+    target_id: u16,
+) -> Option<(u16, usize, u16)> {
+    let mut humans = Vec::new();
+    let mut all_candidates = Vec::new();
+    for (id, player_type, alive, tile_count, eliminated_tick) in players {
+        match player_type {
+            crate::player::PlayerType::Human => {
+                let row = (id, alive, tile_count, eliminated_tick);
+                humans.push(row);
+                all_candidates.push(row);
+            }
+            crate::player::PlayerType::Nation if !ranked_ffa => {
+                all_candidates.push((id, alive, tile_count, eliminated_tick));
+            }
+            _ => {}
+        }
+    }
+    let selected = if ranked_ffa || humans.len() >= 2 {
+        &humans
+    } else {
+        &all_candidates
+    };
+    ffa_placement_for_contenders(winner, selected, target_id)
+}
+
 impl GameState {
+    /// Canonical FFA placement `(place, tie_count, total_contenders)` for `player_id`.
+    pub fn ffa_contender_placement(
+        &self,
+        player_id: u16,
+        ranked_ffa: bool,
+    ) -> Option<(u16, usize, u16)> {
+        ffa_contender_placement_iter(
+            self.winner,
+            ranked_ffa,
+            self.players.iter().map(|p| {
+                (
+                    p.id,
+                    p.player_type,
+                    p.alive,
+                    p.tile_count,
+                    p.eliminated_tick,
+                )
+            }),
+            player_id,
+        )
+    }
+
     /// Shows a hero ability's visible effect. The mark belongs to the owner and
     /// to the players the effect hit, so bots fighting each other show nothing,
     /// while a bot hero that hits a human still announces to that human. One
@@ -992,7 +1091,7 @@ mod naval_requirement_tests {
 
 #[cfg(test)]
 mod match_summary_stats_tests {
-    use super::GameState;
+    use super::{GameState, ffa_placement_for_contenders};
     use crate::game_config::GameConfig;
     use crate::player::Player;
 
@@ -1013,5 +1112,27 @@ mod match_summary_stats_tests {
         assert_eq!(state.player(1).unwrap().tile_count, 2);
         assert_eq!(state.player(1).unwrap().max_tile_count, 3);
         assert_eq!(state.player(2).unwrap().max_tile_count, 1);
+    }
+
+    #[test]
+    fn ffa_placement_ranks_winner_then_live_tiles_then_eliminated_tick_with_exact_ties() {
+        let contenders = vec![
+            (1, true, 900, None),        // winner #1
+            (2, true, 400, None),        // #2 living
+            (3, true, 120, None),        // #3 living
+            (4, false, 0, Some(350)),    // #4 eliminated latest
+            (5, false, 0, Some(200)),    // #5 tied at tick 200
+            (6, false, 0, Some(200)),    // #5 tied at tick 200
+            (7, false, 0, Some(100)),    // #7 eliminated earliest
+        ];
+        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 1), Some((1, 1, 7)));
+        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 2), Some((2, 1, 7)));
+        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 3), Some((3, 1, 7)));
+        // Dead player's placement at tick 350 is immutable even before winner is declared
+        assert_eq!(ffa_placement_for_contenders(None, &contenders, 4), Some((4, 1, 7)));
+        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 4), Some((4, 1, 7)));
+        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 5), Some((5, 2, 7)));
+        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 6), Some((5, 2, 7)));
+        assert_eq!(ffa_placement_for_contenders(Some(1), &contenders, 7), Some((7, 1, 7)));
     }
 }

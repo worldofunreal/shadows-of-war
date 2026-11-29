@@ -375,6 +375,7 @@ fn spawn_waiting_lobby(
     normalize_map_roster(&mut config, map_entry.as_ref());
 
     config.game_mode = game_mode.to_string();
+    config.ranked_ffa = kind == LobbyKind::RankedFFA;
     if !sow_core::game_config::is_coop_game_mode(&config.game_mode) {
         config.nation_count = 0;
     }

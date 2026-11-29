@@ -83,6 +83,7 @@ export interface ProfileMatch {
     map_name: string;
     duration_seconds: number;
     placement?: number;
+    total_contenders?: number;
     won: boolean;
     leader: string | null;
     kills: number;
@@ -120,6 +121,7 @@ export interface ProfileMatchDetail {
     verified: boolean;
     provisional: boolean;
     ranked_bot_iq?: number | null;
+    total_contenders?: number;
     participants: ProfileMatchParticipant[];
 }
 
@@ -1180,12 +1182,31 @@ export function renderProfileLeaderCard(leader: ProfileLeader): string {
     );
 }
 
+function isFfaPlacementMatch(mode?: string | null, queue?: string | null): boolean {
+    return (mode || "").toUpperCase() === "FFA" && queue !== "Ranked1v1";
+}
+
+function ffaPlacementLabel(place: number, total: number, won: boolean): string {
+    if (place > 0 && total > 0) {
+        return tSafe("profile.place_short", "#{place} / {total}", { place, total });
+    }
+    if (place > 0) {
+        return "#" + place;
+    }
+    return won
+        ? tSafe("profile.win", "Victory")
+        : tSafe("profile.ffa_finished", "Finished");
+}
+
 /** Renders one clickable Match History row. */
 export function renderProfileMatchRow(match: ProfileMatch): string {
     const verified = !!match.verified;
+    const ffaPlacement = isFfaPlacementMatch(match.mode, match.queue);
+    const place = Number(match.placement || 0);
+    const total = Number(match.total_contenders || 0);
     const result = verified
-        ? match.queue === "RankedFFA" && typeof match.placement === "number" && match.placement > 0
-            ? "#" + match.placement + " · " + tSafe(match.won ? "profile.win" : "profile.loss", match.won ? "Victory" : "Defeat")
+        ? ffaPlacement
+            ? ffaPlacementLabel(place, total, match.won)
             : match.won
               ? tSafe("profile.win", "Victory")
               : tSafe("profile.loss", "Defeat")
@@ -1194,11 +1215,25 @@ export function renderProfileMatchRow(match: ProfileMatch): string {
     const map = formatMapName(match);
     const leader = match.leader ? leaderById(match.leader) : null;
     const context = profileMatchDate(match.completed_at) + " · " + profileMatchDuration(match.duration_seconds);
-    const statusModifier = verified ? (match.won ? "is-win" : "is-loss") : "is-pending";
+    const statusModifier = verified
+        ? ffaPlacement
+            ? place === 1 || (place === 0 && match.won)
+                ? "is-win"
+                : place >= 2 && place <= 4
+                  ? "is-podium"
+                  : "is-placed"
+            : match.won
+              ? "is-win"
+              : "is-loss"
+        : "is-pending";
+    const usesPts =
+        Boolean(match.ranked_points_breakdown) ||
+        match.queue === "Ranked1v1" ||
+        match.queue === "RankedFFA";
     const deltaText =
         match.rating_delta == null
             ? ""
-            : match.ranked_points_breakdown
+            : usesPts
               ? tSafe("lobbies.rank_score", "{score} pts", {
                     score: (match.rating_delta > 0 ? "+" : "") + match.rating_delta,
                 })
@@ -1326,6 +1361,12 @@ export function renderProfileMatchDetailModal(opts: {
         );
     }
 
+    const ffaPlacement = isFfaPlacementMatch(detail.mode, detail.queue);
+    const total = Number(
+        detail.total_contenders || (detail.participants ? detail.participants.length : 0),
+    );
+    const usesPtsQueue = detail.queue === "Ranked1v1" || detail.queue === "RankedFFA";
+
     return (
         "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
         esc(tSafe("profile.close_match_details", "Close match details")) +
@@ -1344,10 +1385,13 @@ export function renderProfileMatchDetailModal(opts: {
         "</p><div class='sow-profile__detail-players'>" +
         (detail.participants || [])
             .map(function (participant) {
+                const place = Number(participant.placement || 0);
                 const status = detail.verified
-                    ? participant.won
-                        ? tSafe("profile.win", "Victory")
-                        : tSafe("profile.loss", "Defeat")
+                    ? ffaPlacement
+                        ? ffaPlacementLabel(place, total, participant.won)
+                        : participant.won
+                          ? tSafe("profile.win", "Victory")
+                          : tSafe("profile.loss", "Defeat")
                     : tSafe(
                           detail.provisional ? "profile.match_pending" : "profile.match_unverified",
                           detail.provisional ? "Pending" : "Unverified",
@@ -1376,11 +1420,12 @@ export function renderProfileMatchDetailModal(opts: {
                           "</button>"
                     : "<strong>" + esc(participant.handle || participant.account_id) + "</strong>";
 
+                const usesPts = Boolean(participant.ranked_points_breakdown) || usesPtsQueue;
                 const deltaPart =
                     participant.rating_delta == null
                         ? ""
                         : " · " +
-                          (participant.ranked_points_breakdown
+                          (usesPts
                               ? esc(
                                     tSafe("lobbies.rank_score", "{score} pts", {
                                         score:
@@ -1396,11 +1441,6 @@ export function renderProfileMatchDetailModal(opts: {
                     "<div>" +
                     name +
                     "<span>" +
-                    (detail.queue === "RankedFFA" &&
-                    typeof participant.placement === "number" &&
-                    participant.placement > 0
-                        ? "#" + esc(participant.placement) + " · "
-                        : "") +
                     esc(
                         participant.leader
                             ? leaderDisplayName(leaderById(participant.leader))
@@ -1409,7 +1449,7 @@ export function renderProfileMatchDetailModal(opts: {
                     (stats ? " · " + esc(stats) : "") +
                     deltaPart +
                     "</span>" +
-                    (detail.queue === "Ranked1v1" && participant.ranked_points_breakdown
+                    (usesPtsQueue && participant.ranked_points_breakdown
                         ? rankedPointsBreakdownMarkup(participant.ranked_points_breakdown)
                         : "") +
                     "<b>" +

@@ -433,6 +433,8 @@ pub struct MatchRecord {
     pub rating_eligible: bool,
     #[serde(default)]
     pub ranked_bot_iq: Option<u32>,
+    #[serde(default)]
+    pub total_contenders: u16,
     pub participants: Vec<MatchParticipantRecord>,
 }
 
@@ -710,10 +712,13 @@ pub struct VerifiedMatchResult {
 pub struct VerifiedMatchParticipant {
     pub player_id: u16,
     pub account_id: String,
-    /// Server-verified final place for Ranked FFA; zero for other queues or
-    /// provisional personal closures.
+    /// Server-verified place for FFA/Ranked FFA; zero for non-placement queues when unsettled.
     #[serde(default)]
     pub placement: u16,
+    #[serde(default)]
+    pub tie_count: u16,
+    #[serde(default)]
+    pub resigned: bool,
     pub leader: Option<String>,
     pub team: Option<String>,
     pub won: bool,
@@ -816,6 +821,8 @@ pub struct PublicMatchSummary {
     pub map_name: String,
     pub duration_seconds: u32,
     pub placement: u16,
+    #[serde(default)]
+    pub total_contenders: u16,
     pub won: bool,
     pub leader: Option<String>,
     pub kills: u32,
@@ -871,6 +878,8 @@ pub struct PublicMatchDetail {
     pub rating_eligible: bool,
     #[serde(default)]
     pub ranked_bot_iq: Option<u32>,
+    #[serde(default)]
+    pub total_contenders: u16,
     pub participants: Vec<PublicMatchParticipant>,
 }
 
@@ -1168,19 +1177,106 @@ pub fn initial_ranked_ffa_rating(account_id: String, initial_mmr: f64, now: u64)
     rating
 }
 
-/// Convert a competition place and tied-place count into Ranked FFA points.
-/// Tied players share the mean of the points for the places they occupy.
-pub fn ranked_ffa_placement_delta(placement: u16, tie_count: usize, total: u16) -> i16 {
+fn ranked_ffa_place_delta(score: u16, place: usize, total: u16) -> f64 {
+    let p_i = if total <= 1 {
+        0.0
+    } else {
+        (place as f64 - 1.0) / f64::from(total - 1)
+    };
+    if score < RANKED_COMPETITIVE_FLOOR {
+        if place == usize::from(total) && total > 1 {
+            0.0
+        } else {
+            let max_gain =
+                180.0 - 30.0 * (f64::from(score) / f64::from(RANKED_COMPETITIVE_FLOOR));
+            (max_gain * (1.0 - p_i).powf(1.85)).round().max(5.0)
+        }
+    } else {
+        let progress = (f64::from(score - RANKED_COMPETITIVE_FLOOR)
+            / f64::from(RANKED_MAX_SCORE - RANKED_COMPETITIVE_FLOOR))
+        .clamp(0.0, 1.0);
+        let max_gain = 150.0 - 30.0 * progress;
+        let max_loss = 75.0 + 30.0 * progress;
+        let p_break = 0.50 - 0.10 * progress;
+        if p_i <= p_break {
+            let t = ((p_break - p_i) / p_break).clamp(0.0, 1.0);
+            (max_gain * t.powf(1.45)).round()
+        } else {
+            let t = ((p_i - p_break) / (1.0 - p_break)).clamp(0.0, 1.0);
+            -(max_loss * t.powf(1.35)).round()
+        }
+    }
+}
+
+/// Convert a competition place, tied-place count, current ladder score, and
+/// voluntary resignation flag into Ranked FFA points with floor/ceiling bounds.
+/// Safe Climb (`0..4999`) never subtracts points; Competitive (`5000..=10000`)
+/// enforces the `5000` floor and punishes bottom placements.
+pub fn ranked_ffa_points_breakdown(
+    rating: &SeasonRating,
+    placement: u16,
+    tie_count: usize,
+    total: u16,
+    resigned: bool,
+) -> RankedPointsBreakdown {
     if placement == 0 || tie_count == 0 || total == 0 || placement > total {
-        return 0;
+        return RankedPointsBreakdown::default();
     }
-    if total == 1 {
-        return 30;
+    if rating.score < RANKED_COMPETITIVE_FLOOR && resigned {
+        return RankedPointsBreakdown::default();
     }
-    let average_place = f64::from(placement) + (tie_count.saturating_sub(1) as f64 / 2.0);
-    (30.0 * (1.0 - 2.0 * (average_place - 1.0) / f64::from(total - 1)))
-        .round()
-        .clamp(-30.0, 30.0) as i16
+    let end_place = (usize::from(placement) + tie_count - 1).min(usize::from(total));
+    let count = (end_place - usize::from(placement) + 1) as f64;
+    let sum: f64 = (usize::from(placement)..=end_place)
+        .map(|place| ranked_ffa_place_delta(rating.score, place, total))
+        .sum();
+    let mut raw = (sum / count).round() as i16;
+    if rating.score < RANKED_COMPETITIVE_FLOOR {
+        if raw == 0 {
+            return RankedPointsBreakdown {
+                protected_loss: true,
+                ..Default::default()
+            };
+        }
+        let actual = (i32::from(rating.score) + i32::from(raw)).min(i32::from(RANKED_MAX_SCORE))
+            - i32::from(rating.score);
+        return RankedPointsBreakdown {
+            base: raw,
+            limit: actual as i16 - raw,
+            ..Default::default()
+        };
+    }
+    if resigned && raw > 0 {
+        raw = 0;
+    }
+    let (protection, limit) = if raw >= 0 {
+        let actual = (i32::from(rating.score) + i32::from(raw)).min(i32::from(RANKED_MAX_SCORE))
+            - i32::from(rating.score);
+        (0, actual as i16 - raw)
+    } else {
+        let actual = (i32::from(rating.score) + i32::from(raw))
+            .max(i32::from(RANKED_COMPETITIVE_FLOOR))
+            - i32::from(rating.score);
+        (actual as i16 - raw, 0)
+    };
+    RankedPointsBreakdown {
+        base: raw,
+        protection,
+        limit,
+        ..Default::default()
+    }
+}
+
+/// Convenience helper evaluating Ranked FFA point delta from Nomad (`0` pts).
+pub fn ranked_ffa_placement_delta(placement: u16, tie_count: usize, total: u16) -> i16 {
+    ranked_ffa_points_breakdown(
+        &initial_ranked_ffa_rating(String::new(), 1000.0, 0),
+        placement,
+        tie_count,
+        total,
+        false,
+    )
+    .total()
 }
 
 /// Apply a verified result using the opponent's rating before this match.
@@ -1250,11 +1346,87 @@ mod tests {
 
     #[test]
     fn ranked_ffa_points_follow_place_and_average_ties() {
-        assert_eq!(super::ranked_ffa_placement_delta(1, 1, 16), 30);
-        assert_eq!(super::ranked_ffa_placement_delta(16, 1, 16), -30);
-        assert_eq!(super::ranked_ffa_placement_delta(2, 2, 16), 24);
-        assert_eq!(super::ranked_ffa_placement_delta(4, 1, 24), 22);
+        assert_eq!(super::ranked_ffa_placement_delta(1, 1, 16), 180);
+        assert_eq!(super::ranked_ffa_placement_delta(2, 1, 16), 158);
+        assert_eq!(super::ranked_ffa_placement_delta(3, 1, 16), 138);
+        assert_eq!(super::ranked_ffa_placement_delta(4, 1, 16), 119);
+        assert_eq!(super::ranked_ffa_placement_delta(8, 1, 16), 56);
+        assert_eq!(super::ranked_ffa_placement_delta(16, 1, 16), 0);
+        assert_eq!(super::ranked_ffa_placement_delta(4, 1, 32), 149);
+        // 2-way tie for #2-#3 averages +158 and +138 -> +148.
+        assert_eq!(super::ranked_ffa_placement_delta(2, 2, 16), 148);
         assert_eq!(super::ranked_ffa_placement_delta(0, 1, 16), 0);
+
+        let nomad = ranked_rating(0, 1000.0, 0, 0);
+        let last_safe = super::ranked_ffa_points_breakdown(&nomad, 16, 1, 16, false);
+        assert!(last_safe.protected_loss);
+        assert_eq!(last_safe.total(), 0);
+        let resigned_safe = super::ranked_ffa_points_breakdown(&nomad, 4, 1, 16, true);
+        assert!(!resigned_safe.protected_loss);
+        assert_eq!(resigned_safe.total(), 0);
+
+        let king = ranked_rating(4000, 1800.0, 20, 0);
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&king, 1, 1, 16, false).total(),
+            156
+        );
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&king, 4, 1, 16, false).total(),
+            103
+        );
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&king, 16, 1, 16, false).total(),
+            0
+        );
+
+        let emperor = ranked_rating(5000, 2000.0, 30, 0);
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&emperor, 1, 1, 16, false).total(),
+            150
+        );
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&emperor, 4, 1, 16, false).total(),
+            72
+        );
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&emperor, 8, 1, 16, false).total(),
+            3
+        );
+        let emperor_nine = super::ranked_ffa_points_breakdown(&emperor, 9, 1, 16, false);
+        assert_eq!((emperor_nine.base, emperor_nine.protection, emperor_nine.total()), (-2, 2, 0));
+        let emperor_last = super::ranked_ffa_points_breakdown(&emperor, 16, 1, 16, false);
+        assert_eq!(emperor_last.base, -75);
+        assert_eq!(emperor_last.protection, 75);
+        assert_eq!(emperor_last.total(), 0);
+        let emperor_mid = ranked_rating(5100, 2020.0, 31, 0);
+        assert!(super::ranked_ffa_points_breakdown(&emperor_mid, 9, 1, 16, false).total() < 0);
+
+        let near_floor = ranked_rating(5020, 2004.0, 31, 0);
+        let clamped_loss = super::ranked_ffa_points_breakdown(&near_floor, 16, 1, 16, false);
+        assert_eq!(clamped_loss.base, -75);
+        assert_eq!(clamped_loss.protection, 55);
+        assert_eq!(clamped_loss.total(), -20);
+        // Resigning denies positive points in Competitive while still applying losses.
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&near_floor, 4, 1, 16, true).total(),
+            0
+        );
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&near_floor, 16, 1, 16, true).total(),
+            -20
+        );
+
+        let deity = ranked_rating(9500, 2900.0, 100, 0);
+        assert!(super::ranked_ffa_points_breakdown(&deity, 7, 1, 16, false).total() > 0);
+        assert!(super::ranked_ffa_points_breakdown(&deity, 8, 1, 16, false).total() < 0);
+        assert_eq!(
+            super::ranked_ffa_points_breakdown(&deity, 16, 1, 16, false).total(),
+            -102
+        );
+        let at_cap = ranked_rating(9990, 3000.0, 150, 0);
+        let capped = super::ranked_ffa_points_breakdown(&at_cap, 1, 1, 16, false);
+        assert_eq!(capped.total(), 10);
+        assert_eq!(capped.base + capped.limit, 10);
     }
 
     #[test]

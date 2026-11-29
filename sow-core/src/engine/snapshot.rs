@@ -181,6 +181,7 @@ impl SowEngine {
                     team: p.team,
                     has_spawned: p.has_spawned,
                     alive: p.alive,
+                    eliminated_tick: p.eliminated_tick,
                     iq: p.iq,
                     alliances: p.alliances.clone(),
                     alliance_timers: p.alliance_timers.clone(),

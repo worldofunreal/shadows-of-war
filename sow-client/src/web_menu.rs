@@ -622,6 +622,10 @@ struct HudScalarKey {
     can_continue_observing: bool,
     endgame_winner: Option<u16>,
     endgame_team: Option<sow_core::protocol::Team>,
+    ffa_placement_mode: bool,
+    ranked_ffa: bool,
+    player_placement: u16,
+    total_contenders: u16,
     player_endgame_stats: Option<[u64; 5]>,
     snapshot_tick: u64,
     combat_operations_tick: u64,
@@ -1886,6 +1890,7 @@ impl SowApp {
                     self.ui.endgame_cache = None;
                     self.ui.endgame_sequence = None;
                     self.ui.manual_endgame_stats = None;
+                    self.ui.viewport_alert = None;
                 }
                 WebMenuCommand::ZoomIn => {
                     self.process_ui_actions(Some(UiAction::ZoomIn));
@@ -2547,6 +2552,21 @@ fn quantize_tenths_i64(value: f64) -> (i64, i8) {
     (tenths, sign)
 }
 
+fn hud_ffa_placement(
+    app: &SowApp,
+    snapshot: Option<&sow_core::protocol::SimSnapshot>,
+    my_pid: u16,
+) -> (bool, u16, u16) {
+    let ffa_placement_mode = app.sim.config.is_ffa_placement_mode();
+    if !ffa_placement_mode {
+        return (false, 0, 0);
+    }
+    let (placement, total) = snapshot
+        .and_then(|snap| snap.ffa_contender_placement(my_pid, app.sim.config.ranked_ffa))
+        .map_or((0, 0), |(place, _tied, total)| (place, total));
+    (true, placement, total)
+}
+
 fn endgame_active_for_player(
     app: &SowApp,
     snapshot: Option<&sow_core::protocol::SimSnapshot>,
@@ -2671,6 +2691,8 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
     let zoom_ceiling =
         crate::camera_zoom_upper_bound(app.input.screen_w, app.input.screen_h).max(zoom_floor);
     let zoom = app.input.camera_zoom;
+    let (ffa_placement_mode, player_placement, total_contenders) =
+        hud_ffa_placement(app, snapshot, my_pid);
     let scalar = HudScalarKey {
         gold: quantize_floor_i64(hud.gold),
         troops: quantize_floor_i64(hud.troops),
@@ -2734,6 +2756,10 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         can_continue_observing,
         endgame_winner: snapshot.and_then(|snapshot| snapshot.winner),
         endgame_team: snapshot.and_then(|snapshot| snapshot.winning_team),
+        ffa_placement_mode,
+        ranked_ffa: app.sim.config.ranked_ffa,
+        player_placement,
+        total_contenders,
         player_endgame_stats,
         tutorial_active,
         campaign_session_id: if tutorial_active {
@@ -5504,6 +5530,8 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "move_targeting": hud.warship_move_targeting,
         }))
     });
+    let (ffa_placement_mode, player_placement, total_contenders) =
+        hud_ffa_placement(app, snapshot, my_pid);
     let mut payload = serde_json::json!({
         "camera_zoom_state": {
             "current": app.input.camera_zoom,
@@ -5595,6 +5623,10 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
         "is_winner": is_winner,
         "winner_name": winner_name,
         "winning_team": snapshot.and_then(|snapshot| snapshot.winning_team),
+        "ffa_placement_mode": ffa_placement_mode,
+        "ranked_ffa": app.sim.config.ranked_ffa,
+        "player_placement": player_placement,
+        "total_contenders": total_contenders,
         "featured_skin": featured_skin.map(|skin| serde_json::json!({
             "id": skin.id,
             "name": skin.name,

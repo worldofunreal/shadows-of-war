@@ -9889,13 +9889,26 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
       wasEndgameOpen = isOver;
       if (isOver) {
-        const result = isWinner ? "victory" : "defeat";
+        const ffaMode = Boolean(hud.ffa_placement_mode);
+        const place = Number(hud.player_placement || 0);
+        const total = Number(hud.total_contenders || 0);
+        const result = isWinner
+          ? "victory"
+          : ffaMode
+            ? place >= 2 && place <= 4
+              ? "podium"
+              : "placement"
+            : "defeat";
         const stats = hud.player_endgame_stats || {};
         if (hudRefs!.endgameCard) hudRefs!.endgameCard.dataset.result = result;
         if (hudRefs!.endgameBanner)
           hudRefs!.endgameBanner.textContent = isWinner
             ? SOW_t("hud.victory")
-            : SOW_t("hud.defeat");
+            : ffaMode
+              ? place > 0 && total > 0
+                ? SOW_t("hud.ffa_place_banner", { place, total })
+                : SOW_t("endgame.match_result")
+              : SOW_t("hud.defeat");
         const activeLeaderId =
           (hud && hud.player_leader) || (hudState && hudState.selected_leader);
         const activeLeader = leaderById(activeLeaderId);
@@ -9910,19 +9923,32 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             activeLeader.name || SOW_t("hud.leader_avatar");
         }
         const reason = document.getElementById("sow-hud-endgame-reason")!;
-        reason.hidden = typeof hud.endgame_reason !== "string";
-        if (!reason.hidden) {
-          const winner = hud.winning_team
-            ? hud.winning_team === "Red"
-              ? SOW_t("hud.filter_red_team")
-              : hud.winning_team === "Blue"
-                ? SOW_t("hud.filter_blue_team")
-                : hud.winning_team
-            : hud.winner_name || SOW_t("hud.victory");
-          reason.textContent = SOW_t("endgame.reason_" + hud.endgame_reason, {
-            winner,
-            percent: 75,
-          });
+        const winner = hud.winning_team
+          ? hud.winning_team === "Red"
+            ? SOW_t("hud.filter_red_team")
+            : hud.winning_team === "Blue"
+              ? SOW_t("hud.filter_blue_team")
+              : hud.winning_team
+          : hud.winner_name || SOW_t("hud.victory");
+        if (ffaMode && !isWinner) {
+          reason.hidden = false;
+          reason.textContent =
+            result === "podium"
+              ? SOW_t("endgame.reason_ffa_podium", { place, total })
+              : hud.endgame_reason === "eliminated"
+                ? SOW_t("endgame.reason_ffa_eliminated")
+                : SOW_t("endgame.reason_ffa_finished", { winner });
+        } else if (ffaMode && isWinner && place === 1 && total > 0 && hud.endgame_reason !== "territory") {
+          reason.hidden = false;
+          reason.textContent = SOW_t("lobbies.ranked_ffa_result", { place: 1, total });
+        } else {
+          reason.hidden = typeof hud.endgame_reason !== "string";
+          if (!reason.hidden) {
+            reason.textContent = SOW_t("endgame.reason_" + hud.endgame_reason, {
+              winner,
+              percent: 75,
+            });
+          }
         }
         if (endgameJustOpened && !Boolean(hudState?.settings?.reduced_motion)) {
           startEndgameStatRollup(hudRefs!.endgameStatValues, stats);

@@ -762,6 +762,8 @@ pub struct PlayerSnapshot {
     pub team: Option<Team>,
     pub has_spawned: bool,
     pub alive: bool,
+    #[serde(default)]
+    pub eliminated_tick: Option<u64>,
     pub iq: u32,
     pub alliances: Vec<crate::player::PlayerId>,
     #[serde(default)]
@@ -1020,4 +1022,28 @@ pub struct SimSnapshot {
     pub defense_dirty: bool,
     pub total_land_tiles: u32,
     pub sea_lanes: std::sync::Arc<Vec<crate::sea_lane::SeaLane>>,
+}
+
+impl SimSnapshot {
+    /// Canonical FFA placement `(place, tie_count, total_contenders)` using the shared `sow-core` rule.
+    pub fn ffa_contender_placement(
+        &self,
+        player_id: u16,
+        ranked_ffa: bool,
+    ) -> Option<(u16, usize, u16)> {
+        crate::game::ffa_contender_placement_iter(
+            self.winner,
+            ranked_ffa,
+            self.players.iter().map(|p| {
+                (
+                    p.id,
+                    p.player_type,
+                    p.alive,
+                    p.tile_count,
+                    p.eliminated_tick,
+                )
+            }),
+            player_id,
+        )
+    }
 }
