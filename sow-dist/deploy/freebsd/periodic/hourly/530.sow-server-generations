@@ -80,6 +80,22 @@ while read -r id ws_port; do
 		continue
 	fi
 	[ "$pending" = 0 ] || continue
+	retained=$(printf '%s' "$work_status" | sed -n 's/.*"retained_matches"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+	case "$retained" in
+		'') retained=$pending ;;
+		*[!0-9]*)
+			echo "generation cleanup error: release-work omitted retained_matches for $id: $work_status" >&2
+			failed=1
+			continue
+		;;
+	esac
+	if [ "$retained" != 0 ]; then
+		if [ "$running" = 1 ] && ! jexec "$site_server_jail" service sow_server stop_generation "$id"; then
+			echo "generation cleanup error: failed to stop suspended generation $id" >&2
+			failed=1
+		fi
+		continue
+	fi
 	if [ "$running" = 1 ]; then
 		if ! jexec "$site_server_jail" service sow_server stop_generation "$id"; then
 			echo "generation cleanup error: failed to stop generation $id" >&2
