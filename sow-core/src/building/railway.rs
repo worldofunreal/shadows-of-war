@@ -4,11 +4,13 @@ use super::core::{
     trading_post_speed_multiplier,
 };
 use super::placement::BuildingFootprint;
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::game::{BuildingKind, GameState};
 use crate::game_config::{GameConfig, NORMAL_GAME_SPEED};
 use crate::map::{CARDINAL_NEIGHBOR_DELTAS, GameMap};
 use std::cmp::{Reverse, max};
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
+use std::hash::BuildHasher;
 
 const STATION_GRID_CELL: i32 = RAILWAY_LINK_DISTANCE as i32;
 const RAIL_JOIN_RADIUS: i32 = 3;
@@ -103,7 +105,7 @@ fn is_commercial_station_kind(kind: BuildingKind) -> bool {
 struct TrackGraphCache {
     ready: bool,
     node_ids: Vec<u64>,
-    node_index: HashMap<u64, usize>,
+    node_index: FxHashMap<u64, usize>,
     adjacency: Vec<Vec<(usize, u32)>>,
     station_by_node: Vec<Option<Building>>,
 }
@@ -132,7 +134,13 @@ impl TrackGraphCache {
         idx
     }
 
-    fn upsert_edge(&mut self, a: u64, b: u64, dist: u32, stations_by_id: &HashMap<u64, Building>) {
+    fn upsert_edge(
+        &mut self,
+        a: u64,
+        b: u64,
+        dist: u32,
+        stations_by_id: &FxHashMap<u64, Building>,
+    ) {
         if !self.ready {
             return;
         }
@@ -179,22 +187,22 @@ impl TrackGraphCache {
 pub struct RailwayRuntimeCache {
     pub ready: bool,
     tracks: BTreeMap<(u64, u64), RailwayTrack>,
-    edge_distances: HashMap<(u64, u64), u32>,
-    track_index: HashMap<u32, Vec<(u64, u64)>>,
+    edge_distances: FxHashMap<(u64, u64), u32>,
+    track_index: FxHashMap<u32, Vec<(u64, u64)>>,
     tile_counts: Vec<u16>,
-    stations_by_id: HashMap<u64, Building>,
+    stations_by_id: FxHashMap<u64, Building>,
     station_ids_sorted: Vec<u64>,
-    processed_ids: HashSet<u64>,
-    station_grid: HashMap<(i32, i32), Vec<u64>>,
+    processed_ids: FxHashSet<u64>,
+    station_grid: FxHashMap<(i32, i32), Vec<u64>>,
     graph: TrackGraphCache,
-    pub link_index_by_post: HashMap<u64, usize>,
-    post_ids_by_edge: HashMap<(u64, u64), Vec<u64>>,
+    pub link_index_by_post: FxHashMap<u64, usize>,
+    post_ids_by_edge: FxHashMap<(u64, u64), Vec<u64>>,
     dijkstra: DijkstraScratch,
     astar: AStarScratch,
     candidates_scratch: Vec<(i64, u64, u32)>,
     goals_scratch: Vec<(u64, u32)>,
     nearby_scratch: Vec<(bool, u32, u32)>,
-    snapped_nodes_scratch: HashSet<u64>,
+    snapped_nodes_scratch: FxHashSet<u64>,
 }
 
 /// Summary of an incremental track-network synchronization pass.
@@ -405,7 +413,7 @@ impl RailwayRuntimeCache {
 
         let mut tracks_mutated = false;
         let mut dirty_nodes = Vec::new();
-        let mut dirty_seen = HashSet::new();
+        let mut dirty_seen = FxHashSet::default();
         let mut mark_dirty = |id: u64| {
             if dirty_seen.insert(id) {
                 dirty_nodes.push(id);
@@ -548,12 +556,12 @@ impl RailwayRuntimeCache {
         pending_links: &[super::core::PendingTradeRoute],
         map_w: u32,
     ) -> bool {
-        let mut adj: HashMap<u64, Vec<u64>> = HashMap::new();
+        let mut adj: FxHashMap<u64, Vec<u64>> = FxHashMap::default();
         for &(a, b) in self.tracks.keys() {
             adj.entry(a).or_default().push(b);
             adj.entry(b).or_default().push(a);
         }
-        let mut alive = HashSet::new();
+        let mut alive = FxHashSet::default();
         let mut queue = Vec::new();
         for &station_id in self.stations_by_id.keys() {
             if alive.insert(station_id) {
@@ -773,11 +781,11 @@ pub fn populate_railway_network(
         .cloned()
         .map(|track| (track_key(track.from_node_id, track.to_node_id), track))
         .collect();
-    let mut edge_distances: HashMap<(u64, u64), u32> = tracks
+    let mut edge_distances: FxHashMap<(u64, u64), u32> = tracks
         .iter()
         .map(|(&key, track)| (key, polyline_distance(&track.path, state.map.width)))
         .collect();
-    let old_by_id: HashMap<u64, Building> = previous_stations
+    let old_by_id: FxHashMap<u64, Building> = previous_stations
         .iter()
         .map(|building| (building.id, *building))
         .collect();
@@ -791,7 +799,7 @@ pub fn populate_railway_network(
         .copied()
         .collect();
     changed.sort_by_key(|station| station.id);
-    let changed_ids: HashSet<u64> = changed.iter().map(|station| station.id).collect();
+    let changed_ids: FxHashSet<u64> = changed.iter().map(|station| station.id).collect();
 
     let stale_edges: Vec<_> = tracks
         .keys()
@@ -815,8 +823,9 @@ pub fn populate_railway_network(
         );
     }
 
-    let mut stations_by_id = HashMap::with_capacity(stations.len());
-    let mut station_grid: HashMap<(i32, i32), Vec<u64>> = HashMap::new();
+    let mut stations_by_id: FxHashMap<u64, Building> =
+        FxHashMap::with_capacity_and_hasher(stations.len(), Default::default());
+    let mut station_grid: FxHashMap<(i32, i32), Vec<u64>> = FxHashMap::default();
     for &station in stations {
         stations_by_id.insert(station.id, station);
         let (x, y) = tile_xy(station.tile_idx, state.map.width);
@@ -828,7 +837,7 @@ pub fn populate_railway_network(
 
     // Keep the network sparse: a station adds one connection, not a mesh of
     // every nearby station. Dead stations leave their physical track behind.
-    let mut processed: HashSet<u64> = stations
+    let mut processed: FxHashSet<u64> = stations
         .iter()
         .filter(|station| !changed_ids.contains(&station.id))
         .map(|station| station.id)
@@ -837,9 +846,9 @@ pub fn populate_railway_network(
     let mut goals = Vec::with_capacity(RAILWAY_MAX_CANDIDATES_PER_STATION);
     let mut astar = AStarScratch::default();
     let mut nearby_scratch = Vec::new();
-    let mut snapped_nodes_scratch = HashSet::new();
+    let mut snapped_nodes_scratch = FxHashSet::default();
     let mut dummy_dirty = Vec::new();
-    let mut dummy_seen = HashSet::new();
+    let mut dummy_seen = FxHashSet::default();
     for station in changed {
         connect_station_to_network(
             station,
@@ -873,24 +882,24 @@ struct ConnectOutcome {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn connect_station_to_network(
+fn connect_station_to_network<S: BuildHasher>(
     station: Building,
     state: &GameState,
-    stations_by_id: &HashMap<u64, Building>,
-    station_grid: &HashMap<(i32, i32), Vec<u64>>,
-    processed: &HashSet<u64>,
+    stations_by_id: &FxHashMap<u64, Building>,
+    station_grid: &FxHashMap<(i32, i32), Vec<u64>>,
+    processed: &FxHashSet<u64>,
     tracks: &mut BTreeMap<(u64, u64), RailwayTrack>,
-    edge_distances: &mut HashMap<(u64, u64), u32>,
-    track_index: &mut HashMap<u32, Vec<(u64, u64)>>,
+    edge_distances: &mut FxHashMap<(u64, u64), u32>,
+    track_index: &mut HashMap<u32, Vec<(u64, u64)>, S>,
     tile_counts: &mut Vec<u16>,
     mut graph: Option<&mut TrackGraphCache>,
     astar: &mut AStarScratch,
     candidates: &mut Vec<(i64, u64, u32)>,
     goals: &mut Vec<(u64, u32)>,
     nearby_scratch: &mut Vec<(bool, u32, u32)>,
-    snapped_nodes: &mut HashSet<u64>,
+    snapped_nodes: &mut FxHashSet<u64>,
     dirty_nodes: &mut Vec<u64>,
-    dirty_seen: &mut HashSet<u64>,
+    dirty_seen: &mut FxHashSet<u64>,
 ) -> ConnectOutcome {
     let map_w = state.map.width;
     let mut remaining_search = PATH_SEARCH_LIMIT;
@@ -1017,7 +1026,7 @@ pub fn populate_trading_post_routes(
     );
     cache.ensure_graph();
 
-    let previous_by_post: HashMap<_, _> = previous
+    let previous_by_post: FxHashMap<_, _> = previous
         .iter()
         .map(|route| (route.from_building_id, route))
         .collect();
@@ -1044,9 +1053,9 @@ fn make_link_cached(
     destination: Building,
     station_path: Vec<u64>,
     tracks: &BTreeMap<(u64, u64), RailwayTrack>,
-    stations: &HashMap<u64, Building>,
+    stations: &FxHashMap<u64, Building>,
     distance: u32,
-    edge_distances: &HashMap<(u64, u64), u32>,
+    edge_distances: &FxHashMap<(u64, u64), u32>,
     state: &GameState,
     previous: Option<&RailwayLink>,
 ) -> RailwayLink {
@@ -1387,8 +1396,8 @@ fn farthest_reachable_dual(
 
 fn nearby_station_candidates_cached(
     station: Building,
-    stations_by_id: &HashMap<u64, Building>,
-    grid: &HashMap<(i32, i32), Vec<u64>>,
+    stations_by_id: &FxHashMap<u64, Building>,
+    grid: &FxHashMap<(i32, i32), Vec<u64>>,
     map_width: u32,
     candidates: &mut Vec<(i64, u64, u32)>,
 ) {
@@ -1428,10 +1437,10 @@ fn nearby_station_candidates_cached(
 }
 
 #[inline]
-fn has_track_at(
+fn has_track_at<S: BuildHasher>(
     tile: u32,
     tile_counts: &[u16],
-    track_index: &HashMap<u32, Vec<(u64, u64)>>,
+    track_index: &HashMap<u32, Vec<(u64, u64)>, S>,
 ) -> bool {
     if !tile_counts.is_empty() {
         tile_counts.get(tile as usize).copied().unwrap_or(0) > 0
@@ -1441,21 +1450,21 @@ fn has_track_at(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn connect_station_to_existing_track_cached(
+fn connect_station_to_existing_track_cached<S: BuildHasher>(
     station: Building,
     tracks: &mut BTreeMap<(u64, u64), RailwayTrack>,
-    edge_distances: &mut HashMap<(u64, u64), u32>,
-    track_index: &mut HashMap<u32, Vec<(u64, u64)>>,
+    edge_distances: &mut FxHashMap<(u64, u64), u32>,
+    track_index: &mut HashMap<u32, Vec<(u64, u64)>, S>,
     tile_counts: &mut Vec<u16>,
     mut graph: Option<&mut TrackGraphCache>,
-    stations_by_id: &HashMap<u64, Building>,
+    stations_by_id: &FxHashMap<u64, Building>,
     state: &GameState,
     remaining_search: &mut usize,
     astar: &mut AStarScratch,
     nearby: &mut Vec<(bool, u32, u32)>,
-    snapped_nodes: &mut HashSet<u64>,
+    snapped_nodes: &mut FxHashSet<u64>,
     dirty_nodes: &mut Vec<u64>,
-    dirty_seen: &mut HashSet<u64>,
+    dirty_seen: &mut FxHashSet<u64>,
 ) -> ConnectOutcome {
     let (x, y) = tile_xy(station.tile_idx, state.map.width);
     let footprint = BuildingFootprint::at(station.kind, x.max(0) as u32, y.max(0) as u32);
@@ -1838,11 +1847,11 @@ fn heuristic_xy(x: i32, y: i32, goals: &[(i32, i32)]) -> u32 {
         .unwrap_or(0)
 }
 
-fn first_track_intersection(
+fn first_track_intersection<S: BuildHasher>(
     path: &[u32],
     start: u32,
     tile_counts: &[u16],
-    track_index: &HashMap<u32, Vec<(u64, u64)>>,
+    track_index: &HashMap<u32, Vec<(u64, u64)>, S>,
 ) -> Option<u32> {
     path.iter()
         .copied()
@@ -1851,18 +1860,18 @@ fn first_track_intersection(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn split_tracks_at_station_tile_cached(
+fn split_tracks_at_station_tile_cached<S: BuildHasher>(
     tile: u32,
     station_id: u64,
     tracks: &mut BTreeMap<(u64, u64), RailwayTrack>,
-    edge_distances: &mut HashMap<(u64, u64), u32>,
-    track_index: &mut HashMap<u32, Vec<(u64, u64)>>,
+    edge_distances: &mut FxHashMap<(u64, u64), u32>,
+    track_index: &mut HashMap<u32, Vec<(u64, u64)>, S>,
     tile_counts: &mut Vec<u16>,
     mut graph: Option<&mut TrackGraphCache>,
-    stations_by_id: &HashMap<u64, Building>,
+    stations_by_id: &FxHashMap<u64, Building>,
     map_width: u32,
     dirty_nodes: &mut Vec<u64>,
-    dirty_seen: &mut HashSet<u64>,
+    dirty_seen: &mut FxHashSet<u64>,
 ) -> u64 {
     let mut endpoint_junctions: Vec<_> = track_index
         .get(&tile)

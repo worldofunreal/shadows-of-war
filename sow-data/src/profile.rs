@@ -534,6 +534,8 @@ pub struct MatchStartRecord {
     pub metadata: serde_json::Value,
     #[serde(default)]
     pub replay_status: ReplayVerificationStatus,
+    #[serde(default)]
+    pub registration_cancelled: bool,
 }
 
 /// Current server status for a relay-recorded multiplayer result.
@@ -543,6 +545,7 @@ pub enum MatchExitState {
     Requested,
     AwaitingResult,
     Verifying,
+    Suspended,
     Confirmed,
     Rejected,
 }
@@ -676,20 +679,36 @@ pub struct MatchWorkRecord {
     pub queued_at_ms: u64,
     #[serde(default)]
     pub urgent: bool,
+    #[serde(default)]
+    pub retry_attempts: u32,
+    #[serde(default)]
+    pub last_progress_at_ms: u64,
+    #[serde(default)]
+    pub last_verified_turn: u64,
+    #[serde(default)]
+    pub stalled_alerted: bool,
+    #[serde(default)]
+    pub suspended_at_ms: Option<u64>,
 }
 
 impl MatchWorkRecord {
     pub fn new(work: MatchWork) -> Self {
+        let queued_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
         Self {
             work,
             state: MatchExitState::Requested,
             retry_at: 0,
             last_error: None,
-            queued_at_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
+            queued_at_ms,
             urgent: false,
+            retry_attempts: 0,
+            last_progress_at_ms: queued_at_ms,
+            last_verified_turn: 0,
+            stalled_alerted: false,
+            suspended_at_ms: None,
         }
     }
 }

@@ -287,17 +287,27 @@ impl SowEngine {
                 *count = count.saturating_add(1);
             }
         }
+        let tick = self.state.tick;
+        let mut living_by_team = [0usize; crate::protocol::Team::MAX_TEAMS as usize];
+        for player in &mut self.state.players {
+            if !player.alive {
+                continue;
+            }
+            if player.tile_count == 0 {
+                player.alive = false;
+                player.eliminated_tick.get_or_insert(tick);
+                continue;
+            }
+            if let Some(team) = player.team {
+                living_by_team[team.index()] += 1;
+            }
+        }
+
         for idx in 0..num_players {
             if !self.state.players[idx].alive {
                 continue;
             }
             let tiles_owned = self.state.players[idx].tile_count;
-            if tiles_owned == 0 {
-                let tick = self.state.tick;
-                self.state.players[idx].alive = false;
-                self.state.players[idx].eliminated_tick.get_or_insert(tick);
-                continue;
-            }
 
             let player_id = self.state.players[idx].id;
             let agg = aggs.get(player_id as usize).copied().unwrap_or_default();
@@ -314,17 +324,14 @@ impl SowEngine {
                 .get(usize::from(player_id))
                 .copied()
                 .unwrap_or_default();
-            let council_multiplier = if matches!(
-                leader.ability(),
-                crate::geo_entities::Ability::TafaifaCouncil { .. }
-            ) {
-                tafaifa_council_multiplier(
-                    leader,
-                    crate::execution::hero_effects::living_allies(&self.state, player_id),
-                )
-            } else {
-                1.0
-            };
+            let council_multiplier = tafaifa_council_multiplier(
+                leader,
+                crate::execution::hero_effects::living_allies_with_team_counts(
+                    &self.state,
+                    player_id,
+                    &living_by_team,
+                ),
+            );
             let council_active = council_multiplier > 1.0;
             let max_tr = self.troop_capacity(&self.state.players[idx], agg);
             self.state.players[idx].max_troops = max_tr;

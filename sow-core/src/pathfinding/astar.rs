@@ -1,7 +1,8 @@
 //! Deterministic hierarchical water routing over the map's exact 4-connected topology.
 
+use crate::fast_hash::FxHashMap;
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BinaryHeap, VecDeque};
 use std::sync::Arc;
 
 use crate::map::GameMap;
@@ -16,6 +17,8 @@ const LOS_MIN_MAG_PASS1: u8 = 2;
 const LOS_MIN_MAG_PASS2: u8 = 3;
 const WATER_PATH_MEMO_MAX_ENTRIES: usize = 16_384;
 const WATER_PATH_MEMO_MAX_BYTES: usize = 32_000_000;
+const WATER_SEGMENT_CACHE_MAX_ENTRIES: usize = 32_768;
+const WATER_SEGMENT_CACHE_MAX_BYTES: usize = 16_000_000;
 
 #[inline]
 fn is_water_min_mag(map: &GameMap, tile: u32, min_magnitude: u8) -> bool {
@@ -549,6 +552,9 @@ pub struct WaterAStar {
     navigation_graph: Option<Arc<WaterNavGraph>>,
     route_regions: Vec<u32>,
     route_crossings: Vec<(u32, u32)>,
+    segment_cache: FxHashMap<(u32, u32, u32), Arc<Vec<u32>>>,
+    segment_order: VecDeque<(u32, u32, u32)>,
+    segment_bytes: usize,
 }
 
 impl Default for WaterAStar {
@@ -574,6 +580,9 @@ impl WaterAStar {
             navigation_graph: None,
             route_regions: Vec::new(),
             route_crossings: Vec::new(),
+            segment_cache: FxHashMap::default(),
+            segment_order: VecDeque::new(),
+            segment_bytes: 0,
         }
     }
 
@@ -600,7 +609,35 @@ impl WaterAStar {
             self.width = map.width;
             self.height = map.height;
             self.terrain_identity = terrain_identity;
+            self.segment_cache.clear();
+            self.segment_order.clear();
+            self.segment_bytes = 0;
             self.navigation_graph = Some(Arc::new(WaterNavGraph::build(map)));
+        }
+    }
+
+    fn insert_segment_cache(&mut self, key: (u32, u32, u32), seg: Arc<Vec<u32>>) {
+        let bytes = seg.len() * std::mem::size_of::<u32>() + 32;
+        if let Some(prev) = self.segment_cache.insert(key, seg) {
+            self.segment_bytes = self
+                .segment_bytes
+                .saturating_sub(prev.len() * std::mem::size_of::<u32>() + 32)
+                .saturating_add(bytes);
+            return;
+        }
+        self.segment_order.push_back(key);
+        self.segment_bytes = self.segment_bytes.saturating_add(bytes);
+        while self.segment_cache.len() > WATER_SEGMENT_CACHE_MAX_ENTRIES
+            || self.segment_bytes > WATER_SEGMENT_CACHE_MAX_BYTES
+        {
+            let Some(oldest) = self.segment_order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = self.segment_cache.remove(&oldest) {
+                self.segment_bytes = self
+                    .segment_bytes
+                    .saturating_sub(removed.len() * std::mem::size_of::<u32>() + 32);
+            }
         }
     }
 
@@ -952,12 +989,39 @@ impl WaterAStar {
             } else {
                 goal_water
             };
-            let Some(segment) =
-                self.find_tile_path(map, Some((&graph, region)), segment_starts, segment_goal)
-            else {
-                return self
-                    .find_tile_path(map, None, starts, goal)
-                    .map(|p| smooth_water_path(map, p));
+            let cached_arc: Option<Arc<Vec<u32>>>;
+            let owned_seg: Vec<u32>;
+            let segment: &[u32] = if segment_starts.len() == 1 {
+                let key = (region, segment_starts[0], segment_goal);
+                if let Some(hit) = self.segment_cache.get(&key) {
+                    cached_arc = Some(Arc::clone(hit));
+                    cached_arc.as_deref().unwrap()
+                } else {
+                    let Some(computed) = self.find_tile_path(
+                        map,
+                        Some((&graph, region)),
+                        segment_starts,
+                        segment_goal,
+                    ) else {
+                        return self
+                            .find_tile_path(map, None, starts, goal)
+                            .map(|p| smooth_water_path(map, p));
+                    };
+                    let arc = Arc::new(computed);
+                    self.insert_segment_cache(key, Arc::clone(&arc));
+                    cached_arc = Some(arc);
+                    cached_arc.as_deref().unwrap()
+                }
+            } else {
+                let Some(computed) =
+                    self.find_tile_path(map, Some((&graph, region)), segment_starts, segment_goal)
+                else {
+                    return self
+                        .find_tile_path(map, None, starts, goal)
+                        .map(|p| smooth_water_path(map, p));
+                };
+                owned_seg = computed;
+                &owned_seg
             };
             if index == 0 {
                 let Some(&source_water) = segment.first() else {
@@ -977,9 +1041,9 @@ impl WaterAStar {
                 if source_tile != source_water {
                     path.push(source_tile);
                 }
-                path.extend(segment);
+                path.extend_from_slice(segment);
             } else {
-                path.extend(segment.into_iter().skip(1));
+                path.extend_from_slice(&segment[1..]);
             }
             if index < self.route_crossings.len() {
                 path.push(self.route_crossings[index].1);
@@ -1132,7 +1196,7 @@ pub struct WaterPathMemo {
     width: u32,
     height: u32,
     terrain_len: usize,
-    entries: HashMap<(u32, u32), Option<Arc<Vec<u32>>>>,
+    entries: FxHashMap<(u32, u32), Option<Arc<Vec<u32>>>>,
     order: VecDeque<(u32, u32)>,
     live_bytes: usize,
 }

@@ -5669,6 +5669,9 @@ impl PlayerDb {
             if existing.player_ids != record.player_ids || existing.metadata != record.metadata {
                 return Err("match registration metadata changed".into());
             }
+            if existing.registration_cancelled {
+                return Err("match registration was cancelled before relay start".into());
+            }
             return Ok(());
         }
         record_match_id_high_water(&replay_directory(), record.match_id.parse()?)?;
@@ -5678,6 +5681,9 @@ impl PlayerDb {
             let existing: MatchStartRecord = serde_json::from_slice(existing.value())?;
             if existing.player_ids != record.player_ids || existing.metadata != record.metadata {
                 return Err("match registration metadata changed".into());
+            }
+            if existing.registration_cancelled {
+                return Err("match registration was cancelled before relay start".into());
             }
             return Ok(());
         }
@@ -5703,6 +5709,66 @@ impl PlayerDb {
         Ok(Some(serde_json::from_slice(value.value())?))
     }
 
+    /// Cancel only a match registration that never accepted durable replay data.
+    /// A tombstone prevents a late /match/start retry from reviving the ID.
+    pub fn cancel_unstarted_match_start(
+        &self,
+        match_id: &str,
+        player_ids: Vec<String>,
+        metadata: serde_json::Value,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        if match_id.parse::<u64>().is_err() || player_ids.is_empty() {
+            return Err("invalid unstarted match cancellation".into());
+        }
+        let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
+        record_match_id_high_water(&replay_directory(), match_id.parse()?)?;
+        let txn = db.begin_write()?;
+        let work = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
+        for entry in work.iter()? {
+            let (_, value) = entry?;
+            let record: crate::profile::MatchWorkRecord =
+                serde_json::from_slice(value.value())?;
+            if record.work.match_id() == match_id {
+                return Ok(false);
+            }
+        }
+        let matches = txn.open_table(MATCHES_TABLE)?;
+        if matches.get(match_id)?.is_some() {
+            return Ok(false);
+        }
+        drop(matches);
+        drop(work);
+        let mut starts = txn.open_table(MATCH_STARTS_TABLE)?;
+        let record = if let Some(value) = starts.get(match_id)? {
+            let mut existing: MatchStartRecord = serde_json::from_slice(value.value())?;
+            if existing.player_ids != player_ids || existing.metadata != metadata {
+                return Ok(false);
+            }
+            if existing.registration_cancelled {
+                return Ok(true);
+            }
+            if existing.replay_status != ReplayVerificationStatus::Pending {
+                return Ok(false);
+            }
+            existing.replay_status = ReplayVerificationStatus::Rejected;
+            existing.registration_cancelled = true;
+            existing
+        } else {
+            MatchStartRecord {
+                match_id: match_id.to_owned(),
+                player_ids,
+                metadata,
+                replay_status: ReplayVerificationStatus::Rejected,
+                registration_cancelled: true,
+            }
+        };
+        let bytes = serde_json::to_vec(&record)?;
+        starts.insert(match_id, bytes.as_slice())?;
+        drop(starts);
+        txn.commit()?;
+        Ok(true)
+    }
+
     pub fn registered_human_participant(
         &self,
         match_id: &str,
@@ -5711,6 +5777,9 @@ impl PlayerDb {
         let start = self
             .match_start_record(match_id)?
             .ok_or("trusted match registration unavailable")?;
+        if start.registration_cancelled {
+            return Err("match registration was cancelled before relay start".into());
+        }
         let human = start.player_ids.iter().any(|id| id == account_id)
             && start
                 .metadata
@@ -5782,12 +5851,33 @@ impl PlayerDb {
             match_ids.insert(match_id);
         }
         for match_id in match_ids {
-            self.match_start_record(match_id)?
+            let start = self
+                .match_start_record(match_id)?
                 .ok_or("trusted match registration unavailable")?;
+            if start.registration_cancelled {
+                return Err("match registration was cancelled before relay start".into());
+            }
         }
         let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
         let txn = db.begin_write()?;
         let mut table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
+        let mut suspended_matches = std::collections::HashMap::new();
+        for entry in table.iter()? {
+            let (_, value) = entry?;
+            let record: crate::profile::MatchWorkRecord =
+                serde_json::from_slice(value.value())?;
+            if record.state == crate::profile::MatchExitState::Suspended {
+                suspended_matches.insert(
+                    record.work.match_id().to_owned(),
+                    (
+                        record.last_error,
+                        record.last_progress_at_ms,
+                        record.last_verified_turn,
+                        record.suspended_at_ms,
+                    ),
+                );
+            }
+        }
         let mut records = Vec::with_capacity(works.len());
         for work in works {
             let key = work.key();
@@ -5799,7 +5889,16 @@ impl PlayerDb {
                 }
                 records.push(existing);
             } else {
-                let record = MatchWorkRecord::new(work);
+                let mut record = MatchWorkRecord::new(work);
+                if let Some((error, progressed_at, verified_turn, suspended_at)) =
+                    suspended_matches.get(record.work.match_id())
+                {
+                    record.state = crate::profile::MatchExitState::Suspended;
+                    record.last_error = error.clone();
+                    record.last_progress_at_ms = *progressed_at;
+                    record.last_verified_turn = *verified_turn;
+                    record.suspended_at_ms = *suspended_at;
+                }
                 let bytes = serde_json::to_vec(&record)?;
                 table.insert(key.as_str(), bytes.as_slice())?;
                 records.push(record);
@@ -5839,6 +5938,108 @@ impl PlayerDb {
         drop(table);
         txn.commit()?;
         Ok(())
+    }
+
+    pub fn suspend_match_progress(
+        &self,
+        match_id: &str,
+        last_verified_turn: u64,
+        reason: &str,
+        suspended_at_ms: u64,
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        use crate::profile::{MatchExitState, MatchStartRecord, MatchWork, MatchWorkRecord};
+        let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
+        let txn = db.begin_write()?;
+        let starts = txn.open_table(MATCH_STARTS_TABLE)?;
+        let Some(start) = starts.get(match_id)? else {
+            return Err("trusted match registration unavailable".into());
+        };
+        let start: MatchStartRecord = serde_json::from_slice(start.value())?;
+        if start.replay_status != ReplayVerificationStatus::Pending {
+            return Err("match verification is already terminal".into());
+        }
+        drop(starts);
+
+        let mut table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
+        let mut updates = Vec::new();
+        for entry in table.iter()? {
+            let (key, value) = entry?;
+            let mut record: MatchWorkRecord = serde_json::from_slice(value.value())?;
+            if record.work.match_id() == match_id
+                && matches!(record.work, MatchWork::Progress { .. })
+                && !matches!(record.state, MatchExitState::Confirmed | MatchExitState::Suspended)
+            {
+                record.state = MatchExitState::Suspended;
+                record.retry_at = 0;
+                record.last_error = Some(reason.to_owned());
+                record.last_verified_turn = record.last_verified_turn.max(last_verified_turn);
+                record.stalled_alerted = true;
+                record.suspended_at_ms = Some(suspended_at_ms);
+                updates.push((key.value().to_owned(), record));
+            }
+        }
+        if updates.is_empty() {
+            return Err("no pending replay progress to suspend".into());
+        }
+        for (key, record) in &updates {
+            let bytes = serde_json::to_vec(record)?;
+            table.insert(key.as_str(), bytes.as_slice())?;
+        }
+        drop(table);
+        txn.commit()?;
+        Ok(updates.len())
+    }
+
+    pub fn suspended_match_work(
+        &self,
+    ) -> Result<Vec<crate::profile::MatchWorkRecord>, Box<dyn std::error::Error + Send + Sync>> {
+        let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
+        let txn = db.begin_read()?;
+        let table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
+        let mut jobs = Vec::new();
+        for entry in table.iter()? {
+            let (_, value) = entry?;
+            let job: crate::profile::MatchWorkRecord = serde_json::from_slice(value.value())?;
+            if job.state == crate::profile::MatchExitState::Suspended {
+                jobs.push(job);
+            }
+        }
+        Ok(jobs)
+    }
+
+    pub fn stalled_match_work(
+        &self,
+        now_ms: u64,
+        stale_after_ms: u64,
+    ) -> Result<Vec<crate::profile::MatchWorkRecord>, Box<dyn std::error::Error + Send + Sync>> {
+        use crate::profile::{MatchExitState, MatchWork, MatchWorkRecord};
+        let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
+        let txn = db.begin_read()?;
+        let table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
+        let mut first_by_match = std::collections::BTreeMap::<String, MatchWorkRecord>::new();
+        for entry in table.iter()? {
+            let (_, value) = entry?;
+            let job: MatchWorkRecord = serde_json::from_slice(value.value())?;
+            if matches!(job.state, MatchExitState::Confirmed | MatchExitState::Suspended)
+                || !matches!(job.work, MatchWork::Progress { .. })
+            {
+                continue;
+            }
+            let match_id = job.work.match_id().to_owned();
+            let replace = first_by_match
+                .get(&match_id)
+                .is_none_or(|current| job.work.key() < current.work.key());
+            if replace {
+                first_by_match.insert(match_id, job);
+            }
+        }
+        Ok(first_by_match
+            .into_values()
+            .filter(|job| {
+                let since = job.last_progress_at_ms.max(job.queued_at_ms);
+                since > 0 && now_ms.saturating_sub(since) >= stale_after_ms
+            })
+            .collect())
     }
 
     pub fn remove_confirmed_match_notifications(
@@ -5881,7 +6082,11 @@ impl PlayerDb {
         for entry in table.iter()? {
             let (_, value) = entry?;
             let job = serde_json::from_slice::<crate::profile::MatchWorkRecord>(value.value())?;
-            if job.state == crate::profile::MatchExitState::Confirmed {
+            if matches!(
+                job.state,
+                crate::profile::MatchExitState::Confirmed
+                    | crate::profile::MatchExitState::Suspended
+            ) {
                 continue;
             }
             jobs.push(job);
@@ -5962,48 +6167,70 @@ impl PlayerDb {
         &self,
         release_id: &str,
     ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.release_work_counts(release_id)?.0)
+    }
+
+    /// `(active, retained)` counts: suspended matches do not need a running
+    /// verifier, but their immutable release and checkpoint must stay on disk.
+    pub fn release_work_counts(
+        &self,
+        release_id: &str,
+    ) -> Result<(usize, usize), Box<dyn std::error::Error + Send + Sync>> {
         use crate::profile::{
             MatchExitState, MatchStartRecord, MatchWorkRecord, ReplayVerificationStatus,
         };
         let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
         let txn = db.begin_read()?;
         let starts = txn.open_table(MATCH_STARTS_TABLE)?;
-        let mut outstanding = std::collections::BTreeSet::new();
+        let mut by_id = std::collections::HashMap::<String, MatchStartRecord>::new();
         for entry in starts.iter()? {
-            let (key, value) = entry?;
+            let (_, value) = entry?;
             let start: MatchStartRecord = serde_json::from_slice(value.value())?;
-            if start
-                .metadata
-                .get("server_release_id")
-                .and_then(serde_json::Value::as_str)
-                == Some(release_id)
-                && start.replay_status == ReplayVerificationStatus::Pending
-            {
-                outstanding.insert(key.value().to_owned());
-            }
+            by_id.insert(start.match_id.clone(), start);
         }
         let work = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
+        let mut active = std::collections::BTreeSet::new();
+        let mut retained = std::collections::BTreeSet::new();
+        let mut active_work = std::collections::BTreeSet::new();
+        let mut suspended_work = std::collections::BTreeSet::new();
         for entry in work.iter()? {
             let (_, value) = entry?;
             let job: MatchWorkRecord = serde_json::from_slice(value.value())?;
             if job.state != MatchExitState::Confirmed {
                 let match_id = job.work.match_id();
-                let start: Option<MatchStartRecord> = starts
-                    .get(match_id)?
-                    .map(|v| serde_json::from_slice(v.value()))
-                    .transpose()?;
-                if start.is_some_and(|record| {
+                if by_id.get(match_id).is_some_and(|record| {
                     record
                         .metadata
                         .get("server_release_id")
                         .and_then(serde_json::Value::as_str)
                         == Some(release_id)
                 }) {
-                    outstanding.insert(match_id.to_owned());
+                    retained.insert(match_id.to_owned());
+                    if job.state == MatchExitState::Suspended {
+                        suspended_work.insert(match_id.to_owned());
+                    } else {
+                        active_work.insert(match_id.to_owned());
+                    }
                 }
             }
         }
-        Ok(outstanding.len())
+        for (match_id, start) in &by_id {
+            if start
+                .metadata
+                .get("server_release_id")
+                .and_then(serde_json::Value::as_str)
+                != Some(release_id)
+            {
+                continue;
+            }
+            if start.replay_status == ReplayVerificationStatus::Pending {
+                retained.insert(match_id.clone());
+                if active_work.contains(match_id) || !suspended_work.contains(match_id) {
+                    active.insert(match_id.clone());
+                }
+            }
+        }
+        Ok((active.len(), retained.len()))
     }
 
     /// All uncommitted calculations, including jobs deferred for a retry.
@@ -6020,7 +6247,7 @@ impl PlayerDb {
         for entry in table.iter()? {
             let (_, value) = entry?;
             let job: MatchWorkRecord = serde_json::from_slice(value.value())?;
-            if job.state != MatchExitState::Confirmed
+            if !matches!(job.state, MatchExitState::Confirmed | MatchExitState::Suspended)
                 && let MatchWork::Progress {
                     match_id, closing, ..
                 } = job.work

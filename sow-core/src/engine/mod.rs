@@ -399,12 +399,12 @@ pub(crate) struct PortTopologyCache {
     pub valid: bool,
     pub fingerprint: u64,
     pub ready_ports: Vec<IndexedTradePort>,
-    pub by_tile: std::collections::HashMap<u32, usize>,
-    pub by_component: std::collections::HashMap<u32, Vec<usize>>,
+    pub by_tile: crate::fast_hash::FxHashMap<u32, usize>,
+    pub by_component: crate::fast_hash::FxHashMap<u32, Vec<usize>>,
     /// Per water component: `0` when 2+ distinct owners have ready ports; `owner_id` when only one owner does.
-    pub component_unique_owner: std::collections::HashMap<u32, u16>,
+    pub component_unique_owner: crate::fast_hash::FxHashMap<u32, u16>,
     /// Exact active port levels per player (matches `player_port_levels`, including upgrading ports).
-    pub port_levels_by_owner: std::collections::HashMap<u16, u32>,
+    pub port_levels_by_owner: crate::fast_hash::FxHashMap<u16, u32>,
 }
 
 #[derive(Clone, Debug)]

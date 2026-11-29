@@ -56,11 +56,61 @@ pub(crate) fn allied(state: &crate::game::GameState, a: u16, b: u16) -> bool {
 
 /// Number of living players allied with `owner`, including teammates and mutual pacts.
 pub fn living_allies(state: &GameState, owner: u16) -> usize {
-    state
-        .players
+    let Some(me) = state.player(owner).filter(|p| p.alive) else {
+        return 0;
+    };
+    if let Some(my_team) = me.team {
+        return state
+            .players
+            .iter()
+            .filter(|player| {
+                player.id != owner
+                    && player.alive
+                    && (player.team == Some(my_team)
+                        || (me.alliances.contains(&player.id) && player.alliances.contains(&owner)))
+            })
+            .count();
+    }
+    me.alliances
         .iter()
-        .filter(|player| allied(state, owner, player.id))
+        .enumerate()
+        .filter(|&(i, &other_id)| {
+            other_id != owner
+                && !me.alliances[..i].contains(&other_id)
+                && state
+                    .player(other_id)
+                    .is_some_and(|other| other.alive && other.alliances.contains(&owner))
+        })
         .count()
+}
+
+/// O(1)-in-FFA / O(alliances)-in-Teams count of living allies using precomputed team counts.
+pub(crate) fn living_allies_with_team_counts(
+    state: &GameState,
+    owner: u16,
+    living_by_team: &[usize; crate::protocol::Team::MAX_TEAMS as usize],
+) -> usize {
+    let Some(me) = state.player(owner).filter(|p| p.alive) else {
+        return 0;
+    };
+    let team_allies = me
+        .team
+        .map_or(0, |team| living_by_team[team.index()].saturating_sub(1));
+    let pact_allies = me
+        .alliances
+        .iter()
+        .enumerate()
+        .filter(|&(i, &other_id)| {
+            other_id != owner
+                && !me.alliances[..i].contains(&other_id)
+                && state.player(other_id).is_some_and(|other| {
+                    other.alive
+                        && (me.team.is_none() || other.team != me.team)
+                        && other.alliances.contains(&owner)
+                })
+        })
+        .count();
+    team_allies + pact_allies
 }
 
 /// The land army and the HUD use the same test for a neutral plain on a rival's border.

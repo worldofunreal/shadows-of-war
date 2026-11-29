@@ -328,8 +328,8 @@ impl SowEngine {
             return;
         }
 
-        let mut ships_per_port_tile = std::collections::HashMap::<u32, u32>::new();
-        let mut in_flight_pairs = std::collections::HashMap::<(u32, u32), u32>::new();
+        let mut ships_per_port_tile = crate::fast_hash::FxHashMap::<u32, u32>::default();
+        let mut in_flight_pairs = crate::fast_hash::FxHashMap::<(u32, u32), u32>::default();
         let mut to_remove = Vec::new();
         let mut needs_reroute: Vec<(usize, u16, u32, Option<u32>, Option<u32>)> = Vec::new();
         let mut punt_arrivals = Vec::new();
@@ -587,7 +587,7 @@ impl SowEngine {
         &mut self,
         src: crate::engine::IndexedTradePort,
         avoid_destination_tile: Option<u32>,
-        in_flight_pairs: &std::collections::HashMap<(u32, u32), u32>,
+        in_flight_pairs: &crate::fast_hash::FxHashMap<(u32, u32), u32>,
         roll_salt: u64,
     ) -> Option<TradeRoute> {
         let comp_indices = self
