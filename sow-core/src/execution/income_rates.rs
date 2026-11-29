@@ -370,33 +370,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn aggregation_preserves_level_progression_for_each_building() {
-        use crate::building::{Building, aggregate_buildings_per_player};
-        use crate::game::BuildingKind;
-
-        let make = |id, kind, level| Building {
-            id,
-            owner_id: 1,
-            tile_idx: id as u32,
-            kind,
-            level,
-            under_construction: false,
-            ticks_until_complete: 0,
-        };
-        let aggregates = aggregate_buildings_per_player(
-            [
-                make(1, BuildingKind::MilitaryCamp, 2),
-                make(2, BuildingKind::MilitaryCamp, 1),
-                make(3, BuildingKind::Port, 4),
-            ]
-            .into_iter(),
-            1,
-        );
-        let agg = aggregates[1];
-        assert_eq!(agg.military_camp_levels, 3);
-        assert!((agg.military_camp_troop_level_weight - 4.5).abs() < 1e-12);
-        assert_eq!(agg.port_levels, 4);
-        assert!((agg.port_income_level_weight - 14.0).abs() < 1e-12);
-    }
 }

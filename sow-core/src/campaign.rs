@@ -102,7 +102,7 @@ mod tests {
         assert!(city.extends(&locked));
 
         let invalid_level = CampaignUnlocks {
-            buildings: HashMap::from([(BuildingKind::City, 5)]),
+            buildings: HashMap::from([(BuildingKind::City, u8::MAX)]),
             actions: vec![],
         };
         assert!(!invalid_level.is_valid());

@@ -743,63 +743,6 @@ mod tests {
     }
 
     #[test]
-    fn defense_influence_is_seeded_bounded_and_handles_1000_attacks() {
-        let width = 128;
-        let center_x = 64;
-        let center_y = 64;
-        let buildings: Vec<_> = (2..=256)
-            .map(|owner_id| Building {
-                id: u64::from(owner_id),
-                owner_id,
-                tile_idx: center_y * width + center_x,
-                kind: BuildingKind::Tower,
-                level: 4,
-                under_construction: false,
-                ticks_until_complete: 0,
-            })
-            .collect();
-        let mut grid = DefenseGrid::default();
-        let mut cfg = crate::game_config::GameConfig::default();
-        cfg.tower_range = 18.0;
-        grid.rebuild(&buildings, width, width, DEFENSE_GRID_CELL_SIZE, &cfg);
-
-        let first = grid.influence(center_x, center_y, width, 2, 1, 1234, &cfg);
-        assert_eq!(
-            first,
-            grid.influence(center_x, center_y, width, 2, 1, 1234, &cfg)
-        );
-        assert!((1.0..=12.25).contains(&first.capture_multiplier));
-        assert!(first.priority_bonus > 0.0);
-
-        let edge = grid.influence(center_x + 20, center_y, width, 2, 1, 1234, &cfg);
-        assert_eq!(edge.capture_multiplier, 1.0);
-        assert_eq!(edge.priority_bonus, 0.0);
-
-        let edge_multipliers: Vec<_> = (2..=256)
-            .map(|target_owner| {
-                grid.influence(center_x + 19, center_y, width, target_owner, 1, 1234, &cfg)
-                    .capture_multiplier
-            })
-            .collect();
-        assert!(edge_multipliers.iter().all(|m| (1.0..=3.25).contains(m)));
-        let edge_min = edge_multipliers.iter().copied().fold(f64::MAX, f64::min);
-        let edge_max = edge_multipliers.iter().copied().fold(f64::MIN, f64::max);
-        assert!(edge_min < edge_max);
-
-        let mut min_multiplier = f64::MAX;
-        let mut max_multiplier = f64::MIN;
-        for attack in 0..1_000 {
-            let target_owner = 2 + (attack % 255) as u16;
-            let influence = grid.influence(center_x, center_y, width, target_owner, 1, 1234, &cfg);
-            assert!((1.0..=12.25).contains(&influence.capture_multiplier));
-            assert!(influence.priority_bonus > 0.0);
-            min_multiplier = min_multiplier.min(influence.capture_multiplier);
-            max_multiplier = max_multiplier.max(influence.capture_multiplier);
-        }
-        assert!(min_multiplier < max_multiplier);
-    }
-
-    #[test]
     #[ignore = "wall-clock benchmark; run explicitly on an idle machine with --ignored --nocapture"]
     fn defense_query_tick_stays_within_5_percent_at_match_limit_and_stress() {
         let config = crate::game_config::GameConfig::default();

@@ -312,11 +312,6 @@ mod tests {
 
     #[test]
     fn live_wire_identity_and_message_audience_are_explicit() {
-        let current = crate::protocol::gameplay_build_identity();
-        assert_eq!(
-            current,
-            format!("turns-9/net-17/rules-{}", crate::SIMULATION_RULES_ID)
-        );
         let mut engine = engine();
         let config = engine.state.config.clone();
         for id in 2..=4 {

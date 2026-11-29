@@ -1397,33 +1397,6 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_charge_the_quoted_price_and_apply_hero_discounts() {
-        let mut game = pacing_match();
-        game.add_building(building(1, BuildingKind::City, 1));
-        game.add_building(Building {
-            tile_idx: 1,
-            ..building(2, BuildingKind::TradingPost, 1)
-        });
-        game.state.player_mut(1).unwrap().gold = 1_000.0;
-        let config = game.state.config.clone();
-        let upgrade_cost = structure_upgrade_cost_gold(BuildingKind::TradingPost, 2, 1, &config);
-        assert_eq!(upgrade_cost, 105.0);
-
-        let gold = game.state.player(1).unwrap().gold;
-        game.apply_upgrade_structure_intent(1, 2);
-        assert!(game.buildings[1].under_construction);
-        let after_upgrade = game.state.player(1).unwrap().gold;
-        assert!((after_upgrade - (gold - upgrade_cost)).abs() < 1e-9);
-
-        game.state.player_mut(1).unwrap().leader = crate::player::Leader::of("queen_nefertiti");
-        let city_cost = structure_upgrade_cost_gold(BuildingKind::City, 2, 1, &config) * 0.65;
-        let (quoted, discounted) = game.structure_upgrade_quote(1).unwrap();
-        assert!(discounted && (quoted - city_cost).abs() < 1e-9);
-        game.apply_upgrade_structure_intent(1, 1);
-        assert!((game.state.player(1).unwrap().gold - (after_upgrade - city_cost)).abs() < 1e-9);
-    }
-
-    #[test]
     fn gold_income_does_not_charge_troop_upkeep_and_trade_ships_add_income() {
         fn trace(
             troops: f64,

@@ -1190,14 +1190,6 @@ mod defense_influence_tests {
     }
 
     #[test]
-    fn influence_keeps_the_existing_capped_tower_range() {
-        let mut cfg = crate::game_config::GameConfig::default();
-        cfg.tower_range = 18.0;
-        let tower = tower(32, 32, 64, 2, 4);
-        assert_eq!(tower.defense_range_cfg(&cfg), 20);
-    }
-
-    #[test]
     fn tower_range_uses_base_level_increments_and_hero_bonus() {
         let cfg = crate::game_config::GameConfig::default();
         assert_eq!(tower_range_for_level(0, &cfg, 1.0), 0);

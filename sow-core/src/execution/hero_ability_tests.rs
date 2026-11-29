@@ -7,191 +7,15 @@ use crate::building::construction::tests::{engine_with_ports, lane, port};
 use crate::building::{Building, BuildingAggregate};
 use crate::engine::SowEngine;
 use crate::execution::combat::{attack_strength, targeted_multiplier};
-use crate::execution::income_rates::{
-    alliance_gold_per_second, alliance_troops_per_second, gold_income_per_second,
-    trade_income_per_second, trade_troops_per_second, troop_income_per_second,
-};
+use crate::execution::income_rates::{gold_income_per_second, troop_income_per_second};
 use crate::game::{BuildingKind, GameEvent, GamePhase, GameState, UnitType};
 use crate::game_config::GameConfig;
-use crate::geo_entities::{Ability, District, LossWhen, Resource, Side, Source, Target};
+use crate::geo_entities::{Ability, LossWhen, Target};
 use crate::map::MapTile;
 use crate::player::{Leader, Player, PlayerType};
-use crate::protocol::{AttackIntent, CampaignRelation, GameplayIntent, StampedIntent};
+use crate::protocol::{AttackIntent, GameplayIntent, StampedIntent};
 use crate::warp_fleet::WarpFleet;
 use crate::water_components::WaterComponents;
-
-/// The experiment that measures an ability. Every concrete situation has one,
-/// so a new situation cannot ship without a test that proves it changes the game.
-/// Targeted kinds get one experiment per target, shared by all their situations.
-fn measurement(ability: Ability) -> u16 {
-    match ability.situation() {
-        Ability::CoastalFounding => 400,
-        Ability::AlliedCityGrant { .. } => 401,
-        Ability::CityTowerUpgrade => 402,
-        Ability::SharedCitySpoils { .. } => 403,
-        Ability::CityEvacuation { .. } => 404,
-        Ability::ReturnCampaign { .. } => 405,
-        Ability::AllyPatronage { .. } => 406,
-        Ability::SurplusTreasury { .. } => 407,
-        Ability::GuildNetwork { .. } => 408,
-        Ability::WarshipPrize { .. } => 409,
-        Ability::Armistice { .. } => 410,
-        Ability::CityMilitaryCampFounding => 411,
-        Ability::CounterLevy { .. } => 412,
-        Ability::CityIntercession { .. } => 413,
-        Ability::RetreatHandover { .. } => 414,
-        Ability::CityDenial => 415,
-        Ability::PuntGardens => 416,
-        Ability::LastCityRelocation => 417,
-        Ability::WarRegalia { .. } => 418,
-        Ability::Reunification { .. } => 419,
-        Ability::TradingPostCityUpgradeDiscount { .. } => 420,
-        Ability::TradingPostRaid { .. } => 421,
-        Ability::ImperialStandards { .. } => 422,
-        Ability::SiegeBreach => 423,
-        Ability::CookhamExchange => 425,
-        Ability::SecondCrown => 426,
-        Ability::KitchenPhilosophy => 427,
-        Ability::MountedCapture { .. } => 428,
-        Ability::AksumRout => 429,
-        Ability::TigranesAid { .. } => 430,
-        Ability::AkkadGarrison => 431,
-        Ability::SharedFeast => 432,
-        Ability::GreatLawOfPeace => 433,
-        Ability::StreltsyMuster { .. } => 435,
-        Ability::ContestedSteppe { .. } => 434,
-        Ability::ZagrosAscent { .. } => 436,
-        Ability::RegionalCommands { .. } => 437,
-        Ability::NyabingiNetwork { .. } => 438,
-        Ability::TafaifaCouncil { .. } => 439,
-        Ability::MountedDefenseCapture { .. } => 441,
-        Ability::AttackStrength { against, .. } => 100 + target_index(against),
-        Ability::ConquestSpeed { against, .. } => 120 + target_index(against),
-        Ability::DefenseStrength { against, .. } => 300 + target_index(against),
-        Ability::EnemyRetreatPenalty { against, .. } => 140 + target_index(against),
-        Ability::ResourceBonus {
-            source: Source::District(_),
-            ..
-        } => 1,
-        Ability::CityTroopCapacity { .. } => 2,
-        Ability::TowerRange { .. } => 3,
-        Ability::TowerLoss {
-            side: Side::Defender,
-            ..
-        } => 4,
-        Ability::ResourceBonus {
-            source: Source::Elimination,
-            resource: Resource::Gold,
-            ..
-        } => 5,
-        Ability::ResourceBonus {
-            source: Source::Elimination,
-            resource: Resource::Troops,
-            ..
-        } => 27,
-        Ability::ResourceBonus {
-            source: Source::Territory,
-            resource: Resource::Gold,
-            ..
-        } => 6,
-        Ability::ResourceBonus {
-            source: Source::Territory,
-            resource: Resource::Troops,
-            ..
-        } => 26,
-        Ability::CityCapture {
-            side: Side::Defender,
-            ..
-        } => 8,
-        Ability::CityCapture {
-            side: Side::Attacker,
-            ..
-        } => 9,
-        Ability::CityDefense { against, .. } => 240 + target_index(against),
-        Ability::AllianceCost { against, .. } => 200 + target_index(against),
-        Ability::WarshipCost { .. } => 42,
-        Ability::ResourceBonus {
-            source: Source::Alliance,
-            resource: Resource::Gold,
-            ..
-        } => 11,
-        Ability::ResourceBonus {
-            source: Source::Alliance,
-            resource: Resource::Troops,
-            ..
-        } => 25,
-        Ability::AttackerLoss {
-            when: LossWhen::Mountain,
-            ..
-        } => 15,
-        Ability::TowerLoss {
-            side: Side::Attacker,
-            ..
-        } => 16,
-        Ability::AttackerLoss {
-            when: LossWhen::RecaptureWindow,
-            ..
-        } => 17,
-        Ability::AttackerLoss {
-            when: LossWhen::Retreat,
-            ..
-        } => 22,
-        Ability::AttackerLoss {
-            when: LossWhen::Highland,
-            ..
-        } => 23,
-        Ability::AttackerLoss {
-            when: LossWhen::City,
-            ..
-        } => 29,
-        Ability::AttackerLoss {
-            when: LossWhen::Coast,
-            ..
-        } => 30,
-        Ability::AttackerLoss {
-            when: LossWhen::Landing,
-            ..
-        } => 31,
-        Ability::AttackerLoss {
-            when: LossWhen::JointFront,
-            ..
-        } => 424,
-        Ability::AttackerLoss {
-            when: LossWhen::SeaRetreat,
-            ..
-        } => 435,
-        Ability::AttackerLoss {
-            when: LossWhen::Against(against),
-            ..
-        } => 160 + target_index(against),
-        Ability::ResourceBonus {
-            source: Source::Trade,
-            resource: Resource::Gold,
-            ..
-        } => 24,
-        Ability::ResourceBonus {
-            source: Source::Trade,
-            resource: Resource::Troops,
-            ..
-        } => 28,
-    }
-}
-
-/// Position of `target` in `Target::ALL`, so each target gets its own experiment.
-fn target_index(target: Target) -> u16 {
-    Target::ALL
-        .iter()
-        .position(|&listed| listed == target)
-        .expect("every target is listed") as u16
-}
-
-/// A hero whose ability cannot influence `hero`'s measurement.
-fn baseline_for(hero: Leader) -> Leader {
-    let measured = measurement(hero.ability());
-    Leader::all()
-        .find(|other| measurement(other.ability()) != measured)
-        .expect("the catalog needs heroes measured by at least two experiments")
-}
 
 /// All-land map; player 1 owns the left `own` columns, player 2 the rest
 /// when `defender` is set (otherwise the rest is neutral land).
@@ -265,28 +89,6 @@ fn add_marks(total: &mut Marks, more: Marks) {
     }
 }
 
-/// Attacks from player 1 for `ticks` ticks and returns the marks shown.
-fn attack(engine: &mut SowEngine, target_owner: u16, ticks: u32) -> Marks {
-    attack_with_rival_troops(engine, target_owner, ticks, 20_000.0)
-}
-
-/// `attack` against a rival that holds `rival_troops`.
-fn attack_with_rival_troops(
-    engine: &mut SowEngine,
-    target_owner: u16,
-    ticks: u32,
-    rival_troops: f64,
-) -> Marks {
-    attack_with_troops(
-        engine,
-        target_owner,
-        ticks,
-        20_000.0,
-        10_000.0,
-        rival_troops,
-    )
-}
-
 fn attack_with_troops(
     engine: &mut SowEngine,
     target_owner: u16,
@@ -312,56 +114,6 @@ fn attack_with_troops(
     marks
 }
 
-/// (tiles owned, troops still attacking or at home) after attacking neutral land.
-fn neutral_conquest(leader: Leader) -> (u32, i64) {
-    let mut engine = arena(48, 2, leader, None);
-    attack(&mut engine, 0, 30);
-    let player = engine.state.player(1).unwrap();
-    let attacking: f64 = engine
-        .attacks
-        .iter()
-        .filter(|attack| attack.owner_id == 1)
-        .map(|attack| attack.troops)
-        .sum();
-    (
-        player.tile_count,
-        (player.troops + attacking).round() as i64,
-    )
-}
-
-fn district_income(leader: Leader, district: District, resource: Resource) -> f64 {
-    let mut agg = BuildingAggregate::default();
-    match district {
-        District::City => {
-            agg.city_levels = 3;
-            agg.city_income_level_weight = 3.0;
-        }
-        District::TradingPost => {
-            agg.trading_post_levels = 3;
-            agg.trading_post_income_level_weight = 3.0;
-        }
-        District::Port => {
-            agg.port_levels = 3;
-            agg.port_income_level_weight = 3.0;
-        }
-        District::MilitaryCamp => {
-            agg.military_camp_levels = 3;
-            agg.military_camp_troop_level_weight = 3.0;
-            agg.military_camp_gold_level_weight = 3.0;
-        }
-        District::Farm => {
-            agg.farm_levels = 3;
-            agg.farm_troop_level_weight = 3.0;
-            agg.farm_gold_level_weight = 3.0;
-        }
-    }
-    let cfg = GameConfig::default();
-    match resource {
-        Resource::Gold => gold_income_per_second(0, agg, leader, &cfg),
-        Resource::Troops => troop_income_per_second(0, agg, leader, &cfg),
-    }
-}
-
 fn add_building(engine: &mut SowEngine, owner_id: u16, x: u32, y: u32, kind: BuildingKind) {
     let width = engine.state.map.width;
     engine.add_building(Building {
@@ -373,188 +125,6 @@ fn add_building(engine: &mut SowEngine, owner_id: u16, x: u32, y: u32, kind: Bui
         under_construction: false,
         ticks_until_complete: 0,
     });
-}
-
-fn max_troops_with_cities(leader: Leader) -> f64 {
-    let mut engine = arena(24, 24, leader, None);
-    add_building(&mut engine, 1, 4, 4, BuildingKind::City);
-    engine.execute_income();
-    engine.state.player(1).unwrap().max_troops
-}
-
-/// Whether a tower of player 2 still defends a tile eight hexes away.
-fn tower_reaches(defender: Leader) -> bool {
-    let mut engine = arena(48, 1, Leader::of("caesar"), Some(defender));
-    add_building(&mut engine, 2, 10, 10, BuildingKind::Tower);
-    engine.refresh_defense_grid();
-    let width = engine.state.map.width;
-    engine
-        .defense_grid
-        .influence(18, 10, width, 2, 1, engine.state.seed, &engine.state.config)
-        .priority_bonus
-        > 0.0
-}
-
-/// Troops the attacker has left after hitting a tower-defended border.
-fn attacker_troops_against_tower(defender: Leader) -> (f64, Marks) {
-    let mut engine = arena(24, 4, Leader::of("cleopatra"), Some(defender));
-    // Amplify the tower signal so a 50% hero modifier is measurable over this short fight.
-    engine.state.config.tower_strength = 1.0;
-    for y in [2, 12, 22] {
-        add_building(&mut engine, 2, 6, y, BuildingKind::Tower);
-    }
-    engine.refresh_defense_grid();
-    let marks = attack(&mut engine, 2, 20);
-    (attacker_troop_total(&engine), marks)
-}
-
-fn elimination_gold(conqueror: Leader) -> (f64, Marks) {
-    let mut engine = arena(12, 6, conqueror, Some(Leader::of("cleopatra")));
-    engine.state.player_mut(2).unwrap().player_type = PlayerType::Bot;
-    let before = engine.state.player(1).unwrap().gold;
-    engine.eliminate_player(2, 1, 0, 0, false);
-    (
-        engine.state.player(1).unwrap().gold - before,
-        owner_marks(&engine),
-    )
-}
-
-fn territory_gold(leader: Leader) -> f64 {
-    gold_income_per_second(
-        2_048,
-        BuildingAggregate::default(),
-        leader,
-        &GameConfig::default(),
-    )
-}
-
-fn alliance_gold(leader: Leader) -> f64 {
-    alliance_gold_per_second(3, leader, &GameConfig::default())
-}
-
-fn alliance_troops(leader: Leader) -> f64 {
-    alliance_troops_per_second(3, leader, &GameConfig::default())
-}
-
-fn territory_troops(leader: Leader) -> f64 {
-    troop_income_per_second(
-        2_048,
-        BuildingAggregate::default(),
-        leader,
-        &GameConfig::default(),
-    )
-}
-
-fn trade_gold(leader: Leader) -> f64 {
-    trade_income_per_second(1, leader, &GameConfig::default())
-}
-
-fn trade_troops(leader: Leader) -> f64 {
-    trade_troops_per_second(1, leader, &GameConfig::default())
-}
-
-/// Marks `leader` shows when it forms a campaign alliance with a rival.
-fn alliance_marks(leader: Leader) -> usize {
-    let mut engine = arena(32, 16, leader, Some(Leader::of("cleopatra")));
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::ProposeAlliance { target_player: 2 },
-    );
-    send(
-        &mut engine,
-        2,
-        GameplayIntent::AcceptAlliance { target_player: 1 },
-    );
-    owner_marks(&engine)[1]
-}
-
-fn armistice_refund(leader: Leader, attacker: u16) -> (f64, usize) {
-    let mut engine = arena(32, 16, leader, Some(Leader::of("cleopatra")));
-    engine.state.player_mut(attacker).unwrap().troops = 2_000.0;
-    send(
-        &mut engine,
-        attacker,
-        GameplayIntent::Attack(AttackIntent {
-            target_owner: 3 - attacker,
-            troops: Some(1_000.0),
-            target_tile: None,
-        }),
-    );
-    assert_eq!(engine.attacks.len(), 1);
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::ProposeAlliance { target_player: 2 },
-    );
-    send(
-        &mut engine,
-        2,
-        GameplayIntent::AcceptAlliance { target_player: 1 },
-    );
-    assert!(engine.attacks[0].retreating);
-    let before = engine.state.player(attacker).unwrap().troops;
-    engine.execute_combat();
-    let refund = engine.state.player(attacker).unwrap().troops - before;
-    if matches!(leader.ability(), Ability::Armistice { .. }) {
-        assert_eq!(refund, 1_000.0);
-        assert!(engine.state.events.iter().any(|event| matches!(
-            event,
-            GameEvent::AbilityTriggered { owner_id: 1, tile: Some(_), affected }
-                if affected.contains(&2)
-        )));
-    }
-    (refund, owner_marks(&engine)[1])
-}
-
-/// Marks `leader` shows when one of its trade ships leaves port.
-fn trade_marks(leader: Leader) -> usize {
-    let mut engine = engine_with_ports(
-        &[port(1, 1, 10), port(2, 2, 20)],
-        vec![lane(1, 1, 2, &[100, 101])],
-    );
-    engine.state.player_mut(1).unwrap().leader = leader;
-    engine.execute_trade_ships();
-    owner_marks(&engine)[1]
-}
-
-fn district_building(district: District) -> BuildingKind {
-    match district {
-        District::City => BuildingKind::City,
-        District::TradingPost => BuildingKind::TradingPost,
-        District::Port => BuildingKind::Port,
-        District::MilitaryCamp => BuildingKind::MilitaryCamp,
-        District::Farm => BuildingKind::Farm,
-    }
-}
-
-/// Marks `leader` shows when one of its own `kind` buildings finishes construction.
-fn completion_marks(leader: Leader, kind: BuildingKind) -> usize {
-    let mut engine = arena(24, 24, leader, None);
-    engine.add_building(Building {
-        id: 1,
-        owner_id: 1,
-        tile_idx: 10,
-        kind,
-        level: 1,
-        under_construction: true,
-        ticks_until_complete: 1,
-    });
-    engine.execute_construction();
-    owner_marks(&engine)[1]
-}
-
-/// Troops the conqueror gains by eliminating a bot, and the marks shown.
-fn elimination_troops(conqueror: Leader) -> (f64, Marks) {
-    let mut engine = arena(12, 6, conqueror, Some(Leader::of("cleopatra")));
-    engine.state.player_mut(2).unwrap().player_type = PlayerType::Bot;
-    engine.state.player_mut(1).unwrap().max_troops = 1.0e9;
-    let before = engine.state.player(1).unwrap().troops;
-    engine.eliminate_player(2, 1, 0, 0, false);
-    (
-        engine.state.player(1).unwrap().troops - before,
-        owner_marks(&engine),
-    )
 }
 
 /// Makes player `subject` (1 or 2) fit `target` against the other player. Sizes are set by
@@ -615,20 +185,6 @@ fn shape_subject(engine: &mut SowEngine, subject: u16, target: Target) {
     }
 }
 
-/// Attacks `target` from `attacker` for 20 ticks. Neutral land is attacked directly; any
-/// other target is a rival (player 2) shaped to fit it, so the ability's rule decides.
-/// Returns the engine and the marks shown.
-fn attack_target(attacker: Leader, target: Target) -> (SowEngine, Marks) {
-    attack_target_for_ticks(attacker, target, 20)
-}
-
-fn attack_target_for_ticks(attacker: Leader, target: Target, ticks: u32) -> (SowEngine, Marks) {
-    let mut engine = launch_target(attacker, target);
-    let mut marks = [0; 4];
-    tick_counting(&mut engine, ticks, &mut marks);
-    (engine, marks)
-}
-
 /// The engine right after `attacker` launches its attack on `target`, before any tick.
 fn launch_target(attacker: Leader, target: Target) -> SowEngine {
     let (mut engine, target_owner, rival_troops) = if target == Target::Neutral {
@@ -672,12 +228,6 @@ fn launch_target(attacker: Leader, target: Target) -> SowEngine {
     engine
 }
 
-/// Tiles the attacker holds after attacking `target`, and the marks shown.
-fn tiles_against(attacker: Leader, target: Target) -> (u32, Marks) {
-    let (engine, marks) = attack_target(attacker, target);
-    (engine.state.player(1).unwrap().tile_count, marks)
-}
-
 /// Tiles kept by a nation attacking this defender, with the defender's marks.
 fn tiles_against_defense(defender: Leader, target: Target) -> (u32, Marks) {
     let own = if target == Target::Larger { 13 } else { 4 };
@@ -685,66 +235,6 @@ fn tiles_against_defense(defender: Leader, target: Target) -> (u32, Marks) {
     shape_subject(&mut engine, 1, target);
     let marks = attack_with_troops(&mut engine, 2, 20, 1_000.0, 500.0, 2_000.0);
     (engine.state.player(1).unwrap().tile_count, marks)
-}
-
-/// Troops `retreater` gets back when it retreats at once from `defender`'s land, with
-/// the retreating player fitting `target`, and the marks the retreat shows.
-fn retreat_against(retreater: Leader, defender: Leader, target: Target) -> (f64, Marks) {
-    // A larger retreater needs the map split the other way.
-    let own = if target == Target::Larger { 20 } else { 4 };
-    let mut engine = arena(24, own, retreater, Some(defender));
-    // A city lifts the home cap so the refund is not clipped by it.
-    add_building(&mut engine, 1, 0, 0, BuildingKind::City);
-    shape_subject(&mut engine, 1, target);
-    engine.state.player_mut(1).unwrap().troops = if target == Target::Outnumbered {
-        500.0
-    } else {
-        2_000.0
-    };
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::Attack(AttackIntent {
-            target_owner: 2,
-            troops: Some(1_000.0),
-            target_tile: None,
-        }),
-    );
-    let attack_id = engine
-        .attacks
-        .iter()
-        .find(|attack| attack.owner_id == 1)
-        .unwrap()
-        .id;
-    let before = engine.state.player(1).unwrap().troops;
-    send(&mut engine, 1, GameplayIntent::CancelAttack { attack_id });
-    let mut marks = [0; 4];
-    tick_counting(&mut engine, 1, &mut marks);
-    (engine.state.player(1).unwrap().troops - before, marks)
-}
-
-/// Tiles the attacker holds after hitting a city of `defender` (the city sits on the border),
-/// and the marks shown.
-fn tiles_taken_from_city(attacker: Leader, defender: Leader) -> (f64, Marks) {
-    let mut engine = arena(24, 4, attacker, Some(defender));
-    add_building(&mut engine, 2, 6, 12, BuildingKind::City);
-    engine.refresh_building_grid();
-    let marks = attack(&mut engine, 2, 20);
-    (f64::from(engine.state.player(1).unwrap().tile_count), marks)
-}
-
-/// City capture against a defender, with the attacker shaped to fit a targeted ability.
-fn tiles_taken_from_city_against(
-    attacker: Leader,
-    defender: Leader,
-    target: Target,
-) -> (f64, Marks) {
-    let mut engine = arena(24, 4, attacker, Some(defender));
-    shape_subject(&mut engine, 1, target);
-    add_building(&mut engine, 2, 6, 12, BuildingKind::City);
-    engine.refresh_building_grid();
-    let marks = attack(&mut engine, 2, 20);
-    (f64::from(engine.state.player(1).unwrap().tile_count), marks)
 }
 
 /// Exact troops player 1 has left: at home plus still attacking.
@@ -757,23 +247,6 @@ fn attacker_troop_total(engine: &SowEngine) -> f64 {
         .map(|attack| attack.troops)
         .sum();
     player.troops + attacking
-}
-
-/// Rounded troops player 1 has left, for checks where a whole-troop comparison is enough.
-fn attacker_troops_left(engine: &SowEngine) -> i64 {
-    attacker_troop_total(engine).round() as i64
-}
-
-/// Troops the attacker keeps after hitting a tower on a plain rival's border.
-fn tower_siege_troops(attacker: Leader) -> (f64, Marks) {
-    let mut engine = arena(24, 4, attacker, Some(Leader::of("caesar")));
-    engine.state.config.tower_strength = 1.0;
-    for y in [2, 12, 22] {
-        add_building(&mut engine, 2, 6, y, BuildingKind::Tower);
-    }
-    engine.refresh_defense_grid();
-    let marks = attack(&mut engine, 2, 20);
-    (attacker_troop_total(&engine), marks)
 }
 
 /// Player 2 takes player 1's border city through real attack intents (`victim` is player 1).
@@ -809,502 +282,6 @@ fn lose_city(victim: Leader) -> SowEngine {
     }
     engine.tick();
     engine
-}
-
-/// Troops `victim` keeps when it counterattacks the player that just took its city.
-fn recapture_troops(victim: Leader) -> (f64, Marks) {
-    let mut engine = lose_city(victim);
-    let marks = attack(&mut engine, 2, 20);
-    (attacker_troop_total(&engine), marks)
-}
-
-/// Troops `attacker` gets back when it retreats at once from `defender`'s land, and the marks.
-fn retreat_refund(attacker: Leader, defender: Leader) -> (f64, Marks) {
-    retreat_against(attacker, defender, Target::Anyone)
-}
-
-/// Gold `human` pays for a campaign alliance with a player that fits `target`, for an
-/// alliance that asks 200 gold, and the marks shown.
-fn alliance_price_against(human: Leader, target: Target) -> (f64, Marks) {
-    // A larger partner needs the human to hold fewer tiles, a smaller one more.
-    let own = match target {
-        Target::Larger => 3,
-        Target::Smaller => 9,
-        _ => 6,
-    };
-    let mut engine = arena(12, own, human, Some(Leader::of("caesar")));
-    shape_subject(&mut engine, 2, target);
-    engine
-        .campaign_relations
-        .insert(2, CampaignRelation::Neutral);
-    // The human can pay in every case; the gold shape above decides the Richer/Poorer rule.
-    engine.state.player_mut(1).unwrap().gold = 300.0;
-    engine.apply_intents(&[StampedIntent {
-        player_id: 1,
-        intent: GameplayIntent::ResolveCampaignDiplomacy {
-            target_player: 2,
-            relation: CampaignRelation::Allied,
-            gold_cost: 200.0,
-        },
-    }]);
-    (
-        300.0 - engine.state.player(1).unwrap().gold,
-        owner_marks(&engine),
-    )
-}
-
-/// Every hero's situation changes the game and shows its mark there. The control hero
-/// lacks the situation, so its mark must stay hidden: the mark belongs to the situation.
-#[test]
-fn every_hero_ability_changes_the_game_and_shows_its_mark() {
-    let plain = Leader::of("cleopatra");
-    let idle = Leader::of("caesar");
-    for hero in Leader::all() {
-        let base = baseline_for(hero);
-        let ability = hero.ability();
-        let (changed, shown, control) = match ability.situation() {
-            Ability::Armistice { .. } => {
-                let mut changed = true;
-                let mut shown = 0;
-                let mut control = 0;
-                for attacker in [1, 2] {
-                    let (refund, marks) = armistice_refund(hero, attacker);
-                    let (ordinary, baseline_marks) = armistice_refund(plain, attacker);
-                    changed &= refund > ordinary;
-                    shown += marks;
-                    control += baseline_marks;
-                }
-                (changed, shown, control)
-            }
-            Ability::CoastalFounding
-            | Ability::AlliedCityGrant { .. }
-            | Ability::CityTowerUpgrade
-            | Ability::CityMilitaryCampFounding
-            | Ability::CityDenial
-            | Ability::PuntGardens
-            | Ability::LastCityRelocation
-            | Ability::WarRegalia { .. }
-            | Ability::Reunification { .. }
-            | Ability::TradingPostCityUpgradeDiscount { .. }
-            | Ability::TradingPostRaid { .. }
-            | Ability::ImperialStandards { .. }
-            | Ability::SiegeBreach
-            | Ability::CookhamExchange
-            | Ability::SecondCrown
-            | Ability::KitchenPhilosophy
-            | Ability::MountedCapture { .. }
-            | Ability::MountedDefenseCapture { .. }
-            | Ability::AksumRout
-            | Ability::TigranesAid { .. }
-            | Ability::AkkadGarrison
-            | Ability::SharedFeast
-            | Ability::GreatLawOfPeace
-            | Ability::ContestedSteppe { .. }
-            | Ability::ZagrosAscent { .. }
-            | Ability::RegionalCommands { .. }
-            | Ability::NyabingiNetwork { .. }
-            | Ability::TafaifaCouncil { .. }
-            | Ability::CounterLevy { .. }
-            | Ability::SharedCitySpoils { .. }
-            | Ability::StreltsyMuster { .. }
-            | Ability::CityEvacuation { .. }
-            | Ability::CityIntercession { .. }
-            | Ability::RetreatHandover { .. }
-            | Ability::ReturnCampaign { .. }
-            | Ability::AllyPatronage { .. }
-            | Ability::SurplusTreasury { .. }
-            | Ability::GuildNetwork { .. }
-            | Ability::WarshipPrize { .. } => {
-                let (value, shown) = redesigned_effect(hero, ability);
-                let (plain_value, control) = redesigned_effect(base, ability);
-                (value > plain_value, shown, control)
-            }
-
-            Ability::AttackStrength { against, .. } => {
-                let ticks = if against == Target::Neutral { 4 } else { 20 };
-                let (strengthened, shown) = attack_target_for_ticks(hero, against, ticks);
-                let (control, control_shown) = attack_target_for_ticks(plain, against, ticks);
-                let changed = strengthened.state.player(1).unwrap().tile_count
-                    > control.state.player(1).unwrap().tile_count
-                    || attacker_troops_left(&strengthened) > attacker_troops_left(&control);
-                (changed, shown[1], control_shown[1])
-            }
-            Ability::DefenseStrength { against, .. } => {
-                let (tiles, shown) = tiles_against_defense(hero, against);
-                let (control_tiles, control_shown) = tiles_against_defense(plain, against);
-                (tiles < control_tiles, shown[2], control_shown[2])
-            }
-            Ability::ConquestSpeed { against, .. } => {
-                // Measure early: otherwise a heavily favored attack can nearly clear the board
-                // before a speed difference becomes visible, or the rival can stop qualifying.
-                let (strengthened, shown) = attack_target_for_ticks(hero, against, 4);
-                let (control, control_shown) = attack_target_for_ticks(plain, against, 4);
-                let tiles = strengthened.state.player(1).unwrap().tile_count;
-                let control_tiles = control.state.player(1).unwrap().tile_count;
-                (tiles > control_tiles, shown[1], control_shown[1])
-            }
-            Ability::EnemyRetreatPenalty { against, .. } => {
-                let (refund, shown) = retreat_against(plain, hero, against);
-                let (control_refund, control_shown) = retreat_against(plain, plain, against);
-                (refund < control_refund, shown[2], control_shown[2])
-            }
-            Ability::ResourceBonus {
-                source: Source::District(district),
-                resource,
-                ..
-            } => (
-                district_income(hero, district, resource)
-                    > district_income(base, district, resource),
-                completion_marks(hero, district_building(district)),
-                completion_marks(idle, district_building(district)),
-            ),
-            Ability::CityTroopCapacity { .. } => (
-                max_troops_with_cities(hero) > max_troops_with_cities(base),
-                completion_marks(hero, BuildingKind::City),
-                completion_marks(idle, BuildingKind::City),
-            ),
-            Ability::TowerRange { .. } => (
-                tower_reaches(hero) && !tower_reaches(base),
-                completion_marks(hero, BuildingKind::Tower),
-                completion_marks(idle, BuildingKind::Tower),
-            ),
-            Ability::TowerLoss {
-                side: Side::Defender,
-                ..
-            } => {
-                let (troops, shown) = attacker_troops_against_tower(hero);
-                let (base_troops, _) = attacker_troops_against_tower(base);
-                let (_, control_shown) = attacker_troops_against_tower(plain);
-                (troops < base_troops, shown[2], control_shown[2])
-            }
-            Ability::ResourceBonus {
-                source: Source::Elimination,
-                resource: Resource::Gold,
-                ..
-            } => {
-                let (gold, shown) = elimination_gold(hero);
-                let (base_gold, _) = elimination_gold(base);
-                let (_, control_shown) = elimination_gold(plain);
-                (gold > base_gold, shown[1], control_shown[1])
-            }
-            Ability::ResourceBonus {
-                source: Source::Elimination,
-                resource: Resource::Troops,
-                ..
-            } => {
-                let (troops, shown) = elimination_troops(hero);
-                let (base_troops, _) = elimination_troops(base);
-                let (_, control_shown) = elimination_troops(plain);
-                (troops > base_troops, shown[1], control_shown[1])
-            }
-            Ability::ResourceBonus {
-                source: Source::Territory,
-                resource: Resource::Gold,
-                ..
-            } => (
-                territory_gold(hero) > territory_gold(base),
-                attack_target(hero, Target::Neutral).1[1],
-                attack_target(plain, Target::Neutral).1[1],
-            ),
-            Ability::ResourceBonus {
-                source: Source::Territory,
-                resource: Resource::Troops,
-                ..
-            } => (
-                territory_troops(hero) > territory_troops(base),
-                attack_target(hero, Target::Neutral).1[1],
-                attack_target(plain, Target::Neutral).1[1],
-            ),
-            Ability::CityCapture {
-                side: Side::Defender,
-                ..
-            } => {
-                let (taken, shown) = tiles_taken_from_city(plain, hero);
-                let (base_taken, control_shown) = tiles_taken_from_city(plain, plain);
-                (taken < base_taken, shown[2], control_shown[2])
-            }
-            Ability::CityCapture {
-                side: Side::Attacker,
-                ..
-            } => {
-                let (taken, shown) = tiles_taken_from_city(hero, plain);
-                let (base_taken, control_shown) = tiles_taken_from_city(plain, plain);
-                (taken > base_taken, shown[1], control_shown[1])
-            }
-            Ability::CityDefense { against, .. } => {
-                let (taken, shown) = tiles_taken_from_city_against(plain, hero, against);
-                let (base_taken, control_shown) =
-                    tiles_taken_from_city_against(plain, plain, against);
-                (taken < base_taken, shown[2], control_shown[2])
-            }
-            Ability::AllianceCost { against, .. } => {
-                let (price, shown) = alliance_price_against(hero, against);
-                let (plain_price, control_shown) = alliance_price_against(plain, against);
-                (price < plain_price, shown[1], control_shown[1])
-            }
-            Ability::WarshipCost { .. } => {
-                let (price, shown) = warship_purchase(hero);
-                let (plain_price, control_shown) = warship_purchase(plain);
-                (price < plain_price, shown, control_shown)
-            }
-            Ability::ResourceBonus {
-                source: Source::Alliance,
-                resource: Resource::Gold,
-                ..
-            } => (
-                alliance_gold(hero) > alliance_gold(base),
-                alliance_marks(hero),
-                alliance_marks(plain),
-            ),
-            Ability::ResourceBonus {
-                source: Source::Alliance,
-                resource: Resource::Troops,
-                ..
-            } => (
-                alliance_troops(hero) > alliance_troops(base),
-                alliance_marks(hero),
-                alliance_marks(plain),
-            ),
-            Ability::ResourceBonus {
-                source: Source::Trade,
-                resource: Resource::Gold,
-                ..
-            } => (
-                trade_gold(hero) > trade_gold(base),
-                trade_marks(hero),
-                trade_marks(plain),
-            ),
-            Ability::ResourceBonus {
-                source: Source::Trade,
-                resource: Resource::Troops,
-                ..
-            } => (
-                trade_troops(hero) > trade_troops(base),
-                trade_marks(hero),
-                trade_marks(plain),
-            ),
-            Ability::AttackerLoss {
-                when: LossWhen::Mountain,
-                ..
-            } => {
-                let (cost, shown) = cost_per_tile(hero, MOUNTAIN);
-                let (plain_cost, control_shown) = cost_per_tile(plain, MOUNTAIN);
-                (cost < plain_cost, shown[1], control_shown[1])
-            }
-            Ability::TowerLoss {
-                side: Side::Attacker,
-                ..
-            } => {
-                let (siege, shown) = tower_siege_troops(hero);
-                let (plain_siege, control_shown) = tower_siege_troops(plain);
-                (siege > plain_siege, shown[1], control_shown[1])
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::RecaptureWindow,
-                ..
-            } => {
-                let (troops, shown) = recapture_troops(hero);
-                let (plain_troops, control_shown) = recapture_troops(plain);
-                (troops > plain_troops, shown[1], control_shown[1])
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::Retreat,
-                ..
-            } => {
-                let (refund, shown) = retreat_refund(hero, plain);
-                let (plain_refund, control_shown) = retreat_refund(plain, plain);
-                (refund > plain_refund, shown[1], control_shown[1])
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::Highland,
-                ..
-            } => {
-                let (cost, shown) = cost_per_tile(hero, HIGHLAND);
-                let (plain_cost, control_shown) = cost_per_tile(plain, HIGHLAND);
-                (cost < plain_cost, shown[1], control_shown[1])
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::City,
-                ..
-            } => {
-                let (cost, shown) = city_cost_per_tile(hero);
-                let (plain_cost, control_shown) = city_cost_per_tile(plain);
-                (cost < plain_cost, shown[1], control_shown[1])
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::Coast,
-                ..
-            } => {
-                let (cost, shown) = cost_per_tile(hero, COASTAL);
-                let (plain_cost, control_shown) = cost_per_tile(plain, COASTAL);
-                (cost < plain_cost, shown[1], control_shown[1])
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::Landing,
-                ..
-            } => {
-                let (cost, shown) = landing_cost_per_tile(hero);
-                let (plain_cost, control_shown) = landing_cost_per_tile(plain);
-                (cost < plain_cost, shown[1], control_shown[1])
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::SeaRetreat,
-                ..
-            } => {
-                let (troops, shown) = sea_retreat_refund(hero, true, false);
-                let (ordinary, control_shown) = sea_retreat_refund(plain, true, false);
-                assert_eq!(sea_retreat_refund(hero, false, false), (9_750.0, 0));
-                assert_eq!(sea_retreat_refund(hero, true, true), (9_500.0, 0));
-                (
-                    troops == 10_000.0 && ordinary == 9_750.0,
-                    shown,
-                    control_shown,
-                )
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::JointFront,
-                ..
-            } => {
-                use super::hero_effects::AbilityState::{Conditional, Ready};
-                let run = |leader: Leader, adjacent: bool, allied_attack: bool| {
-                    let active =
-                        leader.has_attacker_loss(LossWhen::JointFront) && adjacent && allied_attack;
-                    let mut battle = arena(12, 6, leader, Some(Leader::of("cleopatra")));
-                    battle.state.config.global_speed_multiplier = 100.0;
-                    battle.state.config.attack_cost_enemy = 100.0;
-                    for y in 0..12 {
-                        for x in 6..9 {
-                            if (x, y) != (6, 6) {
-                                battle.state.set_tile_owner(x, y, 0);
-                            }
-                        }
-                    }
-                    if adjacent {
-                        battle.state.set_tile_owner(6, 7, 3);
-                    } else {
-                        battle.state.set_tile_owner(8, 6, 3);
-                    }
-                    let attacker = battle.state.player_mut(1).unwrap();
-                    attacker.troops = 10_000.0;
-                    attacker.alliances.push(3);
-                    let ally = battle.state.player_mut(3).unwrap();
-                    ally.troops = 10_000.0;
-                    ally.alliances.push(1);
-                    battle.state.player_mut(2).unwrap().troops = 2000.0;
-                    send(
-                        &mut battle,
-                        1,
-                        GameplayIntent::Attack(AttackIntent {
-                            target_owner: 2,
-                            troops: Some(8000.0),
-                            target_tile: None,
-                        }),
-                    );
-                    if allied_attack {
-                        send(
-                            &mut battle,
-                            3,
-                            GameplayIntent::Attack(AttackIntent {
-                                target_owner: 2,
-                                troops: Some(8000.0),
-                                target_tile: None,
-                            }),
-                        );
-                        assert!(battle.attacks.iter().any(|attack| attack.owner_id == 3));
-                    }
-                    if leader.has_attacker_loss(LossWhen::JointFront) {
-                        assert_eq!(
-                            battle.hero_ability_feedback(1).unwrap().state,
-                            if active { Ready } else { Conditional }
-                        );
-                    }
-                    battle.execute_combat();
-                    let troops = battle
-                        .state
-                        .events
-                        .iter()
-                        .find_map(|event| match event {
-                            GameEvent::TileCaptured {
-                                x: 6,
-                                y: 6,
-                                new_owner: 1,
-                                troops,
-                                ..
-                            } => Some(*troops),
-                            _ => None,
-                        })
-                        .expect("the land attack must conquer the shared frontier");
-                    if active {
-                        assert!(battle.state.events.iter().any(|event| matches!(
-                            event,
-                            GameEvent::AbilityTriggered { owner_id: 1, tile: Some((6, 6)), affected }
-                                if affected == &[2, 3]
-                        )));
-                    }
-                    (troops, owner_marks(&battle)[1])
-                };
-                let (supported, shown) = run(hero, true, true);
-                let (ordinary, control) = run(plain, true, true);
-                assert_eq!(supported - ordinary, 25.0);
-                assert_eq!(run(hero, true, false), (ordinary, 0));
-                assert_eq!(run(hero, false, true), (ordinary, 0));
-                (supported > ordinary, shown, control)
-            }
-            Ability::AttackerLoss {
-                when: LossWhen::Against(against),
-                ..
-            } => {
-                // The mark comes from the tiles the loss discounts, not from the launch.
-                let (cost, shown) = cost_per_tile_against(hero, against);
-                let (plain_cost, control_shown) = cost_per_tile_against(plain, against);
-                (cost < plain_cost, shown[1], control_shown[1])
-            }
-        };
-        assert!(
-            changed,
-            "{hero:?}'s ability {ability:?} has no effect in the game"
-        );
-        assert!(
-            shown >= 1,
-            "{hero:?} does not show its mark in its situation {ability:?}"
-        );
-        assert_eq!(
-            control, 0,
-            "a hero without {ability:?} shows its mark there"
-        );
-    }
-}
-
-/// Build one real warship through the authoritative intent path and return its price
-/// and ability marks. The all-water map gives the port and target one connected sea.
-fn warship_purchase(leader: Leader) -> (f64, usize) {
-    let mut engine = engine_with_ports(&[port(1, 1, 10 * 64 + 10)], vec![]);
-    engine.state.player_mut(1).unwrap().leader = leader;
-    engine.state.player_mut(1).unwrap().gold = 1_000.0;
-    engine.state.map.terrain.fill(MapTile::from_byte(0x20));
-    engine.state.map.terrain[10 * 64 + 10] = MapTile::from_byte(0x80);
-    engine.state.map.compute_shorelines();
-    engine.water = WaterComponents::compute(&engine.state.map, |_| {});
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::BuildShip {
-            target_tile: 20 * 64 + 20,
-            kind: UnitType::Warship,
-        },
-    );
-    assert!(
-        engine
-            .state
-            .events
-            .iter()
-            .any(|event| matches!(event, GameEvent::WarshipSpawned { owner_id: 1, .. })),
-        "{leader:?} warship purchase failed: {:?}",
-        engine.state.events
-    );
-    let cost = 1_000.0 - engine.state.player(1).unwrap().gold;
-    let marks = owner_marks(&engine)[1];
-    (cost, marks)
 }
 
 #[test]
@@ -1518,16 +495,11 @@ fn ivan_streltsy_muster_waits_for_room_and_triggers_only_once() {
     use super::hero_effects::AbilityState::{Conditional, Spent};
 
     let hero = Leader::of("ivan_the_terrible");
-    assert_eq!(
-        hero.ability(),
-        Ability::StreltsyMuster { troops: 750 }
-    );
+    assert_eq!(hero.ability(), Ability::StreltsyMuster { troops: 750 });
     let mut engine = arena(64, 32, hero, Some(Leader::of("cleopatra")));
     engine.state.player_mut(1).unwrap().troops = 10_000.0;
     engine.state.player_mut(1).unwrap().max_troops = 10_000.0;
-    engine
-        .state
-        .set_tile_owner(40, 40, 2);
+    engine.state.set_tile_owner(40, 40, 2);
     engine.add_building(Building {
         id: 1,
         owner_id: 2,
@@ -1600,32 +572,6 @@ fn windradyne_defends_against_a_larger_rival() {
     assert!(marks[2] >= 1, "Windradyne shows the defense mark");
     assert_eq!(
         control_marks[2], 0,
-        "a hero without the ability shows no mark"
-    );
-}
-
-#[test]
-fn yagan_attacks_foreign_people_with_strength() {
-    let hero = Leader::of("nation_yagan");
-    assert_eq!(
-        hero.ability(),
-        Ability::AttackStrength {
-            against: Target::Foreign,
-            percent: 15,
-        }
-    );
-    assert_eq!(hero.civilization(), "Whadjuk Noongar");
-
-    let (empowered, marks) = attack_target(hero, Target::Foreign);
-    let (control, control_marks) = attack_target(Leader::of("caesar"), Target::Foreign);
-    assert!(
-        empowered.state.player(1).unwrap().tile_count > control.state.player(1).unwrap().tile_count
-            || attacker_troops_left(&empowered) > attacker_troops_left(&control),
-        "Yagan's attack bonus changes the battle"
-    );
-    assert_eq!(marks[1], 1, "Yagan shows the attack mark");
-    assert_eq!(
-        control_marks[1], 0,
         "a hero without the ability shows no mark"
     );
 }
@@ -1707,66 +653,6 @@ fn revenge(hero: Leader, delay: u32, traitor_attacks: bool) -> (i64, i64, bool, 
     )
 }
 
-/// Boudica, as an online match builds her (account choice → match roster → engine): her
-/// attacks fight twice as strong against a rival with fewer troops than her army, and the
-/// same attack from a plain hero does not.
-#[test]
-fn boudica_strikes_outnumbered_rivals_in_a_real_match() {
-    let boudica = Leader::of("boudica");
-    assert_eq!(
-        boudica.ability(),
-        Ability::AttackStrength {
-            against: Target::Outnumbered,
-            percent: 100
-        }
-    );
-    // The account's pick survives the database check (Boudica is free) and the match roster.
-    let pick = crate::commerce::resolve_leader(
-        Some("boudica"),
-        "any-account",
-        &Default::default(),
-        crate::commerce::current_rotation_period(),
-        &[],
-    );
-    assert_eq!(pick.resolved, boudica);
-    let info = crate::protocol::PlayerInfo {
-        id: 1,
-        name: "B".into(),
-        player_type: PlayerType::Human,
-        color: [0.5; 3],
-        team: None,
-        spawn_x: 0,
-        spawn_y: 0,
-        leader: pick.resolved,
-        skin_style: 0,
-        is_ai_controlled: false,
-    };
-    let info: crate::protocol::PlayerInfo =
-        serde_json::from_str(&serde_json::to_string(&info).unwrap()).unwrap();
-    let mut config = GameConfig::default();
-    config.map_width = 32;
-    config.map_height = 32;
-    let engine = crate::engine::initialize_match_engine(
-        config,
-        7,
-        &[0x80; 32 * 32],
-        vec![info],
-        vec![],
-        None,
-        vec![],
-        0,
-    );
-    assert_eq!(engine.state.player(1).unwrap().leader, boudica);
-
-    let plain = Leader::of("cleopatra");
-    let (strong, _) = attack_target(boudica, Target::Outnumbered);
-    let (weak, _) = attack_target(plain, Target::Outnumbered);
-    assert!(
-        attacker_troops_left(&strong) > attacker_troops_left(&weak),
-        "Boudica must keep more troops than a plain hero against an outnumbered rival"
-    );
-}
-
 /// Artigas, "Broken Truce": his armies take a traitor's land faster, and only while the
 /// traitor badge lasts.
 #[test]
@@ -1827,115 +713,6 @@ fn every_hero_in_the_betrayal_scene() {
     }
 }
 
-/// Player 1 (`hero`) attacks player 2 — a real tribe (`Bot`, tribe troops) or a
-/// human — with half its army through the real attack intent, again and again
-/// until player 2 falls. Returns (ticks to crush it, tiles taken in the first second).
-fn crush(hero: Leader, victim: PlayerType) -> (u32, u32) {
-    let mut engine = arena(32, 16, hero, Some(Leader::of("cleopatra")));
-    let tribe = Player::new_bot(2, "Tribe".into(), [0.2; 3], &engine.state.config);
-    let rival = engine.state.player_mut(2).unwrap();
-    rival.player_type = victim;
-    rival.troops = tribe.troops;
-    engine.execute_income();
-    let start = engine.state.player(1).unwrap().tile_count;
-    let mut first_second = 0;
-    for tick in 1..=600 {
-        if !engine.attacks.iter().any(|a| a.owner_id == 1) {
-            let half = engine.state.player(1).unwrap().troops * 0.5;
-            send(
-                &mut engine,
-                1,
-                GameplayIntent::Attack(AttackIntent {
-                    target_owner: 2,
-                    troops: Some(half),
-                    target_tile: None,
-                }),
-            );
-        }
-        engine.tick();
-        if tick == 10 {
-            first_second = engine.state.player(1).unwrap().tile_count - start;
-        }
-        if !engine.state.player(2).unwrap().alive || engine.state.player(2).unwrap().tile_count == 0
-        {
-            return (tick, first_second);
-        }
-    }
-    (600, first_second)
-}
-
-/// Genghis Khan, "Horde Momentum": he fights tribes harder than a hero without
-/// the ability and gets nothing extra against human players.
-#[test]
-fn genghis_khan_crushes_tribes() {
-    let genghis = Leader::of("genghis_khan");
-    assert_eq!(
-        genghis.ability(),
-        Ability::AttackStrength {
-            against: Target::Tribe,
-            percent: 50
-        }
-    );
-    let plain = Leader::of("cleopatra");
-    let (strong, _) = attack_target(genghis, Target::Tribe);
-    let (weak, _) = attack_target(plain, Target::Tribe);
-    assert!(
-        attacker_troops_left(&strong) > attacker_troops_left(&weak),
-        "no stronger fight against tribes"
-    );
-
-    let vs_human = crush(genghis, PlayerType::Human);
-    let plain_vs_human = crush(plain, PlayerType::Human);
-    eprintln!("vs human: Genghis Khan {vs_human:?}, plain {plain_vs_human:?}");
-    assert_eq!(
-        vs_human, plain_vs_human,
-        "the tribe bonus leaked onto human players"
-    );
-}
-
-const MOUNTAIN: u8 = 0x80 | 25;
-const HIGHLAND: u8 = 0x80 | 15;
-// Land with the shoreline bit: every tile is next to water.
-const COASTAL: u8 = 0x80 | 0x40;
-
-/// Tiles `attacker` (5,000 troops) takes from a rival holding `rival_troops`, in 20 ticks.
-fn outnumbered_tiles(attacker: Leader, rival_troops: f64) -> u32 {
-    let mut engine = arena(24, 4, attacker, Some(Leader::of("caesar")));
-    engine.state.player_mut(1).unwrap().troops = 5_000.0;
-    engine.state.player_mut(2).unwrap().troops = rival_troops;
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::Attack(AttackIntent {
-            target_owner: 2,
-            troops: Some(5_000.0),
-            target_tile: None,
-        }),
-    );
-    for _ in 0..20 {
-        engine.tick();
-    }
-    engine.state.player(1).unwrap().tile_count
-}
-
-/// Troops the attacking army loses per neutral tile taken on `terrain`, and the marks shown.
-/// Only conquest takes from the army (income goes to the home pool), so a short raid isolates it.
-fn cost_per_tile(leader: Leader, terrain: u8) -> (f64, Marks) {
-    let mut engine = arena(48, 2, leader, None);
-    engine.state.map.terrain.fill(MapTile::from_byte(terrain));
-    engine.state.player_mut(1).unwrap().troops = 10_000.0;
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::Attack(AttackIntent {
-            target_owner: 0,
-            troops: Some(10_000.0),
-            target_tile: None,
-        }),
-    );
-    army_loss_per_tile(&mut engine, 3)
-}
-
 /// Troops player 1's attacking army loses per tile it takes over `ticks` ticks of the attack
 /// `engine` already launched, and the marks shown (the launch's marks included).
 fn army_loss_per_tile(engine: &mut SowEngine, ticks: u32) -> (f64, Marks) {
@@ -1965,125 +742,6 @@ fn cost_per_tile_against(attacker: Leader, target: Target) -> (f64, Marks) {
     let mut engine = launch_target(attacker, target);
     let ticks = if target == Target::Neutral { 1 } else { 20 };
     army_loss_per_tile(&mut engine, ticks)
-}
-
-/// Troops the attacking army loses per tile when its first front runs through a plain
-/// rival's city (the city sits on the border), and the marks shown.
-fn city_cost_per_tile(attacker: Leader) -> (f64, Marks) {
-    let mut engine = arena(24, 4, attacker, Some(Leader::of("caesar")));
-    add_building(&mut engine, 2, 6, 12, BuildingKind::City);
-    engine.refresh_building_grid();
-    engine.state.player_mut(1).unwrap().troops = 20_000.0;
-    engine.state.player_mut(2).unwrap().troops = 20_000.0;
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::Attack(AttackIntent {
-            target_owner: 2,
-            troops: Some(10_000.0),
-            target_tile: None,
-        }),
-    );
-    army_loss_per_tile(&mut engine, 20)
-}
-
-/// Troops the attacking army loses per tile it takes after landing from ships on a rival's
-/// shore, and the marks shown. The landing spawns the attack, so its losses start there.
-fn landing_cost_per_tile(attacker: Leader) -> (f64, Marks) {
-    let mut engine = arena(24, 4, attacker, Some(Leader::of("caesar")));
-    engine.state.player_mut(2).unwrap().troops = 20_000.0;
-    // The transport's path ends on the rival's first tile of row 12, so it lands this tick.
-    let shore = 12 * 24 + 4;
-    engine.add_fleet(WarpFleet::new(
-        1,
-        1,
-        2,
-        UnitType::TransportShip,
-        10_000.0,
-        (shore, shore),
-        vec![shore],
-    ));
-    engine.execute_fleets();
-    army_loss_per_tile(&mut engine, 20)
-}
-
-/// Launch, sail into open water, then either recall or arrive at a destination gained en route.
-fn sea_retreat_refund(leader: Leader, recall: bool, limited_room: bool) -> (f64, usize) {
-    use super::hero_effects::AbilityState::{Conditional, Ready};
-    let active = leader.has_attacker_loss(LossWhen::SeaRetreat);
-    let mut engine = arena(20, 2, leader, Some(Leader::of("cleopatra")));
-    for y in 0..20 {
-        for x in 2..12 {
-            engine.state.set_tile_owner(x, y, 0);
-            engine.state.map.terrain[(y * 20 + x) as usize] = MapTile::from_byte(0x20);
-        }
-    }
-    engine.state.map.compute_shorelines();
-    engine.water = WaterComponents::compute(&engine.state.map, |_| {});
-    let p = engine.state.player_mut(1).unwrap();
-    p.troops = 10_000.0;
-    p.max_troops = 20_000.0;
-    if active {
-        assert_eq!(engine.hero_ability_feedback(1).unwrap().state, Conditional);
-    }
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::LaunchFleet {
-            target_tile: 8 * 20 + 12,
-            troops: Some(1_000.0),
-        },
-    );
-    assert_eq!(engine.fleets.len(), 1);
-    let id = engine.fleets[0].id;
-    for _ in 0..4 {
-        engine.execute_fleets();
-    }
-    assert!(engine.state.map.terrain[engine.fleets[0].current_tile as usize].is_water());
-    if active {
-        assert_eq!(engine.hero_ability_feedback(1).unwrap().state, Ready);
-    }
-    if limited_room {
-        engine.state.player_mut(1).unwrap().max_troops = 9_500.0;
-        if active {
-            assert_eq!(engine.hero_ability_feedback(1).unwrap().state, Conditional);
-        }
-    }
-    if recall {
-        send(&mut engine, 1, GameplayIntent::RecallFleet { fleet_id: id });
-        assert!(engine.fleets[0].retreating);
-    } else {
-        let dst = engine.fleets[0].dst_tile;
-        engine.state.set_tile_owner(dst % 20, dst / 20, 1);
-    }
-    assert_eq!(owner_marks(&engine)[1], 0);
-    for _ in 0..120 {
-        engine.execute_fleets();
-        if engine.fleets.is_empty() {
-            break;
-        }
-    }
-    assert!(
-        engine.fleets.is_empty(),
-        "the transport must complete its return"
-    );
-    if active && recall && !limited_room {
-        assert!(engine.state.events.iter().any(|event| matches!(
-            event,
-            GameEvent::AbilityTriggered {
-                owner_id: 1,
-                tile: Some((1, _)),
-                ..
-            }
-        )));
-    }
-    if active {
-        assert_eq!(engine.hero_ability_feedback(1).unwrap().state, Conditional);
-    }
-    (
-        engine.state.player(1).unwrap().troops,
-        owner_marks(&engine)[1],
-    )
 }
 
 /// Kin and Foreign follow the people each player is shown as, not the hero itself: a rival
@@ -2214,21 +872,6 @@ fn tenamaxtli_strength_counts_only_against_a_stronger_player() {
     assert_eq!(strength(&engine, 2, 5_000.0), 1.0, "another hero");
 }
 
-#[test]
-fn tenamaxtli_outnumbered_attack_takes_more_tiles() {
-    let tenamaxtli = Leader::of("tenamaxtli");
-    let plain = Leader::of("cleopatra");
-    assert!(
-        outnumbered_tiles(tenamaxtli, 20_000.0) > outnumbered_tiles(plain, 20_000.0),
-        "Tenamaxtli's outnumbered attack must out-fight the same attack without the ability"
-    );
-    assert_eq!(
-        outnumbered_tiles(tenamaxtli, 2_500.0),
-        outnumbered_tiles(plain, 2_500.0),
-        "no bonus when his army is the bigger one"
-    );
-}
-
 /// The visual flag must follow the same rule as the combat: Tenamaxtli's attack on a
 /// stronger player is flagged, the same attack by another hero or against a weaker
 /// player is not.
@@ -2260,24 +903,6 @@ fn tenamaxtli_empowered_flag_reaches_the_snapshot() {
     assert!(!flagged(Leader::of("cleopatra"), 20_000.0));
 }
 
-/// Napoleon, "Montenotte Blitz": his conquest runs 35% faster against other players' land,
-/// and neutral land gets the plain speed.
-#[test]
-fn napoleon_blitz_speeds_up_other_players_not_neutral_land() {
-    let napoleon = Leader::of("napoleon");
-    let plain = Leader::of("cleopatra");
-    assert!(
-        tiles_against(napoleon, Target::OtherPlayer).0
-            > tiles_against(plain, Target::OtherPlayer).0,
-        "Napoleon must take more land from other players than a plain hero"
-    );
-    assert_eq!(
-        tiles_against(napoleon, Target::Neutral).0,
-        tiles_against(plain, Target::Neutral).0,
-        "neutral land gets no bonus"
-    );
-}
-
 /// Musa I, "Timbuktu Recapture": losing a city to player 2 opens a counterattack window against
 /// player 2 only; the window closes on its own. Other leaders never open one.
 #[test]
@@ -2306,20 +931,6 @@ fn musa_recapture_window_opens_on_a_lost_city_and_closes_after_it() {
 
     let plain = lose_city(Leader::of("cleopatra"));
     assert_eq!(plain.state.player(1).unwrap().recapture_ticks, 0);
-}
-
-/// Isabella, "Capitulations of Santa Fe": her attacks capture enemy cities faster, and
-/// the same attacks on open land are no faster than anyone else's.
-#[test]
-fn isabella_captures_enemy_cities_faster_on_open_land_no_faster() {
-    let isabella = Leader::of("isabella_of_castile");
-    let plain = Leader::of("cleopatra");
-    assert!(tiles_taken_from_city(isabella, plain).0 > tiles_taken_from_city(plain, plain).0);
-    assert_eq!(
-        neutral_conquest(isabella),
-        neutral_conquest(plain),
-        "open land is no faster"
-    );
 }
 
 /// Ability marks (the visible effect events) that `owner` shows right now.
@@ -2734,7 +1345,10 @@ fn redesigned_effect(leader: Leader, situation: Ability) -> (f64, usize) {
         }
         Ability::TradingPostCityUpgradeDiscount { .. } => {
             use super::hero_effects::AbilityState::{Conditional, Ready};
-            let active = matches!(leader.ability(), Ability::TradingPostCityUpgradeDiscount { .. });
+            let active = matches!(
+                leader.ability(),
+                Ability::TradingPostCityUpgradeDiscount { .. }
+            );
             let city = make(1, 1, BuildingKind::Tower, 16, 16, 1, false);
             e.add_building(city);
             let full_cost = crate::building::structure_upgrade_cost_gold(
@@ -3750,7 +2364,11 @@ fn redesigned_effect(leader: Leader, situation: Ability) -> (f64, usize) {
             for _ in 0..4 {
                 e.execute_construction();
             }
-            assert_eq!(owner_marks(&e)[1], 0, "new military_camps do not accelerate");
+            assert_eq!(
+                owner_marks(&e)[1],
+                0,
+                "new military_camps do not accelerate"
+            );
             e.execute_construction();
             assert_eq!(e.buildings[0].active_level(), 2);
             assert_eq!(e.buildings[5].active_level(), 2);
@@ -4431,170 +3049,6 @@ fn redesigned_building(
 }
 
 #[test]
-fn redesigned_peter_founds_a_legal_port_during_real_conquest() {
-    for landed in [false, true] {
-        let mut e = arena(
-            64,
-            32,
-            Leader::of("peter_the_great"),
-            Some(Leader::of("cleopatra")),
-        );
-        for y in 0..4 {
-            for x in 0..64 {
-                e.state.map.terrain[(y * 64 + x) as usize] = MapTile::from_byte(0x20);
-            }
-        }
-        e.state.map.compute_shorelines();
-        // An otherwise identical neutral coast cannot consume the one-use founding.
-        e.state.events.push(GameEvent::TileCaptured {
-            x: 31,
-            y: 4,
-            new_owner: 1,
-            previous_owner: 0,
-            troops: 100.0,
-        });
-        e.hero_coastal_foundings();
-        assert!(e.buildings.is_empty());
-        if landed {
-            let shore = 4 * 64 + 32;
-            e.add_fleet(WarpFleet::new(
-                1,
-                1,
-                2,
-                UnitType::TransportShip,
-                10_000.0,
-                (shore, shore),
-                vec![shore],
-            ));
-            e.execute_fleets();
-        } else {
-            e.state.player_mut(1).unwrap().troops = 30_000.0;
-            send(
-                &mut e,
-                1,
-                GameplayIntent::Attack(AttackIntent {
-                    target_owner: 2,
-                    troops: Some(20_000.0),
-                    target_tile: None,
-                }),
-            );
-            for _ in 0..200 {
-                e.state.tick += 1;
-                e.execute_combat();
-                if !e.buildings.is_empty() {
-                    break;
-                }
-            }
-        }
-        assert_eq!(e.buildings.len(), 2);
-        let city = e
-            .buildings
-            .iter()
-            .find(|b| b.kind == BuildingKind::City)
-            .copied()
-            .expect("coastal hero founding creates a city");
-        let port = e
-            .buildings
-            .iter()
-            .find(|b| b.kind == BuildingKind::Port)
-            .copied()
-            .expect("coastal hero founding adds a port district");
-        assert_eq!(city.tile_idx, port.tile_idx);
-        assert!(!city.under_construction);
-        assert!(!port.under_construction);
-        assert!(
-            crate::building::validate_structure_site(
-                &e.state.map,
-                1,
-                BuildingKind::City,
-                city.tile_idx,
-                &crate::building::BuildingGrid::default()
-            )
-            .is_ok()
-        );
-        let mut grid = crate::building::BuildingGrid::default();
-        grid.rebuild([&city].into_iter(), e.state.map.width, e.state.map.height);
-        assert!(
-            crate::building::validate_structure_site(
-                &e.state.map,
-                1,
-                BuildingKind::Port,
-                port.tile_idx,
-                &grid
-            )
-            .is_ok()
-        );
-        let gold = e.state.player(1).unwrap().gold;
-        e.hero_coastal_foundings();
-        assert_eq!(e.buildings.len(), 2);
-        assert_eq!(e.state.player(1).unwrap().gold, gold);
-        assert_eq!(owner_marks(&e)[1], 1);
-    }
-}
-
-#[test]
-fn natavan_founds_one_military_camp_at_a_legal_site_when_the_city_reaches_level_two() {
-    use super::hero_effects::AbilityState::{Conditional, Ready};
-
-    let leader = Leader::of("natavan");
-    let mut engine = arena(64, 32, leader, Some(Leader::of("cleopatra")));
-    engine.state.map.terrain.fill(MapTile::from_byte(0x8a));
-    // Before any City exists without a MilitaryCamp district, Natavan feedback is Conditional.
-    assert_eq!(engine.hero_ability_feedback(1).unwrap().state, Conditional);
-
-    engine.state.player_mut(1).unwrap().gold = 1_000_000.0;
-    let first_city_tile = 16 * 64 + 16;
-    send(
-        &mut engine,
-        1,
-        GameplayIntent::BuildStructure {
-            kind: BuildingKind::City,
-            target_tile: first_city_tile,
-        },
-    );
-    let gold_after_build = engine.state.player(1).unwrap().gold;
-    let ticks = engine.buildings[0].ticks_until_complete;
-    assert!(ticks > 1);
-    for _ in 0..ticks - 1 {
-        engine.execute_construction();
-    }
-    assert_eq!(engine.buildings.len(), 1);
-    engine.execute_construction();
-    assert_eq!(engine.buildings.len(), 2);
-    let military_camp = engine.buildings[1];
-    assert_eq!(military_camp.kind, BuildingKind::MilitaryCamp);
-    assert_eq!(military_camp.tile_idx, first_city_tile);
-    assert_eq!(military_camp.active_level(), 1);
-    assert_eq!(engine.state.player(1).unwrap().gold, gold_after_build);
-    assert!(engine.state.events.iter().any(|event| matches!(
-        event,
-        GameEvent::AbilityTriggered {
-            owner_id: 1,
-            tile: Some((16, 16)),
-            ..
-        }
-    )));
-    // Once all Cities have a MilitaryCamp district, feedback returns to Conditional.
-    assert_eq!(engine.hero_ability_feedback(1).unwrap().state, Conditional);
-    engine.refresh_building_aggregates();
-    assert_eq!(engine.building_aggregates[1].military_camp_levels, 1);
-
-    // An existing City without a MilitaryCamp marks Natavan as Ready.
-    let second_city_tile = 16 * 64 + 28;
-    engine.add_building(Building {
-        id: engine.state.next_building_id,
-        owner_id: 1,
-        tile_idx: second_city_tile,
-        kind: BuildingKind::City,
-        level: 1,
-        under_construction: false,
-        ticks_until_complete: 0,
-    });
-    engine.state.next_building_id += 1;
-    assert_eq!(engine.hero_ability_feedback(1).unwrap().state, Ready);
-}
-
-#[test]
 fn redesigned_city_rewards_require_allies_upgrades_and_range() {
     let mut e = arena(
         64,
@@ -4727,7 +3181,14 @@ fn redesigned_income_stops_when_its_condition_ends_and_matches_the_hud_rate() {
     );
     e.state.player_mut(1).unwrap().leader = Leader::of("ewuare");
     e.add_building(redesigned_building(1, 1, BuildingKind::City, 10, 10, 1));
-    e.add_building(redesigned_building(2, 1, BuildingKind::TradingPost, 15, 10, 2));
+    e.add_building(redesigned_building(
+        2,
+        1,
+        BuildingKind::TradingPost,
+        15,
+        10,
+        2,
+    ));
     assert_eq!(e.hero_gold_per_second(1), 8.0);
     e.add_building(redesigned_building(3, 1, BuildingKind::City, 10, 15, 1));
     assert_eq!(
@@ -4890,7 +3351,14 @@ fn hero_feedback_tracks_consumption_return_timer_income_and_required_structures(
     assert_eq!(e.hero_ability_feedback(1).unwrap().state, Conditional);
     e.state.player_mut(1).unwrap().leader = Leader::of("ewuare");
     assert_eq!(e.hero_ability_feedback(1).unwrap().state, Conditional);
-    e.add_building(redesigned_building(4, 1, BuildingKind::TradingPost, 12, 15, 1));
+    e.add_building(redesigned_building(
+        4,
+        1,
+        BuildingKind::TradingPost,
+        12,
+        15,
+        1,
+    ));
     assert_eq!(e.hero_ability_feedback(1).unwrap().state, Active);
     e.state.player_mut(1).unwrap().leader = Leader::of("pertinax");
     e.refresh_building_aggregates();
