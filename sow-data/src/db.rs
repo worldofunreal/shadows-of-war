@@ -5650,6 +5650,7 @@ impl PlayerDb {
             player_ids: player_ids.to_vec(),
             metadata,
             replay_status: ReplayVerificationStatus::Pending,
+            registration_cancelled: false,
         })?;
         info!(
             "Registered match {match_id} with {} players",

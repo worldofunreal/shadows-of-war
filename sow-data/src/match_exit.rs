@@ -80,6 +80,81 @@ fn match_result_path(match_id: &str) -> PathBuf {
     progress_path(match_id, 0).with_file_name(format!("{match_id}.result.paid"))
 }
 
+fn has_match_artifacts(match_id: &str) -> WorkResult<bool> {
+    let directory = replay_dir();
+    let progress_prefix = format!("{match_id}.progress.");
+    let closure_prefix = format!("{match_id}-");
+    if !directory.exists() {
+        return Ok(false);
+    }
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with(&progress_prefix)
+            || name.starts_with(&closure_prefix)
+            || name == format!("{match_id}.replay")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(super) async fn handle_unstarted_match_cancel(
+    State(state): State<Arc<AppState>>,
+    Path(match_id): Path<String>,
+    headers: HeaderMap,
+    Json(payload): Json<super::MatchStartRequest>,
+) -> axum::response::Response {
+    if !super::verify_internal_auth(&headers, &state.secret_token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if payload.match_id != match_id {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let _guard = state.match_artifact_lock.lock().await;
+    match has_match_artifacts(&match_id) {
+        Ok(true) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(ErrorResponse {
+                    error: "match already has durable replay artifacts".into(),
+                }),
+            )
+                .into_response();
+        }
+        Err(error) => {
+            error!("[rewards] match {match_id} cancellation artifact check failed: {error}");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+        Ok(false) => {}
+    }
+    match state.db.cancel_unstarted_match_start(
+        &match_id,
+        payload.player_ids,
+        payload.metadata,
+    ) {
+        Ok(true) => {
+            info!("[match-start] cancelled unstarted registration match={match_id}");
+            (StatusCode::OK, Json(serde_json::json!({"status":"cancelled"}))).into_response()
+        }
+        Ok(false) => (
+            StatusCode::CONFLICT,
+            Json(ErrorResponse {
+                error: "match registration has durable or changed work".into(),
+            }),
+        )
+            .into_response(),
+        Err(error) => {
+            error!("[rewards] match {match_id} cancellation failed: {error}");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
 async fn durable_marker(path: &std::path::Path, value: &str) -> WorkResult<()> {
     if tokio::fs::read_to_string(path)
         .await
