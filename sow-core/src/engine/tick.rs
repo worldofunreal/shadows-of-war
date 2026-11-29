@@ -164,8 +164,8 @@ impl SowEngine {
                     .collect();
                 for pid in due {
                     let mut rng = WyRand::new(seed.wrapping_add(pid as u64).wrapping_add(now));
-                    // Team ghosts group with their team (filler bands around its
-                    // centroid, else its zone); other players take any free
+                    // Team ghosts land in their team's zone (3+ teams: a loose
+                    // band around teammates); other players take any free
                     // land. (The world-map path lands here: random_spawn=false,
                     // so spawn_human never places anyone.)
                     let team = self
@@ -175,7 +175,7 @@ impl SowEngine {
                         .find(|p| p.id == pid)
                         .and_then(|p| p.team);
                     let spawn_point = match team {
-                        Some(t) => self.team_member_spawn(&mut rng, Some(&t), true),
+                        Some(t) => self.team_member_spawn(&mut rng, &t),
                         None => self.find_valid_spawn(&mut rng),
                     };
                     if let Some((sx, sy)) = spawn_point {
@@ -204,14 +204,14 @@ impl SowEngine {
                     let mut rng = WyRand::new(self.state.seed.wrapping_add(pid as u64));
                     // Teamed stragglers (incl. real humans) land with their
                     // team too — the team must not split at spawn.
-                    let (team, is_ai) = self
+                    let team = self
                         .state
                         .players
                         .iter()
                         .find(|p| p.id == pid)
-                        .map_or((None, false), |p| (p.team, p.is_ai_controlled));
+                        .and_then(|p| p.team);
                     let spawn_point = match team {
-                        Some(t) => self.team_member_spawn(&mut rng, Some(&t), is_ai),
+                        Some(t) => self.team_member_spawn(&mut rng, &t),
                         None => self.find_valid_spawn(&mut rng),
                     };
                     if let Some((sx, sy)) = spawn_point {

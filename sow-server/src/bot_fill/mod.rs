@@ -246,6 +246,10 @@ impl BotPool {
 ///     that is literally independent placement.
 ///  5. When the reserved batch runs out, the lobby stops filling. A lobby can
 ///     legitimately sit half-full forever. That is correct.
+/// Public Custom lobbies have no countdown: ghosts arrive over this window
+/// after the lobby opens.
+const CUSTOM_FILL_WINDOW_SECS: f32 = 45.0;
+
 pub fn inject_internal_bots(games: &mut [ServerLobby]) {
     let min_pct = env::var("SOW_BOT_FILL_MIN")
         .ok()
@@ -259,12 +263,22 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         .unwrap_or(0.92);
 
     for g in games.iter_mut() {
-        if !matches!(g.kind, LobbyKind::Matchmaking | LobbyKind::RankedFFA) {
+        // Public Custom lobbies fill while they wait for the host to start.
+        let public_custom = g.kind == LobbyKind::Custom
+            && !g.is_private
+            && matches!(g.phase, LobbyPhase::Waiting | LobbyPhase::CountingDown);
+        if public_custom {
+            g.fill_elapsed_secs += TICK_SECS;
+        } else if !matches!(g.kind, LobbyKind::Matchmaking | LobbyKind::RankedFFA)
+            || g.phase != LobbyPhase::CountingDown
+        {
             continue;
         }
-        if g.phase != LobbyPhase::CountingDown {
-            continue;
-        }
+        let window = if public_custom {
+            CUSTOM_FILL_WINDOW_SECS
+        } else {
+            LOBBY_COUNTDOWN_SECS
+        };
 
         let max = g.config.max_players as usize;
         let external_players = g.players.iter().filter(|p| !p.is_internal_bot).count();
@@ -300,7 +314,7 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
             let mut pending: Vec<(String, String, f32)> = identities
                 .into_iter()
                 .map(|e| {
-                    let t = rng.gen_range(0.0..=LOBBY_COUNTDOWN_SECS);
+                    let t = rng.gen_range(0.0..=window);
                     (e.account_id, e.display_name, t)
                 })
                 .collect();
@@ -324,7 +338,9 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         let target = g.bot_fill_target.unwrap_or(0);
         let bots_desired = target.saturating_sub(external_players);
         let bots_needed_now = bots_desired.saturating_sub(bots);
-        if g.kind == LobbyKind::Matchmaking && g.pending_bots.len() > bots_needed_now {
+        if matches!(g.kind, LobbyKind::Matchmaking | LobbyKind::Custom)
+            && g.pending_bots.len() > bots_needed_now
+        {
             g.pending_bots.truncate(bots_needed_now);
         }
 
@@ -332,7 +348,9 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         // Sorted ascending by join_at_elapsed, so partition_point + drain
         // pops exactly the due ones in O(log n) + O(due). Nothing is drawn
         // here — the moments were all decided at lobby birth.
-        let elapsed = if g.kind == LobbyKind::RankedFFA && g.countdown_secs <= TICK_SECS {
+        let elapsed = if public_custom {
+            g.fill_elapsed_secs
+        } else if g.kind == LobbyKind::RankedFFA && g.countdown_secs <= TICK_SECS {
             LOBBY_COUNTDOWN_SECS
         } else {
             (LOBBY_COUNTDOWN_SECS - g.countdown_secs).max(0.0)

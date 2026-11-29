@@ -84,6 +84,9 @@ pub struct ServerLobby {
     /// `join_at_elapsed` (seconds into the countdown when this ghost shows up).
     pub bot_fill_target: Option<usize>,
     pub pending_bots: Vec<(String, String, f32)>,
+    /// Seconds a public Custom lobby has waited for its host. Public Custom
+    /// lobbies have no countdown, so ghost arrival times count on this clock.
+    pub fill_elapsed_secs: f32,
 }
 
 /// Stable identity for ban tracking: prefer the account id, fall back to name.
@@ -197,6 +200,7 @@ pub fn spawn_ranked_lobby(
         banned: std::collections::HashSet::new(),
         bot_fill_target: None,
         pending_bots: Vec::new(),
+        fill_elapsed_secs: 0.0,
     };
     for (index, participant) in participants.into_iter().enumerate() {
         if participant.is_bot {
@@ -299,6 +303,9 @@ fn custom_game_config(host: GameConfig) -> GameConfig {
         max_players: host
             .max_players
             .clamp(2, sow_core::protocol::MAX_MATCH_PARTICIPANTS as u32),
+        team_count: host
+            .team_count
+            .clamp(2, sow_core::protocol::Team::MAX_TEAMS),
         bot_count: host.bot_count,
         nation_count: host.nation_count,
         bot_difficulty: host.bot_difficulty,
@@ -306,6 +313,11 @@ fn custom_game_config(host: GameConfig) -> GameConfig {
         global_speed_multiplier: host.global_speed_multiplier,
         ..server_rules()
     };
+    // Every team gets at least one seat.
+    config.team_count = config
+        .team_count
+        .min(u8::try_from(config.max_players).unwrap_or(u8::MAX))
+        .max(2);
     config.clamp_bot_counts();
     config
 }
@@ -407,6 +419,7 @@ fn spawn_waiting_lobby(
         banned: std::collections::HashSet::new(),
         bot_fill_target: None,
         pending_bots: Vec::new(),
+        fill_elapsed_secs: 0.0,
     });
     Ok(id)
 }
@@ -1767,6 +1780,7 @@ mod name_tests {
             banned: std::collections::HashSet::new(),
             bot_fill_target: None,
             pending_bots: Vec::new(),
+            fill_elapsed_secs: 0.0,
         }
     }
 

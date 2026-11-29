@@ -1089,13 +1089,14 @@ mod tests {
         game.state.next_building_id = 3;
         let city_a = game.state.map.ref_id(4, 4) as u32;
         let city_b = game.state.map.ref_id(12, 12) as u32;
+        // Level 4 Cities hold two districts of each kind, so both camps fit.
         game.buildings.push(Building {
             tile_idx: city_a,
-            ..building(1, BuildingKind::City, 1)
+            ..building(1, BuildingKind::City, 4)
         });
         game.buildings.push(Building {
             tile_idx: city_b,
-            ..building(2, BuildingKind::City, 1)
+            ..building(2, BuildingKind::City, 4)
         });
         for y in 0..20 {
             for x in 0..20 {

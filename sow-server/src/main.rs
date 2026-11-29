@@ -3531,6 +3531,7 @@ mod relay_worker_tests {
             banned: HashSet::new(),
             bot_fill_target: None,
             pending_bots: Vec::new(),
+            fill_elapsed_secs: 0.0,
         }
     }
 

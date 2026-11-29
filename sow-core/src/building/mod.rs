@@ -514,6 +514,9 @@ mod tests {
                     matches!((x, y), (30, 30)).then_some(())
                 } else if kind == BuildingKind::Port {
                     None
+                } else if kind == BuildingKind::TradingPost {
+                    // Both Lv1 Cities already hold their one Trading Post (8,8).
+                    None
                 } else {
                     matches!((x, y), (11, 8) | (20, 10)).then_some(())
                 };

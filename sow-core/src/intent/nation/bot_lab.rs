@@ -3059,14 +3059,13 @@ fn s18_world_map_team_spawn_zones() {
         red.0,
         blue.0
     );
-    // Grouped, not scattered: bots gather within the follow radius (40 tiles)
-    // of their team centroid, so the bbox diagonal stays under 2·√2·40.
-    let grouped = 2.0 * 2f64.sqrt() * 40.0;
+    // A balled team hugs one spot: bbox diagonal tiny vs the half's size.
     assert!(
-        red.1 <= grouped && blue.1 <= grouped,
-        "S18 FAIL: scattered — red spread {:.0}, blue spread {:.0} (limit {grouped:.0})",
+        red.1 >= mw as f64 * 0.15 && blue.1 >= mw as f64 * 0.15,
+        "S18 FAIL: balled up — red spread {:.0}, blue spread {:.0} (half is {:.0} wide)",
         red.1,
-        blue.1
+        blue.1,
+        half
     );
 }
 

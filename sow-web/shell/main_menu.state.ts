@@ -123,6 +123,7 @@ export interface MenuCustomGameConfig {
     max_players: number;
     bot_count: number;
     nation_count: number;
+    team_count: number;
     bot_difficulty: string;
     seed: number;
     map_name: string;
@@ -363,7 +364,6 @@ export interface MenuState {
     boot_campaign: string | null;
     connected: boolean;
     connecting: boolean;
-    update_available: boolean;
     waiting: boolean;
     ranked_matchup?: MenuLobby | null;
     ranked_search_active?: boolean;

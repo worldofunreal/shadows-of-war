@@ -1295,12 +1295,30 @@ export function selectCreateMap(mapKey: string) {
     applyCreateMapSelection(mapKey, dir);
 }
 
+// 32 teams of two seats each.
+const CUSTOM_MAX_PLAYERS = 64;
+const MAX_TEAMS = 32;
+
+/** Most teams a custom match can hold: every team keeps at least one seat. */
+function maxCustomTeams(maxPlayers: number): number {
+    return Math.max(2, Math.min(MAX_TEAMS, maxPlayers));
+}
+
+function clampTeamCount(draft: MenuCustomGameConfig) {
+    const most = maxCustomTeams(Number(draft.max_players) || 8);
+    draft.team_count = Math.max(2, Math.min(most, Number(draft.team_count) || 2));
+}
+
 export function stepCreateSlider(field: string, delta: number) {
     if (!menuUi.createDraft) menuUi.createDraft = cloneConfig();
     const draft = menuUi.createDraft;
     if (field === "max_players") {
         const cur = Number(draft.max_players) || 8;
-        draft.max_players = Math.max(2, Math.min(16, cur + delta));
+        draft.max_players = Math.max(2, Math.min(CUSTOM_MAX_PLAYERS, cur + delta));
+        clampTeamCount(draft);
+    } else if (field === "team_count") {
+        draft.team_count = (Number(draft.team_count) || 2) + delta;
+        clampTeamCount(draft);
     } else if (field === "bot_count") {
         const maxTribes = botLimit("tribes", 400);
         const cur = draft.bot_count != null ? Number(draft.bot_count) : 128;
@@ -1352,6 +1370,7 @@ export function syncCreateDraft(form: HTMLFormElement) {
             field.name === "bot_count" ||
             field.name === "nation_count" ||
             field.name === "max_players" ||
+            field.name === "team_count" ||
             field.name === "seed" ||
             field.name === "global_speed_multiplier"
         ) {
@@ -1384,6 +1403,14 @@ export function syncCreateDraft(form: HTMLFormElement) {
     }
     if (draft.game_mode !== "Coop") {
         draft.nation_count = 0;
+    }
+    clampTeamCount(draft);
+    const teamRange = form.querySelector<HTMLInputElement>("input[name='team_count']");
+    if (teamRange) {
+        teamRange.max = String(maxCustomTeams(Number(draft.max_players) || 8));
+        teamRange.value = String(draft.team_count);
+        const badge = form.querySelector<HTMLElement>("[data-val-for='team_count']");
+        if (badge) badge.textContent = String(draft.team_count);
     }
 }
 
@@ -1688,7 +1715,40 @@ export function renderCreate() {
           "</div>";
 
     const maxPlayersVal = Number(config.max_players) || 8;
-    const maxPlayersPct = sliderFillPercent(maxPlayersVal, 2, 16);
+    const maxPlayersPct = sliderFillPercent(maxPlayersVal, 2, CUSTOM_MAX_PLAYERS);
+    const teamCountMax = maxCustomTeams(maxPlayersVal);
+    const teamCountVal = Math.max(2, Math.min(teamCountMax, Number(config.team_count) || 2));
+    const teamCountControl =
+        currentMode === "Teams"
+            ? "<div class='sow-menu__slider-field sow-create__force-row'>" +
+              "<div class='sow-menu__slider-label sow-create__force-header'>" +
+              "<span class='sow-create__force-title'>" +
+              "<i class='sow-create__force-badge sow-create__force-badge--players'>" +
+              createTacticalIcon("players") +
+              "</i>" +
+              "<span>" +
+              esc(SOW_t("lobbies.team_count")) +
+              "</span></span>" +
+              "<b class='sow-create__force-val' data-val-for='team_count'>" +
+              teamCountVal +
+              "</b></div>" +
+              "<div class='sow-create__slider-control'>" +
+              "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='team_count' data-step='-1' aria-label='-'>" +
+              createTacticalIcon("minus") +
+              "</button>" +
+              "<input class='sow-menu__range' name='team_count' type='range' min='2' max='" +
+              teamCountMax +
+              "' step='1' value='" +
+              teamCountVal +
+              "' style='--sow-slider-fill:" +
+              sliderFillPercent(teamCountVal, 2, teamCountMax) +
+              "%'>" +
+              "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='team_count' data-step='1' aria-label='+'>" +
+              createTacticalIcon("plus") +
+              "</button>" +
+              "</div>" +
+              "</div>"
+            : "";
 
     const maxTribesLimit = botLimit("tribes", 400);
     const botCountVal = config.bot_count != null ? Number(config.bot_count) : 128;
@@ -1870,7 +1930,9 @@ export function renderCreate() {
         "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='max_players' data-step='-1' aria-label='-'>" +
         createTacticalIcon("minus") +
         "</button>" +
-        "<input class='sow-menu__range' name='max_players' type='range' min='2' max='16' step='1' value='" +
+        "<input class='sow-menu__range' name='max_players' type='range' min='2' max='" +
+        CUSTOM_MAX_PLAYERS +
+        "' step='1' value='" +
         maxPlayersVal +
         "' style='--sow-slider-fill:" +
         maxPlayersPct +
@@ -1880,6 +1942,7 @@ export function renderCreate() {
         "</button>" +
         "</div>" +
         "</div>" +
+        teamCountControl +
         "<div class='sow-menu__slider-field sow-create__force-row'>" +
         "<div class='sow-menu__slider-label sow-create__force-header'>" +
         "<span class='sow-create__force-title'>" +
