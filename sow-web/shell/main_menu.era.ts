@@ -69,6 +69,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send) {
   hudRoot.append(overlay, chip);
 
   let offerKey = "";
+  let offerLocale = "";
   let deadline = 0;
   let total = 1;
   let timer = 0;
@@ -273,8 +274,19 @@ export function createEraView(hudRoot: HTMLElement, send: Send) {
       return;
     }
     const key = offer.era + ":" + offer.id;
-    if (key === offerKey) return;
+    const lang = locale();
+    if (key === offerKey) {
+      // Same offer in a new language: redraw the text and keep the running clock.
+      if (lang !== offerLocale && !overlay.dataset.chosen) {
+        offerLocale = lang;
+        renderOffer(current!);
+        tick();
+        if (isOpen()) overlay.querySelector<HTMLButtonElement>(".sow-era__card.is-safe")?.focus({ preventScroll: true });
+      }
+      return;
+    }
     offerKey = key;
+    offerLocale = lang;
     total = Math.max(1, offer.total_ms);
     deadline = performance.now() + Math.max(0, offer.remaining_ms);
     renderOffer(current!);
