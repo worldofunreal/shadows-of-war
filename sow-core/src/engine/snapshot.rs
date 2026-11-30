@@ -97,8 +97,8 @@ impl SowEngine {
                 continue;
             }
             let charges_cap = match building.kind {
-                crate::game::BuildingKind::MilitaryCamp if building.active_level() >= 5 => {
-                    building.active_level().saturating_sub(4)
+                crate::game::BuildingKind::MilitaryCamp => {
+                    crate::game::BuildingKind::strategic_tier(building.active_level())
                 }
                 crate::game::BuildingKind::MissileSilo if self.legacy_building_rules => {
                     building.active_level()
@@ -304,8 +304,9 @@ impl SowEngine {
                     && b.kind == crate::game::BuildingKind::City
                     && production.has_anti_nuke;
                 let nuke_ready = match b.kind {
-                    crate::game::BuildingKind::MilitaryCamp if b.active_level() >= 5 => {
-                        self.nuclear_charges(b.id, b.active_level().saturating_sub(4)) > 0
+                    crate::game::BuildingKind::MilitaryCamp => {
+                        let tier = crate::game::BuildingKind::strategic_tier(b.active_level());
+                        tier > 0 && self.nuclear_charges(b.id, tier) > 0
                     }
                     crate::game::BuildingKind::MissileSilo => {
                         self.nuclear_charges(b.id, b.active_level()) > 0

@@ -15,13 +15,23 @@ pub fn sam_salvo_size(level: u8) -> usize {
     usize::from(level)
 }
 
-/// Effective SAM range in tiles for levels 1 through 4.
-pub fn sam_range(level: u8) -> f32 {
-    match level {
-        0 | 1 => 25.0,
-        2 => 32.0,
-        3 => 40.0,
+/// Intercept range in tiles for SAM tier 1, 2 and 3+ (Tower N6, N7, N8). Each tier
+/// reaches past the outer blast radius of the bomb unlocked at the same Military Camp
+/// level (Atom 30, Hydrogen 40), so one SAM can cover the whole area that bomb would hit.
+pub fn sam_range(tier: u8) -> f32 {
+    match tier {
+        0 | 1 => 32.0,
+        2 => 40.0,
         _ => 50.0,
+    }
+}
+
+/// Intercept range of a Tower at `level` with its owner's tower range multiplier, or 0
+/// below [`BuildingKind::STRATEGIC_LEVEL`]. Separate from the Tower's troop-defense range.
+pub fn tower_sam_range(level: u8, range_multiplier: f64) -> u32 {
+    match BuildingKind::strategic_tier(level) {
+        0 => 0,
+        tier => (f64::from(sam_range(tier)) * range_multiplier).round().max(0.0) as u32,
     }
 }
 
@@ -61,20 +71,24 @@ struct SamTarget {
 impl SowEngine {
     pub(crate) fn ensure_sam_tiles_cache(&mut self) -> &[(u32, u16, u32, u64, u8)] {
         if self.bot_sam_tiles_cache.is_none() {
-            let config = &self.state.config;
             let entries: Vec<(u32, u16, u32, u64, u8)> = self
                 .buildings
                 .iter()
                 .filter_map(|b| {
                     let lvl = b.active_level();
-                    if b.kind == BuildingKind::Tower && lvl >= 5 {
+                    if b.kind == BuildingKind::Tower && lvl >= BuildingKind::STRATEGIC_LEVEL {
                         let mult = self
                             .state
                             .player(b.owner_id)
                             .map_or(1.0, |p| p.leader.tower_range_multiplier());
-                        let range = crate::building::tower_range_for_level(lvl, config, mult)
-                            .max(0) as u32;
-                        Some((b.tile_idx, b.owner_id, range, b.id, lvl.saturating_sub(4)))
+                        let range = tower_sam_range(lvl, mult);
+                        Some((
+                            b.tile_idx,
+                            b.owner_id,
+                            range,
+                            b.id,
+                            BuildingKind::strategic_tier(lvl),
+                        ))
                     } else if b.kind == BuildingKind::SAM && lvl > 0 {
                         let range = sam_range(lvl) as u32;
                         Some((b.tile_idx, b.owner_id, range, b.id, lvl))

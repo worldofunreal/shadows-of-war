@@ -849,4 +849,30 @@ describe("WASM-free guest profile & lookup views", () => {
         expect(headerHtml).not.toContain("artigas_desktop.webp");
         expect(headerHtml).not.toContain("data-command='share_profile'");
     });
+
+    test("translates random leader option with heroes.random_leader instead of heroes.leader_random_name", () => {
+        const g = globalThis as { SOW_t?: (key: string) => string };
+        const prevSowT = g.SOW_t;
+        const requestedKeys: string[] = [];
+        g.SOW_t = (key: string) => {
+            requestedKeys.push(key);
+            if (key === "heroes.random_leader") return "Random Commander";
+            return "[" + key + "]";
+        };
+        try {
+            const label = leaderDisplayName({
+                id: "random",
+                slug: "random",
+                name: "Random",
+                civilization_key: "",
+                perk_key: "",
+            });
+            expect(label).toBe("Random Commander");
+            expect(requestedKeys).toContain("heroes.random_leader");
+            expect(requestedKeys).not.toContain("heroes.leader_random_name");
+        } finally {
+            if (prevSowT === undefined) delete g.SOW_t;
+            else g.SOW_t = prevSowT;
+        }
+    });
 });

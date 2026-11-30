@@ -2268,7 +2268,8 @@ impl SowEngine {
         } else {
             self.building_aggregates_dirty = true;
         }
-        if (b.kind == crate::game::BuildingKind::Tower && b.active_level() >= 5)
+        if (b.kind == crate::game::BuildingKind::Tower
+            && b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL)
             || (b.kind == crate::game::BuildingKind::SAM && b.active_level() > 0)
         {
             self.bot_sam_tiles_cache = None;

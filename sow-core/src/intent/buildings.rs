@@ -1,7 +1,7 @@
 use crate::building::{
     Building, CityAnchor, CityArsenalBuild, city_arsenal_cost_gold,
     city_covers_coord, max_covering_city_level, structure_max_affordable_upgrade,
-    structure_multi_upgrade_cost_and_ticks, structure_upgrade_cost_gold,
+    structure_multi_upgrade_cost_and_ticks, structure_upgrade_cost_gold_owned,
     validate_match_structure_site,
 };
 use crate::engine::SowEngine;
@@ -179,6 +179,7 @@ impl SowEngine {
             free_lv2,
             discount,
             self.state.config.tutorial,
+            self.owned_kind_count(building.owner_id, building.kind),
         )
     }
 
@@ -230,12 +231,17 @@ impl SowEngine {
             free_lv2,
             discount,
             self.state.config.tutorial,
+            self.owned_kind_count(building.owner_id, building.kind),
             gold,
         )
     }
 
     pub(super) fn paid_structure_upgrade_quote(&self, building: Building) -> (f64, bool) {
-        let cost = structure_upgrade_cost_gold(building.kind, building.level.saturating_add(1));
+        let cost = structure_upgrade_cost_gold_owned(
+            building.kind,
+            building.level.saturating_add(1),
+            self.owned_kind_count(building.owner_id, building.kind),
+        );
         let discount = self.hero_city_upgrade_discount(building);
         if discount > 0 && cost.is_finite() && cost > 0.0 {
             (cost * f64::from(100 - discount) / 100.0, true)
@@ -991,7 +997,7 @@ mod tests {
             ..building(2, BuildingKind::TradingPost, 1)
         });
         let before = game.state.player(1).unwrap().gold;
-        let expected = structure_upgrade_cost_gold(BuildingKind::TradingPost, 2);
+        let expected = crate::building::structure_upgrade_cost_gold(BuildingKind::TradingPost, 2);
 
         game.apply_upgrade_structure_intent(1, 2);
 
@@ -1227,7 +1233,7 @@ mod tests {
         assert!(game.projectiles.is_empty());
         let camp_pos = game.buildings.iter().position(|b| b.id == 3).unwrap();
         game.buildings[camp_pos].under_construction = false;
-        game.state.player_mut(1).unwrap().gold = 499.0;
+        game.state.player_mut(1).unwrap().gold = 9_999.0;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert!(game.projectiles.is_empty());
         assert!(game.state.events.iter().any(|event| matches!(
@@ -1238,12 +1244,12 @@ mod tests {
                 ..
             }
         )));
-        game.state.player_mut(1).unwrap().gold = 1000.0;
+        game.state.player_mut(1).unwrap().gold = 20_000.0;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert_eq!(game.projectiles.len(), 1);
-        assert_eq!(game.state.player(1).unwrap().gold, 500.0);
+        assert_eq!(game.state.player(1).unwrap().gold, 10_000.0);
         assert_eq!(game.nuclear_charges(3, 1), 0);
-        game.state.player_mut(1).unwrap().gold = 500.0;
+        game.state.player_mut(1).unwrap().gold = 10_000.0;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert_eq!(game.projectiles.len(), 1);
         assert!(game.state.events.iter().any(|event| matches!(
@@ -1254,7 +1260,7 @@ mod tests {
                 ..
             }
         )));
-        assert_eq!(game.state.player(1).unwrap().gold, 500.0);
+        assert_eq!(game.state.player(1).unwrap().gold, 10_000.0);
         game.state.tick += 90;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert_eq!(game.projectiles.len(), 2);
@@ -1264,7 +1270,7 @@ mod tests {
         closer.tile_idx = 3;
         game.add_building(closer);
         game.projectiles.clear();
-        game.state.player_mut(1).unwrap().gold = 20_000.0;
+        game.state.player_mut(1).unwrap().gold = 1_100_000.0;
         game.launch_nuclear_weapon(1, NukeKind::HydrogenBomb, 4);
         assert_eq!(game.projectiles[0].src_tile, 3);
         assert_eq!(
@@ -1275,7 +1281,7 @@ mod tests {
         game.state.tick += 5;
         game.launch_nuclear_weapon(1, NukeKind::MIRV, 4);
         assert_eq!(game.state.player(1).unwrap().gold, 0.0);
-        assert_eq!(game.nuclear_price(NukeKind::MIRV), 26_667.0);
+        assert_eq!(game.nuclear_price(NukeKind::MIRV), 1_500_000.0);
         assert_eq!(game.nuclear_charges(4, 3), 1);
         game.execute_projectiles();
         assert_eq!(
@@ -1288,7 +1294,7 @@ mod tests {
         assert_eq!(game.nuclear_charges(4, 3), 3);
 
         game.projectiles.clear();
-        game.state.player_mut(1).unwrap().gold = 1_000_000.0;
+        game.state.player_mut(1).unwrap().gold = 2_000_000.0;
         game.state.map.set_owner_id(1, 1, 1);
         game.state.map.set_owner_id(2, 1, 3);
         game.state.map.terrain[12] = crate::map::MapTile::from_byte(0);
@@ -1337,7 +1343,7 @@ mod tests {
         let mut spread_city = building(2, BuildingKind::City, 4);
         spread_city.tile_idx = spread_target - 1;
         spread_game.add_building(spread_city);
-        spread_game.state.player_mut(1).unwrap().gold = 100_000.0;
+        spread_game.state.player_mut(1).unwrap().gold = 1_000_000.0;
         spread_game.launch_nuclear_weapon(1, NukeKind::MIRV, spread_target);
         spread_game.execute_projectiles();
         let warheads: Vec<_> = spread_game
@@ -1377,7 +1383,7 @@ mod tests {
         state.phase = GamePhase::Playing;
         state.map.terrain.fill(MapTile::from_byte(0x80));
         let mut player = Player::new_human(1, "Six Sky".into(), [1.0, 0.0, 0.0], &config);
-        player.gold = 5_000.0;
+        player.gold = 20_000.0;
         state.register_player(player);
         let mut enemy = Player::new_human(2, "Tikal".into(), [0.5, 0.2, 0.8], &config);
         enemy.tile_count = 1;

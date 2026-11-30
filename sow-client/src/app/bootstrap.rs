@@ -230,6 +230,7 @@ impl SowApp {
                 touch_pan_residual: (0.0, 0.0),
                 map_context_menu,
                 map_context_menu_session,
+                last_selected_city_id: None,
                 last_right_press,
                 building_drag: None,
                 shift_pressed: false,

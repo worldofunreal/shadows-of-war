@@ -81,7 +81,7 @@
   "max_tiles_per_tick_at_reference": 384.0,
   "max_tiles_per_tick_reference_troops": 25000.0,
   "momentum_divisor": 1250.0,
-  "nuke_cost": 500.0,
+  "nuke_cost": 10000.0,
   "terrain_multiplier_highland": 1.5,
   "terrain_multiplier_mountain": 2.5,
   "tick_rate_ms": 100.0,

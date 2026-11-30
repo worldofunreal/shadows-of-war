@@ -829,7 +829,7 @@ impl Default for GameConfig {
             first_economic_structure_cost: None,
             progressive_defense_upgrades: true,
             structure_upgrade_scale: default_structure_upgrade_scale(),
-            nuke_cost: 500.0,
+            nuke_cost: crate::game::NukeKind::DEFAULT_ATOM_BOMB_COST,
 
             player_leader: crate::player::Leader::default(),
 

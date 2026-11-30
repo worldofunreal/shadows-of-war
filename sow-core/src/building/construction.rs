@@ -192,8 +192,8 @@ impl SowEngine {
             let Some(port) = self.buildings.iter().find(|b| b.id == building_id).copied() else {
                 continue;
             };
-            if port.kind != BuildingKind::Port || port.under_construction || port.active_level() < 1
-            {
+            // An upgrading port keeps its previous level active, so it still launches warships.
+            if port.kind != BuildingKind::Port || port.active_level() < 1 {
                 continue;
             }
             let (source, landing, patrol, path) = if let (Some(source), Some(target)) =

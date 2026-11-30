@@ -8,7 +8,8 @@ impl SowEngine {
             .values()
             .copied()
             .fold(0, u32::saturating_add);
-        kind.gold_cost(launched) * (self.state.config.nuke_cost / 500.0)
+        kind.gold_cost(launched)
+            * (self.state.config.nuke_cost / NukeKind::DEFAULT_ATOM_BOMB_COST)
     }
 
     pub fn nuclear_charges(&self, building_id: u64, level: u8) -> u8 {
@@ -67,7 +68,7 @@ impl SowEngine {
                 }
                 let charges_capacity = match b.kind {
                     BuildingKind::MilitaryCamp if b.active_level() >= min_camp_level => {
-                        b.active_level().saturating_sub(4)
+                        BuildingKind::strategic_tier(b.active_level())
                     }
                     BuildingKind::MissileSilo if self.legacy_building_rules => b.active_level(),
                     _ => 0,

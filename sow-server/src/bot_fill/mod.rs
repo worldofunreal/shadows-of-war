@@ -51,7 +51,7 @@ use rand::Rng;
 use sow_core::player::Leader;
 use sow_core::protocol::{LobbyKind, Team};
 use std::env;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 use tokio::sync::mpsc;
 
 // ── Persistent bot-account pool ───────────────────────────────────────────
@@ -73,6 +73,7 @@ pub struct BotPoolEntry {
 /// from every subsequent `inject_internal_bots` call through the `OnceLock`.
 pub struct BotPool {
     entries: Vec<BotPoolEntry>,
+    free_hero_rotation: RwLock<(u64, Vec<Leader>)>,
 }
 
 static BOT_POOL: OnceLock<BotPool> = OnceLock::new();
@@ -138,7 +139,41 @@ fn fresh_animal_name(taken: &dyn Fn(&str) -> bool, rng: &mut impl Rng) -> String
 
 impl BotPool {
     pub fn new(entries: Vec<BotPoolEntry>) -> Self {
-        Self { entries }
+        Self {
+            entries,
+            free_hero_rotation: RwLock::new((0, Vec::new())),
+        }
+    }
+
+    pub fn set_free_hero_rotation(&self, period: u64, leaders: Vec<Leader>) -> bool {
+        if leaders.is_empty() {
+            return false;
+        }
+        let mut rotation = self
+            .free_hero_rotation
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if period < rotation.0 {
+            return false;
+        }
+        *rotation = (period, leaders);
+        true
+    }
+
+    fn free_hero_rotation_for_period(&self, period: u64) -> Option<Vec<Leader>> {
+        let rotation = self
+            .free_hero_rotation
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (rotation.0 == period && !rotation.1.is_empty()).then(|| rotation.1.clone())
+    }
+
+    pub fn free_hero_rotation_period(&self) -> Option<u64> {
+        let rotation = self
+            .free_hero_rotation
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (!rotation.1.is_empty()).then_some(rotation.0)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -417,9 +452,13 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         {
             // League is read at this ghost's entry, so humans already in the
             // lobby decide its animal alias share, not the lobby's state at first sighting.
-            let name = if g.kind == LobbyKind::Matchmaking
-                && animal_alias_chance(live_league_score(&g.players), &mut rng)
-            {
+            let free_rotation = BotPool::get().and_then(|pool| {
+                pool.free_hero_rotation_for_period(sow_data::commerce::current_rotation_period())
+            });
+            let is_animal_alias = g.kind == LobbyKind::Matchmaking
+                && free_rotation.is_some()
+                && animal_alias_chance(live_league_score(&g.players), &mut rng);
+            let name = if is_animal_alias {
                 fresh_animal_name(
                     &|candidate| {
                         g.players.iter().any(|p| p.name == candidate)
@@ -432,8 +471,13 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
             } else {
                 display_name
             };
-            let leader = Leader::nth(rng.gen_range(0..Leader::count()))
-                .expect("index drawn below the hero count");
+            let leader = if is_animal_alias {
+                let rotation = free_rotation.expect("animal aliases require a current rotation");
+                rotation[rng.gen_range(0..rotation.len())]
+            } else {
+                Leader::nth(rng.gen_range(0..Leader::count()))
+                    .expect("index drawn below the hero count")
+            };
             let player_id = g
                 .players
                 .iter()

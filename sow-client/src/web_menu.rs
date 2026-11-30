@@ -242,6 +242,10 @@ enum WebMenuCommand {
     UpgradeBuilding {
         building_id: u64,
     },
+    SelectNextCity {
+        #[serde(default)]
+        reverse: bool,
+    },
     ConfirmBuildingPlacement,
     ClearPlacement,
     NudgePlacement {
@@ -588,6 +592,7 @@ struct HudScalarKey {
     trade_ship_count: u32,
     transport_ship_count: u32,
     selected_nuke: u8,
+    nuclear_unlocked: [bool; 3],
     building_costs: [u64; 9],
     settings_mute: bool,
     settings_music_volume: u32,
@@ -1537,13 +1542,11 @@ impl SowApp {
                     }
                 }
                 WebMenuCommand::UpgradeBuilding { building_id } => {
-                    if !self.ui.tutorial_camera_only
-                        && !self.ui.observing
-                        && self.ui.app.phase == crate::ClientPhase::Playing
-                    {
-                        self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructure {
-                            building_id,
-                        });
+                    self.upgrade_building_by_id(building_id);
+                }
+                WebMenuCommand::SelectNextCity { reverse } => {
+                    if !self.ui.tutorial_camera_only {
+                        self.select_next_city(reverse);
                     }
                 }
                 WebMenuCommand::ConfirmBuildingPlacement => {
@@ -2722,6 +2725,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
             .selected_nuke_kind
             .map(|kind| kind as u8)
             .unwrap_or(u8::MAX),
+        nuclear_unlocked: app.player_nuclear_unlocked(my_pid),
         building_costs: std::array::from_fn(|index| hud.building_costs[index].to_bits()),
         settings_mute: app.ui.app.settings_state.mute_all,
         settings_music_volume: app.ui.app.settings_state.music_volume.to_bits(),
@@ -4328,7 +4332,7 @@ fn building_detail_payload(
     let level = building.active_level();
     let charge_cap = match building.kind {
         BuildingKind::MissileSilo | BuildingKind::SAM => level,
-        BuildingKind::Tower | BuildingKind::MilitaryCamp if level >= 5 => level.saturating_sub(4),
+        BuildingKind::Tower | BuildingKind::MilitaryCamp => BuildingKind::strategic_tier(level),
         _ => 0,
     };
     if charge_cap > 0
@@ -4630,16 +4634,31 @@ fn building_detail_payload(
                     });
                     let campaign_max = app.campaign_building_max_level(d.kind);
                     let cap = max_lvl.min(city_cap).min(campaign_max);
-                    let d_upgrade = if !d.under_construction && next_level <= cap {
+                    let upgrade_ticks = {
+                        let ticks = sow_core::building::structure_upgrade_duration_ticks(
+                            d.kind,
+                            next_level,
+                        );
+                        if app.sim.config.tutorial {
+                            (ticks / 2).max(1)
+                        } else {
+                            ticks
+                        }
+                    };
+                    let d_upgrade = if !d.under_construction
+                        && d.arsenal_build.is_none()
+                        && next_level <= cap
+                        && app.campaign_building_max_level(d.kind) >= next_level
+                    {
                         app.sim
                             .engine
                             .as_ref()
                             .and_then(|engine| engine.structure_upgrade_quote(d.id))
-                            .map(|(cost, ticks)| {
+                            .map(|(cost, _)| {
                                 serde_json::json!({
                                     "next_level": next_level,
                                     "cost": cost,
-                                    "seconds": (f64::from(ticks) * tick_ms / 1000.0).ceil(),
+                                    "seconds": (f64::from(upgrade_ticks) * tick_ms / 1000.0).ceil(),
                                     "enabled": cost.is_finite() && gold >= cost,
                                 })
                             })
@@ -4670,12 +4689,12 @@ fn building_detail_payload(
         (None, Vec::new(), Vec::new())
     };
     let active_level = building.active_level();
-    let sam_active = building.kind == BuildingKind::Tower && active_level >= 5;
+    let sam_active = building.kind == BuildingKind::Tower && active_level >= BuildingKind::STRATEGIC_LEVEL;
     let nuclear_tier = if building.kind == BuildingKind::MilitaryCamp {
-        match active_level {
-            7.. => Some("mirv"),
-            6 => Some("hydrogen"),
-            5 => Some("atom"),
+        match BuildingKind::strategic_tier(active_level) {
+            3.. => Some("mirv"),
+            2 => Some("hydrogen"),
+            1 => Some("atom"),
             _ => None,
         }
     } else {
@@ -5609,6 +5628,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "military_capacity": me.map(|player| player.boat_capacity).unwrap_or(0),
         },
         "building_levels": hud.building_foundation_levels,
+        "nuclear_unlocked": app.player_nuclear_unlocked(my_pid),
         "nuclear_prices": ([
             sow_core::game::NukeKind::AtomBomb,
             sow_core::game::NukeKind::HydrogenBomb,

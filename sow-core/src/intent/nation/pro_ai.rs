@@ -257,7 +257,7 @@ impl SowEngine {
                     - city_capacity_level_weight(from_lvl))
                     * cfg.city_max_troops
                     * leader.city_troop_capacity_multiplier();
-                let nuke_bonus = if from_lvl >= 4 && to_lvl <= 6 {
+                let nuke_bonus = if from_lvl >= BuildingKind::STRATEGIC_LEVEL - 2 && to_lvl <= BuildingKind::STRATEGIC_LEVEL + 1 {
                     weights.city_reserve_bonus * weights.nuclear_city_push_bonus
                 } else {
                     weights.city_reserve_bonus
@@ -287,7 +287,7 @@ impl SowEngine {
                     - military_camp_troop_level_weight(from_lvl))
                     * cfg.military_camp_troop_income
                     * hero_troop(District::MilitaryCamp);
-                let silo_unlock = if from_lvl < 5 && to_lvl >= 5 {
+                let silo_unlock = if from_lvl < BuildingKind::STRATEGIC_LEVEL && to_lvl >= BuildingKind::STRATEGIC_LEVEL {
                     60.0
                 } else {
                     0.0
@@ -313,7 +313,7 @@ impl SowEngine {
                     + weights.port_naval_slot_bonus
             }
             BuildingKind::Tower => {
-                let sam_bonus = if from_lvl < 5 && to_lvl >= 5 {
+                let sam_bonus = if from_lvl < BuildingKind::STRATEGIC_LEVEL && to_lvl >= BuildingKind::STRATEGIC_LEVEL {
                     45.0
                 } else {
                     0.0
@@ -481,6 +481,7 @@ impl SowEngine {
                 false,
                 discount,
                 self.state.config.tutorial,
+                self.owned_kind_count(b.owner_id, b.kind),
                 player_gold,
             ) && target_lvl >= b.level + 2
             {
@@ -719,7 +720,7 @@ impl SowEngine {
                 BuildingKind::MilitaryCamp => 70.0 + 18.0 * f64::from(b.level),
                 BuildingKind::SAM => 60.0 + 12.0 * f64::from(b.level),
                 BuildingKind::Tower => {
-                    12.0 * f64::from(b.level) + if b.level >= 5 { 45.0 } else { 0.0 }
+                    12.0 * f64::from(b.level) + if b.level >= BuildingKind::STRATEGIC_LEVEL { 45.0 } else { 0.0 }
                 }
             };
             let bx = b.tile_idx % w;

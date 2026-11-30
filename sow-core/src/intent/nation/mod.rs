@@ -721,7 +721,8 @@ impl SowEngine {
                 }
             }
             let is_nuke_ready = !b.under_construction
-                && ((b.kind == crate::game::BuildingKind::MilitaryCamp && b.active_level() >= 5)
+                && ((b.kind == crate::game::BuildingKind::MilitaryCamp
+                    && b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL)
                     || (legacy
                         && b.kind == crate::game::BuildingKind::MissileSilo
                         && b.active_level() > 0));
@@ -874,7 +875,8 @@ impl SowEngine {
                 }
             }
             let is_nuke_ready = !b.under_construction
-                && ((b.kind == crate::game::BuildingKind::MilitaryCamp && b.active_level() >= 5)
+                && ((b.kind == crate::game::BuildingKind::MilitaryCamp
+                    && b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL)
                     || (self.legacy_building_rules
                         && b.kind == crate::game::BuildingKind::MissileSilo
                         && b.active_level() > 0));

@@ -145,21 +145,22 @@ impl SowApp {
                             crate::ui::UiText::new("hud.not_enough_gold")
                                 .with(
                                     "cost",
-                                    sow_core::game::UnitType::Warship
-                                        .gold_cost_with_owned_count_for_leader(
-                                            owned_warships,
-                                            snap.players
-                                                .iter()
-                                                .find(|player| player.id == my_id)
-                                                .map_or(
-                                                    sow_core::player::Leader::default(),
-                                                    |player| player.leader,
-                                                ),
-                                        )
-                                        .ceil()
-                                        .to_string(),
+                                    crate::utils::format_number(
+                                        sow_core::game::UnitType::Warship
+                                            .gold_cost_with_owned_count_for_leader(
+                                                owned_warships,
+                                                snap.players
+                                                    .iter()
+                                                    .find(|player| player.id == my_id)
+                                                    .map_or(
+                                                        sow_core::player::Leader::default(),
+                                                        |player| player.leader,
+                                                    ),
+                                            )
+                                            .ceil(),
+                                    ),
                                 )
-                                .with("available", available.floor().to_string())
+                                .with("available", crate::utils::format_number(available.floor()))
                         }
                         sow_core::game::NavalActionFailure::CampaignLocked => {
                             crate::ui::UiText::new("hud.campaign_unlock_required")
@@ -196,8 +197,8 @@ impl SowApp {
                                 .find(|player| player.id == my_id)
                                 .map_or(0.0, |player| player.gold);
                             crate::ui::UiText::new("hud.not_enough_gold")
-                                .with("cost", cost.ceil().to_string())
-                                .with("available", available.floor().to_string())
+                                .with("cost", crate::utils::format_number(cost.ceil()))
+                                .with("available", crate::utils::format_number(available.floor()))
                         }
                     };
                     self.ui.app.hud_state.push_notification_for_players(

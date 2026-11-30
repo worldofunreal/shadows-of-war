@@ -2240,7 +2240,7 @@ impl SowEngine {
                         .iter()
                         .filter_map(|&idx| self.buildings.get(idx).copied())
                         .filter(|b| {
-                            (b.kind == BuildingKind::MilitaryCamp && b.active_level() >= 5)
+                            (b.kind == BuildingKind::MilitaryCamp && b.active_level() >= BuildingKind::STRATEGIC_LEVEL)
                                 || (self.legacy_building_rules
                                     && b.kind == BuildingKind::MissileSilo
                                     && b.active_level() > 0)
@@ -2254,7 +2254,7 @@ impl SowEngine {
                 .copied()
                 .filter(|b| {
                     b.owner_id == bot_id
-                        && ((b.kind == BuildingKind::MilitaryCamp && b.active_level() >= 5)
+                        && ((b.kind == BuildingKind::MilitaryCamp && b.active_level() >= BuildingKind::STRATEGIC_LEVEL)
                             || (self.legacy_building_rules
                                 && b.kind == BuildingKind::MissileSilo
                                 && b.active_level() > 0))
@@ -2416,7 +2416,7 @@ impl SowEngine {
                 BuildingKind::TradingPost => 15000.0 * (b.level as f64),
                 BuildingKind::Port => 10000.0 * (b.level as f64),
                 BuildingKind::MilitaryCamp => {
-                    7000.0 * (b.level as f64) + if b.level >= 5 { 15000.0 } else { 0.0 }
+                    7000.0 * (b.level as f64) + if b.level >= BuildingKind::STRATEGIC_LEVEL { 15000.0 } else { 0.0 }
                 }
                 BuildingKind::Farm => 9000.0 * (b.level as f64),
                 BuildingKind::SAM | BuildingKind::MissileSilo => 4500.0 * (b.level as f64),

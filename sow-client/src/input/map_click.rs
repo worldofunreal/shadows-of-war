@@ -582,20 +582,26 @@ impl SowApp {
         self.input.map_context_menu_session = session;
         let building = (view == MapContextMenuView::BuildingDetails)
             .then(|| {
+                let my_id = self
+                    .sim
+                    .my_player_id
+                    .unwrap_or(self.ui.app.hud_state.my_player_id);
                 let buildings = &self.sim.current_snapshot.as_ref()?.buildings;
                 buildings
                     .iter()
                     .find(|building| {
                         building.tile_idx == tile_idx
+                            && building.owner_id == my_id
                             && building.kind == sow_core::game::BuildingKind::City
                     })
                     .or_else(|| {
                         buildings
                             .iter()
-                            .find(|building| building.tile_idx == tile_idx)
+                            .find(|building| building.tile_idx == tile_idx && building.owner_id == my_id)
                     })
                     .map(|building| {
                         (
+                            building.id,
                             building.kind,
                             building.active_level(),
                             building.under_construction,
@@ -604,17 +610,20 @@ impl SowApp {
             })
             .flatten();
         if view == MapContextMenuView::BuildingDetails
-            && !already_selected
-            && let Some((kind, _, _)) = building
-            && self.sim.map_w > 0
+            && let Some((id, kind, _, _)) = building
         {
-            let wx = (tile_idx % self.sim.map_w) as f32 + 0.5;
-            let wy = (tile_idx / self.sim.map_w) as f32 + 0.5;
-            self.sfx.play_building_select(
-                web_time::Instant::now(),
-                crate::building_sound_kind(kind),
-                self.spatial_sound_params(wx, wy),
-            );
+            if kind == sow_core::game::BuildingKind::City {
+                self.input.last_selected_city_id = Some(id);
+            }
+            if !already_selected && self.sim.map_w > 0 {
+                let wx = (tile_idx % self.sim.map_w) as f32 + 0.5;
+                let wy = (tile_idx / self.sim.map_w) as f32 + 0.5;
+                self.sfx.play_building_select(
+                    web_time::Instant::now(),
+                    crate::building_sound_kind(kind),
+                    self.spatial_sound_params(wx, wy),
+                );
+            }
         }
         self.input.map_context_menu = Some(MapContextMenu {
             x: x as f32,
@@ -622,9 +631,9 @@ impl SowApp {
             tile_idx,
             session,
             view,
-            building_kind: building.map(|building| building.0),
-            building_level: building.map_or(0, |building| building.1),
-            building_under_construction: building.is_some_and(|building| building.2),
+            building_kind: building.map(|building| building.1),
+            building_level: building.map_or(0, |building| building.2),
+            building_under_construction: building.is_some_and(|building| building.3),
             opened_at: web_time::Instant::now(),
         });
     }
@@ -1042,12 +1051,12 @@ impl SowApp {
             );
             return;
         }
-        let keep_building_panel_open = menu.view == MapContextMenuView::BuildingDetails
+        let is_upgrade_from_panel = menu.view == MapContextMenuView::BuildingDetails
             && matches!(
                 action,
                 MapMenuAction::UpgradeStructure | MapMenuAction::UpgradeStructureMax
             );
-        if keep_building_panel_open {
+        if is_upgrade_from_panel {
             let Some(offer) = self.building_panel().and_then(|panel| panel.upgrade) else {
                 return;
             };
@@ -1063,10 +1072,11 @@ impl SowApp {
         }
         if action == MapMenuAction::UpgradeStructureMax {
             self.upgrade_structure_max(tile_idx);
+            self.close_map_context_menu();
             return;
         }
         if !self.map_menu_actions(tile_idx).contains(&action) {
-            if keep_building_panel_open {
+            if is_upgrade_from_panel {
                 return;
             }
             self.show_map_menu_unavailable(tile_idx);
@@ -1076,7 +1086,7 @@ impl SowApp {
         if let Some(cost) = self.map_menu_cost(action, tile_idx).0
             && (!cost.is_finite() || self.current_player_gold() < cost)
         {
-            if keep_building_panel_open {
+            if is_upgrade_from_panel {
                 return;
             }
             let message = if cost.is_finite() {
@@ -1167,25 +1177,20 @@ impl SowApp {
                 self.start_building_from_map_menu(sow_core::game::BuildingKind::SAM, tile_idx);
             }
             MapMenuAction::UpgradeStructure => {
-                if let Some(building) =
-                    self.sim.current_snapshot.as_ref().and_then(|snapshot| {
-                        snapshot.buildings.iter().find(|b| b.tile_idx == tile_idx)
-                    })
-                {
+                if let Some(building_id) = self.owned_building_on_tile(tile_idx).map(|b| b.id) {
                     self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructure {
-                        building_id: building.id,
+                        building_id,
                     });
                 }
             }
             MapMenuAction::UpgradeStructureMax => {
-                if let Some(building) =
-                    self.sim.current_snapshot.as_ref().and_then(|snapshot| {
-                        snapshot.buildings.iter().find(|b| b.tile_idx == tile_idx)
-                    })
+                if let Some((building_id, max_level)) = self
+                    .owned_building_on_tile(tile_idx)
+                    .map(|b| (b.id, b.kind.max_level()))
                 {
                     self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructureTo {
-                        building_id: building.id,
-                        target_level: building.kind.max_level(),
+                        building_id,
+                        target_level: max_level,
                     });
                 }
             }
@@ -1193,9 +1198,7 @@ impl SowApp {
                 self.launch_nuke_at(sow_core::game::NukeKind::AtomBomb, tile_idx);
             }
         }
-        if !keep_building_panel_open {
-            self.close_map_context_menu();
-        }
+        self.close_map_context_menu();
     }
 
     fn start_building_from_map_menu(&mut self, kind: sow_core::game::BuildingKind, tile_idx: u32) {
@@ -1511,6 +1514,87 @@ impl SowApp {
         }
     }
 
+    pub(crate) fn owned_building_on_tile(
+        &self,
+        tile_idx: u32,
+    ) -> Option<&sow_core::protocol::BuildingSnapshot> {
+        let my_id = self
+            .sim
+            .my_player_id
+            .unwrap_or(self.ui.app.hud_state.my_player_id);
+        let buildings = &self.sim.current_snapshot.as_ref()?.buildings;
+        buildings
+            .iter()
+            .find(|b| {
+                b.tile_idx == tile_idx
+                    && b.owner_id == my_id
+                    && b.kind == sow_core::game::BuildingKind::City
+            })
+            .or_else(|| {
+                buildings
+                    .iter()
+                    .find(|b| b.tile_idx == tile_idx && b.owner_id == my_id)
+            })
+    }
+
+    fn emit_building_placement_feedback(
+        &mut self,
+        placement: crate::ui::hud::state::BuildingPlacement,
+    ) {
+        if self.sim.map_w == 0 {
+            return;
+        }
+        let footprint = sow_core::building::BuildingFootprint::at(
+            placement.kind,
+            placement.tile_idx % self.sim.map_w,
+            placement.tile_idx / self.sim.map_w,
+        );
+        let (x, y) = (footprint.left as f32 + 2.0, footprint.top as f32 + 2.0);
+        self.ui.click_markers.push(crate::app::ClickMarker {
+            world_x: x,
+            world_y: y,
+            start_time: web_time::Instant::now(),
+            kind: crate::app::ClickMarkerKind::Generic,
+        });
+        self.sfx.play_placement(
+            web_time::Instant::now(),
+            crate::building_sound_kind(placement.kind),
+            self.spatial_sound_params(x, y),
+        );
+    }
+
+    pub(crate) fn open_city_panel_by_id(&mut self, city_id: u64) -> bool {
+        if self.sim.map_w == 0 {
+            return false;
+        }
+        let my_id = self
+            .sim
+            .my_player_id
+            .unwrap_or(self.ui.app.hud_state.my_player_id);
+        let Some(city_tile) = self.sim.current_snapshot.as_ref().and_then(|snap| {
+            snap.buildings
+                .iter()
+                .find(|b| {
+                    b.id == city_id
+                        && b.owner_id == my_id
+                        && b.kind == sow_core::game::BuildingKind::City
+                })
+                .map(|b| b.tile_idx)
+        }) else {
+            return false;
+        };
+        let cx = (city_tile % self.sim.map_w) as f32 + 0.5;
+        let cy = (city_tile / self.sim.map_w) as f32 + 0.5;
+        let [sx, sy] = self.input.world_to_screen([cx, cy]);
+        self.set_map_context_menu(
+            f64::from(sx),
+            f64::from(sy),
+            city_tile,
+            MapContextMenuView::BuildingDetails,
+        );
+        true
+    }
+
     pub(crate) fn confirm_building_placement(&mut self) {
         let Some(placement) = self.ui.app.hud_state.building_placement else {
             return;
@@ -1529,10 +1613,23 @@ impl SowApp {
             .as_mut()
             .unwrap()
             .pending = true;
-        if !self.send_intent(sow_core::protocol::GameplayIntent::BuildStructure {
+        if self.send_intent(sow_core::protocol::GameplayIntent::BuildStructure {
             kind: placement.kind,
             target_tile: placement.tile_idx,
-        }) && let Some(placement) = self
+        }) {
+            if let Some(city_id) = placement.city_id
+                && self
+                    .ui
+                    .app
+                    .hud_state
+                    .building_placement
+                    .is_some_and(|p| p.pending)
+            {
+                self.emit_building_placement_feedback(placement);
+                self.ui.app.hud_state.building_placement = None;
+                self.open_city_panel_by_id(city_id);
+            }
+        } else if let Some(placement) = self
             .ui
             .app
             .hud_state
@@ -1556,42 +1653,10 @@ impl SowApp {
             return;
         };
         if accepted {
-            let footprint = sow_core::building::BuildingFootprint::at(
-                placement.kind,
-                placement.tile_idx % self.sim.map_w,
-                placement.tile_idx / self.sim.map_w,
-            );
-            let (x, y) = (footprint.left as f32 + 2.0, footprint.top as f32 + 2.0);
-            self.ui.click_markers.push(crate::app::ClickMarker {
-                world_x: x,
-                world_y: y,
-                start_time: web_time::Instant::now(),
-                kind: crate::app::ClickMarkerKind::Generic,
-            });
-            self.sfx.play_placement(
-                web_time::Instant::now(),
-                crate::building_sound_kind(placement.kind),
-                self.spatial_sound_params(x, y),
-            );
+            self.emit_building_placement_feedback(placement);
             self.ui.app.hud_state.building_placement = None;
-            if let Some(city_id) = placement.city_id
-                && self.sim.map_w > 0
-                && let Some(city_tile) = self.sim.current_snapshot.as_ref().and_then(|snap| {
-                    snap.buildings
-                        .iter()
-                        .find(|b| b.id == city_id && b.kind == sow_core::game::BuildingKind::City)
-                        .map(|b| b.tile_idx)
-                })
-            {
-                let cx = (city_tile % self.sim.map_w) as f32 + 0.5;
-                let cy = (city_tile / self.sim.map_w) as f32 + 0.5;
-                let [sx, sy] = self.input.world_to_screen([cx, cy]);
-                self.set_map_context_menu(
-                    f64::from(sx),
-                    f64::from(sy),
-                    city_tile,
-                    MapContextMenuView::BuildingDetails,
-                );
+            if let Some(city_id) = placement.city_id {
+                self.open_city_panel_by_id(city_id);
             }
         } else {
             self.ui
@@ -1750,14 +1815,7 @@ impl SowApp {
                 )
             }
             MapMenuAction::UpgradeStructure => {
-                let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
-                    return (None, None);
-                };
-                let Some(building) = snapshot
-                    .buildings
-                    .iter()
-                    .find(|building| building.tile_idx == tile_idx)
-                else {
+                let Some(building) = self.owned_building_on_tile(tile_idx) else {
                     return (None, None);
                 };
                 let cost = self
@@ -1781,16 +1839,12 @@ impl SowApp {
     }
 
     fn upgrade_structure_max(&mut self, tile_idx: u32) {
-        let Some(building_id) = self
-            .sim
-            .current_snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.buildings.iter().find(|b| b.tile_idx == tile_idx))
+        let Some((id, kind)) = self
+            .owned_building_on_tile(tile_idx)
             .map(|b| (b.id, b.kind))
         else {
             return;
         };
-        let (id, kind) = building_id;
         let cap = self.campaign_building_max_level(kind).min(kind.max_level());
         let gold = self.current_player_gold();
         let Some((target_level, _, _)) = self
@@ -2539,6 +2593,180 @@ impl SowApp {
         });
     }
 
+    pub(crate) fn upgrade_building_by_id(&mut self, building_id: u64) -> bool {
+        if self.ui.observing
+            || self.ui.tutorial_camera_only
+            || self.ui.app.phase != crate::ClientPhase::Playing
+        {
+            return false;
+        }
+        let owner_id = self
+            .sim
+            .my_player_id
+            .unwrap_or(self.ui.app.hud_state.my_player_id);
+        let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
+            return false;
+        };
+        if !matches!(snapshot.phase, sow_core::game::GamePhase::Playing) {
+            return false;
+        }
+        let Some((kind, under_construction, arsenal_busy, next_level, tile_idx)) = snapshot
+            .buildings
+            .iter()
+            .find(|b| b.id == building_id && b.owner_id == owner_id)
+            .map(|b| {
+                (
+                    b.kind,
+                    b.under_construction,
+                    b.arsenal_build.is_some(),
+                    b.level.max(b.upgrade_target_level).saturating_add(1),
+                    b.tile_idx,
+                )
+            })
+        else {
+            return false;
+        };
+        if !kind.is_enabled() || under_construction || arsenal_busy {
+            return false;
+        }
+        let city_cap = if kind.is_non_city() && self.sim.map_w > 0 {
+            self.sim
+                .engine
+                .as_ref()
+                .and_then(|engine| {
+                    engine
+                        .buildings
+                        .iter()
+                        .find(|sb| sb.id == building_id)
+                        .map(|sb| engine.building_upgrade_level_cap(*sb))
+                })
+                .unwrap_or_else(|| {
+                    let cities = sow_core::building::city_anchors_from_snapshots(
+                        &snapshot.buildings,
+                        self.sim.map_w,
+                    );
+                    sow_core::building::max_covering_city_level(
+                        owner_id,
+                        tile_idx % self.sim.map_w,
+                        tile_idx / self.sim.map_w,
+                        &cities,
+                        &self.sim.config,
+                    )
+                    .min(kind.max_level())
+                })
+        } else {
+            kind.max_level()
+        };
+        let cap = kind
+            .max_level()
+            .min(city_cap)
+            .min(self.campaign_building_max_level(kind));
+        if next_level > cap {
+            return false;
+        }
+        let cost = self
+            .sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.structure_upgrade_quote(building_id))
+            .map_or_else(
+                || sow_core::building::cost::structure_upgrade_cost_gold(kind, next_level),
+                |(cost, _)| cost,
+            );
+        let gold = self.current_player_gold();
+        if !cost.is_finite() || gold < cost {
+            if cost.is_finite() {
+                self.add_map_feedback(
+                    crate::ui::UiText::new("hud.not_enough_gold")
+                        .with("cost", crate::utils::format_number(cost))
+                        .with("available", crate::utils::format_number(gold.floor())),
+                );
+            }
+            return false;
+        }
+        self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructure { building_id })
+    }
+
+    pub(crate) fn select_next_city(&mut self, reverse: bool) -> bool {
+        if self.ui.observing
+            || self.ui.tutorial_camera_only
+            || self.ui.app.phase != crate::ClientPhase::Playing
+            || self.sim.map_w == 0
+        {
+            return false;
+        }
+        let owner_id = self
+            .sim
+            .my_player_id
+            .unwrap_or(self.ui.app.hud_state.my_player_id);
+        let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
+            return false;
+        };
+        if !matches!(snapshot.phase, sow_core::game::GamePhase::Playing) {
+            return false;
+        }
+        let mut cities: Vec<(u64, u32)> = snapshot
+            .buildings
+            .iter()
+            .filter(|b| b.owner_id == owner_id && b.kind == sow_core::game::BuildingKind::City)
+            .map(|b| (b.id, b.tile_idx))
+            .collect();
+        if cities.is_empty() {
+            return false;
+        }
+        cities.sort_unstable_by_key(|(id, _)| *id);
+        let open_city_idx = self
+            .input
+            .map_context_menu
+            .filter(|menu| menu.view == MapContextMenuView::BuildingDetails)
+            .and_then(|menu| cities.iter().position(|(_, tile)| *tile == menu.tile_idx));
+        let last_city_idx = self
+            .input
+            .last_selected_city_id
+            .and_then(|id| cities.iter().position(|(cid, _)| *cid == id));
+        let next_idx =
+            super::hud_rules::next_city_cycle_index(cities.len(), open_city_idx.or(last_city_idx), reverse);
+        let (city_id, city_tile) = cities[next_idx];
+        self.clear_placement_inner(false);
+        let [wx, wy] = crate::render::world::overlays::building_world_center(
+            sow_core::game::BuildingKind::City,
+            city_tile,
+            self.sim.map_w,
+        );
+        self.focus_camera_on_world(wx, wy, self.input.camera_zoom.max(10.0));
+        self.open_city_panel_by_id(city_id);
+        true
+    }
+
+    pub(crate) fn player_nuclear_unlocked(&self, player_id: u16) -> [bool; 3] {
+        let campaign_ok = self.campaign_action_unlocked(sow_core::campaign::CampaignAction::Nuke);
+        if !campaign_ok || player_id == 0 {
+            return [false; 3];
+        }
+        if let Some(engine) = self.sim.engine.as_ref() {
+            return [
+                engine.player_has_nuclear_capability(player_id, sow_core::game::NukeKind::AtomBomb),
+                engine.player_has_nuclear_capability(
+                    player_id,
+                    sow_core::game::NukeKind::HydrogenBomb,
+                ),
+                engine.player_has_nuclear_capability(player_id, sow_core::game::NukeKind::MIRV),
+            ];
+        }
+        let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
+            return [false; 3];
+        };
+        super::hud_rules::nuclear_unlocked_for_buildings(
+            campaign_ok,
+            false,
+            player_id,
+            snapshot
+                .buildings
+                .iter()
+                .map(|b| (b.owner_id, b.kind, b.active_level())),
+        )
+    }
+
     pub(crate) fn select_nuke_kind(&mut self, kind: sow_core::game::NukeKind) {
         if self
             .ui
@@ -2565,13 +2793,12 @@ impl SowApp {
             .sim
             .my_player_id
             .unwrap_or(self.ui.app.hud_state.my_player_id);
-        if !self.sim.current_snapshot.as_ref().is_some_and(|snapshot| {
-            sow_core::building::snapshot_has_nuclear_launch_city(
-                &snapshot.buildings,
-                owner_id,
-                self.sim.config.tutorial,
-            )
-        }) {
+        let nuke_slot = match kind {
+            sow_core::game::NukeKind::AtomBomb => 0,
+            sow_core::game::NukeKind::HydrogenBomb => 1,
+            sow_core::game::NukeKind::MIRV => 2,
+        };
+        if !self.player_nuclear_unlocked(owner_id)[nuke_slot] {
             self.add_map_feedback(crate::ui::UiText::new(self.nuclear_city_requirement_key()));
             return;
         }
@@ -2595,8 +2822,8 @@ impl SowApp {
         if !cost.is_finite() || cost < 0.0 || player.gold < cost {
             self.add_map_feedback(
                 crate::ui::UiText::new("hud.not_enough_gold")
-                    .with("cost", cost.ceil().to_string())
-                    .with("available", player.gold.floor().to_string()),
+                    .with("cost", crate::utils::format_number(cost.ceil()))
+                    .with("available", crate::utils::format_number(player.gold.floor())),
             );
             return;
         }

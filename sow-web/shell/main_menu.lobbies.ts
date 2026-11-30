@@ -3,6 +3,7 @@ import { avatarBackgroundCss, avatarImageAttribute, setAvatarImage } from "./ava
 import {
     asset,
     avatarImage,
+    currentLeaderSelection,
     esc,
     findLobby,
     formatMapName,
@@ -486,7 +487,8 @@ export function updateLobbyViews() {
 }
 
 export function renderHome() {
-    const leader = menuUi.state!.prefer_random_leader ? "random" : leaderById(menuUi.state!.selected_leader);
+    const selection = currentLeaderSelection();
+    const leader = selection.prefer_random_leader ? "random" : leaderById(selection.selected_leader);
     return (
         "<main class='sow-menu__main sow-home' data-screen-panel='home'>" +
         renderCommandPanel() +

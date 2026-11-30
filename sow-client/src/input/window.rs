@@ -282,6 +282,23 @@ impl SowApp {
             winit::keyboard::KeyCode::Digit8 | winit::keyboard::KeyCode::Numpad8 => {
                 self.select_nuke_kind(sow_core::game::NukeKind::MIRV);
             }
+            winit::keyboard::KeyCode::KeyC => {
+                self.select_next_city(self.input.shift_pressed);
+            }
+            winit::keyboard::KeyCode::KeyU => {
+                if let Some(menu) = self
+                    .input
+                    .map_context_menu
+                    .filter(|m| m.view == MapContextMenuView::BuildingDetails)
+                {
+                    let action = if self.input.shift_pressed {
+                        crate::input::map_click::MapMenuAction::UpgradeStructureMax
+                    } else {
+                        crate::input::map_click::MapMenuAction::UpgradeStructure
+                    };
+                    self.handle_map_menu_action(menu.session, menu.tile_idx, action);
+                }
+            }
             _ => {}
         }
         if code == winit::keyboard::KeyCode::KeyP

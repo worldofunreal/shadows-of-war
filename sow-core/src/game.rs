@@ -99,10 +99,20 @@ impl BuildingKind {
 
     /// Whether this structure can currently be built, upgraded, or placed in matches.
     /// Legacy `SAM` and `MissileSilo` remain disabled: their capabilities now unlock
-    /// at level 5+ on `Tower` and `MilitaryCamp`.
+    /// at [`Self::STRATEGIC_LEVEL`] on `Tower` and `MilitaryCamp`.
     #[inline]
     pub const fn is_enabled(self) -> bool {
         !matches!(self, Self::SAM | Self::MissileSilo)
+    }
+
+    /// Level at which a Tower becomes a SAM battery and a MilitaryCamp a missile silo.
+    pub const STRATEGIC_LEVEL: u8 = 6;
+
+    /// SAM or silo tier of a Tower or MilitaryCamp at `level`: 1 at
+    /// [`Self::STRATEGIC_LEVEL`], one more per level above it, 0 below it.
+    #[inline]
+    pub const fn strategic_tier(level: u8) -> u8 {
+        level.saturating_sub(Self::STRATEGIC_LEVEL - 1)
     }
 
     pub const fn max_level(self) -> u8 {
@@ -153,19 +163,21 @@ pub enum NukeKind {
 }
 
 impl NukeKind {
+    pub const DEFAULT_ATOM_BOMB_COST: f64 = 10_000.0;
+
     pub const fn required_military_camp_level(self) -> u8 {
         match self {
-            Self::AtomBomb => 5,
-            Self::HydrogenBomb => 6,
-            Self::MIRV => 7,
+            Self::AtomBomb => BuildingKind::STRATEGIC_LEVEL,
+            Self::HydrogenBomb => BuildingKind::STRATEGIC_LEVEL + 1,
+            Self::MIRV => BuildingKind::STRATEGIC_LEVEL + 2,
         }
     }
 
     pub fn gold_cost(self, previous_mirvs: u32) -> f64 {
         match self {
-            Self::AtomBomb => 500.0,
-            Self::HydrogenBomb => 3_333.0,
-            Self::MIRV => 16_667.0 + f64::from(previous_mirvs) * 10_000.0,
+            Self::AtomBomb => Self::DEFAULT_ATOM_BOMB_COST,
+            Self::HydrogenBomb => 100_000.0,
+            Self::MIRV => 1_000_000.0 + f64::from(previous_mirvs) * 500_000.0,
         }
     }
 }
@@ -208,14 +220,17 @@ pub enum ProjectileKind {
 }
 
 /// Tiles cleared to wilderness (ownership wipe + building destruction).
+/// Projectile levels: 1 Atom, 2 Hydrogen, 3 MIRV carrier, 4 MIRV warhead.
 pub fn nuke_inner_radius(level: u8) -> u32 {
-    if level == 2 { 80 } else { 12 }
+    if level == 2 { 30 } else { 12 }
 }
 
-/// Tiles receiving troop damage only (ownership unchanged).
+/// Tiles receiving troop damage only (ownership unchanged). Each bomb's outer radius fits
+/// inside the intercept range of the SAM tier unlocked at the same level
+/// (`crate::execution::sam::sam_range`), so a SAM can cover everything a same-tier bomb hits.
 pub fn nuke_outer_radius(level: u8) -> u32 {
     match level {
-        2 => 100,
+        2 => 40,
         4 => 18,
         _ => 30,
     }

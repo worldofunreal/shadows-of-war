@@ -207,6 +207,9 @@ export function leaderArtSlug(leader: MenuLeader | string | null | undefined): s
 /** Returns the localized display name for a commander. */
 export function leaderDisplayName(leader: MenuLeader | null | undefined): string {
     const slug = leader && (leader.slug || leader.art_slug) ? String(leader.slug || leader.art_slug) : "";
+    if (slug === "random" || String((leader && leader.id) || "").toLowerCase() === "random") {
+        return tSafe("heroes.random_leader", (leader && leader.name) || "Random");
+    }
     if (slug) {
         const key = "heroes.leader_" + slug + "_name";
         const translated = tSafe(key, "");

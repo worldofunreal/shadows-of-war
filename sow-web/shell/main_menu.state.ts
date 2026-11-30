@@ -794,6 +794,7 @@ export interface HudTutorial {
 }
 
 export interface MenuHudPayload {
+  nuclear_unlocked?: boolean[];
   nuclear_prices?: number[];
     camera_zoom_state: { current: number; floor: number; ceiling: number };
     gold: number;

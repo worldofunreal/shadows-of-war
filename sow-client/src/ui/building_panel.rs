@@ -209,11 +209,20 @@ pub(crate) fn building_metrics(
                 ),
                 BuildingMetric::new(Icon::Range, range, "", ""),
             ];
-            if lvl_u8 >= 5 {
+            if lvl_u8 >= BuildingKind::STRATEGIC_LEVEL {
                 stats.push(BuildingMetric::new(
                     Icon::Shield,
-                    f64::from(lvl_u8.saturating_sub(4)),
+                    f64::from(BuildingKind::strategic_tier(lvl_u8)),
                     "SAM ×",
+                    "",
+                ));
+                stats.push(BuildingMetric::new(
+                    Icon::Range,
+                    f64::from(sow_core::execution::sam::tower_sam_range(
+                        lvl_u8,
+                        leader.tower_range_multiplier(),
+                    )),
+                    "SAM ",
                     "",
                 ));
             }
@@ -261,10 +270,10 @@ pub(crate) fn building_metrics(
                     "%",
                 ),
             ];
-            if lvl_u8 >= 5 {
+            if lvl_u8 >= BuildingKind::STRATEGIC_LEVEL {
                 stats.push(BuildingMetric::new(
                     Icon::Radiation,
-                    f64::from(lvl_u8.saturating_sub(4)),
+                    f64::from(BuildingKind::strategic_tier(lvl_u8)),
                     "Nuke ×",
                     "",
                 ));
@@ -531,12 +540,17 @@ impl crate::app::SowApp {
         let arsenal_ticks = snapshot_arsenal_ticks.or(engine_arsenal_ticks);
         let busy_ticks = queued_upgrade_ticks.or(arsenal_ticks);
         let playing = matches!(&snapshot.phase, sow_core::game::GamePhase::Playing);
-        if building.under_construction && level == 0 {
-            let progress = crate::render::world::overlays::construction_progress(
-                building.kind,
-                level,
-                building.ticks_until_complete,
-            );
+        if building.under_construction || busy_ticks.is_some() {
+            let progress = building
+                .under_construction
+                .then(|| {
+                    crate::render::world::overlays::construction_progress(
+                        building.kind,
+                        level,
+                        building.ticks_until_complete,
+                    )
+                })
+                .flatten();
             return Some(BuildingPanel {
                 tile_idx: building.tile_idx,
                 kind: building.kind,
@@ -682,6 +696,7 @@ mod tests {
             touch_pan_residual: (0.0, 0.0),
             map_context_menu: None,
             map_context_menu_session: 0,
+            last_selected_city_id: None,
             last_right_press: None,
             building_drag: None,
             shift_pressed: false,

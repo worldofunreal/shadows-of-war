@@ -678,6 +678,12 @@ function leaderTranslationSlug(leader: MenuLeader | null | undefined): string {
 
 export function leaderDisplayName(leader: MenuLeader | null | undefined): string {
     const slug = leaderTranslationSlug(leader);
+    if (slug === "random" || String((leader && leader.id) || "").toLowerCase() === "random") {
+        const value = SOW_t("heroes.random_leader");
+        return value && value !== "[heroes.random_leader]"
+            ? value
+            : (leader && leader.name) || "Random";
+    }
     const key = slug ? "heroes.leader_" + slug + "_name" : "";
     if (key) {
         const value = SOW_t(key);
@@ -688,6 +694,9 @@ export function leaderDisplayName(leader: MenuLeader | null | undefined): string
 
 export function leaderHistoricalName(leader: MenuLeader | null | undefined): string {
     const slug = leaderTranslationSlug(leader);
+    if (slug === "random" || String((leader && leader.id) || "").toLowerCase() === "random") {
+        return "";
+    }
     const key = slug ? "heroes.leader_" + slug + "_historical" : "";
     if (key) {
         const value = SOW_t(key);
@@ -1061,9 +1070,10 @@ export function screenRenderKey(screen: string): string {
     };
 
     switch (screen) {
-        case "home":
-            base.leader = state.selected_leader;
-            base.random_leader = state.prefer_random_leader;
+        case "home": {
+            const homeSelection = currentLeaderSelection();
+            base.leader = homeSelection.selected_leader;
+            base.random_leader = homeSelection.prefer_random_leader;
             base.error = state.error;
             base.notice = state.notice;
             base.missions = state.missions;
@@ -1089,6 +1099,7 @@ export function screenRenderKey(screen: string): string {
                   ]
                 : null;
             break;
+        }
 
         case "browser":
             base.error = state.error;

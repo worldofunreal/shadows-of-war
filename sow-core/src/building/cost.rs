@@ -2,17 +2,35 @@ use super::core::Building;
 use crate::game::BuildingKind;
 use crate::game_config::GameConfig;
 
-/// Price added per building of the same kind already owned, as a share of the base price.
-/// Cities anchor every district, so each one owned raises the next City's price most.
-const fn owned_cost_step(kind: BuildingKind) -> f64 {
-    match kind {
-        BuildingKind::City => 0.5,
-        _ => 0.25,
+/// Each structure of a kind already owned raises the next price of that kind by this share.
+const OWNED_COST_GROWTH: f64 = 1.10;
+
+/// No single build or upgrade price grows past this many gold.
+pub const STRUCTURE_COST_CAP: f64 = 10_000.0;
+
+const GROWTH_STEPS: usize = 160;
+
+/// `OWNED_COST_GROWTH^n`, built with plain IEEE multiplication so every platform and the
+/// replay produce the same bits.
+static GROWTH_TABLE: [f64; GROWTH_STEPS] = {
+    let mut table = [1.0; GROWTH_STEPS];
+    let mut step = 1;
+    while step < GROWTH_STEPS {
+        table[step] = table[step - 1] * OWNED_COST_GROWTH;
+        step += 1;
     }
+    table
+};
+
+/// `base` raised 10% per step, rounded to whole gold and held at [`STRUCTURE_COST_CAP`].
+#[inline]
+fn grown_cost(base: f64, steps: u32) -> f64 {
+    let factor = GROWTH_TABLE[(steps as usize).min(GROWTH_STEPS - 1)];
+    (base * factor).round().min(STRUCTURE_COST_CAP.max(base))
 }
 
-/// Gold price for a new structure: `base × (1 + step × owned)`, where `owned` counts every
-/// structure of this kind the player holds now, captured and under construction included.
+/// Gold price for a new structure: the base price grown 10% for every structure of this kind
+/// the player holds now (captured and under construction included), capped at 10,000.
 #[inline]
 pub fn structure_build_cost_gold(kind: BuildingKind, owned: u32, cfg: &GameConfig) -> f64 {
     let base_cost = match kind {
@@ -25,11 +43,11 @@ pub fn structure_build_cost_gold(kind: BuildingKind, owned: u32, cfg: &GameConfi
         BuildingKind::SAM => cfg.cost_sam,
         BuildingKind::MissileSilo => 375.0,
     };
-    base_cost * (1.0 + owned_cost_step(kind) * f64::from(owned))
+    grown_cost(base_cost, owned)
 }
 
-/// Upgrade price for one structure, set by its tier alone: paid levels always pay in full,
-/// so how many buildings the player owns never changes what an upgrade costs.
+/// Base upgrade price for one structure at its tier, before any growth for how many
+/// structures of the kind the player owns.
 #[inline]
 pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 {
     if !(2..=kind.max_level()).contains(&target_level) {
@@ -44,6 +62,18 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
         BuildingKind::MissileSilo => 750.0,
     };
     first_upgrade_cost * 2.0_f64.powi(i32::from(target_level - 2))
+}
+
+/// Upgrade price when the player holds `owned` structures of this kind (the upgraded one
+/// included): the tier price grown 10% per additional structure owned, capped at 10,000.
+#[inline]
+pub fn structure_upgrade_cost_gold_owned(kind: BuildingKind, target_level: u8, owned: u32) -> f64 {
+    let base = structure_upgrade_cost_gold(kind, target_level);
+    if base.is_finite() {
+        grown_cost(base, owned.saturating_sub(1))
+    } else {
+        base
+    }
 }
 
 #[inline]
@@ -68,8 +98,15 @@ pub fn structure_foundation_quote(
         base_ticks
     };
     if level > 1 {
-        let (upgrade_cost, upgrade_ticks, _) =
-            structure_multi_upgrade_cost_and_ticks(kind, 1, level, false, 0, cfg.tutorial)?;
+        let (upgrade_cost, upgrade_ticks, _) = structure_multi_upgrade_cost_and_ticks(
+            kind,
+            1,
+            level,
+            false,
+            0,
+            cfg.tutorial,
+            owned.saturating_add(1),
+        )?;
         cost += upgrade_cost;
         ticks = ticks.saturating_add(upgrade_ticks);
     }
@@ -82,7 +119,7 @@ pub fn structure_upgrade_duration_ticks(kind: BuildingKind, target_level: u8) ->
 }
 
 /// Cumulative cost and duration for upgrading one structure from `from_level` through
-/// `target_level` (inclusive).
+/// `target_level` (inclusive), priced for a player holding `owned` structures of this kind.
 pub fn structure_multi_upgrade_cost_and_ticks(
     kind: BuildingKind,
     from_level: u8,
@@ -90,6 +127,7 @@ pub fn structure_multi_upgrade_cost_and_ticks(
     free_lv2_tutorial: bool,
     discount_pct: u32,
     tutorial_half_time: bool,
+    owned: u32,
 ) -> Option<(f64, u32, bool)> {
     if target_level <= from_level || target_level > kind.max_level() {
         return None;
@@ -110,7 +148,7 @@ pub fn structure_multi_upgrade_cost_and_ticks(
         if free_lv2_tutorial && kind == BuildingKind::City && lvl == 2 {
             continue;
         }
-        let raw_cost = structure_upgrade_cost_gold(kind, lvl);
+        let raw_cost = structure_upgrade_cost_gold_owned(kind, lvl, owned);
         if !raw_cost.is_finite() {
             return None;
         }
@@ -127,6 +165,7 @@ pub fn structure_multi_upgrade_cost_and_ticks(
 
 /// Highest target level in `(from_level + 1)..=max_allowed_level` affordable with `gold`,
 /// returning `(target_level, cumulative_cost, total_ticks)`.
+#[allow(clippy::too_many_arguments)]
 pub fn structure_max_affordable_upgrade(
     kind: BuildingKind,
     from_level: u8,
@@ -134,6 +173,7 @@ pub fn structure_max_affordable_upgrade(
     free_lv2_tutorial: bool,
     discount_pct: u32,
     tutorial_half_time: bool,
+    owned: u32,
     gold: f64,
 ) -> Option<(u8, f64, u32)> {
     let cap = max_allowed_level.min(kind.max_level());
@@ -149,6 +189,7 @@ pub fn structure_max_affordable_upgrade(
             free_lv2_tutorial,
             discount_pct,
             tutorial_half_time,
+            owned,
         ) else {
             break;
         };

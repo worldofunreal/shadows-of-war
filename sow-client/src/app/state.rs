@@ -326,6 +326,7 @@ pub struct InputState {
     pub touch_pan_residual: (f32, f32),
     pub map_context_menu: Option<MapContextMenu>,
     pub map_context_menu_session: u64,
+    pub last_selected_city_id: Option<u64>,
     /// Time of the last accepted right press; a repeat inside the lockout is ignored.
     pub last_right_press: Option<web_time::Instant>,
     pub building_drag: Option<BuildingDrag>,

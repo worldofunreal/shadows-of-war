@@ -152,11 +152,11 @@ fn smoothstep_lod(edge0: f32, edge1: f32, x: f32) -> f32 {
 fn building_lod_icon(kind: BuildingKind, level: u8) -> NameplateStatusSprite {
     match kind {
         BuildingKind::City => NameplateStatusSprite::LodCity,
-        BuildingKind::Tower if level >= 5 => NameplateStatusSprite::LodSam,
+        BuildingKind::Tower if level >= BuildingKind::STRATEGIC_LEVEL => NameplateStatusSprite::LodSam,
         BuildingKind::Tower => NameplateStatusSprite::LodTower,
         BuildingKind::TradingPost | BuildingKind::Farm => NameplateStatusSprite::LodTradingPost,
         BuildingKind::Port => NameplateStatusSprite::LodPort,
-        BuildingKind::MilitaryCamp if level >= 5 => NameplateStatusSprite::LodSilo,
+        BuildingKind::MilitaryCamp if level >= BuildingKind::STRATEGIC_LEVEL => NameplateStatusSprite::LodSilo,
         BuildingKind::MilitaryCamp => NameplateStatusSprite::LodMilitaryCamp,
         BuildingKind::SAM => NameplateStatusSprite::LodSam,
         BuildingKind::MissileSilo => NameplateStatusSprite::LodSilo,
@@ -710,7 +710,7 @@ fn render_buildings(
 
         if is_pure_sprite
             && (building.kind == BuildingKind::MissileSilo
-                || (building.kind == BuildingKind::MilitaryCamp && building.level >= 5))
+                || (building.kind == BuildingKind::MilitaryCamp && building.level >= BuildingKind::STRATEGIC_LEVEL))
         {
             text.push_status_sprite(
                 NameplateStatusSprite::Radiation,
@@ -820,7 +820,7 @@ fn render_buildings(
                     let pre_center = [base_center[0] + jitter[0], base_center[1] + jitter[1]];
                     text.push_building_sprite(pre_center, base_size, uv_rect, tint);
                     if building.kind == BuildingKind::MissileSilo
-                        || (building.kind == BuildingKind::MilitaryCamp && building.level >= 5)
+                        || (building.kind == BuildingKind::MilitaryCamp && building.level >= BuildingKind::STRATEGIC_LEVEL)
                     {
                         let marker_extent = marker_size[0].max(marker_size[1]);
                         text.push_status_sprite(
@@ -1555,20 +1555,33 @@ fn render_building_selection_focus(
             .unwrap_or(1.0);
         let range =
             sow_core::building::tower_range_for_level(tower_level, &sim.config, range_multiplier);
-        let anti_air =
-            (tower_level >= 5).then(|| range_field_palette(RangeFieldStyle::AirDefense).1);
         push_range_field(
             text,
             anchor_center,
             range as f32 * zoom,
             RangeFieldStyle::Defense,
-            anti_air,
+            None,
             1.0,
             deploy,
             sf,
             reduced_motion,
             now,
         );
+        let sam_range = sow_core::execution::sam::tower_sam_range(tower_level, range_multiplier);
+        if sam_range > 0 {
+            push_range_field(
+                text,
+                anchor_center,
+                sam_range as f32 * zoom,
+                RangeFieldStyle::AirDefense,
+                None,
+                1.0,
+                deploy,
+                sf,
+                reduced_motion,
+                now,
+            );
+        }
     }
     let sam_level = snapshot_buildings
         .iter()

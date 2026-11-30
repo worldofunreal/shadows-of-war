@@ -132,10 +132,12 @@ button {
 }
 .nav-inner {
   min-height: 60px;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: clamp(12px, 1.6vw, 18px);
   padding: 0 12px;
 }
 .brand {
@@ -180,8 +182,9 @@ button {
 .site-nav-links {
   display: flex;
   align-items: center;
-  gap: 32px;
-  margin-inline: 48px auto;
+  min-width: 0;
+  gap: clamp(16px, 2vw, 28px);
+  margin-inline: clamp(20px, 2.8vw, 44px) auto;
 }
 .site-nav-link,
 .social-icon-link,
@@ -199,6 +202,7 @@ button {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  white-space: nowrap;
   padding: 8px 0;
 }
 .site-nav-link:hover,
@@ -248,15 +252,21 @@ button {
 .social-icon-link:focus-visible img {
   filter: brightness(0) invert(1) drop-shadow(0 0 6px rgba(255, 255, 255, 0.45));
 }
+.social-icon-link--header {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+}
 .mobile-social-links {
   display: none;
 }
 .nav-actions {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   border-inline-start: 1px solid rgba(255, 255, 255, 0.1);
-  padding-inline-start: 24px;
+  padding-inline-start: 18px;
 }
 .menu-toggle {
   background: none;
@@ -266,9 +276,9 @@ button {
 .site-locale {
   position: relative;
   display: inline-flex;
-  width: 148px;
+  width: 42px;
   min-height: 42px;
-  flex: 0 0 148px;
+  flex: 0 0 42px;
 }
 .site-locale .sow-control-dropdown {
   width: 100%;
@@ -305,9 +315,11 @@ button {
   visibility: hidden;
 }
 .nav-actions > .button-orange {
+  flex: 0 0 auto;
   min-height: 42px;
   padding: 0 18px;
   font-weight: 900;
+  white-space: nowrap;
 }
 
 /* Buttons */
@@ -2832,65 +2844,23 @@ html[dir="rtl"] .leader-arrow {
 }
 
 /* Responsive contract shared by the public site and editorial pages. */
-@media (max-width: 959px) {
-  .nav-inner {
-    gap: 14px;
-  }
-}
-
-@media (min-width: 701px) and (max-width: 800px) {
-  .site-nav-links {
-    gap: 18px;
-    margin-inline: 20px auto;
-  }
-  .nav-actions {
-    gap: 8px;
-    padding-inline-start: 16px;
-  }
-}
-
-@media (max-width: 700px) {
-  .site-nav {
-    padding-top: max(10px, var(--site-sat));
-    backdrop-filter: none;
-  }
-  .nav-inner {
-    height: auto;
-    min-height: 64px;
-    gap: 10px;
-    padding-block: 8px;
-    padding-inline: max(8px, var(--site-sal)) max(8px, var(--site-sar));
-  }
-  .site-nav .brand-wordmark {
-    display: block;
-    width: auto;
-    height: 30px;
-    max-width: 48px;
-  }
-  .site-footer .brand-wordmark {
-    width: auto;
-    height: 24px;
-  }
+@media (max-width: 1120px) {
   .site-nav-links {
     display: none;
   }
   .nav-actions {
-    gap: 8px;
+    gap: 10px;
     margin-inline-start: auto;
     border-inline-start: none;
     padding-inline-start: 0;
-  }
-  .nav-actions > :is(.site-locale, .site-language) {
-    display: none;
   }
   .nav-actions > .social-icon-link--header {
     display: none;
   }
   .nav-actions > a.button-orange {
     display: inline-flex;
-    min-height: 48px;
-    padding: 0 13px;
-    font-size: 11px;
+    min-height: 42px;
+    padding: 0 16px;
   }
   .menu-toggle {
     display: inline-flex;
@@ -2938,16 +2908,15 @@ html[dir="rtl"] .leader-arrow {
   .mobile-menu {
     position: absolute;
     top: calc(100% + 8px);
-    inset-inline: 16px;
+    inset-inline-start: auto;
+    inset-inline-end: 24px;
     z-index: 50;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    width: auto;
-    /* Alto del header sticky (100%) hasta el fondo del viewport, con 8px de aire
-       arriba y abajo para que el drawer llegue al borde inferior. */
-    height: calc(100dvh - 100% - 8px - max(8px, env(safe-area-inset-bottom)));
-    max-height: none;
+    width: min(360px, calc(100vw - 48px));
+    height: auto;
+    max-height: calc(100dvh - 100% - 16px - max(8px, env(safe-area-inset-bottom)));
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
@@ -2980,8 +2949,9 @@ html[dir="rtl"] .leader-arrow {
   .mobile-menu-actions {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 10px;
-    padding-bottom: 2px;
+    padding-bottom: 8px;
     border-bottom: 1px solid var(--line);
   }
   .mobile-menu-actions .site-locale {
@@ -3161,6 +3131,59 @@ html[dir="rtl"] .leader-arrow {
   .mobile-attribution a:hover,
   .mobile-attribution a:focus-visible {
     color: var(--orange);
+  }
+}
+
+@media (min-width: 701px) and (max-width: 1120px) {
+  .mobile-menu-actions > :is(.site-locale, .site-language) {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .site-nav {
+    padding-top: max(10px, var(--site-sat));
+    backdrop-filter: none;
+  }
+  .nav-inner {
+    height: auto;
+    min-height: 64px;
+    gap: 10px;
+    padding-block: 8px;
+    padding-inline: max(8px, var(--site-sal)) max(8px, var(--site-sar));
+  }
+  .site-nav .brand-wordmark {
+    display: block;
+    width: auto;
+    height: 30px;
+    max-width: 48px;
+  }
+  .site-footer .brand-wordmark {
+    width: auto;
+    height: 24px;
+  }
+  .nav-actions {
+    gap: 8px;
+  }
+  .nav-actions > :is(.site-locale, .site-language) {
+    display: none;
+  }
+  .nav-actions > a.button-orange {
+    min-height: 48px;
+    padding: 0 13px;
+    font-size: 11px;
+  }
+  .mobile-menu {
+    inset-inline: 16px;
+    width: auto;
+    /* Alto del header sticky (100%) hasta el fondo del viewport, con 8px de aire
+       arriba y abajo para que el drawer llegue al borde inferior. */
+    height: calc(100dvh - 100% - 8px - max(8px, env(safe-area-inset-bottom)));
+    max-height: none;
+  }
+  .mobile-menu-actions {
+    justify-content: flex-start;
+    padding-bottom: 2px;
   }
   .hero-actions .button {
     min-height: 48px;
@@ -3823,6 +3846,17 @@ html[dir="rtl"] .leader-arrow {
 }
 .site-language summary::marker {
   display: none;
+}
+.nav-actions .site-language summary {
+  width: 42px;
+  min-width: 42px;
+  padding: 0;
+}
+.nav-actions .site-language .site-language-label {
+  display: none;
+}
+.mobile-menu-actions .site-language .site-language-label {
+  display: inline;
 }
 .site-language-icon {
   width: 18px;

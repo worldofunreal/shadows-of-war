@@ -628,6 +628,70 @@ struct BotPoolSeedResponse {
     account_ids: Vec<String>,
 }
 
+async fn fetch_bot_free_hero_rotation(
+    client: &reqwest::Client,
+    db_base_url: &str,
+) -> Result<(u64, Vec<sow_core::player::Leader>), String> {
+    let catalog = client
+        .get(format!(
+            "{}/store/catalog",
+            db_base_url.trim_end_matches('/')
+        ))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?
+        .json::<sow_data::commerce::StoreCatalog>()
+        .await
+        .map_err(|error| error.to_string())?;
+    let leaders = catalog
+        .free_leaders
+        .iter()
+        .map(|id| {
+            sow_data::commerce::leader_from_any_id(id)
+                .ok_or_else(|| format!("unknown hero in weekly free rotation: {id}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if leaders.is_empty() {
+        return Err("weekly free hero rotation is empty".to_string());
+    }
+    Ok((catalog.rotation_period, leaders))
+}
+
+fn refresh_bot_free_hero_rotation(db_base_url: String) {
+    tokio::spawn(async move {
+        let client = match reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()
+        {
+            Ok(client) => client,
+            Err(error) => {
+                log::error!("[BOT_POOL] rotation refresh client failed: {error}");
+                return;
+            }
+        };
+        let mut refresh = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            refresh.tick().await;
+            let period = sow_data::commerce::current_rotation_period();
+            if bot_fill::BotPool::get().and_then(bot_fill::BotPool::free_hero_rotation_period)
+                == Some(period)
+            {
+                continue;
+            }
+            match fetch_bot_free_hero_rotation(&client, &db_base_url).await {
+                Ok((period, leaders)) => {
+                    if let Some(pool) = bot_fill::BotPool::get() {
+                        pool.set_free_hero_rotation(period, leaders);
+                    }
+                }
+                Err(error) => log::warn!("[BOT_POOL] weekly hero rotation refresh failed: {error}"),
+            }
+        }
+    });
+}
+
 /// Resolve (or lazily create) the persistent bot-account pool at boot.
 ///
 /// Builds a deterministic spec of `SOW_BOT_POOL_SIZE` (default 10000)
@@ -842,13 +906,31 @@ async fn ranked_db_post(
         .map_err(|error| error.to_string())
 }
 
-fn send_ranked_failure(tx: &mpsc::Sender<Vec<u8>>, reason: &str) {
+fn send_join_failure(tx: &mpsc::Sender<Vec<u8>>, reason: &str) {
     let message = sow_core::protocol::ServerMessage::JoinFailed(ServerJoinFailedMessage {
         reason: reason.to_string(),
     });
     if let Ok(bytes) = bincode::serialize(&message) {
         let _ = tx.try_send(bytes);
     }
+}
+
+fn reject_join_version(tx: &mpsc::Sender<Vec<u8>>, client: &str, server: &str) {
+    log::warn!("Client version mismatch: expected {server}, got {client}");
+    send_join_failure(tx, "VERSION_MISMATCH");
+}
+
+fn same_turn_and_network_versions(client: &str, server: &str) -> bool {
+    let Some((client_protocol, client_rules)) = client.split_once("/rules-") else {
+        return false;
+    };
+    server.split_once("/rules-").is_some_and(|(protocol, _)| {
+        client_protocol == protocol
+            && client_rules.len() == 64
+            && client_rules
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
 }
 
 fn consume_ranked_queue_message(pending: &mut Vec<RankedQueueEntry>, message: RankedQueueMessage) {
@@ -1441,7 +1523,7 @@ async fn start_ranked_lobby(
     };
     if acks.is_empty() {
         for tx in failure_txs {
-            send_ranked_failure(&tx, "RANKED_MATCH_PREPARATION_FAILED");
+            send_join_failure(&tx, "RANKED_MATCH_PREPARATION_FAILED");
         }
         if let Some(account_id) = reserved_bot {
             release_ranked_bot(db_client, db_url, db_secret, &account_id, id).await;
@@ -1487,7 +1569,7 @@ async fn run_ranked_queue(
                 }
                 if let Some(pair) = take_ranked_pair(&mut pending, now) {
                     let Ok(id) = allocate_match_id(&next_id).await else {
-                        for player in pair { send_ranked_failure(&player.client_tx, "RANKED_QUEUE_UNAVAILABLE"); }
+                        for player in pair { send_join_failure(&player.client_tx, "RANKED_QUEUE_UNAVAILABLE"); }
                         continue;
                     };
                     start_ranked_lobby(&games, id, pair.into(), None, None, &db_url, &db_secret, &db_client).await;
@@ -1602,6 +1684,7 @@ enum ServerEvent {
         ranked_ffa: bool,
         host_private: bool,
         build_version: String,
+        ptr_rules_mismatch: Option<String>,
         database_account_id: Option<String>,
         host_config: Option<Box<sow_core::game_config::GameConfig>>,
         password: Option<String>,
@@ -1696,6 +1779,7 @@ async fn main() {
     if let Err(error) = init_bot_pool().await {
         panic!("[BOT_POOL] startup failed: {error}");
     }
+    refresh_bot_free_hero_rotation(db_url.clone());
     tokio::spawn(async {
         if let Err(error) = init_ranked_bot_pool().await {
             log::error!(
@@ -2162,7 +2246,21 @@ async fn main() {
                     let mut games = games_clone.lock().await;
                     let mut nid = next_id_clone.lock().await;
                     match event {
-                        ServerEvent::Join { client_tx, name, clan_tag, leader, random_leader, skin_style, target_lobby_id, ranked_ffa, host_private, build_version, database_account_id, host_config, password, ip, session_id, league_score } => {
+                        ServerEvent::Join { client_tx, name, clan_tag, leader, random_leader, skin_style, target_lobby_id, ranked_ffa, host_private, build_version, ptr_rules_mismatch, database_account_id, host_config, password, ip, session_id, league_score } => {
+                            if let Some(server_version) = &ptr_rules_mismatch {
+                                // Resolve under the lobby lock so a stale invite cannot fall back to matchmaking.
+                                let private_room = match target_lobby_id {
+                                    None => host_private,
+                                    Some(id) => games.iter().any(|lobby| {
+                                        lobby.id == id && lobby.is_private
+                                            && lobby.kind == sow_core::protocol::LobbyKind::Custom
+                                    }),
+                                };
+                                if !private_room {
+                                    reject_join_version(&client_tx, &build_version, server_version);
+                                    continue;
+                                }
+                            }
                             log::info!("Player {} (clan: {}, ip: {}, session_id: {}) joining with version: {}", name, clan_tag, ip, session_id, build_version);
                             let target_is_retired_matchmaking = if let Some(id) = target_lobby_id {
                                 retired_matchmaking_ids_for_joins.lock().await.contains(&id)
@@ -2203,7 +2301,13 @@ async fn main() {
                                             lobby_info,
                                         };
                                         match bincode::serialize(&sow_core::protocol::ServerMessage::JoinAck(ack)) {
-                                            Ok(json) => { let _ = client_tx.try_send(json); }
+                                            Ok(json) => {
+                                                if client_tx.try_send(json).is_ok()
+                                                    && let Some(server_version) = &ptr_rules_mismatch
+                                                {
+                                                    log::warn!("[PTR VERSION] admitted rules mismatch client={build_version} server={server_version} lobby_id={lobby_id}");
+                                                }
+                                            }
                                             Err(e) => { log::error!("[JOIN] Failed to serialize JoinAck for player {} in lobby {}: {}", player_id, lobby_id, e); }
                                         }
                                         sync_host_lobby_to_members(lobby);
@@ -2325,6 +2429,10 @@ async fn main() {
     let server_release_id = std::env::var("SOW_SERVER_RELEASE_ID")
         .unwrap_or_else(|_| sow_core::protocol::gameplay_build_identity());
     let reconnect_url = std::env::var("SOW_SERVER_OWNER_WS_URL").unwrap_or_default();
+    // Temporary PTR experiment. Use the deployment's owner URL, not any value sent by the client.
+    let ptr_rules_test = reqwest::Url::parse(&reconnect_url).is_ok_and(|url| {
+        url.scheme() == "wss" && url.host_str() == Some("ptr.shadowsofwar.io")
+    });
     let owner_maps_url = std::env::var("SOW_SERVER_MAPS_URL").unwrap_or_default();
 
     // HTTP server for maps and local editor tooling.
@@ -2565,13 +2673,21 @@ async fn main() {
                                                     continue;
                                                 }
                                                 let server_version = sow_core::protocol::gameplay_build_identity();
-                                                if payload.build_version != server_version {
-                                                    log::warn!("Client version mismatch: expected {}, got {}", server_version, payload.build_version);
-                                                    let fail = sow_core::protocol::ServerJoinFailedMessage { reason: "VERSION_MISMATCH".to_string() };
-                                                    let json = bincode::serialize(&sow_core::protocol::ServerMessage::JoinFailed(fail)).unwrap();
-                                                    let _ = direct_tx.try_send(json);
+                                                let ptr_rules_mismatch = if payload.build_version == server_version {
+                                                    None
+                                                } else if ptr_rules_test
+                                                    && !payload.ranked_1v1 && !payload.ranked_ffa
+                                                    && match payload.target_lobby_id {
+                                                        None => payload.host_private,
+                                                        Some(_) => !payload.host_private && payload.host_config.is_none(),
+                                                    }
+                                                    && same_turn_and_network_versions(&payload.build_version, &server_version)
+                                                {
+                                                    Some(server_version)
+                                                } else {
+                                                    reject_join_version(&direct_tx, &payload.build_version, &server_version);
                                                     continue;
-                                                }
+                                                };
 
                                                 let (database_account_id, leader, skin_style) = match verify_identity(&identity_state_conn, &auth, payload.leader, payload.random_leader).await {
                                                     Ok(identity) => {
@@ -2601,17 +2717,17 @@ async fn main() {
                                                 };
 
                                                 if payload.ranked_1v1 && payload.ranked_ffa {
-                                                    send_ranked_failure(&direct_tx, "INVALID_RANKED_REQUEST");
+                                                    send_join_failure(&direct_tx, "INVALID_RANKED_REQUEST");
                                                     continue;
                                                 }
 
                                                 if payload.ranked_1v1 {
                                                     if payload.target_lobby_id.is_some() || payload.host_private || payload.host_config.is_some() {
-                                                        send_ranked_failure(&direct_tx, "INVALID_RANKED_REQUEST");
+                                                        send_join_failure(&direct_tx, "INVALID_RANKED_REQUEST");
                                                         continue;
                                                     }
                                                     let Some(account_id) = database_account_id else {
-                                                        send_ranked_failure(&direct_tx, "RANKED_ACCOUNT_REQUIRED");
+                                                        send_join_failure(&direct_tx, "RANKED_ACCOUNT_REQUIRED");
                                                         continue;
                                                     };
                                                     let db_client = reqwest::Client::new();
@@ -2619,7 +2735,7 @@ async fn main() {
                                                         Ok((rating, _)) => rating,
                                                         Err(error) => {
                                                             log::error!("[RANKED] rating lookup failed for {account_id}: {error}");
-                                                            send_ranked_failure(&direct_tx, "RANKED_QUEUE_UNAVAILABLE");
+                                                            send_join_failure(&direct_tx, "RANKED_QUEUE_UNAVAILABLE");
                                                             continue;
                                                         }
                                                     };
@@ -2638,18 +2754,18 @@ async fn main() {
                                                         search_started_at,
                                                     };
                                                     if ranked_queue_tx_conn.send(RankedQueueMessage::Search(player)).await.is_err() {
-                                                        send_ranked_failure(&direct_tx, "RANKED_QUEUE_UNAVAILABLE");
+                                                        send_join_failure(&direct_tx, "RANKED_QUEUE_UNAVAILABLE");
                                                     }
                                                     continue;
                                                 }
 
                                                 if payload.ranked_ffa {
                                                     if payload.target_lobby_id.is_some() || payload.host_private || payload.host_config.is_some() {
-                                                        send_ranked_failure(&direct_tx, "INVALID_RANKED_REQUEST");
+                                                        send_join_failure(&direct_tx, "INVALID_RANKED_REQUEST");
                                                         continue;
                                                     }
                                                     let Some(account_id) = database_account_id else {
-                                                        send_ranked_failure(&direct_tx, "RANKED_ACCOUNT_REQUIRED");
+                                                        send_join_failure(&direct_tx, "RANKED_ACCOUNT_REQUIRED");
                                                         continue;
                                                     };
                                                     // The lobby's ghosts play at this ladder's league.
@@ -2671,6 +2787,7 @@ async fn main() {
                                                         ranked_ffa: true,
                                                         host_private: false,
                                                         build_version: payload.build_version,
+                                                        ptr_rules_mismatch: None,
                                                         database_account_id: Some(account_id),
                                                         host_config: None,
                                                         password: None,
@@ -2704,6 +2821,7 @@ async fn main() {
                                                     ranked_ffa: false,
                                                     host_private: payload.host_private,
                                                     build_version: payload.build_version,
+                                                    ptr_rules_mismatch,
                                                     database_account_id,
                                                     host_config: payload.host_config,
                                                     password: payload.password,

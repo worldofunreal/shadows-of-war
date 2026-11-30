@@ -50,6 +50,7 @@ import {
     menuUi,
     portalOffersStore,
     profileHeroImage,
+    profileHeroPortraitImage,
     reconcileLeaderSelection,
     renderKey,
     root,
@@ -1385,7 +1386,9 @@ function updateHeroBackdrop(screen: string): void {
     let desktop: string;
     let mobile: string;
     if (screen === "profile") {
-        desktop = mobile = profileHeroImage(profileShowcaseLeaderId(menuUi.profileData));
+        const showcaseId = profileShowcaseLeaderId(menuUi.profileData);
+        desktop = profileHeroImage(showcaseId);
+        mobile = profileHeroPortraitImage(showcaseId);
     } else if (screen === "campaign") {
         const { band, column } = campaignBackdropArt();
         desktop = column;
@@ -1393,6 +1396,7 @@ function updateHeroBackdrop(screen: string): void {
     } else {
         ({ desktop, mobile } = selectedHeroBackdrop());
     }
+    if (root.style.getPropertyValue("--sow-hero")) root.style.removeProperty("--sow-hero");
     for (const [property, url] of [["--sow-hero-desktop", desktop], ["--sow-hero-mobile", mobile]]) {
         const value = 'url("' + url + '")';
         if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);

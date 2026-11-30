@@ -262,8 +262,8 @@ impl Aim {
                 .buildings
                 .iter()
                 .filter(|b| {
-                    let sam_cap = if b.kind == BuildingKind::Tower && b.active_level() >= 5 {
-                        b.active_level().saturating_sub(4)
+                    let sam_cap = if b.kind == BuildingKind::Tower {
+                        BuildingKind::strategic_tier(b.active_level())
                     } else if b.kind == BuildingKind::SAM && b.active_level() > 0 {
                         b.active_level()
                     } else {
@@ -291,11 +291,7 @@ impl Aim {
                             .state
                             .player(b.owner_id)
                             .map_or(1.0, |p| p.leader.tower_range_multiplier());
-                        sow_core::building::tower_range_for_level(
-                            b.active_level(),
-                            &sim.config,
-                            mult,
-                        ) as f32
+                        sow_core::execution::sam::tower_sam_range(b.active_level(), mult) as f32
                     } else {
                         sow_core::execution::sam::sam_range(b.active_level()).floor()
                     };

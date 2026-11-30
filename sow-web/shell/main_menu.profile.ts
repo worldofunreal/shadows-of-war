@@ -1149,8 +1149,16 @@ export function syncProfileDom() {
     }
     const hero = profileHeroImage(showcaseLeaderId);
     const heroPortrait = profileHeroPortraitImage(showcaseLeaderId);
-    if (root && root.dataset.hero !== hero) {
-        root.style.setProperty("--sow-hero", 'url("' + hero + '")');
+    if (root) {
+        if (root.style.getPropertyValue("--sow-hero")) root.style.removeProperty("--sow-hero");
+        const heroValue = 'url("' + hero + '")';
+        const portraitValue = 'url("' + heroPortrait + '")';
+        if (root.style.getPropertyValue("--sow-hero-desktop") !== heroValue) {
+            root.style.setProperty("--sow-hero-desktop", heroValue);
+        }
+        if (root.style.getPropertyValue("--sow-hero-mobile") !== portraitValue) {
+            root.style.setProperty("--sow-hero-mobile", portraitValue);
+        }
         root.dataset.hero = hero;
     }
     const cover = panel.querySelector<HTMLElement>("[data-profile-cover]");

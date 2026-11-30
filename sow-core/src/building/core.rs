@@ -383,7 +383,7 @@ fn has_nuclear_launch_city(
 ) -> bool {
     buildings.into_iter().any(|(owner, kind, level)| {
         owner == owner_id
-            && ((kind == BuildingKind::MilitaryCamp && level >= 5)
+            && ((kind == BuildingKind::MilitaryCamp && level >= BuildingKind::STRATEGIC_LEVEL)
                 || (kind == BuildingKind::MissileSilo && level > 0))
     })
 }
@@ -654,8 +654,8 @@ impl BuildingAggregate {
             }
             BuildingKind::Tower => {
                 self.tower_levels += active_lvl as u32;
-                if active_lvl >= 5 {
-                    self.sam_levels += u32::from(active_lvl - 4);
+                if active_lvl >= BuildingKind::STRATEGIC_LEVEL {
+                    self.sam_levels += u32::from(BuildingKind::strategic_tier(active_lvl));
                     self.count_sam += 1;
                 }
             }
@@ -670,8 +670,8 @@ impl BuildingAggregate {
             }
             BuildingKind::MilitaryCamp => {
                 self.military_camp_levels += active_lvl as u32;
-                if active_lvl >= 5 {
-                    self.silo_levels += u32::from(active_lvl - 4);
+                if active_lvl >= BuildingKind::STRATEGIC_LEVEL {
+                    self.silo_levels += u32::from(BuildingKind::strategic_tier(active_lvl));
                     self.count_silo += 1;
                 }
             }

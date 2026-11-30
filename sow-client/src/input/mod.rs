@@ -1,3 +1,4 @@
+pub(crate) mod hud_rules;
 pub(crate) mod intents;
 pub(crate) mod map_click;
 pub(crate) mod placement;

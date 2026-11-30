@@ -52,7 +52,7 @@ impl SowEngine {
                     });
                     let sam_defense_enabled = bot_iq >= 100
                         && has_enemy_nuclear_capability
-                        && self.campaign_allows_building(BuildingKind::Tower, 5);
+                        && self.campaign_allows_building(BuildingKind::Tower, BuildingKind::STRATEGIC_LEVEL);
                     let pid = usize::from(bot_id);
                     let owner_indices = shared
                         .buildings_by_owner
@@ -70,14 +70,10 @@ impl SowEngine {
                         let sams: Vec<_> = owner_indices
                             .iter()
                             .filter_map(|&idx| self.buildings.get(idx))
-                            .filter(|t| t.kind == BuildingKind::Tower && t.active_level() >= 5)
+                            .filter(|t| t.kind == BuildingKind::Tower && t.active_level() >= BuildingKind::STRATEGIC_LEVEL)
                             .map(|t| {
-                                let range = crate::building::tower_range_for_level(
-                                    t.active_level(),
-                                    &self.state.config,
-                                    1.0,
-                                )
-                                .max(0) as u32;
+                                let range =
+                                    crate::execution::sam::tower_sam_range(t.active_level(), 1.0);
                                 (t.tile_idx, range)
                             })
                             .collect();
@@ -107,7 +103,7 @@ impl SowEngine {
                                 .filter(|b| {
                                     b.kind == BuildingKind::Tower
                                         && !b.under_construction
-                                        && b.level < 5
+                                        && b.level < BuildingKind::STRATEGIC_LEVEL
                                 })
                                 .min_by_key(|b| {
                                     crate::execution::sam::sam_tile_distance(
@@ -143,7 +139,7 @@ impl SowEngine {
                                     .filter(|c| {
                                         c.kind == BuildingKind::City
                                             && !c.under_construction
-                                            && c.level < 5
+                                            && c.level < BuildingKind::STRATEGIC_LEVEL
                                     })
                                     .min_by_key(|c| {
                                         crate::execution::sam::sam_tile_distance(
@@ -199,22 +195,22 @@ impl SowEngine {
                     let wants_nuclear_progression =
                         matches!(slot.tier, AiTier::Ghost | AiTier::Nation)
                             && bot_iq >= 100
-                            && agg.highest_city_level >= 4
-                            && self.campaign_allows_building(BuildingKind::MilitaryCamp, 5)
-                            && self.campaign_allows_building(BuildingKind::City, 5)
+                            && agg.highest_city_level >= BuildingKind::STRATEGIC_LEVEL - 1
+                            && self.campaign_allows_building(BuildingKind::MilitaryCamp, BuildingKind::STRATEGIC_LEVEL)
+                            && self.campaign_allows_building(BuildingKind::City, BuildingKind::STRATEGIC_LEVEL)
                             && shared
                                 .city_owners
                                 .iter()
                                 .any(|&owner_id| self.naval_target_allowed(bot_id, owner_id));
                     if wants_nuclear_progression
-                        && agg.highest_city_level < 5
+                        && agg.highest_city_level < BuildingKind::STRATEGIC_LEVEL
                         && !super::structures::has_pending_build(decisions, bot_id)
                         && let Some(upgrade) = stack_build_decision(
                             self,
                             bot_id,
                             BuildingKind::City,
                             player_gold,
-                            5,
+                            BuildingKind::STRATEGIC_LEVEL,
                             Some(shared),
                         )
                     {
@@ -226,7 +222,7 @@ impl SowEngine {
                     }
                     if wants_nuclear_progression
                         && agg.silo_levels == 0
-                        && agg.highest_city_level >= 5
+                        && agg.highest_city_level >= BuildingKind::STRATEGIC_LEVEL
                         && !super::structures::has_pending_build(decisions, bot_id)
                     {
                         if let Some(upgrade) = stack_build_decision(
@@ -234,7 +230,7 @@ impl SowEngine {
                             bot_id,
                             BuildingKind::MilitaryCamp,
                             player_gold,
-                            5,
+                            BuildingKind::STRATEGIC_LEVEL,
                             Some(shared),
                         ) {
                             if let Some(player) = self.state.player_mut(bot_id) {
