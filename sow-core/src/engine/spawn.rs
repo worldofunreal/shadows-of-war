@@ -267,6 +267,13 @@ impl SowEngine {
         };
         let mut player = if is_nation {
             let mut player = Player::new_nation(bot_id, name, color, &config);
+            let mut iq_rng = wyrand::WyRand::new(
+                self.state
+                    .seed
+                    .wrapping_add(bot_id as u64)
+                    .wrapping_add(0x1A710),
+            );
+            player.iq = crate::intent::nation::profile::roll_ai_iq(&config, &mut iq_rng);
             if let Some(leader) = leader_override {
                 player.leader = leader;
             }
@@ -308,26 +315,17 @@ impl SowEngine {
         let config = self.state.config.clone();
         let color = config.campaign_player_color.unwrap_or(color);
 
-        // Ghost (is_ai_controlled) Humans are TOP of the food chain — the
-        // novice's guide. Single top band (above nations, far above tribes);
-        // no id-based tiers. Deterministic per (seed, player_id) →
-        // lockstep-safe across clients.
-        let ghost_iq: Option<u32> = if is_ai_controlled {
-            use crate::rng::NextIntExt;
+        // Ghost (is_ai_controlled) Humans draw their IQ like nations do. Deterministic per
+        // (seed, player_id) → lockstep-safe across clients.
+        let ghost_iq: Option<u32> = is_ai_controlled.then(|| {
             let mut iq_rng = WyRand::new(
                 self.state
                     .seed
                     .wrapping_add(player_id as u64)
                     .wrapping_add(0xA11CE),
             );
-            Some(if config.ranked_1v1 {
-                config.ranked_bot_iq.unwrap_or(100)
-            } else {
-                iq_rng.next_int(160, 181) as u32
-            })
-        } else {
-            None
-        };
+            crate::intent::nation::profile::roll_ai_iq(&config, &mut iq_rng)
+        });
 
         // Campaign: place the human at a fixed homeland tile (auto-spawn, no picker).
         if let Some((tx, ty)) = config.player_spawn {

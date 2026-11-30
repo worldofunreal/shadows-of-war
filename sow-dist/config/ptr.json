@@ -43,7 +43,29 @@
       "refuse_human_chance": 50,
       "reserve": 0.5,
       "trigger": 0.75
-    }
+    },
+    "iq_mix": [
+      {
+        "weight": 25,
+        "min": 60,
+        "max": 99
+      },
+      {
+        "weight": 35,
+        "min": 100,
+        "max": 129
+      },
+      {
+        "weight": 25,
+        "min": 130,
+        "max": 159
+      },
+      {
+        "weight": 15,
+        "min": 160,
+        "max": 180
+      }
+    ]
   },
   "alliance_gold_income": 0.25,
   "alliance_troop_income": 0.1,

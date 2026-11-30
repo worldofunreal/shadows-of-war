@@ -333,7 +333,7 @@ impl Player {
         config: &crate::game_config::GameConfig,
     ) -> Self {
         let mut rng = WyRand::new(id as u64);
-        // Bot Hero (`PlayerType::Nation`) = elite AI hero tier, matching Ghost IQ (160..=180).
+        // Bot Hero (`PlayerType::Nation`). Match spawns replace this IQ with `roll_ai_iq`.
         let iq = rng.next_int(160, 181) as u32;
         let leader = Leader::nth(rng.next_int(0, Leader::count() as i32) as usize)
             .expect("index drawn below the hero count");

@@ -91,9 +91,23 @@ fn animal_alias_band(league_score: Option<u16>) -> (f32, f32) {
     }
 }
 
+/// Centre IQ for Ranked FFA ghosts, by the humans' league. Each ghost rolls ±20 around it.
+pub(crate) fn league_ghost_iq(league_score: u16) -> u32 {
+    match sow_data::profile::tier_for_score(league_score).0 {
+        "Nomad" => 80,
+        "Chieftain" => 100,
+        "Commander" => 120,
+        "Governor" => 140,
+        "King" => 150,
+        "Emperor" => 160,
+        "Sovereign" => 170,
+        _ => 180,
+    }
+}
+
 /// Average ranked score of the humans in the lobby right now. `None` until a
 /// rated human is present.
-fn live_league_score(players: &[PlayerConnection]) -> Option<u16> {
+pub(crate) fn live_league_score(players: &[PlayerConnection]) -> Option<u16> {
     let rated: Vec<u32> = players
         .iter()
         .filter(|p| !p.is_internal_bot)

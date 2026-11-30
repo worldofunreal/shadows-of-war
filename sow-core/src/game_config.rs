@@ -242,9 +242,21 @@ pub struct AiPosture {
     pub refuse_human_chance: i32,
 }
 
+/// One weighted IQ band of the ghost/nation mix. `min..=max` within 60..=180.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct IqBand {
+    pub weight: u32,
+    pub min: u32,
+    pub max: u32,
+}
+
 /// Bot timing and posture per tier. Think windows are inclusive `[min, max]`
 /// ticks between decisions; each bot keeps one seeded interval in its window.
-/// Ranked rivals keep their own IQ curve in the AI module.
+/// Ghosts and nations scale both by their own IQ (`intent::nation::profile`):
+/// `ghost`/`nation` postures are the IQ 120 posture and the think windows are
+/// the IQ 180 windows (IQ 60 waits twice as long). Outside ranked and the
+/// campaign, each ghost and nation draws its IQ from `iq_mix`.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct AiTuning {
@@ -258,6 +270,7 @@ pub struct AiTuning {
     pub nation: AiPosture,
     pub tribe_vanilla: AiPosture,
     pub tribe_terminator: AiPosture,
+    pub iq_mix: [IqBand; 4],
 }
 
 impl Default for AiTuning {
@@ -292,6 +305,12 @@ impl Default for AiTuning {
                 expand: 0.15,
                 refuse_human_chance: 50,
             },
+            iq_mix: [
+                IqBand { weight: 25, min: 60, max: 99 },
+                IqBand { weight: 35, min: 100, max: 129 },
+                IqBand { weight: 25, min: 130, max: 159 },
+                IqBand { weight: 15, min: 160, max: 180 },
+            ],
         }
     }
 }
@@ -332,6 +351,16 @@ impl AiTuning {
                     "ai.{name}: trigger, reserve and expand must be 0..1 and refuse_human_chance 0..100"
                 ));
             }
+        }
+        let bands_valid = self
+            .iq_mix
+            .iter()
+            .all(|band| 60 <= band.min && band.min <= band.max && band.max <= 180);
+        if !bands_valid || self.iq_mix.iter().all(|band| band.weight == 0) {
+            return Err(
+                "ai.iq_mix bands must have 60 <= min <= max <= 180 and at least one weight > 0"
+                    .into(),
+            );
         }
         Ok(())
     }

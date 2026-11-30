@@ -1136,6 +1136,22 @@ impl PlayerDb {
         ))
     }
 
+    /// Current-season Ranked FFA rating, or its initial value for an account that has not
+    /// played Ranked FFA yet.
+    pub async fn ranked_ffa_rating(
+        &self,
+        account_id: &str,
+    ) -> Result<SeasonRating, Box<dyn std::error::Error + Send + Sync>> {
+        let Some(db) = &self.redb_db else {
+            return Err("rating database unavailable".into());
+        };
+        let read_txn = db.begin_read()?;
+        let table = read_txn.open_table(SEASON_RATINGS_TABLE)?;
+        let (_, rating) =
+            load_ranked_ffa_rating(&table, crate::profile::CURRENT_SEASON_ID, account_id, 0)?;
+        Ok(rating)
+    }
+
     pub async fn available_ranked_bots(
         &self,
     ) -> Result<Vec<(PlayerAccount, SeasonRating)>, Box<dyn std::error::Error + Send + Sync>> {

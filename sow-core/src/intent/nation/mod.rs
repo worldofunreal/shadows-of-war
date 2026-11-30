@@ -119,15 +119,17 @@ impl SowEngine {
                 continue;
             }
             let bot_id = p.id;
-            let ranked_ghost = self.state.config.ranked_1v1 && tier == profile::AiTier::Ghost;
-            let profile = if ranked_ghost {
-                profile::ranked_ghost_profile(p.iq)
+            // Ghosts and nations play to their own IQ; tribes keep their fixed posture.
+            let iq_scaled = tier != profile::AiTier::Tribe;
+            let profile = ai_profile_for(
+                &self.state.config.ai,
+                tier,
+                self.state.config.bot_difficulty,
+            );
+            let profile = if iq_scaled {
+                profile.with_iq(p.iq)
             } else {
-                ai_profile_for(
-                    &self.state.config.ai,
-                    tier,
-                    self.state.config.bot_difficulty,
-                )
+                profile
             };
 
             // Unified metronomic scheduler for Nations, Tribes, AND ghost
@@ -146,11 +148,11 @@ impl SowEngine {
                 };
             let reacts_to_attack = p.iq >= 100 && is_under_attack;
 
-            let (min_interval, max_interval) = if ranked_ghost {
-                let base = 5 + u64::from(180 - p.iq.clamp(60, 180)) / 3;
-                (base, base * 2 - 1)
+            let window = think_window_ticks(&self.state.config.ai, tier, reacts_to_attack);
+            let (min_interval, max_interval) = if iq_scaled && !reacts_to_attack {
+                profile::iq_think_window(window, p.iq)
             } else {
-                think_window_ticks(&self.state.config.ai, tier, reacts_to_attack)
+                window
             };
 
             let mut sched_rng = WyRand::new(
@@ -331,11 +333,10 @@ impl SowEngine {
                 player.iq
             };
 
-            // Smarter AIs are highly efficient and have much lower action costs!
-            let (attack_cost, build_cost, alliance_cost, send_cost) = if bot_iq >= 130 {
+            // Smarter AIs act for half the cost. Below IQ 100 a send costs more than the
+            // 500-point cap, so those bots never send troops or gold.
+            let (attack_cost, build_cost, alliance_cost, send_cost) = if bot_iq >= 100 {
                 (5.0, 5.0, 5.0, 5.0)
-            } else if bot_iq >= 100 {
-                (5.0, 5.0, 5.0, 999.0)
             } else {
                 (10.0, 10.0, 10.0, 999.0)
             };

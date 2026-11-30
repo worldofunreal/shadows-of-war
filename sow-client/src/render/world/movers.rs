@@ -10,12 +10,123 @@ const NUKE_ARC_SAMPLES: usize = 128;
 const MIN_TRANSPORT_SCREEN_PX: f32 = 12.0;
 const FLEET_LOCATE_DURATION_SECS: f32 = 3.0;
 const FLEET_LOCATE_RING_SEGMENTS: usize = 24;
+/// Smoke left by a spent SAM interceptor, battery to intercept point.
+const SAM_WAKE_SECS: f32 = 1.6;
+/// Electric bolt that links the intercept back to the battery.
+const SAM_BOLT_SECS: f32 = 0.3;
+const SAM_WAKE_SEGMENTS: usize = 12;
+const MAX_SAM_WAKES: usize = 64;
+const SAM_SMOKE_RGB: [f32; 3] = [0.80, 0.83, 0.88];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TrailMode {
     Normal,
     NukeArc,
     WarshipRoute,
+}
+
+#[inline]
+fn wake_hash(key: u32) -> f32 {
+    let mut x = key.wrapping_mul(0x9E37_79B9);
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7FEB_352D);
+    x ^= x >> 15;
+    (x & 0xFFFF) as f32 / 65_535.0
+}
+
+/// Spent SAM interceptor: its smoke drifts and thins out, and for a moment a jagged bolt
+/// re-strikes between the intercept point and the battery.
+fn push_sam_wake(
+    renderer: &mut crate::render::gpu::MoverRenderer,
+    wake: &SamWake,
+    width: f32,
+    params: &MoverPackParams<'_>,
+) {
+    let zoom = params.camera_zoom.max(0.001);
+    let screen = |p: [f32; 2]| [params.camera_x + p[0] * zoom, params.camera_y + p[1] * zoom];
+    let (a, b) = (screen(wake.from), screen(wake.to));
+    let pad = width * 4.0 + 8.0;
+    if a[0].max(b[0]) < -pad
+        || a[0].min(b[0]) > params.screen_w + pad
+        || a[1].max(b[1]) < -pad
+        || a[1].min(b[1]) > params.screen_h + pad
+    {
+        return;
+    }
+    let age = wake.started.elapsed().as_secs_f32();
+    let t = (age / SAM_WAKE_SECS).clamp(0.0, 1.0);
+    let d = [wake.to[0] - wake.from[0], wake.to[1] - wake.from[1]];
+    let len = d[0].hypot(d[1]);
+    if len < 0.01 {
+        return;
+    }
+    let n = [-d[1] / len, d[0] / len];
+    let segments = SAM_WAKE_SEGMENTS as f32;
+    let along = |i: usize, offset: f32| {
+        let f = i as f32 / segments;
+        [
+            wake.from[0] + d[0] * f + n[0] * offset,
+            wake.from[1] + d[1] * f + n[1] * offset,
+        ]
+    };
+
+    // Smoke: sways sideways and widens as it dissipates; older smoke near the battery is fainter.
+    let sway = (1.5 / zoom + len * 0.04) * t;
+    let phase = wake_hash(wake.seed) * std::f32::consts::TAU;
+    let smoke_point = |i: usize| {
+        let f = i as f32 / segments;
+        along(i, (f * 7.0 + phase + t * 2.5).sin() * sway * f.sqrt())
+    };
+    let smoke_alpha = 0.6 * (1.0 - t) * (1.0 - t);
+    let smoke_width = width * (0.8 + 1.8 * t);
+    for i in 0..SAM_WAKE_SEGMENTS {
+        let f = (i as f32 + 0.5) / segments;
+        renderer.push_trail_segment(TrailSegmentGpu {
+            p0: smoke_point(i),
+            p1: smoke_point(i + 1),
+            width: smoke_width,
+            color: [
+                SAM_SMOKE_RGB[0],
+                SAM_SMOKE_RGB[1],
+                SAM_SMOKE_RGB[2],
+                smoke_alpha * (0.35 + 0.65 * f),
+            ],
+        });
+    }
+
+    // Bolt: re-strikes at 24 Hz with a fresh jagged path, skipping some strikes to flicker.
+    if age >= SAM_BOLT_SECS {
+        return;
+    }
+    let strike = (age * 24.0) as u32;
+    let strike_key = wake.seed ^ strike.wrapping_mul(0x85EB_CA6B);
+    if wake_hash(strike_key) < 0.2 {
+        return;
+    }
+    let fade = 1.0 - age / SAM_BOLT_SECS;
+    let jag = (4.0 / zoom).max(len * 0.07);
+    let bolt_point = |i: usize| {
+        let edge = i == 0 || i == SAM_WAKE_SEGMENTS;
+        let offset = if edge {
+            0.0
+        } else {
+            (wake_hash(strike_key.wrapping_add(i as u32 * 0x27D4_EB2F)) - 0.5) * jag
+        };
+        along(i, offset)
+    };
+    for (pass_width, color) in [
+        (width * 2.6, [0.45, 0.85, 1.0, 0.35 * fade]),
+        ((width * 0.45).max(1.5), [0.92, 0.97, 1.0, 0.95 * fade]),
+    ] {
+        for i in 0..SAM_WAKE_SEGMENTS {
+            renderer.push_trail_segment(TrailSegmentGpu {
+                p0: bolt_point(i),
+                p1: bolt_point(i + 1),
+                width: pass_width,
+                color,
+            });
+        }
+    }
 }
 
 #[inline]
@@ -349,6 +460,13 @@ struct MoverSlot {
     veterancy: u8,
 }
 
+struct SamWake {
+    from: [f32; 2],
+    to: [f32; 2],
+    started: web_time::Instant,
+    seed: u32,
+}
+
 struct WarshipLaunchPulse {
     center: [f32; 2],
     owner_id: u16,
@@ -357,6 +475,7 @@ struct WarshipLaunchPulse {
 
 pub struct MoverScene {
     launch_pulses: Vec<WarshipLaunchPulse>,
+    sam_wakes: Vec<SamWake>,
     id_to_idx: HashMap<u64, u32>,
     slots: Vec<MoverSlot>,
     trail_points: Vec<[f32; 2]>,
@@ -403,6 +522,7 @@ impl MoverScene {
             map_w: 1,
             located_fleet: None,
             launch_pulses: Vec::new(),
+            sam_wakes: Vec::new(),
         }
     }
 
@@ -546,11 +666,30 @@ impl MoverScene {
 
     fn remove_dead_slots(&mut self, dead: &[u64]) {
         for &id in dead {
-            self.arc_paths.remove(&id);
+            let path = self.arc_paths.remove(&id);
             self.nuke_arcs.remove(&id);
             if let Some(idx) = self.id_to_idx.remove(&id) {
                 let rem = idx as usize;
                 if rem < self.slots.len() {
+                    let slot = &self.slots[rem];
+                    if slot.sprite == MoverSpriteId::SamMissile
+                        && !slot.is_shell
+                        && !slot.is_fleet
+                        && let Some(path) = path
+                        && let (Some(&from), Some(&to)) = (path.first(), path.last())
+                    {
+                        let (fx, fy) = tile_to_world(from, self.map_w);
+                        let (tx, ty) = tile_to_world(to, self.map_w);
+                        if self.sam_wakes.len() >= MAX_SAM_WAKES {
+                            self.sam_wakes.remove(0);
+                        }
+                        self.sam_wakes.push(SamWake {
+                            from: [fx, fy],
+                            to: [tx, ty],
+                            started: web_time::Instant::now(),
+                            seed: id as u32,
+                        });
+                    }
                     let last = self.slots.len() - 1;
                     if rem != last {
                         self.slots.swap(rem, last);
@@ -717,7 +856,11 @@ impl MoverScene {
                 };
                 (sprite, 0.65 + visual_level as f32 * 0.12, tc)
             }
-            ProjectileKind::SAMMissile => (MoverSpriteId::SamMissile, 0.6, [0.39, 0.78, 1.0, 0.85]),
+            ProjectileKind::SAMMissile => (
+                MoverSpriteId::SamMissile,
+                0.6,
+                [SAM_SMOKE_RGB[0], SAM_SMOKE_RGB[1], SAM_SMOKE_RGB[2], 0.85],
+            ),
             ProjectileKind::Shell => (
                 MoverSpriteId::SamMissile,
                 0.22 * SHELL_SPRITE_SCALE,
@@ -998,6 +1141,15 @@ impl MoverScene {
         let sam_scale = setting("mover.sam.scale", 1.0);
         self.launch_pulses
             .retain(|pulse| pulse.started.elapsed().as_secs_f32() < 0.6);
+        self.sam_wakes
+            .retain(|wake| wake.started.elapsed().as_secs_f32() < SAM_WAKE_SECS);
+        if params.trails_enabled {
+            let width = (params.camera_zoom * projectile_trail_zoom + projectile_trail_base)
+                .clamp(projectile_trail_min, projectile_trail_max);
+            for wake in &self.sam_wakes {
+                push_sam_wake(renderer, wake, width, params);
+            }
+        }
         if params.trails_enabled {
             for pulse in &self.launch_pulses {
                 let sx = params.camera_x + pulse.center[0] * params.camera_zoom;
@@ -1234,6 +1386,8 @@ impl MoverScene {
                 let start = slot.trail_start as usize;
                 let end = start + slot.trail_len as usize;
                 let trail_points = &self.trail_points[start..end];
+                let interceptor =
+                    slot.sprite == MoverSpriteId::SamMissile && !slot.is_shell && !slot.is_fleet;
                 if self.arc_visible(trail_points, world_pos, params, trail_bounds) {
                     self.push_trail_segments(
                         renderer,
@@ -1241,8 +1395,8 @@ impl MoverScene {
                         world_pos,
                         trail_width,
                         locate_highlight_color(slot.trail_color, locate_strength),
-                        slot.is_fleet,
-                        false,
+                        slot.is_fleet || interceptor,
+                        interceptor,
                         if slot.sprite == MoverSpriteId::Warship {
                             TrailMode::WarshipRoute
                         } else {

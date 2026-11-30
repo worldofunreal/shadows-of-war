@@ -4857,6 +4857,9 @@ enum RankedBotRequest {
 #[derive(serde::Deserialize)]
 struct RankedRatingRequest {
     account_id: String,
+    /// `"RankedFFA"` reads the Ranked FFA ladder; anything else reads Ranked 1v1.
+    #[serde(default)]
+    queue: Option<String>,
 }
 
 async fn handle_ranked_rating(
@@ -4873,7 +4876,12 @@ async fn handle_ranked_rating(
         )
             .into_response();
     }
-    match state.db.ranked_rating(&request.account_id).await {
+    let rating = if request.queue.as_deref() == Some("RankedFFA") {
+        state.db.ranked_ffa_rating(&request.account_id).await
+    } else {
+        state.db.ranked_rating(&request.account_id).await
+    };
+    match rating {
         Ok(rating) => (StatusCode::OK, Json(rating)).into_response(),
         Err(error) => {
             error!("ranked rating lookup failed: {error}");

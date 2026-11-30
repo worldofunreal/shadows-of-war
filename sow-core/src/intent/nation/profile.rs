@@ -91,16 +91,56 @@ pub(super) fn ai_profile_for(
     }
 }
 
-/// Ranked opponents use the same AI machinery with a fixed, server-assigned skill.
-pub(super) fn ranked_ghost_profile(iq: u32) -> BotAiProfile {
-    let skill = (f64::from(iq.clamp(60, 180)) - 60.0) / 120.0;
-    BotAiProfile {
-        trigger_ratio: 0.50 - 0.45 * skill,
-        reserve_ratio: 0.35 - 0.33 * skill,
-        expand_ratio: 0.15 - 0.13 * skill,
-        refuse_human_chance: 0,
-        attacks_players: true,
+/// IQ 60..=180 as 0..=1.
+fn iq_skill(iq: u32) -> f64 {
+    (f64::from(iq.clamp(60, 180)) - 60.0) / 120.0
+}
+
+impl BotAiProfile {
+    /// Ghosts and nations: the tier posture is the IQ 120 posture; lower IQ waits for more
+    /// troops and keeps more home, higher IQ commits earlier. Each ratio follows a linear
+    /// curve (`a - b * skill`) normalised to 1 at IQ 120, so IQ 180 is ~0.2x and IQ 60 ~1.8x.
+    pub(super) fn with_iq(mut self, iq: u32) -> Self {
+        let skill = iq_skill(iq);
+        let scale = |ratio: f64, a: f64, b: f64| {
+            (ratio * (a - b * skill) / (a - b * 0.5)).clamp(0.0, 1.0)
+        };
+        self.trigger_ratio = scale(self.trigger_ratio, 0.50, 0.45);
+        self.reserve_ratio = scale(self.reserve_ratio, 0.35, 0.33);
+        self.expand_ratio = scale(self.expand_ratio, 0.15, 0.13);
+        self
     }
+}
+
+/// Ghost/nation think window for its IQ: the tier window at IQ 180, twice as long at IQ 60.
+pub(super) fn iq_think_window((min, max): (u64, u64), iq: u32) -> (u64, u64) {
+    let stretch = |ticks: u64| ticks * u64::from(300 - iq.clamp(60, 180)) / 120;
+    (stretch(min).max(1), stretch(max).max(1))
+}
+
+/// Spawn IQ for a ghost or nation. Ranked 1v1 uses the reserved rival's IQ, Ranked FFA
+/// centres every ghost on the lobby's league (`ranked_bot_iq` ± 20), the campaign keeps its
+/// elite band, and every other match draws from `ai.iq_mix`.
+pub(crate) fn roll_ai_iq(config: &crate::game_config::GameConfig, rng: &mut wyrand::WyRand) -> u32 {
+    use crate::rng::NextIntExt;
+    if config.ranked_1v1 {
+        return config.ranked_bot_iq.unwrap_or(100).clamp(60, 180);
+    }
+    if let Some(center) = config.ranked_bot_iq {
+        return (center as i32 + rng.next_int(-20, 21)).clamp(60, 180) as u32;
+    }
+    if config.tutorial {
+        return rng.next_int(160, 181) as u32;
+    }
+    let total: u32 = config.ai.iq_mix.iter().map(|band| band.weight).sum();
+    let mut roll = rng.next_int(0, total.max(1) as i32) as u32;
+    for band in config.ai.iq_mix {
+        if roll < band.weight {
+            return rng.next_int(band.min as i32, band.max as i32 + 1) as u32;
+        }
+        roll -= band.weight;
+    }
+    120
 }
 
 /// `Ghost` (human-like top tier), `Nation` (Bot Hero), and `Tribe` (standard bot).
@@ -257,5 +297,32 @@ pub(super) struct GhostRetaliation {
 impl GhostRetaliation {
     pub(super) fn is_ready_at(self, tick: u64) -> bool {
         tick >= self.ready_tick
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::roll_ai_iq;
+    use crate::game_config::GameConfig;
+
+    #[test]
+    fn spawn_iq_follows_the_match_kind() {
+        let rolls = |config: &GameConfig| -> Vec<u32> {
+            (0..400u64)
+                .map(|seed| roll_ai_iq(config, &mut wyrand::WyRand::new(seed)))
+                .collect()
+        };
+        let mix = GameConfig::default();
+        let iqs = rolls(&mix);
+        for band in mix.ai.iq_mix {
+            assert!(iqs.iter().any(|iq| (band.min..=band.max).contains(iq)));
+        }
+        assert!(iqs.iter().all(|iq| (60..=180).contains(iq)));
+
+        let ranked_ffa = GameConfig { ranked_bot_iq: Some(170), ..GameConfig::default() };
+        assert!(rolls(&ranked_ffa).iter().all(|iq| (150..=180).contains(iq)));
+
+        let ranked_1v1 = GameConfig { ranked_1v1: true, ..ranked_ffa };
+        assert!(rolls(&ranked_1v1).iter().all(|&iq| iq == 170));
     }
 }

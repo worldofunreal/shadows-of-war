@@ -1138,6 +1138,12 @@ fn start_match(lobby: &mut ServerLobby) {
         );
     }
 
+    // Ranked FFA ghosts play at the humans' league; without a rated human they use the mix.
+    if lobby.kind == LobbyKind::RankedFFA {
+        lobby.config.ranked_bot_iq =
+            crate::bot_fill::live_league_score(&lobby.players).map(crate::bot_fill::league_ghost_iq);
+    }
+
     // We no longer build map state or SowEngine here. That is handled by sow-relay.
 
     lobby.countdown_secs = 0.0;

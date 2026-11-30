@@ -1143,6 +1143,7 @@ async fn fetch_ranked_rating(
     db_url: &str,
     secret: &str,
     account_id: &str,
+    queue: &str,
 ) -> Result<(f64, u16), String> {
     let payload = ranked_db_post(
         client,
@@ -1150,7 +1151,8 @@ async fn fetch_ranked_rating(
         secret,
         "internal/ranked-rating",
         serde_json::json!({
-            "account_id": account_id
+            "account_id": account_id,
+            "queue": queue
         }),
     )
     .await?;
@@ -1172,12 +1174,17 @@ async fn fetch_ranked_rating(
 
 /// Matchmaking league score for a joining human. Short timeout so a slow
 /// database never holds up a join.
-async fn fetch_league_score(db_url: &str, secret: &str, account_id: &str) -> Result<u16, String> {
+async fn fetch_league_score(
+    db_url: &str,
+    secret: &str,
+    account_id: &str,
+    queue: &str,
+) -> Result<u16, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|error| error.to_string())?;
-    fetch_ranked_rating(&client, db_url, secret, account_id)
+    fetch_ranked_rating(&client, db_url, secret, account_id, queue)
         .await
         .map(|(_, score)| score)
 }
@@ -2608,7 +2615,7 @@ async fn main() {
                                                         continue;
                                                     };
                                                     let db_client = reqwest::Client::new();
-                                                    let rating = match fetch_ranked_rating(&db_client, &db_url_conn, &db_secret_conn, &account_id).await {
+                                                    let rating = match fetch_ranked_rating(&db_client, &db_url_conn, &db_secret_conn, &account_id, "Ranked1v1").await {
                                                         Ok((rating, _)) => rating,
                                                         Err(error) => {
                                                             log::error!("[RANKED] rating lookup failed for {account_id}: {error}");
@@ -2645,6 +2652,14 @@ async fn main() {
                                                         send_ranked_failure(&direct_tx, "RANKED_ACCOUNT_REQUIRED");
                                                         continue;
                                                     };
+                                                    // The lobby's ghosts play at this ladder's league.
+                                                    let league_score = match fetch_league_score(&db_url_conn, &db_secret_conn, &account_id, "RankedFFA").await {
+                                                        Ok(score) => Some(score),
+                                                        Err(error) => {
+                                                            log::error!("[LEAGUE] Ranked FFA rating lookup failed for {account_id}: {error}");
+                                                            None
+                                                        }
+                                                    };
                                                     let _ = ev_tx.send(ServerEvent::Join {
                                                         name: payload.name,
                                                         clan_tag: payload.clan_tag,
@@ -2661,7 +2676,7 @@ async fn main() {
                                                         password: None,
                                                         ip: ip_str.clone(),
                                                         session_id,
-                                                        league_score: None,
+                                                        league_score,
                                                     }).await;
                                                     continue;
                                                 }
@@ -2669,7 +2684,7 @@ async fn main() {
                                                 // League only feeds matchmaking fillers; custom and private lobbies skip the lookup.
                                                 let matchmaking_join = payload.host_config.is_none() && !payload.host_private;
                                                 let league_score = match (&database_account_id, matchmaking_join) {
-                                                    (Some(account_id), true) => match fetch_league_score(&db_url_conn, &db_secret_conn, account_id).await {
+                                                    (Some(account_id), true) => match fetch_league_score(&db_url_conn, &db_secret_conn, account_id, "Ranked1v1").await {
                                                         Ok(score) => Some(score),
                                                         Err(error) => {
                                                             log::error!("[LEAGUE] rating lookup failed for {account_id}: {error}");

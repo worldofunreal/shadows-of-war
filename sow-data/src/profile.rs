@@ -1024,10 +1024,9 @@ pub fn kda(kills: u32, deaths: u32, assists: u32) -> f32 {
     ((kills + assists) as f32 / deaths.max(1) as f32 * 100.0).round() / 100.0
 }
 
-/// Update a hidden ranked rating with the original Glicko formula, scoring the
-/// match as `score` against each opponent as they stood before the match.
-// ponytail: an FFA counts as one game per opponent with the same average
-// score, so correlated results tighten sigma faster than true pairwise games.
+/// Update a hidden ranked rating with the original Glicko formula. The match
+/// counts as one game scored `score` against the opponents as they stood
+/// before it, so a 16-player FFA moves the rating like a single 1v1.
 pub fn ranked_glicko(
     rating: f64,
     deviation: f64,
@@ -1036,12 +1035,13 @@ pub fn ranked_glicko(
 ) -> (f64, f64) {
     let q = 10_f64.ln() / 400.0;
     let deviation = deviation.clamp(50.0, 350.0);
+    let weight = 1.0 / opponents.len().max(1) as f64;
     let (mut information, mut movement) = (0.0, 0.0);
     for opponent in opponents {
         let expected = ranked_expected_score(rating, opponent.mu, opponent.sigma);
         let g = ranked_glicko_g(opponent.sigma);
-        information += q * q * g * g * expected * (1.0 - expected);
-        movement += g * (score - expected);
+        information += weight * q * q * g * g * expected * (1.0 - expected);
+        movement += weight * g * (score - expected);
     }
     let precision = 1.0 / (deviation * deviation) + information;
     let next = rating + q * movement / precision;
@@ -1067,7 +1067,8 @@ pub const RANKED_FFA_K: f64 = 500.0;
 /// Chess-style ranked points shared by 1v1 and FFA. `score` is the average
 /// result against `opponents` (1 beat, 0.5 tied, 0 lost to); points are
 /// `k × (score − expected)`, shrinking from 100% at Nomad to 60% at Deity.
-/// Safe Climb (`0..3999`) never subtracts; Competitive stops at the floor.
+/// Safe Climb (`0..3999`) never subtracts and its rival adjustment only adds;
+/// Competitive stops at the floor.
 pub fn ranked_points(
     rating: &SeasonRating,
     opponents: &[SeasonRating],
@@ -1086,9 +1087,14 @@ pub fn ranked_points(
         .map(|opponent| ranked_expected_score(rating.mu, opponent.mu, opponent.sigma))
         .sum::<f64>()
         / opponents.len() as f64;
+    let mut opponent = (k * league * (0.5 - expected)).round() as i16;
+    if rating.score < RANKED_COMPETITIVE_FLOOR {
+        // Safe Climb: a stronger field adds points, a weaker one never eats placement points.
+        opponent = opponent.max(0);
+    }
     let mut breakdown = RankedPointsBreakdown {
         base: (k * league * (score - 0.5)).round() as i16,
-        opponent: (k * league * (0.5 - expected)).round() as i16,
+        opponent,
         streak: if won {
             (f64::from(rating.win_streak.min(3) * 5) * league).round() as i16
         } else {
@@ -1412,7 +1418,7 @@ mod tests {
         let weaker = ranked_rating(1500, 1250.0, 5, 0);
         let favored = one_v_one(&player, &stronger, 1.0);
         let underdog = one_v_one(&player, &weaker, 1.0);
-        assert!(favored.opponent > 0 && underdog.opponent < 0);
+        assert!(favored.opponent > 0 && underdog.opponent == 0);
         assert_eq!(favored.streak, 0);
         let on_streak = ranked_rating(2000, 1400.0, 5, 8);
         assert!(one_v_one(&on_streak, &stronger, 1.0).streak > 0);

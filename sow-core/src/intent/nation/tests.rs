@@ -2124,67 +2124,6 @@ mod bot_iq_alliance_tests {
     }
 
     #[test]
-    fn test_ghost_iq_higher_than_nation_higher_than_tribe() {
-        use crate::game_config::GameConfig;
-        use crate::player::Player;
-
-        let config = GameConfig::default();
-        // Same id across types — tier must come from type, not id.
-        // Tribe band (50-85), Nation (130-159), Ghost (160-180) — no overlap,
-        // so the food chain is strictly Ghost > Nation > Tribe.
-        let max = |f: &dyn Fn(u16) -> Player| {
-            let mut lo = u32::MAX;
-            let mut hi = 0u32;
-            for id in [1u16, 2, 3, 5, 7, 11, 13, 99, 400] {
-                let p = f(id);
-                lo = lo.min(p.iq);
-                hi = hi.max(p.iq);
-            }
-            (lo, hi)
-        };
-        // Tribes: PlayerType::Bot via new_bot
-        let (_, t_hi) = max(&|id| Player::new_bot(id, "t".into(), [1.0; 3], &config));
-        // Ghost: new_human + is_ai_controlled sets band in spawn_human; emulate by
-        // asserting the deterministic band function directly is in-range.
-        // Use spawn_human through the engine to keep it honest.
-        let mut g = crate::engine::SowEngine::new(
-            GameState::new(1, 16, 16, config.clone()),
-            WaterComponents::default(),
-        );
-        g.spawn_human(crate::engine::HumanSpawn {
-            player_id: 5,
-            name: "ghost".into(),
-            color: [1.0, 0.0, 0.0],
-            team: None,
-            leader: crate::player::Leader::default(),
-            skin_style: 0,
-            is_ai_controlled: true,
-        });
-        let ghost_iq = g.state.player(5).unwrap().iq;
-        assert!(
-            (160..=180).contains(&ghost_iq),
-            "ghost IQ {} must be in top band 160-180",
-            ghost_iq
-        );
-
-        // Bot Heroes and Ghosts share the high-IQ band; Tribes remain lower.
-        let n = Player::new_nation(9, "n".into(), [1.0; 3], &config);
-        assert!(
-            (160..=180).contains(&n.iq),
-            "Bot Hero IQ {} must be in top band 160-180",
-            n.iq
-        );
-
-        // Tribe: no actor may ever roll a nation/ghost-level IQ.
-        assert!(
-            t_hi <= 85,
-            "tribe IQ ceiling {} must be <= 85 (no accidental élite tribes)",
-            t_hi
-        );
-        assert!(ghost_iq >= 160 && n.iq >= 160);
-    }
-
-    #[test]
     fn test_ghost_answers_teammate_resource_request_without_alliance() {
         use crate::protocol::{GameplayIntent, Team};
 
