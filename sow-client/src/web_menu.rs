@@ -5007,7 +5007,8 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                     .map_menu_alliance_state(menu.tile_idx)
                     .map(sow_core::diplomacy::AllianceActionState::as_str);
                 let relation = app.map_menu_relation(menu.tile_idx);
-                let alliance_remaining_seconds = if relation == Some("ally") {
+                let pending_request = alliance_state == Some("pending") && relation != Some("ally");
+                let alliance_remaining_seconds = if pending_request || relation == Some("ally") {
                     let my_id = app
                         .sim
                         .my_player_id
@@ -5016,12 +5017,19 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                         .current_snapshot
                         .as_ref()
                         .and_then(|snapshot| {
-                            snapshot
-                                .players
-                                .iter()
-                                .find(|player| player.id == my_id)
-                                .and_then(|player| player.alliance_timers.get(&target_player_id))
-                                .copied()
+                            let player = |id: u16| snapshot.players.iter().find(|p| p.id == id);
+                            if pending_request {
+                                // Our request sits in the target's incoming request timers.
+                                player(target_player_id)?
+                                    .alliance_request_timers
+                                    .get(&my_id)
+                                    .copied()
+                            } else {
+                                player(my_id)?
+                                    .alliance_timers
+                                    .get(&target_player_id)
+                                    .copied()
+                            }
                         })
                         .map(|ticks| {
                             (f64::from(ticks) * f64::from(app.sim.config.tick_rate_ms) / 1000.0)

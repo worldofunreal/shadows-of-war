@@ -4983,8 +4983,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       );
       if (allianceStatus) {
         const seconds = Number(mapMenu.alliance_remaining_seconds);
+        const pendingRequest =
+          mapMenu.alliance_state === "pending" && mapMenu.relation !== "ally";
         const timed =
-          mapMenu.relation === "ally" &&
+          (pendingRequest || mapMenu.relation === "ally") &&
           Number.isFinite(seconds) &&
           seconds > 0;
         const hidden = !timed;
@@ -4995,7 +4997,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (title && title.textContent !== titleText)
           title.textContent = titleText;
         if (detail) {
-          const detailText = timed ? SOW_t("hud.map_action_alliance") : "";
+          const detailText = timed
+            ? SOW_t(
+                pendingRequest
+                  ? "hud.map_action_alliance_pending"
+                  : "hud.map_action_alliance",
+              )
+            : "";
           if (detail.textContent !== detailText)
             detail.textContent = detailText;
           const detailHidden = !timed;

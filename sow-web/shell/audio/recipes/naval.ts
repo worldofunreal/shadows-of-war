@@ -31,7 +31,7 @@ import {
     playTactilePop,
     playTaikoHit,
 } from "../instruments.ts";
-import { FleetOrderSubtype, type CueTrigger } from "../types.ts";
+import { FleetOrderSubtype, TradeDeliveryAudioSubtype, type CueTrigger } from "../types.ts";
 
 /** `TransportLaunch` — Hull timber splash into water + authentic breathy nautical bosun whistle. */
 export function synthTransportLaunch(v: VoiceRenderCtx, _t: CueTrigger): void {
@@ -239,7 +239,7 @@ export function synthNavalSink(v: VoiceRenderCtx, t: CueTrigger): void {
 
 /** `TradeDelivered` — Pure Casino Gold Treasury arrival! Pier knock + stereo gold coin shower + celesta! */
 export function synthTradeDelivered(v: VoiceRenderCtx, t: CueTrigger): void {
-    if (t.subtype >= 1) {
+    if (t.subtype === TradeDeliveryAudioSubtype.Cart) {
         // Cart stops use the same coin timbre with one short, quiet transient.
         playBuffer(v, {
             buffer: v.bank.goldCoin[0],

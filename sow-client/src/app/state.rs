@@ -1059,6 +1059,14 @@ impl UiState {
     pub(crate) fn push_world_feedback(&mut self, notice: WorldFeedback, now: Instant) -> bool {
         let priority = notice.priority();
         let queue = &mut self.world_feedback;
+        if let WorldFeedback::Impact(impact) = &notice
+            && queue.iter().any(|queued| matches!(queued, WorldFeedback::Impact(previous)
+                if previous.tile_x == impact.tile_x && previous.tile_y == impact.tile_y
+                    && previous.cue_color == impact.cue_color
+                    && now.saturating_duration_since(previous.start_time) < Duration::from_millis(120)))
+        {
+            return false;
+        }
         if queue.len() == MAX_WORLD_FEEDBACK {
             queue.retain(|queued| !queued.expired(now));
             if queue.len() == MAX_WORLD_FEEDBACK {
@@ -1185,12 +1193,15 @@ impl UiState {
         callout.chain_step = self.advance_cascade(Some(min_step), now);
         callout.ring_radius = 27.0 + 4.0 * f32::from(min_step.min(5));
         callout.screen_offset_y = if has_gold_reward { 62.0 } else { 25.0 };
-        // One reveal for multiple kills in the same tick, at the last milestone reached.
+        // A newer milestone replaces simultaneous reveals and any that would appear after it.
         let starts_this_tick = [true, false].map(|paid| {
             now + Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(paid))
         });
-        self.world_feedback.retain(|notice| !matches!(notice,
-            WorldFeedback::Callout(c) if c.kind.is_streak() && starts_this_tick.contains(&c.start_time)));
+        self.world_feedback.retain(|notice| {
+            !matches!(notice,
+            WorldFeedback::Callout(c) if c.kind.is_streak()
+                && (c.start_time >= callout.start_time || starts_this_tick.contains(&c.start_time)))
+        });
         self.push_world_feedback(WorldFeedback::Callout(callout), now);
         Some(label)
     }

@@ -34,7 +34,7 @@ import {
     playTactilePop,
     playTaikoHit,
 } from "../instruments.ts";
-import { CombatAudioSubtype, type CueTrigger } from "../types.ts";
+import { CombatAudioSubtype, EliminationAudioSubtype, type CueTrigger } from "../types.ts";
 
 /** `DeployTroops` — Authoritative Clash Royale war-drum double-slam + banner snap + royal crest lock. */
 export function synthDeployTroops(v: VoiceRenderCtx, _t: CueTrigger): void {
@@ -618,10 +618,10 @@ export function synthKillStreak(v: VoiceRenderCtx, t: CueTrigger): void {
  */
 export function synthPlayerEliminated(v: VoiceRenderCtx, t: CueTrigger): void {
     const subtype = Math.round(t.subtype);
-    const kind = subtype & 3;
-    const isHuman = kind >= 2;
-    const isNation = kind === 1;
-    if ((subtype & 4) !== 0) playBountyCoins(v);
+    const kind = subtype & (EliminationAudioSubtype.Bounty - 1);
+    const isHuman = kind === EliminationAudioSubtype.Human;
+    const isNation = kind === EliminationAudioSubtype.Nation;
+    if ((subtype & EliminationAudioSubtype.Bounty) !== 0) playBountyCoins(v);
 
     if (isHuman) {
         // Full cinema kingdom-collapse event!

@@ -120,6 +120,14 @@ impl FeedbackLayout {
         x >= -margin && x <= self.screen[0] + margin && y >= -margin && y <= self.screen[1] + margin
     }
 
+    // Shift the whole death, bounty and streak stack together near the viewport edges.
+    fn combat_stack_y(&self, y: f32) -> f32 {
+        let half_height = self.screen[1] * 0.5;
+        let top = (78.0 * self.sf).min(half_height);
+        let bottom = (86.0 * self.sf).min(half_height);
+        y.clamp(top, self.screen[1] - bottom)
+    }
+
     fn overlaps(&self, [left, top, right, bottom]: [f32; 4]) -> bool {
         self.rows[..self.row_count]
             .iter()
@@ -342,10 +350,15 @@ fn render_cascade_callout(
     } else {
         10.0 * motion.rise_progress
     };
+    let anchor_y = if emphatic {
+        layout.combat_stack_y(anchor[1])
+    } else {
+        anchor[1]
+    };
     let Some(center) = layout.place(
         [
             anchor[0],
-            anchor[1] + (callout.screen_offset_y + motion.offset_y_px - rise) * sf,
+            anchor_y + (callout.screen_offset_y + motion.offset_y_px - rise) * sf,
         ],
         size,
     ) else {
@@ -636,6 +649,7 @@ fn render_death_nameplate(
         return;
     }
     let sf = layout.sf;
+    let stack_y = layout.combat_stack_y(anchor[1]);
     let elapsed = now
         .saturating_duration_since(animation.start_time)
         .as_secs_f32();
@@ -664,7 +678,7 @@ fn render_death_nameplate(
             && let Some(center) = layout.place(
                 [
                     anchor[0] + offset_x * sf,
-                    anchor[1] - (34.0 + 14.0 * distance) * sf,
+                    stack_y - (34.0 + 14.0 * distance) * sf,
                 ],
                 size,
             )
@@ -727,7 +741,7 @@ fn render_death_nameplate(
             text,
             layout,
             dev,
-            [anchor[0], anchor[1] + (23.0 - rise) * sf],
+            [anchor[0], stack_y + (23.0 - rise) * sf],
             gold,
             casualties,
             motion.alpha,

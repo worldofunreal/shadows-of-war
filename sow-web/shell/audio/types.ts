@@ -181,7 +181,7 @@ export const UiBattleLaunchSubtype = {
     TactileStep: 2,
 } as const;
 
-/** Opponent archetype codes for `LandCombat` and `PlayerEliminated`. */
+/** Opponent archetype codes for `AttackOrder` and `LandCombat`. */
 export const CombatAudioSubtype = {
     Wilderness: 0,
     Tribe: 1,
@@ -189,6 +189,11 @@ export const CombatAudioSubtype = {
     Human: 3,
     Counter: 4,
 } as const;
+
+/** `PlayerEliminated` archetype from Rust, with a flag for an actual local payout. */
+export const EliminationAudioSubtype = { Tribe: 0, Nation: 1, Human: 2, Bounty: 4 } as const;
+
+export const TradeDeliveryAudioSubtype = { Ship: 0, Cart: 1 } as const;
 
 /** Nuclear weapon level codes matching `ProjectileKind::Nuke { level }` / `NukeKind`. */
 export const NukeAudioLevel = {
