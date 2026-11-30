@@ -185,6 +185,15 @@ pub enum GameplayIntent {
         building_id: u64,
         target_level: u8,
     },
+    /// Keep card `slot` (0–2) of the open era offer.
+    ChooseEraCard {
+        era: crate::era::Era,
+        slot: u8,
+    },
+    /// Stop or resume every automation granted by era cards.
+    SetEraAutomationPaused {
+        paused: bool,
+    },
 }
 
 /// Boat control frame for INK TIDE lockstep turns.

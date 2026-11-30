@@ -667,6 +667,9 @@ pub struct SowEngine {
     #[serde(default)]
     pub upgrade_targets: std::collections::BTreeMap<u64, u8>,
     pub mirv_launches: std::collections::HashMap<u16, u32>,
+    /// Match era, era offers and every player's era cards.
+    #[serde(default)]
+    pub eras: crate::era::EraState,
     /// Launch count by `(target player, tile)`; lookup-only during scoring.
     pub recent_nuke_targets: std::collections::HashMap<(u16, u32), u64>,
     pub mirv_cooldown_targets: std::collections::HashMap<u16, u64>,
@@ -1483,6 +1486,7 @@ impl SowEngine {
             building_productions: std::collections::BTreeMap::new(),
             upgrade_targets: std::collections::BTreeMap::new(),
             mirv_launches: std::collections::HashMap::new(),
+            eras: Default::default(),
             recent_nuke_targets: std::collections::HashMap::new(),
             mirv_cooldown_targets: std::collections::HashMap::new(),
             bot_route_cache: Vec::with_capacity(16),

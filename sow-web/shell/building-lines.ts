@@ -270,7 +270,7 @@ const enCodex: CodexCopy = {
     evolutions: {
       title: "Era Pivots & Superweapons",
       badge: "N5–N8 unlocks",
-      body: "Structures transform at higher eras: Trading Posts evolve into Factories (N5) and Railways (N6), Defense Towers activate SAM anti-missile interception from N6 with their own, wider radius, and Military Camps unlock Atomic (N6), Hydrogen (N7), and MIRV (N8).",
+      body: "8 eras, one per level: the first player to finish an era's building opens it for everyone, and each player picks one of 3 cards. Structures also transform: Trading Posts evolve into Factories (N5) and Railways (N6), Defense Towers activate SAM anti-missile interception from N6 with their own, wider radius, and Military Camps unlock Atomic (N6), Hydrogen (N7), and MIRV (N8).",
     },
   },
 };
@@ -318,7 +318,7 @@ const esCodex: CodexCopy = {
     evolutions: {
       title: "Saltos de era y superarmas",
       badge: "Desbloqueos N5–N8",
-      body: "En niveles altos cambian de rol: Puesto comercial evoluciona a Fábrica (N5) y ferrocarril (N6), la Torre activa defensa antimisil SAM desde N6 con un radio propio más amplio, y el Campamento Militar desbloquea Atómica (N6), Hidrógeno (N7) y MIRV (N8).",
+      body: "8 eras, una por nivel: el primero en terminar el edificio de una era la abre para todos, y cada jugador elige 1 de 3 cartas. Además, los edificios cambian de rol: Puesto comercial evoluciona a Fábrica (N5) y ferrocarril (N6), la Torre activa defensa antimisil SAM desde N6 con un radio propio más amplio, y el Campamento Militar desbloquea Atómica (N6), Hidrógeno (N7) y MIRV (N8).",
     },
   },
 };
@@ -350,7 +350,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Automatic interception of incoming nuclear weapons.",
       MissileSilo: "Launch capacity for atomic, hydrogen and MIRV weapons.",
     },
-    eras: ["Tribal", "Agrarian", "Classical", "Medieval", "Early Modern", "Industrial", "Contemporary", "Future"],
+    eras: ["Ancient", "Classical", "Medieval", "Renaissance", "Industrial", "Atomic", "Modern", "Futurist"],
     stats: {
       reserve: "max troops",
       troops: "troops/s",
@@ -388,7 +388,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Intercepción automática de armas nucleares entrantes.",
       MissileSilo: "Capacidad para lanzar armas atómicas, de hidrógeno y MIRV.",
     },
-    eras: ["Tribal", "Agraria", "Clásica", "Medieval", "Moderna temprana", "Industrial", "Contemporánea", "Futura"],
+    eras: ["Antigua", "Clásica", "Medieval", "Renacimiento", "Industrial", "Atómica", "Moderna", "Futurista"],
     stats: {
       reserve: "tropas máx.",
       troops: "tropas/s",
@@ -426,7 +426,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "اعتراض تلقائي للأسلحة النووية القادمة.",
       MissileSilo: "إطلاق الأسلحة الذرية والهيدروجينية وMIRV.",
     },
-    eras: ["قبلية", "زراعية", "كلاسيكية", "العصور الوسطى", "حديثة مبكرة", "صناعية", "معاصرة", "مستقبلية"],
+    eras: ["القديمة", "الكلاسيكية", "العصور الوسطى", "النهضة", "الصناعية", "الذرية", "الحديثة", "المستقبلية"],
     stats: {
       reserve: "أقصى قوات", troops: "قوات/ث", gold: "ذهب/ث", radius: "نطاق البناء", district_limit: "مقاطعة/نوع",
       reinforcements: "تعزيزات", capture: "سرعة الاستيلاء", travel: "سرعة القافلة",
@@ -454,7 +454,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Automatisches Abfangen eingehender Atomwaffen.",
       MissileSilo: "Startkapazität für Atom-, Wasserstoff- und MIRV-Waffen.",
     },
-    eras: ["Stammeszeit", "Agrarzeit", "Antike", "Mittelalter", "Frühe Neuzeit", "Industriezeitalter", "Gegenwart", "Zukunft"],
+    eras: ["Antike", "Klassik", "Mittelalter", "Renaissance", "Industriezeitalter", "Atomzeitalter", "Moderne", "Zukunft"],
     stats: {
       reserve: "max. Truppen", troops: "Truppen/s", gold: "Gold/s", radius: "Bauradius", district_limit: "Bezirke/Typ",
       reinforcements: "Verstärkung", capture: "Eroberungstempo", travel: "Routentempo",
@@ -482,7 +482,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Awtomatikong pagsabat sa paparating na sandatang nuklear.",
       MissileSilo: "Kakayahang maglunsad ng atomic, hydrogen at MIRV.",
     },
-    eras: ["Pantribo", "Pansakahan", "Klasiko", "Gitnang Panahon", "Maagang Makabago", "Industriyal", "Kasalukuyan", "Hinaharap"],
+    eras: ["Sinauna", "Klasiko", "Gitnang Panahon", "Renasimyento", "Industriyal", "Atomiko", "Moderno", "Panghinaharap"],
     stats: {
       reserve: "max na tropa", troops: "tropa/s", gold: "ginto/s", radius: "saklaw ng tayo", district_limit: "distrito/uri",
       reinforcements: "dagdag-tropa", capture: "bilis ng sakop", travel: "bilis ng ruta",
@@ -510,7 +510,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Interception automatique des armes nucléaires entrantes.",
       MissileSilo: "Capacité de lancement atomique, hydrogène et MIRV.",
     },
-    eras: ["Tribal", "Agraire", "Classique", "Médiévale", "Moderne ancienne", "Industrielle", "Contemporaine", "Futuriste"],
+    eras: ["Antique", "Classique", "Médiévale", "Renaissance", "Industrielle", "Atomique", "Moderne", "Futuriste"],
     stats: {
       reserve: "troupes max", troops: "troupes/s", gold: "or/s", radius: "rayon d’urbanisme", district_limit: "quartiers/type",
       reinforcements: "renforts", capture: "vitesse conquête", travel: "vitesse route",
@@ -538,7 +538,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Pencegatan otomatis senjata nuklir yang datang.",
       MissileSilo: "Kapasitas peluncuran atom, hidrogen, dan MIRV.",
     },
-    eras: ["Kesukuan", "Agraris", "Klasik", "Abad Pertengahan", "Modern Awal", "Industri", "Kontemporer", "Masa Depan"],
+    eras: ["Kuno", "Klasik", "Abad Pertengahan", "Renaisans", "Industri", "Atom", "Modern", "Futuristik"],
     stats: {
       reserve: "maks. pasukan", troops: "pasukan/dtk", gold: "emas/dtk", radius: "radius bangun", district_limit: "distrik/jenis",
       reinforcements: "bala bantuan", capture: "cepat merebut", travel: "laju rute",
@@ -566,7 +566,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Intercettazione automatica delle armi nucleari in arrivo.",
       MissileSilo: "Capacità di lancio per armi atomiche, a idrogeno e MIRV.",
     },
-    eras: ["Tribale", "Agraria", "Classica", "Medievale", "Prima età moderna", "Industriale", "Contemporanea", "Futura"],
+    eras: ["Antica", "Classica", "Medievale", "Rinascimento", "Industriale", "Atomica", "Moderna", "Futurista"],
     stats: {
       reserve: "truppe max", troops: "truppe/s", gold: "oro/s", radius: "raggio urbano", district_limit: "distretti/tipo",
       reinforcements: "rinforzi", capture: "vel. conquista", travel: "vel. carri",
@@ -594,7 +594,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "飛来する核兵器を自動迎撃。",
       MissileSilo: "原子・水素・MIRV兵器の発射能力。",
     },
-    eras: ["部族", "農耕", "古典", "中世", "近世", "産業", "現代", "未来"],
+    eras: ["古代", "古典", "中世", "ルネサンス", "産業", "原子力", "現代", "未来"],
     stats: {
       reserve: "最大兵力", troops: "兵/秒", gold: "金/秒", radius: "建設半径", district_limit: "地区上限/種",
       reinforcements: "即時増援", capture: "占領速度", travel: "輸送速度",
@@ -622,7 +622,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "날아오는 핵무기를 자동 요격.",
       MissileSilo: "원자·수소·MIRV 무기 발사 능력.",
     },
-    eras: ["부족", "농경", "고전", "중세", "근세", "산업", "현대", "미래"],
+    eras: ["고대", "고전", "중세", "르네상스", "산업", "원자력", "현대", "미래"],
     stats: {
       reserve: "최대 병력", troops: "병력/초", gold: "골드/초", radius: "건설 반경", district_limit: "지구 한도/종",
       reinforcements: "즉시 증원", capture: "점령 속도", travel: "경로 속도",
@@ -650,7 +650,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Interceptação automática de armas nucleares que chegam.",
       MissileSilo: "Capacidade para lançar armas atômicas, de hidrogênio e MIRV.",
     },
-    eras: ["Tribal", "Agrária", "Clássica", "Medieval", "Moderna inicial", "Industrial", "Contemporânea", "Futura"],
+    eras: ["Antiga", "Clássica", "Medieval", "Renascimento", "Industrial", "Atômica", "Moderna", "Futurista"],
     stats: {
       reserve: "máx. tropas", troops: "tropas/s", gold: "ouro/s", radius: "raio urbano", district_limit: "distritos/tipo",
       reinforcements: "reforços", capture: "vel. conquista", travel: "vel. da rota",
@@ -678,7 +678,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Автоматический перехват входящего ядерного оружия.",
       MissileSilo: "Запуск атомных, водородных ракет и MIRV.",
     },
-    eras: ["Племенная", "Аграрная", "Классическая", "Средневековая", "Раннее Новое время", "Индустриальная", "Современная", "Будущая"],
+    eras: ["Древняя", "Классическая", "Средневековая", "Возрождение", "Индустриальная", "Атомная", "Новейшая", "Будущая"],
     stats: {
       reserve: "макс. войск", troops: "войск/с", gold: "золота/с", radius: "радиус города", district_limit: "районов/вид",
       reinforcements: "подкрепление", capture: "скор. захвата", travel: "скор. маршрута",
@@ -706,7 +706,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Gelen nükleer silahları otomatik engeller.",
       MissileSilo: "Atom, hidrojen ve MIRV silahlarını fırlatma kapasitesi.",
     },
-    eras: ["Kabile", "Tarım", "Klasik", "Orta Çağ", "Erken Modern", "Sanayi", "Çağdaş", "Gelecek"],
+    eras: ["Antik", "Klasik", "Orta Çağ", "Rönesans", "Sanayi", "Atom", "Modern", "Fütüristik"],
     stats: {
       reserve: "maks. asker", troops: "asker/sn", gold: "altın/sn", radius: "şehir çapı", district_limit: "bölge/tür",
       reinforcements: "takviye", capture: "fetih hızı", travel: "rota hızı",
@@ -734,7 +734,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "Tự động đánh chặn vũ khí hạt nhân đang tới.",
       MissileSilo: "Khả năng phóng vũ khí nguyên tử, hydro và MIRV.",
     },
-    eras: ["Bộ lạc", "Nông nghiệp", "Cổ điển", "Trung cổ", "Cận đại", "Công nghiệp", "Đương đại", "Tương lai"],
+    eras: ["Cổ đại", "Cổ điển", "Trung cổ", "Phục hưng", "Công nghiệp", "Nguyên tử", "Hiện đại", "Tương lai"],
     stats: {
       reserve: "quân tối đa", troops: "quân/giây", gold: "vàng/giây", radius: "bán kính xây", district_limit: "khu/loại",
       reinforcements: "tiếp viện", capture: "tốc độ chiếm", travel: "tốc độ tuyến",
@@ -762,7 +762,7 @@ const pageLocales: Record<string, PageLocale> = {
       SAM: "自动拦截来袭核武器。",
       MissileSilo: "发射原子弹、氢弹和MIRV的能力。",
     },
-    eras: ["部落", "农耕", "古典", "中世纪", "近代早期", "工业", "当代", "未来"],
+    eras: ["远古", "古典", "中世纪", "文艺复兴", "工业", "原子", "现代", "未来"],
     stats: {
       reserve: "最大兵力", troops: "兵力/秒", gold: "金币/秒", radius: "建造半径", district_limit: "城区上限/类",
       reinforcements: "即时增援", capture: "占领速度", travel: "路线速度",
@@ -801,6 +801,12 @@ export function buildingLine(kind: string, locale: string) {
   })) ?? [];
 }
 
+/** Localized name of era `index` (0 = Ancient … 7 = Futurist); one era per building level. */
+export function eraName(index: number, locale: string): string {
+  const code = localeCode(locale);
+  return (pageLocales[code] ?? pageLocales.en).eras[index] ?? pageLocales.en.eras[index] ?? "";
+}
+
 export function buildingRole(kind: string, locale: string) {
   const code = localeCode(locale);
   return (pageLocales[code] ?? pageLocales.en).roles[kind as BuildingKind] ?? "";
@@ -827,7 +833,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "المدن ونطاق السيطرة", badge: "{baseRadius}–{maxRadius} خانة", body: "أسس المدن بتباعد يتناسب مع 2× نطاق المدن القريبة ({minExclusion}–{maxExclusion} خانة). تضيف الترقية +{radiusStep} خانات للبناء وتعزيزات فورية." },
       districts: { title: "المقاطعات والحدود والاستيلاء", badge: "1 / 2 / 3 لكل نوع", body: "ابنِ 5 مقاطعات بحرية داخل نطاق مدينتك: مستوى المقاطعة ≤ المدينة، والحد يتوسع مع المدينة ({c1}، {c2}، {c3}). كل خانة تُحتل بشكل مستقل." },
       trade: { title: "شبكة القوافل والسكك الحديدية", badge: "مكافأة 25%–150%", body: "ترسل المراكز التجارية العربات عبر الطرق المتصلة. في رحلة الذهاب، يحصل مالك كل مبنى تتوقف عنده العربة على ذهب بحسب مكافأة التوقف. وعند عودتها، يحصل مركز الانطلاق على مكافأته." },
-      evolutions: { title: "قفزات العصور والأسلحة الخارقة", badge: "فتح N5–N8", body: "يتحول المركز التجاري إلى مصنع (N5) وسكك حديد (N6)، وتفعل الأبراج دفاع SAM بمدى خاص أوسع من N6، وتفتح المعسكرات القنابل الذرية والهيدروجينية وMIRV من N6–N8." },
+      evolutions: { title: "قفزات العصور والأسلحة الخارقة", badge: "فتح N5–N8", body: "8 عصور، عصر لكل مستوى: أول من يُكمل مبنى العصر يفتحه للجميع، ويختار كل لاعب بطاقة من 3. يتحول المركز التجاري إلى مصنع (N5) وسكك حديد (N6)، وتفعل الأبراج دفاع SAM بمدى خاص أوسع من N6، وتفتح المعسكرات القنابل الذرية والهيدروجينية وMIRV من N6–N8." },
     },
   },
   de: {
@@ -845,7 +851,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Städte & Bauradius", badge: "{baseRadius}–{maxRadius} Felder", body: "Gründe Städte mit proportionalem Abstand (2× Radius naher Städte: {minExclusion}–{maxExclusion} Felder). Jede Stufe gewährt +{radiusStep} Felder Bauradius, Truppenlimits und Sofortverstärkung." },
       districts: { title: "Bezirke, Limits & Eroberung", badge: "1 / 2 / 3 pro Typ", body: "Errichte 5 Bezirke frei im Stadtradius: Bezirk ≤ Stadtstufe, Limit pro Typ steigt mit der Stadt ({c1} bei N1–3, {c2} bei N4–7, {c3} bei N8). Eigene Felder werden separat erobert." },
       trade: { title: "Karawanen- & Schienennetz", badge: "25%–150% Stopp", body: "Handelsposten schicken Wagen über verbundene Routen. Auf der Hinfahrt erhält bei jedem Halt der Gebäudebesitzer Gold gemäß dem Stoppbonus. Bei der Rückkehr erhält der Handelsposten am Start seinen Bonus." },
-      evolutions: { title: "Epochen-Upgrades & Superwaffen", badge: "N5–N8 Freischaltung", body: "Handelsposten werden zu Fabriken (N5) und Eisenbahnen (N6); Türme aktivieren SAM-Abwehr ab N6 mit eigenem, größerem Radius; Militärlager schalten Atom (N6), Wasserstoff (N7) und MIRV (N8) frei." },
+      evolutions: { title: "Epochen-Upgrades & Superwaffen", badge: "N5–N8 Freischaltung", body: "8 Epochen, eine pro Stufe: Wer zuerst das Gebäude einer Epoche fertigstellt, öffnet sie für alle, und jeder wählt 1 von 3 Karten. Handelsposten werden zu Fabriken (N5) und Eisenbahnen (N6); Türme aktivieren SAM-Abwehr ab N6 mit eigenem, größerem Radius; Militärlager schalten Atom (N6), Wasserstoff (N7) und MIRV (N8) frei." },
     },
   },
   fil: {
@@ -863,7 +869,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Mga Lungsod at Saklaw", badge: "{baseRadius}–{maxRadius} tile", body: "Magtayo ng Lungsod na may agwat na 2× saklaw ng kalapit na Lungsod ({minExclusion}–{maxExclusion} tile). Bawat upgrade ay nagdadagdag ng +{radiusStep} tile, tropa, at agarang reinforcements." },
       districts: { title: "Mga Distrito at Limitasyon", badge: "1 / 2 / 3 bawat uri", body: "Malayang magtayo ng 5 Distrito sa sakop ng sariling Lungsod: Antas ng Distrito ≤ Lungsod, at limitasyon ay lumalaki ({c1} sa N1–3, {c2} sa N4–7, {c3} sa N8)." },
       trade: { title: "Konektadong Kalsada at Riles", badge: "25%–150% hinto", body: "Nagpapadala ng kariton ang mga sentro ng kalakalan sa magkakaugnay na ruta. Sa bawat hinto sa papuntang biyahe, tumatanggap ng ginto ang may-ari ng gusali ayon sa bonus nito. Tumatanggap naman ng bonus ang pinanggalingang gusali pagbalik ng kariton." },
-      evolutions: { title: "Pagbabago ng Panahon", badge: "N5–N8 unlocks", body: "Nagiging Pabrika (N5) at Riles (N6) ang Trading Post; nagbubukas ng SAM anti-missile ang Tore sa N6+ na may sariling mas malawak na saklaw; nagbubukas ng Atom (N6), Hydrogen (N7), at MIRV (N8) ang Kampong Militar." },
+      evolutions: { title: "Pagbabago ng Panahon", badge: "N5–N8 unlocks", body: "8 panahon, isa bawat antas: ang unang makatapos ng gusali ng panahon ang nagbubukas nito para sa lahat, at pipili ang bawat manlalaro ng 1 sa 3 card. Nagiging Pabrika (N5) at Riles (N6) ang Trading Post; nagbubukas ng SAM anti-missile ang Tore sa N6+ na may sariling mas malawak na saklaw; nagbubukas ng Atom (N6), Hydrogen (N7), at MIRV (N8) ang Kampong Militar." },
     },
   },
   fr: {
@@ -881,7 +887,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Villes & rayon d’action", badge: "{baseRadius}–{maxRadius} cases", body: "Fondez des Villes avec un espacement proportionnel (2× le rayon voisin : {minExclusion}–{maxExclusion} cases). Chaque niveau ajoute +{radiusStep} cases de rayon, capacité de troupes et renforts immédiats." },
       districts: { title: "Quartiers, plafonds & conquête", badge: "1 / 2 / 3 par type", body: "Construisez librement 5 Quartiers dans le rayon d’une Ville alliée : Niveau ≤ Ville, et plafond par type évolutif ({c1} en N1–3, {c2} en N4–7, {c3} en N8). Chaque case se capture indépendamment." },
       trade: { title: "Réseau connecté charrettes & rails", badge: "25%–150% arrêt", body: "Les comptoirs envoient des charrettes sur les routes connectées. À chaque arrêt à l’aller, le propriétaire du bâtiment reçoit de l’or selon son bonus d’arrêt. Le comptoir de départ touche son bonus au retour." },
-      evolutions: { title: "Paliers d’ère & super-armes", badge: "Débloqués N5–N8", body: "Le Comptoir devient Usine (N5) puis Rail (N6), la Tour active l’antimissile SAM dès N6 avec un rayon propre plus large, et le Camp Militaire débloque Atomique (N6), Hydrogène (N7) et MIRV (N8)." },
+      evolutions: { title: "Paliers d’ère & super-armes", badge: "Débloqués N5–N8", body: "8 ères, une par niveau : le premier à terminer le bâtiment d’une ère l’ouvre pour tous, et chacun choisit 1 carte sur 3. Le Comptoir devient Usine (N5) puis Rail (N6), la Tour active l’antimissile SAM dès N6 avec un rayon propre plus large, et le Camp Militaire débloque Atomique (N6), Hydrogène (N7) et MIRV (N8)." },
     },
   },
   id: {
@@ -899,7 +905,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Kota & Radius Wilayah", badge: "{baseRadius}–{maxRadius} petak", body: "Dirikan Kota dengan jarak proporsional (2× radius Kota terdekat: {minExclusion}–{maxExclusion} petak). Tiap peningkatan menambah +{radiusStep} petak, batas pasukan, dan bantuan instan." },
       districts: { title: "Distrik, Batas & Perebutan", badge: "1 / 2 / 3 per jenis", body: "Bangun 5 Distrik bebas dalam radius Kota: Level Distrik ≤ Kota, dengan batas jenis naik ({c1} di N1–3, {c2} di N4–7, {c3} di N8). Setiap petak dapat direbut terpisah." },
       trade: { title: "Jaringan Gerobak & Rel", badge: "25%–150% henti", body: "Pos dagang mengirim gerobak melalui rute yang terhubung. Pada setiap pemberhentian dalam perjalanan pergi, pemilik bangunan menerima emas sesuai bonus pemberhentiannya. Pos asal menerima bonus saat gerobak kembali." },
-      evolutions: { title: "Evolusi Era & Senjata Super", badge: "Buka di N5–N8", body: "Pos Dagang menjadi Pabrik (N5) dan Rel (N6); Menara mengaktifkan anti-rudal SAM mulai N6 dengan radius sendiri yang lebih luas; Kamp Militer membuka Atom (N6), Hidrogen (N7), dan MIRV (N8)." },
+      evolutions: { title: "Evolusi Era & Senjata Super", badge: "Buka di N5–N8", body: "8 era, satu per level: pemain pertama yang menyelesaikan bangunan sebuah era membukanya untuk semua, lalu tiap pemain memilih 1 dari 3 kartu. Pos Dagang menjadi Pabrik (N5) dan Rel (N6); Menara mengaktifkan anti-rudal SAM mulai N6 dengan radius sendiri yang lebih luas; Kamp Militer membuka Atom (N6), Hidrogen (N7), dan MIRV (N8)." },
     },
   },
   it: {
@@ -917,7 +923,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Città e raggio di controllo", badge: "{baseRadius}–{maxRadius} caselle", body: "Fonda Città rispettando una distanza pari a 2× il raggio vicino ({minExclusion}–{maxExclusion} caselle). Ogni potenziamento aggiunge +{radiusStep} caselle di raggio, capacità truppe e rinforzi immediati." },
       districts: { title: "Distretti, limiti e conquista", badge: "1 / 2 / 3 per tipo", body: "Costruisci 5 Distretti liberamente nel raggio cittadino: Livello Distretto ≤ Città, limite per tipo crescente ({c1} a N1–3, {c2} a N4–7, {c3} a N8). Caselle conquistabili separatamente." },
       trade: { title: "Rete commerciale e ferroviaria", badge: "25%–150% sosta", body: "Gli avamposti commerciali inviano carri lungo le rotte collegate. A ogni sosta all’andata, il proprietario dell’edificio riceve oro in base al bonus di sosta. L’avamposto di partenza riceve il suo bonus al ritorno." },
-      evolutions: { title: "Svolte d’era e superarmi", badge: "Sblocchi N5–N8", body: "L’Avamposto evolve in Fabbrica (N5) e Ferrovie (N6); la Torre attiva la difesa SAM da N6 con un raggio proprio più ampio; il Campo Militare sblocca Atomica (N6), Idrogeno (N7) e MIRV (N8)." },
+      evolutions: { title: "Svolte d’era e superarmi", badge: "Sblocchi N5–N8", body: "8 ere, una per livello: il primo a completare l’edificio di un’era la apre per tutti, e ogni giocatore sceglie 1 carta su 3. L’Avamposto evolve in Fabbrica (N5) e Ferrovie (N6); la Torre attiva la difesa SAM da N6 con un raggio proprio più ampio; il Campo Militare sblocca Atomica (N6), Idrogeno (N7) e MIRV (N8)." },
     },
   },
   ja: {
@@ -935,7 +941,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "都市と建設半径", badge: "{baseRadius}–{maxRadius} マス", body: "近隣都市の建設半径の2倍（{minExclusion}–{maxExclusion}マス）を空けて都市を設立します。強化ごとに半径+{radiusStep}マス、最大兵力、即時増援が増加します。" },
       districts: { title: "地区・上限と占領", badge: "各種 1 / 2 / 3", body: "自都市の半径内に5種の地区を自由に建設できます（地区Lv ≤ 都市Lv、各種上限 {c1}→{c2}→{c3}）。都市と地区は別マスで個別に占領可能です。" },
       trade: { title: "道路・鉄道の接続交易網", badge: "停車 25%–150%", body: "交易所はつながった交易路に荷馬車を送り出します。往路の停車ごとに、建物の所有者が停車ボーナスに応じた金を受け取ります。荷馬車が戻ると、出発した交易所にもボーナスが入ります。" },
-      evolutions: { title: "時代進化と戦略兵器", badge: "N5–N8 解放", body: "交易所はN5で工場・N6で鉄道へ進化し、防衛塔はN6から専用のより広い射程でSAM迎撃を兼ね、軍事キャンプはN6原子・N7水爆・N8 MIRVを解放します。" },
+      evolutions: { title: "時代進化と戦略兵器", badge: "N5–N8 解放", body: "レベルごとに1つ、全8時代。時代の建物を最初に完成させた者が全員にその時代を開き、各プレイヤーは3枚から1枚を選びます。交易所はN5で工場・N6で鉄道へ進化し、防衛塔はN6から専用のより広い射程でSAM迎撃を兼ね、軍事キャンプはN6原子・N7水爆・N8 MIRVを解放します。" },
     },
   },
   ko: {
@@ -953,7 +959,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "도시와 건설 반경", badge: "{baseRadius}–{maxRadius} 타일", body: "인접 도시 건설 반경의 2배({minExclusion}–{maxExclusion}타일)를 띄워 도시를 세웁니다. 업그레이드마다 건설 반경 +{radiusStep}타일, 병력 수용량, 즉시 증원이 증가합니다." },
       districts: { title: "지구 한도 및 점령 규칙", badge: "종류당 1 / 2 / 3", body: "소유 도시 반경 안에 5개 지구를 자유롭게 배치하세요(지구 Lv ≤ 도시 Lv, 한도 {c1}→{c2}→{c3}). 도시와 지구는 별도 타일이라 개별 점령됩니다." },
       trade: { title: "연결된 수레·철도 교역망", badge: "정차 25%–150%", body: "교역소는 연결된 교역로에 수레를 보냅니다. 가는 길에 정차할 때마다 해당 건물의 소유자가 정차 보너스에 따라 골드를 받습니다. 수레가 돌아오면 출발한 교역소가 보너스를 받습니다." },
-      evolutions: { title: "시대 전환과 전략 병기", badge: "N5–N8 해금", body: "교역소는 N5 공장 및 N6 철도로 진화하고, 방어탑은 N6부터 더 넓은 전용 반경으로 SAM 요격을 겸하며, 군사 캠프는 N6 원자·N7 수소·N8 MIRV를 해금합니다." },
+      evolutions: { title: "시대 전환과 전략 병기", badge: "N5–N8 해금", body: "레벨마다 하나씩 8개 시대: 시대 건물을 가장 먼저 완성한 사람이 모두에게 시대를 열고, 각 플레이어는 카드 3장 중 1장을 고릅니다. 교역소는 N5 공장 및 N6 철도로 진화하고, 방어탑은 N6부터 더 넓은 전용 반경으로 SAM 요격을 겸하며, 군사 캠프는 N6 원자·N7 수소·N8 MIRV를 해금합니다." },
     },
   },
   "pt-br": {
@@ -971,7 +977,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Cidades e raio urbano", badge: "{baseRadius}–{maxRadius} casas", body: "Funde Cidades mantendo 2× o raio de Cidades vizinhas ({minExclusion}–{maxExclusion} casas). Cada melhoria adiciona +{radiusStep} casas ao raio, capacidade de tropas e reforços imediatos." },
       districts: { title: "Distritos, limites e captura", badge: "1 / 2 / 3 por tipo", body: "Construa os 5 Distritos livremente dentro do raio urbano: Nível do Distrito ≤ Cidade, e o limite por tipo sobe ({c1} em N1–3, {c2} em N4–7, {c3} em N8). Casas separadas são tomadas à parte." },
       trade: { title: "Rede de carroças e ferrovias", badge: "25%–150% parada", body: "Entrepostos enviam carroças por rotas conectadas. Em cada parada na ida, o dono do edifício recebe ouro de acordo com o bônus de parada. O entreposto de origem recebe seu bônus na volta." },
-      evolutions: { title: "Saltos de era e superarmas", badge: "Desbloqueios N5–N8", body: "O Entreposto vira Fábrica (N5) e Ferrovia (N6); a Torre ativa interceptação SAM desde N6 com alcance próprio maior; o Acampamento libera Atômica (N6), Hidrogênio (N7) e MIRV (N8)." },
+      evolutions: { title: "Saltos de era e superarmas", badge: "Desbloqueios N5–N8", body: "8 eras, uma por nível: o primeiro a concluir o edifício de uma era a abre para todos, e cada jogador escolhe 1 de 3 cartas. O Entreposto vira Fábrica (N5) e Ferrovia (N6); a Torre ativa interceptação SAM desde N6 com alcance próprio maior; o Acampamento libera Atômica (N6), Hidrogênio (N7) e MIRV (N8)." },
     },
   },
   ru: {
@@ -989,7 +995,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Города и радиус застройки", badge: "{baseRadius}–{maxRadius} клеток", body: "Города строятся на расстоянии 2× от радиуса соседних городов ({minExclusion}–{maxExclusion} клеток). Улучшение даёт +{radiusStep} клетки радиуса, вместимость и мгновенные войска." },
       districts: { title: "Районы, лимиты и захват", badge: "1 / 2 / 3 на вид", body: "5 районов свободно строятся в радиусе своего города: ур. района ≤ ур. города, лимит на вид растёт с городом ({c1} на N1–3, {c2} на N4–7, {c3} на N8). Клетки захватываются отдельно." },
       trade: { title: "Сеть повозок и железных дорог", badge: "25%–150% бонус", body: "Торговые посты отправляют повозки по связанным маршрутам. На каждой остановке по пути к цели владелец здания получает золото по бонусу остановки. По возвращении бонус получает торговый пост, отправивший повозку." },
-      evolutions: { title: "Эпохальные скачки и супероружие", badge: "Открытия N5–N8", body: "Торговый пост становится Заводом (N5) и ж/д (N6), Башня с N6 получает перехват SAM с собственным, более широким радиусом, а Военный лагерь открывает Атомную (N6), Водородную (N7) и MIRV (N8)." },
+      evolutions: { title: "Эпохальные скачки и супероружие", badge: "Открытия N5–N8", body: "8 эпох, по одной на уровень: первый, кто достроит здание эпохи, открывает её для всех, и каждый выбирает 1 из 3 карт. Торговый пост становится Заводом (N5) и ж/д (N6), Башня с N6 получает перехват SAM с собственным, более широким радиусом, а Военный лагерь открывает Атомную (N6), Водородную (N7) и MIRV (N8)." },
     },
   },
   tr: {
@@ -1007,7 +1013,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Şehirler ve Kontrol Çapı", badge: "{baseRadius}–{maxRadius} kare", body: "Yakındaki Şehirlerin inşaat yarıçapının 2 katı ({minExclusion}–{maxExclusion} kare) aralıkla Şehir kurun. Her seviye +{radiusStep} kare menzil, asker kapasitesi ve anında takviye kazandırır." },
       districts: { title: "Bölgeler, Sınırlar ve Fetih", badge: "Tür başına 1 / 2 / 3", body: "5 Bölge kendi Şehrinin çapında serbestçe kurulur: Bölge Sv ≤ Şehir Sv ve tür sınırı şehirle artar ({c1} N1–3, {c2} N4–7, {c3} N8). Ayrı kareler bağımsız fethedilir." },
       trade: { title: "Bağlı Kervan ve Demiryolu Ağı", badge: "%25–%150 durak", body: "Ticaret noktaları bağlı güzergâhlara kervan gönderir. Gidiş yolundaki her durakta bina sahibi, durak bonusuna göre altın alır. Kervan dönünce çıkıştaki ticaret noktası da bonusunu alır." },
-      evolutions: { title: "Çağ Atlamaları ve Süper Silahlar", badge: "N5–N8 açılışları", body: "Ticaret Karakolu N5’te Fabrikaya ve N6’da Demiryoluna dönüşür; Kule N6’dan itibaren kendi, daha geniş menziliyle SAM füze kalkanı kazanır; Askerî Kamp N6 Atom, N7 Hidrojen ve N8 MIRV açar." },
+      evolutions: { title: "Çağ Atlamaları ve Süper Silahlar", badge: "N5–N8 açılışları", body: "Her seviyeye bir tane, 8 çağ: bir çağın binasını ilk bitiren onu herkese açar ve her oyuncu 3 karttan 1’ini seçer. Ticaret Karakolu N5’te Fabrikaya ve N6’da Demiryoluna dönüşür; Kule N6’dan itibaren kendi, daha geniş menziliyle SAM füze kalkanı kazanır; Askerî Kamp N6 Atom, N7 Hidrojen ve N8 MIRV açar." },
     },
   },
   vi: {
@@ -1025,7 +1031,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "Thành phố & Bán kính kiểm soát", badge: "{baseRadius}–{maxRadius} ô", body: "Lập Thành phố giữ khoảng cách 2× bán kính Thành phố gần nhất ({minExclusion}–{maxExclusion} ô). Mỗi cấp thêm +{radiusStep} ô bán kính, sức chứa quân và tiếp viện tức thì." },
       districts: { title: "Khu vực, Giới hạn & Chiếm đóng", badge: "1 / 2 / 3 mỗi loại", body: "Tự do đặt 5 Khu vực trong bán kính Thành phố: Cấp Khu ≤ Thành phố, giới hạn theo loại tăng ({c1} ở N1–3, {c2} ở N4–7, {c3} ở N8). Các ô được chiếm độc lập." },
       trade: { title: "Mạng xe hàng & đường sắt kết nối", badge: "Thưởng 25%–150%", body: "Thương điếm phái xe hàng theo các tuyến đường nối liền. Tại mỗi điểm dừng ở lượt đi, chủ công trình nhận vàng theo mức thưởng điểm dừng. Thương điếm xuất phát nhận thưởng khi xe hàng quay về." },
-      evolutions: { title: "Bước ngoặt thời đại & Siêu vũ khí", badge: "Mở khóa N5–N8", body: "Trạm giao thương nâng lên Nhà máy (N5) và Đường sắt (N6); Tháp kích hoạt SAM đánh chặn từ N6 với bán kính riêng rộng hơn; Trại quân sự mở Nguyên tử (N6), Hydro (N7) và MIRV (N8)." },
+      evolutions: { title: "Bước ngoặt thời đại & Siêu vũ khí", badge: "Mở khóa N5–N8", body: "8 thời đại, mỗi cấp một: người đầu tiên hoàn thành công trình của thời đại sẽ mở nó cho mọi người, và mỗi người chọn 1 trong 3 thẻ. Trạm giao thương nâng lên Nhà máy (N5) và Đường sắt (N6); Tháp kích hoạt SAM đánh chặn từ N6 với bán kính riêng rộng hơn; Trại quân sự mở Nguyên tử (N6), Hydro (N7) và MIRV (N8)." },
     },
   },
   "zh-cn": {
@@ -1043,7 +1049,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
       cities: { title: "城市与建造半径", badge: "{baseRadius}–{maxRadius} 格", body: "建造城市需与邻近城市保持 2 倍建造半径的间距（{minExclusion}–{maxExclusion} 格）。每次升级增加 +{radiusStep} 格半径、兵力上限与即时增援。" },
       districts: { title: "城区上限与独立占领", badge: "每类 1 / 2 / 3", body: "5 大城区可自由建于己方城市半径内：城区等级 ≤ 城市等级，同类上限随城市升级解锁（{c1}→{c2}→{c3}）。城市与城区各自占格，互不绑定沦陷。" },
       trade: { title: "互联商路与铁路网络", badge: "25%–150% 停靠", body: "贸易站会沿连通的路线派出商车。去程每次停靠，都会按停靠加成向该建筑的所有者发放金币。商车返回时，始发贸易站获得自己的奖励。" },
-      evolutions: { title: "时代蜕变与终极武库", badge: "N5–N8 解锁", body: "贸易站在 5 级演变为工厂、6 级开通铁路；防御塔自 6 级起以更大的专属半径兼任 SAM 防空反导；军事营地在 6/7/8 级解锁原子弹、氢弹与 MIRV。" },
+      evolutions: { title: "时代蜕变与终极武库", badge: "N5–N8 解锁", body: "8 个时代，每级一个：第一个建成该时代建筑的玩家为所有人开启时代，每位玩家从 3 张卡中选 1 张。贸易站在 5 级演变为工厂、6 级开通铁路；防御塔自 6 级起以更大的专属半径兼任 SAM 防空反导；军事营地在 6/7/8 级解锁原子弹、氢弹与 MIRV。" },
     },
   },
 };

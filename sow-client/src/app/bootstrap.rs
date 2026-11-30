@@ -301,6 +301,7 @@ impl SowApp {
                 hovered_building: None,
                 prev_hovered_building: None,
                 building_celebrations: std::collections::HashMap::new(),
+                manual_build_tiles: std::collections::HashSet::new(),
                 last_resource_notice_tick: None,
                 border_flashes: Vec::new(),
                 alliance_celebrations: std::collections::VecDeque::with_capacity(

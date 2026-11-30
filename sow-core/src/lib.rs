@@ -18,6 +18,7 @@ pub mod diplomacy;
 mod diplomacy_engine_tests;
 pub mod emote;
 pub mod engine;
+pub mod era;
 pub mod execution;
 pub mod fast_hash;
 pub mod game;

@@ -436,12 +436,15 @@ fn render_buildings(
         }
         ui.building_levels_seen
             .retain(|tile_idx, _| tile_totals.contains_key(tile_idx));
+        let automating_builds = crate::era_automates_builds(sim.engine.as_ref(), my_id);
         for (&tile_idx, &(total_level, owner_id, celeb_kind, celeb_level)) in tile_totals.iter() {
             if let Some(previous) = ui.building_levels_seen.insert(tile_idx, total_level)
                 && total_level > previous
             {
                 ui.building_upgrade_flashes.insert(tile_idx, now);
-                if owner_id == my_id {
+                if owner_id == my_id
+                    && (!automating_builds || ui.manual_build_tiles.contains(&tile_idx))
+                {
                     ui.building_celebrations
                         .insert(tile_idx, (celeb_kind, celeb_level, now));
                 }

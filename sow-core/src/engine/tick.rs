@@ -258,7 +258,10 @@ impl SowEngine {
             self.prune_alliance_diplomacy();
         });
         let ai_think_us = measure_phase!(self.execute_ai_think());
-        let construction_us = measure_phase!(self.execute_construction());
+        let construction_us = measure_phase!({
+            self.execute_construction();
+            self.execute_eras();
+        });
         let projectiles_us = measure_phase!(self.execute_projectiles());
         let sam_us = measure_phase!(self.execute_sam());
         let combat_us = measure_phase!({

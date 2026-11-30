@@ -737,6 +737,31 @@ export interface HudInboxRequest {
     pay_troops?: number;
 }
 
+export interface HudEraOffer {
+  id: number;
+  era: string;
+  index: number;
+  opener_id: number;
+  opener_name: string;
+  opener_color: string | null;
+  opener_is_me: boolean;
+  kind: string;
+  level: number;
+  cards: string[];
+  safe_slot: number;
+  remaining_ms: number;
+  total_ms: number;
+}
+
+export interface HudEra {
+  era: string;
+  index: number;
+  cards: { era: string; card: string }[];
+  paused: boolean;
+  has_automation: boolean;
+  offer: HudEraOffer | null;
+}
+
 export interface HudCombatOperation {
     kind: "attack" | "fleet";
     id: number;
@@ -850,6 +875,7 @@ export interface MenuHudPayload {
     emote_active: boolean;
     emote_pinned: boolean;
     help_cooldown_seconds?: number;
+    era?: HudEra | null;
     fps: number | null;
     ping: number | null;
     inbox_count: number;

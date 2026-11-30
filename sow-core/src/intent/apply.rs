@@ -780,6 +780,12 @@ impl SowEngine {
             GameplayIntent::LaunchNuke { kind, target_tile } => {
                 self.launch_nuclear_weapon(stamped.player_id, *kind, *target_tile);
             }
+            GameplayIntent::ChooseEraCard { era, slot } => {
+                self.apply_choose_era_card(stamped.player_id, *era, *slot);
+            }
+            GameplayIntent::SetEraAutomationPaused { paused } => {
+                self.apply_era_automation_paused(stamped.player_id, *paused);
+            }
             GameplayIntent::CityArsenal { tile_idx, kind } => {
                 self.apply_city_arsenal_intent(stamped.player_id, *tile_idx, *kind);
             }

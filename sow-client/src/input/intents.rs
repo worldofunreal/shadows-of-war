@@ -212,6 +212,20 @@ impl SowApp {
             self.sfx.play_action_error(web_time::Instant::now());
             return false;
         }
+        let manual_tile = match &intent {
+            GameplayIntent::BuildStructure { target_tile, .. } => Some(*target_tile),
+            GameplayIntent::UpgradeStructure { building_id }
+            | GameplayIntent::UpgradeStructureTo { building_id, .. } => self
+                .sim
+                .current_snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.buildings.iter().find(|b| b.id == *building_id))
+                .map(|building| building.tile_idx),
+            _ => None,
+        };
+        if let Some(tile) = manual_tile {
+            self.ui.manual_build_tiles.insert(tile);
+        }
         match &intent {
             sow_core::protocol::GameplayIntent::LaunchFleet { target_tile, .. } => {
                 let wx = (*target_tile % self.sim.map_w) as f32 + 0.5;

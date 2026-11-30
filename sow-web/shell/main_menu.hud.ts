@@ -58,6 +58,7 @@ import {
   resolveTransferMaxTarget,
 } from "./transfer-hotkeys.ts";
 import { resolveFfaExitView } from "./ffa-exit-view.ts";
+import { createEraView, ERA_BADGE_MARKUP } from "./main_menu.era.ts";
 import type {
   HudAvatarIdentity,
   HudAvatarTransition,
@@ -425,6 +426,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let emoteTextTarget: Window["SOW_menu_command"] | null = null;
   let hudSafeArea = [0, 0, 0, 0];
   let surrenderModalOpen = false;
+  let eraView: ReturnType<typeof createEraView> | null = null;
   let wasSurrenderModalOpen = false;
   let lastSurrenderExitPlace = 0;
   let lastSurrenderExitTotal = 0;
@@ -1892,6 +1894,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const initialSfxPct = Math.round(
       Math.max(0, Math.min(1, initialSfxVol)) * 100,
     );
+    // Rebuilding the HUD drops the era overlay; the next render recreates it.
+    eraView = null;
     hudRoot.innerHTML =
       "" +
       '<header class="sow-hud__topbar">' +
@@ -1902,7 +1906,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '</div><span class="sow-hud__match-clock" id="sow-hud-match-clock" hidden></span>' +
       '<span class="sow-hud__awaiting-players" id="sow-hud-awaiting-players" role="status" aria-live="polite" hidden>' +
       SOW_t("hud.awaiting_players") +
-      "</span></div>" +
+      "</span>" +
+      ERA_BADGE_MARKUP +
+      "</div>" +
       '  <div class="sow-hud__status-right">' +
       '    <button class="sow-hud__icon-btn sow-hud__exit-pill" type="button" data-command="prompt_surrender" aria-label="' +
       esc(SOW_t("hud.leave")) +
@@ -9045,6 +9051,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       devSidebarOpen = false;
 
       hudRoot.dataset.overlayOpen = "false";
+      eraView?.render(null);
       hudRoot.dataset.notificationsVisible = "false";
       hudRoot.dataset.requestToastsVisible = "false";
       if (hudRefs && hudRefs.mapMenu) hudRefs.mapMenu.classList.add("hidden");
@@ -9127,6 +9134,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "is-reduced-motion",
       Boolean(hudState.settings && hudState.settings.reduced_motion),
     );
+    eraView ||= createEraView(hudRoot, send);
+    eraView.render(hudState.hud.era);
     const explicitSkin =
       hudState.selected_skin !== undefined
         ? typeof hudState.selected_skin === "string"

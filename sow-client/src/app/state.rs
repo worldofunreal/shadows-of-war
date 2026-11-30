@@ -1080,6 +1080,9 @@ pub struct UiState {
     pub prev_hovered_building: Option<(u32, web_time::Instant)>,
     pub building_celebrations:
         std::collections::HashMap<u32, (sow_core::game::BuildingKind, u8, web_time::Instant)>,
+    /// Tiles this player built or upgraded by hand; while era cards automate building,
+    /// only these get completion sound and celebration (automation stays quiet).
+    pub manual_build_tiles: std::collections::HashSet<u32>,
     pub last_resource_notice_tick: Option<u64>,
     pub border_flashes: Vec<BorderFlashInstance>,
     pub alliance_celebrations: std::collections::VecDeque<AllianceCelebration>,

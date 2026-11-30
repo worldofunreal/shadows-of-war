@@ -342,6 +342,7 @@ impl SowApp {
                 && !self.ui.app.settings_state.reduced_motion;
             let detonated = self.ui.blast_scene.has_recent_detonations();
             let mut vanished = Vec::new();
+            let automating_builds = crate::era_automates_builds(self.sim.engine.as_ref(), my_id);
             for (b_old, current) in previous_buildings(&existing.buildings, &snap.buildings) {
                 let Some(b_new) = current else {
                     if detonated || allow_demolition_vfx {
@@ -360,6 +361,7 @@ impl SowApp {
                 if completion.is_none()
                     && my_id != 0
                     && b_new.owner_id == my_id
+                    && (!automating_builds || self.ui.manual_build_tiles.contains(&b_new.tile_idx))
                     && b_old.under_construction
                     && (!b_new.under_construction || b_new.active_level() > b_old.active_level())
                 {

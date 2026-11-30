@@ -241,6 +241,13 @@ pub(crate) fn player_sound_type(
     }
 }
 
+/// Whether the local player's era cards are building for them right now.
+pub(crate) fn era_automates_builds(engine: Option<&sow_core::engine::SowEngine>, player_id: u16) -> bool {
+    engine.is_some_and(|engine| {
+        engine.eras.automation(player_id).0 & sow_core::era::auto::BUILDS != 0
+    })
+}
+
 pub(crate) fn building_sound_kind(
     value: sow_core::game::BuildingKind,
 ) -> crate::app::audio::BuildingSoundKind {

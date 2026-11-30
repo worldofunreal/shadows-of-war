@@ -38,6 +38,7 @@ pub(crate) fn player_income_rates(
     } else {
         1.0
     };
+    let (era_gold, era_troops) = engine.eras.income_multipliers(player_id);
     let troop_rate = (sow_core::execution::income_rates::troop_income_per_second(
         player.tile_count,
         aggregate,
@@ -51,6 +52,7 @@ pub(crate) fn player_income_rates(
         )
         + standards_troops)
         * bot_income_multiplier
+        * era_troops
         + sow_core::execution::income_rates::trade_troops_per_second(
             trade_ships,
             player.leader,
@@ -71,6 +73,7 @@ pub(crate) fn player_income_rates(
             config,
         ))
         * bot_income_multiplier
+        * era_gold
         + sow_core::execution::income_rates::trade_income_per_second(
             trade_ships,
             player.leader,

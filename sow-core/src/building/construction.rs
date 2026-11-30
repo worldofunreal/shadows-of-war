@@ -151,6 +151,7 @@ impl SowEngine {
                 self.credit_city_upgrade_reinforcements(building);
             }
             self.hero_structure_ready(building);
+            self.note_era_structure_ready(building.kind, building.level, building.owner_id);
             self.advance_queued_upgrade(building.id);
         }
 

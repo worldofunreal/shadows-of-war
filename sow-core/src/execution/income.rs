@@ -316,6 +316,7 @@ impl SowEngine {
             }
 
             let bot_income_multiplier = if is_standard_bot { 0.75 } else { 1.0 };
+            let (era_gold, era_troops) = self.eras.income_multipliers(player_id);
             let troop_ps = (troop_income_per_second(tiles_owned, agg, leader, &config)
                 * council_multiplier
                 + alliance_troops_per_second(
@@ -325,6 +326,7 @@ impl SowEngine {
                 )
                 + standards_troops)
                 * bot_income_multiplier
+                * era_troops
                 + trade_troops_per_second(trade_ships, leader, &config);
             let troop_income = config.per_tick(troop_ps);
             let player = &mut self.state.players[idx];
@@ -343,6 +345,7 @@ impl SowEngine {
                     &config,
                 ))
                 * bot_income_multiplier
+                * era_gold
                 + trade_income_per_second(trade_ships, leader, &config)
                 + hero_gold;
             self.state.players[idx].credit_gold(config.per_tick(gold_ps));

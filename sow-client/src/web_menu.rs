@@ -246,6 +246,13 @@ enum WebMenuCommand {
         #[serde(default)]
         reverse: bool,
     },
+    ChooseEraCard {
+        era: sow_core::era::Era,
+        slot: u8,
+    },
+    SetEraAutomationPaused {
+        paused: bool,
+    },
     ConfirmBuildingPlacement,
     ClearPlacement,
     NudgePlacement {
@@ -620,6 +627,7 @@ struct HudScalarKey {
     inbox_signature: u64,
     alliance_inbox_count: usize,
     help_cooldown_seconds: u32,
+    era_signature: u64,
     notification_revision: u64,
     launch_notice_tick: u64,
     is_spectating: bool,
@@ -1547,6 +1555,21 @@ impl SowApp {
                 WebMenuCommand::SelectNextCity { reverse } => {
                     if !self.ui.tutorial_camera_only {
                         self.select_next_city(reverse);
+                    }
+                }
+                WebMenuCommand::ChooseEraCard { era, slot } => {
+                    if !self.ui.observing && !self.ui.is_spectating {
+                        self.send_intent(sow_core::protocol::GameplayIntent::ChooseEraCard {
+                            era,
+                            slot,
+                        });
+                    }
+                }
+                WebMenuCommand::SetEraAutomationPaused { paused } => {
+                    if !self.ui.observing && !self.ui.is_spectating {
+                        self.send_intent(
+                            sow_core::protocol::GameplayIntent::SetEraAutomationPaused { paused },
+                        );
                     }
                 }
                 WebMenuCommand::ConfirmBuildingPlacement => {
@@ -2559,6 +2582,85 @@ fn quantize_tenths_i64(value: f64) -> (i64, i8) {
     (tenths, sign)
 }
 
+/// Era badge and open offer for the local player, with a signature that changes only when
+/// either changes (the HUD keeps its own countdown clock between publishes).
+fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
+    use sow_core::era::{Era, OFFER_SECONDS, SAFE_SLOT};
+    let Some(engine) = app.sim.engine.as_ref().filter(|engine| engine.eras_enabled()) else {
+        return (0, serde_json::Value::Null);
+    };
+    let eras = &engine.eras;
+    let mine = eras.player(my_pid);
+    let held: Vec<serde_json::Value> = mine
+        .map(|cards| {
+            cards
+                .cards
+                .iter()
+                .enumerate()
+                .filter_map(|(index, card)| {
+                    let card = (*card)?;
+                    let era = Era::from_index(index as u8)?;
+                    Some(serde_json::json!({ "era": era.key(), "card": card.key() }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let paused = mine.is_some_and(|cards| cards.paused);
+    let (automation, _) = eras.automation(my_pid);
+    // Spectators and eliminated players keep the badge but never see the cards.
+    let alive = engine.state.player(my_pid).is_some_and(|player| player.alive)
+        && !app.ui.observing
+        && !app.ui.is_spectating;
+    let pending = eras
+        .offer
+        .zip(mine.and_then(|cards| cards.offered))
+        .filter(|_| alive);
+    let tick_ms = f64::from(app.sim.config.tick_rate_ms.max(1.0));
+    let offer = pending.map(|(offer, offered)| {
+        let opener = engine.state.player(offer.opener);
+        let remaining_ticks = offer.deadline_tick.saturating_sub(engine.state.tick);
+        serde_json::json!({
+            "id": offer.opened_tick,
+            "era": offer.era.key(),
+            "index": offer.era as u8,
+            "opener_id": offer.opener,
+            "opener_name": opener.map(|player| player.name.as_str()).unwrap_or(""),
+            "opener_color": opener.map(|player| {
+                let [r, g, b] = player.color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
+                format!("#{r:02x}{g:02x}{b:02x}")
+            }),
+            "opener_is_me": offer.opener == my_pid,
+            "kind": offer.kind.as_str(),
+            "level": offer.level,
+            "cards": offered.map(|card| card.key()),
+            "safe_slot": SAFE_SLOT,
+            "remaining_ms": remaining_ticks as f64 * tick_ms,
+            "total_ms": OFFER_SECONDS as f64 * 1000.0,
+        })
+    });
+    let mut signature = u64::from(eras.era) | (u64::from(paused) << 8) | (u64::from(automation) << 9);
+    if let Some((offer, _)) = pending {
+        signature ^= offer.opened_tick.rotate_left(32) | 1 << 63;
+    }
+    for (index, card) in mine.into_iter().flat_map(|cards| cards.cards.iter().enumerate()) {
+        if let Some(card) = card {
+            signature = signature.rotate_left(5) ^ ((index as u64) << 8 | *card as u64);
+        }
+    }
+    let current = eras.current();
+    (
+        signature,
+        serde_json::json!({
+            "era": current.key(),
+            "index": current as u8,
+            "cards": held,
+            "paused": paused,
+            "has_automation": mine.is_some_and(|cards| cards.held().any(|card| card.automation() != 0)),
+            "offer": offer,
+        }),
+    )
+}
+
 fn hud_ffa_placement(
     app: &SowApp,
     snapshot: Option<&sow_core::protocol::SimSnapshot>,
@@ -2754,6 +2856,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         inbox_signature,
         alliance_inbox_count,
         help_cooldown_seconds,
+        era_signature: era_payload(app, my_pid).0,
         notification_revision: hud.notification_revision,
         launch_notice_tick: if hud.hud_notifications.iter().any(|notice| {
             notice.fleet_id.is_some() && notice.spawned_at.elapsed().as_secs_f32() < 3.6
@@ -5648,6 +5751,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
         "emote_active": me.is_some_and(|player| player.emote_active),
         "emote_pinned": me.is_some_and(|player| player.emote_pinned),
         "help_cooldown_seconds": me.map(|player| player.help_cooldown_seconds).unwrap_or(0),
+        "era": era_payload(app, my_pid).1,
         "fps": (app.time.current_fps > 0).then_some(app.time.current_fps),
         "ping": app.net.current_ping_ms,
         "inbox_count": me.map(|player| player.inbox_count).unwrap_or(0),
