@@ -1213,8 +1213,12 @@ mod tests {
         )));
 
         game.add_building(building(7, BuildingKind::City, 7));
-        // Level 4 MilitaryCamp cannot launch nukes yet.
-        game.add_building(building(8, BuildingKind::MilitaryCamp, 4));
+        // A MilitaryCamp below the strategic level cannot launch nukes yet.
+        game.add_building(building(
+            8,
+            BuildingKind::MilitaryCamp,
+            BuildingKind::STRATEGIC_LEVEL - 1,
+        ));
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert!(game.projectiles.is_empty());
         assert!(game.state.events.iter().any(|event| matches!(
@@ -1226,7 +1230,7 @@ mod tests {
             }
         )));
 
-        let mut camp = building(3, BuildingKind::MilitaryCamp, 5);
+        let mut camp = building(3, BuildingKind::MilitaryCamp, BuildingKind::STRATEGIC_LEVEL);
         camp.under_construction = true;
         game.add_building(camp);
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
@@ -1266,7 +1270,7 @@ mod tests {
         assert_eq!(game.projectiles.len(), 2);
         assert_eq!(game.state.player(1).unwrap().gold, 0.0);
 
-        let mut closer = building(4, BuildingKind::MilitaryCamp, 7);
+        let mut closer = building(4, BuildingKind::MilitaryCamp, 8);
         closer.tile_idx = 3;
         game.add_building(closer);
         game.projectiles.clear();
@@ -1337,7 +1341,7 @@ mod tests {
         spread_game.state.register_player(spread_enemy);
         let spread_target = 128 * 256 + 128;
         spread_game.state.map.set_owner_id(128, 128, 2);
-        let mut spread_silo = building(1, BuildingKind::MilitaryCamp, 7);
+        let mut spread_silo = building(1, BuildingKind::MilitaryCamp, 8);
         spread_silo.tile_idx = spread_target;
         spread_game.add_building(spread_silo);
         let mut spread_city = building(2, BuildingKind::City, 4);
@@ -1397,7 +1401,10 @@ mod tests {
 
         let mut game = SowEngine::new(state, WaterComponents::default());
         assert!(game.set_campaign_unlocks(CampaignUnlocks {
-            buildings: HashMap::from([(BuildingKind::MilitaryCamp, 5), (BuildingKind::City, 5),]),
+            buildings: HashMap::from([
+                (BuildingKind::MilitaryCamp, BuildingKind::STRATEGIC_LEVEL),
+                (BuildingKind::City, BuildingKind::STRATEGIC_LEVEL),
+            ]),
             actions: vec![CampaignAction::Nuke],
         }));
         let camp_tile = 7 * 32 + 10;
@@ -1408,7 +1415,7 @@ mod tests {
             b.under_construction = false;
             b.ticks_until_complete = 0;
             if b.kind == BuildingKind::City {
-                b.level = 5;
+                b.level = BuildingKind::STRATEGIC_LEVEL;
             }
         }
         game.apply_build_structure_intent(1, BuildingKind::MilitaryCamp, camp_tile);
@@ -1417,7 +1424,7 @@ mod tests {
             b.under_construction = false;
             b.ticks_until_complete = 0;
             if b.kind == BuildingKind::MilitaryCamp {
-                b.level = 5;
+                b.level = BuildingKind::STRATEGIC_LEVEL;
             }
         }
         let snapshot = game.build_snapshot();
@@ -1773,7 +1780,7 @@ mod tests {
     }
 
     #[test]
-    fn city_radius_expands_on_upgrade_and_tower_lv5_intercepts_with_defense_radius() {
+    fn city_radius_expands_on_upgrade_and_tower_lv6_becomes_a_sam() {
         let config = GameConfig::default();
         let mut state = GameState::new(1, 64, 64, config.clone());
         state.phase = GamePhase::Playing;
@@ -1816,7 +1823,7 @@ mod tests {
         engine.apply_build_structure_intent(1, BuildingKind::Farm, outer_farm);
         assert_eq!(engine.buildings.len(), 2);
 
-        // Build a Tower at (25, 20) and level to 5: acts as SAM using tower_range_for_level.
+        // Build a Tower at (25, 20) and level it to the strategic level: it becomes a SAM.
         let tower_tile = 20 * 64 + 25;
         engine.apply_build_structure_intent(1, BuildingKind::Tower, tower_tile);
         assert_eq!(engine.buildings.len(), 3);
@@ -1824,7 +1831,7 @@ mod tests {
         for _ in 0..b_ticks {
             engine.execute_construction();
         }
-        engine.buildings[2].level = 5;
+        engine.buildings[2].level = BuildingKind::STRATEGIC_LEVEL;
         engine.refresh_building_aggregates();
         assert!(engine.building_aggregates[1].count_sam >= 1);
         assert_eq!(

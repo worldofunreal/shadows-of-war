@@ -1504,13 +1504,13 @@ mod bot_iq_alliance_tests {
         engine.state.player_mut(1).unwrap().player_type = crate::player::PlayerType::Nation;
         add_nuclear_city(&mut engine, 103, 1, 0);
 
-        // Give bot 1 a Lv5 MilitaryCamp (with a covering City) for Atom Bomb charges
+        // Give bot 1 a Lv6 MilitaryCamp (with a covering City) for Atom Bomb charges
         engine.buildings.push(crate::building::Building {
             id: 100,
             owner_id: 1,
             tile_idx: 0,
             kind: BuildingKind::MilitaryCamp,
-            level: 5,
+            level: BuildingKind::STRATEGIC_LEVEL,
             under_construction: false,
             ticks_until_complete: 0,
             base_level: 1,
@@ -1578,13 +1578,13 @@ mod bot_iq_alliance_tests {
         engine.state.player_mut(2).unwrap().player_type = PlayerType::Bot;
         add_nuclear_city(&mut engine, 102, 1, 0);
 
-        // Give bot 1 a Lv5 MilitaryCamp (with a covering City) for Atom Bomb charges
+        // Give bot 1 a Lv6 MilitaryCamp (with a covering City) for Atom Bomb charges
         engine.buildings.push(crate::building::Building {
             id: 100,
             owner_id: 1,
             tile_idx: 0,
             kind: BuildingKind::MilitaryCamp,
-            level: 5,
+            level: BuildingKind::STRATEGIC_LEVEL,
             under_construction: false,
             ticks_until_complete: 0,
             base_level: 1,
@@ -1645,7 +1645,7 @@ mod bot_iq_alliance_tests {
                 owner_id: 1,
                 tile_idx: 0,
                 kind: BuildingKind::MilitaryCamp,
-                level: 5,
+                level: BuildingKind::STRATEGIC_LEVEL,
                 under_construction: false,
                 ticks_until_complete: 0,
                 base_level: 1,
@@ -1695,7 +1695,7 @@ mod bot_iq_alliance_tests {
             owner_id: 1,
             tile_idx: 0,
             kind: BuildingKind::MilitaryCamp,
-            level: 5,
+            level: BuildingKind::STRATEGIC_LEVEL,
             under_construction: false,
             ticks_until_complete: 0,
             base_level: 1,

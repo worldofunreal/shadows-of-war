@@ -23,24 +23,24 @@ fn nuclear_unlocks_gate_each_bomb_tier_by_active_military_camp_level() {
         [false, false, false]
     );
 
-    // Lv.4 (including under-construction Lv.5 whose active level is 4) -> locked
-    assert_eq!(
-        nuclear_unlocked_for_buildings(
-            true,
-            false,
-            p1,
-            [(p1, BuildingKind::MilitaryCamp, 4)].into_iter(),
-        ),
-        [false, false, false]
-    );
-
-    // Lv.5 -> Atom only; Lv.6 -> Atom + Hydrogen; Lv.7 -> all three
+    // Lv.5 (including under-construction Lv.6 whose active level is 5) -> locked
     assert_eq!(
         nuclear_unlocked_for_buildings(
             true,
             false,
             p1,
             [(p1, BuildingKind::MilitaryCamp, 5)].into_iter(),
+        ),
+        [false, false, false]
+    );
+
+    // Lv.6 -> Atom only; Lv.7 -> Atom + Hydrogen; Lv.8 -> all three
+    assert_eq!(
+        nuclear_unlocked_for_buildings(
+            true,
+            false,
+            p1,
+            [(p1, BuildingKind::MilitaryCamp, 6)].into_iter(),
         ),
         [true, false, false]
     );
@@ -49,7 +49,7 @@ fn nuclear_unlocks_gate_each_bomb_tier_by_active_military_camp_level() {
             true,
             false,
             p1,
-            [(p1, BuildingKind::MilitaryCamp, 6)].into_iter(),
+            [(p1, BuildingKind::MilitaryCamp, 7)].into_iter(),
         ),
         [true, true, false]
     );
@@ -58,18 +58,18 @@ fn nuclear_unlocks_gate_each_bomb_tier_by_active_military_camp_level() {
             true,
             false,
             p1,
-            [(p1, BuildingKind::MilitaryCamp, 7)].into_iter(),
+            [(p1, BuildingKind::MilitaryCamp, 8)].into_iter(),
         ),
         [true, true, true]
     );
 
-    // Campaign nuke lock suppresses even Lv.7 camp
+    // Campaign nuke lock suppresses even Lv.8 camp
     assert_eq!(
         nuclear_unlocked_for_buildings(
             false,
             false,
             p1,
-            [(p1, BuildingKind::MilitaryCamp, 7)].into_iter(),
+            [(p1, BuildingKind::MilitaryCamp, 8)].into_iter(),
         ),
         [false, false, false]
     );
