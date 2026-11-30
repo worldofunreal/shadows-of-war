@@ -930,63 +930,55 @@
   #sow-menu [data-screen-panel="profile"].sow-menu__main {
     overflow-y: auto;
   }
-}
 
-@media (max-width: 599px) and (orientation: portrait) {
-  #sow-menu {
-    --sow-menu-nav-height: 5.25rem;
-    --sow-menu-nav-icon: 2.875rem;
-    --sow-menu-nav-label-size: 0.5625rem;
-    --sow-menu-nav-label-line: 0.75rem;
-    --sow-menu-nav-gap: 0.25rem;
-    --sow-menu-nav-padding: 0.3125rem;
-    --sow-menu-nav-item-gap: 0;
-    --sow-menu-nav-item-padding: 0.125rem;
-    --sow-menu-nav-active-shift: -0.3125rem;
-    --sow-menu-nav-active-scale: 1.14;
-  }
-
-  #sow-menu .sow-menu__shell {
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
-    gap: 10px;
-    width: calc(100% - 24px);
-    padding-top: max(8px, env(safe-area-inset-top));
-    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  #sow-menu[data-screen="home"] .sow-menu__backdrop {
+    background-image:
+      linear-gradient(
+        180deg,
+        rgba(9, 10, 13, 0.72) 0%,
+        rgba(9, 10, 13, 0.52) 45%,
+        rgba(9, 10, 13, 0.92) 86%,
+        rgba(9, 10, 13, 0.99) 100%
+      ),
+      var(--sow-hero);
+    background-position: center top;
   }
 
   #sow-menu[data-screen="home"] .sow-menu__main,
   #sow-menu [data-screen-panel="home"].sow-menu__main {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    justify-content: space-between;
-    gap: 12px;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0;
     height: 100%;
     min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    padding-bottom: 8px;
+    padding: 6px 0 10px;
   }
 
   #sow-menu[data-screen="home"] .sow-menu__command.sow-home__panel,
   #sow-menu [data-screen-panel="home"] .sow-menu__command.sow-home__panel {
     order: 1;
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
     gap: 10px;
-    width: 100%;
+    width: min(100%, 480px);
     flex: 0 0 auto;
-    padding: 14px;
+    margin: auto auto 0;
+    padding: 14px 14px 12px;
     overflow: visible;
     border: 1px solid var(--sow-tactical-surface-border);
     border-top: 2px solid var(--sow-tactical-accent);
-    border-inline-start: 1px solid var(--sow-tactical-surface-border);
-    border-radius: var(--sow-tactical-surface-radius);
+    border-bottom: 0;
+    border-radius: var(--sow-tactical-surface-radius) var(--sow-tactical-surface-radius) 0 0;
     background: var(--sow-tactical-surface-card-bg);
-    box-shadow:
-      var(--sow-tactical-card-shadow),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    box-sizing: border-box;
   }
 
   #sow-menu[data-screen="home"] .sow-menu__home-public,
@@ -1033,17 +1025,42 @@
   #sow-menu [data-screen-panel="home"] .sow-home__mode-btn {
     width: 100%;
     min-width: 0;
-    min-height: 48px;
-    padding: 6px 10px;
-    gap: 7px;
+    min-height: 50px;
+    margin-top: 0;
+    padding: 8px 12px;
+    gap: 9px;
+    border-radius: 11px;
     white-space: normal;
-    text-align: center;
-    justify-content: center;
+    text-align: start;
+    justify-content: flex-start;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-top-color: rgba(255, 255, 255, 0.18);
+    background: linear-gradient(180deg, rgba(24, 30, 42, 0.92) 0%, rgba(13, 17, 25, 0.96) 100%);
+    box-shadow:
+      0 6px 14px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  #sow-menu[data-screen="home"] .sow-home__mode-btn.sow-home__campaign-btn,
+  #sow-menu [data-screen-panel="home"] .sow-home__mode-btn.sow-home__campaign-btn {
+    border-inline-start: 3px solid var(--sow-gold);
+  }
+
+  #sow-menu[data-screen="home"] .sow-home__mode-btn.sow-menu__browser-btn,
+  #sow-menu [data-screen-panel="home"] .sow-home__mode-btn.sow-menu__browser-btn {
+    border-inline-start: 3px solid rgba(125, 211, 252, 0.68);
+  }
+
+  #sow-menu[data-screen="home"] .sow-home__mode-btn:active:not(:disabled),
+  #sow-menu [data-screen-panel="home"] .sow-home__mode-btn:active:not(:disabled) {
+    transform: translateY(1px) scale(0.98);
+    border-color: var(--sow-gold);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }
 
   #sow-menu[data-screen="home"] .sow-home__mode-btn .sow-menu__rooms-badge,
   #sow-menu [data-screen-panel="home"] .sow-home__mode-btn .sow-menu__rooms-badge {
-    margin-inline-start: 0;
+    margin-inline-start: auto;
   }
 
   #sow-menu[data-screen="home"] .sow-home__mode-label,
@@ -1052,55 +1069,147 @@
     overflow: visible;
     text-overflow: clip;
     line-height: 1.15;
-    font-size: clamp(9.5px, 2.5vw, 11px);
-    letter-spacing: 0.05em;
+    font-size: clamp(10px, 2.7vw, 11.5px);
+    font-weight: 850;
+    letter-spacing: 0.06em;
+    color: #f6eedc;
   }
 
   #sow-menu[data-screen="home"] .sow-home__mode-icon,
   #sow-menu [data-screen-panel="home"] .sow-home__mode-icon {
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
   }
 
   #sow-menu[data-screen="home"] .sow-home__ranked-dock,
   #sow-menu [data-screen-panel="home"] .sow-home__ranked-dock {
-    order: 5;
+    order: 2;
+    position: relative;
+    z-index: 4;
     flex: 0 0 auto;
     display: flex;
-    justify-content: center;
-    width: 100%;
-    padding-bottom: 2px;
+    justify-content: stretch;
+    width: min(100%, 480px);
+    margin: 0 auto auto;
+    padding: 12px 14px 14px;
+    overflow: visible;
+    border: 1px solid var(--sow-tactical-surface-border);
+    border-top: 1px solid color-mix(in srgb, var(--sow-gold) 28%, rgba(255, 255, 255, 0.1));
+    border-radius: 0 0 var(--sow-tactical-surface-radius) var(--sow-tactical-surface-radius);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sow-gold) 6%, rgba(13, 17, 26, 0.96)) 0%,
+      rgba(9, 12, 18, 0.99) 100%
+    );
+    box-shadow:
+      0 18px 36px rgba(0, 0, 0, 0.56),
+      inset 0 1px 0 rgba(255, 232, 163, 0.08);
+    box-sizing: border-box;
   }
 
   #sow-menu[data-screen="home"] .sow-menu__ranked-dock-shell,
   #sow-menu [data-screen-panel="home"] .sow-menu__ranked-dock-shell {
-    width: min(100%, 336px);
+    width: 100%;
     align-items: stretch;
   }
 
   #sow-menu[data-screen="home"] .sow-menu__ranked-queue-pair,
   #sow-menu [data-screen-panel="home"] .sow-menu__ranked-queue-pair {
-    flex-direction: row;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
     width: 100%;
     margin-inline: auto;
   }
 
   #sow-menu[data-screen="home"] .sow-menu__mode-selector,
   #sow-menu [data-screen-panel="home"] .sow-menu__mode-selector {
-    flex: 1 1 0;
+    flex: none;
+    width: 100%;
     min-width: 0;
     max-width: none;
-    min-height: 54px;
-    padding: 7px 10px;
+    min-height: 52px;
+    padding: 8px 14px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--sow-gold) 36%, rgba(255, 255, 255, 0.14));
+    border-top-color: rgba(254, 240, 138, 0.42);
+    background: linear-gradient(180deg, rgba(26, 33, 47, 0.94) 0%, rgba(13, 17, 26, 0.98) 100%);
+    box-shadow:
+      0 6px 16px rgba(0, 0, 0, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  #sow-menu[data-screen="home"] .sow-menu__ranked-dock-shell.is-picker-open .sow-menu__mode-selector,
+  #sow-menu [data-screen-panel="home"] .sow-menu__ranked-dock-shell.is-picker-open .sow-menu__mode-selector {
+    border-color: rgba(254, 240, 138, 0.78);
+    background: linear-gradient(180deg, rgba(42, 37, 24, 0.95) 0%, rgba(16, 18, 26, 0.98) 100%);
+  }
+
+  #sow-menu[data-screen="home"] .sow-menu__mode-selector:active,
+  #sow-menu [data-screen-panel="home"] .sow-menu__mode-selector:active {
+    transform: scale(0.985);
+  }
+
+  #sow-menu[data-screen="home"] .sow-menu__ranked-popover,
+  #sow-menu [data-screen-panel="home"] .sow-menu__ranked-popover {
+    left: 0;
+    right: 0;
+    width: 100%;
+    min-width: 0;
+    bottom: calc(100% + 8px);
   }
 
   #sow-menu[data-screen="home"] .sow-menu__quick-match,
   #sow-menu [data-screen-panel="home"] .sow-menu__quick-match {
-    width: auto;
-    min-width: 104px;
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
     margin-inline: 0;
-    min-height: 54px;
-    padding: 8px 16px;
+    min-height: 56px;
+    padding: 12px 20px;
+    border-radius: 12px;
+    box-shadow:
+      0 10px 26px rgba(245, 158, 11, 0.34),
+      0 4px 12px rgba(0, 0, 0, 0.48),
+      inset 0 1px 0 rgba(255, 253, 240, 0.68),
+      inset 0 -3px 0 rgba(120, 53, 15, 0.48);
+  }
+
+  #sow-menu[data-screen="home"] .sow-menu__quick-match strong,
+  #sow-menu [data-screen-panel="home"] .sow-menu__quick-match strong {
+    font-size: 17px;
+    letter-spacing: 0.16em;
+  }
+
+  #sow-menu[data-screen="home"] .sow-menu__quick-match:active:not(:disabled),
+  #sow-menu [data-screen-panel="home"] .sow-menu__quick-match:active:not(:disabled) {
+    transform: translateY(1px) scale(0.988);
+    filter: brightness(0.97);
+  }
+}
+
+@media (max-width: 599px) and (orientation: portrait) {
+  #sow-menu {
+    --sow-menu-nav-height: 5.25rem;
+    --sow-menu-nav-icon: 2.875rem;
+    --sow-menu-nav-label-size: 0.5625rem;
+    --sow-menu-nav-label-line: 0.75rem;
+    --sow-menu-nav-gap: 0.25rem;
+    --sow-menu-nav-padding: 0.3125rem;
+    --sow-menu-nav-item-gap: 0;
+    --sow-menu-nav-item-padding: 0.125rem;
+    --sow-menu-nav-active-shift: -0.3125rem;
+    --sow-menu-nav-active-scale: 1.14;
+  }
+
+  #sow-menu .sow-menu__shell {
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    gap: 10px;
+    width: calc(100% - 24px);
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 
   #sow-menu[data-screen="browser"] .sow-menu__main,
@@ -1111,7 +1220,6 @@
     padding-inline-end: 1px;
     padding-bottom: 2px;
   }
-
 }
 
 @media (hover: none) {

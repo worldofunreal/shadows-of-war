@@ -440,6 +440,18 @@ pub enum MapContextMenuView {
     Radial,
 }
 
+impl MapContextMenuView {
+    /// True when the view re-anchors to its world position every frame, so camera moves
+    /// (pan, pinch, wheel zoom, LOD changes) must keep it open. Decide for every new view.
+    pub fn follows_camera(self) -> bool {
+        match self {
+            Self::BuildingDetails => true,
+            // Drawn around the fixed screen point that opened it.
+            Self::Radial => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ClickMarker {
     pub world_x: f32,

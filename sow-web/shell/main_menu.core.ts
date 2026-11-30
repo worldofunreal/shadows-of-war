@@ -100,7 +100,6 @@ interface MenuUi {
     selectedRankedQueue: "Ranked1v1" | "RankedFFA";
     rankedQueuePickerOpen: boolean;
     profileHistoryQueueFilter: string;
-    profileShareCopied: boolean;
     profileHistory: ProfileMatch[];
     profileMatchDetail: ProfileMatchDetail | null;
     profileSnapshotLoading: boolean;
@@ -209,7 +208,6 @@ export const menuUi: MenuUi = {
     selectedRankedQueue: readStoredRankedQueue(),
     rankedQueuePickerOpen: false,
     profileHistoryQueueFilter: "all",
-    profileShareCopied: false,
     profileHistory: [],
     profileMatchDetail: null,
     profileSnapshotLoading: false,
@@ -1191,7 +1189,6 @@ export function screenRenderKey(screen: string): string {
             base.profile_account = menuUi.profileAccountId;
             base.profile_tab = menuUi.profileTab;
             base.profile_loading = menuUi.profileSnapshotLoading;
-            base.profile_share = menuUi.profileShareCopied;
             base.profile_updated = menuUi.profileData?.display_name || "";
             base.matches_played = state.profile_stats?.matches_played;
             base.reward_receipts = (state.reward_receipts || []).map(function (receipt) {

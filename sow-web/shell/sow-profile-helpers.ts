@@ -232,6 +232,45 @@ export function leaderAvatarUrl(leaderId?: unknown): string {
     return assetUrl("gameplay/avatars/" + slug + ".webp");
 }
 
+export interface ProfileShowcaseInput {
+    preferred_leader?: string | null;
+    leaders?: ReadonlyArray<{
+        leader: string;
+        matches_played?: number;
+        wins?: number;
+        xp?: number;
+    }> | null;
+}
+
+/**
+ * Resolves the showcase commander for a profile's hero banner, portrait, and avatar.
+ * Prefers the player's #1 most-played commander so random-queue or starter defaults
+ * (e.g. a weekly free-rotation hero) never override their actual top commanders.
+ */
+export function profileShowcaseLeaderId(
+    data: ProfileShowcaseInput | null | undefined,
+): string | null {
+    if (!data) return null;
+    const leaders = Array.isArray(data.leaders) ? data.leaders : [];
+    let best: { leader: string; matches: number; wins: number; xp: number } | null = null;
+    for (const entry of leaders) {
+        if (!entry || !entry.leader) continue;
+        const matches = Number(entry.matches_played) || 0;
+        const wins = Number(entry.wins) || 0;
+        const xp = Number(entry.xp) || 0;
+        if (matches <= 0 && xp <= 0) continue;
+        if (
+            !best ||
+            matches > best.matches ||
+            (matches === best.matches &&
+                (wins > best.wins || (wins === best.wins && xp > best.xp)))
+        ) {
+            best = { leader: entry.leader, matches, wins, xp };
+        }
+    }
+    return best ? best.leader : data.preferred_leader || null;
+}
+
 /** Resolves a hero cover art image URL (always desktop landscape framing for profile headers). */
 export function profileHeroBackdropUrl(leaderId: unknown): string {
     const slug = leaderArtSlug(leaderById(leaderId || "Caesar")) || "caesar";

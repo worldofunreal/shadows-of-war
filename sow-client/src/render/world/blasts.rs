@@ -454,13 +454,9 @@ impl BlastScene {
         }
     }
 
-    /// Spawn a crisp white-cyan mid-air SAM interception burst at `tile_idx`.
-    pub fn spawn_sam_airburst(&mut self, tile_idx: u32, map_w: u32, now: Instant) {
-        if map_w == 0 {
-            return;
-        }
-        let world_x = (tile_idx % map_w) as f32 + 0.5;
-        let world_y = (tile_idx / map_w) as f32 + 0.5;
+    /// Spawn a mid-air SAM interception burst where the intercepted nuke is drawn.
+    pub fn spawn_sam_airburst(&mut self, world: [f32; 2], tile_idx: u32, now: Instant) {
+        let [world_x, world_y] = world;
         let seed = self.alloc_seed();
         Self::push_capped(
             &mut self.air_blasts,
@@ -1350,7 +1346,11 @@ mod tests {
         );
         scene.spawn_entity_death(20.5, 20.5, 2020, 1, [0.9, 0.2, 0.2], 1.0, t0);
         for i in 0..(MAX_BLAST_INSTANCES + 8) {
-            scene.spawn_sam_airburst(i as u32, 100, t0);
+            scene.spawn_sam_airburst(
+                [(i % 100) as f32 + 0.5, (i / 100) as f32 + 0.5],
+                i as u32,
+                t0,
+            );
         }
         assert_eq!(scene.air_blasts.len(), MAX_BLAST_INSTANCES);
         assert!(

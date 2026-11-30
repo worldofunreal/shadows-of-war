@@ -629,6 +629,20 @@ impl SowApp {
         });
     }
 
+    /// Camera gestures and the press that may start one call this, never
+    /// `close_map_context_menu`: world-anchored UI follows the camera, and only UI pinned
+    /// to screen coordinates closes. A tap on the map dismisses on release instead.
+    #[track_caller]
+    pub(crate) fn close_screen_anchored_ui(&mut self) {
+        if self
+            .input
+            .map_context_menu
+            .is_some_and(|menu| !menu.view.follows_camera())
+        {
+            self.close_map_context_menu();
+        }
+    }
+
     #[track_caller]
     pub(crate) fn close_map_context_menu(&mut self) {
         if let Some(menu) = self.input.map_context_menu {

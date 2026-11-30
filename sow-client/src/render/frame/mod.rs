@@ -250,7 +250,7 @@ impl SowApp {
                             .iter()
                             .map(|a| (a.owner_id, a.tile_x, a.tile_y))
                             .collect();
-                        for prev in self.ui.last_projectiles.values() {
+                        for (&nuke_id, prev) in &self.ui.last_projectiles {
                             let Nuke { level } = prev.kind else { continue };
                             if level == 3 {
                                 let split_world = self
@@ -288,18 +288,27 @@ impl SowApp {
                                     spatial_audio.params(px, py),
                                 );
                             } else {
+                                // The mover scene still holds the previous tick, where the
+                                // interceptor was aimed at the drawn (arcing) nuke.
+                                let world = self
+                                    .ui
+                                    .mover_scene
+                                    .intercept_world(nuke_id)
+                                    .unwrap_or_else(|| {
+                                        let (x, y) = crate::render::world::movers::tile_to_world(
+                                            prev.current_tile,
+                                            width,
+                                        );
+                                        [x, y]
+                                    });
                                 if effects {
                                     self.ui.blast_scene.spawn_sam_airburst(
+                                        world,
                                         prev.current_tile,
-                                        width,
                                         current_time,
                                     );
                                 }
-                                let (ix, iy) = crate::render::world::movers::tile_to_world(
-                                    prev.current_tile,
-                                    width,
-                                );
-                                let [px, py] = self.input.project_board([ix, iy]);
+                                let [px, py] = self.input.project_board(world);
                                 self.sfx
                                     .play_sam_intercept(current_time, spatial_audio.params(px, py));
                             }
@@ -991,7 +1000,7 @@ impl SowApp {
                                     sprite_count: 0,
                                     screen_size: [self.input.screen_w, self.input.screen_h],
                                     trail_count: 0,
-                                    _pad: 0.0,
+                                    time: crate::render::world::movers::trail_clock(),
                                     shader_params: dev.shader_params,
                                 };
                                 mover_r.draw(

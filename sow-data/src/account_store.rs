@@ -204,7 +204,35 @@ fn load_write(txn: &WriteTransaction, account_id: &str, keys: &[&str]) -> Result
     Ok(account)
 }
 
+fn top_played_leader_for_profile(profile: &super::PlayerProfile) -> Option<String> {
+    let mut best: Option<(&str, (u32, u32, u32))> = None;
+    for (leader, stats) in &profile.leader_stats {
+        let key = (stats.matches_played, stats.verified_wins, stats.xp);
+        if key.0 == 0 && key.2 == 0 {
+            continue;
+        }
+        if best.is_none_or(|(_, best_key)| key > best_key) {
+            best = Some((leader.as_str(), key));
+        }
+    }
+    for (leader, xp) in &profile.leader_xp {
+        if profile.leader_stats.contains_key(leader) || *xp == 0 {
+            continue;
+        }
+        let key = (0, 0, *xp);
+        if best.is_none_or(|(_, best_key)| key > best_key) {
+            best = Some((leader.as_str(), key));
+        }
+    }
+    best.map(|(leader, _)| leader.to_string())
+}
+
 pub(crate) fn account_preferred_leader(account: &PlayerAccount) -> Option<String> {
+    if account.profile.prefer_random_leader
+        && let Some(top_leader) = top_played_leader_for_profile(&account.profile)
+    {
+        return Some(top_leader);
+    }
     account.profile.preferred_leader.clone().or_else(|| {
         account
             .profile

@@ -26,6 +26,8 @@ Workspace rules: `../AGENTS.md`. This file holds only what is specific to this g
 
 ## Game invariants
 
+- Conquest pace (tiles per tick, every knob, where it lives, how to diagnose a pace complaint): `docs/conquest-pace.md`. Read it before touching combat pace, and update it in the same change as any of those knobs.
+
 - Match return order: server confirmation, rewards, each gained level, then guidance.
 - Do not translate a campaign episode until the owner marks it finished.
 - Before map or thumbnail work, read `assets/maps/SOURCES.toml`, `assets/maps/_sources/thumbnail_frames.json` and the map generation code. Thumbnail work must not change playable map data.

@@ -1541,3 +1541,38 @@
     color: var(--sow-control-muted, rgba(235, 231, 220, 0.65));
     font-size: 0.88rem;
 }
+
+@media (orientation: portrait) {
+    .sow-directive-card {
+        border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 26%, rgba(255, 255, 255, 0.14));
+        border-top-color: color-mix(in srgb, var(--sow-gold-bright) 34%, rgba(255, 255, 255, 0.2));
+        border-radius: 11px;
+        box-shadow:
+            0 6px 16px rgba(0, 0, 0, 0.34),
+            inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .sow-directive-card:active {
+        transform: scale(0.99);
+        border-color: var(--sow-tactical-accent);
+        box-shadow:
+            0 2px 8px rgba(0, 0, 0, 0.44),
+            0 0 12px color-mix(in srgb, var(--sow-tactical-accent) 22%, transparent);
+    }
+
+    .sow-directive__progress-bar {
+        height: 6px;
+        background: rgba(255, 255, 255, 0.12);
+    }
+
+    .sow-directive__btn-view {
+        min-height: 36px;
+        padding: 6px 13px;
+        border-radius: 9px;
+    }
+
+    .sow-directive__btn-view:active {
+        transform: translateY(1px) scale(0.97);
+        filter: brightness(0.96);
+    }
+}

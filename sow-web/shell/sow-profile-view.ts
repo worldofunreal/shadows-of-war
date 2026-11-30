@@ -23,7 +23,6 @@ import type { MenuLeader, RankedLadder, RankedPointsBreakdown } from "./main_men
 import {
     assetUrl,
     bindPointerSpotlight,
-    copyTextToClipboard,
     currencyAssetUrl,
     esc,
     formatMapName,
@@ -37,6 +36,7 @@ import {
     profileApiUrl,
     profileHeroBackdropUrl,
     profileHeroPortraitUrl,
+    profileShowcaseLeaderId,
     publicLeaderboardsUrl,
     publicProfileUrl,
     tSafe,
@@ -1168,8 +1168,6 @@ export function renderProfileHeader(opts: {
     own: boolean;
     loading: boolean;
     snapshotError: string;
-    shareCopied: boolean;
-    showShare?: boolean;
     extraTopActions?: string;
     avatarFallbackUrl?: string;
     activeRankedQueue?: "Ranked1v1" | "RankedFFA";
@@ -1200,38 +1198,15 @@ export function renderProfileHeader(opts: {
               "</button></div>"
             : "<div class='sow-profile__status' data-profile-status aria-live='polite' hidden></div>";
 
-    const preferred = data && data.preferred_leader ? leaderById(data.preferred_leader) : null;
+    const showcaseLeaderId = profileShowcaseLeaderId(data);
+    const preferred = showcaseLeaderId ? leaderById(showcaseLeaderId) : null;
     const preferredName = preferred ? leaderDisplayName(preferred) : "";
     const avatarUrl = preferred
         ? assetUrl("gameplay/avatars/" + leaderArtSlug(preferred) + ".webp")
         : opts.avatarFallbackUrl || leaderAvatarUrl();
 
-    const shareButton =
-        opts.showShare !== false && data && isValidAccountId(data.account_id)
-            ? "<div class='sow-profile__share-wrap'>" +
-              "<button type='button' class='sow-profile__share-btn" +
-              (opts.shareCopied ? " is-copied" : "") +
-              "' data-command='share_profile' data-account-id='" +
-              esc(data.account_id) +
-              "'>" +
-              (opts.shareCopied
-                  ? "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='20 6 9 17 4 12'/></svg><span>" +
-                    esc(tSafe("site.profile_link_copied", "Link copied")) +
-                    "</span>"
-                  : "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/><path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/></svg><span>" +
-                    esc(tSafe("site.share_profile", "Share Profile")) +
-                    "</span>") +
-              "</button>" +
-              (opts.shareCopied
-                  ? "<span class='sow-profile__toast' role='status'>" +
-                    esc(tSafe("site.profile_link_copied", "Link copied")) +
-                    "</span>"
-                  : "") +
-              "</div>"
-            : "";
-
-    const heroDesktop = profileHeroBackdropUrl(data && data.preferred_leader);
-    const heroPortrait = profileHeroPortraitUrl(data && data.preferred_leader);
+    const heroDesktop = profileHeroBackdropUrl(showcaseLeaderId);
+    const heroPortrait = profileHeroPortraitUrl(showcaseLeaderId);
     return (
         "<section class='sow-profile__heading' data-profile-heading data-profile-cover aria-labelledby='sow-profile-title' style=\"--sow-hero:url('" +
         esc(heroDesktop) +
@@ -1248,7 +1223,6 @@ export function renderProfileHeader(opts: {
             ? "<span class='sow-profile__viewing-tag'>· " + esc(displayName) + "</span>"
             : "") +
         "</div><div class='sow-profile__heading-actions'>" +
-        shareButton +
         (opts.extraTopActions || "") +
         "</div></div>" +
         "<div class='sow-profile__identity-card'>" +
@@ -1762,15 +1736,14 @@ export function createProfileController(
     let detailLoading = false;
     let achState = defaultAchievementCodexState();
     let achOpenDropdownKey: string | null = null;
-    let shareCopied = false;
-    let shareTimer: ReturnType<typeof setTimeout> | null = null;
     let loadSerial = 0;
     let destroyed = false;
 
     function hydrateDynamicAvatars(): void {
         const avatar = container.querySelector<HTMLImageElement>("[data-profile-avatar]");
-        if (avatar && profile?.preferred_leader) {
-            setAvatarImage(avatar, leaderAvatarUrl(profile.preferred_leader));
+        const showcaseLeaderId = profileShowcaseLeaderId(profile);
+        if (avatar && showcaseLeaderId) {
+            setAvatarImage(avatar, leaderAvatarUrl(showcaseLeaderId));
         }
         bindPointerSpotlight(container.querySelector<HTMLElement>("[data-ranked-overview]"));
     }
@@ -1789,8 +1762,6 @@ export function createProfileController(
             own: false,
             loading,
             snapshotError: error,
-            shareCopied,
-            showShare: true,
             extraTopActions: backToBoards,
             activeRankedQueue,
         });
@@ -2120,24 +2091,6 @@ export function createProfileController(
                 loadCurrentProfile();
                 return;
             }
-            if (command === "share_profile") {
-                const id = cmdBtn.dataset.accountId || accountId;
-                const url =
-                    typeof window !== "undefined" && window.location
-                        ? new URL(publicProfileUrl(id), window.location.origin).toString()
-                        : publicProfileUrl(id);
-                copyTextToClipboard(url).then((ok) => {
-                    if (!ok || destroyed) return;
-                    shareCopied = true;
-                    if (shareTimer) clearTimeout(shareTimer);
-                    shareTimer = setTimeout(() => {
-                        shareCopied = false;
-                        render();
-                    }, 2200);
-                    render();
-                });
-                return;
-            }
             if (command === "profile_achievement_filter") {
                 achState.category = normalizeWowCategory(cmdBtn.dataset.achievementFilter);
                 achState.subcategory = "all";
@@ -2250,7 +2203,6 @@ export function createProfileController(
         },
         destroy() {
             destroyed = true;
-            if (shareTimer) clearTimeout(shareTimer);
             container.removeEventListener("click", handleClick);
             container.removeEventListener("input", handleInput);
             if (typeof document !== "undefined") {

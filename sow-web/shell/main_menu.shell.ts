@@ -18,9 +18,8 @@ import {
 } from "./avatar-presentation.ts";
 import { SOWTooltip } from "./sow-tooltip.ts";
 import {
-    copyTextToClipboard,
     levelFromXp,
-    publicProfileUrl,
+    profileShowcaseLeaderId,
     xpForLevel,
 } from "./sow-profile-helpers.ts";
 export { xpForLevel, levelFromXp };
@@ -1386,7 +1385,7 @@ function updateHeroBackdrop(screen: string): void {
     let desktop: string;
     let mobile: string;
     if (screen === "profile") {
-        desktop = mobile = profileHeroImage(menuUi.profileData && menuUi.profileData.preferred_leader);
+        desktop = mobile = profileHeroImage(profileShowcaseLeaderId(menuUi.profileData));
     } else if (screen === "campaign") {
         const { band, column } = campaignBackdropArt();
         desktop = column;
@@ -4082,23 +4081,6 @@ root.addEventListener("click", function (event) {
         MenuSfx.filterChip(target);
         menuUi.profileHistoryQueueFilter = queue;
         syncProfileDom();
-        return;
-    }
-    if (command === "share_profile") {
-        const accountId = target.dataset.accountId || menuUi.profileAccountId || "";
-        if (!accountId) return;
-        MenuSfx.click();
-        const origin = typeof window !== "undefined" && window.location ? window.location.origin : "https://shadowsofwar.io";
-        const url = origin + publicProfileUrl(accountId);
-        copyTextToClipboard(url).then(function (ok) {
-            if (!ok) return;
-            menuUi.profileShareCopied = true;
-            syncProfileDom();
-            setTimeout(function () {
-                menuUi.profileShareCopied = false;
-                syncProfileDom();
-            }, 2200);
-        });
         return;
     }
     if (command === "ranked_board_queue") {

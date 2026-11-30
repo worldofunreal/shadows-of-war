@@ -314,21 +314,14 @@ export interface RankedOverviewOptions {
 export function renderRankedOverview(options: RankedOverviewOptions): string {
     const activeQueue: "Ranked1v1" | "RankedFFA" =
         options.activeQueue === "RankedFFA" ? "RankedFFA" : "Ranked1v1";
-    const otherQueue: "Ranked1v1" | "RankedFFA" =
-        activeQueue === "Ranked1v1" ? "RankedFFA" : "Ranked1v1";
     const r1v1 = options.rating1v1 || null;
     const rFfa = options.ratingFfa || null;
     const primary = activeQueue === "RankedFFA" ? rFfa : r1v1;
-    const secondary = activeQueue === "RankedFFA" ? r1v1 : rFfa;
 
     const activeTier = primary?.tier || "Nomad";
     const activeDivision = primary?.division || null;
     const activeScore = primary && Number.isFinite(primary.score) ? primary.score : 0;
     const activeHeroTier = rankTier(activeTier);
-
-    const secTier = secondary?.tier || "Nomad";
-    const secDivision = secondary?.division || null;
-    const secScore = secondary && Number.isFinite(secondary.score) ? secondary.score : 0;
 
     const effectiveLadder = options.ladder?.steps.length ? options.ladder : DEFAULT_RANKED_LADDER;
     const tiers = effectiveLadder.steps.filter(
@@ -429,32 +422,8 @@ export function renderRankedOverview(options: RankedOverviewOptions): string {
         statsPills +
         placementOrProgress +
         "</div></div>" +
-        "<button type='button' class='sow-ranked__secondary-mode' data-command='ranked_overview_mode' data-ranked-overview-mode='" +
-        otherQueue +
-        "' data-tier='" +
-        rankTier(secTier) +
-        "'>" +
-        "<div class='sow-ranked__secondary-mode-main'>" +
-        rankEmblem(secTier, secDivision) +
-        "<div class='sow-ranked__secondary-mode-copy'><span class='sow-ranked__eyebrow'>" +
-        esc(otherQueue === "RankedFFA" ? labelFfa : label1v1) +
-        "</span><strong>" +
-        esc(rankName(secTier, secDivision)) +
-        "</strong><small>" +
-        esc(tSafe("lobbies.rank_score", "{score} pts", { score: secScore })) +
-        "</small></div></div>" +
-        "<span class='sow-profile__section-note'>" +
-        esc(tSafe("profile.switch_mode", "Inspect")) +
-        " ›</span></button>" +
         (tiers.length
-            ? "<p class='sow-ranked__shared-note'>" +
-              esc(
-                  tSafe(
-                      "profile.shared_leagues_hint",
-                      "Separate ladders, same ten leagues (0 – 10,000 pts).",
-                  ),
-              ) +
-              "</p><ol class='sow-ranked__leagues'>" +
+            ? "<ol class='sow-ranked__leagues'>" +
               tiers
                   .map(
                       (step) =>

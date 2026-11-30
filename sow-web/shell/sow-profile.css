@@ -182,13 +182,6 @@
   flex-shrink: 0;
 }
 
-.sow-profile-host .sow-profile__share-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.sow-profile-host .sow-profile__share-btn,
 .sow-profile-host .sow-profile__back,
 .sow-profile-host .sow-profile__my-profile-btn {
   display: inline-flex;
@@ -207,36 +200,6 @@
   white-space: nowrap;
   cursor: pointer;
   transition: border-color 150ms ease, background 150ms ease, color 150ms ease, transform 150ms ease;
-}
-
-.sow-profile-host .sow-profile__share-btn {
-  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 40%, rgba(255, 255, 255, 0.14));
-  background: rgba(9, 12, 19, 0.84);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: var(--sow-gold-bright, #ffe8a3);
-}
-
-.sow-profile-host .sow-profile__share-btn:hover,
-.sow-profile-host .sow-profile__share-btn:focus-visible {
-  border-color: var(--sow-gold-bright, #ffe8a3);
-  background: color-mix(in srgb, var(--sow-tactical-accent) 18%, rgba(12, 15, 22, 0.94));
-  transform: translateY(-1px);
-}
-
-.sow-profile-host .sow-profile__share-btn.is-copied {
-  border-color: rgba(52, 211, 153, 0.68);
-  background: rgba(6, 40, 28, 0.9);
-  color: #6ee7b7;
-}
-
-.sow-profile-host .sow-profile__toast {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
 }
 
 .sow-profile-host .sow-profile__my-profile-btn {
@@ -908,18 +871,6 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__leagues {
   display: none;
-}
-
-.sow-profile-host .sow-profile__overview-sidebar .sow-ranked__shared-note {
-  margin-top: 10px;
-  padding-top: 10px;
-  font-size: 11px;
-}
-
-.sow-profile-host .sow-profile__overview-sidebar .sow-ranked__secondary-mode {
-  width: 100%;
-  margin-top: 10px;
-  padding: 9px 12px;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__actions {
@@ -3376,7 +3327,6 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
     display: none;
   }
 
-  .sow-profile-host .sow-profile__share-btn,
   .sow-profile-host .sow-profile__back,
   .sow-profile-host .sow-profile__my-profile-btn {
     min-height: 32px;
@@ -3652,7 +3602,6 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
 @media (prefers-reduced-motion: reduce) {
   .sow-profile-host .sow-profile__tab,
   .sow-profile-host .sow-profile__back,
-  .sow-profile-host .sow-profile__share-btn,
   .sow-profile-host .sow-profile__load-more,
   .sow-profile-host .sow-profile__match,
   .sow-profile-host .sow-profile__leader,

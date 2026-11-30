@@ -5,6 +5,7 @@ import {
     leaderAvatarUrl,
     leaderById,
     leaderDisplayName,
+    profileShowcaseLeaderId,
     publicProfileUrl,
     setLeaderCatalogProvider,
 } from "./sow-profile-helpers.ts";
@@ -220,7 +221,10 @@ describe("shared ranked leagues & dual-mode presentation", () => {
         expect(html).toContain("Overlord I");
         expect(html).toContain("7450");
         expect(html).toContain("4250");
-        expect(html).toContain("Separate ladders, same ten leagues");
+        expect(html).not.toContain("sow-ranked__secondary-mode");
+        expect(html).not.toContain("sow-ranked__shared-note");
+        expect(html).not.toContain("Separate ladders");
+        expect(html).not.toContain("keep separate ladders");
     });
 });
 
@@ -522,7 +526,7 @@ describe("WASM-free guest profile & lookup views", () => {
 
         expect(loadedHandle).toBe("sinopecynic");
         expect(host.innerHTML).toContain("<h1 id='sow-profile-title' data-profile-display-name>SinopeCynic</h1>");
-        expect(host.innerHTML).toContain("data-command='share_profile'");
+        expect(host.innerHTML).not.toContain("data-command='share_profile'");
         expect(host.innerHTML).toContain("href='/es/leaderboards/'");
         expect(host.innerHTML).toContain("sow-profile__ach-layout");
         ctrl.destroy();
@@ -657,7 +661,6 @@ describe("WASM-free guest profile & lookup views", () => {
             own: true,
             loading: false,
             snapshotError: "",
-            shareCopied: false,
             activeRankedQueue: "RankedFFA",
             data: {
                 account_id: "0123456789abcdef0123456789abcdef",
@@ -760,5 +763,90 @@ describe("WASM-free guest profile & lookup views", () => {
         });
         expect(loadingModal).toContain("sow-profile__sheet-handle");
         expect(loadingModal).toContain("sow-skeleton-list");
+    });
+
+    test("showcases the player's top played commander instead of a stale preferred_leader", () => {
+        setLeaderCatalogProvider(() => [
+            {
+                id: "artigas",
+                name: "Artigas",
+                civilization_key: "heroes.leader_artigas_civilization",
+                perk_key: "site.leader_artigas_description",
+                slug: "artigas",
+                art_slug: "artigas",
+                region: "americas",
+            },
+            {
+                id: "bolivar",
+                name: "Simón Bolívar",
+                civilization_key: "heroes.leader_bolivar_civilization",
+                perk_key: "site.leader_bolivar_description",
+                slug: "bolivar",
+                art_slug: "bolivar",
+                region: "americas",
+            },
+            {
+                id: "caesar",
+                name: "Caesar",
+                civilization_key: "heroes.leader_caesar_civilization",
+                perk_key: "site.leader_caesar_description",
+                slug: "caesar",
+                art_slug: "caesar",
+                region: "europe",
+            },
+        ]);
+
+        const topShowcase = profileShowcaseLeaderId({
+            preferred_leader: "artigas",
+            leaders: [
+                { leader: "caesar", matches_played: 18, wins: 7, xp: 900 },
+                { leader: "bolivar", matches_played: 42, wins: 20, xp: 2400 },
+            ],
+        });
+        expect(topShowcase).toBe("bolivar");
+
+        const fallbackShowcase = profileShowcaseLeaderId({
+            preferred_leader: "artigas",
+            leaders: [{ leader: "caesar", matches_played: 0, wins: 0, xp: 0 }],
+        });
+        expect(fallbackShowcase).toBe("artigas");
+
+        const headerHtml = renderProfileHeader({
+            own: false,
+            loading: false,
+            snapshotError: "",
+            data: {
+                account_id: "0123456789abcdef0123456789abcdef",
+                handle: "BiZKiT#42BC",
+                display_name: "BiZKiT",
+                level: 49,
+                matches_played: 60,
+                wins: 27,
+                win_rate: 0.45,
+                kills: 500,
+                deaths: 30,
+                assists: 100,
+                laurels: 1000,
+                players_defeated: 120,
+                empires_defeated: 20,
+                tribes_defeated: 40,
+                preferred_leader: "artigas",
+                leaders: [
+                    {
+                        leader: "bolivar",
+                        matches_played: 42,
+                        wins: 20,
+                        win_rate: 0.48,
+                        xp: 2400,
+                    },
+                ],
+                recent_matches: [],
+            },
+        });
+        expect(headerHtml).toContain("bolivar_desktop.webp");
+        expect(headerHtml).toContain("bolivar_mobile.webp");
+        expect(headerHtml).toContain("gameplay/avatars/bolivar.webp");
+        expect(headerHtml).not.toContain("artigas_desktop.webp");
+        expect(headerHtml).not.toContain("data-command='share_profile'");
     });
 });

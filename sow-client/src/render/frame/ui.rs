@@ -448,7 +448,7 @@ impl SowApp {
                             sprite_count: 0,
                             screen_size,
                             trail_count: 0,
-                            _pad: 0.0,
+                            time: crate::render::world::movers::trail_clock(),
                             shader_params: dev.shader_params,
                         };
                         movers.draw_nuke_trails(
@@ -488,7 +488,7 @@ impl SowApp {
                         sprite_count: 0,
                         screen_size: [self.input.screen_w, self.input.screen_h],
                         trail_count: 0,
-                        _pad: 0.0,
+                        time: crate::render::world::movers::trail_clock(),
                         shader_params: dev.shader_params,
                     };
                     movers.draw_nuke_trails(

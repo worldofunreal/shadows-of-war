@@ -116,7 +116,7 @@ fn recovered_match_id_seed(
 }
 
 #[path = "account_store.rs"]
-mod account_store;
+pub(crate) mod account_store;
 
 fn verified_victory_key(wins: u32, account_id: &str) -> String {
     format!("{:010}:{account_id}", u32::MAX.saturating_sub(wins))
@@ -10517,5 +10517,53 @@ mod tests {
         let board_after_del = db.public_leaderboard("Ranked1v1", "FFA", 50).await.unwrap();
         assert_eq!(board_after_del.len(), 1);
         assert_eq!(board_after_del[0].account_id, alice_id);
+    }
+
+    #[test]
+    fn random_queue_account_preferred_leader_uses_top_played_commander() {
+        let mut account = test_account(AccountKind::Human);
+        account.profile.preferred_leader = Some("Artigas".into());
+        account.profile.prefer_random_leader = true;
+        assert_eq!(
+            super::account_store::account_preferred_leader(&account).as_deref(),
+            Some("Artigas"),
+            "without match history it still falls back to stored preferred_leader"
+        );
+
+        account.profile.leader_stats.insert(
+            "Caesar".into(),
+            LeaderCareerStats {
+                matches_played: 35,
+                verified_wins: 18,
+                kills: 400,
+                deaths: 20,
+                assists: 90,
+                xp: 3100,
+                ..Default::default()
+            },
+        );
+        account.profile.leader_stats.insert(
+            "Boudica".into(),
+            LeaderCareerStats {
+                matches_played: 12,
+                verified_wins: 5,
+                kills: 110,
+                deaths: 10,
+                assists: 30,
+                xp: 900,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            super::account_store::account_preferred_leader(&account).as_deref(),
+            Some("Caesar")
+        );
+
+        account.profile.prefer_random_leader = false;
+        assert_eq!(
+            super::account_store::account_preferred_leader(&account).as_deref(),
+            Some("Artigas"),
+            "explicit fixed commander selection preserves preferred_leader on leaderboards"
+        );
     }
 }

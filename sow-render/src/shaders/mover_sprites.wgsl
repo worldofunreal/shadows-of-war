@@ -4,7 +4,7 @@ struct MoverGlobals {
     sprite_count: u32,
     screen_size: vec2<f32>,
     trail_count: u32,
-    _pad: f32,
+    time: f32,
     shader_params: array<vec4<f32>, 512>,
 }
 

@@ -1018,11 +1018,14 @@ impl TextRenderer {
     /// `mode`: `0.0` = ghost hover, `1.0` = selected; `phase`: outer arc rotation in turns;
     /// `pulse`: subtle breath `0..1`; `acquire`: selection lock-on sweep `0..1`;
     /// `core_glow`: `[core_r, core_g, core_b, glow_intensity]`.
+    /// `px_scale` is the device pixel scale; the shader keeps stroke widths in a pixel band
+    /// with it (see `indicator_stroke_scale` in text_glow.wgsl).
     #[allow(clippy::too_many_arguments)]
     pub fn push_selection_ring(
         &mut self,
         center: [f32; 2],
         radius: [f32; 2],
+        px_scale: f32,
         mode: f32,
         phase: f32,
         pulse: f32,
@@ -1047,7 +1050,7 @@ impl TextRenderer {
             content_rect: [0.0, 0.0, 1.0, 1.0],
             color,
             outline_color: core_glow,
-            face_dilate: 0.0,
+            face_dilate: px_scale.max(0.5),
             outline_thickness: 0.0,
             underlay_offset_y: 0.0,
             underlay_softness: 0.0,

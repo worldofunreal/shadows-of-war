@@ -352,6 +352,7 @@ impl Aim {
                 } else {
                     [1.0, 0.82, 0.38, 0.76]
                 },
+                style: sow_render::TRAIL_STYLE_FLAT,
             });
         }
     }

@@ -3221,6 +3221,18 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   padding-top: 0;
 }
 
+.sow-purchase-modal.is-success .sow-purchase-modal__copy .sow-menu__modal-actions.sow-purchase-modal__skin-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.sow-purchase-modal.is-success .sow-purchase-modal__copy .sow-menu__modal-actions.sow-purchase-modal__skin-actions button {
+  flex: none;
+  width: 100%;
+  min-height: 50px;
+}
+
 .sow-purchase-modal__equip-prompt {
   margin: 0;
   color: var(--sow-muted);
@@ -3426,6 +3438,10 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 
   .sow-purchase-modal__copy .sow-menu__modal-actions {
     padding-top: 22px;
+  }
+
+  .sow-purchase-modal.is-success .sow-purchase-modal__copy .sow-menu__modal-actions {
+    padding-top: 0;
   }
 
   .sow-menu__modal.sow-purchase-modal.is-success {

@@ -46,12 +46,12 @@ import {
     render,
     reportBusy,
 } from "./main_menu.shell.ts";
-import type { MenuState, RankedLadder } from "./main_menu.state.ts";
+import type { MenuProfileStats, MenuState, RankedLadder } from "./main_menu.state.ts";
 import {
     createLeaderboardController,
     type LeaderboardController,
 } from "./sow-leaderboard-view.ts";
-import { bindPointerSpotlight } from "./sow-profile-helpers.ts";
+import { bindPointerSpotlight, profileShowcaseLeaderId } from "./sow-profile-helpers.ts";
 import {
     achPillarCounts,
     defaultAchievementCodexState,
@@ -72,6 +72,7 @@ import {
     renderProfileTabs,
     type AchievementCodexViewState,
     type ProfileData,
+    type ProfileLeader,
     type ProfileMatch,
     type ProfileMatchDetail,
     type ProfileRating,
@@ -182,6 +183,45 @@ function profileCacheEntry(id: string | null): ProfileCacheEntry | null {
     return profileCache[id];
 }
 
+function seededLeadersFromState(stats: Partial<MenuProfileStats>): ProfileLeader[] {
+    const byLeader = new Map<string, ProfileLeader>();
+    const rawStats = stats.leader_stats && typeof stats.leader_stats === "object" ? stats.leader_stats : null;
+    if (rawStats) {
+        for (const [leader, entry] of Object.entries(rawStats)) {
+            if (!leader || !entry) continue;
+            const matches = profileStat(entry.matches_played);
+            const wins = profileStat(entry.verified_wins ?? entry.wins);
+            byLeader.set(leader, {
+                leader,
+                matches_played: matches,
+                wins,
+                win_rate: matches ? Math.round((wins / matches) * 100) : 0,
+                xp: profileStat(entry.xp),
+            });
+        }
+    }
+    const rawXp = stats.leader_xp && typeof stats.leader_xp === "object" ? stats.leader_xp : null;
+    if (rawXp) {
+        for (const [leader, xp] of Object.entries(rawXp)) {
+            if (!leader || byLeader.has(leader)) continue;
+            byLeader.set(leader, {
+                leader,
+                matches_played: 0,
+                wins: 0,
+                win_rate: 0,
+                xp: profileStat(xp),
+            });
+        }
+    }
+    return Array.from(byLeader.values()).sort(function (left, right) {
+        return (
+            right.matches_played - left.matches_played ||
+            right.wins - left.wins ||
+            right.xp - left.xp
+        );
+    });
+}
+
 function profileSeedFromState(id: string): ProfileData | null {
     if (!menuUi.state || menuUi.state.account_id !== id) return null;
     const stats = menuUi.state.profile_stats || {};
@@ -206,7 +246,7 @@ function profileSeedFromState(id: string): ProfileData | null {
         empires_defeated: profileStat(stats.empires_defeated),
         tribes_defeated: profileStat(stats.tribes_defeated),
         preferred_leader: menuUi.state.selected_leader || null,
-        leaders: [],
+        leaders: seededLeadersFromState(stats),
         recent_matches: [],
         ratings: seededRatings,
         ranked_ladder: menuUi.rankedLadder || null,
@@ -510,7 +550,6 @@ export function openProfile(id: string | null, isNavigation = false) {
     menuUi.deleteArmed = false;
     menuUi.profileOverviewQueue = "Ranked1v1";
     menuUi.profileHistoryQueueFilter = "all";
-    menuUi.profileShareCopied = false;
     destroyGameLeaderboard();
     try {
         if (
@@ -1017,8 +1056,6 @@ export function renderProfile() {
         own,
         loading: menuUi.profileSnapshotLoading,
         snapshotError: profileSnapshotError(),
-        shareCopied: menuUi.profileShareCopied,
-        showShare: !window.SOW_PORTAL,
         extraTopActions: buildHeaderActions(own),
         avatarFallbackUrl: avatarImage(),
         activeRankedQueue: menuUi.profileOverviewQueue,
@@ -1095,8 +1132,8 @@ export function syncProfileDom() {
                   : "";
     if (level)
         level.textContent = data && data.level != null ? String(data.level) : "—";
-    const preferredLeader =
-        data && data.preferred_leader ? leaderById(data.preferred_leader) : null;
+    const showcaseLeaderId = profileShowcaseLeaderId(data);
+    const preferredLeader = showcaseLeaderId ? leaderById(showcaseLeaderId) : null;
     const preferredChip = panel.querySelector<HTMLElement>("[data-profile-preferred]");
     if (preferredChip) {
         const preferredName = preferredLeader ? leaderDisplayName(preferredLeader) : "";
@@ -1110,8 +1147,8 @@ export function syncProfileDom() {
             : avatarImage();
         if (avatar.src !== avatarUrl) setAvatarImage(avatar, avatarUrl);
     }
-    const hero = profileHeroImage(data && data.preferred_leader);
-    const heroPortrait = profileHeroPortraitImage(data && data.preferred_leader);
+    const hero = profileHeroImage(showcaseLeaderId);
+    const heroPortrait = profileHeroPortraitImage(showcaseLeaderId);
     if (root && root.dataset.hero !== hero) {
         root.style.setProperty("--sow-hero", 'url("' + hero + '")');
         root.dataset.hero = hero;
@@ -1128,29 +1165,6 @@ export function syncProfileDom() {
     const statsContainer = panel.querySelector("[data-profile-stats]");
     if (statsContainer) {
         statsContainer.outerHTML = renderProfileStatsRibbon(data);
-    }
-    const shareWrap = panel.querySelector<HTMLElement>(".sow-profile__share-wrap");
-    if (shareWrap) {
-        const shareBtn = shareWrap.querySelector<HTMLButtonElement>(".sow-profile__share-btn");
-        if (shareBtn) {
-            shareBtn.classList.toggle("is-copied", menuUi.profileShareCopied);
-            const shareText = shareBtn.querySelector("span");
-            if (shareText) {
-                shareText.textContent = menuUi.profileShareCopied
-                    ? SOW_t("site.profile_link_copied")
-                    : SOW_t("site.share_profile");
-            }
-        }
-        const existingToast = shareWrap.querySelector(".sow-profile__toast");
-        if (menuUi.profileShareCopied && !existingToast) {
-            const toast = document.createElement("span");
-            toast.className = "sow-profile__toast";
-            toast.setAttribute("role", "status");
-            toast.textContent = SOW_t("site.profile_link_copied");
-            shareWrap.appendChild(toast);
-        } else if (!menuUi.profileShareCopied && existingToast) {
-            existingToast.remove();
-        }
     }
     const status = panel.querySelector<HTMLElement>("[data-profile-status]");
     const snapshotError = data && profileSnapshotError();

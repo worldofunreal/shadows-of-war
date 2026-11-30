@@ -356,7 +356,7 @@ impl SowApp {
                 } else {
                     self.finish_pointer_gesture();
                     self.input.dragging = false;
-                    self.close_map_context_menu();
+                    self.close_screen_anchored_ui();
                 }
             } else {
                 self.input.active_touches.remove(&id);
@@ -385,7 +385,7 @@ impl SowApp {
                 let panel_button = self.building_panel_button_at(x as f32, y as f32);
                 let dismisses_radial = self.press_dismisses_radial(x, y);
                 if !panel_button {
-                    self.close_map_context_menu();
+                    self.close_screen_anchored_ui();
                 }
                 if !is_touch && !pointer_was_down {
                     self.input.tutorial_camera_drag_recorded = false;
@@ -446,6 +446,10 @@ impl SowApp {
                 let distance_sq = (x - start.x).powi(2) + (y - start.y).powi(2);
                 if distance_sq > 400.0 || self.ui.app.phase != ClientPhase::Playing {
                     return;
+                }
+                // A tap on the map (not a pan) dismisses; the building panel's button keeps it.
+                if !self.building_panel_button_at(start.x as f32, start.y as f32) {
+                    self.close_map_context_menu();
                 }
                 if start.action_sent || was_building_drag {
                     return;
@@ -547,7 +551,7 @@ impl SowApp {
             self.finish_pointer_gesture();
             self.input.dragging = false;
             self.input.hover_pointer = HoverPointer::None;
-            self.close_map_context_menu();
+            self.close_screen_anchored_ui();
             let mut points = self.input.active_touches.values();
             let (x1, y1) = *points.next().expect("two active touches");
             let (x2, y2) = *points.next().expect("two active touches");
@@ -599,7 +603,7 @@ impl SowApp {
                     self.record_tutorial_camera_drag();
                     self.input.tutorial_camera_drag_recorded = true;
                 }
-                self.close_map_context_menu();
+                self.close_screen_anchored_ui();
                 let dx = (x - self.input.last_mouse_x) as f32 * touch_pan_scale;
                 let dy = (y - self.input.last_mouse_y) as f32 * touch_pan_scale;
                 if smooth_touch_pan {
@@ -622,7 +626,7 @@ impl SowApp {
                 .is_some_and(|start| !start.is_touch)
         {
             self.record_tutorial_camera_drag_if_moved(x, y);
-            self.close_map_context_menu();
+            self.close_screen_anchored_ui();
             self.input.camera_x += (x - self.input.last_mouse_x) as f32;
             self.input.camera_y += (y - self.input.last_mouse_y) as f32;
             self.clamp_camera_to_map();
@@ -641,7 +645,7 @@ impl SowApp {
         {
             return;
         }
-        self.close_map_context_menu();
+        self.close_screen_anchored_ui();
         let scroll = match delta {
             MouseScrollDelta::LineDelta(x, y) => {
                 if y.abs() >= x.abs() {

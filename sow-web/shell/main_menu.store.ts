@@ -1390,12 +1390,12 @@ export function renderPurchaseModal() {
         ? skin
             ? "<p class='sow-purchase-modal__equip-prompt'>" +
               esc(SOW_t("store.equip_prompt")) +
-              "</p><div class='sow-menu__modal-actions'><button class='sow-menu__primary' type='button' data-command='equip_skin' data-skin-id='" +
+              "</p><div class='sow-menu__modal-actions sow-purchase-modal__skin-actions'><button class='sow-menu__primary' type='button' data-command='equip_skin' data-skin-id='" +
               esc(skin.id) +
               "'>" +
               esc(SOW_t("store.equip")) +
               "</button><button class='sow-menu__ghost-button' type='button' data-command='cancel_purchase'>" +
-              esc(SOW_t("store.no_thanks")) +
+              esc(SOW_t("tutorial.continue")) +
               "</button></div>"
             : "<div class='sow-menu__modal-actions'><button class='sow-menu__primary' type='button' data-command='cancel_purchase'>" +
               esc(SOW_t("tutorial.continue")) +

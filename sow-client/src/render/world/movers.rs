@@ -1,4 +1,7 @@
-use crate::render::gpu::{MoverInstanceGpu, MoverSpriteId, TrailSegmentGpu};
+use crate::render::gpu::{
+    MoverInstanceGpu, MoverSpriteId, TRAIL_STYLE_BEAM, TRAIL_STYLE_FLAT, TRAIL_STYLE_PLUME,
+    TrailSegmentGpu,
+};
 use sow_core::game::{BuildingKind, ProjectileKind, UnitType};
 use sow_core::protocol::{BuildingSnapshot, FleetSnapshot, ProjectileSnapshot, SimSnapshot};
 use std::collections::{HashMap, HashSet};
@@ -23,6 +26,40 @@ enum TrailMode {
     Normal,
     NukeArc,
     WarshipRoute,
+}
+
+/// Seconds on a 10-minute wrapping clock for animated trail shaders (keeps f32 precise).
+pub fn trail_clock() -> f32 {
+    static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(web_time::Instant::now)
+        .elapsed()
+        .as_secs_f32()
+        % 600.0
+}
+
+/// Exhaust plume along a trail (`fraction` 0 = oldest tail, 1 = nozzle): white-hot and narrow
+/// at the nozzle, the propellant colour behind it, then widening grey smoke.
+#[inline]
+fn plume_at(width: f32, color: [f32; 4], fraction: f32) -> (f32, [f32; 4]) {
+    const HOT: [f32; 3] = [1.0, 0.94, 0.72];
+    const SMOKE: [f32; 3] = [0.58, 0.56, 0.55];
+    let heat = fraction.powi(4);
+    let smoke = (1.0 - fraction).powf(1.3) * 0.85;
+    let mut rgb = [0.0; 3];
+    for c in 0..3 {
+        let aged = color[c] + (SMOKE[c] - color[c]) * smoke;
+        rgb[c] = aged + (HOT[c] - aged) * heat;
+    }
+    (
+        width * (1.35 - 0.75 * fraction),
+        [rgb[0], rgb[1], rgb[2], color[3]],
+    )
+}
+
+#[inline]
+fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
 #[inline]
@@ -91,6 +128,7 @@ fn push_sam_wake(
                 SAM_SMOKE_RGB[2],
                 smoke_alpha * (0.35 + 0.65 * f),
             ],
+            style: TRAIL_STYLE_PLUME,
         });
     }
 
@@ -114,18 +152,14 @@ fn push_sam_wake(
         };
         along(i, offset)
     };
-    for (pass_width, color) in [
-        (width * 2.6, [0.45, 0.85, 1.0, 0.35 * fade]),
-        ((width * 0.45).max(1.5), [0.92, 0.97, 1.0, 0.95 * fade]),
-    ] {
-        for i in 0..SAM_WAKE_SEGMENTS {
-            renderer.push_trail_segment(TrailSegmentGpu {
-                p0: bolt_point(i),
-                p1: bolt_point(i + 1),
-                width: pass_width,
-                color,
-            });
-        }
+    for i in 0..SAM_WAKE_SEGMENTS {
+        renderer.push_trail_segment(TrailSegmentGpu {
+            p0: bolt_point(i),
+            p1: bolt_point(i + 1),
+            width: width.max(2.0),
+            color: [0.45, 0.85, 1.0, 0.95 * fade],
+            style: TRAIL_STYLE_BEAM,
+        });
     }
 }
 
@@ -460,6 +494,16 @@ struct MoverSlot {
     veterancy: u8,
 }
 
+/// The simulation intercepts on the nuke's tile path, but the nuke is drawn on its arc.
+/// An interceptor flies, on screen, from its battery to where the drawn nuke will be on the
+/// intercept tick, so both meet in the same frame.
+#[derive(Clone, Copy)]
+struct SamAim {
+    from: [f32; 2],
+    to: [f32; 2],
+    target: u64,
+}
+
 struct SamWake {
     from: [f32; 2],
     to: [f32; 2],
@@ -476,6 +520,7 @@ struct WarshipLaunchPulse {
 pub struct MoverScene {
     launch_pulses: Vec<WarshipLaunchPulse>,
     sam_wakes: Vec<SamWake>,
+    sam_aims: HashMap<u64, SamAim>,
     id_to_idx: HashMap<u64, u32>,
     slots: Vec<MoverSlot>,
     trail_points: Vec<[f32; 2]>,
@@ -523,6 +568,7 @@ impl MoverScene {
             located_fleet: None,
             launch_pulses: Vec::new(),
             sam_wakes: Vec::new(),
+            sam_aims: HashMap::new(),
         }
     }
 
@@ -647,6 +693,10 @@ impl MoverScene {
             if is_visible {
                 let key = proj.id | (1u64 << 63);
                 alive.insert(key);
+                // Nukes precede the interceptors launched at them, so their arcs exist here.
+                if proj.kind == ProjectileKind::SAMMissile && !self.sam_aims.contains_key(&key) {
+                    self.aim_sam(proj, &snap.projectiles, map_w);
+                }
                 self.ingest_projectile(proj, map_w, map_h, min_height);
             }
         }
@@ -664,28 +714,80 @@ impl MoverScene {
         self.alive_scratch = alive;
     }
 
+    /// Aim an interceptor at the drawn nuke: same arithmetic as `execute_sam` (the nuke's
+    /// cursor after the interceptor's remaining ticks), evaluated on the nuke's arc. Once per SAM.
+    fn aim_sam(
+        &mut self,
+        sam: &ProjectileSnapshot,
+        projectiles: &[ProjectileSnapshot],
+        map_w: u32,
+    ) {
+        let Some(target_id) = sam.target_fleet_id else {
+            return;
+        };
+        let target = target_id | (1u64 << 63);
+        let Some(arc) = self.nuke_arcs.get(&target) else {
+            return;
+        };
+        let Some(nuke) = projectiles.iter().find(|p| p.id == target_id) else {
+            return;
+        };
+        let remaining = sam
+            .path
+            .len()
+            .saturating_sub(1)
+            .saturating_sub(sam.path_cursor);
+        let ticks = remaining.div_ceil(usize::from(sam.steps_per_tick.max(1)));
+        let nuke_cursor = nuke.path_cursor + usize::from(nuke.steps_per_tick) * ticks;
+        let to = arc.point_at(flight_progress(nuke.path.len(), nuke_cursor as f32));
+        let (fx, fy) = tile_to_world(sam.src_tile, map_w);
+        self.sam_aims.insert(
+            sam.id | (1u64 << 63),
+            SamAim {
+                from: [fx, fy],
+                to,
+                target,
+            },
+        );
+    }
+
+    /// Where an intercepted nuke visibly dies: the aim point of the interceptor that caught it,
+    /// else (battery right under it) its drawn arc position. Valid until the next `on_snapshot`.
+    pub(crate) fn intercept_world(&self, nuke_id: u64) -> Option<[f32; 2]> {
+        let key = nuke_id | (1u64 << 63);
+        if let Some(aim) = self.sam_aims.values().find(|aim| aim.target == key) {
+            return Some(aim.to);
+        }
+        let slot = self.slots.get(*self.id_to_idx.get(&key)? as usize)?;
+        Some(self.nuke_arcs.get(&key)?.point_at(slot.path_progress_curr))
+    }
+
     fn remove_dead_slots(&mut self, dead: &[u64]) {
         for &id in dead {
             let path = self.arc_paths.remove(&id);
+            let aim = self.sam_aims.remove(&id);
             self.nuke_arcs.remove(&id);
             if let Some(idx) = self.id_to_idx.remove(&id) {
                 let rem = idx as usize;
                 if rem < self.slots.len() {
                     let slot = &self.slots[rem];
+                    let ends = aim.map(|aim| (aim.from, aim.to)).or_else(|| {
+                        let path = path?;
+                        let (fx, fy) = tile_to_world(*path.first()?, self.map_w);
+                        let (tx, ty) = tile_to_world(*path.last()?, self.map_w);
+                        Some(([fx, fy], [tx, ty]))
+                    });
                     if slot.sprite == MoverSpriteId::SamMissile
                         && !slot.is_shell
                         && !slot.is_fleet
-                        && let Some(path) = path
-                        && let (Some(&from), Some(&to)) = (path.first(), path.last())
+                        && let Some((from, to)) = ends
                     {
-                        let (fx, fy) = tile_to_world(from, self.map_w);
-                        let (tx, ty) = tile_to_world(to, self.map_w);
                         if self.sam_wakes.len() >= MAX_SAM_WAKES {
                             self.sam_wakes.remove(0);
                         }
                         self.sam_wakes.push(SamWake {
-                            from: [fx, fy],
-                            to: [tx, ty],
+                            from,
+                            to,
                             started: web_time::Instant::now(),
                             seed: id as u32,
                         });
@@ -830,12 +932,22 @@ impl MoverScene {
     ) {
         let cursor = proj.path_cursor.min(proj.path.len().saturating_sub(1));
         let prev_idx = cursor.saturating_sub(proj.steps_per_tick as usize);
-        let (curr_x, curr_y) = tile_to_world(proj.path[cursor], map_w);
-        let (prev_x, prev_y) = tile_to_world(proj.path[prev_idx], map_w);
-
         let path_len = proj.path.len();
         let progress_curr = flight_progress(path_len, cursor as f32);
         let progress_prev = flight_progress(path_len, prev_idx as f32);
+        let key = proj.id | (1u64 << 63);
+        let aim = self.sam_aims.get(&key).copied();
+        let ((curr_x, curr_y), (prev_x, prev_y)) = match aim {
+            Some(aim) => {
+                let [cx, cy] = lerp2(aim.from, aim.to, progress_curr);
+                let [px, py] = lerp2(aim.from, aim.to, progress_prev);
+                ((cx, cy), (px, py))
+            }
+            None => (
+                tile_to_world(proj.path[cursor], map_w),
+                tile_to_world(proj.path[prev_idx], map_w),
+            ),
+        };
 
         let (sprite, size, trail_color) = match proj.kind {
             ProjectileKind::Nuke { level } => {
@@ -869,7 +981,6 @@ impl MoverScene {
         };
 
         let is_nuke = matches!(proj.kind, ProjectileKind::Nuke { .. });
-        let key = proj.id | (1u64 << 63);
         if is_nuke {
             if matches!(proj.kind, ProjectileKind::Nuke { level: 3 }) {
                 let path = self.nuke_arcs.entry(key).or_insert_with(|| {
@@ -937,6 +1048,17 @@ impl MoverScene {
 
         let (trail_start, trail_len) = if is_nuke {
             (0, 0)
+        } else if let Some(aim) = aim {
+            // Up to the previous tick: the interpolated head always leads its own trail.
+            let trail_start = self.trail_points.len() as u32;
+            self.trail_points.push(aim.from);
+            if progress_prev > 0.0 {
+                for i in 1..=8 {
+                    self.trail_points
+                        .push(lerp2(aim.from, aim.to, progress_prev * i as f32 / 8.0));
+                }
+            }
+            (trail_start, self.trail_points.len() as u32 - trail_start)
         } else {
             let trail_start = self.trail_points.len() as u32;
             let traveled = cursor;
@@ -1026,16 +1148,19 @@ impl MoverScene {
         let count = ((points.len() as f32 * trail_length.clamp(0.0, 1.0)).ceil() as usize)
             .clamp(1, points.len());
         let points = &points[points.len() - count..];
+        let style = if thermal {
+            TRAIL_STYLE_PLUME
+        } else {
+            TRAIL_STYLE_FLAT
+        };
         let mut prev = points[0];
         for (i, pt) in points[1..].iter().enumerate() {
-            let mut segment_color = color;
             let fraction = (i + 1) as f32 / (count - 1).max(1) as f32;
-            if thermal {
-                let heat = fraction * fraction * fraction;
-                segment_color[0] = 1.0;
-                segment_color[1] += (0.94 - color[1]) * heat;
-                segment_color[2] += (0.67 - color[2]) * heat;
-            }
+            let (segment_width, mut segment_color) = if thermal {
+                plume_at(width, color, fraction)
+            } else {
+                (width, color)
+            };
             if fade_tail {
                 let fade = (i + 1) as f32 / points.len() as f32;
                 segment_color[3] = (segment_color[3] * (1.0 + (fade - 1.0) * tail_fade)).max(0.0);
@@ -1043,12 +1168,9 @@ impl MoverScene {
             let segment = TrailSegmentGpu {
                 p0: prev,
                 p1: *pt,
-                width: if thermal {
-                    width * (0.35 + 0.8 * fraction)
-                } else {
-                    width
-                },
+                width: segment_width,
                 color: segment_color,
+                style,
             };
             if mode == TrailMode::NukeArc {
                 renderer.push_nuke_trail_segment(segment);
@@ -1060,11 +1182,17 @@ impl MoverScene {
         if prev == head {
             return;
         }
+        let (width, color) = if thermal {
+            plume_at(width, color, 1.0)
+        } else {
+            (width, color)
+        };
         let segment = TrailSegmentGpu {
             p0: prev,
             p1: head,
             width,
             color,
+            style,
         };
         if mode == TrailMode::NukeArc {
             renderer.push_nuke_trail_segment(segment);
@@ -1185,6 +1313,7 @@ impl MoverScene {
                         p1: point(segment + 1),
                         width: 2.0,
                         color: [r, g, b, 0.85 * (1.0 - t)],
+                        style: TRAIL_STYLE_FLAT,
                     });
                 }
             }
@@ -1218,6 +1347,9 @@ impl MoverScene {
                     && let Some(path) = self.nuke_arcs.get(id)
                 {
                     let [wx, wy] = path.point_at(progress);
+                    (wx, wy, progress)
+                } else if let Some(aim) = self.sam_aims.get(id) {
+                    let [wx, wy] = lerp2(aim.from, aim.to, progress);
                     (wx, wy, progress)
                 } else if let Some(path) = self.arc_paths.get(id) {
                     let path_len = path.len();

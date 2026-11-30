@@ -167,11 +167,7 @@ pub fn init_database<P: AsRef<Path>>(path: P) -> Result<Database, Box<dyn std::e
                     win_rate: crate::profile::win_rate(rating.wins, rating.games_played),
                     win_streak: rating.win_streak,
                     level: account.profile.level,
-                    preferred_leader: account
-                        .profile
-                        .preferred_leader
-                        .clone()
-                        .or_else(|| account.profile.ranked_bot.as_ref().map(|bot| bot.leader.clone())),
+                    preferred_leader: crate::db::account_store::account_preferred_leader(&account),
                     updated_at: rating.updated_at,
                 };
                 backfilled.push((entry_key, serde_json::to_vec(&entry)?));

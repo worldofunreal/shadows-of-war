@@ -15,7 +15,8 @@ pub struct MoverGlobals {
     pub sprite_count: u32,
     pub screen_size: [f32; 2],
     pub trail_count: u32,
-    pub _pad: f32,
+    /// Seconds on a short wrapping clock; animates plume and beam trails.
+    pub time: f32,
     pub shader_params: [[f32; 4]; crate::shader_params::PARAM_CAPACITY],
 }
 
@@ -34,6 +35,13 @@ pub struct MoverInstanceGpu {
     pub height: f32,
 }
 
+/// Flat ribbon in `color` (routes, rings, aim lines).
+pub const TRAIL_STYLE_FLAT: f32 = 0.0;
+/// Exhaust plume: soft body, hot core, churning smoke that thins as `color.a` drops.
+pub const TRAIL_STYLE_PLUME: f32 = 1.0;
+/// Energy beam: white-hot filament inside a `color` glow.
+pub const TRAIL_STYLE_BEAM: f32 = 2.0;
+
 /// One trail segment, expanded to a quad in the vertex shader. Instanced.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, blade_macros::Vertex)]
@@ -42,6 +50,8 @@ pub struct TrailSegmentGpu {
     pub p1: [f32; 2],
     pub width: f32,
     pub color: [f32; 4],
+    /// One of the `TRAIL_STYLE_*` values.
+    pub style: f32,
 }
 
 #[derive(blade_macros::ShaderData)]

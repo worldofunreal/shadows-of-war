@@ -14,7 +14,9 @@ const CAPTURE_COST_VARIATION_SALT: u64 = 0xA076_1D64_78BD_642F;
 const CAPTURE_COST_VARIATION: f64 = 0.10;
 const NEUTRAL_CAPTURE_SPEED_MULTIPLIER: f64 = 6.0;
 const FINISHING_TILES_AT_START: u32 = 8;
-const FINISHING_TILES_MAX: u32 = 36;
+const FINISHING_TILES_MAX: u32 = 80;
+/// The front never counts fewer tiles than this against a player, so a narrow contact is not slower.
+const MIN_PLAYER_FRONT: f64 = 25.0;
 const FINISHING_TILES_MAX_COUNT: usize = FINISHING_TILES_MAX as usize;
 
 type PendingFrontier = HashMap<(u32, u32), PrioritizedTile>;
@@ -280,6 +282,17 @@ fn pvp_troop_speed_multiplier(effective_troops: f64) -> f64 {
         return 1.0;
     }
     libm::pow(effective_troops / START_TROOPS, EXPONENT).min(CAP_MULTIPLIER)
+}
+
+/// Small defenders fall faster: 2x at 200 tiles or fewer, easing to 1x at 2,000 tiles.
+/// Applied after the troop cap, so a small army still benefits.
+fn small_defender_multiplier(defender_tiles: u32) -> f64 {
+    const FULL_BONUS_TILES: f64 = 200.0;
+    const NO_BONUS_TILES: f64 = 2_000.0;
+    const MAX_MULTIPLIER: f64 = 2.0;
+    let t = ((f64::from(defender_tiles) - FULL_BONUS_TILES) / (NO_BONUS_TILES - FULL_BONUS_TILES))
+        .clamp(0.0, 1.0);
+    MAX_MULTIPLIER - (MAX_MULTIPLIER - 1.0) * t
 }
 
 /// Accelerates late-game PvP resolution once the attacker controls over 15% of map land,
@@ -1787,7 +1800,12 @@ impl SowEngine {
                 continue;
             }
 
-            let adjacent = (frontier_size(execution, &self.state) as f64).max(1.0);
+            let min_front = if execution.target_owner == 0 {
+                1.0
+            } else {
+                MIN_PLAYER_FRONT
+            };
+            let adjacent = (frontier_size(execution, &self.state) as f64).max(min_front);
 
             let mut troop_strength = attack_strength(
                 &self.state,
@@ -1849,6 +1867,9 @@ impl SowEngine {
             budget = budget.min(scaled_max_cap);
             if execution.target_owner != 0 {
                 budget *= endgame_conquest_multiplier(&self.state, execution.owner_id);
+                if let Some(defender) = self.state.player(execution.target_owner) {
+                    budget *= small_defender_multiplier(defender.tile_count);
+                }
             }
             budget *= pacing_multiplier(effective_troops, execution, &self.state);
             if let Some(agg) = self

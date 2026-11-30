@@ -551,6 +551,7 @@ fn render_buildings(
             text.push_selection_ring(
                 ring_center,
                 [base_radius[0] * motion.scale, base_radius[1] * motion.scale],
+                sf,
                 0.0,
                 motion.phase,
                 motion.pulse,
@@ -1246,6 +1247,7 @@ fn render_warship_selection_overlays(
         text.push_selection_ring(
             center,
             [r * motion.scale, r * 0.68 * motion.scale],
+            sf,
             1.0,
             motion.phase,
             motion.pulse,
@@ -1500,6 +1502,7 @@ fn render_building_selection_focus(
     text.push_selection_ring(
         ring_center,
         [base_radius[0] * tap_scale, base_radius[1] * tap_scale],
+        sf,
         1.0,
         motion.phase,
         motion.pulse,

@@ -327,6 +327,24 @@ fn shade_landing_beacon(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(mix(vec3<f32>(0.02,0.06,0.08),tint,clamp(signal/max(alpha,0.001),0.0,1.0)),alpha*in.color.a);
 }
 
+// ── Indicator zoom rule (shared by every zoom-scaled indicator) ─────────────────
+// Size and position come from the world (tiles × zoom). Line widths and glow stay in a
+// screen-pixel band, and fine detail fades as the indicator gets small on screen, so
+// zooming never turns a ring into a fat tube or a range field into a smudge.
+// `s` is the device pixel scale (CSS px → physical px).
+
+// Factor for widths authored as a fraction of the radius: keeps them proportional
+// between 28 and 90 CSS px of radius and holds them at those pixel sizes outside it.
+fn indicator_stroke_scale(r_px: f32, s: f32) -> f32 {
+    let r = max(r_px, 1.0);
+    return clamp(r, 28.0 * s, 90.0 * s) / r;
+}
+
+// 0 when the indicator is too small on screen for decorative layers, 1 when roomy.
+fn indicator_detail(r_px: f32, s: f32) -> f32 {
+    return smoothstep(36.0 * s, 90.0 * s, r_px);
+}
+
 // Tactical ground selection / hover ghost ring (KIND_SELECTION_RING = 14.0).
 // Single-quad procedural SDF: incandescent inner ring, 6 rotating outer segmented
 // arcs, diagonal lock-on ticks, soft inward ground pool and radial neon bloom.
@@ -344,15 +362,21 @@ fn shade_selection_ring(in: VertexOutput) -> vec4<f32> {
     let pulse = clamp(in.uv_rect.z, 0.0, 1.0);
     let acquire = clamp(in.uv_rect.w, 0.0, 1.0);
 
+    // Shared zoom rule: widths and glow ride `k`, decorative layers ride `detail`.
+    let s = max(in.face_dilate, 0.5);
+    let r_px = 0.5 * max(in.quad_size.x, in.quad_size.y);
+    let k = indicator_stroke_scale(r_px, s);
+    let detail = indicator_detail(r_px, s);
+
     let r_main = 0.70;
     let r_outer = 0.84;
-    let dist_main = abs(d - r_main);
-    let dist_outer = abs(d - r_outer);
+    let dist_main = abs(d - r_main) / k;
+    let dist_outer = abs(d - r_outer) / k;
 
     // Primary luminous ring with bright incandescent core.
-    let w_main = mix(0.017, 0.024, mode) + aa * 0.45;
-    let ring_main = 1.0 - smoothstep(w_main - aa, w_main + aa, dist_main);
-    let ring_core = 1.0 - smoothstep(w_main * 0.36 - aa * 0.5, w_main * 0.36 + aa * 0.7, dist_main);
+    let w_main = mix(0.017, 0.024, mode) + aa * 0.45 / k;
+    let ring_main = 1.0 - smoothstep(w_main - aa / k, w_main + aa / k, dist_main);
+    let ring_core = 1.0 - smoothstep(w_main * 0.36 - aa * 0.5 / k, w_main * 0.36 + aa * 0.7 / k, dist_main);
 
     // Outer concentric 6-segment tactical arcs (analytical angular AA avoids atan2 seam).
     let tau = 6.28318530718;
@@ -363,16 +387,16 @@ fn shade_selection_ring(in: VertexOutput) -> vec4<f32> {
     let ang_aa = max(aa / (max(d, 0.25) * tau) * seg_count * 1.4, 0.012);
     let seg_half = mix(0.31, 0.37, mode);
     let seg_mask = 1.0 - smoothstep(seg_half - ang_aa, seg_half + ang_aa, seg_edge);
-    let w_outer = mix(0.014, 0.022, mode) + aa * 0.35;
-    let outer_ring = (1.0 - smoothstep(w_outer - aa, w_outer + aa, dist_outer)) * seg_mask;
-    let outer_core = (1.0 - smoothstep(w_outer * 0.38 - aa * 0.5, w_outer * 0.38 + aa * 0.6, dist_outer)) * seg_mask;
+    let w_outer = mix(0.014, 0.022, mode) + aa * 0.35 / k;
+    let outer_ring = (1.0 - smoothstep(w_outer - aa / k, w_outer + aa / k, dist_outer)) * seg_mask * detail;
+    let outer_core = (1.0 - smoothstep(w_outer * 0.38 - aa * 0.5 / k, w_outer * 0.38 + aa * 0.6 / k, dist_outer)) * seg_mask * detail;
 
     // Four 45-degree inner tactical lock-on ticks (Cartesian symmetry, active when selected).
-    let diag = min(abs(p.x - p.y), abs(p.x + p.y)) * 0.70710678;
-    let tick_w = 0.017 + aa * 0.45;
-    let tick_line = 1.0 - smoothstep(tick_w - aa, tick_w + aa, diag);
+    let diag = min(abs(p.x - p.y), abs(p.x + p.y)) * 0.70710678 / k;
+    let tick_w = 0.017 + aa * 0.45 / k;
+    let tick_line = 1.0 - smoothstep(tick_w - aa / k, tick_w + aa / k, diag);
     let tick_rad = smoothstep(0.57 - aa, 0.57 + aa, d) * (1.0 - smoothstep(0.68 - aa, 0.68 + aa, d));
-    let ticks = tick_line * tick_rad * mode;
+    let ticks = tick_line * tick_rad * mode * detail;
 
     // Volumetric neon glow + inward ground aura + lock-on acquisition ripple.
     let edge_fade = 1.0 - smoothstep(0.92, 1.0, d);
@@ -380,9 +404,9 @@ fn shade_selection_ring(in: VertexOutput) -> vec4<f32> {
     let glow_soft = exp(-5.8 * dist_main) * edge_fade;
     let inner_pool = smoothstep(0.16, r_main, d) * (1.0 - smoothstep(r_main, r_main + 0.06, d));
     let inner_aura = inner_pool * inner_pool * mix(0.16, 0.32, mode);
-    let outer_glow = exp(-18.0 * dist_outer) * seg_mask * mix(0.28, 0.46, mode) * edge_fade;
+    let outer_glow = exp(-18.0 * dist_outer) * seg_mask * mix(0.28, 0.46, mode) * edge_fade * detail;
     let sweep_r = mix(0.46, 0.93, 1.0 - acquire);
-    let sweep_ring = exp(-22.0 * abs(d - sweep_r)) * acquire * 0.85 * edge_fade;
+    let sweep_ring = exp(-22.0 * abs(d - sweep_r) / k) * acquire * 0.85 * edge_fade;
 
     let breath = 1.0 + (0.10 * pulse + 0.35 * acquire) * mode;
     let glow_strength = max(in.outline_color.a, 0.0);
@@ -811,6 +835,8 @@ fn shade_range_field(in: VertexOutput) -> vec4<f32> {
     let tau = 6.2831853;
     let d = dpx / rr;
     let e = dpx - rr;
+    // Shared zoom rule: rim, fill and bloom always draw; fixed-pixel decoration needs room.
+    let detail = indicator_detail(rr, s);
     let bearing = atan2(pp.y, pp.x) / tau + 0.5;
     let inside = 1.0 - smoothstep(-aa, aa, e);
     let territory = 1.0 - step(0.5, style);
@@ -894,16 +920,16 @@ fn shade_range_field(in: VertexOutput) -> vec4<f32> {
     acc = range_over(acc, mix(base, accent, 0.45), rim_body);
     acc = range_over(acc, hot, front * 0.85);
     acc = range_over(acc, accent, ticks * 0.80);
-    acc = range_over(acc, accent, brackets * 0.90 * defense);
-    acc = range_over(acc, hot, beam * 0.70 * defense * moving);
-    acc = range_over(acc, accent, inner_ring * 0.42);
-    acc = range_over(acc, hot, pulse);
-    acc = range_over(acc, accent, hex * 0.34);
-    acc = range_over(acc, accent, bands * 0.30 * defense);
-    acc = range_over(acc, accent, (lats * 0.24 + spokes * 0.16) * air);
-    acc = range_over(acc, mix(base, accent, 0.5), twin * 0.22 * air * moving);
-    acc = range_over(acc, mix(base, accent, 0.35), tail * 0.24 * defense * moving);
-    acc = range_over(acc, base, hatch * 0.26 * forbid);
+    acc = range_over(acc, accent, brackets * 0.90 * defense * detail);
+    acc = range_over(acc, hot, beam * 0.70 * defense * moving * detail);
+    acc = range_over(acc, accent, inner_ring * 0.42 * detail);
+    acc = range_over(acc, hot, pulse * detail);
+    acc = range_over(acc, accent, hex * 0.34 * detail);
+    acc = range_over(acc, accent, bands * 0.30 * defense * detail);
+    acc = range_over(acc, accent, (lats * 0.24 + spokes * 0.16) * air * detail);
+    acc = range_over(acc, mix(base, accent, 0.5), twin * 0.22 * air * moving * detail);
+    acc = range_over(acc, mix(base, accent, 0.35), tail * 0.24 * defense * moving * detail);
+    acc = range_over(acc, base, hatch * 0.26 * forbid * mix(0.5, 1.0, detail));
     acc = range_over(acc, base, bloom);
     acc = range_over(acc, base, fill);
     acc = range_over(acc, vec3<f32>(0.015, 0.025, 0.035), shadow * 0.42);

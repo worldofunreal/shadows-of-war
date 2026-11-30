@@ -489,7 +489,7 @@ pub struct GameConfig {
     /// Troop count at which the scaled cap equals `max_tiles_per_tick_at_reference` (before ceiling).
     #[serde(default = "default_max_tiles_per_tick_reference_troops")]
     pub max_tiles_per_tick_reference_troops: f64,
-    /// Tile cap at `max_tiles_per_tick_reference_troops`; scales as `(troops / reference)^0.65` above that anchor.
+    /// Tile cap at `max_tiles_per_tick_reference_troops`; scales as `(troops / reference)^0.60` above that anchor.
     #[serde(default = "default_max_tiles_per_tick_at_reference")]
     pub max_tiles_per_tick_at_reference: f64,
     /// Troops needed to reach 1x momentum. At 2x this value you get 2x speed, etc.
@@ -851,7 +851,7 @@ impl Default for GameConfig {
     }
 }
 
-/// Per-attack tile cap before momentum: scales as `(troops / reference_troops)^0.65` above
+/// Per-attack tile cap before momentum: scales as `(troops / reference_troops)^0.60` above
 /// `reference_troops`, anchored at `at_reference` for stacks at or below that troop count (see field docs).
 pub fn max_tiles_cap_for_troops(troops: f64, cfg: &GameConfig) -> f64 {
     let ceiling = cfg.max_tiles_per_tick;
@@ -881,7 +881,7 @@ pub fn max_tiles_cap_for_troops(troops: f64, cfg: &GameConfig) -> f64 {
 
     let t_eff = troops.max(t0);
     let ratio = t_eff / t0;
-    let curve = at_ref * libm::pow(ratio, 0.65);
+    let curve = at_ref * libm::pow(ratio, 0.60);
     let curve = if curve.is_finite() {
         curve
     } else {
@@ -988,9 +988,9 @@ mod tests {
         let at_100m = max_tiles_cap_for_troops(100_000_000.0, &cfg);
 
         assert!((at_25k - 384.0).abs() < 1e-9);
-        assert!((at_100k - 384.0 * 4.0_f64.powf(0.65)).abs() < 1e-9);
-        assert!((at_1m - 384.0 * 40.0_f64.powf(0.65)).abs() < 1e-9);
-        assert!((at_10m - 384.0 * 400.0_f64.powf(0.65)).abs() < 1e-9);
+        assert!((at_100k - 384.0 * 4.0_f64.powf(0.60)).abs() < 1e-9);
+        assert!((at_1m - 384.0 * 40.0_f64.powf(0.60)).abs() < 1e-9);
+        assert!((at_10m - 384.0 * 400.0_f64.powf(0.60)).abs() < 1e-9);
         assert!(at_100k > at_25k * 2.0);
         assert!(at_1m > at_100k * 4.0);
         assert!(at_10m > at_1m * 4.0);
