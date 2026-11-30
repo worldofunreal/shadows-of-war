@@ -1033,6 +1033,47 @@ pub(crate) mod tests {
         }
     }
 
+    /// Browser and server verifier must hand out the same fleet ids when several
+    /// ports finish a warship on the same tick (a random order desynced ranked FFA).
+    #[test]
+    fn warships_finished_together_spawn_in_port_order() {
+        let ports: Vec<_> = (1..=8).map(|id| port(id, 1, 100 + id as u32)).collect();
+        let mut engine = engine_with_ports(&ports, Vec::new());
+        engine
+            .state
+            .map
+            .terrain
+            .fill(crate::map::MapTile::from_byte(0x20));
+        for id in (1..=8u64).rev() {
+            let tile = 300 + id as u32;
+            engine.building_productions.entry(id).or_default().warship_queue.push(
+                crate::building::CityArsenalBuild {
+                    kind: crate::game::CityArsenalKind::Warship,
+                    ticks_until_complete: 1,
+                    total_ticks: 1,
+                    warship_source_tile: Some(tile),
+                    warship_target_tile: Some(tile),
+                    paid_gold_bits: 0,
+                },
+            );
+        }
+        engine.execute_construction();
+        let spawned: Vec<(u64, u32)> = engine
+            .state
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                GameEvent::WarshipSpawned { fleet_id, tile, .. } => Some((*fleet_id, *tile)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spawned.len(), 8);
+        assert!(
+            spawned.windows(2).all(|pair| pair[0].0 < pair[1].0 && pair[0].1 < pair[1].1),
+            "fleet ids must follow port ids: {spawned:?}"
+        );
+    }
+
     #[test]
     fn trade_ship_departure_shows_the_mark_only_for_trade_heroes() {
         for (hero, marks) in [("solomon", 1), ("hongi_hika", 1), ("cleopatra", 0)] {

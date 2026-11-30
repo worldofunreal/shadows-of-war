@@ -1,4 +1,4 @@
-use crate::app::{DeathNameplateAnimation, DeathNameplateReward, SowApp, WorldFeedback};
+use crate::app::{DeathNameplateAnimation, DeathNameplateReward, SowApp};
 use sow_core::protocol::SimSnapshot;
 
 pub(crate) struct EliminationEventInfo<'a> {
@@ -30,7 +30,7 @@ impl SowApp {
         has_gold_reward: bool,
         now_instant: web_time::Instant,
     ) {
-        if let Some(title) =
+        if let Some((title, staged)) =
             self.ui
                 .record_kill_callout(wx, wy, gender, has_gold_reward, now_instant)
         {
@@ -41,14 +41,16 @@ impl SowApp {
             if title == "RAMPAGE!" {
                 self.progress.rampage_count = self.progress.rampage_count.saturating_add(1);
             }
-            crate::store_portals::track_product_event_with(
-                "conquest_streak_milestone",
-                &serde_json::json!({
-                    "title": title,
-                    "streak": streak,
-                    "multi": self.ui.combat_streaks.multi_kill_count,
-                }),
-            );
+            if staged {
+                crate::store_portals::track_product_event_with(
+                    "conquest_streak_milestone",
+                    &serde_json::json!({
+                        "title": title,
+                        "streak": streak,
+                        "multi": self.ui.combat_streaks.multi_kill_count,
+                    }),
+                );
+            }
         }
     }
 
@@ -136,6 +138,7 @@ impl SowApp {
 
         let involves_local_player =
             my_id != 0 && (player_id == my_id || conqueror_id == my_id || reward_data.is_some());
+        let mut new_receipt = false;
         if show_animation {
             let mut animation = DeathNameplateAnimation::new(
                 player_id,
@@ -146,17 +149,16 @@ impl SowApp {
                 now_instant,
             );
             animation.reward = reward_data.map(|(gold, is_assist)| DeathNameplateReward {
-                amount: format!("+{}", crate::utils::format_number(gold as f64)),
+                amount: f64::from(gold),
                 is_assist,
             });
-            self.ui
-                .push_world_feedback(WorldFeedback::Death(animation), now_instant);
+            new_receipt = self.ui.push_death_feedback(animation, now_instant);
         }
 
         if involves_local_player {
             self.sfx.queue_elimination(
                 crate::player_sound_type(victim_type),
-                reward_data.is_some(),
+                new_receipt,
                 seed,
                 self.spatial_sound_params(wx, wy),
             );

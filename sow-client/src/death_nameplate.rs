@@ -21,7 +21,7 @@ pub const fn streak_callout_delay(has_gold_reward: bool) -> f32 {
 
 #[derive(Clone, Debug)]
 pub struct DeathNameplateReward {
-    pub amount: String,
+    pub amount: f64,
     pub is_assist: bool,
 }
 

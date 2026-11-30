@@ -6,6 +6,7 @@ use sow_render::{
     BLAST_KIND_NUKE_AIR, BLAST_KIND_SAM_AIRBURST, BlastInstanceGpu, BlastRenderer,
     MAX_BLAST_INSTANCES, crater_front_fraction,
 };
+use std::collections::{HashSet, VecDeque};
 use web_time::{Duration, Instant};
 
 const GROUND_SCORCH_LIFETIME_SECS: f32 = 5.5;
@@ -91,15 +92,15 @@ fn match_nuke_wave_hit(
                 det.inner_radius as f32,
             )
         };
-        let vx = world_x - (det.tile_x as f32 + 0.5);
-        let vy = world_y - (det.tile_y as f32 + 0.5);
-        let vlen = vx.hypot(vy);
-        let dir = if vlen > 0.05 {
-            [vx / vlen, vy / vlen]
-        } else {
-            [0.0, -1.0]
-        };
         if best_hit.is_none_or(|(prev, _, _, _)| trigger_at < prev) {
+            let vx = world_x - (det.tile_x as f32 + 0.5);
+            let vy = world_y - (det.tile_y as f32 + 0.5);
+            let vlen = vx.hypot(vy);
+            let dir = if vlen > 0.05 {
+                [vx / vlen, vy / vlen]
+            } else {
+                [0.0, -1.0]
+            };
             best_hit = Some((trigger_at, det.start_time, det.owner_id, dir));
         }
     }
@@ -320,8 +321,8 @@ pub struct BlastPackParams<'a> {
 pub struct BlastScene {
     ground_blasts: Vec<ActiveBlast>,
     air_blasts: Vec<ActiveBlast>,
-    dying_buildings: Vec<DyingBuilding>,
-    dying_ships: Vec<DyingShip>,
+    dying_buildings: VecDeque<DyingBuilding>,
+    dying_ships: VecDeque<DyingShip>,
     pending_nuked_fleets: Vec<u64>,
     recent_detonations: Vec<RecentNukeDetonation>,
     shake: CameraShakeState,
@@ -604,14 +605,17 @@ impl BlastScene {
         if self.pending_nuked_fleets.is_empty() {
             return;
         }
-        let fleet_ids = std::mem::take(&mut self.pending_nuked_fleets);
         if map_w == 0 || self.recent_detonations.is_empty() {
+            self.pending_nuked_fleets.clear();
             return;
         }
-        for fleet_id in fleet_ids {
-            let Some(fleet) = prev_fleets.iter().find(|f| f.id == fleet_id) else {
+        let mut fleet_ids = std::mem::take(&mut self.pending_nuked_fleets);
+        for fleet_id in fleet_ids.drain(..) {
+            // Fleet snapshots keep the engine's ID order.
+            let Ok(index) = prev_fleets.binary_search_by_key(&fleet_id, |fleet| fleet.id) else {
                 continue;
             };
+            let fleet = &prev_fleets[index];
             let tile_x = fleet.current_tile % map_w;
             let tile_y = fleet.current_tile / map_w;
             let (world_x, world_y) = super::movers::fleet_world_pos(fleet, map_w);
@@ -639,9 +643,9 @@ impl BlastScene {
                 .unwrap_or([0.5, 0.5, 0.5]);
             let seed = self.alloc_seed();
             if self.dying_ships.len() >= MAX_DYING_SHIPS {
-                self.dying_ships.swap_remove(0);
+                self.dying_ships.pop_front();
             }
-            self.dying_ships.push(DyingShip {
+            self.dying_ships.push_back(DyingShip {
                 world_x,
                 world_y,
                 tile_idx: fleet.current_tile,
@@ -655,14 +659,15 @@ impl BlastScene {
                 seed,
             });
         }
+        self.pending_nuked_fleets = fleet_ids;
     }
 
     /// Match vanished buildings against this tick's nuke detonations (or direct combat demolition)
     /// so they remain intact until the shockwave crosses their footprint, then animate through
     /// impact flash, squash-stretch, shard shatter, and structural collapse.
-    pub fn register_dying_buildings(
+    pub fn register_dying_buildings<'a>(
         &mut self,
-        vanished: &[BuildingSnapshot],
+        vanished: impl IntoIterator<Item = &'a BuildingSnapshot> + Clone,
         map_w: u32,
         now: Instant,
         allow_non_nuke: bool,
@@ -671,12 +676,14 @@ impl BlastScene {
             self.recent_detonations.clear();
             return;
         }
+        let vanished_cities: HashSet<u32> = vanished
+            .clone()
+            .into_iter()
+            .filter(|b| b.kind == BuildingKind::City)
+            .map(|b| b.tile_idx)
+            .collect();
         for b in vanished {
-            if b.kind != BuildingKind::City
-                && vanished
-                    .iter()
-                    .any(|other| other.kind == BuildingKind::City && other.tile_idx == b.tile_idx)
-            {
+            if b.kind != BuildingKind::City && vanished_cities.contains(&b.tile_idx) {
                 continue;
             }
             let bx = b.tile_idx % map_w;
@@ -694,9 +701,9 @@ impl BlastScene {
             if let Some((trigger_at, spawn_time, owner_id, blast_dir)) = resolved {
                 let seed = self.alloc_seed();
                 if self.dying_buildings.len() >= MAX_DYING_BUILDINGS {
-                    self.dying_buildings.remove(0);
+                    self.dying_buildings.pop_front();
                 }
-                self.dying_buildings.push(DyingBuilding {
+                self.dying_buildings.push_back(DyingBuilding {
                     building: b.clone(),
                     world_x,
                     world_y,
@@ -1054,7 +1061,7 @@ impl BlastScene {
                 }
             }
             if expired {
-                self.dying_ships.swap_remove(i);
+                self.dying_ships.swap_remove_back(i);
             }
         }
     }

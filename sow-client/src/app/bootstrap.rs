@@ -283,6 +283,8 @@ impl SowApp {
                 transport_target_seen: std::collections::HashSet::new(),
                 transport_target_snapshot_tick: None,
                 world_feedback: Vec::new(),
+                routine_feedback: Default::default(),
+                naval_fx_left: NAVAL_FX_PER_UPDATE,
                 attack_badge_labels: std::collections::HashMap::new(),
                 attack_badge_style_key: None,
                 attack_badge_cache_tick: None,

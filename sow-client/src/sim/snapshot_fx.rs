@@ -1,7 +1,7 @@
-use crate::app::SowApp;
+use crate::app::{RoutineFeedback, SowApp};
 use sow_core::{
-    game::GamePhase,
-    protocol::{GameplayIntent, SimSnapshot, StampedIntent},
+    game::{BuildingKind, GamePhase},
+    protocol::{BuildingSnapshot, GameplayIntent, SimSnapshot, StampedIntent},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -26,25 +26,6 @@ impl SowApp {
                     &snap.players,
                     my_id,
                 ));
-            let old_attack_troops: HashMap<u64, f64> = existing
-                .attacks
-                .iter()
-                .map(|attack| (attack.id, attack.troops))
-                .collect();
-            let mut old_buildings: HashMap<u64, (u16, bool, u8)> = existing
-                .buildings
-                .iter()
-                .map(|building| {
-                    (
-                        building.id,
-                        (
-                            building.owner_id,
-                            building.under_construction,
-                            building.active_level(),
-                        ),
-                    )
-                })
-                .collect();
             let old_attackers: HashSet<u16> = existing
                 .attacks
                 .iter()
@@ -72,9 +53,10 @@ impl SowApp {
                 // 1. Detect incoming attacks (UnderAttack)
                 for attack in &snap.attacks {
                     if attack.target_owner == my_id && attack.troops > 0.0 {
-                        let is_new_or_increased = old_attack_troops
-                            .get(&attack.id)
-                            .is_none_or(|old_troops| attack.troops > *old_troops);
+                        let is_new_or_increased = existing
+                            .attacks
+                            .binary_search_by_key(&attack.id, |old| old.id)
+                            .map_or(true, |index| attack.troops > existing.attacks[index].troops);
                         if is_new_or_increased {
                             being_attacked_triggered = true;
                         }
@@ -351,70 +333,78 @@ impl SowApp {
             }
 
             // Play completion feedback for local structures and detect captured enemy structures in regular games.
-            let mut best_captured: Option<(sow_core::game::BuildingKind, u32)> = None;
+            let mut best_captured: Option<(BuildingKind, u32)> = None;
+            let mut completion = None;
             let map_w = self.sim.map_w.max(1);
             let vfx_blasts = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
             let allow_demolition_vfx = vfx_blasts
                 && existing.phase == sow_core::game::GamePhase::Playing
                 && !self.ui.app.settings_state.reduced_motion;
-            for b_new in &snap.buildings {
-                if let Some((old_owner, old_under_construction, old_active_level)) =
-                    old_buildings.remove(&b_new.id)
+            let detonated = self.ui.blast_scene.has_recent_detonations();
+            let mut vanished = Vec::new();
+            for (b_old, current) in previous_buildings(&existing.buildings, &snap.buildings) {
+                let Some(b_new) = current else {
+                    if detonated || allow_demolition_vfx {
+                        vanished.push(b_old);
+                    }
+                    continue;
+                };
+                let old_owner = b_old.owner_id;
+                if old_owner == b_new.owner_id
+                    && b_old.level == b_new.level
+                    && b_old.under_construction == b_new.under_construction
                 {
-                    // Queued levels stay under construction while active_level advances.
-                    if old_under_construction
-                        && (!b_new.under_construction || b_new.active_level() > old_active_level)
-                        && b_new.owner_id == my_id
-                        && my_id != 0
-                    {
-                        let wx = (b_new.tile_idx % map_w) as f32 + 0.5;
-                        let wy = (b_new.tile_idx / map_w) as f32 + 0.5;
-                        self.sfx.play_completion(
-                            now,
-                            crate::building_sound_kind(b_new.kind),
-                            self.spatial_sound_params(wx, wy),
-                        );
-                    }
-                    if allow_demolition_vfx && b_new.active_level() < old_active_level {
-                        self.ui
-                            .blast_scene
-                            .spawn_building_demolition(b_new, self.sim.map_w, now);
-                        let wx = (b_new.tile_idx % map_w) as f32 + 0.5;
-                        let wy = (b_new.tile_idx / map_w) as f32 + 0.5;
-                        self.sfx
-                            .play_building_demolished(now, self.spatial_sound_params(wx, wy));
-                    }
-                    if !self.sim.config.tutorial
-                        && my_id != 0
-                        && old_owner != 0
-                        && old_owner != my_id
-                        && b_new.owner_id == my_id
-                    {
-                        let replace = best_captured.is_none_or(|(best_kind, _)| {
-                            crate::app::structure_capture_priority(b_new.kind)
-                                > crate::app::structure_capture_priority(best_kind)
-                        });
-                        if replace {
-                            best_captured = Some((b_new.kind, b_new.tile_idx));
-                        }
-                    }
+                    continue;
                 }
+                // Queued levels stay under construction while active_level advances.
+                if completion.is_none()
+                    && my_id != 0
+                    && b_new.owner_id == my_id
+                    && b_old.under_construction
+                    && (!b_new.under_construction || b_new.active_level() > b_old.active_level())
+                {
+                    completion = Some(RoutineFeedback::BuildingReady {
+                        tile: b_new.tile_idx,
+                        kind: b_new.kind,
+                    });
+                }
+                if allow_demolition_vfx && b_new.active_level() < b_old.active_level() {
+                    self.ui
+                        .blast_scene
+                        .spawn_building_demolition(b_new, self.sim.map_w, now);
+                    let wx = (b_new.tile_idx % map_w) as f32 + 0.5;
+                    let wy = (b_new.tile_idx / map_w) as f32 + 0.5;
+                    self.sfx
+                        .play_building_demolished(now, self.spatial_sound_params(wx, wy));
+                }
+                if !self.sim.config.tutorial
+                    && my_id != 0
+                    && old_owner != 0
+                    && old_owner != my_id
+                    && b_new.owner_id == my_id
+                    && best_captured.is_none_or(|(best_kind, _)| {
+                        crate::app::structure_capture_priority(b_new.kind)
+                            > crate::app::structure_capture_priority(best_kind)
+                    })
+                {
+                    best_captured = Some((b_new.kind, b_new.tile_idx));
+                }
+            }
+            if let Some(completion) = completion {
+                self.ui.routine_feedback.submit(completion, now);
             }
             if let Some((kind, tile_idx)) = best_captured {
                 let wx = (tile_idx % map_w) as f32 + 0.5;
                 let wy = (tile_idx / map_w) as f32 + 0.5;
-                let step = self.ui.push_cascade_callout(
-                    wx,
-                    wy,
-                    "CAPTURED".to_string(),
+                self.ui.push_cascade_callout(
+                    [wx, wy],
+                    || "CAPTURED".to_string(),
                     None,
                     crate::app::CascadeCalloutKind::Capture,
                     Some(crate::app::CascadeIcon::Building(kind)),
                     18.0,
                     now,
                 );
-                self.sfx
-                    .play_cascade(step, self.spatial_sound_params(wx, wy));
             }
 
             if self.ui.blast_scene.has_pending_nuked_fleets() {
@@ -425,41 +415,36 @@ impl SowApp {
                 );
             }
 
-            if !old_buildings.is_empty()
-                && (self.ui.blast_scene.has_recent_detonations() || allow_demolition_vfx)
-            {
-                let mut vanished = Vec::with_capacity(old_buildings.len());
-                for building in &existing.buildings {
-                    if !old_buildings.contains_key(&building.id) {
-                        continue;
-                    }
-                    if building.kind != sow_core::game::BuildingKind::City
-                        && snap.buildings.iter().any(|surviving| {
-                            surviving.kind == sow_core::game::BuildingKind::City
-                                && surviving.tile_idx == building.tile_idx
-                        })
+            if vanished.iter().any(|b| b.kind != BuildingKind::City) {
+                let surviving_cities: HashSet<u32> = snap
+                    .buildings
+                    .iter()
+                    .filter(|b| b.kind == BuildingKind::City)
+                    .map(|b| b.tile_idx)
+                    .collect();
+                vanished.retain(|building| {
+                    if building.kind == BuildingKind::City
+                        || !surviving_cities.contains(&building.tile_idx)
                     {
-                        if allow_demolition_vfx && !self.ui.blast_scene.has_recent_detonations() {
-                            self.ui.blast_scene.spawn_building_demolition(
-                                building,
-                                self.sim.map_w,
-                                now,
-                            );
-                        }
-                        continue;
+                        return true;
                     }
-                    vanished.push(building.clone());
-                }
+                    if allow_demolition_vfx && !detonated {
+                        self.ui.blast_scene.spawn_building_demolition(
+                            building,
+                            self.sim.map_w,
+                            now,
+                        );
+                    }
+                    false
+                });
+            }
+            if detonated || !vanished.is_empty() {
                 self.ui.blast_scene.register_dying_buildings(
-                    &vanished,
+                    vanished.iter().copied(),
                     self.sim.map_w,
                     now,
                     allow_demolition_vfx,
                 );
-            } else if self.ui.blast_scene.has_recent_detonations() {
-                self.ui
-                    .blast_scene
-                    .register_dying_buildings(&[], self.sim.map_w, now, false);
             }
 
             if !existing.dirty_tiles.is_empty() {
@@ -578,6 +563,9 @@ impl SowApp {
         if !matches!(snap.phase, sow_core::game::GamePhase::Playing) {
             return;
         }
+        if !self.sfx.take_upgrade_progress_sample(now) {
+            return;
+        }
         let zoom = self.input.camera_zoom.max(0.001);
         let center_wx = (self.input.screen_w * 0.5 - self.input.camera_x) / zoom;
         let center_wy = (self.input.screen_h * 0.5 - self.input.camera_y) / zoom;
@@ -601,9 +589,29 @@ impl SowApp {
         if let Some((_, kind, wx, wy)) = best {
             let spatial = self.spatial_sound_params(wx, wy);
             self.sfx
-                .update_upgrade_progress(now, Some((crate::building_sound_kind(kind), spatial)));
+                .play_upgrade_progress(crate::building_sound_kind(kind), spatial);
         }
     }
+}
+
+/// The engine keeps buildings sorted by ID, so matching snapshots needs one forward pass.
+fn previous_buildings<'a>(
+    before: &'a [BuildingSnapshot],
+    mut after: &'a [BuildingSnapshot],
+) -> impl Iterator<Item = (&'a BuildingSnapshot, Option<&'a BuildingSnapshot>)> {
+    before.iter().map(move |old| {
+        while let [current, rest @ ..] = after {
+            match current.id.cmp(&old.id) {
+                std::cmp::Ordering::Less => after = rest,
+                std::cmp::Ordering::Equal => {
+                    after = rest;
+                    return (old, Some(current));
+                }
+                std::cmp::Ordering::Greater => break,
+            }
+        }
+        (old, None)
+    })
 }
 
 fn new_mutual_alliances(

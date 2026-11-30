@@ -28,6 +28,7 @@ const ELIMINATION_GAP: Duration = Duration::from_millis(550);
 const NUKE_GAP: Duration = Duration::from_millis(320);
 const ERROR_GAP: Duration = Duration::from_millis(220);
 const FLEET_GAP: Duration = Duration::from_millis(180);
+const NAVAL_SINK_GAP: Duration = Duration::from_millis(380);
 const TRADE_GAP: Duration = Duration::from_millis(850);
 const DIPLOMACY_GAP: Duration = Duration::from_millis(350);
 const EMOTE_GAP: Duration = Duration::from_millis(320);
@@ -36,6 +37,15 @@ const EMOTE_GAP: Duration = Duration::from_millis(320);
 struct PendingElimination {
     player_type: PlayerSoundType,
     paid_gold: bool,
+    seed: u32,
+    spatial: SpatialSoundParams,
+}
+
+struct PendingNavalSink {
+    time: Instant,
+    bounty: bool,
+    new_receipt: bool,
+    gain: f32,
     seed: u32,
     spatial: SpatialSoundParams,
 }
@@ -88,6 +98,7 @@ pub(crate) struct SfxDirector {
     ability_burst: AbilityBurstGate,
     last_error: Option<Instant>,
     pending_elimination: Option<PendingElimination>,
+    pending_naval_sink: Option<PendingNavalSink>,
     under_attack_active: bool,
     result_played: bool,
 }
@@ -123,6 +134,7 @@ impl Default for SfxDirector {
             ability_burst: AbilityBurstGate::default(),
             last_error: None,
             pending_elimination: None,
+            pending_naval_sink: None,
             under_attack_active: false,
             result_played: false,
         }
@@ -143,6 +155,7 @@ impl SfxDirector {
             self.under_attack_active = false;
             self.ability_burst.clear();
             self.pending.clear();
+            self.pending_naval_sink = None;
         }
     }
 
@@ -195,6 +208,16 @@ impl SfxDirector {
 
     /// Flushes all queued cues for the current frame into TypeScript in one FFI call.
     pub(crate) fn flush_frame(&mut self) {
+        if let Some(sink) = self.pending_naval_sink.take() {
+            self.last_naval_sink = Some(sink.time);
+            self.push_spatial(
+                AudioCue::NavalSink,
+                u8::from(sink.new_receipt),
+                sink.spatial,
+                1.0,
+                Some(sink.seed),
+            );
+        }
         if self.pending.is_empty() {
             return;
         }
@@ -437,6 +460,7 @@ impl SfxDirector {
         now: Instant,
         sunk: bool,
         bounty: bool,
+        new_receipt: bool,
         seed: u32,
         spatial: SpatialSoundParams,
     ) {
@@ -444,16 +468,33 @@ impl SfxDirector {
             return;
         }
         if sunk {
-            if !Self::open_gap(&mut self.last_naval_sink, now, Duration::from_millis(380)) {
+            if self
+                .last_naval_sink
+                .is_some_and(|last| now.duration_since(last) < NAVAL_SINK_GAP)
+                || (!bounty
+                    && self
+                        .pending_naval_sink
+                        .as_ref()
+                        .is_some_and(|best| best.bounty))
+            {
                 return;
             }
-            self.push_spatial(
-                AudioCue::NavalSink,
-                u8::from(bounty),
-                spatial,
-                1.0,
-                Some(seed),
-            );
+            let (_, gain) = spatial_pan_gain(spatial);
+            // Pick one audible sink for the frame, with local bounties first across catch-up ticks.
+            if gain > 0.02
+                && self.pending_naval_sink.as_ref().is_none_or(|best| {
+                    (bounty, new_receipt, gain) > (best.bounty, best.new_receipt, best.gain)
+                })
+            {
+                self.pending_naval_sink = Some(PendingNavalSink {
+                    time: now,
+                    bounty,
+                    new_receipt,
+                    gain,
+                    seed,
+                    spatial,
+                });
+            }
         } else {
             if !Self::open_gap(&mut self.last_naval_impact, now, Duration::from_millis(170)) {
                 return;
@@ -485,13 +526,24 @@ impl SfxDirector {
         );
     }
 
-    pub(crate) fn play_trade_captured(&mut self, won_prize: bool, spatial: SpatialSoundParams) {
+    pub(crate) fn play_trade_captured(
+        &mut self,
+        won_prize: bool,
+        new_receipt: bool,
+        spatial: SpatialSoundParams,
+    ) {
         if !self.playing_allowed() {
             return;
         }
         self.push_spatial(
             AudioCue::TradeCaptured,
-            u8::from(won_prize),
+            if new_receipt {
+                1
+            } else if won_prize {
+                2
+            } else {
+                0
+            },
             spatial,
             0.8,
             None,
@@ -522,19 +574,16 @@ impl SfxDirector {
         self.push_spatial(AudioCue::BuildingUpgrade, 0, spatial, 0.85, None);
     }
 
-    pub(crate) fn update_upgrade_progress(
+    pub(crate) fn take_upgrade_progress_sample(&mut self, now: Instant) -> bool {
+        self.playing_allowed()
+            && Self::open_gap(&mut self.last_upgrade_progress, now, UPGRADE_PROGRESS_GAP)
+    }
+
+    pub(crate) fn play_upgrade_progress(
         &mut self,
-        now: Instant,
-        active: Option<(BuildingSoundKind, SpatialSoundParams)>,
+        kind: BuildingSoundKind,
+        spatial: SpatialSoundParams,
     ) {
-        let Some((kind, spatial)) = active else {
-            return;
-        };
-        if !self.playing_allowed()
-            || !Self::open_gap(&mut self.last_upgrade_progress, now, UPGRADE_PROGRESS_GAP)
-        {
-            return;
-        }
         self.push_spatial(
             AudioCue::BuildingUpgradeProgress,
             kind as u8,

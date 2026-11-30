@@ -4,8 +4,22 @@ fn ability_is_visible_to_player(owner_id: u16, affected: &[u16], my_id: u16) -> 
     my_id != 0 && (owner_id == my_id || affected.contains(&my_id))
 }
 
+fn naval_color(snap: &SimSnapshot, owner_id: u16) -> Option<[f32; 3]> {
+    snap.players.iter().find(|p| p.id == owner_id).map(|p| {
+        sow_core::player::player_territory_rgb(
+            p.player_type,
+            p.team,
+            p.color,
+            p.is_campaign_faction,
+        )
+    })
+}
+
+const NAVAL_FX_COLOR: [f32; 3] = [0.13, 0.83, 0.94];
+
 use crate::app::{
-    DeathNameplateAnimation, DeathNameplateReward, SowApp, WorldFeedback, WorldImpact,
+    DeathNameplateAnimation, DeathNameplateReward, RoutineFeedback, SowApp, WorldFeedback,
+    WorldImpact,
 };
 use sow_core::game::UnitType;
 use sow_core::protocol::SimSnapshot;
@@ -23,6 +37,8 @@ impl SowApp {
         let mut last_capture_pos: Option<(f32, f32)> = None;
         let mut best_tutorial_capture: Option<(sow_core::game::BuildingKind, u8, u32)> = None;
         let now_instant = web_time::Instant::now();
+        let map_w = self.sim.map_w.max(1);
+        let vfx_blasts = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
         self.sfx.sync_server_phase(&snap.phase);
         self.sfx.begin_tick();
         for event in events {
@@ -83,29 +99,7 @@ impl SowApp {
                     }
                 }
                 sow_core::game::GameEvent::TransportShipLanded { owner_id, x, y } => {
-                    let color = snap
-                        .players
-                        .iter()
-                        .find(|player| player.id == owner_id)
-                        .map(|player| {
-                            sow_core::player::player_territory_rgb(
-                                player.player_type,
-                                player.team,
-                                player.color,
-                                player.is_campaign_faction,
-                            )
-                        })
-                        .unwrap_or([0.13, 0.83, 0.94]);
-                    self.ui.push_world_feedback(
-                        WorldFeedback::Impact(WorldImpact {
-                            tile_x: x,
-                            tile_y: y,
-                            color,
-                            cue_color: None,
-                            start_time: now_instant,
-                        }),
-                        now_instant,
-                    );
+                    self.show_ambient_naval_impact(snap, owner_id, x, y, now_instant);
                     self.sfx.play_transport_landed(
                         now_instant,
                         self.spatial_sound_params(x as f32 + 0.5, y as f32 + 0.5),
@@ -232,8 +226,8 @@ impl SowApp {
                         .play_warship_spawned(now_instant, self.spatial_sound_params(x, y));
                 }
                 sow_core::game::GameEvent::NavalShot { owner_id, tile, .. } => {
-                    let x = tile % self.sim.map_w.max(1);
-                    let y = tile / self.sim.map_w.max(1);
+                    let x = tile % map_w;
+                    let y = tile / map_w;
                     self.sfx.play_naval_shot(
                         now_instant,
                         (u32::from(owner_id) << 16) ^ tile,
@@ -250,50 +244,17 @@ impl SowApp {
                     captured,
                     ..
                 } => {
-                    let x = tile % self.sim.map_w.max(1);
-                    let y = tile / self.sim.map_w.max(1);
+                    let x = tile % map_w;
+                    let y = tile / map_w;
                     let world = [x as f32 + 0.5, y as f32 + 0.5];
                     let won = my_id != 0 && owner_id == my_id;
                     let involved = won || (my_id != 0 && target_owner == my_id);
-                    let color = snap
-                        .players
-                        .iter()
-                        .find(|player| player.id == owner_id)
-                        .map(|player| {
-                            sow_core::player::player_territory_rgb(
-                                player.player_type,
-                                player.team,
-                                player.color,
-                                player.is_campaign_faction,
-                            )
-                        })
-                        .unwrap_or([0.13, 0.83, 0.94]);
-                    if !involved || !(sunk || captured) {
-                        self.ui.push_world_feedback(
-                            WorldFeedback::Impact(WorldImpact {
-                                tile_x: x,
-                                tile_y: y,
-                                color,
-                                cue_color: None,
-                                start_time: now_instant,
-                            }),
-                            now_instant,
-                        );
-                    }
-                    if sunk && crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts) {
-                        let victim_rgb = snap
-                            .players
-                            .iter()
-                            .find(|player| player.id == target_owner)
-                            .map(|player| {
-                                sow_core::player::player_territory_rgb(
-                                    player.player_type,
-                                    player.team,
-                                    player.color,
-                                    player.is_campaign_faction,
-                                )
-                            })
-                            .unwrap_or(color);
+                    let ambient = (!involved || !(sunk || captured))
+                        && self.show_ambient_naval_impact(snap, owner_id, x, y, now_instant);
+                    if sunk && vfx_blasts && (involved || ambient) {
+                        let victim_rgb = naval_color(snap, target_owner)
+                            .or_else(|| naval_color(snap, owner_id))
+                            .unwrap_or(NAVAL_FX_COLOR);
                         self.ui.blast_scene.spawn_entity_death(
                             world[0],
                             world[1],
@@ -304,7 +265,7 @@ impl SowApp {
                             now_instant,
                         );
                     }
-                    if involved && (sunk || captured) {
+                    let new_receipt = if involved && (sunk || captured) {
                         self.show_naval_outcome(
                             snap,
                             target_owner,
@@ -314,8 +275,10 @@ impl SowApp {
                             captured,
                             troops_lost,
                             now_instant,
-                        );
-                    }
+                        )
+                    } else {
+                        false
+                    };
                     if won && sunk && target_type == UnitType::TransportShip {
                         let leader_gender = snap
                             .players
@@ -332,12 +295,13 @@ impl SowApp {
                     }
                     let spatial = self.spatial_sound_params(world[0], world[1]);
                     if captured && involved {
-                        self.sfx.play_trade_captured(won, spatial);
+                        self.sfx.play_trade_captured(won, new_receipt, spatial);
                     } else {
                         self.sfx.play_naval_impact(
                             now_instant,
                             sunk,
                             won && sunk,
+                            new_receipt,
                             (u32::from(owner_id) << 16) ^ tile,
                             spatial,
                         );
@@ -353,7 +317,7 @@ impl SowApp {
                         let map_w = self.sim.map_w.max(1);
                         let wx = (tile % map_w) as f32 + 0.5;
                         let wy = (tile / map_w) as f32 + 0.5;
-                        self.show_naval_outcome(
+                        let new_receipt = self.show_naval_outcome(
                             snap,
                             target_owner,
                             UnitType::TradeShip,
@@ -365,6 +329,7 @@ impl SowApp {
                         );
                         self.sfx.play_trade_captured(
                             owner_id == my_id,
+                            new_receipt,
                             self.spatial_sound_params(wx, wy),
                         );
                     }
@@ -381,15 +346,16 @@ impl SowApp {
                     gold,
                 } => {
                     if my_id != 0 && owner_id == my_id && gold.is_finite() && gold > 0.0 {
-                        let map_w = self.sim.map_w.max(1);
-                        let wx = (tile % map_w) as f32 + 0.5;
-                        let wy = (tile / map_w) as f32 + 0.5;
-                        self.ui.push_trade_payout([wx, wy], gold, now_instant);
-                        self.sfx.play_trade_delivered(
+                        self.ui.routine_feedback.submit(
+                            RoutineFeedback::Trade {
+                                tile,
+                                gold,
+                                from_cart: matches!(
+                                    event,
+                                    sow_core::game::GameEvent::LandTradeDelivered { .. }
+                                ),
+                            },
                             now_instant,
-                            gold as f32,
-                            matches!(event, sow_core::game::GameEvent::LandTradeDelivered { .. }),
-                            self.spatial_sound_params(wx, wy),
                         );
                     }
                 }
@@ -545,8 +511,6 @@ impl SowApp {
                     outer_radius,
                     owner_id,
                 } => {
-                    let vfx_blasts =
-                        crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
                     let reduced_motion = self.ui.app.settings_state.reduced_motion;
                     let expand_dur = sow_render::crater_expand_duration(
                         inner_radius,
@@ -586,7 +550,7 @@ impl SowApp {
                     }
                 }
                 sow_core::game::GameEvent::FleetNuked { fleet_id, .. } => {
-                    if crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts) {
+                    if vfx_blasts {
                         self.ui.blast_scene.push_pending_nuked_fleet(fleet_id);
                     }
                 }
@@ -600,16 +564,16 @@ impl SowApp {
                     if player_id == my_id && my_id != 0 {
                         let wx = tile_x as f32 + 0.5;
                         let wy = tile_y as f32 + 0.5;
-                        let amount = crate::utils::format_number(bonus_troops as f64);
-                        let label = if chain_step >= 2 {
-                            format!("+{amount} x{chain_step}")
-                        } else {
-                            format!("+{amount}")
-                        };
-                        let step = self.ui.push_cascade_callout(
-                            wx,
-                            wy,
-                            label,
+                        self.ui.push_cascade_callout(
+                            [wx, wy],
+                            || {
+                                let amount = crate::utils::format_number(bonus_troops as f64);
+                                if chain_step >= 2 {
+                                    format!("+{amount} x{chain_step}")
+                                } else {
+                                    format!("+{amount}")
+                                }
+                            },
                             Some(chain_step),
                             crate::app::CascadeCalloutKind::Surge,
                             Some(crate::app::CascadeIcon::Status(
@@ -618,10 +582,6 @@ impl SowApp {
                             18.0,
                             now_instant,
                         );
-                        self.sfx
-                            .play_cascade(step, self.spatial_sound_params(wx, wy));
-                        self.ui
-                            .trigger_viewport_alert(crate::app::ViewportAlertKind::ConquerPlayer);
                     }
                 }
                 _ => {}
@@ -632,30 +592,56 @@ impl SowApp {
             let wx = (tile_idx % map_w) as f32 + 0.5;
             let wy = (tile_idx / map_w) as f32 + 0.5;
             let bonus_troops = u32::from(level.max(1)) * 120;
-            let label = format!("+{}", crate::utils::format_number(bonus_troops as f64));
-            let step = self.ui.push_cascade_callout(
-                wx,
-                wy,
-                label,
+            self.ui.push_cascade_callout(
+                [wx, wy],
+                || format!("+{}", crate::utils::format_number(bonus_troops as f64)),
                 None,
                 crate::app::CascadeCalloutKind::Capture,
                 Some(crate::app::CascadeIcon::Building(kind)),
                 18.0,
                 now_instant,
             );
-            self.sfx
-                .play_cascade(step, self.spatial_sound_params(wx, wy));
         }
-        if let Some((wx, wy)) = last_capture_pos
-            && let Some(step) =
-                self.ui
-                    .record_territory_advance(captured_tiles, wx, wy, now_instant)
-        {
-            self.sfx
-                .play_cascade(step, self.spatial_sound_params(wx, wy));
+        if let Some((wx, wy)) = last_capture_pos {
+            self.ui
+                .record_territory_advance(captured_tiles, wx, wy, now_instant);
         }
         self.sfx.flush_tick(now_instant);
         turn_defeats
+    }
+
+    fn show_ambient_naval_impact(
+        &mut self,
+        snap: &SimSnapshot,
+        owner_id: u16,
+        x: u32,
+        y: u32,
+        now: web_time::Instant,
+    ) -> bool {
+        if self.ui.naval_fx_left == 0 || self.ui.app.settings_state.reduced_motion {
+            return false;
+        }
+        let [sx, sy] = self.input.world_to_screen([x as f32 + 0.5, y as f32 + 0.5]);
+        let margin = (8.0 * self.input.camera_zoom).max(72.0);
+        if sx < -margin
+            || sx > self.input.screen_w + margin
+            || sy < -margin
+            || sy > self.input.screen_h + margin
+        {
+            return false;
+        }
+        // Catch-up ticks share this budget. Resolve colors and geometry only after admission.
+        self.ui.naval_fx_left -= 1;
+        self.ui.push_world_feedback(
+            WorldFeedback::Impact(WorldImpact {
+                tile_x: x,
+                tile_y: y,
+                color: naval_color(snap, owner_id).unwrap_or(NAVAL_FX_COLOR),
+                cue_color: None,
+                start_time: now,
+            }),
+            now,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -669,7 +655,7 @@ impl SowApp {
         captured: bool,
         troops_lost: f64,
         now: web_time::Instant,
-    ) {
+    ) -> bool {
         let mut animation = DeathNameplateAnimation::new(
             target_owner,
             snap.players.iter().find(|p| p.id == target_owner),
@@ -687,14 +673,10 @@ impl SowApp {
         }
         if won {
             animation.reward = Some(DeathNameplateReward {
-                amount: format!(
-                    "+{}",
-                    crate::utils::format_number(target_type.naval_bounty_gold())
-                ),
+                amount: target_type.naval_bounty_gold(),
                 is_assist: false,
             });
         }
-        self.ui
-            .push_world_feedback(WorldFeedback::Death(animation), now);
+        self.ui.push_death_feedback(animation, now)
     }
 }

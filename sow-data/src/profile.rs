@@ -1075,7 +1075,6 @@ pub fn ranked_points(
     score: f64,
     k: f64,
     won: bool,
-    resigned: bool,
 ) -> RankedPointsBreakdown {
     if opponents.is_empty() {
         return RankedPointsBreakdown::default();
@@ -1103,10 +1102,6 @@ pub fn ranked_points(
         ..Default::default()
     };
     let raw = breakdown.total();
-    if resigned && raw > 0 {
-        breakdown.limit = -raw;
-        return breakdown;
-    }
     if raw < 0 && rating.score < RANKED_COMPETITIVE_FLOOR {
         return RankedPointsBreakdown {
             protected_loss: true,
@@ -1205,7 +1200,6 @@ pub fn apply_ranked_result(
     opponents: &[SeasonRating],
     score: f64,
     won: bool,
-    resigned: bool,
     now: u64,
 ) -> Result<RankedPointsBreakdown, &'static str> {
     let k = match rating.queue.as_str() {
@@ -1226,7 +1220,7 @@ pub fn apply_ranked_result(
     {
         return Err("invalid ranked result");
     }
-    let points = ranked_points(rating, opponents, score, k, won, resigned);
+    let points = ranked_points(rating, opponents, score, k, won);
     let (mu, sigma) = ranked_glicko(rating.mu, rating.sigma, opponents, score);
     rating.mu = mu;
     rating.sigma = sigma;
@@ -1279,7 +1273,7 @@ mod tests {
             rating.queue = "RankedFFA".into();
             rating
         };
-        let points = |rating: &super::SeasonRating, place: u16, resigned: bool| {
+        let points = |rating: &super::SeasonRating, place: u16| {
             let field = vec![ffa(rating.score, rating.mu); 15];
             let score = super::ranked_ffa_score(place, 1, 16);
             super::ranked_points(
@@ -1288,7 +1282,6 @@ mod tests {
                 score,
                 super::RANKED_FFA_K,
                 place == 1,
-                resigned,
             )
         };
         assert_eq!(super::ranked_ffa_score(1, 1, 16), 1.0);
@@ -1299,29 +1292,25 @@ mod tests {
 
         let nomad = ffa(0, 1000.0);
         let by_place: Vec<i16> = (1..=16)
-            .map(|place| points(&nomad, place, false).total())
+            .map(|place| points(&nomad, place).total())
             .collect();
         assert_eq!(by_place[0], 250);
         assert!(by_place.windows(2).all(|pair| pair[0] >= pair[1]));
-        let last_safe = points(&nomad, 16, false);
+        let last_safe = points(&nomad, 16);
         assert!(last_safe.protected_loss);
         assert_eq!(last_safe.total(), 0);
-        assert_eq!(points(&nomad, 4, true).total(), 0);
 
         let emperor = ffa(4000, 2000.0);
-        assert!(points(&emperor, 1, false).total() < by_place[0]);
-        let emperor_last = points(&emperor, 16, false);
+        assert!(points(&emperor, 1).total() < by_place[0]);
+        let emperor_last = points(&emperor, 16);
         assert!(emperor_last.base < 0);
         assert_eq!(emperor_last.total(), 0);
 
-        // Resigning denies positive points in Competitive while still applying losses.
         let near_floor = ffa(4020, 2000.0);
-        assert_eq!(points(&near_floor, 16, false).total(), -20);
-        assert_eq!(points(&near_floor, 4, true).total(), 0);
-        assert_eq!(points(&near_floor, 16, true).total(), -20);
+        assert_eq!(points(&near_floor, 16).total(), -20);
 
         let at_cap = ffa(9990, 3000.0);
-        let capped = points(&at_cap, 1, false);
+        let capped = points(&at_cap, 1);
         assert_eq!(capped.total(), 10);
         assert_eq!(capped.base + capped.limit, 10);
     }
@@ -1361,7 +1350,6 @@ mod tests {
             std::slice::from_ref(&loser_before),
             1.0,
             true,
-            false,
             2,
         )
         .unwrap();
@@ -1369,7 +1357,6 @@ mod tests {
             &mut loser,
             std::slice::from_ref(&winner_before),
             0.0,
-            false,
             false,
             2,
         )
@@ -1387,8 +1374,7 @@ mod tests {
                 std::slice::from_ref(&loser_before),
                 0.25,
                 false,
-                false,
-                4
+                4,
             )
             .is_err()
         );
@@ -1436,7 +1422,6 @@ mod tests {
             result,
             super::RANKED_1V1_K,
             result == 1.0,
-            false,
         )
     }
 
@@ -1491,7 +1476,6 @@ mod tests {
             std::slice::from_ref(&opponent),
             0.0,
             false,
-            false,
             2,
         )
         .unwrap();
@@ -1506,7 +1490,6 @@ mod tests {
             std::slice::from_ref(&opponent),
             0.5,
             false,
-            false,
             3,
         )
         .unwrap();
@@ -1516,7 +1499,6 @@ mod tests {
             std::slice::from_ref(&opponent),
             1.0,
             true,
-            false,
             4,
         )
         .unwrap();

@@ -1,6 +1,7 @@
 pub use crate::death_nameplate::{DeathNameplateAnimation, DeathNameplateReward};
 pub(crate) use crate::death_nameplate::{elimination_visible_to_viewer, local_gold_reward};
 use sow_render::text::{NameplateStatusSprite, PreparedText};
+use std::collections::VecDeque;
 use web_time::{Duration, Instant};
 
 /// Subset of [`sow_core::protocol::ProjectileSnapshot`] for detonation / launch detection.
@@ -673,6 +674,16 @@ impl CascadeCalloutKind {
         matches!(self, Self::KillStreak | Self::MultiKill)
     }
 
+    fn cascade_priority(self) -> u8 {
+        match self {
+            Self::KillStreak | Self::MultiKill => 4,
+            Self::Surge => 3,
+            Self::Capture => 2,
+            Self::Advance => 1,
+            Self::AttackStalled | Self::AttackOrder => 0,
+        }
+    }
+
     pub(crate) fn duration(self) -> f32 {
         match self {
             Self::AttackStalled => 0.95,
@@ -698,7 +709,7 @@ pub struct CascadeCallout {
     pub ring_radius: f32,
     pub screen_offset_y: f32,
     pub start_time: Instant,
-    pub streak_sound_pending: bool,
+    pub sound_pending: bool,
     pub prepared_label: Option<(u32, PreparedText)>,
 }
 
@@ -719,15 +730,96 @@ impl CascadeCallout {
             chain_step: 1,
             ring_radius: 0.0,
             screen_offset_y: -22.0,
-            streak_sound_pending: kind.is_streak(),
+            sound_pending: kind.cascade_priority() != 0,
             prepared_label: None,
         }
     }
 }
 
 const MAX_WORLD_FEEDBACK: usize = 32;
+pub(crate) const NAVAL_FX_PER_UPDATE: u8 = 8;
 pub(crate) const TRADE_POPUP_DURATION: f32 = 1.7;
 pub(crate) const WORLD_IMPACT_DURATION: f32 = 0.62;
+
+#[derive(Clone, Copy)]
+pub(crate) enum RoutineFeedback {
+    Trade {
+        tile: u32,
+        gold: f64,
+        from_cart: bool,
+    },
+    BuildingReady {
+        tile: u32,
+        kind: sow_core::game::BuildingKind,
+    },
+}
+
+const ROUTINE_QUEUE_CAPACITY: usize = 8;
+const ROUTINE_FEEDBACK_INTERVAL: Duration = Duration::from_millis(125);
+const TRADE_FEEDBACK_INTERVAL: Duration = Duration::from_millis(350);
+const ROUTINE_FEEDBACK_MAX_AGE: Duration = Duration::from_secs(1);
+const GOLD_COALESCE_WINDOW: Duration = Duration::from_millis(450);
+
+/// Submit compact receipts on a sim tick and present one at a time on the update loop.
+#[derive(Default)]
+pub(crate) struct RoutineFeedbackQueue {
+    pending: VecDeque<(Instant, RoutineFeedback)>,
+    next_release: Option<Instant>,
+}
+
+impl RoutineFeedbackQueue {
+    pub(crate) fn submit(&mut self, feedback: RoutineFeedback, now: Instant) {
+        if let RoutineFeedback::Trade {
+            tile,
+            gold,
+            from_cart,
+        } = feedback
+        {
+            for (submitted, pending) in &mut self.pending {
+                if let RoutineFeedback::Trade {
+                    tile: stop,
+                    gold: total,
+                    from_cart: all_carts,
+                } = pending
+                    && *stop == tile
+                    && now.saturating_duration_since(*submitted) < GOLD_COALESCE_WINDOW
+                {
+                    *total += gold;
+                    *all_carts &= from_cart;
+                    return;
+                }
+            }
+        }
+        if self.pending.len() == ROUTINE_QUEUE_CAPACITY {
+            // Drop the oldest visual receipt under load. Gold was already credited.
+            self.pending.pop_front();
+        }
+        self.pending.push_back((now, feedback));
+    }
+
+    pub(crate) fn pop_ready(&mut self, now: Instant) -> Option<RoutineFeedback> {
+        if self.next_release.is_some_and(|next| now < next) {
+            return None;
+        }
+        while let Some((submitted, feedback)) = self.pending.pop_front() {
+            if now.saturating_duration_since(submitted) < ROUTINE_FEEDBACK_MAX_AGE {
+                let interval = if matches!(feedback, RoutineFeedback::Trade { .. }) {
+                    TRADE_FEEDBACK_INTERVAL
+                } else {
+                    ROUTINE_FEEDBACK_INTERVAL
+                };
+                self.next_release = Some(now + interval);
+                return Some(feedback);
+            }
+        }
+        None
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.pending.clear();
+        self.next_release = None;
+    }
+}
 
 pub(crate) enum WorldFeedback {
     Death(DeathNameplateAnimation),
@@ -739,7 +831,8 @@ pub(crate) enum WorldFeedback {
 impl WorldFeedback {
     fn priority(&self) -> u8 {
         match self {
-            Self::Callout(c) if c.kind.is_streak() => 7,
+            Self::Callout(c) if c.kind.is_streak() => 8,
+            Self::Death(d) if d.reward.is_some() => 7,
             Self::Death(d) if d.involves_local_player => 6,
             Self::Callout(c) if c.kind == CascadeCalloutKind::AttackStalled => 5,
             Self::Death(_) => 4,
@@ -769,6 +862,7 @@ pub struct CombatStreakTracker {
     pub kill_streak: u16,
     pub multi_kill_count: u8,
     pub last_kill_at: Option<web_time::Instant>,
+    rampage_announced: bool,
     pub advance_tile_streak: u32,
     pub advance_next_milestone: u32,
     pub advance_last_at: Option<web_time::Instant>,
@@ -784,6 +878,7 @@ impl Default for CombatStreakTracker {
             kill_streak: 0,
             multi_kill_count: 0,
             last_kill_at: None,
+            rampage_announced: false,
             advance_tile_streak: 0,
             advance_next_milestone: INITIAL_ADVANCE_MILESTONE,
             advance_last_at: None,
@@ -860,6 +955,7 @@ impl CombatStreakTracker {
         self.kill_streak = 0;
         self.multi_kill_count = 0;
         self.last_kill_at = None;
+        self.rampage_announced = false;
     }
 
     pub fn record_kill(
@@ -954,6 +1050,8 @@ pub struct UiState {
     pub transport_target_seen: std::collections::HashSet<u64>,
     pub transport_target_snapshot_tick: Option<u64>,
     pub(crate) world_feedback: Vec<WorldFeedback>,
+    pub(crate) routine_feedback: RoutineFeedbackQueue,
+    pub(crate) naval_fx_left: u8,
     pub attack_badge_labels: std::collections::HashMap<u64, AttackBadgeLabel>,
     pub attack_badge_style_key: Option<[u32; 2]>,
     pub attack_badge_cache_tick: Option<u64>,
@@ -1052,6 +1150,7 @@ impl UiState {
         self.cascade_streak = 0;
         self.cascade_last_at = None;
         self.world_feedback.clear();
+        self.routine_feedback.clear();
         self.combat_streaks.reset();
         self.blast_scene.clear();
     }
@@ -1090,7 +1189,7 @@ impl UiState {
                 WorldFeedback::Trade(popup)
                     if popup.world == world
                         && now.saturating_duration_since(popup.start_time)
-                            < Duration::from_millis(450) =>
+                            < GOLD_COALESCE_WINDOW =>
                 {
                     Some(popup)
                 }
@@ -1110,6 +1209,35 @@ impl UiState {
                 now,
             );
         }
+    }
+
+    pub(crate) fn push_death_feedback(
+        &mut self,
+        mut death: DeathNameplateAnimation,
+        now: Instant,
+    ) -> bool {
+        if let Some(credit) = death.reward.as_ref()
+            && let Some((reward, cached)) = self.world_feedback.iter_mut().find_map(|notice| {
+                let WorldFeedback::Death(previous) = notice else {
+                    return None;
+                };
+                let dx = previous.world[0] - death.world[0];
+                let dy = previous.world[1] - death.world[1];
+                if now.saturating_duration_since(previous.start_time) >= GOLD_COALESCE_WINDOW
+                    || dx * dx + dy * dy > 16.0 * 16.0
+                {
+                    return None;
+                }
+                Some((previous.reward.as_mut()?, &mut previous.prepared_reward))
+            })
+        {
+            reward.amount += credit.amount;
+            reward.is_assist &= credit.is_assist;
+            *cached = None;
+            death.reward = None;
+        }
+        let new_receipt = death.reward.is_some();
+        self.push_world_feedback(WorldFeedback::Death(death), now) && new_receipt
     }
 
     pub(crate) fn push_attack_stalled(&mut self, world: [f32; 2], now: Instant) -> bool {
@@ -1139,21 +1267,65 @@ impl UiState {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn push_cascade_callout(
         &mut self,
-        world_x: f32,
-        world_y: f32,
-        label: String,
+        world: [f32; 2],
+        label: impl FnOnce() -> String,
         chain_override: Option<u8>,
         kind: CascadeCalloutKind,
         icon: Option<CascadeIcon>,
         ring_radius: f32,
         now: web_time::Instant,
-    ) -> u8 {
-        let mut callout = CascadeCallout::new([world_x, world_y], label, kind, icon, now);
+    ) {
+        let mut callout = CascadeCallout::new(world, String::new(), kind, icon, now);
         callout.chain_step = self.advance_cascade(chain_override, now);
         callout.ring_radius = ring_radius;
-        let step = callout.chain_step;
-        self.push_world_feedback(WorldFeedback::Callout(callout), now);
-        step
+        self.stage_cascade_callout(callout, now, label);
+    }
+
+    fn stage_cascade_callout(
+        &mut self,
+        mut next: CascadeCallout,
+        now: Instant,
+        label: impl FnOnce() -> String,
+    ) -> bool {
+        let priority = next.kind.cascade_priority();
+        let mut waiting = None;
+        let mut free_at = now;
+        for (index, notice) in self.world_feedback.iter().enumerate() {
+            let WorldFeedback::Callout(current) = notice else {
+                continue;
+            };
+            let current_priority = current.kind.cascade_priority();
+            if current_priority == 0 || notice.expired(now) {
+                continue;
+            }
+            if !current.sound_pending {
+                free_at = free_at
+                    .max(current.start_time + Duration::from_secs_f32(current.kind.duration()));
+                continue;
+            }
+            if current_priority > priority
+                || (current.kind.is_streak()
+                    && next.kind.is_streak()
+                    && current.chain_step >= next.chain_step)
+            {
+                return false;
+            }
+            if current_priority == priority {
+                // Upgrades share the first reveal time so a sustained burst cannot defer it forever.
+                next.start_time = current.start_time;
+                if next.kind.is_streak() {
+                    next.world = current.world;
+                    next.screen_offset_y = current.screen_offset_y;
+                }
+            }
+            waiting = Some(index);
+        }
+        if let Some(index) = waiting {
+            self.world_feedback.remove(index);
+        }
+        next.start_time = next.start_time.max(free_at);
+        next.label = label();
+        self.push_world_feedback(WorldFeedback::Callout(next), now)
     }
 
     fn advance_cascade(&mut self, chain_override: Option<u8>, now: Instant) -> u8 {
@@ -1178,32 +1350,34 @@ impl UiState {
         gender: Option<sow_data::geo_entities::Gender>,
         has_gold_reward: bool,
         now: web_time::Instant,
-    ) -> Option<&'static str> {
+    ) -> Option<(&'static str, bool)> {
         let (label, min_step, kind) = self.combat_streaks.record_kill(gender, now)?;
+        if label == "RAMPAGE!"
+            && (if kind == CascadeCalloutKind::MultiKill {
+                self.combat_streaks.multi_kill_count > 5
+            } else {
+                self.combat_streaks.rampage_announced
+            })
+        {
+            return Some((label, false));
+        }
         let delay = Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(
             has_gold_reward,
         ));
         let mut callout = CascadeCallout::new(
             [wx, wy],
-            label.to_string(),
+            String::new(),
             kind,
             Some(CascadeIcon::Status(NameplateStatusSprite::Death)),
             now + delay,
         );
-        callout.chain_step = self.advance_cascade(Some(min_step), now);
+        self.advance_cascade(Some(min_step), now);
+        callout.chain_step = min_step;
         callout.ring_radius = 27.0 + 4.0 * f32::from(min_step.min(5));
         callout.screen_offset_y = if has_gold_reward { 62.0 } else { 25.0 };
-        // A newer milestone replaces simultaneous reveals and any that would appear after it.
-        let starts_this_tick = [true, false].map(|paid| {
-            now + Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(paid))
-        });
-        self.world_feedback.retain(|notice| {
-            !matches!(notice,
-            WorldFeedback::Callout(c) if c.kind.is_streak()
-                && (c.start_time >= callout.start_time || starts_this_tick.contains(&c.start_time)))
-        });
-        self.push_world_feedback(WorldFeedback::Callout(callout), now);
-        Some(label)
+        let staged = self.stage_cascade_callout(callout, now, || label.to_string());
+        self.combat_streaks.rampage_announced |= label == "RAMPAGE!" && staged;
+        Some((label, staged))
     }
 
     pub(crate) fn record_territory_advance(
@@ -1212,13 +1386,13 @@ impl UiState {
         wx: f32,
         wy: f32,
         now: web_time::Instant,
-    ) -> Option<u8> {
-        let milestone = self.combat_streaks.record_advance(tiles_gained, now)?;
-        let label = format!("+{milestone} TILES");
-        let step = self.push_cascade_callout(
-            wx,
-            wy,
-            label,
+    ) {
+        let Some(milestone) = self.combat_streaks.record_advance(tiles_gained, now) else {
+            return;
+        };
+        self.push_cascade_callout(
+            [wx, wy],
+            || format!("+{milestone} TILES"),
             None,
             CascadeCalloutKind::Advance,
             Some(CascadeIcon::Status(
@@ -1227,7 +1401,6 @@ impl UiState {
             0.0,
             now,
         );
-        Some(step)
     }
 
     pub(crate) fn trigger_viewport_alert(&mut self, kind: ViewportAlertKind) {
@@ -1245,6 +1418,7 @@ impl UiState {
                 kind != ViewportAlertKind::UnderAttack
                     && kind != ViewportAlertKind::Victory
                     && kind != ViewportAlertKind::Defeat
+                    && kind != ViewportAlertKind::ConquerPlayer
             } else {
                 priority(kind) >= priority(current.kind)
             }

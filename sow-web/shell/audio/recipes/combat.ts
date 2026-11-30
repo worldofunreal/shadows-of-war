@@ -8,7 +8,7 @@
  *     growth feels tactile and non-fatiguing.
  *   - `CascadeStep` (1..8) and `KillStreak` (2..8) escalate like a luxury slot
  *     multiplier / 3-crown streak: climbing D Major9 celesta chimes, harp plucks,
- *     physical gold coin cascades, and cinema drums.
+ *     and cinema drums.
  */
 
 import {
@@ -26,7 +26,6 @@ import {
     playCasinoChime,
     playChoirPad,
     playCinematicBlast,
-    playCoinShower,
     playHarpGliss,
     playHarpPluck,
     playSteelImpact,
@@ -514,19 +513,6 @@ export function synthCascadeStep(v: VoiceRenderCtx, t: CueTrigger): void {
         });
     }
 
-    // Step 4+: Casino gold coin clinks begin sprinkling in!
-    if (step >= 4) {
-        playCoinShower(v, {
-            count: step >= 7 ? 3 : step >= 5 ? 2 : 1,
-            delay: 0.018,
-            spacing: 0.032,
-            pitch: 1.02 + ratio * 0.22,
-            pitchClimb: 0.05,
-            gain: 0.2 + ratio * 0.1,
-            spread: 0.5,
-        });
-    }
-
     // Step 6+: Grounding taiko chest punch + upper harmony chord!
     if (step >= 6) {
         playTaikoHit(v, { heavy: step >= 8, pitch: 1.02, gain: 0.42 + (step - 6) * 0.08, rimCrack: 0.5 });
@@ -587,17 +573,6 @@ export function synthKillStreak(v: VoiceRenderCtx, t: CueTrigger): void {
             pan: -0.4 + (chord.length > 1 ? (0.8 * i) / (chord.length - 1) : 0.4),
             shimmerSend: 0.66,
         });
-    });
-
-    // Casino gold coin burst scaling with streak tier!
-    playCoinShower(v, {
-        count: Math.min(6, 2 + Math.floor(tier * 0.65)),
-        delay: 0.045,
-        spacing: 0.036,
-        pitch: 1.05 + level * 0.18,
-        pitchClimb: 0.05,
-        gain: 0.22 + level * 0.1,
-        spread: 0.6,
     });
 
     // High-tier RAMPAGE / KING sweeps a golden harp gliss!

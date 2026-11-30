@@ -7095,7 +7095,6 @@ fn settle_ranked_ratings(
                 std::slice::from_ref(&before[1 - i]),
                 outcome,
                 outcome == 1.0,
-                false,
                 now,
             )?;
             let participant = record
@@ -7210,7 +7209,6 @@ fn settle_ranked_ffa_participant(
         &opponents,
         crate::profile::ranked_ffa_score(participant.placement, tie_count, total),
         participant.won,
-        participant.resigned,
         now,
     )?;
     let actual_delta = (i32::from(rating.score) - i32::from(before)) as i16;

@@ -290,15 +290,15 @@ export function synthTradeDelivered(v: VoiceRenderCtx, t: CueTrigger): void {
     }
 }
 
-/** `TradeCaptured` — Corsair boarding clash (`subtype`: 1 = won gold prize, 0 = raided by enemy). */
+/** `TradeCaptured` — Boarding clash. Subtypes: 0 raided, 1 won with a new receipt, 2 won with a grouped receipt. */
 export function synthTradeCaptured(v: VoiceRenderCtx, t: CueTrigger): void {
     const wonPrize = t.subtype >= 1;
     playSteelImpact(v, { heavy: false, pitch: wonPrize ? 1.18 : 0.88, gain: 0.32, wetSend: 0.3 });
     playLiquidSplash(v, { delay: 0.01, decay: 0.24, pitch: 1.08, gain: 0.24, heavy: false });
 
-    if (wonPrize) {
+    if (t.subtype === 1) {
         playBountyCoins(v);
-    } else {
+    } else if (!wonPrize) {
         // Tense raided brass warning drop
         playFmTone(v, {
             carrierFreq: 311.13,

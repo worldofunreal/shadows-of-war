@@ -14,6 +14,7 @@ impl SowApp {
         self.check_surface();
 
         let now = web_time::Instant::now();
+        self.ui.naval_fx_left = NAVAL_FX_PER_UPDATE;
         self.sfx
             .set_client_active(self.ui.app.phase == crate::ClientPhase::Playing);
         #[cfg(target_arch = "wasm32")]
@@ -36,33 +37,71 @@ impl SowApp {
             crate::web_menu::publish_state(self);
         }
         self.update_upgrade_progress_sfx(now);
-        self.play_due_streak_sound(now);
+        self.play_due_cascade_sound(now);
+        self.present_routine_feedback(now);
         self.sfx.flush_frame();
     }
 
-    fn play_due_streak_sound(&mut self, now: web_time::Instant) {
+    fn present_routine_feedback(&mut self, now: web_time::Instant) {
+        if self.ui.app.phase != crate::ClientPhase::Playing {
+            return;
+        }
+        let Some(feedback) = self.ui.routine_feedback.pop_ready(now) else {
+            return;
+        };
+        let tile = match feedback {
+            RoutineFeedback::Trade { tile, .. } | RoutineFeedback::BuildingReady { tile, .. } => {
+                tile
+            }
+        };
+        let map_w = self.sim.map_w.max(1);
+        let world = [(tile % map_w) as f32 + 0.5, (tile / map_w) as f32 + 0.5];
+        let spatial = self.spatial_sound_params(world[0], world[1]);
+        match feedback {
+            RoutineFeedback::Trade {
+                gold, from_cart, ..
+            } => {
+                self.ui.push_trade_payout(world, gold, now);
+                self.sfx
+                    .play_trade_delivered(now, gold as f32, from_cart, spatial);
+            }
+            RoutineFeedback::BuildingReady { kind, .. } => {
+                self.sfx
+                    .play_completion(now, crate::building_sound_kind(kind), spatial);
+            }
+        }
+    }
+
+    fn play_due_cascade_sound(&mut self, now: web_time::Instant) {
         if self.ui.app.phase != crate::ClientPhase::Playing || self.sim.paused {
             return;
         }
-        let mut due = None;
-        for notice in &mut self.ui.world_feedback {
-            let WorldFeedback::Callout(callout) = notice else {
-                break;
-            };
-            if !callout.kind.is_streak() {
-                break;
+        let Some(callout) = self
+            .ui
+            .world_feedback
+            .iter_mut()
+            .find_map(|notice| match notice {
+                WorldFeedback::Callout(c) if c.sound_pending && now >= c.start_time => Some(c),
+                _ => None,
+            })
+        else {
+            return;
+        };
+        callout.sound_pending = false;
+        if now.duration_since(callout.start_time).as_secs_f32() < 0.30 {
+            let [wx, wy] = callout.world;
+            let step = callout.chain_step;
+            let kind = callout.kind;
+            let spatial = self.spatial_sound_params(wx, wy);
+            if kind.is_streak() {
+                self.sfx.play_kill_streak(step, spatial);
+            } else {
+                self.sfx.play_cascade(step, spatial);
             }
-            if callout.streak_sound_pending && now >= callout.start_time {
-                callout.streak_sound_pending = false;
-                let age = now.duration_since(callout.start_time).as_secs_f32();
-                if due.is_none() && age < 0.30 {
-                    due = Some((callout.chain_step, callout.world));
-                }
+            if kind == CascadeCalloutKind::Surge {
+                self.ui
+                    .trigger_viewport_alert(ViewportAlertKind::ConquerPlayer);
             }
-        }
-        if let Some((step, [wx, wy])) = due {
-            self.sfx
-                .play_kill_streak(step, self.spatial_sound_params(wx, wy));
         }
     }
 

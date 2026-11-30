@@ -91,7 +91,6 @@ struct FeedbackLayout {
     row_count: usize,
     row_limit: usize,
     effects_left: usize,
-    streak_drawn: bool,
 }
 
 impl FeedbackLayout {
@@ -111,7 +110,6 @@ impl FeedbackLayout {
             } else {
                 12
             },
-            streak_drawn: false,
         }
     }
 
@@ -290,10 +288,7 @@ fn render_cascade_callout(
     now: Instant,
 ) {
     let emphatic = callout.kind.is_streak();
-    if now < callout.start_time
-        || layout.row_count == layout.row_limit
-        || (emphatic && layout.streak_drawn)
-    {
+    if now < callout.start_time || layout.row_count == layout.row_limit {
         return;
     }
     let elapsed = now.duration_since(callout.start_time).as_secs_f32();
@@ -364,7 +359,6 @@ fn render_cascade_callout(
     ) else {
         return;
     };
-    layout.streak_drawn |= emphatic;
     let color = cascade_callout_color(callout.kind, callout.chain_step);
     if let Some(t) = motion.ring_t
         && callout.ring_radius > 0.0
@@ -467,11 +461,15 @@ fn render_transport_targets(
         {
             ui.transport_target_markers.clear();
             ui.world_feedback.clear();
+            ui.routine_feedback.clear();
         }
 
         ui.transport_target_seen.clear();
         if my_id != 0 {
             for fleet in &snapshot.fleets {
+                if fleet.owner_id != my_id {
+                    continue;
+                }
                 // Transports, and warships sent by a move order (patrol hops stay unmarked).
                 let ordered = match fleet.unit_type {
                     sow_core::game::UnitType::TransportShip => !fleet.retreating,
@@ -483,7 +481,7 @@ fn render_transport_targets(
                     }
                     sow_core::game::UnitType::TradeShip => false,
                 };
-                if fleet.owner_id != my_id || !ordered {
+                if !ordered {
                     continue;
                 }
                 let Some(tile_idx) = fleet.path.last().copied() else {
@@ -860,19 +858,21 @@ fn prepare_death_nameplate_text(
     char_spacing: f32,
 ) {
     let style_key = char_spacing.to_bits();
-    if animation.text_style_key == Some(style_key) {
-        return;
+    if animation.text_style_key != Some(style_key) {
+        animation.prepared_name = text.prepare_string(&animation.name, char_spacing, 0.0);
+        animation.prepared_casualties = animation
+            .casualties
+            .as_ref()
+            .map(|casualties| text.prepare_string(casualties, char_spacing, 0.0));
+        animation.prepared_reward = None;
+        animation.text_style_key = Some(style_key);
     }
-    animation.prepared_name = text.prepare_string(&animation.name, char_spacing, 0.0);
-    animation.prepared_casualties = animation
-        .casualties
-        .as_ref()
-        .map(|casualties| text.prepare_string(casualties, char_spacing, 0.0));
-    animation.prepared_reward = animation
-        .reward
-        .as_ref()
-        .map(|reward| text.prepare_string(&reward.amount, char_spacing, 0.0));
-    animation.text_style_key = Some(style_key);
+    if animation.prepared_reward.is_none()
+        && let Some(reward) = &animation.reward
+    {
+        let amount = format!("+{}", crate::utils::format_number(reward.amount));
+        animation.prepared_reward = Some(text.prepare_string(&amount, char_spacing, 0.0));
+    }
 }
 
 fn render_click_markers(
