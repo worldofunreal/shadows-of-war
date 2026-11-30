@@ -77,7 +77,6 @@ pub fn gold_income_per_second(
         + cfg.farm_gold_income
             * agg.farm_gold_level_weight
             * leader.resource_bonus_multiplier(Source::District(District::Farm), Resource::Gold)
-        + land_trade_gold_per_second(agg, leader, cfg)
         + cfg.port_gold_income
             * agg.port_income_level_weight
             * leader.resource_bonus_multiplier(Source::District(District::Port), Resource::Gold)
@@ -87,13 +86,6 @@ pub fn gold_income_per_second(
         )
         + territory_rate(tiles, cfg.territory_gold_amount, cfg.territory_gold_tiles)
             * leader.resource_bonus_multiplier(Source::Territory, Resource::Gold)
-}
-
-pub fn land_trade_gold_per_second(agg: BuildingAggregate, leader: Leader, cfg: &GameConfig) -> f64 {
-    use crate::geo_entities::{District, Resource, Source};
-    agg.land_trade_income_weight
-        * cfg.trading_post_gold_income
-        * leader.resource_bonus_multiplier(Source::District(District::TradingPost), Resource::Gold)
 }
 
 /// Multiplier for the ordinary income owned by Nafanua's player. Alliance

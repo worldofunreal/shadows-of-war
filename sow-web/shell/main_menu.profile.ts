@@ -946,7 +946,7 @@ function profileContentMarkup(data: ProfileData | null) {
         content =
             "<section class='sow-profile__section'><div class='sow-profile__section-head'><h2>" +
             esc(SOW_t("profile.leaderboards")) +
-            "</h2></div><div class='sow-profile__lb-host' data-game-lb-mount></div></section>";
+            "</h2></div><div class='sow-profile__lb-host' data-game-lb-mount data-patch-preserve='profile-leaderboard'></div></section>";
     } else if (!data) {
         content =
             "<section class='sow-profile__state' aria-live='polite'><strong>" +

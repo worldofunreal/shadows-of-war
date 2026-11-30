@@ -6,6 +6,12 @@ pub fn format_number(num: f64) -> String {
     out
 }
 
+pub(crate) fn format_trade_gold(gold: f64) -> String {
+    let mut amount = format!("{gold:.2}");
+    amount.truncate(amount.trim_end_matches('0').trim_end_matches('.').len());
+    amount
+}
+
 pub fn format_number_into(out: &mut String, mut num: f64) {
     out.clear();
     let rounded = num.round();

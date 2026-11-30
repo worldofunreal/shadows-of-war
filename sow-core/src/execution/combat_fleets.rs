@@ -2,7 +2,7 @@ use crate::engine::SowEngine;
 use crate::execution::refund_fleet_troops_to_player;
 use crate::game::{GameEvent, GamePhase};
 use crate::geo_entities::LossWhen;
-use crate::warp_fleet::best_shore_spawn_for_transport;
+use crate::warp_fleet::{WARSHIP_TARGET_RANGE, best_shore_spawn_for_transport};
 
 const WARSHIP_BASE_STEPS_PER_TICK: f64 = 0.8;
 
@@ -165,7 +165,12 @@ impl SowEngine {
                 }
             }
 
-            fleet.update_eta_after_tick(transport_base_steps_per_tick, tick_rate_ms);
+            let eta_base_steps = if fleet.unit_type == crate::game::UnitType::Warship {
+                WARSHIP_BASE_STEPS_PER_TICK
+            } else {
+                transport_base_steps_per_tick
+            };
+            fleet.update_eta_after_tick(eta_base_steps, tick_rate_ms);
 
             if fleet.unit_type == crate::game::UnitType::TradeShip {
                 if let Some(port_id) = fleet.captured_trade_return
@@ -391,7 +396,6 @@ impl SowEngine {
     }
 }
 
-const WARSHIP_TARGET_RANGE: u32 = 64;
 const WARSHIP_PATROL_RANGE: u32 = 100;
 const WARSHIP_DOCKING_RANGE: u32 = 5;
 const WARSHIP_RETREAT_HEALTH_PERCENT: f64 = 75.0;

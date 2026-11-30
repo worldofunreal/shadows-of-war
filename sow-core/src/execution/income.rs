@@ -1,33 +1,16 @@
-use crate::building::BuildingAggregate;
+use crate::building::{BuildingAggregate, cart_stop_gold};
 use crate::engine::SowEngine;
 use crate::execution::income_rates::{
     alliance_gold_per_second, alliance_troops_per_second, gold_income_per_second,
-    imperial_standard_income, land_trade_gold_per_second, tafaifa_council_multiplier,
-    trade_income_per_second, trade_troops_per_second, troop_income_per_second,
+    imperial_standard_income, tafaifa_council_multiplier, trade_income_per_second,
+    trade_troops_per_second, troop_income_per_second,
 };
-use crate::game::GamePhase;
-
-struct LandTradeDelivery {
-    owner: usize,
-    tile: u32,
-    raw_gold: f64,
-    passive_scaled: bool,
-}
-
-#[derive(Default)]
-struct LandTradeBatch {
-    totals: Vec<f64>,
-    fixed_totals: Vec<f64>,
-    deliveries: Vec<LandTradeDelivery>,
-}
+use crate::game::{GameEvent, GamePhase};
 
 impl SowEngine {
-    fn collect_land_trade(&mut self) -> Option<LandTradeBatch> {
+    fn execute_land_trade_arrivals(&mut self) {
         use std::cmp::Reverse;
         let tick = self.state.tick;
-        let map_width = self.state.map.width;
-        self.trade_last_delivery_tick = tick;
-        let mut payments: Option<LandTradeBatch> = None;
         let mut updated_links: Option<Vec<crate::building::RailwayLink>> = None;
         let mut refiled: Vec<usize> = Vec::new();
         while let Some(&Reverse((due, index))) = self.trade_delivery_queue.peek() {
@@ -49,61 +32,41 @@ impl SowEngine {
                 continue;
             }
             let station_index = usize::from(progress.next_station_index).min(last_station);
-            // Stop payments are made on the outward leg only; every active district
-            // and city scales the stop payment by its cart stop multiplier.
-            if !progress.returning && station_index > 0 {
-                let station_id = link.station_path[station_index];
-                if let Ok(position) = self
-                    .trade_stations
-                    .binary_search_by_key(&station_id, |station| station.id)
+            let payable_stop = if progress.returning {
+                station_index == 0 && progress.reached_destination
+            } else {
+                station_index > 0
+            };
+            let station = if payable_stop {
+                self.trade_stations
+                    .binary_search_by_key(&link.station_path[station_index], |station| station.id)
+                    .ok()
+                    .map(|index| self.trade_stations[index])
+            } else {
+                None
+            };
+            if let Some(station) = station
+                && (!progress.returning || station.owner_id == link.owner_id)
+            {
+                let gold = cart_stop_gold(station.kind, link.station_stop_count);
+                if gold > 0.0
+                    && let Some(owner) = self
+                        .state
+                        .player_mut(station.owner_id)
+                        .filter(|owner| owner.alive && owner.tile_count > 0)
                 {
-                    let station = self.trade_stations[position];
-                    let mult = crate::building::cart_stop_multiplier(station.kind);
-                    if mult > 0.0 {
-                        let stop_count = usize::from(link.station_stop_count);
-                        let gold = if stop_count == 0 {
-                            0.0
-                        } else {
-                            (crate::building::RAILWAY_STOP_GOLD * mult).min(
-                                crate::building::RAILWAY_STOP_GOLD_PER_TRIP_CAP * mult
-                                    / stop_count as f64,
-                            )
-                        };
-                        if gold > 0.0 {
-                            let batch = payments.get_or_insert_with(|| LandTradeBatch {
-                                totals: vec![0.0; self.building_aggregates.len()],
-                                fixed_totals: vec![0.0; self.building_aggregates.len()],
-                                deliveries: Vec::new(),
-                            });
-                            let carrier = usize::from(link.owner_id);
-                            batch.fixed_totals[carrier] += gold;
-                            batch.deliveries.push(LandTradeDelivery {
-                                owner: carrier,
-                                tile: station.tile_idx,
-                                raw_gold: gold,
-                                passive_scaled: false,
-                            });
-                            if station.owner_id != link.owner_id {
-                                let station_owner = usize::from(station.owner_id);
-                                batch.fixed_totals[station_owner] += gold;
-                                batch.deliveries.push(LandTradeDelivery {
-                                    owner: station_owner,
-                                    tile: station.tile_idx,
-                                    raw_gold: gold,
-                                    passive_scaled: false,
-                                });
-                            }
-                        }
-                    }
+                    owner.credit_gold(gold);
+                    self.state.events.push(GameEvent::LandTradeDelivered {
+                        owner_id: station.owner_id,
+                        tile: station.tile_idx,
+                        gold,
+                    });
                 }
             }
 
             if !progress.returning {
                 if station_index >= last_station {
-                    progress.cargo_loaded = self
-                        .trade_stations
-                        .binary_search_by_key(&link.to_building_id, |station| station.id)
-                        .is_ok();
+                    progress.reached_destination = station.is_some();
                     progress.returning = true;
                     progress.from_station_index = last_station as u16;
                     progress.next_station_index = 0;
@@ -152,23 +115,7 @@ impl SowEngine {
                     progress.next_arrival_tick = tick.saturating_add(ticks);
                     progress.tick_remainder_micros = remainder;
                 } else {
-                    if progress.cargo_loaded {
-                        let owner = usize::from(link.owner_id);
-                        let gold = link.cargo_gold(&self.state.config, map_width);
-                        let batch = payments.get_or_insert_with(|| LandTradeBatch {
-                            totals: vec![0.0; self.building_aggregates.len()],
-                            fixed_totals: vec![0.0; self.building_aggregates.len()],
-                            deliveries: Vec::new(),
-                        });
-                        batch.totals[owner] += gold;
-                        batch.deliveries.push(LandTradeDelivery {
-                            owner,
-                            tile: link.from_tile,
-                            raw_gold: gold,
-                            passive_scaled: true,
-                        });
-                    }
-                    progress.cargo_loaded = false;
+                    progress.reached_destination = false;
 
                     if let Some(pending) = self
                         .trade_route_pending
@@ -209,7 +156,6 @@ impl SowEngine {
                                 };
                             self.railway_routes_dirty = true;
                         }
-                        self.building_aggregates_dirty = true;
                         continue;
                     }
 
@@ -241,10 +187,10 @@ impl SowEngine {
         // only those posts.
         for index in refiled {
             if let Some(link) = self.railway_links.get(index) {
-                self.railway_cache.reindex_post(link.from_building_id, [Some(link), None]);
+                self.railway_cache
+                    .reindex_post(link.from_building_id, [Some(link), None]);
             }
         }
-        payments
     }
 
     pub(crate) fn troop_capacity(
@@ -280,7 +226,7 @@ impl SowEngine {
         }
 
         self.refresh_building_aggregates();
-        let deliveries = self.collect_land_trade();
+        self.execute_land_trade_arrivals();
         let aggs = self.building_aggregates.clone();
 
         let config = self.state.config.clone();
@@ -399,51 +345,7 @@ impl SowEngine {
                 * bot_income_multiplier
                 + trade_income_per_second(trade_ships, leader, &config)
                 + hero_gold;
-            let land_trade_rate = land_trade_gold_per_second(agg, leader, &config);
-            let scaled_trade_rate = land_trade_rate * council_multiplier * bot_income_multiplier;
-            let passive_rate = gold_ps - scaled_trade_rate;
-            let delivered = deliveries
-                .as_ref()
-                .and_then(|batch| batch.totals.get(usize::from(player_id)))
-                .copied()
-                .unwrap_or(0.0);
-            let fixed_delivered = deliveries
-                .as_ref()
-                .and_then(|batch| batch.fixed_totals.get(usize::from(player_id)))
-                .copied()
-                .unwrap_or(0.0);
-            // Carts carry gold for the raw railway weight; scale it to the credited trade rate,
-            // which includes the Trading Post falloff and the owner's multipliers.
-            let trade_scale = if land_trade_rate > 0.0 {
-                scaled_trade_rate.max(0.0)
-                    / (agg.land_trade_raw_weight * config.trading_post_gold_income)
-            } else {
-                0.0
-            };
-            let gold_income =
-                config.per_tick(passive_rate) + delivered * trade_scale + fixed_delivered;
-            self.state.players[idx].credit_gold(gold_income);
-            if let Some(batch) = deliveries.as_ref() {
-                let owner = usize::from(player_id);
-                for delivery in &batch.deliveries {
-                    if delivery.owner == owner {
-                        let net_gold = if delivery.passive_scaled {
-                            delivery.raw_gold * trade_scale
-                        } else {
-                            delivery.raw_gold
-                        };
-                        if net_gold > 0.0 {
-                            self.state
-                                .events
-                                .push(crate::game::GameEvent::LandTradeDelivered {
-                                    owner_id: player_id,
-                                    tile: delivery.tile,
-                                    gold: net_gold,
-                                });
-                        }
-                    }
-                }
-            }
+            self.state.players[idx].credit_gold(config.per_tick(gold_ps));
 
             let iq_gain = config.per_tick(self.state.players[idx].iq as f64 / 100.0);
             self.state.players[idx].iq_points =
@@ -589,26 +491,29 @@ mod zero_troop_bot_income_tests {
         use crate::building::Building;
         use crate::game::{BuildingKind, GameEvent};
 
-        let mut config = GameConfig::default();
-        config.gold_base_income = 0.0;
-        config.territory_gold_amount = 0.0;
+        let config = GameConfig {
+            starting_gold: 0.0,
+            gold_base_income: 0.0,
+            territory_gold_amount: 0.0,
+            city_gold_income: 0.0,
+            farm_gold_income: 0.0,
+            port_gold_income: 0.0,
+            ..GameConfig::default()
+        };
         let mut state = GameState::new(9, 24, 24, config.clone());
         state.phase = GamePhase::Playing;
         let mut player = Player::new_human(1, "Mercader".into(), [0.9, 0.7, 0.2], &config);
         player.alive = true;
         player.tile_count = 24 * 24;
-        player.gold = 0.0;
         state.register_player(player);
         let mut neighbor = Player::new_human(2, "Vecino".into(), [0.2, 0.8, 0.4], &config);
         neighbor.alive = true;
         neighbor.tile_count = 1;
-        neighbor.gold = 0.0;
         state.register_player(neighbor);
         let mut other_neighbor =
             Player::new_human(3, "Otro vecino".into(), [0.7, 0.2, 0.8], &config);
         other_neighbor.alive = true;
         other_neighbor.tile_count = 1;
-        other_neighbor.gold = 0.0;
         state.register_player(other_neighbor);
         for y in 0..24 {
             for x in 0..24 {
@@ -659,6 +564,16 @@ mod zero_troop_bot_income_tests {
             ticks_until_complete: 0,
             base_level: 1,
         });
+        engine.buildings.push(Building {
+            id: 5,
+            owner_id: 1,
+            tile_idx: 8 * 24 + 12,
+            kind: BuildingKind::Farm,
+            level: 1,
+            under_construction: false,
+            ticks_until_complete: 0,
+            base_level: 1,
+        });
         engine.attacks.push(crate::execution::AttackExecution {
             id: 1,
             owner_id: 1,
@@ -680,24 +595,15 @@ mod zero_troop_bot_income_tests {
             .iter()
             .find(|link| link.from_building_id == 1)
             .unwrap();
-        assert_eq!(first_route.station_stop_count, 3);
+        assert_eq!(first_route.station_stop_count, 5);
         let second_route = engine
             .railway_links
             .iter()
             .find(|link| link.from_building_id == 4)
             .unwrap();
-        assert!(
-            first_route
-                .station_path
-                .windows(2)
-                .any(|pair| pair == [2, 3])
-        );
-        assert!(
-            second_route
-                .station_path
-                .windows(2)
-                .any(|pair| pair == [2, 3])
-        );
+        assert_eq!(second_route.station_stop_count, 4);
+        assert!(first_route.station_path.ends_with(&[2, 5, 3]));
+        assert!(second_route.station_path.ends_with(&[2, 5, 3]));
         let period = engine
             .railway_links
             .iter()
@@ -728,92 +634,54 @@ mod zero_troop_bot_income_tests {
         let port_tile = 8 * 24 + 14;
         let post_tile = 8 * 24 + 6;
         let other_post_tile = 8 * 24 + 8;
+        let farm_tile = 8 * 24 + 12;
+        let expected = [
+            (1, post_tile, 9.6),
+            (2, other_post_tile, 9.6),
+            (2, city_tile, 6.4),
+            (1, farm_tile, 4.8),
+            (3, port_tile, 8.0),
+            (2, other_post_tile, 12.0),
+            (2, city_tile, 8.0),
+            (1, farm_tile, 6.0),
+            (3, port_tile, 10.0),
+        ];
         assert_eq!(
             events.len(),
-            11,
+            expected.len(),
             "period={period}, progress={:?}, events={events:?}",
             engine.trade_route_progress
         );
-        assert_eq!(
-            events
+        for (owner, tile, gold) in expected {
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|event| {
+                        event.0 == owner && event.1 == tile && (event.2 - gold).abs() < 1e-6
+                    })
+                    .count(),
+                1,
+                "expected payment {gold} to player {owner} at {tile}, got {events:?}"
+            );
+        }
+        for owner in 1..=3 {
+            let event_gold: f64 = events
                 .iter()
-                .filter(|event| event.0 == 1
-                    && event.1 == city_tile
-                    && (event.2 - 2.0).abs() < 1e-6)
-                .count(),
-            1
-        );
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| event.0 == 2
-                    && event.1 == city_tile
-                    && (event.2 - 2.0).abs() < 1e-6)
-                .count(),
-            2
-        );
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| event.0 == 1
-                    && event.1 == port_tile
-                    && (event.2 - 2.5).abs() < 1e-6)
-                .count(),
-            1
-        );
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| event.0 == 2
-                    && event.1 == port_tile
-                    && (event.2 - 2.5).abs() < 1e-6)
-                .count(),
-            1
-        );
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| event.0 == 3
-                    && event.1 == port_tile
-                    && (event.2 - 2.5).abs() < 1e-6)
-                .count(),
-            2
-        );
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| event.0 == 1
-                    && event.1 == other_post_tile
-                    && (event.2 - 3.0).abs() < 1e-6)
-                .count(),
-            1
-        );
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| event.0 == 2
-                    && event.1 == other_post_tile
-                    && (event.2 - 3.0).abs() < 1e-6)
-                .count(),
-            1
-        );
-        let cargo = events
-            .iter()
-            .find(|event| event.0 == 1 && event.1 == post_tile)
-            .unwrap();
-        assert!(cargo.2 > 0.0);
-        assert!(
-            events
-                .iter()
-                .any(|event| event.0 == 2 && event.1 == other_post_tile && event.2 > 0.0)
-        );
-        let treasury = engine.state.player(1).unwrap().gold;
-        let carrier_events: f64 = events
-            .iter()
-            .filter(|event| event.0 == 1)
-            .map(|event| event.2)
-            .sum();
-        assert!((carrier_events - treasury).abs() < 1e-6);
+                .filter(|event| event.0 == owner)
+                .map(|event| event.2)
+                .sum();
+            let player = engine.state.player(owner).unwrap();
+            assert!(
+                (event_gold - player.gold).abs() < 1e-6,
+                "player {owner}: events = {event_gold}, balance = {}",
+                player.gold
+            );
+            assert!(
+                (event_gold - player.gold_received).abs() < 1e-6,
+                "player {owner}: events = {event_gold}, received = {}",
+                player.gold_received
+            );
+        }
 
         let route_index = engine
             .railway_links
@@ -841,7 +709,7 @@ mod zero_troop_bot_income_tests {
         progress.from_station_index = (city_station_index - 1) as u16;
         progress.next_station_index = city_station_index as u16;
         progress.returning = false;
-        progress.cargo_loaded = false;
+        progress.reached_destination = false;
         progress.next_arrival_tick = arrival_tick;
         engine.trade_delivery_queue.clear();
         engine
@@ -849,25 +717,40 @@ mod zero_troop_bot_income_tests {
             .push(std::cmp::Reverse((arrival_tick, route_index)));
         engine.state.tick = arrival_tick;
         engine.execute_income();
-        assert!(engine.state.events.iter().any(|event| matches!(event,
-            GameEvent::LandTradeDelivered { owner_id: 1, tile, gold }
-                if *tile == city_tile && (*gold - 2.0).abs() < 1e-6
-        )));
-        assert!(engine.state.events.iter().any(|event| matches!(event,
-            GameEvent::LandTradeDelivered { owner_id: 3, tile, gold }
-                if *tile == city_tile && (*gold - 2.0).abs() < 1e-6
-        )));
+        let captured_city_payments: Vec<_> = engine
+            .state
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                GameEvent::LandTradeDelivered {
+                    owner_id,
+                    tile,
+                    gold,
+                } if *tile == city_tile => Some((*owner_id, *gold)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(captured_city_payments, [(3, 6.4)]);
 
         engine.state.events.clear();
         engine.buildings.retain(|building| building.id != 2);
         engine.building_aggregates_dirty = true;
         engine.refresh_building_aggregates();
+        assert_eq!(engine.railway_links[route_index].station_stop_count, 5);
+        assert_eq!(
+            engine.trade_route_pending[route_index]
+                .route
+                .as_ref()
+                .unwrap()
+                .station_stop_count,
+            4
+        );
         let arrival_tick = engine.state.tick + 1;
         let progress = &mut engine.trade_route_progress[route_index];
         progress.from_station_index = (city_station_index - 1) as u16;
         progress.next_station_index = city_station_index as u16;
         progress.returning = false;
-        progress.cargo_loaded = false;
+        progress.reached_destination = false;
         progress.next_arrival_tick = arrival_tick;
         engine.trade_delivery_queue.clear();
         engine
@@ -882,6 +765,53 @@ mod zero_troop_bot_income_tests {
         let in_flight = engine.trade_route_progress[route_index];
         assert_eq!(in_flight.from_station_index as usize, city_station_index);
         assert!(!in_flight.returning);
+
+        // Reaching the Farm and Port keeps the original split until this trip is complete.
+        for (tile, owner, amount) in [(farm_tile, 1, 4.8), (port_tile, 3, 8.0)] {
+            engine.state.events.clear();
+            engine.state.tick = engine.trade_route_progress[route_index].next_arrival_tick;
+            engine.execute_income();
+            assert!(engine.state.events.iter().any(|event| matches!(event,
+                GameEvent::LandTradeDelivered { owner_id, tile: stop_tile, gold }
+                    if *owner_id == owner && *stop_tile == tile && (*gold - amount).abs() < 1e-6
+            )));
+        }
+        let returning = engine.trade_route_progress[route_index];
+        assert!(returning.returning && returning.reached_destination);
+
+        let bytes = bincode::serialize(&engine).unwrap();
+        let mut restored: SowEngine = bincode::deserialize(&bytes).unwrap();
+        assert_eq!(restored.trade_route_progress[route_index], returning);
+        let gold_before_return = restored.state.player(1).unwrap().gold;
+        restored.state.events.clear();
+        restored.state.tick = returning.next_arrival_tick;
+        restored.execute_income();
+        let returned_gold: Vec<_> = restored
+            .state
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                GameEvent::LandTradeDelivered {
+                    owner_id,
+                    tile,
+                    gold,
+                } => Some((*owner_id, *tile, *gold)),
+                _ => None,
+            })
+            .collect();
+        let expected_return = 9.6;
+        assert!(matches!(
+            returned_gold.as_slice(),
+            [(1, tile, gold)] if *tile == post_tile && (*gold - expected_return).abs() < 1e-6
+        ));
+        assert!(
+            (restored.state.player(1).unwrap().gold - gold_before_return - expected_return).abs()
+                < 1e-6
+        );
+        assert_eq!(restored.railway_links[route_index].station_stop_count, 4);
+        assert!(!restored.trade_route_pending[route_index].changed);
+
+        // Capturing the origin during the same return cancels its payment and starts a fresh trip.
         engine
             .buildings
             .iter_mut()
@@ -891,11 +821,19 @@ mod zero_troop_bot_income_tests {
         engine.building_aggregates_dirty = true;
         engine.refresh_building_aggregates();
         assert_eq!(engine.railway_links[route_index].owner_id, 2);
+        assert_eq!(engine.railway_links[route_index].station_stop_count, 4);
         assert!(!engine.trade_route_pending[route_index].changed);
         assert_eq!(
             engine.trade_route_progress[route_index].from_station_index,
             0
         );
         assert!(!engine.trade_route_progress[route_index].returning);
+        assert!(!engine.trade_route_progress[route_index].reached_destination);
+        engine.state.events.clear();
+        engine.state.tick = returning.next_arrival_tick;
+        engine.execute_income();
+        assert!(!engine.state.events.iter().any(|event| matches!(event,
+            GameEvent::LandTradeDelivered { tile, .. } if *tile == post_tile
+        )));
     }
 }

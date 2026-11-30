@@ -564,8 +564,6 @@ pub struct SowEngine {
     pub(crate) trade_stations: Vec<Building>,
     #[serde(default)]
     pub(crate) trade_delivery_queue: std::collections::BinaryHeap<std::cmp::Reverse<(u64, usize)>>,
-    #[serde(default)]
-    pub(crate) trade_last_delivery_tick: u64,
     /// Claims survive checkpoints; a recaptured city cannot mint another reward.
     #[serde(default)]
     pub(crate) hero_claims: std::collections::BTreeSet<(PlayerId, u64, u8)>,
@@ -761,8 +759,7 @@ fn diff_sorted_stations(prev: &[Building], next: &[Building]) -> (bool, Vec<Buil
 }
 
 impl SowEngine {
-    /// Refreshes per-player building counts, caps, and land-trade income weights without touching
-    /// the shared railway graph or running Dijkstra. Defers railway topology/route sync via
+    /// Refreshes per-player building counts, caps, and income weights. Defers railway sync via
     /// `railway_sync_dirty` for the once-per-tick sync points (`execute_income`, `build_snapshot`,
     /// or `refresh_building_aggregates`).
     pub(crate) fn refresh_building_counts_only(&mut self) {
@@ -791,8 +788,8 @@ impl SowEngine {
         if !needs_railway_sync {
             return;
         }
-        let links_changed = self.sync_railway_network();
-        if self.building_aggregates_dirty || links_changed || self.building_aggregates.is_empty() {
+        self.sync_railway_network();
+        if self.building_aggregates_dirty || self.building_aggregates.is_empty() {
             let max_pid = self
                 .state
                 .players
@@ -806,24 +803,13 @@ impl SowEngine {
         self.building_aggregates_dirty = false;
     }
 
-    /// Folds every building, then every active railway link, into per-player aggregates.
     fn rebuild_building_aggregates(&mut self, max_pid: usize) {
         self.building_aggregates =
             aggregate_buildings_per_player(self.buildings.iter().copied(), max_pid);
-        for link in self.railway_links.iter() {
-            let post_base_level = self
-                .buildings
-                .binary_search_by_key(&link.from_building_id, |building| building.id)
-                .map_or(1, |index| self.buildings[index].base_level);
-            if let Some(aggregate) = self.building_aggregates.get_mut(usize::from(link.owner_id)) {
-                aggregate.add_railway_link(link, post_base_level);
-            }
-        }
     }
 
     /// Incrementally synchronizes railway tracks, trading post routes, and active cart schedules.
-    /// Returns `true` if `railway_links` was updated.
-    fn sync_railway_network(&mut self) -> bool {
+    fn sync_railway_network(&mut self) {
         let mut stations: Vec<_> = self
             .buildings
             .iter()
@@ -854,19 +840,27 @@ impl SowEngine {
 
         let nuked_posts: std::collections::HashSet<u64> =
             self.nuked_interrupted_posts.drain(..).collect();
-        let dirty_posts = std::mem::take(&mut self.railway_dirty_posts);
+        let mut dirty_posts = std::mem::take(&mut self.railway_dirty_posts);
         if self.railway_network_initialized
             && !self.railway_routes_dirty
             && nuked_posts.is_empty()
             && dirty_posts.is_empty()
             && stations == self.trade_stations
         {
-            return false;
+            return;
         }
 
         // O(N) two-pointer merge diff over ID-sorted station slices (zero HashMap allocs).
         let (station_topology_changed, changed_stations, mut tp_meta_changed) =
             diff_sorted_stations(&self.trade_stations, &stations);
+
+        // A captured post starts a new trip with the current route and stop count.
+        dirty_posts.extend(tp_meta_changed.iter().filter_map(|post| {
+            let &index = self.railway_cache.link_index_by_post.get(&post.id)?;
+            let link = self.railway_links.get(index)?;
+            let pending = self.trade_route_pending.get(index)?;
+            (link.owner_id != post.owner_id && pending.changed).then_some(post.id)
+        }));
 
         // Fast Path A: Only City/Port ownership changed (no TP/topology/nuke/route dirtiness).
         if self.railway_network_initialized
@@ -880,7 +874,7 @@ impl SowEngine {
             if !changed_stations.is_empty() {
                 self.railway_cache.sync_station_metadata(&changed_stations);
             }
-            return false;
+            return;
         }
 
         // Fast Path B: Only TradingPost owner/level changed (no topology/nuke/global dirty).
@@ -894,8 +888,8 @@ impl SowEngine {
             if !changed_stations.is_empty() {
                 self.railway_cache.sync_station_metadata(&changed_stations);
             }
-            let updated = self.apply_tp_metadata_updates_in_place(&tp_meta_changed);
-            return updated;
+            self.apply_tp_metadata_updates_in_place(&tp_meta_changed);
+            return;
         }
 
         // Incremental topology / delta routing path.
@@ -959,13 +953,8 @@ impl SowEngine {
 
         // Any TP metadata changes NOT in `target_post_ids` get updated in O(1) first.
         tp_meta_changed.retain(|post| !target_post_ids.contains(&post.id));
-        let tp_updated = if tp_meta_changed.is_empty() {
-            false
-        } else {
-            self.apply_tp_metadata_updates_in_place(&tp_meta_changed)
-        };
+        self.apply_tp_metadata_updates_in_place(&tp_meta_changed);
 
-        let mut links_changed = tp_updated;
         let old_links = self.railway_links.as_slice();
         let tp_count = stations
             .iter()
@@ -981,7 +970,7 @@ impl SowEngine {
             self.railway_routes_dirty = false;
             self.trade_stations = stations;
             self.railway_network_initialized = true;
-            return tp_updated;
+            return;
         }
 
         let mut planned_by_post: std::collections::HashMap<u64, crate::building::RailwayLink> =
@@ -1082,24 +1071,9 @@ impl SowEngine {
                             };
                             slot_updates.push((old_idx, next, next_progress, Default::default()));
                         } else {
-                            let mut active = old.clone();
-                            active.station_stop_count = active
-                                .station_path
-                                .iter()
-                                .filter_map(|id| station_by_id(*id))
-                                .filter(|station| {
-                                    matches!(
-                                        station.kind,
-                                        crate::game::BuildingKind::City
-                                            | crate::game::BuildingKind::Port
-                                    )
-                                })
-                                .count()
-                                .min(usize::from(u16::MAX))
-                                as u16;
                             slot_updates.push((
                                 old_idx,
-                                active,
+                                old.clone(),
                                 old_progress,
                                 crate::building::PendingTradeRoute {
                                     changed: true,
@@ -1140,7 +1114,6 @@ impl SowEngine {
                             links_mut[idx] = link;
                         }
                     }
-                    links_changed = true;
                 }
                 for &(idx, post_id) in &touched {
                     self.railway_cache.reindex_post(
@@ -1155,7 +1128,7 @@ impl SowEngine {
                 }
                 self.railway_routes_dirty = false;
                 self.trade_stations = stations;
-                return links_changed;
+                return;
             }
         }
         let old_by_post = &self.railway_cache.link_index_by_post;
@@ -1248,28 +1221,8 @@ impl SowEngine {
                             };
                         (next, next_progress, Default::default())
                     } else {
-                        let mut active = old.clone();
-                        active.station_stop_count = active
-                            .station_path
-                            .iter()
-                            .filter_map(|id| {
-                                stations
-                                    .binary_search_by_key(id, |station| station.id)
-                                    .ok()
-                                    .map(|index| stations[index])
-                            })
-                            .filter(|station| {
-                                matches!(
-                                    station.kind,
-                                    crate::game::BuildingKind::City
-                                        | crate::game::BuildingKind::Port
-                                )
-                            })
-                            .count()
-                            .min(usize::from(u16::MAX))
-                            as u16;
                         (
-                            active,
+                            old.clone(),
                             old_progress,
                             crate::building::PendingTradeRoute {
                                 changed: true,
@@ -1304,7 +1257,6 @@ impl SowEngine {
         if self.railway_links.as_ref() != &links {
             self.reindex_changed_links(&links, &pending);
             self.railway_links = std::sync::Arc::new(links);
-            links_changed = true;
         } else if pending.iter().any(|p| p.changed) {
             self.reindex_changed_links(&links, &pending);
         }
@@ -1314,7 +1266,6 @@ impl SowEngine {
         self.trade_delivery_queue = queue;
         self.trade_stations = stations;
         self.railway_network_initialized = true;
-        links_changed
     }
 
     /// Points the railway index at `links`, re-filing only posts whose route or pending route
@@ -1349,11 +1300,7 @@ impl SowEngine {
         }
     }
 
-    fn apply_tp_metadata_updates_in_place(&mut self, changed_tps: &[Building]) -> bool {
-        if changed_tps.is_empty() {
-            return false;
-        }
-        let mut any_link_updated = false;
+    fn apply_tp_metadata_updates_in_place(&mut self, changed_tps: &[Building]) {
         for &post in changed_tps {
             let Some(&idx) = self.railway_cache.link_index_by_post.get(&post.id) else {
                 continue;
@@ -1434,9 +1381,7 @@ impl SowEngine {
                         .and_then(|p| p.route.as_ref()),
                 ],
             );
-            any_link_updated = true;
         }
-        any_link_updated
     }
 
     pub fn new(mut state: GameState, water: WaterComponents) -> Self {
@@ -1487,7 +1432,6 @@ impl SowEngine {
             railway_cache: crate::building::RailwayRuntimeCache::default(),
             trade_stations: Vec::new(),
             trade_delivery_queue: std::collections::BinaryHeap::new(),
-            trade_last_delivery_tick: 0,
             hero_claims: Default::default(),
             hero_income_active: Default::default(),
             sea_lanes_dirty: true,

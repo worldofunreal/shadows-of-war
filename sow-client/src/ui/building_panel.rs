@@ -39,7 +39,9 @@ impl BuildingMetric {
 
     pub(crate) fn label(&self) -> String {
         self.value.map_or_else(String::new, |value| {
-            let number = if (self.icon == Icon::Gold && self.unit == "/s")
+            let number = if self.icon == Icon::Gold && self.unit == " / trip" {
+                crate::utils::format_trade_gold(value)
+            } else if (self.icon == Icon::Gold && self.unit == "/s")
                 || (self.icon == Icon::Shield && self.unit.is_empty() && value.fract() != 0.0)
             {
                 format!("{value:.2}")
@@ -165,13 +167,10 @@ pub(crate) fn building_metrics(
         }
         BuildingKind::TradingPost => {
             let mut metrics = vec![BuildingMetric::new(
-                Icon::Gold,
-                config.trading_post_gold_income
-                    * weight(sow_core::building::trading_post_gold_level_weight)
-                    * hero(District::TradingPost, Resource::Gold)
-                    * per_second,
+                Icon::Speed,
+                (sow_core::building::trading_post_speed_multiplier(lvl_u8) - 1.0) * 100.0,
                 "+",
-                "/s",
+                "%",
             )];
             if let Some(bonus) = hero_bonus(District::TradingPost, Resource::Troops) {
                 metrics.push(BuildingMetric::new(
@@ -474,21 +473,6 @@ impl crate::app::SowApp {
         } else {
             None
         };
-        if let Some(route) = trade_route {
-            let bonus = route.distance_bonus(self.sim.map_w);
-            for metric in current.iter_mut().chain(next.iter_mut()) {
-                if metric.icon == Icon::Gold && metric.unit == "/s" {
-                    if let Some(value) = metric.value.as_mut() {
-                        *value *= bonus;
-                    }
-                }
-            }
-        }
-        if building.kind == BuildingKind::TradingPost && trade_route.is_none() {
-            for metrics in [&mut current, &mut next] {
-                metrics.retain(|metric| metric.icon != Icon::Gold);
-            }
-        }
         if let Some(engine) = self.sim.engine.as_ref()
             && let Some(player) = engine.state.player(my_id)
         {
@@ -509,18 +493,18 @@ impl crate::app::SowApp {
                 }
             }
         }
-        if let Some(route) = trade_route
-            && let Some(rate) = current
-                .iter()
-                .find(|metric| metric.icon == Icon::Gold)
-                .and_then(|metric| metric.value)
-        {
-            current.push(BuildingMetric::new(
+        if let Some(route) = trade_route {
+            let return_gold = BuildingMetric::new(
                 Icon::Gold,
-                rate * seconds(route.period_ticks),
+                sow_core::building::cart_stop_gold(
+                    BuildingKind::TradingPost,
+                    route.station_stop_count,
+                ),
                 "+",
                 " / trip",
-            ));
+            );
+            current.push(return_gold);
+            next.push(return_gold);
         }
         let upgrade_ticks = |target_level| {
             let ticks =

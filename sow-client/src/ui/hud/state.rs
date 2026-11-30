@@ -82,6 +82,8 @@ pub struct HudState {
     pub building_foundation_levels: [u8; sow_core::game::BUILDING_KIND_COUNT],
     pub selected_nuke_kind: Option<sow_core::game::NukeKind>,
     pub selected_warship_ids: Vec<u64>,
+    /// When the warship selection last changed; drives the selection ring's acquire motion.
+    pub warship_selected_at: Instant,
     pub warship_move_targeting: bool,
     pub hud_notifications: VecDeque<HudNotification>,
     last_ability_notices: HashMap<u16, Instant>,
@@ -120,6 +122,7 @@ impl Default for HudState {
             building_foundation_levels: [1; sow_core::game::BUILDING_KIND_COUNT],
             selected_nuke_kind: None,
             selected_warship_ids: Vec::new(),
+            warship_selected_at: Instant::now(),
             warship_move_targeting: false,
             hud_notifications: VecDeque::with_capacity(32),
             last_ability_notices: HashMap::new(),

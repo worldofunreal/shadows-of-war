@@ -265,7 +265,7 @@ const enCodex: CodexCopy = {
     trade: {
       title: "Connected Cart & Rail Trade",
       badge: "25%–150% stop",
-      body: "Every new structure links into roads and railways. Passing carts and trains award gold scaled by each destination's Cart Stop Bonus—prioritizing Trading Posts (150%) and Ports (125%) for inland and coastal wealth.",
+      body: "Trading Posts send carts along connected routes. Each stop on the outward trip pays gold to its building owner according to the stop bonus. The originating Trading Post earns its bonus when the cart returns.",
     },
     evolutions: {
       title: "Era Pivots & Superweapons",
@@ -313,7 +313,7 @@ const esCodex: CodexCopy = {
     trade: {
       title: "Red conectada de carretas y rieles",
       badge: "25%–150% parada",
-      body: "Cada nueva estructura se conecta a la red de caminos y ferrocarriles. Las carretas y trenes pagan oro según el Bono de parada de cada destino, premiando Puestos comerciales/Fábricas (150%) y Puertos (125%).",
+      body: "Los Puestos comerciales envían carretas por rutas conectadas. En la ida, cada parada paga oro al dueño del edificio según su bono. El Puesto de origen cobra su bono al regreso.",
     },
     evolutions: {
       title: "Saltos de era y superarmas",
@@ -343,7 +343,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Primary troop housing, build radius (+2 tiles/lv), instant upgrade reinforcements, and district level cap.",
       Farm: "Balanced troop output, steady gold income, housing, and agricultural support inside City territory.",
-      TradingPost: "Maximum gold income and connected trade routes; evolves into Blacksmith (N3), Factory (N5), and Rail Hubs (N6+).",
+      TradingPost: "Sends carts along connected trade routes. Evolves into a Blacksmith (N3), Factory (N5), and Rail Hub (N6+).",
       Port: "Warships, fleet capacity, ship repair, global maritime speed, and top coastal cart trade bonuses.",
       Tower: "Area troop defense, capture resistance, and automatic SAM anti-missile interception from N5+ sharing its radius.",
       MilitaryCamp: "Peak troop production, housing, faster land conquest, and nuclear launches (Atom N5, Hydrogen N6, MIRV N7).",
@@ -359,7 +359,6 @@ const pageLocales: Record<string, PageLocale> = {
       district_limit: "districts/kind",
       reinforcements: "reinforcements",
       capture: "conquest speed",
-      trade: "trade gold/s",
       travel: "route speed",
       range: "defense range",
       resistance: "capture resist",
@@ -382,7 +381,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Máximo alojamiento de tropas, radio de construcción (+2 casillas/nv), refuerzos al mejorar y límite de nivel para distritos.",
       Farm: "Balance de tropas, oro moderado y alojamiento dentro del territorio urbano.",
-      TradingPost: "Máxima generación de oro y rutas comerciales conectadas; evoluciona a Herrería (N3), Fábrica (N5) y ferrocarril (N6+).",
+      TradingPost: "Envía carretas por rutas comerciales conectadas. Evoluciona a Herrería (N3), Fábrica (N5) y ferrocarril (N6+).",
       Port: "Buques de guerra, flota simultánea, reparación naval, velocidad marítima global y gran bono a carretas.",
       Tower: "Defensa de área y resistencia a captura; desde N5+ activa intercepción antimisil SAM usando el mismo radio.",
       MilitaryCamp: "Máxima producción de tropas, alojamiento, velocidad de conquista y lanzamientos nucleares (Atómica N5, Hidrógeno N6, MIRV N7).",
@@ -398,7 +397,6 @@ const pageLocales: Record<string, PageLocale> = {
       district_limit: "distritos/tipo",
       reinforcements: "refuerzos",
       capture: "vel. conquista",
-      trade: "oro comercial/s",
       travel: "vel. de ruta",
       range: "alcance",
       resistance: "resist. captura",
@@ -421,7 +419,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "سعة القوات الأساسية ونطاق البناء (+2 خانة/مستوى) وتعزيزات الترقية وسقف مستوى المقاطعات.",
       Farm: "توازن بين إنتاج القوات ودخل الذهب وسعة القوات داخل نطاق المدينة.",
-      TradingPost: "أعلى دخل ذهب وشبكة طرق متصلة؛ يتطور إلى مصنع في المستوى 5 وسكك حديد في 6.",
+      TradingPost: "يرسل العربات عبر الطرق التجارية المتصلة. يتطور إلى مصنع في المستوى 5 وسكك حديدية في المستوى 6.",
       Port: "سفن حربية وسعة الأسطول وإصلاح السفن وسرعة بحرية شاملة ومكافأة قوافل عالية.",
       Tower: "دفاع المنطقة ومقاومة الاستيلاء؛ يفعل اعتراض SAM المضاد للصواريخ من المستوى 5+ بنفس النطاق.",
       MilitaryCamp: "أعلى إنتاج للقوات وسرعة فتح بري وإطلاق نووي من المستوى 5+ (ذرية N5، هيدروجين N6، MIRV N7).",
@@ -431,7 +429,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["قبلية", "زراعية", "كلاسيكية", "العصور الوسطى", "حديثة مبكرة", "صناعية", "معاصرة", "مستقبلية"],
     stats: {
       reserve: "أقصى قوات", troops: "قوات/ث", gold: "ذهب/ث", radius: "نطاق البناء", district_limit: "مقاطعة/نوع",
-      reinforcements: "تعزيزات", capture: "سرعة الاستيلاء", trade: "ذهب/ث (طريق)", travel: "سرعة القافلة",
+      reinforcements: "تعزيزات", capture: "سرعة الاستيلاء", travel: "سرعة القافلة",
       range: "المدى", resistance: "مقاومة الاستيلاء", defense: "تقليل الخسائر", fleet: "سعة الأسطول",
       docks: "سفن متزامنة", repair: "إصلاح/ث", speed: "سرعة بحرية", charges: "شحنات", fire_rate: "اعتراض/دقيقة", build_time: "المدة",
     },
@@ -449,7 +447,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Primäre Truppenkapazität, Bauradius (+2 Felder/Stufe), Sofortverstärkung und Stufenlimit für Bezirke.",
       Farm: "Ausgewogene Truppenproduktion, leichtes Goldeinkommen und Unterkünfte im Stadtradius.",
-      TradingPost: "Maximales Goldeinkommen und Straßennetz; entwickelt sich zu Schmiede (N3), Fabrik (N5) und Eisenbahn (N6+).",
+      TradingPost: "Schickt Wagen über verbundene Handelsrouten. Wird zur Schmiede (N3), Fabrik (N5) und zum Bahnknoten (N6+).",
       Port: "Kriegsschiffe, Flottenkapazität, Reparatur, globales Seetempo und hoher Karawanen-Bonus.",
       Tower: "Gebietsverteidigung und Eroberungsschutz; aktiviert ab N5+ SAM-Raketenabwehr mit gleichem Radius.",
       MilitaryCamp: "Maximale Truppenproduktion, Unterkünfte, Eroberungstempo und Atomwaffen (Atom N5, Wasserstoff N6, MIRV N7).",
@@ -459,7 +457,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Stammeszeit", "Agrarzeit", "Antike", "Mittelalter", "Frühe Neuzeit", "Industriezeitalter", "Gegenwart", "Zukunft"],
     stats: {
       reserve: "max. Truppen", troops: "Truppen/s", gold: "Gold/s", radius: "Bauradius", district_limit: "Bezirke/Typ",
-      reinforcements: "Verstärkung", capture: "Eroberungstempo", trade: "Handel Gold/s", travel: "Routentempo",
+      reinforcements: "Verstärkung", capture: "Eroberungstempo", travel: "Routentempo",
       range: "Reichweite", resistance: "Eroberungsschutz", defense: "Schadensreduktion", fleet: "Flottenplätze",
       docks: "Boote zugleich", repair: "Reparatur/s", speed: "Seegeschwindigkeit", charges: "Salven", fire_rate: "Abfang/min", build_time: "Bauzeit",
     },
@@ -477,7 +475,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Pangunahing tirahan ng tropa, lawak ng tayuan (+2 tile/ant.), agarang dagdag-tropa, at hangganan ng antas ng distrito.",
       Farm: "Balanseng produksyon ng tropa, banayad na ginto, at pabahay sa loob ng sakop ng lungsod.",
-      TradingPost: "Pinakamataas na kita sa ginto at konektadong ruta; nagiging Pandayan (N3), Pabrika (N5), at Riles (N6+).",
+      TradingPost: "Nagpapadala ng mga kariton sa magkakaugnay na rutang pangkalakalan. Nagiging Pandayan (N3), Pabrika (N5), at Riles (N6+).",
       Port: "Bapor pandigma, puwesto ng plota, pagkumpuni, pandaigdigang bilis sa dagat, at mataas na bonus sa kariton.",
       Tower: "Depensa ng lugar at panlaban sa pagsakop; nagbubukas ng SAM anti-missile sa N5+ sa parehong saklaw.",
       MilitaryCamp: "Pinakamataas na produksyon ng tropa, bilis ng pagsakop, at paglulunsad ng nuklear (Atom N5, Hydrogen N6, MIRV N7).",
@@ -487,7 +485,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Pantribo", "Pansakahan", "Klasiko", "Gitnang Panahon", "Maagang Makabago", "Industriyal", "Kasalukuyan", "Hinaharap"],
     stats: {
       reserve: "max na tropa", troops: "tropa/s", gold: "ginto/s", radius: "saklaw ng tayo", district_limit: "distrito/uri",
-      reinforcements: "dagdag-tropa", capture: "bilis ng sakop", trade: "ginto sa kalakalan/s", travel: "bilis ng ruta",
+      reinforcements: "dagdag-tropa", capture: "bilis ng sakop", travel: "bilis ng ruta",
       range: "saklaw ng depensa", resistance: "panlaban sa sakop", defense: "bawas sa talo", fleet: "puwesto ng plota",
       docks: "sabayang bangka", repair: "kumpuni/s", speed: "bilis sa dagat", charges: "salba", fire_rate: "sabat/min", build_time: "oras",
     },
@@ -505,7 +503,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Logement principal, rayon de construction (+2 cases/nv), renforts d’amélioration et plafond de niveau des quartiers.",
       Farm: "Production équilibrée de troupes, revenu d’or léger et logement au sein du territoire urbain.",
-      TradingPost: "Revenu maximal en or et routes connectées ; évolue en Forge (N3), Usine (N5) et réseau ferré (N6+).",
+      TradingPost: "Envoie des charrettes sur les routes commerciales connectées. Évolue en Forge (N3), Usine (N5) et réseau ferré (N6+).",
       Port: "Navires de guerre, capacité de flotte, réparation, vitesse maritime globale et fort bonus de convoi.",
       Tower: "Défense de zone et résistance à la capture ; active l’interception antimissile SAM dès le N5+ sur le même rayon.",
       MilitaryCamp: "Production maximale de troupes, vitesse de conquête et frappes nucléaires (Atomique N5, Hydrogène N6, MIRV N7).",
@@ -515,7 +513,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Tribal", "Agraire", "Classique", "Médiévale", "Moderne ancienne", "Industrielle", "Contemporaine", "Futuriste"],
     stats: {
       reserve: "troupes max", troops: "troupes/s", gold: "or/s", radius: "rayon d’urbanisme", district_limit: "quartiers/type",
-      reinforcements: "renforts", capture: "vitesse conquête", trade: "or commerce/s", travel: "vitesse route",
+      reinforcements: "renforts", capture: "vitesse conquête", travel: "vitesse route",
       range: "portée", resistance: "résist. capture", defense: "réduct. pertes", fleet: "places flotte",
       docks: "navires simult.", repair: "réparation/s", speed: "vitesse navale", charges: "salves", fire_rate: "interceptions/min", build_time: "durée",
     },
@@ -533,7 +531,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Kapasitas pasukan utama, radius bangun (+2 petak/lv), bala bantuan instan, dan batas level distrik.",
       Farm: "Keseimbangan produksi pasukan, emas ringan, dan hunian di dalam wilayah kota.",
-      TradingPost: "Pendapatan emas maksimal dan rute darat; berevolusi menjadi Pandai Besi (N3), Pabrik (N5), dan Rel Kereta (N6+).",
+      TradingPost: "Mengirim gerobak melalui jalur dagang yang terhubung. Berkembang menjadi Pandai Besi (N3), Pabrik (N5), dan Rel Kereta (N6+).",
       Port: "Kapal perang, kapasitas armada, perbaikan, kecepatan maritim global, dan bonus gerobak tinggi.",
       Tower: "Pertahanan area dan ketahanan perebutan; mengaktifkan intersepsi anti-rudal SAM mulai N5+ pada radius yang sama.",
       MilitaryCamp: "Produksi pasukan puncak, kecepatan perebutan darat, dan peluncuran nuklir (Atom N5, Hidrogen N6, MIRV N7).",
@@ -543,7 +541,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Kesukuan", "Agraris", "Klasik", "Abad Pertengahan", "Modern Awal", "Industri", "Kontemporer", "Masa Depan"],
     stats: {
       reserve: "maks. pasukan", troops: "pasukan/dtk", gold: "emas/dtk", radius: "radius bangun", district_limit: "distrik/jenis",
-      reinforcements: "bala bantuan", capture: "cepat merebut", trade: "emas dagang/dtk", travel: "laju rute",
+      reinforcements: "bala bantuan", capture: "cepat merebut", travel: "laju rute",
       range: "jarak jangkau", resistance: "tahan rebut", defense: "kurangi korban", fleet: "slot armada",
       docks: "perahu serentak", repair: "perbaikan/dtk", speed: "cepat laut", charges: "muatan", fire_rate: "intersep/mnt", build_time: "durasi",
     },
@@ -561,7 +559,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Alloggiamento truppe principale, raggio di costruzione (+2 caselle/lv), rinforzi al potenziamento e limite livello dei distretti.",
       Farm: "Produzione bilanciata di truppe, piccolo reddito d’oro e alloggi nel territorio cittadino.",
-      TradingPost: "Massimo introito d’oro e rotte connesse; evolve in Fucina (N3), Fabbrica (N5) e rete ferroviaria (N6+).",
+      TradingPost: "Invia carri lungo le rotte commerciali collegate. Si evolve in Fucina (N3), Fabbrica (N5) e rete ferroviaria (N6+).",
       Port: "Navi da guerra, capacità flotta, riparazioni, velocità navale globale e alto bonus ai carri.",
       Tower: "Difesa d’area e resistenza alla conquista; attiva intercettazione antimissile SAM da N5+ sullo stesso raggio.",
       MilitaryCamp: "Produzione truppe massima, velocità di conquista e lanci nucleari (Atomica N5, Idrogeno N6, MIRV N7).",
@@ -571,7 +569,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Tribale", "Agraria", "Classica", "Medievale", "Prima età moderna", "Industriale", "Contemporanea", "Futura"],
     stats: {
       reserve: "truppe max", troops: "truppe/s", gold: "oro/s", radius: "raggio urbano", district_limit: "distretti/tipo",
-      reinforcements: "rinforzi", capture: "vel. conquista", trade: "oro rotta/s", travel: "vel. carri",
+      reinforcements: "rinforzi", capture: "vel. conquista", travel: "vel. carri",
       range: "raggio difesa", resistance: "resist. conquista", defense: "riduz. perdite", fleet: "posti flotta",
       docks: "navi simult.", repair: "riparaz./s", speed: "vel. navale", charges: "salve", fire_rate: "intercetti/min", build_time: "durata",
     },
@@ -589,7 +587,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "主力兵力収容、建設半径(+2マス/Lv)、強化時の即時増援、そして各地区の最大レベル上限を決定します。",
       Farm: "兵力生産・少量の金収入・収容枠のバランスが取れた都市内の農業地区です。",
-      TradingPost: "最大の金収入と接続交易網を提供し、Lv3で鍛冶場、Lv5で工場、Lv6+で鉄道拠点へ進化します。",
+      TradingPost: "つながった交易路に荷馬車を送り出します。Lv3で鍛冶場、Lv5で工場、Lv6以降は鉄道拠点に発展します。",
       Port: "軍艦建造、艦隊枠、修理、全海上ユニットの速度強化、そして高い荷馬車ボーナスを担います。",
       Tower: "範囲防御と占領耐性を提供し、Lv5以降は同じ射程でSAM迎撃（核ミサイル防御）を自動展開します。",
       MilitaryCamp: "最大の兵力生産、制圧速度強化に加え、Lv5以降に核攻撃（原子N5・水爆N6・MIRV N7）を解放します。",
@@ -599,7 +597,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["部族", "農耕", "古典", "中世", "近世", "産業", "現代", "未来"],
     stats: {
       reserve: "最大兵力", troops: "兵/秒", gold: "金/秒", radius: "建設半径", district_limit: "地区上限/種",
-      reinforcements: "即時増援", capture: "占領速度", trade: "交易金/秒", travel: "輸送速度",
+      reinforcements: "即時増援", capture: "占領速度", travel: "輸送速度",
       range: "防衛射程", resistance: "占領耐性", defense: "損失軽減", fleet: "艦隊枠",
       docks: "同時出港", repair: "修理/秒", speed: "海上速度", charges: "弾数", fire_rate: "迎撃/分", build_time: "工期",
     },
@@ -617,7 +615,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "핵심 병력 수용, 건설 반경(+2타일/Lv), 업그레이드 즉시 증원, 지구 최대 레벨 상한을 담당합니다.",
       Farm: "병력 생산, 소량의 골드 수입, 병력 수용이 균형 잡힌 도시 내 농업 지구입니다.",
-      TradingPost: "최대 골드 수입과 연결 교역망을 제공하며 3레벨 대장간, 5레벨 공장, 6레벨 철도 허브로 진화합니다.",
+      TradingPost: "연결된 교역로에 수레를 보냅니다. 3레벨에 대장간, 5레벨에 공장, 6레벨에 철도 허브로 발전합니다.",
       Port: "전함 건조, 함대 슬롯, 수리, 전체 해상 속도 향상 및 높은 수레 정차 보너스를 제공합니다.",
       Tower: "범위 방어 및 점령 저항을 제공하며 5레벨부터 동일 반경의 SAM 미사일 방어 역할을 겸합니다.",
       MilitaryCamp: "최대 병력 생산, 점령 속도 보너스 및 5레벨부터 핵무기 발사(원자 N5·수소 N6·MIRV N7)를 해금합니다.",
@@ -627,7 +625,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["부족", "농경", "고전", "중세", "근세", "산업", "현대", "미래"],
     stats: {
       reserve: "최대 병력", troops: "병력/초", gold: "골드/초", radius: "건설 반경", district_limit: "지구 한도/종",
-      reinforcements: "즉시 증원", capture: "점령 속도", trade: "교역 골드/초", travel: "경로 속도",
+      reinforcements: "즉시 증원", capture: "점령 속도", travel: "경로 속도",
       range: "방어 사거리", resistance: "점령 저항", defense: "피해 감소", fleet: "함대 슬롯",
       docks: "동시 출항", repair: "수리/초", speed: "해상 속도", charges: "장탄수", fire_rate: "요격/분", build_time: "시간",
     },
@@ -645,7 +643,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Alojamento principal de tropas, raio de construção (+2 casas/nv), reforços ao melhorar e limite de nível dos distritos.",
       Farm: "Produção equilibrada de tropas, ouro moderado e alojamento dentro do território urbano.",
-      TradingPost: "Renda máxima de ouro e rotas conectadas; evolui para Ferraria (N3), Fábrica (N5) e Ferrovias (N6+).",
+      TradingPost: "Envia carroças por rotas comerciais conectadas. Evolui para Ferraria (N3), Fábrica (N5) e Ferrovias (N6+).",
       Port: "Navios de guerra, capacidade de frota, reparo, velocidade marítima global e alto bônus para carroças.",
       Tower: "Defesa de área e resistência à conquista; ativa interceptação antimíssil SAM no N5+ com o mesmo raio.",
       MilitaryCamp: "Produção máxima de tropas, velocidade de conquista e lançamentos nucleares (Atômica N5, Hidrogênio N6, MIRV N7).",
@@ -655,7 +653,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Tribal", "Agrária", "Clássica", "Medieval", "Moderna inicial", "Industrial", "Contemporânea", "Futura"],
     stats: {
       reserve: "máx. tropas", troops: "tropas/s", gold: "ouro/s", radius: "raio urbano", district_limit: "distritos/tipo",
-      reinforcements: "reforços", capture: "vel. conquista", trade: "ouro rota/s", travel: "vel. da rota",
+      reinforcements: "reforços", capture: "vel. conquista", travel: "vel. da rota",
       range: "alcance", resistance: "resist. conquista", defense: "redução de baixas", fleet: "vagas frota",
       docks: "barcos simult.", repair: "reparo/s", speed: "vel. marítima", charges: "salvas", fire_rate: "intercept./min", build_time: "tempo",
     },
@@ -673,7 +671,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Основная вместимость войск, радиус застройки (+2 клетки/ур.), подкрепления при улучшении и потолок уровня районов.",
       Farm: "Баланс производства войск, лёгкого дохода золота и жилья в черте города.",
-      TradingPost: "Максимальный доход золота и сеть дорог; развивается в Кузницу (ур.3), Завод (ур.5) и ж/д узел (ур.6+).",
+      TradingPost: "Отправляет повозки по связанным торговым путям. Развивается в кузницу (ур. 3), завод (ур. 5) и железнодорожный узел (ур. 6+).",
       Port: "Боевые корабли, слоты флота, ремонт, общая скорость флота и высокий бонус торговым повозкам.",
       Tower: "Оборона зоны и защита от захвата; с 5-го уровня активирует ПВО SAM на том же радиусе действия.",
       MilitaryCamp: "Максимум производства войск, скорость захвата и ядерные удары (Атомная N5, Водородная N6, MIRV N7).",
@@ -683,7 +681,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Племенная", "Аграрная", "Классическая", "Средневековая", "Раннее Новое время", "Индустриальная", "Современная", "Будущая"],
     stats: {
       reserve: "макс. войск", troops: "войск/с", gold: "золота/с", radius: "радиус города", district_limit: "районов/вид",
-      reinforcements: "подкрепление", capture: "скор. захвата", trade: "золото пути/с", travel: "скор. маршрута",
+      reinforcements: "подкрепление", capture: "скор. захвата", travel: "скор. маршрута",
       range: "дальность", resistance: "сопротивл.", defense: "сниж. потерь", fleet: "слоты флота",
       docks: "судов разом", repair: "ремонт/с", speed: "мор. скорость", charges: "залпы", fire_rate: "перехв./мин", build_time: "время",
     },
@@ -701,7 +699,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Ana asker kapasitesi, inşaat yarıçapı (+2 kare/sv.), yükseltme takviyesi ve bölge seviye sınırı.",
       Farm: "Dengeli asker üretimi, hafif altın geliri ve şehir sınırları içinde barınma.",
-      TradingPost: "Azami altın geliri ve bağlı yollar; N3 Demirci, N5 Fabrika ve N6+ Demiryoluna evrilir.",
+      TradingPost: "Bağlı ticaret yollarına kervan gönderir. N3’te Demirciye, N5’te Fabrikaya, N6 ve sonrasında demiryolu merkezine dönüşür.",
       Port: "Savaş gemileri, filo yuvası, onarım, küresel deniz hızı ve yüksek kervan durağı bonusu.",
       Tower: "Alan savunması ve ele geçirilmeye direnç; N5+ seviyesinden itibaren aynı menzille SAM hava savunması sağlar.",
       MilitaryCamp: "En yüksek asker üretimi, fetih hızı ve N5+ nükleer fırlatma (Atom N5, Hidrojen N6, MIRV N7).",
@@ -711,7 +709,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Kabile", "Tarım", "Klasik", "Orta Çağ", "Erken Modern", "Sanayi", "Çağdaş", "Gelecek"],
     stats: {
       reserve: "maks. asker", troops: "asker/sn", gold: "altın/sn", radius: "şehir çapı", district_limit: "bölge/tür",
-      reinforcements: "takviye", capture: "fetih hızı", trade: "ticaret altın/sn", travel: "rota hızı",
+      reinforcements: "takviye", capture: "fetih hızı", travel: "rota hızı",
       range: "menzil", resistance: "ele geçir. direnci", defense: "kayıp azaltma", fleet: "filo yuvası",
       docks: "eşzamanlı gemi", repair: "onarım/sn", speed: "deniz hızı", charges: "salvo", fire_rate: "önleme/dk", build_time: "süre",
     },
@@ -729,7 +727,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "Sức chứa quân chính, bán kính xây dựng (+2 ô/cấp), quân tiếp viện khi nâng cấp và trần cấp độ khu vực.",
       Farm: "Cân bằng giữa sản xuất quân, ít vàng mỗi giây và chỗ ở trong phạm vi thành phố.",
-      TradingPost: "Tối đa vàng/giây và mạng đường bộ kết nối; tiến hóa thành Lò rèn (N3), Nhà máy (N5) và Đường sắt (N6+).",
+      TradingPost: "Phái xe hàng đi theo các tuyến buôn bán nối liền. Phát triển thành Lò rèn (N3), Nhà máy (N5) và Đường sắt (N6+).",
       Port: "Tàu chiến, chỗ hạm đội, sửa chữa, tăng tốc hàng hải toàn quân và thưởng trạm xe hàng cao.",
       Tower: "Phòng thủ khu vực và kháng chiếm đóng; kích hoạt đánh chặn SAM từ N5+ trên cùng bán kính.",
       MilitaryCamp: "Sản xuất quân tối đa, tốc độ chiếm đất và phóng hạt nhân (Nguyên tử N5, Hydro N6, MIRV N7).",
@@ -739,7 +737,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["Bộ lạc", "Nông nghiệp", "Cổ điển", "Trung cổ", "Cận đại", "Công nghiệp", "Đương đại", "Tương lai"],
     stats: {
       reserve: "quân tối đa", troops: "quân/giây", gold: "vàng/giây", radius: "bán kính xây", district_limit: "khu/loại",
-      reinforcements: "tiếp viện", capture: "tốc độ chiếm", trade: "vàng tuyến/giây", travel: "tốc độ tuyến",
+      reinforcements: "tiếp viện", capture: "tốc độ chiếm", travel: "tốc độ tuyến",
       range: "tầm phòng thủ", resistance: "kháng chiếm", defense: "giảm tổn thất", fleet: "chỗ hạm đội",
       docks: "tàu cùng lúc", repair: "sửa/giây", speed: "tốc độ biển", charges: "loạt đạn", fire_rate: "chặn/phút", build_time: "thời gian",
     },
@@ -757,7 +755,7 @@ const pageLocales: Record<string, PageLocale> = {
     roles: {
       City: "核心兵力容量、建造半径（每级+2格）、升级即时增援以及所有城区的最高等级上限。",
       Farm: "兼具稳健造兵、少量金币收入与兵力容纳的城市农业城区。",
-      TradingPost: "最高金币产出与连通商路；分别在3级演变为铁匠铺、5级演变为工厂、6级解锁铁路枢纽。",
+      TradingPost: "沿连通的商路派出商车。3级发展为铁匠铺，5级发展为工厂，6级解锁铁路枢纽。",
       Port: "建造战舰、增加船队与并发舰船上限、全军航海加速，并提供极高的商车停靠加成。",
       Tower: "区域防御与抗占领；从5级起共用相同防御半径兼作SAM防空反导。",
       MilitaryCamp: "峰值兵力产出与攻占速度加成，并从5级起解锁核打击（原子弹N5、氢弹N6、MIRV N7）。",
@@ -767,7 +765,7 @@ const pageLocales: Record<string, PageLocale> = {
     eras: ["部落", "农耕", "古典", "中世纪", "近代早期", "工业", "当代", "未来"],
     stats: {
       reserve: "最大兵力", troops: "兵力/秒", gold: "金币/秒", radius: "建造半径", district_limit: "城区上限/类",
-      reinforcements: "即时增援", capture: "占领速度", trade: "商路金币/秒", travel: "路线速度",
+      reinforcements: "即时增援", capture: "占领速度", travel: "路线速度",
       range: "防御射程", resistance: "抗占领权重", defense: "减损防御", fleet: "舰队位",
       docks: "并发船只", repair: "维修/秒", speed: "航海速度", charges: "弹药", fire_rate: "拦截/分钟", build_time: "工期",
     },
@@ -828,7 +826,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "المدن ونطاق السيطرة", badge: "{baseRadius}–{maxRadius} خانة", body: "أسس المدن بتباعد يتناسب مع 2× نطاق المدن القريبة ({minExclusion}–{maxExclusion} خانة). تضيف الترقية +{radiusStep} خانات للبناء وتعزيزات فورية." },
       districts: { title: "المقاطعات والحدود والاستيلاء", badge: "1 / 2 / 3 لكل نوع", body: "ابنِ 5 مقاطعات بحرية داخل نطاق مدينتك: مستوى المقاطعة ≤ المدينة، والحد يتوسع مع المدينة ({c1}، {c2}، {c3}). كل خانة تُحتل بشكل مستقل." },
-      trade: { title: "شبكة القوافل والسكك الحديدية", badge: "مكافأة 25%–150%", body: "يرتبط كل مبنى بشبكة الطرق والسكك. تمنح القوافل ذهباً حسب مكافأة كل محطة، مع صدارة المراكز التجارية/المصانع (150%) والموانئ (125%)." },
+      trade: { title: "شبكة القوافل والسكك الحديدية", badge: "مكافأة 25%–150%", body: "ترسل المراكز التجارية العربات عبر الطرق المتصلة. في رحلة الذهاب، يحصل مالك كل مبنى تتوقف عنده العربة على ذهب بحسب مكافأة التوقف. وعند عودتها، يحصل مركز الانطلاق على مكافأته." },
       evolutions: { title: "قفزات العصور والأسلحة الخارقة", badge: "فتح N5–N7", body: "يتحول المركز التجاري إلى مصنع (N5) وسكك حديد (N6)، وتفعل الأبراج دفاع SAM بنفس المدى من N5، وتفتح المعسكرات القنابل الذرية والهيدروجينية وMIRV من N5–N7." },
     },
   },
@@ -846,7 +844,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Städte & Bauradius", badge: "{baseRadius}–{maxRadius} Felder", body: "Gründe Städte mit proportionalem Abstand (2× Radius naher Städte: {minExclusion}–{maxExclusion} Felder). Jede Stufe gewährt +{radiusStep} Felder Bauradius, Truppenlimits und Sofortverstärkung." },
       districts: { title: "Bezirke, Limits & Eroberung", badge: "1 / 2 / 3 pro Typ", body: "Errichte 5 Bezirke frei im Stadtradius: Bezirk ≤ Stadtstufe, Limit pro Typ steigt mit der Stadt ({c1} bei N1–3, {c2} bei N4–7, {c3} bei N8). Eigene Felder werden separat erobert." },
-      trade: { title: "Karawanen- & Schienennetz", badge: "25%–150% Stopp", body: "Jedes Gebäude verbindet sich automatisch mit Straßen und Gleisen. Karawanen zahlen Gold gemäß Stopp-Bonus — Handelsposten/Fabriken (150%) und Häfen (125%) führen." },
+      trade: { title: "Karawanen- & Schienennetz", badge: "25%–150% Stopp", body: "Handelsposten schicken Wagen über verbundene Routen. Auf der Hinfahrt erhält bei jedem Halt der Gebäudebesitzer Gold gemäß dem Stoppbonus. Bei der Rückkehr erhält der Handelsposten am Start seinen Bonus." },
       evolutions: { title: "Epochen-Upgrades & Superwaffen", badge: "N5–N7 Freischaltung", body: "Handelsposten werden zu Fabriken (N5) und Eisenbahnen (N6); Türme aktivieren SAM-Abwehr ab N5 im selben Radius; Militärlager schalten Atom (N5), Wasserstoff (N6) und MIRV (N7) frei." },
     },
   },
@@ -864,7 +862,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Mga Lungsod at Saklaw", badge: "{baseRadius}–{maxRadius} tile", body: "Magtayo ng Lungsod na may agwat na 2× saklaw ng kalapit na Lungsod ({minExclusion}–{maxExclusion} tile). Bawat upgrade ay nagdadagdag ng +{radiusStep} tile, tropa, at agarang reinforcements." },
       districts: { title: "Mga Distrito at Limitasyon", badge: "1 / 2 / 3 bawat uri", body: "Malayang magtayo ng 5 Distrito sa sakop ng sariling Lungsod: Antas ng Distrito ≤ Lungsod, at limitasyon ay lumalaki ({c1} sa N1–3, {c2} sa N4–7, {c3} sa N8)." },
-      trade: { title: "Konektadong Kalsada at Riles", badge: "25%–150% hinto", body: "Bawat gusali ay kumokonekta sa daan at riles. Ang mga kariton at tren ay nagbibigay ng ginto ayon sa Stop Bonus — Pabrika/Kalakalan (150%) at Daungan (125%)." },
+      trade: { title: "Konektadong Kalsada at Riles", badge: "25%–150% hinto", body: "Nagpapadala ng kariton ang mga sentro ng kalakalan sa magkakaugnay na ruta. Sa bawat hinto sa papuntang biyahe, tumatanggap ng ginto ang may-ari ng gusali ayon sa bonus nito. Tumatanggap naman ng bonus ang pinanggalingang gusali pagbalik ng kariton." },
       evolutions: { title: "Pagbabago ng Panahon", badge: "N5–N7 unlocks", body: "Nagiging Pabrika (N5) at Riles (N6) ang Trading Post; nagbubukas ng SAM anti-missile ang Tore sa N5+ sa parehong saklaw; nagbubukas ng Atom (N5), Hydrogen (N6), at MIRV (N7) ang Kampong Militar." },
     },
   },
@@ -882,7 +880,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Villes & rayon d’action", badge: "{baseRadius}–{maxRadius} cases", body: "Fondez des Villes avec un espacement proportionnel (2× le rayon voisin : {minExclusion}–{maxExclusion} cases). Chaque niveau ajoute +{radiusStep} cases de rayon, capacité de troupes et renforts immédiats." },
       districts: { title: "Quartiers, plafonds & conquête", badge: "1 / 2 / 3 par type", body: "Construisez librement 5 Quartiers dans le rayon d’une Ville alliée : Niveau ≤ Ville, et plafond par type évolutif ({c1} en N1–3, {c2} en N4–7, {c3} en N8). Chaque case se capture indépendamment." },
-      trade: { title: "Réseau connecté charrettes & rails", badge: "25%–150% arrêt", body: "Chaque structure se relie aux routes et voies ferrées. Les convois rapportent de l’or selon le bonus d’arrêt : Comptoir/Usine (150%) et Port (125%) dominent." },
+      trade: { title: "Réseau connecté charrettes & rails", badge: "25%–150% arrêt", body: "Les comptoirs envoient des charrettes sur les routes connectées. À chaque arrêt à l’aller, le propriétaire du bâtiment reçoit de l’or selon son bonus d’arrêt. Le comptoir de départ touche son bonus au retour." },
       evolutions: { title: "Paliers d’ère & super-armes", badge: "Débloqués N5–N7", body: "Le Comptoir devient Usine (N5) puis Rail (N6), la Tour active l’antimissile SAM dès N5 avec son rayon, et le Camp Militaire débloque Atomique (N5), Hydrogène (N6) et MIRV (N7)." },
     },
   },
@@ -900,7 +898,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Kota & Radius Wilayah", badge: "{baseRadius}–{maxRadius} petak", body: "Dirikan Kota dengan jarak proporsional (2× radius Kota terdekat: {minExclusion}–{maxExclusion} petak). Tiap peningkatan menambah +{radiusStep} petak, batas pasukan, dan bantuan instan." },
       districts: { title: "Distrik, Batas & Perebutan", badge: "1 / 2 / 3 per jenis", body: "Bangun 5 Distrik bebas dalam radius Kota: Level Distrik ≤ Kota, dengan batas jenis naik ({c1} di N1–3, {c2} di N4–7, {c3} di N8). Setiap petak dapat direbut terpisah." },
-      trade: { title: "Jaringan Gerobak & Rel", badge: "25%–150% henti", body: "Setiap bangunan otomatis terhubung ke jalan dan rel. Gerobak dan kereta memberi emas sesuai bonus pemberhentian: Pos Dagang/Pabrik (150%) dan Pelabuhan (125%)." },
+      trade: { title: "Jaringan Gerobak & Rel", badge: "25%–150% henti", body: "Pos dagang mengirim gerobak melalui rute yang terhubung. Pada setiap pemberhentian dalam perjalanan pergi, pemilik bangunan menerima emas sesuai bonus pemberhentiannya. Pos asal menerima bonus saat gerobak kembali." },
       evolutions: { title: "Evolusi Era & Senjata Super", badge: "Buka di N5–N7", body: "Pos Dagang menjadi Pabrik (N5) dan Rel (N6); Menara mengaktifkan anti-rudal SAM mulai N5 pada radius sama; Kamp Militer membuka Atom (N5), Hidrogen (N6), dan MIRV (N7)." },
     },
   },
@@ -918,7 +916,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Città e raggio di controllo", badge: "{baseRadius}–{maxRadius} caselle", body: "Fonda Città rispettando una distanza pari a 2× il raggio vicino ({minExclusion}–{maxExclusion} caselle). Ogni potenziamento aggiunge +{radiusStep} caselle di raggio, capacità truppe e rinforzi immediati." },
       districts: { title: "Distretti, limiti e conquista", badge: "1 / 2 / 3 per tipo", body: "Costruisci 5 Distretti liberamente nel raggio cittadino: Livello Distretto ≤ Città, limite per tipo crescente ({c1} a N1–3, {c2} a N4–7, {c3} a N8). Caselle conquistabili separatamente." },
-      trade: { title: "Rete commerciale e ferroviaria", badge: "25%–150% sosta", body: "Ogni edificio si collega a strade e binari. Carri e treni assegnano oro in base al bonus di sosta: Avamposto/Fabbrica (150%) e Porto (125%) in testa." },
+      trade: { title: "Rete commerciale e ferroviaria", badge: "25%–150% sosta", body: "Gli avamposti commerciali inviano carri lungo le rotte collegate. A ogni sosta all’andata, il proprietario dell’edificio riceve oro in base al bonus di sosta. L’avamposto di partenza riceve il suo bonus al ritorno." },
       evolutions: { title: "Svolte d’era e superarmi", badge: "Sblocchi N5–N7", body: "L’Avamposto evolve in Fabbrica (N5) e Ferrovie (N6); la Torre attiva la difesa SAM da N5 sullo stesso raggio; il Campo Militare sblocca Atomica (N5), Idrogeno (N6) e MIRV (N7)." },
     },
   },
@@ -936,7 +934,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "都市と建設半径", badge: "{baseRadius}–{maxRadius} マス", body: "近隣都市の建設半径の2倍（{minExclusion}–{maxExclusion}マス）を空けて都市を設立します。強化ごとに半径+{radiusStep}マス、最大兵力、即時増援が増加します。" },
       districts: { title: "地区・上限と占領", badge: "各種 1 / 2 / 3", body: "自都市の半径内に5種の地区を自由に建設できます（地区Lv ≤ 都市Lv、各種上限 {c1}→{c2}→{c3}）。都市と地区は別マスで個別に占領可能です。" },
-      trade: { title: "道路・鉄道の接続交易網", badge: "停車 25%–150%", body: "新規建物は道路と鉄道に接続されます。通過する荷馬車・列車は目的地の停車ボーナス（交易所/工場150%、港125%など）に応じた金を運びます。" },
+      trade: { title: "道路・鉄道の接続交易網", badge: "停車 25%–150%", body: "交易所はつながった交易路に荷馬車を送り出します。往路の停車ごとに、建物の所有者が停車ボーナスに応じた金を受け取ります。荷馬車が戻ると、出発した交易所にもボーナスが入ります。" },
       evolutions: { title: "時代進化と戦略兵器", badge: "N5–N7 解放", body: "交易所はN5で工場・N6で鉄道へ進化し、防衛塔はN5から同射程のSAM迎撃を兼ね、軍事キャンプはN5原子・N6水爆・N7 MIRVを解放します。" },
     },
   },
@@ -954,7 +952,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "도시와 건설 반경", badge: "{baseRadius}–{maxRadius} 타일", body: "인접 도시 건설 반경의 2배({minExclusion}–{maxExclusion}타일)를 띄워 도시를 세웁니다. 업그레이드마다 건설 반경 +{radiusStep}타일, 병력 수용량, 즉시 증원이 증가합니다." },
       districts: { title: "지구 한도 및 점령 규칙", badge: "종류당 1 / 2 / 3", body: "소유 도시 반경 안에 5개 지구를 자유롭게 배치하세요(지구 Lv ≤ 도시 Lv, 한도 {c1}→{c2}→{c3}). 도시와 지구는 별도 타일이라 개별 점령됩니다." },
-      trade: { title: "연결된 수레·철도 교역망", badge: "정차 25%–150%", body: "모든 새 건물은 도로와 철도에 자동 연결됩니다. 수레와 열차는 정차 보너스(교역소/공장 150%, 항구 125% 등)에 비례해 골드를 지급합니다." },
+      trade: { title: "연결된 수레·철도 교역망", badge: "정차 25%–150%", body: "교역소는 연결된 교역로에 수레를 보냅니다. 가는 길에 정차할 때마다 해당 건물의 소유자가 정차 보너스에 따라 골드를 받습니다. 수레가 돌아오면 출발한 교역소가 보너스를 받습니다." },
       evolutions: { title: "시대 전환과 전략 병기", badge: "N5–N7 해금", body: "교역소는 N5 공장 및 N6 철도로 진화하고, 방어탑은 N5부터 동일 반경 SAM 요격을 겸하며, 군사 캠프는 N5 원자·N6 수소·N7 MIRV를 해금합니다." },
     },
   },
@@ -972,7 +970,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Cidades e raio urbano", badge: "{baseRadius}–{maxRadius} casas", body: "Funde Cidades mantendo 2× o raio de Cidades vizinhas ({minExclusion}–{maxExclusion} casas). Cada melhoria adiciona +{radiusStep} casas ao raio, capacidade de tropas e reforços imediatos." },
       districts: { title: "Distritos, limites e captura", badge: "1 / 2 / 3 por tipo", body: "Construa os 5 Distritos livremente dentro do raio urbano: Nível do Distrito ≤ Cidade, e o limite por tipo sobe ({c1} em N1–3, {c2} em N4–7, {c3} em N8). Casas separadas são tomadas à parte." },
-      trade: { title: "Rede de carroças e ferrovias", badge: "25%–150% parada", body: "Toda estrutura conecta-se às estradas e trilhos. Carroças e trens pagam ouro pelo Bônus de Parada de cada destino: Entreposto/Fábrica (150%) e Porto (125%) lideram." },
+      trade: { title: "Rede de carroças e ferrovias", badge: "25%–150% parada", body: "Entrepostos enviam carroças por rotas conectadas. Em cada parada na ida, o dono do edifício recebe ouro de acordo com o bônus de parada. O entreposto de origem recebe seu bônus na volta." },
       evolutions: { title: "Saltos de era e superarmas", badge: "Desbloqueios N5–N7", body: "O Entreposto vira Fábrica (N5) e Ferrovia (N6); a Torre ativa interceptação SAM desde N5 com o mesmo alcance; o Acampamento libera Atômica (N5), Hidrogênio (N6) e MIRV (N7)." },
     },
   },
@@ -990,7 +988,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Города и радиус застройки", badge: "{baseRadius}–{maxRadius} клеток", body: "Города строятся на расстоянии 2× от радиуса соседних городов ({minExclusion}–{maxExclusion} клеток). Улучшение даёт +{radiusStep} клетки радиуса, вместимость и мгновенные войска." },
       districts: { title: "Районы, лимиты и захват", badge: "1 / 2 / 3 на вид", body: "5 районов свободно строятся в радиусе своего города: ур. района ≤ ур. города, лимит на вид растёт с городом ({c1} на N1–3, {c2} на N4–7, {c3} на N8). Клетки захватываются отдельно." },
-      trade: { title: "Сеть повозок и железных дорог", badge: "25%–150% бонус", body: "Каждая постройка подключается к дорогам и ж/д. Повозки и поезда приносят золото по множителю остановки: Торговый пост/Завод (150%) и Порт (125%) в лидерах." },
+      trade: { title: "Сеть повозок и железных дорог", badge: "25%–150% бонус", body: "Торговые посты отправляют повозки по связанным маршрутам. На каждой остановке по пути к цели владелец здания получает золото по бонусу остановки. По возвращении бонус получает торговый пост, отправивший повозку." },
       evolutions: { title: "Эпохальные скачки и супероружие", badge: "Открытия N5–N7", body: "Торговый пост становится Заводом (N5) и ж/д (N6), Башня с N5 получает перехват SAM на том же радиусе, а Военный лагерь открывает Атомную (N5), Водородную (N6) и MIRV (N7)." },
     },
   },
@@ -1008,7 +1006,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Şehirler ve Kontrol Çapı", badge: "{baseRadius}–{maxRadius} kare", body: "Yakındaki Şehirlerin inşaat yarıçapının 2 katı ({minExclusion}–{maxExclusion} kare) aralıkla Şehir kurun. Her seviye +{radiusStep} kare menzil, asker kapasitesi ve anında takviye kazandırır." },
       districts: { title: "Bölgeler, Sınırlar ve Fetih", badge: "Tür başına 1 / 2 / 3", body: "5 Bölge kendi Şehrinin çapında serbestçe kurulur: Bölge Sv ≤ Şehir Sv ve tür sınırı şehirle artar ({c1} N1–3, {c2} N4–7, {c3} N8). Ayrı kareler bağımsız fethedilir." },
-      trade: { title: "Bağlı Kervan ve Demiryolu Ağı", badge: "%25–%150 durak", body: "Her yeni yapı yollara ve raylara bağlanır. Kervan ve trenler durak bonusuna göre altın bırakır: Ticaret/Fabrika (%150) ve Liman (%125) zirvededir." },
+      trade: { title: "Bağlı Kervan ve Demiryolu Ağı", badge: "%25–%150 durak", body: "Ticaret noktaları bağlı güzergâhlara kervan gönderir. Gidiş yolundaki her durakta bina sahibi, durak bonusuna göre altın alır. Kervan dönünce çıkıştaki ticaret noktası da bonusunu alır." },
       evolutions: { title: "Çağ Atlamaları ve Süper Silahlar", badge: "N5–N7 açılışları", body: "Ticaret Karakolu N5’te Fabrikaya ve N6’da Demiryoluna dönüşür; Kule N5’ten itibaren aynı menzilde SAM füze kalkanı kazanır; Askerî Kamp N5 Atom, N6 Hidrojen ve N7 MIRV açar." },
     },
   },
@@ -1026,7 +1024,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "Thành phố & Bán kính kiểm soát", badge: "{baseRadius}–{maxRadius} ô", body: "Lập Thành phố giữ khoảng cách 2× bán kính Thành phố gần nhất ({minExclusion}–{maxExclusion} ô). Mỗi cấp thêm +{radiusStep} ô bán kính, sức chứa quân và tiếp viện tức thì." },
       districts: { title: "Khu vực, Giới hạn & Chiếm đóng", badge: "1 / 2 / 3 mỗi loại", body: "Tự do đặt 5 Khu vực trong bán kính Thành phố: Cấp Khu ≤ Thành phố, giới hạn theo loại tăng ({c1} ở N1–3, {c2} ở N4–7, {c3} ở N8). Các ô được chiếm độc lập." },
-      trade: { title: "Mạng xe hàng & đường sắt kết nối", badge: "Thưởng 25%–150%", body: "Mỗi công trình nối vào đường bộ và đường sắt. Xe hàng và tàu hỏa trả vàng theo Thưởng điểm dừng: Thương điếm/Nhà máy (150%) và Cảng (125%) dẫn đầu." },
+      trade: { title: "Mạng xe hàng & đường sắt kết nối", badge: "Thưởng 25%–150%", body: "Thương điếm phái xe hàng theo các tuyến đường nối liền. Tại mỗi điểm dừng ở lượt đi, chủ công trình nhận vàng theo mức thưởng điểm dừng. Thương điếm xuất phát nhận thưởng khi xe hàng quay về." },
       evolutions: { title: "Bước ngoặt thời đại & Siêu vũ khí", badge: "Mở khóa N5–N7", body: "Trạm giao thương nâng lên Nhà máy (N5) và Đường sắt (N6); Tháp kích hoạt SAM đánh chặn từ N5 cùng bán kính; Trại quân sự mở Nguyên tử (N5), Hydro (N6) và MIRV (N7)." },
     },
   },
@@ -1044,7 +1042,7 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
     foundations: {
       cities: { title: "城市与建造半径", badge: "{baseRadius}–{maxRadius} 格", body: "建造城市需与邻近城市保持 2 倍建造半径的间距（{minExclusion}–{maxExclusion} 格）。每次升级增加 +{radiusStep} 格半径、兵力上限与即时增援。" },
       districts: { title: "城区上限与独立占领", badge: "每类 1 / 2 / 3", body: "5 大城区可自由建于己方城市半径内：城区等级 ≤ 城市等级，同类上限随城市升级解锁（{c1}→{c2}→{c3}）。城市与城区各自占格，互不绑定沦陷。" },
-      trade: { title: "互联商路与铁路网络", badge: "25%–150% 停靠", body: "所有新建建筑都会接入道路与铁路网。经过的商车与列车按目的地停靠加成发放金币——贸易站/工厂（150%）与港口（125%）收益最高。" },
+      trade: { title: "互联商路与铁路网络", badge: "25%–150% 停靠", body: "贸易站会沿连通的路线派出商车。去程每次停靠，都会按停靠加成向该建筑的所有者发放金币。商车返回时，始发贸易站获得自己的奖励。" },
       evolutions: { title: "时代蜕变与终极武库", badge: "N5–N7 解锁", body: "贸易站在 5 级演变为工厂、6 级开通铁路；防御塔自 5 级起用同半径兼任 SAM 防空反导；军事营地在 5/6/7 级解锁原子弹、氢弹与 MIRV。" },
     },
   },

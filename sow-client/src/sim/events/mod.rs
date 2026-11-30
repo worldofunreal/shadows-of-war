@@ -409,7 +409,7 @@ impl SowApp {
                     tile,
                     gold,
                 } => {
-                    if my_id != 0 && owner_id == my_id && gold.is_finite() && gold >= 0.5 {
+                    if my_id != 0 && owner_id == my_id && gold.is_finite() && gold > 0.0 {
                         let map_w = self.sim.map_w.max(1);
                         let wx = (tile % map_w) as f32 + 0.5;
                         let wy = (tile / map_w) as f32 + 0.5;
@@ -421,7 +421,7 @@ impl SowApp {
                         self.ui
                             .land_trade_popups
                             .push(crate::app::LandTradeGoldPopup {
-                                amount: format!("+{}", crate::utils::format_number(gold)),
+                                amount: format!("+{}", crate::utils::format_trade_gold(gold)),
                                 world_x: wx,
                                 world_y: wy,
                                 start_time: now_instant,

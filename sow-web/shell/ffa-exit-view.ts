@@ -50,15 +50,9 @@ export function resolveFfaExitView(
 
   const alive = hud?.player_alive !== false;
   const tier = place <= 4 ? "podium" : "placement";
-  const badgeText = alive
-    ? translate("endgame.leave_place_badge")
-    : translate("endgame.leave_place_locked");
+  const badgeText = alive ? "" : translate("endgame.leave_place_locked");
   const placeText = translate("hud.ffa_place_banner", { place, total });
-  const noteText = !alive
-    ? translate("endgame.reason_ffa_eliminated")
-    : place === 1
-      ? translate("endgame.leave_ffa_top_note")
-      : translate("endgame.leave_ffa_note");
+  const noteText = alive ? "" : translate("endgame.reason_ffa_eliminated");
   const actionLabel = translate("endgame.leave_at_place", {
     leave: translate("endgame.leave"),
     place,

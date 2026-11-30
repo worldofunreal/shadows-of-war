@@ -80,7 +80,6 @@ const TRANSLATION_KEY_BY_KIND: Record<VisibleBuildingKind, string> = {
 
 const STAT_DISPLAY_ORDER = [
   "gold",
-  "trade",
   "troops",
   "reserve",
   "radius",
@@ -116,7 +115,6 @@ function statIconHtml(
   const cls = "sow-bcodex__ico sow-bcodex__ico--sm";
   switch (statKey) {
     case "gold":
-    case "trade":
       return renderStatusIcon("gold", cls, undefined, badgeAtlasUrl);
     case "troops":
       return renderStatusIcon("troops", cls, undefined, badgeAtlasUrl);

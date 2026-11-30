@@ -3747,7 +3747,6 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
                     "reserve": troop_capacity,
                 }),
                 BuildingKind::TradingPost => serde_json::json!({
-                    "trade": credited_rate(config.trading_post_gold_income * building::trading_post_gold_level_weight(level)),
                     "travel": building::trading_post_speed_multiplier(level),
                     "reserve": troop_capacity,
                 }),

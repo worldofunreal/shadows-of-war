@@ -1038,106 +1038,209 @@ export function lobbyThumb(
     );
 }
 
-export function renderKey(): string {
-    const state = menuUi.state!;
-    return JSON.stringify({
+export function screenRenderKey(screen: string): string {
+    const state = menuUi.state;
+    if (!state) return "";
+    const locale =
+        typeof window !== "undefined" && typeof window.SOW_getLocale === "function"
+            ? window.SOW_getLocale()
+            : "";
+    const base: Record<string, unknown> = {
         phase: state.phase,
+        screen,
+        locale,
         waiting: state.waiting,
         browser: state.show_browser,
         create: state.show_create,
-        campaign: state.campaign,
-        name: state.player_name,
-        leader: state.selected_leader,
-        random_leader: state.prefer_random_leader,
-        gems: state.gems,
-        crowns: state.crowns,
-        laurels: state.laurels,
-        reward_receipts: (state.reward_receipts || []).map(function (receipt) {
-            return [
-                receipt.id,
-                receipt.xp,
-                receipt.leader_xp,
-                receipt.crowns,
-                receipt.laurels,
-                receipt.unlocked_leaders,
-                receipt.unlocked_skin,
-                receipt.unlocked_achievements,
-                receipt.goal_advances,
-                receipt.created_at,
-                receipt.status,
-                receipt.presented_at,
-                receipt.verification_status,
-            ];
-        }),
-        selected_skin: state.selected_skin,
-        store_busy: state.store_busy,
-        skins: ((state.store && state.store.skins) || []).map(function (skin) {
-            return [skin.id, skin.owned, skin.cost_gems];
-        }),
-        store: state.store && {
-            gems: state.store.gems,
-            crowns: state.store.crowns,
-            leaders: (state.store.leaders || []).map(function (leader) {
-                return [
-                    leader.id,
-                    leader.owned,
-                    leader.free_rotation,
-                    leader.permanently_free,
-                    leader.available,
-                    leader.cost_crowns,
-                    leader.cost_gems,
-                ];
-            }),
-            skins: (state.store.skins || []).map(function (skin) {
-                return [skin.id, skin.owned, skin.cost_gems];
-            }),
-            gem_bundles: (state.store.gem_bundles || []).map(function (bundle) {
-                return [bundle.id, bundle.product_id, bundle.gems, bundle.asset_path, bundle.bonus_percent];
-            }),
-            offers: (state.store.offers || []).map(function (offer) {
-                return [offer.id, offer.cost, offer.ends_at];
-            }),
-            bundles: (state.store.bundles || []).map(function (bundle) {
-                return [bundle.id, bundle.cost_crowns, bundle.cost_gems, bundle.ends_at];
-            }),
-        },
         account_id: state.account_id,
         connected: state.connected,
-        joined: state.joined_lobby_id,
-        pending: state.pending_lobby_id,
-        host: state.is_lobby_host,
-        my_player_id: state.my_player_id,
-        private_game: state.custom_game_is_private,
-        single_player: state.custom_game_is_sp,
-        downloading: state.ranked_matchup ? null : state.downloading_map,
-        download_error: state.map_download_error,
-        match_preparing: state.match_preparing,
-        error: state.error,
-        notice: state.notice,
-        maps: (state.map_catalog || []).map(function (map) {
-            return [
-                map.key,
-                map.display_name,
-                map.width,
-                map.height,
-                map.default_roster,
-                (map.roster_presets || []).map(function (preset) {
-                    return [preset.id, preset.name];
-                }),
-            ];
-        }),
-        lobbies_count: (state.lobbies || []).length,
-        open_rooms_count: openCustomRoomsCount(),
         menu_tips_disabled: Boolean(state.menu_tips_disabled),
         menu_guides: state.menu_guides,
-        missions: state.missions,
-        missions_progress: state.missions_progress,
-        daily_swaps_used: state.daily_swaps_used,
-        weekly_swaps_used: state.weekly_swaps_used,
-        matches_played: state.profile_stats?.matches_played,
-        ranked_queue: menuUi.selectedRankedQueue,
-        ranked_picker: menuUi.rankedQueuePickerOpen,
-    });
+    };
+
+    switch (screen) {
+        case "home":
+            base.leader = state.selected_leader;
+            base.random_leader = state.prefer_random_leader;
+            base.error = state.error;
+            base.notice = state.notice;
+            base.missions = state.missions;
+            base.missions_progress = state.missions_progress;
+            base.daily_swaps_used = state.daily_swaps_used;
+            base.weekly_swaps_used = state.weekly_swaps_used;
+            base.ranked_queue = menuUi.selectedRankedQueue;
+            base.ranked_picker = menuUi.rankedQueuePickerOpen;
+            base.ranked_rating = menuUi.rankedRating
+                ? [
+                      menuUi.rankedRating.tier,
+                      menuUi.rankedRating.division,
+                      menuUi.rankedRating.score,
+                      menuUi.rankedRating.placements_complete,
+                  ]
+                : null;
+            base.ranked_ffa_rating = menuUi.rankedFfaRating
+                ? [
+                      menuUi.rankedFfaRating.tier,
+                      menuUi.rankedFfaRating.division,
+                      menuUi.rankedFfaRating.score,
+                      menuUi.rankedFfaRating.placements_complete,
+                  ]
+                : null;
+            break;
+
+        case "browser":
+            base.error = state.error;
+            base.notice = state.notice;
+            break;
+
+        case "create":
+            base.error = state.error;
+            base.notice = state.notice;
+            base.private_game = state.custom_game_is_private;
+            base.single_player = state.custom_game_is_sp;
+            base.maps = (state.map_catalog || []).map(function (map) {
+                return [
+                    map.key,
+                    map.display_name,
+                    map.width,
+                    map.height,
+                    map.default_roster,
+                    (map.roster_presets || []).map(function (preset) {
+                        return [preset.id, preset.name];
+                    }),
+                ];
+            });
+            base.create_draft = menuUi.createDraft;
+            base.create_offline = menuUi.createOffline;
+            base.create_private = menuUi.createPrivate;
+            base.create_password = menuUi.createPassword;
+            break;
+
+        case "queue": {
+            const targetId = state.joined_lobby_id || state.pending_lobby_id;
+            const activeLobby =
+                state.ranked_matchup ||
+                (targetId != null
+                    ? (state.lobbies || []).find(function (l) {
+                          return l.id === targetId;
+                      }) || null
+                    : null);
+            base.joined = state.joined_lobby_id;
+            base.pending = state.pending_lobby_id;
+            base.host = state.is_lobby_host;
+            base.my_player_id = state.my_player_id;
+            base.ranked_search_active = state.ranked_search_active;
+            base.ranked_ffa_search_active = state.ranked_ffa_search_active;
+            base.ranked_matchup_id = state.ranked_matchup?.id || null;
+            base.ranked_matchup_players = (state.ranked_matchup?.players || []).map(function (player) {
+                return [player.player_id, player.name, player.leader, player.is_ready];
+            });
+            base.lobby_meta = activeLobby
+                ? [
+                      activeLobby.id,
+                      activeLobby.kind,
+                      activeLobby.map_name,
+                      activeLobby.game_mode,
+                      activeLobby.host_name,
+                      activeLobby.bot_count,
+                      activeLobby.bot_difficulty,
+                      activeLobby.nation_count,
+                      activeLobby.has_password,
+                  ]
+                : null;
+            base.downloading = state.ranked_matchup ? null : state.downloading_map;
+            base.download_error = state.map_download_error;
+            base.match_preparing = state.match_preparing;
+            base.error = state.error;
+            base.notice = state.notice;
+            break;
+        }
+
+        case "campaign":
+            base.campaign = state.campaign;
+            base.saga = menuUi.selectedCampaignSaga;
+            base.episode = menuUi.selectedCampaignEpisode;
+            break;
+
+        case "heroes":
+            base.leader = state.selected_leader;
+            base.random_leader = state.prefer_random_leader;
+            base.selected_skin = state.selected_skin;
+            base.store_busy = state.store_busy;
+            base.gems = state.gems;
+            base.crowns = state.crowns;
+            base.leaders_avail = (state.leaders || []).map(function (leader) {
+                return [leader.id, leader.available, leader.owned, leader.free_rotation];
+            });
+            base.skins = ((state.store && state.store.skins) || []).map(function (skin) {
+                return [skin.id, skin.owned, skin.cost_gems];
+            });
+            base.search = menuUi.heroesSearchQuery;
+            base.region = menuUi.heroesRegionFilter;
+            base.rarity = menuUi.heroesRarityFilter;
+            base.status = menuUi.heroesStatusFilter;
+            base.sort = menuUi.heroesSort;
+            base.portal_unlock = menuUi.portalUnlockConfirm;
+            break;
+
+        case "profile":
+            base.profile_account = menuUi.profileAccountId;
+            base.profile_tab = menuUi.profileTab;
+            base.profile_loading = menuUi.profileSnapshotLoading;
+            base.profile_share = menuUi.profileShareCopied;
+            base.profile_updated = menuUi.profileData?.display_name || "";
+            base.matches_played = state.profile_stats?.matches_played;
+            base.reward_receipts = (state.reward_receipts || []).map(function (receipt) {
+                return [receipt.id, receipt.goal_advances, receipt.unlocked_achievements];
+            });
+            break;
+
+        case "store":
+            base.selected_skin = state.selected_skin;
+            base.store_busy = state.store_busy;
+            base.gems = state.gems;
+            base.crowns = state.crowns;
+            base.laurels = state.laurels;
+            base.error = state.error;
+            base.notice = state.notice;
+            base.store = state.store && {
+                gems: state.store.gems,
+                crowns: state.store.crowns,
+                leaders: (state.store.leaders || []).map(function (leader) {
+                    return [
+                        leader.id,
+                        leader.owned,
+                        leader.free_rotation,
+                        leader.permanently_free,
+                        leader.available,
+                        leader.cost_crowns,
+                        leader.cost_gems,
+                    ];
+                }),
+                skins: (state.store.skins || []).map(function (skin) {
+                    return [skin.id, skin.owned, skin.cost_gems];
+                }),
+                gem_bundles: (state.store.gem_bundles || []).map(function (bundle) {
+                    return [bundle.id, bundle.product_id, bundle.gems, bundle.asset_path, bundle.bonus_percent];
+                }),
+                offers: (state.store.offers || []).map(function (offer) {
+                    return [offer.id, offer.cost, offer.ends_at];
+                }),
+                bundles: (state.store.bundles || []).map(function (bundle) {
+                    return [bundle.id, bundle.cost_crowns, bundle.cost_gems, bundle.ends_at];
+                }),
+            };
+            break;
+
+        default:
+            break;
+    }
+
+    return JSON.stringify(base);
+}
+
+export function renderKey(): string {
+    return screenRenderKey(currentScreen());
 }
 
 setLeaderCatalogProvider(function () {

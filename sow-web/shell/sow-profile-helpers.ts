@@ -337,9 +337,11 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     return false;
 }
 
+const boundSpotlights = new WeakSet<HTMLElement>();
+
 /** Wires subtle pointer-tracked specular light (--mx / --my) onto showcase surfaces. */
 export function bindPointerSpotlight(el: HTMLElement | null | undefined): void {
-    if (!el || el.dataset.spotlightBound === "1") return;
+    if (!el || boundSpotlights.has(el)) return;
     if (
         typeof window !== "undefined" &&
         typeof window.matchMedia === "function" &&
@@ -347,7 +349,7 @@ export function bindPointerSpotlight(el: HTMLElement | null | undefined): void {
     ) {
         return;
     }
-    el.dataset.spotlightBound = "1";
+    boundSpotlights.add(el);
     el.addEventListener("pointermove", function (event) {
         const rect = el.getBoundingClientRect();
         if (!rect.width || !rect.height) return;

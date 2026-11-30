@@ -414,10 +414,18 @@ fn render_transport_targets(
         ui.transport_target_seen.clear();
         if my_id != 0 {
             for fleet in &snapshot.fleets {
-                if fleet.owner_id != my_id
-                    || fleet.unit_type != sow_core::game::UnitType::TransportShip
-                    || fleet.retreating
-                {
+                // Transports, and warships sent by a move order (patrol hops stay unmarked).
+                let ordered = match fleet.unit_type {
+                    sow_core::game::UnitType::TransportShip => !fleet.retreating,
+                    sow_core::game::UnitType::Warship => {
+                        fleet.path_cursor < fleet.path.len()
+                            && fleet.warship.as_ref().is_some_and(|w| {
+                                w.mode == sow_core::warp_fleet::WarshipMode::Holding
+                            })
+                    }
+                    sow_core::game::UnitType::TradeShip => false,
+                };
+                if fleet.owner_id != my_id || !ordered {
                     continue;
                 }
                 let Some(tile_idx) = fleet.path.last().copied() else {

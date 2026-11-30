@@ -10,8 +10,8 @@ pub const RAILWAY_LINK_DISTANCE: u32 = 72;
 pub const RAILWAY_MAX_CANDIDATES_PER_STATION: usize = 64;
 /// Maximum rail path length for an edge or a Trading Post delivery route.
 pub const RAILWAY_MAX_ROUTE_DISTANCE: u32 = 102;
-pub const RAILWAY_STOP_GOLD: f64 = 2.0;
-pub const RAILWAY_STOP_GOLD_PER_TRIP_CAP: f64 = 8.0;
+const RAILWAY_STOP_GOLD: f64 = 8.0;
+const RAILWAY_STOP_GOLD_PER_TRIP_CAP: f64 = 32.0;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RailwayLink {
@@ -31,31 +31,11 @@ pub struct RailwayLink {
     /// Lengths of the rail segments between consecutive station_path nodes.
     #[serde(default)]
     pub station_path_edge_distances: std::sync::Arc<[u16]>,
-    /// Number of active City/Port stops in this itinerary, used to split the per-trip cap.
+    /// Active buildings counted at departure, including the origin stop on return.
     #[serde(default)]
     pub station_stop_count: u16,
     pub period_ticks: u32,
     pub opened_at: u64,
-}
-
-impl RailwayLink {
-    pub fn distance_bonus(&self, _map_width: u32) -> f64 {
-        railway_distance_bonus(self.distance)
-    }
-
-    pub fn cargo_gold(&self, cfg: &crate::game_config::GameConfig, map_width: u32) -> f64 {
-        cfg.per_tick(f64::from(self.period_ticks))
-            * cfg.trading_post_gold_income
-            * self.weight(map_width)
-    }
-
-    pub fn weight(&self, _map_width: u32) -> f64 {
-        if self.period_ticks == 0 {
-            0.0
-        } else {
-            trading_post_gold_level_weight(self.level) * self.distance_bonus(0)
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,8 +54,9 @@ pub struct TradeRouteProgress {
     pub from_station_index: u16,
     pub next_station_index: u16,
     pub returning: bool,
+    /// The cart must reach an active destination to pay its origin on return.
     #[serde(default)]
-    pub cargo_loaded: bool,
+    pub reached_destination: bool,
     pub next_arrival_tick: u64,
     /// Fractional tick carry keeps many stop arrivals aligned to the trip period.
     #[serde(default)]
@@ -89,12 +70,6 @@ pub struct PendingTradeRoute {
     pub changed: bool,
     #[serde(default)]
     pub route: Option<RailwayLink>,
-}
-
-fn railway_distance_bonus(distance: u32) -> f64 {
-    // Linear premium from 1x at zero distance to almost 2x at the legal L-route maximum.
-    let max_route_distance = (f64::from(RAILWAY_LINK_DISTANCE) * std::f64::consts::SQRT_2).ceil();
-    1.0 + (f64::from(distance) / max_route_distance).clamp(0.0, 1.0)
 }
 
 /// Maximum number of warships that can be queued at a single Port.
@@ -290,7 +265,7 @@ pub fn tower_range_for_level(
 }
 
 /// Cumulative weights multiplying the configured level-one income rates.
-pub fn trading_post_gold_level_weight(level: u8) -> f64 {
+fn trading_post_gold_level_weight(level: u8) -> f64 {
     [0.0, 1.0, 3.75, 8.25, 17.25, 65.25, 161.25, 353.25, 737.25][usize::from(level.min(8))]
 }
 
@@ -309,6 +284,14 @@ pub const fn cart_stop_multiplier(kind: BuildingKind) -> f64 {
         BuildingKind::Tower => 0.25,
         BuildingKind::SAM | BuildingKind::MissileSilo => 0.0,
     }
+}
+
+pub fn cart_stop_gold(kind: BuildingKind, stop_count: u16) -> f64 {
+    if stop_count == 0 {
+        return 0.0;
+    }
+    let base = RAILWAY_STOP_GOLD.min(RAILWAY_STOP_GOLD_PER_TRIP_CAP / f64::from(stop_count));
+    base * cart_stop_multiplier(kind)
 }
 
 pub fn military_camp_troop_level_weight(level: u8) -> f64 {
@@ -574,12 +557,6 @@ pub struct BuildingAggregate {
     pub count_farm: u32,
     pub count_sam: u32,
     pub count_silo: u32,
-    /// Number of owned TradingPost stations connected to another building over land.
-    pub railway_connections: u32,
-    /// Railway weight after the Trading Post falloff; pays the passive trade rate.
-    pub land_trade_income_weight: f64,
-    /// Railway weight before the falloff; what carts carry before scaling to the rate.
-    pub land_trade_raw_weight: f64,
 }
 
 impl BuildingAggregate {
@@ -626,18 +603,6 @@ impl BuildingAggregate {
             base_level,
             share: base_group_shares(counts)[usize::from(base_level)] / f64::from(count),
         }
-    }
-
-    /// Adds one railway link, its Trading Post base falling off like any other building.
-    pub fn add_railway_link(&mut self, link: &RailwayLink, post_base_level: u8) {
-        if link.period_ticks == 0 {
-            return;
-        }
-        let falloff = self.base_falloff(BuildingKind::TradingPost, post_base_level);
-        self.land_trade_raw_weight += link.weight(0);
-        self.land_trade_income_weight +=
-            falloff.weight(link.level, trading_post_gold_level_weight) * link.distance_bonus(0);
-        self.railway_connections += 1;
     }
 
     /// Incrementally folds a single `Building` into this owner's aggregate summary.
@@ -1521,9 +1486,8 @@ mod trading_post_route_tests {
     }
 
     #[test]
-    fn trading_post_speed_stages_across_levels_without_changing_gold_rate() {
+    fn trading_post_speed_stages_across_levels_without_changing_stop_gold() {
         let state = land_state(32, 32);
-        let cfg = &state.config;
         let mut prev_period = u32::MAX;
         for level in 1..=8 {
             let stations = [
@@ -1539,14 +1503,14 @@ mod trading_post_route_tests {
                 link.period_ticks
             );
             prev_period = link.period_ticks;
-            let expected_gold = cfg.per_tick(f64::from(link.period_ticks))
-                * cfg.trading_post_gold_income
-                * trading_post_gold_level_weight(level);
-            assert!(
-                (link.cargo_gold(cfg, state.map.width)
-                    - expected_gold * link.distance_bonus(state.map.width))
-                .abs()
-                    < 1e-9
+            assert_eq!(link.station_stop_count, 2);
+            assert_eq!(
+                cart_stop_gold(BuildingKind::TradingPost, link.station_stop_count),
+                12.0
+            );
+            assert_eq!(
+                cart_stop_gold(BuildingKind::City, link.station_stop_count),
+                8.0
             );
         }
         assert!(prev_period >= 60);

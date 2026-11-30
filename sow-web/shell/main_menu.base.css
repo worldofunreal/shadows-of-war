@@ -2341,6 +2341,22 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   display: none !important;
 }
 
+@keyframes sow-ranked-popover-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.sow-menu__ranked-popover:not([hidden]) {
+  transform-origin: bottom left;
+  animation: sow-ranked-popover-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .sow-menu__ranked-option {
   appearance: none;
   display: flex;
@@ -3990,6 +4006,8 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 }
 [data-reduced-motion="true"] .sow-ranked__search-halo,
 [data-reduced-motion="true"] .sow-ranked__duel *,
+[data-reduced-motion="true"] .sow-menu__ranked-popover,
+[data-reduced-motion="true"] .sow-menu__mode-selector-chevron,
 [data-reduced-motion="true"] .sow-menu__ranked-result-card,
 [data-reduced-motion="true"] .sow-menu__ranked-result-card *,
 [data-reduced-motion="true"] .sow-menu__ranked-result-card ::before {
@@ -3998,6 +4016,8 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 }
 @media (prefers-reduced-motion: reduce) {
   .sow-ranked__duel *,
+  .sow-menu__ranked-popover,
+  .sow-menu__mode-selector-chevron,
   .sow-menu__ranked-result-card,
   .sow-menu__ranked-result-card *,
   .sow-menu__ranked-result-card ::before {

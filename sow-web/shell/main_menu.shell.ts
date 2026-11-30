@@ -1,3 +1,4 @@
+import { patchElement } from "./dom-patch.ts";
 import { skinIconAttributes, skinName, syncMenuSkinTheme } from "./main_menu.skins.ts";
 import {
     AudioCue,
@@ -1076,7 +1077,7 @@ function syncDisconnectNotice(nextState: MenuState) {
         )
             return;
         disconnectNoticeVisible = true;
-        render();
+        syncOverlaysOnly();
     }, 30_000);
 }
 
@@ -1114,7 +1115,7 @@ function renderSystemNotice() {
 function dismissDisconnectNotice() {
     disconnectNoticeDismissed = true;
     disconnectNoticeVisible = false;
-    render();
+    syncOverlaysOnly();
 }
 
 function handleSystemNoticeCommand(command: string | undefined) {
@@ -1260,6 +1261,13 @@ function removeOverlay(current: HTMLElement, key: string) {
     }
 }
 
+const PANEL_RUNTIME_CLASSES = [
+    "is-active",
+    "sow-screen-panel--entering",
+    "sow-screen-panel--leaving",
+] as const;
+const OVERLAY_RUNTIME_CLASSES = ["is-equipping"] as const;
+
 function syncOverlay(key: string, markup: string) {
     const selector = "[data-menu-overlay='" + key + "']";
     const current = root.querySelector<HTMLElement>(selector);
@@ -1312,54 +1320,52 @@ function syncOverlay(key: string, markup: string) {
             return;
         }
         lastSettingsKey = newKey;
-        const currentModal = current.querySelector(".sow-menu__settings-modal");
-        const nextModal = next.querySelector(".sow-menu__settings-modal");
-        if (currentModal && nextModal) {
-            const currentCanvas = currentModal.querySelector<HTMLCanvasElement>("[data-menu-music-spectrum]");
-            const nextCanvas = nextModal.querySelector<HTMLCanvasElement>("[data-menu-music-spectrum]");
-            if (currentCanvas && nextCanvas) {
-                nextCanvas.replaceWith(currentCanvas);
-            }
-            if (isDraggingSettingsSlider) {
-                for (const setting of ["music_volume", "sfx_volume"]) {
-                    const currentSlider = currentModal.querySelector<HTMLInputElement>(
-                        "input[data-setting='" + setting + "']",
-                    );
-                    const nextSlider = nextModal.querySelector<HTMLInputElement>(
-                        "input[data-setting='" + setting + "']",
-                    );
-                    if (currentSlider && nextSlider) {
-                        nextSlider.replaceWith(currentSlider);
-                    }
-                }
-            }
-            const activeEl = document.activeElement;
-            const activeCommand =
-                activeEl instanceof HTMLElement && currentModal.contains(activeEl) ? activeEl.dataset.command : null;
-            const activeSetting =
-                activeEl instanceof HTMLElement && currentModal.contains(activeEl) ? activeEl.dataset.setting : null;
-            currentModal.replaceWith(nextModal);
-            if (activeCommand) {
-                const restore = nextModal.querySelector<HTMLElement>("[data-command='" + activeCommand + "']");
-                if (restore) restore.focus({ preventScroll: true });
-            } else if (activeSetting) {
-                const restore = nextModal.querySelector<HTMLElement>("[data-setting='" + activeSetting + "']");
-                if (restore) restore.focus({ preventScroll: true });
-            }
-        } else {
-            current.innerHTML = next.innerHTML;
-        }
+    }
+    if (current.classList.contains("is-closing")) {
+        current.classList.remove("is-closing");
+        current.inert = false;
+        current.removeAttribute("aria-hidden");
+    }
+    patchElement(current, next, {
+        preserveRootClasses: OVERLAY_RUNTIME_CLASSES,
+        preserveElementClasses: OVERLAY_RUNTIME_CLASSES,
+    });
+    if (key === "system-notice") {
+        const primary = current.querySelector<HTMLButtonElement>("button");
+        if (primary) primary.focus({ preventScroll: true });
+    }
+}
+
+function syncAllOverlays() {
+    syncOverlay("password", renderPasswordModal());
+    syncOverlay("settings", menuUi.settingsOpen ? renderSettings() : "");
+    syncOverlay("auth", menuUi.authModalOpen ? renderAuthModal() : "");
+    syncOverlay("profile-detail", menuUi.profileOpen ? renderProfileDetail() : "");
+    syncOverlay(
+        "skin-picker",
+        typeof renderSkinPickerModal === "function" ? renderSkinPickerModal() : "",
+    );
+    syncOverlay(
+        "hero-info",
+        typeof renderHeroInfoModal === "function" ? renderHeroInfoModal() : "",
+    );
+    syncOverlay(
+        "purchase",
+        typeof renderPurchaseModal === "function" ? renderPurchaseModal() : "",
+    );
+    syncOverlay("missions", menuUi.missionsModalOpen ? renderMissionsModal() : "");
+    syncOverlay("system-notice", renderSystemNotice());
+}
+
+function syncOverlaysOnly() {
+    if (!menuUi.state) return;
+    if (!root.querySelector("[data-screen-stage]")) {
+        render();
         return;
     }
-    if (current.outerHTML !== next.outerHTML) {
-        const restoreFocus = overlayReturnFocus.get(current);
-        if (restoreFocus) overlayReturnFocus.set(next, restoreFocus);
-        current.replaceWith(next);
-        if (key === "system-notice") {
-            const primary = next.querySelector<HTMLButtonElement>("button");
-            if (primary) primary.focus({ preventScroll: true });
-        }
-    }
+    syncAllOverlays();
+    updateDynamic();
+    syncDropdowns();
 }
 
 function updateTopbar(): void {
@@ -1459,7 +1465,13 @@ export function activeScreenPanel() {
     return panel instanceof HTMLElement ? panel : null;
 }
 
-function syncScreenPanel(screen: string, screenChanged: boolean) {
+export interface RenderOptions {
+    precomputedKey?: string;
+    forceReplace?: boolean;
+    background?: boolean;
+}
+
+function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = false) {
     if (!menuUi.state) return;
     const stage = root.querySelector<HTMLElement>("[data-screen-stage]");
     if (!stage) return;
@@ -1471,15 +1483,23 @@ function syncScreenPanel(screen: string, screenChanged: boolean) {
         return;
     }
     const current = activeScreenPanel();
-    if (screen === "heroes" && current && current.dataset.screenPanel === "heroes") {
+    if (!forceReplace && screen === "heroes" && current && current.dataset.screenPanel === "heroes") {
         updateHeroesPreview();
         return;
     }
     const next = panelFromMarkup(renderScreenPanel(screen));
     if (!next) return;
-    if (current) current.replaceWith(next);
-    else stage.appendChild(next);
-    next.classList.add("is-active");
+    if (current && !forceReplace && current.dataset.screenPanel === screen) {
+        patchElement(current, next, {
+            preserveRootClasses: PANEL_RUNTIME_CLASSES,
+            preserveElementClasses: OVERLAY_RUNTIME_CLASSES,
+        });
+        current.classList.add("is-active");
+    } else {
+        if (current) current.replaceWith(next);
+        else stage.appendChild(next);
+        next.classList.add("is-active");
+    }
 }
 
 function syncBladeCanvasVisibility() {
@@ -1493,13 +1513,18 @@ function syncBladeCanvasVisibility() {
     }
 }
 
-export function render(precomputedKey?: string) {
+export function render(precomputedOrOptions?: string | RenderOptions) {
     if (!menuUi.state) return;
-    if (activeMenuPointerId !== null) {
+    const opts: RenderOptions =
+        typeof precomputedOrOptions === "string"
+            ? { precomputedKey: precomputedOrOptions }
+            : precomputedOrOptions || {};
+    if (opts.background && activeMenuPointerId !== null) {
         renderPending = true;
         return;
     }
     renderPending = false;
+    const forceReplace = Boolean(opts.forceReplace);
     const screen = currentScreen();
     if (screen !== "home") menuUi.rankedQueuePickerOpen = false;
     if (screen !== "heroes") menuUi.skinPickerOpen = false;
@@ -1565,14 +1590,12 @@ export function render(precomputedKey?: string) {
     const selStart = isTyping && isTextControl ? activeControl.selectionStart : null;
     const selEnd = isTyping && isTextControl ? activeControl.selectionEnd : null;
     const currentPanel = activeScreenPanel();
-    let scrollTop = null;
-    if (sameScreen) {
-        const currentScrollOwner =
-            screen === "create"
-                ? currentPanel && currentPanel.querySelector<HTMLElement>(".sow-create__scroll")
-                : currentPanel;
-        if (currentScrollOwner) scrollTop = currentScrollOwner.scrollTop;
-    }
+    const currentScrollOwner = sameScreen
+        ? screen === "create"
+            ? currentPanel && currentPanel.querySelector<HTMLElement>(".sow-create__scroll")
+            : currentPanel
+        : null;
+    const scrollTop = currentScrollOwner ? currentScrollOwner.scrollTop : null;
 
     if (!root.querySelector("[data-screen-stage]")) {
         root.innerHTML = renderFrame(screen);
@@ -1580,22 +1603,14 @@ export function render(precomputedKey?: string) {
         if (initialPanel) initialPanel.classList.add("is-active");
     } else {
         updateFrameChrome(screen, screenChanged);
-        syncScreenPanel(screen, screenChanged);
+        syncScreenPanel(screen, screenChanged, forceReplace);
     }
     if (screen === "heroes") settleHeroesFeaturedArt();
     if (screen === "profile") mountGameProfileInteractive(activeScreenPanel());
     else destroyGameLeaderboard();
-    syncOverlay("password", renderPasswordModal());
-    syncOverlay("settings", menuUi.settingsOpen ? renderSettings() : "");
-    syncOverlay("auth", menuUi.authModalOpen ? renderAuthModal() : "");
-    syncOverlay("profile-detail", menuUi.profileOpen ? renderProfileDetail() : "");
-    syncOverlay("skin-picker", typeof renderSkinPickerModal === "function" ? renderSkinPickerModal() : "");
-    syncOverlay("hero-info", typeof renderHeroInfoModal === "function" ? renderHeroInfoModal() : "");
-    syncOverlay("purchase", typeof renderPurchaseModal === "function" ? renderPurchaseModal() : "");
-    syncOverlay("missions", menuUi.missionsModalOpen ? renderMissionsModal() : "");
-    syncOverlay("system-notice", renderSystemNotice());
+    syncAllOverlays();
 
-    if (sameScreen && isTyping) {
+    if (sameScreen && isTyping && activeControl && !activeControl.isConnected) {
         let restored: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null = null;
         if (activeRole) {
             restored = root.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
@@ -1625,7 +1640,7 @@ export function render(precomputedKey?: string) {
     if (screen === "store" && screenChanged && typeof window.SOW_trackExperienceEvent === "function") {
         window.SOW_trackExperienceEvent({ name: "store_open" });
     }
-    if (sameScreen && scrollTop !== null) {
+    if (sameScreen && scrollTop !== null && (!currentScrollOwner || !currentScrollOwner.isConnected)) {
         const nextScrollOwner =
             screen === "create"
                 ? activeScreenPanel()?.querySelector<HTMLElement>(".sow-create__scroll") || null
@@ -1633,7 +1648,7 @@ export function render(precomputedKey?: string) {
         if (nextScrollOwner) nextScrollOwner.scrollTop = scrollTop;
     }
     syncDropdowns();
-    menuUi.lastRenderKey = precomputedKey !== undefined ? precomputedKey : renderKey();
+    menuUi.lastRenderKey = opts.precomputedKey !== undefined ? opts.precomputedKey : renderKey();
     syncBladeCanvasVisibility();
     updateLobbyViews();
 }
@@ -3744,6 +3759,8 @@ document.addEventListener(
         if (!(image instanceof HTMLImageElement)) return;
         const emblem = image.closest(".sow-ranked__emblem");
         if (!emblem) return;
+        const failedSrc = image.getAttribute("src");
+        if (failedSrc) image.dataset.patchFailedSrc = failedSrc;
         image.hidden = true;
         emblem.classList.add("is-missing");
     },
@@ -3789,6 +3806,8 @@ root.addEventListener("error", function (event) {
     if (!(image instanceof HTMLImageElement)) return;
     const fallback = image.dataset.mapPreviewFallback;
     if (!fallback) return;
+    const failedSrc = image.getAttribute("src");
+    if (failedSrc) image.dataset.patchFailedSrc = failedSrc;
     delete image.dataset.mapPreviewFallback;
     image.src = fallback;
 }, true);
@@ -3808,14 +3827,14 @@ root.addEventListener("click", function (event) {
             menuUi.purchaseModal = null;
             menuUi.purchaseIntent = null;
         }
-        render();
+        syncOverlaysOnly();
         return;
     }
     const skinPickerOverlay = clickedElement.closest("[data-menu-overlay='skin-picker']");
     if (skinPickerOverlay && clickedElement === skinPickerOverlay) {
         playUiCue(AudioCue.UiModalClose);
         menuUi.skinPickerOpen = false;
-        render();
+        syncOverlaysOnly();
         return;
     }
     const heroInfoOverlay = clickedElement.closest("[data-menu-overlay='hero-info']");
@@ -3823,7 +3842,7 @@ root.addEventListener("click", function (event) {
         playUiCue(AudioCue.UiModalClose);
         menuUi.heroInfoOpen = false;
         menuUi.heroInfoLeaderId = null;
-        render();
+        syncOverlaysOnly();
         return;
     }
     const settingsOverlay = clickedElement.closest("[data-menu-overlay='settings']");
@@ -3832,14 +3851,14 @@ root.addEventListener("click", function (event) {
         menuUi.settingsOpen = false;
         menuUi.signOutConfirmOpen = false;
         menuUi.dropdownOpenKey = null;
-        render();
+        syncOverlaysOnly();
         return;
     }
     const missionsOverlay = clickedElement.closest("[data-menu-overlay='missions']");
     if (missionsOverlay && clickedElement === missionsOverlay) {
         playUiCue(AudioCue.UiModalClose);
         menuUi.missionsModalOpen = false;
-        render();
+        syncOverlaysOnly();
         return;
     }
     const targetElement = clickedElement.closest("[data-command]");
@@ -3848,6 +3867,16 @@ root.addEventListener("click", function (event) {
         if (!(targetElement instanceof HTMLElement)) {
             render();
             return;
+        }
+        const dockShell = root.querySelector<HTMLElement>(".sow-menu__ranked-dock-shell");
+        if (dockShell) {
+            dockShell.classList.remove("is-picker-open");
+            dockShell
+                .querySelector<HTMLElement>("[data-command='toggle_ranked_queue_picker']")
+                ?.setAttribute("aria-expanded", "false");
+            const popover = dockShell.querySelector<HTMLElement>(".sow-menu__ranked-popover");
+            if (popover) popover.hidden = true;
+            menuUi.lastRenderKey = renderKey();
         }
     }
     if (!(targetElement instanceof HTMLElement) || !root.contains(targetElement)) return;
@@ -4262,7 +4291,7 @@ root.addEventListener("click", function (event) {
             menuUi.profileDetailError = "";
             menuUi.profileDetailRequestKey = null;
             menuUi.profileMatchDetail = detailEntry.details[matchId];
-            render();
+            syncOverlaysOnly();
             return;
         }
         const detailProfileId = menuUi.profileAccountId;
@@ -4308,7 +4337,7 @@ root.addEventListener("click", function (event) {
                     menuUi.profileAccountId === detailProfileId &&
                     menuUi.profileDetailId === matchId
                 )
-                    render();
+                    syncOverlaysOnly();
             });
         return;
     }
@@ -4319,7 +4348,7 @@ root.addEventListener("click", function (event) {
         menuUi.profileDetailId = null;
         menuUi.profileDetailLoading = false;
         menuUi.profileDetailRequestKey = null;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "open_report") {
@@ -4327,14 +4356,14 @@ root.addEventListener("click", function (event) {
         menuUi.reportOpen = true;
         menuUi.reportTarget = target.dataset.accountId || menuUi.profileAccountId;
         menuUi.reportSent = false;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "cancel_report") {
         MenuSfx.modalClose();
         menuUi.reportOpen = false;
         menuUi.reportTarget = null;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "request_delete") {
@@ -4342,26 +4371,26 @@ root.addEventListener("click", function (event) {
         MenuSfx.modalOpen();
         menuUi.deleteArmed = true;
         deleteError = "";
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "cancel_delete") {
         MenuSfx.modalClose();
         menuUi.deleteArmed = false;
         deleteError = "";
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "confirm_delete") {
         const delCreds = selfCreds();
         if (!menuUi.settingsOpen || !menuUi.deleteArmed || !delCreds || deleteBusy) {
             menuUi.deleteArmed = false;
-            render();
+            syncOverlaysOnly();
             return;
         }
         deleteBusy = true;
         deleteError = "";
-        render();
+        syncOverlaysOnly();
         fetch(profileApi("/profile/anonymous/delete"), {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -4394,7 +4423,7 @@ root.addEventListener("click", function (event) {
                 deleteBusy = false;
                 menuUi.deleteArmed = false;
                 deleteError = SOW_t("menu.account_deletion_unavailable");
-                render();
+                syncOverlaysOnly();
             });
         return;
     }
@@ -4454,7 +4483,7 @@ root.addEventListener("click", function (event) {
         menuUi.heroInfoTab = requestedTab;
         menuUi.heroInfoOpen = true;
         if (menuUi.heroInfoLeaderId !== "random") void ensureHeroBiosLoaded();
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "switch_hero_info_tab") {
@@ -4469,7 +4498,7 @@ root.addEventListener("click", function (event) {
         }
         menuUi.heroInfoTab = tab;
         if (tab === "biography") void ensureHeroBiosLoaded();
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "hero_info_ach_category") {
@@ -4477,7 +4506,7 @@ root.addEventListener("click", function (event) {
         const cat = target.dataset.heroAchCategory;
         menuUi.heroInfoAchCategory =
             cat === "recruit" || cat === "mastery" || cat === "victories" ? cat : "all";
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "hero_info_ach_status") {
@@ -4485,7 +4514,7 @@ root.addEventListener("click", function (event) {
         const status = target.dataset.heroAchStatus;
         menuUi.heroInfoAchStatus =
             status === "in_progress" || status === "unlocked" || status === "locked" ? status : "all";
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "hero_info_ach_sort") {
@@ -4493,14 +4522,14 @@ root.addEventListener("click", function (event) {
         const sort = target.dataset.heroAchSort;
         menuUi.heroInfoAchSort =
             sort === "closest" || sort === "points" ? sort : "tier";
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "close_hero_info") {
         MenuSfx.modalClose();
         menuUi.heroInfoOpen = false;
         menuUi.heroInfoLeaderId = null;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "preview_leader") {
@@ -4623,7 +4652,7 @@ root.addEventListener("click", function (event) {
                     currency: menuUi.purchaseModal.currency || "crowns",
                 });
         }
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "cancel_purchase") {
@@ -4635,7 +4664,7 @@ root.addEventListener("click", function (event) {
             menuUi.purchaseModal = null;
             menuUi.purchaseIntent = null;
         }
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "unlock_skin") {
@@ -4651,13 +4680,13 @@ root.addEventListener("click", function (event) {
         MenuSfx.modalOpen();
         menuUi.skinPickerOpen = true;
         loadStoreCatalog();
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "close_skin_picker") {
         MenuSfx.modalClose();
         menuUi.skinPickerOpen = false;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "equip_skin" || command === "unequip_skin") {
@@ -4676,7 +4705,7 @@ root.addEventListener("click", function (event) {
                     menuUi.purchaseModal?.phase === "success" && menuUi.purchaseModal.skinId === skinId;
                 if (closePicker) menuUi.skinPickerOpen = false;
                 if (closePurchasePrompt) dismissPurchaseModal();
-                if (closePicker || closePurchasePrompt) render();
+                if (closePicker || closePurchasePrompt) syncOverlaysOnly();
             }
         }
         return;
@@ -4759,13 +4788,13 @@ root.addEventListener("click", function (event) {
     if (command === "open_missions") {
         playUiCue(AudioCue.UiModalOpen);
         menuUi.missionsModalOpen = true;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "close_missions") {
         playUiCue(AudioCue.UiModalClose);
         menuUi.missionsModalOpen = false;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "switch_missions_tab") {
@@ -4773,7 +4802,7 @@ root.addEventListener("click", function (event) {
         if (tab === "onboarding" || tab === "daily" || tab === "weekly") {
             if (menuUi.activeMissionsTab !== tab) MenuSfx.infoTab(target);
             menuUi.activeMissionsTab = tab;
-            render();
+            syncOverlaysOnly();
         }
         return;
     }
@@ -4957,14 +4986,14 @@ root.addEventListener("click", function (event) {
             deleteError = "";
         }
         menuUi.authModalOpen = false;
-        render();
+        syncOverlaysOnly();
         return;
     }
     /* POKI_SHARED_AUTH_ACTIONS_BEGIN */
     if (command === "close_auth") {
         MenuSfx.modalClose();
         menuUi.authModalOpen = false;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "auth_change_email") {
@@ -4973,7 +5002,7 @@ root.addEventListener("click", function (event) {
         menuUi.authCode = "";
         menuUi.authError = "";
         menuUi.authNotice = "";
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "auth_resend") {
@@ -4995,20 +5024,20 @@ root.addEventListener("click", function (event) {
             menuUi.signOutConfirmOpen = false;
             resetAuthFlow();
             menuUi.authModalOpen = true;
-            render();
+            syncOverlaysOnly();
         }
         return;
     }
     if (command === "sign_out") {
         MenuSfx.modalOpen();
         menuUi.signOutConfirmOpen = true;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "cancel_sign_out") {
         MenuSfx.modalClose();
         menuUi.signOutConfirmOpen = false;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "confirm_sign_out") {
@@ -5023,7 +5052,7 @@ root.addEventListener("click", function (event) {
         MenuSfx.modalClose();
         menuUi.passwordLobbyId = null;
         menuUi.passwordDraft = "";
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (command === "copy_lobby_code") {
@@ -5052,7 +5081,7 @@ root.addEventListener("click", function (event) {
             MenuSfx.modalOpen();
             menuUi.passwordLobbyId = selectedLobby.id;
             menuUi.passwordDraft = "";
-            render();
+            syncOverlaysOnly();
         } else {
             MenuSfx.battleLaunch();
             send("join_lobby", { lobby_id: Number(target.dataset.lobbyId) });
@@ -5285,7 +5314,7 @@ function finishMenuPointer(event: PointerEvent) {
     renderFlushTimer = setTimeout(function () {
         renderFlushTimer = null;
         activeMenuPointerId = null;
-        if (renderPending) render();
+        if (renderPending) render({ background: true });
     }, 0);
 }
 
@@ -5453,6 +5482,44 @@ root.addEventListener("keydown", function (event) {
             return;
         }
     }
+    const rankedSelectorElement = keyboardTarget.closest("[data-command='toggle_ranked_queue_picker']");
+    const rankedSelector = rankedSelectorElement instanceof HTMLElement ? rankedSelectorElement : null;
+    if (rankedSelector && menuUi.rankedQueuePickerOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        const rankedOptions = Array.from(
+            root.querySelectorAll<HTMLElement>(".sow-menu__ranked-popover [data-command='select_ranked_queue']"),
+        );
+        if (rankedOptions.length) {
+            rankedOptions[event.key === "ArrowUp" ? rankedOptions.length - 1 : 0].focus();
+        }
+        return;
+    }
+    const rankedOptionElement = keyboardTarget.closest(".sow-menu__ranked-popover [data-command='select_ranked_queue']");
+    const rankedOption = rankedOptionElement instanceof HTMLElement ? rankedOptionElement : null;
+    if (rankedOption && ["ArrowDown", "ArrowUp", "Home", "End"].indexOf(event.key) >= 0) {
+        const rankedOptions = Array.from(
+            root.querySelectorAll<HTMLElement>(".sow-menu__ranked-popover [data-command='select_ranked_queue']"),
+        );
+        const currentIdx = rankedOptions.indexOf(rankedOption);
+        if (rankedOptions.length && currentIdx >= 0) {
+            let nextIdx = currentIdx;
+            if (event.key === "ArrowDown") nextIdx = (currentIdx + 1) % rankedOptions.length;
+            else if (event.key === "ArrowUp") nextIdx = (currentIdx - 1 + rankedOptions.length) % rankedOptions.length;
+            else if (event.key === "Home") nextIdx = 0;
+            else if (event.key === "End") nextIdx = rankedOptions.length - 1;
+            event.preventDefault();
+            rankedOptions[nextIdx].focus();
+            return;
+        }
+    }
+    if (event.key === "Escape" && menuUi.rankedQueuePickerOpen) {
+        event.preventDefault();
+        MenuSfx.tactileStep();
+        menuUi.rankedQueuePickerOpen = false;
+        render();
+        root.querySelector<HTMLElement>(".sow-menu__mode-selector")?.focus();
+        return;
+    }
     if (event.key === "Escape" && menuUi.dropdownOpenKey) {
         event.preventDefault();
         const openKey = menuUi.dropdownOpenKey;
@@ -5465,12 +5532,19 @@ root.addEventListener("keydown", function (event) {
         );
         return;
     }
+    if (event.key === "Escape" && menuUi.missionsModalOpen) {
+        event.preventDefault();
+        MenuSfx.modalClose();
+        menuUi.missionsModalOpen = false;
+        syncOverlaysOnly();
+        return;
+    }
     if (event.key === "Escape" && menuUi.settingsOpen) {
         event.preventDefault();
         MenuSfx.modalClose();
         if (menuUi.signOutConfirmOpen) {
             menuUi.signOutConfirmOpen = false;
-            render();
+            syncOverlaysOnly();
             return;
         }
         menuUi.settingsOpen = false;
@@ -5478,7 +5552,7 @@ root.addEventListener("keydown", function (event) {
         menuUi.deleteArmed = false;
         deleteError = "";
         menuUi.dropdownOpenKey = null;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (event.key === "Escape" && menuUi.purchaseModal) {
@@ -5490,7 +5564,7 @@ root.addEventListener("keydown", function (event) {
             menuUi.purchaseModal = null;
             menuUi.purchaseIntent = null;
         }
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (event.key === "Escape" && (menuUi.skinPickerOpen || menuUi.heroInfoOpen)) {
@@ -5499,13 +5573,13 @@ root.addEventListener("keydown", function (event) {
         menuUi.skinPickerOpen = false;
         menuUi.heroInfoOpen = false;
         menuUi.heroInfoLeaderId = null;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (event.key === "Escape" && menuUi.profileMatchDetail) {
         MenuSfx.modalClose();
         menuUi.profileMatchDetail = null;
-        render();
+        syncOverlaysOnly();
         return;
     }
     if (event.key === "Enter") {
@@ -5949,11 +6023,26 @@ function handleMenuStateUpdate(raw: string, parsed: MenuState) {
     }
     const key = renderKey();
     if (key !== menuUi.lastRenderKey) {
-        render(key);
+        render({ precomputedKey: key, background: true });
     } else {
         syncMenuSkinTheme(menuUi.state);
         root.hidden = menuUi.state!.phase !== "MainMenu";
         syncBladeCanvasVisibility();
+        updateTopbar();
+        if (
+            menuUi.settingsOpen ||
+            menuUi.missionsModalOpen ||
+            menuUi.authModalOpen ||
+            menuUi.purchaseModal ||
+            menuUi.skinPickerOpen ||
+            menuUi.heroInfoOpen ||
+            menuUi.profileMatchDetail ||
+            menuUi.passwordLobbyId != null ||
+            disconnectNoticeVisible
+        ) {
+            syncAllOverlays();
+            syncDropdowns();
+        }
         updateLobbyViews();
         updateDynamic();
     }
@@ -5965,7 +6054,7 @@ function handleMenuStateUpdate(raw: string, parsed: MenuState) {
 }
 
 window.addEventListener("sow:locale-change", function () {
-    if (menuUi.state && !root.hidden) render();
+    if (menuUi.state && !root.hidden) render({ forceReplace: true });
 });
 
 window.SOW_menu_state_update = handleMenuStateUpdate;

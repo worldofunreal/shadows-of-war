@@ -5,10 +5,10 @@ use super::structures::{
     has_district_capacity_in_owned_cities,
 };
 use crate::building::{
-    BuildingAggregate, MAX_WARSHIP_QUEUE, city_capacity_level_weight,
+    BuildingAggregate, MAX_WARSHIP_QUEUE, cart_stop_gold, city_capacity_level_weight,
     city_district_kind_limit, city_gold_level_weight, city_income_level_weight,
     farm_gold_level_weight, farm_troop_level_weight, military_camp_troop_level_weight,
-    port_income_level_weight, structure_max_affordable_upgrade, trading_post_gold_level_weight,
+    port_income_level_weight, structure_max_affordable_upgrade, trading_post_period_ticks,
 };
 use crate::engine::SowEngine;
 use crate::execution::income_rates::gold_income_per_second;
@@ -232,7 +232,7 @@ impl SowEngine {
         from_lvl: u8,
         to_lvl: u8,
         leader: crate::player::Leader,
-        has_rail_network: bool,
+        trade_route: Option<(u32, u16)>,
         is_under_attack: bool,
         weights: AiStrategyWeights,
     ) -> f64 {
@@ -268,13 +268,19 @@ impl SowEngine {
                     + nuke_bonus
             }
             BuildingKind::TradingPost => {
-                let rail_mult = if has_rail_network { 1.45 } else { 0.15 };
-                let d_gold = (trading_post_gold_level_weight(to_lvl)
-                    - trading_post_gold_level_weight(from_lvl))
-                    * cfg.trading_post_gold_income
-                    * hero_gold(District::TradingPost)
-                    * rail_mult;
-                d_gold * weights.gold_value_weight
+                let Some((distance, stop_count)) = trade_route else {
+                    return 0.0;
+                };
+                let trips_per_game_second = |level| {
+                    if level == 0 {
+                        return 0.0;
+                    }
+                    let ticks = trading_post_period_ticks(distance, level, cfg);
+                    let seconds = cfg.per_tick(f64::from(ticks));
+                    if seconds > 0.0 { seconds.recip() } else { 0.0 }
+                };
+                let extra_trips = trips_per_game_second(to_lvl) - trips_per_game_second(from_lvl);
+                extra_trips * cart_stop_gold(kind, stop_count) * weights.gold_value_weight
             }
             BuildingKind::MilitaryCamp => {
                 let d_troop = (military_camp_troop_level_weight(to_lvl)
@@ -371,12 +377,11 @@ impl SowEngine {
         let lookahead_budget = player_gold + current_gold_ps.max(0.5) * weights.lookahead_seconds;
         let city_equivalent = (player_tile_count / 1000).max(1);
         let has_rail_partner = all_structures > 0;
-        let built_tp_exists = agg.count_trading_post > 0;
 
         let mut best_affordable: Option<EvaluatedCandidate> = None;
         let mut best_overall: Option<EvaluatedCandidate> = None;
 
-        // 2. Evaluate upgrades first (pure O(owned_buildings) math via preindexed owner list).
+        // 2. Evaluate upgrades first using the preindexed owner list.
         let pid = usize::from(bot_id);
         let owner_indices = shared
             .buildings_by_owner
@@ -388,7 +393,6 @@ impl SowEngine {
             .get(pid)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let has_rail = built_tp_exists && all_structures >= 2;
 
         for (local_i, &idx) in owner_indices.iter().enumerate() {
             let Some(&b) = self.buildings.get(idx) else {
@@ -423,6 +427,16 @@ impl SowEngine {
             if b.level >= max_allowed {
                 continue;
             }
+            let trade_route = if b.kind == BuildingKind::TradingPost {
+                self.railway_links
+                    .binary_search_by_key(&b.id, |route| route.from_building_id)
+                    .ok()
+                    .map(|index| &self.railway_links[index])
+                    .filter(|route| route.period_ticks > 0)
+                    .map(|route| (route.distance, route.station_stop_count))
+            } else {
+                None
+            };
             let (single_cost, _) = self.paid_structure_upgrade_quote(b);
             if single_cost.is_finite() && single_cost <= lookahead_budget {
                 let value = self.marginal_value_for_upgrade(
@@ -430,7 +444,7 @@ impl SowEngine {
                     b.level,
                     b.level + 1,
                     leader,
-                    has_rail,
+                    trade_route,
                     is_under_attack,
                     weights,
                 );
@@ -475,7 +489,7 @@ impl SowEngine {
                     b.level,
                     target_lvl,
                     leader,
-                    has_rail,
+                    trade_route,
                     is_under_attack,
                     weights,
                 ) * weights.upgrade_multi_level_bias;
@@ -530,7 +544,7 @@ impl SowEngine {
                 0,
                 level,
                 leader,
-                has_rail_partner,
+                (kind == BuildingKind::TradingPost).then_some((20, 2)),
                 is_under_attack,
                 weights,
             );

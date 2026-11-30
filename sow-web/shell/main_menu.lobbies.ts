@@ -146,11 +146,14 @@ function renderLobbyCard(lobby: MenuLobby) {
 }
 
 export function renderPublicPanel(listName: string) {
+    const safeList = esc(listName || "home");
     return (
         "" +
         "<section class='sow-menu__public'>" +
         "<div class='sow-menu__lobbies' data-lobby-list='" +
-        esc(listName || "home") +
+        safeList +
+        "' data-patch-preserve='lobby-list-" +
+        safeList +
         "'></div>" +
         "</section>"
     );
@@ -1201,7 +1204,7 @@ export function renderBrowser() {
         "</section>" +
         "<section class='sow-menu__battlefield sow-browser__workspace'>" +
         "<section class='sow-menu__public sow-browser__public'>" +
-        "<div class='sow-menu__lobbies' data-lobby-list='browser'></div>" +
+        "<div class='sow-menu__lobbies' data-lobby-list='browser' data-patch-preserve='lobby-list-browser'></div>" +
         "</section>" +
         "</section>" +
         "</main>"
@@ -1817,7 +1820,9 @@ export function renderCreate() {
         "<section class='sow-menu__custom-card sow-create__map-panel'>" +
         "<div class='sow-menu__map-preview-wrap" +
         animClass +
-        "' data-create-map-stage>" +
+        "' data-create-map-stage data-patch-key='map-preview-" +
+        esc(selectedMap.key) +
+        "'>" +
         "<img class='sow-create__map-art' src='" +
         esc(customPreviewUrl) +
         "' data-map-preview-fallback='" +
@@ -2482,6 +2487,8 @@ export function renderQueue() {
         "</div>" +
         "<div class='sow-menu__queue-roster-wrap' data-queue-roster data-roster-key='" +
         esc(rosterKey) +
+        "' data-patch-preserve='" +
+        (rankedSearch || rankedFfaSearch ? "queue-roster-searching" : "queue-roster-active") +
         "'>" +
         (rankedSearch || rankedFfaSearch
             ? "<div class='sow-menu__queue-countdown'>" + esc(SOW_t("lobbies.waiting_for_players")) + "</div>"

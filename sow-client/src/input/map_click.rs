@@ -451,6 +451,7 @@ impl SowApp {
         } else {
             self.ui.app.hud_state.selected_warship_ids = vec![fleet_id];
         }
+        self.ui.app.hud_state.warship_selected_at = web_time::Instant::now();
         true
     }
 
@@ -468,6 +469,19 @@ impl SowApp {
             return false;
         }
         self.ui.app.hud_state.warship_move_targeting = false;
+        if !self.ui.app.settings_state.reduced_motion
+            && let Some(snapshot) = self.sim.current_snapshot.as_ref()
+        {
+            // Acknowledge the order on each ship with the same pulse a launch gets.
+            let now = web_time::Instant::now();
+            let map_w = self.sim.map_w.max(1);
+            for fleet in snapshot.fleets.iter().filter(|f| unit_ids.contains(&f.id)) {
+                let (x, y) = crate::render::world::movers::tile_to_world(fleet.current_tile, map_w);
+                self.ui
+                    .mover_scene
+                    .warship_launch_pulse([x, y], fleet.owner_id, now);
+            }
+        }
         self.send_intent(sow_core::protocol::GameplayIntent::MoveWarships {
             unit_ids,
             target_tile: tile_idx,

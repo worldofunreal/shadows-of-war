@@ -628,6 +628,9 @@ pub fn best_shore_spawn_for_transport(
 }
 
 /// Effective transport speed in real seconds, independent of the global game-speed multiplier.
+/// Euclidean tiles within which a warship acquires and fires on enemy fleets.
+pub const WARSHIP_TARGET_RANGE: u32 = 64;
+
 pub const TRANSPORT_BASE_SPEED_TILES_PER_SECOND: f64 = 4.7;
 
 #[inline]
@@ -781,10 +784,16 @@ impl WarpFleet {
         }
     }
 
+    /// Fleets whose arrival time the owner sees on the destination beacon.
+    fn tracks_eta(&self) -> bool {
+        matches!(
+            self.unit_type,
+            crate::game::UnitType::TransportShip | crate::game::UnitType::Warship
+        )
+    }
+
     pub fn recalculate_eta(&mut self, base_steps_per_tick: f64, tick_rate_ms: f32) {
-        if self.unit_type != crate::game::UnitType::TransportShip
-            || self.path_cursor >= self.path.len()
-        {
+        if !self.tracks_eta() || self.path_cursor >= self.path.len() {
             self.eta_seconds_remaining = None;
             return;
         }
@@ -803,9 +812,7 @@ impl WarpFleet {
     }
 
     pub fn update_eta_after_tick(&mut self, base_steps_per_tick: f64, tick_rate_ms: f32) {
-        if self.unit_type != crate::game::UnitType::TransportShip
-            || self.path_cursor >= self.path.len()
-        {
+        if !self.tracks_eta() || self.path_cursor >= self.path.len() {
             self.eta_seconds_remaining = None;
             return;
         }
@@ -826,9 +833,7 @@ impl WarpFleet {
     }
 
     pub fn remaining_eta_seconds(&self) -> Option<f32> {
-        if self.unit_type != crate::game::UnitType::TransportShip
-            || self.path_cursor >= self.path.len()
-        {
+        if !self.tracks_eta() || self.path_cursor >= self.path.len() {
             return None;
         }
 

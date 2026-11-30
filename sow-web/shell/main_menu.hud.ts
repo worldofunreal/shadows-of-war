@@ -2172,6 +2172,27 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "</aside>" +
       '<div class="sow-hud__dock-stack" id="sow-hud-dock-stack">' +
       '<footer class="sow-hud__dock" id="sow-hud-dock">' +
+      '<div class="sow-hud__fleet-control" id="sow-hud-fleet-control" style="display:none" role="region" aria-label="Warship">' +
+      '  <div class="sow-hud__fleet-control-head">' +
+      unitIcon("warship", "sow-hud__fleet-control-icon") +
+      '    <strong class="sow-hud__fleet-control-count" data-fleet-count>×1</strong>' +
+      '    <span class="sow-hud__fleet-control-mode" data-fleet-mode></span>' +
+      '    <button type="button" class="sow-hud__fleet-control-close" data-fleet-order="clear" aria-label="Close">×</button>' +
+      "  </div>" +
+      '  <div class="sow-hud__fleet-control-actions">' +
+      '    <button type="button" class="sow-hud__fleet-order-btn" data-fleet-order="move">' +
+      '      <span class="sow-hud__fleet-order-label">' + escapeHudText(SOW_t("hud.fleet_order_move")) + "</span>" +
+      '      <kbd class="sow-hud__fleet-order-key">M</kbd>' +
+      "    </button>" +
+      '    <button type="button" class="sow-hud__fleet-order-btn" data-fleet-order="patrol">' +
+      '      <span class="sow-hud__fleet-order-label">' + escapeHudText(SOW_t("hud.fleet_order_patrol")) + "</span>" +
+      '      <kbd class="sow-hud__fleet-order-key">P</kbd>' +
+      "    </button>" +
+      "  </div>" +
+      '  <div class="sow-hud__fleet-control-hint hidden" data-fleet-hint>' +
+      escapeHudText(SOW_t("hud.fleet_order_move_hint")) +
+      "  </div>" +
+      "</div>" +
       '  <div class="sow-hud__dock-inner" id="sow-hud-dock-inner">' +
       '    <div class="sow-hud__dock-actions">' +
       '      <div class="sow-hud__deploy-panel hidden" id="sow-hud-deploy-btn" data-spawned="false" data-urgency="normal">' +
@@ -2220,27 +2241,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         tileCost(true) + dockHotkey(hotkey) + "</button>"
       ).join("") +
       "      </div>" +
-      '<div class="sow-hud__fleet-control" id="sow-hud-fleet-control" style="display:none" role="region" aria-label="Warship">' +
-      '  <div class="sow-hud__fleet-control-head">' +
-      unitIcon("warship", "sow-hud__fleet-control-icon") +
-      '    <span class="sow-hud__fleet-control-count" data-fleet-count>×1</span>' +
-      '    <span class="sow-hud__fleet-control-mode" data-fleet-mode></span>' +
-      '    <button type="button" class="sow-hud__fleet-control-close" data-fleet-order="clear" aria-label="Close">×</button>' +
-      "  </div>" +
-      '  <div class="sow-hud__fleet-control-actions">' +
-      '    <button type="button" class="sow-hud__fleet-order-btn" data-fleet-order="move">' +
-      '      <span class="sow-hud__fleet-order-label">' + escapeHudText(SOW_t("hud.fleet_order_move")) + "</span>" +
-      '      <kbd class="sow-hud__fleet-order-key">M</kbd>' +
-      "    </button>" +
-      '    <button type="button" class="sow-hud__fleet-order-btn" data-fleet-order="patrol">' +
-      '      <span class="sow-hud__fleet-order-label">' + escapeHudText(SOW_t("hud.fleet_order_patrol")) + "</span>" +
-      '      <kbd class="sow-hud__fleet-order-key">P</kbd>' +
-      "    </button>" +
-      "  </div>" +
-      '  <div class="sow-hud__fleet-control-hint hidden" data-fleet-hint>' +
-      escapeHudText(SOW_t("hud.fleet_order_move_hint")) +
-      "  </div>" +
-      "</div>" +
       "    </div>" +
       "  </div>" +
       "</footer>" +

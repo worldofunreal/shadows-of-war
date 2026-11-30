@@ -1,7 +1,7 @@
 import { esc, menuUi } from "./main_menu.core.ts";
 
 export function renderMusicSpectrum() {
-    return "<canvas class='sow-menu__music-spectrum' data-menu-music-spectrum aria-hidden='true' hidden></canvas>";
+    return "<canvas class='sow-menu__music-spectrum' data-menu-music-spectrum data-patch-preserve='music-spectrum' aria-hidden='true' hidden></canvas>";
 }
 
 const SFX_SVG =

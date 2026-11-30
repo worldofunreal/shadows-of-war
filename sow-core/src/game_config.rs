@@ -542,7 +542,7 @@ pub struct GameConfig {
     pub tower_priority: f64,
     /// Defensive troop loss multiplier per Tower within range.
     pub tower_strength: f64,
-    /// Gold income per game second added per weighted TradingPost level.
+    /// Gold per game second per weighted Trading Post level for Imperial Standards.
     #[serde(alias = "factory_gold_income")]
     pub trading_post_gold_income: f64,
     /// Gold income per game second added per weighted Port level.

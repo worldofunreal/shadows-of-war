@@ -8,11 +8,7 @@ const translate = (
   const catalog: Record<string, string> = {
     "endgame.leave": "LEAVE",
     "endgame.leave_tutorial": "SKIP",
-    "endgame.leave_place_badge": "IF YOU LEAVE",
     "endgame.leave_place_locked": "FINAL PLACE",
-    "endgame.leave_ffa_note":
-      "Anyone still on the map finishes ahead of you. Hold on if someone else folds first.",
-    "endgame.leave_ffa_top_note": "Nobody stands ahead of you on the map.",
     "endgame.reason_ffa_eliminated": "Your run ended · The match continues",
     "endgame.leave_at_place": "{leave} · #{place}",
     "hud.ffa_place_banner": "#{place} OF {total}",
@@ -63,10 +59,9 @@ describe("resolveFfaExitView", () => {
       total: 16,
       tier: "placement",
       live: true,
-      badgeText: "IF YOU LEAVE",
+      badgeText: "",
       placeText: "#6 OF 16",
-      noteText:
-        "Anyone still on the map finishes ahead of you. Hold on if someone else folds first.",
+      noteText: "",
       actionLabel: "LEAVE · #6",
     });
 

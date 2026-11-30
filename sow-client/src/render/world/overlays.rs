@@ -1184,11 +1184,15 @@ fn render_warship_selection_overlays(
     let my_id = sim.my_player_id.unwrap_or(ui.app.hud_state.my_player_id);
     let zoom = input.camera_zoom;
     let map_w = sim.map_w as usize;
-    let elapsed = now.elapsed().as_secs_f32();
-    let motion = crate::render::motion::building_selection_ring_motion(
-        elapsed,
-        ui.app.settings_state.reduced_motion,
-    );
+    let reduced_motion = ui.app.settings_state.reduced_motion;
+    let elapsed = now
+        .saturating_duration_since(ui.app.hud_state.warship_selected_at)
+        .as_secs_f32();
+    let motion = crate::render::motion::building_selection_ring_motion(elapsed, reduced_motion);
+    let deploy = (elapsed / 0.45).clamp(0.0, 1.0);
+    let range_radius = sow_core::warp_fleet::WARSHIP_TARGET_RANGE as f32 * zoom;
+    // ponytail: one field per ship; overlapping fleets stack alpha, merge into a hull if that reads badly.
+    let range_opacity = (0.55 / (selected_ids.len() as f32).sqrt()).max(0.18);
 
     for fleet in &snapshot.fleets {
         if fleet.owner_id != my_id
@@ -1206,18 +1210,38 @@ fn render_warship_selection_overlays(
             .warship
             .as_ref()
             .map_or(sow_core::warp_fleet::WarshipMode::Patrolling, |w| w.mode);
-        let (ring_color, core_glow) = match mode {
-            sow_core::warp_fleet::WarshipMode::Patrolling => {
-                ([0.24, 0.96, 0.58, motion.alpha], [0.88, 1.0, 0.94, 0.92])
-            }
-            sow_core::warp_fleet::WarshipMode::Holding => {
-                ([0.35, 0.85, 0.98, motion.alpha], [0.90, 0.98, 1.0, 0.92])
-            }
-            sow_core::warp_fleet::WarshipMode::Retreating
-            | sow_core::warp_fleet::WarshipMode::Docked => {
-                ([0.96, 0.80, 0.34, motion.alpha], [1.0, 0.96, 0.85, 0.92])
+        let in_combat = fleet
+            .warship
+            .as_ref()
+            .is_some_and(|w| w.target_fleet.is_some());
+        let (ring_color, core_glow) = if in_combat {
+            ([1.0, 0.48, 0.28, motion.alpha], [1.0, 0.9, 0.82, 0.92])
+        } else {
+            match mode {
+                sow_core::warp_fleet::WarshipMode::Patrolling => {
+                    ([0.24, 0.96, 0.58, motion.alpha], [0.88, 1.0, 0.94, 0.92])
+                }
+                sow_core::warp_fleet::WarshipMode::Holding => {
+                    ([0.35, 0.85, 0.98, motion.alpha], [0.90, 0.98, 1.0, 0.92])
+                }
+                sow_core::warp_fleet::WarshipMode::Retreating
+                | sow_core::warp_fleet::WarshipMode::Docked => {
+                    ([0.96, 0.80, 0.34, motion.alpha], [1.0, 0.96, 0.85, 0.92])
+                }
             }
         };
+        push_range_field(
+            text,
+            center,
+            range_radius,
+            RangeFieldStyle::Defense,
+            Some([ring_color[0], ring_color[1], ring_color[2]]),
+            range_opacity,
+            deploy,
+            sf,
+            reduced_motion,
+            now,
+        );
         let r = (14.0 * sf).max(zoom * 1.1);
         text.push_selection_ring(
             center,
@@ -1229,46 +1253,19 @@ fn render_warship_selection_overlays(
             ring_color,
             core_glow,
         );
-
-        if mode == sow_core::warp_fleet::WarshipMode::Patrolling
-            && let Some(ws) = fleet.warship.as_ref()
-        {
-            let p_tile = ws.patrol_tile as usize;
-            let px = (p_tile % map_w) as f32 + 0.5;
-            let py = (p_tile / map_w) as f32 + 0.5;
-            let patrol_center = input.world_to_screen([px, py]);
-            text.push_ring(
-                patrol_center,
-                (18.0 * zoom).max(16.0 * sf),
-                [0.24, 0.96, 0.58, 0.22],
-                (1.2 * sf).max(1.0),
-            );
-        }
-
-        if fleet.path_cursor < fleet.path.len()
-            && let Some(&dst_tile) = fleet.path.last()
-        {
-            let d_tile = dst_tile as usize;
-            let dx = (d_tile % map_w) as f32 + 0.5;
-            let dy = (d_tile / map_w) as f32 + 0.5;
-            let dst_center = input.world_to_screen([dx, dy]);
-            text.push_ring(
-                dst_center,
-                (8.0 * sf).max(zoom * 0.7),
-                [0.96, 0.83, 0.47, 0.75],
-                (1.6 * sf).max(1.0),
-            );
-        }
     }
 
     if ui.app.hud_state.warship_move_targeting {
-        let px = input.last_mouse_x as f32;
-        let py = input.last_mouse_y as f32;
-        text.push_ring(
-            [px, py],
-            (14.0 * sf).max(10.0),
-            [0.96, 0.83, 0.47, 0.85],
-            (1.8 * sf).max(1.0),
+        // Preview of the destination beacon the order will drop (see render_transport_targets).
+        text.push_landing_beacon(
+            [input.last_mouse_x as f32, input.last_mouse_y as f32],
+            25.0 * sf,
+            if reduced_motion {
+                0.125
+            } else {
+                elapsed.fract()
+            },
+            [0.96, 0.83, 0.47, 0.7],
         );
     }
 }

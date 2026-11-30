@@ -347,8 +347,6 @@ struct MoverSlot {
     is_owned_warship: bool,
     health_fraction: f32,
     veterancy: u8,
-    warship_mode: Option<sow_core::warp_fleet::WarshipMode>,
-    in_combat: bool,
 }
 
 struct WarshipLaunchPulse {
@@ -603,8 +601,6 @@ impl MoverScene {
                 is_owned_warship: false,
                 health_fraction: 1.0,
                 veterancy: 0,
-                warship_mode: None,
-                in_combat: false,
             },
         );
     }
@@ -682,11 +678,6 @@ impl MoverScene {
             is_owned_warship: fleet.unit_type == UnitType::Warship && fleet.owner_id == my_id,
             health_fraction: (fleet.troops / fleet.max_health.max(1.0)).clamp(0.0, 1.0) as f32,
             veterancy: fleet.warship.as_ref().map_or(0, |state| state.veterancy),
-            warship_mode: fleet.warship.as_ref().map(|state| state.mode),
-            in_combat: fleet
-                .warship
-                .as_ref()
-                .is_some_and(|state| state.target_fleet.is_some()),
         };
         self.upsert_slot(fleet.id, entry);
     }
@@ -838,8 +829,6 @@ impl MoverScene {
             is_owned_warship: false,
             health_fraction: 1.0,
             veterancy: 0,
-            warship_mode: None,
-            in_combat: false,
         };
         self.upsert_slot(key, entry);
     }
@@ -1299,41 +1288,10 @@ impl MoverScene {
                 arc_scratch.clear();
             }
 
+            // Owned warships carry no idle ring: selection draws its own. Only damage shows.
             if slot.is_owned_warship {
                 if ring_visible {
-                    arc_scratch.clear();
-                    let status_color = if slot.in_combat {
-                        [1.0, 0.48, 0.28, 0.9]
-                    } else {
-                        match slot.warship_mode {
-                            Some(sow_core::warp_fleet::WarshipMode::Retreating) => {
-                                [1.0, 0.35, 0.28, 0.82]
-                            }
-                            Some(sow_core::warp_fleet::WarshipMode::Docked) => {
-                                [0.35, 0.95, 0.78, 0.78]
-                            }
-                            _ => [0.78, 0.9, 1.0, 0.66],
-                        }
-                    };
                     let radius = sprite_size * 0.80;
-                    let segments = 14;
-                    for segment in 0..=segments {
-                        let angle = std::f32::consts::TAU * segment as f32 / segments as f32;
-                        arc_scratch.push([wx + angle.cos() * radius, wy + angle.sin() * radius]);
-                    }
-                    self.push_trail_segments(
-                        renderer,
-                        &arc_scratch,
-                        arc_scratch[0],
-                        0.9,
-                        status_color,
-                        false,
-                        false,
-                        TrailMode::Normal,
-                        1.0,
-                        0.0,
-                    );
-                    arc_scratch.clear();
                     if slot.health_fraction < 0.999 {
                         let segments = 12;
                         for segment in 0..=segments {
@@ -1663,8 +1621,6 @@ mod tests {
             is_owned_warship: false,
             health_fraction: 1.0,
             veterancy: 0,
-            warship_mode: None,
-            in_combat: false,
         }
     }
 

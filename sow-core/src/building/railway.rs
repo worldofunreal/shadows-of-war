@@ -1134,7 +1134,7 @@ fn make_link_cached(
     let station_stop_count = station_path
         .iter()
         .filter_map(|id| stations.get(id))
-        .filter(|station| station.id != post.id && station.kind.is_enabled())
+        .filter(|station| is_railway_station(station))
         .count()
         .min(usize::from(u16::MAX)) as u16;
     let mut route_path = Vec::new();
@@ -1199,6 +1199,7 @@ pub fn same_route(left: &RailwayLink, right: &RailwayLink) -> bool {
         && left.to_building_id == right.to_building_id
         && left.owner_id == right.owner_id
         && left.distance == right.distance
+        && left.station_stop_count == right.station_stop_count
         && left.station_path == right.station_path
         && left.route_path == right.route_path
         && left.station_path_edge_distances == right.station_path_edge_distances
@@ -1217,7 +1218,7 @@ pub fn initial_trade_route_progress(
             from_station_index: 0,
             next_station_index: next_station_index as u16,
             returning: false,
-            cargo_loaded: false,
+            reached_destination: false,
             next_arrival_tick: state.tick,
             tick_remainder_micros: 0,
         },
@@ -2655,7 +2656,7 @@ mod incremental_tests {
     #[test]
     fn upgrade_and_capture_preserve_moving_cart_while_nuke_interrupts_it() {
         use crate::engine::SowEngine;
-        use crate::game::GamePhase;
+        use crate::game::{GameEvent, GamePhase};
         use crate::player::Player;
         use crate::water_components::WaterComponents;
 
@@ -2675,6 +2676,8 @@ mod incremental_tests {
         state.register_player(Player::new_human(2, "P2".into(), [0.0, 0.0, 1.0], &cfg));
         state.place_spawn(1, 10, 32);
         state.place_spawn(2, 50, 32);
+        state.player_mut(1).unwrap().tile_count = w * h;
+        state.player_mut(2).unwrap().tile_count = 1;
 
         let water = WaterComponents::compute(&state.map, |_| {});
         let mut engine = SowEngine::new(state, water);
@@ -2730,22 +2733,40 @@ mod incremental_tests {
             "visual phase jumped on upgrade: {old_phase} vs {new_phase}"
         );
 
-        // Nuke hitting the moving cart directly interrupts/resets the trip at the tick of impact.
-        let cart_tile = cart_tile_at_tick(&engine.railway_links[0], 60, w).expect("cart tile");
-        engine.state.tick = 60;
-        engine.detonate_nuke(cart_tile % w, cart_tile / w, 4, 8, 2);
-        engine.refresh_building_aggregates();
-        if let Some(link) = engine.railway_links.first() {
-            assert_eq!(link.opened_at, 60);
+        // The cart has reached both stations and would now pay its origin on return.
+        for _ in 0..2 {
+            engine.state.tick = engine.trade_route_progress[0].next_arrival_tick;
+            engine.execute_income();
         }
+        let returning = engine.trade_route_progress[0];
+        assert!(returning.returning && returning.reached_destination);
+        let hit_tick = engine.state.tick + 1;
+        let cart_tile =
+            cart_tile_at_tick(&engine.railway_links[0], hit_tick, w).expect("cart tile");
+        engine.state.tick = hit_tick;
+        // Hit the cart with the outer blast while leaving the route intact.
+        engine.detonate_nuke(cart_tile % w, cart_tile / w + 3, 1, 5, 2);
+        engine.refresh_building_aggregates();
+        let link = &engine.railway_links[0];
+        assert_eq!(link.to_building_id, 3);
+        assert_eq!(link.opened_at, hit_tick + NUKED_CART_RESPAWN_TICKS);
+        assert_eq!(cart_tile_at_tick(link, hit_tick, w), None);
+        assert!(!engine.trade_route_progress[0].reached_destination);
+        engine.state.events.clear();
+        engine.state.tick = returning.next_arrival_tick;
+        engine.execute_income();
+        assert!(!engine.state.events.iter().any(|event| matches!(event,
+            GameEvent::LandTradeDelivered { tile, .. } if *tile == 32 * w + 8
+        )));
 
-        // Nuke destroying the destination Port interrupts the trip immediately too.
-        engine.state.tick = 85;
+        // Destroying the destination Port cuts its tracks and starts a fresh trip to the City.
+        engine.state.tick += 1;
         engine.detonate_nuke(52, 32, 4, 8, 2);
         engine.refresh_building_aggregates();
         let link = &engine.railway_links[0];
-        assert_ne!(link.to_building_id, 3);
-        assert_eq!(link.opened_at, 85);
+        assert_eq!(link.to_building_id, 2);
+        assert_eq!(link.opened_at, engine.state.tick + NUKED_CART_RESPAWN_TICKS);
+        assert!(!engine.trade_route_progress[0].reached_destination);
     }
 
     #[test]
