@@ -2104,6 +2104,7 @@ impl SowApp {
                                 self.apply_snapshot_fx(
                                     &mut snapshot,
                                     self.sim.my_player_id.unwrap_or(0),
+                                    &[],
                                 );
                                 self.sim.current_snapshot = Some(snapshot);
                             }
@@ -2196,7 +2197,7 @@ impl SowApp {
                     }
                     // Story commands publish immediately, including while the simulation is paused.
                     let mut snapshot = engine.build_snapshot();
-                    self.apply_snapshot_fx(&mut snapshot, self.sim.my_player_id.unwrap_or(0));
+                    self.apply_snapshot_fx(&mut snapshot, self.sim.my_player_id.unwrap_or(0), &[]);
                     self.sim.current_snapshot = Some(snapshot);
                 }
                 WebMenuCommand::SetCampaignPreDefeatTargets {

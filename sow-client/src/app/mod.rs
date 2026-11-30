@@ -36,21 +36,33 @@ impl SowApp {
             crate::web_menu::publish_state(self);
         }
         self.update_upgrade_progress_sfx(now);
-        self.flush_pending_streak_sfx(now);
+        self.play_due_streak_sound(now);
         self.sfx.flush_frame();
     }
 
-    fn flush_pending_streak_sfx(&mut self, now: web_time::Instant) {
+    fn play_due_streak_sound(&mut self, now: web_time::Instant) {
         if self.ui.app.phase != crate::ClientPhase::Playing || self.sim.paused {
             return;
         }
-        for slot in &mut self.ui.pending_streak_sfx {
-            if let Some(pending) = *slot
-                && now >= pending.play_at
-            {
-                self.sfx.play_kill_streak(pending.step, pending.spatial);
-                *slot = None;
+        let mut due = None;
+        for notice in &mut self.ui.world_feedback {
+            let WorldFeedback::Callout(callout) = notice else {
+                break;
+            };
+            if !callout.kind.is_streak() {
+                break;
             }
+            if callout.streak_sound_pending && now >= callout.start_time {
+                callout.streak_sound_pending = false;
+                let age = now.duration_since(callout.start_time).as_secs_f32();
+                if due.is_none() && age < 0.30 {
+                    due = Some((callout.chain_step, callout.world));
+                }
+            }
+        }
+        if let Some((step, [wx, wy])) = due {
+            self.sfx
+                .play_kill_streak(step, self.spatial_sound_params(wx, wy));
         }
     }
 

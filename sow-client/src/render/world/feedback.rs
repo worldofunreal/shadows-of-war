@@ -1,10 +1,12 @@
-use crate::app::{InputState, SimState, TransportTargetMarker, UiState};
-use crate::death_nameplate::{
-    FLOATING_GOLD_RISE, GOLD_REWARD_DURATION, death_animation, death_icon, gold_reward_elapsed,
+use crate::app::{
+    CascadeCallout, CascadeCalloutKind, CascadeIcon, DeathNameplateAnimation, InputState, SimState,
+    TRADE_POPUP_DURATION, TransportTargetMarker, UiState, WORLD_IMPACT_DURATION, WorldFeedback,
+    WorldImpact,
 };
+use crate::death_nameplate::{GOLD_REWARD_DURATION, death_animation, gold_reward_elapsed};
 use crate::render::avatars::AvatarSlots;
 use crate::render::gpu::TextRenderer;
-use crate::render::motion::{cascade_callout_motion, spring_overshoot};
+use crate::render::motion::cascade_callout_motion;
 use crate::render::world::overlays::world_to_screen;
 use crate::render::{dev_emoji_outline, dev_text_style};
 use crate::theme::dev_config::DevConfig;
@@ -13,51 +15,24 @@ use sow_render::FontAtlas;
 use sow_render::text::{AVATAR_GOLD_SLOT, NameplateStatusSprite};
 use web_time::Instant;
 
-/// Troop icon diameter relative to the notice font size.
-const TROOP_NOTICE_ICON_SCALE: f32 = 0.91;
-
 const CLICK_MARKER_DURATION: f32 = 0.16;
 const NAVAL_ORDER_MARKER_DURATION: f32 = 0.58;
-const ATTACK_LAUNCH_NOTICE_DURATION: f32 = 1.5;
-const ATTACK_LAUNCH_NOTICE_FONT_SIZE: f32 = 14.0;
-const FLOATING_NOTICE_RISE: f32 = FLOATING_GOLD_RISE;
 const TRANSPORT_TARGET_FADE_IN_SECS: f32 = 0.2;
 const TRANSPORT_TARGET_FADE_OUT_SECS: f32 = 0.3;
 const TRANSPORT_TARGET_ROTATIONS_PER_SEC: f32 = 1.0;
 const TRANSPORT_TARGET_ETA_FONT_SIZE: f32 = 16.0;
 /// Extra SDF face dilation over the label style so the ETA digits read bold.
 const TRANSPORT_TARGET_ETA_BOLD_DILATE: f32 = 0.6;
-const TRANSPORT_IMPACT_DURATION_SECS: f32 = 0.62;
-const DEATH_NAMEPLATE_FONT_SIZE: f32 = 17.5;
-const DEATH_NAMEPLATE_RISE: f32 = 5.0;
-const DEATH_NAMEPLATE_ARC_OFFSET: f32 = 0.75;
-const DEATH_NAMEPLATE_ICON_SIZE: f32 = 18.0;
-const DEATH_NAMEPLATE_SCALE: f32 = 0.92;
-const DEATH_CASUALTY_ICON_SIZE: f32 = 13.5;
-const GOLD_REWARD_FONT_SIZE: f32 = 15.5;
-const GOLD_REWARD_COIN_SIZE: f32 = 18.0;
-const GOLD_REWARD_ASSIST_SIZE: f32 = 19.5;
-const GOLD_REWARD_SCALE: f32 = 0.9;
-const GOLD_REWARD_MAX_TEXT_SCALE: f32 = 1.15;
-const DEATH_GOLD_ROW_GAP: f32 = 6.0;
-const LAND_TRADE_POPUP_DURATION: f32 = 1.9;
-const LAND_TRADE_POPUP_RISE: f32 = 3.8;
-const LAND_TRADE_POPUP_SCALE: f32 = 0.78;
 const ATTACK_BADGE_FONT_SIZE: f32 = 13.0;
 const ATTACK_BADGE_UPDATE_SECS: f32 = 0.09;
 const OUTGOING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0; 4];
 const INCOMING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0, 90.0 / 255.0, 90.0 / 255.0, 1.0];
-
-fn death_gold_row_offset(death_bottom: f32, gold_top: f32, sf: f32) -> f32 {
-    death_bottom - gold_top + DEATH_GOLD_ROW_GAP * sf.max(0.01)
-}
-
-fn troop_label_instance_requirement(amount_text: &str) -> usize {
-    amount_text.chars().count().saturating_add(1)
-}
+const MAX_FEEDBACK_ROWS: usize = 8;
+const GOLD_COLOR: [f32; 4] = [1.0, 0.83, 0.39, 1.0];
+const LOSS_COLOR: [f32; 4] = [1.0, 0.55, 0.53, 1.0];
 
 fn attack_badge_instance_requirement(amount_text: &str) -> usize {
-    troop_label_instance_requirement(amount_text).saturating_add(1)
+    amount_text.chars().count().saturating_add(2)
 }
 
 fn transport_eta_baseline_y(
@@ -99,296 +74,366 @@ pub(crate) fn render(
     sf: f32,
     now: Instant,
 ) {
+    let mut layout = FeedbackLayout::new(input, sf.max(0.01), ui.app.settings_state.reduced_motion);
     render_click_markers(text, ui, input, dev, sf, now);
     render_transport_targets(text, snapshot, sim, ui, input, dev, sf, now);
-    render_transport_impacts(text, ui, input, sf, now);
-    render_death_nameplates(text, ui, input, dev, avatars, sf, now);
-    render_land_trade_popups(text, ui, input, dev, sf, now);
-    render_cascade_callouts(text, ui, input, dev, sf, now);
-    render_attack_badges(text, snapshot, sim, ui, input, dev, avatars, sf, now);
-    render_attack_launch_notices(text, ui, input, dev, sf, now);
+    render_world_feedback(text, ui, input, dev, avatars, &mut layout, now);
+    render_attack_badges(
+        text, snapshot, sim, ui, input, dev, avatars, &layout, sf, now,
+    );
 }
 
-const CASCADE_CALLOUT_FONT_SIZE: f32 = 14.2;
+struct FeedbackLayout {
+    screen: [f32; 2],
+    sf: f32,
+    reduced_motion: bool,
+    rows: [[f32; 4]; MAX_FEEDBACK_ROWS],
+    row_count: usize,
+    row_limit: usize,
+    effects_left: usize,
+    streak_drawn: bool,
+}
 
-fn cascade_callout_color(kind: crate::app::CascadeCalloutKind, chain_step: u8) -> [f32; 4] {
-    use crate::app::CascadeCalloutKind;
-    match kind {
-        CascadeCalloutKind::Advance => {
-            if chain_step >= 3 {
-                crate::rgb(56, 239, 125)
+impl FeedbackLayout {
+    fn new(input: &InputState, sf: f32, reduced_motion: bool) -> Self {
+        let compact = input.screen_w / sf < 760.0 || input.screen_h / sf < 480.0;
+        Self {
+            screen: [input.screen_w, input.screen_h],
+            sf,
+            reduced_motion,
+            rows: [[0.0; 4]; MAX_FEEDBACK_ROWS],
+            row_count: 0,
+            row_limit: if compact { 4 } else { MAX_FEEDBACK_ROWS },
+            effects_left: if reduced_motion {
+                0
+            } else if compact {
+                6
             } else {
-                crate::rgb(103, 232, 249)
-            }
+                12
+            },
+            streak_drawn: false,
         }
-        CascadeCalloutKind::Capture => crate::rgb(255, 209, 102),
-        CascadeCalloutKind::Surge => crate::rgb(56, 239, 125),
-        CascadeCalloutKind::KillStreak => match chain_step {
-            0..=3 => crate::rgb(255, 195, 0),
-            4..=6 => crate::rgb(255, 110, 64),
-            _ => crate::rgb(255, 59, 92),
-        },
-        CascadeCalloutKind::MultiKill => match chain_step {
-            0..=3 => crate::rgb(255, 145, 0),
-            4..=6 => crate::rgb(255, 72, 48),
-            _ => crate::rgb(255, 42, 85),
-        },
+    }
+
+    fn near_screen(&self, [x, y]: [f32; 2]) -> bool {
+        let margin = 72.0 * self.sf;
+        x >= -margin && x <= self.screen[0] + margin && y >= -margin && y <= self.screen[1] + margin
+    }
+
+    fn overlaps(&self, [left, top, right, bottom]: [f32; 4]) -> bool {
+        self.rows[..self.row_count]
+            .iter()
+            .any(|row| left < row[2] && top < row[3] && right > row[0] && bottom > row[1])
+    }
+
+    fn place(&mut self, center: [f32; 2], size: [f32; 2]) -> Option<[f32; 2]> {
+        if self.row_count == self.row_limit {
+            return None;
+        }
+        let [w, h] = size;
+        let edge = 6.0 * self.sf;
+        let [hw, hh] = [w * 0.5 + edge, h * 0.5 + edge];
+        if hw * 2.0 > self.screen[0]
+            || hh * 2.0 > self.screen[1]
+            || center[0] < -hw
+            || center[0] > self.screen[0] + hw
+            || center[1] < -hh
+            || center[1] > self.screen[1] + hh
+        {
+            return None;
+        }
+        let x = center[0].clamp(hw, self.screen[0] - hw);
+        let y = center[1].clamp(hh, self.screen[1] - hh);
+        let [hw, hh] = [w * 0.5 + 2.5 * self.sf, h * 0.5 + 2.5 * self.sf];
+        let bounds = [x - hw, y - hh, x + hw, y + hh];
+        if self.overlaps(bounds) {
+            return None;
+        }
+        self.rows[self.row_count] = bounds;
+        self.row_count += 1;
+        Some([x, y])
+    }
+
+    fn take_effects(&mut self, instances: usize) -> bool {
+        if instances > self.effects_left {
+            return false;
+        }
+        self.effects_left -= instances;
+        true
     }
 }
 
-fn cascade_callout_kind_scale(kind: crate::app::CascadeCalloutKind) -> f32 {
-    use crate::app::CascadeCalloutKind;
-    match kind {
-        CascadeCalloutKind::Advance => 0.90,
-        CascadeCalloutKind::Capture | CascadeCalloutKind::Surge => 1.00,
-        CascadeCalloutKind::KillStreak | CascadeCalloutKind::MultiKill => 1.14,
-    }
-}
-
-fn render_cascade_callouts(
+fn render_world_feedback(
     text: &mut TextRenderer,
     ui: &mut UiState,
     input: &InputState,
     dev: &DevConfig,
-    sf: f32,
+    avatars: &AvatarSlots,
+    layout: &mut FeedbackLayout,
     now: Instant,
 ) {
-    if ui.cascade_callouts.is_empty() {
+    ui.world_feedback.retain(|notice| !notice.expired(now));
+    for notice in &mut ui.world_feedback {
+        let world = match notice {
+            WorldFeedback::Death(animation) => animation.world,
+            WorldFeedback::Callout(callout) => callout.world,
+            WorldFeedback::Trade(popup) => popup.world,
+            WorldFeedback::Impact(impact) => {
+                [impact.tile_x as f32 + 0.5, impact.tile_y as f32 + 0.5]
+            }
+        };
+        let anchor = input.world_to_screen(world);
+        if !layout.near_screen(anchor) {
+            continue;
+        }
+        match notice {
+            WorldFeedback::Death(animation) => {
+                render_death_nameplate(text, animation, anchor, layout, dev, avatars, now);
+            }
+            WorldFeedback::Callout(callout) => {
+                render_cascade_callout(text, callout, anchor, layout, dev, now);
+            }
+            WorldFeedback::Trade(popup) => {
+                if layout.row_count == layout.row_limit {
+                    continue;
+                }
+                let elapsed = now
+                    .saturating_duration_since(popup.start_time)
+                    .as_secs_f32();
+                let Some(motion) = cascade_callout_motion(
+                    elapsed,
+                    TRADE_POPUP_DURATION,
+                    false,
+                    layout.reduced_motion,
+                ) else {
+                    continue;
+                };
+                let spacing = dev.font_char_spacing.max(0.1);
+                let key = spacing.to_bits();
+                let prepared = match &mut popup.prepared_amount {
+                    Some((cached, prepared)) if *cached == key => prepared,
+                    slot => {
+                        let amount = format!("+{}", crate::utils::format_trade_gold(popup.amount));
+                        &slot
+                            .insert((key, text.prepare_string(&amount, spacing, 0.0)))
+                            .1
+                    }
+                };
+                let rise = if layout.reduced_motion {
+                    0.0
+                } else {
+                    13.0 * motion.rise_progress
+                };
+                render_reward_row(
+                    text,
+                    layout,
+                    dev,
+                    [anchor[0], anchor[1] - (24.0 + rise) * layout.sf],
+                    Some((prepared, false)),
+                    None,
+                    motion.alpha,
+                    0.82,
+                );
+            }
+            WorldFeedback::Impact(impact) => render_world_impact(text, impact, anchor, layout, now),
+        }
+    }
+}
+
+fn draw_feedback_card(
+    text: &mut TextRenderer,
+    center: [f32; 2],
+    size: [f32; 2],
+    color: [f32; 4],
+    alpha: f32,
+    sf: f32,
+) {
+    text.push_rounded_rect(
+        center,
+        size,
+        0.30,
+        [0.035, 0.042, 0.048, alpha * 0.91],
+        [color[0], color[1], color[2], alpha * 0.55],
+        sf.max(1.0),
+    );
+}
+
+fn cascade_callout_color(kind: CascadeCalloutKind, chain_step: u8) -> [f32; 4] {
+    match kind {
+        CascadeCalloutKind::Advance if chain_step < 3 => crate::rgb(103, 232, 249),
+        CascadeCalloutKind::Advance | CascadeCalloutKind::Surge => crate::rgb(92, 232, 142),
+        CascadeCalloutKind::Capture => GOLD_COLOR,
+        CascadeCalloutKind::AttackStalled => crate::rgb(244, 155, 99),
+        CascadeCalloutKind::AttackOrder => crate::rgb(221, 234, 248),
+        CascadeCalloutKind::KillStreak | CascadeCalloutKind::MultiKill => match chain_step {
+            0..=3 => crate::rgb(255, 215, 109),
+            4..=6 => crate::rgb(255, 159, 96),
+            _ => crate::rgb(255, 115, 127),
+        },
+    }
+}
+
+fn render_cascade_callout(
+    text: &mut TextRenderer,
+    callout: &mut CascadeCallout,
+    anchor: [f32; 2],
+    layout: &mut FeedbackLayout,
+    dev: &DevConfig,
+    now: Instant,
+) {
+    let emphatic = callout.kind.is_streak();
+    if now < callout.start_time
+        || layout.row_count == layout.row_limit
+        || (emphatic && layout.streak_drawn)
+    {
         return;
     }
-    let sf = sf.max(0.01);
-    let screen_w = input.screen_w / sf;
-    let screen_h = input.screen_h / sf;
-    let font_scale = dev.font_size_scale.max(0.1);
-    let char_spacing = dev.font_char_spacing.max(0.1);
-    let style_key = char_spacing.to_bits();
-    let reduced_motion = ui.app.settings_state.reduced_motion;
-    let mut ring_budget = if reduced_motion || ui.death_nameplates.len() > 8 {
-        0usize
-    } else {
-        2usize
+    let elapsed = now.duration_since(callout.start_time).as_secs_f32();
+    let Some(motion) = cascade_callout_motion(
+        elapsed,
+        callout.kind.duration(),
+        emphatic,
+        layout.reduced_motion,
+    ) else {
+        return;
     };
-    ui.cascade_callouts.retain_mut(|callout| {
-        let raw_elapsed = now.duration_since(callout.start_time).as_secs_f32();
-        if raw_elapsed < callout.delay_secs {
-            return true;
-        }
-        let elapsed = raw_elapsed - callout.delay_secs;
-        let emphatic = matches!(
-            callout.kind,
-            crate::app::CascadeCalloutKind::KillStreak | crate::app::CascadeCalloutKind::MultiKill
-        );
-        let Some(motion) = cascade_callout_motion(
-            elapsed,
-            crate::app::CASCADE_CALLOUT_DURATION,
-            emphatic,
-            reduced_motion,
-        ) else {
-            return false;
-        };
+    if motion.alpha <= 0.02 {
+        return;
+    }
 
-        let world_y = callout.world_y
-            - callout.initial_world_rise
-            - motion.rise_progress * callout.rise_world;
-        let mut screen = world_to_screen(callout.world_x, world_y, input, sf);
-        screen[1] += callout.screen_offset_y * font_scale + motion.offset_y_px;
-        if screen[0] < -140.0
-            || screen[0] > screen_w + 140.0
-            || screen[1] < -120.0
-            || screen[1] > screen_h + 120.0
-        {
-            return true;
+    let sf = layout.sf;
+    let shield = callout.kind == CascadeCalloutKind::AttackStalled;
+    let font_scale = dev.font_size_scale.max(0.1);
+    let font_size = if emphatic { 17.5 } else { 14.0 } * font_scale * sf * motion.text_scale;
+    let spacing = dev.font_char_spacing.max(0.1);
+    let key = spacing.to_bits();
+    let prepared = match &mut callout.prepared_label {
+        Some((cached, prepared)) if *cached == key => prepared,
+        slot => {
+            &slot
+                .insert((key, text.prepare_string(&callout.label, spacing, 0.0)))
+                .1
         }
-        let step_boost = 1.0 + 0.05 * f32::from(callout.chain_step.saturating_sub(1).min(5));
-        let kind_scale = cascade_callout_kind_scale(callout.kind);
-        let base_rgb = cascade_callout_color(callout.kind, callout.chain_step);
-        let flash = motion.flash;
-        let color = [
-            base_rgb[0] + (1.0 - base_rgb[0]) * flash,
-            base_rgb[1] + (0.96 - base_rgb[1]) * flash,
-            base_rgb[2] + (0.78 - base_rgb[2]) * flash,
+    };
+    let measure = prepared.measure_at(font_size);
+    let icon_size = if shield { 23.0 * sf } else { font_size * 0.95 };
+    let icon_w = callout
+        .icon
+        .map_or(0.0, |_| icon_size * motion.icon_scale[0]);
+    let icon_h = callout
+        .icon
+        .map_or(0.0, |_| icon_size * motion.icon_scale[1]);
+    let gap = if callout.icon.is_some() && !callout.label.is_empty() {
+        5.0 * sf
+    } else {
+        0.0
+    };
+    let width = icon_w + gap + measure.width;
+    let size = [width + 16.0 * sf, icon_h.max(measure.height) + 10.0 * sf];
+    let required = prepared
+        .instance_count()
+        .saturating_add(1 + usize::from(callout.icon.is_some()));
+    if text.remaining_instance_capacity() < required {
+        return;
+    }
+
+    let rise = if layout.reduced_motion {
+        0.0
+    } else {
+        10.0 * motion.rise_progress
+    };
+    let Some(center) = layout.place(
+        [
+            anchor[0],
+            anchor[1] + (callout.screen_offset_y + motion.offset_y_px - rise) * sf,
+        ],
+        size,
+    ) else {
+        return;
+    };
+    layout.streak_drawn |= emphatic;
+    let color = cascade_callout_color(callout.kind, callout.chain_step);
+    if let Some(t) = motion.ring_t
+        && callout.ring_radius > 0.0
+        && text.remaining_instance_capacity() > required
+        && layout.take_effects(1)
+    {
+        push_feedback_ring(
+            text,
+            if shield { anchor } else { center },
+            color,
+            callout.ring_radius,
+            t,
+            sf,
+        );
+    }
+    draw_feedback_card(text, center, size, color, motion.alpha, sf);
+
+    let left = center[0] - width * 0.5;
+    if let Some(icon) = callout.icon {
+        let icon_center = [left + icon_w * 0.5, center[1]];
+        let tint = [
+            1.0,
+            1.0 - 0.04 * motion.flash,
+            1.0 - 0.16 * motion.flash,
             motion.alpha,
         ];
-
-        let center_x = screen[0] * sf;
-        let center_y = screen[1] * sf;
-        if let Some(ring_t) = motion.ring_t
-            && callout.ring_radius > 0.0
-            && ring_budget > 0
-            && text.remaining_instance_capacity() >= 1
-        {
-            let eased_ring = 1.0 - (1.0 - ring_t) * (1.0 - ring_t);
-            let ring_fade = (1.0 - ring_t) * (1.0 - ring_t);
-            text.push_ring(
-                [center_x, center_y],
-                callout.ring_radius * (0.35 + 0.65 * eased_ring) * sf,
-                [base_rgb[0], base_rgb[1], base_rgb[2], ring_fade * 0.78],
-                (1.8 * (1.0 - 0.45 * ring_t) * sf).max(1.0),
-            );
-            ring_budget -= 1;
-        }
-
-        let font_size = CASCADE_CALLOUT_FONT_SIZE
-            * kind_scale
-            * step_boost
-            * motion.text_scale
-            * font_scale
-            * sf;
-        let prepared = match &mut callout.prepared_label {
-            Some((cached_key, existing)) if *cached_key == style_key => existing,
-            slot => {
-                *slot = Some((
-                    style_key,
-                    text.prepare_string(&callout.label, char_spacing, 0.0),
-                ));
-                &slot.as_ref().expect("just populated").1
+        let outline = dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, motion.alpha]);
+        match icon {
+            CascadeIcon::Status(NameplateStatusSprite::Troops) => {
+                text.push_troop_icon(icon_center, icon_h * 0.5, motion.alpha, outline);
             }
-        };
-        let measure = prepared.measure_at(font_size);
-        let icon_extra = usize::from(callout.icon.is_some());
-        let required = prepared.instance_count().saturating_add(1 + icon_extra);
-        if text.remaining_instance_capacity() < required {
-            return true;
-        }
-
-        if let Some(icon) = callout.icon {
-            let icon_base = font_size * 0.95;
-            let icon_w = icon_base * motion.icon_scale[0];
-            let icon_h = icon_base * motion.icon_scale[1];
-            let gap = 2.5 * sf;
-            let total_w = icon_w + gap + measure.width;
-            let row_left = center_x - total_w * 0.5;
-            let icon_center = [row_left + icon_w * 0.5, center_y - measure.height * 0.05];
-            let outline = dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, motion.alpha]);
-            let icon_tint = [1.0, 1.0 - 0.04 * flash, 1.0 - 0.16 * flash, motion.alpha];
-            match icon {
-                crate::app::CascadeIcon::Status(NameplateStatusSprite::Troops) => {
-                    text.push_troop_icon(icon_center, icon_h * 0.5, motion.alpha, outline);
-                }
-                crate::app::CascadeIcon::Status(sprite) => {
-                    text.push_icon_scaled(
-                        sprite,
-                        icon_center,
-                        [icon_w * 0.5, icon_h * 0.5],
-                        icon_tint,
-                        outline,
-                    );
-                }
-                crate::app::CascadeIcon::Building(kind) => {
-                    if let Some(uv_rect) = crate::render::gpu::building_sprite_uv(kind, 1) {
-                        text.push_building_sprite(
-                            icon_center,
-                            [icon_w, icon_h],
-                            uv_rect,
-                            [1.0, 1.0, 1.0, motion.alpha],
-                        );
-                    }
+            CascadeIcon::Status(sprite) => {
+                text.push_icon_scaled(
+                    sprite,
+                    icon_center,
+                    [icon_w * 0.5, icon_h * 0.5],
+                    tint,
+                    outline,
+                );
+            }
+            CascadeIcon::Building(kind) => {
+                if let Some(uv_rect) = crate::render::gpu::building_sprite_uv(kind, 1) {
+                    text.push_building_sprite(icon_center, [icon_w, icon_h], uv_rect, tint);
                 }
             }
-            let _ = text.push_prepared_text(
-                prepared,
-                [row_left + icon_w + gap, center_y + measure.height * 0.35],
-                font_size,
-                color,
-                dev_text_style(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
-            );
-        } else {
-            let _ = text.push_prepared_text(
-                prepared,
-                [
-                    center_x - measure.width * 0.5,
-                    center_y + measure.height * 0.35,
-                ],
-                font_size,
-                color,
-                dev_text_style(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
-            );
         }
-        true
-    });
-}
-
-fn render_attack_launch_notices(
-    text: &mut TextRenderer,
-    ui: &mut UiState,
-    input: &InputState,
-    dev: &DevConfig,
-    sf: f32,
-    now: Instant,
-) {
-    let sf = sf.max(0.01);
-    let screen_w = input.screen_w / sf;
-    let screen_h = input.screen_h / sf;
-    let font_scale = dev.font_size_scale.max(0.1);
-    let char_spacing = dev.font_char_spacing.max(0.1);
-    ui.attack_launch_notices.retain(|notice| {
-        let elapsed = now.duration_since(notice.start_time).as_secs_f32();
-        let Some((progress, rise, scale)) =
-            floating_notice_animation(elapsed, ATTACK_LAUNCH_NOTICE_DURATION)
-        else {
-            return false;
-        };
-
-        let screen = world_to_screen(notice.world_x, notice.world_y - rise, input, sf);
-        if screen[0] < -150.0
-            || screen[0] > screen_w + 150.0
-            || screen[1] < -150.0
-            || screen[1] > screen_h + 150.0
-        {
-            return true;
-        }
-
-        let alpha = 1.0 - progress;
-        let color = [
-            OUTGOING_ATTACK_TEXT_COLOR[0],
-            OUTGOING_ATTACK_TEXT_COLOR[1],
-            OUTGOING_ATTACK_TEXT_COLOR[2],
-            alpha,
-        ];
-        let outline = dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]);
-        let font_size = ATTACK_LAUNCH_NOTICE_FONT_SIZE * scale * font_scale * sf;
-        let icon_diameter = font_size * TROOP_NOTICE_ICON_SCALE;
-        let gap = 3.0 * sf;
-        let measure = text.measure_string(&notice.amount_text, font_size, char_spacing);
-        let required = troop_label_instance_requirement(&notice.amount_text);
-        if text.remaining_instance_capacity() < required {
-            return true;
-        }
-        let row_left = screen[0] * sf - (icon_diameter + gap + measure.width) * 0.5;
-        text.push_troop_icon(
-            [
-                row_left + icon_diameter * 0.5,
-                screen[1] * sf - icon_diameter * 0.5,
-            ],
-            icon_diameter * 0.5,
-            alpha,
-            dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, alpha]),
-        );
-        text.push_string(
-            &notice.amount_text,
-            [row_left + icon_diameter + gap, screen[1] * sf],
-            font_size,
-            color,
-            outline,
-            (0.0, char_spacing),
-        );
-        true
-    });
-}
-
-fn floating_notice_animation(elapsed: f32, duration: f32) -> Option<(f32, f32, f32)> {
-    if !elapsed.is_finite() || !duration.is_finite() || duration <= 0.0 || elapsed >= duration {
-        return None;
     }
-    let progress = (elapsed / duration).clamp(0.0, 1.0);
-    let scale = if elapsed < 0.5 {
-        spring_overshoot(elapsed / 0.5)
-    } else if elapsed > duration - 0.5 {
-        spring_overshoot((duration - elapsed) / 0.5).clamp(0.0, 1.2)
-    } else {
-        1.0
-    };
-    Some((progress, progress * FLOATING_NOTICE_RISE, scale))
+    if !callout.label.is_empty() {
+        let text_color = [
+            color[0] + (1.0 - color[0]) * motion.flash,
+            color[1] + (1.0 - color[1]) * motion.flash,
+            color[2] + (1.0 - color[2]) * motion.flash,
+            motion.alpha,
+        ];
+        let _ = text.push_prepared_text(
+            prepared,
+            [
+                left + icon_w + gap,
+                feedback_baseline(prepared, font_size, center[1]),
+            ],
+            font_size,
+            text_color,
+            dev_text_style(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
+        );
+    }
+}
+
+fn push_feedback_ring(
+    text: &mut TextRenderer,
+    center: [f32; 2],
+    color: [f32; 4],
+    radius: f32,
+    t: f32,
+    sf: f32,
+) {
+    let fade = (1.0 - t) * (1.0 - t);
+    text.push_ring(
+        center,
+        radius * (1.0 - 0.7 * fade) * sf,
+        [color[0], color[1], color[2], fade * 0.83],
+        (1.8 * (1.0 - 0.4 * t) * sf).max(1.0),
+    );
 }
 
 fn render_transport_targets(
@@ -408,7 +453,7 @@ fn render_transport_targets(
             .is_some_and(|tick| snapshot.tick < tick)
         {
             ui.transport_target_markers.clear();
-            ui.transport_impacts.clear();
+            ui.world_feedback.clear();
         }
 
         ui.transport_target_seen.clear();
@@ -550,584 +595,249 @@ fn render_transport_targets(
     });
 }
 
-fn render_transport_impacts(
+fn render_world_impact(
     text: &mut TextRenderer,
-    ui: &mut UiState,
-    input: &InputState,
-    sf: f32,
+    impact: &WorldImpact,
+    anchor: [f32; 2],
+    layout: &mut FeedbackLayout,
     now: Instant,
 ) {
-    let sf = sf.max(0.01);
-    let screen_w = input.screen_w / sf;
-    let screen_h = input.screen_h / sf;
-
-    ui.transport_impacts.retain(|impact| {
-        let age = now.duration_since(impact.start_time).as_secs_f32();
-        if age >= TRANSPORT_IMPACT_DURATION_SECS {
-            return false;
-        }
-
-        let progress = (age / TRANSPORT_IMPACT_DURATION_SECS).clamp(0.0, 1.0);
-        let eased = 1.0 - (1.0 - progress).powi(3);
-        let fade = (1.0 - progress).powi(2);
-        let center = world_to_screen(
-            impact.tile_x as f32 + 0.5,
-            impact.tile_y as f32 + 0.5,
-            input,
-            sf,
-        );
-        if center[0] < -72.0
-            || center[0] > screen_w + 72.0
-            || center[1] < -72.0
-            || center[1] > screen_h + 72.0
-        {
-            return true;
-        }
-
-        let center_px = [center[0] * sf, center[1] * sf];
-        let radius = (5.0 + 25.0 * eased) * sf;
-        text.push_ring(
-            center_px,
-            radius,
-            [
-                impact.color[0],
-                impact.color[1],
-                impact.color[2],
-                0.9 * fade,
-            ],
-            (2.2 * sf).max(1.0),
-        );
-        if let Some(cue) = impact.cue_color {
-            text.push_ring(
-                center_px,
-                radius * 1.35,
-                [cue[0], cue[1], cue[2], 0.9 * fade],
-                (2.6 * sf).max(1.0),
-            );
-        }
-        text.push_ring(
-            center_px,
-            (radius * 0.62).max(2.0 * sf),
-            [1.0, 0.92, 0.72, 0.58 * fade],
-            (1.25 * sf).max(1.0),
-        );
-        text.push_disc(
-            center_px,
-            (4.5 * (1.0 - progress) * sf).max(0.5),
-            [1.0, 1.0, 1.0, 0.82 * fade],
-        );
-        true
-    });
-}
-
-fn render_death_nameplates(
-    text: &mut TextRenderer,
-    ui: &mut UiState,
-    input: &InputState,
-    dev: &DevConfig,
-    avatars: &AvatarSlots,
-    sf: f32,
-    now: Instant,
-) {
-    if ui.death_nameplates.is_empty() {
+    let cost = 2 + usize::from(impact.cue_color.is_some());
+    if text.remaining_instance_capacity() < cost || !layout.take_effects(cost) {
         return;
     }
-    let sf = sf.max(0.01);
-    let screen_w = input.screen_w / sf;
-    let screen_h = input.screen_h / sf;
-    let font_scale = dev.font_size_scale.max(0.1);
-    let char_spacing = dev.font_char_spacing.max(0.1);
-    ui.death_nameplates.retain(|animation| {
-        let elapsed = now.duration_since(animation.start_time).as_secs_f32();
-        death_animation(elapsed).is_some()
-            || (animation.reward.is_some() && gold_reward_elapsed(elapsed).is_some())
-    });
+    let t = (now
+        .saturating_duration_since(impact.start_time)
+        .as_secs_f32()
+        / WORLD_IMPACT_DURATION)
+        .clamp(0.0, 1.0);
+    let [r, g, b] = impact.color;
+    push_feedback_ring(text, anchor, [r, g, b, 1.0], 27.0, t, layout.sf);
+    if let Some([r, g, b]) = impact.cue_color {
+        push_feedback_ring(text, anchor, [r, g, b, 1.0], 36.0, t, layout.sf);
+    }
+    text.push_disc(
+        anchor,
+        (4.0 * (1.0 - t) * layout.sf).max(0.5),
+        [1.0, 0.94, 0.80, 0.85 * (1.0 - t).powi(2)],
+    );
+}
 
-    // Draw local gold first so rewards keep their full row if the shared text buffer is tight.
-    for animation in &mut ui.death_nameplates {
-        let Some((is_assist, amount_len)) = animation
-            .reward
-            .as_ref()
-            .map(|reward| (reward.is_assist, reward.amount.chars().count()))
-        else {
-            continue;
+fn render_death_nameplate(
+    text: &mut TextRenderer,
+    animation: &mut DeathNameplateAnimation,
+    anchor: [f32; 2],
+    layout: &mut FeedbackLayout,
+    dev: &DevConfig,
+    avatars: &AvatarSlots,
+    now: Instant,
+) {
+    if layout.row_count == layout.row_limit {
+        return;
+    }
+    let sf = layout.sf;
+    let elapsed = now
+        .saturating_duration_since(animation.start_time)
+        .as_secs_f32();
+    prepare_death_nameplate_text(text, animation, dev.font_char_spacing.max(0.1));
+    if let Some((_, eased, alpha)) = death_animation(elapsed)
+        && alpha > 0.02
+    {
+        let status_color = match animation.icon {
+            NameplateStatusSprite::Radiation => GOLD_COLOR,
+            NameplateStatusSprite::Boat => crate::rgb(124, 226, 242),
+            _ => animation.color.map(|channel| channel.max(0.42)),
         };
-        let casualty_len = animation
-            .casualties
-            .as_ref()
-            .map_or(0, |casualties| casualties.chars().count());
-        let elapsed = now.duration_since(animation.start_time).as_secs_f32();
-        let Some(reward_elapsed) = gold_reward_elapsed(elapsed) else {
-            continue;
-        };
-        let Some((progress, rise, scale)) =
-            floating_notice_animation(reward_elapsed, GOLD_REWARD_DURATION)
-        else {
-            continue;
-        };
-        let scale = scale.min(GOLD_REWARD_MAX_TEXT_SCALE);
-        let mut screen = world_to_screen(animation.world_x, animation.world_y - rise, input, sf);
-        let reward_scale = font_scale * GOLD_REWARD_SCALE;
-        let rough_width = amount_len as f32 * GOLD_REWARD_FONT_SIZE * reward_scale
-            + GOLD_REWARD_COIN_SIZE * reward_scale
-            + if is_assist {
-                (GOLD_REWARD_ASSIST_SIZE + 2.0 * DEATH_GOLD_ROW_GAP) * reward_scale
-            } else {
-                DEATH_GOLD_ROW_GAP * reward_scale
-            }
-            + if casualty_len > 0 {
-                (DEATH_CASUALTY_ICON_SIZE
-                    + casualty_len as f32 * GOLD_REWARD_FONT_SIZE
-                    + 3.0 * DEATH_GOLD_ROW_GAP)
-                    * reward_scale
-            } else {
-                0.0
-            };
-        if screen[0] < -rough_width
-            || screen[0] > screen_w + rough_width
-            || screen[1] < -256.0
-            || screen[1] > screen_h + 256.0
-        {
-            continue;
-        }
-
-        prepare_death_nameplate_text(text, animation, char_spacing);
-        let Some(prepared) = animation.prepared_reward.as_ref() else {
-            continue;
-        };
-        let prepared_casualties = animation.prepared_casualties.as_ref();
-        let Some(coin_uv) = text.avatar_uv(AVATAR_GOLD_SLOT) else {
-            continue;
-        };
-        let alpha = 1.0 - progress;
-        let streak_scale = if ui.cascade_streak > 1 {
-            1.0 + 0.04 * f32::from(ui.cascade_streak.saturating_sub(1).min(4))
-        } else {
-            1.0
-        };
-        let font_size = GOLD_REWARD_FONT_SIZE * scale * streak_scale * reward_scale * sf;
-        let measure = prepared.measure_at(font_size);
-        let casualty_measure = prepared_casualties.map(|prepared| prepared.measure_at(font_size));
-        let badge_size = GOLD_REWARD_ASSIST_SIZE * reward_scale * sf;
-        let coin_size = GOLD_REWARD_COIN_SIZE * reward_scale * sf;
-        let casualty_icon_size = DEATH_CASUALTY_ICON_SIZE * reward_scale * sf;
-        let gap = DEATH_GOLD_ROW_GAP * 0.5 * reward_scale * sf;
-        let death_scale = font_scale * DEATH_NAMEPLATE_SCALE;
-        let death_font_size = DEATH_NAMEPLATE_FONT_SIZE * death_scale * sf;
-        let death_measure = animation.prepared_name.measure_at(death_font_size);
-        let death_bounds = animation
-            .prepared_name
-            .visual_bounds_at(death_font_size)
-            .unwrap_or([
-                0.0,
-                -death_measure.height * 0.65,
-                0.0,
-                death_measure.height * 0.35,
-            ]);
-        let max_reward_font_size =
-            GOLD_REWARD_FONT_SIZE * GOLD_REWARD_MAX_TEXT_SCALE * reward_scale * sf;
-        let max_reward_measure = prepared.measure_at(max_reward_font_size);
-        let max_reward_bounds = prepared.visual_bounds_at(max_reward_font_size).unwrap_or([
-            0.0,
-            -max_reward_measure.height * 0.65,
-            0.0,
-            max_reward_measure.height * 0.35,
-        ]);
-        let outline_clearance = (dev.font_outline_thickness.max(0.0)
-            + dev.font_shadow_y.abs()
-            + dev.font_underlay_softness.max(0.0))
-            * sf;
-        let death_icon_size = DEATH_NAMEPLATE_ICON_SIZE * death_scale * sf;
-        let death_gap = 2.0 * death_scale * sf;
-        let death_stack_height = death_icon_size + death_gap + death_measure.height;
-        let death_stack_top = -death_stack_height * 0.5;
-        let death_name_baseline =
-            death_stack_top + death_icon_size + death_gap + death_measure.height * 0.85;
-        let death_bottom = (death_icon_size * 0.5 + outline_clearance)
-            .max(death_name_baseline + death_bounds[3] + outline_clearance);
-        let gold_half = badge_size.max(coin_size) * 0.5;
-        let reward_baseline = max_reward_measure.height * 0.35;
-        let gold_top = (-gold_half).min(reward_baseline + max_reward_bounds[1] - outline_clearance);
-        let row_separation = death_gold_row_offset(death_bottom, gold_top, sf);
-        screen[1] += row_separation / sf;
-        let left_count = if is_assist { badge_size + gap } else { 0.0 };
-        let casualty_separator = if casualty_measure.is_some() {
-            gap * 2.0
-        } else {
-            0.0
-        };
-        let casualty_width = casualty_measure
-            .as_ref()
-            .map(|measure| casualty_icon_size + gap + measure.width)
-            .unwrap_or(0.0);
-        let row_width =
-            left_count + coin_size + gap + measure.width + casualty_separator + casualty_width;
-        let center_px = [screen[0] * sf, screen[1] * sf];
-        let row_left = center_px[0] - row_width * 0.5;
-        if screen[1] < -64.0 || screen[1] > screen_h + 64.0 {
-            continue;
-        }
-        let required = prepared
-            .instance_count()
-            .saturating_add(1)
-            .saturating_add(usize::from(is_assist))
-            .saturating_add(
-                prepared_casualties
-                    .map_or(0, |prepared| prepared.instance_count().saturating_add(1)),
-            );
-        if text.remaining_instance_capacity() < required {
-            continue;
-        }
-
-        let mut content_left = row_left;
-        if is_assist {
-            text.push_status_sprite(
-                NameplateStatusSprite::Allied,
-                [content_left + badge_size * 0.5, center_px[1]],
-                badge_size,
-                [1.0, 1.0, 1.0, alpha],
-            );
-            content_left += badge_size + gap;
-        }
-        push_gold_coin_and_amount(
-            text,
-            coin_uv,
-            prepared,
-            measure,
-            content_left,
-            center_px[1],
-            font_size,
-            coin_size,
-            gap,
-            alpha,
-            dev,
-            sf,
-        );
-        if let (Some(prepared), Some(measure)) = (prepared_casualties, casualty_measure) {
-            let casualty_left = content_left + coin_size + gap + measure.width + casualty_separator;
-            text.push_status_sprite(
-                NameplateStatusSprite::Troops,
-                [casualty_left + casualty_icon_size * 0.5, center_px[1]],
-                casualty_icon_size,
-                [1.0, 1.0, 1.0, alpha],
-            );
-            let casualty_color = crate::rgb(255, 120, 120);
-            let casualty_tint = [
-                casualty_color[0],
-                casualty_color[1],
-                casualty_color[2],
-                alpha,
-            ];
-            let _ = text.push_prepared_text(
-                prepared,
+        let base_font = 16.0 * dev.font_size_scale.max(0.1) * sf;
+        let natural_width = animation.prepared_name.measure_at(base_font).width;
+        let font_size = base_font * (layout.screen[0] * 0.72 / natural_width.max(1.0)).min(1.0);
+        let measure = animation.prepared_name.measure_at(font_size);
+        let avatar_size = 20.0 * sf;
+        let icon_size = 15.0 * sf;
+        let stack_width = measure.width.max(avatar_size);
+        let width = icon_size + stack_width + 6.0 * sf;
+        let size = [width + 16.0 * sf, avatar_size + measure.height + 13.0 * sf];
+        let required = animation.prepared_name.instance_count().saturating_add(3);
+        let distance = if layout.reduced_motion { 0.0 } else { eased };
+        let offset_x = animation.curve_direction * 6.0 * 4.0 * distance * (1.0 - distance);
+        if text.remaining_instance_capacity() >= required
+            && let Some(center) = layout.place(
                 [
-                    casualty_left + casualty_icon_size + gap,
-                    center_px[1] + measure.height * 0.35,
+                    anchor[0] + offset_x * sf,
+                    anchor[1] - (34.0 + 14.0 * distance) * sf,
+                ],
+                size,
+            )
+        {
+            if elapsed < 0.48
+                && text.remaining_instance_capacity() > required
+                && layout.take_effects(1)
+            {
+                push_feedback_ring(text, anchor, status_color, 31.0, elapsed / 0.48, sf);
+            }
+            draw_feedback_card(text, center, size, status_color, alpha, sf);
+            let left = center[0] - width * 0.5;
+            text.push_icon(
+                animation.icon,
+                [left + icon_size * 0.5, center[1]],
+                icon_size * 0.5,
+                [1.0, 1.0, 1.0, alpha],
+                dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, alpha]),
+            );
+            let name_x = left + icon_size + 6.0 * sf + stack_width * 0.5;
+            let top = center[1] - size[1] * 0.5 + 5.0 * sf;
+            let avatar = crate::render::world::nameplates::prepare_death_avatar(
+                text,
+                avatars,
+                &animation.avatar,
+                [name_x, top + avatar_size * 0.5],
+                avatar_size * 0.5,
+            );
+            crate::render::world::nameplates::paint_prepared_avatar(text, avatar, alpha);
+            let name_y = top + avatar_size + 3.0 * sf + measure.height * 0.5;
+            let _ = text.push_prepared_text(
+                &animation.prepared_name,
+                [
+                    name_x - measure.width * 0.5,
+                    feedback_baseline(&animation.prepared_name, font_size, name_y),
                 ],
                 font_size,
-                casualty_tint,
+                [0.97, 0.95, 0.91, alpha],
                 dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]),
             );
         }
     }
 
-    let reduced_motion = ui.app.settings_state.reduced_motion;
-    let mut death_vfx_budget = if ui.death_nameplates.len() > 10 {
-        12usize
-    } else {
-        24usize
-    };
-    for animation in &mut ui.death_nameplates {
-        let elapsed = now.duration_since(animation.start_time).as_secs_f32();
-        let Some((_, eased, alpha)) = death_animation(elapsed) else {
-            continue;
-        };
-        if alpha <= 0.0 {
-            continue;
-        }
-        let entry_punch = if !reduced_motion && elapsed < 0.36 {
-            let pt = (elapsed / 0.36).clamp(0.0, 1.0);
-            1.0 + 0.24 * (-7.5 * pt).exp() * (pt * 20.0).cos()
-        } else {
-            1.0
-        };
-        let death_scale = font_scale * DEATH_NAMEPLATE_SCALE * entry_punch;
-        let font_size = DEATH_NAMEPLATE_FONT_SIZE * death_scale;
-        let arc = 4.0 * eased * (1.0 - eased);
-        let center = world_to_screen(
-            animation.world_x + animation.curve_direction * DEATH_NAMEPLATE_ARC_OFFSET * arc,
-            animation.world_y - DEATH_NAMEPLATE_RISE * eased,
-            input,
-            sf,
-        );
-        let icon_size = DEATH_NAMEPLATE_ICON_SIZE * death_scale;
-        let gap = 2.0 * death_scale;
-        let rough_name_width = animation.name.chars().count() as f32 * font_size;
-        let rough_width = icon_size + gap + rough_name_width.max(icon_size);
-        if center[0] < -(rough_width * 0.5 + 8.0)
-            || center[0] > screen_w + rough_width * 0.5 + 8.0
-            || center[1] < -64.0
-            || center[1] > screen_h + 64.0
-        {
-            continue;
-        }
-
-        prepare_death_nameplate_text(text, animation, char_spacing);
-        let name_measure = animation.prepared_name.measure_at(font_size * sf);
-        let icon_block = (icon_size + gap) * sf;
-        let avatar_size = icon_size * sf;
-        let name_stack_width = name_measure.width.max(avatar_size);
-        let stack_height = avatar_size + gap * sf + name_measure.height;
-        let death_icon = death_icon(animation.by_nuke);
-        let row_width = icon_block + name_stack_width;
-        let margin = row_width.max(stack_height) * 0.5 + 8.0;
-        if center[0] < -margin
-            || center[0] > screen_w + margin
-            || center[1] < -margin
-            || center[1] > screen_h + margin
-        {
-            continue;
-        }
-
-        let required = animation.prepared_name.instance_count().saturating_add(2);
-        if text.remaining_instance_capacity() < required {
-            continue;
-        }
-
-        // World-anchored sovereign elimination burst & portrait shatter halo.
-        if !reduced_motion
-            && elapsed < 0.68
-            && death_vfx_budget >= 4
-            && text.remaining_instance_capacity() >= required.saturating_add(6)
-        {
-            let bt = (elapsed / 0.68).clamp(0.0, 1.0);
-            let b_ease = 1.0 - (1.0 - bt).powi(3);
-            let b_fade = (1.0 - bt).powi(2);
-            let origin = world_to_screen(animation.world_x, animation.world_y, input, sf);
-            let origin_px = [origin[0] * sf, origin[1] * sf];
-            if animation.casualties.is_none() {
-                let base_r = (5.0 + 22.0 * b_ease) * sf;
-                text.push_ring(
-                    origin_px,
-                    base_r,
-                    [
-                        animation.color[0].max(0.25),
-                        animation.color[1].max(0.25),
-                        animation.color[2].max(0.25),
-                        0.88 * b_fade,
-                    ],
-                    (1.8 * (1.0 - 0.35 * bt) * sf).max(1.0),
-                );
-                let accent = if animation.by_nuke {
-                    [1.0, 0.80, 0.22, 0.90 * b_fade]
-                } else {
-                    [1.0, 0.34, 0.22, 0.85 * b_fade]
-                };
-                text.push_ring(
-                    origin_px,
-                    (base_r * 0.62).max(2.5 * sf),
-                    accent,
-                    (1.25 * sf).max(1.0),
-                );
-            }
-            if elapsed < 0.42 {
-                let ct = (elapsed / 0.42).clamp(0.0, 1.0);
-                text.push_cross(
-                    origin_px,
-                    (5.0 + 10.0 * ct) * sf,
-                    [1.0, 0.95, 0.78, (1.0 - ct) * 0.88],
-                    (1.5 * sf).max(1.0),
-                );
-                if animation.casualties.is_none() {
-                    text.push_disc(
-                        origin_px,
-                        (4.0 * (1.0 - ct) * sf).max(0.5),
-                        [1.0, 1.0, 1.0, (1.0 - ct) * 0.85],
-                    );
-                }
-            }
-            death_vfx_budget -= if animation.casualties.is_none() { 4 } else { 1 };
-        }
-
-        let center_px = [center[0] * sf, center[1] * sf];
-        let row_left = center_px[0] - row_width * 0.5;
-        let stack_top = center_px[1] - stack_height * 0.5;
-        let name_left = row_left + icon_block + (name_stack_width - name_measure.width) * 0.5;
-        let emoji_outline = dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, alpha]);
-        let icon_center = [row_left + icon_size * sf * 0.5, center_px[1]];
-        let avatar_center = [
-            row_left + icon_block + name_stack_width * 0.5,
-            stack_top + avatar_size * 0.5,
-        ];
-        if !reduced_motion
-            && elapsed < 0.52
-            && death_vfx_budget >= 1
-            && text.remaining_instance_capacity() >= required.saturating_add(2)
-        {
-            let ht = (elapsed / 0.52).clamp(0.0, 1.0);
-            let h_ease = 1.0 - (1.0 - ht) * (1.0 - ht);
-            text.push_ring(
-                avatar_center,
-                avatar_size * (0.52 + 0.56 * h_ease),
-                [
-                    animation.color[0].max(0.35),
-                    animation.color[1].max(0.35),
-                    animation.color[2].max(0.35),
-                    (1.0 - ht) * 0.78 * alpha,
-                ],
-                (1.6 * sf).max(1.0),
-            );
-            death_vfx_budget -= 1;
-        }
-        let icon_flash = if !reduced_motion && elapsed < 0.22 {
-            (1.0 - elapsed / 0.22).clamp(0.0, 1.0)
-        } else {
+    let gold = animation
+        .prepared_reward
+        .as_ref()
+        .zip(animation.reward.as_ref())
+        .map(|(amount, reward)| (amount, reward.is_assist));
+    let casualties = animation.prepared_casualties.as_ref();
+    if let Some(elapsed) = gold_reward_elapsed(elapsed)
+        && let Some(motion) =
+            cascade_callout_motion(elapsed, GOLD_REWARD_DURATION, false, layout.reduced_motion)
+    {
+        let rise = if layout.reduced_motion {
             0.0
+        } else {
+            13.0 * motion.rise_progress
         };
-        let icon_scale = 1.0 + 0.18 * icon_flash;
-        text.push_icon(
-            death_icon,
-            icon_center,
-            icon_size * sf * 0.5 * icon_scale,
-            [1.0, 1.0 - 0.15 * icon_flash, 1.0 - 0.35 * icon_flash, alpha],
-            emoji_outline,
-        );
-        let avatar = crate::render::world::nameplates::prepare_death_avatar(
+        render_reward_row(
             text,
-            avatars,
-            &animation.avatar,
-            avatar_center,
-            avatar_size * 0.5,
-        );
-        crate::render::world::nameplates::paint_prepared_avatar(text, avatar, alpha);
-        let text_flash = icon_flash * 0.35;
-        let _ = text.push_prepared_text(
-            &animation.prepared_name,
-            [
-                name_left,
-                stack_top + avatar_size + gap * sf + name_measure.height * 0.85,
-            ],
-            font_size * sf,
-            [
-                (animation.color[0] + text_flash).min(1.0),
-                (animation.color[1] + text_flash).min(1.0),
-                (animation.color[2] + text_flash).min(1.0),
-                alpha,
-            ],
-            dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]),
+            layout,
+            dev,
+            [anchor[0], anchor[1] + (23.0 - rise) * sf],
+            gold,
+            casualties,
+            motion.alpha,
+            0.95 + 0.05 * motion.text_scale,
         );
     }
 }
 
-fn push_gold_coin_and_amount(
-    text: &mut TextRenderer,
-    coin_uv: [f32; 4],
-    prepared: &sow_render::text::PreparedText,
-    measure: sow_render::text::TextMeasure,
-    content_left: f32,
-    center_y: f32,
-    font_size: f32,
-    coin_size: f32,
-    gap: f32,
-    alpha: f32,
-    dev: &DevConfig,
-    sf: f32,
-) {
-    let base_color = crate::rgb(250, 204, 21);
-    let tint = [base_color[0], base_color[1], base_color[2], alpha];
-    text.push_sprite(
-        [content_left + coin_size * 0.5, center_y],
-        [coin_size; 2],
-        coin_uv,
-        tint,
-    );
-    let _ = text.push_prepared_text(
-        prepared,
-        [
-            content_left + coin_size + gap,
-            center_y + measure.height * 0.35,
-        ],
-        font_size,
-        tint,
-        dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]),
-    );
+fn feedback_baseline(prepared: &sow_render::text::PreparedText, size: f32, center_y: f32) -> f32 {
+    prepared
+        .visual_bounds_at(size)
+        .map_or(center_y, |bounds| center_y - (bounds[1] + bounds[3]) * 0.5)
 }
 
-fn render_land_trade_popups(
+#[allow(clippy::too_many_arguments)]
+fn render_reward_row(
     text: &mut TextRenderer,
-    ui: &mut UiState,
-    input: &InputState,
+    layout: &mut FeedbackLayout,
     dev: &DevConfig,
-    sf: f32,
-    now: Instant,
+    anchor: [f32; 2],
+    gold: Option<(&sow_render::text::PreparedText, bool)>,
+    casualties: Option<&sow_render::text::PreparedText>,
+    alpha: f32,
+    scale: f32,
 ) {
-    if ui.land_trade_popups.is_empty() {
+    if alpha <= 0.02 || (gold.is_none() && casualties.is_none()) {
         return;
     }
-    let sf = sf.max(0.01);
-    let screen_w = input.screen_w / sf;
-    let screen_h = input.screen_h / sf;
-    let font_scale = dev.font_size_scale.max(0.1);
-    let char_spacing = dev.font_char_spacing.max(0.1);
-    let style_key = char_spacing.to_bits();
-    let Some(coin_uv) = text.avatar_uv(AVATAR_GOLD_SLOT) else {
-        ui.land_trade_popups.retain(|popup| {
-            now.duration_since(popup.start_time).as_secs_f32() < LAND_TRADE_POPUP_DURATION
-        });
+    let sf = layout.sf;
+    let font_size = 16.0 * dev.font_size_scale.max(0.1) * scale * sf;
+    let icon_size = 16.0 * scale * sf;
+    let gap = 4.0 * sf;
+    let assist = gold.is_some_and(|(_, is_assist)| is_assist);
+    let loss_gap = if gold.is_some() && casualties.is_some() {
+        9.0 * sf
+    } else {
+        0.0
+    };
+    let mut width = if assist { icon_size + gap } else { 0.0 } + loss_gap;
+    let mut height = icon_size;
+    let mut required = 1 + usize::from(assist);
+    let entries = [
+        (
+            gold.map(|(amount, _)| amount),
+            NameplateStatusSprite::Gold,
+            GOLD_COLOR,
+        ),
+        (casualties, NameplateStatusSprite::Troops, LOSS_COLOR),
+    ];
+    for (amount, _, _) in entries {
+        if let Some(amount) = amount {
+            let measure = amount.measure_at(font_size);
+            width += icon_size + gap + measure.width;
+            height = height.max(measure.height);
+            required = required.saturating_add(amount.instance_count().saturating_add(1));
+        }
+    }
+    if text.remaining_instance_capacity() < required {
+        return;
+    }
+    let size = [width + 16.0 * sf, height + 9.0 * sf];
+    let Some(center) = layout.place(anchor, size) else {
         return;
     };
-
-    ui.land_trade_popups.retain_mut(|popup| {
-        let elapsed = now.duration_since(popup.start_time).as_secs_f32();
-        let Some((progress, _, scale)) =
-            floating_notice_animation(elapsed, LAND_TRADE_POPUP_DURATION)
-        else {
-            return false;
-        };
-        let rise = progress * LAND_TRADE_POPUP_RISE;
-        let screen = world_to_screen(popup.world_x, popup.world_y - rise, input, sf);
-        if screen[0] < -160.0
-            || screen[0] > screen_w + 160.0
-            || screen[1] < -120.0
-            || screen[1] > screen_h + 120.0
-        {
-            return true;
-        }
-        if popup.text_style_key != Some(style_key) || popup.prepared_amount.is_none() {
-            popup.prepared_amount = Some(text.prepare_string(&popup.amount, char_spacing, 0.0));
-            popup.text_style_key = Some(style_key);
-        }
-        let Some(prepared) = popup.prepared_amount.as_ref() else {
-            return true;
-        };
-        let reward_scale = font_scale * LAND_TRADE_POPUP_SCALE;
-        let font_size =
-            GOLD_REWARD_FONT_SIZE * scale.min(GOLD_REWARD_MAX_TEXT_SCALE) * reward_scale * sf;
-        let coin_size = GOLD_REWARD_COIN_SIZE * reward_scale * sf;
-        let gap = DEATH_GOLD_ROW_GAP * 0.5 * reward_scale * sf;
-        let measure = prepared.measure_at(font_size);
-        let row_width = coin_size + gap + measure.width;
-        let center_px = [screen[0] * sf, screen[1] * sf];
-        let required = prepared.instance_count().saturating_add(1);
-        if text.remaining_instance_capacity() < required {
-            return true;
-        }
-        push_gold_coin_and_amount(
-            text,
-            coin_uv,
-            prepared,
-            measure,
-            center_px[0] - row_width * 0.5,
-            center_px[1],
-            font_size,
-            coin_size,
-            gap,
-            1.0 - progress,
-            dev,
-            sf,
+    draw_feedback_card(
+        text,
+        center,
+        size,
+        if gold.is_some() {
+            GOLD_COLOR
+        } else {
+            LOSS_COLOR
+        },
+        alpha,
+        sf,
+    );
+    let mut left = center[0] - width * 0.5;
+    if assist {
+        text.push_status_sprite(
+            NameplateStatusSprite::Allied,
+            [left + icon_size * 0.5, center[1]],
+            icon_size,
+            [1.0, 1.0, 1.0, alpha],
         );
-        true
-    });
+        left += icon_size + gap;
+    }
+    let style = dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]);
+    for (amount, icon, color) in entries {
+        let Some(amount) = amount else {
+            continue;
+        };
+        let icon_center = [left + icon_size * 0.5, center[1]];
+        let tint = [color[0], color[1], color[2], alpha];
+        if icon == NameplateStatusSprite::Gold
+            && let Some(coin_uv) = text.avatar_uv(AVATAR_GOLD_SLOT)
+        {
+            text.push_sprite(icon_center, [icon_size; 2], coin_uv, [1.0, 1.0, 1.0, alpha]);
+        } else {
+            text.push_status_sprite(icon, icon_center, icon_size, [1.0, 1.0, 1.0, alpha]);
+        }
+        left += icon_size + gap;
+        let _ = text.push_prepared_text(
+            amount,
+            [left, feedback_baseline(amount, font_size, center[1])],
+            font_size,
+            tint,
+            style,
+        );
+        left += amount.measure_at(font_size).width + loss_gap;
+    }
 }
 
 fn prepare_death_nameplate_text(
@@ -1214,6 +924,7 @@ fn render_attack_badges(
     input: &InputState,
     dev: &DevConfig,
     avatars: &AvatarSlots,
+    layout: &FeedbackLayout,
     sf: f32,
     now: Instant,
 ) {
@@ -1307,6 +1018,12 @@ fn render_attack_badges(
             || row_left + troop_row_width > screen_w
             || avatar_top < 0.0
             || row_top + row_height > screen_h
+            || layout.overlaps([
+                row_left * sf,
+                avatar_top * sf,
+                (row_left + troop_row_width) * sf,
+                (row_top + row_height) * sf,
+            ])
         {
             continue;
         }

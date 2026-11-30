@@ -19,7 +19,6 @@ use crate::app::audio::{
 
 const DEPLOY_GAP: Duration = Duration::from_millis(160);
 const ATTACK_ORDER_GAP: Duration = Duration::from_millis(130);
-const ATTACK_STALLED_GAP: Duration = Duration::from_millis(600);
 const PLACEMENT_GAP: Duration = Duration::from_millis(180);
 const UPGRADE_PROGRESS_GAP: Duration = Duration::from_millis(950);
 const BUILDING_SELECT_GAP: Duration = Duration::from_millis(100);
@@ -29,13 +28,14 @@ const ELIMINATION_GAP: Duration = Duration::from_millis(550);
 const NUKE_GAP: Duration = Duration::from_millis(320);
 const ERROR_GAP: Duration = Duration::from_millis(220);
 const FLEET_GAP: Duration = Duration::from_millis(180);
-const TRADE_GAP: Duration = Duration::from_millis(450);
+const TRADE_GAP: Duration = Duration::from_millis(850);
 const DIPLOMACY_GAP: Duration = Duration::from_millis(350);
 const EMOTE_GAP: Duration = Duration::from_millis(320);
 
 #[derive(Clone, Copy)]
 struct PendingElimination {
     player_type: PlayerSoundType,
+    paid_gold: bool,
     seed: u32,
     spatial: SpatialSoundParams,
 }
@@ -67,7 +67,6 @@ pub(crate) struct SfxDirector {
     seed_seq: u32,
     last_deploy: Option<Instant>,
     last_attack_order: Option<Instant>,
-    last_attack_stalled: Option<Instant>,
     last_placement: Option<Instant>,
     last_upgrade_progress: Option<Instant>,
     last_building_select: Option<Instant>,
@@ -91,8 +90,6 @@ pub(crate) struct SfxDirector {
     pending_elimination: Option<PendingElimination>,
     under_attack_active: bool,
     result_played: bool,
-    cascade_chain: u8,
-    last_cascade_at: Option<Instant>,
 }
 
 impl Default for SfxDirector {
@@ -105,7 +102,6 @@ impl Default for SfxDirector {
             seed_seq: 0x534f_5701,
             last_deploy: None,
             last_attack_order: None,
-            last_attack_stalled: None,
             last_placement: None,
             last_upgrade_progress: None,
             last_building_select: None,
@@ -129,8 +125,6 @@ impl Default for SfxDirector {
             pending_elimination: None,
             under_attack_active: false,
             result_played: false,
-            cascade_chain: 0,
-            last_cascade_at: None,
         }
     }
 }
@@ -192,7 +186,7 @@ impl SfxDirector {
         }
         self.push_spatial(
             AudioCue::PlayerEliminated,
-            pending.player_type as u8,
+            pending.player_type as u8 | (u8::from(pending.paid_gold) << 2),
             pending.spatial,
             1.0,
             Some(pending.seed),
@@ -251,15 +245,8 @@ impl SfxDirector {
         );
     }
 
-    pub(crate) fn play_attack_stalled(
-        &mut self,
-        now: Instant,
-        severity: f32,
-        spatial: SpatialSoundParams,
-    ) {
-        if !self.playing_allowed()
-            || !Self::open_gap(&mut self.last_attack_stalled, now, ATTACK_STALLED_GAP)
-        {
+    pub(crate) fn play_attack_stalled(&mut self, severity: f32, spatial: SpatialSoundParams) {
+        if !self.playing_allowed() {
             return;
         }
         self.push_spatial(
@@ -340,46 +327,31 @@ impl SfxDirector {
     pub(crate) fn queue_elimination(
         &mut self,
         player_type: PlayerSoundType,
+        paid_gold: bool,
         seed: u32,
         spatial: SpatialSoundParams,
     ) {
         if !self.client_active || self.result_played {
             return;
         }
-        let replace = self
-            .pending_elimination
-            .is_none_or(|pending| (player_type as u8) > (pending.player_type as u8));
+        let replace = self.pending_elimination.is_none_or(|pending| {
+            (player_type as u8, paid_gold) > (pending.player_type as u8, pending.paid_gold)
+        });
         if replace {
             self.pending_elimination = Some(PendingElimination {
                 player_type,
+                paid_gold,
                 seed,
                 spatial,
             });
         }
     }
 
-    pub(crate) fn play_cascade(
-        &mut self,
-        now: Instant,
-        chain_step: u8,
-        spatial: SpatialSoundParams,
-    ) {
+    pub(crate) fn play_cascade(&mut self, chain_step: u8, spatial: SpatialSoundParams) {
         if !self.client_active || self.result_played {
             return;
         }
-        let step = if self
-            .last_cascade_at
-            .is_some_and(|last| now.duration_since(last).as_secs_f32() <= 4.5)
-        {
-            self.cascade_chain
-                .saturating_add(1)
-                .max(chain_step)
-                .clamp(1, 8)
-        } else {
-            chain_step.clamp(1, 8)
-        };
-        self.cascade_chain = step;
-        self.last_cascade_at = Some(now);
+        let step = chain_step.clamp(1, 8);
         self.push_spatial(
             AudioCue::CascadeStep,
             step,
@@ -464,6 +436,7 @@ impl SfxDirector {
         &mut self,
         now: Instant,
         sunk: bool,
+        bounty: bool,
         seed: u32,
         spatial: SpatialSoundParams,
     ) {
@@ -474,7 +447,13 @@ impl SfxDirector {
             if !Self::open_gap(&mut self.last_naval_sink, now, Duration::from_millis(380)) {
                 return;
             }
-            self.push_spatial(AudioCue::NavalSink, 0, spatial, 1.0, Some(seed));
+            self.push_spatial(
+                AudioCue::NavalSink,
+                u8::from(bounty),
+                spatial,
+                1.0,
+                Some(seed),
+            );
         } else {
             if !Self::open_gap(&mut self.last_naval_impact, now, Duration::from_millis(170)) {
                 return;
@@ -487,22 +466,27 @@ impl SfxDirector {
         &mut self,
         now: Instant,
         gold: f32,
+        from_cart: bool,
         spatial: SpatialSoundParams,
     ) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_trade, now, TRADE_GAP) {
+        if !self.playing_allowed()
+            || spatial_pan_gain(spatial).1 <= 0.02
+            || !Self::open_gap(&mut self.last_trade, now, TRADE_GAP)
+        {
             return;
         }
         let richness = (gold / 1500.0).clamp(0.2, 1.0);
-        self.push_spatial(AudioCue::TradeDelivered, 0, spatial, richness, None);
+        self.push_spatial(
+            AudioCue::TradeDelivered,
+            u8::from(from_cart),
+            spatial,
+            richness,
+            None,
+        );
     }
 
-    pub(crate) fn play_trade_captured(
-        &mut self,
-        now: Instant,
-        won_prize: bool,
-        spatial: SpatialSoundParams,
-    ) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_trade, now, TRADE_GAP) {
+    pub(crate) fn play_trade_captured(&mut self, won_prize: bool, spatial: SpatialSoundParams) {
+        if !self.playing_allowed() {
             return;
         }
         self.push_spatial(

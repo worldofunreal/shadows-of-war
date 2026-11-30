@@ -270,6 +270,11 @@ export function playCoinShower(v: VoiceRenderCtx, opt: CoinShowerOptions): void 
     }
 }
 
+/** The confirmation beat shared by combat bounties (GOLD_REWARD_DELAY in the client). */
+export function playBountyCoins(v: VoiceRenderCtx): void {
+    playCoinShower(v, { count: 2, delay: 0.5, spacing: 0.055, gain: 0.22, spread: 0.35 });
+}
+
 // ── 5. Stereo Orchestral Brass / War Horn Ensemble ───────────────────────────
 
 export interface BrassEnsembleOptions {

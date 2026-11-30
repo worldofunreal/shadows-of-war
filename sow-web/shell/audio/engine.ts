@@ -43,6 +43,7 @@ import {
 } from "./registry.ts";
 import {
     AUDIO_EVENT_STRIDE,
+    AudioCue,
     type AudioCategory,
     type AudioCueId,
     type AudioSettingsSnapshot,
@@ -55,10 +56,13 @@ interface ActiveVoiceEntry {
     expiresAtMs: number;
 }
 
+const PLAYBACK_ORDER = ["critical", "foreground", "normal", "background"] as const;
+
 /** Pure voice-budget & cooldown gate extracted so unit tests can exercise it without DOM AudioContext. */
 export class VoiceBudgetGate {
     private readonly lastPlayedMs = new Map<number, number>();
     private readonly active: ActiveVoiceEntry[] = [];
+    private quietUntilMs = 0;
 
     prune(nowMs: number): void {
         let write = 0;
@@ -75,10 +79,16 @@ export class VoiceBudgetGate {
         if (prev != null && nowMs - prev < def.cooldownMs) {
             return false;
         }
+        if (nowMs < this.quietUntilMs && (def.priority === "background" || cue === AudioCue.CascadeStep)) {
+            return false;
+        }
         this.prune(nowMs);
 
         const total = this.active.length;
-        if (def.priority !== "critical" && total >= MAX_TOTAL_VOICES) {
+        const critical = def.priority === "critical";
+        const foreground = def.priority === "foreground";
+        const totalLimit = MAX_TOTAL_VOICES + (critical ? 2 : foreground ? 0 : -2);
+        if (total >= totalLimit) {
             return false;
         }
 
@@ -86,15 +96,15 @@ export class VoiceBudgetGate {
         for (let i = 0; i < total; i++) {
             if (this.active[i].category === def.category) catCount++;
         }
-        const limit = CATEGORY_VOICE_BUDGET[def.category];
-        if (def.priority === "background" && catCount >= Math.max(1, limit - 1)) {
-            return false;
-        }
-        if (def.priority !== "critical" && catCount >= limit) {
+        const reserved = def.priority === "background" ? 2 : foreground ? 0 : 1;
+        if (!critical && catCount >= Math.max(1, CATEGORY_VOICE_BUDGET[def.category] - reserved)) {
             return false;
         }
 
         this.lastPlayedMs.set(cue, nowMs);
+        if ((critical && def.category !== "ui") || cue === AudioCue.NavalSink || cue === AudioCue.TradeCaptured) {
+            this.quietUntilMs = nowMs + 340;
+        }
         return true;
     }
 
@@ -110,6 +120,7 @@ export class VoiceBudgetGate {
     reset(): void {
         this.lastPlayedMs.clear();
         this.active.length = 0;
+        this.quietUntilMs = 0;
     }
 }
 
@@ -121,6 +132,7 @@ export class AudioEngine implements SowAudioPublicApi {
     private masterGain: GainNode | null = null;
     private compressor: DynamicsCompressorNode | null = null;
     private sfxBus: GainNode | null = null;
+    private criticalBus: GainNode | null = null;
     private uiBus: GainNode | null = null;
     private musicBus: GainNode | null = null;
     private arenaConvolver: ConvolverNode | null = null;
@@ -253,6 +265,9 @@ export class AudioEngine implements SowAudioPublicApi {
             compressor,
         );
         sfxBus.connect(sfxEqIn);
+        const criticalBus = ctx.createGain();
+        criticalBus.gain.value = this.sfxVolume;
+        criticalBus.connect(sfxEqIn);
 
         // Bus 2: UI / UX -> Tactile Presence & Casino Sparkle EQ -> Compressor
         const uiBus = ctx.createGain();
@@ -316,6 +331,7 @@ export class AudioEngine implements SowAudioPublicApi {
         this.compressor = compressor;
         this.masterGain = masterGain;
         this.sfxBus = sfxBus;
+        this.criticalBus = criticalBus;
         this.uiBus = uiBus;
         this.musicBus = musicBus;
         this.arenaConvolver = arenaConvolver;
@@ -368,6 +384,9 @@ export class AudioEngine implements SowAudioPublicApi {
         if (this.sfxBus) {
             this.sfxBus.gain.setTargetAtTime(this.sfxVolume, now, ramp);
         }
+        if (this.criticalBus) {
+            this.criticalBus.gain.setTargetAtTime(this.sfxVolume, now, ramp);
+        }
         if (this.uiBus) {
             this.uiBus.gain.setTargetAtTime(this.sfxVolume, now, ramp);
         }
@@ -410,23 +429,26 @@ export class AudioEngine implements SowAudioPublicApi {
         if (!ctx || ctx.state !== "running") return;
 
         const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
-        for (let i = 0; i + AUDIO_EVENT_STRIDE <= len; i += AUDIO_EVENT_STRIDE) {
-            const cueId = Math.round(batch[i]) as AudioCueId;
-            const def = CUE_REGISTRY[cueId];
-            if (!def) continue;
+        for (const priority of PLAYBACK_ORDER) {
+            for (let i = 0; i + AUDIO_EVENT_STRIDE <= len; i += AUDIO_EVENT_STRIDE) {
+                const cueId = Math.round(batch[i]) as AudioCueId;
+                const def = CUE_REGISTRY[cueId];
+                if (!def || (len > AUDIO_EVENT_STRIDE && def.priority !== priority)) continue;
 
-            this.renderTrigger(
-                def,
-                {
-                    cue: cueId,
-                    subtype: batch[i + 1],
-                    pan: batch[i + 2],
-                    gain: batch[i + 3],
-                    intensity: batch[i + 4],
-                    seed: batch[i + 5] >>> 0,
-                },
-                nowMs,
-            );
+                this.renderTrigger(
+                    def,
+                    {
+                        cue: cueId,
+                        subtype: batch[i + 1],
+                        pan: batch[i + 2],
+                        gain: batch[i + 3],
+                        intensity: batch[i + 4],
+                        seed: batch[i + 5] >>> 0,
+                    },
+                    nowMs,
+                );
+            }
+            if (len === AUDIO_EVENT_STRIDE) break;
         }
     }
 
@@ -503,14 +525,15 @@ export class AudioEngine implements SowAudioPublicApi {
         nowMs: number,
         bypassGate = false,
     ): number {
-        if (!this.ctx || !this.bank || !this.sfxBus || !this.uiBus) return 0;
+        if (!this.ctx || !this.bank || !this.sfxBus || !this.criticalBus || !this.uiBus) return 0;
         if (!bypassGate && !this.gate.admit(trigger.cue, def, nowMs)) return 0;
 
         const ctx = this.ctx;
         const bank = this.bank;
         const now = ctx.currentTime + 0.004;
         const perspective = computePerspective(trigger.pan, trigger.gain, def.spatial);
-        const targetBus = def.category === "ui" ? this.uiBus : this.sfxBus;
+        const targetBus = def.category === "ui" ? this.uiBus
+            : def.priority === "critical" ? this.criticalBus : this.sfxBus;
 
         // Per-voice output chain: [voiceGain] -> (optional airLPF -> StereoPanner) -> targetBus
         const voiceGain = ctx.createGain();

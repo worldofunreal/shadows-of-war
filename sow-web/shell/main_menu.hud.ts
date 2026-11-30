@@ -8427,7 +8427,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hadNewNotification = true;
       const createdAt = Date.now();
       const prio = Math.max(0, Number(entry.priority) || 0);
-      if (entry.key !== "hud.ability_notice") playUiCue(AudioCue.UiToast, prio);
+      if (entry.key !== "hud.ability_notice" && entry.key !== "hud.elimination" && entry.key !== "hud.attack_incoming") {
+        playUiCue(AudioCue.UiToast, prio);
+      }
       const item = {
         entry: entry,
         priority: prio,

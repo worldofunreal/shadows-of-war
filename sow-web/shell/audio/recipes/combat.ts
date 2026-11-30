@@ -21,6 +21,7 @@ import {
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
+    playBountyCoins,
     playBrassEnsemble,
     playCasinoChime,
     playChoirPad,
@@ -616,9 +617,11 @@ export function synthKillStreak(v: VoiceRenderCtx, t: CueTrigger): void {
  * `subtype`: 0 = Bot/Tribe, 1 = Nation, 2 = Human player.
  */
 export function synthPlayerEliminated(v: VoiceRenderCtx, t: CueTrigger): void {
-    const kind = Math.round(t.subtype);
+    const subtype = Math.round(t.subtype);
+    const kind = subtype & 3;
     const isHuman = kind >= 2;
     const isNation = kind === 1;
+    if ((subtype & 4) !== 0) playBountyCoins(v);
 
     if (isHuman) {
         // Full cinema kingdom-collapse event!
@@ -642,15 +645,6 @@ export function synthPlayerEliminated(v: VoiceRenderCtx, t: CueTrigger): void {
             gain: 0.26,
             filterFreq: 1100,
             goldenHall: false,
-        });
-        // Royal conquest reward coin ping on top so eliminating a rival STILL feels triumphant!
-        playCoinShower(v, {
-            count: 3,
-            delay: 0.14,
-            spacing: 0.042,
-            pitch: 1.0,
-            gain: 0.2,
-            spread: 0.48,
         });
         return;
     }

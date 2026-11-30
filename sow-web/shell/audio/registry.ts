@@ -121,7 +121,7 @@ export const CATEGORY_VOICE_BUDGET: Record<AudioCategory, number> = {
     ui: 6,
 };
 
-/** Global hard ceiling on simultaneous procedural voices to protect mobile CPUs. */
+/** Regular voice limit, with two extra slots reserved for critical cues. */
 export const MAX_TOTAL_VOICES = 22;
 
 export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
@@ -145,7 +145,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
     [AudioCue.AttackStalled]: {
         synth: synthAttackStalled,
         category: "combat",
-        priority: "normal",
+        priority: "foreground",
         spatial: true,
         cooldownMs: 550,
         gain: 0.74,
@@ -193,7 +193,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
     [AudioCue.CascadeStep]: {
         synth: synthCascadeStep,
         category: "combat",
-        priority: "foreground",
+        priority: "normal",
         spatial: true,
         cooldownMs: 95,
         gain: 0.84,
@@ -203,7 +203,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         category: "combat",
         priority: "critical",
         spatial: true,
-        cooldownMs: 260,
+        cooldownMs: 520,
         gain: 0.92,
     },
     [AudioCue.PlayerEliminated]: {
@@ -291,7 +291,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
     [AudioCue.TradeCaptured]: {
         synth: synthTradeCaptured,
         category: "naval",
-        priority: "normal",
+        priority: "foreground",
         spatial: true,
         cooldownMs: 350,
         gain: 0.74,

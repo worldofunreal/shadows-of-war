@@ -1,4 +1,4 @@
-use crate::app::SowApp;
+use crate::app::{DeathNameplateAnimation, DeathNameplateReward, SowApp, WorldFeedback};
 use sow_core::protocol::SimSnapshot;
 
 pub(crate) struct EliminationEventInfo<'a> {
@@ -30,13 +30,10 @@ impl SowApp {
         has_gold_reward: bool,
         now_instant: web_time::Instant,
     ) {
-        if let Some((step, title, delay_secs)) =
+        if let Some(title) =
             self.ui
                 .record_kill_callout(wx, wy, gender, has_gold_reward, now_instant)
         {
-            let play_at = now_instant + web_time::Duration::from_secs_f32(delay_secs.max(0.0));
-            let spatial = self.spatial_sound_params(wx, wy);
-            self.ui.schedule_streak_sfx(play_at, step, spatial);
             let streak = self.ui.combat_streaks.kill_streak;
             if streak > self.progress.best_match_conquest_streak {
                 self.progress.best_match_conquest_streak = streak;
@@ -137,41 +134,29 @@ impl SowApp {
             );
         }
 
+        let involves_local_player =
+            my_id != 0 && (player_id == my_id || conqueror_id == my_id || reward_data.is_some());
         if show_animation {
-            let name = victim
-                .map(|p| sow_core::player::display_name(p.id, &p.name, p.player_type))
-                .unwrap_or_else(|| format!("Player {player_id}"));
-            let avatar = victim
-                .map(sow_core::player::avatar_identity)
-                .unwrap_or(sow_core::player::AvatarIdentity::Fallback);
-            let reward = reward_data.map(|(gold, is_assist)| crate::app::DeathNameplateReward {
+            let mut animation = DeathNameplateAnimation::new(
+                player_id,
+                victim,
+                [anim_x, anim_y],
+                crate::death_nameplate::death_icon(info.by_nuke),
+                involves_local_player,
+                now_instant,
+            );
+            animation.reward = reward_data.map(|(gold, is_assist)| DeathNameplateReward {
                 amount: format!("+{}", crate::utils::format_number(gold as f64)),
                 is_assist,
             });
-            crate::app::DeathNameplateAnimation::enqueue(
-                &mut self.ui.death_nameplates,
-                crate::app::DeathNameplateAnimation {
-                    world_x: anim_x,
-                    world_y: anim_y,
-                    curve_direction: if player_id % 2 == 0 { 1.0 } else { -1.0 },
-                    start_time: now_instant,
-                    by_nuke: info.by_nuke,
-                    name,
-                    color,
-                    avatar,
-                    casualties: None,
-                    reward,
-                    prepared_name: sow_render::text::PreparedText::default(),
-                    prepared_casualties: None,
-                    prepared_reward: None,
-                    text_style_key: None,
-                },
-            );
+            self.ui
+                .push_world_feedback(WorldFeedback::Death(animation), now_instant);
         }
 
-        if my_id != 0 && (player_id == my_id || conqueror_id == my_id || reward_data.is_some()) {
+        if involves_local_player {
             self.sfx.queue_elimination(
                 crate::player_sound_type(victim_type),
+                reward_data.is_some(),
                 seed,
                 self.spatial_sound_params(wx, wy),
             );

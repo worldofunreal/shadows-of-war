@@ -1,9 +1,17 @@
 use crate::app::SowApp;
-use sow_core::protocol::SimSnapshot;
+use sow_core::{
+    game::GamePhase,
+    protocol::{GameplayIntent, SimSnapshot, StampedIntent},
+};
 use std::collections::{HashMap, HashSet};
 
 impl SowApp {
-    pub(crate) fn apply_snapshot_fx(&mut self, snap: &mut SimSnapshot, my_id: u16) {
+    pub(crate) fn apply_snapshot_fx(
+        &mut self,
+        snap: &mut SimSnapshot,
+        my_id: u16,
+        intents: &[StampedIntent],
+    ) {
         let mut being_attacked_triggered = false;
         let mut under_attack_sound_triggered = false;
         let now = web_time::Instant::now();
@@ -297,30 +305,46 @@ impl SowApp {
             );
 
             // Detect major local attacks that stalled / stopped cold against a living enemy.
-            if my_id != 0 {
+            if my_id != 0
+                && snap.tick > existing.tick
+                && existing.phase == GamePhase::Playing
+                && snap.phase == GamePhase::Playing
+            {
                 for old_attack in &existing.attacks {
                     if old_attack.owner_id != my_id
                         || old_attack.target_owner == 0
                         || old_attack.retreating
                         || old_attack.troops < 500.0_f64.max((my_troops as f64) * 0.15)
+                        || !old_attack.front_cx.is_finite()
+                        || !old_attack.front_cy.is_finite()
+                        || (old_attack.front_cx == 0.0 && old_attack.front_cy == 0.0)
                     {
                         continue;
                     }
+                    // Snapshots preserve the engine's attack ID order.
                     let still_active = snap
                         .attacks
-                        .iter()
-                        .any(|a| a.id == old_attack.id && a.troops > 0.0);
-                    let target_alive = snap
+                        .binary_search_by_key(&old_attack.id, |a| a.id)
+                        .is_ok_and(|index| snap.attacks[index].troops > 0.0);
+                    if still_active || intents.iter().any(|stamped| {
+                        stamped.player_id == my_id && matches!(stamped.intent,
+                            GameplayIntent::CancelAttack { attack_id } if attack_id == old_attack.id)
+                    }) {
+                        continue;
+                    }
+                    if snap
                         .players
                         .iter()
-                        .any(|p| p.id == old_attack.target_owner && p.alive);
-                    if !still_active && target_alive {
+                        .any(|p| p.id == old_attack.target_owner && p.alive)
+                    {
+                        let world = [old_attack.front_cx + 0.5, old_attack.front_cy + 0.5];
                         let severity = ((old_attack.troops as f32) / my_troops).clamp(0.2, 1.0);
-                        self.sfx.play_attack_stalled(
-                            now,
-                            severity,
-                            self.spatial_sound_params(old_attack.front_cx, old_attack.front_cy),
-                        );
+                        if self.ui.push_attack_stalled(world, now) {
+                            self.sfx.play_attack_stalled(
+                                severity,
+                                self.spatial_sound_params(world[0], world[1]),
+                            );
+                        }
                         break;
                     }
                 }
@@ -390,7 +414,7 @@ impl SowApp {
                     now,
                 );
                 self.sfx
-                    .play_cascade(now, step, self.spatial_sound_params(wx, wy));
+                    .play_cascade(step, self.spatial_sound_params(wx, wy));
             }
 
             if self.ui.blast_scene.has_pending_nuked_fleets() {

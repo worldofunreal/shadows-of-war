@@ -1,7 +1,6 @@
-pub use crate::death_nameplate::{
-    DeathNameplateAnimation, DeathNameplateReward, MAX_DEATH_NAMEPLATES,
-};
+pub use crate::death_nameplate::{DeathNameplateAnimation, DeathNameplateReward};
 pub(crate) use crate::death_nameplate::{elimination_visible_to_viewer, local_gold_reward};
+use sow_render::text::{NameplateStatusSprite, PreparedText};
 use web_time::{Duration, Instant};
 
 /// Subset of [`sow_core::protocol::ProjectileSnapshot`] for detonation / launch detection.
@@ -454,24 +453,12 @@ pub enum ClickMarkerKind {
     TransportOrder,
 }
 
-pub const MAX_LAND_TRADE_POPUPS: usize = 48;
-
 #[derive(Clone, Debug)]
-pub struct LandTradeGoldPopup {
-    pub amount: String,
-    pub world_x: f32,
-    pub world_y: f32,
-    pub start_time: web_time::Instant,
-    pub prepared_amount: Option<sow_render::text::PreparedText>,
-    pub text_style_key: Option<u32>,
-}
-
-#[derive(Clone, Debug)]
-pub struct AttackLaunchNotice {
-    pub amount_text: String,
-    pub world_x: f32,
-    pub world_y: f32,
-    pub start_time: web_time::Instant,
+pub(crate) struct TradeGoldPopup {
+    pub amount: f64,
+    pub world: [f32; 2],
+    pub start_time: Instant,
+    pub prepared_amount: Option<(u32, PreparedText)>,
 }
 
 #[derive(Clone, Debug)]
@@ -484,7 +471,7 @@ pub struct TransportTargetMarker {
 }
 
 #[derive(Clone, Debug)]
-pub struct TransportImpact {
+pub(crate) struct WorldImpact {
     pub tile_x: u32,
     pub tile_y: u32,
     pub color: [f32; 3],
@@ -511,7 +498,6 @@ pub fn ability_cue_rgb(cue: sow_core::geo_entities::Cue) -> [f32; 3] {
     }
 }
 
-pub const MAX_TRANSPORT_IMPACTS: usize = 256;
 pub const MAX_ALLIANCE_CELEBRATIONS: usize = 8;
 
 pub struct AllianceCelebration {
@@ -678,6 +664,22 @@ pub enum CascadeCalloutKind {
     Surge,
     KillStreak,
     MultiKill,
+    AttackStalled,
+    AttackOrder,
+}
+
+impl CascadeCalloutKind {
+    pub(crate) fn is_streak(self) -> bool {
+        matches!(self, Self::KillStreak | Self::MultiKill)
+    }
+
+    pub(crate) fn duration(self) -> f32 {
+        match self {
+            Self::AttackStalled => 0.95,
+            Self::AttackOrder => 1.5,
+            _ => 1.65,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -688,32 +690,79 @@ pub enum CascadeIcon {
 
 #[derive(Clone, Debug)]
 pub struct CascadeCallout {
-    pub world_x: f32,
-    pub world_y: f32,
+    pub world: [f32; 2],
     pub label: String,
     pub chain_step: u8,
     pub kind: CascadeCalloutKind,
     pub icon: Option<CascadeIcon>,
     pub ring_radius: f32,
-    pub delay_secs: f32,
-    pub initial_world_rise: f32,
-    pub rise_world: f32,
     pub screen_offset_y: f32,
-    pub start_time: web_time::Instant,
-    pub prepared_label: Option<(u32, sow_render::text::PreparedText)>,
+    pub start_time: Instant,
+    pub streak_sound_pending: bool,
+    pub prepared_label: Option<(u32, PreparedText)>,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct PendingKillStreakSfx {
-    pub play_at: web_time::Instant,
-    pub step: u8,
-    pub spatial: crate::app::audio::SpatialSoundParams,
+impl CascadeCallout {
+    pub(crate) fn new(
+        world: [f32; 2],
+        label: String,
+        kind: CascadeCalloutKind,
+        icon: Option<CascadeIcon>,
+        start_time: Instant,
+    ) -> Self {
+        Self {
+            world,
+            label,
+            kind,
+            icon,
+            start_time,
+            chain_step: 1,
+            ring_radius: 0.0,
+            screen_offset_y: -22.0,
+            streak_sound_pending: kind.is_streak(),
+            prepared_label: None,
+        }
+    }
 }
 
-const DEFAULT_CASCADE_CALLOUT_RISE: f32 = crate::death_nameplate::FLOATING_GOLD_RISE;
-pub const CASCADE_CALLOUT_DURATION: f32 = 1.65;
-const STREAK_SCREEN_OFFSET_Y_WITH_GOLD: f32 = 62.0;
-const STREAK_SCREEN_OFFSET_Y_NO_GOLD: f32 = 30.0;
+const MAX_WORLD_FEEDBACK: usize = 32;
+pub(crate) const TRADE_POPUP_DURATION: f32 = 1.7;
+pub(crate) const WORLD_IMPACT_DURATION: f32 = 0.62;
+
+pub(crate) enum WorldFeedback {
+    Death(DeathNameplateAnimation),
+    Callout(CascadeCallout),
+    Trade(TradeGoldPopup),
+    Impact(WorldImpact),
+}
+
+impl WorldFeedback {
+    fn priority(&self) -> u8 {
+        match self {
+            Self::Callout(c) if c.kind.is_streak() => 7,
+            Self::Death(d) if d.involves_local_player => 6,
+            Self::Callout(c) if c.kind == CascadeCalloutKind::AttackStalled => 5,
+            Self::Death(_) => 4,
+            Self::Callout(c) => match c.kind {
+                CascadeCalloutKind::Capture | CascadeCalloutKind::Surge => 4,
+                _ => 2,
+            },
+            Self::Impact(i) if i.cue_color.is_some() => 3,
+            Self::Trade(_) => 1,
+            Self::Impact(_) => 0,
+        }
+    }
+
+    pub(crate) fn expired(&self, now: Instant) -> bool {
+        let (start, duration) = match self {
+            Self::Death(d) => (d.start_time, d.duration()),
+            Self::Callout(c) => (c.start_time, c.kind.duration()),
+            Self::Trade(t) => (t.start_time, TRADE_POPUP_DURATION),
+            Self::Impact(i) => (i.start_time, WORLD_IMPACT_DURATION),
+        };
+        now.saturating_duration_since(start).as_secs_f32() >= duration
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct CombatStreakTracker {
@@ -901,13 +950,10 @@ pub struct UiState {
     pub mover_scene: crate::render::world::movers::MoverScene,
     pub blast_scene: crate::render::world::blasts::BlastScene,
     pub click_markers: Vec<ClickMarker>,
-    pub attack_launch_notices: Vec<AttackLaunchNotice>,
     pub transport_target_markers: std::collections::HashMap<u64, TransportTargetMarker>,
     pub transport_target_seen: std::collections::HashSet<u64>,
     pub transport_target_snapshot_tick: Option<u64>,
-    pub transport_impacts: std::collections::VecDeque<TransportImpact>,
-    pub death_nameplates: Vec<DeathNameplateAnimation>,
-    pub land_trade_popups: Vec<LandTradeGoldPopup>,
+    pub(crate) world_feedback: Vec<WorldFeedback>,
     pub attack_badge_labels: std::collections::HashMap<u64, AttackBadgeLabel>,
     pub attack_badge_style_key: Option<[u32; 2]>,
     pub attack_badge_cache_tick: Option<u64>,
@@ -935,8 +981,6 @@ pub struct UiState {
     /// Active cascade combo streak and floating world callouts across all modes.
     pub cascade_streak: u8,
     pub cascade_last_at: Option<web_time::Instant>,
-    pub cascade_callouts: Vec<CascadeCallout>,
-    pub pending_streak_sfx: [Option<PendingKillStreakSfx>; 4],
     pub combat_streaks: CombatStreakTracker,
 }
 
@@ -1007,41 +1051,77 @@ impl UiState {
     pub(crate) fn reset_combat_feedback(&mut self) {
         self.cascade_streak = 0;
         self.cascade_last_at = None;
-        self.cascade_callouts.clear();
-        self.pending_streak_sfx = [None; 4];
+        self.world_feedback.clear();
         self.combat_streaks.reset();
         self.blast_scene.clear();
     }
 
-    pub(crate) fn schedule_streak_sfx(
-        &mut self,
-        play_at: web_time::Instant,
-        step: u8,
-        spatial: crate::app::audio::SpatialSoundParams,
-    ) {
-        if let Some(slot) = self
-            .pending_streak_sfx
-            .iter_mut()
-            .find(|slot| slot.is_none())
-        {
-            *slot = Some(PendingKillStreakSfx {
-                play_at,
-                step,
-                spatial,
-            });
-            return;
+    pub(crate) fn push_world_feedback(&mut self, notice: WorldFeedback, now: Instant) -> bool {
+        let priority = notice.priority();
+        let queue = &mut self.world_feedback;
+        if queue.len() == MAX_WORLD_FEEDBACK {
+            queue.retain(|queued| !queued.expired(now));
+            if queue.len() == MAX_WORLD_FEEDBACK {
+                if queue.last().is_some_and(|last| last.priority() > priority) {
+                    return false;
+                }
+                queue.pop();
+            }
         }
-        if let Some(oldest) = self
-            .pending_streak_sfx
+        let index = queue.partition_point(|queued| queued.priority() > priority);
+        queue.insert(index, notice);
+        true
+    }
+
+    pub(crate) fn push_trade_payout(&mut self, world: [f32; 2], gold: f64, now: Instant) {
+        // Nearby arrivals at the same stop share a total and the first arrival's lifetime.
+        if let Some(popup) = self
+            .world_feedback
             .iter_mut()
-            .min_by_key(|slot| slot.map_or(play_at, |item| item.play_at))
+            .find_map(|notice| match notice {
+                WorldFeedback::Trade(popup)
+                    if popup.world == world
+                        && now.saturating_duration_since(popup.start_time)
+                            < Duration::from_millis(450) =>
+                {
+                    Some(popup)
+                }
+                _ => None,
+            })
         {
-            *oldest = Some(PendingKillStreakSfx {
-                play_at,
-                step,
-                spatial,
-            });
+            popup.amount += gold;
+            popup.prepared_amount = None;
+        } else {
+            self.push_world_feedback(
+                WorldFeedback::Trade(TradeGoldPopup {
+                    amount: gold,
+                    world,
+                    start_time: now,
+                    prepared_amount: None,
+                }),
+                now,
+            );
         }
+    }
+
+    pub(crate) fn push_attack_stalled(&mut self, world: [f32; 2], now: Instant) -> bool {
+        if self.world_feedback.iter().any(|notice| {
+            matches!(notice,
+            WorldFeedback::Callout(c) if c.kind == CascadeCalloutKind::AttackStalled
+                && now.saturating_duration_since(c.start_time) < Duration::from_millis(600))
+        }) {
+            return false;
+        }
+        let mut callout = CascadeCallout::new(
+            world,
+            String::new(),
+            CascadeCalloutKind::AttackStalled,
+            Some(CascadeIcon::Status(NameplateStatusSprite::Shield)),
+            now,
+        );
+        callout.ring_radius = 24.0;
+        callout.screen_offset_y = -12.0;
+        self.push_world_feedback(WorldFeedback::Callout(callout), now)
     }
 
     pub(crate) fn reset_kill_streaks(&mut self) {
@@ -1060,38 +1140,15 @@ impl UiState {
         ring_radius: f32,
         now: web_time::Instant,
     ) -> u8 {
-        self.push_staged_cascade_callout(
-            world_x,
-            world_y,
-            label,
-            chain_override,
-            kind,
-            icon,
-            ring_radius,
-            0.0,
-            0.0,
-            DEFAULT_CASCADE_CALLOUT_RISE,
-            0.0,
-            now,
-        )
+        let mut callout = CascadeCallout::new([world_x, world_y], label, kind, icon, now);
+        callout.chain_step = self.advance_cascade(chain_override, now);
+        callout.ring_radius = ring_radius;
+        let step = callout.chain_step;
+        self.push_world_feedback(WorldFeedback::Callout(callout), now);
+        step
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn push_staged_cascade_callout(
-        &mut self,
-        world_x: f32,
-        world_y: f32,
-        label: String,
-        chain_override: Option<u8>,
-        kind: CascadeCalloutKind,
-        icon: Option<CascadeIcon>,
-        ring_radius: f32,
-        delay_secs: f32,
-        initial_world_rise: f32,
-        rise_world: f32,
-        screen_offset_y: f32,
-        now: web_time::Instant,
-    ) -> u8 {
+    fn advance_cascade(&mut self, chain_override: Option<u8>, now: Instant) -> u8 {
         let within_window = self
             .cascade_last_at
             .is_some_and(|last| now.duration_since(last).as_secs_f32() <= 4.5);
@@ -1103,42 +1160,6 @@ impl UiState {
         let step = chain_override.map_or(step, |c| step.max(c)).clamp(1, 8);
         self.cascade_streak = step;
         self.cascade_last_at = Some(now);
-
-        if self.cascade_callouts.len() >= 8 {
-            let evict = self
-                .cascade_callouts
-                .iter()
-                .position(|c| {
-                    !matches!(
-                        c.kind,
-                        CascadeCalloutKind::KillStreak
-                            | CascadeCalloutKind::MultiKill
-                            | CascadeCalloutKind::Advance
-                    )
-                })
-                .or_else(|| {
-                    self.cascade_callouts
-                        .iter()
-                        .position(|c| !matches!(c.kind, CascadeCalloutKind::Advance))
-                })
-                .unwrap_or(0);
-            self.cascade_callouts.remove(evict);
-        }
-        self.cascade_callouts.push(CascadeCallout {
-            world_x,
-            world_y,
-            label,
-            chain_step: step,
-            kind,
-            icon,
-            ring_radius,
-            delay_secs: delay_secs.max(0.0),
-            initial_world_rise,
-            rise_world,
-            screen_offset_y,
-            start_time: now,
-            prepared_label: None,
-        });
         step
     }
 
@@ -1149,38 +1170,29 @@ impl UiState {
         gender: Option<sow_data::geo_entities::Gender>,
         has_gold_reward: bool,
         now: web_time::Instant,
-    ) -> Option<(u8, &'static str, f32)> {
+    ) -> Option<&'static str> {
         let (label, min_step, kind) = self.combat_streaks.record_kill(gender, now)?;
-        let ring_radius = 27.0 + 4.0 * f32::from(min_step.min(5));
-        let delay_secs = crate::death_nameplate::streak_callout_delay(has_gold_reward);
-        let initial_world_rise = if has_gold_reward {
-            crate::death_nameplate::STREAK_INITIAL_RISE_WITH_GOLD
-        } else {
-            1.0
-        };
-        let rise_world = crate::death_nameplate::GOLD_RISE_RATE * CASCADE_CALLOUT_DURATION;
-        let screen_offset_y = if has_gold_reward {
-            STREAK_SCREEN_OFFSET_Y_WITH_GOLD
-        } else {
-            STREAK_SCREEN_OFFSET_Y_NO_GOLD
-        };
-        let step = self.push_staged_cascade_callout(
-            wx,
-            wy,
+        let delay = Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(
+            has_gold_reward,
+        ));
+        let mut callout = CascadeCallout::new(
+            [wx, wy],
             label.to_string(),
-            Some(min_step),
             kind,
-            Some(CascadeIcon::Status(
-                sow_render::text::NameplateStatusSprite::Death,
-            )),
-            ring_radius,
-            delay_secs,
-            initial_world_rise,
-            rise_world,
-            screen_offset_y,
-            now,
+            Some(CascadeIcon::Status(NameplateStatusSprite::Death)),
+            now + delay,
         );
-        Some((step, label, delay_secs))
+        callout.chain_step = self.advance_cascade(Some(min_step), now);
+        callout.ring_radius = 27.0 + 4.0 * f32::from(min_step.min(5));
+        callout.screen_offset_y = if has_gold_reward { 62.0 } else { 25.0 };
+        // One reveal for multiple kills in the same tick, at the last milestone reached.
+        let starts_this_tick = [true, false].map(|paid| {
+            now + Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(paid))
+        });
+        self.world_feedback.retain(|notice| !matches!(notice,
+            WorldFeedback::Callout(c) if c.kind.is_streak() && starts_this_tick.contains(&c.start_time)));
+        self.push_world_feedback(WorldFeedback::Callout(callout), now);
+        Some(label)
     }
 
     pub(crate) fn record_territory_advance(

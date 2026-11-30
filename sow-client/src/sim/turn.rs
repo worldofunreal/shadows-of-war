@@ -483,11 +483,15 @@ impl SowApp {
             && self.sim.config.tutorial
             && my_id != 0;
         let pending = self.ui.app.hud_state.building_placement;
+        let intents = [sow_core::protocol::StampedIntent {
+            player_id: actor_id,
+            intent,
+        }];
         let (mut snap, events, placement_result, troops_spent) = {
             let Some(engine) = self.sim.engine.as_mut() else {
                 return;
             };
-            let neutral_attack_troops_before = match &intent {
+            let neutral_attack_troops_before = match &intents[0].intent {
                 sow_core::protocol::GameplayIntent::Attack(attack) if attack.target_owner == 0 => {
                     Some(
                         engine
@@ -502,10 +506,6 @@ impl SowApp {
                 }
                 _ => None,
             };
-            let intents = [sow_core::protocol::StampedIntent {
-                player_id: actor_id,
-                intent,
-            }];
             let troops_spent = engine.apply_intents_tracking_troop_spend(&intents, Some(my_id));
             let placement_result =
                 building_confirmation_result(pending, my_id, &intents, &engine.state.events);
@@ -536,7 +536,7 @@ impl SowApp {
             .nameplates
             .animate_troop_change(my_id, -troops_spent, web_time::Instant::now());
         self.process_tick_events(events, &snap, my_id);
-        self.apply_snapshot_fx(&mut snap, my_id);
+        self.apply_snapshot_fx(&mut snap, my_id, &intents);
         self.sim.current_snapshot = Some(snap);
         // Paused actions replace the snapshot without advancing its tick.
         self.ui.building_render_cache = Default::default();
@@ -654,7 +654,7 @@ impl SowApp {
             .tribes
             .saturating_add(turn_defeats.tribes);
 
-        self.apply_snapshot_fx(&mut snap, my_id);
+        self.apply_snapshot_fx(&mut snap, my_id, &turn.intents);
         self.process_nuke_alerts(&snap);
 
         let my_team = snap

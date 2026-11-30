@@ -92,7 +92,6 @@ impl SowApp {
         self.ui.app.main_menu_state.cached_map_key = None;
         self.ui.last_projectiles.clear();
         self.ui.last_projectile_snapshot_tick = None;
-        self.ui.blast_scene.clear();
         self.ui.border_flash_intensities.clear();
         self.ui.app.hud_state.building_placement = None;
         self.input.building_drag = None;
@@ -101,9 +100,6 @@ impl SowApp {
         self.ui.transport_target_markers.clear();
         self.ui.transport_target_seen.clear();
         self.ui.transport_target_snapshot_tick = None;
-        self.ui.transport_impacts.clear();
-        self.ui.death_nameplates.clear();
-        self.ui.land_trade_popups.clear();
         self.ui.reset_combat_feedback();
         self.ui.attack_badge_labels.clear();
         self.ui.attack_badge_style_key = None;

@@ -20,6 +20,7 @@ import {
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
+    playBountyCoins,
     playBrassEnsemble,
     playCasinoChime,
     playCinematicBlast,
@@ -220,7 +221,8 @@ export function synthNavalImpact(v: VoiceRenderCtx, _t: CueTrigger): void {
 }
 
 /** `NavalSink` — Magazine blast + groaning twisted hull plunge + huge water plume. */
-export function synthNavalSink(v: VoiceRenderCtx, _t: CueTrigger): void {
+export function synthNavalSink(v: VoiceRenderCtx, t: CueTrigger): void {
+    if (t.subtype >= 1) playBountyCoins(v);
     playCinematicBlast(v, { scale: 0.72, tailSec: 0.56, gain: 0.62 });
     // Groaning collapsing iron hull bending downward
     playBuffer(v, {
@@ -237,6 +239,18 @@ export function synthNavalSink(v: VoiceRenderCtx, _t: CueTrigger): void {
 
 /** `TradeDelivered` — Pure Casino Gold Treasury arrival! Pier knock + stereo gold coin shower + celesta! */
 export function synthTradeDelivered(v: VoiceRenderCtx, t: CueTrigger): void {
+    if (t.subtype >= 1) {
+        // Cart stops use the same coin timbre with one short, quiet transient.
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[0],
+            rate: vary(v.rng, 1.08, 0.05),
+            decay: 0.13,
+            gain: 0.22,
+            filterType: "highpass",
+            filterFreq: 1250,
+        });
+        return;
+    }
     const richness = clamp(t.intensity, 0.2, 1.0);
     // Warm timber dock arrival tap
     playTactilePop(v, { material: "wood", pitch: 1.04, popBend: 1.15, gain: 0.24 });
@@ -283,17 +297,7 @@ export function synthTradeCaptured(v: VoiceRenderCtx, t: CueTrigger): void {
     playLiquidSplash(v, { delay: 0.01, decay: 0.24, pitch: 1.08, gain: 0.24, heavy: false });
 
     if (wonPrize) {
-        // Exciting captured treasure burst!
-        playCoinShower(v, {
-            count: 4,
-            delay: 0.025,
-            spacing: 0.036,
-            pitch: 1.1,
-            pitchClimb: 0.05,
-            gain: 0.3,
-            spread: 0.55,
-        });
-        playCasinoChime(v, { freq: 1174.66, delay: 0.04, decay: 0.42, gain: 0.26, sparkle: 0.8 });
+        playBountyCoins(v);
     } else {
         // Tense raided brass warning drop
         playFmTone(v, {

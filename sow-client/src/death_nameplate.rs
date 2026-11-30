@@ -1,17 +1,14 @@
 use sow_core::player::AvatarIdentity;
+use sow_core::protocol::PlayerSnapshot;
 use sow_render::text::NameplateStatusSprite;
 use web_time::Instant;
 
-pub const MAX_DEATH_NAMEPLATES: usize = 64;
 pub const DEATH_NAMEPLATE_DURATION: f32 = 1.5;
 pub const GOLD_REWARD_DELAY: f32 = 0.5;
-pub const GOLD_REWARD_DURATION: f32 = 3.0;
-pub const FLOATING_GOLD_RISE: f32 = 6.5;
+pub const GOLD_REWARD_DURATION: f32 = 2.4;
 pub const STREAK_AFTER_GOLD_DELAY: f32 = 0.40;
 pub const STREAK_NO_GOLD_DELAY: f32 = 0.42;
 pub const STREAK_CALLOUT_DELAY_WITH_GOLD: f32 = GOLD_REWARD_DELAY + STREAK_AFTER_GOLD_DELAY;
-pub const GOLD_RISE_RATE: f32 = FLOATING_GOLD_RISE / GOLD_REWARD_DURATION;
-pub const STREAK_INITIAL_RISE_WITH_GOLD: f32 = GOLD_RISE_RATE * STREAK_AFTER_GOLD_DELAY;
 
 #[inline]
 pub const fn streak_callout_delay(has_gold_reward: bool) -> f32 {
@@ -61,11 +58,11 @@ pub(crate) fn elimination_visible_to_viewer(
 
 #[derive(Clone, Debug)]
 pub struct DeathNameplateAnimation {
-    pub world_x: f32,
-    pub world_y: f32,
+    pub world: [f32; 2],
     pub curve_direction: f32,
     pub start_time: Instant,
-    pub by_nuke: bool,
+    pub icon: NameplateStatusSprite,
+    pub involves_local_player: bool,
     pub name: String,
     pub color: [f32; 4],
     pub avatar: AvatarIdentity,
@@ -78,18 +75,44 @@ pub struct DeathNameplateAnimation {
 }
 
 impl DeathNameplateAnimation {
-    pub fn enqueue(queue: &mut Vec<Self>, animation: Self) {
-        if queue.len() >= MAX_DEATH_NAMEPLATES {
-            let evict = queue
-                .iter()
-                .position(|queued| queued.reward.is_none())
-                .or_else(|| animation.reward.as_ref().map(|_| 0));
-            let Some(evict) = evict else {
-                return;
-            };
-            queue.remove(evict);
+    pub(crate) fn new(
+        player_id: u16,
+        player: Option<&PlayerSnapshot>,
+        world: [f32; 2],
+        icon: NameplateStatusSprite,
+        involves_local_player: bool,
+        start_time: Instant,
+    ) -> Self {
+        Self {
+            world,
+            curve_direction: if player_id % 2 == 0 { 1.0 } else { -1.0 },
+            start_time,
+            icon,
+            involves_local_player,
+            name: player
+                .map(|p| sow_core::player::display_name(p.id, &p.name, p.player_type))
+                .unwrap_or_else(|| format!("Player {player_id}")),
+            color: player
+                .map(crate::render::world::nameplates::player_color)
+                .unwrap_or([0.85, 0.85, 0.85, 1.0]),
+            avatar: player
+                .map(sow_core::player::avatar_identity)
+                .unwrap_or(AvatarIdentity::Fallback),
+            casualties: None,
+            reward: None,
+            prepared_name: sow_render::text::PreparedText::default(),
+            prepared_casualties: None,
+            prepared_reward: None,
+            text_style_key: None,
         }
-        queue.push(animation);
+    }
+
+    pub(crate) fn duration(&self) -> f32 {
+        if self.reward.is_some() || self.casualties.is_some() {
+            GOLD_REWARD_DELAY + GOLD_REWARD_DURATION
+        } else {
+            DEATH_NAMEPLATE_DURATION
+        }
     }
 }
 

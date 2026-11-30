@@ -313,27 +313,34 @@ impl SowApp {
                         Some(sow_core::player::PlayerType::Bot) | None => 1,
                     }
                 };
-                let wx = (self.input.last_mouse_x as f32 - self.input.camera_x)
-                    / self.input.camera_zoom.max(0.001);
-                let wy = (self.input.last_mouse_y as f32 - self.input.camera_y)
-                    / self.input.camera_zoom.max(0.001);
+                let world = self.input.screen_to_world([
+                    self.input.last_mouse_x as f32,
+                    self.input.last_mouse_y as f32,
+                ]);
                 self.sfx.play_attack_order(
                     now,
                     commitment,
                     target_archetype,
                     attack.target_owner,
-                    self.spatial_sound_params(wx, wy),
+                    self.spatial_sound_params(world[0], world[1]),
                 );
-                record_attack_launch_notice(
-                    &mut self.ui.attack_launch_notices,
-                    &intent,
-                    self.input.last_mouse_x,
-                    self.input.last_mouse_y,
-                    self.input.camera_x,
-                    self.input.camera_y,
-                    self.input.camera_zoom,
-                    now,
-                );
+                if let Some(troops) = attack.troops.filter(|t| t.is_finite() && *t > 0.0) {
+                    use crate::app::{
+                        CascadeCallout, CascadeCalloutKind, CascadeIcon, WorldFeedback,
+                    };
+                    let mut callout = CascadeCallout::new(
+                        world,
+                        format!("+{}", crate::utils::format_number(troops)),
+                        CascadeCalloutKind::AttackOrder,
+                        Some(CascadeIcon::Status(
+                            sow_render::text::NameplateStatusSprite::Troops,
+                        )),
+                        now,
+                    );
+                    callout.screen_offset_y = -46.0;
+                    self.ui
+                        .push_world_feedback(WorldFeedback::Callout(callout), now);
+                }
                 let my_id = self
                     .sim
                     .my_player_id
@@ -415,36 +422,4 @@ impl SowApp {
             true
         }
     }
-}
-
-fn record_attack_launch_notice(
-    notices: &mut Vec<crate::app::AttackLaunchNotice>,
-    intent: &sow_core::protocol::GameplayIntent,
-    mouse_x: f64,
-    mouse_y: f64,
-    camera_x: f32,
-    camera_y: f32,
-    camera_zoom: f32,
-    now: web_time::Instant,
-) {
-    let sow_core::protocol::GameplayIntent::Attack(attack) = intent else {
-        return;
-    };
-    let Some(troops) = attack
-        .troops
-        .filter(|troops| troops.is_finite() && *troops > 0.0)
-    else {
-        return;
-    };
-
-    let world_x = (mouse_x as f32 - camera_x) / camera_zoom;
-    // Keep the notice above the pointer, matching the old click feedback.
-    let pointer_y = mouse_y as f32 - 60.0;
-    let world_y = (pointer_y - camera_y) / camera_zoom;
-    notices.push(crate::app::AttackLaunchNotice {
-        amount_text: format!("+{}", crate::utils::format_number(troops)),
-        world_x,
-        world_y,
-        start_time: now,
-    });
 }
