@@ -2905,7 +2905,9 @@ function runRewardPresentation(receipts: MenuRewardReceipt[]) {
         return {
             kind: "achievement",
             amount: 0,
-            label: (definition && definition.title) || id.replace(/_/g, " "),
+            label: definition
+                ? enrichAchievement(definition, { isOwnProfile: true }).localizedTitle
+                : id.replace(/_/g, " "),
             selector: ".sow-menu__portrait",
         };
     });
@@ -3231,6 +3233,7 @@ function matchGoalAchievementCatalog(summary: MatchGoalSummary): Map<string, Mat
 function matchGoalChainLabel(chainId: string): string {
     const meta = matchGoalChainMeta(chainId);
     if (meta.heroSlug) {
+        if (meta.heroSlug === "random") return SOW_t(meta.labelKey);
         const leader = leaderById(meta.heroSlug);
         const name = leader ? leaderDisplayName(leader) : meta.heroSlug.replace(/_/g, " ");
         return name + " · " + SOW_t(meta.labelKey);
@@ -4452,7 +4455,7 @@ root.addEventListener("click", function (event) {
         }
         menuUi.heroInfoTab = requestedTab;
         menuUi.heroInfoOpen = true;
-        void ensureHeroBiosLoaded();
+        if (menuUi.heroInfoLeaderId !== "random") void ensureHeroBiosLoaded();
         render();
         return;
     }

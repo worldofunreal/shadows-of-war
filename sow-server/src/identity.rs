@@ -222,8 +222,12 @@ impl IdentityState {
     }
 
     async fn verify_database_proof(
-        &self, provider: &str, account_id: Option<&str>, token: &str,
-        requested_leader: Option<&str>, random_leader: bool,
+        &self,
+        provider: &str,
+        account_id: Option<&str>,
+        token: &str,
+        requested_leader: Option<&str>,
+        random_leader: bool,
     ) -> Result<DbVerifyResponse, String> {
         let response = reqwest::Client::new()
             .post(format!("{}/internal/verify", self.inner.db_url.trim_end_matches('/')))
@@ -232,19 +236,37 @@ impl IdentityState {
             .timeout(Duration::from_secs(5)).send().await
             .map_err(|_| "identity database is temporarily unavailable".to_string())?;
         if !response.status().is_success() {
-            let category = if response.status().is_server_error() { "identity database returned" } else { "Identity proof rejected:" };
+            let category = if response.status().is_server_error() {
+                "identity database returned"
+            } else {
+                "Identity proof rejected:"
+            };
             return Err(format!("{category} HTTP {}", response.status()));
         }
-        response.json().await.map_err(|_| "identity database response unreadable".to_string())
+        response
+            .json()
+            .await
+            .map_err(|_| "identity database response unreadable".to_string())
     }
 
     async fn verify_external(
-        &self, provider: &str, external_id: Option<&str>, token: &str,
+        &self,
+        provider: &str,
+        external_id: Option<&str>,
+        token: &str,
     ) -> Result<VerifiedExternalIdentity, String> {
         match provider {
             "sow" => {
-                let identity = self.verify_database_proof(provider, external_id, token, None, false).await?;
-                Ok(VerifiedExternalIdentity {provider_subject:identity.account_id.clone(),environment:"production".into(),display_name:None,avatar_url:None,account_id:Some(identity.account_id)})
+                let identity = self
+                    .verify_database_proof(provider, external_id, token, None, false)
+                    .await?;
+                Ok(VerifiedExternalIdentity {
+                    provider_subject: identity.account_id.clone(),
+                    environment: "production".into(),
+                    display_name: None,
+                    avatar_url: None,
+                    account_id: Some(identity.account_id),
+                })
             }
             "playgames" => {
                 let identity = self.verify_playgames_session(external_id, token)?;
@@ -261,7 +283,13 @@ impl IdentityState {
                 if external_id.is_some_and(|value| !value.is_empty() && value != user_id) {
                     return Err("CrazyGames player mismatch".into());
                 }
-                Ok(VerifiedExternalIdentity {provider_subject:user_id,environment:"production".into(),display_name:None,avatar_url:None,account_id:None})
+                Ok(VerifiedExternalIdentity {
+                    provider_subject: user_id,
+                    environment: "production".into(),
+                    display_name: None,
+                    avatar_url: None,
+                    account_id: None,
+                })
             }
             _ => Err(format!("Unsupported provider: {provider}")),
         }
@@ -275,7 +303,15 @@ impl IdentityState {
     ) -> Result<VerifiedIdentity, String> {
         let requested = sow_core::commerce::leader_wire_id(requested_leader).to_string();
         if matches!(auth.provider.as_str(), "anonymous" | "sow") {
-            let body = self.verify_database_proof(&auth.provider, auth.account_id.as_deref(), &auth.token, Some(&requested), random_leader).await?;
+            let body = self
+                .verify_database_proof(
+                    &auth.provider,
+                    auth.account_id.as_deref(),
+                    &auth.token,
+                    Some(&requested),
+                    random_leader,
+                )
+                .await?;
             let leader = body
                 .leader
                 .as_deref()
@@ -672,8 +708,11 @@ pub(crate) async fn handle_profile(
 }
 
 fn profile_error_status(error: &str) -> StatusCode {
-    if error.starts_with("identity database") { StatusCode::SERVICE_UNAVAILABLE }
-    else { StatusCode::UNAUTHORIZED }
+    if error.starts_with("identity database") {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        StatusCode::UNAUTHORIZED
+    }
 }
 
 #[cfg(test)]
@@ -682,9 +721,18 @@ mod tests {
 
     #[test]
     fn profile_auth_and_dependency_errors_have_distinct_statuses() {
-        assert_eq!(profile_error_status("Identity proof rejected: HTTP 401"), StatusCode::UNAUTHORIZED);
-        assert_eq!(profile_error_status("identity database is temporarily unavailable"), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(profile_error_status("identity database returned HTTP 500"), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            profile_error_status("Identity proof rejected: HTTP 401"),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            profile_error_status("identity database is temporarily unavailable"),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            profile_error_status("identity database returned HTTP 500"),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
     }
 
     fn state() -> IdentityState {

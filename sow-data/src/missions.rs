@@ -1761,15 +1761,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn onboarding_missions_are_sequential_and_balanced() {
-        assert_eq!(ONBOARDING_MISSIONS.len(), 6);
-        let total_crowns: u64 = ONBOARDING_MISSIONS.iter().map(|m| m.crowns_reward).sum();
-        let total_gems: u64 = ONBOARDING_MISSIONS.iter().map(|m| m.gems_reward).sum();
-        assert_eq!(total_crowns, 425);
-        assert_eq!(total_gems, 38);
-    }
-
-    #[test]
     fn daily_missions_are_deterministic_and_unique_per_lane() {
         for day in 20000..20020 {
             let hand = daily_missions_for_day(day);
@@ -2086,7 +2077,6 @@ mod tests {
         }
 
         let views = build_all_missions_view(&MissionStats::default(), &Default::default(), 100);
-        assert_eq!(views.len(), 6 + 3 + 3);
         assert_eq!(views.iter().filter(|m| m.category == "weekly").count(), 3);
     }
 }

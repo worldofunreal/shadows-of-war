@@ -359,6 +359,12 @@ pub struct PlayerProfile {
     #[serde(default)]
     pub verified_wins: u32,
     pub matches_played: u32,
+    /// Matches begun with Random and later confirmed by server verification.
+    #[serde(default)]
+    pub random_matches_played: u32,
+    /// Wins begun with Random and confirmed by server verification.
+    #[serde(default)]
+    pub random_verified_wins: u32,
     pub players_defeated: u32,
     pub empires_defeated: u32,
     pub tribes_defeated: u32,
@@ -508,6 +514,8 @@ impl Default for PlayerProfile {
             wins: 0,
             verified_wins: 0,
             matches_played: 0,
+            random_matches_played: 0,
+            random_verified_wins: 0,
             players_defeated: 0,
             empires_defeated: 0,
             tribes_defeated: 0,
@@ -711,6 +719,8 @@ impl PlayerProfile {
             skins_owned: skins_set.len() as u64,
             leader_matches,
             leader_wins_map,
+            random_matches_played: self.random_matches_played as u64,
+            random_verified_wins: self.random_verified_wins as u64,
         }
     }
 
@@ -723,6 +733,8 @@ impl PlayerProfile {
             hero_wins: leader_stats.map_or(0, |stats| {
                 (stats.verified_wins as u64).max(stats.wins as u64)
             }),
+            random_matches: self.random_matches_played as u64,
+            random_wins: self.random_verified_wins as u64,
             kills: self.kills as u64,
             assists: self.assists as u64,
             players_defeated: self.players_defeated as u64,
@@ -1736,28 +1748,28 @@ impl PlayerDb {
             .filter_map(|record| Self::public_match_summary(&account.id, record))
             .collect();
         let ratings = self.public_ratings(&account.id).await?.unwrap_or_default();
-            let preferred_leader = account_store::account_preferred_leader(&account);
-            Ok(Some(PublicProfileView {
-                ranked_ladder: Some(crate::profile::ranked_ladder()),
-                account_id: account.id.clone(),
-                handle: public_handle(&account.display_name, &account.id),
-                display_name: account.display_name,
-                is_bot: false,
-                ranked_bot_iq: None,
-                level: account.profile.level,
-                matches_played: account.profile.matches_played,
-                wins: account.profile.verified_wins,
-                win_rate: win_rate(
-                    account.profile.verified_wins,
-                    account.profile.matches_played,
-                ),
-                kills: account.profile.kills,
-                deaths: account.profile.deaths,
-                assists: account.profile.assists,
-                players_defeated: account.profile.players_defeated,
-                empires_defeated: account.profile.empires_defeated,
-                tribes_defeated: account.profile.tribes_defeated,
-                preferred_leader,
+        let preferred_leader = account_store::account_preferred_leader(&account);
+        Ok(Some(PublicProfileView {
+            ranked_ladder: Some(crate::profile::ranked_ladder()),
+            account_id: account.id.clone(),
+            handle: public_handle(&account.display_name, &account.id),
+            display_name: account.display_name,
+            is_bot: false,
+            ranked_bot_iq: None,
+            level: account.profile.level,
+            matches_played: account.profile.matches_played,
+            wins: account.profile.verified_wins,
+            win_rate: win_rate(
+                account.profile.verified_wins,
+                account.profile.matches_played,
+            ),
+            kills: account.profile.kills,
+            deaths: account.profile.deaths,
+            assists: account.profile.assists,
+            players_defeated: account.profile.players_defeated,
+            empires_defeated: account.profile.empires_defeated,
+            tribes_defeated: account.profile.tribes_defeated,
+            preferred_leader,
             laurels: account.profile.laurels,
             achievements: account.profile.achievement_views(),
             leaders,
@@ -2140,7 +2152,10 @@ impl PlayerDb {
     /// filtering/sorting and cached pagination.
     pub fn public_victory_leaderboard_snapshot(
         &self,
-    ) -> Result<Vec<crate::profile::PublicVictoryLeaderboardEntry>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<
+        Vec<crate::profile::PublicVictoryLeaderboardEntry>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
         let Some(db) = &self.redb_db else {
             return Ok(Vec::new());
         };
@@ -5728,8 +5743,7 @@ impl PlayerDb {
         let work = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
         for entry in work.iter()? {
             let (_, value) = entry?;
-            let record: crate::profile::MatchWorkRecord =
-                serde_json::from_slice(value.value())?;
+            let record: crate::profile::MatchWorkRecord = serde_json::from_slice(value.value())?;
             if record.work.match_id() == match_id {
                 return Ok(false);
             }
@@ -5867,8 +5881,7 @@ impl PlayerDb {
         let mut recovering_matches = std::collections::BTreeSet::new();
         for entry in table.iter()? {
             let (_, value) = entry?;
-            let record: crate::profile::MatchWorkRecord =
-                serde_json::from_slice(value.value())?;
+            let record: crate::profile::MatchWorkRecord = serde_json::from_slice(value.value())?;
             if record.state == crate::profile::MatchExitState::Suspended {
                 suspended_matches.insert(
                     record.work.match_id().to_owned(),
@@ -5938,9 +5951,8 @@ impl PlayerDb {
             ) {
                 let mut saved = record.clone();
                 let advanced = saved.last_progress_at_ms > existing.last_progress_at_ms;
-                saved.last_verified_turn = saved
-                    .last_verified_turn
-                    .max(existing.last_verified_turn);
+                saved.last_verified_turn =
+                    saved.last_verified_turn.max(existing.last_verified_turn);
                 saved.last_progress_at_ms =
                     saved.last_progress_at_ms.max(existing.last_progress_at_ms);
                 if !advanced {
@@ -5998,7 +6010,10 @@ impl PlayerDb {
             let mut record: MatchWorkRecord = serde_json::from_slice(value.value())?;
             if record.work.match_id() == match_id
                 && matches!(record.work, MatchWork::Progress { .. })
-                && !matches!(record.state, MatchExitState::Confirmed | MatchExitState::Suspended)
+                && !matches!(
+                    record.state,
+                    MatchExitState::Confirmed | MatchExitState::Suspended
+                )
             {
                 record.state = MatchExitState::Suspended;
                 record.retry_at = 0;
@@ -6043,8 +6058,8 @@ impl PlayerDb {
                 continue;
             }
             found = true;
-            already_attempted |= record.checkpoint_recovery_attempted
-                || record.state == MatchExitState::Suspended;
+            already_attempted |=
+                record.checkpoint_recovery_attempted || record.state == MatchExitState::Suspended;
             if record.state != MatchExitState::Suspended {
                 record.checkpoint_recovery_attempted = true;
                 updates.push((key.value().to_owned(), record));
@@ -6064,7 +6079,8 @@ impl PlayerDb {
 
     pub fn suspended_match_work(
         &self,
-    ) -> Result<Vec<crate::profile::MatchWorkRecord>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<crate::profile::MatchWorkRecord>, Box<dyn std::error::Error + Send + Sync>>
+    {
         let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
         let txn = db.begin_read()?;
         let table = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
@@ -6083,7 +6099,8 @@ impl PlayerDb {
         &self,
         now_ms: u64,
         stale_after_ms: u64,
-    ) -> Result<Vec<crate::profile::MatchWorkRecord>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<crate::profile::MatchWorkRecord>, Box<dyn std::error::Error + Send + Sync>>
+    {
         use crate::profile::{MatchExitState, MatchWork, MatchWorkRecord};
         let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
         let txn = db.begin_read()?;
@@ -6092,8 +6109,10 @@ impl PlayerDb {
         for entry in table.iter()? {
             let (_, value) = entry?;
             let job: MatchWorkRecord = serde_json::from_slice(value.value())?;
-            if matches!(job.state, MatchExitState::Confirmed | MatchExitState::Suspended)
-                || !matches!(job.work, MatchWork::Progress { .. })
+            if matches!(
+                job.state,
+                MatchExitState::Confirmed | MatchExitState::Suspended
+            ) || !matches!(job.work, MatchWork::Progress { .. })
             {
                 continue;
             }
@@ -6319,10 +6338,12 @@ impl PlayerDb {
         for entry in table.iter()? {
             let (_, value) = entry?;
             let job: MatchWorkRecord = serde_json::from_slice(value.value())?;
-            if !matches!(job.state, MatchExitState::Confirmed | MatchExitState::Suspended)
-                && let MatchWork::Progress {
-                    match_id, closing, ..
-                } = job.work
+            if !matches!(
+                job.state,
+                MatchExitState::Confirmed | MatchExitState::Suspended
+            ) && let MatchWork::Progress {
+                match_id, closing, ..
+            } = job.work
             {
                 calculations.insert(match_id.clone());
                 if closing {
@@ -7151,7 +7172,8 @@ fn settle_ranked_ffa_participant(
         return Ok(None);
     }
     let mut table = txn.open_table(SEASON_RATINGS_TABLE)?;
-    let (previous, mut rating) = load_ranked_ffa_rating(&table, record.season_id, &account.id, now)?;
+    let (previous, mut rating) =
+        load_ranked_ffa_rating(&table, record.season_id, &account.id, now)?;
     let opponents = field
         .iter()
         .filter(|id| **id != account.id)
@@ -7183,7 +7205,9 @@ fn settle_ranked_ffa_participant(
         .ok_or("ranked FFA history participant missing")?;
     saved.mu_before = Some(mu_before);
     saved.sigma_before = Some(sigma_before);
-    saved.placement = participant.placement.max(if participant.won { 1 } else { 0 });
+    saved.placement = participant
+        .placement
+        .max(if participant.won { 1 } else { 0 });
     saved.rating_delta = Some(actual_delta);
     saved.rating_before = Some(before);
     saved.rating_after = Some(rating.score);
@@ -7233,9 +7257,16 @@ fn settle_ranked_ffa_ratings(
             .iter()
             .filter(|other| other.placement == participant.placement)
             .count();
-        if let Some((previous, rating)) =
-            settle_ranked_ffa_participant(txn, record, participant, account, &field, tied, total, now)?
-        {
+        if let Some((previous, rating)) = settle_ranked_ffa_participant(
+            txn,
+            record,
+            participant,
+            account,
+            &field,
+            tied,
+            total,
+            now,
+        )? {
             updated_entries.push((previous, rating, account));
         }
     }
@@ -7657,6 +7688,14 @@ fn apply_verified_participant_reward_to_account(
     account.profile.kills = account.profile.kills.saturating_add(participant.kills);
     account.profile.deaths = account.profile.deaths.saturating_add(participant.deaths);
     account.profile.assists = account.profile.assists.saturating_add(participant.assists);
+    if participant.random_leader {
+        account.profile.random_matches_played =
+            account.profile.random_matches_played.saturating_add(1);
+        if participant.won {
+            account.profile.random_verified_wins =
+                account.profile.random_verified_wins.saturating_add(1);
+        }
+    }
     let leader_stats = account
         .profile
         .leader_stats
@@ -7685,6 +7724,7 @@ fn apply_verified_participant_reward_to_account(
         &goal_counters_before,
         &goal_counters_after,
         &leader,
+        participant.random_leader,
     );
     if let Some(receipt) = account.profile.reward_receipts.get_mut(&bonus_id) {
         receipt.verification_status = Some(ReplayVerificationStatus::Verified);
@@ -7971,15 +8011,15 @@ mod tests {
         );
         assert!(db.pending_match_work(u64::MAX).unwrap().is_empty());
         assert!(db.pending_reward_calculations().unwrap().0.is_empty());
-        assert_eq!(
-            db.release_work_counts("release-recovery").unwrap(),
-            (0, 1)
-        );
+        assert_eq!(db.release_work_counts("release-recovery").unwrap(), (0, 1));
         for sequence in 0..3 {
             let record = db.match_work(&work(sequence).key()).unwrap().unwrap();
             assert_eq!(record.state, MatchExitState::Suspended);
             assert_eq!(record.last_verified_turn, 11008);
-            assert_eq!(record.last_error.as_deref(), Some("checkpoint recovery failed"));
+            assert_eq!(
+                record.last_error.as_deref(),
+                Some("checkpoint recovery failed")
+            );
         }
     }
 
@@ -8006,18 +8046,21 @@ mod tests {
             registration_cancelled: false,
         })
         .unwrap();
-        assert!(db
-            .cancel_unstarted_match_start("424269", players.clone(), metadata.clone())
-            .unwrap());
-        assert!(db
-            .cancel_unstarted_match_start("424269", players.clone(), metadata.clone())
-            .unwrap());
+        assert!(
+            db.cancel_unstarted_match_start("424269", players.clone(), metadata.clone())
+                .unwrap()
+        );
+        assert!(
+            db.cancel_unstarted_match_start("424269", players.clone(), metadata.clone())
+                .unwrap()
+        );
         let cancelled = db.match_start_record("424269").unwrap().unwrap();
         assert!(cancelled.registration_cancelled);
         assert_eq!(cancelled.replay_status, ReplayVerificationStatus::Rejected);
-        assert!(db
-            .registered_human_participant("424269", "human-account")
-            .is_err());
+        assert!(
+            db.registered_human_participant("424269", "human-account")
+                .is_err()
+        );
         assert!(db.save_match_start_record(cancelled.clone()).is_err());
 
         db.save_match_start_record(MatchStartRecord {
@@ -8035,9 +8078,10 @@ mod tests {
             closing: true,
         })
         .unwrap();
-        assert!(!db
-            .cancel_unstarted_match_start("424270", players, metadata)
-            .unwrap());
+        assert!(
+            !db.cancel_unstarted_match_start("424270", players, metadata)
+                .unwrap()
+        );
     }
 
     use super::{
@@ -9618,6 +9662,117 @@ mod tests {
     }
 
     #[test]
+    fn random_achievement_progress_waits_for_verified_results_and_retries_once() {
+        use crate::profile::{VerifiedMatchParticipant, VerifiedMatchResult};
+
+        let mut account = test_account(AccountKind::Human);
+        account.profile.matches_played = 2;
+        account.profile.random_matches_played = 2;
+        account.profile.leader_stats.insert(
+            "Boudica".into(),
+            LeaderCareerStats {
+                matches_played: 2,
+                ..Default::default()
+            },
+        );
+
+        super::apply_match_participation_to_account(&mut account, Some("Boudica"), "4200", 10);
+        assert_eq!(account.profile.matches_played, 3);
+        assert_eq!(account.profile.random_matches_played, 2);
+        assert_eq!(account.profile.random_verified_wins, 0);
+        assert!(
+            account.profile.reward_receipts["4200"]
+                .goal_advances
+                .iter()
+                .any(|advance| advance.chain_id == "hero_mastery:boudica")
+        );
+
+        let participant = VerifiedMatchParticipant {
+            player_id: 1,
+            account_id: account.id.clone(),
+            leader: Some("Boudica".into()),
+            random_leader: true,
+            won: true,
+            ..Default::default()
+        };
+        let result = VerifiedMatchResult {
+            match_id: "4200".into(),
+            duration_seconds: 300,
+            winner_player_id: Some(1),
+            participants: vec![participant.clone()],
+            ..Default::default()
+        };
+        let mut mission_ops = Vec::new();
+        super::apply_verified_participant_reward_to_account(
+            &mut account,
+            "Matchmaking",
+            "FFA",
+            &result,
+            &participant,
+            None,
+            &[],
+            &mut mission_ops,
+            11,
+        )
+        .unwrap();
+
+        assert_eq!(account.profile.matches_played, 3);
+        assert_eq!(account.profile.random_matches_played, 3);
+        assert_eq!(account.profile.random_verified_wins, 1);
+        assert!(
+            account
+                .profile
+                .unlocked_achievements
+                .contains("boudica_mastery_3")
+        );
+        assert!(
+            account
+                .profile
+                .unlocked_achievements
+                .contains("boudica_wins_1")
+        );
+        assert!(
+            account
+                .profile
+                .unlocked_achievements
+                .contains("random_mastery_3")
+        );
+        assert!(
+            account
+                .profile
+                .unlocked_achievements
+                .contains("random_wins_1")
+        );
+        let bonus = &account.profile.reward_receipts["verified_bonus:4200"];
+        assert!(bonus.goal_advances.iter().any(|advance| {
+            advance.chain_id == "hero_wins:boudica" && advance.achievement_id == "boudica_wins_1"
+        }));
+        assert!(bonus.goal_advances.iter().any(|advance| {
+            advance.chain_id == "hero_mastery:random"
+                && advance.achievement_id == "random_mastery_3"
+        }));
+        assert!(bonus.goal_advances.iter().any(|advance| {
+            advance.chain_id == "hero_wins:random" && advance.achievement_id == "random_wins_1"
+        }));
+
+        super::apply_verified_participant_reward_to_account(
+            &mut account,
+            "Matchmaking",
+            "FFA",
+            &result,
+            &participant,
+            None,
+            &[],
+            &mut mission_ops,
+            12,
+        )
+        .unwrap();
+        assert_eq!(account.profile.matches_played, 3);
+        assert_eq!(account.profile.random_matches_played, 3);
+        assert_eq!(account.profile.random_verified_wins, 1);
+    }
+
+    #[test]
     fn match_id_seed_survives_restart_and_uses_numeric_legacy_ids() {
         let temp = tempfile::tempdir().unwrap();
         let metadata = std::sync::Arc::new(
@@ -10296,7 +10451,10 @@ mod tests {
                     r.wins = wins;
                     r.games_played = games;
                     r.normalize_ladder();
-                    let k = format!("rating:{id}:{}:Ranked1v1:FFA", crate::profile::CURRENT_SEASON_ID);
+                    let k = format!(
+                        "rating:{id}:{}:Ranked1v1:FFA",
+                        crate::profile::CURRENT_SEASON_ID
+                    );
                     ratings
                         .insert(k.as_str(), serde_json::to_vec(&r).unwrap().as_slice())
                         .unwrap();
@@ -10332,7 +10490,10 @@ mod tests {
         assert!(db.leaderboard_epoch() > epoch_before);
         let board_after_edit = db.public_leaderboard("Ranked1v1", "FFA", 50).await.unwrap();
         assert!(board_after_edit[1].handle.starts_with("AliceTheGreat#"));
-        assert_eq!(board_after_edit[1].preferred_leader.as_deref(), Some("Cleopatra"));
+        assert_eq!(
+            board_after_edit[1].preferred_leader.as_deref(),
+            Some("Cleopatra")
+        );
 
         // GDPR deletion scrubs both ranked leaderboard rows and account row cleanly.
         let epoch_before_del = db.leaderboard_epoch();

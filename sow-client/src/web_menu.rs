@@ -625,7 +625,10 @@ struct HudScalarKey {
     ffa_placement_mode: bool,
     ranked_ffa: bool,
     player_placement: u16,
+    exit_placement: u16,
     total_contenders: u16,
+    player_alive: bool,
+    manual_exit_second: u64,
     player_endgame_stats: Option<[u64; 5]>,
     snapshot_tick: u64,
     combat_operations_tick: u64,
@@ -2556,15 +2559,19 @@ fn hud_ffa_placement(
     app: &SowApp,
     snapshot: Option<&sow_core::protocol::SimSnapshot>,
     my_pid: u16,
-) -> (bool, u16, u16) {
-    let ffa_placement_mode = app.sim.config.is_ffa_placement_mode();
+) -> (bool, u16, u16, u16) {
+    let ffa_placement_mode = app.sim.config.ranked_ffa || app.sim.config.is_ffa_placement_mode();
     if !ffa_placement_mode {
-        return (false, 0, 0);
+        return (false, 0, 0, 0);
     }
+    let ranked_ffa = app.sim.config.ranked_ffa;
     let (placement, total) = snapshot
-        .and_then(|snap| snap.ffa_contender_placement(my_pid, app.sim.config.ranked_ffa))
+        .and_then(|snap| snap.ffa_contender_placement(my_pid, ranked_ffa))
         .map_or((0, 0), |(place, _tied, total)| (place, total));
-    (true, placement, total)
+    let exit_placement = snapshot
+        .and_then(|snap| snap.ffa_exit_placement(my_pid, ranked_ffa))
+        .map_or(0, |(place, _tied, _total)| place);
+    (true, placement, exit_placement, total)
 }
 
 fn endgame_active_for_player(
@@ -2690,7 +2697,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
     let zoom_ceiling =
         crate::camera_zoom_upper_bound(app.input.screen_w, app.input.screen_h).max(zoom_floor);
     let zoom = app.input.camera_zoom;
-    let (ffa_placement_mode, player_placement, total_contenders) =
+    let (ffa_placement_mode, player_placement, exit_placement, total_contenders) =
         hud_ffa_placement(app, snapshot, my_pid);
     let scalar = HudScalarKey {
         gold: quantize_floor_i64(hud.gold),
@@ -2758,7 +2765,14 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         ffa_placement_mode,
         ranked_ffa: app.sim.config.ranked_ffa,
         player_placement,
+        exit_placement,
         total_contenders,
+        player_alive: me.is_some_and(|player| player.alive),
+        manual_exit_second: if app.ui.manual_endgame_stats.is_some() {
+            (snapshot_tick as f64 * f64::from(app.sim.config.tick_rate_ms) / 1000.0) as u64
+        } else {
+            0
+        },
         player_endgame_stats,
         tutorial_active,
         campaign_session_id: if tutorial_active {
@@ -5529,7 +5543,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "move_targeting": hud.warship_move_targeting,
         }))
     });
-    let (ffa_placement_mode, player_placement, total_contenders) =
+    let (ffa_placement_mode, player_placement, exit_placement, total_contenders) =
         hud_ffa_placement(app, snapshot, my_pid);
     let mut payload = serde_json::json!({
         "camera_zoom_state": {
@@ -5625,7 +5639,9 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
         "ffa_placement_mode": ffa_placement_mode,
         "ranked_ffa": app.sim.config.ranked_ffa,
         "player_placement": player_placement,
+        "exit_placement": exit_placement,
         "total_contenders": total_contenders,
+        "player_alive": me.is_some_and(|player| player.alive),
         "featured_skin": featured_skin.map(|skin| serde_json::json!({
             "id": skin.id,
             "name": skin.name,
@@ -5681,10 +5697,10 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             payload["endgame_reason"] = serde_json::json!(reason);
         }
     }
-    let endgame_stats = if match_over {
+    let endgame_stats = if match_over || app.ui.manual_endgame_stats.is_some() {
         endgame_stats_snapshot(app, my_pid).or(app.ui.manual_endgame_stats)
     } else {
-        app.ui.manual_endgame_stats
+        None
     };
     if let Some(
         [
@@ -6730,6 +6746,8 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
             "total_structures_built": progress.total_structures_built,
             "leader_xp": progress.leader_xp,
             "leader_stats": progress.leader_stats,
+            "random_matches_played": progress.random_matches_played,
+            "random_verified_wins": progress.random_verified_wins,
         },
         "leaders": leaders,
         "map_catalog": map_catalog,

@@ -497,6 +497,7 @@ async fn build_match_start_request(
                 "player_id": player.get("player_id"),
                 "database_account_id": player.get("database_account_id"),
                 "leader": player.get("leader"),
+                "random_leader": player.get("random_leader"),
                 "team": player.get("team"),
                 "is_internal": player.get("is_internal"),
             })
@@ -2052,6 +2053,7 @@ async fn main() {
                                         "name": p.name,
                                         "database_account_id": p.database_account_id,
                                         "leader": p.leader,
+                                        "random_leader": p.random_leader,
                                         "team": p.team,
                                         "is_internal": p.is_internal_bot,
                                         "session_id": p.session_id,
@@ -2949,6 +2951,8 @@ struct ReplayStartPlayer {
     #[serde(default)]
     leader: sow_core::player::Leader,
     #[serde(default)]
+    random_leader: bool,
+    #[serde(default)]
     team: Option<sow_core::protocol::Team>,
     #[serde(default)]
     is_internal: bool,
@@ -3462,6 +3466,7 @@ fn replay_result(
             tie_count,
             resigned: resigned_player_ids.contains(&relay_player.player_id),
             leader: Some(relay_player.leader.name().to_string()),
+            random_leader: relay_player.random_leader,
             team: relay_player.team.map(|team| format!("{team:?}")),
             won,
             kills: player.kills,
@@ -3761,9 +3766,26 @@ mod relay_worker_tests {
             player_id: 7,
             database_account_id: Some("0123456789abcdef0123456789abcdef".to_string()),
             leader: sow_core::player::Leader::default(),
+            random_leader: false,
             team: None,
             is_internal: false,
         }
+    }
+
+    #[test]
+    fn replay_start_random_selection_defaults_false_for_legacy_rosters() {
+        let legacy: ReplayStartPlayer = serde_json::from_value(serde_json::json!({
+            "player_id": 1
+        }))
+        .unwrap();
+        assert!(!legacy.random_leader);
+
+        let random: ReplayStartPlayer = serde_json::from_value(serde_json::json!({
+            "player_id": 2,
+            "random_leader": true
+        }))
+        .unwrap();
+        assert!(random.random_leader);
     }
 
     #[test]
@@ -3773,6 +3795,7 @@ mod relay_worker_tests {
             player_id: 99,
             database_account_id: None,
             leader: sow_core::player::Leader::default(),
+            random_leader: false,
             team: None,
             is_internal: true,
         };
@@ -3789,6 +3812,7 @@ mod relay_worker_tests {
             player_id: 99,
             database_account_id: Some("abcdef0123456789abcdef0123456789".to_string()),
             leader: sow_core::player::Leader::default(),
+            random_leader: false,
             team: None,
             is_internal: true,
         };
@@ -3811,6 +3835,7 @@ mod relay_worker_tests {
             player_id: 99,
             database_account_id: None,
             leader: sow_core::player::Leader::default(),
+            random_leader: false,
             team: Some(sow_core::protocol::Team::RED),
             is_internal: true,
         };

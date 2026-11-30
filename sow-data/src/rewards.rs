@@ -97,6 +97,8 @@ pub struct AchievementTotals {
     pub skins_owned: u64,
     pub leader_matches: std::collections::BTreeMap<String, u64>,
     pub leader_wins_map: std::collections::BTreeMap<String, u64>,
+    pub random_matches_played: u64,
+    pub random_verified_wins: u64,
 }
 
 /// The small, phase-specific snapshot used to attach match progress without
@@ -107,6 +109,8 @@ pub struct MatchGoalCounters {
     pub wins: u64,
     pub hero_matches: u64,
     pub hero_wins: u64,
+    pub random_matches: u64,
+    pub random_wins: u64,
     pub kills: u64,
     pub assists: u64,
     pub players_defeated: u64,
@@ -217,6 +221,13 @@ pub fn achievement_progress(id: &str, totals: &AchievementTotals) -> u64 {
     // 7. Skin collection milestones
     if id.starts_with("skin_") {
         return totals.skins_owned;
+    }
+
+    if id.starts_with("random_mastery_") {
+        return totals.random_matches_played;
+    }
+    if id.starts_with("random_wins_") {
+        return totals.random_verified_wins;
     }
 
     // 8. Hero recruitments: recruit_{slug}
@@ -401,6 +412,7 @@ pub fn verified_goal_advances(
     before: &MatchGoalCounters,
     after: &MatchGoalCounters,
     leader: &str,
+    random_leader: bool,
 ) -> Vec<crate::profile::GoalAdvance> {
     let index = goal_milestone_index();
     let mut advances = Vec::with_capacity(7);
@@ -436,6 +448,24 @@ pub fn verified_goal_advances(
             advances.push(advance);
         }
     }
+    if random_leader {
+        if let Some(advance) = indexed_goal_advance(
+            index,
+            "hero_mastery:random",
+            before.random_matches,
+            after.random_matches,
+        ) {
+            advances.push(advance);
+        }
+        if let Some(advance) = indexed_goal_advance(
+            index,
+            "hero_wins:random",
+            before.random_wins,
+            after.random_wins,
+        ) {
+            advances.push(advance);
+        }
+    }
     advances
 }
 
@@ -466,8 +496,7 @@ pub fn newly_unlocked_achievements(
             .iter()
             .filter(|achievement| achievement.category == "laurels")
         {
-            if running_laurels >= achievement.target
-                && unlocked.insert(achievement.id.to_string())
+            if running_laurels >= achievement.target && unlocked.insert(achievement.id.to_string())
             {
                 newly_unlocked.push(*achievement);
                 running_laurels = running_laurels.saturating_add(achievement.points);
@@ -566,96 +595,558 @@ pub fn all_achievements() -> &'static [AchievementDefinition] {
 
         // --- Tiered Battles Matrix ---
         list.extend_from_slice(&[
-            AchievementDefinition { id: "battles_3", category: "battles", title: "Vanguard", description: "Complete 3 matches.", points: 15, target: 3 },
-            AchievementDefinition { id: "battles_25", category: "battles", title: "Ironclad", description: "Complete 25 matches.", points: 50, target: 25 },
-            AchievementDefinition { id: "battles_50", category: "battles", title: "Centurion", description: "Complete 50 matches.", points: 75, target: 50 },
-            AchievementDefinition { id: "battles_100", category: "battles", title: "Warlord", description: "Complete 100 matches.", points: 100, target: 100 },
-            AchievementDefinition { id: "battles_250", category: "battles", title: "Warmaster", description: "Complete 250 matches.", points: 200, target: 250 },
-            AchievementDefinition { id: "battles_500", category: "battles", title: "Juggernaut", description: "Complete 500 matches.", points: 350, target: 500 },
-            AchievementDefinition { id: "battles_1000", category: "battles", title: "Oblivion", description: "Complete 1,000 matches.", points: 1000, target: 1_000 },
+            AchievementDefinition {
+                id: "battles_3",
+                category: "battles",
+                title: "Vanguard",
+                description: "Complete 3 matches.",
+                points: 15,
+                target: 3,
+            },
+            AchievementDefinition {
+                id: "battles_25",
+                category: "battles",
+                title: "Ironclad",
+                description: "Complete 25 matches.",
+                points: 50,
+                target: 25,
+            },
+            AchievementDefinition {
+                id: "battles_50",
+                category: "battles",
+                title: "Centurion",
+                description: "Complete 50 matches.",
+                points: 75,
+                target: 50,
+            },
+            AchievementDefinition {
+                id: "battles_100",
+                category: "battles",
+                title: "Warlord",
+                description: "Complete 100 matches.",
+                points: 100,
+                target: 100,
+            },
+            AchievementDefinition {
+                id: "battles_250",
+                category: "battles",
+                title: "Warmaster",
+                description: "Complete 250 matches.",
+                points: 200,
+                target: 250,
+            },
+            AchievementDefinition {
+                id: "battles_500",
+                category: "battles",
+                title: "Juggernaut",
+                description: "Complete 500 matches.",
+                points: 350,
+                target: 500,
+            },
+            AchievementDefinition {
+                id: "battles_1000",
+                category: "battles",
+                title: "Oblivion",
+                description: "Complete 1,000 matches.",
+                points: 1000,
+                target: 1_000,
+            },
         ]);
 
         // --- Tiered Victories Matrix ---
         list.extend_from_slice(&[
-            AchievementDefinition { id: "victories_3", category: "victories", title: "Blood Oath", description: "Win 3 verified matches.", points: 30, target: 3 },
-            AchievementDefinition { id: "victories_25", category: "victories", title: "Triumph", description: "Win 25 verified matches.", points: 75, target: 25 },
-            AchievementDefinition { id: "victories_50", category: "victories", title: "Conqueror", description: "Win 50 verified matches.", points: 100, target: 50 },
-            AchievementDefinition { id: "victories_100", category: "victories", title: "Overlord", description: "Win 100 verified matches.", points: 150, target: 100 },
-            AchievementDefinition { id: "victories_250", category: "victories", title: "Dominion", description: "Win 250 verified matches.", points: 250, target: 250 },
-            AchievementDefinition { id: "victories_500", category: "victories", title: "Imperator", description: "Win 500 verified matches.", points: 500, target: 500 },
-            AchievementDefinition { id: "victories_1000", category: "victories", title: "Sovereign", description: "Win 1,000 verified matches.", points: 1000, target: 1_000 },
+            AchievementDefinition {
+                id: "victories_3",
+                category: "victories",
+                title: "Blood Oath",
+                description: "Win 3 verified matches.",
+                points: 30,
+                target: 3,
+            },
+            AchievementDefinition {
+                id: "victories_25",
+                category: "victories",
+                title: "Triumph",
+                description: "Win 25 verified matches.",
+                points: 75,
+                target: 25,
+            },
+            AchievementDefinition {
+                id: "victories_50",
+                category: "victories",
+                title: "Conqueror",
+                description: "Win 50 verified matches.",
+                points: 100,
+                target: 50,
+            },
+            AchievementDefinition {
+                id: "victories_100",
+                category: "victories",
+                title: "Overlord",
+                description: "Win 100 verified matches.",
+                points: 150,
+                target: 100,
+            },
+            AchievementDefinition {
+                id: "victories_250",
+                category: "victories",
+                title: "Dominion",
+                description: "Win 250 verified matches.",
+                points: 250,
+                target: 250,
+            },
+            AchievementDefinition {
+                id: "victories_500",
+                category: "victories",
+                title: "Imperator",
+                description: "Win 500 verified matches.",
+                points: 500,
+                target: 500,
+            },
+            AchievementDefinition {
+                id: "victories_1000",
+                category: "victories",
+                title: "Sovereign",
+                description: "Win 1,000 verified matches.",
+                points: 1000,
+                target: 1_000,
+            },
         ]);
 
         // --- Combat Supremacy ---
         list.extend_from_slice(&[
-            AchievementDefinition { id: "kills_10", category: "combat", title: "First Blood", description: "Defeat 10 enemy units.", points: 20, target: 10 },
-            AchievementDefinition { id: "kills_25", category: "combat", title: "Skirmisher", description: "Defeat 25 enemy units.", points: 35, target: 25 },
-            AchievementDefinition { id: "kills_50", category: "combat", title: "Reaper", description: "Defeat 50 enemy units.", points: 50, target: 50 },
-            AchievementDefinition { id: "kills_100", category: "combat", title: "Slayer", description: "Defeat 100 enemy units.", points: 75, target: 100 },
-            AchievementDefinition { id: "kills_250", category: "combat", title: "Executioner", description: "Defeat 250 enemy units.", points: 150, target: 250 },
-            AchievementDefinition { id: "kills_500", category: "combat", title: "Warbringer", description: "Defeat 500 enemy units.", points: 250, target: 500 },
-            AchievementDefinition { id: "kills_1000", category: "combat", title: "Death Incarnate", description: "Defeat 1,000 enemy units.", points: 500, target: 1_000 },
-            AchievementDefinition { id: "kills_2500", category: "combat", title: "Doom of Empires", description: "Defeat 2,500 enemy units.", points: 750, target: 2_500 },
-            AchievementDefinition { id: "kills_5000", category: "combat", title: "Lord of the Grave", description: "Defeat 5,000 enemy units.", points: 1000, target: 5_000 },
-            AchievementDefinition { id: "assists_10", category: "combat", title: "Wingman", description: "Record 10 combat assists.", points: 15, target: 10 },
-            AchievementDefinition { id: "assists_50", category: "combat", title: "Vanguard Shield", description: "Record 50 combat assists.", points: 50, target: 50 },
-            AchievementDefinition { id: "assists_250", category: "combat", title: "Tactical Hand", description: "Record 250 combat assists.", points: 150, target: 250 },
-            AchievementDefinition { id: "assists_1000", category: "combat", title: "Master of Cohorts", description: "Record 1,000 combat assists.", points: 500, target: 1_000 },
-            AchievementDefinition { id: "players_5", category: "combat", title: "Duelist Initiate", description: "Eliminate 5 rival commanders.", points: 15, target: 5 },
-            AchievementDefinition { id: "players_10", category: "combat", title: "Duelist", description: "Eliminate 10 rival commanders.", points: 30, target: 10 },
-            AchievementDefinition { id: "players_25", category: "combat", title: "Champion Slayer", description: "Eliminate 25 rival commanders.", points: 50, target: 25 },
-            AchievementDefinition { id: "players_50", category: "combat", title: "Crown Breaker", description: "Eliminate 50 rival commanders.", points: 100, target: 50 },
-            AchievementDefinition { id: "players_100", category: "combat", title: "Sovereign Hunter", description: "Eliminate 100 rival commanders.", points: 200, target: 100 },
-            AchievementDefinition { id: "players_250", category: "combat", title: "Kingmaker", description: "Eliminate 250 rival commanders.", points: 500, target: 250 },
-            AchievementDefinition { id: "empires_5", category: "combat", title: "Border Raider", description: "Overthrow 5 rival empires.", points: 25, target: 5 },
-            AchievementDefinition { id: "empires_10", category: "combat", title: "Empire Slayer", description: "Overthrow 10 rival empires.", points: 50, target: 10 },
-            AchievementDefinition { id: "empires_25", category: "combat", title: "Dynasty Fall", description: "Overthrow 25 rival empires.", points: 100, target: 25 },
-            AchievementDefinition { id: "empires_50", category: "combat", title: "World Breaker", description: "Overthrow 50 rival empires.", points: 250, target: 50 },
-            AchievementDefinition { id: "empires_100", category: "combat", title: "Scourge of Realms", description: "Overthrow 100 rival empires.", points: 500, target: 100 },
-            AchievementDefinition { id: "tribes_10", category: "combat", title: "Chieftain Bane", description: "Subjugate 10 native tribes.", points: 25, target: 10 },
-            AchievementDefinition { id: "tribes_25", category: "combat", title: "Subjugator", description: "Subjugate 25 native tribes.", points: 50, target: 25 },
-            AchievementDefinition { id: "tribes_50", category: "combat", title: "Steppe Dominator", description: "Subjugate 50 native tribes.", points: 100, target: 50 },
-            AchievementDefinition { id: "tribes_100", category: "combat", title: "Overlord of the Wild", description: "Subjugate 100 native tribes.", points: 250, target: 100 },
+            AchievementDefinition {
+                id: "kills_10",
+                category: "combat",
+                title: "First Blood",
+                description: "Defeat 10 enemy units.",
+                points: 20,
+                target: 10,
+            },
+            AchievementDefinition {
+                id: "kills_25",
+                category: "combat",
+                title: "Skirmisher",
+                description: "Defeat 25 enemy units.",
+                points: 35,
+                target: 25,
+            },
+            AchievementDefinition {
+                id: "kills_50",
+                category: "combat",
+                title: "Reaper",
+                description: "Defeat 50 enemy units.",
+                points: 50,
+                target: 50,
+            },
+            AchievementDefinition {
+                id: "kills_100",
+                category: "combat",
+                title: "Slayer",
+                description: "Defeat 100 enemy units.",
+                points: 75,
+                target: 100,
+            },
+            AchievementDefinition {
+                id: "kills_250",
+                category: "combat",
+                title: "Executioner",
+                description: "Defeat 250 enemy units.",
+                points: 150,
+                target: 250,
+            },
+            AchievementDefinition {
+                id: "kills_500",
+                category: "combat",
+                title: "Warbringer",
+                description: "Defeat 500 enemy units.",
+                points: 250,
+                target: 500,
+            },
+            AchievementDefinition {
+                id: "kills_1000",
+                category: "combat",
+                title: "Death Incarnate",
+                description: "Defeat 1,000 enemy units.",
+                points: 500,
+                target: 1_000,
+            },
+            AchievementDefinition {
+                id: "kills_2500",
+                category: "combat",
+                title: "Doom of Empires",
+                description: "Defeat 2,500 enemy units.",
+                points: 750,
+                target: 2_500,
+            },
+            AchievementDefinition {
+                id: "kills_5000",
+                category: "combat",
+                title: "Lord of the Grave",
+                description: "Defeat 5,000 enemy units.",
+                points: 1000,
+                target: 5_000,
+            },
+            AchievementDefinition {
+                id: "assists_10",
+                category: "combat",
+                title: "Wingman",
+                description: "Record 10 combat assists.",
+                points: 15,
+                target: 10,
+            },
+            AchievementDefinition {
+                id: "assists_50",
+                category: "combat",
+                title: "Vanguard Shield",
+                description: "Record 50 combat assists.",
+                points: 50,
+                target: 50,
+            },
+            AchievementDefinition {
+                id: "assists_250",
+                category: "combat",
+                title: "Tactical Hand",
+                description: "Record 250 combat assists.",
+                points: 150,
+                target: 250,
+            },
+            AchievementDefinition {
+                id: "assists_1000",
+                category: "combat",
+                title: "Master of Cohorts",
+                description: "Record 1,000 combat assists.",
+                points: 500,
+                target: 1_000,
+            },
+            AchievementDefinition {
+                id: "players_5",
+                category: "combat",
+                title: "Duelist Initiate",
+                description: "Eliminate 5 rival commanders.",
+                points: 15,
+                target: 5,
+            },
+            AchievementDefinition {
+                id: "players_10",
+                category: "combat",
+                title: "Duelist",
+                description: "Eliminate 10 rival commanders.",
+                points: 30,
+                target: 10,
+            },
+            AchievementDefinition {
+                id: "players_25",
+                category: "combat",
+                title: "Champion Slayer",
+                description: "Eliminate 25 rival commanders.",
+                points: 50,
+                target: 25,
+            },
+            AchievementDefinition {
+                id: "players_50",
+                category: "combat",
+                title: "Crown Breaker",
+                description: "Eliminate 50 rival commanders.",
+                points: 100,
+                target: 50,
+            },
+            AchievementDefinition {
+                id: "players_100",
+                category: "combat",
+                title: "Sovereign Hunter",
+                description: "Eliminate 100 rival commanders.",
+                points: 200,
+                target: 100,
+            },
+            AchievementDefinition {
+                id: "players_250",
+                category: "combat",
+                title: "Kingmaker",
+                description: "Eliminate 250 rival commanders.",
+                points: 500,
+                target: 250,
+            },
+            AchievementDefinition {
+                id: "empires_5",
+                category: "combat",
+                title: "Border Raider",
+                description: "Overthrow 5 rival empires.",
+                points: 25,
+                target: 5,
+            },
+            AchievementDefinition {
+                id: "empires_10",
+                category: "combat",
+                title: "Empire Slayer",
+                description: "Overthrow 10 rival empires.",
+                points: 50,
+                target: 10,
+            },
+            AchievementDefinition {
+                id: "empires_25",
+                category: "combat",
+                title: "Dynasty Fall",
+                description: "Overthrow 25 rival empires.",
+                points: 100,
+                target: 25,
+            },
+            AchievementDefinition {
+                id: "empires_50",
+                category: "combat",
+                title: "World Breaker",
+                description: "Overthrow 50 rival empires.",
+                points: 250,
+                target: 50,
+            },
+            AchievementDefinition {
+                id: "empires_100",
+                category: "combat",
+                title: "Scourge of Realms",
+                description: "Overthrow 100 rival empires.",
+                points: 500,
+                target: 100,
+            },
+            AchievementDefinition {
+                id: "tribes_10",
+                category: "combat",
+                title: "Chieftain Bane",
+                description: "Subjugate 10 native tribes.",
+                points: 25,
+                target: 10,
+            },
+            AchievementDefinition {
+                id: "tribes_25",
+                category: "combat",
+                title: "Subjugator",
+                description: "Subjugate 25 native tribes.",
+                points: 50,
+                target: 25,
+            },
+            AchievementDefinition {
+                id: "tribes_50",
+                category: "combat",
+                title: "Steppe Dominator",
+                description: "Subjugate 50 native tribes.",
+                points: 100,
+                target: 50,
+            },
+            AchievementDefinition {
+                id: "tribes_100",
+                category: "combat",
+                title: "Overlord of the Wild",
+                description: "Subjugate 100 native tribes.",
+                points: 250,
+                target: 100,
+            },
         ]);
 
         // --- Campaign Chronicles ---
         list.extend_from_slice(&[
-            AchievementDefinition { id: "campaign_1", category: "campaign", title: "Pathfinder", description: "Complete 1 campaign episode.", points: 25, target: 1 },
-            AchievementDefinition { id: "campaign_3", category: "campaign", title: "Trailblazer", description: "Complete 3 campaign episodes.", points: 35, target: 3 },
-            AchievementDefinition { id: "campaign_5", category: "campaign", title: "Saga Victor", description: "Complete 5 campaign episodes.", points: 50, target: 5 },
-            AchievementDefinition { id: "campaign_10", category: "campaign", title: "Epic Historian", description: "Complete 10 campaign episodes.", points: 75, target: 10 },
-            AchievementDefinition { id: "campaign_15", category: "campaign", title: "Chronicles of War", description: "Complete 15 campaign episodes.", points: 100, target: 15 },
-            AchievementDefinition { id: "campaign_25", category: "campaign", title: "Grand Campaigner", description: "Complete 25 campaign episodes.", points: 150, target: 25 },
-            AchievementDefinition { id: "campaign_40", category: "campaign", title: "Master of History", description: "Complete 40 campaign episodes.", points: 250, target: 40 },
-            AchievementDefinition { id: "grand_tactician", category: "campaign", title: "Grand Tactician", description: "Complete the Advanced Tactics campaign.", points: 200, target: 3 },
+            AchievementDefinition {
+                id: "campaign_1",
+                category: "campaign",
+                title: "Pathfinder",
+                description: "Complete 1 campaign episode.",
+                points: 25,
+                target: 1,
+            },
+            AchievementDefinition {
+                id: "campaign_3",
+                category: "campaign",
+                title: "Trailblazer",
+                description: "Complete 3 campaign episodes.",
+                points: 35,
+                target: 3,
+            },
+            AchievementDefinition {
+                id: "campaign_5",
+                category: "campaign",
+                title: "Saga Victor",
+                description: "Complete 5 campaign episodes.",
+                points: 50,
+                target: 5,
+            },
+            AchievementDefinition {
+                id: "campaign_10",
+                category: "campaign",
+                title: "Epic Historian",
+                description: "Complete 10 campaign episodes.",
+                points: 75,
+                target: 10,
+            },
+            AchievementDefinition {
+                id: "campaign_15",
+                category: "campaign",
+                title: "Chronicles of War",
+                description: "Complete 15 campaign episodes.",
+                points: 100,
+                target: 15,
+            },
+            AchievementDefinition {
+                id: "campaign_25",
+                category: "campaign",
+                title: "Grand Campaigner",
+                description: "Complete 25 campaign episodes.",
+                points: 150,
+                target: 25,
+            },
+            AchievementDefinition {
+                id: "campaign_40",
+                category: "campaign",
+                title: "Master of History",
+                description: "Complete 40 campaign episodes.",
+                points: 250,
+                target: 40,
+            },
+            AchievementDefinition {
+                id: "grand_tactician",
+                category: "campaign",
+                title: "Grand Tactician",
+                description: "Complete the Advanced Tactics campaign.",
+                points: 200,
+                target: 3,
+            },
         ]);
 
         // --- Laurels & Prestige ---
         list.extend_from_slice(&[
-            AchievementDefinition { id: "laurels_250", category: "laurels", title: "Gilded Crown", description: "Earn 250 achievement points.", points: 50, target: 250 },
-            AchievementDefinition { id: "laurels_500", category: "laurels", title: "Imperial Grace", description: "Earn 500 achievement points.", points: 100, target: 500 },
-            AchievementDefinition { id: "laurels_1000", category: "laurels", title: "Vault of Glory", description: "Earn 1,000 achievement points.", points: 200, target: 1_000 },
-            AchievementDefinition { id: "laurels_2500", category: "laurels", title: "Golden Emperor", description: "Earn 2,500 achievement points.", points: 500, target: 2_500 },
-            AchievementDefinition { id: "laurels_5000", category: "laurels", title: "Immortal Renown", description: "Earn 5,000 achievement points.", points: 1000, target: 5_000 },
-            AchievementDefinition { id: "laurels_10000", category: "laurels", title: "Demigod of War", description: "Earn 10,000 achievement points.", points: 2500, target: 10_000 },
+            AchievementDefinition {
+                id: "laurels_250",
+                category: "laurels",
+                title: "Gilded Crown",
+                description: "Earn 250 achievement points.",
+                points: 50,
+                target: 250,
+            },
+            AchievementDefinition {
+                id: "laurels_500",
+                category: "laurels",
+                title: "Imperial Grace",
+                description: "Earn 500 achievement points.",
+                points: 100,
+                target: 500,
+            },
+            AchievementDefinition {
+                id: "laurels_1000",
+                category: "laurels",
+                title: "Vault of Glory",
+                description: "Earn 1,000 achievement points.",
+                points: 200,
+                target: 1_000,
+            },
+            AchievementDefinition {
+                id: "laurels_2500",
+                category: "laurels",
+                title: "Golden Emperor",
+                description: "Earn 2,500 achievement points.",
+                points: 500,
+                target: 2_500,
+            },
+            AchievementDefinition {
+                id: "laurels_5000",
+                category: "laurels",
+                title: "Immortal Renown",
+                description: "Earn 5,000 achievement points.",
+                points: 1000,
+                target: 5_000,
+            },
+            AchievementDefinition {
+                id: "laurels_10000",
+                category: "laurels",
+                title: "Demigod of War",
+                description: "Earn 10,000 achievement points.",
+                points: 2500,
+                target: 10_000,
+            },
         ]);
 
         // --- Hero Roster Milestones ---
         list.extend_from_slice(&[
-            AchievementDefinition { id: "roster_1", category: "commanders", title: "First Recruit", description: "Command or own 1 hero.", points: 25, target: 1 },
-            AchievementDefinition { id: "roster_3", category: "commanders", title: "Cohort", description: "Command or own 3 heroes.", points: 50, target: 3 },
-            AchievementDefinition { id: "roster_5", category: "commanders", title: "Council of War", description: "Command or own 5 heroes.", points: 75, target: 5 },
-            AchievementDefinition { id: "roster_10", category: "commanders", title: "Grand Legion", description: "Command or own 10 heroes.", points: 100, target: 10 },
-            AchievementDefinition { id: "roster_25", category: "commanders", title: "High Command", description: "Command or own 25 heroes.", points: 200, target: 25 },
-            AchievementDefinition { id: "roster_50", category: "commanders", title: "Army of Legends", description: "Command or own 50 heroes.", points: 350, target: 50 },
-            AchievementDefinition { id: "roster_80", category: "commanders", title: "Pantheon of War", description: "Command or own 80 heroes.", points: 1000, target: 80 },
+            AchievementDefinition {
+                id: "roster_1",
+                category: "commanders",
+                title: "First Recruit",
+                description: "Command or own 1 hero.",
+                points: 25,
+                target: 1,
+            },
+            AchievementDefinition {
+                id: "roster_3",
+                category: "commanders",
+                title: "Cohort",
+                description: "Command or own 3 heroes.",
+                points: 50,
+                target: 3,
+            },
+            AchievementDefinition {
+                id: "roster_5",
+                category: "commanders",
+                title: "Council of War",
+                description: "Command or own 5 heroes.",
+                points: 75,
+                target: 5,
+            },
+            AchievementDefinition {
+                id: "roster_10",
+                category: "commanders",
+                title: "Grand Legion",
+                description: "Command or own 10 heroes.",
+                points: 100,
+                target: 10,
+            },
+            AchievementDefinition {
+                id: "roster_25",
+                category: "commanders",
+                title: "High Command",
+                description: "Command or own 25 heroes.",
+                points: 200,
+                target: 25,
+            },
+            AchievementDefinition {
+                id: "roster_50",
+                category: "commanders",
+                title: "Army of Legends",
+                description: "Command or own 50 heroes.",
+                points: 350,
+                target: 50,
+            },
+            AchievementDefinition {
+                id: "roster_80",
+                category: "commanders",
+                title: "Pantheon of War",
+                description: "Command or own 80 heroes.",
+                points: 1000,
+                target: 80,
+            },
         ]);
 
         // --- Skin Collection Milestones ---
         list.extend_from_slice(&[
-            AchievementDefinition { id: "skin_1", category: "skins", title: "First Skin", description: "Acquire your first skin.", points: 25, target: 1 },
-            AchievementDefinition { id: "skin_5", category: "skins", title: "Skin Collector", description: "Acquire 5 skins.", points: 75, target: 5 },
-            AchievementDefinition { id: "skin_9", category: "skins", title: "Skin Connoisseur", description: "Acquire 9 skins.", points: 150, target: 9 },
+            AchievementDefinition {
+                id: "skin_1",
+                category: "skins",
+                title: "First Skin",
+                description: "Acquire your first skin.",
+                points: 25,
+                target: 1,
+            },
+            AchievementDefinition {
+                id: "skin_5",
+                category: "skins",
+                title: "Skin Collector",
+                description: "Acquire 5 skins.",
+                points: 75,
+                target: 5,
+            },
+            AchievementDefinition {
+                id: "skin_9",
+                category: "skins",
+                title: "Skin Connoisseur",
+                description: "Acquire 9 skins.",
+                points: 150,
+                target: 9,
+            },
         ]);
 
         // --- All 93 Heroes: Recruitment, Battles Mastery, and Victories ---
@@ -804,6 +1295,32 @@ pub fn all_achievements() -> &'static [AchievementDefinition] {
             }
         }
 
+        // Random has its own verified-online progression, without recruitment.
+        for (target, points, tier_title) in mastery_tiers {
+            list.push(AchievementDefinition {
+                id: leak_str(format!("random_mastery_{target}")),
+                category: "commanders",
+                title: leak_str(format!("Random {tier_title}")),
+                description: leak_str(format!(
+                    "Complete {target} verified online matches using Random."
+                )),
+                points,
+                target,
+            });
+        }
+        for (target, points, tier_title) in win_tiers {
+            list.push(AchievementDefinition {
+                id: leak_str(format!("random_wins_{target}")),
+                category: "victories",
+                title: leak_str(format!("Random {tier_title}")),
+                description: leak_str(format!(
+                    "Win {target} verified online matches using Random."
+                )),
+                points,
+                target,
+            });
+        }
+
         list
     })
 }
@@ -943,7 +1460,11 @@ pub fn match_gems(input: GemInput<'_>) -> u64 {
     }
     let mut gems = 0;
     if input.won || input.played_seconds >= GEMS_MIN_PLAYED_SECONDS {
-        gems = if input.players_defeated.saturating_add(input.empires_defeated) > 0 {
+        gems = if input
+            .players_defeated
+            .saturating_add(input.empires_defeated)
+            > 0
+        {
             GEMS_PLAYED_WITH_DEFEATS
         } else {
             GEMS_PLAYED
@@ -1052,7 +1573,7 @@ mod tests {
             tribes_defeated: 5,
             ..Default::default()
         };
-        let verified = verified_goal_advances(&before, &after, "Boudica");
+        let verified = verified_goal_advances(&before, &after, "Boudica", false);
         assert_eq!(verified.len(), 7);
         assert!(verified.iter().any(|advance| {
             advance.chain_id == "series:victories" && advance.achievement_id == "first_victory"
@@ -1060,6 +1581,73 @@ mod tests {
         assert!(verified.iter().any(|advance| {
             advance.chain_id == "hero_wins:boudica" && advance.achievement_id == "boudica_wins_1"
         }));
+    }
+
+    #[test]
+    fn random_verified_progress_has_a_separate_fourteen_step_chain() {
+        use super::{
+            AchievementTotals, MatchGoalCounters, achievement_progress, all_achievements,
+            verified_goal_advances,
+        };
+
+        let random = all_achievements()
+            .iter()
+            .filter(|achievement| {
+                achievement.id.starts_with("random_mastery_")
+                    || achievement.id.starts_with("random_wins_")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(random.len(), 14);
+        assert!(
+            !all_achievements()
+                .iter()
+                .any(|achievement| achievement.id == "recruit_random")
+        );
+        for (random_id, hero_id) in [
+            ("random_mastery_3", "boudica_mastery_3"),
+            ("random_mastery_1000", "boudica_mastery_1000"),
+            ("random_wins_1", "boudica_wins_1"),
+            ("random_wins_1000", "boudica_wins_1000"),
+        ] {
+            let random = all_achievements()
+                .iter()
+                .find(|a| a.id == random_id)
+                .unwrap();
+            let hero = all_achievements().iter().find(|a| a.id == hero_id).unwrap();
+            assert_eq!((random.target, random.points), (hero.target, hero.points));
+        }
+
+        let totals = AchievementTotals {
+            random_matches_played: 10,
+            random_verified_wins: 1,
+            ..Default::default()
+        };
+        assert_eq!(achievement_progress("random_mastery_10", &totals), 10);
+        assert_eq!(achievement_progress("random_wins_1", &totals), 1);
+
+        let before = MatchGoalCounters::default();
+        let after = MatchGoalCounters {
+            random_matches: 3,
+            random_wins: 1,
+            ..Default::default()
+        };
+        let advances = verified_goal_advances(&before, &after, "Boudica", true);
+        assert!(
+            advances
+                .iter()
+                .any(|a| a.chain_id == "hero_mastery:random"
+                    && a.achievement_id == "random_mastery_3")
+        );
+        assert!(
+            advances
+                .iter()
+                .any(|a| a.chain_id == "hero_wins:random" && a.achievement_id == "random_wins_1")
+        );
+        assert!(
+            !verified_goal_advances(&before, &after, "Boudica", false)
+                .iter()
+                .any(|a| a.chain_id.contains("random"))
+        );
     }
 
     #[test]
@@ -1115,17 +1703,60 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(match_gems(played), 0);
-        assert_eq!(match_gems(GemInput { players_defeated: 1, ..played }), 0);
-        assert_eq!(match_gems(GemInput { won: true, ..played }), 3);
-        assert_eq!(match_gems(GemInput { won: true, mode: "Teams", ..played }), 1);
         assert_eq!(
-            match_gems(GemInput { won: true, mode: "Coop", ..played }),
+            match_gems(GemInput {
+                players_defeated: 1,
+                ..played
+            }),
+            0
+        );
+        assert_eq!(
+            match_gems(GemInput {
+                won: true,
+                ..played
+            }),
+            3
+        );
+        assert_eq!(
+            match_gems(GemInput {
+                won: true,
+                mode: "Teams",
+                ..played
+            }),
             1
         );
-        assert_eq!(match_gems(GemInput { won: true, queue: "Ranked1v1", ..played }), 1);
+        assert_eq!(
+            match_gems(GemInput {
+                won: true,
+                mode: "Coop",
+                ..played
+            }),
+            1
+        );
+        assert_eq!(
+            match_gems(GemInput {
+                won: true,
+                queue: "Ranked1v1",
+                ..played
+            }),
+            1
+        );
         // Join-and-resign and host-controlled lobbies pay nothing.
-        assert_eq!(match_gems(GemInput { played_seconds: 60, ..played }), 0);
-        assert_eq!(match_gems(GemInput { won: true, queue: "Custom", ..played }), 0);
+        assert_eq!(
+            match_gems(GemInput {
+                played_seconds: 60,
+                ..played
+            }),
+            0
+        );
+        assert_eq!(
+            match_gems(GemInput {
+                won: true,
+                queue: "Custom",
+                ..played
+            }),
+            0
+        );
 
         // Ranked FFA podium XP/Crowns and duration-gated podium Gems.
         assert_eq!(
@@ -1162,11 +1793,42 @@ mod tests {
             played_seconds: GEMS_MIN_PLAYED_SECONDS,
             ..Default::default()
         };
-        assert_eq!(match_gems(GemInput { won: true, placement: 1, ..ffa_ranked }), 3);
-        assert_eq!(match_gems(GemInput { placement: 2, ..ffa_ranked }), 2);
-        assert_eq!(match_gems(GemInput { placement: 3, ..ffa_ranked }), 1);
-        assert_eq!(match_gems(GemInput { placement: 4, ..ffa_ranked }), 1);
-        assert_eq!(match_gems(GemInput { placement: 5, ..ffa_ranked }), 0);
+        assert_eq!(
+            match_gems(GemInput {
+                won: true,
+                placement: 1,
+                ..ffa_ranked
+            }),
+            3
+        );
+        assert_eq!(
+            match_gems(GemInput {
+                placement: 2,
+                ..ffa_ranked
+            }),
+            2
+        );
+        assert_eq!(
+            match_gems(GemInput {
+                placement: 3,
+                ..ffa_ranked
+            }),
+            1
+        );
+        assert_eq!(
+            match_gems(GemInput {
+                placement: 4,
+                ..ffa_ranked
+            }),
+            1
+        );
+        assert_eq!(
+            match_gems(GemInput {
+                placement: 5,
+                ..ffa_ranked
+            }),
+            0
+        );
         assert_eq!(
             match_gems(GemInput {
                 placement: 2,

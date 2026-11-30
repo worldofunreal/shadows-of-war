@@ -639,6 +639,36 @@ pub fn ffa_contender_placement_iter(
     ffa_placement_for_contenders(winner, selected, target_id)
 }
 
+/// Canonical FFA placement `(place, tie_count, total_contenders)` if `target_id` resigns now.
+pub fn ffa_exit_placement_iter(
+    winner: Option<u16>,
+    ranked_ffa: bool,
+    tick: u64,
+    players: impl Iterator<Item = (u16, crate::player::PlayerType, bool, u32, Option<u64>)>,
+    target_id: u16,
+) -> Option<(u16, usize, u16)> {
+    let exit_tick = tick.saturating_add(1);
+    ffa_contender_placement_iter(
+        winner,
+        ranked_ffa,
+        players.map(|(id, player_type, alive, tile_count, eliminated_tick)| {
+            let resigning_alive = id == target_id && alive && winner != Some(target_id);
+            (
+                id,
+                player_type,
+                if resigning_alive { false } else { alive },
+                tile_count,
+                if resigning_alive {
+                    Some(exit_tick)
+                } else {
+                    eliminated_tick
+                },
+            )
+        }),
+        target_id,
+    )
+}
+
 impl GameState {
     /// Canonical FFA placement `(place, tie_count, total_contenders)` for `player_id`.
     pub fn ffa_contender_placement(
@@ -1159,6 +1189,55 @@ mod match_summary_stats_tests {
         assert_eq!(
             ffa_placement_for_contenders(Some(1), &contenders, 7),
             Some((7, 1, 7))
+        );
+    }
+
+    #[test]
+    fn ffa_exit_placement_ranks_behind_remaining_living_contenders_and_updates_when_others_drop() {
+        use super::ffa_exit_placement_iter;
+        use crate::player::PlayerType;
+
+        // 8 human contenders at tick 400: 6 alive (#1 has most tiles), 2 already eliminated.
+        let initial = [
+            (1, PlayerType::Human, true, 900, None), // leaving player currently leads tiles
+            (2, PlayerType::Human, true, 700, None),
+            (3, PlayerType::Human, true, 500, None),
+            (4, PlayerType::Human, true, 400, None),
+            (5, PlayerType::Human, true, 300, None),
+            (6, PlayerType::Human, true, 100, None),
+            (7, PlayerType::Human, false, 0, Some(300)),
+            (8, PlayerType::Human, false, 0, Some(150)),
+        ];
+        // Leaving while 6 are alive drops you behind the 5 remaining survivors -> #6 of 8.
+        assert_eq!(
+            ffa_exit_placement_iter(None, true, 400, initial.iter().copied(), 1),
+            Some((6, 1, 8))
+        );
+
+        // One second later player 6 resigns/is eliminated at tick 410 -> leaving player climbs to #5 of 8.
+        let after_one_left = [
+            (1, PlayerType::Human, true, 900, None),
+            (2, PlayerType::Human, true, 700, None),
+            (3, PlayerType::Human, true, 500, None),
+            (4, PlayerType::Human, true, 400, None),
+            (5, PlayerType::Human, true, 300, None),
+            (6, PlayerType::Human, false, 0, Some(410)),
+            (7, PlayerType::Human, false, 0, Some(300)),
+            (8, PlayerType::Human, false, 0, Some(150)),
+        ];
+        assert_eq!(
+            ffa_exit_placement_iter(None, true, 410, after_one_left.iter().copied(), 1),
+            Some((5, 1, 8))
+        );
+
+        // Already-eliminated player keeps locked placement (#7 of 8), and winner keeps #1.
+        assert_eq!(
+            ffa_exit_placement_iter(None, true, 410, after_one_left.iter().copied(), 7),
+            Some((7, 1, 8))
+        );
+        assert_eq!(
+            ffa_exit_placement_iter(Some(1), true, 410, after_one_left.iter().copied(), 1),
+            Some((1, 1, 8))
         );
     }
 }

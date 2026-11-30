@@ -748,6 +748,9 @@ pub struct VerifiedMatchParticipant {
     #[serde(default)]
     pub resigned: bool,
     pub leader: Option<String>,
+    /// Server-recorded selection mode from the trusted match-start roster.
+    #[serde(default)]
+    pub random_leader: bool,
     pub team: Option<String>,
     pub won: bool,
     pub kills: u32,
@@ -1076,7 +1079,8 @@ pub fn ranked_points(
     if opponents.is_empty() {
         return RankedPointsBreakdown::default();
     }
-    let league = 1.0 - 0.4 * f64::from(rating.score.min(RANKED_MAX_SCORE)) / f64::from(RANKED_MAX_SCORE);
+    let league =
+        1.0 - 0.4 * f64::from(rating.score.min(RANKED_MAX_SCORE)) / f64::from(RANKED_MAX_SCORE);
     let expected = opponents
         .iter()
         .map(|opponent| ranked_expected_score(rating.mu, opponent.mu, opponent.sigma))
@@ -1103,8 +1107,10 @@ pub fn ranked_points(
             ..Default::default()
         };
     }
-    let after = (i32::from(rating.score) + i32::from(raw))
-        .clamp(i32::from(RANKED_COMPETITIVE_FLOOR.min(rating.score)), i32::from(RANKED_MAX_SCORE));
+    let after = (i32::from(rating.score) + i32::from(raw)).clamp(
+        i32::from(RANKED_COMPETITIVE_FLOOR.min(rating.score)),
+        i32::from(RANKED_MAX_SCORE),
+    );
     let clamp = (after - i32::from(rating.score)) as i16 - raw;
     if raw < 0 {
         breakdown.protection = clamp;
@@ -1270,7 +1276,14 @@ mod tests {
         let points = |rating: &super::SeasonRating, place: u16, resigned: bool| {
             let field = vec![ffa(rating.score, rating.mu); 15];
             let score = super::ranked_ffa_score(place, 1, 16);
-            super::ranked_points(rating, &field, score, super::RANKED_FFA_K, place == 1, resigned)
+            super::ranked_points(
+                rating,
+                &field,
+                score,
+                super::RANKED_FFA_K,
+                place == 1,
+                resigned,
+            )
         };
         assert_eq!(super::ranked_ffa_score(1, 1, 16), 1.0);
         assert_eq!(super::ranked_ffa_score(16, 1, 16), 0.0);
@@ -1279,7 +1292,9 @@ mod tests {
         assert!((tied - apart / 2.0).abs() < 1e-9);
 
         let nomad = ffa(0, 1000.0);
-        let by_place: Vec<i16> = (1..=16).map(|place| points(&nomad, place, false).total()).collect();
+        let by_place: Vec<i16> = (1..=16)
+            .map(|place| points(&nomad, place, false).total())
+            .collect();
         assert_eq!(by_place[0], 250);
         assert!(by_place.windows(2).all(|pair| pair[0] >= pair[1]));
         let last_safe = points(&nomad, 16, false);
@@ -1335,8 +1350,24 @@ mod tests {
         assert!(winner.placements_complete);
         let winner_before = winner.clone();
         let loser_before = loser.clone();
-        super::apply_ranked_result(&mut winner, std::slice::from_ref(&loser_before), 1.0, true, false, 2).unwrap();
-        super::apply_ranked_result(&mut loser, std::slice::from_ref(&winner_before), 0.0, false, false, 2).unwrap();
+        super::apply_ranked_result(
+            &mut winner,
+            std::slice::from_ref(&loser_before),
+            1.0,
+            true,
+            false,
+            2,
+        )
+        .unwrap();
+        super::apply_ranked_result(
+            &mut loser,
+            std::slice::from_ref(&winner_before),
+            0.0,
+            false,
+            false,
+            2,
+        )
+        .unwrap();
         assert!(winner.mu > 1000.0 && loser.mu < 1000.0);
         assert!(winner.score > 0);
         assert_eq!(loser.score, 0);
@@ -1344,7 +1375,17 @@ mod tests {
         assert_eq!(loser.wins, 0);
         assert!(winner.placements_complete);
         let before = winner.clone();
-        assert!(super::apply_ranked_result(&mut winner, std::slice::from_ref(&loser_before), 0.25, false, false, 4).is_err());
+        assert!(
+            super::apply_ranked_result(
+                &mut winner,
+                std::slice::from_ref(&loser_before),
+                0.25,
+                false,
+                false,
+                4
+            )
+            .is_err()
+        );
         assert_eq!(winner, before);
     }
 
@@ -1439,16 +1480,40 @@ mod tests {
     fn ranked_mmr_moves_separately_while_points_stay_protected_and_streaks_settle_once() {
         let mut player = ranked_rating(1000, 1000.0, 0, 0);
         let opponent = ranked_rating(1000, 1000.0, 5, 0);
-        super::apply_ranked_result(&mut player, std::slice::from_ref(&opponent), 0.0, false, false, 2).unwrap();
+        super::apply_ranked_result(
+            &mut player,
+            std::slice::from_ref(&opponent),
+            0.0,
+            false,
+            false,
+            2,
+        )
+        .unwrap();
         assert_eq!(player.score, 1000);
         assert!(player.mu < 1000.0);
         assert_eq!(player.win_streak, 0);
 
         player.win_streak = 2;
         let streak_before_draw = player.win_streak;
-        super::apply_ranked_result(&mut player, std::slice::from_ref(&opponent), 0.5, false, false, 3).unwrap();
+        super::apply_ranked_result(
+            &mut player,
+            std::slice::from_ref(&opponent),
+            0.5,
+            false,
+            false,
+            3,
+        )
+        .unwrap();
         assert_eq!(player.win_streak, streak_before_draw);
-        super::apply_ranked_result(&mut player, std::slice::from_ref(&opponent), 1.0, true, false, 4).unwrap();
+        super::apply_ranked_result(
+            &mut player,
+            std::slice::from_ref(&opponent),
+            1.0,
+            true,
+            false,
+            4,
+        )
+        .unwrap();
         assert_eq!(player.win_streak, 3);
     }
 

@@ -38,6 +38,12 @@ pub struct PlayerProgress {
     pub leader_xp: std::collections::BTreeMap<String, u32>,
     #[serde(default, deserialize_with = "deserialize_leader_stats")]
     pub leader_stats: std::collections::BTreeMap<String, sow_data::profile::LeaderCareerStats>,
+    /// Server-verified matches completed with the Random selection.
+    #[serde(default)]
+    pub random_matches_played: u32,
+    /// Server-verified wins completed with the Random selection.
+    #[serde(default)]
+    pub random_verified_wins: u32,
     /// Free spendable currency.
     #[serde(default)]
     pub crowns: u64,
@@ -306,6 +312,8 @@ impl PlayerProgress {
     pub fn has_history(&self) -> bool {
         self.matches_played > 0
             || self.wins > 0
+            || self.random_matches_played > 0
+            || self.random_verified_wins > 0
             || self.xp > 0
             || self.intro_completed.unwrap_or(false)
             || self.crowns > 0
@@ -459,7 +467,7 @@ impl PlayerProgress {
 
 #[cfg(test)]
 mod blitz_streak_tests {
-    use super::PlayerProgress;
+    use super::{PlayerProgress, SessionDefeats};
 
     #[test]
     fn conquest_streak_tracks_best_and_caps_supercharger_tier_at_three() {
@@ -481,5 +489,26 @@ mod blitz_streak_tests {
         assert!(p.reset_campaign_streak());
         assert_eq!(p.conquest_streak, 0);
         assert_eq!(p.best_conquest_streak, 4);
+    }
+
+    #[test]
+    fn local_match_recording_does_not_credit_server_verified_random_progress() {
+        let mut progress = PlayerProgress {
+            prefer_random_leader: true,
+            ..Default::default()
+        };
+
+        progress.record_match_with_kda_for_leader(
+            true,
+            SessionDefeats::default(),
+            0,
+            0,
+            0,
+            super::Leader::default(),
+        );
+
+        assert_eq!(progress.matches_played, 1);
+        assert_eq!(progress.random_matches_played, 0);
+        assert_eq!(progress.random_verified_wins, 0);
     }
 }

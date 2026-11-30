@@ -65,7 +65,10 @@ fn scan_all(maps_root: &Path) -> MapCatalog {
             if seen.insert(key.clone()) {
                 items.push((key, header, frequency));
             } else {
-                log::warn!("Skipping {key} from {}: key already in catalog", root.display());
+                log::warn!(
+                    "Skipping {key} from {}: key already in catalog",
+                    root.display()
+                );
             }
         }
     }
@@ -109,7 +112,10 @@ fn publish(maps_root: &Path) -> Result<usize, String> {
         .map_err(|e| format!("failed to write {}: {e}", catalog_path.display()))?;
     log::info!("Map catalog: {count} entries → {}", catalog_path.display());
     if count == 0 {
-        log::error!("no playable maps under {}; every lobby will abort", maps_root.display());
+        log::error!(
+            "no playable maps under {}; every lobby will abort",
+            maps_root.display()
+        );
     }
     Ok(count)
 }

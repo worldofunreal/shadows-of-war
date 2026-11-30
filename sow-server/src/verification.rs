@@ -1837,7 +1837,9 @@ pub(super) async fn handle_result(
         // including notifications for completed matches recorded on Azure.
         let worker = match workers.as_slice() {
             [local] => local,
-            workers => workers.iter().find(|worker| worker.id as u64 == owner)
+            workers => workers
+                .iter()
+                .find(|worker| worker.id as u64 == owner)
                 .ok_or("registered relay owner unavailable")?,
         };
         let path = "/internal/match/result";

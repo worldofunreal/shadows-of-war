@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
 
 const CAPTURE_COST_VARIATION_SALT: u64 = 0xA076_1D64_78BD_642F;
 const CAPTURE_COST_VARIATION: f64 = 0.10;
-const NEUTRAL_CAPTURE_SPEED_MULTIPLIER: f64 = 3.0;
+const NEUTRAL_CAPTURE_SPEED_MULTIPLIER: f64 = 6.0;
 const FINISHING_TILES_AT_START: u32 = 8;
 const FINISHING_TILES_MAX: u32 = 36;
 const FINISHING_TILES_MAX_COUNT: usize = FINISHING_TILES_MAX as usize;
@@ -249,10 +249,8 @@ fn neutral_expansion_pacing_multiplier(occupied_share: f64) -> f64 {
         0.0
     };
 
-    if occupied_share <= 0.10 {
-        0.70
-    } else if occupied_share <= 0.50 {
-        0.70 + (occupied_share - 0.10) / (0.50 - 0.10) * (1.00 - 0.70)
+    if occupied_share <= 0.50 {
+        1.00
     } else if occupied_share < 0.90 {
         1.00 + (occupied_share - 0.50) / (0.90 - 0.50) * (1.15 - 1.00)
     } else {
@@ -1845,7 +1843,7 @@ impl SowEngine {
                     .max(1.0);
                 let ratio = (5.0 * effective_troops) / defender_troops;
                 let power = (ratio * 2.0).clamp(0.01, 0.5);
-                power * adjacent * 3.0 * pvp_troop_speed_multiplier(effective_troops)
+                power * adjacent * 6.0 * pvp_troop_speed_multiplier(effective_troops)
             };
 
             // Scale budget to real time (reference baseline is a 100ms standard OpenFront tick)

@@ -348,6 +348,8 @@ export interface MenuProfileStats {
     ranked_matches?: number;
     ranked_wins?: number;
     total_structures_built?: number;
+    random_matches_played?: number;
+    random_verified_wins?: number;
     leader_xp: number | Record<string, number>;
     leader_stats?: Record<string, HeroCareerStats>;
 }
@@ -866,7 +868,9 @@ export interface MenuHudPayload {
     ffa_placement_mode?: boolean;
     ranked_ffa?: boolean;
     player_placement?: number;
+    exit_placement?: number;
     total_contenders?: number;
+    player_alive?: boolean;
     featured_skin: { id: string; name: string; asset_path: string; cost_gems: number } | null;
     player_leader: string | null;
     /** The local hero's art slug (portrait and ability icon files are named by it, not by the hero id). */

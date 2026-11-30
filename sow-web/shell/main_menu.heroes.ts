@@ -305,7 +305,7 @@ function heroesRarityLabel(leader: MenuLeader) {
 }
 
 function heroesStatusLabel(leader: MenuLeader | null) {
-    if (!leader || leader.id === "Boudica") return "";
+    if (!leader || leader.id === "Boudica" || leader.id === "random") return "";
     if (leader.permanently_free) return SOW_t("heroes.always_free");
     if (isWeeklyFreeRotation(leader)) return SOW_t("heroes.weekly_free_rotation");
     return "";
@@ -313,7 +313,9 @@ function heroesStatusLabel(leader: MenuLeader | null) {
 
 function renderHeroStatusTags(leader: MenuLeader | null, live: boolean) {
     const achSummary = leader ? computeHeroAchievementSummary(leader) : null;
-    const starsLabel = achSummary ? "★ " + achSummary.unlockedCount : "";
+    const starsLabel = achSummary
+        ? "★ " + achSummary.unlockedCount + (achSummary.slug === "random" ? "/" + achSummary.totalCount : "")
+        : "";
     const starsTitle = achSummary
         ? tText("heroes.achievements_progress", "{unlocked}/{total} Achievements", {
               unlocked: achSummary.unlockedCount,
@@ -501,6 +503,23 @@ function renderRandomLeaderCard(selected: boolean) {
     )
         return "";
     const avatarUrl = asset("gameplay/avatars/random.webp");
+    const summary = computeHeroAchievementSummary(randomLeaderOption());
+    const achBadge =
+        "<span class='sow-heroes__card-ach" +
+        (summary.unlockedCount === summary.totalCount ? " is-complete" : "") +
+        "' title='" +
+        esc(tText("heroes.achievements_progress", "{unlocked}/{total} Achievements", {
+            unlocked: summary.unlockedCount,
+            total: summary.totalCount,
+        })) +
+        "'>★ " +
+        esc(summary.unlockedCount + "/" + summary.totalCount) +
+        "</span>";
+    const progressLine = summary.percent > 0
+        ? "<span class='sow-heroes__card-ach-bar' aria-hidden='true'><i style='width:" +
+          esc(summary.percent) +
+          "%'></i></span>"
+        : "";
     return (
         "<button class='sow-heroes__card" +
         (selected ? " is-selected" : "") +
@@ -514,7 +533,11 @@ function renderRandomLeaderCard(selected: boolean) {
         esc(randomLeaderName()) +
         "</strong><em>" +
         esc(SOW_t("heroes.random_leader_description")) +
-        "</em></span></button>"
+        "</em><span class='sow-heroes__card-meta'>" +
+        achBadge +
+        "</span>" +
+        progressLine +
+        "</span></button>"
     );
 }
 
@@ -798,7 +821,7 @@ export function updateHeroesPreview() {
     // Panel-shape mapping — see heroesFeaturedArt(). Do not invert it.
     const featuredArt = heroesFeaturedArt(activeLeader.slug);
     const artSlug = leaderArtSlug(activeLeader);
-    const targetLeader = randomSelected ? null : activeLeader;
+    const targetLeader = activeLeader;
     if (briefing)
         briefing.innerHTML = renderHeroBriefing(
             randomSelected ? "random" : activeLeader,
@@ -828,14 +851,6 @@ export function updateHeroesPreview() {
                 const fallbackAvatar = featured.querySelector<HTMLImageElement>("[data-hero-art-avatar]");
                 if (fallbackAvatar) fallbackAvatar.hidden = false;
                 setHeroesAvatar(fallbackAvatar, artSlug, "calm");
-                if (image.complete) {
-                    const settle = function () {
-                        setFeaturedArtAvailability(image, image.naturalWidth === 0);
-                    };
-                    if (typeof window.requestAnimationFrame === "function")
-                        window.requestAnimationFrame(settle);
-                    else settle();
-                }
             };
             if (previousLeaderId && !heroesMotionReduced()) {
                 featured.classList.add("is-transitioning");
@@ -847,13 +862,22 @@ export function updateHeroesPreview() {
         } else {
             image.dataset.heroLeaderId = randomSelected ? "random" : activeLeader.id;
         }
+        if (image.complete) {
+            const settle = function () {
+                if (image.isConnected) setFeaturedArtAvailability(image, image.naturalWidth === 0);
+            };
+            if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(settle);
+            else settle();
+        }
     }
     const tags = featured.querySelector<HTMLElement>("[data-hero-tags]");
     const starsNode = featured.querySelector<HTMLElement>("[data-hero-stars]");
     const rarityNode = featured.querySelector<HTMLElement>("[data-hero-rarity]");
     const status = featured.querySelector<HTMLElement>("[data-hero-status]");
     const achSummary = targetLeader ? computeHeroAchievementSummary(targetLeader) : null;
-    const starsLabel = achSummary ? "★ " + achSummary.unlockedCount : "";
+    const starsLabel = achSummary
+        ? "★ " + achSummary.unlockedCount + (randomSelected ? "/" + achSummary.totalCount : "")
+        : "";
     const rarityLabel = targetLeader ? heroesRarityLabel(targetLeader) : "";
     const statusLabel = heroesStatusLabel(targetLeader);
     if (starsNode) {
@@ -893,8 +917,8 @@ export function updateHeroesPreview() {
     if (tags) tags.hidden = !starsLabel && !rarityLabel && !statusLabel;
     const achStrip = featured.querySelector<HTMLElement>("[data-hero-achievement-strip]");
     if (achStrip) {
-        achStrip.innerHTML = randomSelected ? "" : renderHeroSelectionAchievementStrip(activeLeader);
-        achStrip.hidden = randomSelected;
+        achStrip.innerHTML = renderHeroSelectionAchievementStrip(activeLeader);
+        achStrip.hidden = false;
     }
     const purchase = featured.querySelector("[data-hero-purchase]");
     if (purchase) purchase.innerHTML = randomSelected ? "" : renderLeaderPurchase(activeLeader);
@@ -930,8 +954,8 @@ export function updateHeroesPreview() {
     }
     const info = featured.querySelector<HTMLElement>(".sow-heroes__info[data-command='open_hero_info']");
     if (info) {
-        info.hidden = randomSelected;
-        if (!randomSelected) info.dataset.leaderId = activeLeader.id;
+        info.hidden = false;
+        info.dataset.leaderId = randomSelected ? "random" : activeLeader.id;
         info.setAttribute(
             "aria-label",
             randomSelected ? randomLeaderName() : leaderDisplayName(activeLeader),
@@ -1216,20 +1240,17 @@ function renderHeroBiographyTab(leader: MenuLeader): string {
 
 export function renderHeroInfoModal() {
     if (!menuUi.heroInfoOpen) return "";
-    if (
-        !menuUi.heroInfoLeaderId &&
-        (menuUi.tempSelectedRandom ||
-            (!menuUi.tempSelectedLeader && menuUi.state && menuUi.state.prefer_random_leader))
-    )
-        return "";
-    const activeLeader = leaderById(
+    const activeId =
         menuUi.heroInfoLeaderId ||
-            menuUi.tempSelectedLeader ||
-            (menuUi.state && menuUi.state.selected_leader) ||
-            "Caesar",
-    );
+        (menuUi.tempSelectedRandom
+            ? "random"
+            : menuUi.tempSelectedLeader ||
+              (menuUi.state && menuUi.state.prefer_random_leader ? "random" : menuUi.state?.selected_leader) ||
+              "Caesar");
+    const activeRandom = String(activeId).toLowerCase() === "random";
+    const activeLeader = activeRandom ? randomLeaderOption() : leaderById(activeId);
     if (!activeLeader) return "";
-    const tab =
+    const tab = activeRandom ? "achievements" :
         menuUi.heroInfoTab === "biography" || menuUi.heroInfoTab === "achievements"
             ? menuUi.heroInfoTab
             : "overview";
@@ -1237,6 +1258,50 @@ export function renderHeroInfoModal() {
     // The info dialog is one tall portrait card on every device, so it
     // always uses the portrait art. Not part of the panel-shape swap.
     const artUrl = leaderArtUrl(leaderArtSlug(activeLeader), "mobile");
+    const tabsMarkup = activeRandom
+        ? ""
+        : "<div class='sow-hero-info__tabs' role='tablist'>" +
+          "<button type='button' role='tab' aria-selected='" +
+          (tab === "overview") +
+          "' class='sow-hero-info__tab" +
+          (tab === "overview" ? " is-active" : "") +
+          "' data-command='switch_hero_info_tab' data-hero-info-tab='overview'>" +
+          esc(SOW_t("heroes.tab_overview")) +
+          "</button>" +
+          "<button type='button' role='tab' aria-selected='" +
+          (tab === "biography") +
+          "' class='sow-hero-info__tab" +
+          (tab === "biography" ? " is-active" : "") +
+          "' data-command='switch_hero_info_tab' data-hero-info-tab='biography'>" +
+          esc(SOW_t("heroes.tab_biography")) +
+          "</button>" +
+          "<button type='button' role='tab' aria-selected='" +
+          (tab === "achievements") +
+          "' class='sow-hero-info__tab" +
+          (tab === "achievements" ? " is-active" : "") +
+          "' data-command='switch_hero_info_tab' data-hero-info-tab='achievements'>" +
+          esc(tText("heroes.tab_achievements", "Achievements")) +
+          "<b class='sow-hero-info__tab-count'>★ " +
+          esc(achSummary.unlockedCount) +
+          "</b></button></div>";
+    const bodyMarkup = activeRandom
+        ? renderHeroDossierAchievementsTab(activeLeader, {
+              category: "all",
+              status: "all",
+              sort: "tier",
+          })
+        : tab === "biography"
+          ? renderHeroBiographyTab(activeLeader)
+          : tab === "achievements"
+            ? renderHeroDossierAchievementsTab(activeLeader, {
+                  category: menuUi.heroInfoAchCategory,
+                  status: menuUi.heroInfoAchStatus,
+                  sort: menuUi.heroInfoAchSort,
+              })
+            : "<div class='sow-hero-info__overview'>" +
+              renderHeroBriefing(activeLeader, "modal", "sow-hero-info-selected") +
+              renderHeroCareerRecord(activeLeader) +
+              "</div>";
     return (
         "<div class='sow-menu__overlay' data-menu-overlay='hero-info'><section class='sow-menu__modal sow-hero-info sow-hero-info--dossier' role='dialog' aria-modal='true' aria-label='" +
         esc(leaderDisplayName(activeLeader)) +
@@ -1255,45 +1320,9 @@ export function renderHeroInfoModal() {
         "</h2><p>" +
         esc(leaderCivilization(activeLeader)) +
         "</p></div></div>" +
-        "<div class='sow-hero-info__tabs' role='tablist'>" +
-        "<button type='button' role='tab' aria-selected='" +
-        (tab === "overview") +
-        "' class='sow-hero-info__tab" +
-        (tab === "overview" ? " is-active" : "") +
-        "' data-command='switch_hero_info_tab' data-hero-info-tab='overview'>" +
-        esc(SOW_t("heroes.tab_overview")) +
-        "</button>" +
-        "<button type='button' role='tab' aria-selected='" +
-        (tab === "biography") +
-        "' class='sow-hero-info__tab" +
-        (tab === "biography" ? " is-active" : "") +
-        "' data-command='switch_hero_info_tab' data-hero-info-tab='biography'>" +
-        esc(SOW_t("heroes.tab_biography")) +
-        "</button>" +
-        "<button type='button' role='tab' aria-selected='" +
-        (tab === "achievements") +
-        "' class='sow-hero-info__tab" +
-        (tab === "achievements" ? " is-active" : "") +
-        "' data-command='switch_hero_info_tab' data-hero-info-tab='achievements'>" +
-        esc(tText("heroes.tab_achievements", "Achievements")) +
-        "<b class='sow-hero-info__tab-count'>★ " +
-        esc(achSummary.unlockedCount) +
-        "</b>" +
-        "</button>" +
-        "</div>" +
+        tabsMarkup +
         "<div class='sow-hero-info__body'>" +
-        (tab === "biography"
-            ? renderHeroBiographyTab(activeLeader)
-            : tab === "achievements"
-              ? renderHeroDossierAchievementsTab(activeLeader, {
-                    category: menuUi.heroInfoAchCategory,
-                    status: menuUi.heroInfoAchStatus,
-                    sort: menuUi.heroInfoAchSort,
-                })
-              : "<div class='sow-hero-info__overview'>" +
-                renderHeroBriefing(activeLeader, "modal", "sow-hero-info-selected") +
-                renderHeroCareerRecord(activeLeader) +
-                "</div>") +
+        bodyMarkup +
         "</div>" +
         "</section></div>"
     );
@@ -1436,12 +1465,10 @@ export function renderHeroes() {
         "' aria-labelledby='sow-heroes-selected'>" +
         "<div class='sow-heroes__featured-controls'>" +
         "<button class='sow-menu__icon-button sow-heroes__info' type='button' data-command='open_hero_info' data-leader-id='" +
-        esc(activeRandom ? "" : activeLeader.id) +
+        esc(activeLeader.id) +
         "' aria-label='" +
         esc(displayName) +
-        "'" +
-        (activeRandom ? " hidden" : "") +
-        ">i</button>" +
+        "'>i</button>" +
         "<div class='sow-heroes__featured-skins' data-hero-skins>" +
         (activeRandom ? "" : renderFeaturedTopControls()) +
         "</div>" +
@@ -1464,12 +1491,11 @@ export function renderHeroes() {
             activeRandom ? "random" : activeLeader,
             "selection",
             "sow-heroes-selected",
-            renderHeroStatusTags(activeRandom ? null : activeLeader, true),
+            renderHeroStatusTags(activeLeader, true),
         ) +
         "</div><div data-hero-achievement-strip" +
-        (activeRandom ? " hidden" : "") +
         ">" +
-        (activeRandom ? "" : renderHeroSelectionAchievementStrip(activeLeader)) +
+        renderHeroSelectionAchievementStrip(activeLeader) +
         "</div><div class='sow-heroes__actions'><div data-hero-purchase>" +
         (activeRandom ? "" : renderLeaderPurchase(activeLeader)) +
         "</div>" +

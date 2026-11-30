@@ -19,6 +19,8 @@ export interface AchievementRuntimeSnapshot {
     profile_stats?: {
         leader_stats?: Record<string, HeroCareerStats> | null;
         leader_xp?: number | Record<string, number> | null;
+        random_matches_played?: number | null;
+        random_verified_wins?: number | null;
     } | null;
 }
 
@@ -68,6 +70,8 @@ export interface AchievementProfileInput {
     empires_defeated?: number;
     tribes_defeated?: number;
     laurels?: number;
+    random_matches_played?: number;
+    random_verified_wins?: number;
     achievements?: ProfileAchievement[];
     leaders?: AchievementProfileLeader[];
 }
@@ -605,8 +609,8 @@ export function buildHeroAchievementsForSlug(
         return {
             id,
             category,
-            title: (srv && srv.title) || fallbackTitle,
-            description: (srv && srv.description) || fallbackDesc,
+            title: slug === "random" ? fallbackTitle : (srv && srv.title) || fallbackTitle,
+            description: slug === "random" ? fallbackDesc : (srv && srv.description) || fallbackDesc,
             points,
             target,
             progress: Math.min(target, progress),
@@ -614,26 +618,34 @@ export function buildHeroAchievementsForSlug(
         };
     };
 
-    results.push(
-        makeEntry(
-            "recruit_" + slug,
-            "commanders",
-            "Recruit " + heroName,
-            "Unlock or recruit " + heroName + " into your vanguard.",
-            25,
-            1,
-            owned || matchesPlayed > 0 || wins > 0 ? 1 : 0,
-        ),
-    );
+    if (slug !== "random") {
+        results.push(
+            makeEntry(
+                "recruit_" + slug,
+                "commanders",
+                "Recruit " + heroName,
+                "Unlock or recruit " + heroName + " into your vanguard.",
+                25,
+                1,
+                owned || matchesPlayed > 0 || wins > 0 ? 1 : 0,
+            ),
+        );
+    }
 
     for (const [target, points, tierTitle] of MASTERY_TIERS) {
         const special = getSpecialHeroMasteryTitle(slug, target);
+        const title = slug === "random"
+            ? `Random mastery: ${target} matches`
+            : special || heroName + " " + tierTitle;
+        const description = slug === "random"
+            ? `Complete ${target} verified online matches using Random.`
+            : "Command " + heroName + " in " + target + " battles.";
         results.push(
             makeEntry(
                 slug + "_mastery_" + target,
                 "commanders",
-                special || heroName + " " + tierTitle,
-                "Command " + heroName + " in " + target + " battles.",
+                title,
+                description,
                 points,
                 target,
                 matchesPlayed,
@@ -642,12 +654,18 @@ export function buildHeroAchievementsForSlug(
     }
 
     for (const [target, points, tierTitle] of WIN_TIERS) {
+        const title = slug === "random"
+            ? `Random victories: ${target} wins`
+            : heroName + " " + tierTitle;
+        const description = slug === "random"
+            ? `Win ${target} verified online matches using Random.`
+            : "Win " + target + " battles commanding " + heroName + ".";
         results.push(
             makeEntry(
                 slug + "_wins_" + target,
                 "victories",
-                heroName + " " + tierTitle,
-                "Win " + target + " battles commanding " + heroName + ".",
+                title,
+                description,
                 points,
                 target,
                 wins,
@@ -666,6 +684,7 @@ export function getFullAchievementsCatalog(): ProfileAchievement[] {
         const entries = buildHeroAchievementsForSlug(hero.slug, hero.name);
         for (const entry of entries) list.push(entry);
     }
+    list.push(...buildHeroAchievementsForSlug("random", tText("heroes.random_leader", "Random")));
     return list;
 }
 
@@ -863,6 +882,24 @@ export function resolveProfileAchievements(data: AchievementProfileInput): Profi
         }
     }
 
+    const randomMatches = Math.max(
+        Number(data.random_matches_played) || 0,
+        isOwn ? Number(runtime?.profile_stats?.random_matches_played) || 0 : 0,
+    );
+    const randomWins = Math.max(
+        Number(data.random_verified_wins) || 0,
+        isOwn ? Number(runtime?.profile_stats?.random_verified_wins) || 0 : 0,
+    );
+    for (const entry of buildHeroAchievementsForSlug("random", tText("heroes.random_leader", "Random"), {
+        matchesPlayed: randomMatches,
+        wins: randomWins,
+        unlockedIds: unlockedSet,
+        serverMap,
+    })) {
+        seenIds.add(entry.id);
+        resolved.push(entry);
+    }
+
     for (const [id, srv] of serverMap.entries()) {
         if (!seenIds.has(id)) resolved.push(srv);
     }
@@ -933,15 +970,15 @@ function classifyChain(id: string): {
     if (parsedHero && parsedHero.kind === "mastery") {
         return {
             chainKey: "hero_mastery:" + parsedHero.slug,
-            chainTitleKey: null,
-            chainFallbackTitle: null,
+            chainTitleKey: parsedHero.slug === "random" ? "profile.ach_sub_random_mastery" : null,
+            chainFallbackTitle: parsedHero.slug === "random" ? "Random Mastery" : null,
         };
     }
     if (parsedHero && parsedHero.kind === "wins") {
         return {
             chainKey: "hero_wins:" + parsedHero.slug,
-            chainTitleKey: null,
-            chainFallbackTitle: null,
+            chainTitleKey: parsedHero.slug === "random" ? "profile.ach_sub_random_wins" : null,
+            chainFallbackTitle: parsedHero.slug === "random" ? "Random Victories" : null,
         };
     }
     return { chainKey: null, chainTitleKey: null, chainFallbackTitle: null };
@@ -982,10 +1019,12 @@ export function enrichAchievement(
             findLeaderBySlugOrName(parsedHero.slug);
         if (leader) {
             heroRegion = leader.region || null;
-            heroPlayable =
+            heroPlayable = parsedHero.slug === "random" ||
                 leader.available !== false ||
                 Boolean(leader.owned) ||
                 Boolean(leader.permanently_free);
+        } else if (parsedHero.slug === "random") {
+            heroPlayable = true;
         }
     } else if (id === "commander_victorious" || id === "veteran_commander" || id === "banner_collector" || id === "leader_path" || id.startsWith("roster_")) {
         wowCategory = "general";
@@ -1023,6 +1062,17 @@ export function enrichAchievement(
     }
 
     const prefix = "profile.achievement_" + id;
+    const random = parsedHero?.slug === "random";
+    const localizedTitle = random
+        ? parsedHero.kind === "mastery"
+            ? tText("heroes.random_mastery_title", "Random mastery: {target} matches", { target })
+            : tText("heroes.random_wins_title", "Random victories: {target} wins", { target })
+        : achievementText(prefix + "_title", achievement.title || id);
+    const localizedDescription = random
+        ? parsedHero.kind === "mastery"
+            ? tText("heroes.random_mastery_description", "Complete {target} verified online matches using Random.", { target })
+            : tText("heroes.random_wins_description", "Win {target} verified online matches using Random.", { target })
+        : achievementText(prefix + "_description", achievement.description || "");
     return Object.assign({}, achievement, {
         progress: clampedProgress,
         target,
@@ -1039,8 +1089,8 @@ export function enrichAchievement(
         heroRegion,
         heroKind,
         heroPlayable,
-        localizedTitle: achievementText(prefix + "_title", achievement.title || id),
-        localizedDescription: achievementText(prefix + "_description", achievement.description || ""),
+        localizedTitle,
+        localizedDescription,
     });
 }
 
@@ -1110,10 +1160,17 @@ export function computeHeroAchievementSummary(leader: MenuLeader): HeroAchieveme
               ? Number(xpMap[leader.name] || xpMap[slug] || 0)
               : 0;
 
+    const random = slug === "random";
     const ownershipStatus = getHeroOwnershipStatus(leader);
-    const playable = ownershipStatus !== "locked";
-    const matchesPlayed = Math.max(0, Number(stats.matches_played) || 0);
-    const wins = Math.max(0, Number(stats.wins) || 0);
+    const playable = random || ownershipStatus !== "locked";
+    const matchesPlayed = Math.max(
+        0,
+        Number(random ? runtime?.profile_stats?.random_matches_played : stats.matches_played) || 0,
+    );
+    const wins = Math.max(
+        0,
+        Number(random ? runtime?.profile_stats?.random_verified_wins : stats.wins) || 0,
+    );
     const kills = Math.max(0, Number(stats.kills) || 0);
     const deaths = Math.max(0, Number(stats.deaths) || 0);
     const assists = Math.max(0, Number(stats.assists) || 0);
@@ -1210,7 +1267,7 @@ export function summarizeEnrichedHeroAchievements(
         }
     }
 
-    const totalCount = enriched.length || 15;
+    const totalCount = enriched.length || (slug === "random" ? 14 : 15);
     const percent = Math.round((unlockedCount / totalCount) * 100);
     const locked = enriched.filter((a) => !a.unlocked);
     locked.sort(function (a, b) {
@@ -1227,7 +1284,7 @@ export function summarizeEnrichedHeroAchievements(
     const nextPercent = nextAchievement ? nextAchievement.percent : 100;
 
     let masteryRankKey = "unproven";
-    if (unlockedCount >= 15) masteryRankKey = "immortal";
+    if (unlockedCount >= totalCount) masteryRankKey = "immortal";
     else if (unlockedCount >= 11) masteryRankKey = "conqueror";
     else if (unlockedCount >= 7) masteryRankKey = "centurion";
     else if (unlockedCount >= 4) masteryRankKey = "veteran";
@@ -1237,12 +1294,12 @@ export function summarizeEnrichedHeroAchievements(
     return {
         slug,
         leader,
-        name: (leader && leaderDisplayName(leader)) || fallbackName,
+        name: slug === "random" ? tText("heroes.random_leader", "Random") : (leader && leaderDisplayName(leader)) || fallbackName,
         civilization: (leader && leaderCivilization(leader)) || "",
         region: (leader && leader.region) || "",
         rarity: (leader && leader.rarity) || "common",
         ownershipStatus: statsOverride ? statsOverride.ownershipStatus : getHeroOwnershipStatus(leader),
-        playable: statsOverride ? statsOverride.playable : leader ? leader.available !== false : false,
+        playable: statsOverride ? statsOverride.playable : slug === "random" || Boolean(leader && leader.available !== false),
         achievements: enriched,
         recruitAchievement,
         masteryAchievements,
@@ -1606,7 +1663,7 @@ export function renderHeroMasteryProfileCard(
     isOwnProfile: boolean,
 ): string {
     const avatarUrl = asset("gameplay/avatars/" + leaderArtSlug(summary.slug) + ".webp");
-    const ownershipBadge = isOwnProfile
+    const ownershipBadge = isOwnProfile && summary.slug !== "random"
         ? "<span class='sow-ach-hero-card__own is-" +
           esc(summary.ownershipStatus) +
           "'>" +
@@ -1809,8 +1866,18 @@ export function renderHeroSelectionAchievementStrip(leader: MenuLeader): string 
         esc(leader.id) +
         "' data-hero-info-tab='achievements'>" +
         "<div class='sow-heroes__ach-chains'>" +
-        renderMiniChain(tText("heroes.ach_cat_mastery", "Mastery"), summary.masteryAchievements) +
-        renderMiniChain(tText("heroes.ach_cat_victories", "Victories"), summary.winsAchievements) +
+        renderMiniChain(
+            summary.slug === "random"
+                ? tText("heroes.random_mastery_path", "Random Mastery")
+                : tText("heroes.ach_cat_mastery", "Mastery"),
+            summary.masteryAchievements,
+        ) +
+        renderMiniChain(
+            summary.slug === "random"
+                ? tText("heroes.random_wins_path", "Random Victories")
+                : tText("heroes.ach_cat_victories", "Victories"),
+            summary.winsAchievements,
+        ) +
         "</div>" +
         "<span class='sow-heroes__ach-cta' aria-hidden='true'>›</span>" +
         "</button>" +
@@ -1931,6 +1998,7 @@ export function renderHeroDossierAchievementsTab(
     }
 
     const recruitItems = summary.recruitAchievement ? [summary.recruitAchievement] : [];
+    const random = summary.slug === "random";
     const sectionsHtml =
         renderPathSection(
             tText("heroes.ach_cat_recruit", "Recruit"),
@@ -1938,13 +2006,21 @@ export function renderHeroDossierAchievementsTab(
             recruitItems,
         ) +
         renderPathSection(
-            tText("heroes.ach_cat_mastery", "Mastery Path"),
-            tText("heroes.ach_mastery_sub", "Matches played with this commander"),
+            random
+                ? tText("heroes.random_mastery_path", "Random Mastery")
+                : tText("heroes.ach_cat_mastery", "Mastery Path"),
+            random
+                ? tText("heroes.random_mastery_sub", "Verified online matches played with Random.")
+                : tText("heroes.ach_mastery_sub", "Matches played with this commander"),
             summary.masteryAchievements,
         ) +
         renderPathSection(
-            tText("heroes.ach_cat_victories", "Victories Path"),
-            tText("heroes.ach_victories_sub", "Battles won with this commander"),
+            random
+                ? tText("heroes.random_wins_path", "Random Victories")
+                : tText("heroes.ach_cat_victories", "Victories Path"),
+            random
+                ? tText("heroes.random_wins_sub", "Verified online victories using Random.")
+                : tText("heroes.ach_victories_sub", "Battles won with this commander"),
             summary.winsAchievements,
         );
 

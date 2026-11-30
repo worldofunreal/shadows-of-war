@@ -1026,6 +1026,20 @@ pub struct SimSnapshot {
 }
 
 impl SimSnapshot {
+    fn contender_rows(
+        &self,
+    ) -> impl Iterator<Item = (u16, crate::player::PlayerType, bool, u32, Option<u64>)> + '_ {
+        self.players.iter().map(|p| {
+            (
+                p.id,
+                p.player_type,
+                p.alive,
+                p.tile_count,
+                p.eliminated_tick,
+            )
+        })
+    }
+
     /// Canonical FFA placement `(place, tie_count, total_contenders)` using the shared `sow-core` rule.
     pub fn ffa_contender_placement(
         &self,
@@ -1035,15 +1049,22 @@ impl SimSnapshot {
         crate::game::ffa_contender_placement_iter(
             self.winner,
             ranked_ffa,
-            self.players.iter().map(|p| {
-                (
-                    p.id,
-                    p.player_type,
-                    p.alive,
-                    p.tile_count,
-                    p.eliminated_tick,
-                )
-            }),
+            self.contender_rows(),
+            player_id,
+        )
+    }
+
+    /// Canonical FFA placement `(place, tie_count, total_contenders)` if `player_id` leaves right now.
+    pub fn ffa_exit_placement(
+        &self,
+        player_id: u16,
+        ranked_ffa: bool,
+    ) -> Option<(u16, usize, u16)> {
+        crate::game::ffa_exit_placement_iter(
+            self.winner,
+            ranked_ffa,
+            self.tick,
+            self.contender_rows(),
             player_id,
         )
     }

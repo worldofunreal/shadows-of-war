@@ -183,6 +183,12 @@ describe("match goal progress", () => {
             iconKind: "hero",
         });
         expect(matchGoalChainMeta("hero_mastery:caesar").iconKind).toBe("hero");
+        expect(matchGoalChainMeta("hero_mastery:random")).toEqual({
+            labelKey: "profile.ach_sub_random_mastery",
+            heroSlug: "random",
+            iconKind: "hero",
+        });
+        expect(matchGoalChainMeta("hero_wins:random").labelKey).toBe("profile.ach_sub_random_wins");
         expect(matchGoalChainMeta("achievement:unknown_goal").iconKind).toBe("upgrade");
     });
 });

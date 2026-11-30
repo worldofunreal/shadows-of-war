@@ -668,6 +668,7 @@ export function refreshProfileAchievements() {
 function matchGoalChainLabel(chainId: string): string {
     const meta = matchGoalChainMeta(chainId);
     if (meta.heroSlug) {
+        if (meta.heroSlug === "random") return SOW_t(meta.labelKey);
         const leader = leaderById(meta.heroSlug);
         const heroName = leader ? leaderDisplayName(leader) : meta.heroSlug.replace(/_/g, " ");
         return heroName + " · " + SOW_t(meta.labelKey);

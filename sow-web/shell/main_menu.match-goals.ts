@@ -203,6 +203,13 @@ export function matchGoalChainMeta(chainId: string): MatchGoalChainMeta {
     }
     const [kind, slug] = chainId.split(":");
     if (slug && (kind === "hero_mastery" || kind === "hero_wins" || kind === "hero_recruit")) {
+        if (slug === "random" && (kind === "hero_mastery" || kind === "hero_wins")) {
+            return {
+                labelKey: kind === "hero_mastery" ? "profile.ach_sub_random_mastery" : "profile.ach_sub_random_wins",
+                heroSlug: "random",
+                iconKind: "hero",
+            };
+        }
         return {
             labelKey:
                 kind === "hero_mastery"

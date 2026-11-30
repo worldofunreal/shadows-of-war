@@ -2,10 +2,10 @@
 //! that grow with account history live in keyed event rows, not the hot row.
 use super::{AccountKind, LinkedIdentity, PlayerAccount, PlayerDb};
 use crate::redb_store::{
-    ACCOUNT_EVENTS_TABLE, ACCOUNT_IDENTITIES_TABLE,
-    PENDING_ACCOUNT_REWARDS_TABLE, PENDING_CRAZYGAMES_SCORES_TABLE, PLAYERS_TABLE,
-    PUBLIC_PROFILES_TABLE, RANKED_LEADERBOARD_TABLE, SEASON_RATINGS_TABLE,
-    VERIFIED_VICTORY_BOARD_TABLE, ranked_leaderboard_key,
+    ACCOUNT_EVENTS_TABLE, ACCOUNT_IDENTITIES_TABLE, PENDING_ACCOUNT_REWARDS_TABLE,
+    PENDING_CRAZYGAMES_SCORES_TABLE, PLAYERS_TABLE, PUBLIC_PROFILES_TABLE,
+    RANKED_LEADERBOARD_TABLE, SEASON_RATINGS_TABLE, VERIFIED_VICTORY_BOARD_TABLE,
+    ranked_leaderboard_key,
 };
 use redb::{ReadTransaction, ReadableTable, WriteTransaction};
 use serde::{Deserialize, Serialize};
@@ -205,11 +205,13 @@ fn load_write(txn: &WriteTransaction, account_id: &str, keys: &[&str]) -> Result
 }
 
 pub(crate) fn account_preferred_leader(account: &PlayerAccount) -> Option<String> {
-    account
-        .profile
-        .preferred_leader
-        .clone()
-        .or_else(|| account.profile.ranked_bot.as_ref().map(|bot| bot.leader.clone()))
+    account.profile.preferred_leader.clone().or_else(|| {
+        account
+            .profile
+            .ranked_bot
+            .as_ref()
+            .map(|bot| bot.leader.clone())
+    })
 }
 
 fn ranked_entry_is_public(account: &PlayerAccount, rating: &crate::profile::SeasonRating) -> bool {
@@ -590,7 +592,9 @@ pub(super) fn delete_account_rows(txn: &WriteTransaction, account_id: &str) -> R
         }
     }
 
-    removed = removed.saturating_add(remove_ranked_leaderboard_entries_for_account(txn, account_id)?);
+    removed = removed.saturating_add(remove_ranked_leaderboard_entries_for_account(
+        txn, account_id,
+    )?);
     removed = removed.saturating_add(delete_events_for_account(txn, account_id)?);
     removed = removed.saturating_add(crate::auth::delete_account_sessions(txn, account_id)?);
     if txn.open_table(PLAYERS_TABLE)?.remove(account_id)?.is_some() {
@@ -614,7 +618,6 @@ pub(super) fn delete_account_rows(txn: &WriteTransaction, account_id: &str) -> R
 }
 
 impl PlayerDb {
-
     /// Claim verified provider subjects together, including a verified email.
     /// The same transaction checks all indexes and writes the account, so a
     /// conflicting login cannot leave a partial link or replace progression.
@@ -623,14 +626,21 @@ impl PlayerDb {
         identities: &[LinkedIdentity],
         linking_account: Option<&str>,
     ) -> Result<PlayerAccount> {
-        if identities.is_empty() || identities.iter().any(|identity| {
-            identity.provider.trim().is_empty() || identity.provider == "bot"
-                || identity.environment.trim().is_empty() || identity.external_id.trim().is_empty()
-        }) {
+        if identities.is_empty()
+            || identities.iter().any(|identity| {
+                identity.provider.trim().is_empty()
+                    || identity.provider == "bot"
+                    || identity.environment.trim().is_empty()
+                    || identity.external_id.trim().is_empty()
+            })
+        {
             return Err("invalid verified human identity".into());
         }
         let account = {
-            let database = self.redb_db.as_ref().ok_or("account database unavailable")?;
+            let database = self
+                .redb_db
+                .as_ref()
+                .ok_or("account database unavailable")?;
             let txn = database.begin_write()?;
             let mut owners = BTreeSet::new();
             {
@@ -644,7 +654,10 @@ impl PlayerDb {
             if owners.len() > 1 {
                 return Err("verified identities belong to different accounts".into());
             }
-            let id = owners.into_iter().next().or_else(|| linking_account.map(str::to_owned))
+            let id = owners
+                .into_iter()
+                .next()
+                .or_else(|| linking_account.map(str::to_owned))
                 .unwrap_or_else(|| format!("{:032x}", rand::random::<u128>()));
             if !crate::profile::is_valid_account_id(&id) {
                 return Err("invalid account id".into());
@@ -653,8 +666,14 @@ impl PlayerDb {
             if !exists && linking_account == Some(id.as_str()) {
                 return Err("linking account does not exist".into());
             }
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
-            let before = if exists { Some(load_write(&txn, &id, &[])?) } else { None };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs();
+            let before = if exists {
+                Some(load_write(&txn, &id, &[])?)
+            } else {
+                None
+            };
             let mut account = before.clone().unwrap_or_else(|| PlayerAccount {
                 id,
                 display_name: super::generated_display_name(),
@@ -669,9 +688,11 @@ impl PlayerDb {
                 return Err("provider identity belongs to a bot".into());
             }
             for identity in identities {
-                if identity.provider == "email" && account.linked_identities.iter().any(|saved| {
-                    saved.provider == "email" && saved.external_id != identity.external_id
-                }) {
+                if identity.provider == "email"
+                    && account.linked_identities.iter().any(|saved| {
+                        saved.provider == "email" && saved.external_id != identity.external_id
+                    })
+                {
                     return Err("account already has a different verified email".into());
                 }
                 if !account.linked_identities.contains(identity) {
@@ -1007,4 +1028,3 @@ impl PlayerDb {
         self.identity_account_sync(environment, provider, external_id)
     }
 }
-
