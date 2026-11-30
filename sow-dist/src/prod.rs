@@ -3069,7 +3069,8 @@ if sudo test -x /usr/local/etc/periodic/hourly/__SITE_PERIODIC_GENERATIONS__; th
     sudo env SOW_SERVER_GENERATION_LOCKED=1 /usr/local/etc/periodic/hourly/__SITE_PERIODIC_GENERATIONS__
 fi
 current=$(sudo readlink __SITE_RELEASE_ROOT__/current)
-db_env=__SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env
+# The server jail is the database client: its env holds both SOW_DB_URL and SOW_DB_SECRET.
+db_env=__SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env
 db_url=$(sudo awk -F= '$1 == "SOW_DB_URL" { sub(/^[^=]*=/, ""); print; exit }' "$db_env")
 db_secret=$(sudo awk -F= '$1 == "SOW_DB_SECRET" { sub(/^[^=]*=/, ""); print; exit }' "$db_env")
 [ -n "$db_url" ] && [ -n "$db_secret" ] || { echo "release retention error: database endpoint credentials are unavailable" >&2; exit 1; }

@@ -10,8 +10,11 @@ use web_time::{Duration, Instant};
 
 const GROUND_SCORCH_LIFETIME_SECS: f32 = 5.5;
 const NUKE_AIR_LIFETIME_SECS: f32 = 2.35;
-const SAM_AIRBURST_LIFETIME_SECS: f32 = 0.48;
+const SAM_AIRBURST_LIFETIME_SECS: f32 = 0.9;
 const SAM_AIRBURST_RADIUS: f32 = 6.5;
+/// Full-size airburst radius never drops below this many screen pixels, so a zoomed-out
+/// camera still sees an interception (the world radius is only a few pixels there).
+const SAM_AIRBURST_MIN_SCREEN_PX: f32 = 34.0;
 const BUILDING_POP_LIFETIME_SECS: f32 = 0.72;
 pub const BUILDING_COLLAPSE_SECS: f32 = 0.62;
 pub const SHIP_COLLAPSE_SECS: f32 = 0.68;
@@ -1083,6 +1086,10 @@ impl BlastScene {
             BlastKind::BuildingPop => b
                 .bound_radius(age)
                 .max((13.0 / zoom).min(b.outer_radius * 2.2)),
+            BlastKind::SamAirburst => {
+                b.bound_radius(age)
+                    * (SAM_AIRBURST_MIN_SCREEN_PX / zoom / b.outer_radius.max(0.01)).max(1.0)
+            }
             _ => b.bound_radius(age),
         };
         let (min_x, max_x, min_y, max_y) = view_bounds;

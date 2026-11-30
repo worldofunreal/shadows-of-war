@@ -439,6 +439,16 @@ fn shade_nuke_air(
 }
 
 // ── Kind 2: SAM mid-air interception airburst ───────────────────────────────
+//
+// Flash + four-point glint, crackling electric arcs, shrapnel streaks, a shock ring and a
+// dark smoke puff so the burst reads on bright land. `seed_in >= 1.5` = dense / reduced-motion LOD.
+
+fn sam_over(dst: vec4<f32>, col: vec3<f32>, e_in: f32) -> vec4<f32> {
+    let e = clamp(e_in, 0.0, 1.0);
+    let a = e + dst.a * (1.0 - e);
+    let rgb = (col * e + dst.rgb * dst.a * (1.0 - e)) / max(a, 0.0001);
+    return vec4<f32>(rgb, a);
+}
 
 fn shade_sam_airburst(
     local_pos: vec2<f32>,
@@ -447,39 +457,88 @@ fn shade_sam_airburst(
     lifetime: f32,
     seed_in: f32,
 ) -> vec4<f32> {
-    let dist_n = length(local_pos);
-    if dist_n > 1.0 {
+    if dot(local_pos, local_pos) > 1.0 {
         discard;
     }
+    let fast_lod = seed_in >= 1.5;
     let seed = fract(seed_in);
     let t = clamp(age / max(lifetime, 0.001), 0.0, 1.0);
     let ease = 1.0 - (1.0 - t) * (1.0 - t);
-    let ring_r = 0.14 + 0.80 * ease;
-    let ring_w = 0.16 * (1.0 - t * 0.45);
-    let ring = 1.0 - smoothstep(0.0, ring_w, abs(dist_n - ring_r));
-
-    // Radial electric-cyan spark rays.
-    let ang = atan2(local_pos.y, local_pos.x);
-    let ray_base = 0.5 + 0.5 * sin(ang * 8.0 + seed * 6.2831853);
-    let ray_2 = ray_base * ray_base;
-    let ray_wave = ray_2 * ray_2 * ray_2;
-    let sparks = ray_wave * (1.0 - smoothstep(0.0, ring_r + 0.15, dist_n)) * smoothstep(0.05, 0.35, dist_n) * (1.0 - t);
-
-    // Bright intercept core flash.
-    let core = exp(-dist_n * dist_n * 18.0) * (1.0 - smoothstep(0.0, 0.48, t));
-
     let fade = 1.0 - t;
-    let intensity = clamp(ring * fade * 0.92 + sparks * 0.55 + core * 1.1, 0.0, 1.0);
-    if intensity < 0.004 {
+    // Same growth curve as `ActiveBlast::bound_radius` (blasts.rs): work in full-size units.
+    let growth = 0.35 + 0.65 * ease;
+    let p = local_pos * growth;
+    let d = length(p);
+    // One screen pixel in full-size units, so thin lines stay visible at any zoom.
+    let px_w = growth / max(bound_r * globals.zoom, 1.0);
+    let crackle = floor(age * 24.0);
+
+    // 1. Dark smoke puff (contrast halo), lingering after the light is gone.
+    let smoke_r = 0.22 + 0.38 * ease;
+    let smoke_n = vnoise2(p * 6.0 + vec2<f32>(seed * 31.0, age * 0.8));
+    let smoke = (1.0 - smoothstep(smoke_r * 0.35, smoke_r, d - (smoke_n - 0.5) * 0.12))
+        * smoothstep(0.02, 0.18, t)
+        * (1.0 - smoothstep(0.45, 1.0, t));
+    var c = vec4<f32>(vec3<f32>(0.06, 0.07, 0.09), smoke * 0.58);
+
+    // 2. Expanding shock ring.
+    let ring_r = 0.15 + 0.80 * ease;
+    let ring_w = max(0.035 + 0.07 * fade, 1.5 * px_w);
+    let ring = (1.0 - smoothstep(0.0, ring_w, abs(d - ring_r))) * fade * fade;
+    c = sam_over(c, vec3<f32>(0.62, 0.94, 1.0), ring * 0.95);
+
+    // 3. Hot shrapnel streaks flung outward.
+    let cells = 16.0;
+    let ang = atan2(p.y, p.x) / 6.2831853 + 0.5;
+    let cell = floor(ang * cells);
+    let h = hash11(cell * 7.13 + seed * 97.0);
+    let h2 = hash11(cell * 3.71 + seed * 53.0);
+    let lateral = abs(fract(ang * cells) - (0.3 + 0.4 * h)) * d * 6.2831853 / cells;
+    let tail = (0.25 + 0.75 * h2) * ease - d;
+    let streak = step(0.0, tail)
+        * (1.0 - smoothstep(0.0, 0.14, tail))
+        * (1.0 - smoothstep(0.0, max(0.016, 1.2 * px_w), lateral))
+        * step(0.35, h)
+        * (1.0 - smoothstep(0.3, 0.8, t));
+    c = sam_over(c, vec3<f32>(1.0, 0.78, 0.40), streak);
+
+    // 4. Crackling electric arcs: three jagged bolts that re-strike every frame step.
+    if !fast_lod {
+        var arcs = 0.0;
+        let bolt_w = max(0.012, 1.1 * px_w);
+        for (var i = 0; i < 3; i++) {
+            let fi = f32(i);
+            let base = seed * 6.2831853 + fi * 2.0943951
+                + (hash11(seed * 91.0 + fi + crackle * 0.37) - 0.5) * 0.9;
+            let dir = vec2<f32>(cos(base), sin(base));
+            let along = dot(p, dir);
+            let perp = dot(p, vec2<f32>(-dir.y, dir.x));
+            let reach = 0.45 + 0.4 * hash11(seed * 37.0 + fi + crackle);
+            let jag = (vnoise1(along * 11.0 + fi * 5.3 + seed * 41.0 + crackle * 3.1) - 0.5)
+                * 0.30 * along;
+            let off = abs(perp - jag) / bolt_w;
+            let on_seg = step(0.0, along) * (1.0 - smoothstep(reach * 0.7, reach, along));
+            arcs = max(arcs, (exp(-off * off) + 0.35 * exp(-off * off * 0.11)) * on_seg);
+        }
+        let arc_life = (1.0 - smoothstep(0.25, 0.6, t)) * step(0.3, hash11(crackle + seed * 13.0));
+        c = sam_over(c, vec3<f32>(0.80, 0.92, 1.0), arcs * arc_life);
+    }
+
+    // 5. Intercept flash: cyan bloom, white-hot core and a four-point glint.
+    let flash = 1.0 - smoothstep(0.0, 0.22, t);
+    c = sam_over(c, vec3<f32>(0.55, 0.90, 1.0), exp(-d * d * 8.0) * flash * 0.6);
+    let ga = seed * 1.5707963;
+    let gx = abs(dot(p, vec2<f32>(cos(ga), sin(ga))));
+    let gy = abs(dot(p, vec2<f32>(-sin(ga), cos(ga))));
+    let gw = max(0.018, 1.2 * px_w);
+    let glint = exp(-(gy / gw) * (gy / gw)) * (1.0 - smoothstep(0.0, 0.9, gx))
+        + exp(-(gx / gw) * (gx / gw)) * (1.0 - smoothstep(0.0, 0.9, gy));
+    c = sam_over(c, vec3<f32>(1.0), (exp(-d * d * 30.0) * 1.2 + glint * 0.9) * flash);
+
+    if c.a < 0.004 {
         discard;
     }
-    let col = mix(
-        vec3<f32>(0.55, 0.92, 1.50),
-        vec3<f32>(1.85, 1.95, 2.0),
-        clamp(core + ring * 0.45, 0.0, 1.0),
-    );
-    let _unused = bound_r;
-    return vec4<f32>(col, intensity);
+    return c;
 }
 
 // ── Kind 3: Wave-synced building demolition & structural shatter pop ────────
