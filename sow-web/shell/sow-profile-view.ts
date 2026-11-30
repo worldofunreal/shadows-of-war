@@ -45,7 +45,6 @@ import {
     rankLabel,
     rankName,
     rankTier,
-    rankedPointsBreakdownMarkup,
     renderRankedOverview,
 } from "./sow-ranked-presentation.ts";
 import {
@@ -1449,9 +1448,6 @@ export function renderProfileMatchDetailModal(opts: {
                     (stats ? " · " + esc(stats) : "") +
                     deltaPart +
                     "</span>" +
-                    (usesPtsQueue && participant.ranked_points_breakdown
-                        ? rankedPointsBreakdownMarkup(participant.ranked_points_breakdown)
-                        : "") +
                     "<b>" +
                     esc(status) +
                     "</b></div>"

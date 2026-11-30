@@ -29,7 +29,6 @@ import {
     rankName,
     rankProgressMarkup,
     rankTier,
-    rankedPointsBreakdownMarkup,
     renderRankedDuel,
 } from "./main_menu.ranked.ts";
 import menuFlowApi from "./main_menu.flow.ts";
@@ -3062,7 +3061,6 @@ function presentRankedResult(result: RankedResult) {
         "'>" +
         esc((delta > 0 ? "+" : "") + delta) +
         "</span></div>" +
-        (result.points_breakdown ? rankedPointsBreakdownMarkup(result.points_breakdown) : "") +
         "</div>" +
         rankProgressMarkup(result.score_after, result.ladder || menuUi.rankedLadder) +
         "<div class='sow-ranked__actions'><button type='button' class='sow-menu__primary' data-ranked-again>" +

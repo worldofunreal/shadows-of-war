@@ -14,8 +14,8 @@
 
 [data-tier="unranked"],
 [data-tier="nomad"] {
-  --rank-light: #a9a9a9;
-  --rank-glow: #6b6b6b;
+  --rank-light: #e7c29d;
+  --rank-glow: #a66c46;
   --rank-accent: #8a8a8a;
   --rank-bg-1: #1d1e22;
   --rank-bg-2: #313339;
@@ -341,7 +341,7 @@
 
 .sow-ranked__track {
   position: relative;
-  height: 12px;
+  height: 16px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;

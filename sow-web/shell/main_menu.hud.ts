@@ -49,6 +49,7 @@ import {
   resolveTransferHotkey,
   resolveTransferMaxTarget,
 } from "./transfer-hotkeys.ts";
+import { resolveFfaExitView } from "./ffa-exit-view.ts";
 import type {
   HudAvatarIdentity,
   HudAvatarTransition,
@@ -322,7 +323,12 @@ type HudRefs = {
   betrayalReturnFocus: HTMLElement | null;
   betrayalIdentity: PlayerIdentityParts;
   surrender: HTMLElement;
+  surrenderCard: HTMLElement;
   surrenderTitle: HTMLElement;
+  surrenderPlaceWrap: HTMLElement;
+  surrenderPlaceLabel: HTMLElement;
+  surrenderPlace: HTMLElement;
+  surrenderNote: HTMLElement;
   surrenderStats: HTMLElement;
   surrenderStatValues: HudEndgameRefs;
   surrenderPortrait: HTMLImageElement;
@@ -411,6 +417,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let emoteTextTarget: Window["SOW_menu_command"] | null = null;
   let hudSafeArea = [0, 0, 0, 0];
   let surrenderModalOpen = false;
+  let wasSurrenderModalOpen = false;
+  let lastSurrenderExitPlace = 0;
+  let lastSurrenderExitTotal = 0;
+  let surrenderShiftTimer = 0;
   let wasEndgameOpen = false;
   let devSidebarOpen = false;
   let devToolsSchemaKey = "";
@@ -1656,7 +1666,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       betrayalReturnFocus: null,
       betrayalIdentity: createPlayerIdentity(),
       surrender: requiredHudElement("sow-hud-surrender-modal"),
+      surrenderCard: requiredHudQuery(
+        document,
+        "#sow-hud-surrender-modal .sow-hud__exit-card",
+      ),
       surrenderTitle: requiredHudElement("sow-hud-surrender-title"),
+      surrenderPlaceWrap: requiredHudElement("sow-hud-surrender-place-wrap"),
+      surrenderPlaceLabel: requiredHudElement("sow-hud-surrender-place-label"),
+      surrenderPlace: requiredHudElement("sow-hud-surrender-place"),
+      surrenderNote: requiredHudElement("sow-hud-surrender-note"),
       surrenderStats: requiredHudElement("sow-hud-surrender-stats"),
       surrenderStatValues: endgameStatRefs("surrender"),
       surrenderPortrait: requiredHudImage("sow-hud-surrender-portrait"),
@@ -2411,7 +2429,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "  </section>" +
       "</div>" +
       '<div class="sow-hud__endgame-backdrop hidden" id="sow-hud-surrender-modal">' +
-      '  <section class="sow-hud__endgame-card sow-hud__exit-card" data-result="exit" role="dialog" aria-modal="true" aria-labelledby="sow-hud-surrender-banner">' +
+      '  <section class="sow-hud__endgame-card sow-hud__exit-card" data-result="exit" role="dialog" aria-modal="true" aria-labelledby="sow-hud-surrender-banner" aria-describedby="sow-hud-surrender-note">' +
       '    <div class="sow-hud__endgame-hero">' +
       '      <div class="sow-hud__endgame-portrait-wrap">' +
       '        <img class="sow-hud__endgame-portrait" id="sow-hud-surrender-portrait" src="" alt="' +
@@ -2424,6 +2442,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ' <span id="sow-hud-surrender-title">' +
       SOW_t("endgame.leave") +
       "</span></h2>" +
+      '        <div class="sow-hud__exit-place-wrap hidden" id="sow-hud-surrender-place-wrap" aria-live="polite" aria-atomic="true">' +
+      '          <span class="sow-hud__exit-place-badge">' +
+      '            <span class="sow-hud__exit-live-dot" aria-hidden="true"></span>' +
+      '            <span id="sow-hud-surrender-place-label"></span>' +
+      "          </span>" +
+      '          <div class="sow-hud__exit-place-banner" id="sow-hud-surrender-place"></div>' +
+      '          <p class="sow-hud__endgame-reason sow-hud__exit-place-note" id="sow-hud-surrender-note" hidden></p>' +
+      "        </div>" +
       "      </div>" +
       "    </div>" +
       "    " +
@@ -9837,6 +9863,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
     }
 
+    const isOver = Boolean(hud.match_over);
+    if (isOver && surrenderModalOpen) {
+      surrenderModalOpen = false;
+    }
+
     // Surrender Modal
     if (hudRefs!.surrender) {
       hudRefs!.surrender.classList.toggle("hidden", !surrenderModalOpen);
@@ -9845,10 +9876,47 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const surrenderLeader = leaderById(
           (hud && hud.player_leader) || (hudState && hudState.selected_leader),
         );
+        const ffaExit = resolveFfaExitView(hud, tutorialActive, SOW_t);
         if (hudRefs!.surrenderTitle)
           hudRefs!.surrenderTitle.textContent = tutorialActive
             ? SOW_t("endgame.leave_tutorial")
             : SOW_t("endgame.leave");
+        hudRefs!.surrenderCard.classList.toggle("is-ffa-exit", ffaExit.active);
+        if (ffaExit.active) {
+          hudRefs!.surrenderCard.dataset.ffaTier = ffaExit.tier;
+          hudRefs!.surrenderPlaceWrap.classList.remove("hidden");
+          hudRefs!.surrenderPlaceWrap.dataset.live = String(ffaExit.live);
+          hudRefs!.surrenderPlaceLabel.textContent = ffaExit.badgeText;
+          hudRefs!.surrenderPlace.textContent = ffaExit.placeText;
+          hudRefs!.surrenderNote.hidden = !ffaExit.noteText;
+          hudRefs!.surrenderNote.textContent = ffaExit.noteText;
+          const shifted =
+            wasSurrenderModalOpen &&
+            (lastSurrenderExitPlace !== ffaExit.place ||
+              lastSurrenderExitTotal !== ffaExit.total);
+          if (shifted && !Boolean(hudState?.settings?.reduced_motion)) {
+            window.clearTimeout(surrenderShiftTimer);
+            hudRefs!.surrenderPlaceWrap.classList.remove("is-place-shifted");
+            void hudRefs!.surrenderPlaceWrap.offsetWidth;
+            hudRefs!.surrenderPlaceWrap.classList.add("is-place-shifted");
+            surrenderShiftTimer = window.setTimeout(function () {
+              hudRefs?.surrenderPlaceWrap.classList.remove("is-place-shifted");
+            }, 600);
+          }
+          lastSurrenderExitPlace = ffaExit.place;
+          lastSurrenderExitTotal = ffaExit.total;
+        } else {
+          delete hudRefs!.surrenderCard.dataset.ffaTier;
+          hudRefs!.surrenderPlaceWrap.classList.add("hidden");
+          hudRefs!.surrenderPlaceWrap.classList.remove("is-place-shifted");
+          delete hudRefs!.surrenderPlaceWrap.dataset.live;
+          hudRefs!.surrenderPlaceLabel.textContent = "";
+          hudRefs!.surrenderPlace.textContent = "";
+          hudRefs!.surrenderNote.hidden = true;
+          hudRefs!.surrenderNote.textContent = "";
+          lastSurrenderExitPlace = 0;
+          lastSurrenderExitTotal = 0;
+        }
         hudRefs!.surrenderStats?.classList.toggle("hidden", tutorialActive);
         if (!tutorialActive)
           renderEndgameStats(
@@ -9868,14 +9936,20 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (hudRefs!.surrenderCancel)
           hudRefs!.surrenderCancel.textContent = SOW_t("endgame.cancel");
         if (hudRefs!.surrenderActionLabel)
-          hudRefs!.surrenderActionLabel.textContent = tutorialActive
-            ? SOW_t("endgame.leave_tutorial")
-            : SOW_t("endgame.leave");
+          hudRefs!.surrenderActionLabel.textContent = ffaExit.actionLabel;
+      } else if (wasSurrenderModalOpen) {
+        window.clearTimeout(surrenderShiftTimer);
+        hudRefs!.surrenderCard.classList.remove("is-ffa-exit");
+        delete hudRefs!.surrenderCard.dataset.ffaTier;
+        hudRefs!.surrenderPlaceWrap.classList.add("hidden");
+        hudRefs!.surrenderPlaceWrap.classList.remove("is-place-shifted");
+        lastSurrenderExitPlace = 0;
+        lastSurrenderExitTotal = 0;
       }
+      wasSurrenderModalOpen = surrenderModalOpen;
     }
 
     // Endgame Screen
-    const isOver = Boolean(hud.match_over);
     const isWinner = Boolean(hud.is_winner);
     if (hudRefs!.endgame) {
       hudRefs!.endgame.classList.toggle("hidden", !isOver);
