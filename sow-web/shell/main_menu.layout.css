@@ -817,7 +817,7 @@
   :where(
     .sow-menu__leader-copy,
     .sow-heroes__catalog,
-    .sow-profile__tabs-bar,
+    .sow-profile__tabs,
     .sow-store__shelf,
     .sow-campaign__spotlight,
     .sow-browser__layout,
@@ -831,7 +831,7 @@
 #sow-menu
   .sow-menu__screen-stage
   > [data-screen-panel].sow-screen-panel--entering
-  :where(.sow-home__ranked-dock, .sow-profile__tab-panel, .sow-campaign__episodes) {
+  :where(.sow-home__ranked-dock, .sow-profile__panel-content, .sow-campaign__episodes) {
   animation: sow-screen-slot-cascade 310ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
 }
 
@@ -859,14 +859,14 @@
       .sow-ranked__duel,
       .sow-menu__leader-copy,
       .sow-heroes__catalog,
-      .sow-profile__tabs-bar,
+      .sow-profile__tabs,
       .sow-store__shelf,
       .sow-campaign__spotlight,
       .sow-browser__layout,
       .sow-create__workspace,
       .sow-menu__queue-players-card,
       .sow-ranked__queue-footer,
-      .sow-profile__tab-panel,
+      .sow-profile__panel-content,
       .sow-campaign__episodes
     ) {
     animation: none !important;
@@ -925,7 +925,9 @@
   #sow-menu[data-screen="browser"] .sow-menu__main,
   #sow-menu[data-screen="create"] .sow-menu__main,
   #sow-menu[data-screen="queue"] .sow-menu__main,
-  #sow-menu[data-screen="store"] .sow-menu__main {
+  #sow-menu[data-screen="store"] .sow-menu__main,
+  #sow-menu[data-screen="profile"] .sow-menu__main,
+  #sow-menu [data-screen-panel="profile"].sow-menu__main {
     overflow-y: auto;
   }
 }

@@ -307,6 +307,7 @@ export interface RankedOverviewOptions {
     own?: boolean;
     mode?: "game" | "site";
     activeQueue?: "Ranked1v1" | "RankedFFA";
+    showActions?: boolean;
 }
 
 /** Renders the dual-mode Ranked Card keeping 1v1 & FFA ladders distinct while sharing the 10-league progression. */
@@ -370,23 +371,25 @@ export function renderRankedOverview(options: RankedOverviewOptions): string {
             : rankProgressMarkup(activeScore, effectiveLadder);
 
     const actionsMarkup =
-        options.mode === "site"
-            ? "<div class='sow-ranked__actions'><a class='sow-menu__secondary' href='" +
-              esc(publicLeaderboardsUrl() + "?board=" + activeQueue) +
-              "'>" +
-              esc(tSafe("ranked.view_board", "View Leaderboard")) +
-              "</a></div>"
-            : "<div class='sow-ranked__actions'>" +
-              (options.own
-                  ? "<button type='button' class='sow-menu__primary' data-command='quick_match'>" +
-                    esc(label1v1) +
-                    "</button><button type='button' class='sow-menu__primary' data-command='quick_match_ffa'>" +
-                    esc(labelFfa) +
-                    "</button>"
-                  : "") +
-              "<button type='button' class='sow-menu__secondary' data-command='profile_tab' data-profile-tab='victories'>" +
-              esc(tSafe("ranked.view_board", "View Leaderboard")) +
-              "</button></div>";
+        options.showActions === false
+            ? ""
+            : options.mode === "site"
+              ? "<div class='sow-ranked__actions'><a class='sow-menu__secondary' href='" +
+                esc(publicLeaderboardsUrl() + "?board=" + activeQueue) +
+                "'>" +
+                esc(tSafe("ranked.view_board", "View Leaderboard")) +
+                "</a></div>"
+              : "<div class='sow-ranked__actions'>" +
+                (options.own
+                    ? "<button type='button' class='sow-menu__primary' data-command='quick_match'>" +
+                      esc(label1v1) +
+                      "</button><button type='button' class='sow-menu__primary' data-command='quick_match_ffa'>" +
+                      esc(labelFfa) +
+                      "</button>"
+                    : "") +
+                "<button type='button' class='sow-menu__secondary' data-command='profile_tab' data-profile-tab='victories'>" +
+                esc(tSafe("ranked.view_board", "View Leaderboard")) +
+                "</button></div>";
 
     return (
         "<section class='sow-ranked__overview' data-ranked-overview data-tier='" +

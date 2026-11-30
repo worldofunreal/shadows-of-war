@@ -3861,6 +3861,17 @@ root.addEventListener("click", function (event) {
         syncOverlaysOnly();
         return;
     }
+    const profileDetailOverlay = clickedElement.closest("[data-menu-overlay='profile-detail']");
+    if (profileDetailOverlay && clickedElement === profileDetailOverlay) {
+        MenuSfx.modalClose();
+        menuUi.profileMatchDetail = null;
+        menuUi.profileDetailError = "";
+        menuUi.profileDetailId = null;
+        menuUi.profileDetailLoading = false;
+        menuUi.profileDetailRequestKey = null;
+        syncOverlaysOnly();
+        return;
+    }
     const targetElement = clickedElement.closest("[data-command]");
     if (menuUi.rankedQueuePickerOpen && !clickedElement.closest(".sow-home__ranked-dock")) {
         menuUi.rankedQueuePickerOpen = false;
@@ -4057,7 +4068,12 @@ root.addEventListener("click", function (event) {
         if (queue === "Ranked1v1" || queue === "RankedFFA") {
             MenuSfx.filterChip(target);
             menuUi.profileOverviewQueue = queue;
-            syncProfileDom();
+            if (target.dataset.jumpOverview === "1" && menuUi.profileTab !== "overview") {
+                menuUi.profileTab = "overview";
+                render();
+            } else {
+                syncProfileDom();
+            }
         }
         return;
     }
@@ -4301,6 +4317,7 @@ root.addEventListener("click", function (event) {
             menuUi.profileDetailError = "";
             menuUi.profileDetailLoading = true;
             menuUi.profileDetailRequestKey = detailRequestKey;
+            syncOverlaysOnly();
             return;
         }
         menuUi.profileDetailId = matchId;
@@ -4308,6 +4325,7 @@ root.addEventListener("click", function (event) {
         menuUi.profileMatchDetail = null;
         menuUi.profileDetailLoading = true;
         menuUi.profileDetailRequestKey = detailRequestKey;
+        syncOverlaysOnly();
         detailEntry.detailRequests[matchId] = fetch(profileApi("/matches/" + encodeURIComponent(matchId)), {
             headers: { Accept: "application/json" },
         })
@@ -5576,9 +5594,13 @@ root.addEventListener("keydown", function (event) {
         syncOverlaysOnly();
         return;
     }
-    if (event.key === "Escape" && menuUi.profileMatchDetail) {
+    if (event.key === "Escape" && (menuUi.profileMatchDetail || menuUi.profileDetailError || menuUi.profileDetailLoading)) {
         MenuSfx.modalClose();
         menuUi.profileMatchDetail = null;
+        menuUi.profileDetailError = "";
+        menuUi.profileDetailId = null;
+        menuUi.profileDetailLoading = false;
+        menuUi.profileDetailRequestKey = null;
         syncOverlaysOnly();
         return;
     }

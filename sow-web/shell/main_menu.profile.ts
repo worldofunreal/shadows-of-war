@@ -26,6 +26,7 @@ import {
     menuUi,
     profileCache,
     profileHeroImage,
+    profileHeroPortraitImage,
     root,
     selfCreds,
 } from "./main_menu.core.ts";
@@ -63,10 +64,12 @@ import {
     renderHistoryQueueFilterPills,
     renderProfileAchievementsCodex,
     renderProfileHeader,
+    renderProfileLadderStrip,
     renderProfileLeaderCard,
     renderProfileMatchDetailModal,
     renderProfileMatchRow,
     renderProfileStatsRibbon,
+    renderProfileTabs,
     type AchievementCodexViewState,
     type ProfileData,
     type ProfileMatch,
@@ -184,6 +187,9 @@ function profileSeedFromState(id: string): ProfileData | null {
     const stats = menuUi.state.profile_stats || {};
     const matches = profileStat(stats.matches_played);
     const wins = profileStat(stats.wins);
+    const seededRatings: ProfileRating[] = [];
+    if (menuUi.rankedRating) seededRatings.push(menuUi.rankedRating);
+    if (menuUi.rankedFfaRating) seededRatings.push(menuUi.rankedFfaRating);
     return {
         account_id: id,
         handle: menuUi.state.player_name || "",
@@ -202,7 +208,8 @@ function profileSeedFromState(id: string): ProfileData | null {
         preferred_leader: menuUi.state.selected_leader || null,
         leaders: [],
         recent_matches: [],
-        ratings: [],
+        ratings: seededRatings,
+        ranked_ladder: menuUi.rankedLadder || null,
     };
 }
 
@@ -846,7 +853,12 @@ function profileContentMarkup(data: ProfileData | null) {
                   "</h3><button type='button' class='sow-profile__text-action' data-command='profile_tab' data-profile-tab='leaders'>" +
                   esc(SOW_t("profile.view_all")) +
                   "</button></div><div class='sow-profile__top-leaders'>" +
-                  data.leaders.slice(0, 3).map(renderProfileLeaderCard).join("") +
+                  data.leaders
+                      .slice(0, 3)
+                      .map(function (leader, idx) {
+                          return renderProfileLeaderCard(leader, idx);
+                      })
+                      .join("") +
                   "</div></section>"
                 : "";
         content =
@@ -868,7 +880,11 @@ function profileContentMarkup(data: ProfileData | null) {
             "</div>";
     } else if (data && menuUi.profileTab === "leaders") {
         const leaderList = complete
-            ? (data.leaders || []).map(renderProfileLeaderCard).join("") ||
+            ? (data.leaders || [])
+                  .map(function (leader, idx) {
+                      return renderProfileLeaderCard(leader, idx);
+                  })
+                  .join("") ||
               "<p class='sow-profile__empty'>" +
                   esc(SOW_t("profile.no_leader_history")) +
                   "</p>"
@@ -1005,29 +1021,23 @@ export function renderProfile() {
         showShare: !window.SOW_PORTAL,
         extraTopActions: buildHeaderActions(own),
         avatarFallbackUrl: avatarImage(),
+        activeRankedQueue: menuUi.profileOverviewQueue,
     });
-    const tabs = ["overview", "leaders", "history", "achievements", "victories"]
-        .map(function (tab) {
-            const active = menuUi.profileTab === tab;
-            const label =
-                tab === "victories"
-                    ? SOW_t("profile.leaderboards")
-                    : SOW_t("profile.tab_" + (tab === "leaders" ? "commanders" : tab));
-            return (
-                "<button type='button' role='tab' id='sow-profile-tab-" +
-                tab +
-                "' class='sow-profile__tab" +
-                (active ? " is-active" : "") +
-                "' aria-selected='" +
-                active +
-                "' aria-controls='sow-profile-panel-active' data-command='profile_tab' data-profile-tab='" +
-                tab +
-                "'>" +
-                esc(label) +
-                "</button>"
-            );
-        })
-        .join("");
+    const tabsNav = renderProfileTabs({
+        activeTab: menuUi.profileTab,
+        ariaLabel: SOW_t("profile.profile_sections"),
+        tabs: (["overview", "leaders", "history", "achievements", "victories"] as const).map(
+            function (tab) {
+                return {
+                    id: tab,
+                    label:
+                        tab === "victories"
+                            ? SOW_t("profile.leaderboards")
+                            : SOW_t("profile.tab_" + (tab === "leaders" ? "commanders" : tab)),
+                };
+            },
+        ),
+    });
     let playGamesActions = "";
     if (
         typeof window.SOW_isAndroidTwa === "function" &&
@@ -1050,11 +1060,8 @@ export function renderProfile() {
     return (
         "<main class='sow-menu__main sow-profile__main sow-profile-host' data-screen-panel='profile'><section class='sow-profile__page'><div class='sow-profile__dossier'>" +
         header +
-        "<nav class='sow-profile__tabs' role='tablist' aria-label='" +
-        esc(SOW_t("profile.profile_sections")) +
-        "'>" +
-        tabs +
-        "</nav><div data-profile-content class='sow-profile__content'>" +
+        tabsNav +
+        "<div data-profile-content class='sow-profile__content'>" +
         profileContentMarkup(data) +
         "</div></div>" +
         (profileActions
@@ -1088,16 +1095,23 @@ export function syncProfileDom() {
                   : "";
     if (level)
         level.textContent = data && data.level != null ? String(data.level) : "—";
+    const preferredLeader =
+        data && data.preferred_leader ? leaderById(data.preferred_leader) : null;
+    const preferredChip = panel.querySelector<HTMLElement>("[data-profile-preferred]");
+    if (preferredChip) {
+        const preferredName = preferredLeader ? leaderDisplayName(preferredLeader) : "";
+        preferredChip.textContent = preferredName;
+        preferredChip.hidden = !preferredName;
+    }
     const avatar = panel.querySelector<HTMLImageElement>("[data-profile-avatar]");
     if (avatar) {
-        const preferredLeader =
-            data && data.preferred_leader ? leaderById(data.preferred_leader) : null;
         const avatarUrl = preferredLeader
             ? asset("gameplay/avatars/" + leaderArtSlug(preferredLeader) + ".webp")
             : avatarImage();
         if (avatar.src !== avatarUrl) setAvatarImage(avatar, avatarUrl);
     }
     const hero = profileHeroImage(data && data.preferred_leader);
+    const heroPortrait = profileHeroPortraitImage(data && data.preferred_leader);
     if (root && root.dataset.hero !== hero) {
         root.style.setProperty("--sow-hero", 'url("' + hero + '")');
         root.dataset.hero = hero;
@@ -1105,13 +1119,28 @@ export function syncProfileDom() {
     const cover = panel.querySelector<HTMLElement>("[data-profile-cover]");
     if (cover) {
         cover.style.setProperty("--sow-hero", 'url("' + hero + '")');
+        cover.style.setProperty("--sow-hero-portrait", 'url("' + heroPortrait + '")');
+    }
+    const laddersContainer = panel.querySelector("[data-profile-ladders]");
+    if (laddersContainer) {
+        laddersContainer.outerHTML = renderProfileLadderStrip(data, menuUi.profileOverviewQueue);
     }
     const statsContainer = panel.querySelector("[data-profile-stats]");
-    if (statsContainer && data) {
+    if (statsContainer) {
         statsContainer.outerHTML = renderProfileStatsRibbon(data);
     }
     const shareWrap = panel.querySelector<HTMLElement>(".sow-profile__share-wrap");
     if (shareWrap) {
+        const shareBtn = shareWrap.querySelector<HTMLButtonElement>(".sow-profile__share-btn");
+        if (shareBtn) {
+            shareBtn.classList.toggle("is-copied", menuUi.profileShareCopied);
+            const shareText = shareBtn.querySelector("span");
+            if (shareText) {
+                shareText.textContent = menuUi.profileShareCopied
+                    ? SOW_t("site.profile_link_copied")
+                    : SOW_t("site.share_profile");
+            }
+        }
         const existingToast = shareWrap.querySelector(".sow-profile__toast");
         if (menuUi.profileShareCopied && !existingToast) {
             const toast = document.createElement("span");
@@ -1155,6 +1184,7 @@ export function renderProfileDetail() {
         detail: menuUi.profileMatchDetail,
         detailId: menuUi.profileDetailId,
         detailError: menuUi.profileDetailError,
+        detailLoading: menuUi.profileDetailLoading,
         mode: "game",
     });
 }

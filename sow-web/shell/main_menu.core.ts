@@ -1002,9 +1002,13 @@ export function selectedHeroBackdrop() {
     };
 }
 
-// The profile identity banner always uses landscape art.
+// The profile identity banner uses landscape art on widescreen and portrait art on narrow vertical screens.
 export function profileHeroImage(leaderId: unknown): string {
     return leaderArtUrl(leaderArtSlug(leaderById(leaderId || "Caesar")), "desktop");
+}
+
+export function profileHeroPortraitImage(leaderId: unknown): string {
+    return leaderArtUrl(leaderArtSlug(leaderById(leaderId || "Caesar")), "mobile");
 }
 
 export function avatarImage(leaderId?: unknown): string {

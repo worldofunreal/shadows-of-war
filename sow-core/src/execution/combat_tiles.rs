@@ -270,32 +270,20 @@ fn attack_pacing_multiplier(
     }
 }
 
-/// Scales PvP tile budget from 1x at 1k troops to 1.26x at 1M and 1.5x at 10M.
+/// Scales PvP tile budget from 1x at 1k troops to 1.25x at 100M, rising smoothly in between.
 fn pvp_troop_speed_multiplier(effective_troops: f64) -> f64 {
     const START_TROOPS: f64 = 1_000.0;
-    const MID_TROOPS: f64 = 1_000_000.0;
-    const CAP_TROOPS: f64 = 10_000_000.0;
-    const MID_MULTIPLIER: f64 = 1.26;
-    const CAP_MULTIPLIER: f64 = 1.5;
-    const EARLY_EXPONENT: f64 = 0.03345684837252097; // 1.26x over 1,000x troop growth.
-    const LATE_EXPONENT: f64 = 0.07572071393811833; // 1.26x to 1.5x over 10x troop growth.
+    const CAP_MULTIPLIER: f64 = 1.25;
+    const EXPONENT: f64 = 0.019382002601611284; // 1.25x over 100,000x troop growth.
 
     if !effective_troops.is_finite() || effective_troops <= START_TROOPS {
         return 1.0;
     }
-    if effective_troops <= MID_TROOPS {
-        return libm::pow(effective_troops / START_TROOPS, EARLY_EXPONENT)
-            .clamp(1.0, MID_MULTIPLIER);
-    }
-    if effective_troops >= CAP_TROOPS {
-        return CAP_MULTIPLIER;
-    }
-    (MID_MULTIPLIER * libm::pow(effective_troops / MID_TROOPS, LATE_EXPONENT))
-        .clamp(MID_MULTIPLIER, CAP_MULTIPLIER)
+    libm::pow(effective_troops / START_TROOPS, EXPONENT).min(CAP_MULTIPLIER)
 }
 
 /// Accelerates late-game PvP resolution once the attacker controls over 15% of map land,
-/// ramping linearly to 1.75x at 50%+ land control.
+/// ramping linearly to 1.35x at 50%+ land control.
 fn endgame_conquest_multiplier(state: &GameState, owner_id: u16) -> f64 {
     if state.total_land_tiles == 0 {
         return 1.0;
@@ -307,9 +295,9 @@ fn endgame_conquest_multiplier(state: &GameState, owner_id: u16) -> f64 {
     if share <= 0.15 {
         1.0
     } else if share >= 0.50 {
-        1.75
+        1.35
     } else {
-        1.0 + ((share - 0.15) / (0.50 - 0.15)) * 0.75
+        1.0 + ((share - 0.15) / (0.50 - 0.15)) * 0.35
     }
 }
 
@@ -1835,15 +1823,19 @@ impl SowEngine {
             let base_budget = if execution.target_owner == 0 {
                 adjacent * 2.0
             } else {
-                let defender_troops = self
-                    .state
-                    .player(execution.target_owner)
-                    .map(|p| p.troops.max(0.0))
-                    .unwrap_or(1.0)
-                    .max(1.0);
+                let defender = self.state.player(execution.target_owner);
+                let defender_troops = defender.map_or(1.0, |p| p.troops.max(0.0)).max(1.0);
+                // Front factor: tribes fall faster than nations and humans.
+                let front_factor = if defender
+                    .is_some_and(|p| p.player_type == crate::player::PlayerType::Bot)
+                {
+                    6.0
+                } else {
+                    4.0
+                };
                 let ratio = (5.0 * effective_troops) / defender_troops;
                 let power = (ratio * 2.0).clamp(0.01, 0.5);
-                power * adjacent * 6.0 * pvp_troop_speed_multiplier(effective_troops)
+                power * adjacent * front_factor * pvp_troop_speed_multiplier(effective_troops)
             };
 
             // Scale budget to real time (reference baseline is a 100ms standard OpenFront tick)

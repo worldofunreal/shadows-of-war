@@ -36,6 +36,7 @@ import {
     levelFromXp,
     profileApiUrl,
     profileHeroBackdropUrl,
+    profileHeroPortraitUrl,
     publicLeaderboardsUrl,
     publicProfileUrl,
     tSafe,
@@ -44,7 +45,9 @@ import {
     rankEmblem,
     rankLabel,
     rankName,
+    rankProgress,
     rankTier,
+    rankedPointsBreakdownMarkup,
     renderRankedOverview,
 } from "./sow-ranked-presentation.ts";
 import {
@@ -130,6 +133,9 @@ export interface ProfileData {
     display_name: string;
     is_bot?: boolean;
     ranked_bot_iq?: number | null;
+    verified?: boolean;
+    created_at?: number;
+    xp?: number;
     level: number;
     matches_played: number;
     wins: number;
@@ -148,6 +154,10 @@ export interface ProfileData {
     ratings?: ProfileRating[];
     ranked_ladder?: RankedLadder | null;
 }
+
+export type ProfileSnapshot = ProfileData;
+export type ProfileTabId = "overview" | "leaders" | "history" | "achievements";
+export type GameProfileTabId = ProfileTabId | "victories";
 
 export interface ProfileVictoryLeader {
     rank: number;
@@ -970,60 +980,189 @@ export function renderProfileAchievementsCodex(opts: {
     return { markup, enriched };
 }
 
-/** Renders the 5-card Stats Ribbon (Matches, Wins, Win Rate, Laurels, K/D/A). */
+function profileTabIconSvg(tabId: string): string {
+    if (tabId === "leaders") {
+        return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3l3.5 5 5-2-2 10H5.5l-2-10 5 2L12 3Z'/><path d='M6 20h12'/></svg>";
+    }
+    if (tabId === "history") {
+        return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M14.5 17.5 3 6V3h3l11.5 11.5'/><path d='m13 19 6-6'/><path d='M16 16l4 4'/><path d='M19 21l2-2'/><path d='m9.5 6.5 5-3.5h3v3l-3.5 5'/><path d='M5 14l4 4'/><path d='M3 19l2 2'/></svg>";
+    }
+    if (tabId === "achievements") {
+        return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/><path d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/><path d='M4 22h16'/><path d='M10 14.66V17c0 .55-.45 1-1 1H8c-.55 0-1 .45-1 1v1h10v-1c0-.55-.45-1-1-1h-1c-.55 0-1-.45-1-1v-2.34'/><path d='M18 4H6v7a6 6 0 0 0 12 0V4Z'/></svg>";
+    }
+    if (tabId === "victories") {
+        return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='11' width='5' height='9' rx='1'/><rect x='9.5' y='4' width='5' height='16' rx='1'/><rect x='16' y='14' width='5' height='6' rx='1'/></svg>";
+    }
+    return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='3' width='7' height='8' rx='1.5'/><rect x='14' y='3' width='7' height='5' rx='1.5'/><rect x='14' y='12' width='7' height='9' rx='1.5'/><rect x='3' y='15' width='7' height='6' rx='1.5'/></svg>";
+}
+
+/** Renders the canonical mobile-app-first segmented tab bar shared between /play/ and /players/. */
+export function renderProfileTabs(opts: {
+    activeTab: string;
+    tabs: ReadonlyArray<{ id: string; label: string }>;
+    ariaLabel: string;
+}): string {
+    const buttons = opts.tabs
+        .map((tab) => {
+            const active = opts.activeTab === tab.id;
+            return (
+                "<button type='button' role='tab' id='sow-profile-tab-" +
+                esc(tab.id) +
+                "' class='sow-profile__tab" +
+                (active ? " is-active" : "") +
+                "' aria-selected='" +
+                active +
+                "' aria-controls='sow-profile-panel-active' data-command='profile_tab' data-profile-tab='" +
+                esc(tab.id) +
+                "'>" +
+                profileTabIconSvg(tab.id) +
+                "<span class='sow-profile__tab-label'>" +
+                esc(tab.label) +
+                "</span></button>"
+            );
+        })
+        .join("");
+    return (
+        "<nav class='sow-profile__tabs' role='tablist' aria-label='" +
+        esc(opts.ariaLabel) +
+        "' style='--sow-profile-tab-count:" +
+        Math.max(1, opts.tabs.length) +
+        "'>" +
+        buttons +
+        "</nav>"
+    );
+}
+
+function findQueueRating(data: ProfileData, queue: "Ranked1v1" | "RankedFFA"): ProfileRating | null {
+    const ratings = data.ratings || [];
+    return (
+        ratings.find((r) => r.queue === queue && r.mode === "FFA") ||
+        ratings.find((r) => r.queue === queue) ||
+        null
+    );
+}
+
+/** Renders the symmetric 2-column dual ranked ladder strip (Ranked 1v1 & Ranked FFA) inside the hero deck. */
+export function renderProfileLadderStrip(
+    data: ProfileData | null,
+    activeQueue?: "Ranked1v1" | "RankedFFA",
+): string {
+    if (!data) {
+        return "<div class='sow-profile__ladders' data-profile-ladders hidden></div>";
+    }
+    const items: Array<{ queue: "Ranked1v1" | "RankedFFA"; label: string; rating: ProfileRating | null }> = [
+        {
+            queue: "Ranked1v1",
+            label: tSafe("lobbies.ranked_1v1", "Ranked 1v1"),
+            rating: findQueueRating(data, "Ranked1v1"),
+        },
+        {
+            queue: "RankedFFA",
+            label: tSafe("lobbies.ranked_ffa", "Ranked FFA"),
+            rating: findQueueRating(data, "RankedFFA"),
+        },
+    ];
+    return (
+        "<div class='sow-profile__ladders' data-profile-ladders>" +
+        items
+            .map(({ queue, label, rating }) => {
+                const tier = rating?.tier || "Nomad";
+                const division = rating?.division || null;
+                const score =
+                    rating && typeof rating.score === "number" && Number.isFinite(rating.score)
+                        ? rating.score
+                        : 0;
+                const progress = rankProgress(score, data.ranked_ladder);
+                const fraction = progress ? progress.fraction : 0;
+                const tierKey = rankTier(tier);
+                const selected = activeQueue === queue;
+                const tooltip = label + " · " + rankLabel(rating);
+                return (
+                    "<button type='button' class='sow-profile__ladder-card" +
+                    (selected ? " is-selected" : "") +
+                    "' data-command='ranked_overview_mode' data-ranked-overview-mode='" +
+                    queue +
+                    "' data-jump-overview='1' data-tier='" +
+                    esc(tierKey) +
+                    "' data-sow-tooltip='" +
+                    esc(tooltip) +
+                    "' data-sow-tooltip-icon='ranked' data-sow-tooltip-tone='gold' data-sow-tooltip-tap='true'>" +
+                    rankEmblem(tier, division) +
+                    "<div class='sow-profile__ladder-copy'>" +
+                    "<span class='sow-profile__ladder-queue'>" +
+                    esc(label) +
+                    "</span>" +
+                    "<strong class='sow-profile__ladder-tier'>" +
+                    esc(rankName(tier, division)) +
+                    "</strong>" +
+                    "<span class='sow-profile__ladder-score'>" +
+                    esc(tSafe("lobbies.rank_score", "{score} pts", { score })) +
+                    "</span>" +
+                    "</div>" +
+                    "<span class='sow-profile__ladder-bar' aria-hidden='true'><i style='transform:scaleX(" +
+                    fraction.toFixed(4) +
+                    ")'></i></span></button>"
+                );
+            })
+            .join("") +
+        "</div>"
+    );
+}
+
+/** Renders the 5-card Career Telemetry Bar (Matches, Wins, Win Rate, Laurels, K/D/A). */
 export function renderProfileStatsRibbon(data: ProfileData | null): string {
-    if (!data) return "";
+    if (!data) return "<div class='sow-profile__stats' data-profile-stats hidden></div>";
     const matches = profileStat(data.matches_played);
     const wins = profileStat(data.wins);
     const winRate = matches ? Math.round((wins / matches) * 100) : 0;
     const laurels = profileStat(data.laurels);
+    const kills = profileStat(data.kills);
+    const deaths = profileStat(data.deaths);
+    const assists = profileStat(data.assists);
     return (
         "<div class='sow-profile__stats' data-profile-stats>" +
         "<div class='sow-profile__stat-cell sow-profile__stat-matches'>" +
-        "<span class='sow-profile__stat-icon' aria-hidden='true'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14.5 17.5L3 6V3h3l11.5 11.5'/><path d='m13 19 6-6'/><path d='M16 16l4 4'/><path d='M19 21l2-2'/></svg></span>" +
-        "<div class='sow-profile__stat-body'><strong>" +
+        "<strong>" +
         esc(matches) +
         "</strong><span>" +
         esc(tSafe("profile.matches", "Matches")) +
-        "</span></div></div>" +
+        "</span></div>" +
         "<div class='sow-profile__stat-cell sow-profile__stat-wins'>" +
-        "<span class='sow-profile__stat-icon' aria-hidden='true'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/><path d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/><path d='M4 22h16'/><path d='M10 14.66V17c0 .55-.45 1-1 1H8c-.55 0-1 .45-1 1v1h10v-1c0-.55-.45-1-1-1h-1c-.55 0-1-.45-1-1v-2.34'/><path d='M18 4H6v7a6 6 0 0 0 12 0V4Z'/></svg></span>" +
-        "<div class='sow-profile__stat-body'><strong>" +
+        "<strong>" +
         esc(wins) +
         "</strong><span>" +
         esc(tSafe("profile.wins", "Wins")) +
-        "</span></div></div>" +
+        "</span></div>" +
         "<div class='sow-profile__stat-cell sow-profile__stat-winrate'>" +
-        "<span class='sow-profile__stat-icon' aria-hidden='true'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='m4.93 4.93 4.24 4.24'/><path d='m14.83 9.17 4.24-4.24'/><path d='m14.83 14.83 4.24 4.24'/><path d='m9.17 14.83-4.24 4.24'/><circle cx='12' cy='12' r='4'/></svg></span>" +
-        "<div class='sow-profile__stat-body'><strong>" +
+        "<strong>" +
         esc(winRate) +
         "%</strong><span>" +
         esc(tSafe("profile.win_rate", "Win Rate")) +
         "</span><div class='sow-profile__stat-gauge' aria-hidden='true'><i style='width:" +
         winRate +
-        "%'></i></div></div></div>" +
+        "%'></i></div></div>" +
         "<div class='sow-profile__stat-cell sow-profile__stat-laurels'>" +
-        "<span class='sow-profile__stat-icon' aria-hidden='true'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M8 3a9 9 0 0 0-5 8c0 4.97 3.58 9 8 9M16 3a9 9 0 0 1 5 8c0 4.97-3.58 9-8 9M9 7l3 3M15 7l-3 3M8 12l4 2M16 12l-4 2'/></svg></span>" +
-        "<div class='sow-profile__stat-body'><strong>" +
+        "<strong class='sow-profile__stat-laurel-row'><img class='sow-profile__stat-laurel-icon' src='" +
+        esc(currencyAssetUrl("laurel")) +
+        "' alt='' width='16' height='16' /><span>" +
         esc(laurels) +
-        "</strong><span>" +
+        "</span></strong><span>" +
         esc(tSafe("profile.laurels", "Laurels")) +
-        "</span></div></div>" +
+        "</span></div>" +
         "<div class='sow-profile__stat-cell sow-profile__stat-kda'>" +
-        "<span class='sow-profile__stat-icon' aria-hidden='true'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><line x1='22' y1='12' x2='18' y2='12'/><line x1='6' y1='12' x2='2' y2='12'/><line x1='12' y1='6' x2='12' y2='2'/><line x1='12' y1='22' x2='12' y2='18'/></svg></span>" +
-        "<div class='sow-profile__stat-body'><strong><i>" +
-        esc(data.kills || 0) +
-        "</i><i>" +
-        esc(data.deaths || 0) +
-        "</i><i>" +
-        esc(data.assists || 0) +
+        "<strong><i class='sow-profile__kda-k'>" +
+        esc(kills) +
+        "</i><i class='sow-profile__kda-d'>" +
+        esc(deaths) +
+        "</i><i class='sow-profile__kda-a'>" +
+        esc(assists) +
         "</i></strong><span>" +
         esc(tSafe("profile.kda", "K/D/A")) +
-        "</span></div></div></div>"
+        "</span></div></div>"
     );
 }
 
-/** Renders the profile identity banner with dual 1v1 & FFA rank badges, Share Profile button, and stats ribbon. */
+/** Renders the redesigned mobile-first Hero Stage + Dual Ranked Ladders + Telemetry Deck. */
 export function renderProfileHeader(opts: {
     data: ProfileData | null;
     own: boolean;
@@ -1033,6 +1172,7 @@ export function renderProfileHeader(opts: {
     showShare?: boolean;
     extraTopActions?: string;
     avatarFallbackUrl?: string;
+    activeRankedQueue?: "Ranked1v1" | "RankedFFA";
 }): string {
     const data = opts.data;
     const title = opts.own
@@ -1061,43 +1201,27 @@ export function renderProfileHeader(opts: {
             : "<div class='sow-profile__status' data-profile-status aria-live='polite' hidden></div>";
 
     const preferred = data && data.preferred_leader ? leaderById(data.preferred_leader) : null;
+    const preferredName = preferred ? leaderDisplayName(preferred) : "";
     const avatarUrl = preferred
         ? assetUrl("gameplay/avatars/" + leaderArtSlug(preferred) + ".webp")
         : opts.avatarFallbackUrl || leaderAvatarUrl();
 
-    const r1v1 = (data?.ratings || []).find((r) => r.queue === "Ranked1v1" && r.mode === "FFA");
-    const rFfa = (data?.ratings || []).find((r) => r.queue === "RankedFFA" && r.mode === "FFA");
-    const rankPills = [
-        r1v1 ? { rating: r1v1, label: tSafe("lobbies.ranked_1v1", "Ranked 1v1") } : null,
-        rFfa ? { rating: rFfa, label: tSafe("lobbies.ranked_ffa", "Ranked FFA") } : null,
-    ]
-        .filter((item): item is { rating: ProfileRating; label: string } => item !== null)
-        .map(({ rating, label }) => {
-            const tooltip = label + " · " + rankLabel(rating);
-            return (
-                "<span class='sow-profile__rank-badge' data-tier='" +
-                rankTier(rating.tier) +
-                "' tabindex='0' data-sow-tooltip='" +
-                esc(tooltip) +
-                "' data-sow-tooltip-icon='ranked' data-sow-tooltip-tone='gold' data-sow-tooltip-tap='true'>" +
-                rankEmblem(rating.tier, rating.division) +
-                "<small>" +
-                esc(label) +
-                "</small><b>" +
-                esc(rankLabel(rating)) +
-                "</b></span>"
-            );
-        })
-        .join("");
-
     const shareButton =
         opts.showShare !== false && data && isValidAccountId(data.account_id)
             ? "<div class='sow-profile__share-wrap'>" +
-              "<button type='button' class='sow-profile__share-btn' data-command='share_profile' data-account-id='" +
+              "<button type='button' class='sow-profile__share-btn" +
+              (opts.shareCopied ? " is-copied" : "") +
+              "' data-command='share_profile' data-account-id='" +
               esc(data.account_id) +
-              "'><svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/><path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/></svg><span>" +
-              esc(tSafe("site.share_profile", "Share Profile")) +
-              "</span></button>" +
+              "'>" +
+              (opts.shareCopied
+                  ? "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='20 6 9 17 4 12'/></svg><span>" +
+                    esc(tSafe("site.profile_link_copied", "Link copied")) +
+                    "</span>"
+                  : "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/><path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/></svg><span>" +
+                    esc(tSafe("site.share_profile", "Share Profile")) +
+                    "</span>") +
+              "</button>" +
               (opts.shareCopied
                   ? "<span class='sow-profile__toast' role='status'>" +
                     esc(tSafe("site.profile_link_copied", "Link copied")) +
@@ -1106,12 +1230,16 @@ export function renderProfileHeader(opts: {
               "</div>"
             : "";
 
-    const heroArt = profileHeroBackdropUrl(data && data.preferred_leader);
+    const heroDesktop = profileHeroBackdropUrl(data && data.preferred_leader);
+    const heroPortrait = profileHeroPortraitUrl(data && data.preferred_leader);
     return (
         "<section class='sow-profile__heading' data-profile-heading data-profile-cover aria-labelledby='sow-profile-title' style=\"--sow-hero:url('" +
-        esc(heroArt) +
+        esc(heroDesktop) +
+        "');--sow-hero-portrait:url('" +
+        esc(heroPortrait) +
         "')\">" +
-        "<div class='sow-profile__cover-overlay'></div>" +
+        "<div class='sow-profile__hero-stage'>" +
+        "<div class='sow-profile__cover-overlay' aria-hidden='true'></div>" +
         "<div class='sow-profile__heading-top'>" +
         "<div class='sow-profile__breadcrumbs'><span class='sow-profile__kicker'>" +
         esc(title) +
@@ -1135,29 +1263,43 @@ export function renderProfileHeader(opts: {
         "</small><strong data-profile-level>" +
         esc(level) +
         "</strong></div></div>" +
-        "<div class='sow-profile__identity-main'><div class='sow-profile__identity-copy'>" +
-        "<div class='sow-profile__identity-title-row'><h1 id='sow-profile-title' data-profile-display-name>" +
+        "<div class='sow-profile__identity-main'>" +
+        "<h1 id='sow-profile-title' data-profile-display-name>" +
         esc(displayName) +
         "</h1>" +
-        (rankPills ? "<div class='sow-profile__rank-badges'>" + rankPills + "</div>" : "") +
-        "</div><p class='sow-profile__handle' data-profile-handle>" +
+        "<div class='sow-profile__identity-meta'>" +
+        "<p class='sow-profile__handle' data-profile-handle>" +
         (handle ? "@" + esc(handle.replace(/^@/, "")) : "") +
         "</p>" +
+        "<span class='sow-profile__preferred-chip' data-profile-preferred" +
+        (preferredName ? "" : " hidden") +
+        ">" +
+        esc(preferredName) +
+        "</span>" +
+        "</div>" +
         status +
         "</div></div></div>" +
+        "<div class='sow-profile__hero-deck'>" +
+        renderProfileLadderStrip(data, opts.activeRankedQueue) +
         renderProfileStatsRibbon(data) +
-        "</section>"
+        "</div></section>"
     );
 }
 
 /** Renders one Commander Mastery Card. */
-export function renderProfileLeaderCard(leader: ProfileLeader): string {
+export function renderProfileLeaderCard(leader: ProfileLeader, rankIndex?: number): string {
     const summary = leader || ({} as ProfileLeader);
     const leaderInfo = leaderById(summary.leader);
     const winRate = Math.round((summary.win_rate || 0) * 100);
     const level = levelFromXp(summary.xp || 0);
+    const rankAttr =
+        typeof rankIndex === "number" && rankIndex >= 0 && rankIndex < 3
+            ? " data-top-rank='" + (rankIndex + 1) + "'"
+            : "";
     return (
-        "<article class='sow-profile__leader'>" +
+        "<article class='sow-profile__leader'" +
+        rankAttr +
+        ">" +
         "<div class='sow-profile__leader-avatar-frame'><img " +
         avatarImageAttribute(assetUrl("gameplay/avatars/" + leaderArtSlug(leaderInfo) + ".webp")) +
         " alt='' width='52' height='52' loading='lazy'><span class='sow-profile__leader-badge'>" +
@@ -1165,11 +1307,11 @@ export function renderProfileLeaderCard(leader: ProfileLeader): string {
         "</span></div>" +
         "<div class='sow-profile__leader-info'><div class='sow-profile__leader-header'><strong>" +
         esc(leaderDisplayName(leaderInfo)) +
-        "</strong><b>" +
-        esc(tSafe("profile.level", "Level {level}", { level })) +
-        "</b></div><div class='sow-profile__leader-track' aria-hidden='true'><i style='width:" +
+        "</strong><b class='sow-profile__leader-rate'>" +
+        esc(winRate) +
+        "%</b></div><div class='sow-profile__leader-track' aria-hidden='true'><i style='width:" +
         winRate +
-        "%'></i></div><span>" +
+        "%'></i></div><div class='sow-profile__leader-meta'><span>" +
         esc(
             tSafe("profile.commander_stats", "{matches} matches · {wins} wins ({rate}%)", {
                 matches: summary.matches_played || 0,
@@ -1177,12 +1319,21 @@ export function renderProfileLeaderCard(leader: ProfileLeader): string {
                 rate: winRate,
             }),
         ) +
-        "</span></div></article>"
+        "</span><small>" +
+        esc(tSafe("profile.level", "Level {level}", { level })) +
+        "</small></div></div></article>"
     );
 }
 
 function isFfaPlacementMatch(mode?: string | null, queue?: string | null): boolean {
     return (mode || "").toUpperCase() === "FFA" && queue !== "Ranked1v1";
+}
+
+function formatQueueLabel(queue?: string | null): string {
+    if (queue === "Ranked1v1") return tSafe("lobbies.ranked_1v1", "Ranked 1v1");
+    if (queue === "RankedFFA") return tSafe("lobbies.ranked_ffa", "Ranked FFA");
+    if (queue === "Matchmaking") return tSafe("profile.matchmaking_queue", "Matchmaking");
+    return queue || tSafe("profile.matchmaking_queue", "Matchmaking");
 }
 
 function ffaPlacementLabel(place: number, total: number, won: boolean): string {
@@ -1197,7 +1348,7 @@ function ffaPlacementLabel(place: number, total: number, won: boolean): string {
         : tSafe("profile.ffa_finished", "Finished");
 }
 
-/** Renders one clickable Match History row. */
+/** Renders one clickable Match History card. */
 export function renderProfileMatchRow(match: ProfileMatch): string {
     const verified = !!match.verified;
     const ffaPlacement = isFfaPlacementMatch(match.mode, match.queue);
@@ -1211,6 +1362,7 @@ export function renderProfileMatchRow(match: ProfileMatch): string {
               : tSafe("profile.loss", "Defeat")
         : tSafe(match.provisional ? "profile.match_pending" : "profile.match_unverified", match.provisional ? "Pending" : "Unverified");
     const mode = match.mode || tSafe("profile.ffa", "FFA");
+    const queueLabel = formatQueueLabel(match.queue);
     const map = formatMapName(match);
     const leader = match.leader ? leaderById(match.leader) : null;
     const context = profileMatchDate(match.completed_at) + " · " + profileMatchDuration(match.duration_seconds);
@@ -1246,48 +1398,51 @@ export function renderProfileMatchRow(match: ProfileMatch): string {
               esc(deltaText) +
               "</span>";
 
+    const kdaText = verified
+        ? tSafe("profile.kda_value", "{kills}/{deaths}/{assists}", {
+              kills: match.kills || 0,
+              deaths: match.deaths || 0,
+              assists: match.assists || 0,
+          }) +
+          " " +
+          tSafe("profile.kda", "K/D/A")
+        : "";
+
     return (
         "<button type='button' class='sow-profile__match " +
         statusModifier +
         "' data-command='open_match' data-match-id='" +
         esc(match.match_id) +
         "'><span class='sow-profile__match-blade' aria-hidden='true'></span>" +
+        (leader
+            ? "<div class='sow-profile__match-avatar-frame'><img class='sow-profile__match-avatar' " +
+              avatarImageAttribute(assetUrl("gameplay/avatars/" + leaderArtSlug(leader) + ".webp")) +
+              " alt='' width='46' height='46' loading='lazy'></div>"
+            : "<div class='sow-profile__match-avatar-frame'><span class='sow-profile__match-avatar' aria-hidden='true'></span></div>") +
+        "<div class='sow-profile__match-body'>" +
+        "<div class='sow-profile__match-top'>" +
         "<span class='sow-profile__match-result " +
         statusModifier +
         "'>" +
         esc(result) +
-        "</span>" +
-        (leader
-            ? "<div class='sow-profile__match-avatar-frame'><img class='sow-profile__match-avatar' " +
-              avatarImageAttribute(assetUrl("gameplay/avatars/" + leaderArtSlug(leader) + ".webp")) +
-              " alt='' width='44' height='44' loading='lazy'></div>"
-            : "<span class='sow-profile__match-avatar' aria-hidden='true'></span>") +
-        "<span class='sow-profile__match-context'><strong>" +
-        esc(mode) +
-        "</strong><small>" +
-        esc(map) +
-        " · " +
-        esc(match.queue || tSafe("profile.matchmaking_queue", "Matchmaking")) +
-        (deltaText ? " · " + esc(deltaText) : "") +
-        "</small></span><span class='sow-profile__match-kda'><strong>" +
+        "</span><span class='sow-profile__match-queue'>" +
+        esc(mode + " · " + queueLabel) +
+        "</span></div>" +
+        "<div class='sow-profile__match-mid'>" +
+        "<strong class='sow-profile__match-leader'>" +
         esc(leader ? leaderDisplayName(leader) : "—") +
-        "</strong><small>" +
-        (verified
-            ? esc(
-                  tSafe("profile.kda_value", "{kills}/{deaths}/{assists}", {
-                      kills: match.kills || 0,
-                      deaths: match.deaths || 0,
-                      assists: match.assists || 0,
-                  }) +
-                      " " +
-                      tSafe("profile.kda", "K/D/A"),
-              )
-            : "") +
-        "</small></span>" +
-        deltaMarkup +
+        "</strong><span class='sow-profile__match-map'>" +
+        esc(map) +
+        "</span></div>" +
+        "<div class='sow-profile__match-meta'>" +
+        (kdaText ? "<span class='sow-profile__match-kda'>" + esc(kdaText) + "</span>" : "") +
         "<span class='sow-profile__match-time'>" +
         esc(context) +
-        "</span><span class='sow-profile__match-chevron' aria-hidden='true'>›</span></button>"
+        "</span></div></div>" +
+        "<div class='sow-profile__match-aside'>" +
+        deltaMarkup +
+        "<span class='sow-profile__match-chevron' aria-hidden='true'>›</span>" +
+        "</div></button>"
     );
 }
 
@@ -1338,19 +1493,31 @@ export function renderProfileMatchDetailModal(opts: {
     detail: ProfileMatchDetail | null;
     detailId: string | null;
     detailError: string;
+    detailLoading?: boolean;
     mode: "site" | "game";
 }): string {
     const detail = opts.detail;
     if (!detail) {
+        if (opts.detailLoading && opts.detailId) {
+            return (
+                "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><span class='sow-profile__sheet-handle' aria-hidden='true'></span><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
+                esc(tSafe("profile.close_match_details", "Close match details")) +
+                "'>×</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
+                esc(tSafe("profile.match_details", "Match Details")) +
+                "</span><h2 id='sow-profile-detail-title'>" +
+                esc(tSafe("profile.loading_more", "Loading...")) +
+                "</h2></div><div class='sow-skeleton-list' style='margin-top:14px'><div class='sow-skeleton'></div><div class='sow-skeleton'></div><div class='sow-skeleton'></div></div></section></div>"
+            );
+        }
         if (!opts.detailError) return "";
         return (
-            "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
+            "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><span class='sow-profile__sheet-handle' aria-hidden='true'></span><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
             esc(tSafe("profile.close_match_details", "Close match details")) +
-            "'>×</button><span class='sow-profile__kicker'>" +
+            "'>×</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
             esc(tSafe("profile.match_details", "Match Details")) +
             "</span><h2 id='sow-profile-detail-title'>" +
             esc(tSafe("profile.unavailable", "Unavailable")) +
-            "</h2><p class='sow-profile__empty' aria-live='polite'>" +
+            "</h2></div><p class='sow-profile__empty' aria-live='polite'>" +
             esc(opts.detailError) +
             "</p><button type='button' class='sow-profile__load-more' data-command='open_match' data-match-id='" +
             esc(opts.detailId) +
@@ -1365,23 +1532,24 @@ export function renderProfileMatchDetailModal(opts: {
         detail.total_contenders || (detail.participants ? detail.participants.length : 0),
     );
     const usesPtsQueue = detail.queue === "Ranked1v1" || detail.queue === "RankedFFA";
+    const queueLabel = formatQueueLabel(detail.queue);
 
     return (
-        "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
+        "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><span class='sow-profile__sheet-handle' aria-hidden='true'></span><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
         esc(tSafe("profile.close_match_details", "Close match details")) +
-        "'>×</button><span class='sow-profile__kicker'>" +
+        "'>×</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
         esc(tSafe("profile.match_details", "Match Details")) +
         "</span><h2 id='sow-profile-detail-title'>" +
-        esc(detail.mode || tSafe("profile.match", "Match")) +
-        "</h2><p>" +
+        esc((detail.mode || tSafe("profile.match", "Match")) + " · " + queueLabel) +
+        "</h2><p class='sow-profile__detail-meta'>" +
         esc(formatMapName(detail)) +
         " · " +
-        esc(detail.queue || tSafe("profile.matchmaking_queue", "Matchmaking")) +
+        esc(queueLabel) +
         " · " +
         esc(profileMatchDate(detail.completed_at)) +
         " · " +
         esc(profileMatchDuration(detail.duration_seconds)) +
-        "</p><div class='sow-profile__detail-players'>" +
+        "</p></div><div class='sow-profile__detail-players'>" +
         (detail.participants || [])
             .map(function (participant) {
                 const place = Number(participant.placement || 0);
@@ -1395,6 +1563,17 @@ export function renderProfileMatchDetailModal(opts: {
                           detail.provisional ? "profile.match_pending" : "profile.match_unverified",
                           detail.provisional ? "Pending" : "Unverified",
                       );
+                const rowTone = detail.verified
+                    ? ffaPlacement
+                        ? place === 1 || (place === 0 && participant.won)
+                            ? "is-win"
+                            : place >= 2 && place <= 4
+                              ? "is-podium"
+                              : "is-placed"
+                        : participant.won
+                          ? "is-win"
+                          : "is-loss"
+                    : "is-pending";
                 const stats = detail.verified
                     ? tSafe("profile.kda_value", "{kills}/{deaths}/{assists}", {
                           kills: participant.kills || 0,
@@ -1417,7 +1596,9 @@ export function renderProfileMatchDetailModal(opts: {
                           "'>" +
                           esc(participant.handle || participant.account_id) +
                           "</button>"
-                    : "<strong>" + esc(participant.handle || participant.account_id) + "</strong>";
+                    : "<strong class='sow-profile__player-static'>" +
+                      esc(participant.handle || participant.account_id) +
+                      "</strong>";
 
                 const usesPts = Boolean(participant.ranked_points_breakdown) || usesPtsQueue;
                 const deltaPart =
@@ -1436,21 +1617,40 @@ export function renderProfileMatchDetailModal(opts: {
                                 esc(participant.rating_delta) +
                                 " MMR");
 
+                const pLeader = participant.leader ? leaderById(participant.leader) : null;
+                const avatarHtml = pLeader
+                    ? "<img class='sow-profile__detail-avatar' " +
+                      avatarImageAttribute(assetUrl("gameplay/avatars/" + leaderArtSlug(pLeader) + ".webp")) +
+                      " alt='' width='36' height='36' loading='lazy'>"
+                    : "<span class='sow-profile__detail-avatar is-empty' aria-hidden='true'></span>";
+                const botTag = participant.is_bot
+                    ? "<span class='sow-profile__detail-bot'>" + esc(tSafe("profile.bot", "BOT")) + "</span>"
+                    : "";
+                const breakdownHtml = participant.ranked_points_breakdown
+                    ? "<div class='sow-profile__detail-breakdown'>" +
+                      rankedPointsBreakdownMarkup(participant.ranked_points_breakdown) +
+                      "</div>"
+                    : "";
+
                 return (
-                    "<div>" +
+                    "<div class='sow-profile__detail-row " +
+                    rowTone +
+                    "'>" +
+                    "<div class='sow-profile__detail-main'>" +
+                    avatarHtml +
+                    "<div class='sow-profile__detail-identity'>" +
+                    "<div class='sow-profile__detail-name-row'>" +
                     name +
-                    "<span>" +
-                    esc(
-                        participant.leader
-                            ? leaderDisplayName(leaderById(participant.leader))
-                            : "—",
-                    ) +
+                    botTag +
+                    "</div><span>" +
+                    esc(pLeader ? leaderDisplayName(pLeader) : "—") +
                     (stats ? " · " + esc(stats) : "") +
                     deltaPart +
-                    "</span>" +
-                    "<b>" +
+                    "</span></div><b>" +
                     esc(status) +
-                    "</b></div>"
+                    "</b></div>" +
+                    breakdownHtml +
+                    "</div>"
                 );
             })
             .join("") +
@@ -1559,6 +1759,7 @@ export function createProfileController(
     let detail: ProfileMatchDetail | null = null;
     let detailId: string | null = null;
     let detailError = "";
+    let detailLoading = false;
     let achState = defaultAchievementCodexState();
     let achOpenDropdownKey: string | null = null;
     let shareCopied = false;
@@ -1591,30 +1792,17 @@ export function createProfileController(
             shareCopied,
             showShare: true,
             extraTopActions: backToBoards,
+            activeRankedQueue,
         });
 
-        const tabs = (["overview", "leaders", "history", "achievements"] as const)
-            .map((tab) => {
-                const active = activeTab === tab;
-                const label = tSafe(
-                    "profile.tab_" + (tab === "leaders" ? "commanders" : tab),
-                    tab,
-                );
-                return (
-                    "<button type='button' role='tab' id='sow-profile-tab-" +
-                    tab +
-                    "' class='sow-profile__tab" +
-                    (active ? " is-active" : "") +
-                    "' aria-selected='" +
-                    active +
-                    "' aria-controls='sow-profile-panel-active' data-command='profile_tab' data-profile-tab='" +
-                    tab +
-                    "'>" +
-                    esc(label) +
-                    "</button>"
-                );
-            })
-            .join("");
+        const tabsNav = renderProfileTabs({
+            activeTab,
+            ariaLabel: tSafe("profile.profile_sections", "Profile sections"),
+            tabs: (["overview", "leaders", "history", "achievements"] as const).map((tab) => ({
+                id: tab,
+                label: tSafe("profile.tab_" + (tab === "leaders" ? "commanders" : tab), tab),
+            })),
+        });
 
         let content = "";
         if (!profile) {
@@ -1652,7 +1840,10 @@ export function createProfileController(
                       "</h3><button type='button' class='sow-profile__text-action' data-command='profile_tab' data-profile-tab='leaders'>" +
                       esc(tSafe("profile.view_all", "View all")) +
                       "</button></div><div class='sow-profile__top-leaders'>" +
-                      profile.leaders.slice(0, 3).map(renderProfileLeaderCard).join("") +
+                      profile.leaders
+                          .slice(0, 3)
+                          .map((leader, idx) => renderProfileLeaderCard(leader, idx))
+                          .join("") +
                       "</div></section>"
                     : "";
             content =
@@ -1668,7 +1859,7 @@ export function createProfileController(
                 "</aside></div>";
         } else if (activeTab === "leaders") {
             const leaderList =
-                (profile.leaders || []).map(renderProfileLeaderCard).join("") ||
+                (profile.leaders || []).map((leader, idx) => renderProfileLeaderCard(leader, idx)).join("") ||
                 "<p class='sow-profile__empty'>" +
                     esc(tSafe("profile.no_leader_history", "No commander history recorded yet.")) +
                     "</p>";
@@ -1733,17 +1924,15 @@ export function createProfileController(
             detail,
             detailId,
             detailError,
+            detailLoading,
             mode: "site",
         });
 
         container.innerHTML =
             "<div class='sow-profile__page'><div class='sow-profile__dossier'>" +
             header +
-            "<nav class='sow-profile__tabs' role='tablist' aria-label='" +
-            esc(tSafe("profile.profile_sections", "Profile sections")) +
-            "'>" +
-            tabs +
-            "</nav><div data-profile-content class='sow-profile__content'><div id='sow-profile-panel-active' class='sow-profile__panel-content' role='tabpanel' aria-labelledby='sow-profile-tab-" +
+            tabsNav +
+            "<div data-profile-content class='sow-profile__content'><div id='sow-profile-panel-active' class='sow-profile__panel-content' role='tabpanel' aria-labelledby='sow-profile-tab-" +
             activeTab +
             "'>" +
             content +
@@ -1823,6 +2012,7 @@ export function createProfileController(
         detailId = matchId;
         detail = null;
         detailError = "";
+        detailLoading = true;
         render();
         try {
             const loaded = await fetchPublicMatchDetail(matchId, fetchFn);
@@ -1832,6 +2022,7 @@ export function createProfileController(
             if (destroyed || detailId !== matchId) return;
             detailError = tSafe("profile.match_details_unavailable", "Match details unavailable.");
         } finally {
+            detailLoading = false;
             render();
         }
     }
@@ -1845,6 +2036,7 @@ export function createProfileController(
             detail = null;
             detailId = null;
             detailError = "";
+            detailLoading = false;
             render();
             return;
         }
@@ -1894,6 +2086,10 @@ export function createProfileController(
                 const queue = cmdBtn.dataset.rankedOverviewMode;
                 if (queue === "Ranked1v1" || queue === "RankedFFA") {
                     activeRankedQueue = queue;
+                    if (cmdBtn.dataset.jumpOverview === "1" && activeTab !== "overview") {
+                        activeTab = "overview";
+                        achOpenDropdownKey = null;
+                    }
                     render();
                 }
                 return;
@@ -1916,6 +2112,7 @@ export function createProfileController(
                 detail = null;
                 detailId = null;
                 detailError = "";
+                detailLoading = false;
                 render();
                 return;
             }
@@ -2020,10 +2217,11 @@ export function createProfileController(
 
     function handleKeydown(event: KeyboardEvent): void {
         if (event.key === "Escape") {
-            if (detail || detailError) {
+            if (detail || detailError || detailLoading) {
                 detail = null;
                 detailId = null;
                 detailError = "";
+                detailLoading = false;
                 render();
             } else if (achOpenDropdownKey) {
                 achOpenDropdownKey = null;

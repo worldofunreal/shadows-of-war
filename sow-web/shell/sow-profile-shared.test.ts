@@ -25,8 +25,10 @@ let createLeaderboardController: typeof import("./sow-leaderboard-view.ts")["cre
 let createProfileController: typeof import("./sow-profile-view.ts")["createProfileController"];
 let filterMatchesByQueue: typeof import("./sow-profile-view.ts")["filterMatchesByQueue"];
 let renderPlayerLookup: typeof import("./sow-profile-view.ts")["renderPlayerLookup"];
+let renderProfileHeader: typeof import("./sow-profile-view.ts")["renderProfileHeader"];
 let renderProfileMatchRow: typeof import("./sow-profile-view.ts")["renderProfileMatchRow"];
 let renderProfileMatchDetailModal: typeof import("./sow-profile-view.ts")["renderProfileMatchDetailModal"];
+let renderProfileTabs: typeof import("./sow-profile-view.ts")["renderProfileTabs"];
 
 const initialWindow = (globalThis as { window?: unknown }).window;
 const initialDocument = (globalThis as { document?: unknown }).document;
@@ -40,8 +42,10 @@ beforeAll(async () => {
     createProfileController = pvMod.createProfileController;
     filterMatchesByQueue = pvMod.filterMatchesByQueue;
     renderPlayerLookup = pvMod.renderPlayerLookup;
+    renderProfileHeader = pvMod.renderProfileHeader;
     renderProfileMatchRow = pvMod.renderProfileMatchRow;
     renderProfileMatchDetailModal = pvMod.renderProfileMatchDetailModal;
+    renderProfileTabs = pvMod.renderProfileTabs;
 });
 
 afterAll(() => {
@@ -643,5 +647,118 @@ describe("WASM-free guest profile & lookup views", () => {
         expect(overviewHtml).toContain("1st Places");
         expect(overviewHtml).toContain("2 / 8");
         expect(overviewHtml).not.toContain("<b>2 / 8 (25%)</b>");
+    });
+
+    test("renders mobile-first profile hero art, dual ladder strip, segmented SVG tabs, single-delta match rows, and loading sheet", () => {
+        installBrowserGlobals({ hostname: "shadowsofwar.io", sitePrefix: "/" });
+        setLeaderCatalogProvider(() => [{ id: "caesar", name: "Caesar", slug: "caesar", artSlug: "caesar" }]);
+
+        const headerHtml = renderProfileHeader({
+            own: true,
+            loading: false,
+            snapshotError: "",
+            shareCopied: false,
+            activeRankedQueue: "RankedFFA",
+            data: {
+                account_id: "0123456789abcdef0123456789abcdef",
+                handle: "BiZKiT#42BC",
+                display_name: "BiZKiT",
+                level: 49,
+                matches_played: 145,
+                wins: 44,
+                win_rate: 0.3,
+                kills: 2899,
+                deaths: 39,
+                assists: 631,
+                laurels: 8920,
+                players_defeated: 2800,
+                empires_defeated: 44,
+                tribes_defeated: 120,
+                preferred_leader: "caesar",
+                leaders: [],
+                recent_matches: [],
+                ratings: [
+                    {
+                        season_id: 1,
+                        season_name: "Season 1",
+                        queue: "Ranked1v1",
+                        mode: "FFA",
+                        games_played: 20,
+                        wins: 12,
+                        placements_complete: true,
+                        score: 2201,
+                        tier: "Commander",
+                        division: null,
+                        peak_score: 2250,
+                    },
+                    {
+                        season_id: 1,
+                        season_name: "Season 1",
+                        queue: "RankedFFA",
+                        mode: "FFA",
+                        games_played: 15,
+                        wins: 8,
+                        placements_complete: true,
+                        score: 2799,
+                        tier: "Commander",
+                        division: null,
+                        peak_score: 2799,
+                    },
+                ],
+            },
+        });
+        expect(headerHtml).toContain("caesar_desktop.webp");
+        expect(headerHtml).toContain("caesar_mobile.webp");
+        expect(headerHtml).toContain("data-profile-ladders");
+        expect(headerHtml).toContain("data-profile-stats");
+        expect(headerHtml).toContain("data-ranked-overview-mode='RankedFFA'");
+        expect(headerHtml).toContain("<h1 id='sow-profile-title' data-profile-display-name>BiZKiT</h1>");
+
+        const tabsHtml = renderProfileTabs({
+            activeTab: "overview",
+            ariaLabel: "Profile sections",
+            tabs: [
+                { id: "overview", label: "Overview" },
+                { id: "leaders", label: "Commanders" },
+                { id: "history", label: "History" },
+                { id: "achievements", label: "Achievements" },
+                { id: "victories", label: "Leaderboards" },
+            ],
+        });
+        expect(tabsHtml).toContain("--sow-profile-tab-count:5");
+        expect(tabsHtml).toContain("sow-profile__tab-icon");
+        expect(tabsHtml).toContain("sow-profile__tab-label");
+        expect(tabsHtml).toContain("data-profile-tab='victories'");
+
+        const singleDeltaRow = renderProfileMatchRow({
+            match_id: "m-dedup",
+            completed_at: 1700000000,
+            queue: "RankedFFA",
+            mode: "FFA",
+            map_name: "world",
+            duration_seconds: 871,
+            placement: 1,
+            total_contenders: 16,
+            won: true,
+            leader: "caesar",
+            kills: 162,
+            deaths: 0,
+            assists: 6,
+            verified: true,
+            provisional: false,
+            rating_delta: 322,
+        });
+        expect(singleDeltaRow).toContain("Ranked FFA");
+        expect(singleDeltaRow.match(/\+322 pts/g)).toHaveLength(1);
+
+        const loadingModal = renderProfileMatchDetailModal({
+            mode: "game",
+            detailId: "m-dedup",
+            detailLoading: true,
+            detailError: "",
+            detail: null,
+        });
+        expect(loadingModal).toContain("sow-profile__sheet-handle");
+        expect(loadingModal).toContain("sow-skeleton-list");
     });
 });

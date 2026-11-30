@@ -244,6 +244,18 @@ export function profileHeroBackdropUrl(leaderId: unknown): string {
     return assetUrl("shell/leaders/" + slug + "_desktop.webp");
 }
 
+/** Resolves a hero portrait art image URL (tall portrait framing for vertical mobile profile stages). */
+export function profileHeroPortraitUrl(leaderId: unknown): string {
+    const slug = leaderArtSlug(leaderById(leaderId || "Caesar")) || "caesar";
+    const win = (typeof window !== "undefined" ? window : {}) as {
+        SOW_leaderArtUrl?: (slug: string, variant?: string) => string;
+    };
+    if (typeof win.SOW_leaderArtUrl === "function") {
+        return win.SOW_leaderArtUrl(slug, "mobile");
+    }
+    return assetUrl("shell/leaders/" + slug + "_mobile.webp");
+}
+
 /** Formats a server map key or object into a localized display label. */
 export function formatMapName(
     value: string | { map_name?: string; key?: string; display_name?: string } | null | undefined,
