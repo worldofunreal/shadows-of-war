@@ -38,6 +38,9 @@ pub struct WarshipState {
     pub manual_order_tick: u64,
     pub docked_ticks: u32,
     pub patrol_cycle: u32,
+    /// Level of the home Port; sets this ship's speed and firing range (0 counts as 1).
+    #[serde(default)]
+    pub port_level: u8,
 }
 
 impl WarshipState {
@@ -55,7 +58,22 @@ impl WarshipState {
             manual_order_tick: 0,
             docked_ticks: 0,
             patrol_cycle: 0,
+            port_level: 1,
         }
+    }
+
+    fn port_level_index(&self) -> usize {
+        usize::from(self.port_level.clamp(1, 8) - 1)
+    }
+
+    /// Euclidean tiles from which this warship fires.
+    pub fn attack_range(&self) -> u32 {
+        WARSHIP_ATTACK_RANGE_BY_PORT_LEVEL[self.port_level_index()]
+    }
+
+    /// Share of the full warship speed this ship sails at.
+    pub fn speed_share(&self) -> f64 {
+        WARSHIP_SPEED_SHARE_BY_PORT_LEVEL[self.port_level_index()]
     }
 
     pub fn max_health(&self) -> f64 {
@@ -628,8 +646,18 @@ pub fn best_shore_spawn_for_transport(
 }
 
 /// Effective transport speed in real seconds, independent of the global game-speed multiplier.
-/// Euclidean tiles within which a warship acquires and fires on enemy fleets.
+/// Euclidean tiles within which a warship spots enemy fleets and goes after them.
 pub const WARSHIP_TARGET_RANGE: u32 = 64;
+
+/// Firing range by home Port level 1–8: close quarters at level 1, the full spotting range
+/// at level 8.
+pub const WARSHIP_ATTACK_RANGE_BY_PORT_LEVEL: [u32; 8] = [4, 6, 9, 13, 20, 29, 43, 64];
+
+/// Share of the full warship speed by home Port level 1–8. Level 1 (5.2 tiles/s at the
+/// default tick) still outruns a transport (4.7 tiles/s) with the same Port bonus; level 8 is
+/// the full speed.
+pub const WARSHIP_SPEED_SHARE_BY_PORT_LEVEL: [f64; 8] =
+    [0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.0];
 
 pub const TRANSPORT_BASE_SPEED_TILES_PER_SECOND: f64 = 4.7;
 

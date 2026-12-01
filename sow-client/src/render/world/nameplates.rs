@@ -1909,9 +1909,14 @@ pub(super) fn render_nameplates(
 
         let pending_eta_seconds = (!is_me && player.alliance_requests.contains(&my_id))
             .then(|| {
-                player.alliance_request_timers.get(&my_id).copied().map(|ticks| {
-                    (f64::from(ticks) * f64::from(sim.config.tick_rate_ms) / 1000.0).ceil() as u32
-                })
+                player
+                    .alliance_request_timers
+                    .get(&my_id)
+                    .copied()
+                    .map(|ticks| {
+                        (f64::from(ticks) * f64::from(sim.config.tick_rate_ms) / 1000.0).ceil()
+                            as u32
+                    })
             })
             .flatten()
             .filter(|&secs| secs > 0);
@@ -1976,8 +1981,7 @@ pub(super) fn render_nameplates(
         let has_request = my_player
             .filter(|me| me.id != player.id)
             .is_some_and(|me| me.alliance_requests.contains(&player.id));
-        let has_pending_request =
-            !is_allied && !is_me && player.alliance_requests.contains(&my_id);
+        let has_pending_request = !is_allied && !is_me && player.alliance_requests.contains(&my_id);
         let rank = leaderboard_top_three
             .iter()
             .position(|id| *id == Some(player.id))
@@ -2609,7 +2613,12 @@ fn refresh_pending_eta_cache(
     };
     use std::fmt::Write;
     state.pending_eta_text.clear();
-    let _ = write!(&mut state.pending_eta_text, "{:02}:{:02}", secs / 60, secs % 60);
+    let _ = write!(
+        &mut state.pending_eta_text,
+        "{:02}:{:02}",
+        secs / 60,
+        secs % 60
+    );
     state.prepared_pending_eta =
         text.prepare_string(&state.pending_eta_text, nameplate_char_spacing(dev), 0.5);
 }

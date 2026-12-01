@@ -2586,7 +2586,12 @@ fn quantize_tenths_i64(value: f64) -> (i64, i8) {
 /// either changes (the HUD keeps its own countdown clock between publishes).
 fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
     use sow_core::era::{Era, OFFER_SECONDS, SAFE_SLOT};
-    let Some(engine) = app.sim.engine.as_ref().filter(|engine| engine.eras_enabled()) else {
+    let Some(engine) = app
+        .sim
+        .engine
+        .as_ref()
+        .filter(|engine| engine.eras_enabled())
+    else {
         return (0, serde_json::Value::Null);
     };
     let eras = &engine.eras;
@@ -2606,9 +2611,13 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
         })
         .unwrap_or_default();
     let paused = mine.is_some_and(|cards| cards.paused);
-    let (automation, _) = eras.automation(my_pid);
+    let council = eras.council_active(my_pid);
+    let council_step = council.then(|| engine.council_step(my_pid)).flatten();
     // Spectators and eliminated players keep the badge but never see the cards.
-    let alive = engine.state.player(my_pid).is_some_and(|player| player.alive)
+    let alive = engine
+        .state
+        .player(my_pid)
+        .is_some_and(|player| player.alive)
         && !app.ui.observing
         && !app.ui.is_spectating;
     let pending = eras
@@ -2633,16 +2642,23 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "kind": offer.kind.as_str(),
             "level": offer.level,
             "cards": offered.map(|card| card.key()),
+            "once": offered.map(|card| card.payout().is_some()),
             "safe_slot": SAFE_SLOT,
             "remaining_ms": remaining_ticks as f64 * tick_ms,
             "total_ms": OFFER_SECONDS as f64 * 1000.0,
         })
     });
-    let mut signature = u64::from(eras.era) | (u64::from(paused) << 8) | (u64::from(automation) << 9);
+    let mut signature = u64::from(eras.era) | (u64::from(paused) << 8) | (u64::from(council) << 9);
+    if let Some(step) = council_step {
+        signature ^= step.building_id.rotate_left(17) ^ u64::from(step.target_level) << 40;
+    }
     if let Some((offer, _)) = pending {
         signature ^= offer.opened_tick.rotate_left(32) | 1 << 63;
     }
-    for (index, card) in mine.into_iter().flat_map(|cards| cards.cards.iter().enumerate()) {
+    for (index, card) in mine
+        .into_iter()
+        .flat_map(|cards| cards.cards.iter().enumerate())
+    {
         if let Some(card) = card {
             signature = signature.rotate_left(5) ^ ((index as u64) << 8 | *card as u64);
         }
@@ -2655,7 +2671,12 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "index": current as u8,
             "cards": held,
             "paused": paused,
-            "has_automation": mine.is_some_and(|cards| cards.held().any(|card| card.automation() != 0)),
+            "has_automation": mine.is_some_and(|cards| cards.held().next().is_some()),
+            "council": council_step.map(|step| serde_json::json!({
+                "kind": step.kind.as_str(),
+                "level": step.target_level,
+                "cost": step.cost.round(),
+            })),
             "offer": offer,
         }),
     )
@@ -4433,9 +4454,19 @@ fn building_detail_payload(
         .map(|panel| metrics_json(&panel.chips))
         .unwrap_or_default();
     let level = building.active_level();
+    let sam_card_charges = app
+        .sim
+        .engine
+        .as_ref()
+        .and_then(|engine| engine.state.player(building.owner_id))
+        .map_or(0, |player| player.era_bonus.sam_charges);
     let charge_cap = match building.kind {
         BuildingKind::MissileSilo | BuildingKind::SAM => level,
-        BuildingKind::Tower | BuildingKind::MilitaryCamp => BuildingKind::strategic_tier(level),
+        BuildingKind::Tower => match BuildingKind::strategic_tier(level) {
+            0 => 0,
+            tier => tier.saturating_add(sam_card_charges),
+        },
+        BuildingKind::MilitaryCamp => BuildingKind::strategic_tier(level),
         _ => 0,
     };
     if charge_cap > 0
@@ -4546,10 +4577,18 @@ fn building_detail_payload(
                 })
                 .count() as u32
                 + queued_warships;
+            let era_bonus = app
+                .sim
+                .engine
+                .as_ref()
+                .and_then(|engine| engine.state.player(my_id))
+                .map(|player| player.era_bonus)
+                .unwrap_or_default();
             let cost = sow_core::building::city_arsenal_cost_gold(
                 CityArsenalKind::Warship,
                 owned_warships,
                 leader,
+                &era_bonus,
                 &app.sim.config,
             );
             let seconds = (f64::from(CityArsenalKind::Warship.duration_ticks()) * tick_ms / 1000.0)
@@ -4739,8 +4778,7 @@ fn building_detail_payload(
                     let cap = max_lvl.min(city_cap).min(campaign_max);
                     let upgrade_ticks = {
                         let ticks = sow_core::building::structure_upgrade_duration_ticks(
-                            d.kind,
-                            next_level,
+                            d.kind, next_level,
                         );
                         if app.sim.config.tutorial {
                             (ticks / 2).max(1)
@@ -4792,7 +4830,8 @@ fn building_detail_payload(
         (None, Vec::new(), Vec::new())
     };
     let active_level = building.active_level();
-    let sam_active = building.kind == BuildingKind::Tower && active_level >= BuildingKind::STRATEGIC_LEVEL;
+    let sam_active =
+        building.kind == BuildingKind::Tower && active_level >= BuildingKind::STRATEGIC_LEVEL;
     let nuclear_tier = if building.kind == BuildingKind::MilitaryCamp {
         match BuildingKind::strategic_tier(active_level) {
             3.. => Some("mirv"),
@@ -5736,7 +5775,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             sow_core::game::NukeKind::AtomBomb,
             sow_core::game::NukeKind::HydrogenBomb,
             sow_core::game::NukeKind::MIRV
-        ].map(|kind| app.sim.engine.as_ref().map_or_else(|| kind.gold_cost(0), |engine| engine.nuclear_price(kind)))),
+        ].map(|kind| app.sim.engine.as_ref().map_or_else(|| kind.gold_cost(0), |engine| engine.nuclear_price(my_pid, kind)))),
         "building_costs": {
             "city": costs[0],
             "tower": costs[1],

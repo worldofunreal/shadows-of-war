@@ -198,6 +198,12 @@ pub struct Player {
     pub peak_territory_rank: Option<u16>,
     #[serde(default)]
     pub structures_built: u32,
+    /// Bonuses from the era cards this player holds; set whenever those cards change.
+    #[serde(default)]
+    pub era_bonus: crate::era::EraBonus,
+    /// Gold credited by the last income tick, so one-time cards can pay "N seconds of gold".
+    #[serde(default)]
+    pub gold_per_tick: f64,
 }
 
 fn default_wyrand() -> WyRand {
@@ -259,6 +265,8 @@ impl Player {
             eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
+            era_bonus: crate::era::EraBonus::default(),
+            gold_per_tick: 0.0,
         }
     }
     pub fn new_bot(
@@ -324,6 +332,8 @@ impl Player {
             eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
+            era_bonus: crate::era::EraBonus::default(),
+            gold_per_tick: 0.0,
         }
     }
     pub fn new_nation(
@@ -386,6 +396,8 @@ impl Player {
             eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
+            era_bonus: crate::era::EraBonus::default(),
+            gold_per_tick: 0.0,
         }
     }
 

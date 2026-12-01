@@ -748,6 +748,8 @@ export interface HudEraOffer {
   kind: string;
   level: number;
   cards: string[];
+  /** Whether each offered card pays once instead of a permanent bonus. */
+  once: boolean[];
   safe_slot: number;
   remaining_ms: number;
   total_ms: number;
@@ -759,6 +761,8 @@ export interface HudEra {
   cards: { era: string; card: string }[];
   paused: boolean;
   has_automation: boolean;
+  /** The Council's next era step, or null when it has nothing to upgrade. */
+  council: { kind: string; level: number; cost: number } | null;
   offer: HudEraOffer | null;
 }
 

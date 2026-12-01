@@ -595,9 +595,9 @@ impl SowApp {
                             && building.kind == sow_core::game::BuildingKind::City
                     })
                     .or_else(|| {
-                        buildings
-                            .iter()
-                            .find(|building| building.tile_idx == tile_idx && building.owner_id == my_id)
+                        buildings.iter().find(|building| {
+                            building.tile_idx == tile_idx && building.owner_id == my_id
+                        })
                     })
                     .map(|building| {
                         (
@@ -1802,7 +1802,14 @@ impl SowApp {
             MapMenuAction::Nuke => (
                 Some(self.sim.engine.as_ref().map_or_else(
                     || sow_core::game::NukeKind::AtomBomb.gold_cost(0),
-                    |engine| engine.nuclear_price(sow_core::game::NukeKind::AtomBomb),
+                    |engine| {
+                        engine.nuclear_price(
+                            self.sim
+                                .my_player_id
+                                .unwrap_or(self.ui.app.hud_state.my_player_id),
+                            sow_core::game::NukeKind::AtomBomb,
+                        )
+                    },
                 )),
                 None,
             ),
@@ -2543,10 +2550,18 @@ impl SowApp {
         } else {
             0
         };
+        let era_bonus = self
+            .sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.state.player(owner_id))
+            .map(|player| player.era_bonus)
+            .unwrap_or_default();
         let cost = sow_core::building::city_arsenal_cost_gold(
             kind,
             owned_warships,
             player.leader,
+            &era_bonus,
             &self.sim.config,
         );
         if !cost.is_finite() || player.gold < cost {
@@ -2724,8 +2739,11 @@ impl SowApp {
             .input
             .last_selected_city_id
             .and_then(|id| cities.iter().position(|(cid, _)| *cid == id));
-        let next_idx =
-            super::hud_rules::next_city_cycle_index(cities.len(), open_city_idx.or(last_city_idx), reverse);
+        let next_idx = super::hud_rules::next_city_cycle_index(
+            cities.len(),
+            open_city_idx.or(last_city_idx),
+            reverse,
+        );
         let (city_id, city_tile) = cities[next_idx];
         self.clear_placement_inner(false);
         let [wx, wy] = crate::render::world::overlays::building_world_center(
@@ -2802,11 +2820,10 @@ impl SowApp {
             self.add_map_feedback(crate::ui::UiText::new(self.nuclear_city_requirement_key()));
             return;
         }
-        let cost = self
-            .sim
-            .engine
-            .as_ref()
-            .map_or_else(|| kind.gold_cost(0), |engine| engine.nuclear_price(kind));
+        let cost = self.sim.engine.as_ref().map_or_else(
+            || kind.gold_cost(0),
+            |engine| engine.nuclear_price(owner_id, kind),
+        );
         let Some(player) = self
             .sim
             .current_snapshot
@@ -2823,7 +2840,10 @@ impl SowApp {
             self.add_map_feedback(
                 crate::ui::UiText::new("hud.not_enough_gold")
                     .with("cost", crate::utils::format_number(cost.ceil()))
-                    .with("available", crate::utils::format_number(player.gold.floor())),
+                    .with(
+                        "available",
+                        crate::utils::format_number(player.gold.floor()),
+                    ),
             );
             return;
         }

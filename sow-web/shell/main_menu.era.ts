@@ -1,4 +1,5 @@
-// Era overlay (new era, 3 cards, countdown) and the era badge with the automation pause toggle.
+// Era overlay (new era, 3 cards, countdown) and the era badge with the Council's next step and
+// its pause toggle.
 // The sim owns the deadline; this view only counts down between HUD publishes.
 import { AudioCue, playUiCue } from "./audio/index.ts";
 import { buildingLine, eraName } from "./building-lines.ts";
@@ -9,28 +10,28 @@ import { renderHudIcon } from "./sow-icons.ts";
 type Send = (type: string, extra?: Record<string, string | number | boolean>) => boolean;
 
 const CARD_ICONS: Record<string, string> = {
-  economy: "gold",
-  balance: "city",
-  war: "troops",
-  opportunist: "attack",
+  bread_and_circuses: "gold",
+  golden_mean: "city",
+  iron_discipline: "troops",
+  divine_right: "attack",
   hold_the_line: "defense",
-  frontier: "range",
-  fleet: "anchor",
-  routes: "trading_post",
-  diplomacy: "ring_alliance",
-  armada: "fleet",
-  treasury: "gold",
-  mobilization: "military_camp",
-  bombardment: "nuke",
-  shield: "defense",
-  deterrence: "ring_nuke",
-  coordinated_offensive: "ring_attack",
-  anti_nuke: "lock",
+  feudal_obligations: "troops",
   naval_blockade: "ring_fleet",
-  nuclear_finale: "nuke",
-  land_finale: "attack",
-  naval_finale: "fleet",
-  levy: "troops",
+  printing_press: "trading_post",
+  easy_credit: "gold",
+  voluntary_conscription: "military_camp",
+  invisible_hand: "gold",
+  coal_and_steel: "upgrade",
+  peaceful_atom: "nuke",
+  peace_through_strength: "defense",
+  peace_dividend: "ring_alliance",
+  shock_and_awe: "ring_attack",
+  military_industrial_complex: "upgrade",
+  too_big_to_fail: "gold",
+  mission_accomplished: "nuke",
+  end_of_history: "attack",
+  gunboat_diplomacy: "fleet",
+  proudly_landlocked: "troops",
 };
 
 const ERA_INDEX: Record<string, number> = {
@@ -54,6 +55,24 @@ function cardIcon(card: string, cls: string): string {
 
 function cardTitle(card: string): string {
   return SOW_t("hud.era_card_" + card);
+}
+
+/** The Council's next era step: the building it upgrades as soon as the gold is there. */
+function renderCouncil(step: NonNullable<HudEra["council"]>): string {
+  const tier = buildingLine(step.kind, locale())[Math.max(1, step.level) - 1];
+  const text = SOW_t("hud.era_council_step", {
+    building: tier ? tier.name : step.kind,
+    level: step.level,
+    cost: Math.round(step.cost).toLocaleString(locale()),
+  });
+  return (
+    '<span class="sow-era-badge__council" data-sow-tooltip="' +
+    esc(SOW_t("hud.era_council_note")) +
+    '" data-sow-tooltip-placement="bottom">' +
+    renderHudIcon(step.kind.toLowerCase(), "sow-era-badge__glyph") +
+    esc(text) +
+    "</span>"
+  );
 }
 
 export function createEraView(hudRoot: HTMLElement, send: Send) {
@@ -161,8 +180,16 @@ export function createEraView(hudRoot: HTMLElement, send: Send) {
           '<kbd class="sow-era__key" aria-hidden="true">' +
           (slot + 1) +
           "</kbd>" +
-          '<span class="sow-era__card-icon">' +
+          // Placeholder art: the era frame's gradient and the card's glyph until its painting ships.
+          '<span class="sow-era__card-art" data-card="' +
+          esc(card) +
+          '">' +
           cardIcon(card, "sow-era__glyph") +
+          "</span>" +
+          '<span class="sow-era__type" data-type="' +
+          (offer.once[slot] ? "once" : "permanent") +
+          '">' +
+          esc(SOW_t(offer.once[slot] ? "hud.era_card_once" : "hud.era_card_permanent")) +
           "</span>" +
           '<strong class="sow-era__card-title">' +
           esc(cardTitle(card)) +
@@ -222,7 +249,14 @@ export function createEraView(hudRoot: HTMLElement, send: Send) {
     const badge = hudRoot.querySelector<HTMLElement>("#sow-hud-era");
     if (!badge) return;
     const key = era
-      ? [era.era, era.paused, era.has_automation, era.cards.map((c) => c.card).join(","), locale()].join("|")
+      ? [
+          era.era,
+          era.paused,
+          era.has_automation,
+          era.cards.map((c) => c.card).join(","),
+          era.council ? [era.council.kind, era.council.level, era.council.cost].join(":") : "",
+          locale(),
+        ].join("|")
       : "";
     if (key === badgeKey) return;
     badgeKey = key;
@@ -249,6 +283,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send) {
       esc(name) +
       "</span>" +
       (cards ? '<span class="sow-era-badge__cards">' + cards + "</span>" : "") +
+      (era.council ? renderCouncil(era.council) : "") +
       (era.has_automation
         ? '<button type="button" class="sow-era-badge__pause" aria-pressed="' +
           String(era.paused) +

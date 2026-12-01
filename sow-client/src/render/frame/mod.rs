@@ -590,8 +590,7 @@ impl SowApp {
                                 alliance_celebration_radii = [0.0f32; 4];
                                 alliance_celebration_slots[0] =
                                     [player.id as f32, anchor[0], anchor[1], preview_phase];
-                                alliance_celebration_radii[0] =
-                                    pack_ally_radius(player.tile_count);
+                                alliance_celebration_radii[0] = pack_ally_radius(player.tile_count);
                                 alliance_count = 1.0;
                             }
                         }

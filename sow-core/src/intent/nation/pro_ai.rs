@@ -483,7 +483,7 @@ impl SowEngine {
             }
 
             // Evaluate atomic multi-level jump via UpgradeStructureTo when gold covers 2+ levels.
-            let discount = self.hero_city_upgrade_discount(b);
+            let discount = self.upgrade_discount_pct(b);
             if let Some((target_lvl, multi_cost, _)) = structure_max_affordable_upgrade(
                 b.kind,
                 b.level,
@@ -491,7 +491,7 @@ impl SowEngine {
                 false,
                 discount,
                 self.state.config.tutorial,
-                self.owned_kind_count(b.owner_id, b.kind),
+                &self.city_level_counts(b.owner_id),
                 player_gold,
             ) && target_lvl >= b.level + 2
             {
@@ -849,6 +849,7 @@ impl SowEngine {
                     CityArsenalKind::Warship,
                     owned_warships.saturating_add(queued_warships),
                     player.leader,
+                    &player.era_bonus,
                     &self.state.config,
                 );
                 let second_cost = first_cost
@@ -858,6 +859,7 @@ impl SowEngine {
                             .saturating_add(queued_warships)
                             .saturating_add(1),
                         player.leader,
+                        &player.era_bonus,
                         &self.state.config,
                     );
                 let batch_count = (MAX_WARSHIP_QUEUE as u32)

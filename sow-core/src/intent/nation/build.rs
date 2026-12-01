@@ -12,6 +12,13 @@ use super::structures::{
 };
 
 impl SowEngine {
+    /// Highest level the bot builder may take `kind` to: the campaign cap, or the kind's max.
+    fn ai_build_level_cap(&self, kind: BuildingKind) -> u8 {
+        self.campaign_unlocks
+            .as_ref()
+            .map_or(kind.max_level(), |unlocks| unlocks.building_level(kind))
+    }
+
     pub(super) fn nation_run_structure_build_for_slot(
         &mut self,
         slot: &AiSlot,
@@ -52,8 +59,6 @@ impl SowEngine {
                     });
                     let sam_defense_enabled = bot_iq >= 100
                         && has_enemy_nuclear_capability
-                        && self.ai_build_level_cap(bot_id, BuildingKind::Tower)
-                            >= BuildingKind::STRATEGIC_LEVEL
                         && self.campaign_allows_building(
                             BuildingKind::Tower,
                             BuildingKind::STRATEGIC_LEVEL,
@@ -204,10 +209,6 @@ impl SowEngine {
                         matches!(slot.tier, AiTier::Ghost | AiTier::Nation)
                             && bot_iq >= 100
                             && agg.highest_city_level >= BuildingKind::STRATEGIC_LEVEL - 1
-                            && self.ai_build_level_cap(bot_id, BuildingKind::City)
-                                >= BuildingKind::STRATEGIC_LEVEL
-                            && self.ai_build_level_cap(bot_id, BuildingKind::MilitaryCamp)
-                                >= BuildingKind::STRATEGIC_LEVEL
                             && self.campaign_allows_building(
                                 BuildingKind::MilitaryCamp,
                                 BuildingKind::STRATEGIC_LEVEL,
@@ -387,6 +388,7 @@ impl SowEngine {
                                 kind,
                                 level,
                                 self.owned_kind_count(bot_id, kind),
+                                &self.city_level_counts(bot_id),
                                 &self.state.config,
                             )
                             .map_or(f64::INFINITY, |(value, _)| value)
@@ -398,7 +400,7 @@ impl SowEngine {
                     });
                     let decisions_before_building = decisions.len();
                     for kind in build_order {
-                        if !kind.is_enabled() || self.ai_build_level_cap(bot_id, kind) == 0 {
+                        if !kind.is_enabled() {
                             continue;
                         }
                         if kind == BuildingKind::Tower
@@ -440,7 +442,7 @@ impl SowEngine {
                                 bot_id,
                                 kind,
                                 player_gold,
-                                self.ai_build_level_cap(bot_id, kind),
+                                self.ai_build_level_cap(kind),
                                 Some(shared),
                             ) {
                                 if let Some(p_me) = self.state.player_mut(bot_id) {
@@ -466,7 +468,7 @@ impl SowEngine {
                                 bot_id,
                                 kind,
                                 player_gold,
-                                self.ai_build_level_cap(bot_id, kind),
+                                self.ai_build_level_cap(kind),
                                 Some(shared),
                             ) {
                                 if let Some(p_me) = self.state.player_mut(bot_id) {
@@ -619,7 +621,7 @@ impl SowEngine {
                             bot_id,
                             kind,
                             player_gold,
-                            self.ai_build_level_cap(bot_id, kind),
+                            self.ai_build_level_cap(kind),
                             Some(shared),
                         ) {
                             if let Some(p_me) = self.state.player_mut(bot_id) {
@@ -639,7 +641,7 @@ impl SowEngine {
                             bot_id,
                             BuildingKind::Tower,
                             player_gold,
-                            self.ai_build_level_cap(bot_id, BuildingKind::Tower),
+                            self.ai_build_level_cap(BuildingKind::Tower),
                             Some(shared),
                         ) {
                             if let Some(player) = self.state.player_mut(bot_id) {

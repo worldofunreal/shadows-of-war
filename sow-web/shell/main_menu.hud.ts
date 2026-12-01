@@ -2973,7 +2973,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     request: {
       state: "request",
       key: "hud.map_action_request_alliance",
-      icon: "ring_alliance",
+      icon: "request",
       disabled: false,
     },
     accept: {
@@ -4871,7 +4871,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           mapMenu.building.level,
           "sow-hud__building-icon sow-hud__ring-icon",
         );
-      title.innerHTML = building || hudIcon(icon, "sow-hud__ring-icon");
+      title.innerHTML =
+        building ||
+        (icon === "request"
+          ? renderStatusIcon("request", "sow-hud__ring-icon")
+          : hudIcon(icon, "sow-hud__ring-icon"));
     }
     return title;
   }

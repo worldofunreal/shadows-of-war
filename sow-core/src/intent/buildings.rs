@@ -31,6 +31,7 @@ impl SowEngine {
             kind,
             level,
             self.owned_kind_count(owner_id, kind),
+            &self.city_level_counts(owner_id),
             &self.state.config,
         )?;
         Some((level, cost, ticks))
@@ -43,6 +44,32 @@ impl SowEngine {
             .get(&building.id)
             .copied()
             .map_or(building.level, |target| target.max(building.level))
+    }
+
+    /// How many of the player's Cities stand at each level or higher, for City upgrade prices.
+    pub fn city_level_counts(&self, owner_id: u16) -> crate::building::cost::CityLevelCounts {
+        let mut counts = [0; 9];
+        for city in self
+            .buildings
+            .iter()
+            .filter(|b| b.owner_id == owner_id && b.kind == BuildingKind::City)
+        {
+            for count in counts
+                .iter_mut()
+                .take(usize::from(city.active_level().min(8)) + 1)
+            {
+                *count += 1;
+            }
+        }
+        counts
+    }
+
+    /// Upgrade discount percent for `building`: its owner's hero discount plus era cards.
+    pub(crate) fn upgrade_discount_pct(&self, building: Building) -> u32 {
+        let cards = self.state.player(building.owner_id).map_or(0, |player| {
+            player.era_bonus.upgrade_discount_pct(building.kind)
+        });
+        (self.hero_city_upgrade_discount(building) + cards).min(90)
     }
 
     /// Structures of this kind the player holds now, captured and under construction included.
@@ -171,7 +198,7 @@ impl SowEngine {
         let free_lv2 = building.kind == BuildingKind::City
             && from_level < 2
             && self.tutorial_city_upgrade_free_available(building.owner_id);
-        let discount = self.hero_city_upgrade_discount(building);
+        let discount = self.upgrade_discount_pct(building);
         structure_multi_upgrade_cost_and_ticks(
             building.kind,
             from_level,
@@ -179,7 +206,7 @@ impl SowEngine {
             free_lv2,
             discount,
             self.state.config.tutorial,
-            self.owned_kind_count(building.owner_id, building.kind),
+            &self.city_level_counts(building.owner_id),
         )
     }
 
@@ -223,7 +250,7 @@ impl SowEngine {
         let free_lv2 = building.kind == BuildingKind::City
             && from_level < 2
             && self.tutorial_city_upgrade_free_available(building.owner_id);
-        let discount = self.hero_city_upgrade_discount(building);
+        let discount = self.upgrade_discount_pct(building);
         structure_max_affordable_upgrade(
             building.kind,
             from_level,
@@ -231,7 +258,7 @@ impl SowEngine {
             free_lv2,
             discount,
             self.state.config.tutorial,
-            self.owned_kind_count(building.owner_id, building.kind),
+            &self.city_level_counts(building.owner_id),
             gold,
         )
     }
@@ -240,9 +267,9 @@ impl SowEngine {
         let cost = structure_upgrade_cost_gold_owned(
             building.kind,
             building.level.saturating_add(1),
-            self.owned_kind_count(building.owner_id, building.kind),
+            &self.city_level_counts(building.owner_id),
         );
-        let discount = self.hero_city_upgrade_discount(building);
+        let discount = self.upgrade_discount_pct(building);
         if discount > 0 && cost.is_finite() && cost > 0.0 {
             (cost * f64::from(100 - discount) / 100.0, true)
         } else {
@@ -622,6 +649,7 @@ impl SowEngine {
                 CityArsenalKind::Warship,
                 owned_so_far,
                 player.leader,
+                &player.era_bonus,
                 &self.state.config,
             );
             if !cost.is_finite() || remaining_gold < cost {
@@ -746,6 +774,7 @@ impl SowEngine {
             return false;
         }
         let leader = player.leader;
+        let era_bonus = player.era_bonus;
         let allowed = match kind {
             CityArsenalKind::Warship => {
                 self.campaign_allows_action(crate::campaign::CampaignAction::Warship)
@@ -826,7 +855,8 @@ impl SowEngine {
             .filter(|f| f.owner_id == player_id && f.unit_type == UnitType::Warship)
             .count() as u32)
             .saturating_add(queued_warships);
-        let cost = city_arsenal_cost_gold(kind, owned_warships, leader, &self.state.config);
+        let cost =
+            city_arsenal_cost_gold(kind, owned_warships, leader, &era_bonus, &self.state.config);
         let Some(player_mut) = self.state.player_mut(player_id) else {
             return false;
         };
@@ -1285,7 +1315,7 @@ mod tests {
         game.state.tick += 5;
         game.launch_nuclear_weapon(1, NukeKind::MIRV, 4);
         assert_eq!(game.state.player(1).unwrap().gold, 0.0);
-        assert_eq!(game.nuclear_price(NukeKind::MIRV), 1_500_000.0);
+        assert_eq!(game.nuclear_price(1, NukeKind::MIRV), 1_500_000.0);
         assert_eq!(game.nuclear_charges(4, 3), 1);
         game.execute_projectiles();
         assert_eq!(

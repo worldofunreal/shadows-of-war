@@ -670,7 +670,8 @@ impl MoverScene {
         }
         for building in &snap.buildings {
             let is_sam = building.kind == BuildingKind::SAM
-                || (building.kind == BuildingKind::Tower && building.active_level() >= BuildingKind::STRATEGIC_LEVEL);
+                || (building.kind == BuildingKind::Tower
+                    && building.active_level() >= BuildingKind::STRATEGIC_LEVEL);
             if !is_sam {
                 continue;
             }

@@ -669,6 +669,11 @@ impl SowEngine {
         // ── Propose Alliances ──────────────────────────────────────────
         let current_points = self.state.player(bot_id).unwrap().iq_points;
         let expand_first = has_neutral && !is_under_attack;
+        let has_live_human_neighbor = neighbor_players.iter().any(|&neighbor| {
+            self.state
+                .player(neighbor)
+                .is_some_and(|player| player.is_live_human())
+        });
 
         if self
             .campaign_can_request_alliance
@@ -677,7 +682,7 @@ impl SowEngine {
             .unwrap_or(true)
             && current_points >= alliance_cost
             && !neighbor_players.is_empty()
-            && !expand_first
+            && (!expand_first || has_live_human_neighbor)
         {
             let mut proposed_target = None;
             let (me_alliances, me_troops, me_tile_count) = {
@@ -703,12 +708,15 @@ impl SowEngine {
             for visit_index in 0..neighbor_players.len() {
                 let neighbor =
                     neighbor_players[(start_index + visit_index) % neighbor_players.len()];
-                let (neigh_alive, neigh_troops, neigh_tile_count) =
+                let (neigh_alive, neigh_troops, neigh_tile_count, neigh_is_live_human) =
                     match self.state.player(neighbor) {
-                        Some(pn) => (pn.alive, pn.troops, pn.tile_count),
+                        Some(pn) => (pn.alive, pn.troops, pn.tile_count, pn.is_live_human()),
                         None => continue,
                     };
                 if neigh_alive {
+                    if expand_first && !neigh_is_live_human {
+                        continue;
+                    }
                     let is_teammate = {
                         let p_me = self.state.player(bot_id).unwrap();
                         let p_neigh = self.state.player(neighbor).unwrap();

@@ -4,7 +4,17 @@ use crate::game::{GameEvent, GamePhase};
 use crate::geo_entities::LossWhen;
 use crate::warp_fleet::{WARSHIP_TARGET_RANGE, best_shore_spawn_for_transport};
 
+/// Full warship speed (level-8 home Port), before the Port speed bonus every boat gets.
 const WARSHIP_BASE_STEPS_PER_TICK: f64 = 0.8;
+
+/// A warship's speed before the Port speed bonus: its home Port level's share of full speed.
+fn warship_base_steps_per_tick(fleet: &crate::warp_fleet::WarpFleet) -> f64 {
+    WARSHIP_BASE_STEPS_PER_TICK
+        * fleet
+            .warship
+            .as_ref()
+            .map_or(1.0, crate::warp_fleet::WarshipState::speed_share)
+}
 
 impl SowEngine {
     /// Fleet movement, retreat, landing, and naval combat.
@@ -141,7 +151,7 @@ impl SowEngine {
                         fleet.movement_steps_per_tick(transport_base_steps_per_tick)
                     }
                     crate::game::UnitType::Warship => {
-                        fleet.movement_steps_per_tick(WARSHIP_BASE_STEPS_PER_TICK)
+                        fleet.movement_steps_per_tick(warship_base_steps_per_tick(fleet))
                     }
                     crate::game::UnitType::TradeShip => 0.1,
                 };
@@ -166,7 +176,7 @@ impl SowEngine {
             }
 
             let eta_base_steps = if fleet.unit_type == crate::game::UnitType::Warship {
-                WARSHIP_BASE_STEPS_PER_TICK
+                warship_base_steps_per_tick(fleet)
             } else {
                 transport_base_steps_per_tick
             };
@@ -319,12 +329,21 @@ impl SowEngine {
 
             let prev_owner = owner_here;
             let f_owner = fleet.owner_id;
-            let f_troops = fleet.troops;
             let f_id = fleet.id;
             let f_target = fleet.target_owner;
             // Transports ashore on another player's land: their troops land from ships.
             let f_landed =
                 fleet.unit_type == crate::game::UnitType::TransportShip && owner_here != 0;
+            // Era cards (Gunboat Diplomacy) add troops to a landing on enemy shores.
+            let f_troops = if f_landed {
+                fleet.troops
+                    * self
+                        .state
+                        .player(f_owner)
+                        .map_or(1.0, |player| player.era_bonus.transport_troops)
+            } else {
+                fleet.troops
+            };
 
             let (eliminated, candidates) = self.state.set_tile_owner_for_execution(lx, ly, f_owner);
             elimination_candidates.extend(
@@ -458,14 +477,17 @@ impl SowEngine {
             .as_ref()
             .and_then(|state| state.home_port_id);
         if component != 0
-            && home_port_id.is_some_and(|id| {
-                ports.iter().any(|port| {
+            && let Some(home) = home_port_id.and_then(|id| {
+                ports.iter().find(|port| {
                     port.id == id
                         && port.owner_id == owner_id
                         && port.water_components.contains(&component)
                 })
             })
         {
+            if let Some(state) = self.fleets[index].warship.as_mut() {
+                state.port_level = home.active_level;
+            }
             return true;
         }
 
@@ -478,7 +500,7 @@ impl SowEngine {
             .flat_map(|port| {
                 port.water_tiles.iter().copied().map(move |shore| {
                     let distance = (shore % width).abs_diff(x) + (shore / width).abs_diff(y);
-                    (distance, port.id, shore)
+                    (distance, port.id, shore, port.active_level)
                 })
             })
             .min();
@@ -489,13 +511,15 @@ impl SowEngine {
                 .warship
                 .get_or_insert_with(|| crate::warp_fleet::WarshipState::new(current));
             state.patrol_target = None;
-            if let Some((_, port_id, shore)) = nearest {
+            if let Some((_, port_id, shore, port_level)) = nearest {
                 state.home_port_id = Some(port_id);
                 state.patrol_tile = shore;
+                state.port_level = port_level;
                 (true, home_port_id != Some(port_id))
             } else {
                 state.home_port_id = None;
                 state.patrol_tile = current;
+                state.port_level = 1;
                 if state.mode != crate::warp_fleet::WarshipMode::Docked {
                     state.mode = crate::warp_fleet::WarshipMode::Patrolling;
                     state.retreat_port_id = None;
@@ -831,7 +855,11 @@ impl SowEngine {
                         self.pursue_or_capture_trade_ship(index, target_index);
                     }
                 } else if !pending_transport_targets.contains(&target_id) {
-                    self.fire_warship_shell(index, target_index);
+                    if self.warship_in_attack_range(index, target_index) {
+                        self.fire_warship_shell(index, target_index);
+                    } else if mode == crate::warp_fleet::WarshipMode::Patrolling {
+                        self.chase_fleet(index, target_index);
+                    }
                 }
             } else if home_port_available
                 && mode == crate::warp_fleet::WarshipMode::Patrolling
@@ -1324,6 +1352,33 @@ impl SowEngine {
                 });
             return;
         }
+        self.chase_fleet(warship_index, target_index);
+    }
+
+    /// Whether `target_index` is inside the firing range of warship `source_index`.
+    fn warship_in_attack_range(&self, source_index: usize, target_index: usize) -> bool {
+        let width = self.state.map.width;
+        let (from, to) = (
+            self.fleets[source_index].current_tile,
+            self.fleets[target_index].current_tile,
+        );
+        let range = self.fleets[source_index]
+            .warship
+            .as_ref()
+            .map_or(crate::warp_fleet::WARSHIP_TARGET_RANGE, |state| {
+                state.attack_range()
+            });
+        let dx = (from % width).abs_diff(to % width);
+        let dy = (from / width).abs_diff(to / width);
+        dx * dx + dy * dy <= range * range
+    }
+
+    /// Sails warship `warship_index` after `target_index`, repathing only when the target has
+    /// moved 8+ tiles or the current path ran out.
+    fn chase_fleet(&mut self, warship_index: usize, target_index: usize) {
+        let width = self.state.map.width;
+        let from = self.fleets[warship_index].current_tile;
+        let target_tile = self.fleets[target_index].current_tile;
         let target_id = self.fleets[target_index].id;
         let target_moved = {
             let last = self.fleets[warship_index].dst_tile;

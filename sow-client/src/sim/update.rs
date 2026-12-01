@@ -38,7 +38,7 @@ pub(crate) fn player_income_rates(
     } else {
         1.0
     };
-    let (era_gold, era_troops) = engine.eras.income_multipliers(player_id);
+    let (era_gold, era_troops) = (player.era_bonus.gold, player.era_bonus.troops);
     let troop_rate = (sow_core::execution::income_rates::troop_income_per_second(
         player.tile_count,
         aggregate,
@@ -305,6 +305,7 @@ impl SowApp {
         // Prices grow with every structure of a kind the player holds now.
         let mut counts = [0u32; BuildingKind::ALL.len()];
         let mut city_level = 0;
+        let mut city_levels: sow_core::building::cost::CityLevelCounts = [0; 9];
         if let Some(snapshot) = self.sim.current_snapshot.as_ref() {
             for building in snapshot
                 .buildings
@@ -314,6 +315,12 @@ impl SowApp {
                 counts[building.kind as usize] += 1;
                 if building.kind == BuildingKind::City {
                     city_level = city_level.max(building.active_level());
+                    for count in city_levels
+                        .iter_mut()
+                        .take(usize::from(building.active_level().min(8)) + 1)
+                    {
+                        *count += 1;
+                    }
                 }
             }
         }
@@ -335,6 +342,7 @@ impl SowApp {
                     kind,
                     level,
                     counts[kind as usize],
+                    &city_levels,
                     &self.sim.config,
                 )
                 .map_or(f64::INFINITY, |(cost, _)| cost);

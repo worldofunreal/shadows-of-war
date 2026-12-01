@@ -152,11 +152,15 @@ fn smoothstep_lod(edge0: f32, edge1: f32, x: f32) -> f32 {
 fn building_lod_icon(kind: BuildingKind, level: u8) -> NameplateStatusSprite {
     match kind {
         BuildingKind::City => NameplateStatusSprite::LodCity,
-        BuildingKind::Tower if level >= BuildingKind::STRATEGIC_LEVEL => NameplateStatusSprite::LodSam,
+        BuildingKind::Tower if level >= BuildingKind::STRATEGIC_LEVEL => {
+            NameplateStatusSprite::LodSam
+        }
         BuildingKind::Tower => NameplateStatusSprite::LodTower,
         BuildingKind::TradingPost | BuildingKind::Farm => NameplateStatusSprite::LodTradingPost,
         BuildingKind::Port => NameplateStatusSprite::LodPort,
-        BuildingKind::MilitaryCamp if level >= BuildingKind::STRATEGIC_LEVEL => NameplateStatusSprite::LodSilo,
+        BuildingKind::MilitaryCamp if level >= BuildingKind::STRATEGIC_LEVEL => {
+            NameplateStatusSprite::LodSilo
+        }
         BuildingKind::MilitaryCamp => NameplateStatusSprite::LodMilitaryCamp,
         BuildingKind::SAM => NameplateStatusSprite::LodSam,
         BuildingKind::MissileSilo => NameplateStatusSprite::LodSilo,
@@ -713,7 +717,8 @@ fn render_buildings(
 
         if is_pure_sprite
             && (building.kind == BuildingKind::MissileSilo
-                || (building.kind == BuildingKind::MilitaryCamp && building.level >= BuildingKind::STRATEGIC_LEVEL))
+                || (building.kind == BuildingKind::MilitaryCamp
+                    && building.level >= BuildingKind::STRATEGIC_LEVEL))
         {
             text.push_status_sprite(
                 NameplateStatusSprite::Radiation,
@@ -823,7 +828,8 @@ fn render_buildings(
                     let pre_center = [base_center[0] + jitter[0], base_center[1] + jitter[1]];
                     text.push_building_sprite(pre_center, base_size, uv_rect, tint);
                     if building.kind == BuildingKind::MissileSilo
-                        || (building.kind == BuildingKind::MilitaryCamp && building.level >= BuildingKind::STRATEGIC_LEVEL)
+                        || (building.kind == BuildingKind::MilitaryCamp
+                            && building.level >= BuildingKind::STRATEGIC_LEVEL)
                     {
                         let marker_extent = marker_size[0].max(marker_size[1]);
                         text.push_status_sprite(
@@ -1194,7 +1200,6 @@ fn render_warship_selection_overlays(
         .as_secs_f32();
     let motion = crate::render::motion::building_selection_ring_motion(elapsed, reduced_motion);
     let deploy = (elapsed / 0.45).clamp(0.0, 1.0);
-    let range_radius = sow_core::warp_fleet::WARSHIP_TARGET_RANGE as f32 * zoom;
     // ponytail: one field per ship; overlapping fleets stack alpha, merge into a hull if that reads badly.
     let range_opacity = (0.55 / (selected_ids.len() as f32).sqrt()).max(0.18);
 
@@ -1210,6 +1215,12 @@ fn render_warship_selection_overlays(
         let wx = (tile % map_w) as f32 + 0.5;
         let wy = (tile / map_w) as f32 + 0.5;
         let center = input.world_to_screen([wx, wy]);
+        // The ring shows this ship's firing range, set by its home Port level.
+        let range_radius = fleet.warship.as_ref().map_or(
+            sow_core::warp_fleet::WARSHIP_TARGET_RANGE,
+            sow_core::warp_fleet::WarshipState::attack_range,
+        ) as f32
+            * zoom;
         let mode = fleet
             .warship
             .as_ref()

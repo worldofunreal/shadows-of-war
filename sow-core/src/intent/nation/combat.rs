@@ -2228,7 +2228,7 @@ impl SowEngine {
         };
         let gold = player.gold;
         let player_home = player.home;
-        let nuke_cost = self.nuclear_price(NukeKind::AtomBomb);
+        let nuke_cost = self.nuclear_price(bot_id, NukeKind::AtomBomb);
         self.refresh_building_grid();
         let silos: Vec<_> = if let Some(shared_data) = shared.filter(|s| s.populated) {
             shared_data
@@ -2375,7 +2375,7 @@ impl SowEngine {
                 && p.owner_id == bot_id
                 && matches!(p.kind, crate::game::ProjectileKind::Nuke { level: 3 | 4 })
         });
-        let mirv_price = self.nuclear_price(NukeKind::MIRV);
+        let mirv_price = self.nuclear_price(bot_id, NukeKind::MIRV);
 
         let target_buildings: Vec<crate::building::Building> =
             if let Some(shared_data) = shared.filter(|s| s.populated) {
@@ -2465,11 +2465,11 @@ impl SowEngine {
                 shots = 1;
             } else if can_hydro
                 && nearby >= 3
-                && gold >= self.nuclear_price(NukeKind::HydrogenBomb) * shots as f64
+                && gold >= self.nuclear_price(bot_id, NukeKind::HydrogenBomb) * shots as f64
             {
                 kind = NukeKind::HydrogenBomb;
             }
-            if gold < self.nuclear_price(kind) * shots as f64 {
+            if gold < self.nuclear_price(bot_id, kind) * shots as f64 {
                 continue;
             }
             let min_lvl = kind.required_military_camp_level();

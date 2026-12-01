@@ -229,7 +229,7 @@ impl Aim {
             engine
                 .state
                 .player(id)
-                .is_some_and(|p| p.alive && p.gold >= engine.nuclear_price(kind))
+                .is_some_and(|p| p.alive && p.gold >= engine.nuclear_price(id, kind))
                 && engine.campaign_allows_action(sow_core::campaign::CampaignAction::Nuke)
         });
         let mut target = marker(tile, map.width, level, zoom);
@@ -263,7 +263,15 @@ impl Aim {
                 .iter()
                 .filter(|b| {
                     let sam_cap = if b.kind == BuildingKind::Tower {
-                        BuildingKind::strategic_tier(b.active_level())
+                        match BuildingKind::strategic_tier(b.active_level()) {
+                            0 => 0,
+                            tier => tier.saturating_add(
+                                engine
+                                    .state
+                                    .player(b.owner_id)
+                                    .map_or(0, |p| p.era_bonus.sam_charges),
+                            ),
+                        }
                     } else if b.kind == BuildingKind::SAM && b.active_level() > 0 {
                         b.active_level()
                     } else {

@@ -27,10 +27,9 @@ const BUILDING_KINDS: [(BuildingKind, &str); 8] = [
 ];
 /// Nameplate and HUD badges, one strip in this order: `assets/art/icons/<name>.webp`.
 /// The cell order is read by sow-render (`badge_atlas::CELLS`) and the HUD (`STATUS_CELLS`).
-// ponytail: one 128px strip, 28 cells = 3584px; switch to a grid before it passes 4096px.
-pub const BADGES: [&str; 28] = [
+// ponytail: one 128px strip, 27 cells = 3456px; switch to a grid before it passes 4096px.
+pub const BADGES: [&str; 27] = [
     "request",
-    "alliance-pending",
     "allied",
     "traitor",
     "rank-1",

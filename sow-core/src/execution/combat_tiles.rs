@@ -429,14 +429,17 @@ pub(crate) fn announce_attack_abilities(
 }
 
 /// How much each of `attacker`'s troops counts against `target` (0 = neutral land)
-/// from hero abilities. The only owner: tile combat and attack clashes both use it.
+/// from hero abilities and, against players, era cards. The only owner: tile combat and
+/// attack clashes both use it.
 pub(crate) fn attack_strength(state: &GameState, attacker: u16, target: u16, army: f64) -> f64 {
     let Some(p) = state.player(attacker) else {
         return 1.0;
     };
+    let era_cards = if target != 0 { p.era_bonus.attack } else { 1.0 };
     targeted_multiplier(state, attacker, target, army, |t| {
         p.leader.attack_strength_multiplier(t)
     }) * return_campaign_multiplier(state, attacker, target)
+        * era_cards
 }
 
 fn return_campaign_multiplier(state: &GameState, attacker: u16, target: u16) -> f64 {
@@ -455,14 +458,14 @@ fn return_campaign_multiplier(state: &GameState, attacker: u16, target: u16) -> 
     }
 }
 
-/// How much harder a defender's land is to conquer because of its hero ability.
+/// How much harder a defender's land is to conquer because of its hero ability and era cards.
 pub(crate) fn defense_strength(state: &GameState, attacker: u16, defender: u16, army: f64) -> f64 {
     let Some(player) = state.player(defender) else {
         return 1.0;
     };
     targeted_multiplier(state, defender, attacker, army, |target| {
         player.leader.defense_strength_multiplier(target)
-    })
+    }) * player.era_bonus.defense
 }
 
 /// Hero target loss ability: tiles taken from land its target describes cost `attacker`'s

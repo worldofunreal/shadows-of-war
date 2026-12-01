@@ -67,7 +67,7 @@ jugador: costo = clamp(tropas_defensor / (5 × tropas_efectivas), 0.2, 1.5)
 
 - `velocidad_terreno`: llano 16.5, colina 20, montaña 25 (`terrain_capture_speed`).
 - Contra jugador, un defensor con tantas tropas como tu ataque, o menos, cuesta lo mínimo (0.2). Con 7.5 veces tus tropas o más, cuesta 7.5 veces más (1.5).
-- `tropas_efectivas = tropas_ataque × fuerza_ataque_héroe / fuerza_defensa_héroe`.
+- `tropas_efectivas = tropas_ataque × fuerza_ataque_héroe × ataque_cartas / (fuerza_defensa_héroe × defensa_cartas)`. Las cartas de era (`EraBonus` en `era.rs`) solo cuentan entre jugadores: hasta +60% de ataque (Divine Right of Kings, Shock and Awe, The End of History) y +20% de defensa (Hold the Line).
 
 ## 3. Lo que cuesta en tropas (cuánto dura el ataque)
 

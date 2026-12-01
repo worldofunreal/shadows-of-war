@@ -5,7 +5,7 @@ use crate::game_config::GameConfig;
 /// Each structure of a kind already owned raises the next price of that kind by this share.
 const OWNED_COST_GROWTH: f64 = 1.10;
 
-/// No single build or upgrade price grows past this many gold.
+/// No single build price grows past this many gold.
 pub const STRUCTURE_COST_CAP: f64 = 10_000.0;
 
 const GROWTH_STEPS: usize = 160;
@@ -46,8 +46,8 @@ pub fn structure_build_cost_gold(kind: BuildingKind, owned: u32, cfg: &GameConfi
     grown_cost(base_cost, owned)
 }
 
-/// Base upgrade price for one structure at its tier, before any growth for how many
-/// structures of the kind the player owns.
+/// Tier upgrade price for one structure; Cities adjust it in
+/// [`structure_upgrade_cost_gold_owned`].
 #[inline]
 pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 {
     if !(2..=kind.max_level()).contains(&target_level) {
@@ -64,17 +64,37 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
     first_upgrade_cost * 2.0_f64.powi(i32::from(target_level - 2))
 }
 
-/// Upgrade price when the player holds `owned` structures of this kind (the upgraded one
-/// included). Only City upgrades grow 10% per additional City owned (capped at 10,000);
-/// every other kind pays its tier price alone.
+/// How many of a player's Cities stand at each level or higher (`[level]`), captured ones
+/// included. Only City upgrades read it.
+pub type CityLevelCounts = [u32; 9];
+
+/// The first City a player takes to a level pays this share of the tier price ("new tech").
+const CITY_FIRST_UPGRADE_SHARE: f64 = 1.5;
+/// Each City already at that level takes this share of the previous price…
+const CITY_PEER_UPGRADE_STEP: f64 = 0.85;
+/// …down to this share of the tier price.
+const CITY_UPGRADE_FLOOR_SHARE: f64 = 0.9;
+
+/// Upgrade price to `target_level`. Cities price like technology: expensive for the first
+/// City to reach a level, then cheaper for each City already there, down to a floor. Every
+/// other kind pays its tier price.
 #[inline]
-pub fn structure_upgrade_cost_gold_owned(kind: BuildingKind, target_level: u8, owned: u32) -> f64 {
+pub fn structure_upgrade_cost_gold_owned(
+    kind: BuildingKind,
+    target_level: u8,
+    cities: &CityLevelCounts,
+) -> f64 {
     let base = structure_upgrade_cost_gold(kind, target_level);
-    if kind == BuildingKind::City && base.is_finite() {
-        grown_cost(base, owned.saturating_sub(1))
-    } else {
-        base
+    if kind != BuildingKind::City || !base.is_finite() {
+        return base;
     }
+    let peers = cities.get(usize::from(target_level)).copied().unwrap_or(0);
+    // Plain multiplication (not `powi`) so every platform and the replay agree bit for bit.
+    let mut share = CITY_FIRST_UPGRADE_SHARE;
+    for _ in 0..peers.min(8) {
+        share *= CITY_PEER_UPGRADE_STEP;
+    }
+    (base * share.max(CITY_UPGRADE_FLOOR_SHARE)).round()
 }
 
 #[inline]
@@ -86,6 +106,7 @@ pub fn structure_foundation_quote(
     kind: BuildingKind,
     level: u8,
     owned: u32,
+    cities: &CityLevelCounts,
     cfg: &GameConfig,
 ) -> Option<(f64, u32)> {
     if !(1..=kind.max_level()).contains(&level) {
@@ -99,15 +120,8 @@ pub fn structure_foundation_quote(
         base_ticks
     };
     if level > 1 {
-        let (upgrade_cost, upgrade_ticks, _) = structure_multi_upgrade_cost_and_ticks(
-            kind,
-            1,
-            level,
-            false,
-            0,
-            cfg.tutorial,
-            owned.saturating_add(1),
-        )?;
+        let (upgrade_cost, upgrade_ticks, _) =
+            structure_multi_upgrade_cost_and_ticks(kind, 1, level, false, 0, cfg.tutorial, cities)?;
         cost += upgrade_cost;
         ticks = ticks.saturating_add(upgrade_ticks);
     }
@@ -120,7 +134,7 @@ pub fn structure_upgrade_duration_ticks(kind: BuildingKind, target_level: u8) ->
 }
 
 /// Cumulative cost and duration for upgrading one structure from `from_level` through
-/// `target_level` (inclusive), priced for a player holding `owned` structures of this kind.
+/// `target_level` (inclusive), priced for a player whose Cities stand at `cities`.
 pub fn structure_multi_upgrade_cost_and_ticks(
     kind: BuildingKind,
     from_level: u8,
@@ -128,7 +142,7 @@ pub fn structure_multi_upgrade_cost_and_ticks(
     free_lv2_tutorial: bool,
     discount_pct: u32,
     tutorial_half_time: bool,
-    owned: u32,
+    cities: &CityLevelCounts,
 ) -> Option<(f64, u32, bool)> {
     if target_level <= from_level || target_level > kind.max_level() {
         return None;
@@ -149,7 +163,7 @@ pub fn structure_multi_upgrade_cost_and_ticks(
         if free_lv2_tutorial && kind == BuildingKind::City && lvl == 2 {
             continue;
         }
-        let raw_cost = structure_upgrade_cost_gold_owned(kind, lvl, owned);
+        let raw_cost = structure_upgrade_cost_gold_owned(kind, lvl, cities);
         if !raw_cost.is_finite() {
             return None;
         }
@@ -174,7 +188,7 @@ pub fn structure_max_affordable_upgrade(
     free_lv2_tutorial: bool,
     discount_pct: u32,
     tutorial_half_time: bool,
-    owned: u32,
+    cities: &CityLevelCounts,
     gold: f64,
 ) -> Option<(u8, f64, u32)> {
     let cap = max_allowed_level.min(kind.max_level());
@@ -190,7 +204,7 @@ pub fn structure_max_affordable_upgrade(
             free_lv2_tutorial,
             discount_pct,
             tutorial_half_time,
-            owned,
+            cities,
         ) else {
             break;
         };
@@ -254,17 +268,21 @@ pub fn boat_speed_bonus_from_port_levels(port_levels: u32) -> f64 {
     (port_levels as f64 * 0.01).min(0.30)
 }
 
-/// Canonical gold cost for a queued strategic product.
+/// Canonical gold cost for a queued strategic product. `era` is the buyer's card bonus.
 #[inline]
 pub fn city_arsenal_cost_gold(
     kind: crate::game::CityArsenalKind,
     owned_warships: u32,
     leader: crate::player::Leader,
+    era: &crate::era::EraBonus,
     cfg: &crate::game_config::GameConfig,
 ) -> f64 {
     match kind {
-        crate::game::CityArsenalKind::Warship => crate::game::UnitType::Warship
-            .gold_cost_with_owned_count_for_leader(owned_warships, leader),
+        crate::game::CityArsenalKind::Warship => {
+            crate::game::UnitType::Warship
+                .gold_cost_with_owned_count_for_leader(owned_warships, leader)
+                * era.warship_cost
+        }
         crate::game::CityArsenalKind::Nuke | crate::game::CityArsenalKind::AntiNuke => {
             cfg.nuke_cost
         }
@@ -392,14 +410,21 @@ mod tests {
     }
 
     #[test]
-    fn only_city_upgrades_grow_with_owned_count() {
+    fn only_city_upgrades_price_like_technology() {
+        let mut cities = [0; 9];
         assert_eq!(
-            structure_upgrade_cost_gold_owned(BuildingKind::City, 2, 1),
-            110.0
+            structure_upgrade_cost_gold_owned(BuildingKind::City, 2, &cities),
+            165.0
         );
+        cities[2] = 1;
         assert_eq!(
-            structure_upgrade_cost_gold_owned(BuildingKind::City, 2, 3),
-            133.0
+            structure_upgrade_cost_gold_owned(BuildingKind::City, 2, &cities),
+            140.0
+        );
+        cities[2] = 9;
+        assert_eq!(
+            structure_upgrade_cost_gold_owned(BuildingKind::City, 2, &cities),
+            99.0
         );
         for kind in [
             BuildingKind::MilitaryCamp,
@@ -408,8 +433,8 @@ mod tests {
             BuildingKind::Tower,
         ] {
             assert_eq!(
-                structure_upgrade_cost_gold_owned(kind, 4, 6),
-                structure_upgrade_cost_gold(kind, 4)
+                structure_upgrade_cost_gold_owned(kind, 2, &cities),
+                structure_upgrade_cost_gold(kind, 2)
             );
         }
     }

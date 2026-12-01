@@ -2,13 +2,20 @@ use crate::engine::SowEngine;
 use crate::game::{BuildingKind, GamePhase, NuclearActionFailure, NukeKind, ProjectileKind};
 
 impl SowEngine {
-    pub fn nuclear_price(&self, kind: NukeKind) -> f64 {
+    /// Launch price of `kind` for `player_id`, after their era-card discount.
+    pub fn nuclear_price(&self, player_id: u16, kind: NukeKind) -> f64 {
         let launched = self
             .mirv_launches
             .values()
             .copied()
             .fold(0, u32::saturating_add);
-        kind.gold_cost(launched) * (self.state.config.nuke_cost / NukeKind::DEFAULT_ATOM_BOMB_COST)
+        let card = self
+            .state
+            .player(player_id)
+            .map_or(1.0, |player| player.era_bonus.nuke_price_multiplier(kind));
+        kind.gold_cost(launched)
+            * (self.state.config.nuke_cost / NukeKind::DEFAULT_ATOM_BOMB_COST)
+            * card
     }
 
     pub fn nuclear_charges(&self, building_id: u64, level: u8) -> u8 {
@@ -108,7 +115,7 @@ impl SowEngine {
         }
         let player_gold = player.gold;
         let w = self.state.map.width;
-        let cost = self.nuclear_price(kind);
+        let cost = self.nuclear_price(player_id, kind);
         let reported_cost = if cost.is_finite() && cost >= 0.0 {
             cost
         } else {
@@ -200,6 +207,6 @@ impl SowEngine {
             damage: 0.0,
             expires_at_tick: u64::MAX,
         });
-        self.note_era_nuke(player_id, target_tile);
+        self.note_era_nuke(player_id);
     }
 }

@@ -295,7 +295,7 @@ impl NameplateStatusSprite {
     pub const fn art_name(self) -> &'static str {
         match self {
             Self::Request => "request",
-            Self::AlliancePending => "alliance-pending",
+            Self::AlliancePending => "request",
             Self::Allied => "allied",
             Self::Traitor => "traitor",
             Self::Rank1 => "rank-1",

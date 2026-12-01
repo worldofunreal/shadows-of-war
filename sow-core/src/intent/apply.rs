@@ -1239,9 +1239,14 @@ impl SowEngine {
             (src_tile, landing_tile),
             path,
         );
+        let port_level = self
+            .buildings
+            .binary_search_by_key(&home_port_id, |building| building.id)
+            .map_or(1, |index| self.buildings[index].active_level());
         if let Some(warship) = fleet.warship.as_mut() {
             warship.home_port_id = Some(home_port_id);
             warship.patrol_tile = patrol_tile;
+            warship.port_level = port_level;
         }
         fleet.set_speed_bonus_percent(crate::building::player_boat_speed_bonus(
             &self.buildings,

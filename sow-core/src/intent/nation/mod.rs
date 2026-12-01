@@ -112,26 +112,14 @@ impl SowEngine {
         let mut schedule: Vec<AiSlot> = Vec::new();
 
         for p in self.state.players.iter() {
-            // A real human gets a ghost-grade think slot only for the automation their
-            // era cards grant; `era_automated_intent` filters what it decides.
-            let (automation, aggression) = self.eras.automation(p.id);
-            let tier = match ai_tier(p.player_type, p.is_ai_controlled) {
-                Some(tier) => tier,
-                None if automation != 0 => profile::AiTier::Ghost,
-                None => continue,
+            let Some(tier) = ai_tier(p.player_type, p.is_ai_controlled) else {
+                continue; // real human: no AI brain
             };
-            let automated_human = automation != 0
-                && !p.is_ai_controlled
-                && p.player_type == crate::player::PlayerType::Human;
             if !p.alive || self.campaign_halted_ids.contains(&p.id) {
                 continue;
             }
             let bot_id = p.id;
-            let iq = if automated_human {
-                crate::era::AUTOMATION_IQ
-            } else {
-                p.iq
-            };
+            let iq = p.iq;
             // Ghosts and nations play to their own IQ; tribes keep their fixed posture.
             let iq_scaled = tier != profile::AiTier::Tribe;
             let profile = ai_profile_for(
@@ -139,18 +127,11 @@ impl SowEngine {
                 tier,
                 self.state.config.bot_difficulty,
             );
-            let mut profile = if iq_scaled {
+            let profile = if iq_scaled {
                 profile.with_iq(iq)
             } else {
                 profile
             };
-            if automated_human {
-                // Coordinated and all-in cards commit earlier and keep less at home.
-                let (trigger, reserve) =
-                    [(1.0, 1.0), (0.7, 0.7), (0.5, 0.3)][usize::from(aggression.min(2))];
-                profile.trigger_ratio *= trigger;
-                profile.reserve_ratio *= reserve;
-            }
 
             // Unified metronomic scheduler for Nations, Tribes, AND ghost
             // (is_ai_controlled) Humans. Tier is resolved once by
@@ -190,11 +171,9 @@ impl SowEngine {
             let scheduled_attack = phase == offset;
             let retaliation_due =
                 ghost_retaliation.is_some_and(|retaliation| retaliation.is_ready_at(tick));
-            let do_attack = (scheduled_attack || retaliation_due)
-                && (!automated_human || automation & !crate::era::auto::BUILDS != 0);
+            let do_attack = scheduled_attack || retaliation_due;
 
             let do_structures = !self.campaign_structures_held(bot_id)
-                && (!automated_human || automation & crate::era::auto::BUILDS != 0)
                 && if iq >= 100 {
                     let one_third = (offset + interval / 3) % interval;
                     let two_thirds = (offset + (interval * 2) / 3) % interval;
@@ -352,11 +331,7 @@ impl SowEngine {
                 let Some(player) = self.state.player(bot_id) else {
                     continue;
                 };
-                if ai_tier(player.player_type, player.is_ai_controlled).is_none() {
-                    crate::era::AUTOMATION_IQ
-                } else {
-                    player.iq
-                }
+                player.iq
             };
 
             // Smarter AIs act for half the cost. Below IQ 100 a send costs more than the
@@ -447,6 +422,7 @@ impl SowEngine {
                             crate::game::CityArsenalKind::Warship,
                             owned_warships.saturating_add(queued_warships),
                             player.leader,
+                            &player.era_bonus,
                             &self.state.config,
                         )
                     };
@@ -485,23 +461,6 @@ impl SowEngine {
         }
 
         self.ai_building_cache = shared;
-
-        // A human's slot keeps only what their era cards automate.
-        let mut decisions: Vec<BotDecision> = decisions
-            .into_iter()
-            .filter_map(|d| {
-                let human = self
-                    .state
-                    .player(d.bot_id)
-                    .is_some_and(|p| ai_tier(p.player_type, p.is_ai_controlled).is_none());
-                if !human {
-                    return Some(d);
-                }
-                let (mask, _) = self.eras.automation(d.bot_id);
-                let intent = self.era_automated_intent(d.bot_id, mask, d.intent)?;
-                Some(BotDecision { intent, ..d })
-            })
-            .collect();
 
         // ── Apply decisions deterministically ───────────────────────────────
         decisions.sort_by_key(|d| (d.bot_id, d.kind));
@@ -621,18 +580,6 @@ impl SowEngine {
     /// Bounds AI work per tick. Bots under attack or retaliating go first; the
     /// rest are served round-robin by bot id, so every bot gets its turn.
     fn cap_ai_schedule(&mut self, mut schedule: Vec<AiSlot>) -> Vec<AiSlot> {
-        // Players' own automation is never throttled by the bot cap.
-        let (mut kept, rest): (Vec<AiSlot>, Vec<AiSlot>) = schedule.drain(..).partition(|slot| {
-            self.state
-                .player(slot.bot_id)
-                .is_some_and(|p| ai_tier(p.player_type, p.is_ai_controlled).is_none())
-        });
-        kept.extend(self.cap_bot_schedule(rest));
-        kept.sort_unstable_by_key(|s| s.bot_id);
-        kept
-    }
-
-    fn cap_bot_schedule(&mut self, mut schedule: Vec<AiSlot>) -> Vec<AiSlot> {
         schedule.sort_unstable_by_key(|s| s.bot_id);
         let n = schedule.len();
         if n <= AI_MAX_SLOTS_PER_TICK {

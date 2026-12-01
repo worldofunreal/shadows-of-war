@@ -10,7 +10,6 @@ export const HUD_ICONS: Record<string, string> = {
 // Cell order of the badge strip packed from assets/art/icons (assets/generated/badges-atlas.json).
 export const STATUS_CELLS: string[] = [
   "request",
-  "alliance-pending",
   "allied",
   "traitor",
   "rank-1",
@@ -286,7 +285,8 @@ export function renderStatusIcon(
   badgeAtlasUrl?: string,
 ): string {
   const resolvedUrl = badgeAtlasUrl ?? resolveAsset("gameplay/icons/nameplate_status_atlas.webp");
-  const idx = Math.max(0, STATUS_CELLS.indexOf(kind));
+  const cell = kind === "alliance-pending" ? "request" : kind;
+  const idx = Math.max(0, STATUS_CELLS.indexOf(cell));
   const pos = (idx * 100) / Math.max(1, STATUS_CELLS.length - 1);
   const style =
     "background-image:url(&quot;" +

@@ -208,6 +208,7 @@ impl SowEngine {
                 * config.city_max_troops
                 * player.leader.city_troop_capacity_multiplier()
             + agg.district_capacity_level_weight * config.district_max_troops;
+        capacity *= player.era_bonus.max_troops;
         if player.player_type == crate::player::PlayerType::Bot {
             capacity /= 1.5;
         }
@@ -316,7 +317,8 @@ impl SowEngine {
             }
 
             let bot_income_multiplier = if is_standard_bot { 0.75 } else { 1.0 };
-            let (era_gold, era_troops) = self.eras.income_multipliers(player_id);
+            let era = self.state.players[idx].era_bonus;
+            let (era_gold, era_troops) = (era.gold, era.troops);
             let troop_ps = (troop_income_per_second(tiles_owned, agg, leader, &config)
                 * council_multiplier
                 + alliance_troops_per_second(
@@ -348,7 +350,9 @@ impl SowEngine {
                 * era_gold
                 + trade_income_per_second(trade_ships, leader, &config)
                 + hero_gold;
-            self.state.players[idx].credit_gold(config.per_tick(gold_ps));
+            let gold_per_tick = config.per_tick(gold_ps);
+            self.state.players[idx].gold_per_tick = gold_per_tick;
+            self.state.players[idx].credit_gold(gold_per_tick);
 
             let iq_gain = config.per_tick(self.state.players[idx].iq as f64 / 100.0);
             self.state.players[idx].iq_points =

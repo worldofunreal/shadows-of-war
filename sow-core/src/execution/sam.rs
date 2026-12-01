@@ -205,7 +205,11 @@ impl SowEngine {
                 if range == 0 {
                     return None;
                 }
-                let charges = self.nuclear_charges(id, charges_cap);
+                let card_charges = self
+                    .state
+                    .player(owner_id)
+                    .map_or(0, |player| player.era_bonus.sam_charges);
+                let charges = self.nuclear_charges(id, charges_cap.saturating_add(card_charges));
                 (charges > 0).then_some((
                     tile_idx,
                     tile_idx % width,
