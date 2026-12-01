@@ -54,7 +54,10 @@ impl SowEngine {
                         && has_enemy_nuclear_capability
                         && self.ai_build_level_cap(bot_id, BuildingKind::Tower)
                             >= BuildingKind::STRATEGIC_LEVEL
-                        && self.campaign_allows_building(BuildingKind::Tower, BuildingKind::STRATEGIC_LEVEL);
+                        && self.campaign_allows_building(
+                            BuildingKind::Tower,
+                            BuildingKind::STRATEGIC_LEVEL,
+                        );
                     let pid = usize::from(bot_id);
                     let owner_indices = shared
                         .buildings_by_owner
@@ -72,7 +75,10 @@ impl SowEngine {
                         let sams: Vec<_> = owner_indices
                             .iter()
                             .filter_map(|&idx| self.buildings.get(idx))
-                            .filter(|t| t.kind == BuildingKind::Tower && t.active_level() >= BuildingKind::STRATEGIC_LEVEL)
+                            .filter(|t| {
+                                t.kind == BuildingKind::Tower
+                                    && t.active_level() >= BuildingKind::STRATEGIC_LEVEL
+                            })
                             .map(|t| {
                                 let range =
                                     crate::execution::sam::tower_sam_range(t.active_level(), 1.0);
@@ -202,8 +208,14 @@ impl SowEngine {
                                 >= BuildingKind::STRATEGIC_LEVEL
                             && self.ai_build_level_cap(bot_id, BuildingKind::MilitaryCamp)
                                 >= BuildingKind::STRATEGIC_LEVEL
-                            && self.campaign_allows_building(BuildingKind::MilitaryCamp, BuildingKind::STRATEGIC_LEVEL)
-                            && self.campaign_allows_building(BuildingKind::City, BuildingKind::STRATEGIC_LEVEL)
+                            && self.campaign_allows_building(
+                                BuildingKind::MilitaryCamp,
+                                BuildingKind::STRATEGIC_LEVEL,
+                            )
+                            && self.campaign_allows_building(
+                                BuildingKind::City,
+                                BuildingKind::STRATEGIC_LEVEL,
+                            )
                             && shared
                                 .city_owners
                                 .iter()

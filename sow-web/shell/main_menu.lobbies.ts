@@ -20,6 +20,17 @@ import {
     renderHeroBriefing,
     root,
 } from "./main_menu.core.ts";
+import {
+    isLowEndGpuTier,
+    normalizeLobbyModeTone,
+    pickLobbyTransitionFx,
+    planLobbyCardTransition,
+    splitStatusCountdownParts,
+    tokenizeKineticMapTitle,
+    type LobbyCardSnapshot,
+    type LobbyCardTransitionPlan,
+    type LobbyTransitionFx,
+} from "./main_menu.motion.ts";
 import { activeScreenPanel } from "./main_menu.shell.ts";
 import type {
     MenuCampaignEpisode,
@@ -108,7 +119,183 @@ export function lobbyLabel(lobby: MenuLobby) {
     );
 }
 
+const THUMB_SYNC_TIMEOUT_MS = 240;
+const MATCHMAKING_VACANCY_GRACE_MS = 1800;
+const FX_SETTLE_MS = 520;
+const SLOT_CLEANUP_MS = 340;
+const LOBBY_ENTER_STAGGER_MS = 32;
+const LOBBY_ENTER_STAGGER_CAP = 6;
+const LOBBY_EXIT_DURATION_MS = 210;
+
+interface LobbyCardState {
+    snapshot: LobbyCardSnapshot;
+    transitionGen: number;
+    etaGen: number;
+    countGen: number;
+    fxIndex: number;
+    timers: Set<number>;
+    vacancyTimer: number | null;
+}
+
+const lobbyCardStates = new WeakMap<HTMLElement, LobbyCardState>();
+const leavingCardTimers = new WeakMap<HTMLElement, number>();
+const pendingEmptyTimers = new WeakMap<HTMLElement, number>();
+
+function isLobbyMotionReduced(): boolean {
+    if (menuUi.state && menuUi.state.settings && menuUi.state.settings.reduced_motion) return true;
+    if (root && root.dataset && root.dataset.reducedMotion === "true") return true;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+        return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    }
+    return false;
+}
+
+function shouldAnimateCard(): boolean {
+    return !isLobbyMotionReduced() && !(typeof document !== "undefined" && document.hidden);
+}
+
+function scheduleCardTimer(state: LobbyCardState, fn: () => void, ms: number): number {
+    const id = window.setTimeout(function () {
+        state.timers.delete(id);
+        fn();
+    }, Math.max(0, ms));
+    state.timers.add(id);
+    return id;
+}
+
+function cancelCardTimer(state: LobbyCardState, id: number): void {
+    window.clearTimeout(id);
+    state.timers.delete(id);
+}
+
+function clearCardTimers(state: LobbyCardState): void {
+    state.timers.forEach(function (id) {
+        window.clearTimeout(id);
+    });
+    state.timers.clear();
+}
+
+function clearVacancyTimer(card: HTMLElement, state?: LobbyCardState): void {
+    const cardState = state || lobbyCardStates.get(card);
+    if (cardState && cardState.vacancyTimer !== null) {
+        window.clearTimeout(cardState.vacancyTimer);
+        cardState.vacancyTimer = null;
+    }
+    if (card.dataset.lobbyVacancy === "1") {
+        delete card.dataset.lobbyVacancy;
+    }
+}
+
+function buildLobbySnapshot(lobby: MenuLobby): LobbyCardSnapshot {
+    const gameMode = String(lobby.game_mode || "FFA");
+    const statusText = lobbyStatusText(lobby);
+    const statusParts = splitStatusCountdownParts(statusText);
+    return {
+        id: Number(lobby.id) || 0,
+        kind: String(lobby.kind || "Custom"),
+        mapName: String(lobby.map_name || "world"),
+        mapLabel: formatMapName(lobby),
+        gameMode,
+        modeTone: normalizeLobbyModeTone(gameMode),
+        modeLabel: gameModeLabel(gameMode),
+        statusText,
+        statusNumeric: statusParts ? statusParts.numeric : null,
+        isCountingDown: Boolean(lobby.is_counting_down),
+        timerSecs: Math.ceil(Number(lobby.timer_secs) || 0),
+        numPlayers: Math.max(0, Number(lobby.num_players) || 0),
+        maxPlayers: Math.max(0, Number(lobby.max_players) || 0),
+        hasPassword: Boolean(lobby.has_password),
+    };
+}
+
+function readSnapshotFromDom(card: HTMLElement): LobbyCardSnapshot {
+    const modeText = card.querySelector("[data-lobby-mode]")?.textContent?.trim() || "";
+    const mapLabel = card.querySelector("[data-lobby-map]")?.textContent?.trim() || "";
+    const statusEl = card.querySelector<HTMLElement>("[data-lobby-status-for]");
+    const statusText = statusEl?.textContent?.trim() || "";
+    const statusParts = splitStatusCountdownParts(statusText);
+    const curRaw = card.querySelector("[data-count-cur]")?.textContent;
+    const maxRaw = card.querySelector("[data-count-max]")?.textContent;
+    let numPlayers = 0;
+    let maxPlayers = 0;
+    if (curRaw !== undefined && maxRaw !== undefined) {
+        numPlayers = Math.max(0, Number(curRaw.trim()) || 0);
+        maxPlayers = Math.max(0, Number(maxRaw.trim()) || 0);
+    } else {
+        const parts = (card.querySelector("[data-lobby-count]")?.textContent || "").split("/");
+        numPlayers = Math.max(0, Number(parts[0]?.trim()) || 0);
+        maxPlayers = Math.max(0, Number(parts[1]?.trim()) || 0);
+    }
+    const numericSecs = statusParts ? parseInt(statusParts.numeric, 10) || 0 : 0;
+    return {
+        id: Number(card.dataset.lobbyId) || 0,
+        kind: String(card.dataset.lobbyKind || "Custom"),
+        mapName: String(card.dataset.mapName || "world"),
+        mapLabel,
+        gameMode: modeText,
+        modeTone: normalizeLobbyModeTone(card.dataset.lobbyModeTone || modeText),
+        modeLabel: modeText,
+        statusText,
+        statusNumeric: statusParts ? statusParts.numeric : null,
+        isCountingDown: statusParts !== null,
+        timerSecs: numericSecs,
+        numPlayers,
+        maxPlayers,
+        hasPassword: Boolean(card.querySelector(".sow-menu__lobby-lock")),
+    };
+}
+
+function ensureLobbyCardState(card: HTMLElement): LobbyCardState {
+    let state = lobbyCardStates.get(card);
+    if (!state) {
+        state = {
+            snapshot: readSnapshotFromDom(card),
+            transitionGen: 0,
+            etaGen: 0,
+            countGen: 0,
+            fxIndex: 0,
+            timers: new Set<number>(),
+            vacancyTimer: null,
+        };
+        lobbyCardStates.set(card, state);
+    }
+    return state;
+}
+
+function renderSlotMarkup(text: string, extraAttrs = ""): string {
+    return (
+        "<span class='sow-lobby-slot'" +
+        (extraAttrs ? " " + extraAttrs : "") +
+        "><span class='sow-lobby-slot__val'>" +
+        esc(text) +
+        "</span></span>"
+    );
+}
+
+function renderEtaInnerMarkup(statusText: string): string {
+    const parts = splitStatusCountdownParts(statusText);
+    if (!parts) {
+        return renderSlotMarkup(statusText, "data-slot-track");
+    }
+    return (
+        "<span class='sow-lobby-eta'>" +
+        "<span class='sow-lobby-eta__pre'>" +
+        esc(parts.prefix) +
+        "</span>" +
+        "<span class='sow-lobby-slot sow-lobby-eta__num' data-eta-num><span class='sow-lobby-slot__val'>" +
+        esc(parts.numeric) +
+        "</span></span>" +
+        "<span class='sow-lobby-eta__post'>" +
+        esc(parts.suffix) +
+        "</span>" +
+        "</span>"
+    );
+}
+
 function renderLobbyCard(lobby: MenuLobby) {
+    const snap = buildLobbySnapshot(lobby);
+    const etaUrgent = snap.isCountingDown && snap.timerSecs > 0 && snap.timerSecs <= 5;
+    const nearFull = snap.maxPlayers > 0 && snap.numPlayers / snap.maxPlayers >= 0.8;
     const lock = lobby.has_password
         ? "<span class='sow-menu__lobby-lock' aria-label='" +
           esc(SOW_t("lobbies.password_protected")) +
@@ -123,25 +310,45 @@ function renderLobbyCard(lobby: MenuLobby) {
         "<article class='sow-menu__lobby' role='button' tabindex='0' aria-label='" +
         esc(label) +
         "' data-lobby-card data-command='join_lobby' data-lobby-id='" +
-        lobby.id +
+        snap.id +
+        "' data-lobby-kind='" +
+        esc(snap.kind) +
+        "' data-lobby-mode-tone='" +
+        esc(snap.modeTone) +
+        "' data-map-name='" +
+        esc(snap.mapName) +
         "'>" +
-        "<img class='sow-menu__lobby-art' src='" +
+        "<div class='sow-menu__lobby-media' aria-hidden='true'>" +
+        "<img class='sow-menu__lobby-art sow-menu__lobby-art--current' src='" +
         esc(lobbyThumb(lobby)) +
         "' alt='' loading='eager' decoding='async'>" +
-        "<div class='sow-menu__lobby-top'><span class='sow-menu__lobby-chip' data-lobby-mode>" +
-        esc(gameModeLabel(lobby.game_mode)) +
-        "</span><span class='sow-menu__lobby-chip sow-menu__lobby-chip--status' data-lobby-status-for='" +
-        lobby.id +
+        "<img class='sow-menu__lobby-art sow-menu__lobby-art--incoming' alt='' decoding='async' hidden>" +
+        "<span class='sow-menu__lobby-vfx-blade'></span>" +
+        "<span class='sow-menu__lobby-vfx-flash'></span>" +
+        "</div>" +
+        "<span class='sow-menu__lobby-rim' aria-hidden='true'></span>" +
+        "<div class='sow-menu__lobby-top'><span class='sow-menu__lobby-chip sow-menu__lobby-chip--mode' data-lobby-mode>" +
+        "<span class='sow-lobby-slot' data-slot-track><span class='sow-lobby-slot__val'>" +
+        esc(snap.modeLabel) +
+        "</span></span>" +
+        "</span><span class='sow-menu__lobby-chip sow-menu__lobby-chip--status" +
+        (etaUrgent ? " is-urgent" : "") +
+        "' data-lobby-status-for='" +
+        snap.id +
         "'>" +
-        esc(lobbyStatusText(lobby)) +
+        renderEtaInnerMarkup(snap.statusText) +
         "</span>" +
         lock +
         "</div>" +
-        "<div class='sow-menu__lobby-bottom'><h3 data-lobby-map>" +
-        esc(formatMapName(lobby)) +
-        "</h3><span class='sow-menu__lobby-count' data-lobby-count>" +
-        esc(lobbyPlayerCount(lobby)) +
-        "</span></div>" +
+        "<div class='sow-menu__lobby-bottom'><div class='sow-lobby-map-stage'><h3 data-lobby-map>" +
+        esc(snap.mapLabel) +
+        "</h3><span class='sow-lobby-map__rule' aria-hidden='true'></span></div><span class='sow-menu__lobby-count" +
+        (nearFull ? " is-near-full" : "") +
+        "' data-lobby-count><span class='sow-lobby-slot sow-lobby-count__slot' data-count-cur><span class='sow-lobby-slot__val'>" +
+        snap.numPlayers +
+        "</span></span><span class='sow-lobby-count__sep' aria-hidden='true'>/</span><span class='sow-lobby-slot sow-lobby-count__slot' data-count-max><span class='sow-lobby-slot__val'>" +
+        snap.maxPlayers +
+        "</span></span></span></div>" +
         "</article>"
     );
 }
@@ -173,77 +380,654 @@ function filteredBrowserLobbies() {
     });
 }
 
-function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
-    const previousMap = card.dataset.mapName || "";
-    const nextMap = String(lobby.map_name || "world");
-    const art = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art");
-    const mode = card.querySelector("[data-lobby-mode]");
-    const map = card.querySelector("[data-lobby-map]");
-    const status = card.querySelector("[data-lobby-status-for]");
-    const count = card.querySelector("[data-lobby-count]");
+function rollSlotValue(
+    slot: HTMLElement | null,
+    state: LobbyCardState,
+    prevText: string,
+    nextText: string,
+    dir: "up" | "down",
+    delayMs: number,
+    animate: boolean,
+): void {
+    if (!slot) return;
+    const currentVal = slot.querySelector<HTMLElement>(".sow-lobby-slot__val");
+    if (!animate || prevText === nextText) {
+        slot.querySelectorAll(".sow-lobby-slot__out").forEach(function (node) {
+            node.remove();
+        });
+        if (currentVal) {
+            currentVal.classList.remove("sow-lobby-slot__in", "is-dir-up", "is-dir-down");
+            currentVal.style.removeProperty("--sow-slot-delay");
+            currentVal.textContent = nextText;
+        } else {
+            const valSpan = document.createElement("span");
+            valSpan.className = "sow-lobby-slot__val";
+            valSpan.textContent = nextText;
+            slot.appendChild(valSpan);
+        }
+        return;
+    }
+
+    slot.querySelectorAll(".sow-lobby-slot__out").forEach(function (node) {
+        node.remove();
+    });
+
+    let outSpan: HTMLElement | null = null;
+    if (currentVal) {
+        currentVal.className = "sow-lobby-slot__out is-dir-" + dir;
+        currentVal.setAttribute("aria-hidden", "true");
+        if (delayMs > 0) currentVal.style.setProperty("--sow-slot-delay", `${delayMs}ms`);
+        else currentVal.style.removeProperty("--sow-slot-delay");
+        outSpan = currentVal;
+    }
+
+    const nextSpan = document.createElement("span");
+    nextSpan.className = "sow-lobby-slot__val sow-lobby-slot__in is-dir-" + dir;
+    if (delayMs > 0) nextSpan.style.setProperty("--sow-slot-delay", `${delayMs}ms`);
+    nextSpan.textContent = nextText;
+    slot.appendChild(nextSpan);
+
+    scheduleCardTimer(
+        state,
+        function () {
+            if (outSpan && outSpan.isConnected) outSpan.remove();
+            if (nextSpan.isConnected && nextSpan.classList.contains("sow-lobby-slot__val")) {
+                nextSpan.classList.remove("sow-lobby-slot__in", "is-dir-up", "is-dir-down");
+                nextSpan.style.removeProperty("--sow-slot-delay");
+            }
+        },
+        delayMs + SLOT_CLEANUP_MS,
+    );
+}
+
+function triggerTransientClass(
+    el: HTMLElement | null,
+    state: LobbyCardState,
+    className: string,
+    durationMs: number,
+    delayMs: number,
+    guardGen?: number,
+): void {
+    if (!el) return;
+    const arm = function () {
+        if (!el.isConnected) return;
+        if (guardGen !== undefined && state.transitionGen !== guardGen) return;
+        el.classList.remove(className);
+        requestAnimationFrame(function () {
+            if (!el.isConnected) return;
+            if (guardGen !== undefined && state.transitionGen !== guardGen) return;
+            el.classList.add(className);
+            scheduleCardTimer(
+                state,
+                function () {
+                    if (guardGen !== undefined && state.transitionGen !== guardGen) return;
+                    el.classList.remove(className);
+                },
+                durationMs,
+            );
+        });
+    };
+    if (delayMs > 0) {
+        scheduleCardTimer(state, arm, delayMs);
+    } else {
+        arm();
+    }
+}
+
+function runModeChipTransition(
+    card: HTMLElement,
+    state: LobbyCardState,
+    prev: LobbyCardSnapshot,
+    next: LobbyCardSnapshot,
+    delayMs: number,
+    gen: number,
+    animate: boolean,
+): void {
+    const modeChip = card.querySelector<HTMLElement>("[data-lobby-mode]");
+    if (!modeChip) return;
+    let slot = modeChip.querySelector<HTMLElement>("[data-slot-track]");
+    if (!slot) {
+        modeChip.innerHTML = renderSlotMarkup(prev.modeLabel, "data-slot-track");
+        slot = modeChip.querySelector<HTMLElement>("[data-slot-track]");
+    }
+    if (animate && delayMs > 0) {
+        scheduleCardTimer(
+            state,
+            function () {
+                if (!card.isConnected || state.transitionGen !== gen) return;
+                card.dataset.lobbyModeTone = next.modeTone;
+            },
+            delayMs,
+        );
+    } else {
+        card.dataset.lobbyModeTone = next.modeTone;
+    }
+    rollSlotValue(slot, state, prev.modeLabel, next.modeLabel, "up", delayMs, animate);
+    if (animate) {
+        triggerTransientClass(modeChip, state, "is-swapping", 380, delayMs, gen);
+    }
+}
+
+function runKineticMapTitleTransition(
+    card: HTMLElement,
+    state: LobbyCardState,
+    prevLabel: string,
+    nextLabel: string,
+    delayMs: number,
+    gen: number,
+    animate: boolean,
+): void {
+    const stage = card.querySelector<HTMLElement>(".sow-lobby-map-stage");
+    const heading = card.querySelector<HTMLElement>("[data-lobby-map]");
+    if (!heading) return;
+
+    const clearStageFx = function () {
+        if (stage) {
+            stage.querySelectorAll(".sow-lobby-map__ghost").forEach(function (node) {
+                node.remove();
+            });
+            stage.classList.remove("is-kinetic", "is-rule-sweeping");
+        }
+    };
+
+    if (!animate || !stage || prevLabel === nextLabel) {
+        clearStageFx();
+        heading.textContent = nextLabel;
+        return;
+    }
+
+    clearStageFx();
+    const ghost = document.createElement("span");
+    ghost.className = "sow-lobby-map__ghost";
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.textContent = prevLabel;
+    ghost.style.setProperty("--sow-map-delay", `${Math.max(0, delayMs - 30)}ms`);
+    stage.appendChild(ghost);
+
+    const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+    const tokenized = tokenizeKineticMapTitle(nextLabel, {
+        isRtl,
+        lowGpu: isLowEndGpuTier(),
+    });
+
+    const stepMs = tokenized.mode === "word" ? 36 : tokenized.mode === "glyph" ? 18 : 0;
+    const frag = document.createDocumentFragment();
+    let visibleIndex = 0;
+
+    if (tokenized.mode === "line") {
+        const clip = document.createElement("span");
+        clip.className = "sow-lobby-glyph-clip";
+        const span = document.createElement("span");
+        span.className = "sow-lobby-glyph";
+        span.style.setProperty("--i", "0");
+        span.style.setProperty("--sow-map-delay", `${delayMs}ms`);
+        span.style.setProperty("--sow-glyph-step", "0ms");
+        span.textContent = nextLabel;
+        clip.appendChild(span);
+        frag.appendChild(clip);
+    } else {
+        for (let i = 0; i < tokenized.tokens.length; i++) {
+            const token = tokenized.tokens[i];
+            if (/^\s+$/.test(token)) {
+                const space = document.createElement("span");
+                space.className = "sow-lobby-glyph-space";
+                space.textContent = token;
+                frag.appendChild(space);
+            } else {
+                const clip = document.createElement("span");
+                clip.className = "sow-lobby-glyph-clip";
+                const span = document.createElement("span");
+                span.className = "sow-lobby-glyph";
+                span.style.setProperty("--i", String(visibleIndex));
+                span.style.setProperty("--sow-map-delay", `${delayMs}ms`);
+                span.style.setProperty("--sow-glyph-step", `${stepMs}ms`);
+                span.textContent = token;
+                clip.appendChild(span);
+                frag.appendChild(clip);
+                visibleIndex += 1;
+            }
+        }
+    }
+
+    heading.textContent = "";
+    heading.appendChild(frag);
+    stage.style.setProperty("--sow-map-delay", `${delayMs}ms`);
+    stage.classList.add("is-kinetic");
+
+    requestAnimationFrame(function () {
+        if (!stage.isConnected || state.transitionGen !== gen) return;
+        stage.classList.add("is-rule-sweeping");
+    });
+
+    const settleMs = delayMs + Math.max(0, visibleIndex - 1) * stepMs + 390;
+    scheduleCardTimer(
+        state,
+        function () {
+            if (!card.isConnected || state.transitionGen !== gen) return;
+            clearStageFx();
+            heading.textContent = nextLabel;
+        },
+        settleMs,
+    );
+}
+
+function runEtaTransition(
+    card: HTMLElement,
+    state: LobbyCardState,
+    prev: LobbyCardSnapshot,
+    next: LobbyCardSnapshot,
+    plan: LobbyCardTransitionPlan,
+    gen: number,
+    animate: boolean,
+): void {
+    const statusEl = card.querySelector<HTMLElement>("[data-lobby-status-for]");
+    if (!statusEl) return;
+    const myEtaGen = ++state.etaGen;
+    statusEl.dataset.lobbyStatusFor = String(next.id);
+
+    const prevParts = splitStatusCountdownParts(prev.statusText);
+    const nextParts = splitStatusCountdownParts(next.statusText);
+
+    if (plan.etaTickOnly && prevParts && nextParts) {
+        statusEl.classList.toggle("is-urgent", plan.etaUrgent);
+        const preEl = statusEl.querySelector<HTMLElement>(".sow-lobby-eta__pre");
+        const postEl = statusEl.querySelector<HTMLElement>(".sow-lobby-eta__post");
+        let numSlot = statusEl.querySelector<HTMLElement>("[data-eta-num]");
+        if (
+            !numSlot ||
+            !preEl ||
+            !postEl ||
+            preEl.textContent !== nextParts.prefix ||
+            postEl.textContent !== nextParts.suffix
+        ) {
+            statusEl.innerHTML = renderEtaInnerMarkup(prev.statusText);
+            numSlot = statusEl.querySelector<HTMLElement>("[data-eta-num]");
+        }
+        rollSlotValue(numSlot, state, prevParts.numeric, nextParts.numeric, "up", 0, animate);
+        if (plan.etaUrgent && animate) {
+            triggerTransientClass(statusEl, state, "is-tick-pulse", 360, 0);
+        }
+        return;
+    }
+
+    if (!animate) {
+        statusEl.classList.toggle("is-urgent", plan.etaUrgent);
+        statusEl.classList.remove("is-tick-pulse", "is-eta-reset");
+        statusEl.innerHTML = renderEtaInnerMarkup(next.statusText);
+        return;
+    }
+
+    const applyEtaSwap = function () {
+        if (!statusEl.isConnected || state.transitionGen !== gen || state.etaGen !== myEtaGen) return;
+        statusEl.classList.toggle("is-urgent", plan.etaUrgent);
+        statusEl.classList.remove("is-tick-pulse");
+        if (
+            !plan.isRotation &&
+            prevParts &&
+            nextParts &&
+            prevParts.prefix === nextParts.prefix &&
+            prevParts.suffix === nextParts.suffix
+        ) {
+            let numSlot = statusEl.querySelector<HTMLElement>("[data-eta-num]");
+            if (!numSlot) {
+                statusEl.innerHTML = renderEtaInnerMarkup(prev.statusText);
+                numSlot = statusEl.querySelector<HTMLElement>("[data-eta-num]");
+            }
+            rollSlotValue(numSlot, state, prevParts.numeric, nextParts.numeric, "up", 0, true);
+        } else {
+            statusEl.innerHTML = renderEtaInnerMarkup(next.statusText);
+            triggerTransientClass(statusEl, state, "is-eta-reset", 360, 0, gen);
+        }
+    };
+
+    if (plan.etaDelayMs > 0) {
+        scheduleCardTimer(state, applyEtaSwap, plan.etaDelayMs);
+    } else {
+        applyEtaSwap();
+    }
+}
+
+function runPlayerCountTransition(
+    card: HTMLElement,
+    state: LobbyCardState,
+    prev: LobbyCardSnapshot,
+    next: LobbyCardSnapshot,
+    plan: LobbyCardTransitionPlan,
+    gen: number,
+    animate: boolean,
+): void {
+    const countEl = card.querySelector<HTMLElement>("[data-lobby-count]");
+    if (!countEl) return;
+    const myCountGen = ++state.countGen;
+
+    let curSlot = countEl.querySelector<HTMLElement>("[data-count-cur]");
+    let maxSlot = countEl.querySelector<HTMLElement>("[data-count-max]");
+    if (!curSlot || !maxSlot) {
+        countEl.innerHTML =
+            renderSlotMarkup(String(prev.numPlayers), "data-count-cur") +
+            "<span class='sow-lobby-count__sep' aria-hidden='true'>/</span>" +
+            renderSlotMarkup(String(prev.maxPlayers), "data-count-max");
+        curSlot = countEl.querySelector<HTMLElement>("[data-count-cur]");
+        maxSlot = countEl.querySelector<HTMLElement>("[data-count-max]");
+    }
+
+    if (animate && plan.isRotation && plan.countDelayMs > 0) {
+        scheduleCardTimer(
+            state,
+            function () {
+                if (!countEl.isConnected || state.transitionGen !== gen || state.countGen !== myCountGen) return;
+                countEl.classList.toggle("is-near-full", plan.nearFull);
+            },
+            plan.countDelayMs,
+        );
+    } else {
+        countEl.classList.toggle("is-near-full", plan.nearFull);
+    }
+
+    if (plan.playersDelta !== 0 || plan.isRotation) {
+        const dir: "up" | "down" = plan.isRotation || plan.playersDelta > 0 ? "up" : "down";
+        rollSlotValue(
+            curSlot,
+            state,
+            String(prev.numPlayers),
+            String(next.numPlayers),
+            dir,
+            plan.countDelayMs,
+            animate,
+        );
+        if (animate) {
+            if (plan.isRotation) {
+                triggerTransientClass(countEl, state, "is-count-reset", 380, plan.countDelayMs, gen);
+            } else if (plan.playersDelta > 0) {
+                triggerTransientClass(countEl, state, "is-delta-up", 360, 0);
+            } else {
+                triggerTransientClass(countEl, state, "is-delta-down", 280, 0);
+            }
+        }
+    }
+
+    if (plan.maxPlayersChanged) {
+        rollSlotValue(
+            maxSlot,
+            state,
+            String(prev.maxPlayers),
+            String(next.maxPlayers),
+            "up",
+            plan.maxCountDelayMs,
+            animate,
+        );
+    }
+}
+
+function runThumbnailCapCutTransition(
+    card: HTMLElement,
+    state: LobbyCardState,
+    nextUrl: string,
+    fx: LobbyTransitionFx,
+    gen: number,
+    animate: boolean,
+): void {
+    const artCurrent =
+        card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current") ||
+        card.querySelector<HTMLImageElement>(".sow-menu__lobby-art");
+    const artIncoming = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--incoming");
+    if (!artCurrent) return;
+
+    if (!animate || !artIncoming) {
+        artCurrent.src = nextUrl;
+        artCurrent.classList.remove("is-art-missing");
+        if (artIncoming) {
+            artIncoming.hidden = true;
+            artIncoming.removeAttribute("src");
+        }
+        card.classList.remove("is-fx-active");
+        delete card.dataset.lobbyFx;
+        return;
+    }
+
+    if (card.classList.contains("is-fx-active") && artIncoming.getAttribute("src")) {
+        artCurrent.src = artIncoming.src;
+        artCurrent.classList.remove("is-art-missing");
+    }
+
+    card.classList.remove("is-fx-active");
+    artIncoming.src = nextUrl;
+    artIncoming.hidden = false;
+    card.dataset.lobbyFx = fx;
+
+    requestAnimationFrame(function () {
+        if (!card.isConnected || state.transitionGen !== gen) return;
+        card.classList.add("is-fx-active");
+    });
+
+    scheduleCardTimer(
+        state,
+        function () {
+            if (!card.isConnected || state.transitionGen !== gen) return;
+            artCurrent.src = nextUrl;
+            artCurrent.classList.remove("is-art-missing");
+            artIncoming.hidden = true;
+            artIncoming.removeAttribute("src");
+            card.classList.remove("is-fx-active");
+            delete card.dataset.lobbyFx;
+        },
+        FX_SETTLE_MS,
+    );
+}
+
+function syncLockIcon(card: HTMLElement, hasPassword: boolean, animate: boolean): void {
     const lock = card.querySelector(".sow-menu__lobby-lock");
-    card.dataset.mapName = nextMap;
-    card.setAttribute("aria-label", lobbyLabel(lobby));
-    if (mode) mode.textContent = gameModeLabel(lobby.game_mode);
-    if (map) map.textContent = formatMapName(lobby);
-    if (status) status.textContent = lobbyStatusText(lobby);
-    if (count) count.textContent = lobbyPlayerCount(lobby);
-    if (lobby.has_password && !lock) {
-        card.querySelector(".sow-menu__lobby-top")!.insertAdjacentHTML(
+    if (hasPassword && !lock) {
+        const top = card.querySelector(".sow-menu__lobby-top");
+        if (!top) return;
+        top.insertAdjacentHTML(
             "beforeend",
-            "<span class='sow-menu__lobby-lock' aria-label='" +
+            "<span class='sow-menu__lobby-lock" +
+                (animate ? " is-lock-entering" : "") +
+                "' aria-label='" +
                 esc(SOW_t("lobbies.password_protected")) +
                 "'>" +
                 menuIcon("lock") +
                 "</span>",
         );
-    } else if (!lobby.has_password && lock) {
+        if (animate) {
+            const added = top.querySelector<HTMLElement>(".sow-menu__lobby-lock");
+            if (added) {
+                const state = ensureLobbyCardState(card);
+                scheduleCardTimer(
+                    state,
+                    function () {
+                        added.classList.remove("is-lock-entering");
+                    },
+                    240,
+                );
+            }
+        }
+    } else if (!hasPassword && lock) {
         lock.remove();
     }
-    if (!art || previousMap === nextMap) return;
+}
+
+export function syncLobbyCardLiveTelemetry(card: HTMLElement, lobby: MenuLobby | null): void {
+    if (!lobby || card.dataset.lobbyLeaving === "1" || card.dataset.lobbyVacancy === "1") return;
+    const state = ensureLobbyCardState(card);
+    const prev = state.snapshot;
+    const next = buildLobbySnapshot(lobby);
+    card.setAttribute("aria-label", lobbyLabel(lobby));
+    const plan = planLobbyCardTransition(prev, next);
+    if (plan.isRotation || plan.mapChanged || plan.modeChanged) {
+        updateLobbyCard(card, lobby);
+        return;
+    }
+
+    const prevUrgent = prev.isCountingDown && prev.timerSecs > 0 && prev.timerSecs <= 5;
+    if (
+        !plan.statusChanged &&
+        plan.playersDelta === 0 &&
+        !plan.maxPlayersChanged &&
+        plan.etaUrgent === prevUrgent
+    ) {
+        return;
+    }
+
+    state.snapshot = next;
+    const animate = shouldAnimateCard();
+    const gen = state.transitionGen;
+    if (plan.statusChanged || plan.etaUrgent !== prevUrgent) {
+        runEtaTransition(card, state, prev, next, plan, gen, animate);
+    }
+    if (plan.playersDelta !== 0 || plan.maxPlayersChanged) {
+        runPlayerCountTransition(card, state, prev, next, plan, gen, animate);
+    }
+}
+
+function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
+    const state = ensureLobbyCardState(card);
+    const prev = state.snapshot;
+    const next = buildLobbySnapshot(lobby);
+
+    card.dataset.lobbyId = String(next.id);
+    card.dataset.lobbyKind = next.kind;
+    card.dataset.mapName = next.mapName;
+    card.setAttribute("aria-label", lobbyLabel(lobby));
+    const statusEl = card.querySelector<HTMLElement>("[data-lobby-status-for]");
+    if (statusEl) statusEl.dataset.lobbyStatusFor = String(next.id);
+
+    const animate = shouldAnimateCard();
+    syncLockIcon(card, next.hasPassword, animate && prev.hasPassword !== next.hasPassword);
+
+    const plan = planLobbyCardTransition(prev, next);
+    const prevUrgent = prev.isCountingDown && prev.timerSecs > 0 && prev.timerSecs <= 5;
+    if (
+        !plan.isRotation &&
+        !plan.mapChanged &&
+        !plan.mapLabelChanged &&
+        !plan.modeChanged &&
+        !plan.statusChanged &&
+        plan.playersDelta === 0 &&
+        !plan.maxPlayersChanged &&
+        plan.etaUrgent === prevUrgent
+    ) {
+        return;
+    }
+
+    state.snapshot = next;
+
+    if (!plan.isRotation && !plan.mapChanged && !plan.modeChanged) {
+        const gen = state.transitionGen;
+        if (plan.mapLabelChanged) {
+            runKineticMapTitleTransition(card, state, prev.mapLabel, next.mapLabel, 0, gen, animate);
+        }
+        if (plan.statusChanged || plan.etaUrgent !== prevUrgent) {
+            runEtaTransition(card, state, prev, next, plan, gen, animate);
+        }
+        if (plan.playersDelta !== 0 || plan.maxPlayersChanged) {
+            runPlayerCountTransition(card, state, prev, next, plan, gen, animate);
+        }
+        return;
+    }
+
+    const gen = ++state.transitionGen;
     const nextUrl = lobbyThumb(lobby);
+    const fx = pickLobbyTransitionFx(state.fxIndex++, plan.modeChanged, plan.mapChanged);
+
+    const fireHudTransitions = function () {
+        if (!card.isConnected || state.transitionGen !== gen) return;
+        if (plan.isRotation && animate) {
+            triggerTransientClass(card, state, "is-chassis-pulse", 480, 0, gen);
+        }
+        if (plan.modeChanged) {
+            runModeChipTransition(card, state, prev, next, plan.modeDelayMs, gen, animate);
+        }
+        if (plan.mapLabelChanged || plan.isRotation) {
+            runKineticMapTitleTransition(
+                card,
+                state,
+                prev.mapLabel,
+                next.mapLabel,
+                plan.mapDelayMs,
+                gen,
+                animate,
+            );
+        }
+        if (plan.statusChanged || plan.isRotation) {
+            runEtaTransition(card, state, prev, next, plan, gen, animate);
+        }
+        if (plan.playersDelta !== 0 || plan.maxPlayersChanged || plan.isRotation) {
+            runPlayerCountTransition(card, state, prev, next, plan, gen, animate);
+        }
+    };
+
+    if (!plan.mapChanged) {
+        fireHudTransitions();
+        return;
+    }
+
+    if (!animate) {
+        fireHudTransitions();
+        runThumbnailCapCutTransition(card, state, nextUrl, fx, gen, false);
+        return;
+    }
+
+    let hudFired = false;
+    const fallbackTimer = scheduleCardTimer(
+        state,
+        function () {
+            if (hudFired || state.transitionGen !== gen || !card.isConnected) return;
+            hudFired = true;
+            fireHudTransitions();
+        },
+        THUMB_SYNC_TIMEOUT_MS,
+    );
+
     preloadLobbyThumbnail(lobby)
         .then(function () {
-            if (card.dataset.mapName !== nextMap || !card.isConnected) return;
-            card.classList.add("is-map-changing");
-            art.src = nextUrl;
-            requestAnimationFrame(function () {
-                card.classList.remove("is-map-changing");
-            });
+            cancelCardTimer(state, fallbackTimer);
+            if (state.transitionGen !== gen || !card.isConnected) return;
+            if (!hudFired) {
+                hudFired = true;
+                fireHudTransitions();
+            }
+            runThumbnailCapCutTransition(card, state, nextUrl, fx, gen, true);
         })
-        .catch(function () {});
+        .catch(function () {
+            cancelCardTimer(state, fallbackTimer);
+            if (state.transitionGen !== gen || !card.isConnected) return;
+            if (!hudFired) {
+                hudFired = true;
+                fireHudTransitions();
+            }
+            runThumbnailCapCutTransition(card, state, nextUrl, fx, gen, false);
+        });
 }
 
 function makeLobbyCard(lobby: MenuLobby) {
     const template = document.createElement("template");
     template.innerHTML = renderLobbyCard(lobby).trim();
     const card = template.content.querySelector<HTMLElement>("[data-lobby-card]")!;
-    card.dataset.mapName = String(lobby.map_name || "world");
-    const art = card.querySelector(".sow-menu__lobby-art");
-    if (art)
-        art.addEventListener(
-            "error",
-            function () {
-                art.remove();
-            },
-            { once: true },
-        );
-    return card;
-}
-
-const leavingCardTimers = new WeakMap<HTMLElement, number>();
-const pendingEmptyTimers = new WeakMap<HTMLElement, number>();
-const LOBBY_ENTER_STAGGER_MS = 32;
-const LOBBY_ENTER_STAGGER_CAP = 6;
-const LOBBY_EXIT_DURATION_MS = 210;
-
-function isLobbyMotionReduced(): boolean {
-    if (menuUi.state && menuUi.state.settings && menuUi.state.settings.reduced_motion) return true;
-    if (root && root.dataset && root.dataset.reducedMotion === "true") return true;
-    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-        return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const snapshot = buildLobbySnapshot(lobby);
+    card.dataset.mapName = snapshot.mapName;
+    card.dataset.lobbyKind = snapshot.kind;
+    card.dataset.lobbyModeTone = snapshot.modeTone;
+    lobbyCardStates.set(card, {
+        snapshot,
+        transitionGen: 0,
+        etaGen: 0,
+        countGen: 0,
+        fxIndex: 0,
+        timers: new Set<number>(),
+        vacancyTimer: null,
+    });
+    const art = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current");
+    if (art) {
+        art.addEventListener("error", function () {
+            art.classList.add("is-art-missing");
+        });
+        art.addEventListener("load", function () {
+            art.classList.remove("is-art-missing");
+        });
     }
-    return false;
+    return card;
 }
 
 function clearLeavingCardState(card: HTMLElement): void {
@@ -320,8 +1104,18 @@ function animateLobbyCardEnter(card: HTMLElement, orderIndex: number): void {
     card.addEventListener("animationend", onEnd);
 }
 
+function cleanupCardOnRemoval(card: HTMLElement): void {
+    const state = lobbyCardStates.get(card);
+    if (state) {
+        clearCardTimers(state);
+        clearVacancyTimer(card, state);
+    }
+}
+
 function dismissLobbyCard(card: HTMLElement, reducedMotion: boolean, onSettled?: () => void): void {
+    clearVacancyTimer(card);
     if (reducedMotion || !card.isConnected) {
+        cleanupCardOnRemoval(card);
         clearLeavingCardState(card);
         card.remove();
         onSettled?.();
@@ -345,6 +1139,7 @@ function dismissLobbyCard(card: HTMLElement, reducedMotion: boolean, onSettled?:
         }
         if (card.dataset.lobbyLeaving !== "1") return;
         delete card.dataset.lobbyLeaving;
+        cleanupCardOnRemoval(card);
         card.remove();
         onSettled?.();
     };
@@ -356,6 +1151,28 @@ function dismissLobbyCard(card: HTMLElement, reducedMotion: boolean, onSettled?:
     leavingCardTimers.set(card, window.setTimeout(finish, LOBBY_EXIT_DURATION_MS));
 }
 
+function armMatchmakingVacancyGrace(
+    container: HTMLElement,
+    card: HTMLElement,
+    emptyMessage: string,
+    showCreateAction: boolean,
+): void {
+    const state = ensureLobbyCardState(card);
+    clearLeavingCardState(card);
+    card.dataset.lobbyVacancy = "1";
+    if (state.vacancyTimer !== null) return;
+    state.vacancyTimer = window.setTimeout(function () {
+        state.vacancyTimer = null;
+        delete card.dataset.lobbyVacancy;
+        if (!card.isConnected) return;
+        dismissLobbyCard(card, false, function () {
+            if (!container.isConnected) return;
+            if (container.querySelector("[data-lobby-card]")) return;
+            renderEmptyState(container, emptyMessage, showCreateAction, true);
+        });
+    }, MATCHMAKING_VACANCY_GRACE_MS);
+}
+
 function syncLobbyList(
     container: HTMLElement,
     lobbies: MenuLobby[],
@@ -363,21 +1180,39 @@ function syncLobbyList(
     showCreateAction = false,
 ) {
     const reducedMotion = isLobbyMotionReduced();
+    const isHomeList = container.dataset.lobbyList === "home";
     const cards: Record<string, HTMLElement> = Object.create(null);
+    let existingMatchmakingCard: HTMLElement | null = null;
     container.querySelectorAll<HTMLElement>("[data-lobby-card]").forEach(function (card) {
         const id = String(card.dataset.lobbyId);
         if (cards[id]) {
+            cleanupCardOnRemoval(card);
             clearLeavingCardState(card);
             card.remove();
             return;
         }
         cards[id] = card;
+        if (isHomeList && !existingMatchmakingCard && card.dataset.lobbyKind === "Matchmaking") {
+            existingMatchmakingCard = card;
+        }
     });
 
     if (!lobbies.length) {
+        if (isHomeList && existingMatchmakingCard && !reducedMotion) {
+            const mmCard: HTMLElement = existingMatchmakingCard;
+            const mmId = String(mmCard.dataset.lobbyId || "");
+            Object.keys(cards).forEach(function (id) {
+                if (id !== mmId) {
+                    dismissLobbyCard(cards[id], false);
+                }
+            });
+            armMatchmakingVacancyGrace(container, mmCard, emptyMessage, showCreateAction);
+            return;
+        }
         const expiring = Object.keys(cards);
         if (!expiring.length || reducedMotion) {
             expiring.forEach(function (id) {
+                cleanupCardOnRemoval(cards[id]);
                 clearLeavingCardState(cards[id]);
                 cards[id].remove();
             });
@@ -424,11 +1259,22 @@ function syncLobbyList(
             cursor = cursor.nextElementSibling;
         }
         let card = cards[id];
+        if (!card && isHomeList && lobby.kind === "Matchmaking" && existingMatchmakingCard) {
+            const reusedCard: HTMLElement = existingMatchmakingCard;
+            const oldId = String(reusedCard.dataset.lobbyId || "");
+            card = reusedCard;
+            existingMatchmakingCard = null;
+            delete cards[oldId];
+        } else if (card === existingMatchmakingCard) {
+            existingMatchmakingCard = null;
+        }
+
         const isNew = !card;
         if (isNew) {
             card = makeLobbyCard(lobby);
         } else {
             clearLeavingCardState(card);
+            clearVacancyTimer(card);
         }
         updateLobbyCard(card, lobby);
         if (card !== cursor) {
@@ -443,7 +1289,12 @@ function syncLobbyList(
         delete cards[id];
     });
     Object.keys(cards).forEach(function (id) {
-        dismissLobbyCard(cards[id], reducedMotion);
+        const leftover = cards[id];
+        if (isHomeList && leftover.dataset.lobbyKind === "Matchmaking" && !reducedMotion) {
+            armMatchmakingVacancyGrace(container, leftover, emptyMessage, showCreateAction);
+        } else {
+            dismissLobbyCard(leftover, reducedMotion);
+        }
     });
 }
 

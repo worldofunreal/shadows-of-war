@@ -8,8 +8,7 @@ impl SowEngine {
             .values()
             .copied()
             .fold(0, u32::saturating_add);
-        kind.gold_cost(launched)
-            * (self.state.config.nuke_cost / NukeKind::DEFAULT_ATOM_BOMB_COST)
+        kind.gold_cost(launched) * (self.state.config.nuke_cost / NukeKind::DEFAULT_ATOM_BOMB_COST)
     }
 
     pub fn nuclear_charges(&self, building_id: u64, level: u8) -> u8 {

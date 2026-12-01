@@ -31,7 +31,9 @@ pub fn sam_range(tier: u8) -> f32 {
 pub fn tower_sam_range(level: u8, range_multiplier: f64) -> u32 {
     match BuildingKind::strategic_tier(level) {
         0 => 0,
-        tier => (f64::from(sam_range(tier)) * range_multiplier).round().max(0.0) as u32,
+        tier => (f64::from(sam_range(tier)) * range_multiplier)
+            .round()
+            .max(0.0) as u32,
     }
 }
 

@@ -102,9 +102,8 @@ impl BotAiProfile {
     /// curve (`a - b * skill`) normalised to 1 at IQ 120, so IQ 180 is ~0.2x and IQ 60 ~1.8x.
     pub(super) fn with_iq(mut self, iq: u32) -> Self {
         let skill = iq_skill(iq);
-        let scale = |ratio: f64, a: f64, b: f64| {
-            (ratio * (a - b * skill) / (a - b * 0.5)).clamp(0.0, 1.0)
-        };
+        let scale =
+            |ratio: f64, a: f64, b: f64| (ratio * (a - b * skill) / (a - b * 0.5)).clamp(0.0, 1.0);
         self.trigger_ratio = scale(self.trigger_ratio, 0.50, 0.45);
         self.reserve_ratio = scale(self.reserve_ratio, 0.35, 0.33);
         self.expand_ratio = scale(self.expand_ratio, 0.15, 0.13);
@@ -319,10 +318,16 @@ mod tests {
         }
         assert!(iqs.iter().all(|iq| (60..=180).contains(iq)));
 
-        let ranked_ffa = GameConfig { ranked_bot_iq: Some(170), ..GameConfig::default() };
+        let ranked_ffa = GameConfig {
+            ranked_bot_iq: Some(170),
+            ..GameConfig::default()
+        };
         assert!(rolls(&ranked_ffa).iter().all(|iq| (150..=180).contains(iq)));
 
-        let ranked_1v1 = GameConfig { ranked_1v1: true, ..ranked_ffa };
+        let ranked_1v1 = GameConfig {
+            ranked_1v1: true,
+            ..ranked_ffa
+        };
         assert!(rolls(&ranked_1v1).iter().all(|&iq| iq == 170));
     }
 }

@@ -1272,12 +1272,13 @@ pub struct NameplateStatus {
     pub is_me: bool,
     pub is_allied: bool,
     pub has_request: bool,
+    pub has_pending_request: bool,
     pub rank: Option<usize>,
     pub has_traitor: bool,
     pub has_disconnected: bool,
 }
 
-pub const NAMEPLATE_MAX_BADGES: usize = 6;
+pub const NAMEPLATE_MAX_BADGES: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BadgeKind {
@@ -1286,6 +1287,7 @@ pub enum BadgeKind {
     Rank3,
     Star,
     Request,
+    PendingRequest,
     Allied,
     Traitor,
     Disconnected,
@@ -1651,6 +1653,11 @@ impl NameplateLayout {
             let center = self.side_badge_center(false, right_slots, status.is_me);
             let size = self.badge_size;
             self.add_badge(BadgeKind::Allied, center, size, [1.0; 4]);
+            right_slots += 1;
+        } else if status.has_pending_request {
+            let center = self.side_badge_center(false, right_slots, status.is_me);
+            let size = self.badge_size;
+            self.add_badge(BadgeKind::PendingRequest, center, size, [1.0; 4]);
             right_slots += 1;
         }
         if status.has_traitor {

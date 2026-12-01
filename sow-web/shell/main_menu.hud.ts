@@ -4912,6 +4912,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const icon = ringSlotIcon(slot, mapMenu);
     icon.classList.add("sow-hud__map-action-title");
     button.appendChild(icon);
+    if (slot.type === "action" && slot.item.action === "alliance") {
+      const eta = document.createElement("span");
+      eta.className = "sow-hud__ring-slot-eta";
+      eta.setAttribute("role", "timer");
+      eta.hidden = true;
+      button.appendChild(eta);
+    }
     const badge = document.createElement("span");
     badge.className = "sow-hud__ring-badge";
     badge.setAttribute("aria-hidden", "true");
@@ -4933,15 +4940,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         renderAvatarIdentity(image, emblem, mapMenu.target_avatar);
         hub.append(image, emblem);
       } else hub.innerHTML = hudIcon("home", "sow-hud__ring-icon");
-      const allianceStatus = document.createElement("span");
-      allianceStatus.className = "sow-hud__ring-hub-status";
-      allianceStatus.setAttribute("role", "timer");
-      allianceStatus.hidden = true;
-      allianceStatus.append(
-        document.createElement("strong"),
-        document.createElement("small"),
-      );
-      hub.appendChild(allianceStatus);
     } else {
       hub = document.createElement("button");
       hub.type = "button";
@@ -5072,44 +5070,31 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (hub) {
       const relation = mapMenu.relation || "neutral";
       if (hub.dataset.relation !== relation) hub.dataset.relation = relation;
-      const allianceStatus = hub.querySelector<HTMLElement>(
-        ".sow-hud__ring-hub-status",
-      );
-      if (allianceStatus) {
-        const seconds = Number(mapMenu.alliance_remaining_seconds);
-        const pendingRequest =
-          mapMenu.alliance_state === "pending" && mapMenu.relation !== "ally";
-        const timed =
-          (pendingRequest || mapMenu.relation === "ally") &&
-          Number.isFinite(seconds) &&
-          seconds > 0;
-        const hidden = !timed;
-        if (allianceStatus.hidden !== hidden) allianceStatus.hidden = hidden;
-        const title = allianceStatus.querySelector("strong");
-        const detail = allianceStatus.querySelector("small");
-        const titleText = timed ? formatAllianceCountdown(seconds) : "";
-        if (title && title.textContent !== titleText)
-          title.textContent = titleText;
-        if (detail) {
-          const detailText = timed
-            ? SOW_t(
-                pendingRequest
-                  ? "hud.map_action_alliance_pending"
-                  : "hud.map_action_alliance",
-              )
-            : "";
-          if (detail.textContent !== detailText)
-            detail.textContent = detailText;
-          const detailHidden = !timed;
-          if (detail.hidden !== detailHidden) detail.hidden = detailHidden;
-        }
-      }
     }
+    const seconds = Number(mapMenu.alliance_remaining_seconds);
+    const pendingRequest =
+      mapMenu.alliance_state === "pending" && mapMenu.relation !== "ally";
+    const allianceTimed =
+      (pendingRequest || mapMenu.relation === "ally") &&
+      Number.isFinite(seconds) &&
+      seconds > 0;
+    const allianceEtaText = allianceTimed ? formatAllianceCountdown(seconds) : "";
     slots.forEach(function (slot, index) {
       const button = menu.querySelector<HTMLButtonElement>(
         '.sow-hud__ring-slot[data-slot="' + index + '"]',
       );
       if (!button) return;
+      if (slot.type === "action" && slot.item.action === "alliance") {
+        button.classList.toggle("has-eta", allianceTimed);
+        const etaNode = button.querySelector<HTMLElement>(
+          ".sow-hud__ring-slot-eta",
+        );
+        if (etaNode) {
+          if (etaNode.hidden !== !allianceTimed) etaNode.hidden = !allianceTimed;
+          if (etaNode.textContent !== allianceEtaText)
+            etaNode.textContent = allianceEtaText;
+        }
+      }
       const disabled = ringSlotDisabled(slot);
       const name = ringSlotLabel(slot);
       const reason = ringSlotReason(slot, availableGold);

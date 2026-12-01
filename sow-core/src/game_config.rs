@@ -306,10 +306,26 @@ impl Default for AiTuning {
                 refuse_human_chance: 50,
             },
             iq_mix: [
-                IqBand { weight: 25, min: 60, max: 99 },
-                IqBand { weight: 35, min: 100, max: 129 },
-                IqBand { weight: 25, min: 130, max: 159 },
-                IqBand { weight: 15, min: 160, max: 180 },
+                IqBand {
+                    weight: 25,
+                    min: 60,
+                    max: 99,
+                },
+                IqBand {
+                    weight: 35,
+                    min: 100,
+                    max: 129,
+                },
+                IqBand {
+                    weight: 25,
+                    min: 130,
+                    max: 159,
+                },
+                IqBand {
+                    weight: 15,
+                    min: 160,
+                    max: 180,
+                },
             ],
         }
     }

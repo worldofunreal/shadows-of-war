@@ -2067,13 +2067,6 @@ pub static PARAMS: &[ParamDef] = &[
         "×",
         "MAP_DIALOG_GLOW_INTRO"
     ),
-    linear_color!(
-        "alliance.player.accent",
-        "First participant",
-        "Alliance celebration",
-        [0.18, 0.78, 1.0],
-        "MAP_ALLIANCE_PLAYER_COLOR"
-    ),
     flag!(
         "vfx.alliance_celebration",
         "Alliance celebration",
@@ -2085,7 +2078,7 @@ pub static PARAMS: &[ParamDef] = &[
         "alliance.duration",
         "Celebration duration",
         "Alliance celebration",
-        1.6,
+        2.15,
         0.0,
         10.0,
         0.05,
@@ -2093,220 +2086,73 @@ pub static PARAMS: &[ParamDef] = &[
         "MAP_ALLIANCE_DURATION"
     ),
     linear_color!(
-        "alliance.partner.accent",
-        "Second participant",
+        "alliance.accent",
+        "Covenant accent",
         "Alliance celebration",
-        [1.0, 0.70, 0.18],
-        "MAP_ALLIANCE_PARTNER_COLOR"
+        [0.04, 0.68, 0.58],
+        "MAP_ALLIANCE_ACCENT_COLOR"
+    ),
+    linear_color!(
+        "alliance.core",
+        "Covenant gold",
+        "Alliance celebration",
+        [1.0, 0.78, 0.24],
+        "MAP_ALLIANCE_CORE_COLOR"
     ),
     number!(
-        "alliance.fade.start",
-        "Fade starts",
+        "alliance.intensity",
+        "Effect intensity",
         "Alliance celebration",
-        0.72,
-        0.0,
         1.0,
-        0.01,
-        "progress",
-        "MAP_ALLIANCE_FADE_START"
-    ),
-    number!(
-        "alliance.intro.duration",
-        "Intro duration",
-        "Alliance celebration",
-        0.3,
-        0.01,
-        2.0,
-        0.01,
-        "progress",
-        "MAP_ALLIANCE_INTRO"
-    ),
-    number!(
-        "alliance.wave.speed",
-        "Wave reach",
-        "Alliance celebration",
-        24.0,
-        0.0,
-        100.0,
-        0.1,
-        "cells/s",
-        "MAP_ALLIANCE_WAVE_SPEED"
-    ),
-    number!(
-        "alliance.wave.inner",
-        "Wave inner width",
-        "Alliance celebration",
-        0.6,
-        0.0,
-        10.0,
-        0.05,
-        "cells",
-        "MAP_ALLIANCE_WAVE_INNER"
-    ),
-    number!(
-        "alliance.wave.outer",
-        "Wave outer width",
-        "Alliance celebration",
-        2.2,
-        0.0,
-        10.0,
-        0.05,
-        "cells",
-        "MAP_ALLIANCE_WAVE_OUTER"
-    ),
-    number!(
-        "alliance.sparkle.rate",
-        "Sparkle speed",
-        "Alliance celebration",
-        5.0,
-        0.0,
-        30.0,
-        0.05,
-        "Hz",
-        "MAP_ALLIANCE_SPARKLE_RATE"
-    ),
-    number!(
-        "alliance.sparkle.chance",
-        "Sparkle density",
-        "Alliance celebration",
-        0.24,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_SPARKLE_CHANCE"
-    ),
-    number!(
-        "alliance.sparkle.low",
-        "Sparkle fade in",
-        "Alliance celebration",
-        0.68,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_SPARKLE_LOW"
-    ),
-    number!(
-        "alliance.sparkle.peak",
-        "Sparkle peak",
-        "Alliance celebration",
-        0.82,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_SPARKLE_PEAK"
-    ),
-    number!(
-        "alliance.sparkle.high",
-        "Sparkle fade out",
-        "Alliance celebration",
-        0.90,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_SPARKLE_HIGH"
-    ),
-    number!(
-        "alliance.sparkle.end",
-        "Sparkle end",
-        "Alliance celebration",
-        0.98,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_SPARKLE_END"
-    ),
-    number!(
-        "alliance.fill.base",
-        "Fill base",
-        "Alliance celebration",
-        0.10,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_FILL_BASE"
-    ),
-    number!(
-        "alliance.fill.intro",
-        "Intro fill",
-        "Alliance celebration",
-        0.28,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_FILL_INTRO"
-    ),
-    number!(
-        "alliance.fill.wave",
-        "Wave fill",
-        "Alliance celebration",
-        0.48,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_FILL_WAVE"
-    ),
-    number!(
-        "alliance.fill.sparkle",
-        "Sparkle fill",
-        "Alliance celebration",
-        0.42,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_FILL_SPARKLE"
-    ),
-    number!(
-        "alliance.fill.max",
-        "Maximum fill",
-        "Alliance celebration",
-        0.78,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_FILL_MAX"
-    ),
-    number!(
-        "alliance.sparkle.add",
-        "Sparkle light",
-        "Alliance celebration",
-        0.32,
         0.0,
         2.0,
-        0.01,
+        0.05,
         "×",
-        "MAP_ALLIANCE_SPARKLE_ADD"
+        "MAP_ALLIANCE_INTENSITY"
     ),
     number!(
-        "alliance.border.base",
-        "Border base sweep",
+        "alliance.wave.width",
+        "Wave width",
         "Alliance celebration",
-        0.18,
-        0.0,
         1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_BORDER_BASE"
+        0.2,
+        3.0,
+        0.05,
+        "×",
+        "MAP_ALLIANCE_WAVE_WIDTH"
     ),
     number!(
-        "alliance.border.wave",
-        "Border wave sweep",
+        "alliance.hex.strength",
+        "Hex filigree",
         "Alliance celebration",
-        0.82,
+        0.75,
         0.0,
+        2.0,
+        0.05,
+        "×",
+        "MAP_ALLIANCE_HEX_STRENGTH"
+    ),
+    number!(
+        "alliance.crest.strength",
+        "Heartland crest",
+        "Alliance celebration",
+        0.95,
+        0.0,
+        2.0,
+        0.05,
+        "×",
+        "MAP_ALLIANCE_CREST_STRENGTH"
+    ),
+    number!(
+        "alliance.border.strength",
+        "Border ribbon",
+        "Alliance celebration",
         1.0,
-        0.01,
-        "",
-        "MAP_ALLIANCE_BORDER_WAVE"
+        0.0,
+        2.0,
+        0.05,
+        "×",
+        "MAP_ALLIANCE_BORDER_STRENGTH"
     ),
     // Expansion, frontline combat haze, and attacks use independent visual controls.
     // Nuclear fallout color, spread, pulse and blast lighting.

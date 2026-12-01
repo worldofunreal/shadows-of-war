@@ -718,7 +718,10 @@ pub struct SowEngine {
 
 /// O(N) diff between two `id`-sorted station slices:
 /// returns `(topology_changed, changed_stations, changed_tps)`.
-fn diff_sorted_stations(prev: &[Building], next: &[Building]) -> (bool, Vec<Building>, Vec<Building>) {
+fn diff_sorted_stations(
+    prev: &[Building],
+    next: &[Building],
+) -> (bool, Vec<Building>, Vec<Building>) {
     let mut topology_changed = prev.len() != next.len();
     let mut changed_stations = Vec::new();
     let mut changed_tps = Vec::new();

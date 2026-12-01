@@ -1844,13 +1844,12 @@ impl SowEngine {
                 let defender = self.state.player(execution.target_owner);
                 let defender_troops = defender.map_or(1.0, |p| p.troops.max(0.0)).max(1.0);
                 // Front factor: tribes fall faster than nations and humans.
-                let front_factor = if defender
-                    .is_some_and(|p| p.player_type == crate::player::PlayerType::Bot)
-                {
-                    6.0
-                } else {
-                    4.0
-                };
+                let front_factor =
+                    if defender.is_some_and(|p| p.player_type == crate::player::PlayerType::Bot) {
+                        6.0
+                    } else {
+                        4.0
+                    };
                 let ratio = (5.0 * effective_troops) / defender_troops;
                 let power = (ratio * 2.0).clamp(0.01, 0.5);
                 power * adjacent * front_factor * pvp_troop_speed_multiplier(effective_troops)

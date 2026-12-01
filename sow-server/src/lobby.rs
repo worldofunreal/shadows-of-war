@@ -481,7 +481,7 @@ fn ensure_queue_depth(games: &mut Vec<ServerLobby>, next_id: &mut u64) {
 
 fn promote_countdown(games: &mut [ServerLobby]) {
     // Custom lobbies are NEVER auto-promoted — they start only when the host calls force_start().
-    // Ranked FFA uses the same countdown path, without the public empty-lobby beacon.
+    // Matchmaking and Ranked FFA each keep one empty-lobby beacon so players join a live queue.
 
     // Pass 1: non-empty Matchmaking and Ranked FFA lobbies start their countdown.
     for g in games.iter_mut() {
@@ -495,25 +495,26 @@ fn promote_countdown(games: &mut [ServerLobby]) {
         }
     }
 
-    // Pass 2: promote the single empty Matchmaking waiting lobby to a beacon
+    // Pass 2: promote each queue's single empty waiting lobby to a beacon
     // so clients see a live timer. With one-lobby rotation there's at most one.
-    let has_beacon = games.iter().any(|g| {
-        matches!(g.phase, LobbyPhase::CountingDown)
-            && g.kind == LobbyKind::Matchmaking
-            && g.players.is_empty()
-    });
-    if !has_beacon
-        && let Some(lobby) = games
-            .iter_mut()
-            .find(|g| matches!(g.phase, LobbyPhase::Waiting) && g.kind == LobbyKind::Matchmaking)
-    {
-        lobby.phase = LobbyPhase::CountingDown;
-        lobby.countdown_secs = LOBBY_COUNTDOWN_SECS;
-        log::info!(
-            "[LOBBY] {} Matchmaking→CountingDown ({} beacon)",
-            lobby.id,
-            lobby.game_mode
-        );
+    for kind in [LobbyKind::Matchmaking, LobbyKind::RankedFFA] {
+        let has_beacon = games.iter().any(|g| {
+            matches!(g.phase, LobbyPhase::CountingDown) && g.kind == kind && g.players.is_empty()
+        });
+        if !has_beacon
+            && let Some(lobby) = games
+                .iter_mut()
+                .find(|g| matches!(g.phase, LobbyPhase::Waiting) && g.kind == kind)
+        {
+            lobby.phase = LobbyPhase::CountingDown;
+            lobby.countdown_secs = LOBBY_COUNTDOWN_SECS;
+            log::info!(
+                "[LOBBY] {} {:?}→CountingDown ({} beacon)",
+                lobby.id,
+                kind,
+                lobby.game_mode
+            );
+        }
     }
 
     // Pass 3: drip fictional humans into Matchmaking lobbies.
@@ -981,16 +982,6 @@ pub fn leave_player(games: &mut [ServerLobby], lobby_id: u64, player_id: u16) {
         if before != lobby.players.len() {
             log::info!("Player {} left lobby {}", player_id, lobby_id);
             if lobby.kind == LobbyKind::RankedFFA
-                && matches!(lobby.phase, LobbyPhase::Waiting | LobbyPhase::CountingDown)
-                && !lobby.players.iter().any(|player| !player.is_internal_bot)
-            {
-                lobby.players.clear();
-                lobby.ready_players.clear();
-                lobby.phase = LobbyPhase::Waiting;
-                lobby.countdown_secs = 0.0;
-                lobby.bot_fill_target = None;
-                lobby.pending_bots.clear();
-            } else if lobby.kind == LobbyKind::RankedFFA
                 && lobby.phase == LobbyPhase::Loading
                 && lobby.players.iter().any(|player| !player.is_internal_bot)
                 && lobby.players.len()
@@ -1228,6 +1219,9 @@ pub fn master_tick(
     retired_matchmaking_ids: &mut HashSet<u64>,
 ) {
     ensure_queue_depth(games, next_id);
+    if let Err(error) = resolve_or_spawn_ranked_ffa_lobby(games, next_id) {
+        log::error!("[RANKED_FFA] queue lobby unavailable: {error}");
+    }
     promote_countdown(games);
 
     for lobby in games.iter() {
@@ -1552,60 +1546,6 @@ mod name_tests {
             .0,
             43
         );
-    }
-
-    #[test]
-    fn ranked_ffa_waiting_lobby_reopens_when_its_last_human_leaves() {
-        let mut lobby = queue_lobby(42, LobbyKind::RankedFFA, "FFA");
-        lobby.phase = LobbyPhase::CountingDown;
-        lobby.countdown_secs = 7.0;
-        lobby.bot_fill_target = Some(16);
-        lobby.pending_bots.push(("bot".into(), "Ghost".into(), 9.0));
-        lobby.players.push(PlayerConnection {
-            name: "Human".into(),
-            clan_tag: String::new(),
-            player_id: 1,
-            tx: channel_sender(),
-            download_progress: 0,
-            leader: Leader::default(),
-            random_leader: false,
-            skin_style: 0,
-            database_account_id: Some("human".into()),
-            team: None,
-            ip: String::new(),
-            session_id: Some(1),
-            is_internal_bot: false,
-            ranked_rating: None,
-            ranked_search_started_at: None,
-            league_score: None,
-        });
-        lobby.players.push(PlayerConnection {
-            name: "Ghost".into(),
-            clan_tag: String::new(),
-            player_id: 2,
-            tx: channel_sender(),
-            download_progress: 0,
-            leader: Leader::default(),
-            random_leader: false,
-            skin_style: 0,
-            database_account_id: Some("bot".into()),
-            team: None,
-            ip: String::new(),
-            session_id: None,
-            is_internal_bot: true,
-            ranked_rating: None,
-            ranked_search_started_at: None,
-            league_score: None,
-        });
-        let mut games = vec![lobby];
-
-        leave_player(&mut games, 42, 1);
-
-        let lobby = &games[0];
-        assert_eq!(lobby.phase, LobbyPhase::Waiting);
-        assert!(lobby.players.is_empty());
-        assert_eq!(lobby.bot_fill_target, None);
-        assert!(lobby.pending_bots.is_empty());
     }
 
     #[test]

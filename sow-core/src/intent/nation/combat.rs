@@ -1752,8 +1752,7 @@ impl SowEngine {
         let num_lookup = self.state.player_lookup.len();
         let mut hostile_lut = vec![false; num_lookup];
         if num_lookup > 0 {
-            hostile_lut[0] =
-                context.defender_target.is_none() && context.campaign_target.is_none();
+            hostile_lut[0] = context.defender_target.is_none() && context.campaign_target.is_none();
         }
         for (o_idx, hostile) in hostile_lut.iter_mut().enumerate().skip(1) {
             let owner = o_idx as u16;
@@ -1870,7 +1869,9 @@ impl SowEngine {
                         BOT_NAVAL_LOCAL_BUDGET.min(remaining_budget),
                         4_096,
                         |tile| {
-                            let owner = (owners[tile as usize] & crate::map::GameMap::PLAYER_ID_MASK) as usize;
+                            let owner = (owners[tile as usize]
+                                & crate::map::GameMap::PLAYER_ID_MASK)
+                                as usize;
                             hostile_lut.get(owner).copied().unwrap_or(false)
                         },
                     );
@@ -2101,10 +2102,8 @@ impl SowEngine {
                     && scanned_full_shoreline
                     && !saw_foreign_coast
                 {
-                    self.bot_naval_empty_until.insert(
-                        (bot_id, component),
-                        self.state.tick.saturating_add(30),
-                    );
+                    self.bot_naval_empty_until
+                        .insert((bot_id, component), self.state.tick.saturating_add(30));
                 }
                 self.bot_naval_cursors[player_index].next_component =
                     (component_index + 1) % cur_len;
@@ -2240,7 +2239,8 @@ impl SowEngine {
                         .iter()
                         .filter_map(|&idx| self.buildings.get(idx).copied())
                         .filter(|b| {
-                            (b.kind == BuildingKind::MilitaryCamp && b.active_level() >= BuildingKind::STRATEGIC_LEVEL)
+                            (b.kind == BuildingKind::MilitaryCamp
+                                && b.active_level() >= BuildingKind::STRATEGIC_LEVEL)
                                 || (self.legacy_building_rules
                                     && b.kind == BuildingKind::MissileSilo
                                     && b.active_level() > 0)
@@ -2254,7 +2254,8 @@ impl SowEngine {
                 .copied()
                 .filter(|b| {
                     b.owner_id == bot_id
-                        && ((b.kind == BuildingKind::MilitaryCamp && b.active_level() >= BuildingKind::STRATEGIC_LEVEL)
+                        && ((b.kind == BuildingKind::MilitaryCamp
+                            && b.active_level() >= BuildingKind::STRATEGIC_LEVEL)
                             || (self.legacy_building_rules
                                 && b.kind == BuildingKind::MissileSilo
                                 && b.active_level() > 0))
@@ -2399,9 +2400,9 @@ impl SowEngine {
         let target_coords: Vec<(u32, u32)> = target_buildings
             .iter()
             .filter(|b| {
-                owners
-                    .get(b.tile_idx as usize)
-                    .is_some_and(|raw| (raw & crate::map::GameMap::PLAYER_ID_MASK) == primary_target)
+                owners.get(b.tile_idx as usize).is_some_and(|raw| {
+                    (raw & crate::map::GameMap::PLAYER_ID_MASK) == primary_target
+                })
             })
             .map(|b| (b.tile_idx % width, b.tile_idx / width))
             .collect();
@@ -2416,7 +2417,12 @@ impl SowEngine {
                 BuildingKind::TradingPost => 15000.0 * (b.level as f64),
                 BuildingKind::Port => 10000.0 * (b.level as f64),
                 BuildingKind::MilitaryCamp => {
-                    7000.0 * (b.level as f64) + if b.level >= BuildingKind::STRATEGIC_LEVEL { 15000.0 } else { 0.0 }
+                    7000.0 * (b.level as f64)
+                        + if b.level >= BuildingKind::STRATEGIC_LEVEL {
+                            15000.0
+                        } else {
+                            0.0
+                        }
                 }
                 BuildingKind::Farm => 9000.0 * (b.level as f64),
                 BuildingKind::SAM | BuildingKind::MissileSilo => 4500.0 * (b.level as f64),

@@ -230,6 +230,7 @@ pub struct BuildingMarkerInstance {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameplateStatusSprite {
     Request,
+    AlliancePending,
     Allied,
     Traitor,
     Rank1,
@@ -259,8 +260,9 @@ pub enum NameplateStatusSprite {
 }
 
 impl NameplateStatusSprite {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Request,
+        Self::AlliancePending,
         Self::Allied,
         Self::Traitor,
         Self::Rank1,
@@ -293,6 +295,7 @@ impl NameplateStatusSprite {
     pub const fn art_name(self) -> &'static str {
         match self {
             Self::Request => "request",
+            Self::AlliancePending => "alliance-pending",
             Self::Allied => "allied",
             Self::Traitor => "traitor",
             Self::Rank1 => "rank-1",

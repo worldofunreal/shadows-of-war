@@ -121,7 +121,11 @@ impl SowEngine {
                         min_dist_sq = d;
                     }
                 }
-                if min_dist_sq == u64::MAX { 1 } else { min_dist_sq }
+                if min_dist_sq == u64::MAX {
+                    1
+                } else {
+                    min_dist_sq
+                }
             };
 
             if kind == BuildingKind::Tower && !alive_homes.is_empty() {
@@ -257,7 +261,9 @@ impl SowEngine {
                     - city_capacity_level_weight(from_lvl))
                     * cfg.city_max_troops
                     * leader.city_troop_capacity_multiplier();
-                let nuke_bonus = if from_lvl >= BuildingKind::STRATEGIC_LEVEL - 2 && to_lvl <= BuildingKind::STRATEGIC_LEVEL + 1 {
+                let nuke_bonus = if from_lvl >= BuildingKind::STRATEGIC_LEVEL - 2
+                    && to_lvl <= BuildingKind::STRATEGIC_LEVEL + 1
+                {
                     weights.city_reserve_bonus * weights.nuclear_city_push_bonus
                 } else {
                     weights.city_reserve_bonus
@@ -287,7 +293,9 @@ impl SowEngine {
                     - military_camp_troop_level_weight(from_lvl))
                     * cfg.military_camp_troop_income
                     * hero_troop(District::MilitaryCamp);
-                let silo_unlock = if from_lvl < BuildingKind::STRATEGIC_LEVEL && to_lvl >= BuildingKind::STRATEGIC_LEVEL {
+                let silo_unlock = if from_lvl < BuildingKind::STRATEGIC_LEVEL
+                    && to_lvl >= BuildingKind::STRATEGIC_LEVEL
+                {
                     60.0
                 } else {
                     0.0
@@ -313,7 +321,9 @@ impl SowEngine {
                     + weights.port_naval_slot_bonus
             }
             BuildingKind::Tower => {
-                let sam_bonus = if from_lvl < BuildingKind::STRATEGIC_LEVEL && to_lvl >= BuildingKind::STRATEGIC_LEVEL {
+                let sam_bonus = if from_lvl < BuildingKind::STRATEGIC_LEVEL
+                    && to_lvl >= BuildingKind::STRATEGIC_LEVEL
+                {
                     45.0
                 } else {
                     0.0
@@ -596,21 +606,19 @@ impl SowEngine {
                     .get(usize::from(bot_id))
                     .map_or(0, Vec::len),
             );
-            if self.bot_build_fail_until.get(&fail_key).is_some_and(
-                |&(until, tiles, blds)| {
+            if self
+                .bot_build_fail_until
+                .get(&fail_key)
+                .is_some_and(|&(until, tiles, blds)| {
                     self.state.tick < until && (tiles, blds) == fail_sig
-                },
-            ) {
+                })
+            {
                 continue;
             }
             let Some(site) = self.pro_find_site_for_kind(bot_id, kind, shared) else {
                 self.bot_build_fail_until.insert(
                     fail_key,
-                    (
-                        self.state.tick.saturating_add(30),
-                        fail_sig.0,
-                        fail_sig.1,
-                    ),
+                    (self.state.tick.saturating_add(30), fail_sig.0, fail_sig.1),
                 );
                 continue;
             };
@@ -720,7 +728,12 @@ impl SowEngine {
                 BuildingKind::MilitaryCamp => 70.0 + 18.0 * f64::from(b.level),
                 BuildingKind::SAM => 60.0 + 12.0 * f64::from(b.level),
                 BuildingKind::Tower => {
-                    12.0 * f64::from(b.level) + if b.level >= BuildingKind::STRATEGIC_LEVEL { 45.0 } else { 0.0 }
+                    12.0 * f64::from(b.level)
+                        + if b.level >= BuildingKind::STRATEGIC_LEVEL {
+                            45.0
+                        } else {
+                            0.0
+                        }
                 }
             };
             let bx = b.tile_idx % w;

@@ -512,26 +512,24 @@ pub fn ability_cue_rgb(cue: sow_core::geo_entities::Cue) -> [f32; 3] {
     }
 }
 
-pub const MAX_ALLIANCE_CELEBRATIONS: usize = 8;
+pub const MAX_ALLIANCE_CELEBRATIONS: usize = 4;
 
 pub struct AllianceCelebration {
-    pub player_ids: [u16; 2],
+    pub ally_id: u16,
     pub start_time: web_time::Instant,
 }
 
 fn queue_alliance_celebration(
     celebrations: &mut std::collections::VecDeque<AllianceCelebration>,
-    a: u16,
-    b: u16,
+    ally_id: u16,
     now: web_time::Instant,
 ) {
-    if a == 0 || b == 0 || a == b {
+    if ally_id == 0 {
         return;
     }
-    let player_ids = if a < b { [a, b] } else { [b, a] };
     if let Some(index) = celebrations
         .iter()
-        .position(|effect| effect.player_ids == player_ids)
+        .position(|effect| effect.ally_id == ally_id)
     {
         let _ = celebrations.remove(index);
     }
@@ -539,7 +537,7 @@ fn queue_alliance_celebration(
         celebrations.pop_front();
     }
     celebrations.push_back(AllianceCelebration {
-        player_ids,
+        ally_id,
         start_time: now,
     });
 }
@@ -1158,8 +1156,8 @@ impl UiState {
             .is_some_and(|seq| seq.revealed)
     }
 
-    pub(crate) fn trigger_alliance_celebration(&mut self, a: u16, b: u16, now: web_time::Instant) {
-        queue_alliance_celebration(&mut self.alliance_celebrations, a, b, now);
+    pub(crate) fn trigger_alliance_celebration(&mut self, ally_id: u16, now: web_time::Instant) {
+        queue_alliance_celebration(&mut self.alliance_celebrations, ally_id, now);
     }
 
     pub(crate) fn reset_combat_feedback(&mut self) {
@@ -1167,6 +1165,7 @@ impl UiState {
         self.cascade_last_at = None;
         self.world_feedback.clear();
         self.routine_feedback.clear();
+        self.alliance_celebrations.clear();
         self.combat_streaks.reset();
         self.blast_scene.clear();
     }

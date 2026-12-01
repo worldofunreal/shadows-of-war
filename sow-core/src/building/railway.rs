@@ -287,7 +287,11 @@ impl RailwayRuntimeCache {
             .into_iter()
             .flatten()
             .filter(|link| link.period_ticks > 0)
-            .flat_map(|link| link.station_path.windows(2).map(|pair| track_key(pair[0], pair[1])))
+            .flat_map(|link| {
+                link.station_path
+                    .windows(2)
+                    .map(|pair| track_key(pair[0], pair[1]))
+            })
             .collect();
         edges.sort_unstable();
         edges.dedup();

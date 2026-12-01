@@ -10,6 +10,7 @@ export const HUD_ICONS: Record<string, string> = {
 // Cell order of the badge strip packed from assets/art/icons (assets/generated/badges-atlas.json).
 export const STATUS_CELLS: string[] = [
   "request",
+  "alliance-pending",
   "allied",
   "traitor",
   "rank-1",

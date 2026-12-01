@@ -27,9 +27,10 @@ const BUILDING_KINDS: [(BuildingKind, &str); 8] = [
 ];
 /// Nameplate and HUD badges, one strip in this order: `assets/art/icons/<name>.webp`.
 /// The cell order is read by sow-render (`badge_atlas::CELLS`) and the HUD (`STATUS_CELLS`).
-// ponytail: one 128px strip, 27 cells = 3456px; switch to a grid before it passes 4096px.
-pub const BADGES: [&str; 27] = [
+// ponytail: one 128px strip, 28 cells = 3584px; switch to a grid before it passes 4096px.
+pub const BADGES: [&str; 28] = [
     "request",
+    "alliance-pending",
     "allied",
     "traitor",
     "rank-1",
@@ -99,57 +100,29 @@ fn building_art_source(dir: &Path, stem: &str) -> Option<PathBuf> {
 fn building_sheet_cells(
     sheet: &RgbaImage,
     levels: u8,
-    stem: &str,
 ) -> Result<Vec<RgbaImage>, Box<dyn Error + Send + Sync>> {
     let (width, height) = sheet.dimensions();
-    let columns = if levels == 4 && width == height { 2 } else { 4 };
-    let rows = u32::from(levels).div_ceil(columns);
-    let cell = width / columns;
-    if cell == 0 || width != cell * columns || height != cell * rows || levels > 8 {
-        return Err("expected a 4x2 sheet, or a 2x2 sheet for four levels".into());
+    let (columns, rows) = match levels {
+        4 => (2, 2),
+        8 => (4, 2),
+        _ => return Err("building sheets must contain four or eight grid cells".into()),
+    };
+    if width < columns || height < rows {
+        return Err("building sheet is smaller than its sprite grid".into());
     }
-    let visible = |x, y| sheet.get_pixel(x, y).0[3] > ART_ALPHA_CUTOFF;
-    let mut camp_seam = false;
-    for x in (1..columns).map(|column| column * cell) {
-        if (0..height).any(|y| visible(x - 1, y) && visible(x, y)) {
-            if stem == "military-camp" && cell == 560 && x == 1680 {
-                camp_seam = true;
-            } else {
-                return Err(format!("art crosses the column boundary at x={x}").into());
-            }
-        }
-    }
-    // Use the closest transparent row so smoke and flags can sit above the nominal grid line.
-    let split = (0..=cell / 8)
-        .flat_map(|offset| [cell - offset, cell + offset])
-        .find(|&y| (0..width).all(|x| !visible(x, y)))
-        .or_else(|| (stem == "tower").then_some(cell))
-        .ok_or("art overlaps between the two rows near the center of the sheet")?;
+    let edge = |extent: u32, part: u32, divisions: u32| {
+        (u64::from(extent) * u64::from(part) / u64::from(divisions)) as u32
+    };
     (0..u32::from(levels))
         .map(|index| {
-            let (top, bottom) = if index < columns {
-                (0, split)
-            } else {
-                (split, height)
-            };
-            let x = index % columns * cell;
-            let mut frame = if camp_seam && index == 7 {
-                image::imageops::crop_imm(sheet, 1630, top, width - 1630, bottom - top).to_image()
-            } else {
-                image::imageops::crop_imm(sheet, x, top, cell, bottom - top).to_image()
-            };
-            if camp_seam && matches!(index, 6 | 7) {
-                // Preserve the command center and the detached vehicles that overhang its cell.
-                let origin = if index == 7 { 1630 } else { x };
-                for (fx, fy, pixel) in frame.enumerate_pixels_mut() {
-                    let boundary = match top + fy {
-                        720..800 => 1630,
-                        840..860 => 1663,
-                        _ => 1680,
-                    };
-                    if (origin + fx >= boundary) != (index == 7) { *pixel = Rgba([0; 4]); }
-                }
-            }
+            let column = index % columns;
+            let row = index / columns;
+            let left = edge(width, column, columns);
+            let right = edge(width, column + 1, columns);
+            let top = edge(height, row, rows);
+            let bottom = edge(height, row + 1, rows);
+            let frame = image::imageops::crop_imm(sheet, left, top, right - left, bottom - top)
+                .to_image();
             pixel_cell(&frame, BUILDING_CELL_PX)
         })
         .collect()
@@ -182,7 +155,7 @@ pub fn pack(args: PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sy
             ] {
                 let bytes = fs::read(sheet_source)?;
                 let sheet = image::load_from_memory(&bytes)?.into_rgba8();
-                let frames = building_sheet_cells(&sheet, kind.max_level(), stem)
+                let frames = building_sheet_cells(&sheet, kind.max_level())
                     .map_err(|error| format!("{}: {error}", sheet_source.display()))?;
                 let digest = sha256(&bytes);
                 for (index, frame) in frames.into_iter().enumerate().skip(start).take(end - start) {
@@ -197,7 +170,7 @@ pub fn pack(args: PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sy
         } else if let Some(source) = source {
             let bytes = fs::read(&source)?;
             let sheet = image::load_from_memory(&bytes)?.into_rgba8();
-            let frames = building_sheet_cells(&sheet, kind.max_level(), stem)
+            let frames = building_sheet_cells(&sheet, kind.max_level())
                 .map_err(|error| format!("{}: {error}", source.display()))?;
             let digest = sha256(&bytes);
             for (index, frame) in frames.into_iter().enumerate() {

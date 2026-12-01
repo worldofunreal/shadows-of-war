@@ -65,11 +65,12 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
 }
 
 /// Upgrade price when the player holds `owned` structures of this kind (the upgraded one
-/// included): the tier price grown 10% per additional structure owned, capped at 10,000.
+/// included). Only City upgrades grow 10% per additional City owned (capped at 10,000);
+/// every other kind pays its tier price alone.
 #[inline]
 pub fn structure_upgrade_cost_gold_owned(kind: BuildingKind, target_level: u8, owned: u32) -> f64 {
     let base = structure_upgrade_cost_gold(kind, target_level);
-    if base.is_finite() {
+    if kind == BuildingKind::City && base.is_finite() {
         grown_cost(base, owned.saturating_sub(1))
     } else {
         base
@@ -387,6 +388,29 @@ mod tests {
                     expected[usize::from(target_level - 2)]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn only_city_upgrades_grow_with_owned_count() {
+        assert_eq!(
+            structure_upgrade_cost_gold_owned(BuildingKind::City, 2, 1),
+            110.0
+        );
+        assert_eq!(
+            structure_upgrade_cost_gold_owned(BuildingKind::City, 2, 3),
+            133.0
+        );
+        for kind in [
+            BuildingKind::MilitaryCamp,
+            BuildingKind::TradingPost,
+            BuildingKind::Port,
+            BuildingKind::Tower,
+        ] {
+            assert_eq!(
+                structure_upgrade_cost_gold_owned(kind, 4, 6),
+                structure_upgrade_cost_gold(kind, 4)
+            );
         }
     }
 }

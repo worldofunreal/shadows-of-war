@@ -456,7 +456,8 @@ impl SowEngine {
             self.railway_sync_dirty = true;
         }
 
-        if !destroyed_ids.is_empty() || !self.railway_links.is_empty() || !damaged_tracks.is_empty() {
+        if !destroyed_ids.is_empty() || !self.railway_links.is_empty() || !damaged_tracks.is_empty()
+        {
             let destroyed_set: std::collections::HashSet<u64> =
                 destroyed_ids.iter().copied().collect();
             for link in self.railway_links.iter() {

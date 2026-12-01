@@ -22,7 +22,8 @@ struct Globals {
     border_darkness: f32,
     shore_thickness: f32,
     shore_darkness: f32,
-    alliance_celebration_slots: array<vec4<f32>, 18>,
+    alliance_celebration_slots: array<vec4<f32>, 4>,
+    alliance_celebration_radii: vec4<f32>,
     effect_shockwave: f32,
     effect_breathe: f32,
     effect_energy_flow: f32,
@@ -420,44 +421,303 @@ fn apply_skin(base: vec3<f32>, owner_id: u32, world_pos: vec2<f32>, motif_pixels
     return base;
 }
 
+fn alliance_slot_radius(slot: i32) -> f32 {
+    if slot == 0 {
+        return globals.alliance_celebration_radii.x;
+    } else if slot == 1 {
+        return globals.alliance_celebration_radii.y;
+    } else if slot == 2 {
+        return globals.alliance_celebration_radii.z;
+    }
+    return globals.alliance_celebration_radii.w;
+}
+
+fn alliance_hex_filigree(
+    p: vec2<f32>,
+    px_in_cell: f32,
+    css_in_cell: f32,
+    time_phase: f32
+) -> vec2<f32> {
+    let r = vec2<f32>(1.0, 1.7320508);
+    let h = r * 0.5;
+    let a = p - r * floor(p / r) - h;
+    let q0 = p - h;
+    let b = q0 - r * floor(q0 / r) - h;
+    let g = select(b, a, dot(a, a) < dot(b, b));
+    let q = abs(g);
+    let edge_dist = 0.5 - max(dot(q, vec2<f32>(0.5, 0.8660254)), q.x);
+    let stroke_w = max(css_in_cell * 0.55, 0.006);
+    let edge_aa = max(px_in_cell * 1.15, 0.003);
+    let wire = 1.0 - smoothstep_safe(stroke_w, stroke_w + edge_aa, edge_dist);
+
+    // Stable per-hex id for crystalline node glints without tile-grid aliasing.
+    let hex_id = floor((p - g) * vec2<f32>(2.0, 1.1547005) + 0.5);
+    let cell_hash = fract(sin(dot(hex_id, vec2<f32>(127.1, 311.7))) * 43758.5453);
+    let glint_phase = fract(time_phase + cell_hash);
+    let glint_pulse = smoothstep_safe(0.56, 0.72, glint_phase)
+        * (1.0 - smoothstep_safe(0.76, 0.96, glint_phase));
+    let star_d = q.x + q.y;
+    let star = 1.0 - smoothstep_safe(0.032, 0.075 + edge_aa * 1.2, star_d);
+    let glint = select(0.0, glint_pulse * star, cell_hash > 0.60);
+    return vec2<f32>(wire, glint);
+}
+
+fn alliance_border_swell(age_in: f32, radius_signed: f32) -> f32 {
+    if globals.shader_params[__MAP_ALLIANCE_ENABLED__].x <= 0.5 {
+        return 0.0;
+    }
+    let border_str = globals.shader_params[__MAP_ALLIANCE_BORDER_STRENGTH__].x;
+    let intensity = globals.shader_params[__MAP_ALLIANCE_INTENSITY__].x;
+    if border_str <= 0.001 || intensity <= 0.001 {
+        return 0.0;
+    }
+    let age = clamp(age_in, 0.0, 1.0);
+    let attack = smoothstep_safe(0.0, 0.14, age);
+    let fade = 1.0 - smoothstep_safe(0.45, 1.0, age);
+    let reduced = radius_signed < 0.0;
+    let swell = select(0.75 + 0.25 * sin(age * 12.56637), 0.85, reduced);
+    return min(attack * fade * fade * swell * 0.18 * border_str * intensity, 0.42);
+}
+
 fn apply_alliance_celebration(
     base: vec3<f32>,
     world_pos: vec2<f32>,
+    px_world: f32,
     center: vec2<f32>,
-    age: f32,
-    accent: vec3<f32>,
-    is_border: bool
+    age_in: f32,
+    radius_signed: f32,
+    is_border: bool,
+    border_t: f32,
+    min_border_dist: f32,
+    thickness: f32,
+    is_shore_edge: bool,
+    min_shore_dist: f32,
+    shore_thickness: f32
 ) -> vec3<f32> {
     if globals.shader_params[__MAP_ALLIANCE_ENABLED__].x <= 0.5 {
         return base;
     }
-    let fade_start = min(globals.shader_params[__MAP_ALLIANCE_FADE_START__].x, 0.999);
-    let fade = 1.0 - smoothstep_safe(fade_start, 1.0, age);
-    let intro = 1.0 - smoothstep_safe(0.0, globals.shader_params[__MAP_ALLIANCE_INTRO__].x, age);
-    let wave_radius = age * globals.shader_params[__MAP_ALLIANCE_WAVE_SPEED__].x;
-    let wave_inner = globals.shader_params[__MAP_ALLIANCE_WAVE_INNER__].x;
-    let wave_outer = max(wave_inner + 0.001, globals.shader_params[__MAP_ALLIANCE_WAVE_OUTER__].x);
-    let wave = 1.0 - smoothstep_safe(wave_inner, wave_outer, abs(distance(world_pos, center) - wave_radius));
-
-    let tile = floor(world_pos);
-    let tile_hash = fract(sin(dot(tile, vec2<f32>(127.1, 311.7))) * 43758.5453);
-    let sparkle_phase = fract(age * globals.shader_params[__MAP_ALLIANCE_SPARKLE_RATE__].x + tile_hash);
-    let sparkle_low = globals.shader_params[__MAP_ALLIANCE_SPARKLE_LOW__].x;
-    let sparkle_peak = max(sparkle_low + 0.001, globals.shader_params[__MAP_ALLIANCE_SPARKLE_PEAK__].x);
-    let sparkle_high = max(sparkle_peak + 0.001, globals.shader_params[__MAP_ALLIANCE_SPARKLE_HIGH__].x);
-    let sparkle_end = max(sparkle_high + 0.001, globals.shader_params[__MAP_ALLIANCE_SPARKLE_END__].x);
-    let sparkle_pulse = smoothstep_safe(sparkle_low, sparkle_peak, sparkle_phase)
-        * (1.0 - smoothstep_safe(sparkle_high, sparkle_end, sparkle_phase));
-    let sparkle = select(0.0, sparkle_pulse, tile_hash > 1.0 - globals.shader_params[__MAP_ALLIANCE_SPARKLE_CHANCE__].x);
-
-    let fill_alpha = clamp(fade * (globals.shader_params[__MAP_ALLIANCE_FILL_BASE__].x + intro * globals.shader_params[__MAP_ALLIANCE_FILL_INTRO__].x + wave * globals.shader_params[__MAP_ALLIANCE_FILL_WAVE__].x + sparkle * globals.shader_params[__MAP_ALLIANCE_FILL_SPARKLE__].x), 0.0, globals.shader_params[__MAP_ALLIANCE_FILL_MAX__].x);
-    var color = mix(base, accent, fill_alpha);
-    color += accent * sparkle * fade * globals.shader_params[__MAP_ALLIANCE_SPARKLE_ADD__].x;
-    if is_border {
-        let border_sweep = fade * (globals.shader_params[__MAP_ALLIANCE_BORDER_BASE__].x + wave * globals.shader_params[__MAP_ALLIANCE_BORDER_WAVE__].x);
-        color = mix(color, accent, border_sweep);
+    let intensity = globals.shader_params[__MAP_ALLIANCE_INTENSITY__].x;
+    if intensity <= 0.001 {
+        return base;
     }
-    return color;
+    let sf_raw = globals.shader_params[__MAP_ALLIANCE_INTENSITY__].y;
+    let sf = select(sf_raw, 1.0, sf_raw <= 0.0);
+    let wave_width_scale = max(globals.shader_params[__MAP_ALLIANCE_WAVE_WIDTH__].x, 0.15);
+    let hex_str = globals.shader_params[__MAP_ALLIANCE_HEX_STRENGTH__].x;
+    let crest_str = globals.shader_params[__MAP_ALLIANCE_CREST_STRENGTH__].x;
+    let border_str = globals.shader_params[__MAP_ALLIANCE_BORDER_STRENGTH__].x;
+
+    let accent = globals.shader_params[__MAP_ALLIANCE_ACCENT_COLOR__].rgb;
+    let core = globals.shader_params[__MAP_ALLIANCE_CORE_COLOR__].rgb;
+    let hot = mix(core, vec3<f32>(1.0, 0.98, 0.90), 0.52);
+
+    let age = clamp(age_in, 0.0, 1.0);
+    let t_sec = age * max(globals.shader_params[__MAP_ALLIANCE_DURATION__].x, 0.25);
+    let reduced = radius_signed < 0.0;
+    let radius = max(abs(radius_signed), 4.0);
+    let css_world = max(px_world * sf, 0.0001);
+    let aa_world = max(px_world * 1.15, 0.0001);
+
+    let attack = smoothstep_safe(0.0, 0.07, age);
+    let fade = 1.0 - smoothstep_safe(0.54, 1.0, age);
+    let env = attack * fade;
+    if env <= 0.001 {
+        return base;
+    }
+
+    let rel = world_pos - center;
+    let dist = length(rel);
+
+    // ── Layer 1: Primary covenant shockwave + harmonic gold echo ──
+    let u1 = min(age / 0.86, 1.0);
+    let inv_u1 = 1.0 - u1;
+    let wave_r = radius * 1.28 * (1.0 - inv_u1 * inv_u1 * inv_u1);
+    let w_base = clamp(radius * 0.11, 2.2 * css_world, 18.0 * css_world) * wave_width_scale;
+    let w_lead = max(w_base * 0.24, 1.4 * css_world);
+    let w_wake = max(w_base * 1.65, 6.0 * css_world);
+
+    var front_core = 0.0;
+    var front_wake = 0.0;
+    var wave_shadow = 0.0;
+    var echo_ring = 0.0;
+    var swept = 1.0;
+
+    if !reduced {
+        let d_wave = dist - wave_r;
+        let wave_fade = 1.0 - smoothstep_safe(0.72, 0.96, age);
+        front_core = exp(-(d_wave * d_wave) / max(w_lead * w_lead, 0.0001)) * wave_fade;
+        let behind = max(-d_wave, 0.0);
+        front_wake = select(0.0, exp(-behind / max(w_wake, 0.001)), d_wave <= 0.0)
+            * smoothstep_safe(0.0, 0.10, age)
+            * (1.0 - smoothstep_safe(0.66, 0.96, age));
+        let ahead = max(d_wave, 0.0);
+        wave_shadow = select(
+            0.0,
+            exp(-ahead / max(w_lead * 1.35, 0.001)) * 0.26,
+            d_wave > 0.0 && d_wave < w_lead * 4.0
+        ) * (1.0 - smoothstep_safe(0.62, 0.90, age));
+
+        let u2 = clamp((age - 0.14) / 0.78, 0.0, 1.0);
+        let inv_u2 = 1.0 - u2;
+        let echo_r = radius * 1.12 * (1.0 - inv_u2 * inv_u2 * inv_u2);
+        let d_echo = abs(dist - echo_r);
+        let echo_w = max(w_lead * 0.72, 1.1 * css_world);
+        echo_ring = exp(-(d_echo * d_echo) / max(echo_w * echo_w, 0.0001))
+            * smoothstep_safe(0.14, 0.22, age)
+            * (1.0 - smoothstep_safe(0.72, 0.94, age));
+
+        swept = (1.0 - smoothstep_safe(wave_r - w_lead * 1.2, wave_r + w_lead * 0.5, dist))
+            * smoothstep_safe(0.0, 0.08, age);
+    }
+
+    // ── Layer 2: Heartland royal pact crest (territory-clipped SDF seal) ──
+    let crest_r = min(max(radius * 0.44, 2.8), min(radius * 0.85, 110.0 * css_world));
+    let crest_css = crest_r / css_world;
+    let crest_env = smoothstep_safe(0.0, 0.10, age) * (1.0 - smoothstep_safe(0.52, 0.88, age));
+    let deploy = smoothstep_safe(0.0, 0.22, age);
+    let inv_d = 1.0 - deploy;
+    let deploy_ease = 1.0 - inv_d * inv_d * inv_d;
+    let crest_r_live = crest_r * mix(0.68, 1.0, deploy_ease);
+
+    var ring_main = 0.0;
+    var ring_core = 0.0;
+    var ring_bloom = 0.0;
+    var ring_shadow = 0.0;
+    var outer_ring = 0.0;
+    var outer_glow = 0.0;
+    var inner_ticks = 0.0;
+    var compass_ticks = 0.0;
+    var emblem_fill = 0.0;
+    var emblem_energy = 0.0;
+    var wax_flash = 0.0;
+
+    if crest_str > 0.001 && crest_env > 0.002 && crest_css > 10.0 && dist < crest_r_live * 1.38 {
+        let cr = dist / max(crest_r_live, 0.001);
+        let k_crest = clamp(crest_css, 24.0, 88.0) / max(crest_css, 1.0);
+        let aa_c = aa_world / max(crest_r_live, 0.001);
+        let crest_detail = smoothstep_safe(18.0, 52.0, crest_css);
+
+        let dist_main = abs(cr - 0.64) / k_crest;
+        let w_main = 0.022 + aa_c * 0.45 / k_crest;
+        ring_main = 1.0 - smoothstep_safe(w_main - aa_c / k_crest, w_main + aa_c / k_crest, dist_main);
+        ring_core = 1.0 - smoothstep_safe(w_main * 0.36 - aa_c * 0.4 / k_crest, w_main * 0.36 + aa_c * 0.6 / k_crest, dist_main);
+        ring_bloom = exp(-12.0 * dist_main) * 0.48;
+        ring_shadow = (1.0 - smoothstep_safe(w_main + 0.018, w_main + 0.048, dist_main)) * (1.0 - ring_main) * 0.28;
+
+        let p_norm = rel / max(crest_r_live, 0.001);
+        let safe_p = select(vec2<f32>(1.0, 0.0), p_norm, dot(p_norm, p_norm) > 0.000001);
+        let tau = 6.28318530718;
+        let norm_ang = atan2(safe_p.y, safe_p.x) / tau + 0.5;
+        let spin = select(t_sec * 0.18, 0.0, reduced);
+
+        // 6 outer segmented covenant arcs
+        let seg_pos = fract((norm_ang - spin) * 6.0);
+        let seg_edge = abs(seg_pos - 0.5);
+        let ang_aa = max(aa_c / (max(cr, 0.25) * tau) * 6.0 * 1.4, 0.012);
+        let seg_mask = 1.0 - smoothstep_safe(0.35 - ang_aa, 0.35 + ang_aa, seg_edge);
+        let dist_outer = abs(cr - 0.86) / k_crest;
+        let w_outer = 0.018 + aa_c * 0.35 / k_crest;
+        outer_ring = (1.0 - smoothstep_safe(w_outer - aa_c / k_crest, w_outer + aa_c / k_crest, dist_outer)) * seg_mask * crest_detail;
+        outer_glow = exp(-15.0 * dist_outer) * seg_mask * 0.36 * crest_detail;
+
+        // 12 counter-rotating inner filigree ticks
+        let tick_pos = fract((norm_ang + spin * 1.5) * 12.0);
+        let tick_edge = abs(tick_pos - 0.5);
+        let tick_aa = max(aa_c / (max(cr, 0.25) * tau) * 12.0 * 1.4, 0.015);
+        let tick_ang = 1.0 - smoothstep_safe(0.14 - tick_aa, 0.14 + tick_aa, tick_edge);
+        let dist_inner = abs(cr - 0.44) / k_crest;
+        inner_ticks = (1.0 - smoothstep_safe(0.032 - aa_c / k_crest, 0.032 + aa_c / k_crest, dist_inner)) * tick_ang * crest_detail;
+
+        // 4 cardinal + 4 ordinal compass lock-in ticks (Cartesian symmetry)
+        let ap = abs(p_norm);
+        let card_d = min(ap.x, ap.y) / k_crest;
+        let diag_d = abs(ap.x - ap.y) * 0.70710678 / k_crest;
+        let tick_w = 0.016 + aa_c * 0.4 / k_crest;
+        let card_line = 1.0 - smoothstep_safe(tick_w - aa_c / k_crest, tick_w + aa_c / k_crest, card_d);
+        let diag_line = 1.0 - smoothstep_safe(tick_w - aa_c / k_crest, tick_w + aa_c / k_crest, diag_d);
+        let slide = mix(0.12, 0.0, deploy_ease);
+        let card_rad = smoothstep_safe(0.55 + slide - aa_c, 0.55 + slide + aa_c, cr)
+            * (1.0 - smoothstep_safe(0.75 + slide - aa_c, 0.75 + slide + aa_c, cr));
+        let diag_rad = smoothstep_safe(0.58 + slide - aa_c, 0.58 + slide + aa_c, cr)
+            * (1.0 - smoothstep_safe(0.71 + slide - aa_c, 0.71 + slide + aa_c, cr));
+        compass_ticks = max(card_line * card_rad, diag_line * diag_rad * 0.85) * crest_detail;
+
+        // Central royal covenant diamond emblem
+        let diamond_d = (ap.x + ap.y) * 0.70710678;
+        let emblem_r = 0.13;
+        emblem_fill = 1.0 - smoothstep_safe(emblem_r - aa_c, emblem_r + aa_c, diamond_d);
+        let emblem_rim = 1.0 - smoothstep_safe(0.018 - aa_c / k_crest, 0.018 + aa_c / k_crest, abs(diamond_d - emblem_r) / k_crest);
+        wax_flash = smoothstep_safe(0.0, 0.04, age) * (1.0 - smoothstep_safe(0.06, 0.34, age));
+        emblem_energy = max(emblem_fill * (0.45 + 0.55 * wax_flash), emblem_rim * 0.90);
+    }
+
+    // ── Layer 3: Zoom-adaptive two-octave hexagonal filigree + node glints ──
+    let target_cell = max(24.0 * css_world, 2.2);
+    let log_cell = log2(target_cell);
+    let oct = floor(log_cell);
+    let oct_blend = fract(log_cell);
+    let cell0 = exp2(oct);
+    let cell1 = cell0 * 2.0;
+    let wake_sustain = swept * (1.0 - smoothstep_safe(0.52, 0.96, age)) * 0.42;
+    let hex_mask = max(front_wake * 0.95, wake_sustain);
+
+    var wire = 0.0;
+    var glints = 0.0;
+    if hex_str > 0.001 && hex_mask > 0.002 {
+        let glint_t = select(t_sec * 1.15, 0.35, reduced);
+        let f0 = alliance_hex_filigree(world_pos / cell0, px_world / cell0, css_world / cell0, glint_t);
+        let f1 = alliance_hex_filigree(world_pos / cell1, px_world / cell1, css_world / cell1, glint_t);
+        let fil = mix(f0, f1, oct_blend);
+        wire = fil.x * hex_mask * hex_str;
+        glints = fil.y * (0.35 + 0.65 * max(front_wake, swept * 0.5)) * hex_str;
+    }
+
+    // ── Layer 4: Living perimeter ribbon & frontier lock-in flare ──
+    let shore_t = select(
+        0.0,
+        1.0 - smoothstep_safe(shore_thickness - globals.shader_params[__MAP_COAST_SOFTNESS__].x, shore_thickness, min_shore_dist),
+        is_shore_edge && shore_thickness > 0.0
+    );
+    let perim_t = max(select(0.0, border_t, is_border), shore_t);
+    var perim_u = 1.0;
+    if is_border {
+        perim_u = min(perim_u, min_border_dist / max(thickness, 0.0001));
+    }
+    if is_shore_edge && shore_thickness > 0.0 {
+        perim_u = min(perim_u, min_shore_dist / max(shore_thickness, 0.0001));
+    }
+    let perim_core = 1.0 - smoothstep_safe(0.0, 0.58, perim_u);
+
+    // ── Layer 5: Contrast-safe soft-knee compositing ──
+    let tint_alpha = clamp(env * (0.045 * swept + 0.12 * front_wake) * intensity, 0.0, 0.22);
+    var color = mix(base, accent, tint_alpha);
+
+    let contrast_dark = clamp(max(wave_shadow, ring_shadow * crest_env * crest_str) * intensity, 0.0, 0.42);
+    color = mix(color, vec3<f32>(0.015, 0.03, 0.035), contrast_dark);
+
+    let wave_energy = accent * front_wake * 0.46 + hot * front_core * 0.92 + core * echo_ring * 0.62;
+    let hex_energy = mix(accent, core, 0.28) * wire * 0.38 + hot * glints * 0.85;
+    let crest_lit = clamp(ring_main * 0.92 + outer_ring * 0.78 + inner_ticks * 0.68 + compass_ticks * 0.82 + emblem_energy * 0.85, 0.0, 1.15);
+    let crest_core = clamp(ring_core * 0.85 + emblem_fill * wax_flash * 0.75 + ring_bloom * 0.32 + outer_glow * 0.28, 0.0, 1.0);
+    let crest_energy = mix(accent, hot, crest_core) * (crest_lit + ring_bloom + outer_glow) * crest_env * crest_str;
+
+    let energy = ((wave_energy + hex_energy) * env + crest_energy) * intensity;
+    color = color + energy * (vec3<f32>(1.0) - min(color, vec3<f32>(1.0)) * 0.36);
+
+    if perim_t > 0.001 && border_str > 0.001 {
+        let flow_t = select(t_sec * 2.8, 0.0, reduced);
+        let flow_freq = 0.05 / max(css_world, 0.02);
+        let flow_a = sin((world_pos.x + world_pos.y) * flow_freq - flow_t) * 0.5 + 0.5;
+        let flow_b = sin((world_pos.x - world_pos.y) * flow_freq * 0.78 + flow_t * 0.75) * 0.5 + 0.5;
+        let flow = mix(flow_a, flow_b, 0.35);
+        let border_wave_hit = select(max(front_core, front_wake * 0.60), 0.55, reduced);
+        let border_alpha = clamp(perim_t * env * (0.42 + 0.34 * flow + 0.55 * border_wave_hit) * border_str * intensity, 0.0, 0.96);
+        let border_rgb = mix(accent, hot, clamp(perim_core * 0.55 + border_wave_hit * 0.50 + flow * 0.18, 0.0, 1.0));
+        color = mix(color, border_rgb, border_alpha);
+    }
+
+    return clamp(color, vec3<f32>(0.0), vec3<f32>(1.35));
 }
 
 // ── Dialog Terms Border Glow ─────────────────────────────────────────────────
@@ -775,9 +1035,24 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
 
     var is_border = false;
     var is_green_border = false;
+    var border_t = 0.0;
     var min_border_dist = 99.0;
     var is_shore_edge = false;
     var min_shore_dist = 99.0;
+
+    var alliance_slot = vec4<f32>(0.0);
+    var alliance_radius_signed = 0.0;
+    if globals.alliance_count > 0.0 && owner_id > 0u && is_land {
+        let alliance_n = min(i32(globals.alliance_count), 4);
+        for (var ai = 0; ai < alliance_n; ai = ai + 1) {
+            let slot = globals.alliance_celebration_slots[ai];
+            if slot.x > 0.0 && u32(round(slot.x)) == owner_id {
+                alliance_slot = slot;
+                alliance_radius_signed = alliance_slot_radius(ai);
+                break;
+            }
+        }
+    }
 
     var thickness = globals.border_thickness;
     let border_darkness = globals.border_darkness;
@@ -797,6 +1072,9 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     if globals.dialog_border.x > 0.0 && owner_id == u32(globals.dialog_border.x) {
         let dialog_time = select(globals.time, globals.preview_time, globals.preview_effect == 7.0);
         thickness += globals.shader_params[__MAP_DIALOG_BORDER_BASE__].x + globals.shader_params[__MAP_DIALOG_BORDER_PULSE_WIDTH__].x * (sin(dialog_time * globals.shader_params[__MAP_DIALOG_BORDER_PULSE_RATE__].x) * 0.5 + 0.5);
+    }
+    if alliance_slot.x > 0.0 {
+        thickness += alliance_border_swell(alliance_slot.w, alliance_radius_signed);
     }
 
     if is_land {
@@ -836,7 +1114,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                     if owner_id > 0u && neighbor_owner != owner_id {
                         let green_exists = is_tribe && (neighbor_owner >= 200u);
                         // LOD 3 Optimization: Skip drawing borders between minor tribes to reduce macro noise
-                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists {
+                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 {
                             continue;
                         }
 
@@ -892,7 +1170,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                     let diag_owner = get_cell_owner(diag_hex);
                     if diag_owner != owner_id {
                         let green_exists = is_tribe && (diag_owner >= 200u);
-                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists {
+                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 {
                             continue;
                         }
 
@@ -919,7 +1197,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         }
 
         if is_border {
-            let border_t = 1.0 - smoothstep_safe(thickness - globals.shader_params[__MAP_BORDER_SOFTNESS__].x, thickness, min_border_dist);
+            border_t = 1.0 - smoothstep_safe(thickness - globals.shader_params[__MAP_BORDER_SOFTNESS__].x, thickness, min_border_dist);
             if is_green_border {
                 let border_col = globals.shader_params[__MAP_BORDER_TRIBE_COLOR__].rgb * border_darkness;
                 base_color = mix(base_color, border_col, border_t);
@@ -980,31 +1258,24 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         }
     }
 
-    // ── Bilateral alliance celebration: wave + territorial shimmer ──
-    if owner_id > 0u && is_land {
-        for (var ai = 0; ai < i32(globals.alliance_count); ai = ai + 1) {
-            let first = globals.alliance_celebration_slots[ai * 2];
-            let second = globals.alliance_celebration_slots[ai * 2 + 1];
-            if first.x > 0.0 && u32(round(first.x)) == owner_id {
-                base_color = apply_alliance_celebration(
-                    base_color,
-                    hex_center,
-                    first.yz,
-                    first.w,
-                    globals.shader_params[__MAP_ALLIANCE_PLAYER_COLOR__].rgb,
-                    is_border
-                );
-            } else if second.x > 0.0 && u32(round(second.x)) == owner_id {
-                base_color = apply_alliance_celebration(
-                    base_color,
-                    hex_center,
-                    second.yz,
-                    second.w,
-                    globals.shader_params[__MAP_ALLIANCE_PARTNER_COLOR__].rgb,
-                    is_border
-                );
-            }
-        }
+    // ── Personal alliance celebration: newly allied player's territory only ──
+    if alliance_slot.x > 0.0 {
+        let px_world = max(max(world_per_pixel.x, world_per_pixel.y), 0.0001);
+        base_color = apply_alliance_celebration(
+            base_color,
+            vec2<f32>(world_x, world_y),
+            px_world,
+            alliance_slot.yz,
+            alliance_slot.w,
+            alliance_radius_signed,
+            is_border,
+            border_t,
+            min_border_dist,
+            thickness,
+            is_shore_edge,
+            min_shore_dist,
+            shore_thickness
+        );
     }
 
     // ── Upgraded Lighting (Sun directional diffuse + Specular highlights) ──

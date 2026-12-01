@@ -46,7 +46,7 @@ const EMOTE_BUBBLE_TAIL_LENGTH_RATIO: f32 = 0.22;
 const EMOTE_BUBBLE_INNER_TAIL_WIDTH_RATIO: f32 = 0.23;
 const EMOTE_BUBBLE_INNER_TAIL_LENGTH_RATIO: f32 = 0.16;
 const EMOTE_BUBBLE_BODY_OFFSET_RATIO: f32 = 0.35;
-const STATUS_BADGE_COUNT: usize = 4;
+const STATUS_BADGE_COUNT: usize = 5;
 const STATUS_BADGE_ENTER_SECS: f32 = 0.52;
 const STATUS_BADGE_EXIT_SECS: f32 = 0.65;
 const STATUS_BADGE_EXIT_SCALE: [f32; 2] = [1.50, 1.42];
@@ -84,6 +84,9 @@ pub(crate) struct NameplateVisualState {
     troops_scratch: String,
     prepared_name: sow_render::text::PreparedText,
     prepared_troops: sow_render::text::PreparedText,
+    pending_eta_seconds: Option<u32>,
+    pending_eta_text: String,
+    prepared_pending_eta: sow_render::text::PreparedText,
     text_style_key: Option<u32>,
     troop_change_at: Option<Instant>,
     troop_change_positive: bool,
@@ -258,9 +261,17 @@ struct FullNameplate {
     rank_vfx_count: usize,
     name: Option<TextPlan>,
     troops: Option<TroopsPlan>,
+    pending_eta: Option<PendingEtaPlan>,
     text_style: sow_render::text::TextPaintStyle,
     emoji_outline: sow_render::text::OutlineStyle,
     instance_count: usize,
+}
+
+#[derive(Clone, Copy)]
+struct PendingEtaPlan {
+    position: [f32; 2],
+    font_size: f32,
+    alpha: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -1699,11 +1710,15 @@ impl NameplateSystem {
         for &player_index in &self.order {
             let player = &snapshot.players[player_index];
             let other_me = my_player.filter(|me| me.id != player.id);
+            let is_allied = other_me.is_some_and(|me| me.alliances.contains(&player.id));
+            let has_pending_request =
+                !is_allied && player.id != my_id && player.alliance_requests.contains(&my_id);
             let present = [
                 other_me.is_some_and(|me| me.alliance_requests.contains(&player.id)),
-                other_me.is_some_and(|me| me.alliances.contains(&player.id)),
+                is_allied,
                 player.traitor,
                 player.disconnected,
+                has_pending_request,
             ];
             self.badge_animations.entry(player.id).or_default().observe(
                 present,
@@ -1892,6 +1907,18 @@ pub(super) fn render_nameplates(
             continue;
         }
 
+        let pending_eta_seconds = (!is_me && player.alliance_requests.contains(&my_id))
+            .then(|| {
+                player.alliance_request_timers.get(&my_id).copied().map(|ticks| {
+                    (f64::from(ticks) * f64::from(sim.config.tick_rate_ms) / 1000.0).ceil() as u32
+                })
+            })
+            .flatten()
+            .filter(|&secs| secs > 0);
+        if state.pending_eta_seconds != pending_eta_seconds {
+            refresh_pending_eta_cache(text, state, pending_eta_seconds, dev);
+        }
+
         if state.troop_change_at.is_some() {
             if state.troop_change_age(now, false).is_some() {
                 // A troop change must update the count ahead of slower spatial sampling.
@@ -1949,6 +1976,8 @@ pub(super) fn render_nameplates(
         let has_request = my_player
             .filter(|me| me.id != player.id)
             .is_some_and(|me| me.alliance_requests.contains(&player.id));
+        let has_pending_request =
+            !is_allied && !is_me && player.alliance_requests.contains(&my_id);
         let rank = leaderboard_top_three
             .iter()
             .position(|id| *id == Some(player.id))
@@ -1959,6 +1988,7 @@ pub(super) fn render_nameplates(
             is_me,
             is_allied,
             has_request,
+            has_pending_request,
             rank,
             has_traitor: player.traitor,
             has_disconnected: player.disconnected,
@@ -2487,6 +2517,9 @@ fn new_nameplate_visual_state(
         troops_scratch: String::with_capacity(12),
         prepared_name: sow_render::text::PreparedText::default(),
         prepared_troops: sow_render::text::PreparedText::default(),
+        pending_eta_seconds: None,
+        pending_eta_text: String::new(),
+        prepared_pending_eta: sow_render::text::PreparedText::default(),
         text_style_key: None,
         troop_change_at: None,
         troop_change_positive: false,
@@ -2556,7 +2589,29 @@ fn refresh_nameplate_text_cache(
         state.prepared_troops =
             text.prepare_string(&state.troops_text, nameplate_char_spacing(dev), 0.0);
     }
+    if state.text_style_key != Some(style_key) && !state.pending_eta_text.is_empty() {
+        state.prepared_pending_eta =
+            text.prepare_string(&state.pending_eta_text, nameplate_char_spacing(dev), 0.5);
+    }
     state.text_style_key = Some(style_key);
+}
+
+fn refresh_pending_eta_cache(
+    text: &TextRenderer,
+    state: &mut NameplateVisualState,
+    seconds: Option<u32>,
+    dev: &DevConfig,
+) {
+    state.pending_eta_seconds = seconds;
+    let Some(secs) = seconds else {
+        // Keep `prepared_pending_eta` intact so it can fade out with the exiting badge.
+        return;
+    };
+    use std::fmt::Write;
+    state.pending_eta_text.clear();
+    let _ = write!(&mut state.pending_eta_text, "{:02}:{:02}", secs / 60, secs % 60);
+    state.prepared_pending_eta =
+        text.prepare_string(&state.pending_eta_text, nameplate_char_spacing(dev), 0.5);
 }
 
 fn nameplate_metrics_style_key(dev: &DevConfig) -> u32 {
@@ -2779,6 +2834,26 @@ fn prepare_full_nameplate(
             transfer_age: state.troop_change_age(now, reduced_motion),
         }
     });
+    let pending_eta = (!state.pending_eta_text.is_empty())
+        .then(|| {
+            badges[..badge_count]
+                .iter()
+                .flatten()
+                .find(|badge| badge.kind == BadgeKind::PendingRequest)
+                .map(|badge| {
+                    let font_size =
+                        (troops_font_size * sf * fit_scale * 0.72).max(10.0 * sf * fit_scale);
+                    PendingEtaPlan {
+                        position: [
+                            badge.center[0],
+                            badge.center[1] + badge.size[1] * 0.5 + font_size * 0.85,
+                        ],
+                        font_size,
+                        alpha: badge.tint[3].clamp(0.0, 1.0),
+                    }
+                })
+        })
+        .flatten();
     let instance_count = avatar
         .map_or(0, AvatarPlan::base_instance_count)
         .saturating_add(badge_count)
@@ -2786,7 +2861,8 @@ fn prepare_full_nameplate(
         .saturating_add(name.map_or(0, |_| state.prepared_name.instance_count()))
         .saturating_add(troops.map_or(0, |_| {
             1usize.saturating_add(state.prepared_troops.instance_count())
-        }));
+        }))
+        .saturating_add(pending_eta.map_or(0, |_| state.prepared_pending_eta.instance_count()));
 
     FullNameplate {
         player_id: player.id,
@@ -2798,6 +2874,7 @@ fn prepare_full_nameplate(
         rank_vfx_count,
         name,
         troops,
+        pending_eta,
         text_style,
         emoji_outline,
         instance_count,
@@ -3172,6 +3249,7 @@ fn status_badge_index(kind: BadgeKind) -> Option<usize> {
         BadgeKind::Allied => Some(1),
         BadgeKind::Traitor => Some(2),
         BadgeKind::Disconnected => Some(3),
+        BadgeKind::PendingRequest => Some(4),
         BadgeKind::Rank1 | BadgeKind::Rank2 | BadgeKind::Rank3 => None,
         BadgeKind::Star => None,
     }
@@ -3183,6 +3261,7 @@ fn status_badge_kind(index: usize) -> BadgeKind {
         1 => BadgeKind::Allied,
         2 => BadgeKind::Traitor,
         3 => BadgeKind::Disconnected,
+        4 => BadgeKind::PendingRequest,
         _ => unreachable!("status badge index is bounded by STATUS_BADGE_COUNT"),
     }
 }
@@ -3216,6 +3295,7 @@ fn paint_prepared_nameplate(
         // Every badge is a cell of the art/icons strip; none is a system emoji.
         let sprite = match badge.kind {
             BadgeKind::Request => NameplateStatusSprite::Request,
+            BadgeKind::PendingRequest => NameplateStatusSprite::AlliancePending,
             BadgeKind::Allied => NameplateStatusSprite::Allied,
             BadgeKind::Traitor => NameplateStatusSprite::Traitor,
             BadgeKind::Rank1 => NameplateStatusSprite::Rank1,
@@ -3323,6 +3403,21 @@ fn paint_prepared_nameplate(
                 plan.text_style,
             );
         }
+    }
+    if let Some(eta) = plan.pending_eta
+        && eta.alpha > 0.001
+    {
+        let mut color = NAMEPLATE_TEXT_COLOR;
+        color[3] *= eta.alpha;
+        let mut style = plan.text_style;
+        style.outline.color[3] *= eta.alpha;
+        let _ = text.push_prepared_text(
+            &state.prepared_pending_eta,
+            eta.position,
+            eta.font_size,
+            color,
+            style,
+        );
     }
     debug_assert!(
         text.instance_count().saturating_sub(before)

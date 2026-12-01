@@ -378,7 +378,13 @@ pub(super) fn find_city_site_from_candidates(
                 city.active_level.max(city.level).max(1),
                 cfg,
             ));
-            (i64::from(city.x), i64::from(city.y), excl, excl * excl, city)
+            (
+                i64::from(city.x),
+                i64::from(city.y),
+                excl,
+                excl * excl,
+                city,
+            )
         })
         .collect();
     city_entries.sort_unstable_by_key(|e| e.0);
@@ -389,7 +395,16 @@ pub(super) fn find_city_site_from_candidates(
         if !map.is_valid_coord(nx, ny) {
             continue;
         }
-        if !collect_nearby_cities_for_probe(&city_entries, max_excl, nx, ny, 8, map_w, map_h, &mut nearby) {
+        if !collect_nearby_cities_for_probe(
+            &city_entries,
+            max_excl,
+            nx,
+            ny,
+            8,
+            map_w,
+            map_h,
+            &mut nearby,
+        ) {
             continue;
         }
         let (ux, uy) = (nx as u32, ny as u32);
@@ -418,7 +433,16 @@ pub(super) fn find_city_site_from_candidates(
     }
     for &idx in candidates.border {
         let (bx, by) = ((idx % w) as i32, (idx / w) as i32);
-        if !collect_nearby_cities_for_probe(&city_entries, max_excl, bx, by, 8, map_w, map_h, &mut nearby) {
+        if !collect_nearby_cities_for_probe(
+            &city_entries,
+            max_excl,
+            bx,
+            by,
+            8,
+            map_w,
+            map_h,
+            &mut nearby,
+        ) {
             continue;
         }
         if let Some(site) = nearest_match_structure_site_in_bounds(

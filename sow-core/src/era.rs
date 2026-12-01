@@ -94,7 +94,11 @@ impl Era {
             Era::Renaissance => [Card::Fleet, Card::Routes, Card::Diplomacy],
             Era::Industrial => [Card::Armada, Card::Treasury, Card::Mobilization],
             Era::Atomic => [Card::Bombardment, Card::Shield, Card::Deterrence],
-            Era::Modern => [Card::CoordinatedOffensive, Card::AntiNuke, Card::NavalBlockade],
+            Era::Modern => [
+                Card::CoordinatedOffensive,
+                Card::AntiNuke,
+                Card::NavalBlockade,
+            ],
             Era::Future => [Card::NuclearFinale, Card::LandFinale, Card::NavalFinale],
         })
     }
@@ -313,9 +317,11 @@ impl EraState {
     /// Decision families automated for this player right now, and the attack commitment.
     pub fn automation(&self, player_id: u16) -> (u32, u8) {
         match self.player(player_id) {
-            Some(cards) if !cards.paused => cards.held().fold((0, 0), |(mask, aggression), card| {
-                (mask | card.automation(), aggression.max(card.aggression()))
-            }),
+            Some(cards) if !cards.paused => {
+                cards.held().fold((0, 0), |(mask, aggression), card| {
+                    (mask | card.automation(), aggression.max(card.aggression()))
+                })
+            }
             _ => (0, 0),
         }
     }
@@ -343,7 +349,9 @@ pub fn build_allowed(mask: u32, kind: BuildingKind, level: u8) -> bool {
 impl SowEngine {
     /// Eras run in regular matches only: not in tutorials, campaigns or legacy rule sets.
     pub fn eras_enabled(&self) -> bool {
-        !self.state.config.tutorial && self.campaign_unlocks.is_none() && !self.legacy_building_rules
+        !self.state.config.tutorial
+            && self.campaign_unlocks.is_none()
+            && !self.legacy_building_rules
     }
 
     /// Called for each building that finished construction or an upgrade this tick.
@@ -423,7 +431,10 @@ impl SowEngine {
                 continue;
             }
             let pid = player.id;
-            let tier = crate::intent::nation::profile::ai_tier(player.player_type, player.is_ai_controlled);
+            let tier = crate::intent::nation::profile::ai_tier(
+                player.player_type,
+                player.is_ai_controlled,
+            );
             let has_port = self
                 .buildings
                 .iter()
@@ -439,12 +450,15 @@ impl SowEngine {
             match tier {
                 Some(tier) => {
                     use crate::rng::NextIntExt;
-                    let mut rng = wyrand::WyRand::new(
-                        seed ^ (u64::from(pid) << 16) ^ ((era as u64) << 40),
-                    );
+                    let mut rng =
+                        wyrand::WyRand::new(seed ^ (u64::from(pid) << 16) ^ ((era as u64) << 40));
                     let slot = match tier {
-                        crate::intent::nation::profile::AiTier::Ghost => rng.next_int(0, 3) as usize,
-                        crate::intent::nation::profile::AiTier::Nation => rng.next_int(0, 2) as usize,
+                        crate::intent::nation::profile::AiTier::Ghost => {
+                            rng.next_int(0, 3) as usize
+                        }
+                        crate::intent::nation::profile::AiTier::Nation => {
+                            rng.next_int(0, 2) as usize
+                        }
                         crate::intent::nation::profile::AiTier::Tribe => SAFE_SLOT,
                     };
                     entry.cards[usize::from(era as u8)] = Some(offered[slot.min(2)]);
@@ -489,7 +503,12 @@ impl SowEngine {
             return;
         };
         cards.cards[usize::from(era as u8)] = Some(offered[usize::from(slot)]);
-        if self.eras.players.values().all(|cards| cards.offered.is_none()) {
+        if self
+            .eras
+            .players
+            .values()
+            .all(|cards| cards.offered.is_none())
+        {
             self.close_era_offer();
         }
     }
@@ -531,7 +550,10 @@ impl SowEngine {
         if width == 0 {
             return;
         }
-        let victim = self.state.map.owner_id(target_tile % width, target_tile / width);
+        let victim = self
+            .state
+            .map
+            .owner_id(target_tile % width, target_tile / width);
         if victim != 0 && victim != attacker && !self.eras.was_nuked_by(victim, attacker) {
             self.eras.nuked_by.push((victim, attacker));
         }
@@ -545,7 +567,8 @@ impl SowEngine {
         intent: GameplayIntent,
     ) -> Option<GameplayIntent> {
         use auto::*;
-        let allied = |other: u16| crate::execution::hero_effects::allied(&self.state, player_id, other);
+        let allied =
+            |other: u16| crate::execution::hero_effects::allied(&self.state, player_id, other);
         let building_level = |id: u64, target: Option<u8>| {
             self.buildings
                 .iter()

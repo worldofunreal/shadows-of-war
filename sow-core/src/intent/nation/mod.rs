@@ -120,7 +120,8 @@ impl SowEngine {
                 None if automation != 0 => profile::AiTier::Ghost,
                 None => continue,
             };
-            let automated_human = automation != 0 && !p.is_ai_controlled
+            let automated_human = automation != 0
+                && !p.is_ai_controlled
                 && p.player_type == crate::player::PlayerType::Human;
             if !p.alive || self.campaign_halted_ids.contains(&p.id) {
                 continue;
@@ -145,7 +146,8 @@ impl SowEngine {
             };
             if automated_human {
                 // Coordinated and all-in cards commit earlier and keep less at home.
-                let (trigger, reserve) = [(1.0, 1.0), (0.7, 0.7), (0.5, 0.3)][usize::from(aggression.min(2))];
+                let (trigger, reserve) =
+                    [(1.0, 1.0), (0.7, 0.7), (0.5, 0.3)][usize::from(aggression.min(2))];
                 profile.trigger_ratio *= trigger;
                 profile.reserve_ratio *= reserve;
             }
@@ -727,7 +729,8 @@ impl SowEngine {
             return;
         }
 
-        let invalidate_all_counts = !cache.populated || cache.map_w != map_w || cache.cfg_fp != cfg_fp;
+        let invalidate_all_counts =
+            !cache.populated || cache.map_w != map_w || cache.cfg_fp != cfg_fp;
 
         cache.silo_owners.clear();
         cache.city_owners.clear();
@@ -840,7 +843,8 @@ impl SowEngine {
             if city.active_level < 1 {
                 continue;
             }
-            let r = crate::building::city_construction_radius(city.active_level, &self.state.config);
+            let r =
+                crate::building::city_construction_radius(city.active_level, &self.state.config);
             max_r = max_r.max(r);
             active_cities.push((
                 city.x,

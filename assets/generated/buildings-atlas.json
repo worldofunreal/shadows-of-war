@@ -8,7 +8,7 @@
     "City": {
       "1": {
         "height": 128,
-        "sha256": "58c20703f3eea8d76a59f4118e7b46e56cbf347f238370c54e245a00f8c0e8d7",
+        "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
         "width": 128,
         "x": 2,
@@ -16,7 +16,7 @@
       },
       "2": {
         "height": 128,
-        "sha256": "58c20703f3eea8d76a59f4118e7b46e56cbf347f238370c54e245a00f8c0e8d7",
+        "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
         "width": 128,
         "x": 134,
@@ -24,7 +24,7 @@
       },
       "3": {
         "height": 128,
-        "sha256": "58c20703f3eea8d76a59f4118e7b46e56cbf347f238370c54e245a00f8c0e8d7",
+        "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
         "width": 128,
         "x": 266,
@@ -32,7 +32,7 @@
       },
       "4": {
         "height": 128,
-        "sha256": "58c20703f3eea8d76a59f4118e7b46e56cbf347f238370c54e245a00f8c0e8d7",
+        "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
         "width": 128,
         "x": 398,
@@ -40,7 +40,7 @@
       },
       "5": {
         "height": 128,
-        "sha256": "58c20703f3eea8d76a59f4118e7b46e56cbf347f238370c54e245a00f8c0e8d7",
+        "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
         "width": 128,
         "x": 530,
@@ -48,7 +48,7 @@
       },
       "6": {
         "height": 128,
-        "sha256": "58c20703f3eea8d76a59f4118e7b46e56cbf347f238370c54e245a00f8c0e8d7",
+        "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
         "width": 128,
         "x": 662,
@@ -56,7 +56,7 @@
       },
       "7": {
         "height": 128,
-        "sha256": "58c20703f3eea8d76a59f4118e7b46e56cbf347f238370c54e245a00f8c0e8d7",
+        "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
         "width": 128,
         "x": 794,
@@ -64,7 +64,7 @@
       },
       "8": {
         "height": 128,
-        "sha256": "58c20703f3eea8d76a59f4118e7b46e56cbf347f238370c54e245a00f8c0e8d7",
+        "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
         "width": 128,
         "x": 926,
@@ -140,7 +140,7 @@
     "MilitaryCamp": {
       "1": {
         "height": 128,
-        "sha256": "fffeb02574d08636757eca27d617344adcf0588e4d14af68c967bf3a030bb014",
+        "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
         "width": 128,
         "x": 2,
@@ -148,7 +148,7 @@
       },
       "2": {
         "height": 128,
-        "sha256": "fffeb02574d08636757eca27d617344adcf0588e4d14af68c967bf3a030bb014",
+        "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
         "width": 128,
         "x": 134,
@@ -156,7 +156,7 @@
       },
       "3": {
         "height": 128,
-        "sha256": "fffeb02574d08636757eca27d617344adcf0588e4d14af68c967bf3a030bb014",
+        "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
         "width": 128,
         "x": 266,
@@ -164,7 +164,7 @@
       },
       "4": {
         "height": 128,
-        "sha256": "fffeb02574d08636757eca27d617344adcf0588e4d14af68c967bf3a030bb014",
+        "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
         "width": 128,
         "x": 398,
@@ -172,7 +172,7 @@
       },
       "5": {
         "height": 128,
-        "sha256": "fffeb02574d08636757eca27d617344adcf0588e4d14af68c967bf3a030bb014",
+        "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
         "width": 128,
         "x": 530,
@@ -180,7 +180,7 @@
       },
       "6": {
         "height": 128,
-        "sha256": "fffeb02574d08636757eca27d617344adcf0588e4d14af68c967bf3a030bb014",
+        "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
         "width": 128,
         "x": 662,
@@ -188,7 +188,7 @@
       },
       "7": {
         "height": 128,
-        "sha256": "fffeb02574d08636757eca27d617344adcf0588e4d14af68c967bf3a030bb014",
+        "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
         "width": 128,
         "x": 794,
@@ -196,7 +196,7 @@
       },
       "8": {
         "height": 128,
-        "sha256": "fffeb02574d08636757eca27d617344adcf0588e4d14af68c967bf3a030bb014",
+        "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
         "width": 128,
         "x": 926,
@@ -340,7 +340,7 @@
     "Tower": {
       "1": {
         "height": 128,
-        "sha256": "a5e3553aa4a7db2ef39391d3578e62411e06d91931fe09c76d3b3547fe0a8ea4",
+        "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
         "width": 128,
         "x": 2,
@@ -348,7 +348,7 @@
       },
       "2": {
         "height": 128,
-        "sha256": "a5e3553aa4a7db2ef39391d3578e62411e06d91931fe09c76d3b3547fe0a8ea4",
+        "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
         "width": 128,
         "x": 134,
@@ -356,7 +356,7 @@
       },
       "3": {
         "height": 128,
-        "sha256": "a5e3553aa4a7db2ef39391d3578e62411e06d91931fe09c76d3b3547fe0a8ea4",
+        "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
         "width": 128,
         "x": 266,
@@ -364,7 +364,7 @@
       },
       "4": {
         "height": 128,
-        "sha256": "a5e3553aa4a7db2ef39391d3578e62411e06d91931fe09c76d3b3547fe0a8ea4",
+        "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
         "width": 128,
         "x": 398,
@@ -372,7 +372,7 @@
       },
       "5": {
         "height": 128,
-        "sha256": "a5e3553aa4a7db2ef39391d3578e62411e06d91931fe09c76d3b3547fe0a8ea4",
+        "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
         "width": 128,
         "x": 530,
@@ -380,7 +380,7 @@
       },
       "6": {
         "height": 128,
-        "sha256": "a5e3553aa4a7db2ef39391d3578e62411e06d91931fe09c76d3b3547fe0a8ea4",
+        "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
         "width": 128,
         "x": 662,
@@ -388,7 +388,7 @@
       },
       "7": {
         "height": 128,
-        "sha256": "a5e3553aa4a7db2ef39391d3578e62411e06d91931fe09c76d3b3547fe0a8ea4",
+        "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
         "width": 128,
         "x": 794,
@@ -396,7 +396,7 @@
       },
       "8": {
         "height": 128,
-        "sha256": "a5e3553aa4a7db2ef39391d3578e62411e06d91931fe09c76d3b3547fe0a8ea4",
+        "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
         "width": 128,
         "x": 926,
@@ -406,7 +406,7 @@
     "TradingPost": {
       "1": {
         "height": 128,
-        "sha256": "c2027fa1adac6e916c6d232108e402d0eceaf5ae72e84e1bc6d0a6db490340ff",
+        "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
         "width": 128,
         "x": 2,
@@ -414,7 +414,7 @@
       },
       "2": {
         "height": 128,
-        "sha256": "c2027fa1adac6e916c6d232108e402d0eceaf5ae72e84e1bc6d0a6db490340ff",
+        "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
         "width": 128,
         "x": 134,
@@ -422,7 +422,7 @@
       },
       "3": {
         "height": 128,
-        "sha256": "c2027fa1adac6e916c6d232108e402d0eceaf5ae72e84e1bc6d0a6db490340ff",
+        "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
         "width": 128,
         "x": 266,
@@ -430,7 +430,7 @@
       },
       "4": {
         "height": 128,
-        "sha256": "c2027fa1adac6e916c6d232108e402d0eceaf5ae72e84e1bc6d0a6db490340ff",
+        "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
         "width": 128,
         "x": 398,

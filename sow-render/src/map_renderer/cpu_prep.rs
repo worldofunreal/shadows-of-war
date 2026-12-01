@@ -15,8 +15,10 @@ pub struct MapGlobals {
     pub border_darkness: f32,
     pub shore_thickness: f32,
     pub shore_darkness: f32,
-    /// Up to 8 alliance celebrations, two slots per pair: [player_id, center_x, center_y, age].
-    pub alliance_celebration_slots: [[f32; 4]; 18],
+    /// Up to 4 personal newly allied territories: [ally_id, anchor_x, anchor_y, age].
+    pub alliance_celebration_slots: [[f32; 4]; 4],
+    /// Effective territory radius in world tiles per slot (negative = reduced motion).
+    pub alliance_celebration_radii: [f32; 4],
     pub effect_shockwave: f32,
     pub effect_breathe: f32,
     pub effect_energy_flow: f32,
@@ -26,7 +28,7 @@ pub struct MapGlobals {
     pub territory_opacity: f32,
     pub blend_mode: f32,
     pub effect_heartbeat: f32,
-    /// Alliance celebration pairs in use (0 = idle); bounds the per-pixel loop.
+    /// Personal alliance celebrations in use (0..=4; 0 = idle); bounds the per-pixel loop.
     pub alliance_count: f32,
     /// Monotonic 64 Hz tick (full u32). Drives GPU-side flash and fog-fade decay.
     pub flash_now_tick: f32,

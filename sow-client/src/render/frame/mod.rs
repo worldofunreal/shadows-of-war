@@ -32,6 +32,9 @@ fn map_shader_params(
         params[slot][0] = if has_terrain_art { 1.0 } else { 0.0 };
         params[slot][1] = if has_terrain_tiles { 1.0 } else { 0.0 };
     }
+    if let Some(slot) = sow_render::shader_params::shader_slot("alliance.intensity") {
+        params[slot][1] = sf.max(0.5);
+    }
     if let Some(slot) = sow_render::shader_params::shader_slot("lighting.direction") {
         let dir = params[slot];
         let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
@@ -343,30 +346,6 @@ impl SowApp {
                         };
                         let preview_time = preview_phase * preview_duration.max(0.0);
                         let preview_player_id = self.sim.my_player_id.unwrap_or(0);
-                        let preview_player =
-                            self.sim.current_snapshot.as_ref().and_then(|snapshot| {
-                                snapshot
-                                    .players
-                                    .iter()
-                                    .find(|player| {
-                                        player.id == preview_player_id
-                                            && player.alive
-                                            && player.tile_count > 0
-                                    })
-                                    .map(|player| (player.id, player.centroid_x, player.centroid_y))
-                            });
-                        let preview_partner =
-                            self.sim.current_snapshot.as_ref().and_then(|snapshot| {
-                                snapshot
-                                    .players
-                                    .iter()
-                                    .find(|player| {
-                                        player.id != preview_player_id
-                                            && player.alive
-                                            && player.tile_count > 0
-                                    })
-                                    .map(|player| (player.id, player.centroid_x, player.centroid_y))
-                            });
 
                         let my_id = self.sim.my_player_id.unwrap_or(0);
                         thread_local! {
@@ -507,10 +486,22 @@ impl SowApp {
                         let colors_struct = *palette_cache.colors;
                         let skin_styles_struct = *palette_cache.skin_styles;
 
-                        let mut alliance_celebration_slots = [[0.0f32; 4]; 18];
+                        let alliance_enabled = dev.value("vfx.alliance_celebration")[0] > 0.5;
+                        let mut alliance_celebration_slots = [[0.0f32; 4]; 4];
+                        let mut alliance_celebration_radii = [0.0f32; 4];
                         let snapshot = self.sim.current_snapshot.as_ref();
                         let mut slot = 0usize;
                         let alliance_duration = dev.value("alliance.duration")[0];
+                        let reduced_sign = if self.ui.app.settings_state.reduced_motion {
+                            -1.0f32
+                        } else {
+                            1.0f32
+                        };
+                        let pack_ally_radius = |tile_count: u32| {
+                            ((tile_count as f32 / std::f32::consts::PI).sqrt() * 1.55)
+                                .clamp(7.0, 260.0)
+                                * reduced_sign
+                        };
                         self.ui.alliance_celebrations.retain(|effect| {
                             let Some(age) = crate::app::alliance_celebration_age(
                                 effect.start_time,
@@ -522,35 +513,86 @@ impl SowApp {
                             let Some(snapshot) = snapshot else {
                                 return true;
                             };
-                            if slot < crate::app::MAX_ALLIANCE_CELEBRATIONS {
-                                for (participant, player_id) in effect.player_ids.iter().enumerate()
-                                {
-                                    if let Some(player) =
-                                        snapshot.players.iter().find(|p| p.id == *player_id)
-                                    {
-                                        alliance_celebration_slots[slot * 2 + participant] = [
-                                            *player_id as f32,
-                                            player.centroid_x,
-                                            player.centroid_y,
-                                            age,
-                                        ];
-                                    }
-                                }
+                            if my_id != 0
+                                && snapshot
+                                    .players
+                                    .iter()
+                                    .find(|p| p.id == my_id)
+                                    .is_some_and(|me| !me.alliances.contains(&effect.ally_id))
+                            {
+                                return false;
                             }
-                            slot += 1;
+                            let Some(player) = snapshot
+                                .players
+                                .iter()
+                                .find(|p| p.id == effect.ally_id && p.alive && p.tile_count > 0)
+                            else {
+                                return false;
+                            };
+                            if alliance_enabled && slot < crate::app::MAX_ALLIANCE_CELEBRATIONS {
+                                let anchor = self
+                                    .ui
+                                    .nameplates
+                                    .anchor_for(player.id)
+                                    .unwrap_or([player.centroid_x, player.centroid_y]);
+                                alliance_celebration_slots[slot] =
+                                    [player.id as f32, anchor[0], anchor[1], age];
+                                alliance_celebration_radii[slot] =
+                                    pack_ally_radius(player.tile_count);
+                                slot += 1;
+                            }
                             true
                         });
-                        let mut alliance_count =
-                            slot.min(crate::app::MAX_ALLIANCE_CELEBRATIONS) as f32;
-                        if preview_effect == crate::app::DevVfxPreview::ALLIANCE
-                            && let Some((first_id, first_x, first_y)) = preview_player
+                        let mut alliance_count = if alliance_enabled {
+                            slot.min(crate::app::MAX_ALLIANCE_CELEBRATIONS) as f32
+                        } else {
+                            0.0
+                        };
+                        if alliance_enabled
+                            && preview_effect == crate::app::DevVfxPreview::ALLIANCE
+                            && let Some(snapshot) = snapshot
                         {
-                            alliance_count = 9.0;
-                            alliance_celebration_slots[16] =
-                                [first_id as f32, first_x, first_y, preview_time];
-                            if let Some((second_id, second_x, second_y)) = preview_partner {
-                                alliance_celebration_slots[17] =
-                                    [second_id as f32, second_x, second_y, preview_time];
+                            let my_allies = snapshot
+                                .players
+                                .iter()
+                                .find(|player| player.id == preview_player_id)
+                                .map(|player| player.alliances.as_slice())
+                                .unwrap_or(&[]);
+                            let target = snapshot
+                                .players
+                                .iter()
+                                .find(|player| {
+                                    player.id != preview_player_id
+                                        && my_allies.contains(&player.id)
+                                        && player.alive
+                                        && player.tile_count > 0
+                                })
+                                .or_else(|| {
+                                    snapshot.players.iter().find(|player| {
+                                        player.id != preview_player_id
+                                            && player.alive
+                                            && player.tile_count > 0
+                                    })
+                                })
+                                .or_else(|| {
+                                    snapshot
+                                        .players
+                                        .iter()
+                                        .find(|player| player.alive && player.tile_count > 0)
+                                });
+                            if let Some(player) = target {
+                                let anchor = self
+                                    .ui
+                                    .nameplates
+                                    .anchor_for(player.id)
+                                    .unwrap_or([player.centroid_x, player.centroid_y]);
+                                alliance_celebration_slots = [[0.0f32; 4]; 4];
+                                alliance_celebration_radii = [0.0f32; 4];
+                                alliance_celebration_slots[0] =
+                                    [player.id as f32, anchor[0], anchor[1], preview_phase];
+                                alliance_celebration_radii[0] =
+                                    pack_ally_radius(player.tile_count);
+                                alliance_count = 1.0;
                             }
                         }
 
@@ -766,6 +808,7 @@ impl SowApp {
                             shore_thickness,
                             shore_darkness,
                             alliance_celebration_slots,
+                            alliance_celebration_radii,
                             effect_shockwave: if dev.vfx_conquer { 1.0 } else { 0.0 },
                             effect_breathe: if dev.vfx_border_breathe { 1.0 } else { 0.0 },
                             effect_energy_flow: if dev.vfx_energy_flow { 1.0 } else { 0.0 },

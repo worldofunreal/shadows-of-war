@@ -1,6 +1,6 @@
 use crate::building::{
-    Building, CityAnchor, CityArsenalBuild, city_arsenal_cost_gold,
-    city_covers_coord, max_covering_city_level, structure_max_affordable_upgrade,
+    Building, CityAnchor, CityArsenalBuild, city_arsenal_cost_gold, city_covers_coord,
+    max_covering_city_level, structure_max_affordable_upgrade,
     structure_multi_upgrade_cost_and_ticks, structure_upgrade_cost_gold_owned,
     validate_match_structure_site,
 };

@@ -16,8 +16,10 @@ impl SowApp {
         let mut under_attack_sound_triggered = false;
         let now = web_time::Instant::now();
         if let Some(mut existing) = self.sim.current_snapshot.take() {
-            for [a, b] in new_mutual_alliances(&existing.players, &snap.players, my_id) {
-                self.ui.trigger_alliance_celebration(a, b, now);
+            if !self.ui.is_spectating && !self.ui.observing {
+                for ally_id in new_personal_allies(&existing.players, &snap.players, my_id) {
+                    self.ui.trigger_alliance_celebration(ally_id, now);
+                }
             }
             self.ui
                 .local_betrayal_owners
@@ -616,47 +618,44 @@ fn previous_buildings<'a>(
     })
 }
 
-fn new_mutual_alliances(
+fn new_personal_allies(
     old: &[sow_core::protocol::PlayerSnapshot],
     new: &[sow_core::protocol::PlayerSnapshot],
     my_id: u16,
-) -> Vec<[u16; 2]> {
+) -> Vec<u16> {
     if my_id == 0 {
         return Vec::new();
     }
-    let old_by_id: HashMap<u16, &sow_core::protocol::PlayerSnapshot> =
-        old.iter().map(|player| (player.id, player)).collect();
+    let Some(new_me) = new.iter().find(|player| player.id == my_id) else {
+        return Vec::new();
+    };
+    let old_me = old.iter().find(|player| player.id == my_id);
     let new_by_id: HashMap<u16, &sow_core::protocol::PlayerSnapshot> =
         new.iter().map(|player| (player.id, player)).collect();
-    let mut pairs = Vec::new();
-    for player in new {
-        if player.id == 0 {
+    let old_by_id: HashMap<u16, &sow_core::protocol::PlayerSnapshot> =
+        old.iter().map(|player| (player.id, player)).collect();
+
+    let mut allies = Vec::new();
+    for &ally_id in &new_me.alliances {
+        if ally_id == 0
+            || ally_id == my_id
+            || !new_by_id
+                .get(&ally_id)
+                .is_some_and(|ally| ally.alliances.contains(&my_id))
+        {
             continue;
         }
-        for &other_id in &player.alliances {
-            if other_id == 0
-                || player.id >= other_id
-                || (player.id != my_id && other_id != my_id)
-                || !new_by_id
-                    .get(&other_id)
-                    .is_some_and(|other| other.alliances.contains(&player.id))
-            {
-                continue;
-            }
-            let was_mutual = old_by_id
-                .get(&player.id)
-                .is_some_and(|previous| previous.alliances.contains(&other_id))
-                && old_by_id
-                    .get(&other_id)
-                    .is_some_and(|previous| previous.alliances.contains(&player.id));
-            if !was_mutual {
-                pairs.push([player.id, other_id]);
-            }
+        let was_mutual = old_me.is_some_and(|me| me.alliances.contains(&ally_id))
+            && old_by_id
+                .get(&ally_id)
+                .is_some_and(|ally| ally.alliances.contains(&my_id));
+        if !was_mutual {
+            allies.push(ally_id);
         }
     }
-    pairs.sort_unstable();
-    pairs.dedup();
-    pairs
+    allies.sort_unstable();
+    allies.dedup();
+    allies
 }
 
 fn newly_local_betrayal_owners(

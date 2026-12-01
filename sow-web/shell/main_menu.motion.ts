@@ -757,3 +757,179 @@ export function computeEndgameStatRollups(
         return Math.round(target * eased);
     });
 }
+
+export type LobbyTransitionFx = "blade" | "iris" | "whip";
+export type LobbyModeTone = "coop" | "ffa" | "teams" | "neutral";
+
+export interface StatusCountdownParts {
+    prefix: string;
+    numeric: string;
+    suffix: string;
+}
+
+export interface KineticMapTokens {
+    mode: "glyph" | "word" | "line";
+    tokens: string[];
+}
+
+export interface LobbyCardSnapshot {
+    id: number;
+    kind: string;
+    mapName: string;
+    mapLabel: string;
+    gameMode: string;
+    modeTone: LobbyModeTone;
+    modeLabel: string;
+    statusText: string;
+    statusNumeric: string | null;
+    isCountingDown: boolean;
+    timerSecs: number;
+    numPlayers: number;
+    maxPlayers: number;
+    hasPassword: boolean;
+}
+
+export interface LobbyCardTransitionPlan {
+    isRotation: boolean;
+    mapChanged: boolean;
+    mapLabelChanged: boolean;
+    modeChanged: boolean;
+    statusChanged: boolean;
+    etaTickOnly: boolean;
+    etaUrgent: boolean;
+    playersDelta: number;
+    maxPlayersChanged: boolean;
+    nearFull: boolean;
+    modeDelayMs: number;
+    mapDelayMs: number;
+    etaDelayMs: number;
+    countDelayMs: number;
+    maxCountDelayMs: number;
+}
+
+const LOBBY_FX_ROTATION: readonly LobbyTransitionFx[] = ["blade", "iris", "whip"];
+
+/**
+ * Maps raw lobby game-mode keys/aliases into normalized semantic color tones.
+ */
+export function normalizeLobbyModeTone(mode: string | null | undefined): LobbyModeTone {
+    const normalized = String(mode || "").trim().toLowerCase();
+    if (
+        normalized === "coop" ||
+        normalized === "co-op" ||
+        normalized === "pve" ||
+        normalized === "humansvsnations" ||
+        normalized === "humans vs nations" ||
+        normalized === "hvn" ||
+        normalized === "hnv"
+    ) {
+        return "coop";
+    }
+    if (normalized === "ffa" || normalized === "free_for_all" || normalized === "free for all") {
+        return "ffa";
+    }
+    if (normalized === "teams" || normalized === "teams_two" || normalized === "2 teams" || normalized.startsWith("team")) {
+        return "teams";
+    }
+    return "neutral";
+}
+
+/**
+ * Picks the CapCut-style optical transition cut for a lobby card transition.
+ */
+export function pickLobbyTransitionFx(
+    sequenceIndex: number,
+    modeChanged: boolean,
+    mapChanged: boolean,
+): LobbyTransitionFx {
+    if (!mapChanged && modeChanged) return "whip";
+    const idx = Math.abs(Math.floor(Number(sequenceIndex) || 0)) % LOBBY_FX_ROTATION.length;
+    return LOBBY_FX_ROTATION[idx];
+}
+
+/**
+ * Extracts a localized status label's dynamic countdown token (e.g. "7s") so
+ * per-second ticks roll only the digits without disturbing surrounding text.
+ */
+export function splitStatusCountdownParts(text: string): StatusCountdownParts | null {
+    const raw = String(text || "");
+    const match = raw.match(/^(.*?)(\d+[a-zA-Z]?)(.*)$/);
+    if (!match) return null;
+    return {
+        prefix: match[1],
+        numeric: match[2],
+        suffix: match[3],
+    };
+}
+
+/**
+ * Tokenizes a map title into glyphs (short Latin/Cyrillic LTR), words
+ * (Arabic/CJK/RTL/long titles to preserve ligatures), or a single line on low-GPU tiers.
+ */
+export function tokenizeKineticMapTitle(
+    title: string,
+    opts: { isRtl: boolean; lowGpu: boolean; maxGlyphs?: number },
+): KineticMapTokens {
+    const text = String(title || "");
+    if (!text) return { mode: "line", tokens: [] };
+    if (opts.lowGpu) return { mode: "line", tokens: [text] };
+
+    const maxGlyphs = Math.max(1, Math.floor(opts.maxGlyphs ?? 18));
+    const isLatinOrCyrillic = /^[\p{Script=Latin}\p{Script=Cyrillic}\d\s'’\-:.]+$/u.test(text);
+    let visibleCount = 0;
+    for (const ch of text) {
+        if (!/\s/.test(ch)) visibleCount++;
+    }
+
+    if (!opts.isRtl && isLatinOrCyrillic && visibleCount > 0 && visibleCount <= maxGlyphs) {
+        return { mode: "glyph", tokens: Array.from(text) };
+    }
+
+    const words = text.split(/(\s+)/).filter((part) => part.length > 0);
+    return { mode: "word", tokens: words };
+}
+
+/**
+ * Diffs previous and next lobby card snapshots into an overlapping Disney/CapCut choreography plan.
+ */
+export function planLobbyCardTransition(
+    prev: LobbyCardSnapshot,
+    next: LobbyCardSnapshot,
+): LobbyCardTransitionPlan {
+    const isRotation = prev.id !== next.id;
+    const mapChanged = prev.mapName !== next.mapName;
+    const mapLabelChanged = prev.mapLabel !== next.mapLabel;
+    const modeChanged = prev.gameMode !== next.gameMode || prev.modeLabel !== next.modeLabel;
+    const statusChanged = prev.statusText !== next.statusText;
+    const etaTickOnly =
+        !isRotation &&
+        statusChanged &&
+        prev.isCountingDown &&
+        next.isCountingDown &&
+        prev.statusNumeric !== null &&
+        next.statusNumeric !== null &&
+        prev.statusNumeric !== next.statusNumeric;
+    const etaUrgent = next.isCountingDown && next.timerSecs > 0 && next.timerSecs <= 5;
+    const playersDelta = next.numPlayers - prev.numPlayers;
+    const maxPlayersChanged = prev.maxPlayers !== next.maxPlayers;
+    const nearFull = next.maxPlayers > 0 && next.numPlayers / next.maxPlayers >= 0.8;
+    const fullBeat = isRotation || mapChanged;
+
+    return {
+        isRotation,
+        mapChanged,
+        mapLabelChanged,
+        modeChanged,
+        statusChanged,
+        etaTickOnly,
+        etaUrgent,
+        playersDelta,
+        maxPlayersChanged,
+        nearFull,
+        modeDelayMs: fullBeat ? 75 : 0,
+        mapDelayMs: fullBeat ? 105 : 0,
+        etaDelayMs: fullBeat ? 140 : 0,
+        countDelayMs: fullBeat ? 175 : 0,
+        maxCountDelayMs: fullBeat ? 210 : playersDelta !== 0 ? 35 : 0,
+    };
+}

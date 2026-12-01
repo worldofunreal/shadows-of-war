@@ -1047,16 +1047,19 @@ pub(crate) mod tests {
             .fill(crate::map::MapTile::from_byte(0x20));
         for id in (1..=8u64).rev() {
             let tile = 300 + id as u32;
-            engine.building_productions.entry(id).or_default().warship_queue.push(
-                crate::building::CityArsenalBuild {
+            engine
+                .building_productions
+                .entry(id)
+                .or_default()
+                .warship_queue
+                .push(crate::building::CityArsenalBuild {
                     kind: crate::game::CityArsenalKind::Warship,
                     ticks_until_complete: 1,
                     total_ticks: 1,
                     warship_source_tile: Some(tile),
                     warship_target_tile: Some(tile),
                     paid_gold_bits: 0,
-                },
-            );
+                });
         }
         engine.execute_construction();
         let spawned: Vec<(u64, u32)> = engine
@@ -1070,7 +1073,9 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(spawned.len(), 8);
         assert!(
-            spawned.windows(2).all(|pair| pair[0].0 < pair[1].0 && pair[0].1 < pair[1].1),
+            spawned
+                .windows(2)
+                .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 < pair[1].1),
             "fleet ids must follow port ids: {spawned:?}"
         );
     }

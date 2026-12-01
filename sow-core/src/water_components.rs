@@ -120,8 +120,8 @@ impl WaterComponents {
         let min_y = sy.saturating_sub(radius);
         let max_y = sy.saturating_add(radius).min(map.height - 1);
         let y_begin = shores.partition_point(|&tile| tile < min_y * width + min_x);
-        let y_end = y_begin
-            + shores[y_begin..].partition_point(|&tile| tile <= max_y * width + max_x);
+        let y_end =
+            y_begin + shores[y_begin..].partition_point(|&tile| tile <= max_y * width + max_x);
 
         if radius <= 2048 {
             let num_buckets = (2 * radius as usize) + 1;
@@ -142,13 +142,15 @@ impl WaterComponents {
                 let begin = if shores[row_cursor] >= lo_bound {
                     row_cursor
                 } else {
-                    row_cursor + gallop_partition_point(&shores[row_cursor..y_end], |tile| tile < lo_bound)
+                    row_cursor
+                        + gallop_partition_point(&shores[row_cursor..y_end], |tile| tile < lo_bound)
                 };
                 if begin >= y_end || shores[begin] > hi_bound {
                     row_cursor = begin;
                     continue;
                 }
-                let end = begin + gallop_partition_point(&shores[begin..y_end], |tile| tile <= hi_bound);
+                let end =
+                    begin + gallop_partition_point(&shores[begin..y_end], |tile| tile <= hi_bound);
                 row_cursor = end;
                 let y_dist = sy.abs_diff(y);
                 let split = begin + shores[begin..end].partition_point(|&tile| tile < row + sx);
@@ -210,7 +212,8 @@ impl WaterComponents {
                     };
                     if let Some(index) = next_index {
                         let tile = shores[index];
-                        let next_dist = (head.y_dist + (tile - head.row_base).abs_diff(sx)) as usize;
+                        let next_dist =
+                            (head.y_dist + (tile - head.row_base).abs_diff(sx)) as usize;
                         let node_idx = nodes.len();
                         nodes.push(ShoreHeadNode {
                             head: ShoreHead {

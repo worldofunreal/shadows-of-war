@@ -75,9 +75,6 @@ import {
     cloneConfig,
     cycleCreateMap,
     joinedLobby,
-    lobbyLabel,
-    lobbyPlayerCount,
-    lobbyStatusText,
     renderBrowser,
     renderCampaign,
     renderCreate,
@@ -87,6 +84,7 @@ import {
     selectCreateMap,
     stepCreateSlider,
     syncCreateDraft,
+    syncLobbyCardLiveTelemetry,
     updateCampaignSelection,
     updateLobbyViews,
     updateQueueDownloadProgress,
@@ -3745,12 +3743,10 @@ function updateDynamic() {
     const cardStatuses = panel.querySelectorAll<HTMLElement>("[data-lobby-status-for]");
     for (let i = 0; i < cardStatuses.length; i++) {
         const status = cardStatuses[i];
+        const card = status.closest<HTMLElement>("[data-lobby-card]");
+        if (!card) continue;
         const cardLobby = findLobby(Number(status.dataset.lobbyStatusFor));
-        status.textContent = cardLobby ? lobbyStatusText(cardLobby) : "";
-        const card = status.closest("[data-lobby-card]");
-        const count = card && card.querySelector<HTMLElement>("[data-lobby-count]");
-        if (count) count.textContent = cardLobby ? lobbyPlayerCount(cardLobby) : "";
-        if (cardLobby && card) card.setAttribute("aria-label", lobbyLabel(cardLobby));
+        syncLobbyCardLiveTelemetry(card, cardLobby);
     }
     maybePresentRewards();
 }

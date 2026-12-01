@@ -1100,7 +1100,12 @@ impl WaterAStar {
             self.came_from[index] = -1;
             self.push_seq = self.push_seq.wrapping_add(1);
             self.heap.push(AStarNode {
-                f_score: h_scale.saturating_mul(manhattan(start % width, start / width, goal_x, goal_y)),
+                f_score: h_scale.saturating_mul(manhattan(
+                    start % width,
+                    start / width,
+                    goal_x,
+                    goal_y,
+                )),
                 insert_seq: self.push_seq,
                 idx: start,
             });
