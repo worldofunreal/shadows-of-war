@@ -138,7 +138,9 @@ html[dir="rtl"] #sow-menu :where(input, button, [role="button"], [role="option"]
 .sow-menu__topbar {
   --sow-topbar-avatar: 44px;
   --sow-topbar-name-size: 20px;
-  --sow-topbar-meter-height: 16px;
+  --sow-topbar-meter-height: 20px;
+  --sow-topbar-meter-max-width: 256px;
+  --sow-topbar-meter-radius: var(--sow-tactical-track-radius);
   --sow-topbar-meter-text: 12px;
   --sow-topbar-pill-height: 36px;
   --sow-topbar-pill-icon: 32px;
@@ -154,7 +156,7 @@ html[dir="rtl"] #sow-menu :where(input, button, [role="button"], [role="option"]
   height: var(--sow-menu-header-height);
   min-height: var(--sow-menu-header-height);
   flex-shrink: 0;
-  padding: 4px 6px;
+  padding: 3px 6px;
   border: 1px solid var(--sow-tactical-surface-border);
   border-top-color: var(--sow-tactical-surface-accent-border);
   border-radius: var(--sow-tactical-surface-radius-compact);
@@ -209,7 +211,7 @@ html[data-sow-skin][dir="rtl"] :where(.sow-heroes__featured-copy, .sow-campaign_
   grid-template-rows: auto auto;
   align-content: center;
   align-items: center;
-  gap: 3px 8px;
+  gap: 2px 8px;
   flex: 1 1 0;
   min-width: 0;
   padding: 0;
@@ -317,7 +319,7 @@ html[data-sow-skin][dir="rtl"] :where(.sow-heroes__featured-copy, .sow-campaign_
   color: #f5f1e8;
   font-size: var(--sow-topbar-name-size);
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.1;
   letter-spacing: 0.02em;
   text-transform: none;
   text-overflow: ellipsis;
@@ -344,21 +346,30 @@ html[data-sow-skin][dir="rtl"] :where(.sow-heroes__featured-copy, .sow-campaign_
   text-transform: uppercase;
 }
 
-/* The portrait owns the level; the text column owns a restrained, beveled XP track. */
+/* The portrait owns the level; the text column owns a wider, beveled, skin-themed XP track. */
 .sow-menu__progress {
   position: relative;
   grid-column: 2;
   align-self: center;
   display: flex;
   width: 100%;
-  max-width: 116px;
+  max-width: var(--sow-topbar-meter-max-width);
   align-items: center;
   min-width: 0;
   padding: 0;
   border: 0;
+  border-radius: var(--sow-topbar-meter-radius);
   background: none;
   color: #fff;
   cursor: pointer;
+}
+
+.sow-menu__progress::after {
+  display: none;
+}
+
+#sow-menu .sow-menu__progress:active {
+  transform: scale(0.985);
 }
 
 .sow-menu__level {
@@ -408,12 +419,24 @@ html[data-sow-skin][dir="rtl"] :where(.sow-heroes__featured-copy, .sow-campaign_
   overflow: hidden;
   isolation: isolate;
   height: var(--sow-topbar-meter-height);
-  border: 1px solid var(--sow-tactical-track-border);
-  border-radius: 3px;
-  background: var(--sow-tactical-track-bg);
+  border: 1px solid color-mix(in srgb, var(--sow-control-accent) 26%, var(--sow-tactical-track-border));
+  border-top-color: color-mix(in srgb, var(--sow-control-accent) 44%, var(--sow-tactical-track-border));
+  border-radius: var(--sow-topbar-meter-radius);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sow-control-accent) 10%, transparent) 0%,
+      transparent 56%
+    ),
+    var(--sow-tactical-track-bg);
   box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / 85%),
-    0 1px 0 rgb(255 255 255 / 8%);
+    var(--sow-tactical-track-shadow),
+    inset 0 -1px 0 rgb(255 255 255 / 5%),
+    0 0 10px color-mix(in srgb, var(--sow-control-accent) 14%, transparent);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    filter 160ms ease;
 }
 html[dir="rtl"] .sow-menu__xp-track {
   --sow-xp-dir: -1;
@@ -424,27 +447,34 @@ html[dir="rtl"] .sow-menu__xp-track {
   inset-block: 0;
   inset-inline-start: 0;
   width: 100%;
-  border-radius: 2px;
+  border-radius: calc(var(--sow-topbar-meter-radius) - 2px);
+  border-inline-end: 1.5px solid var(--sow-fill-xp-edge);
   background: var(--sow-fill-xp-gradient);
   box-shadow:
-    inset 0 1px 0 rgb(214 244 255 / 45%),
-    0 0 8px rgb(46 168 232 / 38%),
-    0 0 3px rgb(214 244 255 / 28%);
+    inset 0 1px 0 color-mix(in srgb, var(--sow-control-accent-bright) 72%, rgb(255 255 255 / 55%)),
+    inset 0 -1px 0 rgb(0 0 0 / 36%),
+    0 0 12px var(--sow-fill-xp-glow),
+    0 0 4px color-mix(in srgb, var(--sow-control-accent-bright) 48%, transparent);
   --sow-xp-position: translate3d(calc((var(--sow-xp-ratio, 0) - 1) * 100% * var(--sow-xp-dir)), 0, 0);
   transform: var(--sow-xp-position);
-  transition: transform 160ms ease;
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms ease;
 }
 
 .sow-menu__xp-track i[data-xp-empty="true"] {
+  opacity: 0;
+  border-inline-end-color: transparent;
   box-shadow: none;
 }
 
 /* While XP counts up, a shine runs along the fill and its leading edge burns white. */
 .sow-menu__xp-track.is-filling {
-  border-color: rgb(127 216 255 / 75%);
+  border-color: color-mix(in srgb, var(--sow-control-accent-bright) 82%, transparent);
   box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / 85%),
-    0 0 9px rgb(46 168 232 / 45%);
+    var(--sow-tactical-track-shadow),
+    0 0 16px color-mix(in srgb, var(--sow-control-accent) 56%, transparent),
+    0 0 5px color-mix(in srgb, var(--sow-control-accent-bright) 42%, transparent);
 }
 
 .sow-menu__xp-track.is-filling i,
@@ -471,9 +501,9 @@ html[dir="rtl"] .sow-menu__xp-track {
 
 .sow-menu__xp-track i::after {
   inset-inline-end: 0;
-  width: 7px;
+  width: 10px;
   background: linear-gradient(to right, transparent, #fff);
-  box-shadow: 0 0 6px #bfeaff;
+  box-shadow: 0 0 10px var(--sow-control-accent-bright);
 }
 html[dir="rtl"] .sow-menu__xp-track i::after {
   background: linear-gradient(to left, transparent, #fff);
@@ -485,6 +515,7 @@ html[dir="rtl"] .sow-menu__xp-track i::after {
 
 .sow-menu__xp-track.is-filling i {
   overflow: hidden;
+  filter: brightness(1.08);
 }
 
 .sow-menu__xp-track.is-filling i::before {
@@ -500,7 +531,7 @@ html[dir="rtl"] .sow-menu__xp-track i::after {
 .sow-menu__xp-track::before {
   content: "";
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   inset: 0;
   opacity: 0;
   background: linear-gradient(90deg, #fff6d8, #ffd36a 60%, #fff6d8);
@@ -508,7 +539,7 @@ html[dir="rtl"] .sow-menu__xp-track i::after {
 }
 
 .sow-menu__xp-track.is-reward-hit::before {
-  background: linear-gradient(90deg, #d6f4ff, #7fd8ff);
+  background: linear-gradient(90deg, #fff, var(--sow-control-accent-bright) 55%, var(--sow-control-accent));
   animation: sow-xp-flash 420ms ease-out both;
 }
 
@@ -524,11 +555,11 @@ html[dir="rtl"] .sow-menu__xp-track i::after {
 @keyframes sow-xp-shine {
   from {
     opacity: 1;
-    transform: translate3d(-100%, 0, 0);
+    transform: translate3d(calc(-100% * var(--sow-xp-dir, 1)), 0, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(100%, 0, 0);
+    transform: translate3d(calc(100% * var(--sow-xp-dir, 1)), 0, 0);
   }
 }
 @keyframes sow-xp-edge {
@@ -561,27 +592,46 @@ html[dir="rtl"] .sow-menu__xp-track i::after {
 .sow-menu__xp-track::after {
   content: "";
   position: absolute;
+  z-index: 1;
   inset: 0;
-  background: repeating-linear-gradient(
-    90deg,
-    transparent 0,
-    transparent calc(25% - 1px),
-    rgb(255 255 255 / 10%) calc(25% - 1px),
-    rgb(255 255 255 / 10%) 25%
-  );
+  border-radius: inherit;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 18%) 0%, rgb(255 255 255 / 4%) 42%, transparent 46%),
+    linear-gradient(
+      90deg,
+      transparent calc(25% - 1px),
+      rgb(0 0 0 / 28%) calc(25% - 1px),
+      rgb(0 0 0 / 28%) 25%,
+      rgb(255 255 255 / 14%) 25%,
+      rgb(255 255 255 / 14%) calc(25% + 1px),
+      transparent calc(25% + 1px),
+      transparent calc(50% - 1px),
+      rgb(0 0 0 / 34%) calc(50% - 1px),
+      rgb(0 0 0 / 34%) 50%,
+      rgb(255 255 255 / 18%) 50%,
+      rgb(255 255 255 / 18%) calc(50% + 1px),
+      transparent calc(50% + 1px),
+      transparent calc(75% - 1px),
+      rgb(0 0 0 / 28%) calc(75% - 1px),
+      rgb(0 0 0 / 28%) 75%,
+      rgb(255 255 255 / 14%) 75%,
+      rgb(255 255 255 / 14%) calc(75% + 1px),
+      transparent calc(75% + 1px)
+    );
   pointer-events: none;
 }
 
 .sow-menu__xp-value {
-  --sow-text-outline: 1px var(--sow-text-ink);
+  --sow-text-outline: 2.2px var(--sow-text-ink);
+  --sow-text-outline-shadow: 0 1px 2px rgb(0 0 0 / 90%), 0 0 5px rgb(0 0 0 / 65%);
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding-inline: 3px;
+  gap: 4px;
+  padding-inline: 8px;
   direction: ltr;
   unicode-bidi: isolate;
   color: #fff;
@@ -594,8 +644,15 @@ html[dir="rtl"] .sow-menu__xp-track i::after {
 }
 
 .sow-menu__xp-value small {
-  color: #bfe9ff;
-  font-size: 0.82em;
+  color: color-mix(in srgb, var(--sow-control-accent-bright) 72%, #fff);
+  font-size: 0.78em;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+
+html[data-locale-script="arabic"] .sow-menu__xp-value small,
+html[data-locale-script="cjk"] .sow-menu__xp-value small {
+  letter-spacing: normal;
 }
 
 /* Drop only secondary decoration when the text column is narrow. */
@@ -779,8 +836,26 @@ button.sow-menu__currency {
   }
 
   .sow-menu__progress:hover .sow-menu__xp-track {
-    border-color: var(--sow-tactical-track-accent-border);
+    border-color: color-mix(in srgb, var(--sow-control-accent-bright) 68%, transparent);
+    border-top-color: var(--sow-control-accent-bright);
+    box-shadow:
+      var(--sow-tactical-track-shadow),
+      0 0 14px color-mix(in srgb, var(--sow-control-accent) 44%, transparent),
+      0 1px 0 rgb(255 255 255 / 12%);
   }
+
+  .sow-menu__progress:hover .sow-menu__xp-track i {
+    filter: brightness(1.08);
+  }
+}
+
+.sow-menu__progress:active .sow-menu__xp-track {
+  border-color: color-mix(in srgb, var(--sow-control-accent-bright) 68%, transparent);
+  border-top-color: var(--sow-control-accent-bright);
+  box-shadow:
+    var(--sow-tactical-track-shadow),
+    0 0 14px color-mix(in srgb, var(--sow-control-accent) 44%, transparent),
+    0 1px 0 rgb(255 255 255 / 12%);
 }
 
 .sow-menu__avatar:focus-visible,
