@@ -30,8 +30,7 @@ export interface CityFoundationsMeta {
   baseRadius: number;
   maxRadius: number;
   radiusStep: number;
-  minExclusion: number;
-  maxExclusion: number;
+  citySpacing: number;
   districtCaps: number[];
 }
 
@@ -61,11 +60,10 @@ const DEFAULT_META: Record<VisibleBuildingKind, BuildingMetaEntry> = {
 };
 
 const DEFAULT_FOUNDATIONS: CityFoundationsMeta = {
-  baseRadius: 8,
-  maxRadius: 22,
-  radiusStep: 2,
-  minExclusion: 16,
-  maxExclusion: 44,
+  baseRadius: 4,
+  maxRadius: 11,
+  radiusStep: 1,
+  citySpacing: 4,
   districtCaps: [1, 2, 3],
 };
 
@@ -203,8 +201,7 @@ function renderFoundationsOverview(params: {
     baseRadius: foundations.baseRadius,
     maxRadius: foundations.maxRadius,
     radiusStep: foundations.radiusStep,
-    minExclusion: foundations.minExclusion,
-    maxExclusion: foundations.maxExclusion,
+    citySpacing: foundations.citySpacing,
     c1: foundations.districtCaps[0] ?? 1,
     c2: foundations.districtCaps[1] ?? 2,
     c3: foundations.districtCaps[2] ?? 3,
@@ -639,7 +636,9 @@ function renderBuildingLineSection(params: {
   const categoryTag = meta.isDistrict ? copy.codex.cityDistrict : copy.codex.coreAnchor;
   const categoryTone = meta.isDistrict ? "gold" : "emerald";
   const placementRule = !meta.isDistrict
-    ? copy.codex.placementCity
+    ? interpolateTokens(copy.codex.placementCity, {
+        citySpacing: (codexParams.cityFoundations ?? DEFAULT_FOUNDATIONS).citySpacing,
+      })
     : meta.coastalOnly
       ? copy.codex.placementCoastal
       : copy.codex.placementDistrict;

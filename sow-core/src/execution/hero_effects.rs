@@ -2127,7 +2127,7 @@ impl SowEngine {
             }
             let width = self.state.map.width;
             self.refresh_building_grid();
-            // Peter founds a standalone Port on a legal coastal 2×2 footprint.
+            // Peter founds a standalone Port on a legal coastal tile.
             let mut coastal_port_site: Option<(u32, u32)> = None;
             for dy in -12..=12i32 {
                 for dx in -12..=12i32 {

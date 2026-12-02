@@ -89,11 +89,11 @@ fn default_farm_gold_income() -> f64 {
 }
 
 fn default_city_base_radius() -> u32 {
-    8
+    4
 }
 
 fn default_city_radius_per_level() -> u32 {
-    2
+    1
 }
 
 fn default_port_gold_income() -> f64 {

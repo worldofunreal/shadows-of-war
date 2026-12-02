@@ -20,7 +20,7 @@ impl SeaLane {
     }
 }
 
-/// Find the first water tile adjacent to a Port's 2×2 footprint at `port_idx`.
+/// Find the first water tile adjacent to a Port.
 pub(crate) fn adjacent_water_tile(map: &crate::map::GameMap, land_idx: u32) -> Option<u32> {
     let mut found = None;
     crate::building::for_each_structure_coastal_water_tile(

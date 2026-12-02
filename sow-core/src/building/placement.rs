@@ -7,6 +7,8 @@ use crate::protocol::BuildingSnapshot;
 /// Frozen spacing used exclusively when verifying pre-v3 recordings.
 const LEGACY_CITY_SPACING: i32 = 6;
 const LEGACY_BUILDING_SPACING: i32 = 4;
+/// Minimum center-to-center distance between cities of the same owner.
+pub const CITY_MIN_SPACING: u32 = 4;
 /// Bounded AI candidate search, independent of legal building adjacency.
 const STRUCTURE_SEARCH_RADIUS_SQ: i64 = 36;
 
@@ -60,11 +62,7 @@ impl BuildingFootprint {
 impl BuildingKind {
     #[inline]
     pub const fn footprint_dimensions(self) -> (u32, u32) {
-        if matches!(self, BuildingKind::City) {
-            (4, 4)
-        } else {
-            (2, 2)
-        }
+        (1, 1)
     }
 }
 
@@ -191,7 +189,6 @@ pub struct CityAnchor {
     pub x: u32,
     pub y: u32,
     pub active_level: u8,
-    pub level: u8,
 }
 
 impl CityAnchor {
@@ -206,7 +203,6 @@ impl CityAnchor {
             x: b.tile_idx % map_width,
             y: b.tile_idx / map_width,
             active_level: b.active_level(),
-            level: b.level,
         })
     }
 
@@ -221,7 +217,6 @@ impl CityAnchor {
             x: b.tile_idx % map_width,
             y: b.tile_idx / map_width,
             active_level: b.active_level(),
-            level: b.level,
         })
     }
 }
@@ -251,10 +246,11 @@ pub fn city_construction_radius(city_level: u8, cfg: &GameConfig) -> u32 {
     base.saturating_add(u32::from(city_level.saturating_sub(1)).saturating_mul(step))
 }
 
-/// Minimum spacing required between a newly founded City and an existing City of `existing_level`.
 #[inline]
-pub fn city_exclusion_radius(existing_level: u8, cfg: &GameConfig) -> u32 {
-    city_construction_radius(existing_level.max(1), cfg).saturating_mul(2)
+pub fn city_blocks_foundation(city: CityAnchor, owner_id: u16, x: u32, y: u32) -> bool {
+    city.owner_id == owner_id
+        && euclid_sq(i64::from(x), i64::from(y), i64::from(city.x), i64::from(city.y))
+            < i64::from(CITY_MIN_SPACING).pow(2)
 }
 
 #[inline]
@@ -272,25 +268,16 @@ pub fn city_covers_coord(city: CityAnchor, x: u32, y: u32, cfg: &GameConfig) -> 
 }
 
 pub fn validate_city_spacing(
+    owner_id: u16,
     x: u32,
     y: u32,
     cities: &[CityAnchor],
-    cfg: &GameConfig,
 ) -> Result<(), PlacementError> {
-    for &city in cities {
-        let excl = i64::from(city_exclusion_radius(
-            city.active_level.max(city.level).max(1),
-            cfg,
-        ));
-        if euclid_sq(
-            i64::from(x),
-            i64::from(y),
-            i64::from(city.x),
-            i64::from(city.y),
-        ) < excl * excl
-        {
-            return Err(PlacementError::TooCloseToCity);
-        }
+    if cities
+        .iter()
+        .any(|&city| city_blocks_foundation(city, owner_id, x, y))
+    {
+        return Err(PlacementError::TooCloseToCity);
     }
     Ok(())
 }
@@ -389,6 +376,7 @@ pub struct CitySiteTraits {
 /// Evaluates terrain pros and cons inside the founding City's initial radius.
 pub fn evaluate_city_site_traits(
     map: &GameMap,
+    owner_id: u16,
     x: u32,
     y: u32,
     cities: &[CityAnchor],
@@ -435,19 +423,18 @@ pub fn evaluate_city_site_traits(
             }
         }
     }
-    traits.blocked_by_city_spacing = validate_city_spacing(x, y, cities, cfg).is_err();
+    traits.blocked_by_city_spacing = validate_city_spacing(owner_id, x, y, cities).is_err();
     traits
 }
 
-/// Fast necessary check for whether any Port (2x2 footprint touching water) can sit inside `radius` of `(cx, cy)`.
+/// Fast necessary check for whether a coastal Port can sit inside `radius` of `(cx, cy)`.
 pub fn city_has_coastal_water_in_range(map: &GameMap, cx: u32, cy: u32, radius: u32) -> bool {
     if map.width == 0 || map.height == 0 || cx >= map.width || cy >= map.height {
         return false;
     }
-    // A 2x2 Port footprint centered at (x, y) touches tiles up to offset 2, so any adjacent water
-    // tile is within Euclidean distance < radius + 3 of the city center.
-    let scan_r = radius.saturating_add(2);
-    let max_dist_r = i64::from(radius.saturating_add(3));
+    // The Port's bordering tiles extend one cell past either axis and less than two diagonally.
+    let scan_r = radius.saturating_add(1);
+    let max_dist_r = i64::from(radius.saturating_add(2));
     let max_dist_sq = max_dist_r * max_dist_r;
     let min_x = cx.saturating_sub(scan_r);
     let max_x = cx.saturating_add(scan_r).min(map.width - 1);
@@ -640,7 +627,7 @@ pub fn validate_match_structure_site(
     validate_structure_site(map, owner_id, kind, tile, existing)?;
     let (x, y) = idx_xy(tile, map.width);
     if kind == BuildingKind::City {
-        validate_city_spacing(x, y, cities, cfg)
+        validate_city_spacing(owner_id, x, y, cities)
     } else {
         validate_district_city_placement(owner_id, x, y, cities, required_city_id, cfg, |city| {
             count_district_kind_in_city(map, owner_id, kind, existing, city, cfg)
@@ -897,12 +884,8 @@ pub fn nearest_match_structure_site_in_bounds(
     if kind == BuildingKind::City {
         // Pre-filter exclusion zones once for the box instead of scanning all cities per tile.
         let mut nearby_cities = Vec::new();
-        for &city in cities {
-            let excl = i64::from(city_exclusion_radius(
-                city.active_level.max(city.level).max(1),
-                cfg,
-            ));
-            let excl_sq = excl * excl;
+        let excl_sq = i64::from(CITY_MIN_SPACING).pow(2);
+        for &city in cities.iter().filter(|city| city.owner_id == owner_id) {
             let cx = i64::from(city.x);
             let cy = i64::from(city.y);
             let max_dx = (cx - i64::from(x_min))
@@ -928,7 +911,7 @@ pub fn nearest_match_structure_site_in_bounds(
                 return false;
             }
             let (tx, ty) = idx_xy(tile, w);
-            validate_city_spacing(tx, ty, &nearby_cities, cfg).is_ok()
+            validate_city_spacing(owner_id, tx, ty, &nearby_cities).is_ok()
                 && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
         });
     }

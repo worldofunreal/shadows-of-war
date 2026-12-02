@@ -44,7 +44,7 @@ impl SowEngine {
     }
 
     /// Finds the best valid site for `kind` inside owned City radii (for districts) or
-    /// respecting level-scaled City spacing and terrain traits (for founding new Cities).
+    /// respecting spacing from its own Cities and terrain traits (for founding new Cities).
     fn pro_find_site_for_kind(
         &mut self,
         bot_id: u16,

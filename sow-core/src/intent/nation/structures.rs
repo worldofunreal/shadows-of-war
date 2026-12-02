@@ -1,5 +1,5 @@
 use crate::building::{
-    CityAnchor, city_construction_radius, city_district_kind_limit, city_exclusion_radius,
+    CITY_MIN_SPACING, CityAnchor, city_construction_radius, city_district_kind_limit,
     count_district_kind_in_city, find_structure_site_near, nearest_match_structure_site_in_bounds,
     nearest_site_in_city_bounds, structure_build_cost_gold, validate_city_spacing,
     validate_structure_site,
@@ -306,8 +306,7 @@ pub(super) fn find_district_site_in_owned_cities(
 }
 
 fn collect_nearby_cities_for_probe(
-    city_entries: &[(i64, i64, i64, i64, CityAnchor)],
-    max_excl: i64,
+    city_entries: &[CityAnchor],
     px: i32,
     py: i32,
     radius: i32,
@@ -323,10 +322,13 @@ fn collect_nearby_cities_for_probe(
     if x_min > x_max || y_min > y_max {
         return false;
     }
-    let x_lo = x_min - max_excl;
-    let x_hi = x_max + max_excl;
-    let start = city_entries.partition_point(|e| e.0 < x_lo);
-    for &(cx, cy, _excl, excl_sq, city) in &city_entries[start..] {
+    let exclusion = i64::from(CITY_MIN_SPACING);
+    let excl_sq = exclusion.pow(2);
+    let x_lo = x_min - exclusion;
+    let x_hi = x_max + exclusion;
+    let start = city_entries.partition_point(|city| i64::from(city.x) < x_lo);
+    for &city in &city_entries[start..] {
+        let (cx, cy) = (i64::from(city.x), i64::from(city.y));
         if cx > x_hi {
             break;
         }
@@ -371,24 +373,12 @@ pub(super) fn find_city_site_from_candidates(
     let map_h = map.height as i32;
     let bounds = (0, 0, map_w - 1, map_h - 1);
     let cfg = &engine.state.config;
-    let mut city_entries: Vec<(i64, i64, i64, i64, CityAnchor)> = all_cities
+    let mut city_entries: Vec<_> = all_cities
         .iter()
-        .map(|&city| {
-            let excl = i64::from(city_exclusion_radius(
-                city.active_level.max(city.level).max(1),
-                cfg,
-            ));
-            (
-                i64::from(city.x),
-                i64::from(city.y),
-                excl,
-                excl * excl,
-                city,
-            )
-        })
+        .copied()
+        .filter(|city| city.owner_id == bot_id)
         .collect();
-    city_entries.sort_unstable_by_key(|e| e.0);
-    let max_excl = city_entries.iter().map(|e| e.2).max().unwrap_or(0);
+    city_entries.sort_unstable_by_key(|city| city.x);
     let mut nearby = Vec::new();
 
     for &(nx, ny) in candidates.interior {
@@ -397,7 +387,6 @@ pub(super) fn find_city_site_from_candidates(
         }
         if !collect_nearby_cities_for_probe(
             &city_entries,
-            max_excl,
             nx,
             ny,
             8,
@@ -409,7 +398,7 @@ pub(super) fn find_city_site_from_candidates(
         }
         let (ux, uy) = (nx as u32, ny as u32);
         let idx = uy * w + ux;
-        if validate_city_spacing(ux, uy, &nearby, cfg).is_ok()
+        if validate_city_spacing(bot_id, ux, uy, &nearby).is_ok()
             && validate_structure_site(map, bot_id, BuildingKind::City, idx, &engine.building_grid)
                 .is_ok()
         {
@@ -435,7 +424,6 @@ pub(super) fn find_city_site_from_candidates(
         let (bx, by) = ((idx % w) as i32, (idx / w) as i32);
         if !collect_nearby_cities_for_probe(
             &city_entries,
-            max_excl,
             bx,
             by,
             8,

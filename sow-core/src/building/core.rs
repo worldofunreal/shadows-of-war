@@ -201,11 +201,13 @@ pub fn city_has_active_build(
 /// Upgrade time grows in a straight line from level 2 to level 8: a City takes 10 s to 30 s,
 /// every other kind 8 s to 24 s (100 ms ticks). Foundations keep their own build time.
 pub fn upgrade_duration_ticks(kind: BuildingKind, target_level: u8) -> u32 {
-    let mut dur = kind.construction_duration_ticks();
-    for _ in 1..target_level {
-        dur = (dur as f64 * 1.1) as u32;
-    }
-    dur.max(1)
+    let (first, last) = if kind == BuildingKind::City {
+        (100, 300)
+    } else {
+        (80, 240)
+    };
+    let step = u32::from(target_level.clamp(2, 8) - 2);
+    first + (last - first) * step / 6
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

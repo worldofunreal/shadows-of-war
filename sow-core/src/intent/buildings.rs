@@ -1065,23 +1065,43 @@ mod tests {
             engine.execute_construction();
         }
         // Districts may touch the City footprint without overlapping or upgrading it.
-        engine.apply_build_structure_intent(1, BuildingKind::TradingPost, 10 * 32 + 13);
+        engine.apply_build_structure_intent(1, BuildingKind::TradingPost, 10 * 32 + 11);
         assert!(engine.buildings.iter().any(|b| {
-            b.kind == BuildingKind::TradingPost && b.tile_idx == 10 * 32 + 13 && b.level == 1
+            b.kind == BuildingKind::TradingPost && b.tile_idx == 10 * 32 + 11 && b.level == 1
         }));
-        engine.apply_build_structure_intent(1, BuildingKind::Farm, 10 * 32 + 17);
+        let gold = engine.state.player(1).unwrap().gold;
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, 15 * 32 + 10);
+        assert_eq!(engine.buildings.len(), 2);
+        assert_eq!(engine.state.player(1).unwrap().gold, gold);
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, 14 * 32 + 10);
         assert!(engine.buildings.iter().any(|b| {
-            b.kind == BuildingKind::Farm && b.tile_idx == 10 * 32 + 17 && b.level == 1
+            b.kind == BuildingKind::Farm && b.tile_idx == 14 * 32 + 10 && b.level == 1
         }));
         // Founding another City inside exclusion radius is rejected at zero gold cost.
         let gold = engine.state.player(1).unwrap().gold;
-        engine.apply_build_structure_intent(1, BuildingKind::City, 10 * 32 + 15);
+        engine.apply_build_structure_intent(1, BuildingKind::City, 10 * 32 + 13);
         assert_eq!(engine.buildings.len(), 3);
         assert_eq!(engine.state.player(1).unwrap().gold, gold);
-        // Founding a second City outside exclusion radius (dist >= 16) succeeds.
-        engine.apply_build_structure_intent(1, BuildingKind::City, 10 * 32 + 27);
+        // Founding a second City at exactly the minimum distance succeeds.
+        engine.apply_build_structure_intent(1, BuildingKind::City, 10 * 32 + 14);
         assert_eq!(engine.buildings.len(), 4);
         assert!(engine.buildings.iter().all(|b| b.level == 1));
+
+        engine.buildings[0].level = 8;
+        let tower_tile = 10 * 32 + 21;
+        let (level, _, _) = engine.foundation_quote_at(1, BuildingKind::Tower, tower_tile).unwrap();
+        assert_eq!(level, 8);
+        let (_, affordable_cost, _) = engine
+            .foundation_quote_at_with_budget(1, BuildingKind::Tower, tower_tile, 0.0, 1)
+            .unwrap();
+        engine.state.player_mut(1).unwrap().gold = affordable_cost;
+        let (level, cost, _) = engine.foundation_quote_at(1, BuildingKind::Tower, tower_tile).unwrap();
+        assert_eq!((level, cost), (1, affordable_cost));
+        engine.apply_build_structure_intent(1, BuildingKind::Tower, tower_tile);
+        assert_eq!(engine.state.player(1).unwrap().gold, 0.0);
+        assert!(engine.buildings.iter().any(|b| {
+            b.kind == BuildingKind::Tower && b.tile_idx == tower_tile && b.level == 1
+        }));
     }
 
     fn pacing_match() -> SowEngine {

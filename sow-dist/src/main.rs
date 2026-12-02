@@ -4116,7 +4116,6 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
                     "troops": credited_rate(config.city_troop_income * building::city_income_level_weight(level)),
                     "gold": credited_rate(config.city_gold_income * building::city_gold_level_weight(level)),
                     "radius": building::city_construction_radius(level, &config),
-                    "exclusion": building::city_exclusion_radius(level, &config),
                     "district_limit": building::city_district_kind_limit(level),
                     "reinforcements": building::city_upgrade_reinforcements(level, config.city_max_troops),
                 }),
@@ -4211,8 +4210,7 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
         "baseRadius": building::city_construction_radius(1, &config),
         "maxRadius": building::city_construction_radius(8, &config),
         "radiusStep": config.city_radius_per_level,
-        "minExclusion": building::city_exclusion_radius(1, &config),
-        "maxExclusion": building::city_exclusion_radius(8, &config),
+        "citySpacing": building::CITY_MIN_SPACING,
         "districtCaps": [
             building::city_district_kind_limit(1),
             building::city_district_kind_limit(4),

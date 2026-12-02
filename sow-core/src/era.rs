@@ -19,8 +19,8 @@ use crate::protocol::{GameplayIntent, StampedIntent};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Wall-clock seconds an offer stays open: a one-second card deal, then the 10-second countdown.
-pub const OFFER_SECONDS: u64 = 11;
+/// Wall-clock seconds an offer stays open before the default center policy is kept.
+pub const OFFER_SECONDS: u64 = 30;
 
 /// Index of the safe card in every offer; it is also the one kept when the timer runs out.
 pub const SAFE_SLOT: usize = 1;

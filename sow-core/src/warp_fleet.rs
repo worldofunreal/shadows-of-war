@@ -178,7 +178,7 @@ pub fn resolve_warship_route(
     })
 }
 
-/// Picks a deterministic water tile adjacent to the 2×2 Port footprint at `port_tile`
+/// Picks a deterministic water tile adjacent to the Port tile
 /// for launching a newly constructed Warship.
 pub fn coastal_warship_spawn_tile(
     map: &GameMap,

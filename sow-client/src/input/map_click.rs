@@ -1544,12 +1544,11 @@ impl SowApp {
         if self.sim.map_w == 0 {
             return;
         }
-        let footprint = sow_core::building::BuildingFootprint::at(
+        let [x, y] = crate::render::world::overlays::building_world_center(
             placement.kind,
-            placement.tile_idx % self.sim.map_w,
-            placement.tile_idx / self.sim.map_w,
+            placement.tile_idx,
+            self.sim.map_w,
         );
-        let (x, y) = (footprint.left as f32 + 2.0, footprint.top as f32 + 2.0);
         self.ui.click_markers.push(crate::app::ClickMarker {
             world_x: x,
             world_y: y,

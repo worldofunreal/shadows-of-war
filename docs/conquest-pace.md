@@ -67,6 +67,7 @@ jugador: costo = clamp(tropas_defensor / (5 × tropas_efectivas), 0.2, 1.5)
 ```
 
 - `velocidad_terreno`: llano 16.5, colina 20, montaña 25 (`terrain_capture_speed`).
+- Los multiplicadores de héroe específicos de asedio y defensa de ciudad solo aplican en la casilla que ocupa la ciudad (`BuildingGrid::city_covers_tile`).
 - Contra jugador, un defensor con tantas tropas como tu ataque, o menos, cuesta lo mínimo (0.2). Con 7.5 veces tus tropas o más, cuesta 7.5 veces más (1.5).
 - `tropas_efectivas = tropas_ataque × fuerza_ataque_héroe × ataque_cartas / (fuerza_defensa_héroe × defensa_cartas)`. Las políticas de era (`EraBonus` en `era.rs`, aplicadas en `attack_strength` y `defense_strength`): contra jugadores hasta +60% de ataque (Divine Right of Kings, Shock and Awe, The End of History), +20% más contra tribus (Civilizing Mission) y +20% de defensa cada una (Good Fences, Hold the Line); en tierra neutral, Squatters' Rights da fuerza ×1.25 (costo por casilla ×0.8).
 

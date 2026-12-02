@@ -4790,7 +4790,6 @@ fn building_detail_payload(
             x: cx,
             y: cy,
             active_level: city_level,
-            level: building.level,
         };
         let has_coastal_site = if city_level > 0 {
             app.sim.engine.as_ref().is_some_and(|engine| {
@@ -5206,6 +5205,9 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                 );
                 let traits = sow_core::building::evaluate_city_site_traits(
                     &engine.state.map,
+                    app.sim
+                        .my_player_id
+                        .unwrap_or(app.ui.app.hud_state.my_player_id),
                     placement.tile_idx % w,
                     placement.tile_idx / w,
                     &cities,
@@ -5217,7 +5219,6 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                     "forest_bonus": false,
                     "too_close_to_city": traits.blocked_by_city_spacing,
                     "initial_radius": sow_core::building::city_construction_radius(1, &engine.state.config),
-                    "exclusion_radius": sow_core::building::city_exclusion_radius(1, &engine.state.config),
                 }))
             })
         } else {

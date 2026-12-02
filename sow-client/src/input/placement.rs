@@ -52,10 +52,10 @@ pub(crate) fn visible_building_anchor_bounds(
     let (width, height) = kind.footprint_dimensions();
     let ([left, top], [right, bottom]) =
         input.world_bounds_for_screen([0.0, 0.0], [input.screen_w, input.screen_h]);
-    let min_x = ((left + width as f32 * 0.5).ceil() as i32).max(0);
-    let min_y = ((top + height as f32 * 0.5).ceil() as i32).max(0);
-    let max_x = ((right - width as f32 * 0.5).floor() as i32).min(map_w as i32 - 1);
-    let max_y = ((bottom - height as f32 * 0.5).floor() as i32).min(map_h as i32 - 1);
+    let min_x = ((left + (width / 2) as f32).ceil() as i32).max(0);
+    let min_y = ((top + (height / 2) as f32).ceil() as i32).max(0);
+    let max_x = ((right - width.div_ceil(2) as f32).floor() as i32).min(map_w as i32 - 1);
+    let max_y = ((bottom - height.div_ceil(2) as f32).floor() as i32).min(map_h as i32 - 1);
     (map_w > 0 && map_h > 0 && min_x <= max_x && min_y <= max_y)
         .then_some((min_x, min_y, max_x, max_y))
 }
@@ -321,7 +321,7 @@ fn placement_site_status(
     )?;
     let cities = sow_core::building::city_anchors_from_snapshots(query.buildings, query.map_w);
     if query.kind == sow_core::game::BuildingKind::City {
-        sow_core::building::validate_city_spacing(x, y, &cities, query.config)
+        sow_core::building::validate_city_spacing(query.my_id, x, y, &cities)
     } else {
         sow_core::building::validate_district_city_placement(
             query.my_id,

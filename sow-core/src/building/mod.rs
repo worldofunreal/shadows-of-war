@@ -257,13 +257,12 @@ mod tests {
             }
         }
         let mut grid = BuildingGrid::default();
-        // Coastal City at (4, 16) covers x in 2..6 (touches water cols 0..2),
-        // and inland City at (12, 16) keeps separate inland structures away from the coast.
+        // Existing City tiles must be skipped when searching for a legal site.
         grid.rebuild_from_pairs(w, h, &[(4, 16), (12, 16)]);
         for (kind, x, y) in [
             (BuildingKind::City, 12, 16),
             (BuildingKind::City, 28, 16),
-            (BuildingKind::Port, 15, 16),
+            (BuildingKind::Port, 14, 16),
             (BuildingKind::MilitaryCamp, 10, 14),
         ] {
             let site = nearest_structure_site(&map, owner, kind, x, y, 12, &grid)
@@ -298,7 +297,7 @@ mod tests {
                 m.set_owner_id(x, y, owner);
             }
         }
-        let click = 16 * w + 20;
+        let click = 16 * w + 16;
         let mut grid = BuildingGrid::default();
         grid.rebuild_from_pairs(w, h, &[(15, 16)]);
         let mut scratch = crate::engine::PlacementScratch::default();
@@ -309,38 +308,16 @@ mod tests {
     }
 
     #[test]
-    fn city_uses_four_by_four_footprint_and_other_buildings_two_by_two() {
-        assert_eq!(BuildingKind::City.footprint_dimensions(), (4, 4));
-        for kind in [
-            BuildingKind::TradingPost,
-            BuildingKind::MilitaryCamp,
-            BuildingKind::Port,
-            BuildingKind::Tower,
-        ] {
-            assert_eq!(kind.footprint_dimensions(), (2, 2), "{kind:?}");
-        }
-
+    fn every_building_occupies_only_its_anchor_tile() {
         let city = BuildingFootprint::at(BuildingKind::City, 10, 10);
-        assert_eq!((city.left, city.top, city.width, city.height), (8, 8, 4, 4));
-        assert!(city.contains(10, 10));
-        assert!(!city.contains(12, 10));
-        for kind in [
-            BuildingKind::TradingPost,
-            BuildingKind::MilitaryCamp,
-            BuildingKind::Port,
-            BuildingKind::Tower,
-        ] {
-            let footprint = BuildingFootprint::at(kind, 8, 8);
-            assert_eq!(
-                (
-                    footprint.left,
-                    footprint.top,
-                    footprint.width,
-                    footprint.height
-                ),
-                (7, 7, 2, 2)
-            );
-            assert!(city.intersects(footprint), "{kind:?}");
+        for kind in BuildingKind::ALL {
+            assert_eq!(kind.footprint_dimensions(), (1, 1), "{kind:?}");
+            let footprint = BuildingFootprint::at(kind, 10, 10);
+            assert_eq!((footprint.left, footprint.top), (10, 10));
+            assert!(footprint.contains(10, 10));
+            assert!(city.intersects(footprint));
+            assert!(!city.intersects(BuildingFootprint::at(kind, 11, 10)));
+            assert!(!city.intersects(BuildingFootprint::at(kind, 10, 11)));
         }
     }
 
@@ -376,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn city_candidate_requires_every_footprint_tile() {
+    fn city_candidate_requires_ownership_of_only_its_anchor_tile() {
         let (w, h, owner) = (24u32, 24u32, 1u16);
         let mut map = GameMap::new(w, h);
         for y in 0..h {
@@ -396,7 +373,12 @@ mod tests {
             &grid,
             &mut scratch,
         );
-        assert!(!choices.contains(&click));
+        assert!(choices.contains(&click));
+        map.set_owner_id(10, 10, 0);
+        assert_eq!(
+            validate_structure_site(&map, owner, BuildingKind::City, click, &grid),
+            Err(PlacementError::OwnLand)
+        );
     }
 
     #[test]
@@ -434,7 +416,7 @@ mod tests {
             .contains(&click)
         );
 
-        let water = map.ref_id(8, 10);
+        let water = map.ref_id(9, 10);
         map.terrain[water] = MapTile::from_byte(0);
         let choices = valid_land_structure_indices(
             &map,
@@ -474,7 +456,7 @@ mod tests {
             Building {
                 id: 2,
                 owner_id: 1,
-                tile_idx: xy_idx(8, 8, w),
+                tile_idx: xy_idx(11, 8, w),
                 kind: BuildingKind::TradingPost,
                 level: 1,
                 under_construction: false,
@@ -509,6 +491,9 @@ mod tests {
                 (2, 2),
                 (8, 8),
                 (11, 8),
+                (12, 8),
+                (18, 8),
+                (19, 8),
                 (20, 10),
                 (30, 30),
                 (39, 39),
@@ -516,14 +501,14 @@ mod tests {
             ] {
                 let click = xy_idx(x, y, w);
                 let expected = if kind == BuildingKind::City {
-                    matches!((x, y), (30, 30)).then_some(())
+                    matches!((x, y), (2, 2) | (18, 8) | (19, 8) | (20, 10) | (30, 30) | (39, 39)).then_some(())
                 } else if kind == BuildingKind::Port {
                     None
                 } else if kind == BuildingKind::TradingPost {
-                    // Both Lv1 Cities already hold their one Trading Post (8,8).
+                    // The Trading Post at (11,8) is in both Lv1 Cities’ ranges.
                     None
                 } else {
-                    matches!((x, y), (11, 8) | (20, 10)).then_some(())
+                    matches!((x, y), (12, 8) | (18, 8)).then_some(())
                 };
                 let actual =
                     validate_match_structure_site(&map, 1, kind, click, &grid, &cities, None, &cfg)
@@ -554,47 +539,20 @@ mod tests {
         };
         let mut grid = BuildingGrid::default();
         grid.rebuild([&city].into_iter(), 40, 40);
-        let existing = BuildingFootprint::at(BuildingKind::City, 16, 16);
-        let (width, height) = BuildingKind::City.footprint_dimensions();
-        let half_width = (width / 2) as i32;
-        let half_height = (height / 2) as i32;
-        let west = existing.left - half_width;
-        let east = existing.left + existing.width as i32 + half_width;
-        let north = existing.top - half_height;
-        let south = existing.top + existing.height as i32 + half_height;
-        for (x, y) in [
-            (west, 16),
-            (east, 16),
-            (16, north),
-            (16, south),
-            (west, north),
-            (east, south),
-        ] {
+        let east = 17;
+        for (x, y) in [(15, 16), (17, 16), (16, 15), (16, 17), (15, 15), (17, 17)] {
             assert_eq!(
                 validate_structure_site(
-                    &map,
-                    1,
-                    BuildingKind::City,
-                    xy_idx(x as u32, y as u32, 40),
-                    &grid,
+                    &map, 1, BuildingKind::City, xy_idx(x, y, 40), &grid,
                 ),
                 Ok(()),
-                "City touching at {x},{y}"
+                "City footprint touching at {x},{y}"
             );
         }
-        for (x, y) in [(east - 1, 16), (16, south - 1), (east - 1, south - 1)] {
-            assert_eq!(
-                validate_structure_site(
-                    &map,
-                    1,
-                    BuildingKind::City,
-                    xy_idx(x as u32, y as u32, 40),
-                    &grid,
-                ),
-                Err(PlacementError::Occupied),
-                "City overlaps at {x},{y}"
-            );
-        }
+        assert_eq!(
+            validate_structure_site(&map, 1, BuildingKind::City, city_tile, &grid),
+            Err(PlacementError::Occupied)
+        );
         let water = map.ref_id(east as u32 + 1, 16);
         map.terrain[water] = MapTile::from_byte(0);
         for kind in BuildingKind::NON_CITY {
@@ -612,7 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn foundation_checks_all_cells_and_ports_require_real_water() {
+    fn foundation_checks_exact_tile_and_ports_require_real_water() {
         let mut map = GameMap::new(20, 20);
         for y in 0..20 {
             for x in 0..20 {
@@ -634,7 +592,7 @@ mod tests {
         grid.rebuild([&city].into_iter(), 20, 20);
         assert_eq!(
             validate_structure_site(&map, 1, BuildingKind::City, 0, &grid),
-            Err(PlacementError::OutsideMap)
+            Ok(())
         );
         for kind in BuildingKind::NON_CITY {
             assert_eq!(
@@ -658,7 +616,7 @@ mod tests {
             Ok(())
         );
         let military_camp_tile = xy_idx(14, 14, 20);
-        let military_camp_high = map.ref_id(13, 13);
+        let military_camp_high = map.ref_id(14, 14);
         map.terrain[military_camp_high] = MapTile::from_byte(0x80 | 10);
         assert_eq!(
             validate_structure_site(
@@ -670,7 +628,7 @@ mod tests {
             ),
             Ok(())
         );
-        map.set_owner_id(8, 8, 2);
+        map.set_owner_id(10, 10, 2);
         assert_eq!(
             validate_structure_site(&map, 1, BuildingKind::City, xy_idx(10, 10, 20), &grid),
             Err(PlacementError::OwnLand)
@@ -867,39 +825,34 @@ mod tests {
             )
             .is_some()
         );
-        // A radius-8 City search centered at (20, 20) sits entirely inside exclusion radius 16.
-        assert_eq!(
-            nearest_match_structure_site_in_bounds(
-                &map,
-                1,
-                BuildingKind::City,
-                20,
-                20,
-                8,
-                &grid,
-                &cities,
-                None,
-                &cfg,
-                (0, 0, 63, 63),
-            ),
-            None
-        );
-        // Farther box beyond exclusion distance still places a City.
-        assert!(
-            nearest_match_structure_site_in_bounds(
-                &map,
-                1,
-                BuildingKind::City,
-                40,
-                40,
-                8,
-                &grid,
-                &cities,
-                None,
-                &cfg,
-                (0, 0, 63, 63),
-            )
-            .is_some()
-        );
+        for (owner, offset, expected) in [(1, 3, None), (1, 4, Some(24)), (2, 1, Some(21))] {
+            let center_x = 20 + offset;
+            map.set_owner_id(center_x, 20, owner);
+            let traits = evaluate_city_site_traits(&map, owner, center_x, 20, &cities, &cfg);
+            assert_eq!(traits.blocked_by_city_spacing, expected.is_none());
+            assert_eq!(
+                nearest_match_structure_site_in_bounds(
+                    &map,
+                    owner,
+                    BuildingKind::City,
+                    center_x as i32,
+                    20,
+                    0,
+                    &grid,
+                    &cities,
+                    None,
+                    &cfg,
+                    (0, 0, 63, 63),
+                ),
+                expected.map(|x| xy_idx(x, 20, w))
+            );
+        }
+
+        let mut max_level_city = cities[0];
+        max_level_city.active_level = 8;
+        for (city, edge) in [(cities[0], 4), (max_level_city, 11)] {
+            assert!(city_covers_coord(city, 20 + edge, 20, &cfg));
+            assert!(!city_covers_coord(city, 21 + edge, 20, &cfg));
+        }
     }
 }
