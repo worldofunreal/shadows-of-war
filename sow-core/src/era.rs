@@ -1,5 +1,5 @@
-//! Eras are personal. A player enters Ancient when they spawn, then each era as their best
-//! City (the capital) reaches its level (City 2 is Classical, City 8 is Future).
+//! Eras are personal. A player enters Ancient with their first City, then each era as their
+//! best City (the capital) reaches its level (City 2 is Classical, City 8 is Future).
 //!
 //! Two systems ride on eras:
 //! - **Policies**: each era entered deals three policies with a timer (the safe centre one if
@@ -579,7 +579,7 @@ impl PlayerEraCards {
         self.slots.iter().flatten().copied()
     }
 
-    /// The era this player is in (Ancient before they spawn too).
+    /// The era this player is in (Ancient before any era has opened too).
     pub fn era(&self) -> Era {
         Era::from_index(self.points.saturating_sub(1)).unwrap_or(Era::Ancient)
     }
@@ -744,9 +744,9 @@ impl SowEngine {
             let Some(next) = Era::from_index(cards.map_or(0, |cards| cards.points)) else {
                 continue;
             };
-            // Ancient opens on spawn; every later era at its City level.
+            // Every era opens at its City level, so Ancient opens with the first City.
             let level = best_city.get(&player.id).copied().unwrap_or(0);
-            if next == Era::Ancient || level >= next.level() {
+            if level >= next.level() {
                 entering.push((player.id, next, level));
             }
         }
@@ -971,11 +971,7 @@ impl SowEngine {
     /// The capital's next step toward the next era. `None` while it is building or upgrading,
     /// already at that era's level, or past Future.
     pub fn council_step(&self, player_id: u16) -> Option<CouncilStep> {
-        let next = Era::from_index(
-            self.eras
-                .player(player_id)
-                .map_or(1, |cards| cards.points.max(1)),
-        )?;
+        let next = Era::from_index(self.eras.player(player_id).map_or(0, |cards| cards.points))?;
         let (capital, level) = self.council_capital(player_id)?;
         if capital.under_construction || level > capital.active_level() || level >= next.level()
         {
