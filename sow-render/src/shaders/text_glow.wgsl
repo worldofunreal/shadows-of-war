@@ -33,6 +33,8 @@ var status_sampler: sampler;
 var terrain_atlas: texture_2d<f32>;
 var relief_atlas: texture_2d<f32>;
 
+__RELIEF_LIGHTING_FUNCTIONS__
+
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -660,15 +662,15 @@ fn route_terrain_mul(world: vec2<f32>, world_per_px: f32) -> f32 {
     let step = globals.terrain_relief.xy;
     let dims = globals.terrain_map / step + vec2<f32>(1.0);
     let grid_uv = (world / step + vec2<f32>(0.5)) / dims;
-    let le = textureSampleLevel(relief_atlas, font_sampler, grid_uv, 0.0).rg;
-    var mul = (globals.terrain_relief.z + globals.terrain_relief.w * le.g) * (le.r * 1.3);
-    let surface = textureSampleLevel(terrain_atlas, font_sampler, world / globals.terrain_map, 0.0);
-    let n = normalize(vec3<f32>(-(surface.yz * 4.0 - 2.0) * 2.6, 1.0));
-    let sun = vec3<f32>(-0.612, -0.612, 0.5);
-    let lit = min(0.4 + 0.6 * max(dot(n, sun), 0.0) / sun.z, 1.4);
-    let fine = 1.0 - smoothstep(0.8, 3.0, world_per_px);
-    mul *= mix(1.0, lit, fine);
-    return mul;
+    let texel = textureSampleLevel(relief_atlas, font_sampler, grid_uv, 0.0);
+    var light = relief_lighting(relief_lighting_factors(texel.xyz));
+    let detail = relief_detail_weight(world_per_px);
+    if detail > 0.0 {
+        let surface = textureSampleLevel(terrain_atlas, font_sampler, world / globals.terrain_map, 0.0);
+        light += relief_detail_delta(surface.yz, detail);
+    }
+    let tint = globals.terrain_relief.z + globals.terrain_relief.w * texel.w;
+    return tint * relief_surface_gain(light, globals.shader_params[__RELIEF_LIGHT_TERRITORY__].x);
 }
 
 // Unit arm direction, or +X for an unused slot (normalize(0) is undefined).

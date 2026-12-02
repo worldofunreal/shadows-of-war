@@ -3,15 +3,15 @@ pub const TABLETOP_Y_SCALE: f32 = 0.766_044_44; // cos(40°)
 const HEIGHT_SCALE: f32 = 0.642_787_64; // sin(40°)
 // Keep projected Y increasing even on a triangle that rises by the full height cap.
 const MAX_HEIGHT_PER_STEP: f32 = 0.98;
-/// Cast-shadow slope for a 30° sun.
-const SUN_TAN: f32 = 0.577_350_3;
+/// Cast-shadow slope for a low 15° sun, so crests can shade past one mesh cell.
+const CAST_SHADOW_SUN_TAN: f32 = 0.267_949_2;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, blade_macros::Vertex)]
 pub(super) struct TabletopVertex {
     pub world: [f32; 2],
     pub board_y: f32,
-    pub light_elevation: [f32; 2],
+    pub relief_factors: u32,
 }
 
 /// The static triangles and CPU picking use the same grid and diagonal.
@@ -21,7 +21,7 @@ pub struct Tabletop {
     step_x: f32,
     step_y: f32,
     heights: Vec<f32>,
-    light_elev: Vec<[f32; 2]>,
+    relief_factors: Vec<[u8; 4]>,
 }
 
 impl Tabletop {
@@ -84,22 +84,21 @@ impl Tabletop {
                 }
             }
         }
-        let light_elev = compute_light_elev(&heights, cells_x, cells_y, step_x, step_y);
+        let relief_factors = bake_relief_factors(&heights, cells_x, cells_y, step_x, step_y);
         Self {
             cells_x,
             cells_y,
             step_x,
             step_y,
             heights,
-            light_elev,
+            relief_factors,
         }
     }
 
-    /// Per-vertex (light, elevation) of the relief mesh, row-major over
-    /// `(cells_x + 1) * (cells_y + 1)`. Light includes hillshade and occlusion.
-    pub fn light_elevation_grid(&self) -> (&[[f32; 2]], u32, u32) {
+    /// Per-vertex (signed slope, ambient occlusion, cast shadow, elevation).
+    pub(super) fn relief_lighting_grid(&self) -> (&[[u8; 4]], u32, u32) {
         (
-            &self.light_elev,
+            &self.relief_factors,
             (self.cells_x + 1) as u32,
             (self.cells_y + 1) as u32,
         )
@@ -117,8 +116,7 @@ impl Tabletop {
                 vertices.push(TabletopVertex {
                     world,
                     board_y: world[1] * TABLETOP_Y_SCALE - h * HEIGHT_SCALE,
-                    // x > 0 also marks the Relief draw for the shader.
-                    light_elevation: self.light_elev[i],
+                    relief_factors: u32::from_le_bytes(self.relief_factors[i]),
                 });
                 if x < self.cells_x && y < self.cells_y {
                     let a = i as u32;
@@ -190,20 +188,20 @@ impl Tabletop {
 }
 
 // Sun from the north-west: walk each diagonal toward the light and
-// keep the highest ray a ridge casts, dropping SUN_TAN per world unit.
-fn compute_light_elev(
+// keep the highest ray a ridge casts, dropping with the light's slope.
+fn bake_relief_factors(
     heights: &[f32],
     cells_x: usize,
     cells_y: usize,
     step_x: f32,
     step_y: f32,
-) -> Vec<[f32; 2]> {
+) -> Vec<[u8; 4]> {
     let stride = cells_x + 1;
     let diagonal = step_x.hypot(step_y);
     let max_height = step_y * MAX_HEIGHT_PER_STEP;
-    let shadow_drop = diagonal * SUN_TAN;
+    let shadow_drop = diagonal * CAST_SHADOW_SUN_TAN;
     let mut horizon = vec![0.0f32; heights.len()];
-    let mut light_elev = vec![[0.0; 2]; heights.len()];
+    let mut factors = vec![[0; 4]; heights.len()];
     for y in 0..=cells_y {
         for x in 0..stride {
             let i = y * stride + x;
@@ -231,10 +229,13 @@ fn compute_light_elev(
             };
             horizon[i] = h.max(ray);
             let shadow = ((ray - h) / (step_y * 0.25)).clamp(0.0, 1.0);
-            let slope_light = (0.55 * slope_toward_light).clamp(-0.05, 0.20);
-            let light = 1.0 + slope_light - 0.07 * occlusion - 0.025 * shadow;
-            light_elev[i] = [light, h / max_height];
+            factors[i] = [
+                (128.0 + 127.0 * slope_toward_light.clamp(-1.0, 1.0)).round() as u8,
+                (occlusion * 255.0).round() as u8,
+                (shadow * 255.0).round() as u8,
+                (h / max_height * 255.0).round() as u8,
+            ];
         }
     }
-    light_elev
+    factors
 }

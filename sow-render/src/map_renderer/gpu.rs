@@ -16,6 +16,7 @@ struct MapShaderData {
     player_colors: PlayerColors,
     player_skin_styles: PlayerSkinStyles,
     terrain_texture: gpu::TextureView,
+    material_height_texture: gpu::TextureView,
     owner_texture: gpu::TextureView,
     skin_texture: gpu::TextureView,
     terrain_art_texture: gpu::TextureView,
@@ -51,6 +52,8 @@ pub struct MapRenderer {
     pub terrain_texture: gpu::Texture,
     pub terrain_view: gpu::TextureView,
     pub terrain_buffer: gpu::Buffer,
+    material_height_texture: gpu::Texture,
+    material_height_view: gpu::TextureView,
     pub owner_texture: gpu::Texture,
     pub owner_view: gpu::TextureView,
     pub owner_buffer: gpu::Buffer,
@@ -150,24 +153,51 @@ impl MapRenderer {
                 subresources: &gpu::TextureSubresources::default(),
             },
         );
+        let (material_extent, material_stride) = material_height_layout(width, height);
+        let material_height_texture = context.create_texture(gpu::TextureDesc {
+            name: "material_height",
+            format: gpu::TextureFormat::R8Unorm,
+            size: material_extent,
+            dimension: gpu::TextureDimension::D2,
+            array_layer_count: 1,
+            mip_level_count: 1,
+            sample_count: 1,
+            usage: gpu::TextureUsage::COPY | gpu::TextureUsage::RESOURCE,
+            external: None,
+        });
+        let material_height_view = context.create_texture_view(
+            material_height_texture,
+            gpu::TextureViewDesc {
+                name: "material_height_view",
+                format: gpu::TextureFormat::R8Unorm,
+                dimension: gpu::TextureViewDimension::D2,
+                subresources: &gpu::TextureSubresources::default(),
+            },
+        );
+        let terrain_total = (terrain_bytes_per_row * height) as usize;
+        let material_total = (material_stride * material_extent.height) as usize;
         let terrain_buffer = context.create_buffer(gpu::BufferDesc {
             name: "terrain_raw",
-            size: (terrain_bytes_per_row * height) as u64,
+            size: (terrain_total + material_total) as u64,
             memory: gpu::Memory::Upload,
         });
 
         let total = (width * height) as usize;
 
         // Terrain bytes, normal components, and signed shore distance share one RGBA8 texture.
-        let terrain_total = (terrain_bytes_per_row * height) as usize;
         let terrain_ptr = terrain_buffer.data();
-        let terrain_slice = unsafe { std::slice::from_raw_parts_mut(terrain_ptr, terrain_total) };
+        let terrain_bytes = unsafe {
+            std::slice::from_raw_parts_mut(terrain_ptr, terrain_total + material_total)
+        };
+        let (terrain_slice, material_rows) = terrain_bytes.split_at_mut(terrain_total);
         let frontier_guide = fill_terrain_buffer(
             initial_terrain,
             width,
             height,
             terrain_bytes_per_row,
             terrain_slice,
+            material_rows,
+            material_stride as usize,
         );
         context.sync_buffer(terrain_buffer, 0, terrain_buffer.size());
 
@@ -317,6 +347,8 @@ impl MapRenderer {
             terrain_texture,
             terrain_view,
             terrain_buffer,
+            material_height_texture,
+            material_height_view,
             owner_texture,
             owner_view,
             owner_buffer,
@@ -439,16 +471,14 @@ impl MapRenderer {
         });
         let projection = Arc::clone(&draw.projection);
         if self.relief.is_none() {
-            let (grid, gw, gh) = projection.light_elevation_grid();
+            let (grid, gw, gh) = projection.relief_lighting_grid();
             let bytes_per_row = (gw * 4 + 255) & !255;
             let mut bytes = vec![0u8; (bytes_per_row * gh) as usize];
-            for (i, le) in grid.iter().enumerate() {
+            for (i, factors) in grid.iter().enumerate() {
                 let row = i as u32 / gw;
                 let col = i as u32 % gw;
                 let o = (row * bytes_per_row + col * 4) as usize;
-                bytes[o] = ((le[0] / 1.3).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                bytes[o + 1] = (le[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                bytes[o + 3] = 255;
+                bytes[o..o + 4].copy_from_slice(factors);
             }
             let texture = context.create_texture(gpu::TextureDesc {
                 name: "relief_light_grid",
@@ -561,6 +591,14 @@ impl MapRenderer {
                 height: self.height,
                 depth: 1,
             },
+        );
+        let (material_extent, material_stride) = material_height_layout(self.width, self.height);
+        let material_offset = u64::from(self.terrain_bytes_per_row) * u64::from(self.height);
+        transfer.copy_buffer_to_texture(
+            self.terrain_buffer.at(material_offset),
+            material_stride,
+            self.material_height_texture.into(),
+            material_extent,
         );
         transfer.copy_buffer_to_texture(
             self.skin_buffer.into(),
@@ -1004,6 +1042,7 @@ impl MapRenderer {
                 player_colors,
                 player_skin_styles,
                 terrain_texture: self.terrain_view,
+                material_height_texture: self.material_height_view,
                 owner_texture: self.owner_view,
                 skin_texture: self.skin_view,
                 terrain_art_texture: terrain_art_view,
@@ -1045,6 +1084,8 @@ impl MapRenderer {
         }
         render_ctx.context.destroy_texture_view(self.terrain_view);
         render_ctx.context.destroy_texture(self.terrain_texture);
+        render_ctx.context.destroy_texture_view(self.material_height_view);
+        render_ctx.context.destroy_texture(self.material_height_texture);
         render_ctx.context.destroy_buffer(self.terrain_buffer);
         render_ctx.context.destroy_texture_view(self.owner_view);
         render_ctx.context.destroy_texture(self.owner_texture);
@@ -1069,6 +1110,15 @@ impl MapRenderer {
             .context
             .destroy_render_pipeline(&mut self.pipeline);
     }
+}
+
+fn material_height_layout(width: u32, height: u32) -> (gpu::Extent, u32) {
+    let extent = gpu::Extent {
+        width: width.div_ceil(2),
+        height: height.div_ceil(2),
+        depth: 1,
+    };
+    (extent, (extent.width + 255) & !255)
 }
 
 fn conquest_involves_player(old_owner: u16, new_owner: u16, my_player_id: u16) -> bool {

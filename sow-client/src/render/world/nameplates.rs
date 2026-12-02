@@ -1849,6 +1849,33 @@ pub(super) fn render_nameplates(
         sow_render::shader_params::number_value(&dev.shader_params, "lod.nameplate.bot_hide_zoom");
     let dot_text_px =
         sow_render::shader_params::number_value(&dev.shader_params, "lod.nameplate.dot_text_px");
+    let macro_zoom =
+        sow_render::shader_params::number_value(&dev.shader_params, "lod.nameplate.macro_zoom")
+            .max(0.0);
+    let macro_top_n =
+        (sow_render::shader_params::number_value(&dev.shader_params, "lod.nameplate.macro_top_n")
+            .round()
+            .clamp(0.0, 30.0)) as usize;
+    let in_macro_lod = macro_zoom > 0.0 && zoom_scaled < macro_zoom;
+    let mut macro_top_ids = [(0u32, 0u16); 30];
+    let mut macro_top_len = 0usize;
+    if in_macro_lod && macro_top_n > 0 {
+        for &player_index in system.order.iter() {
+            let p = &snapshot.players[player_index];
+            if !p.alive || p.id == my_id || !matches!(p.player_type, PlayerType::Human | PlayerType::Nation) {
+                continue;
+            }
+            let key = (p.tile_count, p.id);
+            if macro_top_len < macro_top_n {
+                macro_top_ids[macro_top_len] = key;
+                macro_top_len += 1;
+                macro_top_ids[..macro_top_len].sort_unstable_by(|a, b| b.cmp(a));
+            } else if key > macro_top_ids[macro_top_len - 1] {
+                macro_top_ids[macro_top_len - 1] = key;
+                macro_top_ids[..macro_top_len].sort_unstable_by(|a, b| b.cmp(a));
+            }
+        }
+    }
     let screen_w = input.screen_w / sf;
     let screen_h = input.screen_h / sf;
     let fog_hidden = matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. });
@@ -1944,15 +1971,20 @@ pub(super) fn render_nameplates(
         let marker = if is_me {
             LodMarker::Star { center }
         } else {
+            let base_dot_scale = fit_size_to_land(
+                2.0 * (LOD_DOT_RADIUS + 1.0),
+                2.0 * (LOD_DOT_RADIUS + 1.0),
+                land_bounds,
+                zoom_scaled,
+            );
             LodMarker::Dot {
                 center,
                 color: player_color(player),
-                scale: fit_size_to_land(
-                    2.0 * (LOD_DOT_RADIUS + 1.0),
-                    2.0 * (LOD_DOT_RADIUS + 1.0),
-                    land_bounds,
-                    zoom_scaled,
-                ),
+                scale: if in_macro_lod && has_human_priority {
+                    base_dot_scale.max(1.75)
+                } else {
+                    base_dot_scale
+                },
             }
         };
 
@@ -1966,6 +1998,25 @@ pub(super) fn render_nameplates(
                 tutorial_hit_bounds: None,
             });
             continue;
+        }
+
+        if in_macro_lod
+            && has_human_priority
+            && !system.campaign_emotes.contains_key(&player.id)
+        {
+            let keep_full = macro_top_n > 0
+                && (is_me || macro_top_ids[..macro_top_len].iter().any(|&(_, id)| id == player.id));
+            if !keep_full {
+                frame_plans.push(PreparedNameplate {
+                    player_index,
+                    has_human_priority,
+                    full: None,
+                    marker,
+                    presentation: NameplatePresentation::Hidden,
+                    tutorial_hit_bounds: None,
+                });
+                continue;
+            }
         }
 
         let world_size = (if state.from_size == state.to_size {

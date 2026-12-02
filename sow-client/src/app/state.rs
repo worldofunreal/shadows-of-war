@@ -882,7 +882,7 @@ impl WorldFeedback {
                 _ => 2,
             },
             Self::Impact(i) if i.cue_color.is_some() => 3,
-            Self::Trade(_) => 1,
+            Self::Trade(_) => 8,
             Self::Impact(_) => 0,
         }
     }

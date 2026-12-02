@@ -70,6 +70,7 @@ var<uniform> globals: Globals;
 var<uniform> player_colors: PlayerColors;
 var<uniform> player_skin_styles: PlayerSkinStyles;
 var terrain_texture: texture_2d<f32>;
+var material_height_texture: texture_2d<f32>;
 var owner_texture: texture_2d<u32>;
 var skin_texture: texture_2d<f32>;
 var terrain_art_texture: texture_2d<f32>;
@@ -83,6 +84,8 @@ var skin_sampler: sampler;
 // a tile just to darken it. x = flash start tick (bit 31 = ability), y = fog
 // hidden tick (0 = visible, 0xFFFFFFFF = dark from the first frame).
 var clock_texture: texture_2d<u32>;
+
+__RELIEF_LIGHTING_FUNCTIONS__
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
@@ -99,14 +102,14 @@ fn vs_main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
     out.clip_position = vec4<f32>(x - 1.0, 1.0 - y, 0.0, 1.0);
     out.uv = vec2<f32>(x * 0.5, y * 0.5);
     out.world = (out.uv * globals.screen_size - globals.camera_pos) / globals.zoom;
-    out.relief_light_elevation = vec2<f32>(0.0);
+    out.relief_light_elevation = vec2<f32>(1.0, -1.0);
     return out;
 }
 
 struct TabletopVertex {
     @location(0) world: vec2<f32>,
     @location(1) board_y: f32,
-    @location(2) light_elevation: vec2<f32>,
+    @location(2) relief_factors: u32,
 };
 
 @vertex
@@ -116,7 +119,11 @@ fn vs_tabletop(vertex: TabletopVertex) -> VertexOutput {
     out.uv = pixel / globals.screen_size;
     out.clip_position = vec4<f32>(out.uv.x * 2.0 - 1.0, 1.0 - out.uv.y * 2.0, 0.0, 1.0);
     out.world = vertex.world;
-    out.relief_light_elevation = vertex.light_elevation;
+    // Same four channels as the atlas used by ground overlays.
+    let packed = vertex.relief_factors;
+    let texel = vec3<f32>(f32(packed & 255u), f32((packed >> 8u) & 255u), f32((packed >> 16u) & 255u)) / 255.0;
+    let light = relief_lighting(relief_lighting_factors(texel));
+    out.relief_light_elevation = vec2<f32>(light, f32(packed >> 24u) / 255.0);
     return out;
 }
 
@@ -876,11 +883,21 @@ fn territory_contour(cell: vec2<i32>, local_pos: vec2<f32>, center: u32) -> Terr
     return TerritoryContour(owner, other, distance);
 }
 
-fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, world: vec2<f32>, motif_pixels: f32) -> vec3<f32> {
+fn relief_lit_color(color: vec3<f32>, gain: f32) -> vec3<f32> {
+    if gain > 1.0 {
+        // Cap brightness before an individual channel clips and shifts hue.
+        let peak = max(color.r, max(color.g, color.b));
+        return color * min(gain, 1.0 / max(peak, 0.001));
+    }
+    return color * gain;
+}
+
+fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, relief_light: f32, world: vec2<f32>, motif_pixels: f32) -> vec3<f32> {
     if owner == 0u {
         let haze = globals.shader_params[__MAP_LAND_HAZE_BASE__].x + globals.shader_params[__MAP_LAND_HAZE_WAVE__].x
             * sin(world.x * globals.shader_params[__MAP_LAND_HAZE_SCALE_X__].x + world.y * globals.shader_params[__MAP_LAND_HAZE_SCALE_Y__].x);
-        return mix(srgb_to_linear(ground) * light, globals.shader_params[__MAP_LAND_HAZE_COLOR__].rgb, clamp(haze, 0.0, 1.0));
+        let lit = relief_lit_color(srgb_to_linear(ground), relief_light) * light;
+        return mix(lit, globals.shader_params[__MAP_LAND_HAZE_COLOR__].rgb, clamp(haze, 0.0, 1.0));
     }
 
     let packed = owner_packed_color(owner);
@@ -898,7 +915,9 @@ fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, world: vec2<f32>, m
         albedo = blend_overlay(ground, albedo);
     }
     let fill = mix(ground, albedo, select(globals.territory_opacity, 1.0, mode == 3u));
-    let skinned = apply_skin(srgb_to_linear(fill) * light, owner, world, motif_pixels);
+    let territory_light = relief_surface_gain(relief_light, globals.shader_params[__RELIEF_LIGHT_TERRITORY__].x);
+    let lit = relief_lit_color(srgb_to_linear(fill), territory_light) * light;
+    let skinned = apply_skin(lit, owner, world, motif_pixels);
     return skinned * select(1.0, globals.shader_params[__MAP_LOCAL_FILL__].x, owner == u32(globals.my_player_id));
 }
 
@@ -940,6 +959,53 @@ fn terrain_band(world: vec2<f32>, frequency: f32, pixel_world: f32) -> f32 {
     let a = mix(material_hash(corner), material_hash(corner + vec2<f32>(1.0, 0.0)), t.x);
     let b = mix(material_hash(corner + vec2<f32>(0.0, 1.0)), material_hash(corner + 1.0), t.x);
     return (mix(a, b, t.y) - 0.5) * fade;
+}
+
+fn plains_color(height: f32, noise: f32) -> vec3<f32> {
+    let plains = globals.shader_params[__MAP_LAND_PLAINS__].rgb;
+    let green = max(0.0, plains.g - height * globals.shader_params[__MAP_LAND_PLAINS_SLOPE__].x);
+    return vec3<f32>(plains.r, green, plains.b) + noise;
+}
+
+fn highlands_color(height: f32, plains_end: f32, noise: f32) -> vec3<f32> {
+    let lift = max(0.0, height - plains_end) * globals.shader_params[__MAP_LAND_HIGHLANDS_SLOPE__].x;
+    let highlands = min(vec3<f32>(1.0), globals.shader_params[__MAP_LAND_HIGHLANDS__].rgb + lift);
+    return highlands + noise * globals.shader_params[__MAP_LAND_HIGHLANDS_NOISE__].x;
+}
+
+fn mountains_color(height_steps: f32, noise: f32) -> vec3<f32> {
+    let peaks = min(vec3<f32>(1.0), globals.shader_params[__MAP_LAND_MOUNTAINS__].rgb + height_steps / 255.0);
+    return peaks + noise * globals.shader_params[__MAP_LAND_MOUNTAINS_NOISE__].x;
+}
+
+fn land_material(world: vec2<f32>, pixel_world: f32, magnitude: f32, noise: f32, relief: bool) -> vec3<f32> {
+    let plains_end = globals.shader_params[__MAP_LAND_PLAINS_LIMIT__].x;
+    let highlands_end = globals.shader_params[__MAP_LAND_HIGHLANDS_LIMIT__].x;
+    if !relief {
+        if magnitude < plains_end {
+            return plains_color(magnitude, noise);
+        }
+        if magnitude < highlands_end {
+            return highlands_color(magnitude, plains_end, noise);
+        }
+        return mountains_color(floor(magnitude * 0.5), noise);
+    }
+
+    // Reconstruct a material field from the baked map. Break up only its
+    // transition bands with stable world-space variation, not tile patterns.
+    let material_size = 2.0 * ceil(globals.map_size * 0.5);
+    let height = textureSampleLevel(material_height_texture, skin_sampler, world / material_size, 0.0).r * 30.0;
+    let plains_line = plains_end - 0.5;
+    let mountain_line = max(highlands_end, plains_end) - 0.5;
+    let width = 0.9;
+    var transition_height = height;
+    if min(abs(height - plains_line), abs(height - mountain_line)) < width + 0.6 {
+        transition_height += 1.2 * terrain_band(world, 0.33, pixel_world);
+    }
+    let highlands_mix = smoothstep(plains_line - width, plains_line + width, transition_height);
+    let mountains_mix = smoothstep(mountain_line - width, mountain_line + width, transition_height);
+    let foothills = mix(plains_color(height, noise), highlands_color(height, plains_end, noise), highlands_mix);
+    return mix(foothills, mountains_color(height * 0.5, noise), mountains_mix);
 }
 
 fn classic_water_color(tile: u32) -> vec3<f32> {
@@ -1055,7 +1121,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     var normal = vec3<f32>(0.0, 0.0, 1.0);
     let is_specular = globals.shader_params[__MAP_SPECULAR_ENABLED__].x > 0.5;
     let mag_center = f32(mag_raw);
-    let relief = in.relief_light_elevation.x > 0.0;
+    let relief = in.relief_light_elevation.y >= 0.0;
     let authored_land = globals.shader_params[__MAP_PETEN_CANOPY__].x > 0.5;
     let generated_relief = relief && !authored_land;
     var gradient = terrain_rgba.yz;
@@ -1099,24 +1165,9 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         if is_shoreline {
             let base = globals.shader_params[__MAP_LAND_SHORE__].rgb;
             terrain_color = vec4<f32>(base + noise_offset * globals.shader_params[__MAP_LAND_SHORE_NOISE__].x, 1.0);
-        } else if mag_center < globals.shader_params[__MAP_LAND_PLAINS_LIMIT__].x {
-            let plains = globals.shader_params[__MAP_LAND_PLAINS__].rgb;
-            let r = plains.r;
-            let g = max(0.0, plains.g - mag_center * globals.shader_params[__MAP_LAND_PLAINS_SLOPE__].x);
-            let b = plains.b;
-            terrain_color = vec4<f32>(vec3<f32>(r, g, b) + noise_offset, 1.0);
-        } else if mag_center < globals.shader_params[__MAP_LAND_HIGHLANDS_LIMIT__].x {
-            let m = mag_center - globals.shader_params[__MAP_LAND_PLAINS_LIMIT__].x;
-            let highlands = min(
-                vec3<f32>(1.0),
-                globals.shader_params[__MAP_LAND_HIGHLANDS__].rgb + vec3<f32>(m * globals.shader_params[__MAP_LAND_HIGHLANDS_SLOPE__].x)
-            );
-            terrain_color = vec4<f32>(highlands + noise_offset * globals.shader_params[__MAP_LAND_HIGHLANDS_NOISE__].x, 1.0);
         } else {
-            let mountain_base = globals.shader_params[__MAP_LAND_MOUNTAINS__].rgb;
-            let m = floor(mag_center * 0.5) / 255.0;
-            let peak_color = min(vec3<f32>(1.0), mountain_base + vec3<f32>(m));
-            terrain_color = vec4<f32>(peak_color + noise_offset * globals.shader_params[__MAP_LAND_MOUNTAINS_NOISE__].x, 1.0);
+            let land = land_material(in.world, pixel_world, mag_center, noise_offset, generated_relief);
+            terrain_color = vec4<f32>(land, 1.0);
         }
 
     } else if !generated_relief {
@@ -1194,27 +1245,24 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         let elevation_shading = globals.shader_params[__MAP_LAND_RELIEF_BASE__].x + globals.shader_params[__MAP_LAND_RELIEF_GAIN__].x * height_factor;
         terrain_light = elevation_shading;
     }
+    var relief_light = 1.0;
     if relief && land_coverage > 0.0 {
-        terrain_light *= mix(1.0, in.relief_light_elevation.x, select(1.0, 0.45, authored_land));
-    }
-    // The optional lighting controls can add fine slope detail to the mesh light.
-    if generated_relief && land_coverage > 0.0 && globals.shader_params[__MAP_RELIEF_ENABLED__].x > 0.5 {
-        let fine = 1.0 - smoothstep(0.8, 3.0, pixel_world);
-        if fine > 0.0 {
-            // Mesh rise per tile is 2.6x the decoded gradient. A 30° sun rakes
-            // across slopes; flat ground stays at 1.
-            let n = normalize(vec3<f32>(-decode_gradient(gradient) * 2.6, 1.0));
-            let sun = vec3<f32>(-0.612, -0.612, 0.5);
-            let lit = min(0.4 + 0.6 * max(dot(n, sun), 0.0) / sun.z, 1.4);
-            terrain_light *= mix(1.0, lit, fine);
+        relief_light = in.relief_light_elevation.x;
+        if generated_relief {
+            let detail = relief_detail_weight(pixel_world);
+            if detail > 0.0 {
+                relief_light += relief_detail_delta(gradient, detail);
+            }
         }
+        let amount = select(1.0, globals.shader_params[__RELIEF_LIGHT_CAMPAIGN_ART__].x, authored_land);
+        relief_light = relief_surface_gain(relief_light, amount);
     }
 
     if paint_land {
         let motif_pixels = 10.0 / max(pixel_world, 0.001);
-        base_color = territory_fill(base_srgb, owner_id, terrain_light, in.world, motif_pixels);
+        base_color = territory_fill(base_srgb, owner_id, terrain_light, relief_light, in.world, motif_pixels);
         if contour.distance < contour_aa {
-            let neighbour_fill = territory_fill(base_srgb, contour.other, terrain_light, in.world, motif_pixels);
+            let neighbour_fill = territory_fill(base_srgb, contour.other, terrain_light, relief_light, in.world, motif_pixels);
             base_color = mix(neighbour_fill, base_color, main_coverage);
         }
     }

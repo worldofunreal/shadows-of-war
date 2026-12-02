@@ -10,8 +10,6 @@ use web_time::{Duration, Instant};
 
 const BUILDING_CULL_FLOOR: f32 = 0.05;
 const BUILDING_MIN_MARKER_SIZE: f32 = 14.0;
-/// Short side, in tiles, of the standard building the Dev Tools zoom cutoffs describe.
-const BUILDING_LOD_REFERENCE_SIDE: f32 = 2.0;
 /// Quantized zoom bands per octave for world-anchored spatial thinning (zero panning flicker).
 const BUILDING_ZOOM_STEPS_PER_OCTAVE: f32 = 4.0;
 const BUILDING_FOOTPRINT_FILL: f32 = 0.9;
@@ -230,8 +228,7 @@ fn building_upgrade_scale(level: u8) -> f32 {
 }
 
 impl BuildingLod {
-    /// Cutoffs come from the Dev Tools "Zoom LOD" tab and describe a standard 2×2 building;
-    /// larger footprints (4×4 City) keep their detailed art proportionally longer.
+    /// Cutoffs from the Dev Tools "Zoom LOD" tab are CSS pixels per tile.
     fn for_zoom(
         zoom_scaled: f32,
         params: &[[f32; 4]; sow_render::shader_params::PARAM_CAPACITY],
@@ -259,42 +256,34 @@ impl BuildingLod {
         kind: BuildingKind,
         level: u8,
         zoom_scaled: f32,
-        has_construction_min: bool,
+        keep_visible: bool,
     ) -> BuildingLodMetrics {
-        let (width, height) = kind.footprint_dimensions();
-        let ref_zoom = width.min(height) as f32 / BUILDING_LOD_REFERENCE_SIDE * zoom_scaled;
         let sprite_zoom = self.sprite_zoom;
-        let dot_zoom = self
-            .dot_zoom
-            .min(sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO);
+        let dot_zoom = if keep_visible {
+            0.0
+        } else if kind == BuildingKind::City {
+            self.dot_zoom * 0.5
+        } else {
+            self.dot_zoom
+        }
+        .min(sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO);
         let marker_zoom = (sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO).max(dot_zoom);
         let shape_scale = building_shape_scale(kind);
-        let footprint_css = building_footprint_marker_size(
-            kind,
-            zoom_scaled,
-            if has_construction_min {
-                BUILDING_MIN_MARKER_SIZE
-            } else {
-                0.0
-            },
-        );
+        let footprint_css = building_footprint_marker_size(kind, zoom_scaled, 0.0);
         let upgrade_scale = building_upgrade_scale(level.max(1));
-        let sprite_css = [
-            footprint_css[0] * upgrade_scale,
-            footprint_css[1] * upgrade_scale,
-        ];
+        let sprite_css = footprint_css.map(|size| (size * upgrade_scale).min(zoom_scaled));
         let dot_size = self.dot_px * shape_scale;
         let icon_size = self.icon_px.max(self.dot_px) * shape_scale;
 
-        if ref_zoom >= sprite_zoom {
+        if zoom_scaled >= sprite_zoom {
             BuildingLodMetrics {
                 visible: true,
                 size_css: sprite_css,
                 glyph_alpha: 0.0,
                 sprite_blend: 1.0,
             }
-        } else if ref_zoom >= marker_zoom {
-            let t = smoothstep_lod(marker_zoom, sprite_zoom, ref_zoom);
+        } else if zoom_scaled >= marker_zoom {
+            let t = smoothstep_lod(marker_zoom, sprite_zoom, zoom_scaled);
             BuildingLodMetrics {
                 visible: true,
                 size_css: [
@@ -304,8 +293,8 @@ impl BuildingLod {
                 glyph_alpha: 1.0 - t,
                 sprite_blend: t,
             }
-        } else if ref_zoom > dot_zoom || dot_zoom <= 0.001 {
-            let t = ((ref_zoom - dot_zoom) / (marker_zoom - dot_zoom).max(1e-4)).clamp(0.0, 1.0);
+        } else if zoom_scaled > dot_zoom || dot_zoom <= 0.001 {
+            let t = ((zoom_scaled - dot_zoom) / (marker_zoom - dot_zoom).max(1e-4)).clamp(0.0, 1.0);
             let diameter = dot_size + (icon_size - dot_size) * t;
             let glyph_alpha = if dot_zoom <= 0.001 {
                 1.0
@@ -582,11 +571,12 @@ fn render_buildings(
 
     for building in buildings {
         let center = world_to_screen(building.bx, building.by, input, sf);
+        let is_selected = selected_tile == Some(building.tile_idx);
         let metrics = lod.metrics(
             building.kind,
             building.level,
             zoom_scaled,
-            building.keep_local_progress,
+            is_selected || building.keep_local_progress,
         );
         if !metrics.visible {
             continue;
@@ -617,7 +607,6 @@ fn render_buildings(
         let mut lift_y = 0.0f32;
         let mut sprite_tint = [1.0, 1.0, 1.0, alpha];
         let is_hovered = hovered_tile == Some(tile_idx);
-        let is_selected = selected_tile == Some(tile_idx);
         if !reduced_motion {
             // Desktop hover: gentle bubbly lift + subtle brightness on selectable owned buildings.
             if let Some((htile, hstart)) = next_hovered_building
@@ -1095,7 +1084,7 @@ pub(crate) fn building_at_pointer(
     )
 }
 
-/// WYSIWYG hit-test matching the exact painter's order (reverse scan = topmost visible icon wins).
+/// Prefer the actual tile, then the topmost visible badge in painter's order.
 #[allow(clippy::too_many_arguments)]
 fn pick_owned_building_at_pointer(
     buildings: &[RenderedBuilding],
@@ -1109,6 +1098,11 @@ fn pick_owned_building_at_pointer(
     pointer_world_x: f32,
     pointer_world_y: f32,
 ) -> Option<u32> {
+    let selected_tile = input
+        .map_context_menu
+        .filter(|menu| menu.view == MapContextMenuView::BuildingDetails)
+        .map(|menu| menu.tile_idx);
+    let mut badge_hit = None;
     for building in buildings.iter().rev() {
         if building.owner_id != my_id {
             continue;
@@ -1117,7 +1111,7 @@ fn pick_owned_building_at_pointer(
             building.kind,
             building.level,
             zoom_scaled,
-            building.keep_local_progress,
+            selected_tile == Some(building.tile_idx) || building.keep_local_progress,
         );
         if !metrics.visible {
             continue;
@@ -1130,18 +1124,18 @@ fn pick_owned_building_at_pointer(
         if in_footprint {
             return Some(building.tile_idx);
         }
-        if metrics.sprite_blend < 0.999 {
+        if badge_hit.is_none() && metrics.sprite_blend < 0.999 {
             let center = world_to_screen(building.bx, building.by, input, sf);
             let dx = pointer_x - center[0];
             let dy = pointer_y - center[1];
             let visual_extent = metrics.size_css[0].max(metrics.size_css[1]);
             let hit_radius = (visual_extent * 0.5).max(12.0);
             if dx * dx + dy * dy <= hit_radius * hit_radius {
-                return Some(building.tile_idx);
+                badge_hit = Some(building.tile_idx);
             }
         }
     }
-    None
+    badge_hit
 }
 
 pub(crate) fn warship_at_pointer(
@@ -1488,7 +1482,7 @@ fn render_building_selection_focus(
         .unwrap_or(menu.building_under_construction);
 
     let lod = BuildingLod::for_zoom(zoom_scaled, &dev.shader_params);
-    let metrics = lod.metrics(kind, level, zoom_scaled, under_construction);
+    let metrics = lod.metrics(kind, level, zoom_scaled, true);
     let building_size = [metrics.size_css[0] * sf, metrics.size_css[1] * sf];
     let (ring_center, base_radius) =
         building_ground_ring_geometry(bx, by, building_size, input, sf);
@@ -1825,8 +1819,6 @@ fn render_placement_conflicts(
     let [tile_x, tile_y] = anchor;
     let radius = PLACEMENT_CONFLICT_RADIUS;
     let zoom = input.camera_zoom;
-    // The widest existing footprint is a City. Its anchor can be outside a blocked cell.
-    let occupancy_radius = BuildingKind::City.footprint_dimensions().0 / 2;
     for y in tile_y.saturating_sub(radius)..=tile_y.saturating_add(radius).min(map.height - 1) {
         for x in tile_x.saturating_sub(radius)..=tile_x.saturating_add(radius).min(map.width - 1) {
             let terrain = map.terrain[map.ref_id(x, y)].as_byte();
@@ -1838,15 +1830,8 @@ fn render_placement_conflicts(
             )
             .is_ok()
                 && !building_grid
-                    .iter_all_in_range(x, y, occupancy_radius)
-                    .any(|building| {
-                        sow_core::building::BuildingFootprint::at(
-                            building.kind,
-                            building.x,
-                            building.y,
-                        )
-                        .contains(x as i32, y as i32)
-                    })
+                    .iter_all_in_range(x, y, 0)
+                    .any(|building| building.x == x && building.y == y)
             {
                 continue;
             }
@@ -2022,19 +2007,13 @@ fn render_building_placement_preview(
             reduced_motion,
             now,
         );
-        for city in &cities {
-            let excl = sow_core::building::city_exclusion_radius(
-                city.active_level.max(city.level).max(1),
-                &sim.config,
-            );
-            let dx = tile_x.abs_diff(city.x);
-            let dy = tile_y.abs_diff(city.y);
-            if dx * dx + dy * dy < excl * excl {
+        for &city in &cities {
+            if sow_core::building::city_blocks_foundation(city, my_id, tile_x, tile_y) {
                 let c_screen = input.world_to_screen([city.x as f32 + 0.5, city.y as f32 + 0.5]);
                 push_range_field(
                     text,
                     c_screen,
-                    excl as f32 * input.camera_zoom,
+                    sow_core::building::CITY_MIN_SPACING as f32 * input.camera_zoom,
                     RangeFieldStyle::Forbidden,
                     None,
                     0.9,

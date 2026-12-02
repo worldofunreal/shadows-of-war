@@ -465,9 +465,9 @@ pub static PARAMS: &[ParamDef] = &[
         "railway_min_zoom",
         "Minimum zoom",
         "Railways",
-        0.3,
+        2.5,
         0.1,
-        2.0,
+        20.0,
         0.05,
         "×"
     ),
@@ -782,7 +782,7 @@ pub static PARAMS: &[ParamDef] = &[
     ),
     flag!(
         "lighting.relief.enabled",
-        "Terrain relief",
+        "Elevation tint",
         "Lighting",
         0.0,
         "MAP_RELIEF_ENABLED"
@@ -808,6 +808,105 @@ pub static PARAMS: &[ParamDef] = &[
         0.01,
         "×",
         "MAP_LAND_NORMAL_SCALE"
+    ),
+    number!(
+        "relief.light.amount",
+        "Lighting strength",
+        "Relief lighting",
+        0.95,
+        0.0,
+        2.0,
+        0.01,
+        "×",
+        "RELIEF_LIGHT_AMOUNT"
+    ),
+    number!(
+        "relief.light.ambient",
+        "Base brightness",
+        "Relief lighting",
+        0.87,
+        0.6,
+        1.4,
+        0.01,
+        "×",
+        "RELIEF_LIGHT_AMBIENT"
+    ),
+    number!(
+        "relief.light.highlights",
+        "Sunlit slopes",
+        "Relief lighting",
+        2.71,
+        0.0,
+        3.0,
+        0.01,
+        "×",
+        "RELIEF_LIGHT_HIGHLIGHTS"
+    ),
+    number!(
+        "relief.light.shaded_slopes",
+        "Shaded slopes",
+        "Relief lighting",
+        1.5,
+        0.0,
+        1.5,
+        0.01,
+        "×",
+        "RELIEF_LIGHT_SHADED_SLOPES"
+    ),
+    number!(
+        "relief.light.occlusion",
+        "Valley occlusion",
+        "Relief lighting",
+        0.53,
+        0.0,
+        0.6,
+        0.01,
+        "×",
+        "RELIEF_LIGHT_OCCLUSION"
+    ),
+    number!(
+        "relief.light.cast_shadows",
+        "Cast shadows",
+        "Relief lighting",
+        0.0,
+        0.0,
+        0.6,
+        0.005,
+        "×",
+        "RELIEF_LIGHT_CAST_SHADOWS"
+    ),
+    number!(
+        "relief.light.territory",
+        "Lighting on conquered land",
+        "Relief lighting",
+        1.26,
+        0.0,
+        2.0,
+        0.01,
+        "×",
+        "RELIEF_LIGHT_TERRITORY"
+    ),
+    number!(
+        "relief.light.campaign_art",
+        "Lighting on campaign art",
+        "Relief lighting",
+        0.79,
+        0.0,
+        1.5,
+        0.01,
+        "×",
+        "RELIEF_LIGHT_CAMPAIGN_ART"
+    ),
+    number!(
+        "relief.light.detail",
+        "Fine slope detail",
+        "Relief lighting",
+        0.85,
+        0.0,
+        1.0,
+        0.01,
+        "×",
+        "RELIEF_LIGHT_DETAIL"
     ),
     color!(
         "map.backdrop.color",
@@ -1319,7 +1418,7 @@ pub static PARAMS: &[ParamDef] = &[
         "lod.building.sprite_zoom",
         "Buildings show full art above zoom",
         "Zoom LOD",
-        10.5,
+        22.0,
         2.0,
         40.0,
         0.5,
@@ -1374,7 +1473,7 @@ pub static PARAMS: &[ParamDef] = &[
         "lod.building.min_spacing_px",
         "Building overlap thinning distance",
         "Zoom LOD",
-        10.0,
+        16.0,
         0.0,
         36.0,
         0.5,
@@ -1435,6 +1534,28 @@ pub static PARAMS: &[ParamDef] = &[
         0.5,
         "screen px",
         "LOD_NAMEPLATE_DOT_TEXT_PX"
+    ),
+    number!(
+        "lod.nameplate.macro_zoom",
+        "Macro dot view below zoom",
+        "Zoom LOD",
+        1.2,
+        0.0,
+        10.0,
+        0.1,
+        "px/tile",
+        "LOD_NAMEPLATE_MACRO_ZOOM"
+    ),
+    number!(
+        "lod.nameplate.macro_top_n",
+        "Strongest names kept in macro view",
+        "Zoom LOD",
+        5.0,
+        0.0,
+        30.0,
+        1.0,
+        "",
+        "LOD_NAMEPLATE_MACRO_TOP_N"
     ),
     number!(
         "border.tribe_zoom_cutoff",
@@ -3285,6 +3406,7 @@ pub const SECTION_GROUPS: &[(&str, &[&str])] = &[
             "Inland water",
             "Coast",
             "Map",
+            "Relief lighting",
             "Lighting",
             "Fog of war",
             "Screen atmosphere",
@@ -3377,6 +3499,7 @@ pub const PERF_SWITCHES: &[(&str, &[&str])] = &[
     (
         "Lighting",
         &[
+            "relief.light.amount",
             "lighting.relief.enabled",
             "lighting.diffuse.enabled",
             "lighting.specular.enabled",
@@ -3409,12 +3532,15 @@ pub fn shader_defaults() -> [[f32; 4]; PARAM_CAPACITY] {
 
 /// Resolve WGSL slot markers from the parameter catalog before shader compilation.
 pub fn prepare_shader(shader_prefix: &str, source: &str) -> String {
-    let mut prepared = source.to_owned();
+    let mut prepared = source.replace(
+        "__RELIEF_LIGHTING_FUNCTIONS__",
+        include_str!("shaders/relief_lighting.wgsl"),
+    );
     let mut slot = 0;
     for param in PARAMS.iter().filter(|param| param.shader_token.is_some()) {
         if param
             .shader_token
-            .is_some_and(|token| token.starts_with(shader_prefix))
+            .is_some_and(|token| token.starts_with(shader_prefix) || token.starts_with("RELIEF_"))
         {
             let token = format!("__{}__", param.shader_token.unwrap());
             prepared = prepared.replace(&token, &slot.to_string());

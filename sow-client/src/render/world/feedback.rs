@@ -132,10 +132,7 @@ impl FeedbackLayout {
             .any(|row| left < row[2] && top < row[3] && right > row[0] && bottom > row[1])
     }
 
-    fn place(&mut self, center: [f32; 2], size: [f32; 2]) -> Option<[f32; 2]> {
-        if self.row_count == self.row_limit {
-            return None;
-        }
+    fn clamp_to_screen(&self, center: [f32; 2], size: [f32; 2]) -> Option<[f32; 2]> {
         let [w, h] = size;
         let edge = 6.0 * self.sf;
         let [hw, hh] = [w * 0.5 + edge, h * 0.5 + edge];
@@ -148,8 +145,18 @@ impl FeedbackLayout {
         {
             return None;
         }
-        let x = center[0].clamp(hw, self.screen[0] - hw);
-        let y = center[1].clamp(hh, self.screen[1] - hh);
+        Some([
+            center[0].clamp(hw, self.screen[0] - hw),
+            center[1].clamp(hh, self.screen[1] - hh),
+        ])
+    }
+
+    fn place(&mut self, center: [f32; 2], size: [f32; 2]) -> Option<[f32; 2]> {
+        if self.row_count == self.row_limit {
+            return None;
+        }
+        let [x, y] = self.clamp_to_screen(center, size)?;
+        let [w, h] = size;
         let [hw, hh] = [w * 0.5 + 2.5 * self.sf, h * 0.5 + 2.5 * self.sf];
         let bounds = [x - hw, y - hh, x + hw, y + hh];
         if self.overlaps(bounds) {
@@ -200,9 +207,6 @@ fn render_world_feedback(
                 render_cascade_callout(text, callout, anchor, layout, dev, now);
             }
             WorldFeedback::Trade(popup) => {
-                if layout.row_count == layout.row_limit {
-                    continue;
-                }
                 let elapsed = now
                     .saturating_duration_since(popup.start_time)
                     .as_secs_f32();
@@ -230,7 +234,7 @@ fn render_world_feedback(
                 } else {
                     13.0 * motion.rise_progress
                 };
-                render_reward_row(
+                render_reward_row_always(
                     text,
                     layout,
                     dev,
@@ -239,6 +243,7 @@ fn render_world_feedback(
                     None,
                     motion.alpha,
                     0.82,
+                    true,
                 );
             }
             WorldFeedback::Impact(impact) => render_world_impact(text, impact, anchor, layout, now),
@@ -765,6 +770,23 @@ fn render_reward_row(
     alpha: f32,
     scale: f32,
 ) {
+    render_reward_row_always(
+        text, layout, dev, anchor, gold, casualties, alpha, scale, false,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_reward_row_always(
+    text: &mut TextRenderer,
+    layout: &mut FeedbackLayout,
+    dev: &DevConfig,
+    anchor: [f32; 2],
+    gold: Option<(&sow_render::text::PreparedText, bool)>,
+    casualties: Option<&sow_render::text::PreparedText>,
+    alpha: f32,
+    scale: f32,
+    always_visible: bool,
+) {
     if alpha <= 0.02 || (gold.is_none() && casualties.is_none()) {
         return;
     }
@@ -801,7 +823,11 @@ fn render_reward_row(
         return;
     }
     let size = [width + 16.0 * sf, height + 9.0 * sf];
-    let Some(center) = layout.place(anchor, size) else {
+    let Some(center) = (if always_visible {
+        layout.clamp_to_screen(anchor, size)
+    } else {
+        layout.place(anchor, size)
+    }) else {
         return;
     };
     draw_feedback_card(

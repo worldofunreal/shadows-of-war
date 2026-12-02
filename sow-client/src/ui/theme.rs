@@ -87,7 +87,7 @@ pub mod dev_config {
                 vfx_click_markers: true,
                 vfx_railways: true,
                 vfx_trains: true,
-                railway_min_zoom: 0.3,
+                railway_min_zoom: 2.5,
                 railway_track_width: 2.0,
                 railway_opacity: 0.7,
                 train_max_count: 16.0,

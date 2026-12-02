@@ -538,6 +538,7 @@ pub struct MoverScene {
 
 pub struct MoverPackParams<'a> {
     pub input: &'a crate::app::InputState,
+    pub zoom_scaled: f32,
     pub linear_alpha: f32,
     pub shader_params: &'a [[f32; 4]; sow_render::shader_params::PARAM_CAPACITY],
     pub sprites_enabled: bool,
@@ -1302,11 +1303,15 @@ impl MoverScene {
         let projectile_scale = setting("mover.projectile.scale", 1.0);
         let nuke_scale = setting("mover.nuke.scale", 1.0);
         let sam_scale = setting("mover.sam.scale", 1.0);
+        let dot_zoom =
+            sow_render::shader_params::number_value(params.shader_params, "lod.building.dot_zoom")
+                .max(0.0);
+        let hide_projectiles = dot_zoom > 0.0 && params.zoom_scaled <= dot_zoom;
         self.launch_pulses
             .retain(|pulse| pulse.started.elapsed().as_secs_f32() < 0.6);
         self.sam_wakes
             .retain(|wake| wake.started.elapsed().as_secs_f32() < SAM_WAKE_SECS);
-        if params.trails_enabled {
+        if params.trails_enabled && !hide_projectiles {
             let width = (params.input.camera_zoom * projectile_trail_zoom + projectile_trail_base)
                 .clamp(projectile_trail_min, projectile_trail_max);
             for wake in &self.sam_wakes {
@@ -1326,6 +1331,9 @@ impl MoverScene {
         let dense = self.nuke_arcs.len() > 192;
         let mut occupied = [0u32; 16];
         for slot in &self.slots {
+            if hide_projectiles && !slot.is_fleet {
+                continue;
+            }
             let id = &slot.id;
             arc_scratch.clear();
 

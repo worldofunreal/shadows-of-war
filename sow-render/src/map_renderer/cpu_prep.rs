@@ -195,6 +195,8 @@ pub(crate) fn fill_terrain_buffer(
     height: u32,
     terrain_bytes_per_row: u32,
     terrain_slice: &mut [u8],
+    material_rows: &mut [u8],
+    material_stride: usize,
 ) -> Vec<u8> {
     // Slopes come from lightly smoothed elevations: the map's integer steps
     // would otherwise light as tile-sized blocks.
@@ -282,6 +284,27 @@ pub(crate) fn fill_terrain_buffer(
         terrain_bytes_per_row as usize,
         terrain_slice,
     );
+    // Bake one material sample per 2×2 block at load time. In mixed blocks,
+    // only the playable land contributes to its material height.
+    for (row, output) in material_rows.chunks_exact_mut(material_stride).enumerate() {
+        let y = row * 2;
+        for (col, dst) in output[..w.div_ceil(2)].iter_mut().enumerate() {
+            let x = col * 2;
+            let mut magnitude = 0u32;
+            let mut count = 0u32;
+            for sample_y in y..(y + 2).min(h) {
+                for sample_x in x..(x + 2).min(w) {
+                    let sample = terrain[sample_y * w + sample_x];
+                    if playable_land(sample) {
+                        magnitude += u32::from(sample & 0x1f);
+                        count += 1;
+                    }
+                }
+            }
+            let scale = 30 * count.max(1);
+            *dst = ((255 * magnitude + scale / 2) / scale) as u8;
+        }
+    }
     frontier_guide
 }
 
