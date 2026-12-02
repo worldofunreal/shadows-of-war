@@ -15,10 +15,13 @@ impl SowEngine {
         owner_id: u16,
         kind: BuildingKind,
     ) -> Option<(u8, f64, u32)> {
-        let city_level = self
-            .building_aggregates
-            .get(usize::from(owner_id))
-            .map_or(0, |aggregate| aggregate.highest_city_level);
+        let city_level = if kind == BuildingKind::City {
+            self.city_foundation_reference_level(owner_id)
+        } else {
+            self.building_aggregates
+                .get(usize::from(owner_id))
+                .map_or(0, |aggregate| aggregate.highest_city_level)
+        };
         let gold = self.state.player(owner_id)?.gold;
         self.foundation_quote_with_limits(owner_id, kind, city_level, gold, kind.max_level())
     }
@@ -59,8 +62,10 @@ impl SowEngine {
         } else {
             kind.max_level()
         };
+        let foundation_level = kind.foundation_level(city_level);
         if level == 0
-            || level > kind.foundation_level(city_level).min(level_cap)
+            || level > foundation_level.min(level_cap)
+            || (kind == BuildingKind::City && level != foundation_level)
             || !self.campaign_allows_building(kind, level)
         {
             return None;
@@ -86,7 +91,9 @@ impl SowEngine {
         if width == 0 || target_tile >= width.saturating_mul(height) {
             return None;
         }
-        let city_level = if self.legacy_building_rules || kind == BuildingKind::City {
+        let city_level = if kind == BuildingKind::City {
+            self.city_foundation_reference_level(owner_id)
+        } else if self.legacy_building_rules {
             self.building_aggregates
                 .get(usize::from(owner_id))
                 .map_or(0, |aggregate| aggregate.highest_city_level)
@@ -103,6 +110,18 @@ impl SowEngine {
                 .unwrap_or(0)
         };
         Some(city_level)
+    }
+
+    fn city_foundation_reference_level(&self, owner_id: u16) -> u8 {
+        if self.campaign_unlocks.is_some() || self.legacy_building_rules {
+            return 0;
+        }
+        self.buildings
+            .iter()
+            .filter(|b| b.kind == BuildingKind::City && b.owner_id == owner_id)
+            .map(Building::active_level)
+            .max()
+            .unwrap_or(0)
     }
 
     fn foundation_quote_with_limits(
@@ -503,7 +522,7 @@ impl SowEngine {
             kind,
             level: 1,
             under_construction: true,
-            ticks_until_complete: if level > 1 {
+            ticks_until_complete: if level > 1 && kind != BuildingKind::City {
                 let build_ticks = crate::building::structure_build_duration_ticks(kind);
                 if self.state.config.tutorial {
                     (build_ticks / 2).max(1)
@@ -1089,19 +1108,49 @@ mod tests {
 
         engine.buildings[0].level = 8;
         let tower_tile = 10 * 32 + 21;
-        let (level, _, _) = engine.foundation_quote_at(1, BuildingKind::Tower, tower_tile).unwrap();
+        let (level, _, _) = engine
+            .foundation_quote_at(1, BuildingKind::Tower, tower_tile)
+            .unwrap();
         assert_eq!(level, 8);
         let (_, affordable_cost, _) = engine
             .foundation_quote_at_with_budget(1, BuildingKind::Tower, tower_tile, 0.0, 1)
             .unwrap();
         engine.state.player_mut(1).unwrap().gold = affordable_cost;
-        let (level, cost, _) = engine.foundation_quote_at(1, BuildingKind::Tower, tower_tile).unwrap();
+        let (level, cost, _) = engine
+            .foundation_quote_at(1, BuildingKind::Tower, tower_tile)
+            .unwrap();
         assert_eq!((level, cost), (1, affordable_cost));
         engine.apply_build_structure_intent(1, BuildingKind::Tower, tower_tile);
         assert_eq!(engine.state.player(1).unwrap().gold, 0.0);
         assert!(engine.buildings.iter().any(|b| {
             b.kind == BuildingKind::Tower && b.tile_idx == tower_tile && b.level == 1
         }));
+
+        let city_tile = 10 * 32 + 25;
+        let (level, cost, duration) = engine
+            .foundation_quote_at(1, BuildingKind::City, city_tile)
+            .unwrap();
+        assert_eq!((level, cost), (6, config.cost_city));
+        assert!(
+            engine
+                .foundation_quote_at_level(1, BuildingKind::City, city_tile, 5)
+                .is_none()
+        );
+        engine.apply_build_structure_intent(1, BuildingKind::City, city_tile);
+        assert_eq!(engine.buildings.len(), 5);
+        engine.state.player_mut(1).unwrap().gold = cost;
+        engine.apply_build_structure_intent(1, BuildingKind::City, city_tile);
+        assert_eq!(engine.state.player(1).unwrap().gold, 0.0);
+        let foundation = engine.buildings.last_mut().unwrap();
+        assert_eq!(foundation.tile_idx, city_tile);
+        assert_eq!(foundation.active_level(), 0);
+        assert_eq!(foundation.ticks_until_complete, duration);
+        foundation.ticks_until_complete = 1;
+        engine.execute_construction();
+        let city = engine.buildings.last().unwrap();
+        assert_eq!(city.active_level(), 6);
+        assert_eq!(city.base_level, 6);
+        assert!(!engine.upgrade_targets.contains_key(&city.id));
     }
 
     fn pacing_match() -> SowEngine {
@@ -1305,7 +1354,7 @@ mod tests {
     }
 
     #[test]
-    fn military_camps_require_owned_lowland_and_allow_multiple_owned_plots() {
+    fn military_camps_accept_owned_highlands_and_multiple_open_tiles() {
         let mut game = engine(false);
         game.state.map = crate::map::GameMap::new(20, 20);
         game.state.next_building_id = 3;
@@ -1330,8 +1379,8 @@ mod tests {
         game.state.map.set_owner_id(2, 2, 0);
 
         let unowned_tile = game.state.map.ref_id(2, 2) as u32;
-        let empty_land_tile = game.state.map.ref_id(4, 12) as u32;
-        let highland = game.state.map.ref_id(12, 4);
+        let empty_land_tile = game.state.map.ref_id(4, 11) as u32;
+        let highland = game.state.map.ref_id(11, 4);
         game.state.map.terrain[highland] = crate::map::MapTile::from_byte(0x80 | 10);
         game.apply_build_structure_intent(1, BuildingKind::MilitaryCamp, unowned_tile);
         assert_eq!(game.buildings.len(), 2);
@@ -1852,7 +1901,7 @@ mod tests {
     #[test]
     fn warship_queue_stacks_up_to_five_refunds_on_cancel_and_supports_max() {
         let mut game = engine(false);
-        // Make tile 0 and 2 ocean water adjacent to port at tile 1 (5x5 map).
+        // Water tiles on either side of the one-tile Port at index 1.
         game.state.map.terrain[0] = crate::map::MapTile(0b0100_0000);
         game.state.map.terrain[2] = crate::map::MapTile(0b0100_0000);
         game.water = WaterComponents::compute(&game.state.map, |_| {});
@@ -1928,7 +1977,9 @@ mod tests {
         );
         assert_eq!(game.fleets.len(), 1);
         let fleet_id = game.fleets[0].id;
-        game.apply_move_warships_intent(1, &[fleet_id], 2);
+        let spawn_tile = game.fleets[0].current_tile;
+        assert!([0, 2].contains(&spawn_tile));
+        game.apply_move_warships_intent(1, &[fleet_id], spawn_tile);
         assert_eq!(
             game.fleets[0].warship.as_ref().unwrap().mode,
             crate::warp_fleet::WarshipMode::Holding
@@ -1972,12 +2023,12 @@ mod tests {
         for _ in 0..BuildingKind::City.construction_duration_ticks() {
             engine.execute_construction();
         }
-        // Distance 9 is outside Lv1 City radius (8), so Farm placement fails until City Lv2 (radius 10).
-        let outer_farm = 20 * 64 + 29;
+        // Distance 8 lies outside the level-1 radius (4).
+        let outer_farm = 20 * 64 + 28;
         engine.apply_build_structure_intent(1, BuildingKind::Farm, outer_farm);
         assert_eq!(engine.buildings.len(), 1);
 
-        // Upgrade City to Lv5 -> radius expands to 16; Farm at distance 9 succeeds & can reach Lv5.
+        // At level 5 the radius reaches 8, so the Farm site becomes legal.
         engine.apply_upgrade_structure_to_intent(1, 1, Some(5));
         let rem = engine.buildings[0].ticks_until_complete;
         for _ in 0..rem {
@@ -1997,11 +2048,20 @@ mod tests {
         let tower_tile = 20 * 64 + 25;
         engine.apply_build_structure_intent(1, BuildingKind::Tower, tower_tile);
         assert_eq!(engine.buildings.len(), 3);
-        let b_ticks = engine.buildings[2].ticks_until_complete;
-        for _ in 0..b_ticks {
+        while engine.buildings[2].under_construction {
             engine.execute_construction();
         }
-        engine.buildings[2].level = BuildingKind::STRATEGIC_LEVEL;
+        assert_eq!(engine.buildings[2].active_level(), 5);
+        engine.apply_upgrade_structure_intent(1, engine.buildings[0].id);
+        while engine.buildings[0].under_construction {
+            engine.execute_construction();
+        }
+        assert_eq!(engine.buildings[0].active_level(), 6);
+        engine.apply_upgrade_structure_intent(1, engine.buildings[2].id);
+        while engine.buildings[2].under_construction {
+            engine.execute_construction();
+        }
+        assert_eq!(engine.buildings[2].active_level(), BuildingKind::STRATEGIC_LEVEL);
         engine.refresh_building_aggregates();
         assert!(engine.building_aggregates[1].count_sam >= 1);
         assert_eq!(

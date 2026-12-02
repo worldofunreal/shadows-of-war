@@ -91,7 +91,7 @@ pub fn structure_foundation_quote(
     } else {
         base_ticks
     };
-    if level > 1 {
+    if level > 1 && kind != BuildingKind::City {
         let (upgrade_cost, upgrade_ticks, _) =
             structure_multi_upgrade_cost_and_ticks(kind, 1, level, false, 0, cfg.tutorial, cities)?;
         cost += upgrade_cost;
@@ -111,7 +111,15 @@ pub fn structure_foundation_quote_for_budget(
     cfg: &GameConfig,
     gold: f64,
 ) -> Option<(u8, f64, u32)> {
-    let max_level = kind.foundation_level(city_level).min(level_cap);
+    let foundation_level = kind.foundation_level(city_level);
+    if kind == BuildingKind::City {
+        if foundation_level > level_cap {
+            return None;
+        }
+        let (cost, ticks) = structure_foundation_quote(kind, foundation_level, built, cities, cfg)?;
+        return Some((foundation_level, cost, ticks));
+    }
+    let max_level = foundation_level.min(level_cap);
     if max_level == 0 {
         return None;
     }

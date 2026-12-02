@@ -396,14 +396,22 @@ impl SowEngine {
                             };
                         }
                         let quote = |kind: BuildingKind| {
-                            let level_cap = if self.campaign_unlocks.is_some() {
+                            let mut city_level = agg.highest_city_level;
+                            let mut level_cap = if self.campaign_unlocks.is_some() {
                                 1
                             } else {
                                 self.ai_build_level_cap(bot_id, kind)
                             };
+                            if kind == BuildingKind::City {
+                                if self.campaign_unlocks.is_some() || self.legacy_building_rules {
+                                    city_level = 0;
+                                } else if level_cap > 0 {
+                                    level_cap = kind.max_level();
+                                }
+                            }
                             crate::building::cost::structure_foundation_quote_for_budget(
                                 kind,
-                                agg.highest_city_level,
+                                city_level,
                                 level_cap,
                                 self.structure_build_count(bot_id, kind),
                                 &self.city_level_counts(bot_id),

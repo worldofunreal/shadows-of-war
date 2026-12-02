@@ -397,6 +397,15 @@ pub(crate) fn construction_progress(
     Some(1.0 - (ticks_until_complete as f32 / duration_current as f32).clamp(0.0, 1.0))
 }
 
+pub(crate) fn building_visual_level(building: &sow_core::protocol::BuildingSnapshot) -> u8 {
+    let active_level = building.active_level();
+    if building.kind == BuildingKind::City && active_level == 0 {
+        building.reserved_level()
+    } else {
+        active_level
+    }
+}
+
 fn render_buildings(
     text: &mut TextRenderer,
     snapshot: &SimSnapshot,
@@ -1268,7 +1277,7 @@ fn render_warship_selection_overlays(
         let r = (14.0 * sf).max(zoom * 1.1);
         text.push_selection_ring(
             center,
-            [r * motion.scale, r * 0.68 * motion.scale],
+            [r * motion.scale, r * motion.scale],
             sf,
             1.0,
             motion.phase,
@@ -1475,7 +1484,7 @@ fn render_building_selection_focus(
                 .find(|b| b.tile_idx == menu.tile_idx)
         });
     let level = live_building
-        .map(|b| b.active_level().max(1))
+        .map(|b| building_visual_level(b).max(1))
         .unwrap_or_else(|| menu.building_level.max(1));
     let under_construction = live_building
         .map(|b| b.under_construction)
@@ -1970,6 +1979,11 @@ fn render_building_placement_preview(
         );
     }
     let dragging = input.building_drag.is_some();
+    let level = if kind == BuildingKind::City {
+        ui.app.hud_state.building_foundation_levels[kind as usize].max(1)
+    } else {
+        1
+    };
     let sprite_size = building_sprite_size(
         building_footprint_marker_size(kind, zoom / sf, BUILDING_MIN_MARKER_SIZE),
         sf,
@@ -1989,12 +2003,12 @@ fn render_building_placement_preview(
         }
     }
     let sprite_center = [center_px[0], center_px[1] - lift];
-    if let Some(uv_rect) = crate::render::gpu::building_sprite_uv(kind, 1) {
+    if let Some(uv_rect) = crate::render::gpu::building_sprite_uv(kind, level) {
         text.push_building_sprite(sprite_center, sprite_size, uv_rect, colors.building);
     }
     if kind == BuildingKind::City {
-        let initial_radius =
-            sow_core::building::city_construction_radius(1, &sim.config) as f32 * input.camera_zoom;
+        let initial_radius = sow_core::building::city_construction_radius(level, &sim.config)
+            as f32 * input.camera_zoom;
         push_range_field(
             text,
             center_px,
@@ -2178,7 +2192,6 @@ fn collect_buildings(
         if fog_of_war && building.owner_id != my_id && !fog_visible.contains(building.tile_idx) {
             continue;
         }
-        let active_level = building.active_level();
         let has_active_city_build = building.kind == BuildingKind::City
             && (building.under_construction
                 || building.arsenal_build.is_some()
@@ -2202,7 +2215,7 @@ fn collect_buildings(
             bx,
             by,
             kind: building.kind,
-            level: active_level,
+            level: building_visual_level(building),
             under_construction: building.under_construction,
             keep_local_progress,
             owner_id: building.owner_id,

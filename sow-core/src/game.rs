@@ -122,13 +122,13 @@ impl BuildingKind {
         }
     }
 
-    /// New districts follow their City's level; a newly founded City starts at level one.
+    /// District ceiling from the local City, or fixed founding level from the best owned City.
     pub fn foundation_level(self, city_level: u8) -> u8 {
         if !self.is_enabled() {
             return 0;
         }
         if self == Self::City {
-            1
+            city_level.saturating_sub(2).clamp(1, self.max_level())
         } else {
             city_level.max(1).min(self.max_level())
         }

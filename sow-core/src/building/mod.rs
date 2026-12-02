@@ -828,7 +828,7 @@ mod tests {
         for (owner, offset, expected) in [(1, 3, None), (1, 4, Some(24)), (2, 1, Some(21))] {
             let center_x = 20 + offset;
             map.set_owner_id(center_x, 20, owner);
-            let traits = evaluate_city_site_traits(&map, owner, center_x, 20, &cities, &cfg);
+            let traits = evaluate_city_site_traits(&map, owner, center_x, 20, 1, &cities, &cfg);
             assert_eq!(traits.blocked_by_city_spacing, expected.is_none());
             assert_eq!(
                 nearest_match_structure_site_in_bounds(

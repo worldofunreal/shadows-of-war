@@ -1079,7 +1079,7 @@ impl SowEngine {
     }
 
     /// Highest level the Council may take `kind` to for `player_id` (0 = not at all).
-    /// Cities: rank 1 only the capital step (0 here), 2 founds new ones (1), 3 raises the
+    /// Cities: rank 1 only the capital step (0 here), 2 founds new ones, 3 raises the
     /// others up to the capital's level, so none pays the first-to-a-level price.
     pub(crate) fn council_level_cap(&self, player_id: u16, kind: BuildingKind) -> u8 {
         let rank = |skill| self.eras.council_rank(player_id, skill);
@@ -1103,6 +1103,15 @@ impl SowEngine {
             .unwrap_or(0)
     }
 
+    pub(crate) fn council_foundation_level_cap(&self, player_id: u16, kind: BuildingKind) -> u8 {
+        let cap = self.council_level_cap(player_id, kind);
+        if kind == BuildingKind::City && cap > 0 {
+            kind.max_level()
+        } else {
+            cap
+        }
+    }
+
     /// The Council's version of the planner's `intent` for `player_id`, or `None` when their
     /// skills do not cover it. Builds are paid only from gold above the capital reserve.
     pub(crate) fn council_intent(
@@ -1120,7 +1129,8 @@ impl SowEngine {
             | GameplayIntent::UpgradeStructure { .. }
             | GameplayIntent::UpgradeStructureTo { .. } => {
                 let (kind, level, cost) = self.council_build_quote(player_id, &intent)?;
-                level <= self.council_level_cap(player_id, kind)
+                (matches!(&intent, GameplayIntent::BuildStructure { .. })
+                    || level <= self.council_level_cap(player_id, kind))
                     && (!self.council_capital_climbs(player_id) || cost <= cards.budget)
                     && self
                         .state
@@ -1241,7 +1251,7 @@ impl SowEngine {
                     kind,
                     target_tile,
                     budget,
-                    self.council_level_cap(player_id, kind),
+                    self.council_foundation_level_cap(player_id, kind),
                 )?;
                 Some((kind, level, cost))
             }

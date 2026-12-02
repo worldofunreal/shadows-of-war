@@ -373,12 +373,13 @@ pub struct CitySiteTraits {
     pub blocked_by_city_spacing: bool,
 }
 
-/// Evaluates terrain pros and cons inside the founding City's initial radius.
+/// Evaluates terrain pros and cons inside the founding City's build radius.
 pub fn evaluate_city_site_traits(
     map: &GameMap,
     owner_id: u16,
     x: u32,
     y: u32,
+    level: u8,
     cities: &[CityAnchor],
     cfg: &GameConfig,
 ) -> CitySiteTraits {
@@ -386,7 +387,7 @@ pub fn evaluate_city_site_traits(
     if map.width == 0 || map.height == 0 || x >= map.width || y >= map.height {
         return traits;
     }
-    let radius = city_construction_radius(1, cfg) as i32;
+    let radius = city_construction_radius(level, cfg) as i32;
     let r_sq = i64::from(radius) * i64::from(radius);
     let min_x = (x as i32 - radius).max(0);
     let max_x = (x as i32 + radius).min(map.width as i32 - 1);

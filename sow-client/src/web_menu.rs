@@ -4612,6 +4612,7 @@ fn building_detail_payload(
     let gold = player.map_or(0.0, |p| p.gold);
     let leader = player.map_or_default(|p| p.leader);
     let construction = if building.under_construction {
+        let is_city_foundation = building.kind == BuildingKind::City && building.active_level() == 0;
         let rem_secs = (f64::from(building.ticks_until_complete) * tick_ms / 1000.0).max(0.0);
         let prog = crate::render::world::overlays::construction_progress(
             building.kind,
@@ -4622,10 +4623,10 @@ fn building_detail_payload(
         Some(serde_json::json!({
             "kind": building.kind.as_str(),
             "active_level": building.active_level(),
-            "target_level": building.level.max(1),
+            "target_level": if is_city_foundation { building.reserved_level() } else { building.level.max(1) },
             "remaining_seconds": rem_secs,
             "progress": prog,
-            "is_city_foundation": building.kind == BuildingKind::City && building.active_level() == 0,
+            "is_city_foundation": is_city_foundation,
         }))
     } else if let Some(arsenal) = building.arsenal_build {
         let total = arsenal.total_ticks.max(1);
@@ -4664,7 +4665,7 @@ fn building_detail_payload(
         .railway_tracks
         .iter()
         .any(|track| track.from_node_id == building.id || track.to_node_id == building.id);
-    let visual_level = building.active_level();
+    let visual_level = crate::render::world::overlays::building_visual_level(building);
 
     let production = match building.kind {
         BuildingKind::Port if building.active_level() >= 1 => {
@@ -5183,6 +5184,8 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             placement.kind,
             placement.tile_idx,
         );
+        let level = foundation_quote
+            .map_or(app.building_foundation_level(placement.kind), |(level, _)| level);
         let cost = foundation_quote.map_or(
             app.ui.app.hud_state.building_costs[placement.kind as usize],
             |(_, cost)| cost,
@@ -5210,6 +5213,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                         .unwrap_or(app.ui.app.hud_state.my_player_id),
                     placement.tile_idx % w,
                     placement.tile_idx / w,
+                    level,
                     &cities,
                     &engine.state.config,
                 );
@@ -5218,7 +5222,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                     "mountain_bonus": traits.highland_tiles > 0 || traits.mountain_tiles > 0,
                     "forest_bonus": false,
                     "too_close_to_city": traits.blocked_by_city_spacing,
-                    "initial_radius": sow_core::building::city_construction_radius(1, &engine.state.config),
+                    "initial_radius": sow_core::building::city_construction_radius(level, &engine.state.config),
                 }))
             })
         } else {
@@ -5230,8 +5234,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "kind": placement.kind.as_str(),
             "city_id": placement.city_id,
             "site_traits": site_traits,
-            "level": foundation_quote
-                .map_or(app.building_foundation_level(placement.kind), |(level, _)| level),
+            "level": level,
             "tile_idx": placement.tile_idx,
             "anchor_x": controls.center[0] / screen_scale,
             "anchor_y": controls.center[1] / screen_scale,
@@ -5584,6 +5587,8 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                 .filter(|b| b.owner_id == my_pid && b.under_construction)
                 .map(|building| {
                     let active_level = building.active_level();
+                    let visual_level =
+                        crate::render::world::overlays::building_visual_level(building).max(1);
                     let remaining_seconds = (f64::from(building.ticks_until_complete)
                         * f64::from(tick_rate_ms)
                         / 1000.0)
@@ -5607,9 +5612,9 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                         sow_core::building::city_snapshot_visual_level(
                             &snapshot.buildings,
                             building.tile_idx,
-                        )
+                        ).max(visual_level)
                     } else {
-                        active_level.max(1)
+                        visual_level
                     };
                     let [building_x, building_y] =
                         crate::render::world::overlays::building_world_center(
@@ -5633,7 +5638,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                     serde_json::json!({
                         "tile_idx": building.tile_idx,
                         "kind": building.kind.as_str(),
-                        "level": active_level.max(1),
+                        "level": visual_level,
                         "active_level": active_level,
                         "remaining_seconds": remaining_seconds,
                         "progress": progress,
@@ -5762,7 +5767,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                 .unwrap_or(0.0);
                 serde_json::json!({
                     "kind": building.kind.as_str(),
-                    "level": active_level.max(1),
+                    "level": crate::render::world::overlays::building_visual_level(building).max(1),
                     "remaining_seconds": remaining_seconds,
                     "progress": progress,
                 })

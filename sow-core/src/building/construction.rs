@@ -109,6 +109,15 @@ impl SowEngine {
                 b.ticks_until_complete -= 1;
             }
             if b.ticks_until_complete == 0 {
+                let city_upgrade = b.kind == BuildingKind::City && b.level > 1;
+                if b.kind == BuildingKind::City
+                    && b.level == 1
+                    && let Some(level) = self.upgrade_targets.remove(&b.id)
+                {
+                    // An unfinished foundation stays inactive until its founding level is ready.
+                    b.level = level;
+                    b.base_level = level;
+                }
                 b.under_construction = false;
                 self.building_aggregates_dirty = true;
                 if b.kind == BuildingKind::Port {
@@ -137,17 +146,17 @@ impl SowEngine {
                     tile_idx: b.tile_idx,
                     kind: b.kind,
                 });
-                completed.push(*b);
+                completed.push((*b, city_upgrade));
             }
         }
         if completed
             .iter()
-            .any(|b| b.kind == BuildingKind::City && b.level > 1)
+            .any(|(b, _)| b.kind == BuildingKind::City && b.level > 1)
         {
             self.refresh_building_aggregates();
         }
-        for building in completed {
-            if building.kind == BuildingKind::City && building.level > 1 {
+        for (building, city_upgrade) in completed {
+            if city_upgrade {
                 self.credit_city_upgrade_reinforcements(building);
             }
             self.hero_structure_ready(building);

@@ -220,8 +220,8 @@ pub struct Building {
     pub level: u8,
     pub under_construction: bool,
     pub ticks_until_complete: u32,
-    /// Levels the current owner received without paying: 1 for a foundation they built,
-    /// the level at capture or grant otherwise. Only this base falls off with buildings owned;
+    /// Levels the current owner received without separate upgrades: the founding, capture or
+    /// grant level. Only this base falls off with buildings owned;
     /// levels above it were paid for and always pay in full.
     pub base_level: u8,
 }

@@ -348,6 +348,11 @@ impl SowApp {
             .engine
             .as_ref()
             .and_then(|engine| engine.campaign_unlocks.as_ref());
+        let legacy = self
+            .sim
+            .engine
+            .as_ref()
+            .is_some_and(|engine| engine.legacy_building_rules);
         for kind in BuildingKind::ALL {
             let level_cap = if campaign.is_some() {
                 1
@@ -356,7 +361,11 @@ impl SowApp {
             };
             let quote = sow_core::building::cost::structure_foundation_quote_for_budget(
                 kind,
-                city_level,
+                if kind == BuildingKind::City && (campaign.is_some() || legacy) {
+                    0
+                } else {
+                    city_level
+                },
                 level_cap,
                 counts[kind as usize],
                 &city_levels,
