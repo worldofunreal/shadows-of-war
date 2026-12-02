@@ -104,11 +104,12 @@ fn main() {
         ),
     ];
 
-    for (name, pools, relief, road_relief) in [
-        ("before_flat", false, false, false),
-        ("after_flat", true, false, false),
-        ("before_relief", false, true, false),
-        ("after_relief", true, true, true),
+    for (name, pools, relief, road_relief, hover) in [
+        ("before_flat", false, false, false, false),
+        ("after_flat", true, false, false, false),
+        ("before_relief", false, true, false, false),
+        ("after_relief", true, true, true, false),
+        ("after_hover", true, true, true, true),
     ] {
         let project = |p: [f32; 2]| -> [f32; 2] {
             if relief {
@@ -126,26 +127,14 @@ fn main() {
             [0.82, 0.36],
             road_relief,
         );
-        let cross_hw = |dir: [f32; 2]| -> f32 {
-            if relief {
-                HW * (1.0
-                    - (1.0 - sow_render::map_renderer::TABLETOP_Y_SCALE) * dir[0].abs())
-            } else {
-                HW
-            }
-        };
         for &(wa, wb) in legs {
-            let a = project(wa);
-            let b = project(wb);
-            let d = [b[0] - a[0], b[1] - a[1]];
-            let l = d[0].hypot(d[1]);
             text.push_route(
-                a,
-                b,
+                project(wa),
+                project(wb),
                 None,
                 None,
                 0.0,
-                cross_hw([d[0] / l, d[1] / l]),
+                HW,
                 4,
                 1.0,
                 0.0,
@@ -153,26 +142,51 @@ fn main() {
                 wb,
             );
         }
+        // Hover-style per-leg highlight strips, as the client draws them.
+        if hover {
+            for &(wa, wb) in legs {
+                let a = project(wa);
+                let b = project(wb);
+                let horizontal = (a[0] - b[0]).abs() >= (a[1] - b[1]).abs();
+                let center = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                let length = if horizontal {
+                    (a[0] - b[0]).abs()
+                } else {
+                    (a[1] - b[1]).abs()
+                };
+                for (thickness, alpha) in [(HW * 2.2, 0.16), (HW * 1.2, 0.55)] {
+                    let size = if horizontal {
+                        [length, thickness]
+                    } else {
+                        [thickness, length]
+                    };
+                    text.push_rect(
+                        [center[0] - size[0] * 0.5, center[1] - size[1] * 0.5],
+                        size,
+                        [1.0, 0.88, 0.42, alpha],
+                    );
+                }
+            }
+        }
         if pools {
             for &(node, arms) in junctions {
                 let center = project(node);
-                let mut dirs: Vec<[f32; 2]> = Vec::new();
-                let mut hw_max = 0.0f32;
-                for &arm in arms {
-                    let d = [
-                        project(arm)[0] - center[0],
-                        project(arm)[1] - center[1],
-                    ];
-                    let l = d[0].hypot(d[1]);
-                    let dir = [d[0] / l, d[1] / l];
-                    hw_max = hw_max.max(cross_hw(dir));
-                    dirs.push(dir);
-                }
+                let dirs: Vec<[f32; 2]> = arms
+                    .iter()
+                    .map(|&arm| {
+                        let d = [
+                            project(arm)[0] - center[0],
+                            project(arm)[1] - center[1],
+                        ];
+                        let l = d[0].hypot(d[1]);
+                        [d[0] / l, d[1] / l]
+                    })
+                    .collect();
                 text.push_route_junction(
                     center,
                     &dirs,
-                    hw_max * 1.4 + 2.5,
-                    hw_max,
+                    HW * 1.4 + 2.5,
+                    HW,
                     4,
                     1.0,
                     0.0,

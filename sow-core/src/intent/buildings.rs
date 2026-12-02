@@ -30,7 +30,7 @@ impl SowEngine {
         let (cost, ticks) = crate::building::cost::structure_foundation_quote(
             kind,
             level,
-            self.owned_kind_count(owner_id, kind),
+            self.structure_build_count(owner_id, kind),
             &self.city_level_counts(owner_id),
             &self.state.config,
         )?;
@@ -72,18 +72,12 @@ impl SowEngine {
         (self.hero_city_upgrade_discount(building) + cards).min(90)
     }
 
-    /// Structures of this kind the player holds now, captured and under construction included.
-    pub(crate) fn owned_kind_count(&self, owner_id: u16, kind: BuildingKind) -> u32 {
-        match self.building_aggregates.get(usize::from(owner_id)) {
-            Some(aggregate) if !self.building_aggregates_dirty => {
-                aggregate.total_structures_of_kind(kind)
-            }
-            _ => self
-                .buildings
-                .iter()
-                .filter(|building| building.owner_id == owner_id && building.kind == kind)
-                .count() as u32,
-        }
+    /// Paid foundations of this kind this player has placed during the match.
+    #[inline]
+    pub(crate) fn structure_build_count(&self, owner_id: u16, kind: BuildingKind) -> u32 {
+        self.state
+            .player(owner_id)
+            .map_or(0, |player| player.structure_build_counts[kind as usize])
     }
 
     fn tutorial_city_upgrade_free_available(&self, player_id: u16) -> bool {
@@ -371,6 +365,8 @@ impl SowEngine {
         }
         player_mut.gold = (player_mut.gold - cost).max(0.0);
         player_mut.structures_built = player_mut.structures_built.saturating_add(1);
+        let build_count = &mut player_mut.structure_build_counts[kind as usize];
+        *build_count = build_count.saturating_add(1);
         let id = self.state.next_building_id;
         self.state.next_building_id = self.state.next_building_id.wrapping_add(1).max(1);
         if level > 1 {

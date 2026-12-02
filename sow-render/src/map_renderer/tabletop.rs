@@ -3,7 +3,7 @@ pub const TABLETOP_Y_SCALE: f32 = 0.766_044_44; // cos(40°)
 const HEIGHT_SCALE: f32 = 0.642_787_64; // sin(40°)
 // Keep projected Y increasing even on a triangle that rises by the full height cap.
 const MAX_HEIGHT_PER_STEP: f32 = 0.98;
-/// Cast-shadow slope: tan(30°), the sun elevation the map shader lights with.
+/// Cast-shadow slope for a 30° sun.
 const SUN_TAN: f32 = 0.577_350_3;
 
 #[repr(C)]
@@ -220,7 +220,9 @@ fn compute_light_elev(
             horizon[i] = h.max(ray);
             let shadow = ((ray - h) / (step_y * 0.25)).clamp(0.0, 1.0);
             let light = (1.0 + 0.78 * slope_toward_light - 0.30 * valley).clamp(0.64, 1.28);
-            light_elev[i] = [light * (1.0 - 0.45 * shadow), h / max_height];
+            let shaded = light * (1.0 - 0.45 * shadow);
+            // Keep hillshade visible without overwhelming the map's palette.
+            light_elev[i] = [1.0 + (shaded - 1.0) * 0.25, h / max_height];
         }
     }
     light_elev

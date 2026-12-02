@@ -785,13 +785,13 @@ mod tests {
     }
 
     #[test]
-    fn structure_build_cost_rises_with_every_owned_structure_of_the_kind() {
+    fn structure_build_cost_rises_with_every_player_built_structure_of_the_kind() {
         let cfg = crate::game_config::GameConfig::default();
         for kind in BuildingKind::ALL {
             let mut previous = structure_build_cost_gold(kind, 0, &cfg);
-            for owned in [1, 3, 7, 15, 100] {
-                let cost = structure_build_cost_gold(kind, owned, &cfg);
-                assert!(cost > previous, "{kind:?} with {owned} owned");
+            for built in [1, 3, 7, 15, 100] {
+                let cost = structure_build_cost_gold(kind, built, &cfg);
+                assert!(cost > previous, "{kind:?} with {built} built");
                 previous = cost;
             }
         }

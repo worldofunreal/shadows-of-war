@@ -404,7 +404,7 @@ impl SowEngine {
                             crate::building::cost::structure_foundation_quote(
                                 kind,
                                 level,
-                                self.owned_kind_count(bot_id, kind),
+                                self.structure_build_count(bot_id, kind),
                                 &self.city_level_counts(bot_id),
                                 &self.state.config,
                             )

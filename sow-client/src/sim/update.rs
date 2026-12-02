@@ -106,6 +106,20 @@ impl SowApp {
             .unwrap_or(self.ui.app.hud_state.gold)
     }
 
+    /// Applies a relay turn once. A reconnect resends turns the engine already ran;
+    /// running them again repeats every order in them and splits the local game from the match.
+    pub(crate) fn apply_relay_turn(&mut self, turn: sow_core::protocol::Turn) {
+        if self
+            .sim
+            .last_turn_number
+            .is_some_and(|last| turn.turn_number <= last)
+        {
+            return;
+        }
+        self.sim.last_turn_number = Some(turn.turn_number);
+        self.dispatch_sim_command(sow_core::protocol::SimCommand::Turn(turn));
+    }
+
     pub fn update_sim(&mut self, now: Instant) {
         if let Some(snap) = &self.sim.current_snapshot {
             if let Some(target_secs) = snap.spawn_timer_secs {
@@ -133,7 +147,7 @@ impl SowApp {
                     let mut ticks_processed = 0;
                     while let Some(turn) = self.sim.turn_queue.pop_front() {
                         ticks_processed += 1;
-                        self.dispatch_sim_command(sow_core::protocol::SimCommand::Turn(turn));
+                        self.apply_relay_turn(turn);
 
                         // NOTE(2026-08-22): sim-tick perf instrumentation added to
                         // diagnose the F-Stack relay lag report (sow-dist/prod.rs
@@ -303,17 +317,19 @@ impl SowApp {
 
         let my_player_id = self.sim.my_player_id.unwrap_or(1);
         use sow_core::game::BuildingKind;
-        // Prices grow with every structure of a kind the player holds now.
+        // Prices grow only with same-kind foundations this player has placed.
         let mut counts = [0u32; BuildingKind::ALL.len()];
         let mut city_level = 0;
         let mut city_levels: sow_core::building::cost::CityLevelCounts = [0; 9];
         if let Some(snapshot) = self.sim.current_snapshot.as_ref() {
+            if let Some(player) = snapshot.players.iter().find(|p| p.id == my_player_id) {
+                counts = player.structure_build_counts;
+            }
             for building in snapshot
                 .buildings
                 .iter()
                 .filter(|b| b.owner_id == my_player_id)
             {
-                counts[building.kind as usize] += 1;
                 if building.kind == BuildingKind::City {
                     city_level = city_level.max(building.active_level());
                     for count in city_levels

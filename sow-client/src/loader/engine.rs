@@ -73,6 +73,7 @@ impl SowApp {
     pub(crate) fn reset_game_session(&mut self) {
         self.abort_engine_init();
         self.sim.turn_queue.clear();
+        self.sim.last_turn_number = None;
         self.sim.offline_intents.clear();
         self.sim.latest_local_spawn = None;
         self.input.spawn_intent_rate.reset();
@@ -355,6 +356,7 @@ impl SowApp {
                             state.map.terrain.iter().map(|t| t.as_byte()).collect();
 
                         self.sim.current_snapshot = None; // MANDATORY: Clear old snapshot so Step 3 waits for the new one!
+                        self.sim.last_turn_number = None;
 
                         self.handle_sim_init(crate::sim::init::SimInitOpts {
                             config: Box::new(start_msg.config.clone()),
@@ -382,7 +384,7 @@ impl SowApp {
                         self.input.tutorial_camera_drag_recorded = false;
 
                         for turn in &start_msg.missed_turns {
-                            self.dispatch_sim_command(SimCommand::Turn(turn.clone()));
+                            self.apply_relay_turn(turn.clone());
                         }
 
                         self.sim.map_w = start_msg.config.map_width;

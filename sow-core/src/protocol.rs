@@ -19,7 +19,7 @@ pub const GAMEPLAY_FORMAT_VERSION: u64 = 9;
 // 13: queued multi-level upgrade target level (`UpgradeStructureTo`, `BuildingSnapshot::upgrade_target_level`).
 // 14: queued warship production (`warship_queue`, `CancelWarshipQueue`, `BuildingProductionMax`) & `PatrolWarships`.
 // 15: directional `AttackIntent::target_tile`.
-// 16: player snapshots include built/paid structure levels for shared cost quotes.
+// 16: player snapshots include per-kind paid foundation counts for shared cost quotes.
 // 17: city-centric districts, Farm district, Tower+SAM and MilitaryCamp+Silo merges.
 // 18: Ranked FFA join payload and lobby kind.
 pub const LIVE_PROTOCOL_VERSION: u64 = 18;
@@ -823,6 +823,9 @@ pub struct PlayerSnapshot {
     pub boats_in_use: u32,
     #[serde(default)]
     pub boat_capacity: u32,
+    /// Paid foundations this player has placed, by building kind.
+    #[serde(default)]
+    pub structure_build_counts: [u32; crate::game::BUILDING_KIND_COUNT],
     #[serde(default)]
     pub nuke_available: bool,
     #[serde(default)]

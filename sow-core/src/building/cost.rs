@@ -2,37 +2,23 @@ use super::core::Building;
 use crate::game::BuildingKind;
 use crate::game_config::GameConfig;
 
-/// Each structure of a kind already owned raises the next price of that kind by this share.
-const OWNED_COST_GROWTH: f64 = 1.10;
+/// Each structure of a kind the player has built adds this share of the base price.
+const BUILD_COST_STEP: f64 = 0.01;
 
 /// No single build price grows past this many gold.
 pub const STRUCTURE_COST_CAP: f64 = 10_000.0;
 
-const GROWTH_STEPS: usize = 160;
-
-/// `OWNED_COST_GROWTH^n`, built with plain IEEE multiplication so every platform and the
-/// replay produce the same bits.
-static GROWTH_TABLE: [f64; GROWTH_STEPS] = {
-    let mut table = [1.0; GROWTH_STEPS];
-    let mut step = 1;
-    while step < GROWTH_STEPS {
-        table[step] = table[step - 1] * OWNED_COST_GROWTH;
-        step += 1;
-    }
-    table
-};
-
-/// `base` raised 10% per step, rounded to whole gold and held at [`STRUCTURE_COST_CAP`].
+/// Adds 1% of the base price for each same-kind structure built by this player.
 #[inline]
-fn grown_cost(base: f64, steps: u32) -> f64 {
-    let factor = GROWTH_TABLE[(steps as usize).min(GROWTH_STEPS - 1)];
-    (base * factor).round().min(STRUCTURE_COST_CAP.max(base))
+fn grown_cost(base: f64, built: u32) -> f64 {
+    (base * (1.0 + f64::from(built) * BUILD_COST_STEP))
+        .round()
+        .min(STRUCTURE_COST_CAP.max(base))
 }
 
-/// Gold price for a new structure: the base price grown 10% for every structure of this kind
-/// the player holds now (captured and under construction included), capped at 10,000.
+/// Gold price for a new structure, based on how many of this kind the player has built.
 #[inline]
-pub fn structure_build_cost_gold(kind: BuildingKind, owned: u32, cfg: &GameConfig) -> f64 {
+pub fn structure_build_cost_gold(kind: BuildingKind, built: u32, cfg: &GameConfig) -> f64 {
     let base_cost = match kind {
         BuildingKind::City => cfg.cost_city,
         BuildingKind::Tower => cfg.cost_tower,
@@ -43,7 +29,7 @@ pub fn structure_build_cost_gold(kind: BuildingKind, owned: u32, cfg: &GameConfi
         BuildingKind::SAM => cfg.cost_sam,
         BuildingKind::MissileSilo => 375.0,
     };
-    grown_cost(base_cost, owned)
+    grown_cost(base_cost, built)
 }
 
 /// Tier upgrade price for one structure; Cities adjust it in
@@ -105,14 +91,14 @@ pub fn structure_build_duration_ticks(kind: BuildingKind) -> u32 {
 pub fn structure_foundation_quote(
     kind: BuildingKind,
     level: u8,
-    owned: u32,
+    built: u32,
     cities: &CityLevelCounts,
     cfg: &GameConfig,
 ) -> Option<(f64, u32)> {
     if !(1..=kind.max_level()).contains(&level) {
         return None;
     }
-    let mut cost = structure_build_cost_gold(kind, owned, cfg);
+    let mut cost = structure_build_cost_gold(kind, built, cfg);
     let base_ticks = structure_build_duration_ticks(kind);
     let mut ticks = if cfg.tutorial {
         (base_ticks / 2).max(1)

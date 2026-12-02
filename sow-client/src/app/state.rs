@@ -283,6 +283,9 @@ pub struct SimState {
     pub engine: Option<sow_core::engine::SowEngine>,
     pub current_snapshot: Option<sow_core::protocol::SimSnapshot>,
     pub turn_queue: std::collections::VecDeque<sow_core::protocol::Turn>,
+    /// Last relay turn applied to the engine. A reconnect replays the relay's recent
+    /// history, and turns at or below this number were already applied.
+    pub last_turn_number: Option<u64>,
     pub latest_local_spawn: Option<(u64, u32, u32)>,
     pub my_player_id: Option<u16>,
     pub my_lobby_id: Option<u64>,

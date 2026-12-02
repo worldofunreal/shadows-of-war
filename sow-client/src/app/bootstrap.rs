@@ -192,6 +192,7 @@ impl SowApp {
                 engine,
                 current_snapshot,
                 turn_queue,
+                last_turn_number: None,
                 latest_local_spawn: None,
                 my_player_id,
                 my_lobby_id,

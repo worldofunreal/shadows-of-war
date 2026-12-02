@@ -198,6 +198,9 @@ pub struct Player {
     pub peak_territory_rank: Option<u16>,
     #[serde(default)]
     pub structures_built: u32,
+    /// Paid foundations placed by this player, counted by building kind.
+    #[serde(default)]
+    pub structure_build_counts: [u32; crate::game::BUILDING_KIND_COUNT],
     /// Bonuses from the era cards this player holds; set whenever those cards change.
     #[serde(default)]
     pub era_bonus: crate::era::EraBonus,
@@ -265,6 +268,7 @@ impl Player {
             eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
+            structure_build_counts: [0; crate::game::BUILDING_KIND_COUNT],
             era_bonus: crate::era::EraBonus::default(),
             gold_per_tick: 0.0,
         }
@@ -332,6 +336,7 @@ impl Player {
             eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
+            structure_build_counts: [0; crate::game::BUILDING_KIND_COUNT],
             era_bonus: crate::era::EraBonus::default(),
             gold_per_tick: 0.0,
         }
@@ -396,6 +401,7 @@ impl Player {
             eliminated_tick: None,
             peak_territory_rank: None,
             structures_built: 0,
+            structure_build_counts: [0; crate::game::BUILDING_KIND_COUNT],
             era_bonus: crate::era::EraBonus::default(),
             gold_per_tick: 0.0,
         }
@@ -514,6 +520,7 @@ mod avatar_identity_tests {
             assists: 0,
             boats_in_use: 0,
             boat_capacity: 0,
+            structure_build_counts: [0; crate::game::BUILDING_KIND_COUNT],
             nuke_available: false,
             nuke_cooldown_ticks: 0,
             help_calls: Vec::new(),

@@ -210,6 +210,7 @@ impl SowEngine {
                             .get(p.id as usize)
                             .map_or(0, |aggregate| aggregate.port_fleet_slots),
                     ),
+                    structure_build_counts: p.structure_build_counts,
                     nuke_available: p.alive
                         && nuke_available_by_player
                             .get(p.id as usize)

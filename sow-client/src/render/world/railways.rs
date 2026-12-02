@@ -425,69 +425,6 @@ pub(crate) fn render(
                 }
             }
         }
-        // Intersection pools over the leg caps: one seamless surface per node.
-        for junction in &state.junctions {
-            if junction.arms.len() < 2 {
-                continue;
-            }
-            let center = input.world_to_screen(junction.point);
-            let mut dirs: Vec<[f32; 2]> = Vec::with_capacity(junction.arms.len());
-            let mut hw_max = 0.0f32;
-            let mut level_max = 1u8;
-            let mut visible = true;
-            for &(seg_idx, at_start) in &junction.arms {
-                let segment = &state.segments[seg_idx];
-                if dev.fog_of_war
-                    && !segment
-                        .path_tiles
-                        .iter()
-                        .all(|&tile| sim.fog_visible.contains(tile))
-                {
-                    visible = false;
-                    break;
-                }
-                let pts = &segment.points;
-                let (p0, p1) = if at_start {
-                    (pts[0], pts[1])
-                } else {
-                    (pts[pts.len() - 2], pts[pts.len() - 1])
-                };
-                let a = input.world_to_screen(p0);
-                let b = input.world_to_screen(p1);
-                let d = [b[0] - a[0], b[1] - a[1]];
-                let len = d[0].hypot(d[1]);
-                if len < 1e-4 {
-                    continue;
-                }
-                let dir = [d[0] / len, d[1] / len];
-                let full_width = (input.camera_zoom
-                    * ROUTE_WIDTH_TILES[usize::from(segment.level.clamp(1, 8) - 1)])
-                .max(width * (1.0 + 0.08 * f32::from(segment.level)))
-                .min(20.0 * sf.max(0.01));
-                hw_max = hw_max.max(full_width * 0.5 * cross_foreshorten(dir, input));
-                level_max = level_max.max(segment.level);
-                dirs.push(dir);
-            }
-            if !visible || dirs.len() < 2 {
-                continue;
-            }
-            // Cover the rounded leg caps plus their drop shadows and AA fringe.
-            let radius = hw_max * 1.4 + 2.5;
-            if !route_in_view(center, center, center, screen_w, screen_h, radius + 8.0) {
-                continue;
-            }
-            text.push_route_junction(
-                center,
-                &dirs,
-                radius,
-                hw_max,
-                level_max,
-                opacity,
-                seconds,
-                junction.point,
-                1.0 / input.camera_zoom.max(0.01),
-            );
-        }
     }
 
     if let Some(placement) = placement {
@@ -541,6 +478,74 @@ pub(crate) fn render(
         }
     } else {
         state.hovered_segment = None;
+    }
+
+    // Intersection pools over the leg caps: one seamless surface per node.
+    // Drawn after hover/placement highlights so their per-leg strips cannot
+    // re-stack over the junction and bring back the old capped look.
+    if zoom_scaled >= min_zoom {
+        for junction in &state.junctions {
+            if junction.arms.len() < 2 {
+                continue;
+            }
+            let center = input.world_to_screen(junction.point);
+            let mut dirs: Vec<[f32; 2]> = Vec::with_capacity(junction.arms.len());
+            let mut hw_max = 0.0f32;
+            let mut level_max = 1u8;
+            let mut visible = true;
+            for &(seg_idx, at_start) in &junction.arms {
+                let segment = &state.segments[seg_idx];
+                if dev.fog_of_war
+                    && !segment
+                        .path_tiles
+                        .iter()
+                        .all(|&tile| sim.fog_visible.contains(tile))
+                {
+                    visible = false;
+                    break;
+                }
+                let pts = &segment.points;
+                let (p0, p1) = if at_start {
+                    (pts[0], pts[1])
+                } else {
+                    (pts[pts.len() - 2], pts[pts.len() - 1])
+                };
+                let a = input.world_to_screen(p0);
+                let b = input.world_to_screen(p1);
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let len = d[0].hypot(d[1]);
+                if len < 1e-4 {
+                    continue;
+                }
+                let dir = [d[0] / len, d[1] / len];
+                let full_width = (input.camera_zoom
+                    * ROUTE_WIDTH_TILES[usize::from(segment.level.clamp(1, 8) - 1)])
+                .max(width * (1.0 + 0.08 * f32::from(segment.level)))
+                .min(20.0 * sf.max(0.01));
+                hw_max = hw_max.max(full_width * 0.5);
+                level_max = level_max.max(segment.level);
+                dirs.push(dir);
+            }
+            if !visible || dirs.len() < 2 {
+                continue;
+            }
+            // Cover the rounded leg caps plus their drop shadows and AA fringe.
+            let radius = hw_max * 1.4 + 2.5;
+            if !route_in_view(center, center, center, screen_w, screen_h, radius + 8.0) {
+                continue;
+            }
+            text.push_route_junction(
+                center,
+                &dirs,
+                radius,
+                hw_max,
+                level_max,
+                opacity,
+                seconds,
+                junction.point,
+                1.0 / input.camera_zoom.max(0.01),
+            );
+        }
     }
 
     if vehicle_limit == 0 || zoom_scaled < min_zoom {
@@ -992,19 +997,7 @@ fn draw_leg_marks(
     }
 }
 
-/// Cross-width foreshortening on the tilted relief board: an east-west road's
-/// cross axis runs north-south, which the tabletop projection compresses.
-fn cross_foreshorten(dir: [f32; 2], input: &InputState) -> f32 {
-    if input.tabletop.is_some() {
-        1.0 - (1.0 - sow_render::map_renderer::TABLETOP_Y_SCALE) * dir[0].abs()
-    } else {
-        1.0
-    }
-}
-
-/// Queues one shader-styled instance per leg of a track polyline. Long legs are
-/// subdivided in world space so the screen-space strip hugs the projected relief
-/// surface instead of cutting straight across hills and valleys.
+/// Queues one shader-styled instance per leg of a track polyline.
 fn draw_route(
     text: &mut TextRenderer,
     input: &InputState,
@@ -1019,54 +1012,34 @@ fn draw_route(
         return;
     }
     let margin = half_width * 2.0 + 4.0;
-    let mut chain: Vec<([f32; 2], [f32; 2])> = Vec::new();
-    for pair in points.windows(2) {
-        let (wa, wb) = (pair[0], pair[1]);
-        let steps = ((wb[0] - wa[0]).hypot(wb[1] - wa[1]) / 8.0).ceil().max(1.0) as usize;
-        for i in 0..steps {
-            let t0 = i as f32 / steps as f32;
-            let t1 = (i + 1) as f32 / steps as f32;
-            let sa = [
-                wa[0] + (wb[0] - wa[0]) * t0,
-                wa[1] + (wb[1] - wa[1]) * t0,
-            ];
-            let sb = [
-                wa[0] + (wb[0] - wa[0]) * t1,
-                wa[1] + (wb[1] - wa[1]) * t1,
-            ];
-            if chain.last().is_none_or(|(_, w)| *w != sa) {
-                chain.push((input.world_to_screen(sa), sa));
-            }
-            chain.push((input.world_to_screen(sb), sb));
-        }
-    }
     let mut along = 0.0;
-    for i in 0..chain.len().saturating_sub(1) {
-        let (a, wa) = chain[i];
-        let (b, wb) = chain[i + 1];
-        let prev = if i > 0 { Some(chain[i - 1].0) } else { None };
-        let next = chain.get(i + 2).map(|&(p, _)| p);
-        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-        if len >= 0.5 {
-            let dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-            let hw = half_width * cross_foreshorten(dir, input);
-            if route_in_view(a, a, b, viewport[0], viewport[1], margin) {
-                text.push_route(
-                    a,
-                    b,
-                    prev,
-                    next,
-                    along,
-                    hw,
-                    level,
-                    opacity,
-                    seconds,
-                    wa,
-                    wb,
-                );
-            }
+    let mut prev = None;
+    let mut world_prev = points[0];
+    let mut a = input.world_to_screen(points[0]);
+    let mut rest = points[1..]
+        .iter()
+        .map(|&point| (input.world_to_screen(point), point))
+        .peekable();
+    while let Some((b, wb)) = rest.next() {
+        if route_in_view(a, a, b, viewport[0], viewport[1], margin) {
+            text.push_route(
+                a,
+                b,
+                prev,
+                rest.peek().map(|&(p, _)| p),
+                along,
+                half_width,
+                level,
+                opacity,
+                seconds,
+                world_prev,
+                wb,
+            );
         }
-        along += len;
+        along += (b[0] - a[0]).hypot(b[1] - a[1]);
+        prev = Some(a);
+        a = b;
+        world_prev = wb;
     }
 }
 
