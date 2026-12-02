@@ -985,10 +985,9 @@ export function synthUiEraAdvance(v: VoiceRenderCtx, t: CueTrigger): void {
     playChoirPad(v, [293.66, 440.0, 587.33], {
         delay: 0.26,
         attack: 0.14,
-        hold: 0.34,
-        decay: 1.15,
+        decay: 1.35,
         gain: 0.26,
-        shimmerSend: 0.78,
+        goldenHall: true,
     });
 
     // Subtle crystalline bell crown for later eras (Industrial -> Future)

@@ -146,6 +146,77 @@ const ERA_INDEX: Record<string, number> = {
   future: 7,
 };
 
+const ERA_ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"] as const;
+
+/** Crisp architectural/heraldic emblems for the mid-screen Era Advance Herald. */
+const ERA_CREST_SVG: Record<string, string> = {
+  ancient:
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="20" cy="18" r="6"/><path d="M20 5v4M20 27v8M8 18h4M28 18h4M11.5 9.5l2.8 2.8M25.7 23.7l2.8 2.8M28.5 9.5l-2.8 2.8M14.3 23.7l-2.8 2.8M13 34h14"/></svg>',
+  classical:
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M12 11h16M14 14v16M20 14v16M26 14v16M10 33h20M13 11c0-3 3-5 7-5s7 2 7 5"/><path d="M7 22c0-5 2.5-9 5.5-11M33 22c0-5-2.5-9-5.5-11"/></svg>',
+  medieval:
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M20 6l11 4v9c0 7.5-4.7 12.6-11 15-6.3-2.4-11-7.5-11-15v-9l11-4Z"/><path d="M20 11v17M15 16h10"/></svg>',
+  renaissance:
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="20" cy="20" r="12"/><path d="M20 4l2.8 11.2L34 20l-11.2 2.8L20 36l-2.8-13.2L6 20l11.2-4.8Z"/><circle cx="20" cy="20" r="2.2" fill="currentColor"/></svg>',
+  industrial:
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="20" cy="20" r="8"/><circle cx="20" cy="20" r="3.2"/><path d="M20 6v4M20 30v4M6 20h4M30 20h4M10.1 10.1l2.8 2.8M27.1 27.1l2.8 2.8M29.9 10.1l-2.8 2.8M12.9 27.1l-2.8 2.8"/></svg>',
+  atomic:
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">' +
+    '<ellipse cx="20" cy="20" rx="14" ry="5.5" transform="rotate(0 20 20)"/>' +
+    '<ellipse cx="20" cy="20" rx="14" ry="5.5" transform="rotate(60 20 20)"/>' +
+    '<ellipse cx="20" cy="20" rx="14" ry="5.5" transform="rotate(120 20 20)"/>' +
+    '<circle cx="20" cy="20" r="2.6" fill="currentColor"/></svg>',
+  modern:
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="20" cy="20" r="13"/><ellipse cx="20" cy="20" rx="6" ry="13"/><path d="M7.5 16h25M7.5 24h25"/><path d="M15 9l5-3 5 3"/></svg>',
+  future:
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+    '<polygon points="20,5 32,12 32,28 20,35 8,28 8,12"/><polygon points="20,12 26,15.5 26,24.5 20,28 14,24.5 14,15.5"/><path d="M20 5v7M32 12l-6 3.5M32 28l-6-3.5M20 35v-7M8 28l6-3.5M8 12l6 3.5"/></svg>',
+};
+
+const HERALD_SPARKS: readonly { x: number; y: number; dx: number; dy: number; delay: number; dur: number; size: number }[] = [
+  { x: 14, y: 74, dx: -16, dy: -46, delay: 90, dur: 1700, size: 3 },
+  { x: 22, y: 62, dx: -10, dy: -56, delay: 220, dur: 1950, size: 2.5 },
+  { x: 30, y: 80, dx: -18, dy: -52, delay: 140, dur: 1850, size: 3.5 },
+  { x: 38, y: 42, dx: -8, dy: -48, delay: 320, dur: 1650, size: 2 },
+  { x: 45, y: 72, dx: -12, dy: -62, delay: 60, dur: 2050, size: 3 },
+  { x: 50, y: 28, dx: 4, dy: -44, delay: 180, dur: 1750, size: 2.5 },
+  { x: 56, y: 78, dx: 14, dy: -60, delay: 110, dur: 2000, size: 3.5 },
+  { x: 63, y: 40, dx: 10, dy: -46, delay: 290, dur: 1680, size: 2 },
+  { x: 70, y: 74, dx: 18, dy: -54, delay: 160, dur: 1880, size: 3 },
+  { x: 78, y: 60, dx: 12, dy: -50, delay: 250, dur: 1760, size: 2.5 },
+  { x: 85, y: 72, dx: 20, dy: -44, delay: 130, dur: 1820, size: 3 },
+  { x: 26, y: 34, dx: -14, dy: -38, delay: 420, dur: 1600, size: 2 },
+  { x: 74, y: 32, dx: 16, dy: -40, delay: 390, dur: 1620, size: 2 },
+  { x: 50, y: 82, dx: -4, dy: -66, delay: 260, dur: 2150, size: 3 },
+];
+
+function heraldSparksMarkup(): string {
+  return HERALD_SPARKS.map(
+    (s) =>
+      '<span class="sow-era-herald__spark" style="--x:' +
+      s.x +
+      "%;--y:" +
+      s.y +
+      "%;--dx:" +
+      s.dx +
+      "px;--dy:" +
+      s.dy +
+      "px;--delay:" +
+      s.delay +
+      "ms;--dur:" +
+      s.dur +
+      "ms;--size:" +
+      s.size +
+      'px"></span>',
+  ).join("");
+}
+
 function locale(): string {
   return window.SOW_LOCALE || "en";
 }
@@ -200,7 +271,12 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   tree.hidden = true;
   tree.setAttribute("role", "dialog");
   tree.setAttribute("aria-labelledby", "sow-policies-title");
-  hudRoot.append(overlay, chip, tree);
+  const herald = document.createElement("div");
+  herald.className = "sow-era-herald hidden";
+  herald.setAttribute("role", "status");
+  herald.setAttribute("aria-live", "polite");
+  herald.setAttribute("aria-atomic", "true");
+  hudRoot.append(overlay, chip, tree, herald);
 
   let tab: "policies" | "skills" = "skills";
   let picked = "";
@@ -220,11 +296,18 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   let current: HudEra | null = null;
   let badgeKey = "";
   let lastEraId = "";
+  let lastAnnouncedEra = "";
   let overlayEnterTimer = 0;
   let overlayCloseTimer = 0;
   let badgeUpgradeTimer = 0;
+  let offerShowTimer = 0;
+  let heraldExitTimer = 0;
+  let heraldClearTimer = 0;
   const reducedMotionMq = window.matchMedia
     ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+  const compactLandscapeMq = window.matchMedia
+    ? window.matchMedia("(orientation: landscape) and (max-height: 600px)")
     : null;
 
   function isReducedMotion(): boolean {
@@ -300,7 +383,109 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     overlay.classList.add("hidden");
   }
 
+  function clearHerald(): void {
+    window.clearTimeout(heraldExitTimer);
+    window.clearTimeout(heraldClearTimer);
+    heraldExitTimer = 0;
+    heraldClearTimer = 0;
+    herald.classList.remove("is-active", "is-exiting");
+    herald.classList.add("hidden");
+    herald.innerHTML = "";
+  }
+
+  function announceEra(eraId: string, eraIndex: number, openerLevel: number | null): void {
+    lastAnnouncedEra = eraId;
+    window.clearTimeout(heraldExitTimer);
+    window.clearTimeout(heraldClearTimer);
+    heraldExitTimer = 0;
+    heraldClearTimer = 0;
+
+    const idx = Math.max(0, Math.min(7, eraIndex));
+    const roman = ERA_ROMAN[idx] || String(idx + 1);
+    const title = eraName(idx, locale());
+    const kicker =
+      SOW_t("hud.era_new") + " · " + SOW_t("hud.era_progress", { n: idx + 1 });
+    const crest = ERA_CREST_SVG[eraId] || ERA_CREST_SVG.classical;
+    let milestoneHtml = "";
+    if (openerLevel && openerLevel > 0) {
+      const tier = buildingLine("City", locale())[Math.max(1, openerLevel) - 1];
+      const cityLabel = (tier ? tier.name : "City") + " N" + openerLevel;
+      milestoneHtml =
+        '<div class="sow-era-herald__milestone">' +
+        '<span class="sow-era-herald__milestone-bar" aria-hidden="true"></span>' +
+        renderHudIcon("city", "sow-era-herald__milestone-icon") +
+        "<b>" +
+        esc(cityLabel) +
+        "</b>" +
+        '<span class="sow-era-herald__milestone-bar" aria-hidden="true"></span>' +
+        "</div>";
+    }
+
+    herald.dataset.era = eraId;
+    herald.dataset.hasArt = ERA_ART.has(eraId) ? "true" : "false";
+    herald.style.setProperty("--sow-era-art", eraArtUrl(eraId));
+    herald.classList.remove("hidden", "is-active", "is-exiting");
+    herald.innerHTML =
+      '<div class="sow-era-herald__wash" aria-hidden="true"></div>' +
+      '<div class="sow-era-herald__art" aria-hidden="true"></div>' +
+      '<div class="sow-era-herald__vfx" aria-hidden="true">' +
+      '<span class="sow-era-herald__ring"></span>' +
+      '<span class="sow-era-herald__ring is-outer"></span>' +
+      '<span class="sow-era-herald__sweep"></span>' +
+      heraldSparksMarkup() +
+      "</div>" +
+      '<div class="sow-era-herald__core">' +
+      '<div class="sow-era-herald__rule is-top" aria-hidden="true">' +
+      '<i class="sow-era-herald__line is-left"></i>' +
+      '<span class="sow-era-herald__crest">' +
+      crest +
+      '<em class="sow-era-herald__roman">' +
+      roman +
+      "</em>" +
+      "</span>" +
+      '<i class="sow-era-herald__line is-right"></i>' +
+      "</div>" +
+      '<div class="sow-era-herald__copy">' +
+      '<span class="sow-era-herald__kicker">' +
+      esc(kicker) +
+      "</span>" +
+      '<h2 class="sow-era-herald__title">' +
+      esc(title) +
+      "</h2>" +
+      milestoneHtml +
+      "</div>" +
+      '<div class="sow-era-herald__rule is-bottom" aria-hidden="true">' +
+      '<i class="sow-era-herald__line is-left"></i>' +
+      '<span class="sow-era-herald__diamond"></span>' +
+      '<i class="sow-era-herald__line is-right"></i>' +
+      "</div>" +
+      "</div>";
+
+    playUiCue(AudioCue.UiEraAdvance, idx, 0.85);
+    void herald.offsetWidth;
+    herald.classList.add("is-active");
+
+    const reduced = isReducedMotion();
+    const compact = Boolean(compactLandscapeMq && compactLandscapeMq.matches);
+    const holdMs = reduced ? 2400 : compact ? 2500 : 3150;
+    const exitMs = reduced ? 0 : compact ? 400 : 480;
+
+    heraldExitTimer = window.setTimeout(() => {
+      heraldExitTimer = 0;
+      if (exitMs <= 0) {
+        clearHerald();
+        return;
+      }
+      herald.classList.add("is-exiting");
+      heraldClearTimer = window.setTimeout(() => {
+        clearHerald();
+      }, exitMs);
+    }, holdMs);
+  }
+
   function show(): void {
+    window.clearTimeout(offerShowTimer);
+    offerShowTimer = 0;
     onPanelOpen?.();
     if (!tree.hidden) {
       tree.hidden = true;
@@ -487,11 +672,16 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     badge.hidden = !era;
     if (!era) {
       lastEraId = "";
+      lastAnnouncedEra = "";
       return;
     }
-    const upgraded = Boolean(lastEraId && lastEraId !== era.era);
-    lastEraId = era.era;
+    const prevIdx = lastEraId ? (ERA_INDEX[lastEraId] ?? -1) : -1;
     const index = ERA_INDEX[era.era] ?? era.index;
+    const upgraded = Boolean(lastEraId && lastEraId !== era.era && index > prevIdx);
+    lastEraId = era.era;
+    if (upgraded && era.era !== lastAnnouncedEra && !(era.offer && era.offer.era === era.era)) {
+      announceEra(era.era, index, null);
+    }
     const name = eraName(index, locale());
     const cards = era.cards
       .map(
@@ -826,6 +1016,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   function openTree(open: boolean, which?: "policies" | "skills"): void {
     if (open) {
       onPanelOpen?.();
+      if (offerShowTimer) {
+        window.clearTimeout(offerShowTimer);
+        offerShowTimer = 0;
+        if (current?.offer) chip.hidden = false;
+      }
       if (isOpen()) hide(true);
     }
     const changed = tree.hidden === open;
@@ -844,6 +1039,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   }
 
   function closePanels(): void {
+    if (offerShowTimer) {
+      window.clearTimeout(offerShowTimer);
+      offerShowTimer = 0;
+      if (current?.offer) chip.hidden = false;
+    }
     if (!tree.hidden) openTree(false);
     if (isOpen()) hide(true);
   }
@@ -926,6 +1126,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     } else {
       optimisticMask = null;
       optimisticPaused = null;
+      window.clearTimeout(offerShowTimer);
+      offerShowTimer = 0;
+      clearHerald();
       if (!tree.hidden) {
         tree.hidden = true;
         tree.classList.add("hidden");
@@ -936,6 +1139,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const offer = current && current.offer;
     if (!offer) {
       offerKey = "";
+      window.clearTimeout(offerShowTimer);
+      offerShowTimer = 0;
       stopTimer();
       hide(false);
       chip.hidden = true;
@@ -960,8 +1165,25 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     stopTimer();
     tick();
     timer = window.setInterval(tick, 250);
-    playUiCue(AudioCue.UiModalOpen);
-    show();
+    window.clearTimeout(offerShowTimer);
+    offerShowTimer = 0;
+    const freshAdvance = offer.remaining_ms >= total - 4500;
+    const offerIndex = ERA_INDEX[offer.era] ?? offer.index;
+    if (freshAdvance && offer.era !== lastAnnouncedEra) {
+      announceEra(offer.era, offerIndex, offer.level);
+      if (isReducedMotion()) {
+        show();
+      } else {
+        offerShowTimer = window.setTimeout(() => {
+          offerShowTimer = 0;
+          if (offerKey === key && current?.offer && tree.hidden) show();
+          else if (offerKey === key && current?.offer) chip.hidden = false;
+        }, 720);
+      }
+    } else {
+      playUiCue(AudioCue.UiModalOpen);
+      show();
+    }
   }
 
   overlay.addEventListener("click", (event) => {

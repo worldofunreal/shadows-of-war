@@ -11408,20 +11408,30 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   display: none !important;
 }
 
+.sow-era[data-era="ancient"],
+.sow-policies[data-era="ancient"],
+.sow-era-herald[data-era="ancient"] { --sow-era-accent: #d9a75c; }
 .sow-era[data-era="classical"],
-.sow-policies[data-era="classical"] { --sow-era-accent: #e2c27a; }
+.sow-policies[data-era="classical"],
+.sow-era-herald[data-era="classical"] { --sow-era-accent: #e2c27a; }
 .sow-era[data-era="medieval"],
-.sow-policies[data-era="medieval"] { --sow-era-accent: #c98b4b; }
+.sow-policies[data-era="medieval"],
+.sow-era-herald[data-era="medieval"] { --sow-era-accent: #c98b4b; }
 .sow-era[data-era="renaissance"],
-.sow-policies[data-era="renaissance"] { --sow-era-accent: #7fb7d8; }
+.sow-policies[data-era="renaissance"],
+.sow-era-herald[data-era="renaissance"] { --sow-era-accent: #7fb7d8; }
 .sow-era[data-era="industrial"],
-.sow-policies[data-era="industrial"] { --sow-era-accent: #d07a45; }
+.sow-policies[data-era="industrial"],
+.sow-era-herald[data-era="industrial"] { --sow-era-accent: #d07a45; }
 .sow-era[data-era="atomic"],
-.sow-policies[data-era="atomic"] { --sow-era-accent: #9ad94f; }
+.sow-policies[data-era="atomic"],
+.sow-era-herald[data-era="atomic"] { --sow-era-accent: #9ad94f; }
 .sow-era[data-era="modern"],
-.sow-policies[data-era="modern"] { --sow-era-accent: #5fc4e8; }
+.sow-policies[data-era="modern"],
+.sow-era-herald[data-era="modern"] { --sow-era-accent: #5fc4e8; }
 .sow-era[data-era="future"],
-.sow-policies[data-era="future"] { --sow-era-accent: #c08cff; }
+.sow-policies[data-era="future"],
+.sow-era-herald[data-era="future"] { --sow-era-accent: #c08cff; }
 
 .sow-era__stage {
   display: flex;
@@ -12340,6 +12350,601 @@ button.sow-era-badge__cards {
   100% { opacity: 0; transform: translateX(100%); }
 }
 
+/* ── Mid-Screen Era Advance Herald (AoE / Civilization ceremonial banner) ───── */
+.sow-era-herald {
+  --sow-era-accent: var(--sow-gold);
+  position: fixed;
+  left: 50%;
+  top: max(112px, 19dvh);
+  z-index: 225;
+  width: min(390px, calc(100vw - 20px));
+  transform: translate3d(-50%, 0, 0);
+  pointer-events: none;
+  user-select: none;
+  isolation: isolate;
+  opacity: 0;
+  transition: left 360ms cubic-bezier(0.16, 1, 0.3, 1), max-width 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sow-era-herald.hidden {
+  display: none !important;
+}
+
+.sow-era-herald.is-active {
+  animation: sow-herald-in 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sow-era-herald.is-exiting {
+  animation: sow-herald-out 460ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.sow-era-herald__wash {
+  position: absolute;
+  inset: -14px -26px;
+  z-index: 0;
+  background:
+    radial-gradient(
+      62% 76% at 50% 48%,
+      color-mix(in srgb, var(--sow-era-accent) 26%, rgb(9 12 18 / 86%)) 0%,
+      rgb(7 9 14 / 78%) 48%,
+      rgb(7 9 14 / 0%) 100%
+    );
+  opacity: 0.96;
+}
+
+.sow-era-herald__art {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 6px;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(0 0 0 / 88%) 16%,
+    #000 50%,
+    rgb(0 0 0 / 88%) 84%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(0 0 0 / 88%) 16%,
+    #000 50%,
+    rgb(0 0 0 / 88%) 84%,
+    transparent 100%
+  );
+}
+
+.sow-era-herald__art::before {
+  content: "";
+  position: absolute;
+  inset: -6%;
+  background:
+    linear-gradient(
+      180deg,
+      rgb(7 10 15 / 72%) 0%,
+      rgb(7 10 15 / 44%) 46%,
+      rgb(7 10 15 / 78%) 100%
+    ),
+    radial-gradient(
+      70% 100% at 50% 50%,
+      color-mix(in srgb, var(--sow-era-accent) 22%, transparent),
+      rgb(6 8 13 / 62%) 85%
+    ),
+    var(--sow-era-art, none) center / cover no-repeat;
+  transform: scale(1.1);
+}
+
+.sow-era-herald[data-has-art="false"] .sow-era-herald__art::before {
+  background:
+    radial-gradient(
+      65% 110% at 50% 25%,
+      color-mix(in srgb, var(--sow-era-accent) 34%, rgb(16 24 38 / 82%)),
+      rgb(8 11 18 / 86%) 78%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--sow-era-accent) 7%, transparent) 0 2px,
+      transparent 2px 14px
+    );
+}
+
+.sow-era-herald.is-active .sow-era-herald__art::before {
+  animation: sow-herald-kenburns 3600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sow-era-herald__vfx {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sow-era-herald__ring {
+  position: absolute;
+  left: 50%;
+  top: 31px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--sow-era-accent) 92%, #fff);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--sow-era-accent) 70%, transparent);
+  transform: translate(-50%, -50%) scale(0.45);
+  opacity: 0;
+}
+
+.sow-era-herald.is-active .sow-era-herald__ring {
+  animation: sow-herald-ring 950ms cubic-bezier(0.12, 0.85, 0.25, 1) 80ms forwards;
+}
+
+.sow-era-herald__ring.is-outer {
+  border-width: 1px;
+  border-color: color-mix(in srgb, var(--sow-era-accent) 58%, #fff);
+}
+
+.sow-era-herald.is-active .sow-era-herald__ring.is-outer {
+  animation: sow-herald-ring-outer 1250ms cubic-bezier(0.12, 0.85, 0.25, 1) 180ms forwards;
+}
+
+.sow-era-herald__sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.sow-era-herald__sweep::after {
+  content: "";
+  position: absolute;
+  inset: -20% -35%;
+  background: linear-gradient(
+    108deg,
+    transparent 34%,
+    color-mix(in srgb, var(--sow-era-accent) 34%, #fff8dc) 49%,
+    color-mix(in srgb, var(--sow-era-accent) 55%, #fff) 50%,
+    transparent 62%
+  );
+  opacity: 0;
+  transform: translateX(-65%);
+}
+
+.sow-era-herald.is-active .sow-era-herald__sweep::after {
+  animation: sow-herald-sweep 1100ms cubic-bezier(0.2, 0.85, 0.25, 1) 160ms forwards;
+}
+
+.sow-era-herald__spark {
+  position: absolute;
+  left: var(--x, 50%);
+  top: var(--y, 65%);
+  width: var(--size, 3px);
+  height: var(--size, 3px);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sow-era-accent) 72%, #fff8df);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--sow-era-accent) 90%, #fff);
+  opacity: 0;
+}
+
+.sow-era-herald.is-active .sow-era-herald__spark {
+  animation: sow-herald-spark var(--dur, 1800ms) cubic-bezier(0.18, 0.72, 0.28, 1) var(--delay, 120ms) forwards;
+}
+
+.sow-era-herald__core {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 7px;
+  padding: 12px 18px 13px;
+}
+
+.sow-era-herald__rule {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(24px, 1fr) auto minmax(24px, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.sow-era-herald__line {
+  display: block;
+  height: 1.5px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--sow-era-accent) 88%, #fff6d6)
+  );
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+.sow-era-herald__line.is-left {
+  transform-origin: right center;
+}
+
+.sow-era-herald__line.is-right {
+  transform-origin: left center;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sow-era-accent) 88%, #fff6d6),
+    transparent
+  );
+}
+
+.sow-era-herald.is-active .sow-era-herald__line {
+  animation: sow-herald-rule 620ms cubic-bezier(0.16, 1, 0.3, 1) 110ms forwards;
+}
+
+.sow-era-herald__crest {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--sow-era-accent) 86%, #fff5d6);
+  background:
+    radial-gradient(
+      circle at 50% 34%,
+      color-mix(in srgb, var(--sow-era-accent) 30%, rgb(20 24 34 / 94%)),
+      rgb(8 10 16 / 96%) 76%
+    );
+  color: color-mix(in srgb, var(--sow-era-accent) 78%, #fff7e0);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 26%),
+    0 0 22px color-mix(in srgb, var(--sow-era-accent) 46%, transparent),
+    0 4px 14px rgb(0 0 0 / 68%);
+  transform: scale(0.68);
+  opacity: 0;
+}
+
+.sow-era-herald.is-active .sow-era-herald__crest {
+  animation: sow-herald-crest 540ms cubic-bezier(0.16, 1, 0.3, 1) 50ms forwards;
+}
+
+.sow-era-herald__crest svg {
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--sow-era-accent) 55%, transparent));
+}
+
+.sow-era-herald__roman {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sow-era-accent) 80%, #fff2c8);
+  background: rgb(9 11 16 / 95%);
+  color: #fff6dc;
+  font-style: normal;
+  font-family: var(--font-display, serif);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: 0.08em;
+}
+
+.sow-era-herald__diamond {
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg) scale(0.4);
+  background: color-mix(in srgb, var(--sow-era-accent) 88%, #fff8df);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--sow-era-accent) 85%, transparent);
+  opacity: 0;
+}
+
+.sow-era-herald.is-active .sow-era-herald__diamond {
+  animation: sow-herald-diamond 480ms cubic-bezier(0.16, 1, 0.3, 1) 200ms forwards;
+}
+
+.sow-era-herald__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding-top: 2px;
+}
+
+.sow-era-herald__kicker {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sow-era-accent) 85%, #fff5d6);
+  text-shadow: 0 1px 8px rgb(0 0 0 / 88%);
+  opacity: 0;
+}
+
+.sow-era-herald.is-active .sow-era-herald__kicker {
+  animation: sow-herald-kicker 520ms cubic-bezier(0.16, 1, 0.3, 1) 140ms forwards;
+}
+
+.sow-era-herald__title {
+  margin: 0;
+  font-family: var(--font-display, serif);
+  font-size: clamp(23px, 6.4vw, 31px);
+  font-weight: 900;
+  line-height: 1.06;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: linear-gradient(
+    180deg,
+    #fffdf5 0%,
+    #f9ebcb 54%,
+    color-mix(in srgb, var(--sow-era-accent) 86%, #d9c08a) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 2px 10px rgb(0 0 0 / 92%))
+    drop-shadow(0 0 22px color-mix(in srgb, var(--sow-era-accent) 44%, transparent));
+  opacity: 0;
+}
+
+.sow-era-herald.is-active .sow-era-herald__title {
+  animation: sow-herald-title 680ms cubic-bezier(0.16, 1, 0.3, 1) 170ms forwards;
+}
+
+.sow-era-herald__milestone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: rgba(247, 241, 228, 0.92);
+  text-shadow: 0 1px 8px rgb(0 0 0 / 90%);
+  opacity: 0;
+}
+
+.sow-era-herald.is-active .sow-era-herald__milestone {
+  animation: sow-herald-kicker 520ms cubic-bezier(0.16, 1, 0.3, 1) 280ms forwards;
+}
+
+.sow-era-herald__milestone-bar {
+  width: 14px;
+  height: 1px;
+  background: color-mix(in srgb, var(--sow-era-accent) 62%, transparent);
+}
+
+.sow-era-herald__milestone-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--sow-era-accent);
+  flex-shrink: 0;
+}
+
+/* Desktop Era Herald — grand centered banner that yields gracefully to the right-docked policy panel */
+@media (min-width: 900px) and (min-height: 601px) {
+  .sow-era-herald {
+    top: 24dvh;
+    width: min(680px, calc(100vw - 64px));
+  }
+  #sow-hud[data-era-open="true"] .sow-era-herald {
+    left: calc(50% - min(220px, 19vw));
+    max-width: calc(100vw - 488px);
+  }
+  .sow-era-herald__core {
+    gap: 9px;
+    padding: 18px 42px 17px;
+  }
+  .sow-era-herald__crest {
+    width: 48px;
+    height: 48px;
+  }
+  .sow-era-herald__crest svg {
+    width: 30px;
+    height: 30px;
+  }
+  .sow-era-herald__roman {
+    font-size: 10px;
+    padding: 1px 8px;
+  }
+  .sow-era-herald__ring {
+    top: 42px;
+    width: 66px;
+    height: 66px;
+  }
+  .sow-era-herald__kicker {
+    font-size: 11.5px;
+    letter-spacing: 0.24em;
+  }
+  .sow-era-herald__title {
+    font-size: clamp(32px, 3.6vw, 46px);
+  }
+  .sow-era-herald__milestone {
+    font-size: 12px;
+  }
+}
+
+/* iPad / Portrait Tablet Era Herald — centered in upper sky above the bottom policy sheet */
+@media (min-width: 600px) and (max-width: 899px) and (min-height: 601px) {
+  .sow-era-herald {
+    top: 20dvh;
+    width: min(560px, calc(100vw - 44px));
+  }
+  .sow-era-herald__core {
+    gap: 8px;
+    padding: 16px 32px 15px;
+  }
+  .sow-era-herald__crest {
+    width: 44px;
+    height: 44px;
+  }
+  .sow-era-herald__crest svg {
+    width: 28px;
+    height: 28px;
+  }
+  .sow-era-herald__ring {
+    top: 38px;
+    width: 60px;
+    height: 60px;
+  }
+  .sow-era-herald__title {
+    font-size: clamp(29px, 4.8vw, 40px);
+  }
+}
+
+/* Compact Horizontal Mobile Era Herald — sleek cinema ribbon clear of topbar & bottom policy cards */
+@media (orientation: landscape) and (max-height: 600px),
+  (orientation: landscape) and (max-width: 899px) {
+  .sow-era-herald {
+    top: max(42px, 10dvh);
+    width: min(470px, calc(100vw - 116px));
+  }
+  .sow-era-herald__wash {
+    inset: -8px -18px;
+  }
+  .sow-era-herald__core {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    text-align: left;
+    gap: 4px 12px;
+    padding: 8px 18px 9px;
+  }
+  .sow-era-herald__rule.is-top {
+    width: auto;
+    display: flex;
+    grid-row: 1 / span 2;
+    grid-column: 1;
+  }
+  .sow-era-herald__rule.is-top .sow-era-herald__line {
+    display: none;
+  }
+  .sow-era-herald__rule.is-bottom {
+    grid-column: 1 / -1;
+    gap: 8px;
+    margin-top: 1px;
+  }
+  .sow-era-herald__crest {
+    width: 36px;
+    height: 36px;
+  }
+  .sow-era-herald__crest svg {
+    width: 22px;
+    height: 22px;
+  }
+  .sow-era-herald__ring {
+    left: 36px;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+  }
+  .sow-era-herald__copy {
+    grid-column: 2;
+    align-items: flex-start;
+    gap: 1px;
+    padding-top: 0;
+  }
+  .sow-era-herald__kicker {
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+  }
+  .sow-era-herald__title {
+    font-size: clamp(19px, 3.6vw, 25px);
+    letter-spacing: 0.06em;
+  }
+  .sow-era-herald__milestone {
+    margin-top: 1px;
+    font-size: 10px;
+  }
+  .sow-era-herald__milestone-bar {
+    display: none;
+  }
+}
+
+@keyframes sow-herald-in {
+  0% { opacity: 0; transform: translate3d(-50%, 10px, 0) scale(0.96); }
+  100% { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
+}
+
+@keyframes sow-herald-out {
+  0% { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(-50%, -10px, 0) scale(1.015); }
+}
+
+@keyframes sow-herald-kenburns {
+  from { transform: scale(1.1); }
+  to { transform: scale(1); }
+}
+
+@keyframes sow-herald-crest {
+  0% { opacity: 0; transform: scale(0.55); }
+  62% { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes sow-herald-rule {
+  0% { opacity: 0; transform: scaleX(0); }
+  100% { opacity: 0.92; transform: scaleX(1); }
+}
+
+@keyframes sow-herald-diamond {
+  0% { opacity: 0; transform: rotate(45deg) scale(0.2); }
+  70% { opacity: 1; transform: rotate(45deg) scale(1.2); }
+  100% { opacity: 0.95; transform: rotate(45deg) scale(1); }
+}
+
+@keyframes sow-herald-kicker {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes sow-herald-title {
+  0% { opacity: 0; letter-spacing: 0.22em; transform: translateY(7px) scale(0.96); }
+  100% { opacity: 1; letter-spacing: 0.08em; transform: translateY(0) scale(1); }
+}
+
+@keyframes sow-herald-ring {
+  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.5); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.8); }
+}
+
+@keyframes sow-herald-ring-outer {
+  0% { opacity: 0.65; transform: translate(-50%, -50%) scale(0.65); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(3.6); }
+}
+
+@keyframes sow-herald-sweep {
+  0% { opacity: 0; transform: translateX(-65%); }
+  35% { opacity: 0.85; }
+  100% { opacity: 0; transform: translateX(68%); }
+}
+
+@keyframes sow-herald-spark {
+  0% { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.4); }
+  22% { opacity: 0.95; transform: translate3d(calc(var(--dx) * 0.25), calc(var(--dy) * 0.25), 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) scale(0.25); }
+}
+
+:root[data-sow-gpu-tier="low"] .sow-era-herald__spark,
+:root[data-sow-gpu-tier="low"] .sow-era-herald__sweep,
+:root[data-sow-gpu-tier="low"] .sow-era-herald__ring.is-outer {
+  display: none;
+}
+
+#sow-hud.is-reduced-motion .sow-era-herald,
+#sow-hud.is-reduced-motion .sow-era-herald * {
+  animation: none !important;
+  transition: none !important;
+}
+#sow-hud.is-reduced-motion .sow-era-herald.is-active { opacity: 1; }
+#sow-hud.is-reduced-motion .sow-era-herald__line { opacity: 0.92; transform: scaleX(1); }
+#sow-hud.is-reduced-motion .sow-era-herald__crest { opacity: 1; transform: scale(1); }
+#sow-hud.is-reduced-motion .sow-era-herald__diamond { opacity: 0.95; transform: rotate(45deg) scale(1); }
+#sow-hud.is-reduced-motion .sow-era-herald__kicker,
+#sow-hud.is-reduced-motion .sow-era-herald__title,
+#sow-hud.is-reduced-motion .sow-era-herald__milestone { opacity: 1; }
+#sow-hud.is-reduced-motion .sow-era-herald__vfx { display: none; }
+
 #sow-hud.is-reduced-motion .sow-era,
 #sow-hud.is-reduced-motion .sow-era.is-closing,
 #sow-hud.is-reduced-motion .sow-era.is-entering::before,
@@ -12353,6 +12958,16 @@ button.sow-era-badge__cards {
 #sow-hud.is-reduced-motion .sow-hud__map-menu.is-ring-switching .sow-hud__map-radial,
 #sow-hud.is-reduced-motion .sow-hud__map-menu.is-building-entering .sow-hud__building-card { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) {
+  .sow-era-herald,
+  .sow-era-herald * { animation: none !important; transition: none !important; }
+  .sow-era-herald.is-active { opacity: 1; }
+  .sow-era-herald__line { opacity: 0.92; transform: scaleX(1); }
+  .sow-era-herald__crest { opacity: 1; transform: scale(1); }
+  .sow-era-herald__diamond { opacity: 0.95; transform: rotate(45deg) scale(1); }
+  .sow-era-herald__kicker,
+  .sow-era-herald__title,
+  .sow-era-herald__milestone { opacity: 1; }
+  .sow-era-herald__vfx { display: none; }
   .sow-era,
   .sow-era.is-closing,
   .sow-era.is-entering::before,
