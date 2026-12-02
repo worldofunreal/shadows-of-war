@@ -54,6 +54,17 @@ interface LeaderSelection {
     prefer_random_leader: boolean;
 }
 
+export interface PendingCreatePreview {
+    map_name: string;
+    game_mode: string;
+    max_players: number;
+    bot_count: number;
+    nation_count: number;
+    team_count: number;
+    bot_difficulty: string;
+    has_password: boolean;
+}
+
 interface MenuUi {
     state: MenuState | null;
     lastRaw: string;
@@ -130,6 +141,7 @@ interface MenuUi {
     createOffline: boolean;
     createPrivate: boolean;
     createPassword: string;
+    pendingCreatePreview: PendingCreatePreview | null;
     passwordLobbyId: number | null;
     passwordDraft: string;
     storeCheckoutRequestId: string | null;
@@ -238,6 +250,7 @@ export const menuUi: MenuUi = {
     createOffline: false,
     createPrivate: false,
     createPassword: "",
+    pendingCreatePreview: null,
     passwordLobbyId: null,
     passwordDraft: "",
     storeCheckoutRequestId: null,
@@ -1138,10 +1151,8 @@ export function screenRenderKey(screen: string): string {
                           return l.id === targetId;
                       }) || null
                     : null);
-            base.joined = state.joined_lobby_id;
-            base.pending = state.pending_lobby_id;
+            base.active_lobby = targetId;
             base.host = state.is_lobby_host;
-            base.my_player_id = state.my_player_id;
             base.ranked_search_active = state.ranked_search_active;
             base.ranked_ffa_search_active = state.ranked_ffa_search_active;
             base.ranked_matchup_id = state.ranked_matchup?.id || null;
@@ -1161,7 +1172,13 @@ export function screenRenderKey(screen: string): string {
                       activeLobby.has_password,
                   ]
                 : null;
-            base.downloading = state.ranked_matchup ? null : state.downloading_map;
+            base.host_team_count =
+                state.is_lobby_host &&
+                activeLobby?.kind === "Custom" &&
+                activeLobby.game_mode === "Teams"
+                    ? Number(state.custom_game_config?.team_count) || 2
+                    : null;
+            base.has_preview = !activeLobby && Boolean(menuUi.pendingCreatePreview);
             base.download_error = state.map_download_error;
             base.match_preparing = state.match_preparing;
             base.error = state.error;

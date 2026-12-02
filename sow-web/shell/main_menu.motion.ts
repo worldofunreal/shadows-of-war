@@ -27,7 +27,7 @@ const SCREEN_DEPTH: Record<string, number> = {
     campaign: 1,
     browser: 1,
     create: 1,
-    queue: 1,
+    queue: 2,
 };
 
 const DESKTOP_RAIL_SLOT: Record<string, number> = {

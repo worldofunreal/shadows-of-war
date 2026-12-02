@@ -3900,6 +3900,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   height: 0.7em;
   margin-inline-end: 0.4em;
   border-radius: 50%;
+  background: rgb(var(--sow-team-rgb, 148, 163, 184));
   vertical-align: 0;
 }
 .sow-menu__team-dot--red {

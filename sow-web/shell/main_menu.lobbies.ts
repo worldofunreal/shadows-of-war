@@ -3211,7 +3211,191 @@ export function joinedLobby() {
     );
 }
 
-function renderQueuePlayerRow(player: MenuLobbyPlayer, lobby: MenuLobby | null) {
+let cachedTeamPalette: [number, number, number][] | null = null;
+
+function hslToUnitRgb(hue: number, saturation: number, lightness: number): [number, number, number] {
+    const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+    const sector = hue / 60;
+    const x = chroma * (1 - Math.abs((sector % 2) - 1));
+    const s = Math.floor(sector);
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (s === 0) {
+        r = chroma;
+        g = x;
+    } else if (s === 1) {
+        r = x;
+        g = chroma;
+    } else if (s === 2) {
+        g = chroma;
+        b = x;
+    } else if (s === 3) {
+        g = x;
+        b = chroma;
+    } else if (s === 4) {
+        r = x;
+        b = chroma;
+    } else {
+        r = chroma;
+        b = x;
+    }
+    const m = lightness - chroma / 2;
+    return [r + m, g + m, b + m];
+}
+
+function getTeamPalette(): [number, number, number][] {
+    if (cachedTeamPalette) return cachedTeamPalette;
+    const floatPalette: [number, number, number][] = [
+        [1.0, 0.2, 0.2],
+        [0.2, 0.5, 1.0],
+    ];
+    while (floatPalette.length < MAX_TEAMS) {
+        let bestColor: [number, number, number] = [0.6, 0.65, 0.72];
+        let bestSpacing = -Infinity;
+        for (let hue = 0; hue < 360; hue++) {
+            for (const lightness of [0.42, 0.62]) {
+                const candidate = hslToUnitRgb(hue, 0.78, lightness);
+                let minSpacing = Infinity;
+                for (let j = 0; j < floatPalette.length; j++) {
+                    const taken = floatPalette[j];
+                    const dr = taken[0] - candidate[0];
+                    const dg = taken[1] - candidate[1];
+                    const db = taken[2] - candidate[2];
+                    const distSq = dr * dr + dg * dg + db * db;
+                    if (distSq < minSpacing) minSpacing = distSq;
+                }
+                if (minSpacing > bestSpacing) {
+                    bestSpacing = minSpacing;
+                    bestColor = candidate;
+                }
+            }
+        }
+        floatPalette.push(bestColor);
+    }
+    cachedTeamPalette = floatPalette.map(([r, g, b]) => [
+        Math.round(r * 255),
+        Math.round(g * 255),
+        Math.round(b * 255),
+    ]);
+    return cachedTeamPalette;
+}
+
+function getTeamRgb(index: number): [number, number, number] {
+    const palette = getTeamPalette();
+    return palette[((index % palette.length) + palette.length) % palette.length];
+}
+
+function parseTeamIndex(team: string): number {
+    if (team === "Red") return 0;
+    if (team === "Blue") return 1;
+    const match = /^Team (\d+)$/.exec(team);
+    if (match) {
+        const n = Number(match[1]);
+        if (Number.isFinite(n) && n >= 1) return Math.max(0, Math.min(MAX_TEAMS - 1, n - 1));
+    }
+    return -1;
+}
+
+function teamNameFromIndex(index: number): string {
+    if (index === 0) return "Red";
+    if (index === 1) return "Blue";
+    return "Team " + (index + 1);
+}
+
+function teamDisplayName(team: string, index: number): string {
+    if (index === 0) return SOW_t("hud.filter_red_team") || "Red Team";
+    if (index === 1) return SOW_t("hud.filter_blue_team") || "Blue Team";
+    if (index >= 2) return (SOW_t("hud.filter_team") || "Team") + " " + (index + 1);
+    return team;
+}
+
+function resolveLobbyTeams(lobby: MenuLobby | null, previewTeamCount = 0): string[] {
+    const players = (lobby && lobby.players) || [];
+    let maxSeen = -1;
+    const extras: string[] = [];
+    for (let i = 0; i < players.length; i++) {
+        const t = players[i].team ?? "Blue";
+        const idx = parseTeamIndex(t);
+        if (idx >= 0) {
+            if (idx > maxSeen) maxSeen = idx;
+        } else if (!extras.includes(t)) {
+            extras.push(t);
+        }
+    }
+    const hostTeamCount =
+        lobby && lobby.kind === "Custom" && menuUi.state?.is_lobby_host
+            ? Math.max(2, Math.min(MAX_TEAMS, Number(menuUi.state.custom_game_config?.team_count) || 2))
+            : 0;
+    const total = Math.max(2, Math.min(MAX_TEAMS, Math.max(hostTeamCount, previewTeamCount, maxSeen + 1)));
+    const teams: string[] = [];
+    for (let i = 0; i < total; i++) {
+        teams.push(teamNameFromIndex(i));
+    }
+    for (let i = 0; i < extras.length; i++) {
+        if (!teams.includes(extras[i])) teams.push(extras[i]);
+    }
+    return teams;
+}
+
+export interface QueueCountdownState {
+    text: string;
+    urgent: boolean;
+    counting: boolean;
+    preparing: boolean;
+    connecting: boolean;
+}
+
+export function formatQueueCountdown(lobby: MenuLobby | null): QueueCountdownState {
+    if (!lobby) {
+        if (menuUi.state?.ranked_ffa_search_active) {
+            return {
+                text: SOW_t("lobbies.ranked_ffa_searching", {
+                    seconds: menuUi.state.ranked_search_elapsed_secs || 0,
+                }),
+                urgent: false,
+                counting: false,
+                preparing: false,
+                connecting: true,
+            };
+        }
+        return {
+            text: SOW_t("lobbies.connecting_server"),
+            urgent: false,
+            counting: false,
+            preparing: false,
+            connecting: true,
+        };
+    }
+    if (menuUi.state?.match_preparing) {
+        return {
+            text: SOW_t("menu.loading"),
+            urgent: false,
+            counting: false,
+            preparing: true,
+            connecting: false,
+        };
+    }
+    if (lobby.is_counting_down) {
+        const secs = Math.ceil(lobby.timer_secs);
+        return {
+            text: SOW_t("lobbies.starting_in", { seconds: secs }),
+            urgent: secs <= 5,
+            counting: true,
+            preparing: false,
+            connecting: false,
+        };
+    }
+    return {
+        text: SOW_t("lobbies.waiting_for_players"),
+        urgent: false,
+        counting: false,
+        preparing: false,
+        connecting: false,
+    };
+}
+
+function renderQueuePlayerRow(player: MenuLobbyPlayer, lobby: MenuLobby | null, staggerIdx?: number) {
     const avatarUrl = avatarImage(player.leader);
     const isMe = player.player_id === menuUi.state!.my_player_id;
     const isHost = lobby && lobby.host_name === player.name;
@@ -3253,13 +3437,18 @@ function renderQueuePlayerRow(player: MenuLobbyPlayer, lobby: MenuLobby | null) 
           "</div>"
         : "";
 
+    const staggerAttr =
+        staggerIdx !== undefined ? " style='--sow-stagger-i:" + Math.min(staggerIdx, 6) + "'" : "";
+
     return (
         "" +
         "<div class='sow-menu__roster-row" +
         (isMe ? " is-me" : "") +
         "' data-player-id='" +
         player.player_id +
-        "'>" +
+        "'" +
+        staggerAttr +
+        ">" +
         "<div class='sow-menu__roster-left'>" +
         "<div class='sow-menu__roster-avatar' style=\"" +
         avatarBackgroundCss(avatarUrl) +
@@ -3299,52 +3488,84 @@ function queueRosterKey(lobby: MenuLobby | null) {
         host: lobby.host_name,
         owner: menuUi.state!.is_lobby_host,
         me: menuUi.state!.my_player_id,
+        teamCount: lobby.game_mode === "Teams" ? resolveLobbyTeams(lobby).length : 0,
         players: (lobby.players || []).map(function (player) {
             return [player.player_id, player.name, player.leader, player.team];
         }),
     });
 }
 
-function renderQueueRoster(lobby: MenuLobby | null) {
+function renderQueueRoster(lobby: MenuLobby | null, previewTeamCount = 0) {
     const players = (lobby && lobby.players) || [];
-    if (!players.length) return "";
+    const isTeams = Boolean((lobby && lobby.game_mode === "Teams") || previewTeamCount > 0);
+    if (!players.length && !isTeams) return "";
 
-    if (lobby && lobby.game_mode === "Teams") {
-        // Red and Blue always get a column with localized labels; other teams
-        // follow in first-seen order under their server names. No team → Blue.
+    if (isTeams) {
         const teamOf = function (player: MenuLobbyPlayer) {
             return player.team ?? "Blue";
         };
-        const teams = ["Red", "Blue"];
-        for (const player of players) {
-            if (!teams.includes(teamOf(player))) teams.push(teamOf(player));
-        }
+        const teams = resolveLobbyTeams(lobby, previewTeamCount);
+        const denseClass =
+            teams.length >= 7
+                ? " sow-menu__teams-roster--multi sow-menu__teams-roster--dense"
+                : teams.length >= 3
+                  ? " sow-menu__teams-roster--multi"
+                  : "";
         return (
-            "" +
-            "<div class='sow-menu__teams-roster'>" +
+            "<div class='sow-menu__teams-roster" +
+            denseClass +
+            "' data-team-count='" +
+            teams.length +
+            "'>" +
             teams
-                .map(function (team) {
+                .map(function (team, colIdx) {
                     const members = players.filter(function (player) {
                         return teamOf(player) === team;
                     });
-                    const slug = team === "Red" ? "red" : team === "Blue" ? "blue" : "other";
-                    const title =
-                        team === "Red"
-                            ? SOW_t("lobbies.red_team", { count: members.length })
-                            : team === "Blue"
-                              ? SOW_t("lobbies.blue_team", { count: members.length })
-                              : team + " (" + members.length + ")";
+                    const teamIdx = parseTeamIndex(team);
+                    const colorIdx = teamIdx >= 0 ? teamIdx : colIdx;
+                    const rgb = getTeamRgb(colorIdx);
+                    const rgbCss = rgb[0] + ", " + rgb[1] + ", " + rgb[2];
+                    const slug = team === "Red" ? "red" : team === "Blue" ? "blue" : "team";
+                    const hasMe = members.some(function (player) {
+                        return player.player_id === menuUi.state!.my_player_id;
+                    });
+                    const staggerIdx = Math.min(colIdx, 6);
+                    const title = teamDisplayName(team, teamIdx);
                     return (
-                        "<div class='sow-menu__team-col sow-menu__team-col--" + slug + "'>" +
-                        "<div class='sow-menu__team-header'><span class='sow-menu__team-dot sow-menu__team-dot--" + slug + "'></span>" +
+                        "<div class='sow-menu__team-col sow-menu__team-col--" +
+                        slug +
+                        (hasMe ? " is-my-team" : "") +
+                        (members.length === 0 ? " is-team-empty" : "") +
+                        "' data-team-id='" +
+                        esc(team) +
+                        "' data-team-index='" +
+                        colorIdx +
+                        "' style='--sow-team-rgb:" +
+                        rgbCss +
+                        ";--sow-stagger-i:" +
+                        staggerIdx +
+                        "'>" +
+                        "<div class='sow-menu__team-header'>" +
+                        "<span class='sow-menu__team-title-group'>" +
+                        "<span class='sow-menu__team-dot sow-menu__team-dot--" +
+                        slug +
+                        "' aria-hidden='true'></span>" +
+                        "<span class='sow-menu__team-name'>" +
                         esc(title) +
+                        "</span></span>" +
+                        "<span class='sow-menu__team-count' data-team-count>" +
+                        members.length +
+                        "</span>" +
                         "</div>" +
                         "<div class='sow-menu__team-list'>" +
-                        members
-                            .map(function (player) {
-                                return renderQueuePlayerRow(player, lobby);
-                            })
-                            .join("") +
+                        (members.length
+                            ? members
+                                  .map(function (player) {
+                                      return renderQueuePlayerRow(player, lobby);
+                                  })
+                                  .join("")
+                            : "<div class='sow-menu__team-empty-slot' aria-hidden='true'>—</div>") +
                         "</div>" +
                         "</div>"
                     );
@@ -3355,8 +3576,8 @@ function renderQueueRoster(lobby: MenuLobby | null) {
     }
 
     const rows = players
-        .map(function (player) {
-            return renderQueuePlayerRow(player, lobby);
+        .map(function (player, idx) {
+            return renderQueuePlayerRow(player, lobby, idx);
         })
         .join("");
     return players.length < 2
@@ -3366,6 +3587,7 @@ function renderQueueRoster(lobby: MenuLobby | null) {
 
 const queueRowLeaveTimers = new WeakMap<HTMLElement, number>();
 const queueRowEnterTimers = new WeakMap<HTMLElement, number>();
+const teamEnterTimers = new WeakMap<HTMLElement, number>();
 const duelFoundTimers = new WeakMap<HTMLElement, number>();
 
 function reconcileRosterContainer(
@@ -3386,6 +3608,11 @@ function reconcileRosterContainer(
     const nextRows = Array.from(
         nextContainer.querySelectorAll<HTMLElement>(":scope > .sow-menu__roster-row[data-player-id]"),
     );
+    if (nextRows.length > 0) {
+        container.querySelectorAll<HTMLElement>(":scope > .sow-menu__team-empty-slot").forEach((el) => {
+            el.remove();
+        });
+    }
     const seenIds = new Set<string>();
 
     for (let i = 0; i < nextRows.length; i++) {
@@ -3457,6 +3684,11 @@ function reconcileRosterContainer(
             }, 170),
         );
     });
+
+    if (nextRows.length === 0 && !container.querySelector(":scope > .sow-menu__team-empty-slot")) {
+        const nextEmpty = nextContainer.querySelector(":scope > .sow-menu__team-empty-slot");
+        if (nextEmpty) container.appendChild(nextEmpty.cloneNode(true));
+    }
 }
 
 function tryReconcileQueueRoster(roster: HTMLElement, nextHtml: string, isTeams: boolean, reduced: boolean): boolean {
@@ -3468,24 +3700,75 @@ function tryReconcileQueueRoster(roster: HTMLElement, nextHtml: string, isTeams:
     if (isTeams) {
         const curWrap = roster.querySelector<HTMLElement>(":scope > .sow-menu__teams-roster");
         if (!curWrap || !nextRoot.classList.contains("sow-menu__teams-roster")) return false;
-        const curCols = Array.from(curWrap.querySelectorAll<HTMLElement>(":scope > .sow-menu__team-col"));
-        const nextCols = Array.from(nextRoot.querySelectorAll<HTMLElement>(":scope > .sow-menu__team-col"));
-        if (curCols.length !== nextCols.length) return false;
+        curWrap.className = nextRoot.className;
+        if (nextRoot.dataset.teamCount) curWrap.dataset.teamCount = nextRoot.dataset.teamCount;
+
+        const curColsById = new Map<string, HTMLElement>();
+        curWrap
+            .querySelectorAll<HTMLElement>(":scope > .sow-menu__team-col[data-team-id]")
+            .forEach((col) => {
+                if (col.dataset.teamId) curColsById.set(col.dataset.teamId, col);
+            });
+        const nextCols = Array.from(
+            nextRoot.querySelectorAll<HTMLElement>(":scope > .sow-menu__team-col[data-team-id]"),
+        );
+        if (!nextCols.length) return false;
+        const seenTeamIds = new Set<string>();
+
         for (let i = 0; i < nextCols.length; i++) {
-            const curCol = curCols[i];
             const nextCol = nextCols[i];
-            if (curCol.className !== nextCol.className) return false;
-            const curHdr = curCol.querySelector<HTMLElement>(".sow-menu__team-header");
-            const nextHdr = nextCol.querySelector<HTMLElement>(".sow-menu__team-header");
-            if (curHdr && nextHdr && curHdr.textContent !== nextHdr.textContent) {
-                const dot = curHdr.querySelector(".sow-menu__team-dot");
-                curHdr.innerHTML = (dot ? dot.outerHTML : "") + esc(nextHdr.textContent || "");
+            const teamId = nextCol.dataset.teamId || "";
+            seenTeamIds.add(teamId);
+            const existing = curColsById.get(teamId);
+            const refNode = curWrap.children[i] || null;
+            if (existing) {
+                const keepEnter = existing.classList.contains("is-team-entering");
+                existing.className = nextCol.className + (keepEnter ? " is-team-entering" : "");
+                if (nextCol.dataset.teamIndex !== undefined) {
+                    existing.dataset.teamIndex = nextCol.dataset.teamIndex;
+                }
+                const nextStyle = nextCol.getAttribute("style") || "";
+                if (existing.getAttribute("style") !== nextStyle) {
+                    existing.setAttribute("style", nextStyle);
+                }
+                const curName = existing.querySelector<HTMLElement>(".sow-menu__team-name");
+                const nextName = nextCol.querySelector<HTMLElement>(".sow-menu__team-name");
+                if (curName && nextName && curName.textContent !== nextName.textContent) {
+                    curName.textContent = nextName.textContent;
+                }
+                const curCount = existing.querySelector<HTMLElement>("[data-team-count]");
+                const nextCount = nextCol.querySelector<HTMLElement>("[data-team-count]");
+                if (curCount && nextCount) {
+                    syncOdometerValue(curCount, nextCount.textContent || "0", { reduced });
+                }
+                const curList = existing.querySelector<HTMLElement>(".sow-menu__team-list");
+                const nextList = nextCol.querySelector<HTMLElement>(".sow-menu__team-list");
+                if (!curList || !nextList) return false;
+                reconcileRosterContainer(curList, nextList, reduced);
+                if (refNode !== existing) curWrap.insertBefore(existing, refNode);
+            } else {
+                const insertedCol = nextCol.cloneNode(true) as HTMLElement;
+                if (!reduced) {
+                    insertedCol.classList.add("is-team-entering");
+                    const t = window.setTimeout(() => {
+                        teamEnterTimers.delete(insertedCol);
+                        insertedCol.classList.remove("is-team-entering");
+                    }, 260);
+                    teamEnterTimers.set(insertedCol, t);
+                }
+                curWrap.insertBefore(insertedCol, refNode);
             }
-            const curList = curCol.querySelector<HTMLElement>(".sow-menu__team-list");
-            const nextList = nextCol.querySelector<HTMLElement>(".sow-menu__team-list");
-            if (!curList || !nextList) return false;
-            reconcileRosterContainer(curList, nextList, reduced);
         }
+
+        curColsById.forEach((col, teamId) => {
+            if (seenTeamIds.has(teamId)) return;
+            const t = teamEnterTimers.get(col);
+            if (t !== undefined) {
+                window.clearTimeout(t);
+                teamEnterTimers.delete(col);
+            }
+            col.remove();
+        });
         return true;
     }
 
@@ -3498,6 +3781,7 @@ function tryReconcileQueueRoster(roster: HTMLElement, nextHtml: string, isTeams:
 export function updateQueueRoster(lobby: MenuLobby | null) {
     const panel = activeScreenPanel();
     if (!(panel instanceof HTMLElement) || panel.dataset.screenPanel !== "queue") return;
+    if (!lobby && menuUi.pendingCreatePreview) return;
 
     const reduced = campaignMotionReduced();
     const roster = panel.querySelector<HTMLElement>("[data-queue-roster]");
@@ -3535,6 +3819,18 @@ export function updateQueueRoster(lobby: MenuLobby | null) {
             });
     }
 
+    const teamCountBadge = panel.querySelector<HTMLElement>("[data-queue-team-count]");
+    if (teamCountBadge && lobby && lobby.game_mode === "Teams") {
+        const tCount = resolveLobbyTeams(lobby).length;
+        syncOdometerValue(teamCountBadge, tCount + " " + SOW_t("lobbies.teams_red_blue"), {
+            reduced,
+        });
+    }
+    const infoTeamVal = panel.querySelector<HTMLElement>("[data-info='teams'] strong");
+    if (infoTeamVal && lobby && lobby.game_mode === "Teams") {
+        infoTeamVal.textContent = String(resolveLobbyTeams(lobby).length);
+    }
+
     const count = panel.querySelector<HTMLElement>("[data-queue-player-count]");
     if (count) {
         const nextCount = lobby
@@ -3550,19 +3846,31 @@ export function updateQueueRoster(lobby: MenuLobby | null) {
 export function updateQueueDownloadProgress() {
     const panel = activeScreenPanel();
     const state = menuUi.state;
-    if (!panel || !state || !state.downloading_map) return;
-    const text = panel.querySelector<HTMLElement>(".sow-menu__map-download-text");
-    const fill = panel.querySelector<HTMLElement>(".sow-menu__map-download-fill");
-    if (!text && !fill) return;
+    if (!panel || panel.dataset.screenPanel !== "queue" || !state) return;
+    const wrap = panel.querySelector<HTMLElement>(".sow-menu__map-download-wrap");
+    if (!wrap) return;
+    const text = wrap.querySelector<HTMLElement>(".sow-menu__map-download-text");
+    const fill = wrap.querySelector<HTMLElement>(".sow-menu__map-download-fill");
+    if (!state.downloading_map) {
+        wrap.classList.remove("is-active");
+        wrap.setAttribute("aria-hidden", "true");
+        return;
+    }
+    wrap.classList.add("is-active");
+    wrap.setAttribute("aria-hidden", "false");
 
     const lobby = joinedLobby();
-    const progress = state.map_download_progress || 0;
+    const source = lobby || menuUi.pendingCreatePreview;
+    const progress = Math.max(0, Math.min(100, Number(state.map_download_progress) || 0));
     const label = SOW_t("lobbies.downloading_map", {
-        map: lobby ? formatMapName(lobby).toUpperCase() : SOW_t("lobbies.matchmaking"),
+        map: source ? formatMapName(source).toUpperCase() : SOW_t("lobbies.matchmaking"),
         progress,
     });
     if (text && text.textContent !== label) text.textContent = label;
-    if (fill && fill.style.width !== progress + "%") fill.style.width = progress + "%";
+    if (fill) {
+        const scaleVal = "scaleX(" + (progress / 100).toFixed(4) + ")";
+        if (fill.style.transform !== scaleVal) fill.style.transform = scaleVal;
+    }
 }
 
 export function updateRankedQueue() {
@@ -3678,30 +3986,43 @@ export function renderQueue() {
             "</button></footer></main>"
         );
     }
-    const elapsed = menuUi.state!.ranked_search_elapsed_secs || 0;
-    const title = lobby
-        ? formatMapName(lobby).toUpperCase()
+    const preview =
+        !lobby && !rankedSearch && !rankedFfaSearch ? menuUi.pendingCreatePreview : null;
+    const source = lobby || preview;
+    const isConnecting = !source && !rankedSearch && !rankedFfaSearch;
+    const activeMode = source ? source.game_mode || "FFA" : "FFA";
+    const title = source
+        ? formatMapName(source).toUpperCase()
         : rankedFfaSearch
           ? SOW_t("lobbies.ranked_ffa")
-          : rankedSearch
-          ? SOW_t("lobbies.ranked_1v1")
           : SOW_t("lobbies.matchmaking");
-    const mapThumbUrl = lobbyThumb(lobby || { map_name: "world" });
-    const isCustom = lobby && lobby.kind === "Custom";
-    const isHost = menuUi.state && menuUi.state.is_lobby_host && isCustom;
+    const mapThumbUrl = lobbyThumb(source || { map_name: "world" });
+    const isCustom = Boolean(lobby && lobby.kind === "Custom");
+    const isHost = Boolean(menuUi.state && menuUi.state.is_lobby_host && isCustom);
 
-    const modeClass = "sow-menu__mode-chip--" + (lobby ? lobby.game_mode.toLowerCase() : "ffa");
+    const modeClass = "sow-menu__mode-chip--" + activeMode.toLowerCase();
     const modeLabel = lobby
         ? lobby.kind === "RankedFFA"
             ? SOW_t("lobbies.ranked_ffa")
-            : lobby.game_mode === "Teams"
+            : activeMode === "Teams"
             ? SOW_t("lobbies.teams_red_blue")
-            : gameModeLabel(lobby.game_mode)
-        : rankedFfaSearch
-          ? SOW_t("lobbies.ranked_ffa")
-          : rankedSearch
-          ? SOW_t("lobbies.ranked_1v1")
-          : SOW_t("lobbies.matchmaking");
+            : gameModeLabel(activeMode)
+        : preview
+          ? activeMode === "Teams"
+              ? SOW_t("lobbies.teams_red_blue")
+              : gameModeLabel(activeMode)
+          : rankedFfaSearch
+            ? SOW_t("lobbies.ranked_ffa")
+            : SOW_t("lobbies.matchmaking");
+
+    const cd = formatQueueCountdown(lobby);
+    const downloadingActive = Boolean(menuUi.state!.downloading_map);
+    const pct = Math.max(0, Math.min(100, Number(menuUi.state!.map_download_progress) || 0));
+    const downloadLabel = SOW_t("lobbies.downloading_map", {
+        map: title,
+        progress: pct,
+    });
+    const downloadScale = (pct / 100).toFixed(4);
 
     let feedback = "";
     if (menuUi.state!.map_download_error) {
@@ -3712,48 +4033,120 @@ export function renderQueue() {
             "<button class='sow-menu__secondary' type='button' data-command='retry_map_download'>" +
             esc(SOW_t("lobbies.map_download_retry")) +
             "</button></div>";
-    } else if (menuUi.state!.downloading_map) {
-        const pct = menuUi.state!.map_download_progress || 0;
-        feedback =
-            "" +
-            "<div class='sow-menu__map-download-wrap'>" +
-            "<div class='sow-menu__map-download-text'>" +
-            esc(
-                SOW_t("lobbies.downloading_map", {
-                    map: title,
-                    progress: pct,
-                }),
-            ) +
-            "</div>" +
-            "<div class='sow-menu__map-download-bar'><div class='sow-menu__map-download-fill' style='width:" +
-            pct +
-            "%'></div></div>" +
-            "</div>";
     } else if (menuUi.state!.error) {
         feedback =
             "<div class='sow-menu__queue-feedback sow-menu__queue-feedback--error'>" +
             esc(localizedText(menuUi.state!.error)) +
             "</div>";
-    } else if (rankedSearch || rankedFfaSearch) {
-        feedback =
-            "<div class='sow-menu__queue-countdown'>" +
-            esc(
-                SOW_t(rankedFfaSearch ? "lobbies.ranked_ffa_searching" : "lobbies.ranked_searching", {
-                    seconds: elapsed,
-                }),
-            ) +
-            "</div>";
     }
 
-    const rosterKey = queueRosterKey(lobby);
-    const rosterHtml = renderQueueRoster(lobby);
+    const previewTeamCount = preview && preview.game_mode === "Teams" ? preview.team_count : 0;
+    const teamCount =
+        activeMode === "Teams"
+            ? resolveLobbyTeams(lobby, previewTeamCount).length
+            : 0;
+    const rosterKey = lobby
+        ? queueRosterKey(lobby)
+        : preview
+          ? "__preview__:" + previewTeamCount
+          : "__connecting__";
+    const rosterHtml = renderQueueRoster(lobby, previewTeamCount);
+    const skeletonHtml =
+        "<div class='sow-menu__queue-skeleton' aria-hidden='true'>" +
+        "<div class='sow-menu__queue-skeleton-card'></div>" +
+        "<div class='sow-menu__queue-skeleton-card'></div>" +
+        "<div class='sow-menu__queue-skeleton-card'></div>" +
+        "</div>";
+    const infoRows: string[] = [];
+    if (lobby && lobby.host_name) {
+        infoRows.push(
+            "<div class='sow-menu__info-row' data-info='host'><span>" +
+                esc(SOW_t("lobbies.host")) +
+                "</span><strong>" +
+                esc(lobby.host_name) +
+                "</strong></div>",
+        );
+    }
+    if (isCustom && lobby) {
+        infoRows.push(
+            "<div class='sow-menu__info-row' data-info='code'><span>" +
+                esc(SOW_t("lobbies.room_code")) +
+                "</span><div class='sow-menu__code-box'><strong>" +
+                lobby.id +
+                "</strong><button type='button' data-command='copy_lobby_code' data-lobby-id='" +
+                lobby.id +
+                "'>" +
+                esc(SOW_t("lobbies.copy")) +
+                "</button></div></div>",
+        );
+    }
+    if (activeMode === "Teams" && teamCount > 0) {
+        infoRows.push(
+            "<div class='sow-menu__info-row' data-info='teams'><span>" +
+                esc(SOW_t("lobbies.teams_red_blue")) +
+                "</span><strong>" +
+                teamCount +
+                "</strong></div>",
+        );
+    }
+    if (source && source.bot_count > 0) {
+        infoRows.push(
+            "<div class='sow-menu__info-row' data-info='bots'><span>" +
+                esc(SOW_t("lobbies.tribes")) +
+                "</span><strong>" +
+                source.bot_count +
+                " (" +
+                esc(source.bot_difficulty || SOW_t("lobbies.vanilla")) +
+                ")</strong></div>",
+        );
+    }
+    if (source && source.nation_count > 0) {
+        infoRows.push(
+            "<div class='sow-menu__info-row' data-info='nations'><span>" +
+                esc(SOW_t("lobbies.nations")) +
+                "</span><strong>" +
+                source.nation_count +
+                "</strong></div>",
+        );
+    }
+    if (source && source.has_password) {
+        infoRows.push(
+            "<div class='sow-menu__info-row' data-info='access'><span>" +
+                esc(SOW_t("lobbies.access")) +
+                "</span><strong class='sow-menu__lock-tag'>" +
+                menuIcon("lock") +
+                " " +
+                esc(SOW_t("lobbies.password")) +
+                "</strong></div>",
+        );
+    }
+    const infoTableHtml = infoRows.length
+        ? "<div class='sow-menu__queue-info-table'>" + infoRows.join("") + "</div>"
+        : "";
+    const playerCapacity = lobby
+        ? SOW_t("lobbies.players_capacity", {
+              players: lobby.num_players || 0,
+              max: lobby.max_players || 8,
+          })
+        : preview
+          ? SOW_t("lobbies.players_capacity", {
+                players: 1,
+                max: preview.max_players || 8,
+            })
+          : "—";
 
     return (
-        "<main class='sow-menu__main sow-menu__main--queue' data-screen-panel='queue'>" +
+        "<main class='sow-menu__main sow-menu__main--queue" +
+        (isConnecting ? " is-queue-connecting" : "") +
+        "' data-screen-panel='queue' data-queue-mode='" +
+        esc(activeMode.toLowerCase()) +
+        "'>" +
         "<section class='sow-menu__queue-summary-card'>" +
-        "<div class='sow-menu__queue-map-hero' style=\"background-image:url('" +
+        "<div class='sow-menu__queue-map-hero'>" +
+        "<img class='sow-menu__queue-map-art' src='" +
         esc(mapThumbUrl) +
-        "')\">" +
+        "' alt='' fetchpriority='high' decoding='async' draggable='false'>" +
+        "<div class='sow-menu__queue-map-scrim' aria-hidden='true'></div>" +
         "<div class='sow-menu__queue-map-overlay'>" +
         "<span class='sow-menu__mode-chip " +
         modeClass +
@@ -3764,56 +4157,34 @@ export function renderQueue() {
         esc(title) +
         "</h3>" +
         "</div>" +
+        "<div class='sow-menu__map-download-wrap" +
+        (downloadingActive ? " is-active" : "") +
+        "' aria-hidden='" +
+        (downloadingActive ? "false" : "true") +
+        "'>" +
+        "<div class='sow-menu__map-download-text'>" +
+        esc(downloadLabel) +
         "</div>" +
-        "<div class='sow-menu__queue-countdown' data-live-countdown></div>" +
+        "<div class='sow-menu__map-download-bar'><div class='sow-menu__map-download-fill' style='transform:scaleX(" +
+        downloadScale +
+        ")'></div></div>" +
+        "</div>" +
+        "</div>" +
+        "<div class='sow-menu__queue-countdown" +
+        (cd.urgent ? " is-urgent" : "") +
+        (cd.counting ? " is-counting" : "") +
+        (cd.preparing ? " is-preparing" : "") +
+        (cd.connecting ? " is-connecting" : "") +
+        "' data-live-countdown>" +
+        "<span class='sow-menu__queue-beacon' aria-hidden='true'></span>" +
+        "<span class='sow-menu__queue-countdown-text' data-live-countdown-text>" +
+        esc(cd.text) +
+        "</span>" +
+        "</div>" +
         feedback +
-        "<div class='sow-menu__queue-info-table'>" +
-        (lobby && lobby.host_name
-            ? "<div class='sow-menu__info-row' data-info='host'><span>" +
-              esc(SOW_t("lobbies.host")) +
-              "</span><strong>" +
-              esc(lobby.host_name) +
-              "</strong></div>"
-            : "") +
-        (isCustom && lobby
-            ? "<div class='sow-menu__info-row' data-info='code'><span>" +
-              esc(SOW_t("lobbies.room_code")) +
-              "</span><div class='sow-menu__code-box'><strong>" +
-              lobby.id +
-              "</strong><button type='button' data-command='copy_lobby_code' data-lobby-id='" +
-              lobby.id +
-              "'>" +
-              esc(SOW_t("lobbies.copy")) +
-              "</button></div></div>"
-            : "") +
-        (lobby && lobby.bot_count > 0
-            ? "<div class='sow-menu__info-row' data-info='bots'><span>" +
-              esc(SOW_t("lobbies.tribes")) +
-              "</span><strong>" +
-              lobby.bot_count +
-              " (" +
-              esc(lobby.bot_difficulty || SOW_t("lobbies.vanilla")) +
-              ")</strong></div>"
-            : "") +
-        (lobby && lobby.nation_count > 0
-            ? "<div class='sow-menu__info-row' data-info='nations'><span>" +
-              esc(SOW_t("lobbies.nations")) +
-              "</span><strong>" +
-              lobby.nation_count +
-              "</strong></div>"
-            : "") +
-        (lobby && lobby.has_password
-            ? "<div class='sow-menu__info-row' data-info='access'><span>" +
-              esc(SOW_t("lobbies.access")) +
-              "</span><strong class='sow-menu__lock-tag'>" +
-              menuIcon("lock") +
-              " " +
-              esc(SOW_t("lobbies.password")) +
-              "</strong></div>"
-            : "") +
-        "</div>" +
+        infoTableHtml +
         "<div class='sow-menu__queue-action-bar'>" +
-        (isHost
+        (isHost && lobby
             ? "<button class='sow-menu__primary sow-menu__queue-start-btn' type='button' data-command='start_private' data-lobby-id='" +
               lobby.id +
               "'>" +
@@ -3830,14 +4201,16 @@ export function renderQueue() {
         "<p class='sow-menu__panel-label'>" +
         esc(SOW_t("lobbies.players")) +
         "</p>" +
+        "<div class='sow-menu__queue-head-meta'>" +
+        (activeMode === "Teams" && teamCount > 0
+            ? "<span class='sow-menu__teams-count-pill' data-queue-team-count>" +
+              esc(teamCount + " " + SOW_t("lobbies.teams_red_blue")) +
+              "</span>"
+            : "") +
         "<span class='sow-menu__player-count-badge' data-queue-player-count>" +
-        (lobby
-            ? SOW_t("lobbies.players_capacity", {
-                  players: lobby.num_players || 0,
-                  max: lobby.max_players || 8,
-              })
-            : "—") +
+        esc(playerCapacity) +
         "</span>" +
+        "</div>" +
         "</div>" +
         "<div class='sow-menu__queue-roster-wrap' data-queue-roster data-roster-key='" +
         esc(rosterKey) +
@@ -3845,8 +4218,10 @@ export function renderQueue() {
         (rankedSearch || rankedFfaSearch ? "queue-roster-searching" : "queue-roster-active") +
         "'>" +
         (rankedSearch || rankedFfaSearch
-            ? "<div class='sow-menu__queue-countdown'>" + esc(SOW_t("lobbies.waiting_for_players")) + "</div>"
-            : rosterHtml) +
+            ? "<div class='sow-menu__queue-waiting-note'>" + esc(SOW_t("lobbies.waiting_for_players")) + "</div>"
+            : isConnecting
+              ? skeletonHtml
+              : rosterHtml || skeletonHtml) +
         "</div>" +
         "</section>" +
         "</main>"

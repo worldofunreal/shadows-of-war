@@ -1983,7 +1983,6 @@ mod tests {
         }
         engine.buildings[2].level = BuildingKind::STRATEGIC_LEVEL;
         engine.refresh_building_aggregates();
-        eprintln!("DBG {:?}", engine.buildings[2]);
         assert!(engine.building_aggregates[1].count_sam >= 1);
         assert_eq!(
             crate::building::cart_stop_multiplier(BuildingKind::TradingPost),

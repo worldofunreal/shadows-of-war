@@ -46,6 +46,7 @@ import {
     leaderById,
     leaderArtSlug,
     leaderDisplayName,
+    lobbyThumb,
     menuIcon,
     menuUi,
     portalOffersStore,
@@ -74,6 +75,7 @@ import {
     campaignBackdropArt,
     cloneConfig,
     cycleCreateMap,
+    formatQueueCountdown,
     joinedLobby,
     renderBrowser,
     renderCampaign,
@@ -1767,6 +1769,9 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
         menuUi.createOffline = false;
         menuUi.createPrivate = false;
         menuUi.createPassword = "";
+    }
+    if (screen !== "queue" || joinedLobby() !== null) {
+        menuUi.pendingCreatePreview = null;
     }
     menuUi.previousScreen = screen;
     updateHeroBackdrop(screen);
@@ -3932,18 +3937,14 @@ function updateDynamic() {
         menuTipsInput.checked = !menuUi.state.menu_tips_disabled;
     const timer = panel.querySelector<HTMLElement>("[data-live-countdown]");
     const lobby = joinedLobby();
-    if (timer && lobby) {
-        const nextCountdown = menuUi.state.match_preparing
-            ? SOW_t("menu.loading")
-            : lobby.is_counting_down
-              ? SOW_t("lobbies.starting_in", { seconds: Math.ceil(lobby.timer_secs) })
-              : SOW_t("lobbies.waiting_for_players");
-        const urgent =
-            !menuUi.state.match_preparing &&
-            Boolean(lobby.is_counting_down) &&
-            Math.ceil(lobby.timer_secs) <= 5;
-        syncOdometerValue(timer, nextCountdown, {
-            urgent,
+    if (timer) {
+        const cd = formatQueueCountdown(lobby);
+        timer.classList.toggle("is-urgent", cd.urgent);
+        timer.classList.toggle("is-counting", cd.counting);
+        timer.classList.toggle("is-preparing", cd.preparing);
+        timer.classList.toggle("is-connecting", cd.connecting);
+        const timerText = timer.querySelector<HTMLElement>("[data-live-countdown-text]") || timer;
+        syncOdometerValue(timerText, cd.text, {
             dir: -1,
             reduced: reducedRewardMotion(),
         });
@@ -5391,6 +5392,7 @@ root.addEventListener("click", function (event) {
     }
     if (command === "join_lobby") {
         const selectedLobby = findLobby(Number(target.dataset.lobbyId));
+        if (selectedLobby) predecodeImageUrl(lobbyThumb(selectedLobby), 140);
         if (selectedLobby && selectedLobby.has_password) {
             MenuSfx.modalOpen();
             menuUi.passwordLobbyId = selectedLobby.id;
@@ -6005,6 +6007,8 @@ root.addEventListener("submit", function (event) {
         event.preventDefault();
         menuUi.passwordDraft = (form.elements.namedItem("password") as HTMLInputElement).value;
         if (menuUi.passwordLobbyId != null && menuUi.passwordDraft) {
+            const targetLobby = findLobby(menuUi.passwordLobbyId);
+            if (targetLobby) predecodeImageUrl(lobbyThumb(targetLobby), 140);
             MenuSfx.battleLaunch();
             send("join_with_password", { lobby_id: menuUi.passwordLobbyId, password: menuUi.passwordDraft });
         }
@@ -6018,8 +6022,20 @@ root.addEventListener("submit", function (event) {
             config.nation_count = 0;
         }
         if (menuUi.createOffline) {
+            menuUi.pendingCreatePreview = null;
             send("start_single_player", { config: config });
         } else {
+            menuUi.pendingCreatePreview = {
+                map_name: String(config.map_name || "world"),
+                game_mode: String(config.game_mode || "FFA"),
+                max_players: Number(config.max_players) || 8,
+                bot_count: Number(config.bot_count) || 0,
+                nation_count: config.game_mode === "Coop" ? Number(config.nation_count) || 0 : 0,
+                team_count: Number(config.team_count) || 2,
+                bot_difficulty: String(config.bot_difficulty || "Vanilla"),
+                has_password: Boolean(menuUi.createPassword),
+            };
+            predecodeImageUrl(lobbyThumb({ map_name: menuUi.pendingCreatePreview.map_name }), 140);
             send("create_game", {
                 config: config,
                 is_private: menuUi.createPrivate,
