@@ -271,7 +271,11 @@ impl BuildingLod {
         let shape_scale = building_shape_scale(kind);
         let footprint_css = building_footprint_marker_size(kind, zoom_scaled, 0.0);
         let upgrade_scale = building_upgrade_scale(level.max(1));
-        let sprite_css = footprint_css.map(|size| (size * upgrade_scale).min(zoom_scaled));
+        let (fp_w, fp_h) = kind.footprint_dimensions();
+        let sprite_css = [
+            (footprint_css[0] * upgrade_scale).min(fp_w as f32 * zoom_scaled),
+            (footprint_css[1] * upgrade_scale).min(fp_h as f32 * zoom_scaled),
+        ];
         let dot_size = self.dot_px * shape_scale;
         let icon_size = self.icon_px.max(self.dot_px) * shape_scale;
 

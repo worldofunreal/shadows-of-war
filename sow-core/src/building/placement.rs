@@ -62,7 +62,11 @@ impl BuildingFootprint {
 impl BuildingKind {
     #[inline]
     pub const fn footprint_dimensions(self) -> (u32, u32) {
-        (1, 1)
+        if matches!(self, BuildingKind::City) {
+            (2, 2)
+        } else {
+            (1, 1)
+        }
     }
 }
 

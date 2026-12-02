@@ -297,7 +297,7 @@ mod tests {
                 m.set_owner_id(x, y, owner);
             }
         }
-        let click = 16 * w + 16;
+        let click = 16 * w + 17;
         let mut grid = BuildingGrid::default();
         grid.rebuild_from_pairs(w, h, &[(15, 16)]);
         let mut scratch = crate::engine::PlacementScratch::default();
@@ -309,13 +309,20 @@ mod tests {
 
     #[test]
     fn every_building_occupies_only_its_anchor_tile() {
+        assert_eq!(BuildingKind::City.footprint_dimensions(), (2, 2));
         let city = BuildingFootprint::at(BuildingKind::City, 10, 10);
-        for kind in BuildingKind::ALL {
+        assert_eq!((city.left, city.top, city.width, city.height), (9, 9, 2, 2));
+        assert!(city.contains(9, 9));
+        assert!(city.contains(10, 10));
+        assert!(!city.contains(11, 10));
+        assert!(!city.contains(10, 11));
+        for kind in BuildingKind::NON_CITY {
             assert_eq!(kind.footprint_dimensions(), (1, 1), "{kind:?}");
             let footprint = BuildingFootprint::at(kind, 10, 10);
             assert_eq!((footprint.left, footprint.top), (10, 10));
             assert!(footprint.contains(10, 10));
             assert!(city.intersects(footprint));
+            assert!(city.intersects(BuildingFootprint::at(kind, 9, 9)));
             assert!(!city.intersects(BuildingFootprint::at(kind, 11, 10)));
             assert!(!city.intersects(BuildingFootprint::at(kind, 10, 11)));
         }
@@ -373,7 +380,11 @@ mod tests {
             &grid,
             &mut scratch,
         );
-        assert!(choices.contains(&click));
+        assert!(!choices.contains(&click));
+        assert_eq!(
+            validate_structure_site(&map, owner, BuildingKind::City, click, &grid),
+            Err(PlacementError::OwnLand)
+        );
         map.set_owner_id(10, 10, 0);
         assert_eq!(
             validate_structure_site(&map, owner, BuildingKind::City, click, &grid),
@@ -540,7 +551,7 @@ mod tests {
         let mut grid = BuildingGrid::default();
         grid.rebuild([&city].into_iter(), 40, 40);
         let east = 17;
-        for (x, y) in [(15, 16), (17, 16), (16, 15), (16, 17), (15, 15), (17, 17)] {
+        for (x, y) in [(14, 16), (18, 16), (16, 14), (16, 18), (14, 14), (18, 18)] {
             assert_eq!(
                 validate_structure_site(
                     &map, 1, BuildingKind::City, xy_idx(x, y, 40), &grid,
@@ -591,7 +602,7 @@ mod tests {
         let mut grid = BuildingGrid::default();
         grid.rebuild([&city].into_iter(), 20, 20);
         assert_eq!(
-            validate_structure_site(&map, 1, BuildingKind::City, 0, &grid),
+            validate_structure_site(&map, 1, BuildingKind::City, xy_idx(1, 1, 20), &grid),
             Ok(())
         );
         for kind in BuildingKind::NON_CITY {
@@ -825,9 +836,14 @@ mod tests {
             )
             .is_some()
         );
-        for (owner, offset, expected) in [(1, 3, None), (1, 4, Some(24)), (2, 1, Some(21))] {
-            let center_x = 20 + offset;
-            map.set_owner_id(center_x, 20, owner);
+        for (owner, offset, expected) in [(1, 3_i32, None), (1, 4, Some(24)), (2, -2, Some(18))] {
+            let center_x = (20 + offset) as u32;
+            let fp = BuildingFootprint::at(BuildingKind::City, center_x, 20);
+            for fy in fp.top..fp.top + fp.height as i32 {
+                for fx in fp.left..fp.left + fp.width as i32 {
+                    map.set_owner_id(fx as u32, fy as u32, owner);
+                }
+            }
             let traits = evaluate_city_site_traits(&map, owner, center_x, 20, 1, &cities, &cfg);
             assert_eq!(traits.blocked_by_city_spacing, expected.is_none());
             assert_eq!(
