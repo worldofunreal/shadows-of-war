@@ -1927,6 +1927,10 @@ fn assemble_release(paths: &Paths, web: &Path, binaries: &Path, version: &str) -
         &paths.root.join("sow-dist/deploy/freebsd/periodic"),
         &work.join("ops/periodic"),
     )?;
+    copy_dir(
+        &paths.root.join("sow-dist/deploy/freebsd/newsyslog"),
+        &work.join("ops/newsyslog"),
+    )?;
     let server_config_src = site_server_config_path(&paths.root, site::current());
     let server_config_text = fs::read_to_string(&server_config_src)
         .with_context(|| format!("read {}", server_config_src.display()))?;
@@ -2545,7 +2549,7 @@ fi"#
         resolver_update.push(':');
     }
     let config_files = format!(
-        "__SITE_HOST_ETC__/sow.env __SITE_SERVER_ROOT__/usr/local/etc/sow/config.json __SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/auth.env __SITE_SERVER_ROOT__/etc/resolv.conf __SITE_SERVER_ROOT__/etc/ssl/cert.pem __SITE_DATABASE_ROOT__/etc/resolv.conf __SITE_DATABASE_ROOT__/etc/ssl/cert.pem __SITE_SERVER_ROOT__/usr/local/etc/rc.d/sow_server __SITE_DATABASE_ROOT__/usr/local/etc/rc.d/sow_database /usr/local/etc/nginx/{}sow-server-active-ws.map /usr/local/etc/nginx/{}sow-server-active-http.map {}/active-generation /usr/local/etc/periodic/hourly/{} /etc/cron.d/{}",
+        "__SITE_HOST_ETC__/sow.env __SITE_SERVER_ROOT__/usr/local/etc/sow/config.json __SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/auth.env __SITE_SERVER_ROOT__/etc/resolv.conf __SITE_SERVER_ROOT__/etc/ssl/cert.pem __SITE_DATABASE_ROOT__/etc/resolv.conf __SITE_DATABASE_ROOT__/etc/ssl/cert.pem __SITE_SERVER_ROOT__/usr/local/etc/rc.d/sow_server __SITE_DATABASE_ROOT__/usr/local/etc/rc.d/sow_database /usr/local/etc/nginx/{}sow-server-active-ws.map /usr/local/etc/nginx/{}sow-server-active-http.map {}/active-generation /usr/local/etc/periodic/hourly/{} /etc/cron.d/{} __SITE_HOST_ETC__/newsyslog.conf",
         site::current().map_prefix(),
         site::current().map_prefix(),
         site::current().release_root(),
@@ -2657,8 +2661,10 @@ if __NGINX_RELOAD__; then
         sudo install -o root -g wheel -m 0555 "$f" "$dest"
     done
     cron_tmp=$(mktemp /tmp/sow-cron-generations.XXXXXX)
-    printf 'SHELL=/bin/sh\nPATH=/etc:/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin\n__SITE_CRON_GENERATIONS_MINUTE__ * * * * root /usr/local/etc/periodic/hourly/__SITE_PERIODIC_GENERATIONS__ >> __SITE_LOG_DIR__/generations.log 2>&1\n' > "$cron_tmp"
+    printf 'SHELL=/bin/sh\nPATH=/etc:/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin\n__SITE_CRON_GENERATIONS_MINUTE__ * * * * root /usr/local/etc/periodic/hourly/__SITE_PERIODIC_GENERATIONS__ >> __SITE_LOG_DIR__/generations.log 2>&1\n__SITE_CRON_GENERATIONS_MINUTE__ 0 * * * root newsyslog -f __SITE_HOST_ETC__/newsyslog.conf -t DEFAULT -a __SITE_LOG_DIR__/archive; pkill -HUP -j __SITE_SERVER_JAIL__ -x daemon; pkill -HUP -j __SITE_DATABASE_JAIL__ -x daemon; true\n' > "$cron_tmp"
     sudo install -d -o root -g wheel -m 0755 /etc/cron.d __SITE_LOG_DIR__
+    sudo install -d -o root -g sow -m 0750 __SITE_LOG_DIR__/archive
+    sudo install -o root -g wheel -m 0644 "$target/ops/newsyslog/sow.conf" __SITE_HOST_ETC__/newsyslog.conf
     sudo install -o root -g wheel -m 0644 "$cron_tmp" /etc/cron.d/__SITE_CRON_GENERATIONS__
     rm -f "$cron_tmp"
     dest=/etc/periodic.conf.local
