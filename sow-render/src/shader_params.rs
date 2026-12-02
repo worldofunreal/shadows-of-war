@@ -36,6 +36,10 @@ pub struct ParamDef {
 }
 
 const NO_OPTIONS: &[ParamOption] = &[];
+const TERRAIN_PALETTES: &[ParamOption] = &[
+    ParamOption { label: "Classic", value: 0.0 },
+    ParamOption { label: "OpenFrust", value: 1.0 },
+];
 const BLEND_OPTIONS: &[ParamOption] = &[
     ParamOption {
         label: "Normal mix",
@@ -652,6 +656,25 @@ pub static PARAMS: &[ParamDef] = &[
         "Terrain",
         [204.0 / 255.0, 203.0 / 255.0, 158.0 / 255.0],
         "MAP_LAND_SHORE"
+    ),
+    selection!(
+        "relief.terrain.palette",
+        "Terrain palette",
+        "Terrain",
+        0.0,
+        TERRAIN_PALETTES,
+        Some("MAP_RELIEF_PALETTE")
+    ),
+    number!(
+        "relief.terrain.surface_detail",
+        "Surface detail",
+        "Terrain",
+        0.0,
+        0.0,
+        1.0,
+        0.01,
+        "×",
+        "MAP_RELIEF_SURFACE_DETAIL"
     ),
     color!(
         "land.plains.color",

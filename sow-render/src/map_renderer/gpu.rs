@@ -3,6 +3,7 @@ use super::cpu_prep::{
     frontier_flags, get_neighbors_8, playable_land,
 };
 use super::crater::CraterRevealQueue;
+use super::surface_detail::SurfaceDetail;
 use super::tabletop::{Tabletop, TabletopVertex};
 use crate::context::RenderContext;
 use crate::text::FontAtlasTexture;
@@ -17,6 +18,10 @@ struct MapShaderData {
     player_skin_styles: PlayerSkinStyles,
     terrain_texture: gpu::TextureView,
     material_height_texture: gpu::TextureView,
+    surface_grass: gpu::TextureView,
+    surface_earth: gpu::TextureView,
+    surface_rock: gpu::TextureView,
+    surface_sampler: gpu::Sampler,
     owner_texture: gpu::TextureView,
     skin_texture: gpu::TextureView,
     terrain_art_texture: gpu::TextureView,
@@ -54,6 +59,7 @@ pub struct MapRenderer {
     pub terrain_buffer: gpu::Buffer,
     material_height_texture: gpu::Texture,
     material_height_view: gpu::TextureView,
+    surface_detail: SurfaceDetail,
     pub owner_texture: gpu::Texture,
     pub owner_view: gpu::TextureView,
     pub owner_buffer: gpu::Buffer,
@@ -349,6 +355,7 @@ impl MapRenderer {
             terrain_buffer,
             material_height_texture,
             material_height_view,
+            surface_detail: SurfaceDetail::new(context),
             owner_texture,
             owner_view,
             owner_buffer,
@@ -577,6 +584,7 @@ impl MapRenderer {
 
     /// Upload static terrain texture once. Call after creating the command encoder.
     pub fn upload_terrain(&self, encoder: &mut gpu::CommandEncoder) {
+        self.surface_detail.upload(encoder);
         encoder.init_texture(self.skin_texture);
         encoder.init_texture(self.clock_texture);
         let src_piece: gpu::BufferPiece = self.terrain_buffer.into();
@@ -1043,6 +1051,10 @@ impl MapRenderer {
                 player_skin_styles,
                 terrain_texture: self.terrain_view,
                 material_height_texture: self.material_height_view,
+                surface_grass: self.surface_detail.views[0],
+                surface_earth: self.surface_detail.views[1],
+                surface_rock: self.surface_detail.views[2],
+                surface_sampler: self.surface_detail.sampler,
                 owner_texture: self.owner_view,
                 skin_texture: self.skin_view,
                 terrain_art_texture: terrain_art_view,
@@ -1086,6 +1098,7 @@ impl MapRenderer {
         render_ctx.context.destroy_texture(self.terrain_texture);
         render_ctx.context.destroy_texture_view(self.material_height_view);
         render_ctx.context.destroy_texture(self.material_height_texture);
+        self.surface_detail.destroy(&render_ctx.context);
         render_ctx.context.destroy_buffer(self.terrain_buffer);
         render_ctx.context.destroy_texture_view(self.owner_view);
         render_ctx.context.destroy_texture(self.owner_texture);

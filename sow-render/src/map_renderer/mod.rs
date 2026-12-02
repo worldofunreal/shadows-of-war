@@ -1,6 +1,7 @@
 mod cpu_prep;
 pub mod crater;
 mod gpu;
+mod surface_detail;
 mod tabletop;
 
 pub use cpu_prep::{MapGlobals, PLAYER_COLOR_SLOTS, PlayerColors, PlayerSkinStyles};

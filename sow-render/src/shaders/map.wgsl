@@ -71,6 +71,10 @@ var<uniform> player_colors: PlayerColors;
 var<uniform> player_skin_styles: PlayerSkinStyles;
 var terrain_texture: texture_2d<f32>;
 var material_height_texture: texture_2d<f32>;
+var surface_grass: texture_2d<f32>;
+var surface_earth: texture_2d<f32>;
+var surface_rock: texture_2d<f32>;
+var surface_sampler: sampler;
 var owner_texture: texture_2d<u32>;
 var skin_texture: texture_2d<f32>;
 var terrain_art_texture: texture_2d<f32>;
@@ -961,34 +965,41 @@ fn terrain_band(world: vec2<f32>, frequency: f32, pixel_world: f32) -> f32 {
     return (mix(a, b, t.y) - 0.5) * fade;
 }
 
-fn plains_color(height: f32, noise: f32) -> vec3<f32> {
-    let plains = globals.shader_params[__MAP_LAND_PLAINS__].rgb;
+fn plains_color(height: f32, noise: f32, openfrust: bool) -> vec3<f32> {
+    let plains = select(globals.shader_params[__MAP_LAND_PLAINS__].rgb, vec3<f32>(149, 170, 89) / 255.0, openfrust);
     let green = max(0.0, plains.g - height * globals.shader_params[__MAP_LAND_PLAINS_SLOPE__].x);
     return vec3<f32>(plains.r, green, plains.b) + noise;
 }
 
-fn highlands_color(height: f32, plains_end: f32, noise: f32) -> vec3<f32> {
+fn highlands_color(height: f32, plains_end: f32, noise: f32, openfrust: bool) -> vec3<f32> {
     let lift = max(0.0, height - plains_end) * globals.shader_params[__MAP_LAND_HIGHLANDS_SLOPE__].x;
-    let highlands = min(vec3<f32>(1.0), globals.shader_params[__MAP_LAND_HIGHLANDS__].rgb + lift);
+    let base = select(globals.shader_params[__MAP_LAND_HIGHLANDS__].rgb, vec3<f32>(211, 196, 160) / 255.0, openfrust);
+    let highlands = min(vec3<f32>(1.0), base + lift);
     return highlands + noise * globals.shader_params[__MAP_LAND_HIGHLANDS_NOISE__].x;
 }
 
-fn mountains_color(height_steps: f32, noise: f32) -> vec3<f32> {
-    let peaks = min(vec3<f32>(1.0), globals.shader_params[__MAP_LAND_MOUNTAINS__].rgb + height_steps / 255.0);
+fn mountains_color(height_steps: f32, noise: f32, openfrust: bool) -> vec3<f32> {
+    let base = select(globals.shader_params[__MAP_LAND_MOUNTAINS__].rgb, vec3<f32>(231.0 / 255.0), openfrust);
+    let peaks = min(vec3<f32>(1.0), base + height_steps / 255.0);
     return peaks + noise * globals.shader_params[__MAP_LAND_MOUNTAINS_NOISE__].x;
 }
 
-fn land_material(world: vec2<f32>, pixel_world: f32, magnitude: f32, noise: f32, relief: bool) -> vec3<f32> {
+struct LandMaterial {
+    color: vec3<f32>,
+    surface_layer: f32,
+}
+
+fn land_material(world: vec2<f32>, pixel_world: f32, magnitude: f32, noise: f32, relief: bool, openfrust: bool) -> LandMaterial {
     let plains_end = globals.shader_params[__MAP_LAND_PLAINS_LIMIT__].x;
     let highlands_end = globals.shader_params[__MAP_LAND_HIGHLANDS_LIMIT__].x;
     if !relief {
         if magnitude < plains_end {
-            return plains_color(magnitude, noise);
+            return LandMaterial(plains_color(magnitude, noise, false), 0.0);
         }
         if magnitude < highlands_end {
-            return highlands_color(magnitude, plains_end, noise);
+            return LandMaterial(highlands_color(magnitude, plains_end, noise, false), 1.0);
         }
-        return mountains_color(floor(magnitude * 0.5), noise);
+        return LandMaterial(mountains_color(floor(magnitude * 0.5), noise, false), 2.0);
     }
 
     // Reconstruct a material field from the baked map. Break up only its
@@ -1004,8 +1015,41 @@ fn land_material(world: vec2<f32>, pixel_world: f32, magnitude: f32, noise: f32,
     }
     let highlands_mix = smoothstep(plains_line - width, plains_line + width, transition_height);
     let mountains_mix = smoothstep(mountain_line - width, mountain_line + width, transition_height);
-    let foothills = mix(plains_color(height, noise), highlands_color(height, plains_end, noise), highlands_mix);
-    return mix(foothills, mountains_color(height * 0.5, noise), mountains_mix);
+    let foothills = mix(plains_color(height, noise, openfrust), highlands_color(height, plains_end, noise, openfrust), highlands_mix);
+    let color = mix(foothills, mountains_color(height * 0.5, noise, openfrust), mountains_mix);
+    return LandMaterial(color, highlands_mix + mountains_mix);
+}
+
+fn sample_surface(layer: i32, uv: vec2<f32>, mip: f32) -> vec3<f32> {
+    switch layer {
+        case 0: { return textureSampleLevel(surface_grass, surface_sampler, uv, mip).rgb; }
+        case 1: { return textureSampleLevel(surface_earth, surface_sampler, uv, mip).rgb; }
+        default: { return textureSampleLevel(surface_rock, surface_sampler, uv, mip).rgb; }
+    }
+}
+
+fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, material: f32, amount: f32) -> f32 {
+    let fade = 1.0 - smoothstep(0.065, 0.23, pixel_world);
+    if amount <= 0.0 || fade <= 0.0 {
+        return 1.0;
+    }
+    let slope = length(decode_gradient(gradient));
+    // Let exposed rock rise through the same continuous material layers.
+    let exposed = smoothstep(0.18, 0.70, slope);
+    let layer = mix(material, 2.0, exposed * 0.65);
+    let first = i32(floor(layer));
+    let blend = fract(layer);
+    let scale = 0.38;
+    let uv = world * scale;
+    let mip = max(0.0, log2(max(1.0, pixel_world * scale * f32(textureDimensions(surface_grass).x))));
+    var detail = sample_surface(first, uv, mip);
+    if blend > 0.01 && first < 2 {
+        detail = mix(detail, sample_surface(first + 1, uv, mip), smoothstep(0.01, 0.99, blend));
+    }
+    let perturbation = (detail * 255.0 - 128.0) / 127.0;
+    let normal_light = dot(perturbation.xy, vec2<f32>(-0.46, -0.46));
+    let sunlight = min(1.0, globals.shader_params[__RELIEF_LIGHT_AMOUNT__].x);
+    return 1.0 + clamp(perturbation.z * 0.64 + normal_light * 0.48 * sunlight, -0.29, 0.33) * fade * amount;
 }
 
 fn classic_water_color(tile: u32) -> vec3<f32> {
@@ -1040,13 +1084,19 @@ fn shore_water_tile(cell: vec2<i32>, local_pos: vec2<f32>) -> u32 {
     return select(tile, 0x20u, (tile & 0x80u) != 0u);
 }
 
-fn relief_water_color(world: vec2<f32>, pixel_world: f32, shore: f32, tile: u32) -> vec3<f32> {
+fn relief_water_color(world: vec2<f32>, pixel_world: f32, shore: f32, tile: u32, openfrust: bool) -> vec3<f32> {
     let depth = max(0.0, -shore);
-    let shore_color = globals.shader_params[__MAP_WATER_SHORE__].rgb;
+    let shore_color = select(globals.shader_params[__MAP_WATER_SHORE__].rgb, vec3<f32>(89, 188, 203) / 255.0, openfrust);
     let shore_strength = globals.shader_params[__MAP_WATER_SHORE_STRENGTH__].x;
     let shore_width = globals.shader_params[__MAP_WATER_SHORE_WIDTH__].x;
     let t = globals.relief_water_time;
     var water = classic_water_color(tile);
+    if openfrust {
+        let deep = vec3<f32>(25, 80, 132) / 255.0;
+        let ocean = (tile & 0x20u) != 0u;
+        let coastal = mix(shore_color, deep, smoothstep(0.3, 10.0, depth));
+        water = select(mix(shore_color, deep, 0.27), coastal, ocean);
+    }
     if shore_width > 0.0 && shore_strength > 0.0 && depth < 6.0 * shore_width {
         let ripple = terrain_band(world + vec2<f32>(t * 0.28, -t * 0.12), 0.22, pixel_world);
         let band = 1.0 - smoothstep(0.0, shore_width * (3.0 + ripple), depth);
@@ -1067,7 +1117,8 @@ fn relief_water_color(world: vec2<f32>, pixel_world: f32, shore: f32, tile: u32)
         let edge = 0.45 + 0.35 * (sin(t * 1.5) * 0.5 + 0.5)
             + 0.9 * terrain_band(world + vec2<f32>(t * 0.35, -t * 0.2), 0.9, pixel_world);
         let foam = (1.0 - smoothstep(edge, edge + 0.45, depth)) * foam_fade * surf;
-        water = mix(water, mix(shore_color, vec3<f32>(1.0), 0.4), clamp(foam * shore_strength * 0.55, 0.0, 1.0));
+        let foam_color = select(mix(shore_color, vec3<f32>(1.0), 0.4), vec3<f32>(0.955, 0.978, 1.0), openfrust);
+        water = mix(water, foam_color, clamp(foam * shore_strength * 0.55, 0.0, 1.0));
     }
     return water;
 }
@@ -1124,6 +1175,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     let relief = in.relief_light_elevation.y >= 0.0;
     let authored_land = globals.shader_params[__MAP_PETEN_CANOPY__].x > 0.5;
     let generated_relief = relief && !authored_land;
+    let openfrust = generated_relief && globals.shader_params[__MAP_RELIEF_PALETTE__].x >= 0.5;
     var gradient = terrain_rgba.yz;
     var shore_distance = select(-16.0, 16.0, is_land);
     var land_coverage = select(0.0, 1.0, is_land);
@@ -1151,6 +1203,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         flash_val = 0.0;
     }
 
+    var surface_layer = 1.0;
     if paint_land {
         let is_shoreline = !is_land || (terrain_byte & 0x40u) != 0u;
         var land_noise: f32;
@@ -1163,11 +1216,12 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         let noise_offset = land_noise * globals.shader_params[__MAP_LAND_NOISE__].x;
 
         if is_shoreline {
-            let base = globals.shader_params[__MAP_LAND_SHORE__].rgb;
+            let base = select(globals.shader_params[__MAP_LAND_SHORE__].rgb, vec3<f32>(231, 231, 203) / 255.0, openfrust);
             terrain_color = vec4<f32>(base + noise_offset * globals.shader_params[__MAP_LAND_SHORE_NOISE__].x, 1.0);
         } else {
-            let land = land_material(in.world, pixel_world, mag_center, noise_offset, generated_relief);
-            terrain_color = vec4<f32>(land, 1.0);
+            let land = land_material(in.world, pixel_world, mag_center, noise_offset, generated_relief, openfrust);
+            terrain_color = vec4<f32>(land.color, 1.0);
+            surface_layer = land.surface_layer;
         }
 
     } else if !generated_relief {
@@ -1264,6 +1318,11 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         if contour.distance < contour_aa {
             let neighbour_fill = territory_fill(base_srgb, contour.other, terrain_light, relief_light, in.world, motif_pixels);
             base_color = mix(neighbour_fill, base_color, main_coverage);
+        }
+        let detail_amount = globals.shader_params[__MAP_RELIEF_SURFACE_DETAIL__].x;
+        if generated_relief && detail_amount > 0.0 {
+            let gain = surface_detail_gain(in.world, pixel_world, gradient, surface_layer, detail_amount);
+            base_color = relief_lit_color(base_color, gain);
         }
     }
 
@@ -1577,7 +1636,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         if is_land {
             water_tile = shore_water_tile(pixel_coords, local_pos);
         }
-        let water = relief_water_color(in.world, pixel_world, shore_distance, water_tile);
+        let water = relief_water_color(in.world, pixel_world, shore_distance, water_tile, openfrust);
         base_color = mix(srgb_to_linear(water), base_color, land_coverage);
     }
 
