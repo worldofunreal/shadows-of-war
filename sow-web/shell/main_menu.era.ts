@@ -830,6 +830,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     }
     const changed = tree.hidden === open;
     tree.hidden = !open;
+    tree.classList.toggle("hidden", !open);
     if (which) tab = which;
     picked = "";
     if (open) {
@@ -863,7 +864,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
 
   tree.addEventListener("click", (event) => {
     const target = event.target as Element;
-    if (target.closest(".sow-policies__close")) return openTree(false);
+    if (target.closest(".sow-policies__close")) {
+      event.stopPropagation();
+      return openTree(false);
+    }
     const tabButton = target.closest<HTMLButtonElement>(".sow-policies__tab");
     if (tabButton) return openTree(true, tabButton.dataset.tab === "policies" ? "policies" : "skills");
 
@@ -922,7 +926,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     } else {
       optimisticMask = null;
       optimisticPaused = null;
-      if (!tree.hidden) tree.hidden = true;
+      if (!tree.hidden) {
+        tree.hidden = true;
+        tree.classList.add("hidden");
+      }
     }
     renderBadge(current);
     renderTree();
