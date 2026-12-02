@@ -262,7 +262,10 @@ interface MenuMusicCrossfade {
     startedAt: number | null;
 }
 
+type MenuMusicTrack = "menu" | "gameplay";
+
 interface MenuMusicState {
+    track: MenuMusicTrack;
     decks: HTMLAudioElement[] | null;
     audioContext: AudioContext | null;
     spectrumSources: Array<MediaElementAudioSourceNode | null> | null;
@@ -303,6 +306,7 @@ interface RewardFlyItem {
 }
 
 const menuMusic: MenuMusicState = {
+    track: "menu",
     decks: null,
     audioContext: null,
     spectrumSources: null,
@@ -341,15 +345,16 @@ function menuMusicMuted() {
     return Boolean(menuMusic.state && menuMusic.state.settings && menuMusic.state.settings.mute_all);
 }
 
-function menuMusicAssetUrl() {
+function menuMusicAssetUrl(track: MenuMusicTrack) {
     const base = String(window.SOW_ASSETS_URL || "").replace(/\/$/, "");
     if (!base) {
         console.error("[SOW MUSIC] SOW_ASSETS_URL is missing; theme cannot load.");
         return null;
     }
-    const url = base + "/gameplay/music/shadows-of-war.webm";
+    const file = track === "gameplay" ? "circle-of-watchers.webm" : "shadows-of-war.webm";
+    const url = base + "/gameplay/music/" + file;
     const versions = window.SOW_ASSET_TS || {};
-    let version = String(versions["/assets/gameplay/music/shadows-of-war.webm"] || window.SOW_BUILD_TS || "");
+    let version = String(versions["/assets/gameplay/music/" + file] || window.SOW_BUILD_TS || "");
     if (version === "__BUILD_TS__") version = "";
     return version ? url + "?v=" + encodeURIComponent(version) : url;
 }
@@ -657,6 +662,28 @@ function menuMusicReset() {
     }
 }
 
+function menuMusicSetTrack(track: MenuMusicTrack) {
+    if (menuMusic.track === track) return;
+    const url = menuMusicAssetUrl(track);
+    if (!url) return;
+    menuMusic.track = track;
+    menuMusicCancelFrame();
+    menuMusic.crossfade = null;
+    menuMusic.active = 0;
+    menuMusic.playBlocked = false;
+    menuMusic.blockedDeck = null;
+    menuMusic.fetchRequested = false;
+    if (!menuMusic.decks) return;
+    menuMusic.decks.forEach(function (deck) {
+        deck.pause();
+        try {
+            deck.currentTime = 0;
+        } catch {}
+        deck.src = url;
+    });
+    menuMusicSetVolumes(menuMusicMixes());
+}
+
 function menuMusicFinishLoaderCycle(cycleId: number) {
     const currentState = menuMusic.state;
     if (
@@ -824,7 +851,7 @@ function menuMusicBeginCrossfade() {
 
 function menuMusicCreatePlayer() {
     try {
-        const url = menuMusicAssetUrl();
+        const url = menuMusicAssetUrl(menuMusic.track);
         if (!url) return false;
         menuMusic.decks = [new window.Audio(), new window.Audio()];
         menuMusic.decks!.forEach(function (deck, index) {
@@ -895,6 +922,7 @@ function syncMenuMusic(nextState: MenuState | null, userGesture: boolean, volume
         return;
     }
     if (menuMusicResetOnMenuReturn(previousState, nextState)) menuMusicReset();
+    menuMusicSetTrack(nextState.phase === "Playing" ? "gameplay" : "menu");
     if (menuMusicMuted() || menuMusicVolume() <= 0) {
         menuMusic.playBlocked = false;
         menuMusic.blockedDeck = null;

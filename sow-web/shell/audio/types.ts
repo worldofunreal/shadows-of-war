@@ -110,13 +110,14 @@ export const AudioCue = {
     BuildingModeEnter: 58,
     BuildingSelect: 59,
 
-    // ── Subtle AAA Menu, Battle & Hero Micro-Interactions (60–65, TS) ──
+    // ── Subtle AAA Menu, Battle & Hero Micro-Interactions (60–66, TS) ──
     UiHover: 60,
     UiPress: 61,
     UiHeroBrowse: 62,
     UiInfoTab: 63,
     UiPurchaseAction: 64,
     UiBattleLaunch: 65,
+    UiEraAdvance: 66,
 } as const;
 
 export type AudioCueId = (typeof AudioCue)[keyof typeof AudioCue];

@@ -937,3 +937,69 @@ export function synthUiBattleLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
     playHarpPluck(v, { freq: 440.0, delay: 0.014, decay: 0.28, gain: 0.15, pan: -0.18, shimmerSend: 0.36 });
     playHarpPluck(v, { freq: 587.33, delay: 0.048, decay: 0.34, gain: 0.16, pan: 0.18, shimmerSend: 0.42 });
 }
+
+/**
+ * `UiEraAdvance` — Tasteful Civilization / Age of Empires orchestral era-transition herald.
+ * `subtype`: Era index `0..7` (subtly lifts harmonic brilliance as civilizations modernize).
+ */
+export function synthUiEraAdvance(v: VoiceRenderCtx, t: CueTrigger): void {
+    const eraIdx = Math.max(0, Math.min(7, Math.round(t.subtype)));
+    const lift = 1 + eraIdx * 0.032;
+
+    // Silk banner swell & deep ceremonial timpani heartbeat
+    playStereoWhoosh(v, { direction: 1, delay: 0, decay: 0.34, gain: 0.22, bright: eraIdx >= 4 });
+    playTaikoHit(v, { heavy: false, pitch: 0.84, delay: 0.02, gain: 0.34, wetSend: 0.48 });
+    playTaikoHit(v, { heavy: true, pitch: 0.9, delay: 0.17, gain: 0.56, rimCrack: 0.35, wetSend: 0.62 });
+
+    // Noble open-fifth brass proclamation (D3 -> A3 -> D4 -> F#4/A4 crown)
+    const brassCalls = [
+        { f: 146.83, d: 0.04, hold: 0.05, len: 0.46, gain: 0.28, br: 0.96 * lift },
+        { f: 220.0, d: 0.16, hold: 0.07, len: 0.54, gain: 0.34, br: 1.08 * lift },
+        { f: 293.66, d: 0.29, hold: 0.12, len: 0.98, gain: 0.42, br: 1.2 * lift },
+        { f: 440.0, d: 0.34, hold: 0.1, len: 0.92, gain: 0.26, br: 1.24 * lift },
+    ];
+    for (const n of brassCalls) {
+        playBrassEnsemble(v, {
+            freq: n.f,
+            delay: n.d,
+            attack: 0.036,
+            hold: n.hold,
+            decay: n.len,
+            gain: n.gain,
+            brightness: Math.min(1.55, n.br),
+            width: 0.52,
+            goldenHall: true,
+        });
+    }
+
+    // Sweeping harp arpeggio & velvet choir halo (no arcade coin clatter)
+    playHarpGliss(v, [293.66, 369.99, 440.0, 587.33, 739.99, 880.0], {
+        delay: 0.24,
+        stepSec: 0.044,
+        gain: 0.26,
+        decay: 1.05,
+        panStart: -0.58,
+        panEnd: 0.58,
+        shimmerSend: 0.72,
+    });
+    playChoirPad(v, [293.66, 440.0, 587.33], {
+        delay: 0.26,
+        attack: 0.14,
+        hold: 0.34,
+        decay: 1.15,
+        gain: 0.26,
+        shimmerSend: 0.78,
+    });
+
+    // Subtle crystalline bell crown for later eras (Industrial -> Future)
+    const crownFreq = eraIdx >= 5 ? 1174.66 : 880.0;
+    playCasinoChime(v, {
+        freq: crownFreq,
+        delay: 0.4,
+        decay: 0.95,
+        gain: 0.17 + eraIdx * 0.01,
+        sparkle: 0.72,
+        pan: 0.12,
+        shimmerSend: 0.82,
+    });
+}

@@ -75,6 +75,7 @@ import {
     synthUiCelebrationFly,
     synthUiCelebrationImpact,
     synthUiClick,
+    synthUiEraAdvance,
     synthUiHeroBrowse,
     synthUiHeroEquip,
     synthUiHover,
@@ -668,5 +669,13 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: false,
         cooldownMs: 75,
         gain: 0.78,
+    },
+    [AudioCue.UiEraAdvance]: {
+        synth: synthUiEraAdvance,
+        category: "match",
+        priority: "critical",
+        spatial: false,
+        cooldownMs: 900,
+        gain: 0.86,
     },
 };
