@@ -170,7 +170,7 @@ impl MapRenderer {
             gpu::TextureViewDesc {
                 name: "material_height_view",
                 format: gpu::TextureFormat::R8Unorm,
-                dimension: gpu::TextureViewDimension::D2,
+                dimension: gpu::ViewDimension::D2,
                 subresources: &gpu::TextureSubresources::default(),
             },
         );
