@@ -320,7 +320,6 @@ impl SowApp {
         let mut counts = [0u32; BuildingKind::ALL.len()];
         let mut city_level = 0;
         let mut player_gold = 0.0;
-        let mut city_levels: sow_core::building::cost::CityLevelCounts = [0; 9];
         if let Some(snapshot) = self.sim.current_snapshot.as_ref() {
             if let Some(player) = snapshot.players.iter().find(|p| p.id == my_player_id) {
                 counts = player.structure_build_counts;
@@ -333,12 +332,6 @@ impl SowApp {
             {
                 if building.kind == BuildingKind::City {
                     city_level = city_level.max(building.active_level());
-                    for count in city_levels
-                        .iter_mut()
-                        .take(usize::from(building.active_level().min(8)) + 1)
-                    {
-                        *count += 1;
-                    }
                 }
             }
         }
@@ -368,7 +361,6 @@ impl SowApp {
                 },
                 level_cap,
                 counts[kind as usize],
-                &city_levels,
                 &self.sim.config,
                 player_gold,
             );

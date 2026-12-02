@@ -1870,53 +1870,128 @@ mod bot_iq_alliance_tests {
 
     #[test]
     fn test_nation_keeps_building_mid_game() {
-        let mut engine = test_engine_nation_mid_game();
-        engine.refresh_building_aggregates();
-        engine.ai_attack_index = vec![Vec::new(); engine.state.player_lookup.len()];
-        engine.ai_attack_index[1].push(0);
-        let slot = AiSlot {
-            bot_id: 1,
-            tier: AiTier::Nation,
-            do_attack: false,
-            do_structures: true,
-            is_under_attack: true,
-            ghost_retaliation: None,
-            profile: ai_profile_for(
-                &crate::game_config::AiTuning::default(),
-                AiTier::Nation,
-                BotDifficulty::Vanilla,
-            ),
-        };
-        let mut first_build = Vec::new();
-        engine.nation_run_structure_build_for_slot(
-            &slot,
-            1,
-            140,
-            5.0,
-            &crate::intent::nation::AiTickShared::default(),
-            &mut first_build,
-        );
-        assert!(matches!(
-            first_build.first().map(|decision| &decision.intent),
-            Some(GameplayIntent::BuildStructure {
-                kind: BuildingKind::City | BuildingKind::TradingPost | BuildingKind::MilitaryCamp,
-                ..
-            })
-        ));
-        engine.ai_attack_index = vec![Vec::new(); engine.state.player_lookup.len()];
+        for difficulty in [BotDifficulty::Vanilla, BotDifficulty::Terminator] {
+            let decide = |engine: &mut SowEngine| {
+                let slot = AiSlot {
+                    bot_id: 1,
+                    tier: AiTier::Nation,
+                    do_attack: false,
+                    do_structures: true,
+                    is_under_attack: false,
+                    ghost_retaliation: None,
+                    profile: ai_profile_for(
+                        &crate::game_config::AiTuning::default(),
+                        AiTier::Nation,
+                        difficulty,
+                    ),
+                };
+                let mut decisions = Vec::new();
+                engine.nation_run_structure_build_for_slot(
+                    &slot,
+                    1,
+                    140,
+                    5.0,
+                    &crate::intent::nation::AiTickShared::default(),
+                    &mut decisions,
+                );
+                decisions.pop().map(|decision| decision.intent)
+            };
 
-        let initial_count = engine.buildings.len();
-        engine.state.config.global_speed_multiplier = 1.0;
-        for _ in 0..2000 {
-            engine.state.tick += 1;
-            engine.execute_income();
-            engine.execute_ai_think();
+            let mut opening = test_engine_nation_mid_game();
+            opening.state.config.bot_difficulty = difficulty;
+            opening.state.player_mut(1).unwrap().gold = 160.0;
+            opening.buildings.clear();
+            opening.building_grid.dirty = true;
+            let intent = decide(&mut opening).expect("first city");
+            assert!(matches!(
+                intent,
+                GameplayIntent::BuildStructure {
+                    kind: BuildingKind::City,
+                    ..
+                }
+            ));
+            opening.apply_stamped_intent(
+                &crate::protocol::StampedIntent {
+                    player_id: 1,
+                    intent,
+                },
+                0,
+            );
+            assert_eq!(opening.buildings.len(), 1);
+            assert_eq!(opening.buildings[0].active_level(), 0);
+            assert!(
+                decide(&mut opening).is_none(),
+                "{difficulty:?} founded a second city during opening"
+            );
+            opening.buildings[0].ticks_until_complete = 1;
+            opening.execute_construction();
+            assert!(
+                matches!(
+                    decide(&mut opening),
+                    Some(GameplayIntent::BuildStructure { kind, .. }) if kind.is_non_city()
+                ),
+                "{difficulty:?} did not choose a first district"
+            );
+
+            let mut engine = test_engine_nation_mid_game();
+            engine.state.config.bot_difficulty = difficulty;
+            engine.state.next_building_id = engine.buildings.len() as u64 + 1;
+            engine.buildings[0].level = 8;
+            engine.state.player_mut(1).unwrap().gold = 80.0;
+            if difficulty == BotDifficulty::Terminator {
+                let mut unbounded = test_engine_nation_mid_game();
+                unbounded.state.config.bot_difficulty = difficulty;
+                unbounded.buildings[0].level = 8;
+                unbounded.state.player_mut(1).unwrap().gold = 80.0;
+                let shared = unbounded.build_single_structure_shared(1);
+                let agg = unbounded.building_aggregates[1];
+                assert!(
+                    matches!(
+                        unbounded
+                            .pro_decide_structure_action(
+                                1, 140, 80.0, 1600, agg, None, false, &shared
+                            )
+                            .map(|decision| decision.intent),
+                        Some(GameplayIntent::BuildStructure {
+                            kind: BuildingKind::City,
+                            ..
+                        })
+                    ),
+                    "the same site and budget should reproduce the unbounded Pro preference"
+                );
+            }
+            assert!(
+                matches!(
+                    decide(&mut engine),
+                    Some(GameplayIntent::BuildStructure { kind, .. }) if kind.is_non_city()
+                ),
+                "{difficulty:?} preferred another cheap city to a district"
+            );
+
+            let initial_count = engine.buildings.len();
+            engine.state.player_mut(1).unwrap().gold = 100_000.0;
+            run_building_sim_ticks(&mut engine, 2000);
+            let cities = engine
+                .buildings
+                .iter()
+                .filter(|b| b.kind == BuildingKind::City)
+                .count();
+            assert_eq!(
+                cities, initial_count,
+                "{difficulty:?} grew beyond its city quota"
+            );
+            assert!(
+                engine.buildings.len() > initial_count,
+                "{difficulty:?} built no districts"
+            );
+            assert!(
+                engine
+                    .buildings
+                    .iter()
+                    .any(|b| b.id > 1 && b.active_level() > b.base_level),
+                "{difficulty:?} did not complete any upgrades"
+            );
         }
-        assert!(
-            engine.buildings.len() > initial_count,
-            "nation should keep placing structures mid-game (had {initial_count}, now {})",
-            engine.buildings.len()
-        );
     }
 
     #[test]
@@ -1949,6 +2024,7 @@ mod bot_iq_alliance_tests {
             engine.state.tick += 1;
             engine.execute_income();
             engine.execute_ai_think();
+            engine.execute_construction();
         }
     }
 
@@ -2005,6 +2081,17 @@ mod bot_iq_alliance_tests {
         );
         // High IQ: full quotas
         assert_eq!(bot_structure_target_count(BuildingKind::Port, 10, 140), 3);
+
+        use crate::intent::nation::structures::BotCityExpansion;
+        let mut agg = crate::building::BuildingAggregate {
+            count_city: 6,
+            ready_city_count: 6,
+            ..Default::default()
+        };
+        assert!(!BotCityExpansion::new(&agg, 1, 140).can_found);
+        assert!(BotCityExpansion::new(&agg, 5, 140).can_found);
+        agg.count_city += 1;
+        assert!(!BotCityExpansion::new(&agg, 8, 140).can_found);
     }
 
     #[test]

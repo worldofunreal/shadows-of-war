@@ -56,6 +56,32 @@ pub(super) fn bot_structure_target_count(
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct BotCityExpansion {
+    pub(super) can_found: bool,
+    pub(super) prefer_first_district: bool,
+}
+
+impl BotCityExpansion {
+    pub(super) fn new(
+        agg: &crate::building::BuildingAggregate,
+        city_equivalent: u32,
+        bot_iq: u32,
+    ) -> Self {
+        Self {
+            can_found: agg.count_city == agg.ready_city_count
+                && agg.count_city
+                    < bot_structure_target_count(BuildingKind::City, city_equivalent, bot_iq),
+            prefer_first_district: agg.ready_city_count > 0
+                && agg.count_farm == 0
+                && agg.count_trading_post == 0
+                && agg.count_port == 0
+                && agg.count_military_camp == 0
+                && agg.count_tower == 0,
+        }
+    }
+}
+
 /// One construction or arsenal order per bot decision cycle avoids competing for a city queue.
 pub(super) fn has_pending_build(decisions: &[BotDecision], bot_id: u16) -> bool {
     decisions
@@ -362,7 +388,7 @@ pub(super) fn find_city_site_from_candidates(
     engine: &SowEngine,
     bot_id: u16,
     candidates: StructureCandidates<'_>,
-    all_cities: &[CityAnchor],
+    owned_cities: &[CityAnchor],
 ) -> Option<u32> {
     let map = &engine.state.map;
     let w = map.width;
@@ -373,11 +399,7 @@ pub(super) fn find_city_site_from_candidates(
     let map_h = map.height as i32;
     let bounds = (0, 0, map_w - 1, map_h - 1);
     let cfg = &engine.state.config;
-    let mut city_entries: Vec<_> = all_cities
-        .iter()
-        .copied()
-        .filter(|city| city.owner_id == bot_id)
-        .collect();
+    let mut city_entries = owned_cities.to_vec();
     city_entries.sort_unstable_by_key(|city| city.x);
     let mut nearby = Vec::new();
 

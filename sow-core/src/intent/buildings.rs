@@ -15,13 +15,11 @@ impl SowEngine {
         owner_id: u16,
         kind: BuildingKind,
     ) -> Option<(u8, f64, u32)> {
-        let city_level = if kind == BuildingKind::City {
-            self.city_foundation_reference_level(owner_id)
-        } else {
-            self.building_aggregates
-                .get(usize::from(owner_id))
-                .map_or(0, |aggregate| aggregate.highest_city_level)
-        };
+        // AI planning already refreshed the aggregates for this turn.
+        let city_level = self
+            .building_aggregates
+            .get(usize::from(owner_id))
+            .map_or(0, |aggregate| aggregate.highest_city_level);
         let gold = self.state.player(owner_id)?.gold;
         self.foundation_quote_with_limits(owner_id, kind, city_level, gold, kind.max_level())
     }
@@ -74,7 +72,6 @@ impl SowEngine {
             kind,
             level,
             self.structure_build_count(owner_id, kind),
-            &self.city_level_counts(owner_id),
             &self.state.config,
         )?;
         Some((level, cost, ticks))
@@ -124,7 +121,7 @@ impl SowEngine {
             .unwrap_or(0)
     }
 
-    fn foundation_quote_with_limits(
+    pub(super) fn foundation_quote_with_limits(
         &self,
         owner_id: u16,
         kind: BuildingKind,
@@ -139,10 +136,15 @@ impl SowEngine {
         };
         let (level, cost, ticks) = crate::building::cost::structure_foundation_quote_for_budget(
             kind,
-            city_level,
+            if kind == BuildingKind::City
+                && (self.legacy_building_rules || self.campaign_unlocks.is_some())
+            {
+                0
+            } else {
+                city_level
+            },
             level_cap,
             self.structure_build_count(owner_id, kind),
-            &self.city_level_counts(owner_id),
             &self.state.config,
             budget,
         )?;

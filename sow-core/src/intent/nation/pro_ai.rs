@@ -1,11 +1,11 @@
 use super::profile::{AiStrategyWeights, BotDecision, BotDecisionKind};
 use super::structures::{
-    PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_count,
+    BotCityExpansion, PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_count,
     find_city_site_from_candidates, find_district_site_in_owned_cities,
     has_district_capacity_in_owned_cities,
 };
 use crate::building::{
-    BuildingAggregate, MAX_WARSHIP_QUEUE, cart_stop_gold, city_capacity_level_weight,
+    Building, BuildingAggregate, MAX_WARSHIP_QUEUE, cart_stop_gold, city_capacity_level_weight,
     city_district_kind_limit, city_gold_level_weight, city_income_level_weight,
     farm_gold_level_weight, farm_troop_level_weight, military_camp_troop_level_weight,
     port_income_level_weight, structure_max_affordable_upgrade, trading_post_period_ticks,
@@ -224,7 +224,12 @@ impl SowEngine {
             border: &border_candidates,
             interior: &interior_candidates,
         };
-        let resolved = find_city_site_from_candidates(self, bot_id, candidates, &shared.all_cities);
+        let owned_cities = shared
+            .cities_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let resolved = find_city_site_from_candidates(self, bot_id, candidates, owned_cities);
         self.placement_scratch.border_scratch = border_candidates;
         self.placement_scratch.interior_scratch = interior_candidates;
         resolved
@@ -239,6 +244,7 @@ impl SowEngine {
         trade_route: Option<(u32, u16)>,
         is_under_attack: bool,
         weights: AiStrategyWeights,
+        city_before_foundation: Option<&BuildingAggregate>,
     ) -> f64 {
         let cfg = &self.state.config;
         let hero_gold = |d| leader.resource_bonus_multiplier(Source::District(d), Resource::Gold);
@@ -250,17 +256,38 @@ impl SowEngine {
 
         match kind {
             BuildingKind::City => {
-                let d_gold = (city_gold_level_weight(to_lvl) - city_gold_level_weight(from_lvl))
+                let (gold_weight, troop_weight, capacity_weight) = if let Some(before) =
+                    city_before_foundation
+                {
+                    let mut after = *before;
+                    after.add_building(Building {
+                        id: 0,
+                        owner_id: 0,
+                        tile_idx: 0,
+                        kind,
+                        level: to_lvl,
+                        under_construction: false,
+                        ticks_until_complete: 0,
+                        base_level: to_lvl,
+                    });
+                    (
+                        after.city_gold_level_weight - before.city_gold_level_weight,
+                        after.city_income_level_weight - before.city_income_level_weight,
+                        after.city_capacity_level_weight - before.city_capacity_level_weight,
+                    )
+                } else {
+                    (
+                        city_gold_level_weight(to_lvl) - city_gold_level_weight(from_lvl),
+                        city_income_level_weight(to_lvl) - city_income_level_weight(from_lvl),
+                        city_capacity_level_weight(to_lvl) - city_capacity_level_weight(from_lvl),
+                    )
+                };
+                let d_gold = gold_weight
                     * (cfg.city_gold_income * hero_gold(District::City)
                         + cfg.hero_city_gold_income * hero_city_bonus);
-                let d_troop = (city_income_level_weight(to_lvl)
-                    - city_income_level_weight(from_lvl))
-                    * cfg.city_troop_income
-                    * hero_troop(District::City);
-                let d_cap = (city_capacity_level_weight(to_lvl)
-                    - city_capacity_level_weight(from_lvl))
-                    * cfg.city_max_troops
-                    * leader.city_troop_capacity_multiplier();
+                let d_troop = troop_weight * cfg.city_troop_income * hero_troop(District::City);
+                let d_cap =
+                    capacity_weight * cfg.city_max_troops * leader.city_troop_capacity_multiplier();
                 let nuke_bonus = if from_lvl >= BuildingKind::STRATEGIC_LEVEL - 2
                     && to_lvl <= BuildingKind::STRATEGIC_LEVEL + 1
                 {
@@ -348,6 +375,7 @@ impl SowEngine {
         player_gold: f64,
         player_tile_count: u32,
         agg: BuildingAggregate,
+        city_expansion: Option<BotCityExpansion>,
         is_under_attack: bool,
         shared: &super::AiTickShared,
     ) -> Option<BotDecision> {
@@ -387,6 +415,8 @@ impl SowEngine {
         let lookahead_budget = player_gold + current_gold_ps.max(0.5) * weights.lookahead_seconds;
         let city_equivalent = (player_tile_count / 1000).max(1);
         let has_rail_partner = all_structures > 0;
+        let prefer_first_district =
+            city_expansion.is_some_and(|policy| policy.prefer_first_district);
 
         let mut best_affordable: Option<EvaluatedCandidate> = None;
         let mut best_overall: Option<EvaluatedCandidate> = None;
@@ -457,6 +487,7 @@ impl SowEngine {
                     trade_route,
                     is_under_attack,
                     weights,
+                    None,
                 );
                 let roi_score = value / single_cost.max(1.0);
                 if best_overall
@@ -503,6 +534,7 @@ impl SowEngine {
                     trade_route,
                     is_under_attack,
                     weights,
+                    None,
                 ) * weights.upgrade_multi_level_bias;
                 let roi_score = value / multi_cost.max(1.0);
                 if best_affordable
@@ -539,6 +571,10 @@ impl SowEngine {
             if kind == BuildingKind::TradingPost && !has_rail_partner {
                 continue;
             }
+            if kind == BuildingKind::City && city_expansion.is_some_and(|policy| !policy.can_found)
+            {
+                continue;
+            }
             let Some((level, cost, _)) = self.foundation_quote(bot_id, kind) else {
                 continue;
             };
@@ -558,6 +594,7 @@ impl SowEngine {
                 (kind == BuildingKind::TradingPost).then_some((20, 2)),
                 is_under_attack,
                 weights,
+                (kind == BuildingKind::City && city_expansion.is_some()).then_some(&agg),
             );
             if owned == 0 && kind != BuildingKind::Tower {
                 value *= 1.45;
@@ -568,10 +605,17 @@ impl SowEngine {
             foundation_ranked[ranked_len] = (order_idx, kind, cost, roi_score);
             ranked_len += 1;
         }
-        foundation_ranked[..ranked_len]
-            .sort_unstable_by(|a, b| b.3.total_cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
+        foundation_ranked[..ranked_len].sort_unstable_by(|a, b| {
+            (prefer_first_district && a.1 == BuildingKind::City)
+                .cmp(&(prefer_first_district && b.1 == BuildingKind::City))
+                .then_with(|| b.3.total_cmp(&a.3))
+                .then_with(|| a.0.cmp(&b.0))
+        });
 
         for &(_, kind, cost, roi_score) in &foundation_ranked[..ranked_len] {
+            if prefer_first_district && kind == BuildingKind::City && best_affordable.is_some() {
+                continue;
+            }
             let affordable = cost <= player_gold;
             let beats_affordable = affordable
                 && best_affordable

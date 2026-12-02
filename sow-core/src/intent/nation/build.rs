@@ -6,8 +6,8 @@ use crate::rng::NextIntExt;
 
 use super::profile::{AiSlot, AiTier, BotDecision, BotDecisionKind};
 use super::structures::{
-    PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_count, cheapest_gold_cost,
-    find_city_site_from_candidates, find_district_site_in_owned_cities,
+    BotCityExpansion, PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_count,
+    cheapest_gold_cost, find_city_site_from_candidates, find_district_site_in_owned_cities,
     resolve_military_camp_from_candidates, resolve_structure_from_candidates, stack_build_decision,
 };
 
@@ -42,9 +42,14 @@ impl SowEngine {
         // ── Structure building (IQ-scaled, all bots) ─────────────────
         if slot.do_structures {
             {
-                let (player_gold, player_tile_count) = {
+                let (player_gold, player_tile_count, is_bot) = {
                     if let Some(player) = self.state.player(bot_id) {
-                        (player.gold, player.tile_count)
+                        (
+                            player.gold,
+                            player.tile_count,
+                            super::profile::ai_tier(player.player_type, player.is_ai_controlled)
+                                .is_some(),
+                        )
                     } else {
                         return;
                     }
@@ -59,6 +64,14 @@ impl SowEngine {
                         .copied()
                         .unwrap_or_default();
                     let city_equivalent = (player_tile_count / 1000).max(1);
+                    let city_expansion = (is_bot && !self.legacy_building_rules)
+                        .then(|| BotCityExpansion::new(&agg, city_equivalent, bot_iq));
+                    let can_found_city = city_expansion.is_none_or(|policy| policy.can_found);
+                    let prefer_first_district =
+                        city_expansion.is_some_and(|policy| policy.prefer_first_district);
+                    if !can_found_city && agg.ready_city_count == 0 {
+                        return;
+                    }
 
                     let has_enemy_nuclear_capability = shared.silo_owners.iter().any(|&owner_id| {
                         owner_id != bot_id
@@ -293,6 +306,7 @@ impl SowEngine {
                             player_gold,
                             player_tile_count,
                             agg,
+                            city_expansion,
                             slot.is_under_attack,
                             shared,
                         ) {
@@ -322,6 +336,7 @@ impl SowEngine {
                         .into_iter()
                         .any(|kind| {
                             kind.is_enabled()
+                                && (kind != BuildingKind::City || can_found_city)
                                 && (kind != BuildingKind::TradingPost || all_structures > 0)
                                 && agg.total_structures_of_kind(kind)
                                     < bot_structure_target_count(kind, city_equivalent, bot_iq)
@@ -338,7 +353,38 @@ impl SowEngine {
                         bot_structure_target_count(BuildingKind::Port, city_equivalent, bot_iq);
                     let prioritize_ports =
                         city_equivalent >= 3 && agg.count_port < port_target_count;
+                    let mut sort_costs = [f64::INFINITY; crate::game::BUILDING_KIND_COUNT];
+                    for kind in build_order {
+                        if kind == BuildingKind::City && !can_found_city {
+                            continue;
+                        }
+                        let mut level_cap = if self.campaign_unlocks.is_some() {
+                            1
+                        } else {
+                            self.ai_build_level_cap(bot_id, kind)
+                        };
+                        if kind == BuildingKind::City
+                            && level_cap > 0
+                            && self.campaign_unlocks.is_none()
+                        {
+                            level_cap = kind.max_level();
+                        }
+                        sort_costs[kind as usize] = self
+                            .foundation_quote_with_limits(
+                                bot_id,
+                                kind,
+                                agg.highest_city_level,
+                                player_gold,
+                                level_cap,
+                            )
+                            .map_or(f64::INFINITY, |(_, cost, _)| cost);
+                    }
                     build_order.sort_by(|&a, &b| {
+                        if prefer_first_district
+                            && (a == BuildingKind::City) != (b == BuildingKind::City)
+                        {
+                            return (a == BuildingKind::City).cmp(&(b == BuildingKind::City));
+                        }
                         if prefers_towers_first
                             && (a == BuildingKind::Tower) != (b == BuildingKind::Tower)
                         {
@@ -360,6 +406,7 @@ impl SowEngine {
                         if economy_priority_gap {
                             let is_unmet_econ = |k: BuildingKind| {
                                 k.is_enabled()
+                                    && (k != BuildingKind::City || can_found_city)
                                     && matches!(
                                         k,
                                         BuildingKind::City
@@ -395,32 +442,7 @@ impl SowEngine {
                                 std::cmp::Ordering::Greater
                             };
                         }
-                        let quote = |kind: BuildingKind| {
-                            let mut city_level = agg.highest_city_level;
-                            let mut level_cap = if self.campaign_unlocks.is_some() {
-                                1
-                            } else {
-                                self.ai_build_level_cap(bot_id, kind)
-                            };
-                            if kind == BuildingKind::City {
-                                if self.campaign_unlocks.is_some() || self.legacy_building_rules {
-                                    city_level = 0;
-                                } else if level_cap > 0 {
-                                    level_cap = kind.max_level();
-                                }
-                            }
-                            crate::building::cost::structure_foundation_quote_for_budget(
-                                kind,
-                                city_level,
-                                level_cap,
-                                self.structure_build_count(bot_id, kind),
-                                &self.city_level_counts(bot_id),
-                                &self.state.config,
-                                player_gold,
-                            )
-                            .map_or(f64::INFINITY, |(_, value, _)| value)
-                        };
-                        let (cost_a, cost_b) = (quote(a), quote(b));
+                        let (cost_a, cost_b) = (sort_costs[a as usize], sort_costs[b as usize]);
                         cost_a
                             .partial_cmp(&cost_b)
                             .unwrap_or(std::cmp::Ordering::Equal)
@@ -433,6 +455,7 @@ impl SowEngine {
                         if kind == BuildingKind::Tower
                             && economy_priority_gap
                             && !prefers_towers_first
+                            && !prefer_first_district
                         {
                             continue;
                         }
@@ -461,7 +484,8 @@ impl SowEngine {
                         let is_density_high = bot_iq >= 110 && density > 1.0 / 600.0;
                         let structure_floor = player_tile_count / 800;
                         let under_structure_floor = all_structures < structure_floor;
-                        let wants_new = owned < target_count || under_structure_floor;
+                        let wants_new = (kind != BuildingKind::City || can_found_city)
+                            && (owned < target_count || under_structure_floor);
 
                         if !wants_new || is_density_high {
                             if let Some(d) = stack_build_decision(
@@ -593,7 +617,7 @@ impl SowEngine {
                                             self,
                                             bot_id,
                                             candidates,
-                                            &shared.all_cities,
+                                            owned_cities,
                                         )
                                     } else if kind == BuildingKind::MilitaryCamp
                                         && self.legacy_building_rules
