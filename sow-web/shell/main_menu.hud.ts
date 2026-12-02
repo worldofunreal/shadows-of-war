@@ -2770,6 +2770,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       event.stopPropagation();
       const body = sidebar.querySelector<HTMLElement>(".sow-hud__dev-body");
       if (!body) return;
+      // Let native scrollable overflow handle wheels inside .sow-hud__dev-body without lag;
+      // prevent wheel bubbling to the map canvas and forward wheels on the header/bars.
+      if (target.closest(".sow-hud__dev-body") && body.scrollHeight > body.clientHeight) {
+        return;
+      }
       const deltaY =
         event.deltaMode === 1
           ? event.deltaY * 24
@@ -2777,7 +2782,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             ? event.deltaY * body.clientHeight
             : event.deltaY;
       body.scrollTop += deltaY;
-      event.preventDefault();
+      if (event.cancelable) event.preventDefault();
     };
 
     if (hudDevLayer) {
@@ -9508,10 +9513,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       Boolean(hudState.settings && hudState.settings.reduced_motion),
     );
     eraView ||= createEraView(hudRoot, send, function () {
+      const hadOpen = activeHudPanel !== null || devSidebarOpen;
       if (activeHudPanel !== null) {
         setHudPanel(null);
-        renderHud();
       }
+      if (devSidebarOpen) {
+        devSidebarOpen = false;
+        send("toggle_dev_sidebar");
+      }
+      if (hadOpen) renderHud();
     });
     eraView.render(hudState.hud.era);
     const explicitSkin =
@@ -10962,6 +10972,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (cmd === "toggle_dev_sidebar") {
         setHudPanel(null);
         devSidebarOpen = !devSidebarOpen;
+        if (devSidebarOpen && eraView) eraView.closePanels();
         send("toggle_dev_sidebar");
         renderHud();
       } else if (cmd === "toggle_leaderboard") {

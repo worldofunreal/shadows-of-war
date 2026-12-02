@@ -327,8 +327,7 @@
 
 #sow-menu [data-screen-panel="home"] .sow-menu__public {
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: visible;
+  overflow: visible;
 }
 
 #sow-menu .sow-control-dropdown__menu:not([hidden]) {

@@ -1,10 +1,10 @@
-// Era advance sheet (new era, 3 compact policy choices, non-blocking timer),
+// Era advance sheet (new era, 3 compact policy choices, non-blocking 30s timer),
 // the topbar Era & Auto-Pilot badge, and the Council & Policies tactical sheet:
-// - Auto-Pilot tab: 6 instant 1-click modules + quick loadout presets (no tree, no points, no gold refund).
-// - Policies tab: all 8 eras in a clean vertical/responsive sheet to inspect and swap active policies.
+// Both panels share the same Era-framed aesthetic across Desktop, iPad, Portrait Mobile,
+// and Compact Landscape Mobile without blocking the battlefield.
 import { AudioCue, playUiCue } from "./audio/index.ts";
 import { buildingLine, eraName } from "./building-lines.ts";
-import { asset, esc } from "./main_menu.core.ts";
+import { esc } from "./main_menu.core.ts";
 import { syncOdometerValue } from "./main_menu.motion.ts";
 import type { HudEra } from "./main_menu.state.ts";
 import { renderHudIcon } from "./sow-icons.ts";
@@ -157,6 +157,12 @@ function cardIcon(card: string, cls: string): string {
 /** Eras with a painted scene in assets/shell/eras (Renaissance is still being painted). */
 const ERA_ART = new Set(["ancient", "classical", "medieval", "industrial", "atomic", "modern", "future"]);
 
+function eraArtUrl(eraId: string): string {
+  if (!ERA_ART.has(eraId)) return "none";
+  const prefix = typeof window !== "undefined" && window.SOW_ASSET_BASE ? window.SOW_ASSET_BASE : "/assets/";
+  return 'url("' + prefix + "shell/eras/" + eraId + '.webp")';
+}
+
 function cardTitle(card: string): string {
   return SOW_t("hud.era_card_" + card);
 }
@@ -190,7 +196,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   chip.className = "sow-era-chip";
   chip.hidden = true;
   const tree = document.createElement("aside");
-  tree.className = "sow-policies sow-hud__sheet";
+  tree.className = "sow-policies hidden";
   tree.hidden = true;
   tree.setAttribute("role", "dialog");
   tree.setAttribute("aria-labelledby", "sow-policies-title");
@@ -198,7 +204,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
 
   let tab: "policies" | "skills" = "skills";
   let picked = "";
-  let treeKey = "";
+  let treeHeadKey = "";
+  let treeBodyKey = "";
 
   let optimisticMask: number | null = null;
   let optimisticPaused: boolean | null = null;
@@ -250,7 +257,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     optimisticTimer = window.setTimeout(() => {
       optimisticMask = null;
       optimisticPaused = null;
-      treeKey = "";
+      treeHeadKey = "";
+      treeBodyKey = "";
       badgeKey = "";
       renderBadge(current);
       renderTree();
@@ -266,14 +274,14 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const count = overlay.querySelector<HTMLElement>(".sow-era__count");
     if (count) {
       syncOdometerValue(count, String(seconds), {
-        urgent: seconds <= 3,
+        urgent: seconds <= 5,
         dir: -1,
         reduced: isReducedMotion(),
       });
     }
-    overlay.classList.toggle("is-urgent", seconds <= 3);
+    overlay.classList.toggle("is-urgent", seconds <= 5);
     chip.textContent = SOW_t("hud.era_reopen", { seconds });
-    chip.classList.toggle("is-urgent", seconds <= 3);
+    chip.classList.toggle("is-urgent", seconds <= 5);
     if (seconds <= 0) stopTimer();
   }
 
@@ -296,6 +304,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     onPanelOpen?.();
     if (!tree.hidden) {
       tree.hidden = true;
+      tree.classList.add("hidden");
     }
     window.clearTimeout(overlayCloseTimer);
     overlayCloseTimer = 0;
@@ -372,10 +381,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const offer = era.offer!;
     const index = ERA_INDEX[offer.era] ?? offer.index;
     const tier = buildingLine("City", locale())[Math.max(1, offer.level) - 1];
-    const opener = SOW_t("hud.era_opened_by_you", { building: tier ? tier.name : "City", level: offer.level });
+    const cityLabel = (tier ? tier.name : "City") + " N" + offer.level;
     const cards = offer.cards
       .map((card, slot) => {
         const safe = slot === offer.safe_slot;
+        const isOnce = Boolean(offer.once[slot]);
         return (
           '<button type="button" class="sow-era__card' +
           (safe ? " is-safe" : "") +
@@ -389,22 +399,20 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
           "</kbd>" +
           '<span class="sow-era__card-art" data-card="' +
           esc(card) +
-          '"><img src="' +
-          esc(asset("shell/policies/" + card + ".webp")) +
-          '" alt="" decoding="async"></span>' +
+          '" aria-hidden="true">' +
+          cardIcon(card, "sow-era__card-glyph") +
+          "</span>" +
           '<span class="sow-era__card-copy">' +
           '<span class="sow-era__card-head">' +
           '<strong class="sow-era__card-title">' +
           esc(cardTitle(card)) +
           "</strong>" +
-          '<span class="sow-era__type" data-type="' +
-          (offer.once[slot] ? "once" : "permanent") +
-          '">' +
-          esc(SOW_t(offer.once[slot] ? "hud.era_card_once" : "hud.era_card_permanent")) +
-          "</span>" +
-          (safe
-            ? '<span class="sow-era__safe">★ ' + esc(SOW_t("hud.era_safe")) + "</span>"
+          (isOnce
+            ? '<span class="sow-era__type" data-type="once">' +
+              esc(SOW_t("hud.era_card_once")) +
+              "</span>"
             : "") +
+          (safe ? '<span class="sow-era__safe">★ DEFAULT</span>' : "") +
           "</span>" +
           '<span class="sow-era__card-body">' +
           esc(SOW_t("hud.era_card_" + card + "_body")) +
@@ -415,10 +423,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       })
       .join("");
     overlay.dataset.era = offer.era;
-    overlay.style.setProperty(
-      "--sow-era-art",
-      ERA_ART.has(offer.era) ? 'url("' + asset("shell/eras/" + offer.era + ".webp") + '")' : "none",
-    );
+    overlay.style.setProperty("--sow-era-art", eraArtUrl(offer.era));
     delete overlay.dataset.chosen;
     overlay.innerHTML =
       '<div class="sow-era__stage">' +
@@ -440,12 +445,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       '<span class="sow-era__opener">' +
       renderHudIcon("city", "sow-era__opener-icon") +
       "<b>" +
-      esc(opener) +
+      esc(cityLabel) +
       "</b></span>" +
       "</div>" +
-      '<p class="sow-era__prompt">' +
-      esc(SOW_t("hud.era_choose")) +
-      "</p>" +
       "</header>" +
       '<div class="sow-era__cards">' +
       cards +
@@ -554,7 +556,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     return Math.round(cost).toLocaleString(locale());
   }
 
-  /** Policies tab: compact era sections fitting cleanly inside the side/bottom HUD sheet. */
+  /** Policies tab: compact era sections matching the Era card styling. */
   function renderPolicies(era: HudEra): string {
     const ordered = [...era.policies].sort((a, b) => Number(b.reached) - Number(a.reached) || a.index - b.index);
     return (
@@ -565,6 +567,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
             .map((card, slot) => {
               const id = row.era + ":" + slot;
               const kept = row.kept === card;
+              const isOnce = Boolean(row.once[slot]);
               const state = !row.reached || !row.kept ? "locked" : kept ? "active" : "open";
               const label =
                 state === "locked"
@@ -577,7 +580,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
                       ? SOW_t("hud.era_swap_confirm", { cost: gold(row.swap_cost) })
                       : SOW_t("hud.era_swap", { cost: gold(row.swap_cost) });
               return (
-                '<button type="button" class="sow-policy" data-era="' +
+                '<button type="button" class="sow-era__card sow-policy" data-era="' +
                 row.era +
                 '" data-slot="' +
                 slot +
@@ -586,14 +589,21 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
                 '"' +
                 (picked === id ? ' data-picked="true"' : "") +
                 (state === "open" ? "" : " disabled") +
-                '><span class="sow-policy__art"><img src="' +
-                esc(asset("shell/policies/" + card + ".webp")) +
-                '" alt="" loading="lazy" decoding="async"></span><span class="sow-policy__copy"><strong>' +
+                '>' +
+                '<span class="sow-era__card-art" aria-hidden="true">' +
+                cardIcon(card, "sow-era__card-glyph") +
+                '</span><span class="sow-era__card-copy">' +
+                '<span class="sow-era__card-head"><strong class="sow-era__card-title">' +
                 esc(cardTitle(card)) +
-                "</strong><span>" +
+                "</strong>" +
+                (isOnce
+                  ? '<span class="sow-era__type" data-type="once">' +
+                    esc(SOW_t("hud.era_card_once")) +
+                    "</span>"
+                  : "") +
+                '</span><span class="sow-era__card-body">' +
                 esc(SOW_t("hud.era_card_" + card + "_body")) +
                 '</span></span><span class="sow-policy__state">' +
-                (row.once[slot] ? esc(SOW_t("hud.era_card_once")) + " · " : "") +
                 esc(label) +
                 "</span></button>"
               );
@@ -616,46 +626,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     );
   }
 
-  /** Council Auto-Pilot tab: 1-click loadout presets + 6 instant ON/OFF modules. */
+  /** Council Auto-Pilot tab: 1-click presets + clean stacked module cards. */
   function renderCouncilPanel(era: HudEra): string {
     const mask = effectiveMask(era);
-    const paused = effectivePaused(era);
-    const activeCount = countEnabledModules(mask);
-    const pauseLabel = SOW_t(paused ? "hud.era_resume" : "hud.era_pause");
-    const statusBar =
-      '<div class="sow-council__status">' +
-      '<span class="sow-council__summary">' +
-      '<b>' +
-      (paused
-        ? esc(SOW_t("hud.era_paused"))
-        : activeCount > 0
-          ? esc(SOW_t("hud.era_active")) + " · " + activeCount + "/" + COUNCIL_MODULES.length
-          : "AUTO OFF") +
-      "</b>" +
-      (era.council && !paused
-        ? '<small class="sow-council__step">' +
-          esc(
-            SOW_t("hud.era_council_step", {
-              building:
-                buildingLine(era.council.kind, locale())[Math.max(1, era.council.level) - 1]?.name ||
-                era.council.kind,
-              level: era.council.level,
-              cost: gold(era.council.cost),
-            }),
-          ) +
-          "</small>"
-        : "") +
-      "</span>" +
-      (mask !== 0
-        ? '<button type="button" class="sow-council__pause-btn" aria-pressed="' +
-          String(paused) +
-          '">' +
-          (paused ? "▶ " : "❚❚ ") +
-          esc(pauseLabel) +
-          "</button>"
-        : "") +
-      "</div>";
-
     const presets =
       '<div class="sow-council__presets" role="group">' +
       COUNCIL_PRESETS.map((preset) => {
@@ -681,21 +654,21 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       COUNCIL_MODULES.map((mod) => {
         const enabled = (mask & mod.bit) !== 0;
         return (
-          '<button type="button" class="sow-council__module' +
+          '<button type="button" class="sow-era__card sow-council__module' +
           (enabled ? " is-on" : "") +
           '" data-module-bit="' +
           mod.bit +
           '" aria-pressed="' +
           String(enabled) +
           '">' +
-          '<span class="sow-council__module-icon">' +
-          renderHudIcon(mod.icon, "sow-skill__icon") +
+          '<span class="sow-era__card-art sow-council__module-icon" aria-hidden="true">' +
+          renderHudIcon(mod.icon, "sow-era__card-glyph") +
           "</span>" +
-          '<span class="sow-council__module-copy">' +
-          '<strong class="sow-council__module-name">' +
+          '<span class="sow-era__card-copy">' +
+          '<strong class="sow-era__card-title">' +
           esc(mod.title()) +
           "</strong>" +
-          '<span class="sow-council__module-desc">' +
+          '<span class="sow-era__card-body">' +
           esc(mod.summary()) +
           "</span>" +
           "</span>" +
@@ -707,7 +680,40 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       }).join("") +
       "</div>";
 
-    return '<div class="sow-council">' + statusBar + presets + modules + "</div>";
+    return '<div class="sow-council">' + presets + modules + "</div>";
+  }
+
+  function ensureTreeFrame(): { banner: HTMLElement; body: HTMLElement } {
+    let stage = tree.querySelector<HTMLElement>(".sow-era__stage");
+    let banner = tree.querySelector<HTMLElement>(".sow-policies__banner");
+    let body = tree.querySelector<HTMLElement>(".sow-policies__body");
+    if (!stage || !banner || !body) {
+      tree.innerHTML =
+        '<div class="sow-era__stage">' +
+        '<header class="sow-era__banner sow-policies__banner"></header>' +
+        '<div class="sow-policies__body"></div>' +
+        "</div>";
+      stage = tree.querySelector<HTMLElement>(".sow-era__stage")!;
+      banner = tree.querySelector<HTMLElement>(".sow-policies__banner")!;
+      body = tree.querySelector<HTMLElement>(".sow-policies__body")!;
+    }
+    return { banner, body };
+  }
+
+  function syncCouncilInPlace(body: HTMLElement, mask: number): void {
+    body.querySelectorAll<HTMLButtonElement>(".sow-council__preset").forEach((btn) => {
+      const active = Number(btn.dataset.presetMask) === mask;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    body.querySelectorAll<HTMLButtonElement>(".sow-council__module").forEach((btn) => {
+      const bit = Number(btn.dataset.moduleBit);
+      const on = (mask & bit) !== 0;
+      btn.classList.toggle("is-on", on);
+      btn.setAttribute("aria-pressed", String(on));
+      const pill = btn.querySelector<HTMLElement>(".sow-council__module-pill");
+      if (pill) pill.textContent = on ? "ON" : "OFF";
+    });
   }
 
   function renderTree(): void {
@@ -715,46 +721,106 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (tree.hidden || !era) return;
     const mask = effectiveMask(era);
     const paused = effectivePaused(era);
-    const key = [
-      JSON.stringify(era.policies),
-      mask,
+    const activeCount = countEnabledModules(mask);
+    const eraIndex = ERA_INDEX[era.era] ?? era.index;
+    tree.dataset.era = era.era;
+    tree.style.setProperty("--sow-era-art", eraArtUrl(era.era));
+
+    const { banner, body } = ensureTreeFrame();
+
+    const headKey = [
+      era.era,
+      eraIndex,
       paused,
+      mask,
       era.council ? [era.council.kind, era.council.level, era.council.cost].join(":") : "",
       tab,
-      picked,
       locale(),
     ].join("|");
-    if (key === treeKey) return;
-    treeKey = key;
-    const tabs = (["skills", "policies"] as const)
-      .map(
-        (id) =>
-          '<button type="button" class="sow-policies__tab" role="tab" data-tab="' +
-          id +
-          '" aria-selected="' +
-          String(tab === id) +
-          '">' +
-          esc(SOW_t(id === "policies" ? "hud.era_policies" : "hud.era_skills")) +
-          "</button>",
-      )
-      .join("");
-    tree.innerHTML =
-      '<header class="sow-hud__sheet-header sow-policies__head">' +
-      '<div class="sow-hud__sheet-title-group">' +
-      '<span class="sow-hud__sheet-title-badge" aria-hidden="true">' +
-      renderHudIcon(tab === "policies" ? "upgrade" : "tools", "sow-hud__sheet-title-icon") +
-      "</span>" +
-      '<h2 id="sow-policies-title" class="sow-policies__tabs" role="tablist">' +
-      tabs +
-      "</h2>" +
-      "</div>" +
-      '<button type="button" class="sow-hud__sheet-btn sow-policies__close" aria-label="' +
-      esc(SOW_t("hud.era_close")) +
-      '">×</button>' +
-      "</header>" +
-      '<div class="sow-hud__sheet-body sow-policies__body">' +
-      (tab === "skills" ? renderCouncilPanel(era) : renderPolicies(era)) +
-      "</div>";
+
+    if (headKey !== treeHeadKey) {
+      treeHeadKey = headKey;
+      const pauseLabel = SOW_t(paused ? "hud.era_resume" : "hud.era_pause");
+      const statusText = paused
+        ? SOW_t("hud.era_paused")
+        : activeCount > 0
+          ? SOW_t("hud.era_active") + " · " + activeCount + "/" + COUNCIL_MODULES.length
+          : "AUTO OFF";
+      const councilStep =
+        era.council && !paused
+          ? SOW_t("hud.era_council_step", {
+              building:
+                buildingLine(era.council.kind, locale())[Math.max(1, era.council.level) - 1]?.name ||
+                era.council.kind,
+              level: era.council.level,
+              cost: gold(era.council.cost),
+            })
+          : "";
+      const tabs = (["skills", "policies"] as const)
+        .map(
+          (id) =>
+            '<button type="button" class="sow-policies__tab" role="tab" data-tab="' +
+            id +
+            '" aria-selected="' +
+            String(tab === id) +
+            '">' +
+            esc(SOW_t(id === "policies" ? "hud.era_policies" : "hud.era_skills")) +
+            "</button>",
+        )
+        .join("");
+
+      banner.innerHTML =
+        '<div class="sow-era__banner-top">' +
+        '<span class="sow-era__kicker">' +
+        esc(SOW_t("hud.era_progress", { n: eraIndex + 1 })) +
+        " · " +
+        esc(statusText) +
+        "</span>" +
+        '<button type="button" class="sow-policies__close sow-hud__close-btn" aria-label="' +
+        esc(SOW_t("hud.era_close")) +
+        '">×</button>' +
+        "</div>" +
+        '<div class="sow-era__banner-title">' +
+        '<h2 id="sow-policies-title" class="sow-era__name">' +
+        esc(eraName(eraIndex, locale())) +
+        "</h2>" +
+        '<div class="sow-policies__banner-meta">' +
+        (councilStep
+          ? '<span class="sow-era__opener">' +
+            renderHudIcon(era.council!.kind.toLowerCase(), "sow-era__opener-icon") +
+            "<b>" +
+            esc(councilStep) +
+            "</b></span>"
+          : "") +
+        (mask !== 0
+          ? '<button type="button" class="sow-council__pause-btn" aria-pressed="' +
+            String(paused) +
+            '">' +
+            (paused ? "▶ " : "❚❚ ") +
+            esc(pauseLabel) +
+            "</button>"
+          : "") +
+        "</div>" +
+        "</div>" +
+        '<div class="sow-policies__tabs" role="tablist">' +
+        tabs +
+        "</div>";
+    }
+
+    const bodyKey =
+      tab === "skills"
+        ? ["skills", locale()].join("|")
+        : ["policies", JSON.stringify(era.policies), picked, locale()].join("|");
+
+    if (bodyKey !== treeBodyKey) {
+      treeBodyKey = bodyKey;
+      const scrollTop = body.scrollTop;
+      body.innerHTML = tab === "skills" ? renderCouncilPanel(era) : renderPolicies(era);
+      body.scrollTop = scrollTop;
+    }
+    if (tab === "skills") {
+      syncCouncilInPlace(body, mask);
+    }
   }
 
   function openTree(open: boolean, which?: "policies" | "skills"): void {
@@ -766,8 +832,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     tree.hidden = !open;
     if (which) tab = which;
     picked = "";
-    treeKey = "";
     if (open) {
+      treeHeadKey = "";
+      treeBodyKey = "";
       if (changed) playUiCue(AudioCue.UiModalOpen);
       renderTree();
     } else if (changed) {
@@ -785,8 +852,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const prevMask = effectiveMask(current);
     optimisticMask = cleanMask;
     if (cleanMask !== 0 && prevMask === 0) optimisticPaused = false;
-    treeKey = "";
     badgeKey = "";
+    treeHeadKey = "";
     playUiCue(AudioCue.UiClick);
     renderBadge(current);
     renderTree();
@@ -804,8 +871,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (pauseBtn && current) {
       const nextPaused = !effectivePaused(current);
       optimisticPaused = nextPaused;
-      treeKey = "";
       badgeKey = "";
+      treeHeadKey = "";
       playUiCue(AudioCue.UiClick);
       renderBadge(current);
       renderTree();
@@ -836,7 +903,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       send("swap_era_policy", { era: policy.dataset.era || "", slot: Number(policy.dataset.slot) });
       picked = "";
     } else picked = id;
-    treeKey = "";
+    treeBodyKey = "";
     renderTree();
   });
 
@@ -906,7 +973,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       const nextPaused = !effectivePaused(current);
       optimisticPaused = nextPaused;
       badgeKey = "";
-      treeKey = "";
+      treeHeadKey = "";
       renderBadge(current);
       renderTree();
       clearOptimisticSoon();
@@ -924,7 +991,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       if (!tree.hidden && event.key === "Escape") {
         if (picked) {
           picked = "";
-          treeKey = "";
+          treeBodyKey = "";
           renderTree();
         } else openTree(false);
         event.preventDefault();

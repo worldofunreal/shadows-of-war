@@ -628,7 +628,6 @@ export interface HudCitySiteTraits {
     forest_bonus: boolean;
     too_close_to_city: boolean;
     initial_radius: number;
-    exclusion_radius: number;
 }
 
 export interface HudBuildingPlacement {
