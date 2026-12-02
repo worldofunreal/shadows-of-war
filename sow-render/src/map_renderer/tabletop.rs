@@ -1,12 +1,17 @@
 const TILE_STEP: u32 = 16;
-pub const TABLETOP_Y_SCALE: f32 = 0.866_025_4; // cos(30°)
-const HEIGHT_SCALE: f32 = 0.5; // sin(30°)
+pub const TABLETOP_Y_SCALE: f32 = 0.766_044_44; // cos(40°)
+const HEIGHT_SCALE: f32 = 0.642_787_64; // sin(40°)
+// Keep projected Y increasing even on a triangle that rises by the full height cap.
+const MAX_HEIGHT_PER_STEP: f32 = 0.98;
+/// Cast-shadow slope: tan(30°), the sun elevation the map shader lights with.
+const SUN_TAN: f32 = 0.577_350_3;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, blade_macros::Vertex)]
 pub(super) struct TabletopVertex {
     pub world: [f32; 2],
     pub board_y: f32,
+    pub light_elevation: [f32; 2],
 }
 
 /// The static triangles and CPU picking use the same grid and diagonal.
@@ -16,6 +21,7 @@ pub struct Tabletop {
     step_x: f32,
     step_y: f32,
     heights: Vec<f32>,
+    light_elev: Vec<[f32; 2]>,
 }
 
 impl Tabletop {
@@ -24,47 +30,79 @@ impl Tabletop {
         let cells_y = height.div_ceil(TILE_STEP) as usize;
         let step_x = width as f32 / cells_x as f32;
         let step_y = height as f32 / cells_y as f32;
+        let dx = (step_x * 0.25) as usize;
+        let dy = (step_y * 0.25) as usize;
         let stride = cells_x + 1;
         let mut heights = vec![0.0; stride * (cells_y + 1)];
-        let max_height = step_y * 0.5;
+        let max_height = step_y * MAX_HEIGHT_PER_STEP;
+        let height_at = |x: usize, y: usize| {
+            let tile = terrain[y * width as usize + x];
+            if tile & 128 != 0 && tile & 31 != 31 {
+                f32::from(tile & 31) / 30.0
+            } else {
+                0.0
+            }
+        };
         for y in 1..cells_y {
             for x in 1..cells_x {
                 let col = (x as f32 * step_x) as usize;
                 let row = (y as f32 * step_y) as usize;
-                heights[y * stride + x] =
-                    f32::from((terrain[row * width as usize + col] & 31).min(30)) / 30.0
-                        * max_height;
+                let center = height_at(col, row);
+                let neighbors = height_at(col.saturating_sub(dx), row)
+                    + height_at((col + dx).min(width as usize - 1), row)
+                    + height_at(col, row.saturating_sub(dy))
+                    + height_at(col, (row + dy).min(height as usize - 1));
+                heights[y * stride + x] = (center * 0.5 + neighbors * 0.125) * max_height;
             }
         }
 
-        // Any triangle covering water stays at sea level. Flatten the four vertices
-        // of each coarse cell touched by a water tile, including a shoreline crossing.
-        for (i, tile) in terrain.iter().enumerate() {
-            if tile & 128 != 0 && tile & 31 != 31 {
-                continue;
-            }
-            let x = i % width as usize;
-            let y = i / width as usize;
-            let coarse = |p: usize, step: f32, cells: usize| {
-                let first = ((p as f32 / step) as usize).min(cells - 1);
-                let last = (((p + 1) as f32 / step) as usize).min(cells - 1);
-                first..=last
-            };
-            for cy in coarse(y, step_y, cells_y) {
-                for cx in coarse(x, step_x, cells_x) {
-                    let i = cy * stride + cx;
+        // Flatten a cell as soon as any of the tiles it covers are water or void.
+        // Open water and the outer map edge usually take no further tile scans.
+        for cy in 0..cells_y {
+            let top = (cy as f32 * step_y) as usize;
+            let bottom = (((cy + 1) as f32 * step_y).ceil() as usize).min(height as usize);
+            for cx in 0..cells_x {
+                let i = cy * stride + cx;
+                if heights[i] == 0.0
+                    && heights[i + 1] == 0.0
+                    && heights[i + stride] == 0.0
+                    && heights[i + stride + 1] == 0.0
+                {
+                    continue;
+                }
+                let left = (cx as f32 * step_x) as usize;
+                let right = (((cx + 1) as f32 * step_x).ceil() as usize).min(width as usize);
+                let touches_water_or_void = (top..bottom).any(|row| {
+                    let offset = row * width as usize;
+                    terrain[offset + left..offset + right]
+                        .iter()
+                        .any(|tile| tile & 128 == 0 || tile & 31 == 31)
+                });
+                if touches_water_or_void {
                     heights[i..i + 2].fill(0.0);
                     heights[i + stride..i + stride + 2].fill(0.0);
                 }
             }
         }
+        let light_elev = compute_light_elev(&heights, cells_x, cells_y, step_x, step_y);
         Self {
             cells_x,
             cells_y,
             step_x,
             step_y,
             heights,
+            light_elev,
         }
+    }
+
+    /// Per-vertex (light, elevation) of the relief mesh, row-major over
+    /// `(cells_x + 1) * (cells_y + 1)`. Light includes hillshade and cast shadows.
+    pub fn light_elevation_grid(&self) -> (&[[f32; 2]], u32, u32) {
+        (
+            &self.light_elev,
+            (self.cells_x + 1) as u32,
+            (self.cells_y + 1) as u32,
+        )
     }
 
     pub(super) fn mesh(&self) -> (Vec<TabletopVertex>, Vec<u32>) {
@@ -75,9 +113,12 @@ impl Tabletop {
             for x in 0..stride {
                 let i = y * stride + x;
                 let world = [x as f32 * self.step_x, y as f32 * self.step_y];
+                let h = self.heights[i];
                 vertices.push(TabletopVertex {
                     world,
-                    board_y: world[1] * TABLETOP_Y_SCALE - self.heights[i] * HEIGHT_SCALE,
+                    board_y: world[1] * TABLETOP_Y_SCALE - h * HEIGHT_SCALE,
+                    // x > 0 also marks the Relief draw for the shader.
+                    light_elevation: self.light_elev[i],
                 });
                 if x < self.cells_x && y < self.cells_y {
                     let a = i as u32;
@@ -109,15 +150,15 @@ impl Tabletop {
     }
 
     pub fn unproject(&self, [x, board_y]: [f32; 2]) -> [f32; 2] {
-        // Height is at most half a step, so projected Y increases along every
-        // triangle. Invert the surface without an extra render or GPU readback.
+        // The maximum rise projects to less than one row, and projected Y
+        // increases along every triangle. Keep picking on the visible surface.
         let flat = board_y / TABLETOP_Y_SCALE;
         let max_y = self.step_y * self.cells_y as f32;
         if flat <= 0.0 || flat >= max_y {
             return [x, flat];
         }
         let mut lo = flat;
-        let mut hi = (flat + self.step_y).min(max_y);
+        let mut hi = (flat + self.max_y_offset() / TABLETOP_Y_SCALE).min(max_y);
         for _ in 0..24 {
             let y = (lo + hi) * 0.5;
             if self.project([x, y])[1] < board_y {
@@ -128,4 +169,59 @@ impl Tabletop {
         }
         [x, (lo + hi) * 0.5]
     }
+
+    fn max_y_offset(&self) -> f32 {
+        self.step_y * MAX_HEIGHT_PER_STEP * HEIGHT_SCALE
+    }
+
+    pub fn project_y_bounds(&self, [top, bottom]: [f32; 2]) -> [f32; 2] {
+        [
+            top * TABLETOP_Y_SCALE - self.max_y_offset(),
+            bottom * TABLETOP_Y_SCALE,
+        ]
+    }
+
+    pub fn unproject_y_bounds(&self, [top, bottom]: [f32; 2]) -> [f32; 2] {
+        [
+            top / TABLETOP_Y_SCALE,
+            (bottom + self.max_y_offset()) / TABLETOP_Y_SCALE,
+        ]
+    }
+}
+
+// Sun from the north-west: walk each diagonal toward the light and
+// keep the highest ray a ridge casts, dropping SUN_TAN per world unit.
+fn compute_light_elev(
+    heights: &[f32],
+    cells_x: usize,
+    cells_y: usize,
+    step_x: f32,
+    step_y: f32,
+) -> Vec<[f32; 2]> {
+    let stride = cells_x + 1;
+    let diagonal = step_x.hypot(step_y);
+    let max_height = step_y * MAX_HEIGHT_PER_STEP;
+    let shadow_drop = diagonal * SUN_TAN;
+    let mut horizon = vec![0.0f32; heights.len()];
+    let mut light_elev = vec![[0.0; 2]; heights.len()];
+    for y in 0..=cells_y {
+        for x in 0..stride {
+            let i = y * stride + x;
+            let h = heights[i];
+            let upwind = heights[y.saturating_sub(1) * stride + x.saturating_sub(1)];
+            let downwind = heights[(y + 1).min(cells_y) * stride + (x + 1).min(cells_x)];
+            let slope_toward_light = (downwind - upwind) / diagonal;
+            let valley = ((upwind + downwind) * 0.5 - h).max(0.0) / step_y;
+            let ray = if x > 0 && y > 0 {
+                horizon[i - stride - 1] - shadow_drop
+            } else {
+                0.0
+            };
+            horizon[i] = h.max(ray);
+            let shadow = ((ray - h) / (step_y * 0.25)).clamp(0.0, 1.0);
+            let light = (1.0 + 0.78 * slope_toward_light - 0.30 * valley).clamp(0.64, 1.28);
+            light_elev[i] = [light * (1.0 - 0.45 * shadow), h / max_height];
+        }
+    }
+    light_elev
 }

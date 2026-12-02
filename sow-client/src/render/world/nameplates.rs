@@ -1884,18 +1884,19 @@ pub(super) fn render_nameplates(
             input,
             sf,
         ));
-        let land_min = ScreenPoint(world_to_screen(
-            land_bounds.0[0],
-            land_bounds.0[1],
-            input,
-            sf,
-        ));
-        let land_max = ScreenPoint(world_to_screen(
-            land_bounds.0[2],
-            land_bounds.0[3],
-            input,
-            sf,
-        ));
+        let [x0, y0, x1, y1] = land_bounds.0;
+        let y_bounds = input
+            .tabletop
+            .as_deref()
+            .map_or([y0, y1], |table| table.project_y_bounds([y0, y1]));
+        let land_min = ScreenPoint([
+            (input.camera_x + x0 * input.camera_zoom) / sf,
+            (input.camera_y + y_bounds[0] * input.camera_zoom) / sf,
+        ]);
+        let land_max = ScreenPoint([
+            (input.camera_x + x1 * input.camera_zoom) / sf,
+            (input.camera_y + y_bounds[1] * input.camera_zoom) / sf,
+        ]);
         if !nameplate_visible_after_viewport_and_fog(land_min, land_max, screen_w, screen_h, || {
             fog_allows_nameplate(
                 dev.fog_of_war,

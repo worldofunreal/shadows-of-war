@@ -39,10 +39,7 @@ impl SowApp {
     }
 
     pub(crate) fn sync_tabletop_view(&mut self, draw_world: bool) {
-        let enabled = draw_world
-            && self.asset_config.local_map_preview
-            && self.net.is_offline
-            && crate::theme::dev_config::DevConfig::with(|dev| dev.tabletop_view);
+        let enabled = draw_world && self.ui.app.settings_state.terrain_relief;
         let projection = if enabled
             && let Some(renderer) = self.gfx.map_renderer.as_mut()
             && let Some(context) = self.gfx.render_ctx.as_ref()
@@ -64,6 +61,13 @@ impl SowApp {
         self.input.camera_x = center[0] - x * self.input.camera_zoom;
         self.input.camera_y = center[1] - y * self.input.camera_zoom;
         self.clamp_camera_to_map();
+        if let Some(shot) = self.input.camera_shot.as_mut() {
+            shot.left_at = (
+                self.input.camera_x,
+                self.input.camera_y,
+                self.input.camera_zoom,
+            );
+        }
     }
 
     pub(crate) fn mouse_to_tile(&self, x: f64, y: f64) -> Option<(i32, i32)> {

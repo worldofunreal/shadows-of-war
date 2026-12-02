@@ -5,6 +5,7 @@ pub struct SettingsState {
     pub reduced_motion: bool,
     reduced_motion_is_explicit: bool,
     pub free_zoom_out: bool,
+    pub terrain_relief: bool,
     pub show_fps_ping: bool,
     pub show_match_clock: bool,
     pub show_dev_tools: bool,
@@ -19,6 +20,8 @@ impl SettingsState {
     const MUTE_ALL_KEY: &'static str = "sow_settings_v1_mute_all";
     #[cfg(target_arch = "wasm32")]
     const REDUCED_MOTION_KEY: &'static str = "sow_settings_v1_reduced_motion";
+    #[cfg(target_arch = "wasm32")]
+    const TERRAIN_RELIEF_KEY: &'static str = "sow_settings_v1_terrain_relief";
     #[cfg(target_arch = "wasm32")]
     const FREE_ZOOM_OUT_KEY: &'static str = "sow_settings_v1_free_zoom_out";
     #[cfg(target_arch = "wasm32")]
@@ -61,6 +64,12 @@ impl SettingsState {
                     .flatten()
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(settings.free_zoom_out);
+                settings.terrain_relief = storage
+                    .get_item(Self::TERRAIN_RELIEF_KEY)
+                    .ok()
+                    .flatten()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(settings.terrain_relief);
                 settings.show_fps_ping = storage
                     .get_item(Self::SHOW_FPS_PING_KEY)
                     .ok()
@@ -114,6 +123,7 @@ impl SettingsState {
                 (Self::SFX_VOLUME_KEY, self.sfx_volume.to_string()),
                 (Self::MUTE_ALL_KEY, self.mute_all.to_string()),
                 (Self::FREE_ZOOM_OUT_KEY, self.free_zoom_out.to_string()),
+                (Self::TERRAIN_RELIEF_KEY, self.terrain_relief.to_string()),
                 (Self::SHOW_FPS_PING_KEY, self.show_fps_ping.to_string()),
                 (
                     Self::SHOW_MATCH_CLOCK_KEY,
@@ -147,6 +157,7 @@ impl Default for SettingsState {
             reduced_motion: false,
             reduced_motion_is_explicit: false,
             free_zoom_out: true,
+            terrain_relief: true,
             show_fps_ping: false,
             show_match_clock: false,
             show_dev_tools: false,

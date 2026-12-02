@@ -4,9 +4,9 @@ use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages
 use crate::text::types::{
     BuildingMarkerInstance, KIND_ARC, KIND_BUILDING_MARKER, KIND_BUILDING_SPRITE, KIND_CROSS,
     KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON, KIND_RANGE_FIELD, KIND_RECT, KIND_RING,
-    KIND_ROUNDED_RECT, KIND_ROUTE, KIND_SELECTION_RING, KIND_SPRITE, KIND_STATUS_SPRITE,
-    KIND_TRIANGLE, NameplateStatusSprite, OutlineStyle, RangeField, TextGlobals, TextInstanceGpu,
-    TextPaintStyle, TextShaderData,
+    KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING, KIND_SPRITE,
+    KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite, OutlineStyle, RangeField,
+    TextGlobals, TextInstanceGpu, TextPaintStyle, TextShaderData,
 };
 use blade_graphics as gpu;
 
@@ -562,6 +562,14 @@ pub struct TextRenderer {
     avatar_sampler: gpu::Sampler,
     building_sampler: gpu::Sampler,
     status_sampler: gpu::Sampler,
+    /// 1x1 stand-in so the terrain bindings stay complete on UI-only frames.
+    terrain_dummy_tex: gpu::Texture,
+    terrain_dummy_view: gpu::TextureView,
+    terrain_view: gpu::TextureView,
+    relief_view: gpu::TextureView,
+    terrain_map: [f32; 2],
+    terrain_relief: [f32; 4],
+    terrain_enabled: bool,
     upload_instances: Vec<TextInstanceGpu>,
 }
 
@@ -705,6 +713,31 @@ impl TextRenderer {
             ..Default::default()
         });
 
+        let terrain_dummy_tex = context.create_texture(gpu::TextureDesc {
+            name: "text_terrain_dummy",
+            format: gpu::TextureFormat::Rgba8Unorm,
+            size: gpu::Extent {
+                width: 1,
+                height: 1,
+                depth: 1,
+            },
+            dimension: gpu::TextureDimension::D2,
+            array_layer_count: 1,
+            mip_level_count: 1,
+            sample_count: 1,
+            usage: gpu::TextureUsage::RESOURCE,
+            external: None,
+        });
+        let terrain_dummy_view = context.create_texture_view(
+            terrain_dummy_tex,
+            gpu::TextureViewDesc {
+                name: "text_terrain_dummy_view",
+                format: gpu::TextureFormat::Rgba8Unorm,
+                dimension: gpu::ViewDimension::D2,
+                subresources: &gpu::TextureSubresources::default(),
+            },
+        );
+
         Self {
             font_atlas_desc,
             font_atlas_tex,
@@ -718,8 +751,38 @@ impl TextRenderer {
             avatar_sampler,
             building_sampler,
             status_sampler,
+            terrain_dummy_tex,
+            terrain_dummy_view,
+            terrain_view: terrain_dummy_view,
+            relief_view: terrain_dummy_view,
+            terrain_map: [0.0; 2],
+            terrain_relief: [1.0, 1.0, 1.0, 0.0],
+            terrain_enabled: false,
             upload_instances: Vec::with_capacity(4096),
         }
+    }
+
+    /// Bind the world's terrain + baked relief light so ground primitives (roads,
+    /// junctions) shade with the same elevation, hillshade and cast shadows as the
+    /// map. Pass `relief: None` / `enabled: false` for flat or UI-only frames.
+    pub fn set_terrain_view(
+        &mut self,
+        terrain: gpu::TextureView,
+        relief: Option<(gpu::TextureView, [f32; 2])>,
+        map_size: [f32; 2],
+        base_gain: [f32; 2],
+        enabled: bool,
+    ) {
+        self.terrain_view = terrain;
+        self.relief_view = relief.map_or(self.terrain_dummy_view, |(view, _)| view);
+        self.terrain_map = map_size;
+        self.terrain_relief = [
+            relief.map_or(1.0, |(_, step)| step[0]),
+            relief.map_or(1.0, |(_, step)| step[1]),
+            base_gain[0],
+            base_gain[1],
+        ];
+        self.terrain_enabled = enabled && relief.is_some();
     }
 
     /// Transition all atlas textures to a defined layout before first use. Must be called once
@@ -729,6 +792,7 @@ impl TextRenderer {
         self.avatar_atlas.init(encoder);
         encoder.init_texture(self.building_atlas_tex.texture);
         encoder.init_texture(self.status_atlas_tex.texture);
+        encoder.init_texture(self.terrain_dummy_tex);
     }
 
     pub fn upload_atlas(&self, encoder: &mut gpu::CommandEncoder, context: &gpu::Context) {
@@ -1267,10 +1331,21 @@ impl TextRenderer {
 
     /// Push an anti-aliased filled rectangle. `screen_pos`/`size` are physical pixels.
     pub fn push_rect(&mut self, screen_pos: [f32; 2], size: [f32; 2], color: [f32; 4]) {
+        self.push_rect_with_y_offsets(screen_pos, size, [0.0; 4], color);
+    }
+
+    /// Offsets the top-left, top-right, bottom-left, and bottom-right corners in pixels.
+    pub fn push_rect_with_y_offsets(
+        &mut self,
+        screen_pos: [f32; 2],
+        size: [f32; 2],
+        offsets: [f32; 4],
+        color: [f32; 4],
+    ) {
         self.push_inst(TextInstanceGpu {
             screen_pos,
             size,
-            uv_rect: [0.0; 4],
+            uv_rect: offsets,
             content_rect: [0.0, 0.0, 1.0, 1.0],
             color,
             outline_color: [0.0; 4],
@@ -1286,6 +1361,9 @@ impl TextRenderer {
     /// `prev_start` / `next_end` are the far ends of the neighbouring legs, so the
     /// shader splits each turn between them and draws every pixel once.
     /// `along` is the route distance at `a`, so patterns run on across turns.
+    /// `world_a` / `world_b` are the leg ends in map tiles, so the shader can sample
+    /// the terrain relief under the road.
+    #[allow(clippy::too_many_arguments)]
     pub fn push_route(
         &mut self,
         a: [f32; 2],
@@ -1297,6 +1375,8 @@ impl TextRenderer {
         level: u8,
         opacity: f32,
         seconds: f32,
+        world_a: [f32; 2],
+        world_b: [f32; 2],
     ) {
         if (a[0] - b[0]).abs() + (a[1] - b[1]).abs() < 0.5 || half_width <= 0.0 {
             return;
@@ -1314,11 +1394,56 @@ impl TextRenderer {
             content_rect: [prev[0], prev[1], next[0], next[1]],
             color: [1.0, 1.0, 1.0, opacity],
             outline_color: [along, half_width, f32::from(level), seconds],
-            face_dilate: 0.0,
-            outline_thickness: 0.0,
-            underlay_offset_y: 0.0,
-            underlay_softness: 0.0,
+            face_dilate: world_a[0],
+            outline_thickness: world_a[1],
+            underlay_offset_y: world_b[0],
+            underlay_softness: world_b[1],
             kind: KIND_ROUTE,
+        });
+    }
+
+    /// Push one intersection pool over the legs meeting at a junction node.
+    /// `arms` are unit screen directions pointing away from `center` (max 4);
+    /// `radius` must cover the leg caps and their drop shadows so the pool
+    /// overdraws them into a single seamless surface.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_route_junction(
+        &mut self,
+        center: [f32; 2],
+        arms: &[[f32; 2]],
+        radius: f32,
+        half_width: f32,
+        level: u8,
+        opacity: f32,
+        seconds: f32,
+        world_center: [f32; 2],
+        world_per_px: f32,
+    ) {
+        if arms.len() < 2 || radius <= 0.0 || half_width <= 0.0 {
+            return;
+        }
+        let extent = radius + (half_width * 0.22).max(1.0) + 1.5;
+        let lo = [center[0] - extent, center[1] - extent];
+        let size = [extent * 2.0, extent * 2.0];
+        let arm = |i: usize| arms.get(i).copied().unwrap_or([0.0; 2]);
+        let (d1, d2, d3, d4) = (arm(0), arm(1), arm(2), arm(3));
+        self.push_inst(TextInstanceGpu {
+            screen_pos: lo,
+            size,
+            uv_rect: [
+                center[0] - lo[0],
+                center[1] - lo[1],
+                radius,
+                half_width,
+            ],
+            content_rect: [d1[0], d1[1], d2[0], d2[1]],
+            color: [world_center[0], world_center[1], 0.0, opacity],
+            outline_color: [d3[0], d3[1], f32::from(level), seconds],
+            face_dilate: d4[0],
+            outline_thickness: d4[1],
+            underlay_offset_y: arms.len().min(4) as f32,
+            underlay_softness: world_per_px,
+            kind: KIND_ROUTE_JUNCTION,
         });
     }
 
@@ -1428,6 +1553,9 @@ impl TextRenderer {
 
         let globals = TextGlobals {
             screen_size,
+            terrain_map: self.terrain_map,
+            terrain_relief: self.terrain_relief,
+            terrain_flags: [f32::from(self.terrain_enabled), 0.0],
             _pad: [0.0; 2],
             shader_params: *shader_params,
         };
@@ -1442,6 +1570,8 @@ impl TextRenderer {
             building_sampler: self.building_sampler,
             status_atlas: self.status_atlas_tex.view,
             status_sampler: self.status_sampler,
+            terrain_atlas: self.terrain_view,
+            relief_atlas: self.relief_view,
         };
 
         let mut rc = pass.with(&self.pipeline);
@@ -1487,5 +1617,9 @@ impl TextRenderer {
         self.avatar_atlas.destroy(&render_ctx.context);
         self.building_atlas_tex.destroy(&render_ctx.context);
         self.status_atlas_tex.destroy(&render_ctx.context);
+        render_ctx
+            .context
+            .destroy_texture_view(self.terrain_dummy_view);
+        render_ctx.context.destroy_texture(self.terrain_dummy_tex);
     }
 }

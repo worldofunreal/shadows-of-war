@@ -79,14 +79,13 @@ fn push_sam_wake(
     width: f32,
     params: &MoverPackParams<'_>,
 ) {
-    let zoom = params.camera_zoom.max(0.001);
-    let screen = |p: [f32; 2]| [params.camera_x + p[0] * zoom, params.camera_y + p[1] * zoom];
-    let (a, b) = (screen(wake.from), screen(wake.to));
+    let zoom = params.input.camera_zoom.max(0.001);
+    let [x0, y0] = wake.from;
+    let [x1, y1] = wake.to;
     let pad = width * 4.0 + 8.0;
-    if a[0].max(b[0]) < -pad
-        || a[0].min(b[0]) > params.screen_w + pad
-        || a[1].max(b[1]) < -pad
-        || a[1].min(b[1]) > params.screen_h + pad
+    if !params
+        .input
+        .world_rect_visible([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)], pad)
     {
         return;
     }
@@ -538,11 +537,7 @@ pub struct MoverScene {
 }
 
 pub struct MoverPackParams<'a> {
-    pub camera_x: f32,
-    pub camera_y: f32,
-    pub camera_zoom: f32,
-    pub screen_w: f32,
-    pub screen_h: f32,
+    pub input: &'a crate::app::InputState,
     pub linear_alpha: f32,
     pub shader_params: &'a [[f32; 4]; sow_render::shader_params::PARAM_CAPACITY],
     pub sprites_enabled: bool,
@@ -1211,15 +1206,54 @@ impl MoverScene {
     ) -> bool {
         let (min_sx, min_sy, max_sx, max_sy) = bounds;
         for pt in points {
-            let sx = params.camera_x + pt[0] * params.camera_zoom;
-            let sy = params.camera_y + pt[1] * params.camera_zoom;
+            let [sx, sy] = params.input.world_to_screen(*pt);
             if in_viewport(sx, sy, min_sx, min_sy, max_sx, max_sy) {
                 return true;
             }
         }
-        let sx = params.camera_x + head[0] * params.camera_zoom;
-        let sy = params.camera_y + head[1] * params.camera_zoom;
+        let [sx, sy] = params.input.world_to_screen(head);
         in_viewport(sx, sy, min_sx, min_sy, max_sx, max_sy)
+    }
+
+    /// Launch flash as a single selection-ring SDF quad (same shader as the tower
+    /// selection "WOW") instead of a 16-segment flat ribbon: one quad, acquire ripple.
+    pub fn render_launch_rings(
+        &self,
+        text: &mut crate::render::gpu::TextRenderer,
+        input: &crate::app::InputState,
+        sf: f32,
+    ) {
+        for pulse in &self.launch_pulses {
+            let center = input.world_to_screen(pulse.center);
+            if !in_viewport(
+                center[0],
+                center[1],
+                -24.0,
+                -24.0,
+                input.screen_w + 24.0,
+                input.screen_h + 24.0,
+            ) {
+                continue;
+            }
+            let t = pulse.started.elapsed().as_secs_f32().min(0.6) / 0.6;
+            let radius = (9.0 + 13.0 * t) * sf;
+            let [r, g, b] = self
+                .player_colors
+                .get(&pulse.owner_id)
+                .copied()
+                .unwrap_or([1.0; 3]);
+            text.push_selection_ring(
+                center,
+                [radius, radius],
+                sf,
+                1.0,
+                0.0,
+                0.0,
+                1.0 - t,
+                [r, g, b, 0.85 * (1.0 - t)],
+                [1.0, 0.97, 0.88, 0.92],
+            );
+        }
     }
 
     pub fn pack_gpu(
@@ -1273,50 +1307,10 @@ impl MoverScene {
         self.sam_wakes
             .retain(|wake| wake.started.elapsed().as_secs_f32() < SAM_WAKE_SECS);
         if params.trails_enabled {
-            let width = (params.camera_zoom * projectile_trail_zoom + projectile_trail_base)
+            let width = (params.input.camera_zoom * projectile_trail_zoom + projectile_trail_base)
                 .clamp(projectile_trail_min, projectile_trail_max);
             for wake in &self.sam_wakes {
                 push_sam_wake(renderer, wake, width, params);
-            }
-        }
-        if params.trails_enabled {
-            for pulse in &self.launch_pulses {
-                let sx = params.camera_x + pulse.center[0] * params.camera_zoom;
-                let sy = params.camera_y + pulse.center[1] * params.camera_zoom;
-                if !in_viewport(
-                    sx,
-                    sy,
-                    -24.0,
-                    -24.0,
-                    params.screen_w + 24.0,
-                    params.screen_h + 24.0,
-                ) {
-                    continue;
-                }
-                let t = pulse.started.elapsed().as_secs_f32().min(0.6) / 0.6;
-                let radius = (9.0 + 13.0 * t) / params.camera_zoom.max(0.001);
-                let [r, g, b] = self
-                    .player_colors
-                    .get(&pulse.owner_id)
-                    .copied()
-                    .unwrap_or([1.0; 3]);
-                let point = |segment: usize| {
-                    let angle =
-                        std::f32::consts::TAU * segment as f32 / FLEET_LOCATE_RING_SEGMENTS as f32;
-                    [
-                        pulse.center[0] + angle.cos() * radius,
-                        pulse.center[1] + angle.sin() * radius,
-                    ]
-                };
-                for segment in 0..FLEET_LOCATE_RING_SEGMENTS {
-                    renderer.push_trail_segment(TrailSegmentGpu {
-                        p0: point(segment),
-                        p1: point(segment + 1),
-                        width: 2.0,
-                        color: [r, g, b, 0.85 * (1.0 - t)],
-                        style: TRAIL_STYLE_FLAT,
-                    });
-                }
             }
         }
         let mut arc_scratch = std::mem::take(&mut self.arc_scratch);
@@ -1371,20 +1365,19 @@ impl MoverScene {
             };
 
             if dense && slot.arc_trail {
-                let x = wx * params.camera_zoom + params.camera_x;
-                let y = wy * params.camera_zoom + params.camera_y;
+                let [x, y] = params.input.world_to_screen([wx, wy]);
                 if !in_viewport(
                     x,
                     y,
                     -40.0,
                     -40.0,
-                    params.screen_w + 40.0,
-                    params.screen_h + 40.0,
+                    params.input.screen_w + 40.0,
+                    params.input.screen_h + 40.0,
                 ) {
                     continue;
                 }
-                let col = ((x * 24.0 / params.screen_w.max(1.0)) as usize).min(23);
-                let row = ((y * 16.0 / params.screen_h.max(1.0)) as usize).min(15);
+                let col = ((x * 24.0 / params.input.screen_w.max(1.0)) as usize).min(23);
+                let row = ((y * 16.0 / params.input.screen_h.max(1.0)) as usize).min(15);
                 let bit = 1 << col;
                 if occupied[row] & bit != 0 {
                     continue;
@@ -1426,7 +1419,7 @@ impl MoverScene {
                 slot.size * scale,
                 class_scale,
                 minimum_screen_size,
-                params.camera_zoom,
+                params.input.camera_zoom,
             );
             let locate_age = located_fleet
                 .filter(|(fleet_id, _)| slot.is_fleet && fleet_id == id)
@@ -1442,53 +1435,46 @@ impl MoverScene {
                 .unwrap_or(0.0);
             sprite_size *= 1.0 + locate_strength * 0.08;
 
-            let sx = params.camera_x + wx * params.camera_zoom;
-            let sy = params.camera_y + world_pos[1] * params.camera_zoom;
+            let [sx, sy] = params.input.world_to_screen(world_pos);
             let sprite_margin = margin
-                + (sprite_size * params.camera_zoom * sprite_uniform_scale).abs()
+                + (sprite_size * params.input.camera_zoom * sprite_uniform_scale).abs()
                     * std::f32::consts::FRAC_1_SQRT_2;
             let sprite_visible = in_viewport(
                 sx,
                 sy,
                 -sprite_margin,
                 -sprite_margin,
-                params.screen_w + sprite_margin,
-                params.screen_h + sprite_margin,
+                params.input.screen_w + sprite_margin,
+                params.input.screen_h + sprite_margin,
             );
 
             let trail_width = if slot.is_fleet {
-                (params.camera_zoom * fleet_trail_gain).clamp(fleet_trail_min, fleet_trail_max)
+                (params.input.camera_zoom * fleet_trail_gain)
+                    .clamp(fleet_trail_min, fleet_trail_max)
             } else {
-                (params.camera_zoom * projectile_trail_zoom + projectile_trail_base)
+                (params.input.camera_zoom * projectile_trail_zoom + projectile_trail_base)
                     .clamp(projectile_trail_min, projectile_trail_max)
             };
             let trail_margin = margin + trail_width.abs() * 0.5;
             let trail_bounds = (
                 -trail_margin,
                 -trail_margin,
-                params.screen_w + trail_margin,
-                params.screen_h + trail_margin,
+                params.input.screen_w + trail_margin,
+                params.input.screen_h + trail_margin,
             );
 
             if params.trails_enabled && slot.arc_trail {
                 if let Some(path) = self.nuke_arcs.get(id) {
                     let bounds = path.bounds;
-                    let arc_visible = params.camera_x + bounds[2] * params.camera_zoom
-                        >= -trail_margin
-                        && params.camera_x + bounds[0] * params.camera_zoom
-                            <= params.screen_w + trail_margin
-                        && params.camera_y + bounds[3] * params.camera_zoom >= -trail_margin
-                        && params.camera_y + bounds[1] * params.camera_zoom
-                            <= params.screen_h + trail_margin;
-                    if arc_visible {
+                    if params.input.world_rect_visible(bounds, trail_margin) {
                         let (samples, window) = if dense {
                             // Constant screen-space exhaust length even for map-spanning flights.
-                            let screen_length = path.lengths[16] * params.camera_zoom;
+                            let screen_length = path.lengths[16] * params.input.camera_zoom;
                             (5, (64.0 / screen_length.max(1.0)).min(0.65))
                         } else {
                             let cap = arc_samples.min(12000 / self.nuke_arcs.len().max(1));
                             (
-                                adaptive_nuke_arc_samples(bounds, params.camera_zoom, cap),
+                                adaptive_nuke_arc_samples(bounds, params.input.camera_zoom, cap),
                                 1.0,
                             )
                         };
@@ -1507,7 +1493,8 @@ impl MoverScene {
                                 trail_width,
                                 slot.trail_color,
                                 true,
-                                true,
+                                // Dense MIRV swarms drop the plume noise/glow for a flat ribbon.
+                                !dense,
                                 TrailMode::NukeArc,
                                 trail_length,
                                 tail_fade,
@@ -1541,14 +1528,14 @@ impl MoverScene {
                 }
             }
 
-            let ring_margin = margin + (sprite_size * 1.55 * params.camera_zoom).abs();
+            let ring_margin = margin + (sprite_size * 1.55 * params.input.camera_zoom).abs();
             let ring_visible = in_viewport(
                 sx,
                 sy,
                 -ring_margin,
                 -ring_margin,
-                params.screen_w + ring_margin,
-                params.screen_h + ring_margin,
+                params.input.screen_w + ring_margin,
+                params.input.screen_h + ring_margin,
             );
 
             if locate_strength > 0.02 && ring_visible {
@@ -1639,14 +1626,20 @@ impl MoverScene {
                 0.0
             };
 
-            renderer.push_sprite(MoverInstanceGpu {
+            let instance = MoverInstanceGpu {
                 world_pos: [wx, wy],
                 size: sprite_size,
                 rotation,
                 color: locate_highlight_color(slot.color, locate_strength),
                 uv_rect: slot.sprite.uv_rect(),
                 height: 0.0,
-            });
+                fx: if slot.arc_trail && !dense { 1.0 } else { 0.0 },
+            };
+            if slot.arc_trail {
+                renderer.push_nuke_sprite(instance);
+            } else {
+                renderer.push_sprite(instance);
+            }
         }
         self.arc_scratch = arc_scratch;
     }
@@ -1678,7 +1671,7 @@ impl MoverScene {
         let transport_scale = setting("mover.transport.scale", 1.0);
         let trade_ship_scale = setting("mover.trade_ship.scale", 1.0);
         let warship_scale = setting("mover.warship.scale", 1.0);
-        let zoom = params.camera_zoom.max(0.0001);
+        let zoom = params.input.camera_zoom.max(0.0001);
         let inv_zoom = 1.0 / zoom;
         let margin = 48.0;
 
@@ -1706,13 +1699,12 @@ impl MoverScene {
             };
             let base_size = ship_sprite_world_size(0.7, class_scale, min_px, zoom);
             let screen_px = base_size * zoom;
-            let sx = params.camera_x + dying.world_x * zoom;
-            let sy = params.camera_y + dying.world_y * zoom;
+            let [sx, sy] = params.input.world_to_screen([dying.world_x, dying.world_y]);
             let cull = margin + screen_px * 1.4;
             if sx + cull < 0.0
-                || sx - cull > params.screen_w
+                || sx - cull > params.input.screen_w
                 || sy + cull < 0.0
-                || sy - cull > params.screen_h
+                || sy - cull > params.input.screen_h
             {
                 continue;
             }
@@ -1746,6 +1738,7 @@ impl MoverScene {
                         color,
                         uv_rect: uv,
                         height: 0.0,
+                        fx: 0.0,
                     });
                 }
                 crate::render::world::blasts::DyingBuildingPhase::Collapsing(ct) => {
@@ -1787,6 +1780,7 @@ impl MoverScene {
                             color,
                             uv_rect: uv,
                             height: 0.0,
+                            fx: 0.0,
                         });
                     } else {
                         let p = ((ct - 0.22) / 0.78).clamp(0.0, 1.0);
@@ -1825,6 +1819,7 @@ impl MoverScene {
                             color: hull_color,
                             uv_rect: uv,
                             height: sink_px,
+                            fx: 0.0,
                         });
 
                         // Skip tiny sub-pixel shatter debris on low-end/zoomed-out viewports.
@@ -1866,6 +1861,7 @@ impl MoverScene {
                                     color: shard_col,
                                     uv_rect: shard_uv,
                                     height: loft,
+                                    fx: 0.0,
                                 });
                             }
                             shard_budget -= 3;

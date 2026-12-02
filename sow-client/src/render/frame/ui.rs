@@ -386,6 +386,26 @@ impl SowApp {
             if let Some(render_ctx) = &self.gfx.render_ctx {
                 self.gfx.avatars.sync_atlas(text, &render_ctx.context);
             }
+            // Ground art (roads, junctions) shades with the terrain's relief light.
+            if let Some(mr) = &mut self.gfx.map_renderer {
+                if let Some(render_ctx) = &mut self.gfx.render_ctx {
+                    mr.upload_relief(&mut render_ctx.command_encoder);
+                }
+                let (base, gain, relief_on) = crate::theme::dev_config::DevConfig::with(|dev| {
+                    (
+                        sow_render::shader_params::number_value(&dev.shader_params, "land.relief_base"),
+                        sow_render::shader_params::number_value(&dev.shader_params, "land.relief_gain"),
+                        sow_render::shader_params::number_value(&dev.shader_params, "lighting.relief.enabled") > 0.5,
+                    )
+                });
+                text.set_terrain_view(
+                    mr.terrain_view,
+                    mr.relief_view(),
+                    [mr.width as f32, mr.height as f32],
+                    [base, gain],
+                    self.input.tabletop.is_some() && relief_on,
+                );
+            }
             if self.ui.app.phase == ClientPhase::Playing {
                 let overlays_started_at = crate::diag::startup_perf_timer();
                 foreground_text_start = crate::render::world::render_overlays(
@@ -425,7 +445,7 @@ impl SowApp {
             .gfx
             .mover_renderer
             .as_ref()
-            .is_some_and(crate::render::gpu::MoverRenderer::has_nuke_trails);
+            .is_some_and(crate::render::gpu::MoverRenderer::has_deferred_nukes);
         let mut nuke_trails_drawn = false;
         if let Some(text) = &mut self.gfx.text_renderer {
             let text_draw_started_at = crate::diag::startup_perf_timer();
@@ -441,6 +461,14 @@ impl SowApp {
                         &dev.shader_params,
                         0..foreground_start,
                     );
+                    text.draw_range(
+                        &mut render_ctx.command_encoder,
+                        frame.texture_view(),
+                        screen_size,
+                        &dev.shader_params,
+                        foreground_start..text_count,
+                    );
+                    // Nuke warheads + exhaust stay above the avatar/troop nameplate row.
                     if let Some(movers) = self.gfx.mover_renderer.as_ref() {
                         let globals = crate::render::gpu::MoverGlobals {
                             camera_pos: [self.input.camera_x, self.input.camera_y],
@@ -451,20 +479,13 @@ impl SowApp {
                             time: crate::render::world::movers::trail_clock(),
                             shader_params: dev.shader_params,
                         };
-                        movers.draw_nuke_trails(
+                        movers.draw_deferred_nukes(
                             &mut render_ctx.command_encoder,
                             frame.texture_view(),
                             globals,
                         );
                         nuke_trails_drawn = true;
                     }
-                    text.draw_range(
-                        &mut render_ctx.command_encoder,
-                        frame.texture_view(),
-                        screen_size,
-                        &dev.shader_params,
-                        foreground_start..text_count,
-                    );
                 } else {
                     text.draw(
                         &mut render_ctx.command_encoder,
@@ -491,7 +512,7 @@ impl SowApp {
                         time: crate::render::world::movers::trail_clock(),
                         shader_params: dev.shader_params,
                     };
-                    movers.draw_nuke_trails(
+                    movers.draw_deferred_nukes(
                         &mut render_ctx.command_encoder,
                         frame.texture_view(),
                         globals,

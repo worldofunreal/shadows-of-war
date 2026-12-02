@@ -527,12 +527,6 @@ pub static PARAMS: &[ParamDef] = &[
         "World text",
         true
     ),
-    legacy_bool!(
-        "tabletop_view",
-        "Inclined tabletop (local map preview)",
-        "Lighting",
-        false
-    ),
     legacy_bool!("vfx_world_buildings", "World buildings", "World text", true),
     legacy_bool!("vfx_bot_avatars", "Bot avatars", "World text", true),
     legacy_bool!("vfx_nameplate_names", "Nameplate names", "World text", true),
@@ -3186,6 +3180,28 @@ pub static PARAMS: &[ParamDef] = &[
         0.1,
         "screen px",
         "MOVER_PROJECTILE_TRAIL_MAX"
+    ),
+    number!(
+        "mover.trail.reentry",
+        "Reentry shock diamonds & glow",
+        "Mover trails",
+        1.0,
+        0.0,
+        1.0,
+        0.01,
+        "",
+        "MOVER_TRAIL_REENTRY"
+    ),
+    number!(
+        "mover.nuke.glow",
+        "Nuclear warhead reentry glow",
+        "Mover trails",
+        1.0,
+        0.0,
+        1.0,
+        0.01,
+        "",
+        "MOVER_NUKE_GLOW"
     ),
     number!(
         "mover.nuke.arc_height",

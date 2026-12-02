@@ -397,14 +397,18 @@ impl SowApp {
                             && let Some(ref s) = self.gfx.surface
                         {
                             let format = s.info().format;
-                            self.gfx.map_renderer =
-                                Some(crate::render::gpu::map_renderer::MapRenderer::new(
+                            let mut map_renderer =
+                                crate::render::gpu::map_renderer::MapRenderer::new(
                                     &render_ctx.context,
                                     self.sim.map_w,
                                     self.sim.map_h,
                                     format,
                                     &map_bytes,
-                                ));
+                                );
+                            if self.ui.app.settings_state.terrain_relief {
+                                map_renderer.tabletop_projection(&render_ctx.context);
+                            }
+                            self.gfx.map_renderer = Some(map_renderer);
                             self.gfx.mover_renderer = Some(crate::render::gpu::MoverRenderer::new(
                                 &render_ctx.context,
                                 format,

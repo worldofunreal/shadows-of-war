@@ -50,14 +50,42 @@ pub(crate) fn visible_building_anchor_bounds(
     input: &InputState,
 ) -> Option<(i32, i32, i32, i32)> {
     let (width, height) = kind.footprint_dimensions();
-    let [left, top] = input.screen_to_world([0.0, 0.0]);
-    let [right, bottom] = input.screen_to_world([input.screen_w, input.screen_h]);
+    let ([left, top], [right, bottom]) =
+        input.world_bounds_for_screen([0.0, 0.0], [input.screen_w, input.screen_h]);
     let min_x = ((left + width as f32 * 0.5).ceil() as i32).max(0);
     let min_y = ((top + height as f32 * 0.5).ceil() as i32).max(0);
     let max_x = ((right - width as f32 * 0.5).floor() as i32).min(map_w as i32 - 1);
     let max_y = ((bottom - height as f32 * 0.5).floor() as i32).min(map_h as i32 - 1);
     (map_w > 0 && map_h > 0 && min_x <= max_x && min_y <= max_y)
         .then_some((min_x, min_y, max_x, max_y))
+}
+
+pub(crate) fn footprint_in_view(
+    kind: sow_core::game::BuildingKind,
+    x: u32,
+    y: u32,
+    map_w: u32,
+    map_h: u32,
+    input: &InputState,
+) -> bool {
+    if input.tabletop.is_none() {
+        return visible_building_anchor_bounds(kind, map_w, map_h, input).is_some_and(
+            |(min_x, min_y, max_x, max_y)| {
+                (min_x..=max_x).contains(&(x as i32)) && (min_y..=max_y).contains(&(y as i32))
+            },
+        );
+    }
+    let footprint = sow_core::building::BuildingFootprint::at(kind, x, y);
+    let left = footprint.left as f32;
+    let top = footprint.top as f32;
+    let bottom = top + footprint.height as f32;
+    // Project the top and bottom tile corners of the same footprint drawn on screen.
+    (0..=footprint.width).all(|col| {
+        [top, bottom].into_iter().all(|y| {
+            let [sx, sy] = input.world_to_screen([left + col as f32, y]);
+            sx >= 0.0 && sx <= input.screen_w && sy >= 0.0 && sy <= input.screen_h
+        })
+    })
 }
 
 pub(crate) fn placement_controls(
@@ -122,12 +150,13 @@ impl crate::app::SowApp {
     ) -> bool {
         let map_w = self.sim.map_w;
         map_w > 0
-            && self.visible_building_anchor_bounds(kind).is_some_and(
-                |(min_x, min_y, max_x, max_y)| {
-                    let x = (tile % map_w) as i32;
-                    let y = (tile / map_w) as i32;
-                    (min_x..=max_x).contains(&x) && (min_y..=max_y).contains(&y)
-                },
+            && footprint_in_view(
+                kind,
+                tile % map_w,
+                tile / map_w,
+                self.sim.map_w,
+                self.sim.map_h,
+                &self.input,
             )
     }
 

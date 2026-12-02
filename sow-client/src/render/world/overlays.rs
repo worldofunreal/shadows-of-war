@@ -67,6 +67,7 @@ pub(crate) fn render_overlays(
             ui.prev_hovered_building = None;
         }
         render_building_placement_preview(text, sim, ui, input, sf, placement_can_confirm, now);
+        ui.mover_scene.render_launch_rings(text, input, sf);
         foreground_start = Some(text.instance_count());
         let nameplate_render_started_at = crate::diag::startup_perf_timer();
         super::nameplates::render_nameplates(
@@ -1735,6 +1736,69 @@ fn render_building_footprint_grid(
     }
 }
 
+fn render_relief_footprint(
+    text: &mut TextRenderer,
+    footprint: sow_core::building::BuildingFootprint,
+    input: &InputState,
+    fill: Option<[f32; 4]>,
+    grid: Option<(PlacementGridMetrics, [f32; 4])>,
+) {
+    let project = |x: u32, y: u32| {
+        input.world_to_screen([
+            footprint.left as f32 + x as f32,
+            footprint.top as f32 + y as f32,
+        ])
+    };
+    if let Some(fill) = fill {
+        for col in 0..footprint.width {
+            let [left, top] = project(col, 0);
+            let [right, right_top] = project(col + 1, 0);
+            let bottom = project(col, footprint.height)[1];
+            let right_bottom = project(col + 1, footprint.height)[1];
+            text.push_rect_with_y_offsets(
+                [left, top],
+                [right - left, bottom - top],
+                [0.0, right_top - top, 0.0, right_bottom - bottom],
+                fill,
+            );
+        }
+    }
+    if let Some((metrics, color)) = grid {
+        for row in 0..=footprint.height {
+            let thickness = if row == 0 || row == footprint.height {
+                metrics.outer_border_px
+            } else if metrics.draw_inner_grid {
+                metrics.inner_line_px
+            } else {
+                continue;
+            };
+            for col in 0..footprint.width {
+                let [left, y] = project(col, row);
+                let [right, next_y] = project(col + 1, row);
+                let rise = next_y - y;
+                text.push_rect_with_y_offsets(
+                    [left, y - thickness * 0.5],
+                    [right - left, thickness],
+                    [0.0, rise, 0.0, rise],
+                    color,
+                );
+            }
+        }
+        for col in 0..=footprint.width {
+            let thickness = if col == 0 || col == footprint.width {
+                metrics.outer_border_px
+            } else if metrics.draw_inner_grid {
+                metrics.inner_line_px
+            } else {
+                continue;
+            };
+            let [x, top] = project(col, 0);
+            let bottom = project(col, footprint.height)[1];
+            text.push_rect([x - thickness * 0.5, top], [thickness, bottom - top], color);
+        }
+    }
+}
+
 fn render_placement_conflicts(
     text: &mut TextRenderer,
     map: &sow_core::map::GameMap,
@@ -1777,6 +1841,21 @@ fn render_placement_conflicts(
             let distance = tile_x.abs_diff(x).max(tile_y.abs_diff(y));
             let strength = 1.0 - 0.20 * distance as f32;
             let fill = [0.58, 0.045, 0.06, 0.36 * strength];
+            if input.tabletop.is_some() {
+                render_relief_footprint(
+                    text,
+                    sow_core::building::BuildingFootprint {
+                        left: x as i32,
+                        top: y as i32,
+                        width: 1,
+                        height: 1,
+                    },
+                    input,
+                    Some(fill),
+                    None,
+                );
+                continue;
+            }
             let top_left = input.world_to_screen([x as f32, y as f32]);
             if zoom >= 6.0 * sf {
                 text.push_rounded_rect(
@@ -1851,11 +1930,9 @@ fn render_building_placement_preview(
         placement.tile_idx % map.width,
         placement.tile_idx / map.width,
     );
-    let visible_bounds =
-        crate::input::placement::visible_building_anchor_bounds(kind, map.width, map.height, input);
-    let target_visible = visible_bounds.is_some_and(|(min_x, min_y, max_x, max_y)| {
-        (min_x..=max_x).contains(&(tile_x as i32)) && (min_y..=max_y).contains(&(tile_y as i32))
-    });
+    let target_visible = crate::input::placement::footprint_in_view(
+        kind, tile_x, tile_y, map.width, map.height, input,
+    );
     let site_valid = site_legal && target_visible;
     let footprint = sow_core::building::BuildingFootprint::at(kind, tile_x, tile_y);
     let geometry = placement_footprint_geometry(footprint, input);
@@ -1865,7 +1942,12 @@ fn render_building_placement_preview(
     let colors = placement_preview_colors(site_valid, can_confirm);
     let mut metrics = placement_grid_metrics(zoom, sf);
     metrics.draw_inner_grid &= site_valid;
-    render_building_footprint_fill(text, footprint_top_left, footprint_size_px, colors.fill);
+    let relief = input.tabletop.is_some();
+    if relief {
+        render_relief_footprint(text, footprint, input, colors.fill, None);
+    } else {
+        render_building_footprint_fill(text, footprint_top_left, footprint_size_px, colors.fill);
+    }
     render_placement_conflicts(
         text,
         map,
@@ -1876,15 +1958,19 @@ fn render_building_placement_preview(
         input,
         sf,
     );
-    render_building_footprint_grid(
-        text,
-        footprint,
-        footprint_top_left,
-        footprint_size_px,
-        zoom,
-        metrics,
-        colors.line,
-    );
+    if relief {
+        render_relief_footprint(text, footprint, input, None, Some((metrics, colors.line)));
+    } else {
+        render_building_footprint_grid(
+            text,
+            footprint,
+            footprint_top_left,
+            footprint_size_px,
+            zoom,
+            metrics,
+            colors.line,
+        );
+    }
     let dragging = input.building_drag.is_some();
     let sprite_size = building_sprite_size(
         building_footprint_marker_size(kind, zoom / sf, BUILDING_MIN_MARKER_SIZE),
@@ -1897,7 +1983,12 @@ fn render_building_placement_preview(
         0.0
     };
     if dragging {
-        text.push_rect(footprint_top_left, footprint_size_px, [0.0, 0.0, 0.0, 0.16]);
+        let shade = [0.0, 0.0, 0.0, 0.16];
+        if relief {
+            render_relief_footprint(text, footprint, input, Some(shade), None);
+        } else {
+            text.push_rect(footprint_top_left, footprint_size_px, shade);
+        }
     }
     let sprite_center = [center_px[0], center_px[1] - lift];
     if let Some(uv_rect) = crate::render::gpu::building_sprite_uv(kind, 1) {

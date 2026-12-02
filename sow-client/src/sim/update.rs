@@ -246,10 +246,9 @@ impl SowApp {
                             )
                         };
 
-                    let current_world_cx =
-                        (self.input.screen_w * 0.5 - self.input.camera_x) / self.input.camera_zoom;
-                    let current_world_cy =
-                        (self.input.screen_h * 0.5 - self.input.camera_y) / self.input.camera_zoom;
+                    let [current_world_cx, current_world_cy] = self
+                        .input
+                        .screen_to_world([self.input.screen_w * 0.5, self.input.screen_h * 0.5]);
 
                     let speed = if self.input.tutorial_camera_focus {
                         0.04
@@ -265,8 +264,10 @@ impl SowApp {
 
                     self.input.camera_zoom = next_zoom;
                     self.input.target_zoom = next_zoom;
-                    self.input.camera_x = self.input.screen_w * 0.5 - next_world_cx * next_zoom;
-                    self.input.camera_y = self.input.screen_h * 0.5 - next_world_cy * next_zoom;
+                    let [board_x, board_y] =
+                        self.input.project_board([next_world_cx, next_world_cy]);
+                    self.input.camera_x = self.input.screen_w * 0.5 - board_x * next_zoom;
+                    self.input.camera_y = self.input.screen_h * 0.5 - board_y * next_zoom;
                     self.clamp_camera_to_map();
 
                     if (target_zoom - next_zoom).abs() < 0.2
@@ -275,10 +276,10 @@ impl SowApp {
                     {
                         self.input.camera_zoom = target_zoom;
                         self.input.target_zoom = target_zoom;
-                        self.input.camera_x =
-                            self.input.screen_w * 0.5 - target_world_cx * target_zoom;
-                        self.input.camera_y =
-                            self.input.screen_h * 0.5 - target_world_cy * target_zoom;
+                        let [board_x, board_y] =
+                            self.input.project_board([target_world_cx, target_world_cy]);
+                        self.input.camera_x = self.input.screen_w * 0.5 - board_x * target_zoom;
+                        self.input.camera_y = self.input.screen_h * 0.5 - board_y * target_zoom;
                         self.clamp_camera_to_map();
                         self.input.has_snapped_camera_to_spawn = true;
                         log::info!(

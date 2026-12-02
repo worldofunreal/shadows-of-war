@@ -3548,6 +3548,7 @@ dependencies = [
  "blade-macros",
  "bytemuck",
  "image",
+ "naga",
  "raw-window-handle",
  "rustybuzz",
  "serde",

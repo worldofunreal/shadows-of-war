@@ -98,8 +98,7 @@ impl TargetIndicators {
                 m.inner_radius = 6.0 / zoom;
                 m.bound_radius = 23.0 / zoom;
             }
-            let sx = m.world_pos[0] * zoom + input.camera_x;
-            let sy = m.world_pos[1] * zoom + input.camera_y;
+            let [sx, sy] = input.world_to_screen(m.world_pos);
             let r = m.bound_radius * zoom;
             if sx < -r || sy < -r || sx > input.screen_w + r || sy > input.screen_h + r {
                 continue;
@@ -144,8 +143,7 @@ impl TargetIndicators {
         let is_small = |m: &BlastInstanceGpu| m.bound_radius * zoom < small_px;
         let on_screen_area = |m: &BlastInstanceGpu| {
             let r = m.bound_radius * zoom;
-            let sx = m.world_pos[0] * zoom + input.camera_x;
-            let sy = m.world_pos[1] * zoom + input.camera_y;
+            let [sx, sy] = input.world_to_screen(m.world_pos);
             let w = ((sx + r).min(screen_w) - (sx - r).max(0.0)).max(0.0);
             let h = ((sy + r).min(screen_h) - (sy - r).max(0.0)).max(0.0);
             w * h
@@ -160,10 +158,9 @@ impl TargetIndicators {
         if saturated {
             let mut sectors = [None::<usize>; 32 * 24];
             for (i, m) in self.markers.iter().enumerate().filter(|(_, m)| is_small(m)) {
-                let col =
-                    ((m.world_pos[0] * zoom + input.camera_x) * 32.0 / screen_w).max(0.0) as usize;
-                let row =
-                    ((m.world_pos[1] * zoom + input.camera_y) * 24.0 / screen_h).max(0.0) as usize;
+                let [sx, sy] = input.world_to_screen(m.world_pos);
+                let col = (sx * 32.0 / screen_w).max(0.0) as usize;
+                let row = (sy * 24.0 / screen_h).max(0.0) as usize;
                 let slot = &mut sectors[row.min(23) * 32 + col.min(31)];
                 if slot.is_none_or(|j| {
                     m.expand_dur > self.markers[j].expand_dur

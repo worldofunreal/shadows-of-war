@@ -9,7 +9,8 @@ struct BlastGlobals {
     zoom: f32,
     time: f32,
     screen_size: vec2<f32>,
-    _pad: vec2<f32>,
+    board_y_scale: f32,
+    _pad: f32,
 }
 
 // Per-instance attributes (instanced vertex buffer, divisor = 1).
@@ -76,7 +77,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
         vec2<f32>( OCT_T,  1.0),
     );
     let local = oct[vi];
-    let world = inst.world_pos + local * inst.bound_radius;
+    let world = inst.world_pos + local * inst.bound_radius * vec2<f32>(1.0, globals.board_y_scale);
 
     var out: VertexOutput;
     out.clip_position = world_to_clip(world);

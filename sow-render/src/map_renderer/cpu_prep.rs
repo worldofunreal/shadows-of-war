@@ -46,7 +46,8 @@ pub struct MapGlobals {
     /// Conquest flash length in 64 Hz ticks; the fragment shader fades over it.
     pub flash_duration_ticks: f32,
     /// Align the following host array to WGSL's 16-byte `vec4` boundary.
-    pub _pad_alert_color: [f32; 2],
+    pub _pad_alert_color: f32,
+    pub relief_water_time: f32,
     /// Viewport alert vignette color: [r, g, b, a].
     pub alert_color: [f32; 4],
     /// Entity requesting terms in the open tutorial dialog: [player_id, age_secs, 0, 0].
@@ -130,37 +131,23 @@ pub(crate) fn compute_has_border_with<F: Fn(u32) -> u16>(
     false
 }
 
-pub(crate) fn get_elevation_cpu(x: i32, y: i32, width: u32, height: u32, terrain: &[u8]) -> f32 {
-    if x < 0 || y < 0 || x >= width as i32 || y >= height as i32 {
-        return 0.0;
+/// Packed gradient range: ±2 elevation steps per two tiles (times 0.1) over
+/// 255 levels. Shaders decode with `v * 4 - 2`.
+const GRADIENT_RANGE: f32 = 2.0;
+
+/// 3x3 box blur with clamped edges.
+fn box_blur3(src: &[f32], w: usize, h: usize) -> Vec<f32> {
+    let at = |x: usize, y: usize| src[y * w + x];
+    let mut out = vec![0.0; src.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let (x0, x1) = (x.saturating_sub(1), (x + 1).min(w - 1));
+            let (y0, y1) = (y.saturating_sub(1), (y + 1).min(h - 1));
+            let row = |y| at(x0, y) + at(x, y) + at(x1, y);
+            out[y * w + x] = (row(y0) + row(y) + row(y1)) / 9.0;
+        }
     }
-    let terrain_byte = terrain[(y as u32 * width + x as u32) as usize];
-    let is_land = (terrain_byte & 0x80) != 0;
-    if is_land {
-        (terrain_byte & 0x1F) as f32
-    } else {
-        0.0
-    }
-}
-
-pub(crate) fn compute_terrain_gradient(
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
-    terrain: &[u8],
-) -> (f32, f32) {
-    let cell_x = x as i32;
-    let cell_y = y as i32;
-
-    let h_right = get_elevation_cpu(cell_x + 1, cell_y, width, height, terrain);
-    let h_left = get_elevation_cpu(cell_x - 1, cell_y, width, height, terrain);
-    let h_up = get_elevation_cpu(cell_x, cell_y - 1, width, height, terrain);
-    let h_down = get_elevation_cpu(cell_x, cell_y + 1, width, height, terrain);
-
-    let dx = (h_right - h_left) * 0.10;
-    let dy = (h_down - h_up) * 0.10;
-    (dx, dy)
+    out
 }
 
 pub(crate) fn fill_terrain_buffer(
@@ -170,6 +157,32 @@ pub(crate) fn fill_terrain_buffer(
     terrain_bytes_per_row: u32,
     terrain_slice: &mut [u8],
 ) {
+    // Slopes come from lightly smoothed elevations: the map's integer steps
+    // would otherwise light as tile-sized blocks.
+    let (w, h) = (width as usize, height as usize);
+    let raw: Vec<f32> = terrain
+        .iter()
+        .map(|&t| {
+            if t & 0x80 != 0 {
+                f32::from(t & 0x1F)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let smooth = box_blur3(&box_blur3(&raw, w, h), w, h);
+    let at = |x: i64, y: i64| {
+        if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+            0.0
+        } else {
+            smooth[y as usize * w + x as usize]
+        }
+    };
+    let pack = |d: f32| {
+        ((d / GRADIENT_RANGE * 0.5 + 0.5) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
     for y in 0..height {
         for x in 0..width {
             let src = (y * width + x) as usize;
@@ -177,30 +190,62 @@ pub(crate) fn fill_terrain_buffer(
 
             let terrain_byte = terrain[src];
             if terrain_byte & 0xa0 == 0x20 {
-                terrain_slice[dst] = terrain_byte;
-                terrain_slice[dst + 1..dst + 4].fill(128);
+                terrain_slice[dst..dst + 4].copy_from_slice(&[terrain_byte, 128, 128, 127]);
                 continue;
             }
-            let (dx, dy) = compute_terrain_gradient(x, y, width, height, terrain);
+            let (xi, yi) = (i64::from(x), i64::from(y));
+            let packed_dx = pack((at(xi + 1, yi) - at(xi - 1, yi)) * 0.10);
+            let packed_dy = pack((at(xi, yi + 1) - at(xi, yi - 1)) * 0.10);
 
-            let packed_dx = (((dx + 8.0) / 16.0) * 255.0).round().clamp(0.0, 255.0) as u8;
-            let packed_dy = (((dy + 8.0) / 16.0) * 255.0).round().clamp(0.0, 255.0) as u8;
+            terrain_slice[dst..dst + 4].copy_from_slice(&[terrain_byte, packed_dx, packed_dy, 127]);
+        }
+    }
+    fill_shore_distance(
+        width as usize,
+        height as usize,
+        terrain_bytes_per_row as usize,
+        terrain_slice,
+    );
+}
 
-            let seed = x
-                .wrapping_mul(374761393)
-                .wrapping_add(y.wrapping_mul(668265263));
-            let mut hash = seed;
-            hash ^= hash >> 16;
-            hash = hash.wrapping_mul(0x85ebca6b);
-            hash ^= hash >> 13;
-            hash = hash.wrapping_mul(0xc2b2ae35);
-            hash ^= hash >> 16;
-            let noise_byte = (hash & 0xFF) as u8;
-
-            terrain_slice[dst] = terrain_byte;
-            terrain_slice[dst + 1] = packed_dx;
-            terrain_slice[dst + 2] = packed_dy;
-            terrain_slice[dst + 3] = noise_byte;
+fn fill_shore_distance(width: usize, height: usize, stride: usize, pixels: &mut [u8]) {
+    // Two chamfer passes in eighths of a tile. Across a class change the shore
+    // is halfway between the two texel centers. Only alpha carries this field.
+    let neighbors = [(-1, 0, 8u8), (0, -1, 8), (-1, -1, 11), (1, -1, 11)];
+    for step in [1isize, -1] {
+        for row in 0..height {
+            let y = if step > 0 { row } else { height - 1 - row };
+            for col in 0..width {
+                let x = if step > 0 { col } else { width - 1 - col };
+                let pixel = y * stride + 4 * x;
+                let land = pixels[pixel] & 128;
+                let mut distance = pixels[pixel + 3];
+                for (dx, dy, cost) in neighbors {
+                    let nx = x.wrapping_add_signed(dx * step);
+                    let ny = y.wrapping_add_signed(dy * step);
+                    if nx >= width || ny >= height {
+                        continue;
+                    }
+                    let neighbor = ny * stride + 4 * nx;
+                    let candidate = if pixels[neighbor] & 128 != land {
+                        cost.div_ceil(2)
+                    } else {
+                        pixels[neighbor + 3].saturating_add(cost)
+                    };
+                    distance = distance.min(candidate);
+                }
+                pixels[pixel + 3] = distance;
+            }
+        }
+    }
+    for row in pixels.chunks_exact_mut(stride) {
+        for texel in row[..width * 4].chunks_exact_mut(4) {
+            let d = texel[3];
+            texel[3] = if texel[0] & 128 != 0 {
+                128 + d
+            } else {
+                128 - d
+            };
         }
     }
 }

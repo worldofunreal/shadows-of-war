@@ -24,7 +24,8 @@ pub struct BlastGlobals {
     pub zoom: f32,
     pub time: f32,
     pub screen_size: [f32; 2],
-    pub _pad: [f32; 2],
+    pub board_y_scale: f32,
+    pub _pad: f32,
 }
 
 /// One localized blast instance rendered as an inscribed octagon (6 triangles).

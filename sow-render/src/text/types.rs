@@ -11,6 +11,12 @@ fn default_emoji_reference_diameter() -> f32 {
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct TextGlobals {
     pub screen_size: [f32; 2],
+    /// Map size in tiles; zero when no world is bound.
+    pub terrain_map: [f32; 2],
+    /// Relief grid: world units per cell (xy), elevation tint base + gain (zw).
+    pub terrain_relief: [f32; 4],
+    /// x = 1 when the relief light grid may be sampled.
+    pub terrain_flags: [f32; 2],
     pub _pad: [f32; 2],
     pub shader_params: [[f32; 4]; crate::shader_params::PARAM_CAPACITY],
 }
@@ -132,6 +138,10 @@ pub const KIND_ROUTE: f32 = 16.0;
 
 /// Procedural building range field (`shade_range_field`): area of influence on the ground.
 pub const KIND_RANGE_FIELD: f32 = 17.0;
+
+/// Procedural road/railway intersection pool (`shade_route_junction`): one quad per
+/// junction node, drawn over the leg caps so crossings read as a single surface.
+pub const KIND_ROUTE_JUNCTION: f32 = 18.0;
 
 /// Motif of a range field. The game rule behind the radius stays with the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,4 +403,6 @@ pub struct TextShaderData {
     pub building_sampler: gpu::Sampler,
     pub status_atlas: gpu::TextureView,
     pub status_sampler: gpu::Sampler,
+    pub terrain_atlas: gpu::TextureView,
+    pub relief_atlas: gpu::TextureView,
 }

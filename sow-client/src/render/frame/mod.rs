@@ -842,7 +842,13 @@ impl SowApp {
                                 0.0
                             },
                             flash_duration_ticks,
-                            _pad_alert_color: [0.0; 2],
+                            _pad_alert_color: 0.0,
+                            relief_water_time: if self.ui.app.settings_state.reduced_motion {
+                                0.0
+                            } else {
+                                // Seconds; water noise drifts with it, so it cannot wrap per wave.
+                                self.time.start_time.elapsed().as_secs_f32() % 1000.0
+                            },
                             alert_color,
                             dialog_border: if dev.vfx_dialog_border {
                                 dialog_border
@@ -897,7 +903,8 @@ impl SowApp {
                             zoom: self.input.camera_zoom,
                             time: self.time.start_time.elapsed().as_secs_f32() % 1000.0,
                             screen_size: [self.input.screen_w, self.input.screen_h],
-                            _pad: [0.0; 2],
+                            board_y_scale: 1.0,
+                            _pad: 0.0,
                         };
                         let reduced = self.ui.app.settings_state.reduced_motion;
                         let selected = self.ui.app.hud_state.selected_nuke_kind;
@@ -936,6 +943,7 @@ impl SowApp {
                                 if dev.vfx_blasts && self.ui.blast_scene.has_active() {
                                     let blast_pack =
                                         crate::render::world::blasts::BlastPackParams {
+                                            tabletop: self.input.tabletop.as_deref(),
                                             camera_x: self.input.camera_x,
                                             camera_y: self.input.camera_y,
                                             camera_zoom: self.input.camera_zoom,
@@ -969,7 +977,10 @@ impl SowApp {
                                 blast_r.draw_ground(
                                     &mut render_ctx.command_encoder,
                                     frame.texture_view(),
-                                    blast_globals,
+                                    crate::render::gpu::BlastGlobals {
+                                        board_y_scale: self.input.board_y_scale(),
+                                        ..blast_globals
+                                    },
                                     &render_ctx.context,
                                 );
                             }
@@ -999,11 +1010,7 @@ impl SowApp {
                                 let now = web_time::Instant::now();
                                 let linear_alpha = self.time.interp.linear_alpha(now);
                                 let pack = crate::render::world::movers::MoverPackParams {
-                                    camera_x: self.input.camera_x,
-                                    camera_y: self.input.camera_y,
-                                    camera_zoom: self.input.camera_zoom,
-                                    screen_w: self.input.screen_w,
-                                    screen_h: self.input.screen_h,
+                                    input: &self.input,
                                     linear_alpha,
                                     shader_params: &dev.shader_params,
                                     sprites_enabled: dev.vfx_movers,

@@ -374,6 +374,33 @@ impl InputState {
             .map_or(point, |table| table.unproject(point))
     }
 
+    pub fn world_bounds_for_screen(
+        &self,
+        [left, top]: [f32; 2],
+        [right, bottom]: [f32; 2],
+    ) -> ([f32; 2], [f32; 2]) {
+        let ys = [
+            (top - self.camera_y) / self.camera_zoom,
+            (bottom - self.camera_y) / self.camera_zoom,
+        ];
+        let [min_y, max_y] = self
+            .tabletop
+            .as_deref()
+            .map_or(ys, |table| table.unproject_y_bounds(ys));
+        (
+            [(left - self.camera_x) / self.camera_zoom, min_y],
+            [(right - self.camera_x) / self.camera_zoom, max_y],
+        )
+    }
+
+    pub fn world_rect_visible(&self, [x0, y0, x1, y1]: [f32; 4], margin: f32) -> bool {
+        let ([left, top], [right, bottom]) = self.world_bounds_for_screen(
+            [-margin, -margin],
+            [self.screen_w + margin, self.screen_h + margin],
+        );
+        x1 >= left && x0 <= right && y1 >= top && y0 <= bottom
+    }
+
     pub fn board_y_scale(&self) -> f32 {
         if self.tabletop.is_some() {
             sow_render::map_renderer::TABLETOP_Y_SCALE

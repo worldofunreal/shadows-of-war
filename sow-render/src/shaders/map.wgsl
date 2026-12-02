@@ -44,6 +44,8 @@ struct Globals {
     fog_of_war: f32,
     tutorial_target_player: f32,
     flash_duration_ticks: f32,
+    _pad_alert_color: f32,
+    relief_water_time: f32,
     alert_color: vec4<f32>,
     // Entity requesting terms in the open tutorial dialog: [player_id, age_secs, 0, 0].
     dialog_border: vec4<f32>,
@@ -86,6 +88,7 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) world: vec2<f32>,
+    @location(2) relief_light_elevation: vec2<f32>,
 };
 
 @vertex
@@ -96,12 +99,14 @@ fn vs_main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
     out.clip_position = vec4<f32>(x - 1.0, 1.0 - y, 0.0, 1.0);
     out.uv = vec2<f32>(x * 0.5, y * 0.5);
     out.world = (out.uv * globals.screen_size - globals.camera_pos) / globals.zoom;
+    out.relief_light_elevation = vec2<f32>(0.0);
     return out;
 }
 
 struct TabletopVertex {
     @location(0) world: vec2<f32>,
     @location(1) board_y: f32,
+    @location(2) light_elevation: vec2<f32>,
 };
 
 @vertex
@@ -111,6 +116,7 @@ fn vs_tabletop(vertex: TabletopVertex) -> VertexOutput {
     out.uv = pixel / globals.screen_size;
     out.clip_position = vec4<f32>(out.uv.x * 2.0 - 1.0, 1.0 - out.uv.y * 2.0, 0.0, 1.0);
     out.world = vertex.world;
+    out.relief_light_elevation = vertex.light_elevation;
     return out;
 }
 
@@ -173,9 +179,6 @@ fn placement_own(cell: vec2<i32>) -> bool {
     return get_cell_owner(cell) == u32(globals.my_player_id) && (get_cell_terrain(cell) & 128u) != 0u;
 }
 
-// Pre-biome shader restored: no procedural sub-tile biome noise.
-// (Terrain colour is driven by the painted palette + elevation bands only.)
-
 fn world_to_hex(world_pos: vec2<f32>) -> vec2<i32> {
     return vec2<i32>(floor(world_pos));
 }
@@ -216,8 +219,8 @@ fn get_hex_neighbor(hex: vec2<i32>, direction: i32) -> vec2<i32> {
     return hex + offset;
 }
 
-fn ocean_shore_edge(cell_hex: vec2<i32>, local_pos: vec2<f32>) -> f32 {
-    let width = globals.shader_params[__MAP_WATER_SHORE_WIDTH__].x;
+fn ocean_shore_edge(cell_hex: vec2<i32>, local_pos: vec2<f32>, width_scale: f32) -> f32 {
+    let width = globals.shader_params[__MAP_WATER_SHORE_WIDTH__].x * width_scale;
     if width <= 0.0 {
         return 0.0;
     }
@@ -265,7 +268,7 @@ fn ocean_shore_edge(cell_hex: vec2<i32>, local_pos: vec2<f32>) -> f32 {
     if nearest_edge >= 99.0 {
         return 0.0;
     }
-    let softness = globals.shader_params[__MAP_WATER_SHORE_FADE__].x;
+    let softness = globals.shader_params[__MAP_WATER_SHORE_FADE__].x * width_scale;
     return 1.0 - smoothstep_safe(max(width - softness, 0.0), max(width, 0.001), nearest_edge);
 }
 
@@ -798,10 +801,119 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     );
 }
 
+fn legacy_land_noise(cell: vec2<i32>) -> f32 {
+    let p = vec2<u32>(cell);
+    var hash = p.x * 374761393u + p.y * 668265263u;
+    hash = (hash ^ (hash >> 16u)) * 0x85ebca6bu;
+    hash = (hash ^ (hash >> 13u)) * 0xc2b2ae35u;
+    hash = hash ^ (hash >> 16u);
+    return f32(hash & 255u) / 255.0;
+}
+
+// Terrain texture G/B: elevation slope (steps per two tiles x 0.1), see cpu_prep.rs.
+fn decode_gradient(packed: vec2<f32>) -> vec2<f32> {
+    return packed * 4.0 - 2.0;
+}
+
+fn material_hash(p: vec2<f32>) -> f32 {
+    var q = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
+    q += dot(q, q.yzx + vec3<f32>(33.33));
+    return fract((q.x + q.y) * q.z);
+}
+
+// Skip bands once their features fall below the projected pixel footprint.
+fn terrain_band(world: vec2<f32>, frequency: f32, pixel_world: f32) -> f32 {
+    let fade = 1.0 - smoothstep(0.33, 0.85, frequency * pixel_world);
+    if fade <= 0.0 {
+        return 0.0;
+    }
+    let p = world * frequency;
+    let corner = floor(p);
+    let f = fract(p);
+    let t = f * f * (3.0 - 2.0 * f);
+    let a = mix(material_hash(corner), material_hash(corner + vec2<f32>(1.0, 0.0)), t.x);
+    let b = mix(material_hash(corner + vec2<f32>(0.0, 1.0)), material_hash(corner + 1.0), t.x);
+    return (mix(a, b, t.y) - 0.5) * fade;
+}
+
+fn relief_land_color(
+    world: vec2<f32>, pixel_world: f32, elevation: f32, slope: f32, shore: f32
+) -> vec3<f32> {
+    let region = terrain_band(world, 0.027, pixel_world);
+    let patches = terrain_band(world, 0.16, pixel_world);
+    let grain = terrain_band(world, 1.6, pixel_world);
+    let forest = smoothstep(-0.09, 0.27, region + patches * 0.60 - 0.23 * elevation);
+    let exposed_rock = smoothstep(0.39, 0.83, elevation + slope * 2.4 + patches * 0.21);
+    let green = mix(vec3<f32>(0.59, 0.68, 0.39), vec3<f32>(0.26, 0.42, 0.25), forest);
+    let rock = mix(vec3<f32>(0.52, 0.49, 0.43), vec3<f32>(0.75, 0.71, 0.65), elevation);
+    var strata = 0.0;
+    let strata_fade = 1.0 - smoothstep(0.36, 0.95, pixel_world * 0.52);
+    if exposed_rock > 0.0 && strata_fade > 0.0 {
+        strata = sin(dot(world, vec2<f32>(0.96, -2.25)) + patches * 4.0) * strata_fade;
+    }
+    let land = mix(green, rock, exposed_rock)
+        + region * 0.07 + patches * 0.12 + grain * 0.13 + strata * exposed_rock * 0.028;
+    let bank = mix(vec3<f32>(0.62, 0.59, 0.43), vec3<f32>(0.75, 0.71, 0.52), 0.5 + patches);
+    return mix(bank, land, smoothstep(0.04, 0.78, shore));
+}
+
+fn relief_water_color(world: vec2<f32>, pixel_world: f32, shore: f32, ocean: bool) -> vec3<f32> {
+    let depth = max(0.0, -shore);
+    let deep = select(
+        globals.shader_params[__MAP_WATER_INLAND__].rgb * globals.shader_params[__MAP_WATER_INLAND_BRIGHTNESS__].x,
+        mix(globals.shader_params[__MAP_WATER_SHALLOW__].rgb, vec3<f32>(0.10, 0.26, 0.38), 0.70),
+        ocean
+    );
+    let t = globals.relief_water_time;
+    let ramp = mix(vec3<f32>(0.38, 0.74, 0.72), vec3<f32>(0.18, 0.55, 0.60), smoothstep(0.0, 3.5, depth));
+    // OpenFrust moves the coastal edge with noise so shallows read as patches.
+    let coastal_edge = 14.0 + 24.0 * terrain_band(world + vec2<f32>(t * 0.05, 0.0), 0.035, pixel_world);
+    var water = mix(ramp, deep, smoothstep(0.35, coastal_edge, depth));
+
+    // Waves and sun glints, only while their features span pixels.
+    let wave_fade = 1.0 - smoothstep(0.6, 2.5, pixel_world);
+    if wave_fade > 0.0 {
+        let swell = terrain_band(world + vec2<f32>(t * 0.4, t * 0.15), 0.12, pixel_world)
+            + 0.5 * terrain_band(world - vec2<f32>(t * 0.25, 0.0), 0.45, pixel_world);
+        water *= 1.0 + swell * 0.22 * wave_fade;
+        let sparkle = terrain_band(world * vec2<f32>(1.0, 2.5) + vec2<f32>(t * 0.6), 0.7, pixel_world) + 0.5;
+        let glint = pow(clamp(sparkle, 0.0, 1.0), 24.0) * smoothstep(1.0, 4.0, depth) * wave_fade;
+        water += vec3<f32>(1.0, 0.95, 0.8) * glint * 0.5;
+    }
+
+    let foam_strength = globals.shader_params[__MAP_WATER_SHORE_STRENGTH__].x;
+    let foam_fade = 1.0 - smoothstep(0.42, 1.15, pixel_world);
+    if depth < 1.6 && foam_fade > 0.0 && foam_strength > 0.0 {
+        // OpenFrust's river probe: water with no open sea three tiles out in
+        // any direction is a river or strait, and gets no surf.
+        let cell = vec2<i32>(floor(world));
+        let open = max(
+            max(relief_water_depth(cell + vec2<i32>(3, 0)), relief_water_depth(cell - vec2<i32>(3, 0))),
+            max(relief_water_depth(cell + vec2<i32>(0, 3)), relief_water_depth(cell - vec2<i32>(0, 3)))
+        );
+        let surf = smoothstep(1.0, 4.0, open);
+        // A pulsing, noise-broken surf line instead of a regular stripe.
+        let edge = 0.45 + 0.35 * (sin(t * 1.5) * 0.5 + 0.5)
+            + 0.9 * terrain_band(world + vec2<f32>(t * 0.35, -t * 0.2), 0.9, pixel_world);
+        let foam = (1.0 - smoothstep(edge, edge + 0.45, depth)) * foam_fade * surf;
+        water = mix(water, vec3<f32>(0.86, 0.94, 0.88), clamp(foam * foam_strength, 0.0, 1.0));
+    }
+    return water;
+}
+
+// Water depth in tiles from the signed shore field; 16 means open sea.
+fn relief_water_depth(cell: vec2<i32>) -> f32 {
+    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(globals.map_size)) {
+        return 16.0;
+    }
+    return max(0.0, 128.0 - textureLoad(terrain_texture, cell, 0).w * 255.0) / 8.0;
+}
+
 fn shade_map(in: VertexOutput) -> vec3<f32> {
     let world_x = in.world.x;
     let world_y = in.world.y;
     let world_per_pixel = fwidth(in.world);
+    let pixel_world = max(world_per_pixel.x, world_per_pixel.y);
 
     var cell_hex = world_to_hex(vec2<f32>(world_x, world_y));
 
@@ -827,6 +939,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         flash_val = max(flash_val, 1.0 - globals.preview_phase);
     }
     let is_land = (terrain_byte & 0x80u) != 0u;
+    let is_ocean_water = !is_land && (terrain_byte & 0x20u) != 0u;
     let mag_raw = terrain_byte & 0x1Fu;
 
     // Impassable terrain blends seamlessly with the backdrop outside the map.
@@ -838,11 +951,30 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     var normal = vec3<f32>(0.0, 0.0, 1.0);
     let is_specular = globals.shader_params[__MAP_SPECULAR_ENABLED__].x > 0.5;
     let mag_center = f32(mag_raw);
+    let relief = in.relief_light_elevation.x > 0.0;
+    let authored_land = globals.shader_params[__MAP_PETEN_CANOPY__].x > 0.5;
+    let generated_relief = relief && !authored_land;
+    var gradient = terrain_rgba.yz;
+    var shore_distance = select(-16.0, 16.0, is_land);
+    var land_coverage = select(0.0, 1.0, is_land);
 
-    if is_land {
+    if generated_relief {
+        // RGB's tile ID stays discrete. Linear filtering of GBA supplies
+        // visual normals and a continuous bank on both sides of the mask.
+        let surface = textureSampleLevel(terrain_texture, skin_sampler, in.world / globals.map_size, 0.0);
+        gradient = surface.yz;
+        shore_distance = (surface.w * 255.0 - 128.0) / 8.0;
+        let aa = clamp(pixel_world * 0.7, 0.065, 0.65);
+        land_coverage = smoothstep(-aa, aa, shore_distance);
+        if land_coverage > 0.0 {
+            let slope = length(decode_gradient(gradient)) / 16.0;
+            let land = relief_land_color(in.world, pixel_world, in.relief_light_elevation.y, slope, shore_distance);
+            terrain_color = vec4<f32>(land, 1.0);
+        }
+    } else if is_land {
         let is_shoreline = (terrain_byte & 0x40u) != 0u;
 
-        let land_noise = terrain_rgba.w;
+        let land_noise = legacy_land_noise(pixel_coords);
         let noise_offset = (land_noise - 0.5) * globals.shader_params[__MAP_LAND_NOISE__].x;
 
         if is_shoreline {
@@ -868,25 +1000,13 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             terrain_color = vec4<f32>(peak_color + noise_offset * globals.shader_params[__MAP_LAND_MOUNTAINS_NOISE__].x, 1.0);
         }
 
-        if globals.shader_params[__MAP_RELIEF_ENABLED__].x > 0.5 || globals.shader_params[__MAP_DIFFUSE_ENABLED__].x > 0.5 || is_specular {
-            // Unpack procedural 6-directional elevation normals directly from G/B channels in O(1) time
-            let dx = (terrain_rgba.y * 16.0) - 8.0;
-            let dy = (terrain_rgba.z * 16.0) - 8.0;
-            let normal_scale = globals.shader_params[__MAP_LAND_NORMAL_SCALE__].x / 0.1;
-            normal = normalize(vec3<f32>(-dx * normal_scale, -dy * normal_scale, 1.0));
-        }
-        if globals.shader_params[__MAP_RELIEF_ENABLED__].x <= 0.5 {
-            normal = vec3<f32>(0.0, 0.0, 1.0);
-        }
     } else {
-        let is_ocean_water = (terrain_byte & 0x20u) != 0u;
         let ocean = globals.shader_params[__MAP_WATER_SHALLOW__].rgb;
         if is_ocean_water {
             let m = min(
                 mag_center * globals.shader_params[__MAP_WATER_DEPTH_SCALE__].x,
                 globals.shader_params[__MAP_WATER_DEPTH_CAP__].x
             );
-            // Pre-biome: flat ocean depth, no procedural swell/glint.
             let color_flat = max(vec3<f32>(0.0), ocean - vec3<f32>(m / 255.0)) * globals.shader_params[__MAP_WATER_BRIGHTNESS__].x;
             terrain_color = vec4<f32>(color_flat, 1.0);
         } else {
@@ -896,13 +1016,16 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         }
     }
 
+    if land_coverage > 0.0 && globals.shader_params[__MAP_RELIEF_ENABLED__].x > 0.5 {
+        let normal_scale = globals.shader_params[__MAP_LAND_NORMAL_SCALE__].x / 0.1;
+        normal = normalize(vec3<f32>(-decode_gradient(gradient) * (normal_scale * land_coverage), 1.0));
+    }
+
     // Evaluate terrain and territory blending in sRGB space (matching OpenFront's TerritoryPass),
     // then convert once to linear RGB before lighting, borders, and output.
     var base_srgb = clamp(terrain_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 
-    // Pre-biome: no procedural biome detail; base_srgb stays palette + elevation.
-
-    if is_land && globals.shader_params[__MAP_PETEN_CANOPY__].x > 0.5 {
+    if is_land && authored_land {
         if globals.shader_params[__MAP_PETEN_CANOPY__].y > 0.5 {
             let chunk_size = globals.map_size / vec2<f32>(2.0, 2.0);
             let chunk_index = min(
@@ -952,6 +1075,11 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             blended_srgb = blend_overlay(base_srgb, territory_srgb);
         } else if (mode == 3) {
             blended_srgb = territory_srgb;
+        } else if generated_relief {
+            // Tint instead of cover: the owner's hue at the ground's own
+            // brightness, so forest, rock and shadow still read under it.
+            let ground = dot(base_srgb, vec3<f32>(0.299, 0.587, 0.114));
+            blended_srgb = min(territory_srgb * clamp(ground / 0.5, 0.6, 1.4), vec3<f32>(1.0));
         } else {
             blended_srgb = territory_srgb;
         }
@@ -965,24 +1093,56 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
 
     var base_color = srgb_to_linear(base_srgb);
 
-    if !is_land {
+    if !is_land && !generated_relief {
+        let relief_ocean = relief && is_ocean_water;
+        if relief_ocean {
+            let shallow = 1.0 - smoothstep(0.0, 13.0, mag_center);
+            base_color = mix(base_color, vec3<f32>(0.045, 0.49, 0.48), shallow * 0.67);
+        }
         let shore_strength = globals.shader_params[__MAP_WATER_SHORE_STRENGTH__].x;
         if shore_strength > 0.0001 {
+            let shore_width_scale = select(1.0, 1.7, relief_ocean);
             let shore = clamp(
-                ocean_shore_edge(cell_hex, local_pos) * shore_strength,
+                ocean_shore_edge(cell_hex, local_pos, shore_width_scale) * shore_strength,
                 0.0,
                 1.0
             );
             let shore_color = srgb_to_linear(globals.shader_params[__MAP_WATER_SHORE__].rgb);
             base_color = mix(base_color, shore_color, shore);
+            if relief_ocean && shore > 0.0 {
+                let detail = 1.0 - smoothstep(0.45, 1.25, max(world_per_pixel.x, world_per_pixel.y));
+                if detail > 0.0 {
+                    let bend = sin(dot(in.world, vec2<f32>(-0.35, 0.57)));
+                    let crest = sin(dot(in.world, vec2<f32>(0.71, 0.42)) + 1.8 * bend - globals.relief_water_time * 1.6);
+                    let foam = smoothstep(-0.02, 0.85, crest) * shore * detail;
+                    base_color = mix(base_color, vec3<f32>(0.83, 0.95, 0.93), foam * 0.78);
+                }
+            }
         }
     }
 
     // ── Peak/Valley Elevation Shading (optional Dev Tools toggle) ──
     if is_land && globals.shader_params[__MAP_RELIEF_ENABLED__].x > 0.5 {
-        let height_factor = mag_center / 32.0;
+        let height_factor = select(mag_center / 32.0, in.relief_light_elevation.y, generated_relief);
         let elevation_shading = globals.shader_params[__MAP_LAND_RELIEF_BASE__].x + globals.shader_params[__MAP_LAND_RELIEF_GAIN__].x * height_factor;
         base_color = base_color * elevation_shading;
+    }
+    if relief && land_coverage > 0.0 {
+        base_color *= mix(1.0, in.relief_light_elevation.x, select(1.0, 0.45, authored_land));
+    }
+    // The mesh light carries 16-tile forms and cast shadows. Per pixel, the
+    // filtered tile gradient adds slopes finer than the mesh, the way Vandals
+    // and Heroes shades coarse triangles from its height texture.
+    if generated_relief && land_coverage > 0.0 {
+        let fine = 1.0 - smoothstep(0.8, 3.0, pixel_world);
+        if fine > 0.0 {
+            // Mesh rise per tile is 2.6x the decoded gradient. A 30° sun rakes
+            // across slopes; flat ground stays at 1.
+            let n = normalize(vec3<f32>(-decode_gradient(gradient) * 2.6, 1.0));
+            let sun = vec3<f32>(-0.612, -0.612, 0.5);
+            let lit = min(0.4 + 0.6 * max(dot(n, sun), 0.0) / sun.z, 1.4);
+            base_color *= mix(1.0, lit, fine);
+        }
     }
 
     if owner_id > 0u && is_land {
@@ -1058,6 +1218,10 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     let border_darkness = globals.border_darkness;
     let shore_thickness = globals.shore_thickness;
     let shore_darkness = globals.shore_darkness;
+    if generated_relief && is_land && shore_distance < shore_thickness {
+        is_shore_edge = true;
+        min_shore_dist = max(0.0, shore_distance);
+    }
 
     // Skill-only border pulse on the ability's marked tile.
     if globals.effect_breathe > 0.0 && ability_flash && flash_val > 0.0 && owner_id > 0u {
@@ -1081,7 +1245,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         let has_border = ((owner_packed >> 24u) & 1u) != 0u;
         let has_water_neighbor = ((owner_packed >> 25u) & 1u) != 0u;
 
-        if has_border || (has_water_neighbor && shore_thickness > 0.0) {
+        if has_border || (!generated_relief && has_water_neighbor && shore_thickness > 0.0) {
             let is_tribe = owner_id >= 200u;
             const neighbor_dirs = array<vec2<f32>, 4>(
                 vec2<f32>(1.0, 0.0),  // East
@@ -1106,7 +1270,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                 let dist_to_edge = 0.5 - dot(local_pos, dir);
 
                 if !neighbor_is_land {
-                    if dist_to_edge < shore_thickness {
+                    if !generated_relief && dist_to_edge < shore_thickness {
                         is_shore_edge = true;
                         min_shore_dist = min(min_shore_dist, dist_to_edge);
                     }
@@ -1146,7 +1310,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                 let cy = diag_card_y[d];
 
                 let is_border_candidate = owner_id > 0u && card_is_land[cx] && card_is_land[cy] && card_owner[cx] == owner_id && card_owner[cy] == owner_id;
-                let is_shore_candidate = card_is_land[cx] && card_is_land[cy];
+                let is_shore_candidate = !generated_relief && card_is_land[cx] && card_is_land[cy];
 
                 if !is_border_candidate && !is_shore_candidate {
                     continue;
@@ -1186,7 +1350,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             }
         }
 
-        if is_shore_edge {
+        if is_shore_edge && !generated_relief {
             let shore_t = 1.0 - smoothstep_safe(shore_thickness - globals.shader_params[__MAP_COAST_SOFTNESS__].x, shore_thickness, min_shore_dist);
             // Sandy coast tint — not the near-black political border line
             var shore_col = globals.shader_params[__MAP_COAST_COLOR__].rgb * shore_darkness;
@@ -1276,6 +1440,11 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             min_shore_dist,
             shore_thickness
         );
+    }
+
+    if generated_relief && land_coverage < 1.0 {
+        let water = relief_water_color(in.world, pixel_world, shore_distance, is_ocean_water);
+        base_color = mix(srgb_to_linear(water), base_color, land_coverage);
     }
 
     // ── Upgraded Lighting (Sun directional diffuse + Specular highlights) ──

@@ -36,6 +36,9 @@ struct TrailVertexOutput {
     @location(1) shape: vec3<f32>,
     // Screen-pixel position pinned to the world, for noise that neither swims nor aliases.
     @location(2) noise_pos: vec2<f32>,
+    // Screen-pixel distance along the ribbon tangent (continuous across segments),
+    // so shock diamonds keep a constant on-screen spacing and never swim.
+    @location(3) along: f32,
 }
 
 // Plume and beam profiles fall off softly, so their quads are wider than the flat ribbon.
@@ -74,6 +77,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, seg: TrailSegment) -> TrailVertexOutp
     out.color = seg.color * globals.shader_params[__MOVER_TRAIL_TINT__] * vec4<f32>(1.0, 1.0, 1.0, globals.shader_params[__MOVER_TRAIL_OPACITY__].x);
     out.shape = vec3(corner.x, seg.style, half_w);
     out.noise_pos = world * globals.zoom;
+    out.along = dot(world, tangent) * globals.zoom;
     return out;
 }
 
@@ -111,12 +115,25 @@ fn shade_trail(in: TrailVertexOutput) -> vec4<f32> {
         let churn = vnoise2(in.noise_pos * 0.09 + vec2<f32>(globals.time * 0.7, -globals.time * 1.1));
         let body = (1.0 - x2) * (1.0 - x2);
         let breakup = mix(1.0, smoothstep(0.15, 0.85, churn + (1.0 - x) * 0.35), 1.0 - density);
-        let core = exp(-x2 * 16.0) * density * density;
-        let alpha = (density * body * breakup + core * 0.55) * aa;
+        // Decorative reentry layers ride the on-screen ribbon width (same LOD idea as
+        // indicator_detail in text_glow.wgsl) so zoomed-out / dense swarms stay cheap.
+        let detail = smoothstep(2.0, 6.0, in.shape.z)
+            * globals.shader_params[__MOVER_TRAIL_REENTRY__].x;
+        // Mach shock diamonds: periodic incandescent nodes riding the hot core,
+        // constant on-screen spacing, fading out with the smoke down the tail.
+        let node = (fract(in.along / 13.0 - globals.time * 1.5) - 0.5) * 5.0;
+        let diamond = exp(-node * node) * density * detail;
+        let core = exp(-x2 * 16.0) * density * density * (1.0 + 0.9 * diamond);
+        let glow = exp(-x2 * 3.5) * density * 0.35 * detail;
+        let alpha = (density * body * breakup + core * 0.55 + glow) * aa;
         if alpha < 0.004 {
             discard;
         }
-        let rgb = mix(in.color.rgb * (0.82 + 0.3 * churn), vec3<f32>(1.0, 0.97, 0.88), core * 0.85);
+        let rgb = mix(
+            in.color.rgb * (0.82 + 0.3 * churn),
+            vec3<f32>(1.0, 0.97, 0.88),
+            clamp(core * 0.85 + diamond * 0.5, 0.0, 1.0),
+        );
         return vec4<f32>(rgb, clamp(alpha, 0.0, 1.0));
     }
 

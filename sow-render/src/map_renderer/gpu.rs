@@ -35,6 +35,18 @@ struct TabletopDraw {
     index_count: u32,
 }
 
+/// Baked (light, elevation) of the relief mesh, sampled by world overlays so
+/// roads and other ground art share the terrain's hillshade and cast shadows.
+struct ReliefGrid {
+    texture: gpu::Texture,
+    view: gpu::TextureView,
+    // Kept until teardown: the copy runs at submit, after `upload_relief` returns.
+    buffer: gpu::Buffer,
+    uploaded: bool,
+    step: [f32; 2],
+    dims: [u32; 2],
+}
+
 pub struct MapRenderer {
     pub terrain_texture: gpu::Texture,
     pub terrain_view: gpu::TextureView,
@@ -51,6 +63,7 @@ pub struct MapRenderer {
     terrain_tiles: Option<(String, Vec<FontAtlasTexture>)>,
     pub pipeline: gpu::RenderPipeline,
     tabletop: Option<TabletopDraw>,
+    relief: Option<ReliefGrid>,
     surface_format: gpu::TextureFormat,
     pub width: u32,
     pub height: u32,
@@ -171,7 +184,7 @@ impl MapRenderer {
             }
         }
 
-        // Fill terrain buffer with RGBA8 terrain bytes (R: terrain, G: normal dx, B: normal dy, A: CPU noise seed)
+        // Terrain bytes, normal components, and signed shore distance share one RGBA8 texture.
         let terrain_total = (terrain_bytes_per_row * height) as usize;
         let terrain_ptr = terrain_buffer.data();
         let terrain_slice = unsafe { std::slice::from_raw_parts_mut(terrain_ptr, terrain_total) };
@@ -342,6 +355,7 @@ impl MapRenderer {
             terrain_tiles: None,
             pipeline,
             tabletop: None,
+            relief: None,
             surface_format,
             width,
             height,
@@ -445,11 +459,96 @@ impl MapRenderer {
                 projection,
                 pipeline,
                 vertices: upload("tabletop_vertices", bytemuck::cast_slice(&vertices)),
-                indices: upload("tabletop_indices", bytemuck::cast_slice(&indices)),
+                indices: upload("tabletop_index_buffer", bytemuck::cast_slice(&indices)),
                 index_count: indices.len() as u32,
             }
         });
-        Arc::clone(&draw.projection)
+        let projection = Arc::clone(&draw.projection);
+        if self.relief.is_none() {
+            let (grid, gw, gh) = projection.light_elevation_grid();
+            let bytes_per_row = (gw * 4 + 255) & !255;
+            let mut bytes = vec![0u8; (bytes_per_row * gh) as usize];
+            for (i, le) in grid.iter().enumerate() {
+                let row = i as u32 / gw;
+                let col = i as u32 % gw;
+                let o = (row * bytes_per_row + col * 4) as usize;
+                bytes[o] = ((le[0] / 1.3).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                bytes[o + 1] = (le[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                bytes[o + 3] = 255;
+            }
+            let texture = context.create_texture(gpu::TextureDesc {
+                name: "relief_light_grid",
+                format: gpu::TextureFormat::Rgba8Unorm,
+                size: gpu::Extent {
+                    width: gw,
+                    height: gh,
+                    depth: 1,
+                },
+                dimension: gpu::TextureDimension::D2,
+                array_layer_count: 1,
+                mip_level_count: 1,
+                sample_count: 1,
+                usage: gpu::TextureUsage::COPY | gpu::TextureUsage::RESOURCE,
+                external: None,
+            });
+            let view = context.create_texture_view(
+                texture,
+                gpu::TextureViewDesc {
+                    name: "relief_light_grid_view",
+                    format: gpu::TextureFormat::Rgba8Unorm,
+                    dimension: gpu::ViewDimension::D2,
+                    subresources: &gpu::TextureSubresources::default(),
+                },
+            );
+            let buffer = context.create_buffer(gpu::BufferDesc {
+                name: "relief_light_grid_buffer",
+                size: bytes.len() as u64,
+                memory: gpu::Memory::Upload,
+            });
+            unsafe {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.data().cast(), bytes.len());
+            }
+            context.sync_buffer(buffer, 0, buffer.size());
+            self.relief = Some(ReliefGrid {
+                texture,
+                view,
+                buffer,
+                uploaded: false,
+                step: [
+                    self.width as f32 / (gw - 1) as f32,
+                    self.height as f32 / (gh - 1) as f32,
+                ],
+                dims: [gw, gh],
+            });
+        }
+        projection
+    }
+
+    /// (view, world units per grid cell) of the baked relief light, once the
+    /// tabletop mesh exists. World overlays sample it to match terrain lighting.
+    pub fn relief_view(&self) -> Option<(gpu::TextureView, [f32; 2])> {
+        self.relief.as_ref().map(|r| (r.view, r.step))
+    }
+
+    /// Upload the baked relief grid once. Safe to call every frame.
+    pub fn upload_relief(&mut self, encoder: &mut gpu::CommandEncoder) {
+        let Some(relief) = self.relief.as_mut().filter(|relief| !relief.uploaded) else {
+            return;
+        };
+        relief.uploaded = true;
+        let [gw, gh] = relief.dims;
+        encoder.init_texture(relief.texture);
+        let mut transfer = encoder.transfer("relief_grid_upload");
+        transfer.copy_buffer_to_texture(
+            relief.buffer.into(),
+            (gw * 4 + 255) & !255,
+            relief.texture.into(),
+            gpu::Extent {
+                width: gw,
+                height: gh,
+                depth: 1,
+            },
+        );
     }
 
     /// Queue an outward-expanding visual reveal for a newly detonated nuke crater.
@@ -993,6 +1092,11 @@ impl MapRenderer {
                 .context
                 .destroy_render_pipeline(&mut draw.pipeline);
         }
+        if let Some(relief) = self.relief.take() {
+            render_ctx.context.destroy_buffer(relief.buffer);
+            render_ctx.context.destroy_texture_view(relief.view);
+            render_ctx.context.destroy_texture(relief.texture);
+        }
         render_ctx.context.destroy_texture_view(self.terrain_view);
         render_ctx.context.destroy_texture(self.terrain_texture);
         render_ctx.context.destroy_buffer(self.terrain_buffer);
@@ -1135,4 +1239,35 @@ fn upload_rows(
         upload_range(start, num_chunks - 1);
     }
     dirty_chunks.fill(false);
+}
+
+#[cfg(test)]
+mod binding_tests {
+    use super::*;
+
+    /// Blade's GLES backend panics at pipeline creation when a WGSL resource
+    /// name has no matching ShaderData field; keep both lists in lockstep.
+    #[test]
+    fn map_binding_names_match_shader_data() {
+        let source =
+            crate::shader_params::prepare_shader("MAP_", include_str!("../shaders/map.wgsl"));
+        let mut names = Vec::new();
+        for line in source.lines() {
+            let t = line.trim_start();
+            let rest = t
+                .strip_prefix("var<uniform> ")
+                .or_else(|| t.strip_prefix("var "));
+            if let Some(rest) = rest {
+                if t.starts_with("var<uniform>")
+                    || rest.contains(": texture")
+                    || rest.contains(": sampler")
+                {
+                    names.push(rest.split(':').next().unwrap().trim().to_string());
+                }
+            }
+        }
+        let layout = <MapShaderData as gpu::ShaderData>::layout();
+        let bound: Vec<String> = layout.bindings.iter().map(|&(n, _)| n.to_string()).collect();
+        assert_eq!(names, bound);
+    }
 }

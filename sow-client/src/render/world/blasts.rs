@@ -305,6 +305,7 @@ struct CameraShakeState {
 }
 
 pub struct BlastPackParams<'a> {
+    pub tabletop: Option<&'a sow_render::map_renderer::Tabletop>,
     pub camera_x: f32,
     pub camera_y: f32,
     pub camera_zoom: f32,
@@ -315,6 +316,16 @@ pub struct BlastPackParams<'a> {
     pub my_player_id: u16,
     pub fog_visible: &'a DenseBitSet,
     pub now: Instant,
+}
+
+impl BlastPackParams<'_> {
+    fn world_to_screen(&self, world: [f32; 2]) -> [f32; 2] {
+        let [x, y] = self.tabletop.map_or(world, |table| table.project(world));
+        [
+            self.camera_x + x * self.camera_zoom,
+            self.camera_y + y * self.camera_zoom,
+        ]
+    }
 }
 
 #[derive(Default)]
@@ -821,8 +832,13 @@ impl BlastScene {
         let zoom = params.camera_zoom.max(0.0001);
         let view_min_x = -params.camera_x / zoom;
         let view_max_x = (params.screen_w - params.camera_x) / zoom;
-        let view_min_y = -params.camera_y / zoom;
-        let view_max_y = (params.screen_h - params.camera_y) / zoom;
+        let y_bounds = [
+            -params.camera_y / zoom,
+            (params.screen_h - params.camera_y) / zoom,
+        ];
+        let [view_min_y, view_max_y] = params
+            .tabletop
+            .map_or(y_bounds, |table| table.unproject_y_bounds(y_bounds));
 
         let view = (view_min_x, view_max_x, view_min_y, view_max_y);
         let viewport_area = params.screen_w * params.screen_h;
@@ -927,8 +943,7 @@ impl BlastScene {
                 if pop_count > 48 {
                     let area = (inst.bound_radius * zoom * 2.0).powi(2).min(viewport_area);
                     if area > pop_budget {
-                        let x = inst.world_pos[0] * zoom + params.camera_x;
-                        let y = inst.world_pos[1] * zoom + params.camera_y;
+                        let [x, y] = params.world_to_screen(inst.world_pos);
                         let col = ((x * 32.0 / params.screen_w.max(1.0)) as usize).min(31);
                         let row = ((y * 24.0 / params.screen_h.max(1.0)) as usize).min(23);
                         if pop_occupied[row] & (1 << col) != 0 {
@@ -1173,8 +1188,7 @@ impl BlastScene {
             *budget -= area;
             return true;
         }
-        let x = inst.world_pos[0] * zoom + params.camera_x;
-        let y = inst.world_pos[1] * zoom + params.camera_y;
+        let [x, y] = params.world_to_screen(inst.world_pos);
         let col = ((x * 32.0 / params.screen_w.max(1.0)) as usize).min(31);
         let row = ((y * 24.0 / params.screen_h.max(1.0)) as usize).min(23);
         if occupied[row] & (1 << col) != 0 {
@@ -1387,6 +1401,7 @@ mod tests {
         };
         let fog = DenseBitSet::new();
         let params = BlastPackParams {
+            tabletop: None,
             camera_x: 0.0,
             camera_y: 0.0,
             camera_zoom: 2.0,
@@ -1475,6 +1490,7 @@ mod tests {
         }
         strike_scene.spawn_entity_death(52.5, 52.5, 5252, 2, [0.9, 0.2, 0.1], 2.0, t0);
         let strike_params = BlastPackParams {
+            tabletop: None,
             camera_x: 400.0,
             camera_y: 160.0,
             camera_zoom: 4.0,

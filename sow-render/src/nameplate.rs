@@ -1381,6 +1381,8 @@ pub struct NameplateLayout {
     troops_visual_bounds: Option<[f32; 4]>,
     troops_icon_size: f32,
     troops_icon_gap: f32,
+    troops_left_x: f32,
+    troops_row_offset_y: f32,
     badge_effect_padding: f32,
     badges: [Option<NameplateBadge>; NAMEPLATE_MAX_BADGES],
     badge_count: usize,
@@ -1430,22 +1432,50 @@ impl NameplateLayout {
         } else {
             0.0
         };
-        let text_height = name_size[1] + item_spacing_y + troops_size[1];
-        let avatar_text_gap = if avatar_diameter > 0.0 && text_height > 0.0 {
-            render_size * AVATAR_TEXT_GAP_SCALE
-        } else {
-            0.0
-        };
-        let total_height = avatar_diameter + avatar_text_gap + text_height;
-        let content_top = center.0[1] - total_height * 0.5;
-        let avatar_center = ScreenPoint([center.0[0], content_top + avatar_diameter * 0.5]);
         let badge_effect_padding = badge_effect_padding.max(0.0);
         let badge_clearance = BADGE_GAP + badge_effect_padding;
         let badge_half = badge_size * 0.5;
         let rank_badge_half = badge_size * RANK_BADGE_SCALE * 0.5;
         let stack_step = badge_size + BADGE_STACK_GAP + badge_effect_padding * 2.0;
-        let left_x = center.0[0] - avatar_radius - badge_half - badge_clearance;
-        let right_x = center.0[0] + avatar_radius + badge_half + badge_clearance;
+        // Avatar rides inline on the troops row (left of icon+count) instead of
+        // stacking above it; badges flank the whole row so they never sit on the count.
+        let inline_avatar = avatar_diameter > 0.0 && troops_size[0] > 0.0;
+        let (avatar_center, text_top, troops_left_x, troops_row_offset_y, left_x, right_x) =
+            if inline_avatar {
+                let hgap = render_size * AVATAR_TEXT_GAP_SCALE;
+                let row_w = avatar_diameter + hgap + troops_size[0];
+                let row_h = troops_size[1].max(avatar_diameter);
+                let total_height = name_size[1] + item_spacing_y + row_h;
+                let content_top = center.0[1] - total_height * 0.5;
+                let row_top = content_top + name_size[1] + item_spacing_y;
+                let group_left = center.0[0] - row_w * 0.5;
+                let troops_left = group_left + avatar_diameter + hgap;
+                (
+                    ScreenPoint([group_left + avatar_radius, row_top + row_h * 0.5]),
+                    content_top,
+                    troops_left,
+                    (row_h - troops_size[1]) * 0.5,
+                    group_left - badge_half - badge_clearance,
+                    group_left + row_w + badge_half + badge_clearance,
+                )
+            } else {
+                let text_height = name_size[1] + item_spacing_y + troops_size[1];
+                let avatar_text_gap = if avatar_diameter > 0.0 && text_height > 0.0 {
+                    render_size * AVATAR_TEXT_GAP_SCALE
+                } else {
+                    0.0
+                };
+                let total_height = avatar_diameter + avatar_text_gap + text_height;
+                let content_top = center.0[1] - total_height * 0.5;
+                (
+                    ScreenPoint([center.0[0], content_top + avatar_diameter * 0.5]),
+                    content_top + avatar_diameter + avatar_text_gap,
+                    center.0[0] - troops_size[0] * 0.5,
+                    0.0,
+                    center.0[0] - avatar_radius - badge_half - badge_clearance,
+                    center.0[0] + avatar_radius + badge_half + badge_clearance,
+                )
+            };
 
         let mut layout = Self {
             avatar_center,
@@ -1454,11 +1484,11 @@ impl NameplateLayout {
             left_x,
             right_x,
             rank_center: ScreenPoint([
-                center.0[0],
+                avatar_center.0[0],
                 avatar_center.0[1] - avatar_radius - rank_badge_half - badge_clearance,
             ]),
             star_center: ScreenPoint([left_x, avatar_center.0[1]]),
-            text_top: content_top + avatar_diameter + avatar_text_gap,
+            text_top,
             item_spacing_y,
             name_size,
             troops_size,
@@ -1466,6 +1496,8 @@ impl NameplateLayout {
             troops_visual_bounds,
             troops_icon_size,
             troops_icon_gap: 3.0,
+            troops_left_x,
+            troops_row_offset_y,
             badge_effect_padding,
             badges: [None; NAMEPLATE_MAX_BADGES],
             badge_count: 0,
@@ -1502,6 +1534,8 @@ impl NameplateLayout {
                 .map(|bounds| bounds.map(|value| value * scale)),
             troops_icon_size: self.troops_icon_size * scale,
             troops_icon_gap: self.troops_icon_gap * scale,
+            troops_left_x: center.0[0] + (self.troops_left_x - center.0[0]) * scale,
+            troops_row_offset_y: self.troops_row_offset_y * scale,
             badge_effect_padding: self.badge_effect_padding * scale,
             badges: self.badges.map(|badge| {
                 badge.map(|badge| NameplateBadge {
@@ -1557,33 +1591,31 @@ impl NameplateLayout {
         self.badge_count
     }
 
-    pub fn troops_text_anchor(&self, center: ScreenPoint) -> ScreenPoint {
-        let row_y = if self.name_size[1] > 0.0 {
-            self.text_top + self.name_size[1] + self.item_spacing_y
-        } else {
-            self.text_top
-        };
-        let left_x = center.0[0] - self.troops_size[0] * 0.5;
+    pub fn troops_text_anchor(&self, _center: ScreenPoint) -> ScreenPoint {
+        let row_y = self.troops_row_top() + self.troops_row_offset_y;
         ScreenPoint([
-            left_x + self.troops_icon_size + self.troops_icon_gap,
+            self.troops_left_x + self.troops_icon_size + self.troops_icon_gap,
             row_y + self.troops_size[1] * 0.85,
         ])
     }
 
-    pub fn troops_icon(&self, center: ScreenPoint) -> (ScreenPoint, f32) {
-        let row_y = if self.name_size[1] > 0.0 {
-            self.text_top + self.name_size[1] + self.item_spacing_y
-        } else {
-            self.text_top
-        };
-        let left_x = center.0[0] - self.troops_size[0] * 0.5;
+    pub fn troops_icon(&self, _center: ScreenPoint) -> (ScreenPoint, f32) {
+        let row_y = self.troops_row_top() + self.troops_row_offset_y;
         (
             ScreenPoint([
-                left_x + self.troops_icon_size * 0.5,
+                self.troops_left_x + self.troops_icon_size * 0.5,
                 row_y + self.troops_icon_size * 0.5,
             ]),
             self.troops_icon_size,
         )
+    }
+
+    fn troops_row_top(&self) -> f32 {
+        if self.name_size[1] > 0.0 {
+            self.text_top + self.name_size[1] + self.item_spacing_y
+        } else {
+            self.text_top
+        }
     }
 
     pub fn visual_bounds(self, center: ScreenPoint, text_padding: f32) -> NameplateBounds {

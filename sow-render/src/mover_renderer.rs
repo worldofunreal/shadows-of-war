@@ -33,6 +33,8 @@ pub struct MoverInstanceGpu {
     pub color: [f32; 4],
     pub uv_rect: [f32; 4],
     pub height: f32,
+    /// Reentry glow intensity (0 = plain atlas sprite, >0 = warhead heat/shock ring).
+    pub fx: f32,
 }
 
 /// Flat ribbon in `color` (routes, rings, aim lines).
@@ -76,6 +78,7 @@ pub struct MoverRenderer {
     sprite_upload: Vec<MoverInstanceGpu>,
     trail_upload: Vec<TrailSegmentGpu>,
     nuke_trail_upload: Vec<TrailSegmentGpu>,
+    nuke_sprite_upload: Vec<MoverInstanceGpu>,
 }
 
 impl MoverRenderer {
@@ -195,6 +198,7 @@ impl MoverRenderer {
             sprite_upload: Vec::with_capacity(4096),
             trail_upload: Vec::with_capacity(8192),
             nuke_trail_upload: Vec::with_capacity(4096),
+            nuke_sprite_upload: Vec::with_capacity(512),
         }
     }
 
@@ -207,11 +211,19 @@ impl MoverRenderer {
         self.sprite_upload.clear();
         self.trail_upload.clear();
         self.nuke_trail_upload.clear();
+        self.nuke_sprite_upload.clear();
     }
 
     pub fn push_sprite(&mut self, inst: MoverInstanceGpu) {
-        if self.sprite_upload.len() < MAX_SPRITE_INSTANCES {
+        if self.sprite_upload.len() + self.nuke_sprite_upload.len() < MAX_SPRITE_INSTANCES {
             self.sprite_upload.push(inst);
+        }
+    }
+
+    /// Nuke warheads draw in the deferred pass, over world nameplates.
+    pub fn push_nuke_sprite(&mut self, inst: MoverInstanceGpu) {
+        if self.sprite_upload.len() + self.nuke_sprite_upload.len() < MAX_SPRITE_INSTANCES {
+            self.nuke_sprite_upload.push(inst);
         }
     }
 
@@ -228,14 +240,29 @@ impl MoverRenderer {
     }
 
     fn write_buffers(&self, context: &gpu::Context) {
-        if !self.sprite_upload.is_empty() {
-            let bytes = bytemuck::cast_slice(&self.sprite_upload);
+        let sprite_count = self.sprite_upload.len() + self.nuke_sprite_upload.len();
+        if sprite_count > 0 {
+            let regular_bytes = bytemuck::cast_slice(&self.sprite_upload);
+            let nuke_bytes = bytemuck::cast_slice(&self.nuke_sprite_upload);
             let dst = self.sprite_buffer.data();
             unsafe {
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+                if !regular_bytes.is_empty() {
+                    std::ptr::copy_nonoverlapping(regular_bytes.as_ptr(), dst, regular_bytes.len());
+                }
+                if !nuke_bytes.is_empty() {
+                    std::ptr::copy_nonoverlapping(
+                        nuke_bytes.as_ptr(),
+                        dst.add(regular_bytes.len()),
+                        nuke_bytes.len(),
+                    );
+                }
             }
             // ponytail: only sync active slice to avoid massive WASM/WebGL overhead
-            context.sync_buffer(self.sprite_buffer, 0, bytes.len() as u64);
+            context.sync_buffer(
+                self.sprite_buffer,
+                0,
+                (sprite_count * std::mem::size_of::<MoverInstanceGpu>()) as u64,
+            );
         }
         let trail_count = self.trail_upload.len() + self.nuke_trail_upload.len();
         if trail_count > 0 {
@@ -267,6 +294,9 @@ impl MoverRenderer {
         for sprite in &mut self.sprite_upload {
             sprite.world_pos = tabletop.project(sprite.world_pos);
         }
+        for sprite in &mut self.nuke_sprite_upload {
+            sprite.world_pos = tabletop.project(sprite.world_pos);
+        }
         for trail in &mut self.trail_upload {
             trail.p0 = tabletop.project(trail.p0);
             trail.p1 = tabletop.project(trail.p1);
@@ -277,8 +307,8 @@ impl MoverRenderer {
         }
     }
 
-    pub fn has_nuke_trails(&self) -> bool {
-        !self.nuke_trail_upload.is_empty()
+    pub fn has_deferred_nukes(&self) -> bool {
+        !self.nuke_trail_upload.is_empty() || !self.nuke_sprite_upload.is_empty()
     }
 
     pub fn draw(
@@ -291,7 +321,8 @@ impl MoverRenderer {
         let sprite_count = self.sprite_upload.len() as u32;
         let trail_count = self.trail_upload.len() as u32;
         let nuke_trail_count = self.nuke_trail_upload.len() as u32;
-        if sprite_count == 0 && trail_count == 0 && nuke_trail_count == 0 {
+        let nuke_sprite_count = self.nuke_sprite_upload.len() as u32;
+        if sprite_count == 0 && trail_count == 0 && nuke_trail_count == 0 && nuke_sprite_count == 0 {
             return;
         }
 
@@ -340,19 +371,22 @@ impl MoverRenderer {
         }
     }
 
-    pub fn draw_nuke_trails(
+    /// Deferred nuke pass: warheads + exhaust drawn OVER world nameplates so the
+    /// projectile stays visible while crossing avatar/troop rows.
+    pub fn draw_deferred_nukes(
         &self,
         encoder: &mut gpu::CommandEncoder,
         target_view: gpu::TextureView,
         globals: MoverGlobals,
     ) {
         let trail_count = self.nuke_trail_upload.len() as u32;
-        if trail_count == 0 {
+        let sprite_count = self.nuke_sprite_upload.len() as u32;
+        if trail_count == 0 && sprite_count == 0 {
             return;
         }
 
         let mut pass = encoder.render(
-            "nuke_trail_pass",
+            "nuke_deferred_pass",
             gpu::RenderTargetSet {
                 colors: &[gpu::RenderTarget {
                     view: target_view,
@@ -362,18 +396,36 @@ impl MoverRenderer {
                 depth_stencil: None,
             },
         );
-        let trail_data = MoverTrailShaderData {
-            globals: MoverGlobals {
-                sprite_count: 0,
-                trail_count,
-                ..globals
-            },
-        };
-        let mut rc = pass.with(&self.trail_pipeline);
-        rc.bind(0, &trail_data);
-        let trail_offset = self.trail_upload.len() * std::mem::size_of::<TrailSegmentGpu>();
-        rc.bind_vertex(0, self.trail_buffer.at(trail_offset as u64));
-        rc.draw(0, VERTS_PER_QUAD, 0, trail_count);
+        if trail_count > 0 {
+            let trail_data = MoverTrailShaderData {
+                globals: MoverGlobals {
+                    sprite_count: 0,
+                    trail_count,
+                    ..globals
+                },
+            };
+            let mut rc = pass.with(&self.trail_pipeline);
+            rc.bind(0, &trail_data);
+            let trail_offset = self.trail_upload.len() * std::mem::size_of::<TrailSegmentGpu>();
+            rc.bind_vertex(0, self.trail_buffer.at(trail_offset as u64));
+            rc.draw(0, VERTS_PER_QUAD, 0, trail_count);
+        }
+        if sprite_count > 0 {
+            let sprite_data = MoverSpriteShaderData {
+                globals: MoverGlobals {
+                    sprite_count,
+                    trail_count: 0,
+                    ..globals
+                },
+                sprite_atlas: self.atlas.view,
+                sprite_sampler: self.sampler,
+            };
+            let mut rc = pass.with(&self.sprite_pipeline);
+            rc.bind(0, &sprite_data);
+            let sprite_offset = self.sprite_upload.len() * std::mem::size_of::<MoverInstanceGpu>();
+            rc.bind_vertex(0, self.sprite_buffer.at(sprite_offset as u64));
+            rc.draw(0, VERTS_PER_QUAD, 0, sprite_count);
+        }
     }
 
     pub fn destroy(&mut self, render_ctx: &RenderContext) {

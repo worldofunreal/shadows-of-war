@@ -130,15 +130,14 @@ impl SowApp {
                     self.input.camera_focus_target = None;
                     self.input.camera_focus_waiting_for_input_release = false;
                     self.input.tutorial_camera_focus = false;
-                    let world_cx = col + 0.5;
-                    let world_cy = row + 0.5;
+                    let [board_x, board_y] = self.input.project_board([col + 0.5, row + 0.5]);
 
                     // Zoom in to a comfortable battle-focus level
                     let target_zoom = 3.0_f32.max(self.input.camera_zoom);
                     self.input.camera_zoom = target_zoom;
                     self.input.target_zoom = target_zoom;
-                    self.input.camera_x = self.input.screen_w * 0.5 - world_cx * target_zoom;
-                    self.input.camera_y = self.input.screen_h * 0.5 - world_cy * target_zoom;
+                    self.input.camera_x = self.input.screen_w * 0.5 - board_x * target_zoom;
+                    self.input.camera_y = self.input.screen_h * 0.5 - board_y * target_zoom;
                     self.clamp_camera_to_map();
                 }
                 UiAction::ToggleDevSidebar => {

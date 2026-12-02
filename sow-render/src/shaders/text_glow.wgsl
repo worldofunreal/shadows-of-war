@@ -1,5 +1,8 @@
 struct TextGlobals {
     screen_size: vec2<f32>,
+    terrain_map: vec2<f32>,
+    terrain_relief: vec4<f32>,
+    terrain_flags: vec2<f32>,
     _pad: vec2<f32>,
     shader_params: array<vec4<f32>, 512>,
 }
@@ -27,6 +30,8 @@ var building_atlas: texture_2d<f32>;
 var building_sampler: sampler;
 var status_atlas: texture_2d<f32>;
 var status_sampler: sampler;
+var terrain_atlas: texture_2d<f32>;
+var relief_atlas: texture_2d<f32>;
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
@@ -65,7 +70,11 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: TextInstance) -> VertexOutput {
     if inst.kind > 12.5 && inst.kind < 13.5 { instance_scale = globals.shader_params[__TEXT_EMOJI_SIZE__].x; }
     if inst.kind > 14.5 && inst.kind < 15.5 { instance_scale = globals.shader_params[__TEXT_BUILDING_SIZE__].x; }
     let center = inst.screen_pos + inst.size * 0.5;
-    let screen = center + (inst.screen_pos + local * inst.size - center) * instance_scale;
+    var screen = center + (inst.screen_pos + local * inst.size - center) * instance_scale;
+    if inst.kind == 5.0 {
+        let y_offsets = mix(inst.uv_rect.xy, inst.uv_rect.zw, local.y);
+        screen.y += mix(y_offsets.x, y_offsets.y, local.x);
+    }
     let ndc = vec2<f32>(
         screen.x / globals.screen_size.x * 2.0 - 1.0,
         1.0 - screen.y / globals.screen_size.y * 2.0,
@@ -205,8 +214,7 @@ fn shade_status_sprite(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(rgb, tex.a * in.color.a * globals.shader_params[__TEXT_STATUS_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x);
 }
 
-// Anti-aliased filled rectangle (KIND_RECT). Its atlas UVs are constant; local_uv is the
-// 0..1 quad coordinate used to calculate edge coverage and keep the fill visible.
+// Anti-aliased filled rectangle (KIND_RECT). The 0..1 quad coordinate supplies edge coverage.
 fn shade_rect(in: VertexOutput) -> vec4<f32> {
     let aa = max(fwidth(in.local_uv), vec2<f32>(1e-5));
     let x_alpha = smoothstep(0.0, aa.x, in.local_uv.x) * (1.0 - smoothstep(1.0 - aa.x, 1.0, in.local_uv.x));
@@ -626,10 +634,54 @@ fn route_nearest(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, prev: vec2<f32>, next
     return q;
 }
 
+// World position under a route pixel, interpolated from the leg's packed world
+// ends; the cross offset is small (sub-tile) so an isotropic scale is enough.
+fn route_world_along(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, wa: vec2<f32>, wb: vec2<f32>) -> vec2<f32> {
+    let ab = b - a;
+    let len = max(length(ab), 1e-3);
+    let dir = ab / len;
+    let t = clamp(dot(p - a, dir) / len, 0.0, 1.0);
+    let q = p - (a + ab * t);
+    let wdir = wb - wa;
+    let wlen = length(wdir);
+    if (wlen < 1e-4) {
+        return wa;
+    }
+    let wperp = vec2<f32>(-wdir.y, wdir.x) / wlen;
+    return mix(wa, wb, t) + wperp * (dot(q, vec2<f32>(-dir.y, dir.x)) * (wlen / len));
+}
+
+// Terrain light multiplier matching map.wgsl: elevation tint, mesh hillshade and
+// cast shadows from the baked relief grid, plus the per-tile fine slope light.
+fn route_terrain_mul(world: vec2<f32>, world_per_px: f32) -> f32 {
+    if (globals.terrain_flags.x < 0.5 || globals.terrain_map.x < 1.0) {
+        return 1.0;
+    }
+    let step = globals.terrain_relief.xy;
+    let dims = globals.terrain_map / step + vec2<f32>(1.0);
+    let grid_uv = (world / step + vec2<f32>(0.5)) / dims;
+    let le = textureSampleLevel(relief_atlas, font_sampler, grid_uv, 0.0).rg;
+    var mul = (globals.terrain_relief.z + globals.terrain_relief.w * le.g) * (le.r * 1.3);
+    let surface = textureSampleLevel(terrain_atlas, font_sampler, world / globals.terrain_map, 0.0);
+    let n = normalize(vec3<f32>(-(surface.yz * 4.0 - 2.0) * 2.6, 1.0));
+    let sun = vec3<f32>(-0.612, -0.612, 0.5);
+    let lit = min(0.4 + 0.6 * max(dot(n, sun), 0.0) / sun.z, 1.4);
+    let fine = 1.0 - smoothstep(0.8, 3.0, world_per_px);
+    mul *= mix(1.0, lit, fine);
+    return mul;
+}
+
+// Unit arm direction, or +X for an unused slot (normalize(0) is undefined).
+fn route_arm_dir(v: vec2<f32>) -> vec2<f32> {
+    let l = length(v);
+    return select(vec2<f32>(1.0, 0.0), v / l, l > 1e-5);
+}
+
 // Levels 1-5: footpath, cart road, stone causeway, paved road, highway.
 // Inputs are in half-widths: `along` the route, `x` signed across, `r` from the centre line.
+// `marks` scales the painted lines (0 inside intersection pools).
 // Returns surface colour and the edge radius (ragged for dirt).
-fn route_road(level: i32, along: f32, x: f32, r: f32, px: f32, light: f32, detail: f32) -> vec4<f32> {
+fn route_road(level: i32, along: f32, x: f32, r: f32, px: f32, light: f32, detail: f32, marks: f32) -> vec4<f32> {
     let grain = route_noise(vec2<f32>(along * 1.7, x * 2.0));
     var rgb = vec3<f32>(0.0);
     var edge = 1.0;
@@ -672,15 +724,15 @@ fn route_road(level: i32, along: f32, x: f32, r: f32, px: f32, light: f32, detai
         rgb = mix(rgb, vec3<f32>(0.47, 0.42, 0.33) * (0.9 + 0.2 * grain), shoulder);
         let edge_line = route_band(abs(r - 0.70), 0.045, px);
         let dash = route_band(r, 0.05, px) * step(fract(along * 0.35), 0.5);
-        rgb = mix(rgb, vec3<f32>(0.86, 0.85, 0.80), max(edge_line, dash) * detail);
+        rgb = mix(rgb, vec3<f32>(0.86, 0.85, 0.80), max(edge_line, dash) * detail * marks);
     } else {
         // Highway: dark asphalt, concrete median, dashed lanes, solid edges.
         rgb = vec3<f32>(0.15, 0.15, 0.17) * (0.9 + 0.2 * grain);
         rgb = mix(rgb, vec3<f32>(0.30, 0.30, 0.31), smoothstep(0.88 - px, 0.88 + px, r));
         let edge_line = route_band(abs(r - 0.82), 0.04, px);
         let lane = route_band(abs(r - 0.47), 0.035, px) * step(fract(along * 0.3), 0.45);
-        rgb = mix(rgb, vec3<f32>(0.88, 0.88, 0.84), max(edge_line, lane) * detail);
-        rgb = mix(rgb, vec3<f32>(0.95, 0.74, 0.22), route_band(abs(r - 0.15), 0.025, px) * detail);
+        rgb = mix(rgb, vec3<f32>(0.88, 0.88, 0.84), max(edge_line, lane) * detail * marks);
+        rgb = mix(rgb, vec3<f32>(0.95, 0.74, 0.22), route_band(abs(r - 0.15), 0.025, px) * detail * marks);
         rgb = mix(rgb, vec3<f32>(0.64, 0.64, 0.62) * (1.0 + 0.4 * light), route_band(r, 0.09, px));
     }
     // Embankment: the side facing the light is brighter, the far side darker.
@@ -758,7 +810,12 @@ fn shade_route(in: VertexOutput) -> vec4<f32> {
     let x = dot(p - a, vec2<f32>(-dir.y, dir.x)) / hw;
     let detail = smoothstep(1.5, 4.0, hw);
     let n = select(vec2<f32>(0.0), q / d, d > 1e-4);
-    let light = dot(n, vec2<f32>(-0.6, -0.8));
+    let sun2 = select(
+        vec2<f32>(-0.6, -0.8),
+        vec2<f32>(-0.7071, -0.7071),
+        globals.terrain_flags.x > 0.5,
+    );
+    let light = dot(n, sun2);
     let level = i32(in.outline_color.z + 0.5);
 
     var rgb = vec3<f32>(0.0);
@@ -766,15 +823,102 @@ fn shade_route(in: VertexOutput) -> vec4<f32> {
     if (level >= 6) {
         rgb = route_rail(level, along, x, r, px, light, detail, in.outline_color.w);
     } else {
-        let road = route_road(level, along, x, r, px, light, detail);
+        let road = route_road(level, along, x, r, px, light, detail, 1.0);
         rgb = road.rgb;
         edge = road.w;
     }
+    let wa = vec2<f32>(in.face_dilate, in.outline_thickness);
+    let wb = vec2<f32>(in.underlay_offset_y, in.underlay_softness);
+    rgb *= route_terrain_mul(route_world_along(p, a, b, wa, wb), length(wb - wa) / len);
     let cov = route_band(r, edge, px);
     // Soft drop shadow toward the bottom right, under the road only.
     let shadow_off = vec2<f32>(max(hw * 0.22, 1.0));
     let ds = length(route_nearest(p - shadow_off, a, b, prev, next)) / hw;
     let shadow = (1.0 - smoothstep(0.85, 1.3, ds)) * (0.12 + 0.03 * f32(level)) * (1.0 - cov);
+    let alpha = cov + shadow;
+    if (alpha <= 1e-4) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(rgb * cov / alpha, alpha * in.color.a * globals.shader_params[__TEXT_OPACITY__].x);
+}
+
+// ── Road / railway intersection pool (KIND_ROUTE_JUNCTION = 18) ──────────────
+// One quad per junction node, drawn after the legs. CPU packing
+// (TextRenderer::push_route_junction):
+//   uv_rect       = [center.xy, pool radius, max half width] in quad-local pixels
+//   content_rect  = arm dirs 1-2 (unit, away from center)
+//   outline_color = [arm dir 3.xy, level, seconds]
+//   face_dilate / outline_thickness = arm dir 4.xy
+//   underlay_offset_y = arm count; underlay_softness = world units per pixel
+//   color         = [world center.xy, unused, opacity]
+// The pool is the union of the arm capsules inside the radius: it overdraws the
+// legs' rounded caps and their shadows into one surface, without painted lines,
+// so crossings read as a single seamless intersection instead of stacked sticks.
+fn shade_route_junction(in: VertexOutput) -> vec4<f32> {
+    let p = in.local_uv * in.quad_size;
+    let c = in.uv_rect.xy;
+    let radius = max(in.uv_rect.z, 1.0);
+    let hw = max(in.uv_rect.w, 0.5);
+    let px = 1.0 / hw;
+    let count = clamp(i32(in.underlay_offset_y + 0.5), 2, 4);
+    let dirs = array<vec2<f32>, 4>(
+        route_arm_dir(in.content_rect.xy),
+        route_arm_dir(in.content_rect.zw),
+        route_arm_dir(in.outline_color.xy),
+        route_arm_dir(vec2<f32>(in.face_dilate, in.outline_thickness)),
+    );
+    var d = 1e9;
+    var d_ext = 1e9;
+    var q = vec2<f32>(0.0);
+    var dir = dirs[0];
+    for (var i = 0; i < count; i = i + 1) {
+        let o = route_offset(p, c, c + dirs[i] * radius);
+        let l = dot(o, o);
+        if (l < d * d) {
+            d = sqrt(l);
+            q = o;
+            dir = dirs[i];
+        }
+        // Extended union approximates the legs continuing out of the pool, so
+        // the pool's drop shadow never darkens the road surface beyond it.
+        d_ext = min(d_ext, length(route_offset(p, c, c + dirs[i] * (radius + hw * 3.0))));
+    }
+    let r = d / hw;
+    let along = dot(p - c, dir) / hw;
+    let x = dot(q, vec2<f32>(-dir.y, dir.x)) / hw;
+    let detail = smoothstep(1.5, 4.0, hw);
+    let n = select(vec2<f32>(0.0), q / max(d, 1e-4), d > 1e-4);
+    let sun2 = select(
+        vec2<f32>(-0.6, -0.8),
+        vec2<f32>(-0.7071, -0.7071),
+        globals.terrain_flags.x > 0.5,
+    );
+    let light = dot(n, sun2);
+    let level = i32(in.outline_color.z + 0.5);
+
+    var rgb = vec3<f32>(0.0);
+    var edge = 1.0;
+    if (level >= 6) {
+        rgb = route_rail(level, along, x, r, px, light, detail, in.outline_color.w);
+    } else {
+        let road = route_road(level, along, x, r, px, light, detail, 0.0);
+        rgb = road.rgb;
+        edge = road.w;
+    }
+    rgb *= route_terrain_mul(in.color.xy + (p - c) * in.underlay_softness, in.underlay_softness);
+    let cov = route_band(r, edge, px);
+    let shadow_off = vec2<f32>(max(hw * 0.22, 1.0));
+    var ds = 1e9;
+    for (var i = 0; i < count; i = i + 1) {
+        ds = min(ds, length(route_offset(p - shadow_off, c, c + dirs[i] * radius)));
+    }
+    // 1.45 half-widths: covers the legs' surface plus their drop-shadow band,
+    // so the two shadows never stack in the notch between arms.
+    let on_legs = route_band(d_ext / hw, 1.45, px * 2.0);
+    let shadow = (1.0 - smoothstep(0.85, 1.3, ds / hw))
+        * (0.12 + 0.03 * f32(level))
+        * (1.0 - cov)
+        * (1.0 - on_legs);
     let alpha = cov + shadow;
     if (alpha <= 1e-4) {
         return vec4<f32>(0.0);
@@ -943,6 +1087,9 @@ fn shade_range_field(in: VertexOutput) -> vec4<f32> {
 }
 
 fn shade_text(in: VertexOutput) -> vec4<f32> {
+    if (in.kind > 17.5) {
+        return shade_route_junction(in);
+    }
     if (in.kind > 16.5) {
         return shade_range_field(in);
     }
