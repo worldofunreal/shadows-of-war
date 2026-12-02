@@ -83,3 +83,6 @@ sow-web/.astro/
 sow-web/node_modules/
 sow-backfill/
 .playwright-cli/
+
+
+.qwen/
