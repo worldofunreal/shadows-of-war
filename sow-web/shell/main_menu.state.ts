@@ -764,18 +764,11 @@ export interface HudEraPolicies {
   swap_cost: number;
 }
 
-/** One Council skill of the tree. */
-export interface HudEraSkill {
-  skill: string;
-  branch: string;
-  era: string;
-  index: number;
-  rank: number;
-  max: number;
-  can_learn: boolean;
-  can_unlearn: boolean;
-  /** Gold to return one point. */
-  refund_cost: number;
+/** One 1-click Auto-Pilot module of the Council. */
+export interface HudCouncilModule {
+  key: string;
+  bit: number;
+  enabled: boolean;
 }
 
 export interface HudEra {
@@ -784,15 +777,14 @@ export interface HudEra {
   cards: { era: string; card: string }[];
   paused: boolean;
   has_automation: boolean;
+  /** Bitmask of enabled Council Auto-Pilot modules. */
+  council_mask: number;
+  modules: HudCouncilModule[];
   /** The Council's next capital step, or null when it has nothing to upgrade. */
   council: { kind: string; level: number; cost: number } | null;
   /** Eras entered. */
   points: number;
-  /** Council skill points earned and spent. */
-  skill_points: number;
-  skills_used: number;
   policies: HudEraPolicies[];
-  skills: HudEraSkill[];
   offer: HudEraOffer | null;
 }
 

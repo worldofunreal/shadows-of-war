@@ -547,6 +547,56 @@ impl Skill {
     }
 }
 
+/// Fast 1-click Auto-Pilot module groups for real-time play (bitmask in `PlayerEraCards`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum CouncilModule {
+    Economy,
+    Defense,
+    Expansion,
+    Offensive,
+    Diplomacy,
+    Nuclear,
+}
+
+impl CouncilModule {
+    pub const ALL: [CouncilModule; 6] = [
+        CouncilModule::Economy,
+        CouncilModule::Defense,
+        CouncilModule::Expansion,
+        CouncilModule::Offensive,
+        CouncilModule::Diplomacy,
+        CouncilModule::Nuclear,
+    ];
+
+    pub const fn bit(self) -> u8 {
+        1 << (self as u8)
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            CouncilModule::Economy => "economy",
+            CouncilModule::Defense => "defense",
+            CouncilModule::Expansion => "expansion",
+            CouncilModule::Offensive => "offensive",
+            CouncilModule::Diplomacy => "diplomacy",
+            CouncilModule::Nuclear => "nuclear",
+        }
+    }
+
+    pub const fn skills(self) -> &'static [Skill] {
+        use Skill::*;
+        match self {
+            CouncilModule::Economy => &[Cities, Farms, TradingPosts, Ports],
+            CouncilModule::Defense => &[Towers, Retaliation, Sam, AntiNukes],
+            CouncilModule::Expansion => &[Camps, HuntTribes, Warships, Landings],
+            CouncilModule::Offensive => &[Offensive],
+            CouncilModule::Diplomacy => &[AnswerAlliances, ProposeAlliances, HelpAllies],
+            CouncilModule::Nuclear => &[Deterrence, Bombing, Mirv],
+        }
+    }
+}
+
 /// One player's policies, skills and the open offer waiting for their answer.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -594,6 +644,29 @@ impl PlayerEraCards {
 
     pub fn used_skill_points(&self) -> u8 {
         self.ranks.iter().sum()
+    }
+
+    /// Bitmask of enabled 1-click [`CouncilModule`]s derived from [`Self::ranks`].
+    pub fn council_mask(&self) -> u8 {
+        let mut mask = 0u8;
+        for module in CouncilModule::ALL {
+            if module.skills().iter().any(|skill| self.rank(*skill) > 0) {
+                mask |= module.bit();
+            }
+        }
+        mask
+    }
+
+    /// Enables every underlying skill of each module toggled in `mask` at its maximum rank.
+    pub fn set_council_mask(&mut self, mask: u8) {
+        self.ranks = [0; Skill::ALL.len()];
+        for module in CouncilModule::ALL {
+            if mask & module.bit() != 0 {
+                for &skill in module.skills() {
+                    self.ranks[skill as usize] = skill.max_rank();
+                }
+            }
+        }
     }
 
     /// A skill below the first row of its branch needs a point in an earlier row of it.
@@ -929,10 +1002,18 @@ impl SowEngine {
         }
     }
 
-    pub(crate) fn apply_era_automation_paused(&mut self, player_id: u16, paused: bool) {
-        if let Some(cards) = self.eras.players.get_mut(&player_id) {
-            cards.paused = paused;
+    pub(crate) fn apply_set_council_mask(&mut self, player_id: u16, mask: u8) {
+        let sanitized = mask & 0b0011_1111;
+        let entries = self.eras.players.entry(player_id).or_default();
+        let was_empty = entries.council_mask() == 0;
+        entries.set_council_mask(sanitized);
+        if sanitized != 0 && was_empty {
+            entries.paused = false;
         }
+    }
+
+    pub(crate) fn apply_era_automation_paused(&mut self, player_id: u16, paused: bool) {
+        self.eras.players.entry(player_id).or_default().paused = paused;
     }
 
     /// `attacker` launched at `target_tile`: ends their Peace Dividend and marks them as a
@@ -1126,19 +1207,17 @@ impl SowEngine {
     }
 
     /// Charges the Council budget for a build or upgrade it decided for `player_id`.
-    pub(crate) fn charge_council_budget(&mut self, player_id: u16, intent: &GameplayIntent) {
+    pub(crate) fn charge_council_budget(&mut self, player_id: u16, cost: f64) {
         if !self.council_capital_climbs(player_id) {
             return;
         }
-        if let Some((_, _, cost)) = self.council_build_quote(player_id, intent)
-            && let Some(cards) = self.eras.players.get_mut(&player_id)
-        {
+        if let Some(cards) = self.eras.players.get_mut(&player_id) {
             cards.budget -= cost;
         }
     }
 
     /// `(kind, target level, cost)` of a planner build or upgrade for `player_id`.
-    fn council_build_quote(
+    pub(crate) fn council_build_quote(
         &self,
         player_id: u16,
         intent: &GameplayIntent,
@@ -1149,9 +1228,22 @@ impl SowEngine {
                 .find(|b| b.id == id && b.owner_id == player_id)
         };
         match *intent {
-            GameplayIntent::BuildStructure { kind, .. } => {
-                let (_, cost, _) = self.foundation_quote(player_id, kind)?;
-                Some((kind, 1, cost))
+            GameplayIntent::BuildStructure { kind, target_tile } => {
+                let player_gold = self.state.player(player_id)?.gold;
+                let cards = self.eras.player(player_id)?;
+                let budget = if self.council_capital_climbs(player_id) {
+                    player_gold.min(cards.budget)
+                } else {
+                    player_gold
+                };
+                let (level, cost, _) = self.foundation_quote_at_with_budget(
+                    player_id,
+                    kind,
+                    target_tile,
+                    budget,
+                    self.council_level_cap(player_id, kind),
+                )?;
+                Some((kind, level, cost))
             }
             GameplayIntent::UpgradeStructure { building_id } => {
                 let b = owned(building_id)?;

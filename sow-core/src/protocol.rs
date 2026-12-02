@@ -207,6 +207,10 @@ pub enum GameplayIntent {
     SetEraAutomationPaused {
         paused: bool,
     },
+    /// Enable/disable simplified 1-click Council Auto-Pilot modules via bitmask.
+    SetCouncilMask {
+        mask: u8,
+    },
 }
 
 /// Boat control frame for INK TIDE lockstep turns.

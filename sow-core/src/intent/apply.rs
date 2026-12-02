@@ -795,6 +795,9 @@ impl SowEngine {
             GameplayIntent::SetEraAutomationPaused { paused } => {
                 self.apply_era_automation_paused(stamped.player_id, *paused);
             }
+            GameplayIntent::SetCouncilMask { mask } => {
+                self.apply_set_council_mask(stamped.player_id, *mask);
+            }
             GameplayIntent::CityArsenal { tile_idx, kind } => {
                 self.apply_city_arsenal_intent(stamped.player_id, *tile_idx, *kind);
             }

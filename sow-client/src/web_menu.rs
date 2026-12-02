@@ -268,6 +268,9 @@ enum WebMenuCommand {
     SetEraAutomationPaused {
         paused: bool,
     },
+    SetCouncilMask {
+        mask: u8,
+    },
     ConfirmBuildingPlacement,
     ClearPlacement,
     NudgePlacement {
@@ -1620,6 +1623,13 @@ impl SowApp {
                         );
                     }
                 }
+                WebMenuCommand::SetCouncilMask { mask } => {
+                    if !self.ui.observing && !self.ui.is_spectating {
+                        self.send_intent(
+                            sow_core::protocol::GameplayIntent::SetCouncilMask { mask },
+                        );
+                    }
+                }
                 WebMenuCommand::ConfirmBuildingPlacement => {
                     if !self.ui.tutorial_camera_only {
                         self.confirm_building_placement();
@@ -2632,7 +2642,7 @@ fn quantize_tenths_i64(value: f64) -> (i64, i8) {
 /// Era badge and open offer for the local player, with a signature that changes only when
 /// either changes (the HUD keeps its own countdown clock between publishes).
 fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
-    use sow_core::era::{Era, OFFER_SECONDS, SAFE_SLOT, Skill};
+    use sow_core::era::{CouncilModule, Era, OFFER_SECONDS, SAFE_SLOT, Skill};
     let Some(engine) = app
         .sim
         .engine
@@ -2645,6 +2655,7 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
     let mine = eras.player(my_pid).cloned().unwrap_or_default();
     let current = eras.era_of(my_pid);
     let paused = mine.paused;
+    let mask = mine.council_mask();
     let council_step = (eras.council_rank(my_pid, Skill::Cities) > 0)
         .then(|| engine.council_step(my_pid))
         .flatten();
@@ -2694,30 +2705,17 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             })
         })
         .collect();
-    let skills: Vec<serde_json::Value> = Skill::ALL
+    let modules: Vec<serde_json::Value> = CouncilModule::ALL
         .into_iter()
-        .map(|skill| {
-            let rank = mine.rank(skill);
-            let refund = engine.era_swap_cost(my_pid, skill.era());
-            let (learn, unlearn) = (alive && mine.can_learn(skill), alive && mine.can_unlearn(skill));
-            signature = signature.rotate_left(5)
-                ^ u64::from(rank)
-                ^ u64::from(learn) << 4
-                ^ u64::from(unlearn) << 5
-                ^ (refund as u64) << 8;
+        .map(|module| {
             serde_json::json!({
-                "skill": skill.key(),
-                "branch": skill.branch().key(),
-                "era": skill.era().key(),
-                "index": skill.era() as u8,
-                "rank": rank,
-                "max": skill.max_rank(),
-                "can_learn": learn,
-                "can_unlearn": unlearn,
-                "refund_cost": refund,
+                "key": module.key(),
+                "bit": module.bit(),
+                "enabled": (mask & module.bit()) != 0,
             })
         })
         .collect();
+    signature ^= u64::from(mask) << 12;
     if let Some(step) = council_step {
         signature ^= step.building_id.rotate_left(17) ^ u64::from(step.target_level) << 40;
     }
@@ -2736,12 +2734,11 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "index": current as u8,
             "cards": held,
             "paused": paused,
-            "has_automation": mine.used_skill_points() > 0,
+            "has_automation": mask != 0,
+            "council_mask": mask,
+            "modules": modules,
             "points": mine.points,
-            "skill_points": mine.skill_points(),
-            "skills_used": mine.used_skill_points(),
             "policies": policies,
-            "skills": skills,
             "council": council_step.map(|step| serde_json::json!({
                 "kind": step.kind.as_str(),
                 "level": step.target_level,
@@ -4844,7 +4841,9 @@ fn building_detail_payload(
                     0
                 };
                 let at_limit = city_level >= 1 && count >= limit;
-                let cost = app.ui.app.hud_state.building_costs[kind as usize];
+                let cost = app
+                    .building_foundation_quote_at(kind, building.tile_idx)
+                    .map_or(app.ui.app.hud_state.building_costs[kind as usize], |(_, cost)| cost);
                 let unlocked = app.campaign_building_max_level(kind) >= 1;
                 let coastal_ok = kind != BuildingKind::Port || has_coastal_site;
                 let affordable = cost.is_finite() && gold >= cost;
@@ -5181,7 +5180,14 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             &app.input,
             screen_scale,
         );
-        let cost = app.ui.app.hud_state.building_costs[placement.kind as usize];
+        let foundation_quote = app.building_foundation_quote_at(
+            placement.kind,
+            placement.tile_idx,
+        );
+        let cost = foundation_quote.map_or(
+            app.ui.app.hud_state.building_costs[placement.kind as usize],
+            |(_, cost)| cost,
+        );
         let arrows = serde_json::json!({
             "up": [controls.arrows[0].1[0] / screen_scale, controls.arrows[0].1[1] / screen_scale],
             "right": [controls.arrows[1].1[0] / screen_scale, controls.arrows[1].1[1] / screen_scale],
@@ -5223,7 +5229,8 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "kind": placement.kind.as_str(),
             "city_id": placement.city_id,
             "site_traits": site_traits,
-            "level": app.building_foundation_level(placement.kind),
+            "level": foundation_quote
+                .map_or(app.building_foundation_level(placement.kind), |(level, _)| level),
             "tile_idx": placement.tile_idx,
             "anchor_x": controls.center[0] / screen_scale,
             "anchor_y": controls.center[1] / screen_scale,

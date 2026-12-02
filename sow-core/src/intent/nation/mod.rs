@@ -507,7 +507,7 @@ impl SowEngine {
 
         // A human's slot applies only what their Council's skills cover; its builds come out
         // of the Council budget.
-        let mut council_builds = Vec::new();
+        let mut council_foundation_levels = Vec::new();
         let mut decisions: Vec<BotDecision> = decisions
             .into_iter()
             .filter_map(|d| {
@@ -519,13 +519,17 @@ impl SowEngine {
                     return Some(d);
                 }
                 let intent = self.council_intent(d.bot_id, d.intent)?;
-                council_builds.push((d.bot_id, intent.clone()));
+                if let Some((kind, level, cost)) = self.council_build_quote(d.bot_id, &intent) {
+                    if let crate::protocol::GameplayIntent::BuildStructure { target_tile, .. } =
+                        &intent
+                    {
+                        council_foundation_levels.push((d.bot_id, kind, *target_tile, level));
+                    }
+                    self.charge_council_budget(d.bot_id, cost);
+                }
                 Some(BotDecision { intent, ..d })
             })
             .collect();
-        for (pid, intent) in &council_builds {
-            self.charge_council_budget(*pid, intent);
-        }
 
         // ── Apply decisions deterministically ───────────────────────────────
         decisions.sort_by_key(|d| (d.bot_id, d.kind));
@@ -553,7 +557,29 @@ impl SowEngine {
                 player_id: d.bot_id,
                 intent: d.intent,
             };
-            if let Some(route) = route {
+            let council_target_level = match &stamped.intent {
+                crate::protocol::GameplayIntent::BuildStructure { kind, target_tile } => {
+                    council_foundation_levels
+                        .iter()
+                        .position(|&(pid, saved_kind, tile, _)| {
+                            pid == stamped.player_id && saved_kind == *kind && tile == *target_tile
+                        })
+                        .map(|index| council_foundation_levels.remove(index).3)
+                }
+                _ => None,
+            };
+            if let (
+                Some(target_level),
+                crate::protocol::GameplayIntent::BuildStructure { kind, target_tile },
+            ) = (council_target_level, &stamped.intent)
+            {
+                self.apply_build_structure_intent_at_level(
+                    stamped.player_id,
+                    *kind,
+                    *target_tile,
+                    target_level,
+                );
+            } else if let Some(route) = route {
                 self.apply_stamped_intent_with_fleet_route(&stamped, route, intent_index as u32);
             } else {
                 self.apply_stamped_intent(&stamped, intent_index as u32);

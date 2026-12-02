@@ -622,6 +622,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   function setHudPanel(panel: HudPanel) {
     const previous = activeHudPanel;
     const next = previous === panel ? null : panel;
+    if (next !== null && eraView) {
+      eraView.closePanels();
+    }
     if (next !== "settings" && hudDropdownOpenKey) {
       hudDropdownOpenKey = null;
       if (hudRefs && hudRoot) syncDropdownScope(hudRoot, null);
@@ -9504,7 +9507,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "is-reduced-motion",
       Boolean(hudState.settings && hudState.settings.reduced_motion),
     );
-    eraView ||= createEraView(hudRoot, send);
+    eraView ||= createEraView(hudRoot, send, function () {
+      if (activeHudPanel !== null) {
+        setHudPanel(null);
+        renderHud();
+      }
+    });
     eraView.render(hudState.hud.era);
     const explicitSkin =
       hudState.selected_skin !== undefined
