@@ -131,6 +131,8 @@ struct BuildingLod {
 
 #[derive(Clone, Copy)]
 struct BuildingLodMetrics {
+    /// Whether the building is visible at this zoom (hidden below `dot_zoom`).
+    visible: bool,
     /// Visible logical size in CSS pixels.
     size_css: [f32; 2],
     /// Inner silhouette strength (0 = pure dot shape, 1 = tactical icon badge).
@@ -286,6 +288,7 @@ impl BuildingLod {
 
         if ref_zoom >= sprite_zoom {
             BuildingLodMetrics {
+                visible: true,
                 size_css: sprite_css,
                 glyph_alpha: 0.0,
                 sprite_blend: 1.0,
@@ -293,6 +296,7 @@ impl BuildingLod {
         } else if ref_zoom >= marker_zoom {
             let t = smoothstep_lod(marker_zoom, sprite_zoom, ref_zoom);
             BuildingLodMetrics {
+                visible: true,
                 size_css: [
                     icon_size + (sprite_css[0] - icon_size) * t,
                     icon_size + (sprite_css[1] - icon_size) * t,
@@ -300,7 +304,7 @@ impl BuildingLod {
                 glyph_alpha: 1.0 - t,
                 sprite_blend: t,
             }
-        } else if ref_zoom > dot_zoom {
+        } else if ref_zoom > dot_zoom || dot_zoom <= 0.001 {
             let t = ((ref_zoom - dot_zoom) / (marker_zoom - dot_zoom).max(1e-4)).clamp(0.0, 1.0);
             let diameter = dot_size + (icon_size - dot_size) * t;
             let glyph_alpha = if dot_zoom <= 0.001 {
@@ -309,13 +313,16 @@ impl BuildingLod {
                 smoothstep_lod(0.0, 0.22, t)
             };
             BuildingLodMetrics {
+                visible: true,
                 size_css: [diameter, diameter],
                 glyph_alpha,
                 sprite_blend: 0.0,
             }
         } else {
+            // Hide empty building dots at full-map zoom so player nameplates stay clean.
             BuildingLodMetrics {
-                size_css: [dot_size, dot_size],
+                visible: false,
+                size_css: [0.0, 0.0],
                 glyph_alpha: 0.0,
                 sprite_blend: 0.0,
             }
@@ -581,6 +588,9 @@ fn render_buildings(
             zoom_scaled,
             building.keep_local_progress,
         );
+        if !metrics.visible {
+            continue;
+        }
         // Conservative CSS-pixel frustum margin (accounts for upgrade bounce and SDF halo).
         let cull_half_w = metrics.size_css[0] * 0.75;
         let cull_half_h = metrics.size_css[1] * 0.75;
@@ -1109,6 +1119,9 @@ fn pick_owned_building_at_pointer(
             zoom_scaled,
             building.keep_local_progress,
         );
+        if !metrics.visible {
+            continue;
+        }
         let (width, height) = building.kind.footprint_dimensions();
         let in_footprint = pointer_world_x >= building.bx - width as f32 * 0.5
             && pointer_world_x < building.bx + width as f32 * 0.5

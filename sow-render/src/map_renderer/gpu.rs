@@ -1,6 +1,6 @@
 use super::cpu_prep::{
-    MapGlobals, PlayerColors, PlayerSkinStyles, compute_has_border, compute_has_border_with,
-    fill_terrain_buffer, get_neighbors_8,
+    FRONTIER_WATER_NEIGHBOR, MapGlobals, PlayerColors, PlayerSkinStyles, fill_terrain_buffer,
+    frontier_flags, get_neighbors_8, playable_land,
 };
 use super::crater::CraterRevealQueue;
 use super::tabletop::{Tabletop, TabletopVertex};
@@ -89,7 +89,7 @@ pub struct MapRenderer {
     pub chunk_h: u32,
     pub dirty_chunks: Vec<bool>,
     pub last_update: Option<web_time::Instant>,
-    pub has_water_neighbor: Vec<bool>,
+    frontier_guide: Vec<u8>,
     crater_reveals: CraterRevealQueue,
     revealed_scratch: Vec<u32>,
     pack_stamp: Vec<u32>,
@@ -156,39 +156,13 @@ impl MapRenderer {
             memory: gpu::Memory::Upload,
         });
 
-        // Compute static has_water_neighbor list
         let total = (width * height) as usize;
-        let mut has_water_neighbor = vec![false; total];
-        for idx in 0..total as u32 {
-            let terrain_byte = initial_terrain[idx as usize];
-            let is_land = (terrain_byte & 0x80) != 0;
-            if is_land {
-                // Include diagonal neighbors so reflex 90° coastline corners pass `has_water_neighbor`.
-                let neighbors = get_neighbors_8(idx, width, height);
-                let mut water = false;
-                for &n_opt in &neighbors {
-                    if let Some(n) = n_opt {
-                        let n_terrain = initial_terrain[n as usize];
-                        let n_is_land = (n_terrain & 0x80) != 0;
-                        if !n_is_land {
-                            water = true;
-                            break;
-                        }
-                    } else {
-                        // Map edge has out-of-bounds neighbor (treated as water/non-land)
-                        water = true;
-                        break;
-                    }
-                }
-                has_water_neighbor[idx as usize] = water;
-            }
-        }
 
         // Terrain bytes, normal components, and signed shore distance share one RGBA8 texture.
         let terrain_total = (terrain_bytes_per_row * height) as usize;
         let terrain_ptr = terrain_buffer.data();
         let terrain_slice = unsafe { std::slice::from_raw_parts_mut(terrain_ptr, terrain_total) };
-        fill_terrain_buffer(
+        let frontier_guide = fill_terrain_buffer(
             initial_terrain,
             width,
             height,
@@ -198,7 +172,7 @@ impl MapRenderer {
         context.sync_buffer(terrain_buffer, 0, terrain_buffer.size());
 
         // --- Owner texture (R32Uint, dynamic) ---
-        // Bits 0..15 = owner_id, bits 16..23 = conquest flash
+        // Bits 0..15 = owner ID, 16..23 = contour support, 24..26 = border/water/land.
         let owner_texture = context.create_texture(gpu::TextureDesc {
             name: "owner_map",
             format: gpu::TextureFormat::R32Uint,
@@ -375,7 +349,7 @@ impl MapRenderer {
             chunk_h,
             dirty_chunks: vec![false; num_chunks as usize],
             last_update: None,
-            has_water_neighbor,
+            frontier_guide,
             crater_reveals: CraterRevealQueue::new(),
             revealed_scratch: Vec::new(),
             pack_stamp: vec![0; total],
@@ -714,48 +688,38 @@ impl MapRenderer {
             std::slice::from_raw_parts_mut(self.clock_buffer.data() as *mut u32, clock_total_u32)
         };
 
-        // Pack owner + border/water flags into the GPU buffer. Flash and fog fade
+        // Pack owner + border/water/land flags into the GPU buffer. Flash and fog fade
         // live in their own textures, so a tile that is merely darkening is never
         // repacked or re-uploaded. Uses visual owners only while a nuke crater is
         // expanding (0 idle cost).
+        let terrain = &self.terrain;
+        let terrain_guide = &self.frontier_guide;
         let pack = |slice: &mut [u32],
                     owners: &[u16],
                     crater_reveals: &CraterRevealQueue,
-                    tile_idx: u32,
-                    has_water: bool| {
+                    tile_idx: u32| {
             let i = tile_idx as usize;
             let x = tile_idx % width;
             let y = tile_idx / width;
             let dst = (y * u32_per_row + x) as usize;
-
-            let (owner, has_border) = if crater_reveals.is_active() {
-                (
-                    crater_reveals.visual_owner(tile_idx, owners, width),
-                    compute_has_border_with(
-                        tile_idx,
-                        |n| crater_reveals.visual_owner(n, owners, width),
-                        width,
-                        height,
-                    ),
-                )
-            } else {
-                (
-                    owners[i],
-                    compute_has_border(tile_idx, owners, width, height),
-                )
+            let reveal_active = crater_reveals.is_active();
+            let owner_at = |n| {
+                if reveal_active {
+                    crater_reveals.visual_owner(n, owners, width)
+                } else {
+                    owners[n as usize]
+                }
             };
-
-            let mut val = owner as u32;
-            if has_border {
-                val |= 1 << 24;
+            let owner = owner_at(tile_idx);
+            let guide = terrain_guide[i];
+            let mut val = u32::from(owner);
+            if playable_land(terrain[i]) {
+                val |= (1 << 26)
+                    | frontier_flags(tile_idx, owner, owner_at, terrain, guide, width, height);
             }
-            if has_water {
-                val |= 1 << 25;
-            }
+            val |= u32::from(guide & FRONTIER_WATER_NEIGHBOR != 0) << 25;
             slice[dst] = val;
         };
-
-        let has_water = &self.has_water_neighbor;
 
         // Pre-apply dirty tiles to self.owners and set conquest flash at the start
         // so both the full upload path and decay updates use the correct owners.
@@ -854,13 +818,7 @@ impl MapRenderer {
 
         if full_vis_upload {
             for tile_idx in 0..total as u32 {
-                pack(
-                    slice,
-                    &self.owners,
-                    &self.crater_reveals,
-                    tile_idx,
-                    has_water[tile_idx as usize],
-                );
+                pack(slice, &self.owners, &self.crater_reveals, tile_idx);
             }
             context.sync_buffer(self.owner_buffer, 0, self.owner_buffer.size());
             let src_piece: gpu::BufferPiece = self.owner_buffer.into();
@@ -912,13 +870,7 @@ impl MapRenderer {
                 }
                 if pack_stamp[i] != stamp {
                     pack_stamp[i] = stamp;
-                    pack(
-                        slice,
-                        &self.owners,
-                        &self.crater_reveals,
-                        tile_idx,
-                        self.has_water_neighbor[i],
-                    );
+                    pack(slice, &self.owners, &self.crater_reveals, tile_idx);
                     let y = tile_idx / width;
                     dirty_chunks[(y / chunk_h) as usize] = true;
                 }
@@ -929,13 +881,7 @@ impl MapRenderer {
                         let ni = n_idx as usize;
                         if pack_stamp[ni] != stamp {
                             pack_stamp[ni] = stamp;
-                            pack(
-                                slice,
-                                &self.owners,
-                                &self.crater_reveals,
-                                n_idx,
-                                self.has_water_neighbor[ni],
-                            );
+                            pack(slice, &self.owners, &self.crater_reveals, n_idx);
                             let n_y = n_idx / width;
                             dirty_chunks[(n_y / chunk_h) as usize] = true;
                         }

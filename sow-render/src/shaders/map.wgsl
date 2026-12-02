@@ -801,6 +801,112 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     );
 }
 
+const NO_LAND_OWNER: u32 = 0xFFFFFFFFu;
+
+fn frontier_sample(cell: vec2<i32>) -> u32 {
+    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(globals.map_size)) {
+        return 0u;
+    }
+    return textureLoad(owner_texture, cell, 0).x;
+}
+
+fn frontier_owner(packed: u32) -> u32 {
+    return select(NO_LAND_OWNER, packed & 0xFFFFu, (packed & (1u << 26u)) != 0u);
+}
+
+struct TerritoryContour {
+    owner: u32,
+    other: u32,
+    distance: f32,
+}
+
+fn territory_contour(cell: vec2<i32>, local_pos: vec2<f32>, center: u32) -> TerritoryContour {
+    let side_x = vec2<i32>(select(-1, 1, local_pos.x >= 0.0), 0);
+    let side_y = vec2<i32>(0, select(-1, 1, local_pos.y >= 0.0));
+    let samples = vec4<u32>(center, frontier_sample(cell + side_x),
+        frontier_sample(cell + side_y), frontier_sample(cell + side_x + side_y));
+    let center_owner = frontier_owner(center);
+    let owners = vec4<u32>(center_owner, frontier_owner(samples.y), frontier_owner(samples.z), frontier_owner(samples.w));
+    if all(owners == vec4<u32>(center_owner)) {
+        return TerritoryContour(select(center_owner, 0u, center_owner == NO_LAND_OWNER), NO_LAND_OWNER, 99.0);
+    }
+
+    // Cubic weights join adjacent patches with matching slopes. Their site
+    // support is shared across patches and prefiltered in the owner upload.
+    let offset = abs(local_pos);
+    let p = offset * offset * (3.0 - 2.0 * offset);
+    let q = 1.0 - p;
+    let support = vec4<f32>((samples >> vec4<u32>(16u)) & vec4<u32>(0xFFu)) / 255.0;
+    let weights = vec4<f32>(q.x * q.y, p.x * q.y, q.x * p.y, p.x * p.y) * support;
+    var owner = NO_LAND_OWNER;
+    var other = NO_LAND_OWNER;
+    var best = -1.0;
+    var next = -1.0;
+    // Interpolate coverage of each distinct land owner. Water is clipped by
+    // the existing shore field, so the land color carries across its soft edge.
+    for (var i = 0; i < 4; i += 1) {
+        let candidate = owners[i];
+        if candidate == NO_LAND_OWNER || candidate == owner || candidate == other {
+            continue;
+        }
+        let mask = select(vec4<f32>(0.0), vec4<f32>(1.0), owners == vec4<u32>(candidate));
+        let score = dot(weights, mask);
+        if score > best || (score == best && candidate < owner) {
+            other = owner;
+            next = best;
+            owner = candidate;
+            best = score;
+        } else if score > next || (score == next && candidate < other) {
+            other = candidate;
+            next = score;
+        }
+    }
+    if other == NO_LAND_OWNER {
+        return TerritoryContour(select(owner, 0u, owner == NO_LAND_OWNER), other, 99.0);
+    }
+
+    // The shared contour is where the two coverages are equal. Convert the
+    // difference to a tile distance so the fill and stroke use the same edge.
+    let delta = select(vec4<f32>(0.0), vec4<f32>(1.0), owners == vec4<u32>(owner))
+        - select(vec4<f32>(0.0), vec4<f32>(1.0), owners == vec4<u32>(other));
+    let slope = 6.0 * offset * (1.0 - offset);
+    let dx = dot(delta * support, vec4<f32>(-q.y, q.y, -p.y, p.y)) * slope.x;
+    let dy = dot(delta * support, vec4<f32>(-q.x, -p.x, q.x, p.x)) * slope.y;
+    let distance = (best - next) / max(length(vec2<f32>(dx, dy)), 0.25);
+    return TerritoryContour(owner, other, distance);
+}
+
+fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, world: vec2<f32>, motif_pixels: f32) -> vec3<f32> {
+    if owner == 0u {
+        let haze = globals.shader_params[__MAP_LAND_HAZE_BASE__].x + globals.shader_params[__MAP_LAND_HAZE_WAVE__].x
+            * sin(world.x * globals.shader_params[__MAP_LAND_HAZE_SCALE_X__].x + world.y * globals.shader_params[__MAP_LAND_HAZE_SCALE_Y__].x);
+        return mix(srgb_to_linear(ground) * light, globals.shader_params[__MAP_LAND_HAZE_COLOR__].rgb, clamp(haze, 0.0, 1.0));
+    }
+
+    let packed = owner_packed_color(owner);
+    var albedo = packed_owner_albedo(packed);
+    let saturation = globals.shader_params[__MAP_TERRITORY_SATURATION__].x;
+    if saturation != 1.0 {
+        let luma = dot(albedo, vec3<f32>(0.299, 0.587, 0.114));
+        albedo = mix(vec3<f32>(luma), albedo, saturation);
+    }
+
+    let mode = (packed >> 24u) & 0xFFu;
+    if mode == 1u {
+        albedo *= ground;
+    } else if mode == 2u {
+        albedo = blend_overlay(ground, albedo);
+    }
+    let fill = mix(ground, albedo, select(globals.territory_opacity, 1.0, mode == 3u));
+    let skinned = apply_skin(srgb_to_linear(fill) * light, owner, world, motif_pixels);
+    return skinned * select(1.0, globals.shader_params[__MAP_LOCAL_FILL__].x, owner == u32(globals.my_player_id));
+}
+
+fn territory_border_color(owner: u32, darkness: f32) -> vec3<f32> {
+    let shade = select(darkness, globals.shader_params[__MAP_LOCAL_BORDER__].x, owner == u32(globals.my_player_id));
+    return srgb_to_linear(owner_albedo(owner)) * shade;
+}
+
 fn legacy_land_noise(cell: vec2<i32>) -> f32 {
     let p = vec2<u32>(cell);
     var hash = p.x * 374761393u + p.y * 668265263u;
@@ -930,11 +1036,11 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     let terrain_rgba = textureLoad(terrain_texture, pixel_coords, 0);
     let terrain_byte = u32(terrain_rgba.x * 255.0 + 0.5);
     let owner_packed = textureLoad(owner_texture, pixel_coords, 0).x;
-    let owner_id = owner_packed & 0xFFFFu;
+    let tile_owner = owner_packed & 0xFFFFu;
     let flash = tile_flash(pixel_coords);
     let ability_flash = flash.y > 0.5;
     var flash_val = flash.x;
-    if globals.preview_effect == 2.0 && owner_id == u32(globals.my_player_id) {
+    if globals.preview_effect == 2.0 && tile_owner == u32(globals.my_player_id) {
         flash_val = max(flash_val, 1.0 - globals.preview_phase);
     }
     let is_land = (terrain_byte & 0x80u) != 0u;
@@ -965,7 +1071,21 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         let aa = clamp(pixel_world * 0.7, 0.065, 0.65);
         land_coverage = smoothstep(-aa, aa, shore_distance);
     }
-    if is_land || land_coverage > 0.0 {
+    let paint_land = is_land || land_coverage > 0.0;
+    let has_border = ((owner_packed >> 24u) & 1u) != 0u;
+    let has_water_neighbor = ((owner_packed >> 25u) & 1u) != 0u;
+    var contour = TerritoryContour(select(0u, tile_owner, is_land), NO_LAND_OWNER, 99.0);
+    if relief && paint_land && (has_border || !is_land) {
+        contour = territory_contour(pixel_coords, local_pos, owner_packed);
+    }
+    let owner_id = contour.owner;
+    let contour_aa = clamp(pixel_world * 0.5, 0.001, 0.35);
+    let main_coverage = smoothstep(-contour_aa, contour_aa, contour.distance);
+    if owner_id != tile_owner {
+        flash_val = 0.0;
+    }
+
+    if paint_land {
         let is_shoreline = !is_land || (terrain_byte & 0x40u) != 0u;
         var land_noise: f32;
         if generated_relief {
@@ -1008,8 +1128,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         normal = normalize(vec3<f32>(-decode_gradient(gradient) * (normal_scale * land_coverage), 1.0));
     }
 
-    // Evaluate terrain and territory blending in sRGB space (matching OpenFront's TerritoryPass),
-    // then convert once to linear RGB before lighting, borders, and output.
+    // The unlit terrain and territory palette are in sRGB. Lighting is linear.
     var base_srgb = clamp(terrain_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 
     if is_land && authored_land {
@@ -1039,37 +1158,10 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             ).rgb;
         }
     }
-    var albedo_linear = vec3<f32>(0.0);
-
-    if owner_id > 0u && is_land {
-        let packed_owner = owner_packed_color(owner_id);
-        let raw_albedo_srgb = packed_owner_albedo(packed_owner);
-        albedo_linear = srgb_to_linear(raw_albedo_srgb);
-
-        let sat = globals.shader_params[__MAP_TERRITORY_SATURATION__].x;
-        var territory_srgb = raw_albedo_srgb;
-        if sat != 1.0 {
-            let luma = dot(territory_srgb, vec3<f32>(0.299, 0.587, 0.114));
-            territory_srgb = mix(vec3<f32>(luma), territory_srgb, sat);
-        }
-
-        let opacity = globals.territory_opacity;
-        var blended_srgb = territory_srgb;
-        let mode = i32((packed_owner >> 24u) & 0xFFu);
-        if (mode == 1) {
-            blended_srgb = base_srgb * territory_srgb;
-        } else if (mode == 2) {
-            blended_srgb = blend_overlay(base_srgb, territory_srgb);
-        }
-
-        if (mode == 3) {
-            base_srgb = blended_srgb;
-        } else {
-            base_srgb = mix(base_srgb, blended_srgb, opacity);
-        }
+    var base_color: vec3<f32>;
+    if !paint_land {
+        base_color = srgb_to_linear(base_srgb);
     }
-
-    var base_color = srgb_to_linear(base_srgb);
 
     if !is_land && !generated_relief {
         let relief_ocean = relief && (terrain_byte & 0x20u) != 0u;
@@ -1095,14 +1187,15 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         }
     }
 
+    var terrain_light = 1.0;
     // ── Peak/Valley Elevation Shading (optional Dev Tools toggle) ──
     if is_land && globals.shader_params[__MAP_RELIEF_ENABLED__].x > 0.5 {
         let height_factor = select(mag_center / 32.0, in.relief_light_elevation.y, generated_relief);
         let elevation_shading = globals.shader_params[__MAP_LAND_RELIEF_BASE__].x + globals.shader_params[__MAP_LAND_RELIEF_GAIN__].x * height_factor;
-        base_color = base_color * elevation_shading;
+        terrain_light = elevation_shading;
     }
     if relief && land_coverage > 0.0 {
-        base_color *= mix(1.0, in.relief_light_elevation.x, select(1.0, 0.45, authored_land));
+        terrain_light *= mix(1.0, in.relief_light_elevation.x, select(1.0, 0.45, authored_land));
     }
     // The optional lighting controls can add fine slope detail to the mesh light.
     if generated_relief && land_coverage > 0.0 && globals.shader_params[__MAP_RELIEF_ENABLED__].x > 0.5 {
@@ -1113,18 +1206,20 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             let n = normalize(vec3<f32>(-decode_gradient(gradient) * 2.6, 1.0));
             let sun = vec3<f32>(-0.612, -0.612, 0.5);
             let lit = min(0.4 + 0.6 * max(dot(n, sun), 0.0) / sun.z, 1.4);
-            base_color *= mix(1.0, lit, fine);
+            terrain_light *= mix(1.0, lit, fine);
         }
     }
 
-    if owner_id > 0u && is_land {
-        // Cosmetic territory pattern for the local player's equipped skin.
-        let motif_pixels = 10.0 / max(max(world_per_pixel.x, world_per_pixel.y), 0.001);
-        base_color = apply_skin(base_color, owner_id, vec2<f32>(world_x, world_y), motif_pixels);
-        if owner_id == u32(globals.my_player_id) {
-            base_color *= globals.shader_params[__MAP_LOCAL_FILL__].x;
+    if paint_land {
+        let motif_pixels = 10.0 / max(pixel_world, 0.001);
+        base_color = territory_fill(base_srgb, owner_id, terrain_light, in.world, motif_pixels);
+        if contour.distance < contour_aa {
+            let neighbour_fill = territory_fill(base_srgb, contour.other, terrain_light, in.world, motif_pixels);
+            base_color = mix(neighbour_fill, base_color, main_coverage);
         }
+    }
 
+    if owner_id > 0u && paint_land {
         // ── Skill-only pulse on the ability's marked tile ──
         if (globals.effect_heartbeat > 0.0 && ability_flash && flash_val > 0.0) {
             let heartbeat = globals.shader_params[__MAP_HEARTBEAT_BASE__].x + globals.shader_params[__MAP_HEARTBEAT_AMOUNT__].x * sin(globals.time * globals.shader_params[__MAP_HEARTBEAT_RATE__].x + f32(owner_id) * globals.shader_params[__MAP_HEARTBEAT_PHASE__].x);
@@ -1145,6 +1240,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         // conquests flash amber. Both fade to the owner's colour with the flash.
         if flash_val > 0.0 && globals.effect_shockwave > 0.0 {
             let shockwave = flash_val * globals.effect_shockwave;
+            let albedo_linear = srgb_to_linear(owner_albedo(owner_id));
             var flash_tint = vec3<f32>(1.0, 1.0, 1.0);
             if owner_id < 256u && player_skin_styles.styles[owner_id].y > 0.5 {
                 flash_tint = vec3<f32>(1.0, 1.0, 1.0) - albedo_linear;
@@ -1155,13 +1251,6 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             }
             let flash_color = mix(flash_tint, albedo_linear, 1.0 - flash_val);
             base_color = mix(base_color, flash_color, shockwave * globals.shader_params[__MAP_CONQUEST_INTERIOR_FLASH__].x);
-        }
-    } else if is_land {
-        // ── Wilderness Atmosphere Haze (unclaimed land fog) ──
-        let haze_amount = globals.shader_params[__MAP_LAND_HAZE_BASE__].x + globals.shader_params[__MAP_LAND_HAZE_WAVE__].x * sin(world_x * globals.shader_params[__MAP_LAND_HAZE_SCALE_X__].x + world_y * globals.shader_params[__MAP_LAND_HAZE_SCALE_Y__].x);
-        if haze_amount > 0.0 {
-            let haze_color = globals.shader_params[__MAP_LAND_HAZE_COLOR__].rgb;
-            base_color = mix(base_color, haze_color, clamp(haze_amount, 0.0, 1.0));
         }
     }
 
@@ -1174,7 +1263,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
 
     var alliance_slot = vec4<f32>(0.0);
     var alliance_radius_signed = 0.0;
-    if globals.alliance_count > 0.0 && owner_id > 0u && is_land {
+    if globals.alliance_count > 0.0 && owner_id > 0u && paint_land {
         let alliance_n = min(i32(globals.alliance_count), 4);
         for (var ai = 0; ai < alliance_n; ai = ai + 1) {
             let slot = globals.alliance_celebration_slots[ai];
@@ -1213,11 +1302,21 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         thickness += alliance_border_swell(alliance_slot.w, alliance_radius_signed);
     }
 
-    if is_land {
-        let has_border = ((owner_packed >> 24u) & 1u) != 0u;
-        let has_water_neighbor = ((owner_packed >> 25u) & 1u) != 0u;
+    var border_owner = owner_id;
+    if contour.distance < contour_aa && owner_id == 0u {
+        border_owner = contour.other;
+    }
+    if relief && contour.other != NO_LAND_OWNER && border_owner > 0u && thickness > 0.0 && contour.distance < thickness + contour_aa {
+        let both_tribes = owner_id >= 200u && contour.other >= 200u;
+        if !both_tribes || globals.zoom >= globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x || alliance_slot.x > 0.0 {
+            is_border = true;
+            is_green_border = both_tribes;
+            min_border_dist = contour.distance;
+        }
+    }
 
-        if has_border || (!generated_relief && has_water_neighbor && shore_thickness > 0.0) {
+    if paint_land {
+        if is_land && ((!relief && has_border && owner_id > 0u) || (!generated_relief && has_water_neighbor && shore_thickness > 0.0)) {
             let is_tribe = owner_id >= 200u;
             const neighbor_dirs = array<vec2<f32>, 4>(
                 vec2<f32>(1.0, 0.0),  // East
@@ -1247,7 +1346,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                         min_shore_dist = min(min_shore_dist, dist_to_edge);
                     }
                 } else {
-                    if owner_id > 0u && neighbor_owner != owner_id {
+                    if !relief && owner_id > 0u && neighbor_owner != owner_id {
                         let green_exists = is_tribe && (neighbor_owner >= 200u);
                         // LOD 3 Optimization: Skip drawing borders between minor tribes to reduce macro noise
                         if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 {
@@ -1281,7 +1380,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                 let cx = diag_card_x[d];
                 let cy = diag_card_y[d];
 
-                let is_border_candidate = owner_id > 0u && card_is_land[cx] && card_is_land[cy] && card_owner[cx] == owner_id && card_owner[cy] == owner_id;
+                let is_border_candidate = !relief && owner_id > 0u && card_is_land[cx] && card_is_land[cy] && card_owner[cx] == owner_id && card_owner[cy] == owner_id;
                 let is_shore_candidate = !generated_relief && card_is_land[cx] && card_is_land[cy];
 
                 if !is_border_candidate && !is_shore_candidate {
@@ -1333,21 +1432,30 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         }
 
         if is_border {
-            border_t = 1.0 - smoothstep_safe(thickness - globals.shader_params[__MAP_BORDER_SOFTNESS__].x, thickness, min_border_dist);
+            let softness = globals.shader_params[__MAP_BORDER_SOFTNESS__].x;
+            if relief {
+                border_t = 1.0 - smoothstep_safe(thickness - max(softness, contour_aa), thickness + contour_aa, min_border_dist);
+                if owner_id == 0u || contour.other == 0u {
+                    border_t *= select(1.0 - main_coverage, main_coverage, owner_id > 0u);
+                }
+            } else {
+                border_t = 1.0 - smoothstep_safe(thickness - softness, thickness, min_border_dist);
+            }
             if is_green_border {
                 let border_col = globals.shader_params[__MAP_BORDER_TRIBE_COLOR__].rgb * border_darkness;
                 base_color = mix(base_color, border_col, border_t);
             } else {
                 var border_albedo = globals.shader_params[__MAP_BORDER_NEUTRAL_COLOR__].rgb * border_darkness;
-                if owner_id > 0u {
-                    let owner_col = srgb_to_linear(owner_albedo(owner_id));
-                    border_albedo = owner_col * border_darkness;
-                    if owner_id == u32(globals.my_player_id) {
-                        border_albedo = owner_col * globals.shader_params[__MAP_LOCAL_BORDER__].x;
+                if border_owner > 0u {
+                    border_albedo = territory_border_color(border_owner, border_darkness);
+                    if contour.distance < contour_aa && owner_id > 0u && contour.other > 0u {
+                        let neighbour_border = territory_border_color(contour.other, border_darkness);
+                        border_albedo = mix(neighbour_border, border_albedo, main_coverage);
                     }
 
                     // ── Dynamic Conquest Border Shockwave Pulse ──
                     if flash_val > 0.0 && globals.effect_shockwave > 0.0 {
+                        let owner_col = srgb_to_linear(owner_albedo(border_owner));
                         let pulse = 1.0 - min_border_dist / max(abs(globals.border_thickness), 0.0001);
                         // Keep conquest pulse in the conquering player's hue instead of whitening it.
                         let conquer_glow = min(owner_col * globals.shader_params[__MAP_BORDER_CONQUEST_COLOR_GAIN__].x, vec3<f32>(1.0, 1.0, 1.0));
@@ -1360,9 +1468,11 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
 
                     // ── Contested Border Energy Crackling (PvP shimmer) ──
                     if (globals.effect_energy_flow > 0.0) {
-                        let neighbor_hex_0 = get_hex_neighbor(cell_hex, 0);
-                        let contested_owner = get_cell_owner(neighbor_hex_0);
-                        if contested_owner > 0u && contested_owner != owner_id {
+                        var contested_owner = contour.other;
+                        if !relief {
+                            contested_owner = get_cell_owner(get_hex_neighbor(cell_hex, 0));
+                        }
+                        if contested_owner > 0u && contested_owner != border_owner && contested_owner != NO_LAND_OWNER {
                             let enemy_albedo = srgb_to_linear(owner_albedo(contested_owner));
                             let energy_t = sin(globals.time * globals.shader_params[__MAP_BORDER_CONTESTED_RATE__].x) * 0.5 + 0.5;
                             let shimmer = enemy_albedo * border_darkness * globals.shader_params[__MAP_BORDER_CONTESTED_BRIGHTNESS__].x;
@@ -1370,13 +1480,13 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                         }
                     }
                     // ── Attack Border Flash (red flash on click) ──
-                    if globals.shader_params[__MAP_ATTACK_FLASH_ENABLED__].x > 0.5 && globals.attack_flash_t > 0.0 && owner_id == u32(globals.attack_flash_target) {
+                    if globals.shader_params[__MAP_ATTACK_FLASH_ENABLED__].x > 0.5 && globals.attack_flash_t > 0.0 && border_owner == u32(globals.attack_flash_target) {
                         border_albedo = mix(border_albedo, globals.shader_params[__MAP_BORDER_ATTACK_COLOR__].rgb, globals.attack_flash_t * globals.shader_params[__MAP_BORDER_ATTACK_BLEND__].x);
                     }
                     // Same pulse as the tutorial gold border; traitors pulse red.
                     // ponytail: fixed red; move to shader_params if it needs tuning.
-                    let traitor = is_traitor_owner(owner_id);
-                    if traitor || (globals.tutorial_target_player > 0.0 && owner_id == u32(globals.tutorial_target_player)) {
+                    let traitor = is_traitor_owner(border_owner);
+                    if traitor || (globals.tutorial_target_player > 0.0 && border_owner == u32(globals.tutorial_target_player)) {
                         let glow_color = select(globals.shader_params[__MAP_BORDER_TUTORIAL_COLOR__].rgb, vec3<f32>(0.85, 0.12, 0.10), traitor);
                         let pulse = globals.shader_params[__MAP_BORDER_TUTORIAL_BASE__].x + sin(globals.time * globals.shader_params[__MAP_BORDER_TUTORIAL_RATE__].x) * globals.shader_params[__MAP_BORDER_TUTORIAL_AMOUNT__].x;
                         border_albedo = mix(border_albedo, glow_color * globals.shader_params[__MAP_BORDER_TUTORIAL_GLOW__].x, pulse);
@@ -1387,7 +1497,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             }
 
             // ── Dialog Terms Border Glow (overrides normal/tribe border) ──
-            if globals.dialog_border.x > 0.0 && owner_id == u32(globals.dialog_border.x) {
+            if globals.dialog_border.x > 0.0 && border_owner == u32(globals.dialog_border.x) {
                 let glow = dialog_border_glow_color(vec2<f32>(world_x, world_y), globals.dialog_border.y);
                 base_color = mix(base_color, glow, border_t * globals.shader_params[__MAP_DIALOG_BORDER_BLEND__].x);
             }

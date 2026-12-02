@@ -100,35 +100,74 @@ pub(crate) fn get_neighbors_8(idx: u32, width: u32, height: u32) -> [Option<u32>
     neighbors
 }
 
-pub(crate) fn compute_has_border(idx: u32, owners: &[u16], width: u32, height: u32) -> bool {
-    compute_has_border_with(idx, |n| owners[n as usize], width, height)
-}
+pub(crate) const FRONTIER_WATER_NEIGHBOR: u8 = 0x80;
 
 #[inline]
-pub(crate) fn compute_has_border_with<F: Fn(u32) -> u16>(
+pub(crate) fn playable_land(tile: u8) -> bool {
+    tile & 0x80 != 0 && tile & 0x1f != 31
+}
+
+/// Owner texture bits 16..23 hold the support of a territory sample. The
+/// existing eight-neighbor invalidation also covers this filter when owners change.
+#[inline]
+pub(crate) fn frontier_flags<F: Fn(u32) -> u16>(
     idx: u32,
+    owner: u16,
     owner_at: F,
+    terrain: &[u8],
+    guide: u8,
     width: u32,
     height: u32,
-) -> bool {
-    let owner = owner_at(idx);
-    if owner == 0 {
-        return false;
-    }
+) -> u32 {
     let neighbors = get_neighbors_8(idx, width, height);
-    for &n_idx in &neighbors {
+    let mut matching = 0u8;
+    let mut total = 4u32;
+    let mut own = 4u32;
+    let mut border = false;
+    let mut rival = None;
+    let mut junction = false;
+    for (i, &n_idx) in neighbors.iter().enumerate() {
         if let Some(n) = n_idx {
-            if owner_at(n) != owner {
-                return true;
+            let adjacent_owner = owner_at(n);
+            border |= adjacent_owner != owner;
+            if playable_land(terrain[n as usize]) {
+                let weight = if i < 4 { 2 } else { 1 };
+                total += weight;
+                if adjacent_owner == owner {
+                    own += weight;
+                    matching |= 1 << i;
+                } else if let Some(other) = rival {
+                    junction |= other != adjacent_owner;
+                } else {
+                    rival = Some(adjacent_owner);
+                }
             }
-        } else {
-            // Map edge has out-of-bounds neighbor (treated as owner 0)
-            if owner != 0 {
-                return true;
-            }
+        } else if owner != 0 {
+            border = true;
         }
     }
-    false
+    if !border {
+        return 255 << 16;
+    }
+
+    // Preserve isolated territories, junctions and one-tile corridors. A
+    // one-cell tooth on an otherwise straight front has no opposing contacts.
+    let corridor = own <= 9
+        && [0x03, 0x0c, 0x90, 0x60]
+            .iter()
+            .any(|&pair| matching & pair == pair);
+    let protected = matching == 0 || corridor || junction;
+    let minimum = if protected { 128 } else { 28 };
+    let support = (255 * (2 * own).saturating_sub(total) / total).max(minimum);
+    let guide = u32::from(guide & !FRONTIER_WATER_NEIGHBOR);
+    let support = if protected {
+        support
+    } else {
+        // A bank or crest attracts the contour by reducing the influence of
+        // that sample. It still wins at its own center.
+        support - support * guide / (127 * 4)
+    };
+    (support << 16) | (1 << 24)
 }
 
 /// Packed gradient range: ±2 elevation steps per two tiles (times 0.1) over
@@ -156,7 +195,7 @@ pub(crate) fn fill_terrain_buffer(
     height: u32,
     terrain_bytes_per_row: u32,
     terrain_slice: &mut [u8],
-) {
+) -> Vec<u8> {
     // Slopes come from lightly smoothed elevations: the map's integer steps
     // would otherwise light as tile-sized blocks.
     let (w, h) = (width as usize, height as usize);
@@ -183,6 +222,7 @@ pub(crate) fn fill_terrain_buffer(
             .round()
             .clamp(0.0, 255.0) as u8
     };
+    let mut frontier_guide = vec![0; terrain.len()];
     for y in 0..height {
         for x in 0..width {
             let src = (y * width + x) as usize;
@@ -194,10 +234,46 @@ pub(crate) fn fill_terrain_buffer(
                 continue;
             }
             let (xi, yi) = (i64::from(x), i64::from(y));
-            let packed_dx = pack((at(xi + 1, yi) - at(xi - 1, yi)) * 0.10);
-            let packed_dy = pack((at(xi, yi + 1) - at(xi, yi - 1)) * 0.10);
+            let east = at(xi + 1, yi);
+            let west = at(xi - 1, yi);
+            let north = at(xi, yi - 1);
+            let south = at(xi, yi + 1);
+            let packed_dx = pack((east - west) * 0.10);
+            let packed_dy = pack((south - north) * 0.10);
 
             terrain_slice[dst..dst + 4].copy_from_slice(&[terrain_byte, packed_dx, packed_dy, 127]);
+            if terrain_byte & 0x80 != 0 {
+                let neighbors = get_neighbors_8(src as u32, width, height);
+                let water_neighbor = neighbors
+                    .iter()
+                    .any(|n| n.is_none_or(|n| terrain[n as usize] & 0x80 == 0));
+                let bank = neighbors[..4]
+                    .iter()
+                    .flatten()
+                    .any(|&n| terrain[n as usize] & 0x80 == 0);
+                let land_pair = |a: usize, b: usize| {
+                    [neighbors[a], neighbors[b]]
+                        .into_iter()
+                        .all(|n| n.is_some_and(|n| playable_land(terrain[n as usize])))
+                };
+                let center = smooth[src];
+                let ridge_x = if land_pair(0, 1) {
+                    center - east.max(west)
+                } else {
+                    0.0
+                };
+                let ridge_y = if land_pair(2, 3) {
+                    center - north.max(south)
+                } else {
+                    0.0
+                };
+                let ridge = (ridge_x.max(ridge_y) * 0.6).clamp(0.0, 1.0);
+                let guide = if bank { 1.0 } else { ridge };
+                frontier_guide[src] = (guide * 127.0).round() as u8;
+                if water_neighbor {
+                    frontier_guide[src] |= FRONTIER_WATER_NEIGHBOR;
+                }
+            }
         }
     }
     fill_shore_distance(
@@ -206,6 +282,7 @@ pub(crate) fn fill_terrain_buffer(
         terrain_bytes_per_row as usize,
         terrain_slice,
     );
+    frontier_guide
 }
 
 fn fill_shore_distance(width: usize, height: usize, stride: usize, pixels: &mut [u8]) {

@@ -2020,7 +2020,7 @@ pub(super) fn render_nameplates(
         let layout_bounds = layout.visual_bounds(center, text_padding);
         let base_extents = layout_bounds.extents_about(center);
         let rank_animation = rank_animations.active_for(player.id);
-        let fit_scale = fit_nameplate_bounds_to_land(
+        let raw_fit_scale = fit_nameplate_bounds_to_land(
             layout,
             center,
             land_bounds,
@@ -2029,6 +2029,20 @@ pub(super) fn render_nameplates(
             badge_animations.get(&player.id),
             rank_animation,
         );
+        let base_font_px = fitted_font_px(
+            scaled_size,
+            1.0,
+            dev.font_size_scale,
+            dev.vfx_nameplate_names,
+            dev.vfx_nameplate_troops,
+        );
+        let min_human_fit_scale =
+            if has_human_priority && base_font_px.is_finite() && base_font_px > 0.0 {
+                (dot_text_px.max(7.5) / base_font_px).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+        let fit_scale = raw_fit_scale.max(min_human_fit_scale);
         if fit_scale <= 0.0 || !fit_scale.is_finite() {
             continue;
         }
@@ -2039,9 +2053,12 @@ pub(super) fn render_nameplates(
             dev.vfx_nameplate_names,
             dev.vfx_nameplate_troops,
         );
-        let show_full = (fitted_font_size >= dot_text_px
-            || system.campaign_emotes.contains_key(&player.id))
-            && (has_human_priority || full_labels_drawn < 80);
+        // Humans, ghosts (`PlayerType::Human`), and Nations (`PlayerType::Nation`) stay visible
+        // in the furthest LOD so every player's position is always readable on the map.
+        let show_full = has_human_priority
+            || ((fitted_font_size >= dot_text_px
+                || system.campaign_emotes.contains_key(&player.id))
+                && full_labels_drawn < 80);
         if !show_full {
             frame_plans.push(PreparedNameplate {
                 player_index,

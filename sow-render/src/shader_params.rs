@@ -1328,7 +1328,7 @@ pub static PARAMS: &[ParamDef] = &[
     ),
     number!(
         "lod.building.dot_zoom",
-        "Buildings become dots below zoom",
+        "Buildings hide below zoom",
         "Zoom LOD",
         2.5,
         0.0,

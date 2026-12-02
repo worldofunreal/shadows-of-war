@@ -96,7 +96,7 @@ impl Tabletop {
     }
 
     /// Per-vertex (light, elevation) of the relief mesh, row-major over
-    /// `(cells_x + 1) * (cells_y + 1)`. Light includes hillshade and cast shadows.
+    /// `(cells_x + 1) * (cells_y + 1)`. Light includes hillshade and occlusion.
     pub fn light_elevation_grid(&self) -> (&[[f32; 2]], u32, u32) {
         (
             &self.light_elev,
@@ -208,10 +208,22 @@ fn compute_light_elev(
         for x in 0..stride {
             let i = y * stride + x;
             let h = heights[i];
-            let upwind = heights[y.saturating_sub(1) * stride + x.saturating_sub(1)];
-            let downwind = heights[(y + 1).min(cells_y) * stride + (x + 1).min(cells_x)];
+            let north = y.saturating_sub(1) * stride;
+            let south = (y + 1).min(cells_y) * stride;
+            let west = x.saturating_sub(1);
+            let east = (x + 1).min(cells_x);
+            let upwind = heights[north + west];
+            let downwind = heights[south + east];
             let slope_toward_light = (downwind - upwind) / diagonal;
-            let valley = ((upwind + downwind) * 0.5 - h).max(0.0) / step_y;
+            // Higher ground on opposing sides blocks ambient light in valleys,
+            // while a straight slope or open plain keeps its ambient light.
+            let row = y * stride;
+            let across_x = (heights[row + west].min(heights[row + east]) - h) / step_x;
+            let across_y = (heights[north + x].min(heights[south + x]) - h) / step_y;
+            let across_nw = (upwind.min(downwind) - h) / diagonal;
+            let across_ne = (heights[north + east].min(heights[south + west]) - h) / diagonal;
+            let occlusion =
+                (2.5 * across_x.max(across_y).max(across_nw).max(across_ne)).clamp(0.0, 1.0);
             let ray = if x > 0 && y > 0 {
                 horizon[i - stride - 1] - shadow_drop
             } else {
@@ -219,10 +231,9 @@ fn compute_light_elev(
             };
             horizon[i] = h.max(ray);
             let shadow = ((ray - h) / (step_y * 0.25)).clamp(0.0, 1.0);
-            let light = (1.0 + 0.78 * slope_toward_light - 0.30 * valley).clamp(0.64, 1.28);
-            let shaded = light * (1.0 - 0.45 * shadow);
-            // Keep hillshade visible without overwhelming the map's palette.
-            light_elev[i] = [1.0 + (shaded - 1.0) * 0.25, h / max_height];
+            let slope_light = (0.55 * slope_toward_light).clamp(-0.05, 0.20);
+            let light = 1.0 + slope_light - 0.07 * occlusion - 0.025 * shadow;
+            light_elev[i] = [light, h / max_height];
         }
     }
     light_elev
