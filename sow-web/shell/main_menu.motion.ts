@@ -207,7 +207,111 @@ export function isLowEndGpuTier(): boolean {
     return detectLowEndGpuTier() === "low";
 }
 
+const decodedImageCache = new Set<string>();
+
+/**
+ * Decodes an artwork URL off the animation critical path (with a hard timeout cap)
+ * so optical transitions never reveal an empty or half-decoded frame.
+ */
+export function predecodeImageUrl(url: string | null | undefined, timeoutMs = 90): Promise<boolean> {
+    const src = String(url || "").trim();
+    if (!src || decodedImageCache.has(src)) return Promise.resolve(true);
+    if (typeof Image === "undefined") return Promise.resolve(true);
+
+    return new Promise<boolean>((resolve) => {
+        let settled = false;
+        const done = (ok: boolean) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            if (ok) {
+                if (decodedImageCache.size >= 160) {
+                    const first = decodedImageCache.values().next().value;
+                    if (first !== undefined) decodedImageCache.delete(first);
+                }
+                decodedImageCache.add(src);
+            }
+            resolve(ok);
+        };
+        const timer = window.setTimeout(() => done(false), Math.max(16, timeoutMs));
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = () => {
+            if (typeof img.decode === "function") {
+                img.decode().then(() => done(true), () => done(true));
+            } else {
+                done(true);
+            }
+        };
+        img.onerror = () => done(false);
+        img.src = src;
+        if (img.complete && img.naturalWidth > 0) {
+            if (typeof img.decode === "function") {
+                img.decode().then(() => done(true), () => done(true));
+            } else {
+                done(true);
+            }
+        }
+    });
+}
+
 export const sowScreenMotion = (function () {
+    interface StageMotionState {
+        seq: number;
+        active: boolean;
+        pendingRaf?: number;
+        pendingTimer?: number;
+        onSettled?: () => void;
+    }
+
+    const panelCleanupTimers = new WeakMap<Element, number>();
+    const stageSweepTimers = new WeakMap<HTMLElement, number>();
+    const stageStates = new WeakMap<HTMLElement, StageMotionState>();
+
+    function getStageState(stage: HTMLElement): StageMotionState {
+        let state = stageStates.get(stage);
+        if (!state) {
+            state = { seq: 0, active: false };
+            stageStates.set(stage, state);
+        }
+        return state;
+    }
+
+    function clearPendingStageLaunch(state: StageMotionState) {
+        if (state.pendingRaf !== undefined && typeof window.cancelAnimationFrame === "function") {
+            window.cancelAnimationFrame(state.pendingRaf);
+            state.pendingRaf = undefined;
+        }
+        if (state.pendingTimer !== undefined) {
+            window.clearTimeout(state.pendingTimer);
+            state.pendingTimer = undefined;
+        }
+    }
+
+    function settleStage(stage: HTMLElement) {
+        const state = getStageState(stage);
+        const cb = state.onSettled;
+        state.active = false;
+        state.onSettled = undefined;
+        if (cb) cb();
+    }
+
+    function clearPanelTimer(panel: Element) {
+        const timer = panelCleanupTimers.get(panel);
+        if (timer !== undefined) {
+            window.clearTimeout(timer);
+            panelCleanupTimers.delete(panel);
+        }
+    }
+
+    function clearStageSweepTimer(stage: HTMLElement) {
+        const timer = stageSweepTimers.get(stage);
+        if (timer !== undefined) {
+            window.clearTimeout(timer);
+            stageSweepTimers.delete(stage);
+        }
+    }
+
     function reducedMotion() {
         return (
             typeof window.matchMedia === "function" &&
@@ -229,7 +333,7 @@ export const sowScreenMotion = (function () {
     function setInactive(panel: Element) {
         const active = typeof document !== "undefined" ? document.activeElement : null;
         if (active instanceof HTMLElement && panel.contains(active)) active.blur();
-        panel.classList.remove("is-active", "sow-screen-panel--entering");
+        panel.classList.remove("is-active", "sow-screen-panel--entering", "sow-screen-panel--staying", "sow-screen-panel--pre-enter");
         panel.classList.add("sow-screen-panel--leaving");
         panel.setAttribute("aria-hidden", "true");
         if ("inert" in panel) panel.inert = true;
@@ -237,23 +341,37 @@ export const sowScreenMotion = (function () {
 
     function setActive(panel: Element) {
         panel.classList.add("is-active");
-        panel.classList.remove("sow-screen-panel--leaving");
+        panel.classList.remove("sow-screen-panel--leaving", "sow-screen-panel--staying");
         panel.removeAttribute("aria-hidden");
         if ("inert" in panel) panel.inert = false;
     }
 
     function finish(event: AnimationEvent) {
-        if (event.target === event.currentTarget && event.animationName === "sow-stage-light-sweep") {
-            (event.currentTarget as HTMLElement).classList.remove("sow-screen-stage--sweeping");
+        if (
+            event.target === event.currentTarget &&
+            event.animationName.startsWith("sow-stage-light-sweep")
+        ) {
+            const stage = event.currentTarget as HTMLElement;
+            clearStageSweepTimer(stage);
+            stage.classList.remove("sow-screen-stage--sweeping");
             return;
         }
         const panel = event.target as Element | null;
         if (!panel || panel.parentNode !== event.currentTarget || !panel.matches("[data-screen-panel]"))
             return;
-        if (event.animationName === "sow-screen-panel-leave") panel.remove();
-        if (event.animationName === "sow-screen-panel-enter") {
+        if (event.animationName.startsWith("sow-screen-panel-leave")) {
+            clearPanelTimer(panel);
+            panel.remove();
+        }
+        if (event.animationName.startsWith("sow-screen-panel-enter")) {
+            clearPanelTimer(panel);
             panel.classList.remove("sow-screen-panel--entering");
-            (event.currentTarget as HTMLElement).classList.remove("sow-screen-stage--sweeping");
+            const stage = event.currentTarget as HTMLElement;
+            clearStageSweepTimer(stage);
+            stage.classList.remove("sow-screen-stage--sweeping");
+            if (event.type === "animationend" && panel.classList.contains("is-active")) {
+                settleStage(stage);
+            }
         }
     }
 
@@ -266,6 +384,9 @@ export const sowScreenMotion = (function () {
 
     function applyVector(stage: HTMLElement, vector: ScreenTransitionVector) {
         stage.dataset.motionKind = vector.kind;
+        const enterX = parseFloat(vector.enterX) || 0;
+        const enterY = parseFloat(vector.enterY) || 0;
+        stage.dataset.motionDir = enterX < 0 || enterY < 0 ? "backward" : "forward";
         stage.style.setProperty("--sow-screen-enter-x", vector.enterX);
         stage.style.setProperty("--sow-screen-enter-y", vector.enterY);
         stage.style.setProperty("--sow-screen-enter-scale", vector.enterScale);
@@ -274,15 +395,37 @@ export const sowScreenMotion = (function () {
         stage.style.setProperty("--sow-screen-leave-scale", vector.leaveScale);
     }
 
-    function show(stage: HTMLElement, next: HTMLElement, disableMotion: boolean) {
+    function isActive(stage: HTMLElement | null): boolean {
+        return Boolean(stage && stageStates.get(stage)?.active);
+    }
+
+    function show(
+        stage: HTMLElement,
+        next: HTMLElement,
+        disableMotion: boolean,
+        onSettled?: () => void,
+    ) {
         bind(stage);
-        const current = stage.querySelector("[data-screen-panel].is-active") || stage.lastElementChild;
+        const state = getStageState(stage);
+        const token = ++state.seq;
+        clearPendingStageLaunch(state);
+
+        const current =
+            stage.querySelector("[data-screen-panel].is-active:not(.sow-screen-panel--pre-enter)") ||
+            stage.querySelector("[data-screen-panel].sow-screen-panel--staying") ||
+            stage.querySelector("[data-screen-panel].is-active") ||
+            stage.lastElementChild;
         const panels = stage.querySelectorAll("[data-screen-panel]");
         for (let i = 0; i < panels.length; i++) {
-            if (panels[i] !== current) panels[i].remove();
+            if (panels[i] !== current) {
+                clearPanelTimer(panels[i]);
+                panels[i].remove();
+            }
         }
         const fromPanel = current ? current.getAttribute("data-screen-panel") : null;
         const toPanel = next.getAttribute("data-screen-panel");
+        stage.dataset.fromScreen = fromPanel || "";
+        stage.dataset.toScreen = toPanel || "";
         const vector = computeScreenTransitionVector(
             fromPanel,
             toPanel,
@@ -290,38 +433,136 @@ export const sowScreenMotion = (function () {
             isRtlDocument(),
         );
         applyVector(stage, vector);
-        if (current) setInactive(current);
-        setActive(next);
-        if (disableMotion || reducedMotion()) {
-            stage.classList.remove("sow-screen-stage--sweeping");
-            if (current) current.remove();
-            stage.appendChild(next);
-            return;
-        }
+        clearStageSweepTimer(stage);
         stage.classList.remove("sow-screen-stage--sweeping");
         if (typeof stage.getAnimations === "function") {
             stage.getAnimations().forEach(function (anim) {
-                if ((anim as CSSAnimation).animationName === "sow-stage-light-sweep") {
+                const animName = (anim as CSSAnimation).animationName || "";
+                if (animName.startsWith("sow-stage-light-sweep")) {
                     try {
                         anim.cancel();
                     } catch {}
                 }
             });
         }
-        next.classList.add("sow-screen-panel--entering");
+
+        if (disableMotion || reducedMotion() || (typeof document !== "undefined" && document.hidden)) {
+            if (current) {
+                clearPanelTimer(current);
+                current.remove();
+            }
+            next.classList.remove("sow-screen-panel--pre-enter", "sow-screen-panel--entering", "sow-screen-panel--leaving");
+            setActive(next);
+            stage.appendChild(next);
+            state.active = false;
+            state.onSettled = undefined;
+            if (onSettled) onSettled();
+            return;
+        }
+
+        state.active = true;
+        state.onSettled = onSettled;
+
+        // Keep outgoing panel opaque and laid out in place while the incoming panel finishes mounting & pre-decoding.
+        if (current) {
+            clearPanelTimer(current);
+            current.classList.remove("is-active", "sow-screen-panel--entering", "sow-screen-panel--pre-enter");
+            current.classList.add("sow-screen-panel--staying");
+            const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+            if (activeEl instanceof HTMLElement && current.contains(activeEl)) activeEl.blur();
+            current.setAttribute("aria-hidden", "true");
+            if ("inert" in current) current.inert = true;
+        }
+        setActive(next);
+        next.classList.add("sow-screen-panel--pre-enter");
         stage.appendChild(next);
-        if (!isLowEndGpuTier()) {
+
+        const primaryImg = next.querySelector<HTMLImageElement>(
+            "[data-hero-featured-art], [data-campaign-hero-art], .sow-create__map-art, img[fetchpriority='high']",
+        );
+        const primaryUrl =
+            primaryImg && !primaryImg.complete
+                ? primaryImg.currentSrc || primaryImg.src || primaryImg.getAttribute("src") || ""
+                : "";
+
+        const launch = function () {
+            if (token !== state.seq || !next.isConnected) return;
+            if (current && current.isConnected) {
+                setInactive(current);
+                clearPanelTimer(current);
+                panelCleanupTimers.set(
+                    current,
+                    window.setTimeout(function () {
+                        panelCleanupTimers.delete(current);
+                        if (current.isConnected && current.classList.contains("sow-screen-panel--leaving")) {
+                            current.remove();
+                        }
+                    }, 320),
+                );
+            }
+            next.classList.remove("sow-screen-panel--pre-enter");
+            next.classList.add("sow-screen-panel--entering");
+            clearPanelTimer(next);
+            panelCleanupTimers.set(
+                next,
+                window.setTimeout(function () {
+                    panelCleanupTimers.delete(next);
+                    next.classList.remove("sow-screen-panel--entering");
+                    settleStage(stage);
+                }, 400),
+            );
+            if (!isLowEndGpuTier()) {
+                stage.classList.add("sow-screen-stage--sweeping");
+                stageSweepTimers.set(
+                    stage,
+                    window.setTimeout(function () {
+                        stageSweepTimers.delete(stage);
+                        stage.classList.remove("sow-screen-stage--sweeping");
+                    }, 380),
+                );
+            }
+        };
+
+        const scheduleRafLaunch = function () {
+            if (token !== state.seq || !next.isConnected) return;
             if (typeof window.requestAnimationFrame === "function") {
-                window.requestAnimationFrame(function () {
-                    if (next.isConnected) stage.classList.add("sow-screen-stage--sweeping");
+                state.pendingRaf = window.requestAnimationFrame(function () {
+                    state.pendingRaf = undefined;
+                    launch();
                 });
             } else {
-                stage.classList.add("sow-screen-stage--sweeping");
+                launch();
             }
+        };
+
+        if (primaryUrl) {
+            const minFrame = new Promise<void>((res) => {
+                if (typeof window.requestAnimationFrame === "function") {
+                    state.pendingRaf = window.requestAnimationFrame(() => {
+                        state.pendingRaf = undefined;
+                        res();
+                    });
+                } else {
+                    res();
+                }
+            });
+            Promise.all([minFrame, predecodeImageUrl(primaryUrl, 64)]).then(function () {
+                if (token !== state.seq || !next.isConnected) return;
+                scheduleRafLaunch();
+            });
+        } else if (typeof window.requestAnimationFrame === "function") {
+            // Yield 1 frame so synchronous post-mount setup (profile/leaderboard/dropdowns) lays out before clocks start.
+            state.pendingRaf = window.requestAnimationFrame(function () {
+                state.pendingRaf = undefined;
+                if (token !== state.seq || !next.isConnected) return;
+                launch();
+            });
+        } else {
+            launch();
         }
     }
 
-    return { show: show };
+    return { show: show, isActive: isActive };
 })();
 
 export type RewardStageKind = "xp" | "crowns" | "gems" | "laurels" | "leader" | "level" | "achievement";
@@ -932,4 +1173,304 @@ export function planLobbyCardTransition(
         countDelayMs: fullBeat ? 175 : 0,
         maxCountDelayMs: fullBeat ? 210 : playersDelta !== 0 ? 35 : 0,
     };
+}
+
+/**
+ * Computes signed horizontal travel direction (-1 | 0 | 1) between ordered tabs,
+ * mirroring cleanly when the document direction is RTL.
+ */
+export function computeTabSlideDirection(
+    tabs: readonly string[],
+    fromTab: string | null | undefined,
+    toTab: string | null | undefined,
+    isRtl = false,
+): -1 | 0 | 1 {
+    const fromIdx = tabs.indexOf(String(fromTab || ""));
+    const toIdx = tabs.indexOf(String(toTab || ""));
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return 0;
+    const raw = toIdx > fromIdx ? 1 : -1;
+    return (isRtl ? -raw : raw) as -1 | 1;
+}
+
+const tabTransitionHandles = new WeakMap<HTMLElement, { timer?: number; raf?: number }>();
+
+function isMotionReducedEnv(explicit?: boolean): boolean {
+    if (explicit) return true;
+    if (typeof document !== "undefined") {
+        if (document.hidden) return true;
+        if (document.getElementById("sow-menu")?.dataset.reducedMotion === "true") return true;
+        if (document.getElementById("sow-hud")?.dataset.reducedMotion === "true") return true;
+    }
+    return (
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+}
+
+/**
+ * Triggers a zero-reflow directional tab-body reveal via `--sow-tab-dir` and `requestAnimationFrame`,
+ * cleaning up classes and custom properties cleanly after settlement.
+ */
+export function triggerTabBodyTransition(
+    container: HTMLElement | null | undefined,
+    dir: -1 | 0 | 1,
+    opts?: { durationMs?: number; className?: string; reducedMotion?: boolean },
+): void {
+    if (!container || !container.isConnected) return;
+    const className = opts?.className || "is-tab-entering";
+    const durationMs = Math.max(80, Math.round(opts?.durationMs ?? 280));
+    const reduced = isMotionReducedEnv(opts?.reducedMotion);
+
+    const prevHandle = tabTransitionHandles.get(container);
+    if (prevHandle) {
+        if (prevHandle.timer !== undefined) window.clearTimeout(prevHandle.timer);
+        if (prevHandle.raf !== undefined && typeof window.cancelAnimationFrame === "function") {
+            window.cancelAnimationFrame(prevHandle.raf);
+        }
+        tabTransitionHandles.delete(container);
+    }
+
+    container.classList.remove(className);
+    if (reduced) {
+        container.style.removeProperty("--sow-tab-dir");
+        return;
+    }
+
+    container.style.setProperty("--sow-tab-dir", String(dir === 0 ? 1 : dir));
+    const handle: { timer?: number; raf?: number } = {};
+    tabTransitionHandles.set(container, handle);
+
+    const activate = function () {
+        handle.raf = undefined;
+        if (!container.isConnected) {
+            tabTransitionHandles.delete(container);
+            return;
+        }
+        container.classList.add(className);
+        handle.timer = window.setTimeout(function () {
+            tabTransitionHandles.delete(container);
+            container.classList.remove(className);
+            container.style.removeProperty("--sow-tab-dir");
+        }, durationMs + 60);
+    };
+
+    if (typeof window.requestAnimationFrame === "function") {
+        handle.raf = window.requestAnimationFrame(activate);
+    } else {
+        activate();
+    }
+}
+
+const kineticTextTimers = new WeakMap<HTMLElement, number>();
+const chipFlipHandles = new WeakMap<HTMLElement, { timer?: number; raf?: number }>();
+const odometerTimers = new WeakMap<HTMLElement, number>();
+
+/**
+ * Animates a headline change with per-glyph / per-word kinetic stagger (RTL & Low-GPU aware),
+ * restoring a clean plain text node once settled.
+ */
+export function renderKineticText(
+    el: HTMLElement | null | undefined,
+    text: string,
+    opts?: { dir?: -1 | 0 | 1; maxGlyphs?: number; reduced?: boolean; delayMs?: number },
+): void {
+    if (!el) return;
+    const nextText = String(text ?? "");
+    const prevTimer = kineticTextTimers.get(el);
+    if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+        kineticTextTimers.delete(el);
+    }
+    const reduced = isMotionReducedEnv(opts?.reduced);
+    const lowGpu = isLowEndGpuTier();
+    const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+    if (reduced || !nextText) {
+        el.classList.remove("sow-kt--active");
+        el.textContent = nextText;
+        return;
+    }
+
+    const tokenized = tokenizeKineticMapTitle(nextText, {
+        isRtl,
+        lowGpu,
+        maxGlyphs: opts?.maxGlyphs ?? 20,
+    });
+    if (tokenized.mode === "line") {
+        el.textContent = nextText;
+        el.style.setProperty("--sow-kt-delay", `${Math.max(0, Math.round(opts?.delayMs ?? 0))}ms`);
+        el.style.setProperty("--sow-kt-dir", String((opts?.dir ?? 1) >= 0 ? 1 : -1));
+        el.classList.remove("sow-kt--active");
+        const startRaf = typeof window.requestAnimationFrame === "function"
+            ? window.requestAnimationFrame
+            : (fn: FrameRequestCallback) => window.setTimeout(() => fn(performance.now()), 0);
+        startRaf(() => {
+            if (el.isConnected) el.classList.add("sow-kt--active");
+        });
+        kineticTextTimers.set(
+            el,
+            window.setTimeout(() => {
+                kineticTextTimers.delete(el);
+                el.classList.remove("sow-kt--active");
+                el.style.removeProperty("--sow-kt-delay");
+                el.style.removeProperty("--sow-kt-dir");
+            }, 340),
+        );
+        return;
+    }
+
+    const frag = document.createDocumentFragment();
+    let idx = 0;
+    const delayMs = Math.max(0, Math.round(opts?.delayMs ?? 0));
+    const dir = (opts?.dir ?? 1) >= 0 ? 1 : -1;
+    el.style.setProperty("--sow-kt-delay", `${delayMs}ms`);
+    el.style.setProperty("--sow-kt-dir", String(dir));
+    for (const token of tokenized.tokens) {
+        if (/^\s+$/.test(token)) {
+            frag.appendChild(document.createTextNode(token));
+            continue;
+        }
+        const span = document.createElement("span");
+        span.className = "sow-kt-token";
+        span.style.setProperty("--sow-kt-i", String(Math.min(idx, 16)));
+        span.textContent = token;
+        frag.appendChild(span);
+        idx++;
+    }
+    el.replaceChildren(frag);
+    const totalMs = delayMs + Math.min(idx, 16) * 18 + 290;
+    kineticTextTimers.set(
+        el,
+        window.setTimeout(() => {
+            kineticTextTimers.delete(el);
+            if (el.isConnected) {
+                el.textContent = nextText;
+            }
+            el.style.removeProperty("--sow-kt-delay");
+            el.style.removeProperty("--sow-kt-dir");
+        }, totalMs),
+    );
+}
+
+/**
+ * Triggers a micro tactile flip-lock pop + rim shimmer on status pills, badges, and mode chips.
+ */
+export function triggerChipFlipLock(
+    el: HTMLElement | null | undefined,
+    opts?: { reduced?: boolean; delayMs?: number },
+): void {
+    if (!el || !el.isConnected) return;
+    const prev = chipFlipHandles.get(el);
+    if (prev) {
+        if (prev.timer !== undefined) window.clearTimeout(prev.timer);
+        if (prev.raf !== undefined && typeof window.cancelAnimationFrame === "function") {
+            window.cancelAnimationFrame(prev.raf);
+        }
+        chipFlipHandles.delete(el);
+    }
+    el.classList.remove("is-chip-locking");
+    if (isMotionReducedEnv(opts?.reduced)) {
+        el.style.removeProperty("--sow-chip-delay");
+        return;
+    }
+    const delayMs = Math.max(0, Math.round(opts?.delayMs ?? 0));
+    el.style.setProperty("--sow-chip-delay", `${delayMs}ms`);
+    const handle: { timer?: number; raf?: number } = {};
+    chipFlipHandles.set(el, handle);
+    const run = () => {
+        handle.raf = undefined;
+        if (!el.isConnected) {
+            chipFlipHandles.delete(el);
+            return;
+        }
+        el.classList.add("is-chip-locking");
+        handle.timer = window.setTimeout(() => {
+            chipFlipHandles.delete(el);
+            el.classList.remove("is-chip-locking");
+            el.style.removeProperty("--sow-chip-delay");
+        }, delayMs + 320);
+    };
+    if (typeof window.requestAnimationFrame === "function") {
+        handle.raf = window.requestAnimationFrame(run);
+    } else {
+        run();
+    }
+}
+
+function splitOdometerParts(text: string): StatusCountdownParts | null {
+    const countdown = splitStatusCountdownParts(text);
+    if (countdown) return countdown;
+    const match = String(text || "").match(/^(.*?)(\d+(?:\s*\/\s*\d+)?)(.*)$/);
+    if (!match) return null;
+    return { prefix: match[1], numeric: match[2], suffix: match[3] };
+}
+
+/**
+ * Updates live counters and countdowns (`tabular-nums`) with per-digit rolling odometer
+ * animation on changed digits and optional urgency pulse.
+ */
+export function syncOdometerValue(
+    el: HTMLElement | null | undefined,
+    nextText: string,
+    opts?: { urgent?: boolean; dir?: -1 | 1; reduced?: boolean },
+): void {
+    if (!el) return;
+    const value = String(nextText ?? "");
+    const prevValue = el.dataset.odoValue ?? el.textContent ?? "";
+    if (opts?.urgent !== undefined) {
+        el.classList.toggle("is-urgent", Boolean(opts.urgent));
+    }
+    if (prevValue === value) return;
+    el.dataset.odoValue = value;
+
+    const prevTimer = odometerTimers.get(el);
+    if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+        odometerTimers.delete(el);
+    }
+
+    if (isMotionReducedEnv(opts?.reduced) || !el.isConnected) {
+        el.textContent = value;
+        return;
+    }
+
+    const nextParts = splitOdometerParts(value);
+    const prevParts = splitOdometerParts(prevValue);
+    if (!nextParts || !prevParts) {
+        el.textContent = value;
+        triggerChipFlipLock(el, { reduced: false });
+        return;
+    }
+
+    const dir = opts?.dir ?? (value < prevValue ? -1 : 1);
+    el.style.setProperty("--sow-odo-dir", String(dir));
+    const frag = document.createDocumentFragment();
+    if (nextParts.prefix) frag.appendChild(document.createTextNode(nextParts.prefix));
+    const prevChars = Array.from(prevParts.numeric);
+    const nextChars = Array.from(nextParts.numeric);
+    const offset = Math.max(0, nextChars.length - prevChars.length);
+    for (let i = 0; i < nextChars.length; i++) {
+        const ch = nextChars[i];
+        const prevIdx = i - (nextChars.length - prevChars.length);
+        const changed = prevIdx < 0 || prevIdx >= prevChars.length || prevChars[prevIdx] !== ch || offset > 0;
+        const slot = document.createElement("span");
+        slot.className = "sow-odo-slot";
+        const digit = document.createElement("span");
+        digit.className = "sow-odo-digit" + (changed && /\d/.test(ch) ? " is-changed" : "");
+        digit.textContent = ch;
+        slot.appendChild(digit);
+        frag.appendChild(slot);
+    }
+    if (nextParts.suffix) frag.appendChild(document.createTextNode(nextParts.suffix));
+    el.replaceChildren(frag);
+    odometerTimers.set(
+        el,
+        window.setTimeout(() => {
+            odometerTimers.delete(el);
+            if (el.isConnected && el.dataset.odoValue === value) {
+                el.textContent = value;
+            }
+            el.style.removeProperty("--sow-odo-dir");
+        }, 250),
+    );
 }

@@ -88,13 +88,29 @@
   letter-spacing: 0.1em;
   text-align: center;
   text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.sow-menu__queue-countdown.is-urgent {
+  color: #fca5a5;
+  text-shadow: 0 0 14px rgba(239, 68, 68, 0.55);
+  animation: sow-queue-urgent-pulse 880ms ease-in-out infinite;
+}
+
+@keyframes sow-queue-urgent-pulse {
+  0%, 100% {
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    transform: scale3d(1.045, 1.045, 1);
+  }
 }
 
 /* Portrait: the countdown rides on the map hero instead of its own row, so the
    lobby keeps the height for the roster. Landscape/desktop keep the row below. */
 @media (orientation: portrait) {
-  #sow-menu[data-screen="queue"]
-    .sow-menu__queue-summary-card
+  #sow-menu
+    [data-screen-panel="queue"] .sow-menu__queue-summary-card
     > [data-live-countdown] {
     position: absolute;
     top: calc(var(--sow-queue-card-pad) + 8px);
@@ -112,8 +128,8 @@
     line-height: 1.4;
   }
 
-  #sow-menu[data-screen="queue"]
-    .sow-menu__queue-summary-card
+  #sow-menu
+    [data-screen-panel="queue"] .sow-menu__queue-summary-card
     > [data-live-countdown]:empty {
     display: none;
   }
@@ -343,6 +359,39 @@
   background: color-mix(in srgb, var(--sow-tactical-accent) 6%, transparent);
 }
 
+.sow-menu__roster-row.is-row-entering {
+  will-change: transform, opacity;
+  animation: sow-roster-row-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sow-menu__roster-row.is-row-leaving {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: sow-roster-row-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes sow-roster-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale3d(0.985, 0.985, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes sow-roster-row-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale3d(0.975, 0.975, 1);
+  }
+}
+
 .sow-menu__roster-left {
   display: flex;
   flex: 1;
@@ -491,24 +540,24 @@
   }
 
   /* Lobby only: one scroll zone — the player list. The screen itself never scrolls. */
-  #sow-menu[data-screen="queue"] .sow-menu__main--queue {
+  #sow-menu [data-screen-panel="queue"].sow-menu__main--queue {
     height: 100%;
     min-height: 0;
     overflow: hidden;
     overscroll-behavior: none;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__queue-summary-card {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-summary-card {
     flex: 0 0 auto;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__queue-players-card {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-players-card {
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__queue-roster-wrap {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-roster-wrap {
     flex: 1 1 auto;
     min-height: 0;
     max-height: none;
@@ -544,30 +593,30 @@
   }
 
   /* Lobby only, small portrait: compact text above the list. */
-  #sow-menu[data-screen="queue"] .sow-menu__main--queue {
+  #sow-menu [data-screen-panel="queue"].sow-menu__main--queue {
     overflow: hidden;
   }
 
   /* The live countdown rides on the map hero (see the portrait rule above);
      only the secondary info rows leave to save height. */
-  #sow-menu[data-screen="queue"] .sow-menu__queue-info-table [data-info="bots"],
-  #sow-menu[data-screen="queue"] .sow-menu__queue-info-table [data-info="nations"] {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="bots"],
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="nations"] {
     display: none;
   }
 
   /* Lobby only, small portrait: less air between map and buttons. */
-  #sow-menu[data-screen="queue"] .sow-menu__queue-summary-card {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-summary-card {
     --sow-queue-card-pad: 12px;
     gap: 8px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__queue-info-table {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table {
     gap: 4px;
     padding: 4px 0;
     border: 0;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__queue-action-bar {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-action-bar {
     position: static;
     gap: 6px;
     padding: 0;
@@ -575,11 +624,11 @@
   }
 
   /* Lobby only, small portrait: tighter PLAYERS header, more room for the roster. */
-  #sow-menu[data-screen="queue"] .sow-menu__queue-players-card {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-players-card {
     padding: 12px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__queue-players-head {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-players-head {
     margin-bottom: 8px;
   }
 }
@@ -587,39 +636,39 @@
 @media (max-width: 680px),
   (orientation: portrait),
   (max-width: 900px) and (max-height: 680px) and (orientation: landscape) {
-  #sow-menu[data-screen="queue"] .sow-menu__roster-row {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__roster-row {
     gap: 8px;
     padding: 8px 12px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__roster-left {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__roster-left {
     gap: 10px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__roster-avatar {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__roster-avatar {
     width: 28px;
     height: 28px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__roster-name-group {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__roster-name-group {
     gap: 6px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__roster-name-group strong {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__roster-name-group strong {
     font-size: 12px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__me-tag,
-  #sow-menu[data-screen="queue"] .sow-menu__host-tag {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__me-tag,
+  #sow-menu [data-screen-panel="queue"] .sow-menu__host-tag {
     padding: 1px 5px;
     font-size: 8px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__roster-right {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__roster-right {
     gap: 8px;
   }
 
-  #sow-menu[data-screen="queue"] .sow-menu__sync-badge {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__sync-badge {
     padding: 2px 6px;
     font-size: 9px;
   }
@@ -733,6 +782,7 @@
 .sow-ranked__radar-svg { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--sow-tactical-accent); pointer-events: none; }
 .sow-ranked__search-glyph { position: relative; z-index: 1; text-shadow: 0 0 16px color-mix(in srgb, var(--sow-tactical-accent) 55%, transparent); }
 .sow-ranked__vs {
+  position: relative;
   width: 64px; height: 64px; margin-inline: auto;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   border-radius: 50%; border: 1px solid var(--sow-tactical-surface-accent-border);
@@ -787,10 +837,34 @@
   letter-spacing: 0.03em; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
   overflow-wrap: anywhere;
 }
-.is-found .sow-ranked__player { animation: sow-ranked-left 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.is-found .sow-ranked__player { animation: sow-ranked-left 300ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 .is-found .sow-ranked__player--rival { animation-name: sow-ranked-right; }
 .is-found .sow-ranked__vs { animation: sow-ranked-clash 340ms 90ms cubic-bezier(0.22, 1.35, 0.36, 1) both; }
-.is-found .sow-ranked__map { animation: sow-reward-curtain 240ms 160ms both; }
+.is-found .sow-ranked__map {
+  will-change: clip-path, transform, opacity;
+  animation: sow-ranked-map-wipe 340ms 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.sow-ranked__duel.is-match-just-found .sow-ranked__vs::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  border: 2px solid var(--sow-tactical-accent-bright);
+  pointer-events: none;
+  animation: sow-ranked-search 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes sow-ranked-map-wipe {
+  from {
+    opacity: 0;
+    clip-path: polygon(0 0, 14% 0, 0 100%, 0 100%);
+    transform: translate3d(0, 10px, 0) scale3d(0.97, 0.97, 1);
+  }
+  to {
+    opacity: 1;
+    clip-path: polygon(0 0, 120% 0, 108% 100%, -12% 100%);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
 .sow-ranked__queue-footer {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
   gap: 16px; width: min(100%, 680px); margin-inline: auto; min-height: 58px;
@@ -820,7 +894,7 @@
 .sow-ranked__queue-footer button { min-height: 42px; min-width: 132px; }
 .sow-ranked__queue-footer progress { width: 148px; height: 8px; accent-color: var(--sow-tactical-accent); }
 .sow-menu__main--ranked.sow-screen-panel--entering,
-[data-screen-panel="profile"].sow-screen-panel--entering { --sow-screen-enter-offset: 12px; animation-duration: 220ms; }
+[data-screen-panel="profile"] .sow-screen-panel--entering { --sow-screen-enter-offset: 12px; animation-duration: 220ms; }
 #web-loader .sow-ranked__loader { position: absolute; z-index: 3; inset: 6% max(24px, 7vw) 24%; display: grid; align-content: center; margin: auto; max-width: 880px; }
 #web-loader.has-ranked-matchup .splash-picture { opacity: .12; }
 #web-loader.has-ranked-matchup #loader-ability { visibility: hidden; }
@@ -875,4 +949,36 @@
   .sow-ranked__map-meta { padding: 8px 12px; gap: 2px; }
   .sow-ranked__map-meta span { font-size: 14px; }
   #web-loader .sow-ranked__loader { inset: 3% 7vw 26%; }
+}
+
+:root[data-sow-gpu-tier="low"] .is-found .sow-ranked__map {
+  clip-path: none;
+  animation: sow-reward-curtain 220ms 100ms ease-out both;
+}
+
+:root[data-sow-gpu-tier="low"] .sow-ranked__duel.is-match-just-found .sow-ranked__vs::after {
+  animation: none !important;
+  display: none;
+}
+
+#sow-menu[data-reduced-motion="true"] .sow-menu__queue-countdown.is-urgent,
+#sow-menu[data-reduced-motion="true"] .sow-menu__roster-row.is-row-entering,
+#sow-menu[data-reduced-motion="true"] .sow-menu__roster-row.is-row-leaving,
+#sow-menu[data-reduced-motion="true"] .is-found .sow-ranked__player,
+#sow-menu[data-reduced-motion="true"] .is-found .sow-ranked__vs,
+#sow-menu[data-reduced-motion="true"] .is-found .sow-ranked__map,
+#sow-menu[data-reduced-motion="true"] .sow-ranked__duel.is-match-just-found .sow-ranked__vs::after {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sow-menu__queue-countdown.is-urgent,
+  .sow-menu__roster-row.is-row-entering,
+  .sow-menu__roster-row.is-row-leaving,
+  .is-found .sow-ranked__player,
+  .is-found .sow-ranked__vs,
+  .is-found .sow-ranked__map,
+  .sow-ranked__duel.is-match-just-found .sow-ranked__vs::after {
+    animation: none !important;
+  }
 }

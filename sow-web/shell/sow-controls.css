@@ -91,25 +91,25 @@
     #fff 100%
   );
   --sow-fill-army-highlight: #a4ea4a;
-  /* Account XP: beveled tactical fill themed by the active skin's accent palette. */
+  /* Account XP: LoL-style dimensional fill themed by the active skin's accent palette. */
   --sow-xp-gradient-dir: 90deg;
   --sow-fill-xp-gradient:
     linear-gradient(
       180deg,
-      rgb(255 255 255 / 14%) 0%,
-      transparent 46%,
-      rgb(0 0 0 / 10%) 56%,
-      rgb(0 0 0 / 28%) 100%
+      rgb(255 255 255 / 28%) 0%,
+      rgb(255 255 255 / 10%) 22%,
+      transparent 45%,
+      rgb(0 0 0 / 12%) 62%,
+      rgb(0 0 0 / 42%) 100%
     ),
     linear-gradient(
       var(--sow-xp-gradient-dir),
-      color-mix(in srgb, var(--sow-control-accent) 68%, #090b10) 0%,
+      color-mix(in srgb, var(--sow-control-accent) 56%, #07090e) 0%,
       var(--sow-control-accent) 54%,
-      color-mix(in srgb, var(--sow-control-accent) 40%, var(--sow-control-accent-bright)) 86%,
-      var(--sow-control-accent-bright) 100%
+      color-mix(in srgb, var(--sow-control-accent) 44%, var(--sow-control-accent-bright)) 100%
     );
-  --sow-fill-xp-glow: color-mix(in srgb, var(--sow-control-accent) 46%, transparent);
-  --sow-fill-xp-edge: color-mix(in srgb, var(--sow-control-accent-bright) 82%, #fff);
+  --sow-fill-xp-glow: color-mix(in srgb, var(--sow-control-accent) 44%, transparent);
+  --sow-fill-xp-edge: color-mix(in srgb, var(--sow-control-accent-bright) 78%, #fff);
   --sow-fill-pending-wash: linear-gradient(180deg, rgb(255 255 255 / 35%), rgb(255 255 255 / 16%));
   --sow-fill-construction-gradient: linear-gradient(90deg, #d88310 0%, #f5ab29 58%, #ffcf5c 100%);
   --sow-fill-construction-shadow:
@@ -482,6 +482,11 @@ body *::-webkit-scrollbar-button:horizontal:increment {
   color: var(--sow-control-accent-bright);
   font-size: 17px;
   line-height: 1;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sow-control-dropdown__trigger[aria-expanded="true"] .sow-control-dropdown__chevron {
+  transform: rotate(180deg);
 }
 
 .sow-control-dropdown__menu:not([hidden]) {
@@ -501,6 +506,74 @@ body *::-webkit-scrollbar-button:horizontal:increment {
   border-radius: 7px;
   background: var(--sow-control-panel);
   box-shadow: 0 16px 32px rgba(0, 0, 0, 0.42);
+  transform-origin: top center;
+}
+
+.sow-control-dropdown__menu[data-placement="top"] {
+  transform-origin: bottom center;
+}
+
+.sow-control-dropdown__menu.is-opening {
+  will-change: transform, opacity;
+  animation: sow-dropdown-in-down 145ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sow-control-dropdown__menu[data-placement="top"].is-opening {
+  animation-name: sow-dropdown-in-up;
+}
+
+.sow-control-dropdown__menu.is-closing {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: sow-dropdown-out-down 110ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.sow-control-dropdown__menu[data-placement="top"].is-closing {
+  animation-name: sow-dropdown-out-up;
+}
+
+@keyframes sow-dropdown-in-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale3d(0.98, 0.96, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes sow-dropdown-in-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale3d(0.98, 0.96, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes sow-dropdown-out-down {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale3d(0.98, 0.96, 1);
+  }
+}
+
+@keyframes sow-dropdown-out-up {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale3d(0.98, 0.96, 1);
+  }
 }
 
 .sow-control-dropdown__option {
@@ -561,6 +634,13 @@ html[data-sow-skin]
     .sow-match-goals-toast,
     .sow-analytics-consent,
     .sow-hud__nameplate,
+    .sow-hud__territory-score,
+    .sow-hud__match-clock,
+    .sow-hud__awaiting-players,
+    .sow-era-badge,
+    .sow-era-chip,
+    .sow-policies,
+    .sow-hud__placement-panel,
     .sow-hud__rail-card,
     .sow-hud__dock-inner,
     .sow-hud__sheet,
@@ -622,6 +702,13 @@ html[data-sow-skin]
     .sow-match-goals-toast,
     .sow-analytics-consent,
     .sow-hud__nameplate,
+    .sow-hud__territory-score,
+    .sow-hud__match-clock,
+    .sow-hud__awaiting-players,
+    .sow-era-badge,
+    .sow-era-chip,
+    .sow-policies,
+    .sow-hud__placement-panel,
     .sow-hud__rail-card,
     .sow-hud__dock-inner,
     .sow-hud__sheet,
@@ -682,6 +769,13 @@ html[data-sow-skin][dir="rtl"]
     .sow-match-goals-toast,
     .sow-analytics-consent,
     .sow-hud__nameplate,
+    .sow-hud__territory-score,
+    .sow-hud__match-clock,
+    .sow-hud__awaiting-players,
+    .sow-era-badge,
+    .sow-era-chip,
+    .sow-policies,
+    .sow-hud__placement-panel,
     .sow-hud__rail-card,
     .sow-hud__dock-inner,
     .sow-hud__sheet,
@@ -1696,6 +1790,13 @@ html[dir="rtl"] .sow-analytics-consent--game {
   .sow-tooltip {
     transition: opacity 80ms linear;
     transform: none !important;
+  }
+  .sow-control-dropdown__chevron {
+    transition: none;
+  }
+  .sow-control-dropdown__menu.is-opening,
+  .sow-control-dropdown__menu.is-closing {
+    animation: none !important;
   }
 }
 

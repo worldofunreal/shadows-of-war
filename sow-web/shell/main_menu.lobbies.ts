@@ -25,8 +25,12 @@ import {
     normalizeLobbyModeTone,
     pickLobbyTransitionFx,
     planLobbyCardTransition,
+    predecodeImageUrl,
+    renderKineticText,
     splitStatusCountdownParts,
+    syncOdometerValue,
     tokenizeKineticMapTitle,
+    triggerChipFlipLock,
     type LobbyCardSnapshot,
     type LobbyCardTransitionPlan,
     type LobbyTransitionFx,
@@ -1457,6 +1461,22 @@ export function campaignBackdropArt() {
     return campaignEpisodeHeroArt(campaignEpisodeHeroSlug(episode));
 }
 
+const campaignShowcaseSeq = new WeakMap<HTMLElement, number>();
+const campaignHeroCutTimers = new WeakMap<HTMLElement, number>();
+const campaignMapThumbTimers = new WeakMap<HTMLElement, number>();
+const campaignCopyTimers = new WeakMap<HTMLElement, number>();
+
+function campaignMotionReduced(): boolean {
+    return (
+        Boolean(menuUi.state?.settings?.reduced_motion) ||
+        (typeof document !== "undefined" &&
+            (document.hidden || root.dataset.reducedMotion === "true")) ||
+        (typeof window !== "undefined" &&
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    );
+}
+
 export function updateCampaignSelection(episodeId: string): boolean {
     const campaign = menuUi.state && menuUi.state.campaign;
     const episodes = campaign && Array.isArray(campaign.episodes) ? campaign.episodes : [];
@@ -1464,11 +1484,20 @@ export function updateCampaignSelection(episodeId: string): boolean {
     if (!episode) return false;
 
     const panel = activeScreenPanel() || root;
-    const campaignPanel = panel.querySelector<HTMLElement>(".sow-campaign");
+    const campaignPanel = panel.classList.contains("sow-campaign")
+        ? panel
+        : panel.querySelector<HTMLElement>(".sow-campaign");
     if (!campaignPanel) return false;
 
+    const cards = Array.from(campaignPanel.querySelectorAll<HTMLElement>(".sow-campaign__episode"));
+    const prevIdx = cards.findIndex((c) => c.classList.contains("is-selected"));
+    const nextIdx = cards.findIndex((c) => c.dataset.episodeId === episodeId);
+    const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+    const rawDir: -1 | 1 =
+        prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx ? (nextIdx > prevIdx ? 1 : -1) : 1;
+    const travelDir: -1 | 1 = isRtl ? (-rawDir as -1 | 1) : rawDir;
+
     // Update active selection on episode cards
-    const cards = campaignPanel.querySelectorAll<HTMLElement>(".sow-campaign__episode");
     cards.forEach((card) => {
         const isSelected = card.dataset.episodeId === episodeId;
         card.classList.toggle("is-selected", isSelected);
@@ -1478,36 +1507,117 @@ export function updateCampaignSelection(episodeId: string): boolean {
     // Update the featured hero showcase
     const featured = campaignPanel.querySelector<HTMLElement>(".sow-campaign__featured");
     if (!featured) return false;
+    const prevEpisodeId = featured.dataset.episodeId || "";
+    featured.dataset.episodeId = episodeId;
+    const reduced = campaignMotionReduced();
 
     const heroSlug = campaignEpisodeHeroSlug(episodeId);
     const heroArt = campaignEpisodeHeroArt(heroSlug);
     const heroName = campaignEpisodeHeroName(episodeId, heroSlug);
+    const backdrop = featured.querySelector<HTMLElement>(".sow-campaign__hero-backdrop");
     const picture = featured.querySelector<HTMLPictureElement>(".sow-campaign__hero-picture");
     const source = picture && picture.querySelector<HTMLSourceElement>("source");
     const img = picture && picture.querySelector<HTMLImageElement>("img");
+    const seq = (campaignShowcaseSeq.get(featured) || 0) + 1;
+    campaignShowcaseSeq.set(featured, seq);
 
     if (img && img.dataset.heroSlug !== heroSlug) {
-        img.dataset.heroSlug = heroSlug;
-        img.alt = heroName;
-        featured.classList.add("is-transitioning");
-        if (source) source.srcset = heroArt.band;
-        img.src = heroArt.column;
-        featured.classList.remove("is-transitioning");
-        featured.classList.add("is-hero-entering");
-        window.setTimeout(() => {
-            featured.classList.remove("is-hero-entering");
-        }, 420);
+        if (reduced || !backdrop || !picture || !prevEpisodeId) {
+            img.dataset.heroSlug = heroSlug;
+            img.alt = heroName;
+            if (source) source.srcset = heroArt.band;
+            img.src = heroArt.column;
+        } else {
+            const useBand =
+                typeof window.matchMedia === "function" &&
+                window.matchMedia("(max-width: 900px), (orientation: portrait)").matches;
+            const targetHeroUrl = useBand ? heroArt.band : heroArt.column;
+            predecodeImageUrl(targetHeroUrl, 90).then(() => {
+                if (campaignShowcaseSeq.get(featured) !== seq || !featured.isConnected) return;
+                if (img.dataset.heroSlug === heroSlug) return;
+                const prevTimer = campaignHeroCutTimers.get(featured);
+                if (prevTimer !== undefined) {
+                    window.clearTimeout(prevTimer);
+                    campaignHeroCutTimers.delete(featured);
+                }
+                backdrop.querySelectorAll(".sow-campaign__hero-picture--outgoing").forEach((n) => n.remove());
+                const outgoing = picture.cloneNode(true) as HTMLPictureElement;
+                outgoing.classList.remove("sow-campaign__hero-picture");
+                outgoing.classList.add("sow-campaign__hero-picture--outgoing");
+                outgoing.setAttribute("aria-hidden", "true");
+                backdrop.insertBefore(outgoing, picture);
+
+                featured.dataset.cutDir = travelDir > 0 ? "next" : "prev";
+                featured.classList.remove("is-hero-cutting");
+                img.dataset.heroSlug = heroSlug;
+                img.alt = heroName;
+                if (source) source.srcset = heroArt.band;
+                img.src = heroArt.column;
+
+                const cleanCut = () => {
+                    const activeTimer = campaignHeroCutTimers.get(featured);
+                    if (activeTimer !== undefined) {
+                        window.clearTimeout(activeTimer);
+                        campaignHeroCutTimers.delete(featured);
+                    }
+                    if (outgoing.isConnected) outgoing.remove();
+                    featured.classList.remove("is-hero-cutting");
+                    delete featured.dataset.cutDir;
+                };
+                if (typeof window.requestAnimationFrame === "function") {
+                    window.requestAnimationFrame(() => {
+                        if (campaignShowcaseSeq.get(featured) === seq && featured.isConnected) {
+                            featured.classList.add("is-hero-cutting");
+                        }
+                    });
+                } else {
+                    featured.classList.add("is-hero-cutting");
+                }
+                campaignHeroCutTimers.set(featured, window.setTimeout(cleanCut, 400));
+            });
+        }
     }
 
+    const nextTitle = localizedText(episode.title);
     const titleNode = featured.querySelector<HTMLElement>(".sow-campaign__featured-title");
-    if (titleNode) titleNode.textContent = localizedText(episode.title);
+    if (titleNode && titleNode.textContent !== nextTitle) {
+        if (prevEpisodeId && prevEpisodeId !== episodeId) {
+            renderKineticText(titleNode, nextTitle, { dir: travelDir, delayMs: 65, reduced });
+        } else {
+            titleNode.textContent = nextTitle;
+        }
+    }
 
+    const nextSubtitle = localizedText(episode.subtitle);
     const subtitleNode = featured.querySelector<HTMLElement>(".sow-campaign__featured-subtitle");
-    if (subtitleNode) subtitleNode.textContent = localizedText(episode.subtitle);
+    if (subtitleNode && subtitleNode.textContent !== nextSubtitle) {
+        subtitleNode.textContent = nextSubtitle;
+        if (!reduced && prevEpisodeId && prevEpisodeId !== episodeId) {
+            const prevSubTimer = campaignCopyTimers.get(subtitleNode);
+            if (prevSubTimer !== undefined) window.clearTimeout(prevSubTimer);
+            subtitleNode.classList.remove("is-copy-entering");
+            const armSub = () => {
+                if (subtitleNode.isConnected) subtitleNode.classList.add("is-copy-entering");
+            };
+            if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(armSub);
+            else armSub();
+            campaignCopyTimers.set(
+                subtitleNode,
+                window.setTimeout(() => {
+                    campaignCopyTimers.delete(subtitleNode);
+                    subtitleNode.classList.remove("is-copy-entering");
+                }, 320),
+            );
+        }
+    }
 
     const chapterTag = featured.querySelector<HTMLElement>(".sow-campaign__chapter-tag");
-    if (chapterTag) {
-        chapterTag.textContent = campaignSagaTitle(campaignEpisodeSagaId(episode.id));
+    const nextChapter = campaignSagaTitle(campaignEpisodeSagaId(episode.id));
+    if (chapterTag && chapterTag.textContent !== nextChapter) {
+        chapterTag.textContent = nextChapter;
+        if (prevEpisodeId && prevEpisodeId !== episodeId) {
+            triggerChipFlipLock(chapterTag, { delayMs: 40, reduced });
+        }
     }
 
     const continueId = (campaign && campaign.continue_episode) || "";
@@ -1531,23 +1641,68 @@ export function updateCampaignSelection(episodeId: string): boolean {
 
     const statusNode = featured.querySelector<HTMLElement>(".sow-campaign__featured-status");
     if (statusNode) {
+        const statusChanged = statusNode.textContent !== statusLabel;
         statusNode.textContent = statusLabel;
         statusNode.className = "sow-campaign__episode-status sow-campaign__featured-status " + statusClass;
+        if (statusChanged && prevEpisodeId && prevEpisodeId !== episodeId) {
+            triggerChipFlipLock(statusNode, { delayMs: 55, reduced });
+        }
     }
 
     const mapName = episode.map_name || campaignEpisodeMapName(episodeId);
+    const nextMapSrc = lobbyThumb({ map_name: mapName });
     const mapThumb = featured.querySelector<HTMLImageElement>(".sow-campaign__map-thumb");
-    if (mapThumb) mapThumb.src = lobbyThumb({ map_name: mapName });
+    if (mapThumb && mapThumb.getAttribute("src") !== nextMapSrc) {
+        const thumbWrap = mapThumb.closest<HTMLElement>(".sow-campaign__map-thumb-wrap");
+        if (reduced || !thumbWrap || !prevEpisodeId) {
+            mapThumb.src = nextMapSrc;
+        } else {
+            predecodeImageUrl(nextMapSrc, 90).then(() => {
+                if (campaignShowcaseSeq.get(featured) !== seq || !mapThumb.isConnected) return;
+                if (mapThumb.getAttribute("src") === nextMapSrc) return;
+                const prevThumbTimer = campaignMapThumbTimers.get(thumbWrap);
+                if (prevThumbTimer !== undefined) {
+                    window.clearTimeout(prevThumbTimer);
+                    campaignMapThumbTimers.delete(thumbWrap);
+                }
+                thumbWrap.querySelectorAll(".sow-campaign__map-thumb--outgoing").forEach((n) => n.remove());
+                const outgoingThumb = mapThumb.cloneNode(false) as HTMLImageElement;
+                outgoingThumb.classList.add("sow-campaign__map-thumb--outgoing");
+                thumbWrap.appendChild(outgoingThumb);
+                mapThumb.src = nextMapSrc;
+                campaignMapThumbTimers.set(
+                    thumbWrap,
+                    window.setTimeout(() => {
+                        campaignMapThumbTimers.delete(thumbWrap);
+                        if (outgoingThumb.isConnected) outgoingThumb.remove();
+                    }, 280),
+                );
+            });
+        }
+    }
     const mapLabel = featured.querySelector<HTMLElement>(".sow-campaign__meta-map strong");
-    if (mapLabel) mapLabel.textContent = formatMapName(mapName);
+    const nextMapLabel = formatMapName(mapName);
+    if (mapLabel && mapLabel.textContent !== nextMapLabel) {
+        mapLabel.textContent = nextMapLabel;
+        if (prevEpisodeId && prevEpisodeId !== episodeId) {
+            triggerChipFlipLock(mapLabel, { delayMs: 90, reduced });
+        }
+    }
 
     const advisorAvatar = featured.querySelector<HTMLImageElement>(".sow-campaign__advisor-avatar");
     if (advisorAvatar) setAvatarImage(advisorAvatar, asset("gameplay/avatars/" + leaderArtSlug(heroSlug) + ".webp"));
     const advisorName = featured.querySelector<HTMLElement>(".sow-campaign__meta-advisor strong");
-    if (advisorName) advisorName.textContent = heroName;
+    if (advisorName && advisorName.textContent !== heroName) {
+        advisorName.textContent = heroName;
+        if (prevEpisodeId && prevEpisodeId !== episodeId) {
+            triggerChipFlipLock(advisorName, { delayMs: 75, reduced });
+        }
+    }
 
     const playBtn = featured.querySelector<HTMLButtonElement>(".sow-campaign__action-play");
     if (playBtn) {
+        const wasDisabled = playBtn.disabled;
+        const prevLabel = playBtn.querySelector("span")?.textContent || "";
         playBtn.dataset.episodeId = episode.id;
         playBtn.disabled = !unlocked;
         const labelText = completed
@@ -1555,8 +1710,19 @@ export function updateCampaignSelection(episodeId: string): boolean {
             : isNext
               ? SOW_t("lobbies.continue")
               : SOW_t("lobbies.play");
-        const actionIcon = completed ? "↺" : "▶";
-        playBtn.innerHTML = `<span>${esc(labelText)}</span> <i>${actionIcon}</i>`;
+        const span = playBtn.querySelector("span");
+        const iconNode = playBtn.querySelector("i");
+        if (span && iconNode) {
+            span.textContent = labelText;
+            if (!unlocked) iconNode.innerHTML = menuIcon("lock");
+            else iconNode.textContent = completed ? "↺" : "▶";
+        } else {
+            const actionIcon = !unlocked ? menuIcon("lock") : completed ? "↺" : "▶";
+            playBtn.innerHTML = `<span>${esc(labelText)}</span> <i>${actionIcon}</i>`;
+        }
+        if ((wasDisabled !== !unlocked || prevLabel !== labelText) && prevEpisodeId && prevEpisodeId !== episodeId) {
+            triggerChipFlipLock(playBtn, { delayMs: 110, reduced });
+        }
     }
 
     return true;
@@ -1732,7 +1898,9 @@ export function renderCampaign() {
               "</span> <i>" + menuIcon("lock") + "</i></button>";
 
         featuredHtml =
-            "<section class='sow-campaign__featured' aria-labelledby='sow-campaign-selected-title'>" +
+            "<section class='sow-campaign__featured' data-episode-id='" +
+            esc(selectedEpisode.id) +
+            "' aria-labelledby='sow-campaign-selected-title'>" +
             "<div class='sow-campaign__hero-backdrop' aria-hidden='true'>" +
             "<picture class='sow-campaign__hero-picture'>" +
             "<source media='(max-width: 900px), (orientation: portrait)' srcset='" +
@@ -1780,9 +1948,9 @@ export function renderCampaign() {
             "</strong></div>" +
             "</div>" +
             "<div class='sow-campaign__meta-item sow-campaign__meta-map'>" +
-            "<img class='sow-campaign__map-thumb' src='" +
+            "<span class='sow-campaign__map-thumb-wrap'><img class='sow-campaign__map-thumb' src='" +
             esc(mapThumb) +
-            "' alt='' loading='lazy'>" +
+            "' alt='' loading='lazy'></span>" +
             "<div><small class='sow-campaign__meta-label'>" +
             esc(SOW_t("lobbies.map")) +
             "</small><strong>" +
@@ -2306,6 +2474,162 @@ export function renderPasswordModal() {
     );
 }
 
+const createMapStageSeq = new WeakMap<HTMLElement, number>();
+const createMapCutTimers = new WeakMap<HTMLElement, number>();
+const createDimsTimers = new WeakMap<HTMLElement, number>();
+
+export function syncCreateMapStage() {
+    const panel = activeScreenPanel();
+    if (!panel || panel.dataset.screenPanel !== "create") return;
+    const stage = panel.querySelector<HTMLElement>("[data-create-map-stage]");
+    if (!stage) return;
+
+    const dir = createMapAnimDirection;
+    createMapAnimDirection = 0;
+
+    const config = menuUi.createDraft || cloneConfig();
+    const selectedMap = mapInfo(config.map_name || "world");
+    const mapThumbUrl = lobbyThumb({ map_name: selectedMap.key });
+    const customPreviewUrl = lobbyThumb({ map_name: selectedMap.key }, "custom-preview.webp");
+    const catalog = availableMapCatalog();
+    const mapIndex = Math.max(
+        0,
+        catalog.findIndex((m) => m.key === selectedMap.key),
+    );
+    const currentMode = config.game_mode || "FFA";
+    const maxPlayersVal = Number(config.max_players) || 8;
+    const botCountVal = config.bot_count != null ? Number(config.bot_count) : 128;
+    const nationCountVal =
+        currentMode === "Coop" && config.nation_count != null ? Number(config.nation_count) : 0;
+    const totalEntities = maxPlayersVal + botCountVal + nationCountVal;
+    const reduced = campaignMotionReduced();
+    const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+    const rawDir: -1 | 1 = dir < 0 ? -1 : 1;
+    const travelDir: -1 | 1 = isRtl ? (-rawDir as -1 | 1) : rawDir;
+
+    const prevMapKey = stage.dataset.mapKey || "";
+    const mapChanged = prevMapKey !== selectedMap.key;
+    if (mapChanged) {
+        stage.dataset.mapKey = selectedMap.key;
+        const seq = (createMapStageSeq.get(stage) || 0) + 1;
+        createMapStageSeq.set(stage, seq);
+        const img = stage.querySelector<HTMLImageElement>(".sow-create__map-art:not(.sow-create__map-art--outgoing)");
+        if (img) {
+            const swapMapImg = (resolvedSrc: string, keepFallback: boolean) => {
+                if (createMapStageSeq.get(stage) !== seq || !stage.isConnected) return;
+                if (!reduced && prevMapKey) {
+                    const prevCut = createMapCutTimers.get(stage);
+                    if (prevCut !== undefined) {
+                        window.clearTimeout(prevCut);
+                        createMapCutTimers.delete(stage);
+                    }
+                    stage.querySelectorAll(".sow-create__map-art--outgoing").forEach((n) => n.remove());
+                    const outgoing = img.cloneNode(false) as HTMLImageElement;
+                    outgoing.classList.add("sow-create__map-art--outgoing");
+                    outgoing.removeAttribute("data-map-preview-fallback");
+                    outgoing.setAttribute("aria-hidden", "true");
+                    stage.insertBefore(outgoing, img.nextSibling);
+                    stage.dataset.cutDir = travelDir > 0 ? "next" : "prev";
+                    stage.classList.remove("is-map-cutting");
+                    const cleanCut = () => {
+                        const t = createMapCutTimers.get(stage);
+                        if (t !== undefined) {
+                            window.clearTimeout(t);
+                            createMapCutTimers.delete(stage);
+                        }
+                        if (outgoing.isConnected) outgoing.remove();
+                        stage.classList.remove("is-map-cutting");
+                        delete stage.dataset.cutDir;
+                    };
+                    if (typeof window.requestAnimationFrame === "function") {
+                        window.requestAnimationFrame(() => {
+                            if (createMapStageSeq.get(stage) === seq && stage.isConnected) {
+                                stage.classList.add("is-map-cutting");
+                            }
+                        });
+                    } else {
+                        stage.classList.add("is-map-cutting");
+                    }
+                    createMapCutTimers.set(stage, window.setTimeout(cleanCut, 380));
+                }
+                delete img.dataset.patchFailedSrc;
+                if (keepFallback) img.dataset.mapPreviewFallback = mapThumbUrl;
+                else img.removeAttribute("data-map-preview-fallback");
+                img.src = resolvedSrc;
+                img.alt = formatMapName(selectedMap);
+            };
+            if (!prevMapKey || reduced) {
+                swapMapImg(customPreviewUrl, true);
+            } else {
+                predecodeImageUrl(customPreviewUrl, 90).then((ok) => {
+                    if (createMapStageSeq.get(stage) !== seq || !stage.isConnected) return;
+                    if (ok) {
+                        swapMapImg(customPreviewUrl, true);
+                    } else {
+                        predecodeImageUrl(mapThumbUrl, 90).then(() => {
+                            swapMapImg(mapThumbUrl, false);
+                        });
+                    }
+                });
+            }
+        }
+
+        const titleEl = stage.querySelector<HTMLElement>("[data-create-map-title]");
+        const nextTitle = formatMapName(selectedMap);
+        if (titleEl && titleEl.textContent !== nextTitle) {
+            renderKineticText(titleEl, nextTitle, { dir: travelDir, delayMs: 40, reduced });
+        }
+        const counterEl = stage.querySelector<HTMLElement>("[data-create-map-counter]");
+        if (counterEl && catalog.length > 1) {
+            syncOdometerValue(counterEl, `${mapIndex + 1} / ${catalog.length}`, { dir: rawDir, reduced });
+        }
+        const dimsEl = stage.querySelector<HTMLElement>("[data-create-map-dims]");
+        const nextDims = SOW_t("lobbies.tiles", { width: selectedMap.width, height: selectedMap.height });
+        if (dimsEl && dimsEl.textContent !== nextDims) {
+            dimsEl.textContent = nextDims;
+            if (!reduced && prevMapKey) {
+                const prevDT = createDimsTimers.get(dimsEl);
+                if (prevDT !== undefined) window.clearTimeout(prevDT);
+                dimsEl.classList.remove("is-copy-entering");
+                if (typeof window.requestAnimationFrame === "function") {
+                    window.requestAnimationFrame(() => {
+                        if (dimsEl.isConnected) dimsEl.classList.add("is-copy-entering");
+                    });
+                } else {
+                    dimsEl.classList.add("is-copy-entering");
+                }
+                createDimsTimers.set(
+                    dimsEl,
+                    window.setTimeout(() => {
+                        createDimsTimers.delete(dimsEl);
+                        dimsEl.classList.remove("is-copy-entering");
+                    }, 300),
+                );
+            }
+        }
+    }
+
+    const modeChip = stage.querySelector<HTMLElement>(".sow-create__hud-chip--mode");
+    const prevModeKey = stage.dataset.modeKey || "";
+    if (modeChip && prevModeKey !== currentMode) {
+        stage.dataset.modeKey = currentMode;
+        const modeMeta: Record<string, { label: string; icon: string }> = {
+            FFA: { label: SOW_t("lobbies.free_for_all"), icon: createTacticalIcon("ffa") },
+            Teams: { label: SOW_t("lobbies.teams_two"), icon: createTacticalIcon("teams") },
+            Coop: { label: SOW_t("lobbies.coop"), icon: createTacticalIcon("coop") },
+        };
+        const activeModeMeta = modeMeta[currentMode] || modeMeta.FFA;
+        modeChip.dataset.modeTone = normalizeLobbyModeTone(currentMode);
+        modeChip.innerHTML = activeModeMeta.icon + "<span>" + esc(activeModeMeta.label) + "</span>";
+        if (prevModeKey) triggerChipFlipLock(modeChip, { reduced });
+    }
+
+    const forcesEl = stage.querySelector<HTMLElement>("[data-create-total-forces] b");
+    if (forcesEl) {
+        syncOdometerValue(forcesEl, String(totalEntities), { reduced });
+    }
+}
+
 export function renderCreate() {
     const config = menuUi.createDraft || cloneConfig();
     menuUi.createDraft = config;
@@ -2318,13 +2642,7 @@ export function renderCreate() {
         0,
         catalog.findIndex((m) => m.key === selectedMap.key),
     );
-    const animClass =
-        createMapAnimDirection === 1
-            ? " is-animating-enter-next"
-            : createMapAnimDirection === -1
-              ? " is-animating-enter-prev"
-              : "";
-    createMapAnimDirection = 0;
+    const animClass = "";
 
     const modeMeta: Record<string, { label: string; icon: string }> = {
         FFA: { label: SOW_t("lobbies.free_for_all"), icon: createTacticalIcon("ffa") },
@@ -2673,8 +2991,10 @@ export function renderCreate() {
         "<section class='sow-menu__custom-card sow-create__map-panel'>" +
         "<div class='sow-menu__map-preview-wrap" +
         animClass +
-        "' data-create-map-stage data-patch-key='map-preview-" +
+        "' data-create-map-stage data-patch-preserve='create-map-stage' data-map-key='" +
         esc(selectedMap.key) +
+        "' data-mode-key='" +
+        esc(currentMode) +
         "'>" +
         "<img class='sow-create__map-art' src='" +
         esc(customPreviewUrl) +
@@ -2685,7 +3005,9 @@ export function renderCreate() {
         "' loading='eager' decoding='async'>" +
         "<div class='sow-create__map-vignette' aria-hidden='true'></div>" +
         "<div class='sow-create__map-hud-top'>" +
-        "<span class='sow-create__hud-chip sow-create__hud-chip--mode'>" +
+        "<span class='sow-create__hud-chip sow-create__hud-chip--mode' data-mode-tone='" +
+        esc(normalizeLobbyModeTone(currentMode)) +
+        "'>" +
         activeModeMeta.icon +
         "<span>" +
         esc(activeModeMeta.label) +
@@ -2706,14 +3028,14 @@ export function renderCreate() {
             : "") +
         "<div class='sow-menu__map-preview-meta'>" +
         "<div class='sow-create__map-title-block'>" +
-        "<strong>" +
+        "<strong data-create-map-title>" +
         esc(formatMapName(selectedMap)) +
         "</strong>" +
         (catalog.length > 1
-            ? "<span class='sow-create__map-counter'>" + (mapIndex + 1) + " / " + catalog.length + "</span>"
+            ? "<span class='sow-create__map-counter' data-create-map-counter>" + (mapIndex + 1) + " / " + catalog.length + "</span>"
             : "") +
         "</div>" +
-        "<small>" +
+        "<small data-create-map-dims>" +
         esc(SOW_t("lobbies.tiles", { width: selectedMap.width, height: selectedMap.height })) +
         "</small>" +
         "</div>" +
@@ -3042,16 +3364,152 @@ function renderQueueRoster(lobby: MenuLobby | null) {
         : "<div class='sow-menu__ffa-roster sow-menu__ffa-roster--split'>" + rows + "</div>";
 }
 
+const queueRowLeaveTimers = new WeakMap<HTMLElement, number>();
+const queueRowEnterTimers = new WeakMap<HTMLElement, number>();
+const duelFoundTimers = new WeakMap<HTMLElement, number>();
+
+function reconcileRosterContainer(
+    container: HTMLElement,
+    nextContainer: HTMLElement,
+    reduced: boolean,
+) {
+    container.className = nextContainer.className;
+    const existingRows = new Map<string, HTMLElement>();
+    container
+        .querySelectorAll<HTMLElement>(":scope > .sow-menu__roster-row[data-player-id]")
+        .forEach((row) => {
+            if (!row.classList.contains("is-row-leaving") && row.dataset.playerId) {
+                existingRows.set(row.dataset.playerId, row);
+            }
+        });
+
+    const nextRows = Array.from(
+        nextContainer.querySelectorAll<HTMLElement>(":scope > .sow-menu__roster-row[data-player-id]"),
+    );
+    const seenIds = new Set<string>();
+
+    for (let i = 0; i < nextRows.length; i++) {
+        const nextRow = nextRows[i];
+        const pid = nextRow.dataset.playerId || "";
+        seenIds.add(pid);
+        const existing = existingRows.get(pid);
+        const refNode = container.children[i] || null;
+        if (existing) {
+            if (existing.className !== nextRow.className) {
+                const keepEnter = existing.classList.contains("is-row-entering");
+                existing.className = nextRow.className + (keepEnter ? " is-row-entering" : "");
+            }
+            const nextAvatar = nextRow.querySelector<HTMLElement>(".sow-menu__roster-avatar");
+            const curAvatar = existing.querySelector<HTMLElement>(".sow-menu__roster-avatar");
+            if (curAvatar && nextAvatar && curAvatar.getAttribute("style") !== nextAvatar.getAttribute("style")) {
+                curAvatar.setAttribute("style", nextAvatar.getAttribute("style") || "");
+            }
+            const nextLeft = nextRow.querySelector(".sow-menu__roster-name-group");
+            const curLeft = existing.querySelector(".sow-menu__roster-name-group");
+            if (curLeft && nextLeft && curLeft.innerHTML !== nextLeft.innerHTML) {
+                curLeft.innerHTML = nextLeft.innerHTML;
+            }
+            const nextMods = nextRow.querySelector(".sow-menu__player-mod-actions");
+            const curMods = existing.querySelector(".sow-menu__player-mod-actions");
+            if (nextMods && curMods) {
+                if (curMods.innerHTML !== nextMods.innerHTML) curMods.innerHTML = nextMods.innerHTML;
+            } else if (nextMods && !curMods) {
+                existing.querySelector(".sow-menu__roster-right")?.appendChild(nextMods.cloneNode(true));
+            } else if (!nextMods && curMods) {
+                curMods.remove();
+            }
+            if (refNode !== existing) container.insertBefore(existing, refNode);
+        } else {
+            const inserted = nextRow.cloneNode(true) as HTMLElement;
+            if (!reduced) {
+                inserted.classList.add("is-row-entering");
+                const t = window.setTimeout(() => {
+                    queueRowEnterTimers.delete(inserted);
+                    inserted.classList.remove("is-row-entering");
+                }, 260);
+                queueRowEnterTimers.set(inserted, t);
+            }
+            container.insertBefore(inserted, refNode);
+        }
+    }
+
+    existingRows.forEach((row, pid) => {
+        if (seenIds.has(pid)) return;
+        const prevLeave = queueRowLeaveTimers.get(row);
+        if (prevLeave !== undefined) window.clearTimeout(prevLeave);
+        const enterT = queueRowEnterTimers.get(row);
+        if (enterT !== undefined) {
+            window.clearTimeout(enterT);
+            queueRowEnterTimers.delete(row);
+        }
+        if (reduced || !row.isConnected) {
+            row.remove();
+            return;
+        }
+        row.classList.remove("is-row-entering");
+        row.classList.add("is-row-leaving");
+        row.setAttribute("aria-hidden", "true");
+        queueRowLeaveTimers.set(
+            row,
+            window.setTimeout(() => {
+                queueRowLeaveTimers.delete(row);
+                if (row.isConnected) row.remove();
+            }, 170),
+        );
+    });
+}
+
+function tryReconcileQueueRoster(roster: HTMLElement, nextHtml: string, isTeams: boolean, reduced: boolean): boolean {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = nextHtml.trim();
+    const nextRoot = tpl.content.firstElementChild as HTMLElement | null;
+    if (!nextRoot) return false;
+
+    if (isTeams) {
+        const curWrap = roster.querySelector<HTMLElement>(":scope > .sow-menu__teams-roster");
+        if (!curWrap || !nextRoot.classList.contains("sow-menu__teams-roster")) return false;
+        const curCols = Array.from(curWrap.querySelectorAll<HTMLElement>(":scope > .sow-menu__team-col"));
+        const nextCols = Array.from(nextRoot.querySelectorAll<HTMLElement>(":scope > .sow-menu__team-col"));
+        if (curCols.length !== nextCols.length) return false;
+        for (let i = 0; i < nextCols.length; i++) {
+            const curCol = curCols[i];
+            const nextCol = nextCols[i];
+            if (curCol.className !== nextCol.className) return false;
+            const curHdr = curCol.querySelector<HTMLElement>(".sow-menu__team-header");
+            const nextHdr = nextCol.querySelector<HTMLElement>(".sow-menu__team-header");
+            if (curHdr && nextHdr && curHdr.textContent !== nextHdr.textContent) {
+                const dot = curHdr.querySelector(".sow-menu__team-dot");
+                curHdr.innerHTML = (dot ? dot.outerHTML : "") + esc(nextHdr.textContent || "");
+            }
+            const curList = curCol.querySelector<HTMLElement>(".sow-menu__team-list");
+            const nextList = nextCol.querySelector<HTMLElement>(".sow-menu__team-list");
+            if (!curList || !nextList) return false;
+            reconcileRosterContainer(curList, nextList, reduced);
+        }
+        return true;
+    }
+
+    const curFfa = roster.querySelector<HTMLElement>(":scope > .sow-menu__ffa-roster");
+    if (!curFfa || !nextRoot.classList.contains("sow-menu__ffa-roster")) return false;
+    reconcileRosterContainer(curFfa, nextRoot, reduced);
+    return true;
+}
+
 export function updateQueueRoster(lobby: MenuLobby | null) {
     const panel = activeScreenPanel();
     if (!(panel instanceof HTMLElement) || panel.dataset.screenPanel !== "queue") return;
 
+    const reduced = campaignMotionReduced();
     const roster = panel.querySelector<HTMLElement>("[data-queue-roster]");
     if (roster) {
         const key = queueRosterKey(lobby);
         if (roster.dataset.rosterKey !== key) {
             const scrollTop = roster.scrollTop;
-            roster.innerHTML = renderQueueRoster(lobby);
+            const nextHtml = renderQueueRoster(lobby);
+            const isTeams = Boolean(lobby && lobby.game_mode === "Teams");
+            if (!tryReconcileQueueRoster(roster, nextHtml, isTeams, reduced)) {
+                roster.innerHTML = nextHtml;
+            }
             roster.dataset.rosterKey = key;
             roster.scrollTop = scrollTop;
         }
@@ -3061,26 +3519,31 @@ export function updateQueueRoster(lobby: MenuLobby | null) {
             }),
         );
         roster
-            .querySelectorAll<HTMLElement>(".sow-menu__roster-row[data-player-id]")
+            .querySelectorAll<HTMLElement>(".sow-menu__roster-row[data-player-id]:not(.is-row-leaving)")
             .forEach(function (row) {
                 const player = playersById.get(Number(row.dataset.playerId));
                 const badge = row.querySelector<HTMLElement>(".sow-menu__sync-badge");
                 if (!player || !badge) return;
+                const prevReady = badge.classList.contains("ready");
                 const status = queuePlayerStatus(player);
                 const className = "sow-menu__sync-badge " + status.className;
                 if (badge.className !== className) badge.className = className;
                 if (badge.textContent !== status.label) badge.textContent = status.label;
+                if (!prevReady && status.className === "ready") {
+                    triggerChipFlipLock(badge, { reduced });
+                }
             });
     }
 
-    const count = panel.querySelector("[data-queue-player-count]");
+    const count = panel.querySelector<HTMLElement>("[data-queue-player-count]");
     if (count) {
-        count.textContent = lobby
+        const nextCount = lobby
             ? SOW_t("lobbies.players_capacity", {
                   players: lobby.num_players || 0,
                   max: lobby.max_players || 8,
               })
             : "—";
+        syncOdometerValue(count, nextCount, { reduced });
     }
 }
 
@@ -3106,11 +3569,39 @@ export function updateRankedQueue() {
     const panel = activeScreenPanel();
     const state = menuUi.state;
     if (!panel || !state) return;
+    const reduced = campaignMotionReduced();
     const timer = panel.querySelector<HTMLElement>("[data-ranked-elapsed]");
-    if (timer)
-        timer.textContent = SOW_t("lobbies.ranked_searching", {
-            seconds: state.ranked_search_elapsed_secs || 0,
-        });
+    if (timer) {
+        syncOdometerValue(
+            timer,
+            SOW_t("lobbies.ranked_searching", {
+                seconds: state.ranked_search_elapsed_secs || 0,
+            }),
+            { dir: 1, reduced },
+        );
+    }
+    const duel = panel.querySelector<HTMLElement>(".sow-ranked__duel");
+    if (duel) {
+        const matchKey = duel.dataset.rankedMatch || "search";
+        const prevKey = duel.dataset.prevMatch || "";
+        if (!prevKey) {
+            duel.dataset.prevMatch = matchKey;
+        } else if (prevKey !== matchKey) {
+            duel.dataset.prevMatch = matchKey;
+            if (prevKey === "search" && matchKey !== "search" && !reduced) {
+                const prevTimer = duelFoundTimers.get(duel);
+                if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+                duel.classList.add("is-match-just-found");
+                duelFoundTimers.set(
+                    duel,
+                    window.setTimeout(() => {
+                        duelFoundTimers.delete(duel);
+                        duel.classList.remove("is-match-just-found");
+                    }, 540),
+                );
+            }
+        }
+    }
     const status = panel.querySelector<HTMLElement>("[data-ranked-sync]");
     if (status)
         status.textContent = state.map_download_error
@@ -3141,8 +3632,18 @@ export function updateRankedQueue() {
         badge &&
         (badge.dataset.tier !== rankTier(tier) ||
             (badge.querySelector("b")?.textContent || "") !== (division || ""))
-    )
-        badge.outerHTML = rankEmblem(tier, division);
+    ) {
+        const parent = badge.parentNode;
+        const tpl = document.createElement("template");
+        tpl.innerHTML = rankEmblem(tier, division);
+        const nextBadge = tpl.content.firstElementChild as HTMLElement | null;
+        if (parent && nextBadge) {
+            badge.replaceWith(nextBadge);
+            triggerChipFlipLock(nextBadge, { reduced });
+        } else {
+            badge.outerHTML = rankEmblem(tier, division);
+        }
+    }
 }
 
 export function renderQueue() {

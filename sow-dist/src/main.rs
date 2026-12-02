@@ -17,8 +17,8 @@ mod site;
 
 const WASM_OPT_TAG: &str = "oz-cli-v1";
 const DISTRIBUTION_RASTER_EXTENSIONS: [&str; 16] = [
-    "png", "webp", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "avif", "ico", "cur", "icns",
-    "tga", "heic", "heif", "jxl",
+    "png", "webp", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "avif", "ico", "cur", "icns", "tga",
+    "heic", "heif", "jxl",
 ];
 #[cfg(test)]
 const POKI_FORBIDDEN_MARKERS: &[&str] = &[
@@ -201,7 +201,11 @@ impl Paths {
         Self::discover_with_runtime_assets("poki-runtime-assets", true, false)
     }
 
-    fn discover_with_runtime_assets(runtime_assets_name: &str, prepare_art: bool, local_preview: bool) -> Result<Self> {
+    fn discover_with_runtime_assets(
+        runtime_assets_name: &str,
+        prepare_art: bool,
+        local_preview: bool,
+    ) -> Result<Self> {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .canonicalize()?;
@@ -213,7 +217,9 @@ impl Paths {
             .unwrap_or_else(|_| root.join("target"));
         let s = root.join("dist/.sow-state");
         let runtime_assets = s.join(runtime_assets_name);
-        if let Some(art_pipeline) = &art_pipeline && !local_preview {
+        if let Some(art_pipeline) = &art_pipeline
+            && !local_preview
+        {
             stage_runtime_assets(&root, &runtime_assets, art_pipeline)?;
         }
         Ok(Self {
@@ -241,7 +247,9 @@ impl Paths {
     }
 
     fn is_local_preview(&self) -> bool {
-        self.art_pipeline.as_ref().is_some_and(|pipeline| pipeline.local_preview)
+        self.art_pipeline
+            .as_ref()
+            .is_some_and(|pipeline| pipeline.local_preview)
     }
 
     fn art_pipeline(&self) -> Result<&ArtPipeline> {
@@ -305,10 +313,12 @@ impl ArtPipeline {
 
     fn load_for(root: &Path, local_preview: bool) -> Result<Self> {
         let config_path = root.join("sow-dist/art-optimization.toml");
-        let config_text = fs::read_to_string(&config_path)
-            .with_context(|| format!("read art optimization profiles: {}", config_path.display()))?;
-        let config: ArtOptimizationConfig = toml::from_str(&config_text)
-            .with_context(|| format!("parse art optimization profiles: {}", config_path.display()))?;
+        let config_text = fs::read_to_string(&config_path).with_context(|| {
+            format!("read art optimization profiles: {}", config_path.display())
+        })?;
+        let config: ArtOptimizationConfig = toml::from_str(&config_text).with_context(|| {
+            format!("parse art optimization profiles: {}", config_path.display())
+        })?;
         if config.version != 1
             || config.webp_method > 6
             || config.webp_alpha_quality > 100
@@ -316,7 +326,10 @@ impl ArtPipeline {
             || config.svg_max_bytes == 0
             || config.svg_recipe_version == 0
         {
-            bail!("unsupported or empty art optimization profile set in {}", config_path.display());
+            bail!(
+                "unsupported or empty art optimization profile set in {}",
+                config_path.display()
+            );
         }
         for (name, profile) in &config.profiles {
             if !["png", "webp"].contains(&profile.format.as_str())
@@ -328,10 +341,16 @@ impl ArtPipeline {
                 || profile.recipe_version == 0
                 || !["preserve", "strip"].contains(&profile.alpha.as_str())
                 || !["lanczos", "mitchell", "point"].contains(&profile.resample.as_str())
-                || profile.crop.as_deref().is_some_and(|crop| crop != "center_square")
+                || profile
+                    .crop
+                    .as_deref()
+                    .is_some_and(|crop| crop != "center_square")
                 || (profile.lossless && profile.format != "webp" && profile.format != "png")
             {
-                bail!("invalid art optimization profile {name:?} in {}", config_path.display());
+                bail!(
+                    "invalid art optimization profile {name:?} in {}",
+                    config_path.display()
+                );
             }
         }
         let magick_version = Self::tool_version("magick", "-version", local_preview)?
@@ -381,11 +400,22 @@ impl ArtPipeline {
         exact_size: Option<(u32, u32)>,
         quality_override: Option<u32>,
     ) -> Result<()> {
-        let result = self.optimize_image(source, destination, profile_name, exact_size, quality_override);
+        let result = self.optimize_image(
+            source,
+            destination,
+            profile_name,
+            exact_size,
+            quality_override,
+        );
         self.preview_art_fallback(source, destination, result)
     }
 
-    fn preview_art_fallback(&self, source: &Path, destination: &Path, result: Result<()>) -> Result<()> {
+    fn preview_art_fallback(
+        &self,
+        source: &Path,
+        destination: &Path,
+        result: Result<()>,
+    ) -> Result<()> {
         if !self.local_preview {
             return result;
         }
@@ -425,7 +455,8 @@ impl ArtPipeline {
             );
         }
         if let Some((width, height)) = exact_size {
-            if width == 0 || height == 0 || width > profile.max_width || height > profile.max_height {
+            if width == 0 || height == 0 || width > profile.max_width || height > profile.max_height
+            {
                 bail!("requested {width}x{height} exceeds art profile {profile_name:?}");
             }
         }
@@ -440,12 +471,8 @@ impl ArtPipeline {
             .join(profile_name)
             .join(format!("{source_hash}-{recipe_hash}.{output_format}"));
         fs::create_dir_all(cache_file.parent().context("art cache has no parent")?)?;
-        let mut cache_record = self.read_image_cache_record(
-            profile_name,
-            &source_hash,
-            &recipe_hash,
-            &cache_file,
-        )?;
+        let mut cache_record =
+            self.read_image_cache_record(profile_name, &source_hash, &recipe_hash, &cache_file)?;
         if cache_record.is_none() {
             let nonce = rand::thread_rng().next_u64();
             let temp = cache_file.with_file_name(format!(
@@ -455,7 +482,9 @@ impl ArtPipeline {
                 output_format
             ));
             let mut magick = command("magick");
-            magick.arg(source).args(["-filter", profile.resample.as_str()]);
+            magick
+                .arg(source)
+                .args(["-filter", profile.resample.as_str()]);
             if let Some((width, height)) = exact_size {
                 let geometry = format!("{width}x{height}!");
                 magick.args(["-resize", geometry.as_str()]);
@@ -463,8 +492,14 @@ impl ArtPipeline {
                 let side = profile.max_width.min(profile.max_height);
                 let geometry = format!("{side}x{side}^");
                 let extent = format!("{side}x{side}");
-                magick
-                    .args(["-resize", geometry.as_str(), "-gravity", "center", "-extent", extent.as_str()]);
+                magick.args([
+                    "-resize",
+                    geometry.as_str(),
+                    "-gravity",
+                    "center",
+                    "-extent",
+                    extent.as_str(),
+                ]);
             } else {
                 let geometry = format!("{}x{}>", profile.max_width, profile.max_height);
                 magick.args(["-resize", geometry.as_str()]);
@@ -482,7 +517,9 @@ impl ArtPipeline {
                 if profile.lossless {
                     magick.args(["-define", "webp:lossless=true"]);
                 } else {
-                    let alpha_q = profile.alpha_quality.unwrap_or(self.config.webp_alpha_quality);
+                    let alpha_q = profile
+                        .alpha_quality
+                        .unwrap_or(self.config.webp_alpha_quality);
                     let alpha_q_arg = format!("webp:alpha-quality={alpha_q}");
                     magick.args([
                         "-define",
@@ -511,7 +548,15 @@ impl ArtPipeline {
             if output_format == "png" {
                 if !profile.lossless {
                     let _ = Command::new("pngquant")
-                        .args(["--quality", &format!("0-{quality}"), "--speed", "1", "--strip", "--force", "--output"])
+                        .args([
+                            "--quality",
+                            &format!("0-{quality}"),
+                            "--speed",
+                            "1",
+                            "--strip",
+                            "--force",
+                            "--output",
+                        ])
                         .arg(&temp)
                         .arg(&temp)
                         .status();
@@ -529,9 +574,7 @@ impl ArtPipeline {
                 &cache_file,
             )?);
         }
-        let output_hash = &cache_record
-            .context("art cache has no record")?
-            .output_hash;
+        let output_hash = &cache_record.context("art cache has no record")?.output_hash;
         if file_sha256(destination).ok().as_deref() != Some(output_hash.as_str()) {
             if let Some(parent) = destination.parent() {
                 fs::create_dir_all(parent)?;
@@ -581,11 +624,18 @@ impl ArtPipeline {
             output_hash: file_sha256(cache_file)?,
         };
         let record_path = self.image_cache_record_path(profile_name, source_hash, recipe_hash);
-        fs::create_dir_all(record_path.parent().context("art cache record has no parent")?)?;
+        fs::create_dir_all(
+            record_path
+                .parent()
+                .context("art cache record has no parent")?,
+        )?;
         let nonce = rand::thread_rng().next_u64();
         let temp = record_path.with_file_name(format!(
             "{}-{}-{nonce}.tmp.json",
-            record_path.file_stem().unwrap_or_default().to_string_lossy(),
+            record_path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy(),
             std::process::id(),
         ));
         fs::write(&temp, serde_json::to_vec(&record)?)?;
@@ -666,9 +716,16 @@ impl ArtPipeline {
             let optimized = fs::read_to_string(&temp)
                 .with_context(|| format!("read minified SVG {}", temp.display()))?;
             let size = fs::metadata(&temp)?.len();
-            if !optimized.contains("<svg") || optimized.trim().is_empty() || size > self.config.svg_max_bytes {
+            if !optimized.contains("<svg")
+                || optimized.trim().is_empty()
+                || size > self.config.svg_max_bytes
+            {
                 let _ = fs::remove_file(&temp);
-                bail!("minified SVG {} is invalid or exceeds {} bytes", source.display(), self.config.svg_max_bytes);
+                bail!(
+                    "minified SVG {} is invalid or exceeds {} bytes",
+                    source.display(),
+                    self.config.svg_max_bytes
+                );
             }
             fs::rename(&temp, &cache_file)?;
         }
@@ -689,14 +746,22 @@ impl ArtPipeline {
         public_path: &Path,
         profile_override: Option<&str>,
     ) -> Result<()> {
-        let extension = source.extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_ascii_lowercase();
+        let extension = source
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let result = match extension.as_str() {
             "svg" => self.publish_svg(source, destination),
             extension if DISTRIBUTION_RASTER_EXTENSIONS.contains(&extension) => {
                 match profile_override.or_else(|| profile_for_distribution_path(public_path)) {
-                    Some(profile) => return self.publish_image(source, destination, profile, None, None),
+                    Some(profile) => {
+                        return self.publish_image(source, destination, profile, None, None);
+                    }
                     // Unlisted art still ships, sized by the generic still-image profile.
-                    None => return self.publish_image(source, destination, "guide_image", None, None),
+                    None => {
+                        return self.publish_image(source, destination, "guide_image", None, None);
+                    }
                 }
             }
             _ => {
@@ -711,7 +776,12 @@ impl ArtPipeline {
         self.preview_art_fallback(source, destination, result)
     }
 
-    fn copy_distribution_tree(&self, source: &Path, destination: &Path, public_prefix: &Path) -> Result<()> {
+    fn copy_distribution_tree(
+        &self,
+        source: &Path,
+        destination: &Path,
+        public_prefix: &Path,
+    ) -> Result<()> {
         fs::create_dir_all(destination)?;
         for entry in walkdir::WalkDir::new(source).sort_by_file_name() {
             let entry = entry?;
@@ -721,14 +791,23 @@ impl ArtPipeline {
                 continue;
             }
             let public_path = public_prefix.join(relative);
-            self.publish_asset(entry.path(), &destination.join(relative), &public_path, None)?;
+            self.publish_asset(
+                entry.path(),
+                &destination.join(relative),
+                &public_path,
+                None,
+            )?;
         }
         Ok(())
     }
 
     fn run_preview(&self, selected_profile: Option<&str>) -> Result<PathBuf> {
         let mut assets = collect_art_preview_assets(&self.root)?;
-        assets.sort_by(|left, right| left.profile.cmp(&right.profile).then_with(|| left.source.cmp(&right.source)));
+        assets.sort_by(|left, right| {
+            left.profile
+                .cmp(&right.profile)
+                .then_with(|| left.source.cmp(&right.source))
+        });
         if let Some(profile) = selected_profile {
             if profile != "svg" {
                 self.profile(profile)?;
@@ -747,11 +826,18 @@ impl ArtPipeline {
             fs::remove_dir_all(&output)?;
         }
         fs::create_dir_all(&output)?;
-        let mut html = String::from("<!doctype html><meta charset=\"utf-8\"><title>SOW art preview</title><style>body{font:16px system-ui;background:#111;color:#eee;margin:2rem}h1,h2{color:#d9b768}table{border-collapse:collapse;width:100%;margin:1rem 0 3rem}th,td{border:1px solid #444;padding:.6rem;text-align:left;vertical-align:top}img{max-width:320px;max-height:320px;object-fit:contain;background:#222}figure{margin:0}small{color:#aaa}a{color:#9cf}</style><h1>Shadows of War — art preview</h1><p>Masters remain untouched. Variants use the distribution recipes; byte-cap overruns are shown for comparison.</p>");
+        let mut html = String::from(
+            "<!doctype html><meta charset=\"utf-8\"><title>SOW art preview</title><style>body{font:16px system-ui;background:#111;color:#eee;margin:2rem}h1,h2{color:#d9b768}table{border-collapse:collapse;width:100%;margin:1rem 0 3rem}th,td{border:1px solid #444;padding:.6rem;text-align:left;vertical-align:top}img{max-width:320px;max-height:320px;object-fit:contain;background:#222}figure{margin:0}small{color:#aaa}a{color:#9cf}</style><h1>Shadows of War — art preview</h1><p>Masters remain untouched. Variants use the distribution recipes; byte-cap overruns are shown for comparison.</p>",
+        );
         let mut rows = Vec::new();
         for asset in &assets {
             let source_bytes = fs::metadata(&asset.source)?.len();
-            let relative_source = asset.source.strip_prefix(&self.root).unwrap_or(&asset.source).to_string_lossy().into_owned();
+            let relative_source = asset
+                .source
+                .strip_prefix(&self.root)
+                .unwrap_or(&asset.source)
+                .to_string_lossy()
+                .into_owned();
             let safe_id = hex::encode(Sha256::digest(relative_source.as_bytes()));
             let source_url = format!("file://{}", asset.source.display());
             let folder = output.join(&asset.profile);
@@ -769,7 +855,8 @@ impl ArtPipeline {
                 let profile = self.profile(&asset.profile)?;
                 let qualities = if profile.format == "webp" && !profile.lossless {
                     let base = profile.quality;
-                    let mut values = vec![base.saturating_sub(10).max(45), base, (base + 10).min(95)];
+                    let mut values =
+                        vec![base.saturating_sub(10).max(45), base, (base + 10).min(95)];
                     values.sort_unstable();
                     values.dedup();
                     values.into_iter().map(Some).collect::<Vec<_>>()
@@ -777,31 +864,62 @@ impl ArtPipeline {
                     vec![None]
                 };
                 for quality in qualities {
-                    let label = quality.map_or_else(|| "lossless".to_owned(), |value| format!("q{value}"));
+                    let label =
+                        quality.map_or_else(|| "lossless".to_owned(), |value| format!("q{value}"));
                     let destination = folder.join(format!("{safe_id}-{label}.{}", profile.format));
-                    self.optimize_image(&asset.source, &destination, &asset.profile, asset.exact_size, quality)?;
+                    self.optimize_image(
+                        &asset.source,
+                        &destination,
+                        &asset.profile,
+                        asset.exact_size,
+                        quality,
+                    )?;
                     let bytes = fs::metadata(&destination)?.len();
                     let dimensions = image::image_dimensions(&destination)?;
                     let candidate = destination.strip_prefix(&output)?.to_string_lossy();
-                    let cap_note = if bytes > profile.max_bytes { format!(" · sobre límite {}", profile.max_bytes) } else { String::new() };
+                    let cap_note = if bytes > profile.max_bytes {
+                        format!(" · sobre límite {}", profile.max_bytes)
+                    } else {
+                        String::new()
+                    };
                     figures.push_str(&format!("<td><figure><a href=\"{}\"><img src=\"{}\" alt=\"{}\"></a><figcaption>{label} · {}×{} · {bytes} bytes{cap_note} · {:.1}% menor</figcaption></figure></td>", html_text(&candidate), html_text(&candidate), html_text(&relative_source), dimensions.0, dimensions.1, (1.0 - bytes as f64 / source_bytes.max(1) as f64) * 100.0));
-                    metrics.push(format!("{label} {}×{} {bytes} bytes", dimensions.0, dimensions.1));
+                    metrics.push(format!(
+                        "{label} {}×{} {bytes} bytes",
+                        dimensions.0, dimensions.1
+                    ));
                 }
             }
             html.push_str(&format!("<h2>{} · {}</h2><table><thead><tr><th>Original de alta resolución</th><th colspan=\"3\">Alternativas para distribución</th></tr></thead><tbody><tr><td><a href=\"{}\">{}</a><br><small>{source_bytes} bytes</small></td>{figures}</tr></tbody></table>", html_text(&asset.profile), html_text(&relative_source), html_text(&source_url), html_text(&relative_source)));
-            rows.push(format!("{}\t{}\t{}\t{}", asset.profile, relative_source, source_bytes, metrics.join(" | ")));
+            rows.push(format!(
+                "{}\t{}\t{}\t{}",
+                asset.profile,
+                relative_source,
+                source_bytes,
+                metrics.join(" | ")
+            ));
         }
         let report = output.join("index.html");
         fs::write(&report, html)?;
-        fs::write(output.join("report.tsv"), format!("profile\tsource\tsource_bytes\tcandidates\n{}\n", rows.join("\n")))?;
-        println!("Art preview: {} source(s) -> {}", assets.len(), report.display());
+        fs::write(
+            output.join("report.tsv"),
+            format!(
+                "profile\tsource\tsource_bytes\tcandidates\n{}\n",
+                rows.join("\n")
+            ),
+        )?;
+        println!(
+            "Art preview: {} source(s) -> {}",
+            assets.len(),
+            report.display()
+        );
         Ok(report)
     }
 }
 
 #[cfg(test)]
 fn image_has_transparency(path: &Path) -> Result<bool> {
-    let image = image::open(path).with_context(|| format!("decode image alpha {}", path.display()))?;
+    let image =
+        image::open(path).with_context(|| format!("decode image alpha {}", path.display()))?;
     if !image.color().has_alpha() {
         return Ok(false);
     }
@@ -828,9 +946,17 @@ fn profile_for_distribution_path(path: &Path) -> Option<&'static str> {
         return Some("loader_ui");
     }
     if path.starts_with("shell/leaders/") {
-        return Some(if name.contains("_mobile.") { "fullbleed_tall" } else { "fullbleed_wide" });
+        return Some(if name.contains("_mobile.") {
+            "fullbleed_tall"
+        } else {
+            "fullbleed_wide"
+        });
     }
-    if path == "shell/brand/app-icon.png" || path == "icon-192.png" || path == "icon-512.png" || path == "icon-512-maskable.png" {
+    if path == "shell/brand/app-icon.png"
+        || path == "icon-192.png"
+        || path == "icon-512.png"
+        || path == "icon-512-maskable.png"
+    {
         return Some("app_icon");
     }
     if path == "poki-thumbnail.png" {
@@ -842,7 +968,10 @@ fn profile_for_distribution_path(path: &Path) -> Option<&'static str> {
     if path == "shell/ranked/badges.webp" {
         return Some("ranked_badges_atlas");
     }
-    if path.starts_with("shell/brand/") || path.starts_with("shell/ranked/") || path.starts_with("gameplay/skins/") {
+    if path.starts_with("shell/brand/")
+        || path.starts_with("shell/ranked/")
+        || path.starts_with("gameplay/skins/")
+    {
         return (name.ends_with(".svg")).then_some("svg");
     }
     if path.starts_with("gameplay/icons/abilities/") {
@@ -859,13 +988,23 @@ fn profile_for_distribution_path(path: &Path) -> Option<&'static str> {
         return Some("ui_icon_256");
     }
     if path.starts_with("gameplay/atlas/") {
-        return Some(if name.starts_with("abilities-") { "ability_atlas" } else { "avatar_atlas" });
+        return Some(if name.starts_with("abilities-") {
+            "ability_atlas"
+        } else {
+            "avatar_atlas"
+        });
     }
     if path.starts_with("gameplay/avatars/") {
         return Some("avatar_portrait_256");
     }
     if path.starts_with("gameplay/units/") {
-        return Some(if ["trade-ship.webp", "transport-ship.webp", "warship.webp"].contains(&name.as_ref()) { "pixel_art" } else { "unit_icon" });
+        return Some(
+            if ["trade-ship.webp", "transport-ship.webp", "warship.webp"].contains(&name.as_ref()) {
+                "pixel_art"
+            } else {
+                "unit_icon"
+            },
+        );
     }
     if path == "gameplay/buildings/atlas.webp" {
         return Some("atlas_buildings");
@@ -880,14 +1019,24 @@ fn profile_for_distribution_path(path: &Path) -> Option<&'static str> {
         if name == "hero-loop.webp" || name == "gameplay.webp" {
             return Some("video_poster");
         }
-        return Some(if name.contains("-mobile.") || name == "support-six-sky.webp" { "site_still_tall" } else { "site_still_wide" });
+        return Some(
+            if name.contains("-mobile.") || name == "support-six-sky.webp" {
+                "site_still_tall"
+            } else {
+                "site_still_wide"
+            },
+        );
     }
     if path.starts_with("campaign/") && name.ends_with(".poster.webp") {
         return Some("video_poster");
     }
     if path.starts_with("maps/") {
-        if name == "thumbnail.webp" { return Some("map_thumbnail"); }
-        if name == "preview.webp" { return Some("map_preview"); }
+        if name == "thumbnail.webp" {
+            return Some("map_thumbnail");
+        }
+        if name == "preview.webp" {
+            return Some("map_preview");
+        }
     }
     if path.starts_with("guides/") {
         return Some("guide_image");
@@ -929,28 +1078,54 @@ fn collect_art_preview_assets(root: &Path) -> Result<Vec<ArtPreviewAsset>> {
             continue;
         }
         let path = entry.path();
-        let relative = path.strip_prefix(&art)?.to_string_lossy().replace('\\', "/");
+        let relative = path
+            .strip_prefix(&art)?
+            .to_string_lossy()
+            .replace('\\', "/");
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default();
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
         if extension == "svg" {
             push_preview_asset(&mut assets, path.to_path_buf(), "svg", None);
         } else if relative.starts_with("icons/abilities/") {
             push_preview_asset(&mut assets, path.to_path_buf(), "ability_icon", None);
         } else if relative.starts_with("heroes/") {
-            let profile = if name.contains("_mobile.") { "fullbleed_tall" } else { "fullbleed_wide" };
+            let profile = if name.contains("_mobile.") {
+                "fullbleed_tall"
+            } else {
+                "fullbleed_wide"
+            };
             push_preview_asset(&mut assets, path.to_path_buf(), profile, None);
-            let portal_profile = if name.contains("_mobile.") { "poki_leader_tall" } else { "poki_leader_wide" };
+            let portal_profile = if name.contains("_mobile.") {
+                "poki_leader_tall"
+            } else {
+                "poki_leader_wide"
+            };
             push_preview_asset(&mut assets, path.to_path_buf(), portal_profile, None);
-            let cg_profile = if name.contains("_mobile.") { "cg_leader_tall" } else { "cg_leader_wide" };
+            let cg_profile = if name.contains("_mobile.") {
+                "cg_leader_tall"
+            } else {
+                "cg_leader_wide"
+            };
             push_preview_asset(&mut assets, path.to_path_buf(), cg_profile, None);
         } else if relative.starts_with("avatars/heroes/") {
             // These are 2x2 source sheets. The distributor previews their cropped expressions.
-        } else if relative.starts_with("avatars/nations/") || relative.starts_with("avatars/tribes/") || relative.starts_with("avatars/campaign/") {
+        } else if relative.starts_with("avatars/nations/")
+            || relative.starts_with("avatars/tribes/")
+            || relative.starts_with("avatars/campaign/")
+        {
             push_preview_asset(&mut assets, path.to_path_buf(), "avatar_portrait_192", None);
         } else if relative == "avatars/random.webp" || relative == "avatars/default.webp" {
             push_preview_asset(&mut assets, path.to_path_buf(), "avatar_portrait_256", None);
         } else if relative == "brand/app-icon.webp" {
-            push_preview_asset(&mut assets, path.to_path_buf(), "app_icon", Some((512, 512)));
+            push_preview_asset(
+                &mut assets,
+                path.to_path_buf(),
+                "app_icon",
+                Some((512, 512)),
+            );
             push_preview_asset(&mut assets, path.to_path_buf(), "poki_thumbnail", None);
         } else if relative == "loader/sow-splash-desktop.webp" {
             push_preview_asset(&mut assets, path.to_path_buf(), "fullbleed_wide", None);
@@ -959,7 +1134,13 @@ fn collect_art_preview_assets(root: &Path) -> Result<Vec<ArtPreviewAsset>> {
         } else if relative.starts_with("loader/") {
             push_preview_asset(&mut assets, path.to_path_buf(), "loader_ui", None);
         } else if relative.starts_with("units/") {
-            let profile = if ["transport-ship.webp", "trade-ship.webp", "warship.webp"].contains(&name.as_ref()) { "pixel_art" } else { "unit_icon" };
+            let profile = if ["transport-ship.webp", "trade-ship.webp", "warship.webp"]
+                .contains(&name.as_ref())
+            {
+                "pixel_art"
+            } else {
+                "unit_icon"
+            };
             push_preview_asset(&mut assets, path.to_path_buf(), profile, None);
         }
     }
@@ -978,14 +1159,23 @@ fn collect_art_preview_assets(root: &Path) -> Result<Vec<ArtPreviewAsset>> {
         let source = preview_source_named(&root.join("assets/site/media"), stem)
             .or_else(|| preview_source_named(&root.join(fallback_dir), fallback_stem));
         if let Some(source) = source {
-            let profile = if stem.ends_with("-mobile") || stem == "support-six-sky" { "site_still_tall" } else { "site_still_wide" };
+            let profile = if stem.ends_with("-mobile") || stem == "support-six-sky" {
+                "site_still_tall"
+            } else {
+                "site_still_wide"
+            };
             push_preview_asset(&mut assets, source, profile, None);
         }
     }
     for entry in walkdir::WalkDir::new(root.join("assets/maps")).sort_by_file_name() {
         let entry = entry?;
         if entry.file_type().is_file() && entry.file_name() == "thumbnail.webp" {
-            push_preview_asset(&mut assets, entry.path().to_path_buf(), "map_thumbnail", None);
+            push_preview_asset(
+                &mut assets,
+                entry.path().to_path_buf(),
+                "map_thumbnail",
+                None,
+            );
             push_preview_asset(&mut assets, entry.path().to_path_buf(), "map_preview", None);
         }
     }
@@ -1005,10 +1195,25 @@ fn collect_art_preview_assets(root: &Path) -> Result<Vec<ArtPreviewAsset>> {
 
 /// UI icon masters and their published path/profile.
 const ART_ICONS: [(&str, &str, &str, &str); 14] = [
-    ("icons", "gold", "gameplay/currency/gold.webp", "ui_icon_128"),
+    (
+        "icons",
+        "gold",
+        "gameplay/currency/gold.webp",
+        "ui_icon_128",
+    ),
     ("icons", "gem", "gameplay/currency/gem.webp", "ui_icon_128"),
-    ("icons", "crown", "gameplay/currency/crown.webp", "ui_icon_128"),
-    ("icons", "laurel", "gameplay/currency/laurel.webp", "ui_icon_128"),
+    (
+        "icons",
+        "crown",
+        "gameplay/currency/crown.webp",
+        "ui_icon_128",
+    ),
+    (
+        "icons",
+        "laurel",
+        "gameplay/currency/laurel.webp",
+        "ui_icon_128",
+    ),
     (
         "icons",
         "troops",
@@ -1027,10 +1232,30 @@ const ART_ICONS: [(&str, &str, &str, &str); 14] = [
         "gameplay/icons/surrender_flag.webp",
         "ui_icon_256",
     ),
-    ("icons", "troops", "shell/mobile-nav/battle.webp", "ui_icon_128"),
-    ("icons", "nav-heroes", "shell/mobile-nav/heroes.webp", "ui_icon_128"),
-    ("icons", "nav-profile", "shell/mobile-nav/profile.webp", "ui_icon_128"),
-    ("icons", "nav-store", "shell/mobile-nav/store.webp", "ui_icon_128"),
+    (
+        "icons",
+        "troops",
+        "shell/mobile-nav/battle.webp",
+        "ui_icon_128",
+    ),
+    (
+        "icons",
+        "nav-heroes",
+        "shell/mobile-nav/heroes.webp",
+        "ui_icon_128",
+    ),
+    (
+        "icons",
+        "nav-profile",
+        "shell/mobile-nav/profile.webp",
+        "ui_icon_128",
+    ),
+    (
+        "icons",
+        "nav-store",
+        "shell/mobile-nav/store.webp",
+        "ui_icon_128",
+    ),
     (
         "store",
         "sow_gems_500",
@@ -1051,8 +1276,10 @@ const ART_ICONS: [(&str, &str, &str, &str); 14] = [
     ),
 ];
 /// Art folders routed into the runtime asset tree.
-const ART_FOLDERS: [(&str, &str); 7] = [
+const ART_FOLDERS: [(&str, &str); 9] = [
     ("brand", "shell/brand"),
+    ("eras", "shell/eras"),
+    ("policies", "shell/policies"),
     ("ranked", "shell/ranked"),
     ("icons/abilities", "gameplay/icons/abilities"),
     ("loader", "shell/loader"),
@@ -1112,7 +1339,10 @@ const SITE_STILLS: [(&str, (&str, &str)); 12] = [
         ("assets/art/heroes", "richard_the_lionheart_desktop"),
     ),
     ("step-war", ("assets/art/heroes", "leonidas_desktop")),
-    ("support-six-sky", ("assets/art/heroes", "lady_six_sky_mobile")),
+    (
+        "support-six-sky",
+        ("assets/art/heroes", "lady_six_sky_mobile"),
+    ),
 ];
 /// Landing videos (assets/site/media/<stem>.<mp4|mov|webm|mkv>), published as webm,
 /// mp4 and a poster. Optional: the page shows a still while a slot is empty.
@@ -1156,7 +1386,11 @@ fn validate_runtime_source_rasters(root: &Path) -> Result<()> {
     let map_sources = root.join("assets/maps/_sources");
     for entry in walkdir::WalkDir::new(root.join("assets")) {
         let entry = entry?;
-        let ext = entry.path().extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+        let ext = entry
+            .path()
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default();
         let packed_building_png = entry.file_type().is_file()
             && ext.eq_ignore_ascii_case("png")
             && entry.path().parent() == Some(building_sources.as_path());
@@ -1164,13 +1398,16 @@ fn validate_runtime_source_rasters(root: &Path) -> Result<()> {
         let packed_ranked_png = entry.file_type().is_file()
             && ext.eq_ignore_ascii_case("png")
             && entry.path().parent() == Some(ranked_sources.as_path())
-            && RANKED_BADGE_SLOTS.iter().any(|stem| {
-                entry.path().file_stem().and_then(|name| name.to_str()) == Some(*stem)
-            });
+            && RANKED_BADGE_SLOTS
+                .iter()
+                .any(|stem| entry.path().file_stem().and_then(|name| name.to_str()) == Some(*stem));
         // `sow-tools import-map-source` imports lossless `<slug>/image.png` terrain masks;
         // they stay tool-only and are never published as runtime raster art.
         let map_source_png = entry.file_type().is_file()
-            && entry.path().file_name().is_some_and(|name| name == "image.png")
+            && entry
+                .path()
+                .file_name()
+                .is_some_and(|name| name == "image.png")
             && entry.path().parent().and_then(|dir| dir.parent()) == Some(map_sources.as_path());
         // Authored map terrain tiles are source art. copy_release_maps runs each
         // through ArtPipeline and publishes only optimized WebP derivatives.
@@ -1207,8 +1444,7 @@ fn validate_runtime_source_rasters(root: &Path) -> Result<()> {
 fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Result<()> {
     validate_runtime_source_rasters(root)?;
     let art = root.join("assets/art");
-    if !pipeline.local_preview {
-    }
+    if !pipeline.local_preview {}
     let generated = root.join("assets/generated");
     let mut produced = std::collections::BTreeSet::new();
     let mut publish = |src: &Path, rel: &str, profile: Option<&str>| -> Result<()> {
@@ -1261,7 +1497,9 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
                     file.display()
                 );
             }
-            if let Some(first) = avatar_sources.insert(stem.clone(), file.clone()) && !pipeline.local_preview {
+            if let Some(first) = avatar_sources.insert(stem.clone(), file.clone())
+                && !pipeline.local_preview
+            {
                 bail!(
                     "avatar {stem} is in two folders: {} and {}",
                     first.display(),
@@ -1272,9 +1510,15 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
         }
     }
     let random_avatar = source_named(&art.join("avatars"), "random")
-        .or_else(|| pipeline.local_preview.then(|| art.join("avatars/default.webp")))
+        .or_else(|| {
+            pipeline
+                .local_preview
+                .then(|| art.join("avatars/default.webp"))
+        })
         .context("missing art: assets/art/avatars/random.webp")?;
-    if let Some(first) = avatar_sources.insert("random".to_owned(), random_avatar.clone()) && !pipeline.local_preview {
+    if let Some(first) = avatar_sources.insert("random".to_owned(), random_avatar.clone())
+        && !pipeline.local_preview
+    {
         bail!(
             "avatar random is in two folders: {} and {}",
             first.display(),
@@ -1305,7 +1549,9 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
                 source.display()
             );
         }
-        if let Some(first) = avatar_sources.insert(base.to_owned(), source.clone()) && !pipeline.local_preview {
+        if let Some(first) = avatar_sources.insert(base.to_owned(), source.clone())
+            && !pipeline.local_preview
+        {
             bail!(
                 "avatar {base} is in two folders: {} and {}",
                 first.display(),
@@ -1318,7 +1564,9 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
                 eprintln!("⚠ Local hero sheet {}: {error}", source.display());
                 continue;
             }
-            Err(error) => return Err(error).with_context(|| format!("read hero sheet {}", source.display())),
+            Err(error) => {
+                return Err(error).with_context(|| format!("read hero sheet {}", source.display()));
+            }
         };
         for expression in sow_core::emote::AvatarExpression::ALL {
             let name = expression.id();
@@ -1344,10 +1592,15 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
         for variant in ["desktop", "mobile"] {
             let base = leader.art_slug();
             let has_scene = ["webp", "png", "jpg", "jpeg"].iter().any(|ext| {
-                art.join("heroes").join(format!("{base}_{variant}.{ext}")).is_file()
+                art.join("heroes")
+                    .join(format!("{base}_{variant}.{ext}"))
+                    .is_file()
             });
             if !has_scene && !pipeline.local_preview {
-                bail!("hero {base} needs a {variant} scene in {}", art.join("heroes").display());
+                bail!(
+                    "hero {base} needs a {variant} scene in {}",
+                    art.join("heroes").display()
+                );
             }
         }
     }
@@ -1391,7 +1644,11 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
         let Some(src) = source_named(&art.join(dir), stem) else {
             if pipeline.local_preview {
                 eprintln!("⚠ Local art missing: assets/art/{dir}/{stem}");
-                publish(&art.join(dir).join(format!("{stem}.webp")), rel, Some(profile))?;
+                publish(
+                    &art.join(dir).join(format!("{stem}.webp")),
+                    rel,
+                    Some(profile),
+                )?;
                 continue;
             }
             bail!("missing art: assets/art/{dir}/{stem}.webp");
@@ -1399,7 +1656,10 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
         known_icons.insert(src.clone());
         publish(&src, rel, Some(profile))?;
     }
-    for dir in ["icons", "store"].into_iter().filter(|_| !pipeline.local_preview) {
+    for dir in ["icons", "store"]
+        .into_iter()
+        .filter(|_| !pipeline.local_preview)
+    {
         for file in fs::read_dir(art.join(dir))? {
             let file = file?.path();
             if ART_FOLDERS
@@ -1499,7 +1759,13 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
         ("icon-512-maskable.png", 512),
     ] {
         let destination = app_icons.join(name);
-        pipeline.publish_image(&icon_master, &destination, "app_icon", Some((side, side)), None)?;
+        pipeline.publish_image(
+            &icon_master,
+            &destination,
+            "app_icon",
+            Some((side, side)),
+            None,
+        )?;
         produced.insert(destination);
     }
     if !pipeline.local_preview {
@@ -1508,7 +1774,11 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
 
     // Avatars and ability icons stay loose files; only the CrazyGames package packs them into sheets.
     for (source, relative, max_side) in avatar_portraits {
-        let profile = if max_side <= PORTRAIT_PX { "avatar_portrait_192" } else { "avatar_portrait_256" };
+        let profile = if max_side <= PORTRAIT_PX {
+            "avatar_portrait_192"
+        } else {
+            "avatar_portrait_256"
+        };
         let destination = out.join(&relative);
         pipeline.publish_image(&source, &destination, profile, None, None)?;
         produced.insert(destination);
@@ -1559,7 +1829,9 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
             Ok(outputs) => produced.extend(outputs),
             Err(error) if pipeline.local_preview => {
                 eprintln!("⚠ Local landing video {stem}: {error:#}");
-                produced.extend(["webm", "mp4", "webp"].map(|ext| out.join(format!("site/media/{stem}.{ext}"))));
+                produced.extend(
+                    ["webm", "mp4", "webp"].map(|ext| out.join(format!("site/media/{stem}.{ext}"))),
+                );
             }
             Err(error) => return Err(error),
         }
@@ -1575,8 +1847,7 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
             let _ = fs::remove_dir(entry.path());
         }
     }
-    if !pipeline.local_preview {
-    }
+    if !pipeline.local_preview {}
     Ok(())
 }
 
@@ -1634,10 +1905,14 @@ fn stage_android_icons(
         ("xxxhdpi", 192),
     ] {
         for icon in ["ic_launcher.png", "ic_launcher_round.png"] {
-            let destination = generated_res
-                .join(format!("mipmap-{density}"))
-                .join(icon);
-            pipeline.publish_image(icon_master, &destination, "app_icon", Some((side, side)), None)?;
+            let destination = generated_res.join(format!("mipmap-{density}")).join(icon);
+            pipeline.publish_image(
+                icon_master,
+                &destination,
+                "app_icon",
+                Some((side, side)),
+                None,
+            )?;
             produced.insert(destination);
         }
     }
@@ -1823,14 +2098,20 @@ struct SpriteSheet {
 /// Places sprites in square grids. Sprites of one group and size share sheets, sorted by key
 /// so the layout is the same on every build.
 fn plan_sprite_sheets(sprites: &[SpriteSource]) -> Result<Vec<SpriteSheet>> {
-    let mut groups: std::collections::BTreeMap<(&str, u32), Vec<&SpriteSource>> = Default::default();
+    let mut groups: std::collections::BTreeMap<(&str, u32), Vec<&SpriteSource>> =
+        Default::default();
     for sprite in sprites {
-        groups.entry((sprite.group.as_str(), sprite.side)).or_default().push(sprite);
+        groups
+            .entry((sprite.group.as_str(), sprite.side))
+            .or_default()
+            .push(sprite);
     }
     let mut sheets = Vec::new();
     for ((group, side), mut members) in groups {
         if side == 0 || side > SPRITE_SHEET_PX {
-            bail!("sprites in group {group} are {side} px; a sheet holds cells of 1..={SPRITE_SHEET_PX} px");
+            bail!(
+                "sprites in group {group} are {side} px; a sheet holds cells of 1..={SPRITE_SHEET_PX} px"
+            );
         }
         members.sort_by(|a, b| a.key.cmp(&b.key));
         let per_row = SPRITE_SHEET_PX / side;
@@ -1898,7 +2179,10 @@ fn pack_sprite_atlas(assets: &Path, pipeline: &ArtPipeline) -> Result<()> {
         if file.extension().and_then(|ext| ext.to_str()) != Some("webp") {
             bail!("sprite {} must be a .webp image", file.display());
         }
-        let key = file.strip_prefix(assets)?.to_string_lossy().replace('\\', "/");
+        let key = file
+            .strip_prefix(assets)?
+            .to_string_lossy()
+            .replace('\\', "/");
         let stem = file_stem(&file);
         let group = if key.starts_with("gameplay/icons/abilities/") {
             "abilities".to_owned()
@@ -1906,17 +2190,28 @@ fn pack_sprite_atlas(assets: &Path, pipeline: &ArtPipeline) -> Result<()> {
             if key.starts_with("gameplay/avatars/expressions/") || heroes.contains(&stem) {
                 "heroes".to_owned()
             } else {
-                regions.get(&stem).cloned().unwrap_or_else(|| "other".to_owned())
+                regions
+                    .get(&stem)
+                    .cloned()
+                    .unwrap_or_else(|| "other".to_owned())
             }
         } else {
             bail!("unexpected sprite {key}: only avatars and ability icons are packed");
         };
-        let (width, height) =
-            image::image_dimensions(&file).with_context(|| format!("read sprite {}", file.display()))?;
+        let (width, height) = image::image_dimensions(&file)
+            .with_context(|| format!("read sprite {}", file.display()))?;
         if width != height {
-            bail!("sprite {} must be square, not {width}x{height}", file.display());
+            bail!(
+                "sprite {} must be square, not {width}x{height}",
+                file.display()
+            );
         }
-        sprites.push(SpriteSource { key, group, side: width, file });
+        sprites.push(SpriteSource {
+            key,
+            group,
+            side: width,
+            file,
+        });
     }
 
     let sheets = plan_sprite_sheets(&sprites)?;
@@ -1955,7 +2250,11 @@ fn pack_sprite_atlas(assets: &Path, pipeline: &ArtPipeline) -> Result<()> {
                 .save(&raw)
                 .with_context(|| format!("write sprite sheet {}", sheet.path))?;
         }
-        let profile = if sheet.group == "abilities" { "ability_atlas" } else { "avatar_atlas" };
+        let profile = if sheet.group == "abilities" {
+            "ability_atlas"
+        } else {
+            "avatar_atlas"
+        };
         pipeline.publish_image(&raw, &assets.join(&sheet.path), profile, None, None)?;
         index_sheets.push(serde_json::json!({
             "path": sheet.path,
@@ -2057,7 +2356,10 @@ fn read_sprite_index(gameplay: &Path) -> Result<serde_json::Value> {
 
 /// The sprite index as the script the CrazyGames shell loads; without it the shell uses loose files.
 fn sprite_atlas_js(index: &serde_json::Value) -> Result<String> {
-    Ok(format!("window.SOW_SPRITE_ATLAS = {};\n", serde_json::to_string(index)?))
+    Ok(format!(
+        "window.SOW_SPRITE_ATLAS = {};\n",
+        serde_json::to_string(index)?
+    ))
 }
 
 fn copy_cg_assets(source: &Path, packaged: &Path, pipeline: &ArtPipeline) -> Result<()> {
@@ -2075,12 +2377,7 @@ fn copy_cg_assets(source: &Path, packaged: &Path, pipeline: &ArtPipeline) -> Res
         }
         let to = packaged.join("site/media").join(icon);
         fs::create_dir_all(to.parent().context("social icon has no parent")?)?;
-        pipeline.publish_asset(
-            &from,
-            &to,
-            Path::new(&format!("site/media/{icon}")),
-            None,
-        )?;
+        pipeline.publish_asset(&from, &to, Path::new(&format!("site/media/{icon}")), None)?;
     }
     let campaign = packaged.join("campaign");
     if campaign.is_dir() {
@@ -2227,7 +2524,12 @@ fn hero_expression_crop(
 
 /// A landing capture becomes `<stem>.webm` (VP9), `<stem>.mp4` (H.264) and a
 /// `<stem>.webp` poster. Encoding is slow, so outputs newer than the capture are kept.
-fn publish_site_video(src: &Path, dir: &Path, stem: &str, pipeline: &ArtPipeline) -> Result<Vec<PathBuf>> {
+fn publish_site_video(
+    src: &Path,
+    dir: &Path,
+    stem: &str,
+    pipeline: &ArtPipeline,
+) -> Result<Vec<PathBuf>> {
     fs::create_dir_all(dir)?;
     let webm = dir.join(format!("{stem}.webm"));
     let mp4 = dir.join(format!("{stem}.mp4"));
@@ -2241,11 +2543,16 @@ fn publish_site_video(src: &Path, dir: &Path, stem: &str, pipeline: &ArtPipeline
     });
     let source_hash = file_sha256(src)?;
     let poster_profile = pipeline.profile("video_poster")?;
-    let poster_recipe = pipeline.image_recipe_hash("video_poster", poster_profile, None, poster_profile.quality)?;
-    let poster_record = pipeline.cache_root.join("video-posters").join(format!("{stem}-{source_hash}.txt"));
+    let poster_recipe =
+        pipeline.image_recipe_hash("video_poster", poster_profile, None, poster_profile.quality)?;
+    let poster_record = pipeline
+        .cache_root
+        .join("video-posters")
+        .join(format!("{stem}-{source_hash}.txt"));
     let poster_hash = file_sha256(&poster).ok();
     let poster_fresh = poster_hash.as_ref().is_some_and(|hash| {
-        fs::read_to_string(&poster_record).is_ok_and(|record| record == format!("{poster_recipe};{hash}"))
+        fs::read_to_string(&poster_record)
+            .is_ok_and(|record| record == format!("{poster_recipe};{hash}"))
     });
     if videos_fresh && poster_fresh {
         return Ok(outputs);
@@ -2314,8 +2621,15 @@ fn publish_site_video(src: &Path, dir: &Path, stem: &str, pipeline: &ArtPipeline
     ffmpeg(&["-vf", scale, "-frames:v", "1"], &frame)?;
     pipeline.publish_image(&frame, &poster, "video_poster", None, None)?;
     fs::remove_file(&frame)?;
-    fs::create_dir_all(poster_record.parent().context("video poster cache has no parent")?)?;
-    fs::write(poster_record, format!("{poster_recipe};{}", file_sha256(&poster)?))?;
+    fs::create_dir_all(
+        poster_record
+            .parent()
+            .context("video poster cache has no parent")?,
+    )?;
+    fs::write(
+        poster_record,
+        format!("{poster_recipe};{}", file_sha256(&poster)?),
+    )?;
     Ok(outputs)
 }
 
@@ -2325,11 +2639,7 @@ fn optimize_poki_thumbnail(src: &Path, dst: &Path, pipeline: &ArtPipeline) -> Re
 
 fn copy_poki_assets(src: &Path, dst: &Path, pipeline: &ArtPipeline) -> Result<()> {
     copy_dir(src, dst)?;
-    for excluded in [
-        "gameplay/store",
-        "shell/brand",
-        "site/media",
-    ] {
+    for excluded in ["gameplay/store", "shell/brand", "site/media"] {
         let path = dst.join(excluded);
         if path.is_dir() {
             fs::remove_dir_all(path)?;
@@ -2367,7 +2677,12 @@ impl PortalLeaders {
     };
 }
 
-fn publish_portal_leaders(src: &Path, dst: &Path, pipeline: &ArtPipeline, leaders: PortalLeaders) -> Result<()> {
+fn publish_portal_leaders(
+    src: &Path,
+    dst: &Path,
+    pipeline: &ArtPipeline,
+    leaders: PortalLeaders,
+) -> Result<()> {
     for entry in fs::read_dir(src.join("shell/leaders"))? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -2380,7 +2695,11 @@ fn publish_portal_leaders(src: &Path, dst: &Path, pipeline: &ArtPipeline, leader
             leaders.wide_profile
         };
         let master = pipeline.root.join("assets/art/heroes").join(&name);
-        let source = if master.is_file() { master } else { entry.path() };
+        let source = if master.is_file() {
+            master
+        } else {
+            entry.path()
+        };
         pipeline.publish_image(
             &source,
             &dst.join("shell/leaders").join(entry.file_name()),
@@ -2407,7 +2726,10 @@ fn publish_map_terrain_tiles(src: &Path, dst: &Path, pipeline: &ArtPipeline) -> 
     for entry in entries {
         let source = entry.path();
         if !entry.file_type()?.is_file() {
-            bail!("map terrain sources must be flat image files: {}", source.display());
+            bail!(
+                "map terrain sources must be flat image files: {}",
+                source.display()
+            );
         }
         let extension = source
             .extension()
@@ -2426,7 +2748,10 @@ fn publish_map_terrain_tiles(src: &Path, dst: &Path, pipeline: &ArtPipeline) -> 
             .context("map terrain output has no filename")?
             .to_os_string();
         if !published.insert(output_name) {
-            bail!("duplicate map terrain output name: {}", destination.display());
+            bail!(
+                "duplicate map terrain output name: {}",
+                destination.display()
+            );
         }
         pipeline.optimize_image(&source, &destination, "map_terrain_tile", None, None)?;
     }
@@ -2533,7 +2858,11 @@ fn copy_portal_maps(src: &Path, dst: &Path, pipeline: &ArtPipeline) -> Result<()
     Ok(())
 }
 
-fn refresh_map_thumbnails(maps_root: &Path, map_sources: &Path, pipeline: &ArtPipeline) -> Result<()> {
+fn refresh_map_thumbnails(
+    maps_root: &Path,
+    map_sources: &Path,
+    pipeline: &ArtPipeline,
+) -> Result<()> {
     let manifest_path = map_sources.join("thumbnail_frames.json");
     let manifest = if manifest_path.is_file() {
         let value: serde_json::Value = serde_json::from_str(
@@ -2547,7 +2876,9 @@ fn refresh_map_thumbnails(maps_root: &Path, map_sources: &Path, pipeline: &ArtPi
                 manifest_path.display()
             );
         }
-        if let Some(sources) = value.get("sources").and_then(|v| v.as_object()) && !pipeline.local_preview {
+        if let Some(sources) = value.get("sources").and_then(|v| v.as_object())
+            && !pipeline.local_preview
+        {
             for (name, metadata) in sources {
                 let path = map_sources.join(name);
                 require_file(&path, "thumbnail source")?;
@@ -2648,11 +2979,12 @@ fn refresh_map_thumbnails(maps_root: &Path, map_sources: &Path, pipeline: &ArtPi
         pipeline.publish_image(&raw_render, &thumbnail, "map_thumbnail", None, None)?;
 
         // Baja's world-atlas frame is too small for a detailed selector preview.
-        let custom_render = if let Some((rendered, frame)) = authored_frame && entry.file_name() != "bajacalifornia" {
+        let custom_render = if let Some((rendered, frame)) = authored_frame
+            && entry.file_name() != "bajacalifornia"
+        {
             image::DynamicImage::ImageRgba8(sow_map::sample_source_frame(rendered, frame))
         } else if terrain_art.is_file() {
-            image::open(&terrain_art)
-                .with_context(|| format!("open {}", terrain_art.display()))?
+            image::open(&terrain_art).with_context(|| format!("open {}", terrain_art.display()))?
         } else {
             image::DynamicImage::ImageRgba8(sow_map::render_terrain_image(
                 map.width,
@@ -2687,23 +3019,28 @@ fn map_assets_cache_bust(maps_root: &Path) -> Result<String> {
         .filter(|entry| entry.file_type().is_file())
         .map(|entry| entry.into_path())
         .filter(|path| {
-            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
             let in_terrain_tiles = path
                 .parent()
                 .and_then(Path::file_name)
                 .and_then(|name| name.to_str())
                 == Some("terrain_tiles");
-            ["terrain.webp", "thumbnail.webp", "preview.webp", "custom-preview.webp"]
-                .contains(&name)
+            [
+                "terrain.webp",
+                "thumbnail.webp",
+                "preview.webp",
+                "custom-preview.webp",
+            ]
+            .contains(&name)
                 || (in_terrain_tiles && path.extension().is_some_and(|ext| ext == "webp"))
         })
         .collect::<Vec<_>>();
     files.sort();
     if files.is_empty() {
-        bail!(
-            "no generated map art found in {}",
-            maps_root.display()
-        );
+        bail!("no generated map art found in {}", maps_root.display());
     }
     let mut hash = Sha256::new();
     for path in files {
@@ -2958,7 +3295,12 @@ fn compile_browser_ts(path: &Path, format: &str, context: &str) -> Result<String
     String::from_utf8(output.stdout).with_context(|| format!("TypeScript {context} is not UTF-8"))
 }
 
-fn read_shell_bundle(shell: &Path, manifest: &str, parts: &[&str], local_preview: bool) -> Result<String> {
+fn read_shell_bundle(
+    shell: &Path,
+    manifest: &str,
+    parts: &[&str],
+    local_preview: bool,
+) -> Result<String> {
     let manifest_source = if local_preview {
         None
     } else {
@@ -2967,7 +3309,10 @@ fn read_shell_bundle(shell: &Path, manifest: &str, parts: &[&str], local_preview
     // The part banner is attached first so it stays visible in the output.
     let mut bundle = format!("/* shell bundle parts: {} */\n", parts.join(" "));
     for part in parts {
-        if manifest_source.as_ref().is_some_and(|source| !source.contains(part)) {
+        if manifest_source
+            .as_ref()
+            .is_some_and(|source| !source.contains(part))
+        {
             bail!("{manifest}: missing bundle part {part}");
         }
         let source = fs::read_to_string(shell.join(part))
@@ -3153,7 +3498,9 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
         bail!("game HTML template must contain one source identity slot");
     }
     if !paths.is_local_preview() && tpl.matches("__SITE_ORIGIN__").count() == 0 {
-        bail!("game HTML template must use the __SITE_ORIGIN__ placeholder for canonical and og URLs");
+        bail!(
+            "game HTML template must use the __SITE_ORIGIN__ placeholder for canonical and og URLs"
+        );
     }
     let source = source_identity(paths)?;
     let source_identity_html = format!(
@@ -3317,7 +3664,10 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
                 "/* POKI_ANDROID_AUTH_STATE_BEGIN */",
                 "/* POKI_ANDROID_AUTH_STATE_END */",
             ),
-            ("/* POKI_IDENTITY_AUTH_BEGIN */", "/* POKI_IDENTITY_AUTH_END */"),
+            (
+                "/* POKI_IDENTITY_AUTH_BEGIN */",
+                "/* POKI_IDENTITY_AUTH_END */",
+            ),
         ] {
             html = strip_marked_section(&html, begin, end)?;
         }
@@ -3380,8 +3730,10 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
     };
     let building_manifest = fs::read(paths.assets_gameplay.join("buildings/atlas.json"))
         .context("read building atlas manifest")
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes)
-            .context("parse building atlas manifest"));
+        .and_then(|bytes| {
+            serde_json::from_slice::<serde_json::Value>(&bytes)
+                .context("parse building atlas manifest")
+        });
     let building_manifest = match building_manifest {
         Ok(manifest) => manifest,
         Err(error) if paths.is_local_preview() => {
@@ -3417,7 +3769,12 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
         }
     }
     let mut fh = html;
-    for bar in ["loader_empty", "loader_full", "sow-splash-desktop", "sow-splash-mobile"] {
+    for bar in [
+        "loader_empty",
+        "loader_full",
+        "sow-splash-desktop",
+        "sow-splash-mobile",
+    ] {
         if let Some(hash) = asset_versions
             .get(format!("/assets/shell/loader/{bar}.webp"))
             .and_then(|v| v.as_str())
@@ -3518,7 +3875,9 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
             );
     }
     fs::write(&index, fh)?;
-    if paths.is_local_preview() && let Ok(entries) = fs::read_dir(out.join("play")) {
+    if paths.is_local_preview()
+        && let Ok(entries) = fs::read_dir(out.join("play"))
+    {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with("main_menu_")
@@ -3549,7 +3908,10 @@ fn copy_shell(paths: &Paths, out: &Path, target: WebTarget) -> Result<()> {
         target,
         WebTarget::CrazyGames | WebTarget::Poki | WebTarget::Jest
     ) {
-        fs::copy(paths.app_icons.join("icon-192.png"), out.join("icon-192.png"))?;
+        fs::copy(
+            paths.app_icons.join("icon-192.png"),
+            out.join("icon-192.png"),
+        )?;
     }
     if paths.assets_shell.join("brand/sow-long.svg").is_file() {
         fs::copy(
@@ -3631,10 +3993,11 @@ fn copy_shell(paths: &Paths, out: &Path, target: WebTarget) -> Result<()> {
     Ok(())
 }
 
-const PUBLIC_SITE_PAGES: [&str; 14] = [
+const PUBLIC_SITE_PAGES: [&str; 15] = [
     "index.html",
     "maps/index.html",
     "buildings/index.html",
+    "ages/index.html",
     "leaderboards/index.html",
     "players/index.html",
     "support/index.html",
@@ -3662,58 +4025,81 @@ const ENGLISH_ONLY_PAGES: [&str; 5] = [
 fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
     // The landing's generated sections and every localized page share one publisher.
     let english = if paths.is_local_preview() {
-        let payload: serde_json::Value = serde_json::from_slice(&fs::read(out.join("locales/en"))?)?;
+        let payload: serde_json::Value =
+            serde_json::from_slice(&fs::read(out.join("locales/en"))?)?;
         payload["strings"].clone()
     } else {
         serde_json::to_value(sow_i18n::web(sow_i18n::Language::English))?
     };
     let leader_explorer = landing_leader_explorer(&paths.root.join("sow-web/site"), &english)?;
-    let map_explorer = landing_maps(&out.join("maps"), &paths.root.join("assets/maps/SOURCES.toml"))?;
-    let landing = expand_landing(&fs::read_to_string(out.join("index.html"))?, out, &leader_explorer, &map_explorer)?;
+    let map_explorer = landing_maps(
+        &out.join("maps"),
+        &paths.root.join("assets/maps/SOURCES.toml"),
+    )?;
+    let landing = expand_landing(
+        &fs::read_to_string(out.join("index.html"))?,
+        out,
+        &leader_explorer,
+        &map_explorer,
+    )?;
     fs::write(out.join("index.html"), landing)?;
-    let leaders = sow_core::player::Leader::all().map(|leader| {
-        serde_json::json!({
-            "id": leader.id(), "artSlug": leader.art_slug(),
-            "legacyIds": leader.legacy_ids(),
-            "region": leader.character().region,
-            "wikipedia": leader.character().wikipedia,
+    let leaders = sow_core::player::Leader::all()
+        .map(|leader| {
+            serde_json::json!({
+                "id": leader.id(), "artSlug": leader.art_slug(),
+                "legacyIds": leader.legacy_ids(),
+                "region": leader.character().region,
+                "wikipedia": leader.character().wikipedia,
+            })
         })
-    }).collect::<Vec<_>>();
+        .collect::<Vec<_>>();
     let biographies = public_leader_biographies(&paths.root)?;
     let mut metadata = tempfile::NamedTempFile::new()?;
     let config = sow_core::game_config::GameConfig::default();
-    let building_prices = sow_core::game::BuildingKind::ALL.into_iter().map(|kind| {
-        let prices = (1..=kind.max_level()).map(|level| {
-            if level == 1 {
-                sow_core::building::structure_build_cost_gold(kind, 0, &config)
-            } else {
-                sow_core::building::structure_upgrade_cost_gold(kind, level)
-            }
-        }).collect::<Vec<_>>();
-        (kind.as_str(), prices)
-    }).collect::<std::collections::BTreeMap<_, _>>();
-    let building_alternatives = sow_core::game::BuildingKind::ALL.into_iter().map(|kind| {
-        let alternatives = (1..=kind.max_level()).map(|level| {
-            if level == 1 {
-                return 0;
-            }
-            let mut remaining = sow_core::building::structure_upgrade_cost_gold(kind, level);
-            // New structures priced as if the player owns only the one being upgraded.
-            let mut owned = 1u32;
-            let mut count = 0;
-            loop {
-                let cost = sow_core::building::structure_build_cost_gold(kind, owned, &config);
-                if cost > remaining + 1e-9 {
-                    break;
-                }
-                remaining -= cost;
-                owned = owned.saturating_add(1);
-                count += 1;
-            }
-            count
-        }).collect::<Vec<_>>();
-        (kind.as_str(), alternatives)
-    }).collect::<std::collections::BTreeMap<_, _>>();
+    let building_prices = sow_core::game::BuildingKind::ALL
+        .into_iter()
+        .map(|kind| {
+            let prices = (1..=kind.max_level())
+                .map(|level| {
+                    if level == 1 {
+                        sow_core::building::structure_build_cost_gold(kind, 0, &config)
+                    } else {
+                        sow_core::building::structure_upgrade_cost_gold(kind, level)
+                    }
+                })
+                .collect::<Vec<_>>();
+            (kind.as_str(), prices)
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let building_alternatives = sow_core::game::BuildingKind::ALL
+        .into_iter()
+        .map(|kind| {
+            let alternatives = (1..=kind.max_level())
+                .map(|level| {
+                    if level == 1 {
+                        return 0;
+                    }
+                    let mut remaining =
+                        sow_core::building::structure_upgrade_cost_gold(kind, level);
+                    // New structures priced as if the player owns only the one being upgraded.
+                    let mut owned = 1u32;
+                    let mut count = 0;
+                    loop {
+                        let cost =
+                            sow_core::building::structure_build_cost_gold(kind, owned, &config);
+                        if cost > remaining + 1e-9 {
+                            break;
+                        }
+                        remaining -= cost;
+                        owned = owned.saturating_add(1);
+                        count += 1;
+                    }
+                    count
+                })
+                .collect::<Vec<_>>();
+            (kind.as_str(), alternatives)
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
     use sow_core::{building, game::BuildingKind};
     let credited_rate = |contribution: f64| contribution * config.global_speed_multiplier;
     let building_effects = BuildingKind::ALL.into_iter().map(|kind| {
@@ -3785,33 +4171,42 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
         }).collect::<Vec<_>>();
         (kind.as_str(), tiers)
     }).collect::<std::collections::BTreeMap<_, _>>();
-    let building_meta = BuildingKind::ALL.into_iter().map(|kind| {
-        let meta = serde_json::json!({
-            "cartBonusPct": (building::cart_stop_multiplier(kind) * 100.0).round(),
-            "isDistrict": matches!(
-                kind,
-                BuildingKind::Farm
-                    | BuildingKind::TradingPost
-                    | BuildingKind::Port
-                    | BuildingKind::Tower
-                    | BuildingKind::MilitaryCamp
-            ),
-            "coastalOnly": kind == BuildingKind::Port,
-            "maxLevel": kind.max_level(),
-        });
-        (kind.as_str(), meta)
-    }).collect::<std::collections::BTreeMap<_, _>>();
-    let building_durations = BuildingKind::ALL.into_iter().map(|kind| {
-        let durations = (1..=kind.max_level()).map(|level| {
-            let ticks = if level == 1 {
-                building::structure_build_duration_ticks(kind)
-            } else {
-                building::structure_upgrade_duration_ticks(kind, level)
-            };
-            ((f64::from(ticks) * f64::from(config.tick_rate_ms) / 1000.0) * 10.0).round() / 10.0
-        }).collect::<Vec<_>>();
-        (kind.as_str(), durations)
-    }).collect::<std::collections::BTreeMap<_, _>>();
+    let building_meta = BuildingKind::ALL
+        .into_iter()
+        .map(|kind| {
+            let meta = serde_json::json!({
+                "cartBonusPct": (building::cart_stop_multiplier(kind) * 100.0).round(),
+                "isDistrict": matches!(
+                    kind,
+                    BuildingKind::Farm
+                        | BuildingKind::TradingPost
+                        | BuildingKind::Port
+                        | BuildingKind::Tower
+                        | BuildingKind::MilitaryCamp
+                ),
+                "coastalOnly": kind == BuildingKind::Port,
+                "maxLevel": kind.max_level(),
+            });
+            (kind.as_str(), meta)
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let building_durations = BuildingKind::ALL
+        .into_iter()
+        .map(|kind| {
+            let durations = (1..=kind.max_level())
+                .map(|level| {
+                    let ticks = if level == 1 {
+                        building::structure_build_duration_ticks(kind)
+                    } else {
+                        building::structure_upgrade_duration_ticks(kind, level)
+                    };
+                    ((f64::from(ticks) * f64::from(config.tick_rate_ms) / 1000.0) * 10.0).round()
+                        / 10.0
+                })
+                .collect::<Vec<_>>();
+            (kind.as_str(), durations)
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
     let city_foundations = serde_json::json!({
         "baseRadius": building::city_construction_radius(1, &config),
         "maxRadius": building::city_construction_radius(8, &config),
@@ -3824,12 +4219,24 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
             building::city_district_kind_limit(8),
         ],
     });
-    serde_json::to_writer(&mut metadata, &serde_json::json!({ "origin": site::current().origin(), "leaders": leaders, "pages": PUBLIC_SITE_PAGES, "englishOnly": ENGLISH_ONLY_PAGES, "biographies": biographies, "mapExplorer": map_explorer, "buildingPrices": building_prices, "buildingEffects": building_effects, "buildingAlternatives": building_alternatives, "buildingMeta": building_meta, "buildingDurations": building_durations, "cityFoundations": city_foundations, "localPreview": paths.is_local_preview() }))?;
-    run("bun", &[
-        "run", paths.root.join("sow-web/site/generate.ts").to_str().context("site generator path")?,
-        out.to_str().context("site output path")?,
-        metadata.path().to_str().context("site metadata path")?,
-    ], Some(&paths.root))
+    serde_json::to_writer(
+        &mut metadata,
+        &serde_json::json!({ "origin": site::current().origin(), "leaders": leaders, "pages": PUBLIC_SITE_PAGES, "englishOnly": ENGLISH_ONLY_PAGES, "biographies": biographies, "mapExplorer": map_explorer, "buildingPrices": building_prices, "buildingEffects": building_effects, "buildingAlternatives": building_alternatives, "buildingMeta": building_meta, "buildingDurations": building_durations, "cityFoundations": city_foundations, "localPreview": paths.is_local_preview() }),
+    )?;
+    run(
+        "bun",
+        &[
+            "run",
+            paths
+                .root
+                .join("sow-web/site/generate.ts")
+                .to_str()
+                .context("site generator path")?,
+            out.to_str().context("site output path")?,
+            metadata.path().to_str().context("site metadata path")?,
+        ],
+        Some(&paths.root),
+    )
 }
 
 fn load_leader_biography(
@@ -4056,63 +4463,130 @@ fn public_leader_biographies(root: &Path) -> Result<serde_json::Value> {
     let sagas: toml::Value = fs::read_to_string(site.join("leader-sagas.toml"))?
         .parse()
         .context("parse original leader sagas")?;
-    let source_records = sagas.get("sources").and_then(toml::Value::as_table)
+    let source_records = sagas
+        .get("sources")
+        .and_then(toml::Value::as_table)
         .context("leader sagas have no sources")?;
-    let saga_records = sagas.get("sagas").and_then(toml::Value::as_table)
+    let saga_records = sagas
+        .get("sagas")
+        .and_then(toml::Value::as_table)
         .context("leader sagas have no entries")?;
     for (code, leaders) in saga_records {
-        let leaders = leaders.as_table().with_context(|| format!("invalid saga locale {code}"))?;
-        let locale = biographies.get_mut(code).and_then(serde_json::Value::as_object_mut)
+        let leaders = leaders
+            .as_table()
+            .with_context(|| format!("invalid saga locale {code}"))?;
+        let locale = biographies
+            .get_mut(code)
+            .and_then(serde_json::Value::as_object_mut)
             .with_context(|| format!("saga locale is not published: {code}"))?;
         for (leader_id, saga) in leaders {
             if !expected_leaders.contains(leader_id.as_str()) {
                 bail!("saga references unknown leader {leader_id}");
             }
-            let highlight = saga.get("highlight").and_then(toml::Value::as_str)
+            let highlight = saga
+                .get("highlight")
+                .and_then(toml::Value::as_str)
                 .with_context(|| format!("saga {code}/{leader_id} has no highlight"))?;
-            let chapters = saga.get("chapters").and_then(toml::Value::as_array)
+            let chapters = saga
+                .get("chapters")
+                .and_then(toml::Value::as_array)
                 .with_context(|| format!("saga {code}/{leader_id} has no chapters"))?;
             let highlight_words = highlight.split_whitespace().count();
             if !(70..=140).contains(&highlight_words) || chapters.len() != 5 {
-                bail!("saga {code}/{leader_id} needs a 70–140 word highlight and exactly five chapters (found {highlight_words} words and {})", chapters.len());
+                bail!(
+                    "saga {code}/{leader_id} needs a 70–140 word highlight and exactly five chapters (found {highlight_words} words and {})",
+                    chapters.len()
+                );
             }
-            let chapter_words = chapters.iter().map(|chapter| chapter.get("text").and_then(toml::Value::as_str).map_or(0, |text| text.split_whitespace().count())).sum::<usize>();
+            let chapter_words = chapters
+                .iter()
+                .map(|chapter| {
+                    chapter
+                        .get("text")
+                        .and_then(toml::Value::as_str)
+                        .map_or(0, |text| text.split_whitespace().count())
+                })
+                .sum::<usize>();
             if !(1000..=2200).contains(&chapter_words) {
-                bail!("saga {code}/{leader_id} must contain 1,000–2,200 chapter words (found {chapter_words})");
+                bail!(
+                    "saga {code}/{leader_id} must contain 1,000–2,200 chapter words (found {chapter_words})"
+                );
             }
             let mut all_sources = std::collections::BTreeMap::new();
             let mut sections = Vec::new();
             for (index, chapter) in chapters.iter().enumerate() {
-                let refs = chapter.get("sources").and_then(toml::Value::as_array)
-                    .with_context(|| format!("saga {code}/{leader_id}, chapter {} has no sources", index + 1))?;
+                let refs = chapter
+                    .get("sources")
+                    .and_then(toml::Value::as_array)
+                    .with_context(|| {
+                        format!(
+                            "saga {code}/{leader_id}, chapter {} has no sources",
+                            index + 1
+                        )
+                    })?;
                 if refs.is_empty() {
-                    bail!("saga {code}/{leader_id}, chapter {} must cite at least one source", index + 1);
+                    bail!(
+                        "saga {code}/{leader_id}, chapter {} must cite at least one source",
+                        index + 1
+                    );
                 }
                 let mut chapter_sources = Vec::new();
                 for reference in refs {
-                    let source_id = reference.as_str().context("saga source reference must be a string")?;
-                    let source = source_records.get(source_id).with_context(|| format!("unknown saga source {source_id}"))?;
-                    if source.get("url").and_then(toml::Value::as_str).is_none_or(|url| !url.starts_with("https://")) {
+                    let source_id = reference
+                        .as_str()
+                        .context("saga source reference must be a string")?;
+                    let source = source_records
+                        .get(source_id)
+                        .with_context(|| format!("unknown saga source {source_id}"))?;
+                    if source
+                        .get("url")
+                        .and_then(toml::Value::as_str)
+                        .is_none_or(|url| !url.starts_with("https://"))
+                    {
                         bail!("saga source {source_id} needs an HTTPS URL");
                     }
-                    if source.get("title").and_then(toml::Value::as_str).is_none_or(str::is_empty) {
+                    if source
+                        .get("title")
+                        .and_then(toml::Value::as_str)
+                        .is_none_or(str::is_empty)
+                    {
                         bail!("saga source {source_id} needs a title");
                     }
                     let source_json = serde_json::to_value(source)?;
                     all_sources.insert(source_id.to_owned(), source_json.clone());
                     chapter_sources.push(source_json);
                 }
-                let title = chapter.get("title").and_then(toml::Value::as_str).context("saga chapter title missing")?;
-                let text = chapter.get("text").and_then(toml::Value::as_str).context("saga chapter text missing")?;
-                let evidence = chapter.get("evidence").and_then(toml::Value::as_str).context("saga chapter evidence note missing")?;
-                let paragraphs = text.split("\n\n").map(str::trim).filter(|paragraph| !paragraph.is_empty()).collect::<Vec<_>>();
+                let title = chapter
+                    .get("title")
+                    .and_then(toml::Value::as_str)
+                    .context("saga chapter title missing")?;
+                let text = chapter
+                    .get("text")
+                    .and_then(toml::Value::as_str)
+                    .context("saga chapter text missing")?;
+                let evidence = chapter
+                    .get("evidence")
+                    .and_then(toml::Value::as_str)
+                    .context("saga chapter evidence note missing")?;
+                let paragraphs = text
+                    .split("\n\n")
+                    .map(str::trim)
+                    .filter(|paragraph| !paragraph.is_empty())
+                    .collect::<Vec<_>>();
                 if paragraphs.len() < 2 || evidence.trim().is_empty() || title.trim().is_empty() {
-                    bail!("saga {code}/{leader_id}, chapter {} needs multiple paragraphs and an evidence note", index + 1);
+                    bail!(
+                        "saga {code}/{leader_id}, chapter {} needs multiple paragraphs and an evidence note",
+                        index + 1
+                    );
                 }
                 sections.push(serde_json::json!({ "title": title, "paragraphs": paragraphs, "evidence": evidence, "sources": chapter_sources }));
             }
             for key in ["evidence_label", "chapter_sources_label", "source_note"] {
-                if saga.get(key).and_then(toml::Value::as_str).is_none_or(str::is_empty) {
+                if saga
+                    .get(key)
+                    .and_then(toml::Value::as_str)
+                    .is_none_or(str::is_empty)
+                {
                     bail!("saga {code}/{leader_id} needs {key}");
                 }
             }
@@ -4131,7 +4605,12 @@ fn public_leader_biographies(root: &Path) -> Result<serde_json::Value> {
                 "sources": all_sources.into_values().collect::<Vec<_>>(),
             });
             // Let the ordinary profile template retain the current localized title.
-            bio["title"] = serde_json::Value::String(saga.get("title").and_then(toml::Value::as_str).unwrap_or(leader_id).to_owned());
+            bio["title"] = serde_json::Value::String(
+                saga.get("title")
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or(leader_id)
+                    .to_owned(),
+            );
             locale.insert(leader_id.to_owned(), bio);
         }
     }
@@ -4141,11 +4620,18 @@ fn public_leader_biographies(root: &Path) -> Result<serde_json::Value> {
 /// Landing sections built from data at publish time: the hero roster from the
 /// character catalog, the maps in rotation and the optional captured videos.
 /// A hero or map added to the game appears here without touching the page.
-fn expand_landing(source: &str, out: &Path, leader_explorer: &str, map_explorer: &str) -> Result<String> {
+fn expand_landing(
+    source: &str,
+    out: &Path,
+    leader_explorer: &str,
+    map_explorer: &str,
+) -> Result<String> {
     let english = serde_json::to_value(sow_i18n::web(sow_i18n::Language::English))?;
     let media = out.join("assets/site/media");
-    let splash_desktop_hash = file_sha256(&out.join("assets/shell/loader/sow-splash-desktop.webp"))?[..8].to_owned();
-    let splash_mobile_hash = file_sha256(&out.join("assets/shell/loader/sow-splash-mobile.webp"))?[..8].to_owned();
+    let splash_desktop_hash =
+        file_sha256(&out.join("assets/shell/loader/sow-splash-desktop.webp"))?[..8].to_owned();
+    let splash_mobile_hash =
+        file_sha256(&out.join("assets/shell/loader/sow-splash-mobile.webp"))?[..8].to_owned();
     let sections = [
         (
             "<!-- SOW_SITE_HERO_MEDIA -->",
@@ -4175,7 +4661,10 @@ fn expand_landing(source: &str, out: &Path, leader_explorer: &str, map_explorer:
 fn landing_leader_explorer(site: &Path, english: &serde_json::Value) -> Result<String> {
     let mut html = fs::read_to_string(site.join("leader-explorer.html"))?;
     for (marker, content) in [
-        ("<!-- SOW_SITE_LEADER_SHOWCASE -->", landing_leader_showcase(english)?),
+        (
+            "<!-- SOW_SITE_LEADER_SHOWCASE -->",
+            landing_leader_showcase(english)?,
+        ),
         ("<!-- SOW_SITE_LEADERS -->", landing_leaders(english)?),
     ] {
         if html.matches(marker).count() != 1 {
@@ -4297,9 +4786,12 @@ fn landing_leaders(english: &serde_json::Value) -> Result<String> {
 fn landing_maps(maps: &Path, sources_path: &Path) -> Result<String> {
     let catalog = sow_core::map_file::parse_catalog(&fs::read(maps.join("catalog.bin"))?)
         .map_err(|error| anyhow::anyhow!("read map catalog: {error}"))?;
-    let sources: toml::Value = fs::read_to_string(sources_path)?.parse()
+    let sources: toml::Value = fs::read_to_string(sources_path)?
+        .parse()
         .context("parse official map source catalog")?;
-    let recipes = sources.get("recipes").and_then(toml::Value::as_table)
+    let recipes = sources
+        .get("recipes")
+        .and_then(toml::Value::as_table)
         .context("map source catalog has no recipes")?;
     let bust = map_assets_cache_bust(maps)?;
     let entries: Vec<_> = catalog
@@ -4307,9 +4799,11 @@ fn landing_maps(maps: &Path, sources_path: &Path) -> Result<String> {
         .iter()
         .filter(|entry| {
             entry.multiplayer_frequency > 0
-                && recipes.get(&entry.key)
+                && recipes
+                    .get(&entry.key)
                     .and_then(|recipe| recipe.get("origin_kind"))
-                    .and_then(toml::Value::as_str) == Some("openfront_image")
+                    .and_then(toml::Value::as_str)
+                    == Some("openfront_image")
                 && maps.join(&entry.key).join("thumbnail.webp").is_file()
         })
         .collect();
@@ -4436,7 +4930,9 @@ fn write_locales(out: &Path, local_root: Option<&Path>) -> Result<()> {
             let source = root.join("sow-i18n/strings").join(&folder).join("web.toml");
             let catalog = fs::read_to_string(&source)
                 .map_err(anyhow::Error::from)
-                .and_then(|text| toml::from_str::<sow_i18n::WebStrings>(&text).map_err(anyhow::Error::from));
+                .and_then(|text| {
+                    toml::from_str::<sow_i18n::WebStrings>(&text).map_err(anyhow::Error::from)
+                });
             match catalog {
                 Ok(catalog) => serde_json::to_value(catalog)?,
                 Err(error) => {
@@ -4658,6 +5154,7 @@ fn package_self(paths: &Paths, out: &Path, version: &str, compile: bool) -> Resu
         ("app.ts", "app.js", "iife"),
         ("site-chrome.ts", "site-chrome.js", "iife"),
         ("buildings.ts", "buildings.js", "iife"),
+        ("ages.ts", "ages.js", "iife"),
         ("leaderboards.ts", "leaderboards.js", "iife"),
         ("player-profile.ts", "player-profile.js", "iife"),
         ("identity-auth.ts", "identity-auth.js", "esm"),
@@ -4793,7 +5290,9 @@ fn package_native_web(
         && out
             .join("assets/shell/loader/sow-splash-desktop.webp")
             .is_file()
-        && out.join("assets/gameplay/text/msdf-atlas-v3.webp").is_file()
+        && out
+            .join("assets/gameplay/text/msdf-atlas-v3.webp")
+            .is_file()
         && out.join("assets/gameplay/buildings/atlas.webp").is_file()
         && out.join("assets/gameplay/buildings/atlas.json").is_file()
         && out.join("assets/gameplay/avatars").is_dir()
@@ -4953,8 +5452,16 @@ fn package_cg(
         play_dir.join(format!("sow_client_{wh}_bg.wasm")),
         out.join("sow_client_bg.wasm"),
     )?;
-    copy_cg_assets(&play_dir.join("assets"), &out.join("assets"), paths.art_pipeline()?)?;
-    copy_portal_maps(&play_dir.join("maps"), &out.join("maps"), paths.art_pipeline()?)?;
+    copy_cg_assets(
+        &play_dir.join("assets"),
+        &out.join("assets"),
+        paths.art_pipeline()?,
+    )?;
+    copy_portal_maps(
+        &play_dir.join("maps"),
+        &out.join("maps"),
+        paths.art_pipeline()?,
+    )?;
     copy_shell(paths, out, WebTarget::CrazyGames)?;
     copy_web_fonts(&paths.root.join("sow-web/site/fonts"), &out.join("fonts"))?;
     let stale_bridge = out.join("sdk/jest_portals.js");
@@ -5065,8 +5572,16 @@ fn package_poki(
         package.join("sow_client_bg.wasm"),
     )?;
 
-    copy_poki_assets(&play_dir.join("assets"), &package.join("assets"), paths.art_pipeline()?)?;
-    copy_portal_maps(&play_dir.join("maps"), &package.join("maps"), paths.art_pipeline()?)?;
+    copy_poki_assets(
+        &play_dir.join("assets"),
+        &package.join("assets"),
+        paths.art_pipeline()?,
+    )?;
+    copy_portal_maps(
+        &play_dir.join("maps"),
+        &package.join("maps"),
+        paths.art_pipeline()?,
+    )?;
     copy_web_fonts(
         &paths.root.join("sow-web/site/fonts"),
         &package.join("fonts"),
@@ -5243,8 +5758,16 @@ fn package_jest(
         out.join("sow_client_bg.wasm"),
     )?;
 
-    copy_poki_assets(&play_dir.join("assets"), &out.join("assets"), paths.art_pipeline()?)?;
-    copy_portal_maps(&play_dir.join("maps"), &out.join("maps"), paths.art_pipeline()?)?;
+    copy_poki_assets(
+        &play_dir.join("assets"),
+        &out.join("assets"),
+        paths.art_pipeline()?,
+    )?;
+    copy_portal_maps(
+        &play_dir.join("maps"),
+        &out.join("maps"),
+        paths.art_pipeline()?,
+    )?;
     copy_web_fonts(&paths.root.join("sow-web/site/fonts"), &out.join("fonts"))?;
     copy_shell(paths, out, WebTarget::Jest)?;
     fs::write(
@@ -5465,7 +5988,10 @@ fn local_file_requires_wasm(paths: &Paths, path: &Path) -> bool {
         || path == paths.root.join("assets/maps/world/map.bin.br")
         || path == paths.root.join("assets/maps/catalog.bin")
         || path == paths.root.join("assets/guides/menu.triggers.json")
-        || path == paths.root.join("sow-render/src/map_renderer/territory_skins.r8")
+        || path
+            == paths
+                .root
+                .join("sow-render/src/map_renderer/territory_skins.r8")
     {
         return true;
     }
@@ -5745,12 +6271,7 @@ fn prepare_local_art(paths: &Paths) -> Result<()> {
     Ok(())
 }
 
-fn package_local_preview(
-    paths: &Paths,
-    out: &Path,
-    version: &str,
-    _compile: bool,
-) -> Result<()> {
+fn package_local_preview(paths: &Paths, out: &Path, version: &str, _compile: bool) -> Result<()> {
     let fingerprint = local_static_fingerprint(paths)?;
     let fingerprint_file = out.join(".local-static-fingerprint");
     let static_ready = fs::read_to_string(&fingerprint_file)
@@ -5760,7 +6281,9 @@ fn package_local_preview(
         && out
             .join("assets/shell/loader/sow-splash-desktop.webp")
             .is_file()
-        && out.join("assets/gameplay/text/msdf-atlas-v3.webp").is_file()
+        && out
+            .join("assets/gameplay/text/msdf-atlas-v3.webp")
+            .is_file()
         && out.join("assets/gameplay/buildings/atlas.webp").is_file()
         && out.join("assets/gameplay/buildings/atlas.json").is_file()
         && out.join("assets/gameplay/avatars").is_dir()
@@ -5848,7 +6371,8 @@ fn package_local_preview(
             "User-agent: *\nAllow: /\nDisallow: /internal/\nDisallow: /api/\nDisallow: /*.wasm$\nDisallow: /*.wasm.br$\n",
         )?;
 
-        if let Err(error) = refresh_map_thumbnails(&maps, &paths.map_sources, paths.art_pipeline()?) {
+        if let Err(error) = refresh_map_thumbnails(&maps, &paths.map_sources, paths.art_pipeline()?)
+        {
             eprintln!("⚠ Local map thumbnails: {error:#}");
         } else {
             fs::write(&fingerprint_file, &fingerprint)?;
@@ -5933,6 +6457,7 @@ fn package_local_preview(
         ("app.ts", "app.js", "iife"),
         ("site-chrome.ts", "site-chrome.js", "iife"),
         ("buildings.ts", "buildings.js", "iife"),
+        ("ages.ts", "ages.js", "iife"),
         ("leaderboards.ts", "leaderboards.js", "iife"),
         ("player-profile.ts", "player-profile.js", "iife"),
         ("identity-auth.ts", "identity-auth.js", "esm"),
@@ -5959,7 +6484,11 @@ fn build_local_preview(paths: &Paths, version: &str, compile: bool) -> Result<()
     if let Err(error) = prepare_local_art(paths) {
         eprintln!("⚠ Local art staging: {error:#}");
     }
-    for folder in [&paths.assets_shell, &paths.assets_gameplay, &paths.site_media] {
+    for folder in [
+        &paths.assets_shell,
+        &paths.assets_gameplay,
+        &paths.site_media,
+    ] {
         fs::create_dir_all(folder)?;
     }
     fs::create_dir_all(paths.assets_gameplay.join("atlas"))?;
@@ -5978,13 +6507,7 @@ fn cmd_jest(paths: &Paths) -> Result<()> {
     compile_wasm(paths, false)?;
     package_self(paths, &web, &version, true)?;
     let maps_cache_bust = map_assets_cache_bust(&web.join("maps"))?;
-    package_jest(
-        &web,
-        &paths.dist_jest,
-        paths,
-        &version,
-        &maps_cache_bust,
-    )?;
+    package_jest(&web, &paths.dist_jest, paths, &version, &maps_cache_bust)?;
     write_jest_zip(paths)?;
     println!("✅ Jest {version} ready: upload dist/jest.zip as a new console Version");
     Ok(())
@@ -5998,13 +6521,7 @@ fn cmd_poki(paths: &Paths) -> Result<()> {
     compile_wasm(paths, false)?;
     package_self(paths, &web, &version, true)?;
     let maps_cache_bust = map_assets_cache_bust(&web.join("maps"))?;
-    package_poki(
-        &web,
-        &paths.dist_poki,
-        paths,
-        &version,
-        &maps_cache_bust,
-    )?;
+    package_poki(&web, &paths.dist_poki, paths, &version, &maps_cache_bust)?;
     let mut files = 0usize;
     let mut bytes = 0u64;
     for entry in walkdir::WalkDir::new(&paths.dist_poki) {
@@ -6214,7 +6731,10 @@ fn watch_local_preview(
         if let Err(error) = build_local_preview(paths, version, compile) {
             eprintln!("⚠️ Local preview rebuild failed: {error:#}");
         } else {
-            println!("✅ Local preview rebuilt in {:.2?}; refresh the browser.", start.elapsed());
+            println!(
+                "✅ Local preview rebuilt in {:.2?}; refresh the browser.",
+                start.elapsed()
+            );
         }
     }
 }
@@ -6234,11 +6754,15 @@ fn cmd_local(paths: &Paths) -> Result<()> {
         .to_str()
         .context("local webroot path is not UTF-8")?;
     let lock = acquire_local_watch_lock(paths, port_number)?;
-    let compile = env::var("SOW_FORCE_COMPILE").is_ok_and(|v| v == "1") || wasm_compile_needed(paths)?;
+    let compile =
+        env::var("SOW_FORCE_COMPILE").is_ok_and(|v| v == "1") || wasm_compile_needed(paths)?;
     if compile {
         println!("==> Building local web preview (compiling WASM)...");
     } else {
-        println!("⚡ Reusing existing WASM client ({})", paths.wasm_input.display());
+        println!(
+            "⚡ Reusing existing WASM client ({})",
+            paths.wasm_input.display()
+        );
         println!("==> Packaging local web preview...");
     }
     let start = std::time::Instant::now();
@@ -6302,41 +6826,63 @@ fn ensure_generated_secret(root: &Path, key: &str) -> Result<()> {
     file.sync_all()?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     unsafe { env::set_var(key, value) };
-    println!("✅ generated and persisted {key} in ignored {}", site.env_file());
+    println!(
+        "✅ generated and persisted {key} in ignored {}",
+        site.env_file()
+    );
     Ok(())
 }
 
 const MANDATORY_AUTH_KEYS: &[&str] = &[
-    "SOW_GOOGLE_CLIENT_ID", "SOW_GOOGLE_CLIENT_SECRET",
-    "SOW_DISCORD_CLIENT_ID", "SOW_DISCORD_CLIENT_SECRET",
-    "SOW_TWITTER_CLIENT_ID", "SOW_TWITTER_CLIENT_SECRET",
-    "SOW_META_CLIENT_ID", "SOW_META_CLIENT_SECRET",
-    "SOW_SMTP_HOST", "SOW_SMTP_PORT", "SOW_SMTP_USER", "SOW_SMTP_PASS", "SOW_SMTP_FROM",
+    "SOW_GOOGLE_CLIENT_ID",
+    "SOW_GOOGLE_CLIENT_SECRET",
+    "SOW_DISCORD_CLIENT_ID",
+    "SOW_DISCORD_CLIENT_SECRET",
+    "SOW_TWITTER_CLIENT_ID",
+    "SOW_TWITTER_CLIENT_SECRET",
+    "SOW_META_CLIENT_ID",
+    "SOW_META_CLIENT_SECRET",
+    "SOW_SMTP_HOST",
+    "SOW_SMTP_PORT",
+    "SOW_SMTP_USER",
+    "SOW_SMTP_PASS",
+    "SOW_SMTP_FROM",
 ];
 
-const OPTIONAL_AUTH_KEYS: &[&str] = &[
-    "SOW_CRAZYGAMES_GAME_ID",
-];
+const OPTIONAL_AUTH_KEYS: &[&str] = &["SOW_CRAZYGAMES_GAME_ID"];
 
 fn private_config_path(name: &str) -> Result<PathBuf> {
-    Ok(PathBuf::from(env::var_os("HOME").context("HOME is required for private auth configuration")?)
-        .join(".config/shadows-of-war").join(name))
+    Ok(PathBuf::from(
+        env::var_os("HOME").context("HOME is required for private auth configuration")?,
+    )
+    .join(".config/shadows-of-war")
+    .join(name))
 }
 
 fn load_auth_config() -> Result<()> {
-    let path = env::var_os("SOW_AUTH_CONFIG").map(PathBuf::from)
-        .map(Ok).unwrap_or_else(|| private_config_path("auth.json"))?;
-    if !path.is_file() { return Ok(()); }
+    let path = env::var_os("SOW_AUTH_CONFIG")
+        .map(PathBuf::from)
+        .map(Ok)
+        .unwrap_or_else(|| private_config_path("auth.json"))?;
+    if !path.is_file() {
+        return Ok(());
+    }
     if fs::metadata(&path)?.permissions().mode() & 0o077 != 0 {
         bail!("{} must be private (mode 0600)", path.display());
     }
-    let values: HashMap<String, String> = serde_json::from_slice(&fs::read(&path)?)
-        .context("invalid private auth JSON")?;
+    let values: HashMap<String, String> =
+        serde_json::from_slice(&fs::read(&path)?).context("invalid private auth JSON")?;
     for key in MANDATORY_AUTH_KEYS.iter().chain(OPTIONAL_AUTH_KEYS.iter()) {
-        if env::var(key).is_ok_and(|value| !value.is_empty()) { continue; }
+        if env::var(key).is_ok_and(|value| !value.is_empty()) {
+            continue;
+        }
         if let Some(value) = values.get(*key) {
-            if value.contains(['\r', '\n', '\0']) { bail!("invalid auth setting {key}"); }
-            unsafe { env::set_var(key, value); }
+            if value.contains(['\r', '\n', '\0']) {
+                bail!("invalid auth setting {key}");
+            }
+            unsafe {
+                env::set_var(key, value);
+            }
         }
     }
     Ok(())
@@ -6345,14 +6891,19 @@ fn load_auth_config() -> Result<()> {
 fn auth_env_contents() -> Result<String> {
     let mut contents = String::new();
     for key in MANDATORY_AUTH_KEYS {
-        let value = env::var(key).with_context(|| format!("configure {key} in the private auth configuration"))?;
-        if value.is_empty() || value.contains(['\r', '\n', '\0']) { bail!("invalid auth setting {key}"); }
+        let value = env::var(key)
+            .with_context(|| format!("configure {key} in the private auth configuration"))?;
+        if value.is_empty() || value.contains(['\r', '\n', '\0']) {
+            bail!("invalid auth setting {key}");
+        }
         contents.push_str(&format!("{key}={}\n", shell_quote(&value)));
     }
     for key in OPTIONAL_AUTH_KEYS {
         if let Ok(value) = env::var(key) {
             if !value.is_empty() {
-                if value.contains(['\r', '\n', '\0']) { bail!("invalid auth setting {key}"); }
+                if value.contains(['\r', '\n', '\0']) {
+                    bail!("invalid auth setting {key}");
+                }
                 contents.push_str(&format!("{key}={}\n", shell_quote(&value)));
             }
         }
@@ -6482,10 +7033,16 @@ fn main() -> Result<()> {
         bail!("--server-only and --relay-only are only valid with ./sow p or ./sow ptr");
     }
 
-    let site = if cmd == "ptr" { site::Site::Ptr } else { site::Site::Production };
+    let site = if cmd == "ptr" {
+        site::Site::Ptr
+    } else {
+        site::Site::Production
+    };
     if args.iter().any(|arg| arg == "--rotate-secrets") {
         if site == site::Site::Ptr {
-            bail!("--rotate-secrets rotates production secrets; PTR secrets stay in sow-dist/.env.ptr");
+            bail!(
+                "--rotate-secrets rotates production secrets; PTR secrets stay in sow-dist/.env.ptr"
+            );
         }
         rotate_deployment_secrets(&root)?;
     }
@@ -6570,7 +7127,9 @@ mod tests {
             fs::write(path, relative.as_bytes())?;
         }
 
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize()?;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .canonicalize()?;
         let mut pipeline = ArtPipeline::load(&root)?;
         pipeline.cache_root = temp.path().join("art-cache");
         copy_poki_assets(&source, &packaged, &pipeline)?;
@@ -6728,51 +7287,109 @@ shortArticle = true
     }
 
     /// Writes a shipped sprite atlas with one sheet and the given cells.
-    fn write_sprite_package(assets: &Path, cells: serde_json::Map<String, serde_json::Value>) -> Result<()> {
+    fn write_sprite_package(
+        assets: &Path,
+        cells: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<()> {
         fs::create_dir_all(assets.join("gameplay/atlas"))?;
         image::RgbaImage::new(256, 256).save(assets.join("gameplay/atlas/heroes-256-0.webp"))?;
         let index = serde_json::json!({
             "sheets": [{ "path": "gameplay/atlas/heroes-256-0.webp", "width": 256, "height": 256 }],
             "cells": cells,
         });
-        fs::write(assets.join("gameplay/atlas/index.json"), serde_json::to_vec(&index)?)?;
-        fs::write(assets.join("gameplay/atlas/index.js"), sprite_atlas_js(&index)?)?;
+        fs::write(
+            assets.join("gameplay/atlas/index.json"),
+            serde_json::to_vec(&index)?,
+        )?;
+        fs::write(
+            assets.join("gameplay/atlas/index.js"),
+            sprite_atlas_js(&index)?,
+        )?;
         Ok(())
     }
 
     #[test]
     fn sprite_sheets_keep_every_cell_inside_a_sheet_of_one_group() -> Result<()> {
         let mut sprites: Vec<SpriteSource> = (0..205)
-            .map(|index| sprite(&format!("gameplay/avatars/nation_{index:03}.webp"), "europe", 192))
+            .map(|index| {
+                sprite(
+                    &format!("gameplay/avatars/nation_{index:03}.webp"),
+                    "europe",
+                    192,
+                )
+            })
             .collect();
         sprites.extend((0..70).map(|index| {
-            sprite(&format!("gameplay/avatars/expressions/hero_{index:02}_fear.webp"), "heroes", 256)
+            sprite(
+                &format!("gameplay/avatars/expressions/hero_{index:02}_fear.webp"),
+                "heroes",
+                256,
+            )
         }));
         sprites.push(sprite("gameplay/avatars/random.webp", "other", 256));
         sprites.extend((0..81).map(|index| {
-            sprite(&format!("gameplay/icons/abilities/hero_{index:02}.webp"), "abilities", 128)
+            sprite(
+                &format!("gameplay/icons/abilities/hero_{index:02}.webp"),
+                "abilities",
+                128,
+            )
         }));
 
         let sheets = plan_sprite_sheets(&sprites)?;
         let placed = sheets.iter().map(|sheet| sheet.cells.len()).sum::<usize>();
-        assert_eq!(placed, sprites.len(), "every sprite lands on exactly one sheet");
+        assert_eq!(
+            placed,
+            sprites.len(),
+            "every sprite lands on exactly one sheet"
+        );
         for sheet in &sheets {
             assert!(sheet.width <= SPRITE_SHEET_PX && sheet.height <= SPRITE_SHEET_PX);
             for cell in &sheet.cells {
-                assert!(cell.x + cell.side <= sheet.width, "{} leaves {}", cell.key, sheet.path);
-                assert!(cell.y + cell.side <= sheet.height, "{} leaves {}", cell.key, sheet.path);
+                assert!(
+                    cell.x + cell.side <= sheet.width,
+                    "{} leaves {}",
+                    cell.key,
+                    sheet.path
+                );
+                assert!(
+                    cell.y + cell.side <= sheet.height,
+                    "{} leaves {}",
+                    cell.key,
+                    sheet.path
+                );
             }
         }
         // 205 nations at 192 px: 100 per full sheet, so three sheets for the europe group.
-        assert_eq!(sheets.iter().filter(|sheet| sheet.path.contains("europe-192")).count(), 3);
+        assert_eq!(
+            sheets
+                .iter()
+                .filter(|sheet| sheet.path.contains("europe-192"))
+                .count(),
+            3
+        );
         // 70 heroes at 256 px: 64 per sheet; random sits alone in its own sheet.
-        assert_eq!(sheets.iter().filter(|sheet| sheet.path.contains("heroes-256")).count(), 2);
-        assert!(sheets.iter().any(|sheet| sheet.path.contains("other-256") && sheet.cells.len() == 1));
+        assert_eq!(
+            sheets
+                .iter()
+                .filter(|sheet| sheet.path.contains("heroes-256"))
+                .count(),
+            2
+        );
+        assert!(
+            sheets
+                .iter()
+                .any(|sheet| sheet.path.contains("other-256") && sheet.cells.len() == 1)
+        );
         // Ability icons get their own sheets, never mixed with portraits.
-        assert!(sheets
-            .iter()
-            .filter(|sheet| sheet.group == "abilities")
-            .all(|sheet| sheet.cells.iter().all(|cell| cell.key.starts_with("gameplay/icons/abilities/"))));
+        assert!(
+            sheets
+                .iter()
+                .filter(|sheet| sheet.group == "abilities")
+                .all(|sheet| sheet
+                    .cells
+                    .iter()
+                    .all(|cell| cell.key.starts_with("gameplay/icons/abilities/")))
+        );
         Ok(())
     }
 
@@ -6802,8 +7419,15 @@ shortArticle = true
 
         fs::write(avatars.join("index.json"), br#"{"cells":{}}"#)?;
         let indexed = fingerprint(&avatars)?;
-        fs::write(avatars.join("index.json"), br#"{"cells":{"hero.webp":[0,0,0,256]}}"#)?;
-        assert_ne!(indexed, fingerprint(&avatars)?, "a layout-only change must change the fingerprint");
+        fs::write(
+            avatars.join("index.json"),
+            br#"{"cells":{"hero.webp":[0,0,0,256]}}"#,
+        )?;
+        assert_ne!(
+            indexed,
+            fingerprint(&avatars)?,
+            "a layout-only change must change the fingerprint"
+        );
         Ok(())
     }
 
@@ -6816,7 +7440,9 @@ shortArticle = true
         let out = temp.path().join("runtime-assets");
         let relative = "gameplay/avatars/hero.webp";
         let destination = out.join(relative);
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize()?;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .canonicalize()?;
         let mut pipeline = ArtPipeline::load(&root)?;
         pipeline.cache_root = temp.path().join("art-cache");
         pipeline.publish_image(&source, &destination, "avatar_portrait_192", None, None)?;
@@ -6830,27 +7456,61 @@ shortArticle = true
         pipeline.publish_image(&source, &destination, "avatar_portrait_192", None, None)?;
         assert_eq!(file_sha256(&destination)?, original_output_hash);
         let cache_dir = pipeline.cache_root.join("avatar_portrait_192");
-        let metadata_dir = pipeline
-            .cache_root
-            .join("metadata/avatar_portrait_192");
-        assert_eq!(fs::read_dir(&cache_dir)?.count(), 1, "same source+recipe reuses one derivative");
-        assert_eq!(fs::read_dir(&metadata_dir)?.count(), 1, "validated cache metadata is reused");
+        let metadata_dir = pipeline.cache_root.join("metadata/avatar_portrait_192");
+        assert_eq!(
+            fs::read_dir(&cache_dir)?.count(),
+            1,
+            "same source+recipe reuses one derivative"
+        );
+        assert_eq!(
+            fs::read_dir(&metadata_dir)?.count(),
+            1,
+            "validated cache metadata is reused"
+        );
 
-        let cached_file = fs::read_dir(&cache_dir)?.next().context("cached derivative missing")??.path();
+        let cached_file = fs::read_dir(&cache_dir)?
+            .next()
+            .context("cached derivative missing")??
+            .path();
         fs::write(&cached_file, b"corrupt cache")?;
         pipeline.publish_image(&source, &destination, "avatar_portrait_192", None, None)?;
-        assert_eq!(file_sha256(&destination)?, original_output_hash, "corrupt cache is regenerated");
+        assert_eq!(
+            file_sha256(&destination)?,
+            original_output_hash,
+            "corrupt cache is regenerated"
+        );
 
         image::RgbaImage::from_pixel(512, 256, image::Rgba([80, 120, 160, 255])).save(&source)?;
         pipeline.publish_image(&source, &destination, "avatar_portrait_192", None, None)?;
         assert_ne!(file_sha256(&destination)?, original_output_hash);
-        assert_eq!(fs::read_dir(&cache_dir)?.count(), 2, "changed source creates a new derivative");
-        assert_eq!(fs::read_dir(&metadata_dir)?.count(), 2, "changed source gets new validation metadata");
+        assert_eq!(
+            fs::read_dir(&cache_dir)?.count(),
+            2,
+            "changed source creates a new derivative"
+        );
+        assert_eq!(
+            fs::read_dir(&metadata_dir)?.count(),
+            2,
+            "changed source gets new validation metadata"
+        );
 
-        pipeline.config.profiles.get_mut("avatar_portrait_192").unwrap().recipe_version += 1;
+        pipeline
+            .config
+            .profiles
+            .get_mut("avatar_portrait_192")
+            .unwrap()
+            .recipe_version += 1;
         pipeline.publish_image(&source, &destination, "avatar_portrait_192", None, None)?;
-        assert_eq!(fs::read_dir(&cache_dir)?.count(), 3, "changed recipe invalidates its cache key");
-        assert_eq!(fs::read_dir(&metadata_dir)?.count(), 3, "changed recipe gets new validation metadata");
+        assert_eq!(
+            fs::read_dir(&cache_dir)?.count(),
+            3,
+            "changed recipe invalidates its cache key"
+        );
+        assert_eq!(
+            fs::read_dir(&metadata_dir)?.count(),
+            3,
+            "changed recipe gets new validation metadata"
+        );
         assert_eq!(image::image_dimensions(&destination)?, (128, 64));
         Ok(())
     }
@@ -6862,14 +7522,22 @@ shortArticle = true
         let mut image = image::RgbaImage::from_pixel(512, 256, image::Rgba([32, 64, 96, 255]));
         image.put_pixel(128, 96, image::Rgba([32, 64, 96, 0]));
         image.save(&source)?;
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize()?;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .canonicalize()?;
         let mut pipeline = ArtPipeline::load(&root)?;
         pipeline.cache_root = temp.path().join("art-cache");
         let destination = temp.path().join("published/transparent.webp");
         pipeline.publish_image(&source, &destination, "avatar_portrait_192", None, None)?;
-        assert!(image_has_transparency(&destination)?, "transparent pixels must survive WebP conversion");
+        assert!(
+            image_has_transparency(&destination)?,
+            "transparent pixels must survive WebP conversion"
+        );
         pipeline.publish_image(&source, &destination, "avatar_portrait_192", None, None)?;
-        assert!(image_has_transparency(&destination)?, "cache hits must retain validated transparency");
+        assert!(
+            image_has_transparency(&destination)?,
+            "cache hits must retain validated transparency"
+        );
         Ok(())
     }
 
@@ -6947,12 +7615,22 @@ shortArticle = true
             width <= 1600 && height <= 900 && after <= 400_000,
             "boudica_desktop output is {width}x{height}, {after} bytes; cap 1600x900 and 400000"
         );
-        assert_eq!(file_sha256(&master)?, original_hash, "source master must remain untouched");
+        assert_eq!(
+            file_sha256(&master)?,
+            original_hash,
+            "source master must remain untouched"
+        );
         let corrupt = root.path().join("corrupt.webp");
         fs::write(&corrupt, b"not-an-image")?;
         assert!(
             pipeline
-                .publish_image(&corrupt, &leaders.join("corrupt.webp"), "fullbleed_wide", None, None)
+                .publish_image(
+                    &corrupt,
+                    &leaders.join("corrupt.webp"),
+                    "fullbleed_wide",
+                    None,
+                    None
+                )
                 .is_err(),
             "a corrupt image must fail the build, never ship silently"
         );
@@ -7102,7 +7780,10 @@ shortArticle = true
             if target == WebTarget::CrazyGames {
                 // `package_cg` packs the sheets into the package before it builds the page.
                 let mut cells = serde_json::Map::new();
-                cells.insert("gameplay/avatars/caesar.webp".to_owned(), serde_json::json!([0, 0, 0, 256]));
+                cells.insert(
+                    "gameplay/avatars/caesar.webp".to_owned(),
+                    serde_json::json!([0, 0, 0, 256]),
+                );
                 write_sprite_package(&out.path().join("assets"), cells)?;
             }
             build_index(
@@ -7138,7 +7819,10 @@ shortArticle = true
             // CrazyGames versions its sheets; every other package its loose portraits.
             let (sprite_url, sprite_path) = if target == WebTarget::CrazyGames {
                 let sheet = "gameplay/atlas/heroes-256-0.webp";
-                (format!("/assets/{sheet}"), out.path().join("assets").join(sheet))
+                (
+                    format!("/assets/{sheet}"),
+                    out.path().join("assets").join(sheet),
+                )
             } else {
                 let avatar = atlas_asset_catalog(&paths.assets_gameplay.join("avatars"))?
                     .into_iter()
@@ -7228,7 +7912,10 @@ shortArticle = true
                 }
             }
             assert_eq!(html.contains("window.SOW_BUILDING_ART ="), !external);
-            assert_eq!(html.contains("window.SOW_SPRITE_ATLAS ="), target == WebTarget::CrazyGames);
+            assert_eq!(
+                html.contains("window.SOW_SPRITE_ATLAS ="),
+                target == WebTarget::CrazyGames
+            );
 
             if matches!(target, WebTarget::Poki | WebTarget::Jest) {
                 assert!(!html.contains("analytics.js"));
@@ -7382,7 +8069,10 @@ shortArticle = true
             !index_html.contains("data-leader-id"),
             "heroes come from the catalog"
         );
-        for marker in ["<!-- SOW_SITE_LEADER_SHOWCASE -->", "<!-- SOW_SITE_LEADERS -->"] {
+        for marker in [
+            "<!-- SOW_SITE_LEADER_SHOWCASE -->",
+            "<!-- SOW_SITE_LEADERS -->",
+        ] {
             assert_eq!(explorer_html.matches(marker).count(), 1, "{marker}");
         }
         Ok(())
@@ -7522,7 +8212,8 @@ shortArticle = true
                 bytes.len()
             );
             total_bytes += bytes.len();
-            let parsed: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes)?;
+            let parsed: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_slice(&bytes)?;
             assert!(
                 parsed.contains_key("boudica"),
                 "{code} bio bundle should contain boudica"
@@ -7536,21 +8227,40 @@ shortArticle = true
     }
 
     #[test]
-    fn pack_ranked_badges_sheet_builds_5x2_webp_spritesheet_and_all_site_keys_exist() -> Result<()> {
+    fn pack_ranked_badges_sheet_builds_5x2_webp_spritesheet_and_all_site_keys_exist() -> Result<()>
+    {
         let paths = Paths::discover()?;
         let out = tempfile::tempdir()?;
         let pipeline = ArtPipeline::load(&paths.root)?;
         let mut produced = std::collections::BTreeSet::new();
-        pack_ranked_badges_sheet(&paths.root.join("assets/art/ranked"), out.path(), &pipeline, &mut produced)?;
+        pack_ranked_badges_sheet(
+            &paths.root.join("assets/art/ranked"),
+            out.path(),
+            &pipeline,
+            &mut produced,
+        )?;
 
         let sheet = out.path().join("shell/ranked/badges.webp");
-        assert!(produced.contains(&sheet), "badges.webp must be registered in produced");
+        assert!(
+            produced.contains(&sheet),
+            "badges.webp must be registered in produced"
+        );
         assert!(sheet.is_file(), "badges.webp missing");
         let (w, h) = image::image_dimensions(&sheet)?;
-        assert_eq!((w, h), (2560, 1024), "badges.webp must be a 5x2 grid of 512px cells");
-        assert!(image_has_transparency(&sheet)?, "badges.webp must keep transparent margins");
+        assert_eq!(
+            (w, h),
+            (2560, 1024),
+            "badges.webp must be a 5x2 grid of 512px cells"
+        );
+        assert!(
+            image_has_transparency(&sheet)?,
+            "badges.webp must keep transparent margins"
+        );
         let size = fs::metadata(&sheet)?.len();
-        assert!(size <= 524_288, "badges.webp exceeded 512 KiB budget: {size}");
+        assert!(
+            size <= 524_288,
+            "badges.webp exceeded 512 KiB budget: {size}"
+        );
 
         for (_, code, _) in sow_i18n::Language::published_registry() {
             let lang = match code {
@@ -7599,7 +8309,11 @@ shortArticle = true
                 "ranked_lore_grandmaster",
             ] {
                 assert!(
-                    strings.site.values.get(key).is_some_and(|v| !v.trim().is_empty()),
+                    strings
+                        .site
+                        .values
+                        .get(key)
+                        .is_some_and(|v| !v.trim().is_empty()),
                     "locale {code} missing site.{key}"
                 );
             }
@@ -7608,13 +8322,18 @@ shortArticle = true
     }
 
     #[test]
-    fn validate_runtime_source_rasters_allows_map_source_masks_and_rejects_stray_pngs() -> Result<()> {
+    fn validate_runtime_source_rasters_allows_map_source_masks_and_rejects_stray_pngs() -> Result<()>
+    {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
         validate_runtime_source_rasters(&root)?;
 
         let temp = tempfile::tempdir()?;
         fs::create_dir_all(temp.path().join("assets/maps/_sources/bital_pass"))?;
-        fs::write(temp.path().join("assets/maps/_sources/bital_pass/image.png"), b"png")?;
+        fs::write(
+            temp.path()
+                .join("assets/maps/_sources/bital_pass/image.png"),
+            b"png",
+        )?;
         fs::create_dir_all(temp.path().join("assets/art/buildings"))?;
         fs::write(temp.path().join("assets/art/buildings/city.png"), b"png")?;
         validate_runtime_source_rasters(temp.path())?;

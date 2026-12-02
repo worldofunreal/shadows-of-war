@@ -187,6 +187,7 @@
 }
 
 .sow-campaign__hero-picture,
+.sow-campaign__hero-picture--outgoing,
 .sow-campaign__hero-img {
   position: absolute;
   inset: 0;
@@ -198,26 +199,111 @@
 }
 
 .sow-campaign__hero-picture {
-  transition: opacity 240ms ease;
+  z-index: 1;
 }
 
-.sow-campaign__featured.is-hero-entering .sow-campaign__hero-img {
-  animation: sow-campaign-hero-enter 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.sow-campaign__hero-picture--outgoing {
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: sow-campaign-hero-out 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes sow-campaign-hero-enter {
+.sow-campaign__hero-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 24%,
+    color-mix(in srgb, var(--sow-tactical-accent-bright) 34%, transparent) 48%,
+    rgba(255, 255, 255, 0.24) 52%,
+    transparent 74%
+  );
+}
+
+.sow-campaign__featured.is-hero-cutting .sow-campaign__hero-backdrop::after {
+  will-change: transform, opacity;
+  animation: sow-campaign-cut-sheen 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sow-campaign__featured.is-hero-cutting .sow-campaign__hero-picture {
+  will-change: clip-path, transform, opacity;
+  animation: sow-campaign-blade-next 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sow-campaign__featured.is-hero-cutting[data-cut-dir="prev"] .sow-campaign__hero-picture {
+  animation-name: sow-campaign-blade-prev;
+}
+
+@keyframes sow-campaign-hero-out {
   from {
-    opacity: 0.3;
-    transform: scale(1.04) translateY(8px);
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: scale3d(1.03, 1.03, 1);
+  }
+}
+
+@keyframes sow-campaign-blade-next {
+  from {
+    opacity: 0.72;
+    clip-path: polygon(0 0, 12% 0, 0 100%, 0 100%);
+    transform: translate3d(14px, 0, 0) scale3d(1.045, 1.045, 1);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    clip-path: polygon(0 0, 120% 0, 108% 100%, -12% 100%);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
-.sow-campaign__featured.is-transitioning .sow-campaign__hero-picture {
-  opacity: 0.4;
+@keyframes sow-campaign-blade-prev {
+  from {
+    opacity: 0.72;
+    clip-path: polygon(88% 0, 100% 0, 100% 100%, 100% 100%);
+    transform: translate3d(-14px, 0, 0) scale3d(1.045, 1.045, 1);
+  }
+  to {
+    opacity: 1;
+    clip-path: polygon(-20% 0, 100% 0, 100% 100%, -8% 100%);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes sow-campaign-cut-sheen {
+  0% {
+    opacity: 0;
+    transform: translate3d(-65%, 0, 0);
+  }
+  34% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(65%, 0, 0);
+  }
+}
+
+.sow-campaign__featured-subtitle.is-copy-entering {
+  will-change: transform, opacity;
+  animation: sow-campaign-subtitle-rise 260ms cubic-bezier(0.16, 1, 0.3, 1) 70ms both;
+}
+
+@keyframes sow-campaign-subtitle-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .sow-campaign__hero-vignette {
@@ -320,12 +406,32 @@
   object-fit: cover;
 }
 
-.sow-campaign__map-thumb {
+.sow-campaign__map-thumb-wrap {
+  position: relative;
+  display: block;
   width: 38px;
   height: 24px;
   border-radius: 4px;
   border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.sow-campaign__map-thumb {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
+}
+
+.sow-campaign__map-thumb--outgoing {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  animation: sow-campaign-hero-out 260ms ease-out both;
 }
 
 .sow-campaign__meta-label {
@@ -420,6 +526,41 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 12px;
+}
+
+.sow-campaign__episodes.is-tab-entering {
+  will-change: transform, opacity;
+  animation: sow-tab-body-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sow-campaign__episodes.is-tab-entering .sow-campaign__episode:nth-child(-n+6) {
+  animation: sow-tab-rise-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sow-campaign__episodes.is-tab-entering .sow-campaign__episode:nth-child(2) {
+  animation-delay: 22ms;
+}
+.sow-campaign__episodes.is-tab-entering .sow-campaign__episode:nth-child(3) {
+  animation-delay: 44ms;
+}
+.sow-campaign__episodes.is-tab-entering .sow-campaign__episode:nth-child(4) {
+  animation-delay: 66ms;
+}
+.sow-campaign__episodes.is-tab-entering .sow-campaign__episode:nth-child(5) {
+  animation-delay: 88ms;
+}
+.sow-campaign__episodes.is-tab-entering .sow-campaign__episode:nth-child(6) {
+  animation-delay: 110ms;
+}
+
+:root[data-sow-gpu-tier="low"] .sow-campaign__episodes.is-tab-entering .sow-campaign__episode {
+  animation: none !important;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .sow-campaign__episodes.is-tab-entering .sow-campaign__episode {
+    animation: none !important;
+  }
 }
 
 /* =====================================================================
@@ -696,14 +837,14 @@
    RESPONSIVE DESIGN: MOBILE VERTICAL (Point #3)
    ===================================================================== */
 @media (max-width: 680px), (orientation: portrait) {
-  #sow-menu[data-screen="campaign"] .sow-menu__main {
+  #sow-menu [data-screen-panel="campaign"].sow-menu__main {
     display: flex;
     flex-direction: column;
     gap: 10px;
     overflow-y: auto;
   }
 
-  #sow-menu[data-screen="campaign"] .sow-campaign__intro {
+  #sow-menu [data-screen-panel="campaign"] .sow-campaign__intro {
     flex: 0 0 auto;
     display: flex;
     flex-direction: row;
@@ -766,7 +907,7 @@
     flex: 1 1 100%;
   }
 
-  #sow-menu[data-screen="campaign"] .sow-campaign__battlefield {
+  #sow-menu [data-screen-panel="campaign"] .sow-campaign__battlefield {
     flex: 1 1 auto;
     padding: 0 2px 14px;
     overflow: visible;
@@ -980,10 +1121,43 @@
   }
 }
 
+:root[data-sow-gpu-tier="low"] .sow-campaign__featured.is-hero-cutting .sow-campaign__hero-picture {
+  animation: sow-campaign-hero-low-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+:root[data-sow-gpu-tier="low"] .sow-campaign__featured.is-hero-cutting .sow-campaign__hero-backdrop::after {
+  animation: none !important;
+  opacity: 0 !important;
+}
+
+@keyframes sow-campaign-hero-low-in {
+  from {
+    opacity: 0;
+    transform: scale3d(1.02, 1.02, 1);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+}
+
 /* Reduced motion support */
+#sow-menu[data-reduced-motion="true"] .sow-campaign__hero-picture,
+#sow-menu[data-reduced-motion="true"] .sow-campaign__hero-picture--outgoing,
+#sow-menu[data-reduced-motion="true"] .sow-campaign__hero-backdrop::after,
+#sow-menu[data-reduced-motion="true"] .sow-campaign__featured-subtitle.is-copy-entering,
+#sow-menu[data-reduced-motion="true"] .sow-campaign__episodes.is-tab-entering,
+#sow-menu[data-reduced-motion="true"] .sow-campaign__episodes.is-tab-entering .sow-campaign__episode {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sow-campaign__hero-picture,
+  .sow-campaign__hero-picture--outgoing,
+  .sow-campaign__hero-backdrop::after,
+  .sow-campaign__featured-subtitle.is-copy-entering,
   .sow-campaign__hero-img,
+  .sow-campaign__episodes.is-tab-entering,
   .sow-campaign__episode,
   .sow-campaign__episode-art img,
   .sow-campaign__episode.is-next::before,

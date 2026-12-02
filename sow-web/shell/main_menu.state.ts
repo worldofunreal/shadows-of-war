@@ -292,6 +292,7 @@ export interface MenuSettings {
     sfx_volume: number;
     reduced_motion: boolean;
     free_zoom_out: boolean;
+    terrain_relief: boolean;
     show_fps_ping: boolean;
     show_match_clock: boolean;
     show_dev_tools: boolean;
@@ -741,11 +742,7 @@ export interface HudEraOffer {
   id: number;
   era: string;
   index: number;
-  opener_id: number;
-  opener_name: string;
-  opener_color: string | null;
-  opener_is_me: boolean;
-  kind: string;
+  /** Level the player's best City reached, which opened this era. */
   level: number;
   cards: string[];
   /** Whether each offered card pays once instead of a permanent bonus. */
@@ -755,14 +752,47 @@ export interface HudEraOffer {
   total_ms: number;
 }
 
+/** One era's policies: its three dealt cards and the one kept. */
+export interface HudEraPolicies {
+  era: string;
+  index: number;
+  cards: string[];
+  once: boolean[];
+  reached: boolean;
+  kept: string | null;
+  /** Gold to swap the kept policy for another of this era. */
+  swap_cost: number;
+}
+
+/** One Council skill of the tree. */
+export interface HudEraSkill {
+  skill: string;
+  branch: string;
+  era: string;
+  index: number;
+  rank: number;
+  max: number;
+  can_learn: boolean;
+  can_unlearn: boolean;
+  /** Gold to return one point. */
+  refund_cost: number;
+}
+
 export interface HudEra {
   era: string;
   index: number;
   cards: { era: string; card: string }[];
   paused: boolean;
   has_automation: boolean;
-  /** The Council's next era step, or null when it has nothing to upgrade. */
+  /** The Council's next capital step, or null when it has nothing to upgrade. */
   council: { kind: string; level: number; cost: number } | null;
+  /** Eras entered. */
+  points: number;
+  /** Council skill points earned and spent. */
+  skill_points: number;
+  skills_used: number;
+  policies: HudEraPolicies[];
+  skills: HudEraSkill[];
   offer: HudEraOffer | null;
 }
 
@@ -949,11 +979,19 @@ export interface MenuHudPayload {
     hovered?:
         | (HudLeaderboardPlayer & {
               gold?: number;
+              color?: string;
+              is_allied?: boolean;
+              era_index?: number | null;
+              era_key?: string | null;
+              max_city_level?: number;
               cities: number;
+              farms?: number;
               trading_posts: number;
               ports: number;
               towers: number;
+              sams?: number;
               military_camps: number;
+              missile_silos?: number;
           })
         | null;
 }

@@ -84,6 +84,7 @@ import {
     selectCreateMap,
     stepCreateSlider,
     syncCreateDraft,
+    syncCreateMapStage,
     syncLobbyCardLiveTelemetry,
     updateCampaignSelection,
     updateLobbyViews,
@@ -94,10 +95,16 @@ import {
 import {
     accelerateChoreographyPlan,
     applyGpuPerfTier,
+    computeTabSlideDirection,
     flyArcPointsToKeyframes,
+    isLowEndGpuTier,
     planRewardChoreography,
+    predecodeImageUrl,
     sampleFlyArcPoints,
     sowScreenMotion,
+    syncOdometerValue,
+    triggerChipFlipLock,
+    triggerTabBodyTransition,
     type RewardChoreographyPlan,
     type RewardPlaybackMode,
 } from "./main_menu.motion.ts";
@@ -1231,51 +1238,133 @@ function settingsRenderKey(): string {
     return surfaceSettingsRenderKey(deleteBusy, deleteError);
 }
 
+const overlayEnterTimers = new WeakMap<HTMLElement, number>();
+const overlayCloseTimers = new WeakMap<HTMLElement, number>();
+
+function clearOverlayTimers(el: HTMLElement) {
+    const enterTimer = overlayEnterTimers.get(el);
+    if (enterTimer !== undefined) {
+        window.clearTimeout(enterTimer);
+        overlayEnterTimers.delete(el);
+    }
+    const closeTimer = overlayCloseTimers.get(el);
+    if (closeTimer !== undefined) {
+        window.clearTimeout(closeTimer);
+        overlayCloseTimers.delete(el);
+    }
+}
+
+function armOverlayEnter(el: HTMLElement) {
+    const prevTimer = overlayEnterTimers.get(el);
+    if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+        overlayEnterTimers.delete(el);
+    }
+    if (reducedRewardMotion() || (typeof document !== "undefined" && document.hidden)) {
+        el.classList.remove("is-entering");
+        return;
+    }
+    el.classList.add("is-entering");
+    overlayEnterTimers.set(
+        el,
+        window.setTimeout(function () {
+            overlayEnterTimers.delete(el);
+            el.classList.remove("is-entering");
+        }, 470),
+    );
+}
+
 function removeOverlay(current: HTMLElement, key: string) {
+    clearOverlayTimers(current);
     current.remove();
     if (key === "settings") lastSettingsKey = "";
     if (key === "system-notice") {
         const restoreFocus = systemNoticeReturnFocus;
         systemNoticeReturnFocus = null;
         if (restoreFocus && restoreFocus.isConnected && !root.hidden) restoreFocus.focus({ preventScroll: true });
+        return;
     }
-    if (key === "skin-picker" || (key === "purchase" && current.classList.contains("is-skin-purchase"))) {
-        let restoreFocus = overlayReturnFocus.get(current);
-        if (restoreFocus?.closest("[data-menu-overlay].is-closing")) restoreFocus = undefined;
-        if (!restoreFocus?.isConnected && key === "purchase") {
-            const skinId = current.querySelector<HTMLElement>("[data-command='equip_skin']")?.dataset.skinId;
-            if (skinId) {
-                restoreFocus =
-                    Array.from(
-                        root.querySelectorAll<HTMLElement>(
-                            "[data-menu-overlay='skin-picker']:not(.is-closing) [data-command='equip_skin'], " +
-                                "[data-screen-panel='store'] [data-command='equip_skin']",
-                        ),
-                    ).find((button) => button.dataset.skinId === skinId) || undefined;
-            }
+    let restoreFocus = overlayReturnFocus.get(current);
+    if (restoreFocus?.closest("[data-menu-overlay].is-closing")) restoreFocus = undefined;
+    if (!restoreFocus?.isConnected && key === "purchase" && current.classList.contains("is-skin-purchase")) {
+        const skinId = current.querySelector<HTMLElement>("[data-command='equip_skin']")?.dataset.skinId;
+        if (skinId) {
+            restoreFocus =
+                Array.from(
+                    root.querySelectorAll<HTMLElement>(
+                        "[data-menu-overlay='skin-picker']:not(.is-closing) [data-command='equip_skin'], " +
+                            "[data-screen-panel='store'] [data-command='equip_skin']",
+                    ),
+                ).find((button) => button.dataset.skinId === skinId) || undefined;
         }
-        overlayReturnFocus.delete(current);
-        if (restoreFocus && restoreFocus.isConnected && !root.hidden) restoreFocus.focus({ preventScroll: true });
     }
+    overlayReturnFocus.delete(current);
+    if (restoreFocus && restoreFocus.isConnected && !root.hidden) restoreFocus.focus({ preventScroll: true });
 }
 
 const PANEL_RUNTIME_CLASSES = [
     "is-active",
+    "sow-screen-panel--pre-enter",
+    "sow-screen-panel--staying",
     "sow-screen-panel--entering",
     "sow-screen-panel--leaving",
 ] as const;
-const OVERLAY_RUNTIME_CLASSES = ["is-equipping"] as const;
+const OVERLAY_RUNTIME_CLASSES = [
+    "is-equipping",
+    "is-entering",
+    "is-dropdown-open",
+    "is-opening",
+    "is-closing",
+] as const;
+
+let rankedPopoverCloseTimer: number | null = null;
+
+function cancelRankedPopoverClose(popover: HTMLElement | null | undefined) {
+    if (rankedPopoverCloseTimer !== null) {
+        window.clearTimeout(rankedPopoverCloseTimer);
+        rankedPopoverCloseTimer = null;
+    }
+    if (popover) popover.classList.remove("is-closing");
+}
+
+function closeRankedPopover(popover: HTMLElement | null | undefined) {
+    if (!popover) return;
+    cancelRankedPopoverClose(popover);
+    if (reducedRewardMotion() || (typeof document !== "undefined" && document.hidden)) {
+        popover.hidden = true;
+        return;
+    }
+    popover.hidden = false;
+    popover.classList.add("is-closing");
+    const finish = () => {
+        if (rankedPopoverCloseTimer !== null) {
+            window.clearTimeout(rankedPopoverCloseTimer);
+            rankedPopoverCloseTimer = null;
+        }
+        if (!popover.classList.contains("is-closing")) return;
+        popover.classList.remove("is-closing");
+        popover.hidden = true;
+    };
+    popover.addEventListener(
+        "animationend",
+        (ev) => {
+            if (ev.target === popover && ev.animationName === "sow-ranked-popover-out") finish();
+        },
+        { once: true },
+    );
+    rankedPopoverCloseTimer = window.setTimeout(finish, 140);
+}
 
 function syncOverlay(key: string, markup: string) {
     const selector = "[data-menu-overlay='" + key + "']";
     const current = root.querySelector<HTMLElement>(selector);
     if (!markup) {
         if (current) {
-            const animateClose =
-                key === "skin-picker" ||
-                (key === "purchase" && current.classList.contains("is-skin-purchase"));
-            if (animateClose && !reducedRewardMotion()) {
+            const animateClose = key !== "system-notice";
+            if (animateClose && !reducedRewardMotion() && !(typeof document !== "undefined" && document.hidden)) {
                 if (!current.classList.contains("is-closing")) {
+                    clearOverlayTimers(current);
+                    current.classList.remove("is-entering");
                     current.inert = true;
                     current.setAttribute("aria-hidden", "true");
                     current.classList.add("is-closing");
@@ -1285,7 +1374,7 @@ function syncOverlay(key: string, markup: string) {
                     current.addEventListener("animationend", function (event) {
                         if (event.target === current && event.animationName === "sow-menu-overlay-out") finishClose();
                     });
-                    window.setTimeout(finishClose, 240);
+                    overlayCloseTimers.set(current, window.setTimeout(finishClose, 230));
                 }
             } else {
                 removeOverlay(current, key);
@@ -1299,8 +1388,6 @@ function syncOverlay(key: string, markup: string) {
         if (key === "settings") {
             lastSettingsKey = settingsRenderKey();
         }
-        if ((key === "skin-picker" || key === "purchase") && document.activeElement instanceof HTMLElement)
-            overlayReturnFocus.set(next, document.activeElement);
         if (key === "system-notice") {
             systemNoticeReturnFocus =
                 document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1308,26 +1395,39 @@ function syncOverlay(key: string, markup: string) {
             const primary = next.querySelector<HTMLButtonElement>("button");
             if (primary) primary.focus({ preventScroll: true });
         } else {
+            if (
+                document.activeElement instanceof HTMLElement &&
+                !document.activeElement.closest("[data-menu-overlay].is-closing")
+            ) {
+                overlayReturnFocus.set(next, document.activeElement);
+            }
+            armOverlayEnter(next);
             root.appendChild(next);
         }
         return;
     }
-    if (key === "settings") {
-        const newKey = settingsRenderKey();
-        if (newKey === lastSettingsKey) {
-            return;
-        }
-        lastSettingsKey = newKey;
-    }
-    if (current.classList.contains("is-closing")) {
+    const wasClosing = current.classList.contains("is-closing");
+    if (wasClosing) {
+        clearOverlayTimers(current);
         current.classList.remove("is-closing");
         current.inert = false;
         current.removeAttribute("aria-hidden");
+    }
+    if (key === "settings") {
+        const newKey = settingsRenderKey();
+        if (newKey === lastSettingsKey) {
+            if (wasClosing) armOverlayEnter(current);
+            return;
+        }
+        lastSettingsKey = newKey;
     }
     patchElement(current, next, {
         preserveRootClasses: OVERLAY_RUNTIME_CLASSES,
         preserveElementClasses: OVERLAY_RUNTIME_CLASSES,
     });
+    if (wasClosing && key !== "system-notice") {
+        armOverlayEnter(current);
+    }
     if (key === "system-notice") {
         const primary = current.querySelector<HTMLButtonElement>("button");
         if (primary) primary.focus({ preventScroll: true });
@@ -1380,6 +1480,50 @@ function updateTopbar(): void {
     }
 }
 
+let backdropDecodeSeq = 0;
+let backdropCrossfadeTimer: number | null = null;
+const transientClassHandles = new WeakMap<HTMLElement, { raf?: number; timer?: number }>();
+
+function restartTransientClass(el: HTMLElement, className: string, durationMs = 420) {
+    const prev = transientClassHandles.get(el);
+    if (prev) {
+        if (prev.raf !== undefined && typeof window.cancelAnimationFrame === "function") {
+            window.cancelAnimationFrame(prev.raf);
+        }
+        if (prev.timer !== undefined) window.clearTimeout(prev.timer);
+        transientClassHandles.delete(el);
+    }
+    el.classList.remove(className);
+    const handle: { raf?: number; timer?: number } = {};
+    transientClassHandles.set(el, handle);
+    const arm = () => {
+        handle.raf = undefined;
+        if (!el.isConnected) {
+            transientClassHandles.delete(el);
+            return;
+        }
+        el.classList.add(className);
+        handle.timer = window.setTimeout(() => {
+            transientClassHandles.delete(el);
+            el.classList.remove(className);
+        }, durationMs);
+    };
+    if (typeof window.requestAnimationFrame === "function") {
+        handle.raf = window.requestAnimationFrame(arm);
+    } else {
+        arm();
+    }
+}
+
+function applyBackdropVars(desktopVal: string, mobileVal: string) {
+    if (root.style.getPropertyValue("--sow-hero-desktop") !== desktopVal) {
+        root.style.setProperty("--sow-hero-desktop", desktopVal);
+    }
+    if (root.style.getPropertyValue("--sow-hero-mobile") !== mobileVal) {
+        root.style.setProperty("--sow-hero-mobile", mobileVal);
+    }
+}
+
 function updateHeroBackdrop(screen: string): void {
     let desktop: string;
     let mobile: string;
@@ -1395,10 +1539,61 @@ function updateHeroBackdrop(screen: string): void {
         ({ desktop, mobile } = selectedHeroBackdrop());
     }
     if (root.style.getPropertyValue("--sow-hero")) root.style.removeProperty("--sow-hero");
-    for (const [property, url] of [["--sow-hero-desktop", desktop], ["--sow-hero-mobile", mobile]]) {
-        const value = 'url("' + url + '")';
-        if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);
+    const nextDesktopVal = 'url("' + desktop + '")';
+    const nextMobileVal = 'url("' + mobile + '")';
+    const prevDesktopVal = root.style.getPropertyValue("--sow-hero-desktop");
+    const prevMobileVal = root.style.getPropertyValue("--sow-hero-mobile");
+    if (prevDesktopVal === nextDesktopVal && prevMobileVal === nextMobileVal) return;
+
+    const backdrop = root.querySelector<HTMLElement>("[data-menu-backdrop]");
+    const reducedMotion = reducedRewardMotion() || (typeof document !== "undefined" && document.hidden);
+    if (!backdrop || (!prevDesktopVal && !prevMobileVal) || reducedMotion) {
+        applyBackdropVars(nextDesktopVal, nextMobileVal);
+        return;
     }
+
+    const useMobileArt =
+        typeof window.matchMedia === "function" &&
+        (window.matchMedia("(orientation: portrait)").matches ||
+            (screen === "campaign" && window.matchMedia("(max-width: 900px)").matches));
+    const activeUrl = useMobileArt ? mobile : desktop;
+    const seq = ++backdropDecodeSeq;
+
+    predecodeImageUrl(activeUrl, 90).then(function () {
+        if (seq !== backdropDecodeSeq || !root.isConnected) return;
+        const currentBackdrop = root.querySelector<HTMLElement>("[data-menu-backdrop]");
+        if (!currentBackdrop) {
+            applyBackdropVars(nextDesktopVal, nextMobileVal);
+            return;
+        }
+        const canCrossfade = !isLowEndGpuTier() && !reducedRewardMotion() && !document.hidden;
+        if (canCrossfade) {
+            const computed = typeof window.getComputedStyle === "function" ? window.getComputedStyle(currentBackdrop) : null;
+            if (computed && computed.backgroundImage && computed.backgroundImage !== "none") {
+                const existingPrev = currentBackdrop.querySelector(".sow-menu__backdrop-prev");
+                if (existingPrev) existingPrev.remove();
+                if (backdropCrossfadeTimer !== null) window.clearTimeout(backdropCrossfadeTimer);
+                const prevLayer = document.createElement("div");
+                prevLayer.className = "sow-menu__backdrop-prev";
+                prevLayer.setAttribute("aria-hidden", "true");
+                prevLayer.style.backgroundImage = computed.backgroundImage;
+                prevLayer.style.backgroundPosition = computed.backgroundPosition;
+                prevLayer.style.backgroundSize = computed.backgroundSize;
+                prevLayer.style.backgroundRepeat = computed.backgroundRepeat;
+                currentBackdrop.appendChild(prevLayer);
+                const cleanPrev = () => {
+                    if (backdropCrossfadeTimer !== null) {
+                        window.clearTimeout(backdropCrossfadeTimer);
+                        backdropCrossfadeTimer = null;
+                    }
+                    if (prevLayer.isConnected) prevLayer.remove();
+                };
+                prevLayer.addEventListener("animationend", cleanPrev, { once: true });
+                backdropCrossfadeTimer = window.setTimeout(cleanPrev, 360);
+            }
+        }
+        applyBackdropVars(nextDesktopVal, nextMobileVal);
+    });
 }
 
 function updateFrameChrome(screen: string, screenChanged = false) {
@@ -1407,10 +1602,10 @@ function updateFrameChrome(screen: string, screenChanged = false) {
     const reducedMotion = Boolean(menuUi.state && menuUi.state.settings && menuUi.state.settings.reduced_motion);
     if (backdrop) {
         if (backdrop.className !== backdropClass) backdrop.className = backdropClass;
-        if (screenChanged && !reducedMotion) {
+        if (screenChanged && !reducedMotion && !isLowEndGpuTier()) {
+            restartTransientClass(backdrop, "sow-backdrop--shifting", 440);
+        } else if (reducedMotion) {
             backdrop.classList.remove("sow-backdrop--shifting");
-            void backdrop.offsetWidth;
-            backdrop.classList.add("sow-backdrop--shifting");
         }
     }
     const activeNav = screenNav(screen);
@@ -1446,9 +1641,7 @@ function updateFrameChrome(screen: string, screenChanged = false) {
         if (labelText) item.setAttribute("aria-label", labelText);
         item.classList.toggle("is-active", active);
         if (!wasActive && active && !reducedMotion) {
-            item.classList.remove("is-just-activated");
-            void item.offsetWidth;
-            item.classList.add("is-just-activated");
+            restartTransientClass(item, "is-just-activated", 340);
         } else if (!active) {
             item.classList.remove("is-just-activated");
         }
@@ -1480,7 +1673,11 @@ function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = 
         const next = panelFromMarkup(renderScreenPanel(screen));
         if (!next) return;
         const settings = menuUi.state.settings;
-        sowScreenMotion.show(stage, next, !!settings.reduced_motion);
+        sowScreenMotion.show(stage, next, !!settings.reduced_motion, function () {
+            if (renderPending && menuUi.state && activeMenuPointerId === null) {
+                render({ background: true });
+            }
+        });
         return;
     }
     const current = activeScreenPanel();
@@ -1520,7 +1717,10 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
         typeof precomputedOrOptions === "string"
             ? { precomputedKey: precomputedOrOptions }
             : precomputedOrOptions || {};
-    if (opts.background && activeMenuPointerId !== null) {
+    const stageForGuard = opts.background
+        ? root.querySelector<HTMLElement>("[data-screen-stage]")
+        : null;
+    if (opts.background && (activeMenuPointerId !== null || sowScreenMotion.isActive(stageForGuard))) {
         renderPending = true;
         return;
     }
@@ -1652,6 +1852,7 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
     menuUi.lastRenderKey = opts.precomputedKey !== undefined ? opts.precomputedKey : renderKey();
     syncBladeCanvasVisibility();
     updateLobbyViews();
+    if (screen === "create") syncCreateMapStage();
 }
 
 export function progressionFromState(): ProgressionValues {
@@ -3731,12 +3932,22 @@ function updateDynamic() {
         menuTipsInput.checked = !menuUi.state.menu_tips_disabled;
     const timer = panel.querySelector<HTMLElement>("[data-live-countdown]");
     const lobby = joinedLobby();
-    if (timer && lobby)
-        timer.textContent = menuUi.state.match_preparing
+    if (timer && lobby) {
+        const nextCountdown = menuUi.state.match_preparing
             ? SOW_t("menu.loading")
             : lobby.is_counting_down
               ? SOW_t("lobbies.starting_in", { seconds: Math.ceil(lobby.timer_secs) })
               : SOW_t("lobbies.waiting_for_players");
+        const urgent =
+            !menuUi.state.match_preparing &&
+            Boolean(lobby.is_counting_down) &&
+            Math.ceil(lobby.timer_secs) <= 5;
+        syncOdometerValue(timer, nextCountdown, {
+            urgent,
+            dir: -1,
+            reduced: reducedRewardMotion(),
+        });
+    }
     updateQueueRoster(lobby);
     updateQueueDownloadProgress();
     updateRankedQueue();
@@ -3811,6 +4022,14 @@ root.addEventListener("error", function (event) {
     image.src = fallback;
 }, true);
 
+const PROFILE_TAB_ORDER = ["overview", "leaders", "history", "achievements", "victories"] as const;
+const HERO_INFO_TAB_ORDER = ["overview", "biography", "achievements"] as const;
+const MISSIONS_TAB_ORDER = ["onboarding", "daily", "weekly"] as const;
+
+function isRtlDoc(): boolean {
+    return typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+}
+
 installSurfaceHoverPressAudio(root);
 
 root.addEventListener("click", function (event) {
@@ -3874,10 +4093,6 @@ root.addEventListener("click", function (event) {
     const targetElement = clickedElement.closest("[data-command]");
     if (menuUi.rankedQueuePickerOpen && !clickedElement.closest(".sow-home__ranked-dock")) {
         menuUi.rankedQueuePickerOpen = false;
-        if (!(targetElement instanceof HTMLElement)) {
-            render();
-            return;
-        }
         const dockShell = root.querySelector<HTMLElement>(".sow-menu__ranked-dock-shell");
         if (dockShell) {
             dockShell.classList.remove("is-picker-open");
@@ -3885,8 +4100,13 @@ root.addEventListener("click", function (event) {
                 .querySelector<HTMLElement>("[data-command='toggle_ranked_queue_picker']")
                 ?.setAttribute("aria-expanded", "false");
             const popover = dockShell.querySelector<HTMLElement>(".sow-menu__ranked-popover");
-            if (popover) popover.hidden = true;
+            closeRankedPopover(popover);
             menuUi.lastRenderKey = renderKey();
+        } else {
+            render();
+        }
+        if (!(targetElement instanceof HTMLElement)) {
+            return;
         }
     }
     if (!(targetElement instanceof HTMLElement) || !root.contains(targetElement)) return;
@@ -3923,7 +4143,6 @@ root.addEventListener("click", function (event) {
             menuUi.selectedCampaignEpisode = target.dataset.episodeId;
         }
         render();
-        updateHeroBackdrop("campaign");
         return;
     }
     if (command === "claim_campaign_hero") {
@@ -3938,7 +4157,6 @@ root.addEventListener("click", function (event) {
         MenuSfx.back();
         menuUi.campaignOpen = false;
         render();
-        updateHeroBackdrop(currentScreen());
         return;
     }
     if (command === "select_campaign_episode") {
@@ -3954,6 +4172,14 @@ root.addEventListener("click", function (event) {
     if (command === "select_campaign_saga") {
         const sagaId = target.dataset.sagaId || "all";
         if (menuUi.selectedCampaignSaga !== sagaId) {
+            const prevSaga = menuUi.selectedCampaignSaga || "all";
+            const sagaOrder = Array.from(
+                (activeScreenPanel() || root).querySelectorAll<HTMLElement>(
+                    ".sow-campaign__saga-tab[data-saga-id]",
+                ),
+            )
+                .map((el) => el.dataset.sagaId || "")
+                .filter(Boolean);
             MenuSfx.infoTab(target);
             menuUi.selectedCampaignSaga = sagaId;
             const campaign = menuUi.state && menuUi.state.campaign;
@@ -3970,6 +4196,12 @@ root.addEventListener("click", function (event) {
             }
             render();
             updateHeroBackdrop("campaign");
+            const dir = computeTabSlideDirection(sagaOrder, prevSaga, sagaId, isRtlDoc());
+            const list = activeScreenPanel()?.querySelector<HTMLElement>(".sow-campaign__episodes");
+            triggerTabBodyTransition(list, dir, {
+                durationMs: 260,
+                reducedMotion: Boolean(menuUi.state?.settings?.reduced_motion),
+            });
         }
         return;
     }
@@ -4056,6 +4288,11 @@ root.addEventListener("click", function (event) {
         menuUi.heroesOpen = false;
         menuUi.storeOpen = false;
         if (menuUi.state!.show_browser || menuUi.state!.show_create) {
+            if (menuUi.state!.phase === "MainMenu" && !menuUi.state!.waiting) {
+                menuUi.state!.show_browser = false;
+                menuUi.state!.show_create = false;
+                render();
+            }
             send("close_overlay");
         } else {
             render();
@@ -4065,6 +4302,7 @@ root.addEventListener("click", function (event) {
     if (command === "ranked_overview_mode") {
         const queue = target.dataset.rankedOverviewMode;
         if (queue === "Ranked1v1" || queue === "RankedFFA") {
+            const prevQueue = menuUi.profileOverviewQueue || "Ranked1v1";
             MenuSfx.filterChip(target);
             menuUi.profileOverviewQueue = queue;
             if (target.dataset.jumpOverview === "1" && menuUi.profileTab !== "overview") {
@@ -4072,15 +4310,31 @@ root.addEventListener("click", function (event) {
                 render();
             } else {
                 syncProfileDom();
+                if (prevQueue !== queue) {
+                    const dir = computeTabSlideDirection(["Ranked1v1", "RankedFFA"], prevQueue, queue, isRtlDoc());
+                    triggerTabBodyTransition(
+                        activeScreenPanel()?.querySelector<HTMLElement>("[data-ranked-overview]"),
+                        dir,
+                        { durationMs: 240, reducedMotion: reducedRewardMotion() },
+                    );
+                }
             }
         }
         return;
     }
     if (command === "profile_history_queue") {
+        const prevHistoryQueue = menuUi.profileHistoryQueueFilter || "all";
         const queue = target.dataset.historyQueue || "all";
         MenuSfx.filterChip(target);
         menuUi.profileHistoryQueueFilter = queue;
         syncProfileDom();
+        if (prevHistoryQueue !== queue) {
+            triggerTabBodyTransition(
+                activeScreenPanel()?.querySelector<HTMLElement>(".sow-profile__history-list"),
+                0,
+                { className: "is-ach-refreshing", durationMs: 250, reducedMotion: reducedRewardMotion() },
+            );
+        }
         return;
     }
     if (command === "ranked_board_queue") {
@@ -4099,12 +4353,20 @@ root.addEventListener("click", function (event) {
     }
     if (command === "toggle_ranked_queue_picker") {
         MenuSfx.tactileStep();
-        menuUi.rankedQueuePickerOpen = !menuUi.rankedQueuePickerOpen;
+        const wasOpen = Boolean(menuUi.rankedQueuePickerOpen);
+        menuUi.rankedQueuePickerOpen = !wasOpen;
         render();
+        const popover = root.querySelector<HTMLElement>(".sow-menu__ranked-popover");
+        if (wasOpen && !menuUi.rankedQueuePickerOpen) {
+            closeRankedPopover(popover);
+        } else if (menuUi.rankedQueuePickerOpen) {
+            cancelRankedPopoverClose(popover);
+        }
         return;
     }
     if (command === "select_ranked_queue") {
         const nextQueue = target.dataset.queue === "RankedFFA" ? "RankedFFA" : "Ranked1v1";
+        const wasOpen = Boolean(menuUi.rankedQueuePickerOpen);
         MenuSfx.filterChip(target);
         menuUi.selectedRankedQueue = nextQueue;
         menuUi.rankedQueuePickerOpen = false;
@@ -4112,6 +4374,9 @@ root.addEventListener("click", function (event) {
             window.localStorage?.setItem("sow_ranked_queue", nextQueue);
         } catch {}
         render();
+        if (wasOpen) {
+            closeRankedPopover(root.querySelector<HTMLElement>(".sow-menu__ranked-popover"));
+        }
         return;
     }
     if (command === "quick_match" || command === "quick_match_ffa") {
@@ -4159,10 +4424,19 @@ root.addEventListener("click", function (event) {
         return;
     }
     if (command === "profile_tab") {
+        const prevTab = menuUi.profileTab;
         const nextTab = target.dataset.profileTab || "overview";
-        if (menuUi.profileTab !== nextTab) MenuSfx.infoTab(target);
+        if (prevTab !== nextTab) MenuSfx.infoTab(target);
         menuUi.profileTab = nextTab;
         render();
+        if (prevTab !== nextTab) {
+            const dir = computeTabSlideDirection(PROFILE_TAB_ORDER, prevTab, nextTab, isRtlDoc());
+            const panelBody = activeScreenPanel()?.querySelector<HTMLElement>("#sow-profile-panel-active");
+            triggerTabBodyTransition(panelBody, dir, {
+                durationMs: 280,
+                reducedMotion: Boolean(menuUi.state?.settings?.reduced_motion),
+            });
+        }
         if (menuUi.profileTab === "history") {
             const historyEntry = activeProfileEntry();
             if (
@@ -4216,7 +4490,7 @@ root.addEventListener("click", function (event) {
     if (command === "profile_achievement_show_more") {
         MenuSfx.click();
         bumpAchievementFlatLimit();
-        refreshProfileAchievements();
+        refreshProfileAchievements(false);
         return;
     }
     if (command === "profile_achievement_clear") {
@@ -4235,7 +4509,7 @@ root.addEventListener("click", function (event) {
         if (!chainKey || !tierId) return;
         MenuSfx.filterChip(target);
         menuUi.profileAchievementSelectedTiers[chainKey] = tierId;
-        refreshProfileAchievements();
+        refreshProfileAchievements(false);
         return;
     }
     if (command === "open_play_games") {
@@ -4487,18 +4761,27 @@ root.addEventListener("click", function (event) {
         return;
     }
     if (command === "switch_hero_info_tab") {
+        const prevTab = menuUi.heroInfoTab;
         const rawTab = target.dataset.heroInfoTab;
         const tab =
             rawTab === "biography" || rawTab === "achievements" || rawTab === "overview"
                 ? rawTab
                 : "overview";
-        if (menuUi.heroInfoTab !== tab) {
+        if (prevTab !== tab) {
             const tabRatio = tab === "overview" ? 0 : tab === "biography" ? 0.5 : 1;
             MenuSfx.infoTab(tabRatio);
         }
         menuUi.heroInfoTab = tab;
         if (tab === "biography") void ensureHeroBiosLoaded();
         syncOverlaysOnly();
+        if (prevTab !== tab) {
+            const dir = computeTabSlideDirection(HERO_INFO_TAB_ORDER, prevTab, tab, isRtlDoc());
+            const body = root.querySelector<HTMLElement>("[data-menu-overlay='hero-info'] .sow-hero-info__body");
+            triggerTabBodyTransition(body, dir, {
+                durationMs: 260,
+                reducedMotion: Boolean(menuUi.state?.settings?.reduced_motion),
+            });
+        }
         return;
     }
     if (command === "hero_info_ach_category") {
@@ -4712,8 +4995,16 @@ root.addEventListener("click", function (event) {
     }
     if (command === "set_session_mode") {
         MenuSfx.infoTab(target);
+        const prevOffline = Boolean(menuUi.createOffline);
         menuUi.createOffline = target.dataset.mode === "offline";
         render();
+        if (prevOffline !== menuUi.createOffline) {
+            triggerTabBodyTransition(
+                activeScreenPanel()?.querySelector<HTMLElement>(".sow-create__session-bar"),
+                menuUi.createOffline ? -1 : 1,
+                { durationMs: 240 },
+            );
+        }
         return;
     }
     if (command === "set_create_mode") {
@@ -4729,6 +5020,12 @@ root.addEventListener("click", function (event) {
             menuUi.createDraft.nation_count = Math.min(Number(menuUi.state?.bot_limits?.nations) || 129, 8);
         }
         render();
+        if (prevMode !== mode) {
+            triggerChipFlipLock(
+                activeScreenPanel()?.querySelector<HTMLElement>(".sow-create__mode-card.active"),
+                { reduced: reducedRewardMotion() },
+            );
+        }
         return;
     }
     if (command === "set_create_diff") {
@@ -4798,11 +5095,20 @@ root.addEventListener("click", function (event) {
         return;
     }
     if (command === "switch_missions_tab") {
+        const prevTab = menuUi.activeMissionsTab || "onboarding";
         const tab = target.dataset.missionsTab;
         if (tab === "onboarding" || tab === "daily" || tab === "weekly") {
-            if (menuUi.activeMissionsTab !== tab) MenuSfx.infoTab(target);
+            if (prevTab !== tab) MenuSfx.infoTab(target);
             menuUi.activeMissionsTab = tab;
             syncOverlaysOnly();
+            if (prevTab !== tab) {
+                const dir = computeTabSlideDirection(MISSIONS_TAB_ORDER, prevTab, tab, isRtlDoc());
+                const body = root.querySelector<HTMLElement>("[data-menu-overlay='missions'] .sow-missions__body");
+                triggerTabBodyTransition(body, dir, {
+                    durationMs: 260,
+                    reducedMotion: Boolean(menuUi.state?.settings?.reduced_motion),
+                });
+            }
         }
         return;
     }
@@ -4937,8 +5243,12 @@ root.addEventListener("click", function (event) {
                 render();
             } else {
                 pendingCreateMode = createMode;
-                send("open_create", {});
+                if (menuUi.state && menuUi.state.phase === "MainMenu" && !menuUi.state.waiting) {
+                    menuUi.state.show_browser = false;
+                    menuUi.state.show_create = true;
+                }
                 render();
+                send("open_create", {});
             }
             return;
         }
@@ -4969,6 +5279,10 @@ root.addEventListener("click", function (event) {
         closeMissionPanels();
         const scr = currentScreen();
         if (scr === "browser" || scr === "create") {
+            if (menuUi.state && menuUi.state.phase === "MainMenu" && !menuUi.state.waiting) {
+                menuUi.state.show_browser = false;
+                menuUi.state.show_create = false;
+            }
             send("close_overlay", {});
         }
         flushLeaderPersist();
@@ -5100,6 +5414,18 @@ root.addEventListener("click", function (event) {
     if (target.dataset.playerId) payload.target_player_id = Number(target.dataset.playerId);
     if (command === "open_browser" || command === "open_create") {
         MenuSfx.battleSubmenu();
+        if (menuUi.state && menuUi.state.phase === "MainMenu" && !menuUi.state.waiting) {
+            menuUi.state.show_browser = command === "open_browser";
+            menuUi.state.show_create = command === "open_create";
+            render();
+        }
+    } else if (command === "close_overlay") {
+        MenuSfx.back();
+        if (menuUi.state && menuUi.state.phase === "MainMenu" && !menuUi.state.waiting) {
+            menuUi.state.show_browser = false;
+            menuUi.state.show_create = false;
+            render();
+        }
     } else if (
       command === "quick_match" ||
       command === "quick_match_ffa" ||
@@ -5727,7 +6053,7 @@ root.addEventListener("input", function (event) {
     if (input.dataset.role === "achievements-search") {
         menuUi.profileAchievementSearch = input.value;
         resetAchievementFlatLimit();
-        refreshProfileAchievements();
+        refreshProfileAchievements(false);
     }
     const createForm = input.closest("form[data-form='create']");
     if (createForm instanceof HTMLFormElement) {
@@ -5823,6 +6149,10 @@ root.addEventListener("change", function (event) {
         return;
     }
     if (!input.dataset.setting) return;
+    if (input.dataset.setting === "terrain_view") {
+        send("set_terrain_relief", { value: input.value === "relief" });
+        return;
+    }
     if (input.dataset.setting === "music_volume" || input.dataset.setting === "sfx_volume") {
         const setting = input.dataset.setting;
         isDraggingSettingsSlider = false;

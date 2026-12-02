@@ -155,7 +155,9 @@ impl Site {
     /// Port 80 names. Production also answers on www and the raw IP.
     fn http_names(self) -> &'static str {
         match self {
-            Self::Production => "shadowsofwar.io www.shadowsofwar.io ws.shadowsofwar.io 74.208.246.177",
+            Self::Production => {
+                "shadowsofwar.io www.shadowsofwar.io ws.shadowsofwar.io 74.208.246.177"
+            }
             Self::Ptr => "ptr.shadowsofwar.io",
         }
     }
@@ -238,18 +240,36 @@ impl Site {
             ("__SITE_SERVER_ROOT__", self.server_root()),
             ("__SITE_DATABASE_ROOT__", self.database_root()),
             ("__SITE_RELEASE_ROOT__", self.release_root().to_string()),
-            ("__SITE_RELEASE_REL__", self.release_root().trim_start_matches('/').to_string()),
+            (
+                "__SITE_RELEASE_REL__",
+                self.release_root().trim_start_matches('/').to_string(),
+            ),
             ("__SITE_HOST_ETC__", self.host_etc().to_string()),
-            ("__SITE_HOST_ETC_REL__", self.host_etc().trim_start_matches('/').to_string()),
+            (
+                "__SITE_HOST_ETC_REL__",
+                self.host_etc().trim_start_matches('/').to_string(),
+            ),
             ("__SITE_NGINX_CONF__", self.nginx_conf().to_string()),
             ("__SITE_LOG_DIR__", self.log_dir().to_string()),
             ("__SITE_TLS_NAMES__", self.tls_names().to_string()),
             ("__SITE_HTTP_NAMES__", self.http_names().to_string()),
-            ("__SITE_TLS_SERVER_NAMES__", self.tls_server_names().to_string()),
+            (
+                "__SITE_TLS_SERVER_NAMES__",
+                self.tls_server_names().to_string(),
+            ),
             ("__SITE_MAP_PREFIX__", self.map_prefix().to_string()),
-            ("__SITE_PERIODIC_GENERATIONS__", self.periodic_generations_script()),
-            ("__SITE_CRON_GENERATIONS__", self.cron_generations_file().to_string()),
-            ("__SITE_CRON_GENERATIONS_MINUTE__", self.cron_generations_minute().to_string()),
+            (
+                "__SITE_PERIODIC_GENERATIONS__",
+                self.periodic_generations_script(),
+            ),
+            (
+                "__SITE_CRON_GENERATIONS__",
+                self.cron_generations_file().to_string(),
+            ),
+            (
+                "__SITE_CRON_GENERATIONS_MINUTE__",
+                self.cron_generations_minute().to_string(),
+            ),
         ]
     }
 }
@@ -306,7 +326,10 @@ mod tests {
             Site::Ptr.reward_audit_accounts_file(),
             Site::Production.reward_audit_accounts_file()
         );
-        assert_ne!(Site::Ptr.server_http_url(), Site::Production.server_http_url());
+        assert_ne!(
+            Site::Ptr.server_http_url(),
+            Site::Production.server_http_url()
+        );
         assert_ne!(
             Site::Ptr.periodic_generations_script(),
             Site::Production.periodic_generations_script()
@@ -341,7 +364,10 @@ mod tests {
             for (token, value) in site.tokens() {
                 text = text.replace(token, &value);
             }
-            assert!(!text.contains("__SITE_"), "unrendered placeholder for {site:?}");
+            assert!(
+                !text.contains("__SITE_"),
+                "unrendered placeholder for {site:?}"
+            );
             text.lines()
                 .filter(|line| line.starts_with("map "))
                 .filter_map(|line| line.split_whitespace().nth(2).map(str::to_string))

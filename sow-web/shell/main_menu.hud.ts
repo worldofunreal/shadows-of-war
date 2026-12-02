@@ -1,4 +1,4 @@
-import { buildingLine } from "./building-lines.ts";
+import { buildingLine, eraName } from "./building-lines.ts";
 import {
   BUILDING_GLYPHS,
   HUD_ICONS,
@@ -29,7 +29,7 @@ import {
 } from "./avatar-presentation.ts";
 import { abilityIconMarkup, browserZoomInputMode, esc } from "./main_menu.core.ts";
 import { computeEndgameStatRollups } from "./main_menu.motion.ts";
-import { renderLocaleSettingRow } from "./main_menu.settings.ts";
+import { renderLocaleSettingRow, renderTerrainViewSettingRow } from "./main_menu.settings.ts";
 import {
   createRequestToastDeckState,
   dismissAllRequestToasts,
@@ -247,6 +247,7 @@ type HudRefs = {
   fps: HTMLElement;
   ping: HTMLElement;
   diagnostics: HTMLElement;
+  matchStatus: HTMLElement;
   nameplate: HTMLElement;
   plateAvatar: HTMLImageElement;
   plateName: HTMLElement;
@@ -259,10 +260,16 @@ type HudRefs = {
   plateTroopRate: HTMLElement;
   inboxCount: HTMLElement;
   hoverCard: HTMLElement;
+  hoverAvatar: HTMLImageElement;
+  hoverEmblem: HTMLElement;
   hoverName: HTMLElement;
+  hoverBadges: HTMLElement;
+  hoverEra: HTMLElement;
   hoverPct: HTMLElement;
   hoverTroops: HTMLElement;
   hoverGold: HTMLElement;
+  hoverKillsWrap: HTMLElement;
+  hoverKills: HTMLElement;
   hoverBlds: HTMLElement;
   leftRail: HTMLElement;
   slider: HTMLInputElement;
@@ -432,6 +439,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let lastSurrenderExitTotal = 0;
   let surrenderShiftTimer = 0;
   let wasEndgameOpen = false;
+  let surrenderEnterTimer = 0;
+  let surrenderCloseTimer = 0;
+  let endgameCloseTimer = 0;
+  let mapMenuCloseTimer = 0;
+  let mapMenuAnimTimer = 0;
+  let lastBuildingCardSession = "";
+  let lastRadialView: "" | "root" | "build" | "emote" = "";
   let devSidebarOpen = false;
   let devToolsSchemaKey = "";
   let devTab = "";
@@ -550,6 +564,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     sfx_volume: 0.6,
     reduced_motion: false,
     free_zoom_out: false,
+    terrain_relief: true,
     show_fps_ping: false,
     show_match_clock: false,
     show_dev_tools: false,
@@ -1563,10 +1578,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function createHudRefs(): HudRefs {
     const root = hudRoot!;
+    const hoverAvatar = requiredHudImage("sow-hud-hover-avatar");
+    bindAvatarFallback(hoverAvatar);
     return {
       fps: requiredHudElement("sow-hud-fps"),
       ping: requiredHudElement("sow-hud-ping"),
       diagnostics: requiredHudQuery(root, ".sow-hud__diagnostics"),
+      matchStatus: requiredHudQuery(root, ".sow-hud__match-status"),
       nameplate: requiredHudElement("sow-hud-nameplate"),
       plateAvatar: requiredHudImage("sow-hud-nameplate-avatar"),
       plateName: requiredHudElement("sow-hud-nameplate-name"),
@@ -1581,10 +1599,16 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       plateTroopRate: requiredHudElement("sow-hud-nameplate-troop-rate"),
       inboxCount: requiredHudElement("sow-hud-inbox-count"),
       hoverCard: requiredHudElement("sow-hud-hover-card"),
+      hoverAvatar: hoverAvatar,
+      hoverEmblem: requiredHudElement("sow-hud-hover-emblem"),
       hoverName: requiredHudElement("sow-hud-hover-name"),
+      hoverBadges: requiredHudElement("sow-hud-hover-badges"),
+      hoverEra: requiredHudElement("sow-hud-hover-era"),
       hoverPct: requiredHudElement("sow-hud-hover-pct"),
       hoverTroops: requiredHudElement("sow-hud-hover-troops"),
       hoverGold: requiredHudElement("sow-hud-hover-gold"),
+      hoverKillsWrap: requiredHudElement("sow-hud-hover-kills-wrap"),
+      hoverKills: requiredHudElement("sow-hud-hover-kills"),
       hoverBlds: requiredHudElement("sow-hud-hover-blds"),
       leftRail: requiredHudElement("sow-hud-left-rail"),
       slider: requiredHudInput("sow-hud-slider"),
@@ -1985,26 +2009,39 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '<b id="sow-hud-nameplate-troop-rate">0/s</b></span>' +
       "  </div></div>" +
       "</div>" +
-      '<div class="sow-hud__hover-card hidden" id="sow-hud-hover-card">' +
-      '  <div class="sow-hud__hover-header"><b id="sow-hud-hover-name">' +
+      '<div class="sow-hud__hover-card hidden" id="sow-hud-hover-card" role="tooltip" aria-hidden="true">' +
+      '  <div class="sow-hud__hover-plate">' +
+      '    <span class="sow-hud__hover-avatar-wrap">' +
+      '      <img class="sow-hud__hover-avatar" id="sow-hud-hover-avatar" alt="" draggable="false">' +
+      '      <span class="sow-hud__notification-emblem" id="sow-hud-hover-emblem" hidden></span>' +
+      "    </span>" +
+      '    <div class="sow-hud__hover-identity">' +
+      '      <div class="sow-hud__hover-header">' +
+      '        <b class="sow-hud__hover-name" id="sow-hud-hover-name">' +
       SOW_t("hud.territory") +
-      "</b></div>" +
+      "</b>" +
+      '        <span class="sow-hud__hover-badges" id="sow-hud-hover-badges"></span>' +
+      "      </div>" +
+      '      <div class="sow-hud__hover-era" id="sow-hud-hover-era" hidden></div>' +
+      "    </div>" +
+      "  </div>" +
       '  <div class="sow-hud__hover-stats">' +
-      '    <span><b id="sow-hud-hover-pct">0%</b> ' +
-      '<svg class="sow-hud__inline-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '    <span><svg class="sow-hud__inline-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<polygon points="12,2 17,5 17,10.5 12,13.5 7,10.5 7,5" fill="#34d399" fill-opacity="0.28" stroke="#34d399" stroke-width="1.6"/>' +
       '<polygon points="7,10.5 12,13.5 12,19 7,22 2,19 2,13.5" fill="#fbbf24" fill-opacity="0.22" stroke="#fbbf24" stroke-width="1.6"/>' +
       '<polygon points="17,10.5 22,13.5 22,19 17,22 12,19 12,13.5" fill="#34d399" fill-opacity="0.28" stroke="#34d399" stroke-width="1.6"/>' +
-      '</svg>' +
-      "</span>" +
-      '    <span><b id="sow-hud-hover-troops">0</b> ' +
+      '</svg><b id="sow-hud-hover-pct">0%</b></span>' +
+      "    <span>" +
       hudIcon("troops", "sow-hud__inline-icon") +
-      "</span>" +
-      '    <span><b id="sow-hud-hover-gold">0</b> <img class="sow-hud__currency-icon sow-hud__currency-icon--gold" src="' +
+      '<b id="sow-hud-hover-troops">0</b></span>' +
+      '    <span><img class="sow-hud__currency-icon sow-hud__currency-icon--gold" src="' +
       currencyAsset("gold") +
-      '" alt="" aria-hidden="true"></span>' +
+      '" alt="" aria-hidden="true"><b id="sow-hud-hover-gold">0</b></span>' +
+      '    <span id="sow-hud-hover-kills-wrap" hidden>' +
+      statusIcon("death", "sow-hud__inline-icon") +
+      '<b id="sow-hud-hover-kills">0</b></span>' +
       "  </div>" +
-      '  <div class="sow-hud__hover-buildings" id="sow-hud-hover-blds"></div>' +
+      '  <div class="sow-hud__hover-buildings" id="sow-hud-hover-blds" hidden></div>' +
       "</div>" +
       '<aside class="sow-hud__left-rail" id="sow-hud-left-rail">' +
       '  <div class="sow-hud__rail-card">' +
@@ -2175,6 +2212,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           '</span><input class="sow-hud__switch" type="checkbox" role="switch" data-hud-setting="show_dev_tools"></label>'
         : "") +
       renderLocaleSettingRow("hud-settings-language") +
+      renderTerrainViewSettingRow(hudState?.settings?.terrain_relief !== false) +
       "    </section>" +
       "  </div>" +
       "</aside>" +
@@ -2893,6 +2931,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (localeInput) {
         if (typeof window.SOW_setLocale === "function")
           void window.SOW_setLocale(localeInput.value);
+        return;
+      }
+      if (target instanceof HTMLSelectElement && target.dataset.setting === "terrain_view") {
+        send("set_terrain_relief", { value: target.value === "relief" });
         return;
       }
       const input = target.closest("[data-hud-setting]");
@@ -3755,6 +3797,73 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       : "";
   }
 
+  function isHudMotionReduced(): boolean {
+    return (
+      Boolean(
+        hudState && hudState.settings && hudState.settings.reduced_motion,
+      ) || isRequestToastReducedMotion()
+    );
+  }
+
+  function cancelMapMenuClose(menu: HTMLElement): void {
+    if (mapMenuCloseTimer) {
+      window.clearTimeout(mapMenuCloseTimer);
+      mapMenuCloseTimer = 0;
+    }
+    menu.classList.remove("is-closing");
+  }
+
+  function finalizeMapMenuClose(menu: HTMLElement): void {
+    mapMenuCloseTimer = 0;
+    if (mapMenuAnimTimer) {
+      window.clearTimeout(mapMenuAnimTimer);
+      mapMenuAnimTimer = 0;
+    }
+    menu.classList.add("hidden");
+    menu.classList.remove(
+      "is-closing",
+      "is-building-card",
+      "is-building-entering",
+      "is-ring-switching",
+      "has-tether",
+      "is-city-sheet",
+    );
+    if (menu.dataset.renderKey) menu.replaceChildren();
+    menu.dataset.renderKey = "";
+    delete menu.dataset.placement;
+    delete menu.dataset.level;
+    delete menu.dataset.ringSwitchDir;
+    lastBuildingCardSession = "";
+    lastRadialView = "";
+  }
+
+  function startMapMenuClose(menu: HTMLElement): void {
+    if (menu.classList.contains("hidden")) {
+      finalizeMapMenuClose(menu);
+      return;
+    }
+    if (menu.classList.contains("is-closing") && mapMenuCloseTimer) {
+      return;
+    }
+    if (isHudMotionReduced()) {
+      finalizeMapMenuClose(menu);
+      return;
+    }
+    if (mapMenuAnimTimer) {
+      window.clearTimeout(mapMenuAnimTimer);
+      mapMenuAnimTimer = 0;
+    }
+    menu.classList.remove("is-building-entering", "is-ring-switching");
+    delete menu.dataset.ringSwitchDir;
+    menu.classList.add("is-closing");
+    lastBuildingCardSession = "";
+    lastRadialView = "";
+    window.clearTimeout(mapMenuCloseTimer);
+    mapMenuCloseTimer = window.setTimeout(function () {
+      finalizeMapMenuClose(menu);
+    }, 110);
+  }
+
   function renderBuildingDetailsCard(
     menu: HTMLElement,
     mapMenu: HudMapMenu,
@@ -3762,12 +3871,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   ): boolean {
     const building = mapMenu.building;
     if (!building || !building.kind) {
-      menu.classList.add("hidden");
-      menu.classList.remove("is-building-card", "has-tether", "is-city-sheet");
-      if (menu.dataset.renderKey) menu.replaceChildren();
-      menu.dataset.renderKey = "";
-      delete menu.dataset.placement;
-      delete menu.dataset.level;
+      startMapMenuClose(menu);
       return false;
     }
     const kind = String(building.kind);
@@ -3791,10 +3895,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const chips = Array.isArray(building.chips) ? building.chips : [];
     const upgrade = building.upgrade || null;
     const session = String(mapMenu.session) + ":" + String(mapMenu.tile_idx);
+    const wasHiddenOrClosing =
+      menu.classList.contains("hidden") || menu.classList.contains("is-closing");
+    cancelMapMenuClose(menu);
     menu.dataset.session = String(mapMenu.session);
     menu.dataset.tileIdx = String(mapMenu.tile_idx);
     delete menu.dataset.level;
-    menu.classList.remove("hidden", "has-tether");
+    delete menu.dataset.ringSwitchDir;
+    lastRadialView = "";
+    menu.classList.remove("hidden", "has-tether", "is-ring-switching");
     menu.classList.add("is-building-card");
 
     const productionSig = production
@@ -4176,6 +4285,33 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
       menu.replaceChildren(card);
       menu.dataset.renderKey = renderKey;
+    }
+    const buildingSession = session + ":" + kind;
+    if (lastBuildingCardSession !== buildingSession) {
+      lastBuildingCardSession = buildingSession;
+      if (!isHudMotionReduced()) {
+        if (mapMenuAnimTimer) window.clearTimeout(mapMenuAnimTimer);
+        if (wasHiddenOrClosing) {
+          menu.classList.add("is-building-entering");
+        } else {
+          menu.classList.remove("is-building-entering");
+          window.requestAnimationFrame(function () {
+            if (
+              !menu.classList.contains("hidden") &&
+              !menu.classList.contains("is-closing") &&
+              menu.classList.contains("is-building-card")
+            ) {
+              menu.classList.add("is-building-entering");
+            }
+          });
+        }
+        mapMenuAnimTimer = window.setTimeout(function () {
+          mapMenuAnimTimer = 0;
+          menu.classList.remove("is-building-entering");
+        }, 180);
+      } else {
+        menu.classList.remove("is-building-entering");
+      }
     }
 
     patchBuildingDetailsCard(menu, building, hud.gold);
@@ -5277,25 +5413,28 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ringHoldCancel(null);
       return renderBuildingDetailsCard(menu, mapMenu, hudState?.hud || {});
     }
-    menu.classList.remove("is-building-card", "is-city-sheet");
-    delete menu.dataset.placement;
     const showRadial = Boolean(open && mapMenu && mapMenu.view === "radial");
     if (!showRadial) {
       if (ring.session) {
         playUiCue(AudioCue.UiRadialClose);
       }
-      menu.classList.add("hidden");
-      if (menu.dataset.renderKey) menu.replaceChildren();
-      menu.dataset.renderKey = "";
-      delete menu.dataset.level;
       ring.session = "";
       mapMenuView = "root";
       ring.hot = -1;
       ring.press = null;
       ringHoldCancel(null);
+      startMapMenuClose(menu);
       return false;
     }
     if (!mapMenu) return false;
+    cancelMapMenuClose(menu);
+    menu.classList.remove(
+      "is-building-card",
+      "is-city-sheet",
+      "is-building-entering",
+    );
+    delete menu.dataset.placement;
+    lastBuildingCardSession = "";
     const hud: HudRingState = hudState?.hud || {};
     const session = String(mapMenu.session) + ":" + String(mapMenu.tile_idx);
     const newSession = ring.session !== session;
@@ -5305,6 +5444,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       menu.dataset.session = String(mapMenu.session);
       menu.dataset.tileIdx = String(mapMenu.tile_idx);
       mapMenuView = "root";
+      lastRadialView = "";
+      menu.classList.remove("is-ring-switching");
+      delete menu.dataset.ringSwitchDir;
       ring.hot = -1;
       ringHoldCancel(null);
       ring.press = ring.pointerDown
@@ -5317,17 +5459,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       mapMenuView = "root";
       slots = ringSlots(mapMenu, items, hud);
     }
-    menu.classList.toggle("hidden", !slots.length);
     if (!slots.length) {
-      if (menu.dataset.renderKey) menu.replaceChildren();
-      menu.dataset.renderKey = "";
-      delete menu.dataset.level;
       ring.slots = [];
       ring.hot = -1;
       ring.press = null;
       ringHoldCancel(null);
+      startMapMenuClose(menu);
       return false;
     }
+    menu.classList.remove("hidden");
     const layout = slots.map(ringSlotIdentity).join(",");
     if (!newSession && layout !== ring.slots.map(ringSlotIdentity).join(",")) {
       ring.hot = -1;
@@ -5350,13 +5490,27 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ].join(":") +
       ":" +
       layout;
+    const viewChanged =
+      !newSession && Boolean(lastRadialView) && lastRadialView !== mapMenuView;
     if (menu.dataset.renderKey !== renderKey) {
       buildRing(menu, slots, mapMenu, hud);
       menu.dataset.renderKey = renderKey;
+      if (viewChanged && !isHudMotionReduced()) {
+        if (mapMenuAnimTimer) window.clearTimeout(mapMenuAnimTimer);
+        menu.dataset.ringSwitchDir =
+          mapMenuView === "root" ? "back" : "forward";
+        menu.classList.add("is-ring-switching");
+        mapMenuAnimTimer = window.setTimeout(function () {
+          mapMenuAnimTimer = 0;
+          menu.classList.remove("is-ring-switching");
+          delete menu.dataset.ringSwitchDir;
+        }, 150);
+      }
       const hot = ring.hot;
       ring.hot = -1;
       if (hot >= 0 && slots[hot]) setRingHot(menu, hot);
     }
+    lastRadialView = mapMenuView;
     patchRing(menu, slots, hud.gold, mapMenu.target_avatar);
     positionRing(menu, mapMenu);
     return true;
@@ -5364,7 +5518,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function openRingMenu(): HTMLElement | null {
     const menu = hudRefs && hudRefs.mapMenu;
-    return menu && !menu.classList.contains("hidden") && menu.dataset.level
+    return menu &&
+      !menu.classList.contains("hidden") &&
+      !menu.classList.contains("is-closing") &&
+      menu.dataset.level
       ? menu
       : null;
   }
@@ -5384,6 +5541,92 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ringHoldStart(menu, index);
   }
 
+  const hoverTooltipPointer = {
+    x: 0,
+    y: 0,
+    active: false,
+  };
+
+  function supportsDesktopHoverTooltip(): boolean {
+    return (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    );
+  }
+
+  function rectsOverlapWithPad(
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+    other: DOMRect,
+    pad = 8,
+  ): boolean {
+    return (
+      left < other.right + pad &&
+      left + width > other.left - pad &&
+      top < other.bottom + pad &&
+      top + height > other.top - pad
+    );
+  }
+
+  function positionHoverCard(card: HTMLElement): void {
+    if (!hudRefs || typeof window === "undefined") return;
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    if (vw <= 0 || vh <= 0) return;
+    const w = card.offsetWidth || 300;
+    const h = card.offsetHeight || 110;
+    const margin = 12;
+    const matchStatus = hudRefs.matchStatus;
+    const statusRect =
+      matchStatus && matchStatus.offsetParent !== null
+        ? matchStatus.getBoundingClientRect()
+        : null;
+    const safeStatusBottom =
+      statusRect && statusRect.width > 0 && statusRect.height > 0
+        ? Math.ceil(statusRect.bottom) + 10
+        : margin;
+
+    let left: number;
+    let top: number;
+    if (hoverTooltipPointer.active) {
+      const offsetX = 18;
+      const offsetY = 18;
+      left = hoverTooltipPointer.x + offsetX;
+      if (left + w > vw - margin) {
+        left = hoverTooltipPointer.x - w - offsetX;
+      }
+      top = hoverTooltipPointer.y + offsetY;
+      if (top + h > vh - margin) {
+        top = hoverTooltipPointer.y - h - offsetY;
+      }
+      left = Math.min(Math.max(margin, left), Math.max(margin, vw - w - margin));
+      top = Math.min(Math.max(margin, top), Math.max(margin, vh - h - margin));
+      if (
+        statusRect &&
+        statusRect.width > 0 &&
+        statusRect.height > 0 &&
+        rectsOverlapWithPad(left, top, w, h, statusRect, 8)
+      ) {
+        const belowTop = safeStatusBottom;
+        if (belowTop + h <= vh - margin) {
+          top = belowTop;
+        }
+      }
+    } else {
+      left = Math.min(
+        Math.max(margin, Math.round((vw - w) / 2)),
+        Math.max(margin, vw - w - margin),
+      );
+      top = Math.min(safeStatusBottom, Math.max(margin, vh - h - margin));
+    }
+
+    card.style.setProperty("--hover-x", Math.round(left) + "px");
+    card.style.setProperty("--hover-y", Math.round(top) + "px");
+  }
+
   function bindRingInput() {
     window.addEventListener(
       "pointerdown",
@@ -5401,8 +5644,27 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     window.addEventListener(
       "pointermove",
       function (event) {
+        if (event.pointerType === "mouse" && supportsDesktopHoverTooltip()) {
+          hoverTooltipPointer.x = event.clientX;
+          hoverTooltipPointer.y = event.clientY;
+          hoverTooltipPointer.active = true;
+          if (
+            hudRefs &&
+            hudRefs.hoverCard &&
+            !hudRefs.hoverCard.classList.contains("hidden")
+          ) {
+            positionHoverCard(hudRefs.hoverCard);
+          }
+        }
         const menu = openRingMenu();
         if (menu) ringPointer(menu, event);
+      },
+      true,
+    );
+    window.addEventListener(
+      "pointerleave",
+      function () {
+        hoverTooltipPointer.active = false;
       },
       true,
     );
@@ -8945,54 +9207,173 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   function renderHoverCard(
     hov: NonNullable<MenuHudPayload["hovered"]> | null,
   ): void {
-    if (!hudRefs!.hoverCard) return;
-    if (hov) {
-      hudRefs!.hoverCard.classList.remove("hidden");
-      if (hudRefs!.hoverName)
-        hudRefs!.hoverName.textContent = hov.name || SOW_t("hud.territory");
-      if (hudRefs!.hoverPct)
-        hudRefs!.hoverPct.textContent =
-          Math.round((hov.territory_pct || 0) * 100) + "%";
-      if (hudRefs!.hoverTroops)
-        hudRefs!.hoverTroops.textContent =
-          hov.troops > 1000
-            ? (hov.troops / 1000).toFixed(1) + "k"
-            : String(Math.floor(hov.troops || 0));
-      if (hudRefs!.hoverGold)
-        hudRefs!.hoverGold.textContent = formatHudMetric(
-          Math.floor(hov.gold || 0),
-        );
-      if (hudRefs!.hoverBlds) {
-        const bldText = [];
-        if (hov.cities > 0)
-          bldText.push(
-            buildingIcon("City", 1, "sow-hud__inline-icon") + " x" + hov.cities,
-          );
-        if (hov.trading_posts > 0)
-          bldText.push(
-            buildingIcon("TradingPost", 1, "sow-hud__inline-icon") +
-              " x" +
-              hov.trading_posts,
-          );
-        if (hov.ports > 0)
-          bldText.push(
-            buildingIcon("Port", 1, "sow-hud__inline-icon") + " x" + hov.ports,
-          );
-        if (hov.towers > 0)
-          bldText.push(
-            buildingIcon("Tower", 1, "sow-hud__inline-icon") +
-              " x" +
-              hov.towers,
-          );
-        if (hov.military_camps > 0)
-          bldText.push(
-            buildingIcon("MilitaryCamp", 1, "sow-hud__inline-icon") + " x" + hov.military_camps,
-          );
-        hudRefs!.hoverBlds.innerHTML = bldText.join(" ");
-      }
-    } else {
-      hudRefs!.hoverCard.classList.add("hidden");
+    if (!hudRefs || !hudRefs.hoverCard) return;
+    const card = hudRefs.hoverCard;
+    if (!hov || !supportsDesktopHoverTooltip()) {
+      card.classList.add("hidden");
+      card.setAttribute("aria-hidden", "true");
+      return;
     }
+
+    card.classList.remove("hidden");
+    card.setAttribute("aria-hidden", "false");
+    if (hov.color) {
+      card.style.setProperty("--hover-nation-color", hov.color);
+    } else {
+      card.style.removeProperty("--hover-nation-color");
+    }
+
+    renderAvatarIdentity(
+      hudRefs.hoverAvatar,
+      hudRefs.hoverEmblem,
+      leaderboardPlayerAvatar(hov),
+    );
+
+    if (hudRefs.hoverName) {
+      hudRefs.hoverName.textContent = hov.name || SOW_t("hud.territory");
+    }
+
+    if (hudRefs.hoverBadges) {
+      const badges: string[] = [];
+      if (hov.is_me) {
+        badges.push(statusIcon("you", "sow-hud__inline-icon"));
+      } else if (hov.is_allied) {
+        badges.push(statusIcon("allied", "sow-hud__inline-icon"));
+      }
+      if (hov.traitor) {
+        badges.push(statusIcon("traitor", "sow-hud__inline-icon"));
+      }
+      if (hov.disconnected) {
+        badges.push(statusIcon("disconnected", "sow-hud__inline-icon"));
+      }
+      if (hov.team) {
+        badges.push(
+          '<span class="sow-hud__hover-team-pill">' +
+            hudIcon("shield", "sow-hud__inline-icon") +
+            "<b>" +
+            esc(String(hov.team)) +
+            "</b></span>",
+        );
+      }
+      hudRefs.hoverBadges.innerHTML = badges.join("");
+      hudRefs.hoverBadges.hidden = badges.length === 0;
+    }
+
+    if (hudRefs.hoverEra) {
+      if (typeof hov.era_index === "number" && hov.era_index >= 0) {
+        hudRefs.hoverEra.innerHTML =
+          '<span class="sow-hud__hover-era-pill" data-era="' +
+          esc(hov.era_key || "") +
+          '">' +
+          hudIcon("upgrade", "sow-hud__inline-icon") +
+          "<b>" +
+          esc(eraName(hov.era_index, window.SOW_LOCALE || "en")) +
+          "</b></span>";
+        hudRefs.hoverEra.hidden = false;
+      } else {
+        hudRefs.hoverEra.innerHTML = "";
+        hudRefs.hoverEra.hidden = true;
+      }
+    }
+
+    if (hudRefs.hoverPct) {
+      hudRefs.hoverPct.textContent =
+        Math.round((hov.territory_pct || 0) * 100) + "%";
+    }
+    if (hudRefs.hoverTroops) {
+      hudRefs.hoverTroops.textContent = formatCompactHudMetric(
+        Math.floor(hov.troops || 0),
+      );
+    }
+    if (hudRefs.hoverGold) {
+      hudRefs.hoverGold.textContent = formatHudMetric(
+        Math.floor(hov.gold || 0),
+      );
+    }
+
+    const kills = Math.floor(hov.kills || 0);
+    if (hudRefs.hoverKillsWrap && hudRefs.hoverKills) {
+      hudRefs.hoverKillsWrap.hidden = kills <= 0;
+      if (kills > 0) {
+        hudRefs.hoverKills.textContent = formatHudMetric(kills);
+      }
+    }
+
+    if (hudRefs.hoverBlds) {
+      const art = window.SOW_BUILDING_ART;
+      const samIcon =
+        art && art.sprites && art.sprites.Tower && art.sprites.Tower["6"]
+          ? buildingIcon("Tower", 6, "sow-hud__inline-icon")
+          : buildingIcon("SAM", 1, "sow-hud__inline-icon");
+      const siloIcon =
+        art &&
+        art.sprites &&
+        art.sprites.MilitaryCamp &&
+        art.sprites.MilitaryCamp["6"]
+          ? buildingIcon("MilitaryCamp", 6, "sow-hud__inline-icon")
+          : hudIcon("nuke", "sow-hud__inline-icon");
+      const cityLevel = Math.max(1, Number(hov.max_city_level || 1));
+      const buildingCounts: Array<[number, string, string]> = [
+        [
+          hov.cities || 0,
+          buildingIcon("City", cityLevel, "sow-hud__inline-icon"),
+          buildingTierTitle("City", cityLevel),
+        ],
+        [
+          hov.farms || 0,
+          buildingIcon("Farm", 1, "sow-hud__inline-icon"),
+          buildingTierTitle("Farm", 1),
+        ],
+        [
+          hov.trading_posts || 0,
+          buildingIcon("TradingPost", 1, "sow-hud__inline-icon"),
+          buildingTierTitle("TradingPost", 1),
+        ],
+        [
+          hov.ports || 0,
+          buildingIcon("Port", 1, "sow-hud__inline-icon"),
+          buildingTierTitle("Port", 1),
+        ],
+        [
+          hov.towers || 0,
+          buildingIcon("Tower", 1, "sow-hud__inline-icon"),
+          buildingTierTitle("Tower", 1),
+        ],
+        [
+          hov.sams || 0,
+          samIcon,
+          buildingTierTitle("Tower", 6),
+        ],
+        [
+          hov.military_camps || 0,
+          buildingIcon("MilitaryCamp", 1, "sow-hud__inline-icon"),
+          buildingTierTitle("MilitaryCamp", 1),
+        ],
+        [
+          hov.missile_silos || 0,
+          siloIcon,
+          buildingTierTitle("MilitaryCamp", 6),
+        ],
+      ];
+      const pills: string[] = [];
+      for (const [count, icon, title] of buildingCounts) {
+        if (count <= 0) continue;
+        pills.push(
+          '<span class="sow-hud__hover-bld" title="' +
+            esc(title) +
+            '">' +
+            icon +
+            "<b>×" +
+            count +
+            "</b></span>",
+        );
+      }
+      hudRefs.hoverBlds.hidden = pills.length === 0;
+      hudRefs.hoverBlds.innerHTML = pills.join("");
+      if (pills.length > 0) activateDeferredBuildingAtlases();
+    }
+
+    positionHoverCard(card);
   }
 
   function renderDiagnostics(
@@ -9663,6 +10044,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           motionInput.checked = Boolean(settings.reduced_motion);
         if (freeZoomInput && document.activeElement !== freeZoomInput)
           freeZoomInput.checked = Boolean(settings.free_zoom_out);
+        const terrainView = hudRefs!.settings.querySelector<HTMLSelectElement>("[data-setting='terrain_view']");
+        if (terrainView && document.activeElement !== terrainView)
+          terrainView.value = settings.terrain_relief === false ? "flat" : "relief";
         const clockInput = hudRefs!.settings.querySelector<HTMLInputElement>('[data-hud-setting="show_match_clock"]');
         if (clockInput) clockInput.checked = settings.show_match_clock === true;
         if (fpsPingInput && document.activeElement !== fpsPingInput)
@@ -9954,8 +10338,37 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
     // Surrender Modal
     if (hudRefs!.surrender) {
-      hudRefs!.surrender.classList.toggle("hidden", !surrenderModalOpen);
+      const finalizeSurrenderClose = () => {
+        surrenderCloseTimer = 0;
+        hudRefs?.surrender.classList.remove("is-closing", "is-entering");
+        hudRefs?.surrender.classList.add("hidden");
+        hudRefs?.surrenderCard.classList.remove("is-ffa-exit");
+        if (hudRefs?.surrenderCard) delete hudRefs.surrenderCard.dataset.ffaTier;
+        hudRefs?.surrenderPlaceWrap.classList.add("hidden");
+        hudRefs?.surrenderPlaceWrap.classList.remove("is-place-shifted");
+        lastSurrenderExitPlace = 0;
+        lastSurrenderExitTotal = 0;
+      };
       if (surrenderModalOpen) {
+        if (surrenderCloseTimer) {
+          window.clearTimeout(surrenderCloseTimer);
+          surrenderCloseTimer = 0;
+        }
+        hudRefs!.surrender.classList.remove("is-closing", "hidden");
+        if (!wasSurrenderModalOpen) {
+          if (surrenderEnterTimer) {
+            window.clearTimeout(surrenderEnterTimer);
+            surrenderEnterTimer = 0;
+          }
+          hudRefs!.surrender.classList.remove("is-entering");
+          if (!isHudMotionReduced()) {
+            hudRefs!.surrender.classList.add("is-entering");
+            surrenderEnterTimer = window.setTimeout(function () {
+              surrenderEnterTimer = 0;
+              hudRefs?.surrender.classList.remove("is-entering");
+            }, 300);
+          }
+        }
         const tutorialActive = Boolean(hud.tutorial && hud.tutorial.active);
         const surrenderLeader = leaderById(
           (hud && hud.player_leader) || (hudState && hudState.selected_leader),
@@ -9978,12 +10391,17 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             wasSurrenderModalOpen &&
             (lastSurrenderExitPlace !== ffaExit.place ||
               lastSurrenderExitTotal !== ffaExit.total);
-          if (shifted && !Boolean(hudState?.settings?.reduced_motion)) {
+          if (shifted && !isHudMotionReduced()) {
             window.clearTimeout(surrenderShiftTimer);
-            hudRefs!.surrenderPlaceWrap.classList.remove("is-place-shifted");
-            void hudRefs!.surrenderPlaceWrap.offsetWidth;
-            hudRefs!.surrenderPlaceWrap.classList.add("is-place-shifted");
+            const placeWrap = hudRefs!.surrenderPlaceWrap;
+            placeWrap.classList.remove("is-place-shifted");
+            window.requestAnimationFrame(function () {
+              if (!surrenderModalOpen || placeWrap.classList.contains("hidden"))
+                return;
+              placeWrap.classList.add("is-place-shifted");
+            });
             surrenderShiftTimer = window.setTimeout(function () {
+              surrenderShiftTimer = 0;
               hudRefs?.surrenderPlaceWrap.classList.remove("is-place-shifted");
             }, 600);
           }
@@ -10023,12 +10441,25 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           hudRefs!.surrenderActionLabel.textContent = ffaExit.actionLabel;
       } else if (wasSurrenderModalOpen) {
         window.clearTimeout(surrenderShiftTimer);
-        hudRefs!.surrenderCard.classList.remove("is-ffa-exit");
-        delete hudRefs!.surrenderCard.dataset.ffaTier;
-        hudRefs!.surrenderPlaceWrap.classList.add("hidden");
-        hudRefs!.surrenderPlaceWrap.classList.remove("is-place-shifted");
-        lastSurrenderExitPlace = 0;
-        lastSurrenderExitTotal = 0;
+        surrenderShiftTimer = 0;
+        if (surrenderEnterTimer) {
+          window.clearTimeout(surrenderEnterTimer);
+          surrenderEnterTimer = 0;
+        }
+        hudRefs!.surrender.classList.remove("is-entering");
+        if (
+          isHudMotionReduced() ||
+          hudRefs!.surrender.classList.contains("hidden")
+        ) {
+          window.clearTimeout(surrenderCloseTimer);
+          finalizeSurrenderClose();
+        } else {
+          hudRefs!.surrender.classList.add("is-closing");
+          window.clearTimeout(surrenderCloseTimer);
+          surrenderCloseTimer = window.setTimeout(finalizeSurrenderClose, 180);
+        }
+      } else if (!surrenderCloseTimer) {
+        hudRefs!.surrender.classList.add("hidden");
       }
       wasSurrenderModalOpen = surrenderModalOpen;
     }
@@ -10036,22 +10467,44 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     // Endgame Screen
     const isWinner = Boolean(hud.is_winner);
     if (hudRefs!.endgame) {
-      hudRefs!.endgame.classList.toggle("hidden", !isOver);
       const endgameJustOpened = isOver && !wasEndgameOpen;
-      if (endgameJustOpened) {
-        hudRefs!.endgame.classList.remove("is-entering");
-        if (typeof window.requestAnimationFrame === "function") {
-          const modalEl = hudRefs!.endgame;
-          window.requestAnimationFrame(function () {
-            if (!modalEl.classList.contains("hidden")) modalEl.classList.add("is-entering");
-          });
-        } else {
-          hudRefs!.endgame.classList.add("is-entering");
+      if (isOver) {
+        if (endgameCloseTimer) {
+          window.clearTimeout(endgameCloseTimer);
+          endgameCloseTimer = 0;
         }
-      } else if (!isOver && wasEndgameOpen) {
+        hudRefs!.endgame.classList.remove("is-closing", "hidden");
+        if (endgameJustOpened) {
+          hudRefs!.endgame.classList.remove("is-entering");
+          if (!isHudMotionReduced()) {
+            hudRefs!.endgame.classList.add("is-entering");
+          }
+        }
+      } else if (wasEndgameOpen) {
         hudRefs!.endgame.classList.remove("is-entering");
         endgameRollupCancel?.();
         endgameRollupCancel = null;
+        if (
+          isHudMotionReduced() ||
+          hudRefs!.endgame.classList.contains("hidden")
+        ) {
+          if (endgameCloseTimer) {
+            window.clearTimeout(endgameCloseTimer);
+            endgameCloseTimer = 0;
+          }
+          hudRefs!.endgame.classList.remove("is-closing");
+          hudRefs!.endgame.classList.add("hidden");
+        } else {
+          hudRefs!.endgame.classList.add("is-closing");
+          window.clearTimeout(endgameCloseTimer);
+          endgameCloseTimer = window.setTimeout(function () {
+            endgameCloseTimer = 0;
+            hudRefs?.endgame.classList.remove("is-closing");
+            hudRefs?.endgame.classList.add("hidden");
+          }, 200);
+        }
+      } else if (!endgameCloseTimer) {
+        hudRefs!.endgame.classList.add("hidden");
       }
       wasEndgameOpen = isOver;
       if (isOver) {

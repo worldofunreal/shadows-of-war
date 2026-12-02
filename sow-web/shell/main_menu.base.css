@@ -113,6 +113,31 @@ html[dir="rtl"] #sow-menu :where(input, button, [role="button"], [role="option"]
   animation: sow-backdrop-shift 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.sow-menu__backdrop-prev {
+  --sow-hero: var(--sow-hero-prev);
+  --sow-hero-desktop: var(--sow-hero-prev-desktop, var(--sow-hero-prev));
+  --sow-hero-mobile: var(--sow-hero-prev-mobile, var(--sow-hero-prev));
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: inherit;
+  background-position: inherit;
+  background-size: inherit;
+  background-repeat: inherit;
+  will-change: opacity;
+  animation: sow-backdrop-prev-out 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sow-backdrop-prev-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes sow-backdrop-shift {
   0% {
     transform: scale3d(1.012, 1.012, 1);
@@ -139,8 +164,8 @@ html[dir="rtl"] #sow-menu :where(input, button, [role="button"], [role="option"]
   --sow-topbar-avatar: 44px;
   --sow-topbar-name-size: 20px;
   --sow-topbar-meter-height: 20px;
-  --sow-topbar-meter-max-width: 256px;
-  --sow-topbar-meter-radius: var(--sow-tactical-track-radius);
+  --sow-topbar-meter-max-width: 152px;
+  --sow-topbar-meter-radius: 3px;
   --sow-topbar-meter-text: 12px;
   --sow-topbar-pill-height: 36px;
   --sow-topbar-pill-icon: 32px;
@@ -346,7 +371,7 @@ html[data-sow-skin][dir="rtl"] :where(.sow-heroes__featured-copy, .sow-campaign_
   text-transform: uppercase;
 }
 
-/* The portrait owns the level; the text column owns a wider, beveled, skin-themed XP track. */
+/* The portrait owns the level; the text column owns a compact, armored LoL-style XP frame. */
 .sow-menu__progress {
   position: relative;
   grid-column: 2;
@@ -419,20 +444,17 @@ html[data-sow-skin][dir="rtl"] :where(.sow-heroes__featured-copy, .sow-campaign_
   overflow: hidden;
   isolation: isolate;
   height: var(--sow-topbar-meter-height);
-  border: 1px solid color-mix(in srgb, var(--sow-control-accent) 26%, var(--sow-tactical-track-border));
-  border-top-color: color-mix(in srgb, var(--sow-control-accent) 44%, var(--sow-tactical-track-border));
+  border: 1.5px solid color-mix(in srgb, var(--sow-control-accent) 44%, #353c4c);
+  border-top-color: color-mix(in srgb, var(--sow-control-accent-bright) 56%, #4b5468);
+  border-bottom-color: color-mix(in srgb, var(--sow-control-accent) 24%, #0b0e14);
   border-radius: var(--sow-topbar-meter-radius);
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--sow-control-accent) 10%, transparent) 0%,
-      transparent 56%
-    ),
-    var(--sow-tactical-track-bg);
+  background: linear-gradient(180deg, #04060a 0%, #0b0e15 60%, #07090e 100%);
   box-shadow:
-    var(--sow-tactical-track-shadow),
-    inset 0 -1px 0 rgb(255 255 255 / 5%),
-    0 0 10px color-mix(in srgb, var(--sow-control-accent) 14%, transparent);
+    inset 0 0 0 1px rgb(0 0 0 / 92%),
+    inset 0 2px 5px rgb(0 0 0 / 90%),
+    0 0 0 1px rgb(0 0 0 / 85%),
+    0 1px 0 rgb(255 255 255 / 10%),
+    0 0 10px color-mix(in srgb, var(--sow-control-accent) 16%, transparent);
   transition:
     border-color 160ms ease,
     box-shadow 160ms ease,
@@ -444,17 +466,16 @@ html[dir="rtl"] .sow-menu__xp-track {
 
 .sow-menu__xp-track i {
   position: absolute;
-  inset-block: 0;
+  inset-block: 1px;
   inset-inline-start: 0;
   width: 100%;
-  border-radius: calc(var(--sow-topbar-meter-radius) - 2px);
+  border-radius: 1px;
   border-inline-end: 1.5px solid var(--sow-fill-xp-edge);
   background: var(--sow-fill-xp-gradient);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--sow-control-accent-bright) 72%, rgb(255 255 255 / 55%)),
-    inset 0 -1px 0 rgb(0 0 0 / 36%),
-    0 0 12px var(--sow-fill-xp-glow),
-    0 0 4px color-mix(in srgb, var(--sow-control-accent-bright) 48%, transparent);
+    inset 0 1px 0 rgb(255 255 255 / 38%),
+    inset 0 -1px 0 rgb(0 0 0 / 48%),
+    0 0 10px var(--sow-fill-xp-glow);
   --sow-xp-position: translate3d(calc((var(--sow-xp-ratio, 0) - 1) * 100% * var(--sow-xp-dir)), 0, 0);
   transform: var(--sow-xp-position);
   transition:
@@ -472,7 +493,9 @@ html[dir="rtl"] .sow-menu__xp-track {
 .sow-menu__xp-track.is-filling {
   border-color: color-mix(in srgb, var(--sow-control-accent-bright) 82%, transparent);
   box-shadow:
-    var(--sow-tactical-track-shadow),
+    inset 0 0 0 1px rgb(0 0 0 / 92%),
+    inset 0 2px 5px rgb(0 0 0 / 90%),
+    0 0 0 1px rgb(0 0 0 / 85%),
     0 0 16px color-mix(in srgb, var(--sow-control-accent) 56%, transparent),
     0 0 5px color-mix(in srgb, var(--sow-control-accent-bright) 42%, transparent);
 }
@@ -595,29 +618,13 @@ html[dir="rtl"] .sow-menu__xp-track i::after {
   z-index: 1;
   inset: 0;
   border-radius: inherit;
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 18%) 0%, rgb(255 255 255 / 4%) 42%, transparent 46%),
-    linear-gradient(
-      90deg,
-      transparent calc(25% - 1px),
-      rgb(0 0 0 / 28%) calc(25% - 1px),
-      rgb(0 0 0 / 28%) 25%,
-      rgb(255 255 255 / 14%) 25%,
-      rgb(255 255 255 / 14%) calc(25% + 1px),
-      transparent calc(25% + 1px),
-      transparent calc(50% - 1px),
-      rgb(0 0 0 / 34%) calc(50% - 1px),
-      rgb(0 0 0 / 34%) 50%,
-      rgb(255 255 255 / 18%) 50%,
-      rgb(255 255 255 / 18%) calc(50% + 1px),
-      transparent calc(50% + 1px),
-      transparent calc(75% - 1px),
-      rgb(0 0 0 / 28%) calc(75% - 1px),
-      rgb(0 0 0 / 28%) 75%,
-      rgb(255 255 255 / 14%) 75%,
-      rgb(255 255 255 / 14%) calc(75% + 1px),
-      transparent calc(75% + 1px)
-    );
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 14%) 0%,
+    rgb(255 255 255 / 3%) 34%,
+    transparent 40%
+  );
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%);
   pointer-events: none;
 }
 
@@ -836,12 +843,14 @@ button.sow-menu__currency {
   }
 
   .sow-menu__progress:hover .sow-menu__xp-track {
-    border-color: color-mix(in srgb, var(--sow-control-accent-bright) 68%, transparent);
+    border-color: color-mix(in srgb, var(--sow-control-accent-bright) 72%, #596378);
     border-top-color: var(--sow-control-accent-bright);
     box-shadow:
-      var(--sow-tactical-track-shadow),
+      inset 0 0 0 1px rgb(0 0 0 / 92%),
+      inset 0 2px 5px rgb(0 0 0 / 90%),
+      0 0 0 1px rgb(0 0 0 / 85%),
       0 0 14px color-mix(in srgb, var(--sow-control-accent) 44%, transparent),
-      0 1px 0 rgb(255 255 255 / 12%);
+      0 1px 0 rgb(255 255 255 / 14%);
   }
 
   .sow-menu__progress:hover .sow-menu__xp-track i {
@@ -850,12 +859,14 @@ button.sow-menu__currency {
 }
 
 .sow-menu__progress:active .sow-menu__xp-track {
-  border-color: color-mix(in srgb, var(--sow-control-accent-bright) 68%, transparent);
+  border-color: color-mix(in srgb, var(--sow-control-accent-bright) 72%, #596378);
   border-top-color: var(--sow-control-accent-bright);
   box-shadow:
-    var(--sow-tactical-track-shadow),
+    inset 0 0 0 1px rgb(0 0 0 / 92%),
+    inset 0 2px 5px rgb(0 0 0 / 90%),
+    0 0 0 1px rgb(0 0 0 / 85%),
     0 0 14px color-mix(in srgb, var(--sow-control-accent) 44%, transparent),
-    0 1px 0 rgb(255 255 255 / 12%);
+    0 1px 0 rgb(255 255 255 / 14%);
 }
 
 .sow-menu__avatar:focus-visible,
@@ -2139,7 +2150,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 /* ─────────────────────────────────────────────────────────────
    BATTLE (HOME) — COMMAND PANEL + HERO STAGE + RANKED CTA
    ───────────────────────────────────────────────────────────── */
-#sow-menu[data-screen="home"] .sow-menu__main,
 #sow-menu [data-screen-panel="home"].sow-menu__main {
   display: grid;
   grid-template-columns: clamp(296px, 28vw, 384px) minmax(0, 1fr);
@@ -2153,7 +2163,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   box-sizing: border-box;
 }
 
-#sow-menu[data-screen="home"] .sow-menu__command.sow-home__panel,
 #sow-menu [data-screen-panel="home"] .sow-menu__command.sow-home__panel {
   grid-column: 1;
   grid-row: 1;
@@ -2166,12 +2175,10 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   padding: 18px;
 }
 
-#sow-menu[data-screen="home"] .sow-menu__home-public,
 #sow-menu [data-screen-panel="home"] .sow-menu__home-public {
   margin: 0;
 }
 
-#sow-menu[data-screen="home"] .sow-menu__battlefield,
 #sow-menu [data-screen-panel="home"] .sow-menu__battlefield {
   grid-column: 2;
   grid-row: 1;
@@ -2186,7 +2193,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   pointer-events: none;
 }
 
-#sow-menu[data-screen="home"] .sow-menu__leader-copy,
 #sow-menu [data-screen-panel="home"] .sow-menu__leader-copy {
   width: min(100%, 540px);
   margin: 0 0 calc(66px + clamp(14px, 2.2vh, 22px));
@@ -2194,7 +2200,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   pointer-events: none;
 }
 
-#sow-menu[data-screen="home"] .sow-home__ranked-dock,
 #sow-menu [data-screen-panel="home"] .sow-home__ranked-dock {
   grid-column: 2;
   grid-row: 1;
@@ -2412,7 +2417,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-.sow-menu__ranked-popover[hidden] {
+.sow-menu__ranked-popover[hidden]:not(.is-closing) {
   display: none !important;
 }
 
@@ -2427,9 +2432,28 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   }
 }
 
-.sow-menu__ranked-popover:not([hidden]) {
+@keyframes sow-ranked-popover-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.97);
+  }
+}
+
+.sow-menu__ranked-popover:not([hidden]):not(.is-closing) {
   transform-origin: bottom left;
   animation: sow-ranked-popover-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sow-menu__ranked-popover.is-closing {
+  display: grid;
+  pointer-events: none;
+  transform-origin: bottom left;
+  will-change: transform, opacity;
+  animation: sow-ranked-popover-out 120ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 .sow-menu__ranked-option {
@@ -2820,15 +2844,85 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   pointer-events: auto;
 }
 
-#sow-menu [data-menu-overlay="skin-picker"].is-closing,
-#sow-menu [data-menu-overlay="purchase"].is-skin-purchase.is-closing {
-  pointer-events: none;
-  animation: sow-menu-overlay-out 180ms ease-in both;
+#sow-menu .sow-menu__overlay.is-entering {
+  will-change: opacity;
+  animation: sow-menu-overlay-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-#sow-menu [data-menu-overlay="skin-picker"].is-closing .sow-menu__modal,
-#sow-menu [data-menu-overlay="purchase"].is-skin-purchase.is-closing .sow-menu__modal {
-  animation: sow-menu-modal-out 180ms ease-in both;
+#sow-menu .sow-menu__overlay.is-entering .sow-menu__modal:not(.is-success) {
+  will-change: transform, opacity;
+  animation: sow-menu-modal-in 270ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+#sow-menu .sow-menu__overlay.is-entering .sow-menu__modal:not(.is-success)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 16%;
+  height: 2px;
+  z-index: 6;
+  border-radius: 999px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--sow-tactical-accent-bright, #fde047) 42%,
+    rgba(255, 255, 255, 0.92) 50%,
+    var(--sow-tactical-accent-bright, #fde047) 58%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: sow-modal-rim-glint 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+}
+
+#sow-menu .sow-menu__overlay.is-closing {
+  pointer-events: none;
+  will-change: opacity;
+  animation: sow-menu-overlay-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+#sow-menu .sow-menu__overlay.is-closing .sow-menu__modal {
+  will-change: transform, opacity;
+  animation: sow-menu-modal-out 170ms cubic-bezier(0.55, 0, 1, 0.45) both;
+}
+
+@keyframes sow-menu-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sow-menu-modal-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale3d(0.955, 0.955, 1);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale3d(1.006, 1.006, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes sow-modal-rim-glint {
+  0% {
+    opacity: 0;
+    transform: translate3d(calc(var(--sow-nav-dir, 1) * -18%), 0, 0) scaleX(0.2);
+  }
+  34% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--sow-nav-dir, 1) * 18%), 0, 0) scaleX(0.25);
+  }
 }
 
 @keyframes sow-menu-overlay-out {
@@ -2840,7 +2934,29 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 @keyframes sow-menu-modal-out {
   to {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translate3d(0, 10px, 0) scale3d(0.965, 0.965, 1);
+  }
+}
+
+@keyframes sow-tab-body-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(calc(var(--sow-tab-dir, 1) * 16px), 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sow-tab-rise-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale3d(0.99, 0.99, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
@@ -3727,20 +3843,26 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   .sow-purchase-modal.is-success .sow-purchase-modal__effects i,
   .sow-purchase-modal__pending i,
   .sow-purchase-modal__spend i,
-  #sow-menu [data-menu-overlay="skin-picker"].is-closing,
-  #sow-menu [data-menu-overlay="purchase"].is-skin-purchase.is-closing,
-  #sow-menu [data-menu-overlay="skin-picker"].is-closing .sow-menu__modal,
-  #sow-menu [data-menu-overlay="purchase"].is-skin-purchase.is-closing .sow-menu__modal,
+  #sow-menu .sow-menu__overlay.is-entering,
+  #sow-menu .sow-menu__overlay.is-entering .sow-menu__modal,
+  #sow-menu .sow-menu__overlay.is-entering .sow-menu__modal::before,
+  #sow-menu .sow-menu__overlay.is-closing,
+  #sow-menu .sow-menu__overlay.is-closing .sow-menu__modal,
+  #sow-menu .is-tab-entering,
+  #sow-menu .is-ach-refreshing,
   #sow-menu .sow-store__skin.is-equipping,
   .sow-purchase-modal.is-equipping .sow-purchase-modal__art-image--skin {
     animation: none;
   }
 }
 
-#sow-menu[data-reduced-motion="true"] [data-menu-overlay="skin-picker"].is-closing,
-#sow-menu[data-reduced-motion="true"] [data-menu-overlay="purchase"].is-skin-purchase.is-closing,
-#sow-menu[data-reduced-motion="true"] [data-menu-overlay="skin-picker"].is-closing .sow-menu__modal,
-#sow-menu[data-reduced-motion="true"] [data-menu-overlay="purchase"].is-skin-purchase.is-closing .sow-menu__modal,
+#sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-entering,
+#sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-entering .sow-menu__modal,
+#sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-entering .sow-menu__modal::before,
+#sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-closing,
+#sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-closing .sow-menu__modal,
+#sow-menu[data-reduced-motion="true"] .is-tab-entering,
+#sow-menu[data-reduced-motion="true"] .is-ach-refreshing,
 #sow-menu[data-reduced-motion="true"] .sow-store__skin.is-equipping,
 #sow-menu[data-reduced-motion="true"] .sow-purchase-modal.is-equipping .sow-purchase-modal__art-image--skin {
   animation: none !important;
@@ -4373,8 +4495,16 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 :root[data-sow-gpu-tier="low"] #sow-menu .is-whisper-target {
   animation: none;
 }
+:root[data-sow-gpu-tier="low"] #sow-menu .sow-menu__overlay.is-entering .sow-menu__modal::before {
+  display: none;
+  animation: none;
+}
 
 @media (hover: none) and (pointer: coarse) {
+  #sow-menu .sow-menu__overlay.is-entering .sow-menu__modal::before {
+    display: none;
+    animation: none;
+  }
   #sow-menu .sow-menu__command,
   #sow-menu .sow-home__mode-btn,
   #sow-menu .sow-directive-card,
@@ -4410,5 +4540,101 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   #sow-menu .sow-menu__reward-medallion::before {
     display: none;
     animation: none;
+  }
+}
+
+/* Shared Optical Motion Utilities: Kinetic Typography, Chip Flip-Lock & Rolling Odometer */
+.sow-kt-token {
+  display: inline-block;
+  will-change: transform, opacity;
+  animation: sow-kt-rise 260ms cubic-bezier(0.16, 1, 0.3, 1)
+    calc(var(--sow-kt-delay, 0ms) + var(--sow-kt-i, 0) * 18ms) both;
+}
+
+.sow-kt--active {
+  will-change: transform, opacity;
+  animation: sow-kt-rise 240ms cubic-bezier(0.16, 1, 0.3, 1) var(--sow-kt-delay, 0ms) both;
+}
+
+@keyframes sow-kt-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--sow-kt-dir, 1) * 6px), 8px, 0) scale3d(0.96, 0.96, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.is-chip-locking {
+  will-change: transform, opacity;
+  animation: sow-chip-flip-lock 280ms cubic-bezier(0.16, 1, 0.3, 1) var(--sow-chip-delay, 0ms) both;
+}
+
+@keyframes sow-chip-flip-lock {
+  0% {
+    opacity: 0.5;
+    transform: scale3d(0.9, 0.86, 1) translate3d(0, 4px, 0);
+  }
+  65% {
+    opacity: 1;
+    transform: scale3d(1.045, 1.045, 1) translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0);
+  }
+}
+
+.sow-odo-slot {
+  display: inline-flex;
+  overflow: hidden;
+  vertical-align: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.sow-odo-digit {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+.sow-odo-digit.is-changed {
+  will-change: transform, opacity;
+  animation: sow-odo-roll 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes sow-odo-roll {
+  from {
+    opacity: 0.15;
+    transform: translate3d(0, calc(var(--sow-odo-dir, -1) * -65%), 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+:root[data-sow-gpu-tier="low"] #sow-menu .sow-menu__backdrop-prev,
+:root[data-sow-gpu-tier="low"] .sow-kt-token,
+:root[data-sow-gpu-tier="low"] .sow-kt--active {
+  animation-duration: 180ms;
+}
+
+#sow-menu[data-reduced-motion="true"] .sow-menu__backdrop-prev,
+#sow-menu[data-reduced-motion="true"] .sow-kt-token,
+#sow-menu[data-reduced-motion="true"] .sow-kt--active,
+#sow-menu[data-reduced-motion="true"] .is-chip-locking,
+#sow-menu[data-reduced-motion="true"] .sow-odo-digit.is-changed {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sow-menu__backdrop-prev,
+  .sow-kt-token,
+  .sow-kt--active,
+  .is-chip-locking,
+  .sow-odo-digit.is-changed {
+    animation: none !important;
   }
 }

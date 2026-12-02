@@ -78,6 +78,7 @@ let currentSpec: SowTooltipSpec | null = null;
 let lastHideAt = 0;
 let showTimer: number | null = null;
 let hideTimer: number | null = null;
+let hideFadeTimer: number | null = null;
 let domObserver: MutationObserver | null = null;
 let observedDescribedByEl: HTMLElement | null = null;
 let currentPlacement: "top" | "bottom" | "left" | "right" = "top";
@@ -204,6 +205,23 @@ function clearTimers(): void {
         window.clearTimeout(hideTimer);
         hideTimer = null;
     }
+    if (hideFadeTimer !== null) {
+        window.clearTimeout(hideFadeTimer);
+        hideFadeTimer = null;
+    }
+}
+
+function isTooltipReducedMotion(): boolean {
+    if (typeof document !== "undefined") {
+        if (document.hidden) return true;
+        if (document.getElementById("sow-menu")?.dataset.reducedMotion === "true") return true;
+        if (document.getElementById("sow-hud")?.dataset.reducedMotion === "true") return true;
+    }
+    return (
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
 }
 
 function clearDescribedBy(): void {
@@ -479,7 +497,8 @@ export function hide(immediate = false): void {
         clearDescribedBy();
         return;
     }
-    const doHide = function () {
+    const finalizeHide = function () {
+        hideFadeTimer = null;
         if (!portal) return;
         portal.classList.remove("is-visible");
         portal.hidden = true;
@@ -490,11 +509,31 @@ export function hide(immediate = false): void {
         clearDescribedBy();
         stopOrphanObserver();
     };
+    const softHide = function () {
+        if (!portal) return;
+        if (isTooltipReducedMotion()) {
+            finalizeHide();
+            return;
+        }
+        portal.classList.remove("is-visible");
+        anchorEl = null;
+        currentSpec = null;
+        lastHideAt = Date.now();
+        clearDescribedBy();
+        stopOrphanObserver();
+        hideFadeTimer = window.setTimeout(() => {
+            hideFadeTimer = null;
+            if (portal && !portal.classList.contains("is-visible")) {
+                portal.hidden = true;
+                portal.innerHTML = "";
+            }
+        }, 125);
+    };
     if (immediate) {
-        doHide();
+        finalizeHide();
         return;
     }
-    scheduleHide(HIDE_DELAY_MS);
+    scheduleHide(HIDE_DELAY_MS, softHide);
 }
 
 function scheduleShow(trigger: HTMLElement, immediate = false): void {
@@ -517,11 +556,12 @@ function scheduleShow(trigger: HTMLElement, immediate = false): void {
     }, delay);
 }
 
-function scheduleHide(delay = HIDE_DELAY_MS): void {
+function scheduleHide(delay = HIDE_DELAY_MS, onElapsed?: () => void): void {
     if (hideTimer !== null) window.clearTimeout(hideTimer);
     hideTimer = window.setTimeout(function () {
         hideTimer = null;
-        hide(true);
+        if (onElapsed) onElapsed();
+        else hide(true);
     }, delay);
 }
 

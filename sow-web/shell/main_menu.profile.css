@@ -14,7 +14,6 @@
     linear-gradient(0deg, rgba(9, 10, 13, 0.45), transparent 55%);
 }
 
-#sow-menu[data-screen="profile"] .sow-profile__main,
 #sow-menu [data-screen-panel="profile"].sow-profile__main {
   display: block;
   flex: 1 1 auto;
@@ -28,17 +27,14 @@
   scrollbar-color: color-mix(in srgb, var(--sow-tactical-accent) 42%, transparent) transparent;
 }
 
-#sow-menu[data-screen="profile"] .sow-profile__main::-webkit-scrollbar,
 #sow-menu [data-screen-panel="profile"].sow-profile__main::-webkit-scrollbar {
   width: 5px;
 }
 
-#sow-menu[data-screen="profile"] .sow-profile__main::-webkit-scrollbar-track,
 #sow-menu [data-screen-panel="profile"].sow-profile__main::-webkit-scrollbar-track {
   background: transparent;
 }
 
-#sow-menu[data-screen="profile"] .sow-profile__main::-webkit-scrollbar-thumb,
 #sow-menu [data-screen-panel="profile"].sow-profile__main::-webkit-scrollbar-thumb {
   border: 0;
   border-radius: 999px;
@@ -46,13 +42,11 @@
 }
 
 @media (hover: none) and (pointer: coarse) {
-  #sow-menu[data-screen="profile"] .sow-profile__main,
   #sow-menu [data-screen-panel="profile"].sow-profile__main {
     padding: 0 0 12px;
     scrollbar-width: none;
   }
 
-  #sow-menu[data-screen="profile"] .sow-profile__main::-webkit-scrollbar,
   #sow-menu [data-screen-panel="profile"].sow-profile__main::-webkit-scrollbar {
     display: none;
     width: 0;
@@ -67,14 +61,12 @@
     var(--sow-hero);
 }
 
-#sow-menu[data-screen="store"] .sow-menu__main.sow-menu__main--store,
 #sow-menu [data-screen-panel="store"].sow-menu__main.sow-menu__main--store {
   display: block;
   min-height: 0;
   padding: 0 4px 8px;
 }
 
-#sow-menu[data-screen="store"] .sow-menu__store-slot,
 #sow-menu [data-screen-panel="store"] .sow-menu__store-slot {
   width: 100%;
   min-height: 0;
@@ -517,8 +509,8 @@
   object-fit: contain;
 }
 
-#sow-menu[data-screen="store"] button:focus-visible,
-#sow-menu[data-screen="store"] a:focus-visible {
+#sow-menu [data-screen-panel="store"] button:focus-visible,
+#sow-menu [data-screen-panel="store"] a:focus-visible {
   outline: var(--sow-tactical-focus-outline);
   outline-offset: var(--sow-tactical-focus-offset);
 }
@@ -936,7 +928,7 @@ button.sow-store__bundle-chip:hover {
 
 @media (max-width: 680px), (orientation: portrait) {
 
-  #sow-menu[data-screen="store"] .sow-menu__main.sow-menu__main--store {
+  #sow-menu [data-screen-panel="store"].sow-menu__main.sow-menu__main--store {
     padding-inline: 0;
   }
 
@@ -991,66 +983,66 @@ button.sow-store__bundle-chip:hover {
     font-size: 18px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__section {
+  #sow-menu [data-screen-panel="store"] .sow-store__section {
     margin-top: 12px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__section-head {
+  #sow-menu [data-screen-panel="store"] .sow-store__section-head {
     margin-bottom: 6px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__section-head h2 {
+  #sow-menu [data-screen-panel="store"] .sow-store__section-head h2 {
     font-size: 13px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__skin-grid {
+  #sow-menu [data-screen-panel="store"] .sow-store__skin-grid {
     grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
     gap: 8px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__skin-grid.sow-store__skin-grid--patterns,
+  #sow-menu [data-screen-panel="store"] .sow-store__skin-grid.sow-store__skin-grid--patterns,
   .sow-skin-picker .sow-store__skin-grid {
     grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
     gap: 10px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__skin:not(.sow-store__skin--pattern),
-  #sow-menu[data-screen="store"] .sow-store__bundle {
+  #sow-menu [data-screen-panel="store"] .sow-store__skin:not(.sow-store__skin--pattern),
+  #sow-menu [data-screen-panel="store"] .sow-store__bundle {
     gap: 8px;
     padding: 8px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__skin:not(.sow-store__skin--pattern) .sow-store__skin-art,
-  #sow-menu[data-screen="store"] .sow-store__bundle-icon {
+  #sow-menu [data-screen-panel="store"] .sow-store__skin:not(.sow-store__skin--pattern) .sow-store__skin-art,
+  #sow-menu [data-screen-panel="store"] .sow-store__bundle-icon {
     width: 44px;
     height: 44px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__skin:not(.sow-store__skin--pattern) .sow-store__skin-art img {
+  #sow-menu [data-screen-panel="store"] .sow-store__skin:not(.sow-store__skin--pattern) .sow-store__skin-art img {
     width: 36px;
     height: 36px;
   }
 
   .sow-store__skin.sow-store__skin--pattern,
-  #sow-menu[data-screen="store"] .sow-store__skin.sow-store__skin--pattern {
+  #sow-menu [data-screen-panel="store"] .sow-store__skin.sow-store__skin--pattern {
     padding: 10px;
     gap: 8px;
   }
 
   .sow-store__skin.sow-store__skin--pattern .sow-store__skin-art,
-  #sow-menu[data-screen="store"] .sow-store__skin.sow-store__skin--pattern .sow-store__skin-art {
+  #sow-menu [data-screen-panel="store"] .sow-store__skin.sow-store__skin--pattern .sow-store__skin-art {
     width: 100%;
     height: 86px;
   }
 
   .sow-store__skin.sow-store__skin--pattern .sow-store__skin-art img,
-  #sow-menu[data-screen="store"] .sow-store__skin.sow-store__skin--pattern .sow-store__skin-art img {
+  #sow-menu [data-screen-panel="store"] .sow-store__skin.sow-store__skin--pattern .sow-store__skin-art img {
     width: 64px;
     height: 64px;
   }
 
   .sow-store__skin.sow-store__skin--pattern h3,
-  #sow-menu[data-screen="store"] .sow-store__skin.sow-store__skin--pattern h3 {
+  #sow-menu [data-screen-panel="store"] .sow-store__skin.sow-store__skin--pattern h3 {
     font-size: 13px;
   }
 
@@ -1058,14 +1050,14 @@ button.sow-store__bundle-chip:hover {
     gap: 8px;
   }
 
-  #sow-menu[data-screen="store"] .sow-store__buy,
+  #sow-menu [data-screen-panel="store"] .sow-store__buy,
   .sow-skin-picker .sow-store__skin.sow-store__skin--pattern .sow-store__buy {
     min-height: clamp(32px, 4.6vh, 36px);
     padding: 4px 6px;
     font-size: clamp(9.5px, 1.35vh, 11px);
   }
 
-  #sow-menu[data-screen="store"] .sow-store__buy .sow-store__currency-icon,
+  #sow-menu [data-screen-panel="store"] .sow-store__buy .sow-store__currency-icon,
   .sow-skin-picker .sow-store__skin.sow-store__skin--pattern .sow-store__buy .sow-store__currency-icon {
     width: 15px;
     height: 15px;
@@ -1079,7 +1071,6 @@ button.sow-store__bundle-chip:hover {
     var(--sow-hero);
 }
 
-#sow-menu[data-screen="heroes"] .sow-menu__main.sow-menu__main--heroes,
 #sow-menu [data-screen-panel="heroes"].sow-menu__main.sow-menu__main--heroes {
   display: flex;
   flex-direction: column;
@@ -1088,7 +1079,6 @@ button.sow-store__bundle-chip:hover {
   padding: 0 4px 8px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-menu__heroes-slot,
 #sow-menu [data-screen-panel="heroes"] .sow-menu__heroes-slot {
   display: flex;
   flex: 1 1 auto;
@@ -1167,6 +1157,19 @@ button.sow-store__bundle-chip:hover {
   height: 100%;
 }
 
+.sow-heroes__featured[data-rarity="common"] {
+  --sow-hero-rarity-accent: #e2e8f0;
+}
+.sow-heroes__featured[data-rarity="rare"] {
+  --sow-hero-rarity-accent: #38bdf8;
+}
+.sow-heroes__featured[data-rarity="epic"] {
+  --sow-hero-rarity-accent: #c084fc;
+}
+.sow-heroes__featured[data-rarity="legendary"] {
+  --sow-hero-rarity-accent: #fbbf24;
+}
+
 .sow-heroes__featured picture {
   z-index: 1;
   transform: scale(1);
@@ -1174,6 +1177,34 @@ button.sow-store__bundle-chip:hover {
     opacity 0.22s cubic-bezier(0.2, 0.8, 0.3, 1),
     transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
+}
+
+.sow-heroes__art-outgoing {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: sow-hero-art-out 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sow-heroes__art-outgoing img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 24%;
+  display: block;
+}
+
+@keyframes sow-hero-art-out {
+  from {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: scale3d(1.03, 1.03, 1);
+  }
 }
 
 .sow-heroes__featured picture img {
@@ -1231,42 +1262,48 @@ button.sow-store__bundle-chip:hover {
 
 @keyframes sow-hero-enter-next {
   from {
-    opacity: 0;
-    transform: scale(1.04) translateX(28px);
+    opacity: 0.72;
+    clip-path: polygon(0 0, 14% 0, 0 100%, 0 100%);
+    transform: scale3d(1.04, 1.04, 1) translate3d(20px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateX(0);
+    clip-path: polygon(0 0, 120% 0, 108% 100%, -12% 100%);
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0);
   }
 }
 
 @keyframes sow-hero-enter-prev {
   from {
-    opacity: 0;
-    transform: scale(1.04) translateX(-28px);
+    opacity: 0.72;
+    clip-path: polygon(86% 0, 100% 0, 100% 100%, 100% 100%);
+    transform: scale3d(1.04, 1.04, 1) translate3d(-20px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateX(0);
+    clip-path: polygon(-20% 0, 100% 0, 100% 100%, -8% 100%);
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0);
   }
 }
 
 @keyframes sow-hero-copy-enter {
   from {
-    opacity: 0.3;
-    transform: translateY(8px);
+    opacity: 0.35;
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
-.sow-heroes__featured.is-animating-enter-next picture {
+.sow-heroes__featured.is-animating-enter-next picture:not(.sow-heroes__art-outgoing) {
+  will-change: clip-path, transform, opacity;
   animation: sow-hero-enter-next 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.sow-heroes__featured.is-animating-enter-prev picture {
+.sow-heroes__featured.is-animating-enter-prev picture:not(.sow-heroes__art-outgoing) {
+  will-change: clip-path, transform, opacity;
   animation: sow-hero-enter-prev 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -1275,9 +1312,63 @@ button.sow-store__bundle-chip:hover {
 }
 
 .sow-heroes__featured.is-motion-reduced picture,
+.sow-heroes__featured.is-motion-reduced .sow-heroes__art-outgoing,
 .sow-heroes__featured.is-motion-reduced .sow-heroes__featured-copy {
   transition: none;
-  animation: none;
+  animation: none !important;
+}
+
+[data-heroes-roster].is-roster-refreshing .sow-heroes__card:nth-child(-n+8),
+[data-heroes-roster].is-roster-refreshing .sow-heroes__empty {
+  animation: sow-tab-rise-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+[data-heroes-roster].is-roster-refreshing .sow-heroes__card:nth-child(2) { animation-delay: 20ms; }
+[data-heroes-roster].is-roster-refreshing .sow-heroes__card:nth-child(3) { animation-delay: 40ms; }
+[data-heroes-roster].is-roster-refreshing .sow-heroes__card:nth-child(4) { animation-delay: 60ms; }
+[data-heroes-roster].is-roster-refreshing .sow-heroes__card:nth-child(5) { animation-delay: 80ms; }
+[data-heroes-roster].is-roster-refreshing .sow-heroes__card:nth-child(6) { animation-delay: 100ms; }
+[data-heroes-roster].is-roster-refreshing .sow-heroes__card:nth-child(7) { animation-delay: 120ms; }
+[data-heroes-roster].is-roster-refreshing .sow-heroes__card:nth-child(8) { animation-delay: 140ms; }
+
+:root[data-sow-gpu-tier="low"] .sow-heroes__featured.is-animating-enter-next picture:not(.sow-heroes__art-outgoing),
+:root[data-sow-gpu-tier="low"] .sow-heroes__featured.is-animating-enter-prev picture:not(.sow-heroes__art-outgoing) {
+  animation: sow-hero-copy-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+:root[data-sow-gpu-tier="low"] [data-heroes-roster].is-roster-refreshing {
+  animation: sow-tab-rise-enter 200ms ease-out both;
+}
+
+:root[data-sow-gpu-tier="low"] [data-heroes-roster].is-roster-refreshing .sow-heroes__card {
+  animation: none !important;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .sow-heroes__featured.is-animating-enter-next picture:not(.sow-heroes__art-outgoing),
+  .sow-heroes__featured.is-animating-enter-prev picture:not(.sow-heroes__art-outgoing) {
+    animation: sow-hero-copy-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  [data-heroes-roster].is-roster-refreshing {
+    animation: sow-tab-rise-enter 200ms ease-out both;
+  }
+  [data-heroes-roster].is-roster-refreshing .sow-heroes__card {
+    animation: none !important;
+  }
+}
+
+#sow-menu[data-reduced-motion="true"] [data-heroes-roster].is-roster-refreshing,
+#sow-menu[data-reduced-motion="true"] [data-heroes-roster].is-roster-refreshing .sow-heroes__card,
+#sow-menu[data-reduced-motion="true"] .sow-heroes__art-outgoing {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-heroes-roster].is-roster-refreshing,
+  [data-heroes-roster].is-roster-refreshing .sow-heroes__card,
+  .sow-heroes__art-outgoing {
+    animation: none !important;
+  }
 }
 
 .sow-heroes__tags {
@@ -1444,7 +1535,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   grid-template-columns: minmax(0, 1fr);
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -1623,7 +1714,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   min-height: 44px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__featured-controls {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-controls {
   position: absolute;
   top: 10px;
   inset-inline-start: 10px;
@@ -1634,7 +1725,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   pointer-events: none;
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__featured-controls > * {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-controls > * {
   pointer-events: auto;
 }
 
@@ -1886,21 +1977,21 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 @media (min-width: 681px) and (max-width: 900px) and (orientation: landscape) {
-  #sow-menu[data-screen="heroes"] .sow-heroes__workspace {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__workspace {
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding-top: 2px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured {
     flex: 0 0 clamp(220px, 34dvh, 280px);
     height: auto;
     --skill-body: 12px;
     --skill-icon: 52px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__roster {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__roster {
     flex: 1 1 auto;
   }
 
@@ -1911,7 +2002,7 @@ button.sow-heroes__rarity-tag:focus-visible {
 
 @media (max-width: 680px), (orientation: portrait) {
 
-  #sow-menu[data-screen="heroes"] .sow-menu__main.sow-menu__main--heroes {
+  #sow-menu [data-screen-panel="heroes"].sow-menu__main.sow-menu__main--heroes {
     padding-inline: 0;
   }
 
@@ -1922,7 +2013,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     padding-top: 2px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured {
     min-height: 0;
     flex: 0 0 clamp(260px, 44dvh, 360px);
     height: auto;
@@ -1930,7 +2021,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     --skill-icon: 56px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__roster {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__roster {
     flex: 1 1 auto;
   }
 
@@ -1961,28 +2052,28 @@ button.sow-heroes__rarity-tag:focus-visible {
     font-size: 12px;
   }
 
-  #sow-menu[data-screen="home"] .sow-menu__leader-copy .sow-hero-briefing__civilization {
+  #sow-menu [data-screen-panel="home"] .sow-menu__leader-copy .sow-hero-briefing__civilization {
     margin-bottom: 2px;
     font-size: 9px;
   }
 
-  #sow-menu[data-screen="home"] .sow-menu__leader-copy .sow-hero-briefing__name {
+  #sow-menu [data-screen-panel="home"] .sow-menu__leader-copy .sow-hero-briefing__name {
     margin-top: 3px;
     font-size: clamp(18px, 4.5vw, 22px);
   }
 
-  #sow-menu[data-screen="home"] .sow-menu__leader-copy .sow-hero-briefing__ability {
+  #sow-menu [data-screen-panel="home"] .sow-menu__leader-copy .sow-hero-briefing__ability {
     gap: 6px;
     margin-top: 4px;
   }
 
-  #sow-menu[data-screen="home"] .sow-menu__leader-copy .sow-hero-briefing__icon-slot {
+  #sow-menu [data-screen-panel="home"] .sow-menu__leader-copy .sow-hero-briefing__icon-slot {
     flex-basis: 56px;
     width: 56px;
     height: 56px;
   }
 
-  #sow-menu[data-screen="home"] .sow-menu__leader-copy .sow-hero-briefing__description {
+  #sow-menu [data-screen-panel="home"] .sow-menu__leader-copy .sow-hero-briefing__description {
     font-size: 11px;
     line-height: 1.35;
   }
@@ -1993,7 +2084,7 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 @media (max-width: 340px) {
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured {
     --skill-body: 12px;
     --skill-icon: 48px;
   }
@@ -2004,7 +2095,7 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 @media (orientation: portrait) {
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured {
     flex: 0 0 auto;
     min-height: min-content;
     height: auto;
@@ -2013,17 +2104,17 @@ button.sow-heroes__rarity-tag:focus-visible {
     justify-content: space-between;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured picture {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured picture {
     inset-block-end: auto;
     height: auto;
     aspect-ratio: 16 / 9;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured picture img {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured picture img {
     object-fit: contain;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-controls {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-controls {
     position: relative;
     top: auto;
     inset-inline-start: auto;
@@ -2095,18 +2186,18 @@ button.sow-heroes__rarity-tag:focus-visible {
   color: var(--sow-gold-bright);
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__featured-skins {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-skins {
   position: static;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__featured-skins:empty {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-skins:empty {
   display: none;
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__skins {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__skins {
   flex: 0 0 auto;
   min-height: 36px;
   padding: 0 14px;
@@ -2150,7 +2241,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   border: 0;
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__section-head {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__section-head {
   position: sticky;
   z-index: 2;
   top: 0;
@@ -2215,7 +2306,7 @@ button.sow-heroes__rarity-tag:focus-visible {
 
 @media (max-width: 680px) {
 
-  #sow-menu[data-screen="heroes"] .sow-menu__main.sow-menu__main--heroes {
+  #sow-menu [data-screen-panel="heroes"].sow-menu__main.sow-menu__main--heroes {
     padding-inline: 0;
   }
 
@@ -2223,7 +2314,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     padding: 14px 16px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-copy h2 {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-copy h2 {
     font-size: clamp(18px, 6vw, 24px);
     overflow-wrap: break-word;
   }
@@ -2233,28 +2324,28 @@ button.sow-heroes__rarity-tag:focus-visible {
   }
 
   /* Mobile heroes actions: buys, skins and confirm flow in dynamic rows. */
-  #sow-menu[data-screen="heroes"] .sow-heroes__actions {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__actions {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
     margin: 10px 0 0;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__actions [data-hero-purchase],
-  #sow-menu[data-screen="heroes"] .sow-heroes__actions .sow-heroes__purchase-actions {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__actions [data-hero-purchase],
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__actions .sow-heroes__purchase-actions {
     display: contents;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__actions .sow-heroes__confirm {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__actions .sow-heroes__confirm {
     width: auto;
     flex: 1 1 140px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-copy h2 {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-copy h2 {
     text-transform: uppercase;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__roster {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__roster {
     padding-inline-end: 0;
   }
 
@@ -2280,10 +2371,10 @@ button.sow-heroes__rarity-tag:focus-visible {
 
 @media (orientation: landscape) and (max-height: 560px),
        (orientation: landscape) and (max-height: 680px) {
-  #sow-menu[data-screen="heroes"] .sow-heroes__workspace {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__workspace {
     gap: 10px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured {
     --skill-body: 12px;
     --skill-icon: 48px;
   }
@@ -2304,7 +2395,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   .sow-hero-briefing__ability {
     gap: 7px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-copy .sow-hero-briefing__name {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-copy .sow-hero-briefing__name {
     font-size: clamp(17px, 3vh, 22px);
   }
   .sow-menu__leader-copy .sow-hero-briefing__name {
@@ -2332,38 +2423,38 @@ button.sow-heroes__rarity-tag:focus-visible {
   }
 
   /* Compact featured hero card scaling & button compactness */
-  #sow-menu[data-screen="heroes"] .sow-heroes__tags {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__tags {
     margin: 0 0 6px;
     gap: 5px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__rotation,
-  #sow-menu[data-screen="heroes"] .sow-heroes__rarity-tag,
-  #sow-menu[data-screen="heroes"] .sow-heroes__star-tag {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__rotation,
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__rarity-tag,
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__star-tag {
     padding: 4px 7px;
     font-size: 8.5px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-copy .sow-hero-briefing__civilization {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-copy .sow-hero-briefing__civilization {
     margin-bottom: 2px;
     font-size: clamp(8px, 1.2vh, 9px);
     letter-spacing: 0.1em;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured .sow-hero-briefing__icon-slot {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured .sow-hero-briefing__icon-slot {
     flex-basis: clamp(34px, 5.5vh, 46px);
     width: clamp(34px, 5.5vh, 46px);
     height: clamp(34px, 5.5vh, 46px);
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured .sow-hero-briefing__ability-name {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured .sow-hero-briefing__ability-name {
     font-size: clamp(12px, 2vh, 15px);
     line-height: 1.1;
     margin-bottom: 2px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured .sow-hero-briefing__description {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured .sow-hero-briefing__description {
     font-size: clamp(10.5px, 1.5vh, 12px);
     line-height: 1.35;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__actions {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__actions {
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
@@ -2371,7 +2462,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     margin: clamp(6px, 1.2vh, 10px) 0 0;
     width: 100%;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__purchase-actions {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__purchase-actions {
     display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
@@ -2379,7 +2470,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     margin: 0;
     width: 100%;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__purchase-actions .sow-store__buy {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__purchase-actions .sow-store__buy {
     flex: 1 1 0;
     min-width: 0;
     min-height: clamp(30px, 4.5vh, 38px);
@@ -2388,17 +2479,17 @@ button.sow-heroes__rarity-tag:focus-visible {
     letter-spacing: 0.04em;
     white-space: nowrap;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__purchase-actions .sow-store__buy .sow-store__currency-icon {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__purchase-actions .sow-store__buy .sow-store__currency-icon {
     width: 14px;
     height: 14px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__actions .sow-heroes__confirm {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__actions .sow-heroes__confirm {
     width: 100%;
     min-height: clamp(34px, 4.8vh, 40px);
     padding: 5px 10px;
     font-size: clamp(11px, 1.4vh, 12px);
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__skins {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__skins {
     min-height: 30px;
     padding: 0 10px;
     font-size: 9.5px;
@@ -2566,6 +2657,54 @@ button.sow-heroes__rarity-tag:focus-visible {
   overflow-y: auto;
   padding: 18px 22px 24px;
   min-height: 180px;
+}
+
+#sow-menu [data-menu-overlay="hero-info"].is-entering .sow-hero-info__art {
+  will-change: transform;
+  animation: sow-hero-dossier-zoom 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+#sow-menu [data-menu-overlay="hero-info"].is-entering .sow-hero-info__banner-copy {
+  animation: sow-tab-rise-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) 45ms backwards;
+}
+
+#sow-menu [data-menu-overlay="hero-info"].is-entering .sow-hero-info__body {
+  animation: sow-tab-rise-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) 85ms backwards;
+}
+
+.sow-hero-info__body.is-tab-entering {
+  will-change: transform, opacity;
+  animation: sow-tab-body-enter 230ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes sow-hero-dossier-zoom {
+  from {
+    transform: scale3d(1.09, 1.09, 1);
+  }
+  to {
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+:root[data-sow-gpu-tier="low"] #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__banner-copy, .sow-hero-info__body) {
+  animation: none !important;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__banner-copy, .sow-hero-info__body) {
+    animation: none !important;
+  }
+}
+
+#sow-menu[data-reduced-motion="true"] .sow-hero-info__body.is-tab-entering {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__banner-copy, .sow-hero-info__body),
+  .sow-hero-info__body.is-tab-entering {
+    animation: none !important;
+  }
 }
 
 .sow-hero-info__overview {
@@ -3026,11 +3165,11 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 /* Native Tactical Compact Featured Panel (zero custom SVG/polygon chrome) */
-#sow-menu[data-screen="heroes"] .sow-heroes__featured picture img {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__featured picture img {
   object-position: center 16%;
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__featured::after {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__featured::after {
   background:
     linear-gradient(
       0deg,
@@ -3049,7 +3188,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     );
 }
 
-#sow-menu[data-screen="heroes"]:dir(rtl) .sow-heroes__featured::after {
+#sow-menu:dir(rtl) [data-screen-panel="heroes"] .sow-heroes__featured::after {
   background:
     linear-gradient(
       0deg,
@@ -3068,18 +3207,18 @@ button.sow-heroes__rarity-tag:focus-visible {
     );
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__featured-copy {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-copy {
   padding: 16px 18px 14px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__identity {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__identity {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -3089,7 +3228,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   border: 0;
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-heroes__tags:not([hidden]) {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-heroes__tags:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3098,9 +3237,9 @@ button.sow-heroes__rarity-tag:focus-visible {
   margin: 0 0 3px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-heroes__star-tag,
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-heroes__rarity-tag,
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-heroes__rotation {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-heroes__star-tag,
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-heroes__rarity-tag,
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-heroes__rotation {
   padding: 3px 7px;
   font-size: 8.5px;
   letter-spacing: 0.1em;
@@ -3108,7 +3247,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__name {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__name {
   margin: 0;
   font-size: clamp(20px, 2.3vw, 28px);
   line-height: 1.03;
@@ -3118,7 +3257,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     0 1px 3px rgba(0, 0, 0, 0.88);
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__civilization {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__civilization {
   display: block;
   margin: 1px 0 0;
   font-size: 10px;
@@ -3128,23 +3267,23 @@ button.sow-heroes__rarity-tag:focus-visible {
     0 1px 3px rgba(0, 0, 0, 0.85);
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability,
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__random-copy {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability,
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__random-copy {
   margin: 0;
   padding: 0;
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability {
   gap: 10px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__icon-slot {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__icon-slot {
   flex: 0 0 44px;
   width: 44px;
   height: 44px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability-name {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability-name {
   margin: 0 0 2px;
   font-size: 13px;
   line-height: 1.15;
@@ -3153,7 +3292,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     0 1px 3px rgba(0, 0, 0, 0.86);
 }
 
-#sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__description {
+#sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__description {
   font-size: 12px;
   line-height: 1.32;
   color: rgba(248, 245, 238, 0.92);
@@ -3162,63 +3301,63 @@ button.sow-heroes__rarity-tag:focus-visible {
     0 1px 3px rgba(0, 0, 0, 0.88);
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__ach-strip {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__ach-strip {
   margin-top: 6px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__ach-btn {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__ach-btn {
   padding: 5px 6px;
   gap: 8px;
 }
 
-#sow-menu[data-screen="heroes"] .sow-heroes__actions {
+#sow-menu [data-screen-panel="heroes"] .sow-heroes__actions {
   margin-top: 6px;
 }
 
 @media (max-width: 680px), (orientation: portrait) {
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-copy {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-copy {
     padding: 10px 12px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection {
     gap: 6px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__identity {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__identity {
     gap: 2px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__name {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__name {
     font-size: clamp(18px, 5vw, 24px);
     line-height: 1.02;
     text-transform: uppercase;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__civilization {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__civilization {
     font-size: 9px;
     letter-spacing: 0.11em;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability,
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__random-copy {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability,
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__random-copy {
     gap: 8px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__icon-slot {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__icon-slot {
     flex-basis: 38px;
     width: 38px;
     height: 38px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability-name {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability-name {
     font-size: 11.5px;
     line-height: 1.15;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__description {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__description {
     font-size: 10.5px;
     line-height: 1.26;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__ach-strip {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__ach-strip {
     margin-top: 4px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__ach-btn {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__ach-btn {
     padding: 4px 5px;
     gap: 8px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__actions {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__actions {
     margin-top: 5px;
   }
 }
@@ -3232,51 +3371,51 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 @media (orientation: landscape) and (max-height: 680px) {
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-controls {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-controls {
     top: 8px;
     inset-inline-start: 8px;
     gap: 5px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__info {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__info {
     width: 30px;
     height: 30px;
     min-width: 30px;
     min-height: 30px;
     font-size: 18px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-copy {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-copy {
     padding: 9px 11px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection {
     gap: 5px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__identity {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__identity {
     gap: 1px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__name {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__name {
     font-size: clamp(15px, 2.6vh, 20px);
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__civilization {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__civilization {
     font-size: 8.5px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability,
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__random-copy {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability,
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__random-copy {
     gap: 8px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__icon-slot {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__icon-slot {
     flex-basis: 36px;
     width: 36px;
     height: 36px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability-name {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__ability-name {
     margin-bottom: 1px;
     font-size: 11px;
   }
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__description {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection .sow-hero-briefing__description {
     font-size: 10px;
     line-height: 1.24;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__actions {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__actions {
     margin-top: 5px;
   }
 }
@@ -3284,10 +3423,10 @@ button.sow-heroes__rarity-tag:focus-visible {
 /* Mobile-app-first responsive rules for Achievements Codex now live canonically in sow-profile.css. */
 
 @media (orientation: landscape) and (max-height: 680px) {
-  #sow-menu[data-screen="heroes"] .sow-heroes__ach-strip {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__ach-strip {
     margin-top: 4px;
   }
-  #sow-menu[data-screen="heroes"] .sow-heroes__ach-btn {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__ach-btn {
     padding: 4px 5px;
     gap: 7px;
   }
@@ -3312,15 +3451,15 @@ button.sow-heroes__rarity-tag:focus-visible {
 
 /* Portrait hero selection: the buy buttons win over the progress ribbon. */
 @media (orientation: portrait) {
-  #sow-menu[data-screen="heroes"] .sow-heroes__ach-strip {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__ach-strip {
     display: none;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured {
     justify-content: flex-end;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-controls {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-controls {
     position: absolute;
     top: 8px;
     inset-inline-start: 8px;
@@ -3328,7 +3467,7 @@ button.sow-heroes__rarity-tag:focus-visible {
     gap: 4px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__info {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__info {
     width: 28px;
     height: 28px;
     min-width: 28px;
@@ -3336,22 +3475,22 @@ button.sow-heroes__rarity-tag:focus-visible {
     font-size: 17px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__skins {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__skins {
     min-height: 28px;
     padding: 0 9px;
     font-size: 9.5px;
     letter-spacing: 0.05em;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__featured-copy {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__featured-copy {
     padding: 8px 12px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-hero-briefing--selection {
+  #sow-menu [data-screen-panel="heroes"] .sow-hero-briefing--selection {
     gap: 5px;
   }
 
-  #sow-menu[data-screen="heroes"] .sow-heroes__purchase-actions .sow-store__buy {
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__purchase-actions .sow-store__buy {
     min-height: 34px;
     padding: 5px 6px;
     font-size: 10px;

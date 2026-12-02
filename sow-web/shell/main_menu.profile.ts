@@ -35,6 +35,7 @@ import {
     markMatchGoalsViewed,
     matchGoalChainMeta,
 } from "./main_menu.match-goals.ts";
+import { triggerTabBodyTransition } from "./main_menu.motion.ts";
 import {
     rankEmblem,
     rankLabel as rankLabelText,
@@ -593,9 +594,13 @@ export function openProfile(id: string | null, isNavigation = false) {
     menuUi.profileDetailError = "";
     menuUi.profileDetailId = null;
     menuUi.profileDetailRequestKey = null;
-    if (menuUi.state && menuUi.state.account_id === targetId)
-        invalidateProfileCache(targetId);
-    cacheProfileSeed(targetId, profileSeedFromState(targetId));
+    if (menuUi.state && menuUi.state.account_id === targetId) {
+        const ownEntry = profileCacheEntry(targetId);
+        if (ownEntry) ownEntry.stale = true;
+    }
+    if (!profileCacheEntry(targetId)?.data) {
+        cacheProfileSeed(targetId, profileSeedFromState(targetId));
+    }
     activateProfileEntry(targetId);
     loadProfile(targetId);
     render();
@@ -651,7 +656,7 @@ function currentAchViewState(): AchievementCodexViewState {
     };
 }
 
-export function refreshProfileAchievements() {
+export function refreshProfileAchievements(animate = true) {
     if (!menuUi.profileOpen || currentScreen() !== "profile") return;
     if (menuUi.profileTab !== "achievements") return;
     const data = menuUi.profileData;
@@ -700,7 +705,7 @@ export function refreshProfileAchievements() {
         modeBtns[i].classList.toggle("is-active", active);
         modeBtns[i].setAttribute("aria-pressed", String(active));
     }
-    const results = panel.querySelector("[data-ach-results]");
+    const results = panel.querySelector<HTMLElement>("[data-ach-results]");
     if (results) {
         results.innerHTML = renderAchResultsMarkup(
             enriched,
@@ -708,6 +713,15 @@ export function refreshProfileAchievements() {
             state,
             menuUi.state?.leaders,
         );
+        if (animate) {
+            triggerTabBodyTransition(results, 1, {
+                durationMs: 240,
+                className: "is-ach-refreshing",
+                reducedMotion: Boolean(menuUi.state?.settings?.reduced_motion),
+            });
+        } else {
+            results.classList.remove("is-ach-refreshing");
+        }
     }
 }
 

@@ -4401,3 +4401,79 @@ html[dir="rtl"] .leader-arrow {
   font-size: clamp(24px, 3vw, 34px);
   color: var(--ink, #f4eee1);
 }
+
+/* Ages: one painted scene per age and the find-the-landmark game (sow-web/site/ages.ts). */
+.ages-title { margin: 8px 0 6px; font-size: clamp(28px, 4vw, 44px); }
+.ages-intro { max-width: 720px; margin: 0 0 20px; color: #f4efe2cc; }
+.ages-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ages-tab {
+  padding: 8px 14px;
+  border: 1px solid #ffffff26;
+  border-radius: 999px;
+  background: #ffffff0d;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ages-tab[aria-pressed="true"] { border-color: #d9b45a; background: #d9b45a; color: #0b0f14; font-weight: 700; }
+.ages-tab:disabled { opacity: 0.4; cursor: default; }
+.ages-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.ages-status { flex: 1; margin: 0; font-size: 18px; }
+.ages-status strong { color: #d9b45a; }
+.ages-score { font-variant-numeric: tabular-nums; color: #f4efe2aa; }
+.ages-action {
+  padding: 8px 16px;
+  border: 1px solid #d9b45a;
+  border-radius: 8px;
+  background: transparent;
+  color: #d9b45a;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ages-scene {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  cursor: crosshair;
+  user-select: none;
+  box-shadow: 0 18px 50px #000a;
+}
+.ages-scene img { display: block; width: 100%; height: auto; }
+.ages-mark {
+  position: absolute;
+  border: 2px solid #7ee08a;
+  border-radius: 8px;
+  background: #7ee08a1f;
+  pointer-events: none;
+}
+.ages-mark span {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 100%;
+  margin-bottom: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #0b0f14d9;
+  color: #7ee08a;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ages-ping {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 3px solid #ff6b5a;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ages-ping 700ms ease-out forwards;
+}
+.ages-ping.is-hit { border-color: #7ee08a; }
+@keyframes ages-ping {
+  from { transform: scale(0.4); opacity: 1; }
+  to { transform: scale(1.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ages-ping { animation: none; }
+}

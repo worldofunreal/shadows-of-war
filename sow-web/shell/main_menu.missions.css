@@ -427,6 +427,62 @@
     gap: 14px;
 }
 
+.sow-missions__body.is-tab-entering {
+    will-change: transform, opacity;
+    animation: sow-tab-body-enter 230ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+#sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item:nth-child(-n+6),
+.sow-missions__body.is-tab-entering .sow-missions__item:nth-child(-n+6) {
+    animation: sow-tab-rise-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+#sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item:nth-child(2),
+.sow-missions__body.is-tab-entering .sow-missions__item:nth-child(2) {
+    animation-delay: 24ms;
+}
+#sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item:nth-child(3),
+.sow-missions__body.is-tab-entering .sow-missions__item:nth-child(3) {
+    animation-delay: 48ms;
+}
+#sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item:nth-child(4),
+.sow-missions__body.is-tab-entering .sow-missions__item:nth-child(4) {
+    animation-delay: 72ms;
+}
+#sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item:nth-child(5),
+.sow-missions__body.is-tab-entering .sow-missions__item:nth-child(5) {
+    animation-delay: 96ms;
+}
+#sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item:nth-child(6),
+.sow-missions__body.is-tab-entering .sow-missions__item:nth-child(6) {
+    animation-delay: 120ms;
+}
+
+:root[data-sow-gpu-tier="low"] #sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item,
+:root[data-sow-gpu-tier="low"] .sow-missions__body.is-tab-entering .sow-missions__item {
+    animation: none !important;
+}
+
+@media (hover: none) and (pointer: coarse) {
+    #sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item,
+    .sow-missions__body.is-tab-entering .sow-missions__item {
+        animation: none !important;
+    }
+}
+
+#sow-menu[data-reduced-motion="true"] .sow-missions__body.is-tab-entering,
+#sow-menu[data-reduced-motion="true"] .sow-missions__item {
+    animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #sow-menu [data-menu-overlay="missions"].is-entering .sow-missions__item,
+    .sow-missions__body.is-tab-entering,
+    .sow-missions__body.is-tab-entering .sow-missions__item {
+        animation: none !important;
+    }
+}
+
 .sow-missions__header-info {
     display: flex;
     align-items: center;

@@ -56,6 +56,111 @@
   min-width: 0;
 }
 
+.sow-profile-host .sow-profile__panel-content.is-tab-entering,
+.sow-lb__body.is-tab-entering,
+[data-ranked-overview].is-tab-entering {
+  will-change: transform, opacity;
+  animation: sow-tab-body-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sow-lb__body.is-lb-refreshing,
+.sow-profile__history-list.is-ach-refreshing {
+  will-change: transform, opacity;
+  animation: sow-tab-rise-enter 210ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sow-lb__body.is-lb-refreshing .sow-lb__row:nth-child(-n+8),
+.sow-profile__history-list.is-ach-refreshing .sow-profile__match:nth-child(-n+6) {
+  animation: sow-tab-rise-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sow-lb__body.is-lb-refreshing .sow-lb__row:nth-child(2),
+.sow-profile__history-list.is-ach-refreshing .sow-profile__match:nth-child(2) { animation-delay: 18ms; }
+.sow-lb__body.is-lb-refreshing .sow-lb__row:nth-child(3),
+.sow-profile__history-list.is-ach-refreshing .sow-profile__match:nth-child(3) { animation-delay: 36ms; }
+.sow-lb__body.is-lb-refreshing .sow-lb__row:nth-child(4),
+.sow-profile__history-list.is-ach-refreshing .sow-profile__match:nth-child(4) { animation-delay: 54ms; }
+.sow-lb__body.is-lb-refreshing .sow-lb__row:nth-child(5),
+.sow-profile__history-list.is-ach-refreshing .sow-profile__match:nth-child(5) { animation-delay: 72ms; }
+.sow-lb__body.is-lb-refreshing .sow-lb__row:nth-child(6),
+.sow-profile__history-list.is-ach-refreshing .sow-profile__match:nth-child(6) { animation-delay: 90ms; }
+.sow-lb__body.is-lb-refreshing .sow-lb__row:nth-child(7) { animation-delay: 108ms; }
+.sow-lb__body.is-lb-refreshing .sow-lb__row:nth-child(8) { animation-delay: 126ms; }
+
+.sow-profile-host
+  .sow-profile__panel-content.is-tab-entering
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card):nth-child(-n+6) {
+  animation: sow-tab-rise-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sow-profile-host
+  .sow-profile__panel-content.is-tab-entering
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card):nth-child(1) {
+  animation-delay: 20ms;
+}
+.sow-profile-host
+  .sow-profile__panel-content.is-tab-entering
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card):nth-child(2) {
+  animation-delay: 40ms;
+}
+.sow-profile-host
+  .sow-profile__panel-content.is-tab-entering
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card):nth-child(3) {
+  animation-delay: 60ms;
+}
+.sow-profile-host
+  .sow-profile__panel-content.is-tab-entering
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card):nth-child(4) {
+  animation-delay: 80ms;
+}
+.sow-profile-host
+  .sow-profile__panel-content.is-tab-entering
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card):nth-child(5) {
+  animation-delay: 100ms;
+}
+.sow-profile-host
+  .sow-profile__panel-content.is-tab-entering
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card):nth-child(6) {
+  animation-delay: 120ms;
+}
+
+.sow-profile-host [data-ach-results].is-ach-refreshing {
+  will-change: transform, opacity;
+  animation: sow-tab-rise-enter 210ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sow-profile-host
+  [data-ach-results].is-ach-refreshing
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card):nth-child(-n+6) {
+  animation: sow-tab-rise-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sow-profile-host
+  [data-ach-results].is-ach-refreshing
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card):nth-child(2) {
+  animation-delay: 18ms;
+}
+.sow-profile-host
+  [data-ach-results].is-ach-refreshing
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card):nth-child(3) {
+  animation-delay: 36ms;
+}
+.sow-profile-host
+  [data-ach-results].is-ach-refreshing
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card):nth-child(4) {
+  animation-delay: 54ms;
+}
+.sow-profile-host
+  [data-ach-results].is-ach-refreshing
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card):nth-child(5) {
+  animation-delay: 72ms;
+}
+.sow-profile-host
+  [data-ach-results].is-ach-refreshing
+  :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card):nth-child(6) {
+  animation-delay: 90ms;
+}
+
 /* Suppress fat global scrollbars on touch rails inside Profile & Leaderboards */
 .sow-profile-host :is(
   .sow-profile__top-leaders,
@@ -2476,11 +2581,18 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
 @keyframes sow-sheet-rise {
   from {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translate3d(0, 24px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sow-sheet-drop {
+  to {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
   }
 }
 
@@ -2511,6 +2623,52 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78);
   color: #f8fafc;
   animation: sow-sheet-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#sow-menu .sow-profile__detail {
+  animation: none;
+}
+
+#sow-menu .sow-profile__detail-backdrop.is-entering {
+  will-change: opacity;
+  animation: sow-menu-overlay-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#sow-menu .sow-profile__detail-backdrop.is-entering .sow-profile__detail {
+  will-change: transform, opacity;
+  animation: sow-menu-modal-in 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+#sow-menu .sow-profile__detail-backdrop.is-entering .sow-profile__detail::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 16%;
+  height: 2px;
+  z-index: 6;
+  border-radius: 999px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--sow-tactical-accent-bright, #fde047) 42%,
+    rgba(255, 255, 255, 0.92) 50%,
+    var(--sow-tactical-accent-bright, #fde047) 58%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: sow-modal-rim-glint 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+}
+
+#sow-menu .sow-profile__detail-backdrop.is-closing {
+  pointer-events: none;
+  will-change: opacity;
+  animation: sow-menu-overlay-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+#sow-menu .sow-profile__detail-backdrop.is-closing .sow-profile__detail {
+  will-change: transform, opacity;
+  animation: sow-menu-modal-out 170ms cubic-bezier(0.55, 0, 1, 0.45) both;
 }
 
 .sow-profile__sheet-handle {
@@ -3419,6 +3577,16 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
     border-radius: 20px 20px 0 0;
   }
 
+  #sow-menu .sow-profile__detail-backdrop.is-entering .sow-profile__detail {
+    animation-name: sow-sheet-rise;
+    animation-duration: 240ms;
+  }
+
+  #sow-menu .sow-profile__detail-backdrop.is-closing .sow-profile__detail {
+    animation-name: sow-sheet-drop;
+    animation-duration: 170ms;
+  }
+
   .sow-profile__sheet-handle {
     display: block;
     width: 40px;
@@ -3613,9 +3781,66 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
   }
 
   .sow-profile__detail,
+  #sow-menu .sow-profile__detail-backdrop,
+  #sow-menu .sow-profile__detail-backdrop .sow-profile__detail,
+  #sow-menu .sow-profile__detail-backdrop .sow-profile__detail::before,
+  .sow-profile-host .sow-profile__panel-content.is-tab-entering,
+  .sow-profile-host .sow-profile__panel-content.is-tab-entering *,
+  .sow-lb__body.is-tab-entering,
+  .sow-lb__body.is-lb-refreshing,
+  .sow-lb__body.is-lb-refreshing *,
+  [data-ranked-overview].is-tab-entering,
+  .sow-profile__history-list.is-ach-refreshing,
+  .sow-profile__history-list.is-ach-refreshing *,
+  .sow-profile-host [data-ach-results].is-ach-refreshing,
+  .sow-profile-host [data-ach-results].is-ach-refreshing *,
   .sow-skeleton {
     animation: none !important;
   }
+}
+
+:root[data-sow-gpu-tier="low"] .sow-profile__detail-backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-sow-gpu-tier="low"] #sow-menu .sow-profile__detail-backdrop.is-entering .sow-profile__detail::before,
+:root[data-sow-gpu-tier="low"] .sow-profile-host .sow-profile__panel-content.is-tab-entering :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card),
+:root[data-sow-gpu-tier="low"] .sow-profile-host [data-ach-results].is-ach-refreshing :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card),
+:root[data-sow-gpu-tier="low"] .sow-lb__body.is-lb-refreshing .sow-lb__row,
+:root[data-sow-gpu-tier="low"] .sow-profile__history-list.is-ach-refreshing .sow-profile__match {
+  animation: none !important;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .sow-profile__detail-backdrop {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  #sow-menu .sow-profile__detail-backdrop.is-entering .sow-profile__detail::before,
+  .sow-profile-host .sow-profile__panel-content.is-tab-entering :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card, .sow-profile__leader, .sow-profile__match, .sow-profile__ladder-card),
+  .sow-profile-host [data-ach-results].is-ach-refreshing :where(.sow-profile__achievement, .sow-ach-hero-card, .sow-profile__ach-pillar-card),
+  .sow-lb__body.is-lb-refreshing .sow-lb__row,
+  .sow-profile__history-list.is-ach-refreshing .sow-profile__match {
+    animation: none !important;
+  }
+}
+
+#sow-menu[data-reduced-motion="true"] .sow-profile__detail-backdrop,
+#sow-menu[data-reduced-motion="true"] .sow-profile__detail-backdrop .sow-profile__detail,
+#sow-menu[data-reduced-motion="true"] .sow-profile__detail-backdrop .sow-profile__detail::before,
+#sow-menu[data-reduced-motion="true"] .sow-profile__panel-content.is-tab-entering,
+#sow-menu[data-reduced-motion="true"] .sow-profile__panel-content.is-tab-entering *,
+#sow-menu[data-reduced-motion="true"] .sow-lb__body.is-tab-entering,
+#sow-menu[data-reduced-motion="true"] .sow-lb__body.is-lb-refreshing,
+#sow-menu[data-reduced-motion="true"] .sow-lb__body.is-lb-refreshing *,
+#sow-menu[data-reduced-motion="true"] [data-ranked-overview].is-tab-entering,
+#sow-menu[data-reduced-motion="true"] .sow-profile__history-list.is-ach-refreshing,
+#sow-menu[data-reduced-motion="true"] .sow-profile__history-list.is-ach-refreshing *,
+#sow-menu[data-reduced-motion="true"] [data-ach-results].is-ach-refreshing,
+#sow-menu[data-reduced-motion="true"] [data-ach-results].is-ach-refreshing * {
+  animation: none !important;
 }
 
 .sow-profile-host :is(button, a, input, textarea):focus-visible,

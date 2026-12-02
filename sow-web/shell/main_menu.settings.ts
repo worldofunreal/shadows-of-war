@@ -72,6 +72,17 @@ export function renderLocaleSettingRow(dropdownKey = "settings-language") {
     );
 }
 
+export function renderTerrainViewSettingRow(relief: boolean) {
+    return (
+        "<label class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
+        "<span class='sow-menu__settings-row-label'>" + esc(SOW_t("menu.terrain_view")) + "</span>" +
+        "<select class='sow-menu__settings-dropdown sow-control-dropdown__trigger' data-setting='terrain_view'>" +
+        "<option value='relief'" + (relief ? " selected" : "") + ">" + esc(SOW_t("menu.terrain_relief")) + "</option>" +
+        "<option value='flat'" + (relief ? "" : " selected") + ">" + esc(SOW_t("menu.terrain_flat")) + "</option>" +
+        "</select></label>"
+    );
+}
+
 export function renderAdvisorTipsSettingRow() {
     const enabled = !Boolean(menuUi.state && menuUi.state.menu_tips_disabled);
     return (

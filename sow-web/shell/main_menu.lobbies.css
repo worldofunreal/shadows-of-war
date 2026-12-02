@@ -12,7 +12,6 @@
   z-index: 1;
 }
 
-#sow-menu[data-screen="home"] .sow-menu__home-public .sow-menu__lobby.is-leaving,
 #sow-menu [data-screen-panel="home"] .sow-menu__home-public .sow-menu__lobby.is-leaving {
   position: absolute;
   inset: 0;
@@ -51,7 +50,7 @@
 /* ─────────────────────────────────────────────────────────────
    CUSTOM LOBBY BROWSER — WAR ROOM ARCHITECTURE
    ───────────────────────────────────────────────────────────── */
-#sow-menu[data-screen="browser"] .sow-menu__main,
+#sow-menu [data-screen-panel="browser"].sow-menu__main,
 .sow-browser {
   display: flex;
   flex-direction: column;
@@ -63,7 +62,7 @@
   align-items: stretch;
 }
 
-#sow-menu[data-screen="browser"] .sow-browser__header {
+#sow-menu [data-screen-panel="browser"] .sow-browser__header {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -111,7 +110,7 @@
   letter-spacing: 0.16em;
 }
 
-#sow-menu[data-screen="browser"] .sow-browser__header h1 {
+#sow-menu [data-screen-panel="browser"] .sow-browser__header h1 {
   margin: 0;
   font-size: clamp(20px, 2.2vw, 30px);
   line-height: 1;
@@ -325,7 +324,6 @@
   flex: 0 0 auto;
 }
 
-#sow-menu[data-screen="browser"] .sow-browser__workspace,
 #sow-menu [data-screen-panel="browser"] .sow-browser__workspace {
   flex: 1 1 auto;
   width: 100%;
@@ -337,7 +335,6 @@
   justify-content: flex-start;
 }
 
-#sow-menu[data-screen="browser"] .sow-browser__public,
 #sow-menu [data-screen-panel="browser"] .sow-browser__public {
   display: flex;
   flex-direction: column;
@@ -1416,7 +1413,7 @@ html[dir="rtl"] .sow-lobby-map__rule {
    RESPONSIVE DESIGN: MOBILE VERTICAL (PORTRAIT / <= 680px)
    ───────────────────────────────────────────────────────────── */
 @media (max-width: 680px), (orientation: portrait) {
-  #sow-menu[data-screen="browser"] .sow-browser__header {
+  #sow-menu [data-screen-panel="browser"] .sow-browser__header {
     flex-direction: column;
     align-items: stretch;
     padding: 10px 12px;
@@ -1473,11 +1470,11 @@ html[dir="rtl"] .sow-lobby-map__rule {
    ───────────────────────────────────────────────────────────── */
 @media (orientation: landscape) and (max-height: 560px),
        (orientation: landscape) and (max-height: 680px) {
-  #sow-menu[data-screen="browser"] .sow-menu__main {
+  #sow-menu [data-screen-panel="browser"].sow-menu__main {
     gap: 6px;
   }
 
-  #sow-menu[data-screen="browser"] .sow-browser__header {
+  #sow-menu [data-screen-panel="browser"] .sow-browser__header {
     padding: 6px 10px;
     gap: 8px;
     flex-wrap: wrap;
@@ -1498,7 +1495,7 @@ html[dir="rtl"] .sow-lobby-map__rule {
     display: none;
   }
 
-  #sow-menu[data-screen="browser"] .sow-browser__header h1 {
+  #sow-menu [data-screen-panel="browser"] .sow-browser__header h1 {
     font-size: clamp(15px, 3.2vh, 19px);
   }
 
@@ -1536,7 +1533,7 @@ html[dir="rtl"] .sow-lobby-map__rule {
 }
 
 @media (max-width: 599px) and (orientation: portrait) {
-  #sow-menu[data-screen="home"] .sow-menu__lobbies {
+  #sow-menu [data-screen-panel="home"] .sow-menu__lobbies {
     max-height: none;
     overflow: visible;
   }

@@ -225,6 +225,9 @@ enum WebMenuCommand {
     SetReducedMotion {
         value: bool,
     },
+    SetTerrainRelief {
+        value: bool,
+    },
     SetFreeZoomOut {
         value: bool,
     },
@@ -246,9 +249,21 @@ enum WebMenuCommand {
         #[serde(default)]
         reverse: bool,
     },
+    /// `era` is the era key the HUD shows (`"classical"`).
     ChooseEraCard {
-        era: sow_core::era::Era,
+        era: String,
         slot: u8,
+    },
+    /// Swap `era`'s kept policy for card `slot` of its deal, for gold.
+    SwapEraPolicy {
+        era: String,
+        slot: u8,
+    },
+    /// Skill key (`"farms"`); `unlearn` returns a point for gold.
+    SetEraSkill {
+        skill: String,
+        #[serde(default)]
+        unlearn: bool,
     },
     SetEraAutomationPaused {
         paused: bool,
@@ -557,7 +572,7 @@ thread_local! {
     /// Refreshing is keyed by the authoritative snapshot tick, not the render/publish cadence.
     static LAST_WEB_TOP_THREE_TICK: Cell<Option<u64>> = const { Cell::new(None) };
     static LAST_WEB_HOVER_PAYLOAD:
-        RefCell<Option<(u64, u16, u16, serde_json::Value)>> = const { RefCell::new(None) };
+        RefCell<Option<(u64, u16, u16, Option<u8>, serde_json::Value)>> = const { RefCell::new(None) };
     /// Last inputs for the hover card, checked before touching JSON or scanning players.
     static LAST_HOVER_INPUT: Cell<Option<HoverInputKey>> = const { Cell::new(None) };
     /// Last diagnostics tuple `(show_fps_ping, fps, ping_ms)` sent via `SOW_diagnostics_update`.
@@ -579,7 +594,7 @@ type HudTickSummaryKey = (
     (u64, u16, bool, usize, usize, usize),
     (bool, u64, u32, u32, u32),
 );
-type HoverInputKey = Option<(u64, u16, u16, u64)>;
+type HoverInputKey = Option<(u64, u16, u16, u64, Option<u8>)>;
 type DiagnosticsKey = (bool, Option<u32>, Option<u32>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -606,6 +621,7 @@ struct HudScalarKey {
     settings_sfx_volume: u32,
     settings_reduced_motion: bool,
     settings_free_zoom_out: bool,
+    settings_terrain_relief: bool,
     settings_show_fps_ping: bool,
     settings_show_match_clock: bool,
     match_status_second: u64,
@@ -1514,6 +1530,11 @@ impl SowApp {
                     self.ui.app.settings_state.set_reduced_motion(value);
                     self.ui.app.settings_state.persist_local();
                 }
+                WebMenuCommand::SetTerrainRelief { value } => {
+                    self.ui.app.settings_state.terrain_relief = value;
+                    self.ui.app.settings_state.persist_local();
+                    self.sync_tabletop_view(self.should_draw_world());
+                }
                 WebMenuCommand::SetFreeZoomOut { value } => {
                     self.ui.app.settings_state.free_zoom_out = value;
                     self.ui.app.settings_state.persist_local();
@@ -1558,10 +1579,37 @@ impl SowApp {
                     }
                 }
                 WebMenuCommand::ChooseEraCard { era, slot } => {
-                    if !self.ui.observing && !self.ui.is_spectating {
+                    if let Some(era) = sow_core::era::Era::from_key(&era)
+                        && !self.ui.observing
+                        && !self.ui.is_spectating
+                    {
                         self.send_intent(sow_core::protocol::GameplayIntent::ChooseEraCard {
                             era,
                             slot,
+                        });
+                    }
+                }
+                WebMenuCommand::SwapEraPolicy { era, slot } => {
+                    if let Some(era) = sow_core::era::Era::from_key(&era)
+                        && !self.ui.observing
+                        && !self.ui.is_spectating
+                    {
+                        self.send_intent(sow_core::protocol::GameplayIntent::SwapEraPolicy {
+                            era,
+                            slot,
+                        });
+                    }
+                }
+                WebMenuCommand::SetEraSkill { skill, unlearn } => {
+                    use sow_core::protocol::GameplayIntent;
+                    if let Some(skill) = sow_core::era::Skill::from_key(&skill)
+                        && !self.ui.observing
+                        && !self.ui.is_spectating
+                    {
+                        self.send_intent(if unlearn {
+                            GameplayIntent::UnlearnSkill { skill }
+                        } else {
+                            GameplayIntent::LearnSkill { skill }
                         });
                     }
                 }
@@ -2436,9 +2484,8 @@ fn phase_name(phase: crate::ClientPhase) -> &'static str {
 }
 
 fn hovered_tile_owner(app: &SowApp) -> (u32, u16) {
-    if matches!(app.input.hover_pointer, HoverPointer::None)
-        || (matches!(app.input.hover_pointer, HoverPointer::Touch)
-            && app.input.active_touches.len() != 1)
+    if !crate::web_canvas::supports_desktop_hover()
+        || !matches!(app.input.hover_pointer, HoverPointer::Mouse)
     {
         return (u32::MAX, 0);
     }
@@ -2585,7 +2632,7 @@ fn quantize_tenths_i64(value: f64) -> (i64, i8) {
 /// Era badge and open offer for the local player, with a signature that changes only when
 /// either changes (the HUD keeps its own countdown clock between publishes).
 fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
-    use sow_core::era::{Era, OFFER_SECONDS, SAFE_SLOT};
+    use sow_core::era::{Era, OFFER_SECONDS, SAFE_SLOT, Skill};
     let Some(engine) = app
         .sim
         .engine
@@ -2595,24 +2642,12 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
         return (0, serde_json::Value::Null);
     };
     let eras = &engine.eras;
-    let mine = eras.player(my_pid);
-    let held: Vec<serde_json::Value> = mine
-        .map(|cards| {
-            cards
-                .cards
-                .iter()
-                .enumerate()
-                .filter_map(|(index, card)| {
-                    let card = (*card)?;
-                    let era = Era::from_index(index as u8)?;
-                    Some(serde_json::json!({ "era": era.key(), "card": card.key() }))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let paused = mine.is_some_and(|cards| cards.paused);
-    let council = eras.council_active(my_pid);
-    let council_step = council.then(|| engine.council_step(my_pid)).flatten();
+    let mine = eras.player(my_pid).cloned().unwrap_or_default();
+    let current = eras.era_of(my_pid);
+    let paused = mine.paused;
+    let council_step = (eras.council_rank(my_pid, Skill::Cities) > 0)
+        .then(|| engine.council_step(my_pid))
+        .flatten();
     // Spectators and eliminated players keep the badge but never see the cards.
     let alive = engine
         .state
@@ -2620,26 +2655,14 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
         .is_some_and(|player| player.alive)
         && !app.ui.observing
         && !app.ui.is_spectating;
-    let pending = eras
-        .offer
-        .zip(mine.and_then(|cards| cards.offered))
-        .filter(|_| alive);
+    let pending = mine.offer.zip(mine.offered).filter(|_| alive);
     let tick_ms = f64::from(app.sim.config.tick_rate_ms.max(1.0));
     let offer = pending.map(|(offer, offered)| {
-        let opener = engine.state.player(offer.opener);
         let remaining_ticks = offer.deadline_tick.saturating_sub(engine.state.tick);
         serde_json::json!({
             "id": offer.opened_tick,
             "era": offer.era.key(),
             "index": offer.era as u8,
-            "opener_id": offer.opener,
-            "opener_name": opener.map(|player| player.name.as_str()).unwrap_or(""),
-            "opener_color": opener.map(|player| {
-                let [r, g, b] = player.color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
-                format!("#{r:02x}{g:02x}{b:02x}")
-            }),
-            "opener_is_me": offer.opener == my_pid,
-            "kind": offer.kind.as_str(),
             "level": offer.level,
             "cards": offered.map(|card| card.key()),
             "once": offered.map(|card| card.payout().is_some()),
@@ -2648,22 +2671,64 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "total_ms": OFFER_SECONDS as f64 * 1000.0,
         })
     });
-    let mut signature = u64::from(eras.era) | (u64::from(paused) << 8) | (u64::from(council) << 9);
+    // Every era: its deal, whether it is reached, the kept policy and the swap price.
+    let mut signature = u64::from(current as u8) | (u64::from(paused) << 8);
+    let policies: Vec<serde_json::Value> = Era::ALL
+        .into_iter()
+        .map(|era| {
+            let deal = engine.era_deal(my_pid, era);
+            let kept = mine.slots[era as usize];
+            let cost = engine.era_swap_cost(my_pid, era);
+            signature = signature.rotate_left(7)
+                ^ kept.map_or(0, |card| card as u64 + 1)
+                ^ (cost as u64) << 20
+                ^ deal.iter().fold(0, |acc, card| acc * 31 + *card as u64);
+            serde_json::json!({
+                "era": era.key(),
+                "index": era as u8,
+                "cards": deal.map(|card| card.key()),
+                "once": deal.map(|card| card.payout().is_some()),
+                "reached": (era as u8) < mine.points,
+                "kept": kept.map(|card| card.key()),
+                "swap_cost": cost,
+            })
+        })
+        .collect();
+    let skills: Vec<serde_json::Value> = Skill::ALL
+        .into_iter()
+        .map(|skill| {
+            let rank = mine.rank(skill);
+            let refund = engine.era_swap_cost(my_pid, skill.era());
+            let (learn, unlearn) = (alive && mine.can_learn(skill), alive && mine.can_unlearn(skill));
+            signature = signature.rotate_left(5)
+                ^ u64::from(rank)
+                ^ u64::from(learn) << 4
+                ^ u64::from(unlearn) << 5
+                ^ (refund as u64) << 8;
+            serde_json::json!({
+                "skill": skill.key(),
+                "branch": skill.branch().key(),
+                "era": skill.era().key(),
+                "index": skill.era() as u8,
+                "rank": rank,
+                "max": skill.max_rank(),
+                "can_learn": learn,
+                "can_unlearn": unlearn,
+                "refund_cost": refund,
+            })
+        })
+        .collect();
     if let Some(step) = council_step {
         signature ^= step.building_id.rotate_left(17) ^ u64::from(step.target_level) << 40;
     }
     if let Some((offer, _)) = pending {
         signature ^= offer.opened_tick.rotate_left(32) | 1 << 63;
     }
-    for (index, card) in mine
+    let held: Vec<serde_json::Value> = Era::ALL
         .into_iter()
-        .flat_map(|cards| cards.cards.iter().enumerate())
-    {
-        if let Some(card) = card {
-            signature = signature.rotate_left(5) ^ ((index as u64) << 8 | *card as u64);
-        }
-    }
-    let current = eras.current();
+        .zip(mine.slots)
+        .filter_map(|(era, card)| Some(serde_json::json!({ "era": era.key(), "card": card?.key() })))
+        .collect();
     (
         signature,
         serde_json::json!({
@@ -2671,7 +2736,12 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "index": current as u8,
             "cards": held,
             "paused": paused,
-            "has_automation": mine.is_some_and(|cards| cards.held().next().is_some()),
+            "has_automation": mine.used_skill_points() > 0,
+            "points": mine.points,
+            "skill_points": mine.skill_points(),
+            "skills_used": mine.used_skill_points(),
+            "policies": policies,
+            "skills": skills,
             "council": council_step.map(|step| serde_json::json!({
                 "kind": step.kind.as_str(),
                 "level": step.target_level,
@@ -2855,6 +2925,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         settings_sfx_volume: app.ui.app.settings_state.sfx_volume.to_bits(),
         settings_reduced_motion: app.ui.app.settings_state.reduced_motion,
         settings_free_zoom_out: app.ui.app.settings_state.free_zoom_out,
+        settings_terrain_relief: app.ui.app.settings_state.terrain_relief,
         settings_show_fps_ping: app.ui.app.settings_state.show_fps_ping,
         settings_show_match_clock: app.ui.app.settings_state.show_match_clock,
         match_clock_seconds: snapshot.and_then(|snapshot| match_clock_seconds(app, snapshot)),
@@ -3810,10 +3881,10 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         app.input.camera_zoom.is_finite() && app.input.camera_zoom >= zoom_in_target;
     let tutorial_target_hovered = tutorial_target_under_pointer(app, marker_player_id);
     let camera_center = if app.input.camera_zoom > 0.0 {
-        Some((
-            (app.input.screen_w * 0.5 - app.input.camera_x) / app.input.camera_zoom,
-            (app.input.screen_h * 0.5 - app.input.camera_y) / app.input.camera_zoom,
-        ))
+        Some(
+            app.input
+                .screen_to_world([app.input.screen_w * 0.5, app.input.screen_h * 0.5]),
+        )
     } else {
         None
     };
@@ -3822,7 +3893,7 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         .iter()
         .find(|player| player.id == marker_player_id && player.alive && player.tile_count > 0)
         .and_then(|player| {
-            camera_center.map(|(x, y)| (player.centroid_x - x).hypot(player.centroid_y - y))
+            camera_center.map(|[x, y]| (player.centroid_x - x).hypot(player.centroid_y - y))
         });
     let camera_target_radius =
         (app.input.screen_w.min(app.input.screen_h) / app.input.camera_zoom.max(0.01) * 0.24)
@@ -4196,40 +4267,77 @@ fn build_hover_payload(
     snapshot: &sow_core::protocol::SimSnapshot,
     owner_id: u16,
     my_pid: u16,
+    era: Option<(u8, &'static str)>,
 ) -> serde_json::Value {
     let Some(player) = snapshot.players.iter().find(|player| player.id == owner_id) else {
         return serde_json::Value::Null;
     };
-    let mut cities = 0;
-    let mut trading_posts = 0;
-    let mut ports = 0;
-    let mut towers = 0;
-    let mut military_camps = 0;
-    let mut farms = 0;
-    let mut sams = 0;
+    let me = snapshot.players.iter().find(|player| player.id == my_pid);
+    let mut cities = 0u32;
+    let mut trading_posts = 0u32;
+    let mut ports = 0u32;
+    let mut towers = 0u32;
+    let mut military_camps = 0u32;
+    let mut farms = 0u32;
+    let mut sams = 0u32;
+    let mut missile_silos = 0u32;
+    let mut max_city_level = 0u8;
     for building in &snapshot.buildings {
         if building.owner_id != owner_id {
             continue;
         }
+        let active_level = building.active_level();
         match building.kind {
-            sow_core::game::BuildingKind::City => cities += 1,
+            sow_core::game::BuildingKind::City => {
+                cities += 1;
+                max_city_level = max_city_level.max(active_level.max(1));
+            }
             sow_core::game::BuildingKind::TradingPost => trading_posts += 1,
             sow_core::game::BuildingKind::Port => ports += 1,
-            sow_core::game::BuildingKind::Tower => towers += 1,
-            sow_core::game::BuildingKind::MilitaryCamp => military_camps += 1,
+            sow_core::game::BuildingKind::Tower => {
+                if active_level >= sow_core::game::BuildingKind::STRATEGIC_LEVEL {
+                    sams += 1;
+                } else {
+                    towers += 1;
+                }
+            }
+            sow_core::game::BuildingKind::MilitaryCamp => {
+                if active_level >= sow_core::game::BuildingKind::STRATEGIC_LEVEL {
+                    missile_silos += 1;
+                } else {
+                    military_camps += 1;
+                }
+            }
             sow_core::game::BuildingKind::Farm => farms += 1,
             sow_core::game::BuildingKind::SAM => sams += 1,
-            sow_core::game::BuildingKind::MissileSilo => {}
+            sow_core::game::BuildingKind::MissileSilo => missile_silos += 1,
         }
     }
     let mut payload = player_json(player, my_pid, snapshot.total_land_tiles, None);
+    payload["color"] = serde_json::json!(format!(
+        "rgb({}, {}, {})",
+        (player.color[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (player.color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (player.color[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+    ));
+    payload["is_allied"] = serde_json::json!(me.is_some_and(|me| {
+        owner_id != my_pid
+            && (me.alliances.contains(&owner_id)
+                || (me.team.is_some() && me.team == player.team))
+    }));
     payload["cities"] = serde_json::json!(cities);
+    payload["farms"] = serde_json::json!(farms);
     payload["trading_posts"] = serde_json::json!(trading_posts);
     payload["ports"] = serde_json::json!(ports);
     payload["towers"] = serde_json::json!(towers);
-    payload["military_camps"] = serde_json::json!(military_camps);
-    payload["farms"] = serde_json::json!(farms);
     payload["sams"] = serde_json::json!(sams);
+    payload["military_camps"] = serde_json::json!(military_camps);
+    payload["missile_silos"] = serde_json::json!(missile_silos);
+    payload["max_city_level"] = serde_json::json!(max_city_level);
+    if let Some((era_index, era_key)) = era {
+        payload["era_index"] = serde_json::json!(era_index);
+        payload["era_key"] = serde_json::json!(era_key);
+    }
     payload
 }
 
@@ -4237,19 +4345,25 @@ fn cached_hover_payload(
     snapshot: &sow_core::protocol::SimSnapshot,
     owner_id: u16,
     my_pid: u16,
+    era: Option<(u8, &'static str)>,
 ) -> serde_json::Value {
     if owner_id == 0 {
         return serde_json::Value::Null;
     }
+    let era_idx = era.map(|(index, _)| index);
     LAST_WEB_HOVER_PAYLOAD.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some((tick, cached_owner, cached_pid, payload)) = cache.as_ref() {
-            if *tick == snapshot.tick && *cached_owner == owner_id && *cached_pid == my_pid {
+        if let Some((tick, cached_owner, cached_pid, cached_era, payload)) = cache.as_ref() {
+            if *tick == snapshot.tick
+                && *cached_owner == owner_id
+                && *cached_pid == my_pid
+                && *cached_era == era_idx
+            {
                 return payload.clone();
             }
         }
-        let payload = build_hover_payload(snapshot, owner_id, my_pid);
-        *cache = Some((snapshot.tick, owner_id, my_pid, payload.clone()));
+        let payload = build_hover_payload(snapshot, owner_id, my_pid, era);
+        *cache = Some((snapshot.tick, owner_id, my_pid, era_idx, payload.clone()));
         payload
     })
 }
@@ -6330,12 +6444,26 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
         .my_player_id
         .unwrap_or(app.ui.app.hud_state.my_player_id);
     let snapshot = app.sim.current_snapshot.as_ref();
+    let hovered_era = if hovered_owner != 0 {
+        app.sim
+            .engine
+            .as_ref()
+            .filter(|engine| engine.eras_enabled())
+            .map(|engine| {
+                let era = engine.eras.era_of(hovered_owner);
+                (era as u8, era.key())
+            })
+    } else {
+        None
+    };
+    let era_idx = hovered_era.map(|(index, _)| index);
     let hover_input = snapshot.filter(|_| hovered_owner != 0).map(|s| {
         (
             s.tick,
             hovered_owner,
             my_pid,
             app.ui.nameplates.avatar_revision,
+            era_idx,
         )
     });
     let unchanged_input = LAST_HOVER_INPUT.with(|last| {
@@ -6351,7 +6479,7 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
     }
     let mut hovered = match snapshot {
         Some(snapshot) if hovered_owner != 0 => {
-            cached_hover_payload(snapshot, hovered_owner, my_pid)
+            cached_hover_payload(snapshot, hovered_owner, my_pid, hovered_era)
         }
         _ => serde_json::Value::Null,
     };
@@ -6538,6 +6666,7 @@ fn settings_payload(app: &SowApp) -> serde_json::Value {
         "sfx_volume": settings.sfx_volume,
         "reduced_motion": settings.reduced_motion,
         "free_zoom_out": settings.free_zoom_out,
+        "terrain_relief": settings.terrain_relief,
         "show_fps_ping": settings.show_fps_ping,
         "show_match_clock": settings.show_match_clock,
         "show_dev_tools": settings.show_dev_tools,

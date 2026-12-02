@@ -19,6 +19,7 @@ import {
     renderAdvisorTipsSettingRow,
     renderMatchClockSettingRow,
     renderLocaleSettingRow,
+    renderTerrainViewSettingRow,
     renderMusicSpectrum,
     renderSfxVolumeSettingRow,
 } from "./main_menu.settings.ts";
@@ -319,6 +320,7 @@ export function renderSettings() {
         renderLocaleSettingRow() +
         renderAdvisorTipsSettingRow() +
         renderMatchClockSettingRow() +
+        renderTerrainViewSettingRow(settings.terrain_relief !== false) +
         "<label class='sow-hud__setting-row sow-menu__settings-switch-row'>" +
         "<span class='sow-menu__settings-row-label'>" +
         zoomSvg +
@@ -396,6 +398,7 @@ export function surfaceSettingsRenderKey(deleteBusy: boolean, deleteError: strin
         s?.music_volume == null ? 0.4 : s?.music_volume,
         s?.sfx_volume == null ? 0.6 : s?.sfx_volume,
         Boolean(s?.free_zoom_out),
+        s?.terrain_relief !== false,
         Boolean(s?.show_fps_ping),
         Boolean(s?.show_match_clock),
         Boolean(s?.show_dev_tools),

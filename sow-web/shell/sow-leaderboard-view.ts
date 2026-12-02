@@ -1,4 +1,5 @@
 import { avatarImageAttribute } from "./avatar-presentation.ts";
+import { computeTabSlideDirection, triggerTabBodyTransition } from "./main_menu.motion.ts";
 import { syncDropdownScope } from "./sow-dropdown.ts";
 import {
     assetUrl,
@@ -254,6 +255,7 @@ export function createLeaderboardController(
         } catch {}
     }
 
+    const LB_BOARD_ORDER = ["Ranked1v1", "RankedFFA", "victories"] as const;
     let items: LeaderboardEntry[] = [];
     let tierCounts: Record<string, number> = {};
     let totalCount = 0;
@@ -261,6 +263,7 @@ export function createLeaderboardController(
     let loading = true;
     let loadingMore = false;
     let error = "";
+    let pendingMotion: { kind: "board"; dir: -1 | 0 | 1 } | { kind: "filter" } | null = null;
     let activeAbort: AbortController | null = null;
     let searchTimer: ReturnType<typeof setTimeout> | null = null;
     let requestSerial = 0;
@@ -679,12 +682,28 @@ export function createLeaderboardController(
                   "</button>"
                 : "") +
             "</div>" +
+            "<div class='sow-lb__body'>" +
             bodyHtml +
+            "</div>" +
+            "</div>" +
             loadMoreHtml +
             "</div>";
 
         if (options.mode === "site") {
             syncDropdownScope(container, openDropdownKey);
+        }
+        if (!loading && pendingMotion) {
+            const motion = pendingMotion;
+            pendingMotion = null;
+            const bodyEl = container.querySelector<HTMLElement>(".sow-lb__body");
+            if (motion.kind === "board") {
+                triggerTabBodyTransition(bodyEl, motion.dir, { durationMs: 250 });
+            } else {
+                triggerTabBodyTransition(bodyEl, 0, {
+                    className: "is-lb-refreshing",
+                    durationMs: 240,
+                });
+            }
         }
     }
 
@@ -773,6 +792,11 @@ export function createLeaderboardController(
         if (boardBtn) {
             const nextBoard = normalizeBoard(boardBtn.dataset.lbBoard, filters.board);
             if (nextBoard !== filters.board) {
+                const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+                pendingMotion = {
+                    kind: "board",
+                    dir: computeTabSlideDirection(LB_BOARD_ORDER, filters.board, nextBoard, isRtl),
+                };
                 options.onSfx?.("tab");
                 filters.board = nextBoard;
                 filters.tier = "all";
@@ -785,6 +809,7 @@ export function createLeaderboardController(
         const tierBtn = el.closest<HTMLElement>("[data-lb-tier]");
         if (tierBtn) {
             const nextTier = tierBtn.dataset.lbTier || "all";
+            pendingMotion = { kind: "filter" };
             options.onSfx?.("filter");
             filters.tier = filters.tier === nextTier && nextTier !== "all" ? "all" : nextTier;
             applyFilterChange();
@@ -792,6 +817,7 @@ export function createLeaderboardController(
         }
 
         if (el.closest("[data-lb-search-clear]")) {
+            pendingMotion = { kind: "filter" };
             options.onSfx?.("filter");
             filters.q = "";
             applyFilterChange();
@@ -799,6 +825,7 @@ export function createLeaderboardController(
         }
 
         if (el.closest("[data-lb-reset]")) {
+            pendingMotion = { kind: "filter" };
             options.onSfx?.("filter");
             filters.tier = "all";
             filters.leader = "all";
@@ -857,12 +884,15 @@ export function createLeaderboardController(
         const dd = input.closest<HTMLElement>("[data-dropdown-key]");
         const key = dd?.dataset.dropdownKey;
         if (key === "lb-leader") {
+            pendingMotion = { kind: "filter" };
             filters.leader = input.value || "all";
             applyFilterChange();
         } else if (key === "lb-min-games") {
+            pendingMotion = { kind: "filter" };
             filters.minGames = Number(input.value) || 0;
             applyFilterChange();
         } else if (key === "lb-sort") {
+            pendingMotion = { kind: "filter" };
             filters.sort = input.value || defaultSortForBoard(filters.board);
             applyFilterChange();
         }

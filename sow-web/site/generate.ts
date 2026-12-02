@@ -156,6 +156,7 @@ export async function publish(
     "leaderboards.js",
     "player-profile.js",
     "buildings.js",
+    "ages.js",
     "identity-auth.js",
   ]) {
     fingerprints.set(
@@ -366,6 +367,10 @@ export async function publish(
         html = templates.get(route)!
           .replace('<div class="container" data-building-guide></div>', `<div class="container">${codexHtml}</div>`)
           .replace("<!-- BUILDINGS_FOOTER -->", footer);
+      } else if (route === "ages/") {
+        title = t("site.ages_title");
+        description = t("site.ages_description");
+        html = templates.get(route)!.replace("<!-- AGES_FOOTER -->", footer);
       } else if (route === "leaderboards/") {
         title = t("site.leaderboards_title");
         description = t("site.leaderboards_description");

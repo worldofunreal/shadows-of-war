@@ -7,6 +7,31 @@ export function resetDropdownPosition(menu: HTMLElement) {
     menu.style.width = "";
     menu.style.minWidth = "";
     menu.style.maxHeight = "";
+    delete menu.dataset.placement;
+}
+
+const dropdownTimers = new WeakMap<HTMLElement, { open?: number; close?: number }>();
+
+function dropdownMotionReduced(): boolean {
+    if (typeof document !== "undefined") {
+        if (document.hidden) return true;
+        if (document.getElementById("sow-menu")?.dataset.reducedMotion === "true") return true;
+    }
+    return (
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+}
+
+function clearDropdownTimer(menu: HTMLElement, kind: "open" | "close") {
+    const entry = dropdownTimers.get(menu);
+    if (!entry) return;
+    const id = entry[kind];
+    if (id !== undefined) {
+        window.clearTimeout(id);
+        delete entry[kind];
+    }
 }
 
 function positionDropdown(trigger: Element, menu: HTMLElement) {
@@ -33,6 +58,7 @@ function positionDropdown(trigger: Element, menu: HTMLElement) {
     const below = viewportHeight - rect.bottom - gap - edge;
     const above = rect.top - gap - edge;
     const opensBelow = below >= desiredHeight || below >= above;
+    menu.dataset.placement = opensBelow ? "bottom" : "top";
     const available = opensBelow ? below : above;
     const menuMaxHeight = Math.max(40, Math.min(maxHeight, available));
     menu.style.maxHeight = menuMaxHeight + "px";
@@ -47,6 +73,7 @@ export function syncDropdownScope(
     openKey: string | null,
     focusTarget?: HTMLElement | null,
 ) {
+    const reduced = dropdownMotionReduced();
     const dropdowns = scope.querySelectorAll<HTMLElement>("[data-control-dropdown]");
     for (let i = 0; i < dropdowns.length; i++) {
         const dropdown = dropdowns[i];
@@ -56,9 +83,60 @@ export function syncDropdownScope(
         const menu = dropdown.querySelector<HTMLElement>("[role='listbox']");
         if (!trigger || !menu) continue;
         trigger.setAttribute("aria-expanded", String(open));
-        menu.hidden = !open;
-        if (open) positionDropdown(trigger, menu);
-        else resetDropdownPosition(menu);
+        if (open) {
+            const wasActive = menu.classList.contains("is-dropdown-open") && !menu.classList.contains("is-closing");
+            clearDropdownTimer(menu, "close");
+            menu.classList.remove("is-closing");
+            menu.classList.add("is-dropdown-open");
+            menu.hidden = false;
+            positionDropdown(trigger, menu);
+            if (!wasActive && !reduced) {
+                clearDropdownTimer(menu, "open");
+                menu.classList.add("is-opening");
+                const entry = dropdownTimers.get(menu) || {};
+                entry.open = window.setTimeout(() => {
+                    clearDropdownTimer(menu, "open");
+                    menu.classList.remove("is-opening");
+                }, 170);
+                dropdownTimers.set(menu, entry);
+            }
+        } else {
+            const wasOpen = menu.classList.contains("is-dropdown-open") || !menu.hidden;
+            menu.classList.remove("is-dropdown-open");
+            if (wasOpen && !reduced) {
+                if (!menu.classList.contains("is-closing")) {
+                    clearDropdownTimer(menu, "open");
+                    menu.classList.remove("is-opening");
+                    menu.hidden = false;
+                    menu.classList.add("is-closing");
+                    const finishClose = () => {
+                        clearDropdownTimer(menu, "close");
+                        if (!menu.classList.contains("is-closing")) return;
+                        menu.classList.remove("is-closing");
+                        menu.hidden = true;
+                        resetDropdownPosition(menu);
+                    };
+                    menu.addEventListener(
+                        "animationend",
+                        (event) => {
+                            if (event.target === menu && event.animationName.startsWith("sow-dropdown-out")) {
+                                finishClose();
+                            }
+                        },
+                        { once: true },
+                    );
+                    const entry = dropdownTimers.get(menu) || {};
+                    entry.close = window.setTimeout(finishClose, 130);
+                    dropdownTimers.set(menu, entry);
+                }
+            } else {
+                clearDropdownTimer(menu, "open");
+                clearDropdownTimer(menu, "close");
+                menu.classList.remove("is-opening", "is-closing");
+                menu.hidden = true;
+                resetDropdownPosition(menu);
+            }
+        }
         const input = dropdown.querySelector<HTMLInputElement>("[data-dropdown-value]");
         const value = input ? input.value : "";
         const label = dropdown.querySelector<HTMLElement>("[data-dropdown-label]");

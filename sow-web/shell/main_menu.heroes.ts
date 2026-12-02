@@ -26,6 +26,12 @@ import {
 } from "./main_menu.achievements.ts";
 import type { HeroBioEntry, MenuLeader } from "./main_menu.state.ts";
 import { renderLeaderPurchase, renderSkinsButton } from "./main_menu.surfaces.ts";
+import {
+    predecodeImageUrl,
+    renderKineticText,
+    triggerChipFlipLock,
+    triggerTabBodyTransition,
+} from "./main_menu.motion.ts";
 
 // Hero selection, filtering, dropdowns, and preview updates.
 
@@ -38,6 +44,7 @@ type HeroesAvatarExpression = "calm" | "happy" | "angry";
 const heroesAvatarAnimations = new WeakMap<HTMLImageElement, Animation>();
 const heroesAvatarRevisions = new WeakMap<HTMLImageElement, number>();
 const heroesAvatarSources = new WeakMap<HTMLImageElement, string>();
+const heroPreviewSeq = new WeakMap<HTMLElement, number>();
 let heroesFeaturedEnterTimer: number | null = null;
 let heroesFeaturedPreloadUrl = "";
 let heroesFeaturedPreloadImage: HTMLImageElement | null = null;
@@ -178,6 +185,7 @@ function clearHeroesFeaturedAnimation(featured: HTMLElement) {
         "is-animating-enter-prev",
         "is-copy-entering",
     );
+    featured.querySelectorAll(".sow-heroes__art-outgoing").forEach((n) => n.remove());
 }
 
 function heroesLeaderDirection(previousId: string, nextId: string) {
@@ -188,17 +196,29 @@ function heroesLeaderDirection(previousId: string, nextId: string) {
     const nextIndex = nextId === "random" ? -1 : leaders.findIndex((leader) => leader.id === nextId);
     if (previousIndex < 0 && previousId !== "random") return 1;
     if (nextIndex < 0 && nextId !== "random") return 1;
-    return nextIndex >= previousIndex ? 1 : -1;
+    const raw = nextIndex >= previousIndex ? 1 : -1;
+    const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+    return isRtl ? -raw : raw;
 }
 
 function triggerHeroesFeaturedEnter(featured: HTMLElement, direction: number) {
     if (heroesMotionReduced()) return;
     const enterClass = direction === 1 ? "is-animating-enter-next" : "is-animating-enter-prev";
-    featured.classList.add(enterClass, "is-copy-entering");
+    if (heroesFeaturedEnterTimer !== null) window.clearTimeout(heroesFeaturedEnterTimer);
+    const arm = () => {
+        if (!featured.isConnected) return;
+        featured.classList.add(enterClass, "is-copy-entering");
+    };
+    if (typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(arm);
+    } else {
+        arm();
+    }
     heroesFeaturedEnterTimer = window.setTimeout(function () {
         featured.classList.remove(enterClass, "is-copy-entering");
+        featured.querySelectorAll(".sow-heroes__art-outgoing").forEach((n) => n.remove());
         heroesFeaturedEnterTimer = null;
-    }, 380);
+    }, 390);
 }
 
 function setFeaturedArtAvailability(image: HTMLImageElement, unavailable: boolean) {
@@ -782,9 +802,9 @@ function renderHeroesRoster(activeId: string, randomSelected: boolean) {
     );
 }
 
-export function refreshHeroesRoster(resetScroll: boolean) {
+export function refreshHeroesRoster(resetScroll: boolean, animate = false) {
     const panel = activeScreenPanel() || root;
-    const heroesRosterContainer = panel.querySelector("[data-heroes-roster]");
+    const heroesRosterContainer = panel.querySelector<HTMLElement>("[data-heroes-roster]");
     if (!heroesRosterContainer) return;
     const activeHeroesId =
         menuUi.tempSelectedLeader || (menuUi.state && menuUi.state.selected_leader) || "Caesar";
@@ -795,6 +815,12 @@ export function refreshHeroesRoster(resetScroll: boolean) {
     if (resetScroll) {
         const heroesRosterPanel = panel.querySelector(".sow-heroes__roster");
         if (heroesRosterPanel) heroesRosterPanel.scrollTop = 0;
+    }
+    if (animate && !heroesMotionReduced()) {
+        triggerTabBodyTransition(heroesRosterContainer, 0, {
+            className: "is-roster-refreshing",
+            durationMs: 300,
+        });
     }
 }
 
@@ -816,33 +842,45 @@ export function updateHeroesPreview() {
     const locked = activeLeader.available === false;
     featured.classList.toggle("is-locked", locked);
     featured.classList.toggle("is-motion-reduced", heroesMotionReduced());
+    featured.dataset.rarity = activeLeader.rarity || "";
     // The selected scene is requested by the picture; keep next-game art low priority.
     prepareLeaderArt(activeLeader, "low");
     // Panel-shape mapping — see heroesFeaturedArt(). Do not invert it.
     const featuredArt = heroesFeaturedArt(activeLeader.slug);
     const artSlug = leaderArtSlug(activeLeader);
     const targetLeader = activeLeader;
-    if (briefing)
+    const leaderId = randomSelected ? "random" : activeLeader.id;
+    const previousLeaderId = (image && image.dataset.heroLeaderId) || "";
+    const leaderChanged = Boolean(previousLeaderId && previousLeaderId !== leaderId);
+    const direction = heroesLeaderDirection(previousLeaderId, leaderId);
+    if (briefing) {
         briefing.innerHTML = renderHeroBriefing(
             randomSelected ? "random" : activeLeader,
             "selection",
             "sow-heroes-selected",
             renderHeroStatusTags(targetLeader, true),
         );
+        if (leaderChanged) {
+            const heroNameEl = briefing.querySelector<HTMLElement>(".sow-hero-briefing__name");
+            const heroTitle = randomSelected ? randomLeaderName() : leaderDisplayName(activeLeader);
+            renderKineticText(heroNameEl, heroTitle, {
+                dir: direction >= 0 ? 1 : -1,
+                delayMs: 45,
+                reduced: heroesMotionReduced(),
+            });
+        }
+    }
     if (image) {
         image.alt = randomSelected ? randomLeaderName() : leaderDisplayName(activeLeader);
-        const leaderId = randomSelected ? "random" : activeLeader.id;
+        const seq = (heroPreviewSeq.get(featured) || 0) + 1;
+        heroPreviewSeq.set(featured, seq);
         if (image.dataset.heroArtSlug !== artSlug) {
-            const previousLeaderId = image.dataset.heroLeaderId || "";
-            const direction = heroesLeaderDirection(previousLeaderId, leaderId);
-            clearHeroesFeaturedAnimation(featured);
-            const pictureElement = image.closest("picture");
-            if (pictureElement) void pictureElement.offsetWidth;
-            setHeroesFeaturedPlaceholder(featured, artSlug);
-            image.dataset.heroLeaderId = leaderId;
-            image.dataset.heroArtSlug = artSlug;
-            image.dataset.heroDirection = String(direction);
-            const loadArt = function () {
+            const swapArt = () => {
+                clearHeroesFeaturedAnimation(featured);
+                setHeroesFeaturedPlaceholder(featured, artSlug);
+                image.dataset.heroLeaderId = leaderId;
+                image.dataset.heroArtSlug = artSlug;
+                image.dataset.heroDirection = String(direction);
                 if (!featured.isConnected) return;
                 featured.classList.remove("is-unavailable");
                 featured.classList.add("is-loading");
@@ -852,17 +890,44 @@ export function updateHeroesPreview() {
                 if (fallbackAvatar) fallbackAvatar.hidden = false;
                 setHeroesAvatar(fallbackAvatar, artSlug, "calm");
             };
-            if (previousLeaderId && !heroesMotionReduced()) {
-                featured.classList.add("is-transitioning");
-                featured.dataset.heroDirection = String(direction);
+            if (previousLeaderId && !heroesMotionReduced() && picture) {
+                const useBand =
+                    typeof window.matchMedia === "function" &&
+                    window.matchMedia(
+                        "(max-width: 900px) and (max-height: 760px), (max-width: 680px), (orientation: portrait)",
+                    ).matches;
+                const activeArtUrl = useBand ? featuredArt.band : featuredArt.column;
+                predecodeImageUrl(activeArtUrl, 110).then(() => {
+                    if (heroPreviewSeq.get(featured) !== seq || !featured.isConnected) return;
+                    if (image.dataset.heroArtSlug === artSlug) return;
+                    clearHeroesFeaturedAnimation(featured);
+                    const outgoing = picture.cloneNode(true) as HTMLPictureElement;
+                    outgoing.classList.add("sow-heroes__art-outgoing");
+                    outgoing.setAttribute("aria-hidden", "true");
+                    outgoing.querySelectorAll("[data-hero-featured-art]").forEach((el) => {
+                        el.removeAttribute("data-hero-featured-art");
+                    });
+                    picture.parentNode?.insertBefore(outgoing, picture);
+                    image.dataset.heroLeaderId = leaderId;
+                    image.dataset.heroArtSlug = artSlug;
+                    image.dataset.heroDirection = String(direction);
+                    featured.dataset.heroDirection = String(direction);
+                    featured.classList.remove("is-unavailable", "is-loading", "is-transitioning");
+                    featured.style.removeProperty("--sow-hero-featured-placeholder");
+                    if (source) source.srcset = featuredArt.band;
+                    image.src = featuredArt.column;
+                    const fallbackAvatar = featured.querySelector<HTMLImageElement>("[data-hero-art-avatar]");
+                    if (fallbackAvatar) fallbackAvatar.hidden = true;
+                    triggerHeroesFeaturedEnter(featured, direction);
+                });
             } else {
                 featured.classList.remove("is-transitioning");
+                swapArt();
             }
-            loadArt();
         } else {
-            image.dataset.heroLeaderId = randomSelected ? "random" : activeLeader.id;
+            image.dataset.heroLeaderId = leaderId;
         }
-        if (image.complete) {
+        if (image.complete && featured.classList.contains("is-loading")) {
             const settle = function () {
                 if (image.isConnected) setFeaturedArtAvailability(image, image.naturalWidth === 0);
             };
@@ -881,8 +946,13 @@ export function updateHeroesPreview() {
     const rarityLabel = targetLeader ? heroesRarityLabel(targetLeader) : "";
     const statusLabel = heroesStatusLabel(targetLeader);
     if (starsNode) {
+        const prevStars = starsNode.dataset.prevValue ?? "";
         starsNode.textContent = starsLabel;
+        starsNode.dataset.prevValue = starsLabel;
         starsNode.hidden = !starsLabel;
+        if (leaderChanged && starsLabel && prevStars !== starsLabel) {
+            triggerChipFlipLock(starsNode, { delayMs: 80, reduced: heroesMotionReduced() });
+        }
         starsNode.classList.toggle("is-started", !!achSummary && achSummary.unlockedCount > 0);
         starsNode.classList.toggle(
             "is-complete",
@@ -903,16 +973,26 @@ export function updateHeroesPreview() {
         }
     }
     if (rarityNode) {
+        const prevRarity = rarityNode.dataset.prevValue ?? "";
         rarityNode.textContent = rarityLabel;
+        rarityNode.dataset.prevValue = rarityLabel;
         rarityNode.hidden = !rarityLabel;
         rarityNode.dataset.rarity = targetLeader && targetLeader.rarity ? targetLeader.rarity : "";
         if (targetLeader) rarityNode.dataset.leaderId = targetLeader.id;
+        if (leaderChanged && rarityLabel && prevRarity !== rarityLabel) {
+            triggerChipFlipLock(rarityNode, { delayMs: 95, reduced: heroesMotionReduced() });
+        }
     }
     if (status) {
+        const prevStatus = status.dataset.prevValue ?? "";
         const statusLabelNode = status.querySelector("[data-hero-status-label]");
         if (statusLabelNode) statusLabelNode.textContent = statusLabel;
         else status.textContent = statusLabel;
+        status.dataset.prevValue = statusLabel;
         status.hidden = !statusLabel;
+        if (leaderChanged && statusLabel && prevStatus !== statusLabel) {
+            triggerChipFlipLock(status, { delayMs: 110, reduced: heroesMotionReduced() });
+        }
     }
     if (tags) tags.hidden = !starsLabel && !rarityLabel && !statusLabel;
     const achStrip = featured.querySelector<HTMLElement>("[data-hero-achievement-strip]");
@@ -1373,27 +1453,27 @@ export function selectDropdown(key: string, value: string) {
         menuUi.heroesRegionFilter = value || "all";
         dropdown.classList.toggle("is-filtered", menuUi.heroesRegionFilter !== "all");
         syncDropdowns();
-        refreshHeroesRoster(true);
+        refreshHeroesRoster(true, true);
         return;
     }
     if (key === "heroes-rarity") {
         menuUi.heroesRarityFilter = value || "all";
         dropdown.classList.toggle("is-filtered", menuUi.heroesRarityFilter !== "all");
         syncDropdowns();
-        refreshHeroesRoster(true);
+        refreshHeroesRoster(true, true);
         return;
     }
     if (key === "heroes-status") {
         menuUi.heroesStatusFilter = value || "all";
         dropdown.classList.toggle("is-filtered", menuUi.heroesStatusFilter !== "all");
         syncDropdowns();
-        refreshHeroesRoster(true);
+        refreshHeroesRoster(true, true);
         return;
     }
     if (key === "heroes-sort") {
         menuUi.heroesSort = value || "alpha_asc";
         syncDropdowns();
-        refreshHeroesRoster(true);
+        refreshHeroesRoster(true, true);
         return;
     }
     if (key === "ach-category") {
