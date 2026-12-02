@@ -2,24 +2,11 @@ use super::core::Building;
 use crate::game::BuildingKind;
 use crate::game_config::GameConfig;
 
-/// Each structure of a kind the player has built adds this share of the base price.
-const BUILD_COST_STEP: f64 = 0.01;
-
-/// No single build price grows past this many gold.
-pub const STRUCTURE_COST_CAP: f64 = 10_000.0;
-
-/// Adds 1% of the base price for each same-kind structure built by this player.
+/// Gold price for a new structure. Building stays cheap and flat however many the player
+/// owns; upgrades carry the cost. `_built` is kept for callers that still pass the count.
 #[inline]
-fn grown_cost(base: f64, built: u32) -> f64 {
-    (base * (1.0 + f64::from(built) * BUILD_COST_STEP))
-        .round()
-        .min(STRUCTURE_COST_CAP.max(base))
-}
-
-/// Gold price for a new structure, based on how many of this kind the player has built.
-#[inline]
-pub fn structure_build_cost_gold(kind: BuildingKind, built: u32, cfg: &GameConfig) -> f64 {
-    let base_cost = match kind {
+pub fn structure_build_cost_gold(kind: BuildingKind, _built: u32, cfg: &GameConfig) -> f64 {
+    match kind {
         BuildingKind::City => cfg.cost_city,
         BuildingKind::Tower => cfg.cost_tower,
         BuildingKind::TradingPost => cfg.cost_trading_post,
@@ -28,8 +15,7 @@ pub fn structure_build_cost_gold(kind: BuildingKind, built: u32, cfg: &GameConfi
         BuildingKind::Farm => cfg.cost_farm,
         BuildingKind::SAM => cfg.cost_sam,
         BuildingKind::MissileSilo => 375.0,
-    };
-    grown_cost(base_cost, built)
+    }
 }
 
 /// Tier upgrade price for one structure; Cities adjust it in
@@ -40,12 +26,12 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
         return f64::INFINITY;
     }
     let first_upgrade_cost = match kind {
-        BuildingKind::City | BuildingKind::MilitaryCamp | BuildingKind::TradingPost => 110.0,
-        BuildingKind::Farm => 100.0,
-        BuildingKind::Port => 120.0,
-        BuildingKind::Tower => 80.0,
-        BuildingKind::SAM => 700.0,
-        BuildingKind::MissileSilo => 750.0,
+        BuildingKind::City | BuildingKind::MilitaryCamp | BuildingKind::TradingPost => 165.0,
+        BuildingKind::Farm => 150.0,
+        BuildingKind::Port => 180.0,
+        BuildingKind::Tower => 120.0,
+        BuildingKind::SAM => 1_050.0,
+        BuildingKind::MissileSilo => 1_125.0,
     };
     first_upgrade_cost * 2.0_f64.powi(i32::from(target_level - 2))
 }
@@ -112,6 +98,34 @@ pub fn structure_foundation_quote(
         ticks = ticks.saturating_add(upgrade_ticks);
     }
     cost.is_finite().then_some((cost, ticks))
+}
+
+/// Prices a new structure at the highest level supported by its City and current gold.
+/// If even level one is unaffordable, returns that quote so the UI can show the shortfall.
+pub fn structure_foundation_quote_for_budget(
+    kind: BuildingKind,
+    city_level: u8,
+    level_cap: u8,
+    built: u32,
+    cities: &CityLevelCounts,
+    cfg: &GameConfig,
+    gold: f64,
+) -> Option<(u8, f64, u32)> {
+    let max_level = kind.foundation_level(city_level).min(level_cap);
+    if max_level == 0 {
+        return None;
+    }
+
+    let mut best = None;
+    let mut cheapest = None;
+    for level in 1..=max_level {
+        let (cost, ticks) = structure_foundation_quote(kind, level, built, cities, cfg)?;
+        cheapest.get_or_insert((level, cost, ticks));
+        if cost <= gold {
+            best = Some((level, cost, ticks));
+        }
+    }
+    best.or(cheapest)
 }
 
 #[inline]
@@ -365,26 +379,26 @@ mod tests {
         for (kind, expected) in [
             (
                 BuildingKind::City,
-                vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0],
+                vec![165.0, 330.0, 660.0, 1_320.0, 2_640.0, 5_280.0, 10_560.0],
             ),
             (
                 BuildingKind::MilitaryCamp,
-                vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0],
+                vec![165.0, 330.0, 660.0, 1_320.0, 2_640.0, 5_280.0, 10_560.0],
             ),
             (
                 BuildingKind::TradingPost,
-                vec![110.0, 220.0, 440.0, 880.0, 1_760.0, 3_520.0, 7_040.0],
+                vec![165.0, 330.0, 660.0, 1_320.0, 2_640.0, 5_280.0, 10_560.0],
             ),
             (
                 BuildingKind::Port,
-                vec![120.0, 240.0, 480.0, 960.0, 1_920.0, 3_840.0, 7_680.0],
+                vec![180.0, 360.0, 720.0, 1_440.0, 2_880.0, 5_760.0, 11_520.0],
             ),
             (
                 BuildingKind::Tower,
-                vec![80.0, 160.0, 320.0, 640.0, 1_280.0, 2_560.0, 5_120.0],
+                vec![120.0, 240.0, 480.0, 960.0, 1_920.0, 3_840.0, 7_680.0],
             ),
-            (BuildingKind::SAM, vec![700.0, 1_400.0, 2_800.0]),
-            (BuildingKind::MissileSilo, vec![750.0, 1_500.0, 3_000.0]),
+            (BuildingKind::SAM, vec![1_050.0, 2_100.0, 4_200.0]),
+            (BuildingKind::MissileSilo, vec![1_125.0, 2_250.0, 4_500.0]),
         ] {
             for target_level in 2..=kind.max_level() {
                 assert_eq!(
@@ -400,17 +414,17 @@ mod tests {
         let mut cities = [0; 9];
         assert_eq!(
             structure_upgrade_cost_gold_owned(BuildingKind::City, 2, &cities),
-            193.0
+            289.0
         );
         cities[2] = 1;
         assert_eq!(
             structure_upgrade_cost_gold_owned(BuildingKind::City, 2, &cities),
-            164.0
+            245.0
         );
         cities[2] = 9;
         assert_eq!(
             structure_upgrade_cost_gold_owned(BuildingKind::City, 2, &cities),
-            99.0
+            149.0
         );
         for kind in [
             BuildingKind::MilitaryCamp,

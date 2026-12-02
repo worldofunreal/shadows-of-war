@@ -1681,7 +1681,9 @@ impl SowApp {
             && self.ui.app.hud_state.sync_state.is_none()
             && self.building_placement_target_reason(placement).is_none()
             && self.campaign_building_max_level(placement.kind) >= 1
-            && self.building_gold_shortfall(placement.kind).is_none()
+            && self
+                .building_gold_shortfall_at(placement.kind, Some(placement.tile_idx))
+                .is_none()
     }
 
     pub(crate) fn building_placement_reason(&mut self) -> Option<crate::ui::UiText> {
@@ -1692,7 +1694,7 @@ impl SowApp {
         if self.campaign_building_max_level(placement.kind) < 1 {
             return Some(crate::ui::UiText::new("hud.campaign_unlock_required"));
         }
-        self.building_gold_shortfall(placement.kind)
+        self.building_gold_shortfall_at(placement.kind, Some(placement.tile_idx))
     }
 
     fn building_placement_target_reason(
@@ -1725,15 +1727,51 @@ impl SowApp {
         self.ui.app.hud_state.building_foundation_levels[kind as usize]
     }
 
+    pub(crate) fn building_foundation_quote_at(
+        &self,
+        kind: sow_core::game::BuildingKind,
+        tile_idx: u32,
+    ) -> Option<(u8, f64)> {
+        let player_id = self
+            .sim
+            .my_player_id
+            .unwrap_or(self.ui.app.hud_state.my_player_id);
+        self.sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.foundation_quote_at(player_id, kind, tile_idx))
+            .map(|(level, cost, _)| (level, cost))
+            .or_else(|| {
+                let level = self.building_foundation_level(kind);
+                (level > 0).then_some((level, self.ui.app.hud_state.building_costs[kind as usize]))
+            })
+    }
+
     /// One gold rule for the dock, hotkeys and the confirm button.
     fn building_gold_shortfall(
         &self,
         kind: sow_core::game::BuildingKind,
     ) -> Option<crate::ui::UiText> {
-        if self.building_foundation_level(kind) == 0 {
+        self.building_gold_shortfall_at(kind, None)
+    }
+
+    fn building_gold_shortfall_at(
+        &self,
+        kind: sow_core::game::BuildingKind,
+        tile_idx: Option<u32>,
+    ) -> Option<crate::ui::UiText> {
+        let quote = tile_idx
+            .and_then(|tile| self.building_foundation_quote_at(kind, tile))
+            .or_else(|| {
+                let level = self.building_foundation_level(kind);
+                (level > 0).then_some((level, self.ui.app.hud_state.building_costs[kind as usize]))
+            });
+        let Some((level, cost)) = quote else {
+            return Some(crate::ui::UiText::new(self.nuclear_city_requirement_key()));
+        };
+        if level == 0 {
             return Some(crate::ui::UiText::new(self.nuclear_city_requirement_key()));
         }
-        let cost = self.ui.app.hud_state.building_costs[kind as usize];
         (!cost.is_finite() || self.current_player_gold() < cost).then(|| {
             crate::ui::UiText::new("hud.need_gold").with("cost", crate::utils::format_number(cost))
         })
@@ -1814,11 +1852,10 @@ impl SowApp {
                 None,
             ),
             action if let Some(kind) = action.building_kind() => {
-                let level = self.building_foundation_level(kind);
+                let quote = self.building_foundation_quote_at(kind, tile_idx);
                 (
-                    Some(self.ui.app.hud_state.building_costs[kind as usize])
-                        .filter(|c| c.is_finite()),
-                    Some(level),
+                    quote.map(|(_, cost)| cost).filter(|cost| cost.is_finite()),
+                    quote.map(|(level, _)| level),
                 )
             }
             MapMenuAction::UpgradeStructure => {
@@ -2438,12 +2475,8 @@ impl SowApp {
             self.add_map_feedback(crate::ui::UiText::new("hud.fleet_no_water_access"));
             return;
         }
-        let cost = self.ui.app.hud_state.building_costs[kind as usize];
-        if !cost.is_finite() || player_gold < cost {
-            self.add_map_feedback(
-                crate::ui::UiText::new("hud.need_gold")
-                    .with("cost", crate::utils::format_number(cost)),
-            );
+        if let Some(shortfall) = self.building_gold_shortfall_at(kind, Some(tile_idx)) {
+            self.add_map_feedback(shortfall);
             return;
         }
         self.send_intent(sow_core::protocol::GameplayIntent::BuildStructure {

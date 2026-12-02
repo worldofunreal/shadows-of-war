@@ -122,12 +122,16 @@ impl BuildingKind {
         }
     }
 
-    /// New enabled structures start at level one.
-    pub fn foundation_level(self, _city_level: u8) -> u8 {
+    /// New districts follow their City's level; a newly founded City starts at level one.
+    pub fn foundation_level(self, city_level: u8) -> u8 {
         if !self.is_enabled() {
             return 0;
         }
-        1
+        if self == Self::City {
+            1
+        } else {
+            city_level.max(1).min(self.max_level())
+        }
     }
 
     pub fn construction_duration_ticks(self) -> u32 {

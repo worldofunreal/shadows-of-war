@@ -317,13 +317,14 @@ impl SowApp {
 
         let my_player_id = self.sim.my_player_id.unwrap_or(1);
         use sow_core::game::BuildingKind;
-        // Prices grow only with same-kind foundations this player has placed.
         let mut counts = [0u32; BuildingKind::ALL.len()];
         let mut city_level = 0;
+        let mut player_gold = 0.0;
         let mut city_levels: sow_core::building::cost::CityLevelCounts = [0; 9];
         if let Some(snapshot) = self.sim.current_snapshot.as_ref() {
             if let Some(player) = snapshot.players.iter().find(|p| p.id == my_player_id) {
                 counts = player.structure_build_counts;
+                player_gold = player.gold;
             }
             for building in snapshot
                 .buildings
@@ -348,21 +349,24 @@ impl SowApp {
             .as_ref()
             .and_then(|engine| engine.campaign_unlocks.as_ref());
         for kind in BuildingKind::ALL {
-            let level = if campaign.is_some() {
+            let level_cap = if campaign.is_some() {
                 1
             } else {
-                kind.foundation_level(city_level)
+                kind.max_level()
             };
-            self.ui.app.hud_state.building_foundation_levels[kind as usize] = level;
+            let quote = sow_core::building::cost::structure_foundation_quote_for_budget(
+                kind,
+                city_level,
+                level_cap,
+                counts[kind as usize],
+                &city_levels,
+                &self.sim.config,
+                player_gold,
+            );
+            self.ui.app.hud_state.building_foundation_levels[kind as usize] =
+                quote.map_or(0, |(level, _, _)| level);
             self.ui.app.hud_state.building_costs[kind as usize] =
-                sow_core::building::cost::structure_foundation_quote(
-                    kind,
-                    level,
-                    counts[kind as usize],
-                    &city_levels,
-                    &self.sim.config,
-                )
-                .map_or(f64::INFINITY, |(cost, _)| cost);
+                quote.map_or(f64::INFINITY, |(_, cost, _)| cost);
         }
     }
 

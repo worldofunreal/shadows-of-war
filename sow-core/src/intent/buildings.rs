@@ -19,12 +19,50 @@ impl SowEngine {
             .building_aggregates
             .get(usize::from(owner_id))
             .map_or(0, |aggregate| aggregate.highest_city_level);
-        let level = if self.campaign_unlocks.is_some() {
+        let gold = self.state.player(owner_id)?.gold;
+        self.foundation_quote_with_limits(owner_id, kind, city_level, gold, kind.max_level())
+    }
+
+    /// Foundation quote for a structure placed at a specific City site.
+    pub fn foundation_quote_at(
+        &self,
+        owner_id: u16,
+        kind: BuildingKind,
+        target_tile: u32,
+    ) -> Option<(u8, f64, u32)> {
+        let gold = self.state.player(owner_id)?.gold;
+        self.foundation_quote_at_with_budget(owner_id, kind, target_tile, gold, kind.max_level())
+    }
+
+    pub(crate) fn foundation_quote_at_with_budget(
+        &self,
+        owner_id: u16,
+        kind: BuildingKind,
+        target_tile: u32,
+        budget: f64,
+        level_cap: u8,
+    ) -> Option<(u8, f64, u32)> {
+        let city_level = self.foundation_city_level_at(owner_id, kind, target_tile)?;
+        self.foundation_quote_with_limits(owner_id, kind, city_level, budget, level_cap)
+    }
+
+    pub(crate) fn foundation_quote_at_level(
+        &self,
+        owner_id: u16,
+        kind: BuildingKind,
+        target_tile: u32,
+        level: u8,
+    ) -> Option<(u8, f64, u32)> {
+        let city_level = self.foundation_city_level_at(owner_id, kind, target_tile)?;
+        let level_cap = if self.campaign_unlocks.is_some() {
             1
         } else {
-            kind.foundation_level(city_level)
+            kind.max_level()
         };
-        if !self.campaign_allows_building(kind, level) {
+        if level == 0
+            || level > kind.foundation_level(city_level).min(level_cap)
+            || !self.campaign_allows_building(kind, level)
+        {
             return None;
         }
         let (cost, ticks) = crate::building::cost::structure_foundation_quote(
@@ -35,6 +73,62 @@ impl SowEngine {
             &self.state.config,
         )?;
         Some((level, cost, ticks))
+    }
+
+    fn foundation_city_level_at(
+        &self,
+        owner_id: u16,
+        kind: BuildingKind,
+        target_tile: u32,
+    ) -> Option<u8> {
+        let width = self.state.map.width;
+        let height = self.state.map.height;
+        if width == 0 || target_tile >= width.saturating_mul(height) {
+            return None;
+        }
+        let city_level = if self.legacy_building_rules || kind == BuildingKind::City {
+            self.building_aggregates
+                .get(usize::from(owner_id))
+                .map_or(0, |aggregate| aggregate.highest_city_level)
+        } else {
+            let x = target_tile % width;
+            let y = target_tile / width;
+            self.buildings
+                .iter()
+                .filter(|building| building.owner_id == owner_id)
+                .filter_map(|building| CityAnchor::from_building(building, width))
+                .filter(|city| city_covers_coord(*city, x, y, &self.state.config))
+                .map(|city| city.active_level)
+                .max()
+                .unwrap_or(0)
+        };
+        Some(city_level)
+    }
+
+    fn foundation_quote_with_limits(
+        &self,
+        owner_id: u16,
+        kind: BuildingKind,
+        city_level: u8,
+        budget: f64,
+        level_cap: u8,
+    ) -> Option<(u8, f64, u32)> {
+        let level_cap = if self.campaign_unlocks.is_some() {
+            level_cap.min(1)
+        } else {
+            level_cap
+        };
+        let (level, cost, ticks) = crate::building::cost::structure_foundation_quote_for_budget(
+            kind,
+            city_level,
+            level_cap,
+            self.structure_build_count(owner_id, kind),
+            &self.city_level_counts(owner_id),
+            &self.state.config,
+            budget,
+        )?;
+        self.campaign_allows_building(kind, level)
+            .then_some((level, cost, ticks))
     }
 
     /// Highest level currently owned or already paid/queued for `building`.
@@ -277,6 +371,31 @@ impl SowEngine {
         kind: BuildingKind,
         target_tile: u32,
     ) {
+        self.apply_build_structure_intent_with_level(player_id, kind, target_tile, None);
+    }
+
+    pub(crate) fn apply_build_structure_intent_at_level(
+        &mut self,
+        player_id: u16,
+        kind: BuildingKind,
+        target_tile: u32,
+        target_level: u8,
+    ) {
+        self.apply_build_structure_intent_with_level(
+            player_id,
+            kind,
+            target_tile,
+            Some(target_level),
+        );
+    }
+
+    fn apply_build_structure_intent_with_level(
+        &mut self,
+        player_id: u16,
+        kind: BuildingKind,
+        target_tile: u32,
+        target_level: Option<u8>,
+    ) {
         if self.state.phase != GamePhase::Playing {
             return;
         }
@@ -290,9 +409,6 @@ impl SowEngine {
             return;
         }
         self.refresh_building_counts_only();
-        let Some((level, cost, dur)) = self.foundation_quote(player_id, kind) else {
-            return;
-        };
         let w = self.state.map.width;
         let area = w.saturating_mul(self.state.map.height);
         if area == 0 || target_tile >= area {
@@ -355,6 +471,14 @@ impl SowEngine {
                 return;
             };
             spawn_idx
+        };
+
+        let quote = target_level.map_or_else(
+            || self.foundation_quote_at(player_id, kind, spawn_idx),
+            |level| self.foundation_quote_at_level(player_id, kind, spawn_idx, level),
+        );
+        let Some((level, cost, dur)) = quote else {
+            return;
         };
 
         let Some(player_mut) = self.state.player_mut(player_id) else {
@@ -1859,6 +1983,7 @@ mod tests {
         }
         engine.buildings[2].level = BuildingKind::STRATEGIC_LEVEL;
         engine.refresh_building_aggregates();
+        eprintln!("DBG {:?}", engine.buildings[2]);
         assert!(engine.building_aggregates[1].count_sam >= 1);
         assert_eq!(
             crate::building::cart_stop_multiplier(BuildingKind::TradingPost),
