@@ -207,6 +207,6 @@ impl SowEngine {
             damage: 0.0,
             expires_at_tick: u64::MAX,
         });
-        self.note_era_nuke(player_id);
+        self.note_era_nuke(player_id, target_tile);
     }
 }

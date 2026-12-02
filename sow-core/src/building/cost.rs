@@ -69,7 +69,7 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
 pub type CityLevelCounts = [u32; 9];
 
 /// The first City a player takes to a level pays this share of the tier price ("new tech").
-const CITY_FIRST_UPGRADE_SHARE: f64 = 1.5;
+const CITY_FIRST_UPGRADE_SHARE: f64 = 1.75;
 /// Each City already at that level takes this share of the previous price…
 const CITY_PEER_UPGRADE_STEP: f64 = 0.85;
 /// …down to this share of the tier price.
@@ -414,12 +414,12 @@ mod tests {
         let mut cities = [0; 9];
         assert_eq!(
             structure_upgrade_cost_gold_owned(BuildingKind::City, 2, &cities),
-            165.0
+            193.0
         );
         cities[2] = 1;
         assert_eq!(
             structure_upgrade_cost_gold_owned(BuildingKind::City, 2, &cities),
-            140.0
+            164.0
         );
         cities[2] = 9;
         assert_eq!(

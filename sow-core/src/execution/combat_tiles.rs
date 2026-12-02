@@ -435,7 +435,14 @@ pub(crate) fn attack_strength(state: &GameState, attacker: u16, target: u16, arm
     let Some(p) = state.player(attacker) else {
         return 1.0;
     };
-    let era_cards = if target != 0 { p.era_bonus.attack } else { 1.0 };
+    // Era policies: attack against players (more against tribes), strength on neutral land.
+    let era_cards = match state.player(target) {
+        _ if target == 0 => p.era_bonus.neutral_strength,
+        Some(t) if t.player_type == crate::player::PlayerType::Bot => {
+            p.era_bonus.attack * p.era_bonus.tribe_attack
+        }
+        _ => p.era_bonus.attack,
+    };
     targeted_multiplier(state, attacker, target, army, |t| {
         p.leader.attack_strength_multiplier(t)
     }) * return_campaign_multiplier(state, attacker, target)
@@ -1530,12 +1537,20 @@ impl SowEngine {
         let neutral_pacing = neutral_expansion_pacing_multiplier(occupied_land_share(&self.state));
         self.execute_combat_using(
             |attack, _| attack.to_conquer.len(),
-            move |_, attack, _| {
+            move |_, attack, state| {
+                // Terra Nullius: the attacker's era policy speeds neutral captures.
+                let policy = if attack.target_owner == 0 {
+                    state
+                        .player(attack.owner_id)
+                        .map_or(1.0, |p| p.era_bonus.neutral_speed)
+                } else {
+                    1.0
+                };
                 attack_pacing_multiplier(
                     attack.target_owner,
                     neutral_pacing,
                     NEUTRAL_CAPTURE_SPEED_MULTIPLIER,
-                )
+                ) * policy
             },
         );
     }

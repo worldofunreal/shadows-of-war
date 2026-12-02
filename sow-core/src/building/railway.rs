@@ -18,6 +18,17 @@ const PATH_SEARCH_LIMIT: usize = 512;
 const JUNCTION_ID_BIT: u64 = 1 << 63;
 pub(crate) const NUKED_CART_RESPAWN_TICKS: u64 = 10;
 
+/// Tile of a track-split junction node, or `None` for station nodes.
+/// Junction ids pack the tile as `JUNCTION_ID_BIT | tile`.
+#[inline]
+pub fn junction_tile(node_id: u64) -> Option<u32> {
+    if node_id & JUNCTION_ID_BIT != 0 {
+        Some((node_id & !JUNCTION_ID_BIT) as u32)
+    } else {
+        None
+    }
+}
+
 pub fn is_railway_station(building: &Building) -> bool {
     building.kind.is_enabled() && building.active_level() > 0
 }

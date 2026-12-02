@@ -112,10 +112,49 @@ impl SowEngine {
         let mut schedule: Vec<AiSlot> = Vec::new();
 
         for p in self.state.players.iter() {
-            let Some(tier) = ai_tier(p.player_type, p.is_ai_controlled) else {
-                continue; // real human: no AI brain
+            // A human gets a slot only while their Council has skills to use;
+            // `council_intent` keeps only the decisions those skills cover.
+            let (tier, human) = match ai_tier(p.player_type, p.is_ai_controlled) {
+                Some(tier) => (tier, false),
+                None if self.eras.council_active(p.id) => (profile::AiTier::Ghost, true),
+                None => continue,
             };
             if !p.alive || self.campaign_halted_ids.contains(&p.id) {
+                continue;
+            }
+            // A Council acts once per turn, staged by player id.
+            if human {
+                if !crate::era::council_turn(tick, p.id, true) {
+                    continue;
+                }
+                let do_attack = self.eras.council_acts(p.id);
+                let do_structures = self.eras.council_builds(p.id)
+                    && !self.campaign_structures_held(p.id)
+                    && p.gold >= cheapest_gold_cost(&self.state.config);
+                if !do_attack && !do_structures {
+                    continue;
+                }
+                let is_under_attack = do_attack && self.ai_is_under_attack(p.id).0;
+                let mut profile = ai_profile_for(
+                    &self.state.config.ai,
+                    tier,
+                    self.state.config.bot_difficulty,
+                )
+                .with_iq(crate::era::COUNCIL_IQ);
+                if self.eras.council_rank(p.id, crate::era::Skill::HuntTribes) >= 2 {
+                    // Hunt tribes rank 2 commits earlier and keeps less at home.
+                    profile.trigger_ratio *= 0.7;
+                    profile.reserve_ratio *= 0.7;
+                }
+                schedule.push(AiSlot {
+                    bot_id: p.id,
+                    tier,
+                    do_attack,
+                    do_structures,
+                    is_under_attack,
+                    ghost_retaliation: None,
+                    profile,
+                });
                 continue;
             }
             let bot_id = p.id;
@@ -331,7 +370,11 @@ impl SowEngine {
                 let Some(player) = self.state.player(bot_id) else {
                     continue;
                 };
-                player.iq
+                if ai_tier(player.player_type, player.is_ai_controlled).is_none() {
+                    crate::era::COUNCIL_IQ
+                } else {
+                    player.iq
+                }
             };
 
             // Smarter AIs act for half the cost. Below IQ 100 a send costs more than the
@@ -462,6 +505,28 @@ impl SowEngine {
 
         self.ai_building_cache = shared;
 
+        // A human's slot applies only what their Council's skills cover; its builds come out
+        // of the Council budget.
+        let mut council_builds = Vec::new();
+        let mut decisions: Vec<BotDecision> = decisions
+            .into_iter()
+            .filter_map(|d| {
+                let human = self
+                    .state
+                    .player(d.bot_id)
+                    .is_some_and(|p| ai_tier(p.player_type, p.is_ai_controlled).is_none());
+                if !human {
+                    return Some(d);
+                }
+                let intent = self.council_intent(d.bot_id, d.intent)?;
+                council_builds.push((d.bot_id, intent.clone()));
+                Some(BotDecision { intent, ..d })
+            })
+            .collect();
+        for (pid, intent) in &council_builds {
+            self.charge_council_budget(*pid, intent);
+        }
+
         // ── Apply decisions deterministically ───────────────────────────────
         decisions.sort_by_key(|d| (d.bot_id, d.kind));
         #[cfg(test)]
@@ -579,7 +644,19 @@ impl SowEngine {
 
     /// Bounds AI work per tick. Bots under attack or retaliating go first; the
     /// rest are served round-robin by bot id, so every bot gets its turn.
-    fn cap_ai_schedule(&mut self, mut schedule: Vec<AiSlot>) -> Vec<AiSlot> {
+    fn cap_ai_schedule(&mut self, schedule: Vec<AiSlot>) -> Vec<AiSlot> {
+        // Players' own Councils are never throttled by the bot cap.
+        let (mut kept, bots): (Vec<AiSlot>, Vec<AiSlot>) = schedule.into_iter().partition(|slot| {
+            self.state
+                .player(slot.bot_id)
+                .is_some_and(|p| ai_tier(p.player_type, p.is_ai_controlled).is_none())
+        });
+        kept.extend(self.cap_bot_schedule(bots));
+        kept.sort_unstable_by_key(|s| s.bot_id);
+        kept
+    }
+
+    fn cap_bot_schedule(&mut self, mut schedule: Vec<AiSlot>) -> Vec<AiSlot> {
         schedule.sort_unstable_by_key(|s| s.bot_id);
         let n = schedule.len();
         if n <= AI_MAX_SLOTS_PER_TICK {

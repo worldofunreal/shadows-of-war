@@ -2156,10 +2156,19 @@ impl SowEngine {
             .iter()
             .map(|(_, weight)| f64::from(*weight))
             .sum();
-        // The bounty splits in proportion to tiles taken; the shares sum to the bounty.
-        let share_of = |weight: u32| {
+        // The bounty splits in proportion to tiles taken; the shares sum to the bounty. Spoils
+        // of War (an era policy) multiplies a contributor's share of a tribe's gold.
+        let victim_is_tribe = victim.player_type == crate::player::PlayerType::Bot;
+        let share_of = |id: u16, weight: u32| {
+            let spoils = if victim_is_tribe {
+                self.state
+                    .player(id)
+                    .map_or(1.0, |player| player.era_bonus.tribe_bounty)
+            } else {
+                1.0
+            };
             if total_weight > 0.0 {
-                bounty * f64::from(weight) / total_weight
+                bounty * f64::from(weight) / total_weight * spoils
             } else {
                 0.0
             }
@@ -2167,11 +2176,11 @@ impl SowEngine {
         let killer_gold = contributors
             .iter()
             .find(|(id, _)| *id == conqueror_id)
-            .map_or(0.0, |(_, weight)| share_of(*weight));
+            .map_or(0.0, |(id, weight)| share_of(*id, *weight));
         let assist_rewards: Vec<(u16, f64)> = contributors
             .iter()
             .filter(|(id, _)| *id != conqueror_id)
-            .map(|(id, weight)| (*id, share_of(*weight)))
+            .map(|(id, weight)| (*id, share_of(*id, *weight)))
             .collect();
 
         // 1. Zero out defeated player and award death

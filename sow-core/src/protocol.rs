@@ -190,7 +190,20 @@ pub enum GameplayIntent {
         era: crate::era::Era,
         slot: u8,
     },
-    /// Stop or resume every automation granted by era cards.
+    /// Replace the policy kept for `era` with card `slot` (0–2) of its deal, for gold.
+    SwapEraPolicy {
+        era: crate::era::Era,
+        slot: u8,
+    },
+    /// Spend a skill point on one rank of a Council skill.
+    LearnSkill {
+        skill: crate::era::Skill,
+    },
+    /// Return one rank of a Council skill for gold.
+    UnlearnSkill {
+        skill: crate::era::Skill,
+    },
+    /// Stop or resume the Council.
     SetEraAutomationPaused {
         paused: bool,
     },
