@@ -1024,22 +1024,27 @@ fn sample_surface(layer: i32, uv: vec2<f32>, mip: f32) -> vec3<f32> {
     switch layer {
         case 0: { return textureSampleLevel(surface_grass, surface_sampler, uv, mip).rgb; }
         case 1: { return textureSampleLevel(surface_earth, surface_sampler, uv, mip).rgb; }
-        default: { return textureSampleLevel(surface_rock, surface_sampler, uv, mip).rgb; }
+        default: {
+            // Bend the rock bands across the formation without restarting them at tile edges.
+            let fold = terrain_band(uv, 0.23, 0.0);
+            let rock_uv = uv * vec2<f32>(0.65, 0.78) + vec2<f32>(0.34, -0.28) * fold;
+            return textureSampleLevel(surface_rock, surface_sampler, rock_uv, mip).rgb;
+        }
     }
 }
 
 fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, material: f32, amount: f32) -> f32 {
-    let fade = 1.0 - smoothstep(0.065, 0.23, pixel_world);
-    if amount <= 0.0 || fade <= 0.0 {
+    let fade = 1.0 - smoothstep(0.08, 0.27, pixel_world);
+    if fade <= 0.0 {
         return 1.0;
     }
     let slope = length(decode_gradient(gradient));
-    // Let exposed rock rise through the same continuous material layers.
-    let exposed = smoothstep(0.18, 0.70, slope);
-    let layer = mix(material, 2.0, exposed * 0.65);
+    // Highland faces expose rock while the gentler foot of the same slope keeps its soil.
+    let exposed = smoothstep(0.20, 0.70, slope) * smoothstep(0.20, 1.0, material);
+    let layer = mix(material, 2.0, exposed * 0.85);
     let first = i32(floor(layer));
     let blend = fract(layer);
-    let scale = 0.38;
+    let scale = 0.16;
     let uv = world * scale;
     let mip = max(0.0, log2(max(1.0, pixel_world * scale * f32(textureDimensions(surface_grass).x))));
     var detail = sample_surface(first, uv, mip);
@@ -1047,9 +1052,10 @@ fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, 
         detail = mix(detail, sample_surface(first + 1, uv, mip), smoothstep(0.01, 0.99, blend));
     }
     let perturbation = (detail * 255.0 - 128.0) / 127.0;
-    let normal_light = dot(perturbation.xy, vec2<f32>(-0.46, -0.46));
-    let sunlight = min(1.0, globals.shader_params[__RELIEF_LIGHT_AMOUNT__].x);
-    return 1.0 + clamp(perturbation.z * 0.64 + normal_light * 0.48 * sunlight, -0.29, 0.33) * fade * amount;
+    let normal_light = dot(perturbation.xy, vec2<f32>(-0.5, -0.5));
+    let sunlight = clamp(globals.shader_params[__RELIEF_LIGHT_AMOUNT__].x, 0.0, 1.0);
+    let contrast = clamp(perturbation.z * 1.10 + normal_light * 0.62 * sunlight, -0.31, 0.32);
+    return 1.0 + contrast * fade * amount;
 }
 
 fn classic_water_color(tile: u32) -> vec3<f32> {
@@ -1186,6 +1192,13 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         let surface = textureSampleLevel(terrain_texture, skin_sampler, in.world / globals.map_size, 0.0);
         gradient = surface.yz;
         shore_distance = (surface.w * 255.0 - 128.0) / 8.0;
+        let distance_to_bank = abs(shore_distance);
+        let bank_detail = 1.0 - smoothstep(0.18, 0.55, pixel_world);
+        if distance_to_bank < 1.4 && bank_detail > 0.0 {
+            // Keep the edge fixed in world space and the shift below a fraction of a tile.
+            let edge_weight = 1.0 - smoothstep(0.2, 1.4, distance_to_bank);
+            shore_distance += 0.30 * terrain_band(in.world, 0.72, pixel_world) * edge_weight * bank_detail;
+        }
         let aa = clamp(pixel_world * 0.7, 0.065, 0.65);
         land_coverage = smoothstep(-aa, aa, shore_distance);
     }
@@ -1205,7 +1218,6 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
 
     var surface_layer = 1.0;
     if paint_land {
-        let is_shoreline = !is_land || (terrain_byte & 0x40u) != 0u;
         var land_noise: f32;
         if generated_relief {
             // Sub-tile variation keeps the old palette without a grid of color squares.
@@ -1215,13 +1227,21 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         }
         let noise_offset = land_noise * globals.shader_params[__MAP_LAND_NOISE__].x;
 
-        if is_shoreline {
-            let base = select(globals.shader_params[__MAP_LAND_SHORE__].rgb, vec3<f32>(231, 231, 203) / 255.0, openfrust);
-            terrain_color = vec4<f32>(base + noise_offset * globals.shader_params[__MAP_LAND_SHORE_NOISE__].x, 1.0);
-        } else {
+        var bank = select(0.0, 1.0, !is_land || (terrain_byte & 0x40u) != 0u);
+        if generated_relief {
+            // Use the same distance for the dry bank, coverage and shallows.
+            bank = 1.0 - smoothstep(0.08, 1.25, shore_distance);
+        }
+        if bank < 1.0 {
             let land = land_material(in.world, pixel_world, mag_center, noise_offset, generated_relief, openfrust);
             terrain_color = vec4<f32>(land.color, 1.0);
             surface_layer = land.surface_layer;
+        }
+        if bank > 0.0 {
+            let base = select(globals.shader_params[__MAP_LAND_SHORE__].rgb, vec3<f32>(231, 231, 203) / 255.0, openfrust);
+            let bank_color = base + noise_offset * globals.shader_params[__MAP_LAND_SHORE_NOISE__].x;
+            terrain_color = vec4<f32>(mix(terrain_color.rgb, bank_color, bank), 1.0);
+            surface_layer = mix(surface_layer, 1.0, bank);
         }
 
     } else if !generated_relief {

@@ -70,6 +70,7 @@ pub struct MapRenderer {
     terrain_art: Option<FontAtlasTexture>,
     terrain_art_key: Option<String>,
     terrain_tiles: Option<(String, Vec<FontAtlasTexture>)>,
+    shader: gpu::Shader,
     pub pipeline: gpu::RenderPipeline,
     tabletop: Option<TabletopDraw>,
     relief: Option<ReliefGrid>,
@@ -366,6 +367,7 @@ impl MapRenderer {
             terrain_art: None,
             terrain_art_key: None,
             terrain_tiles: None,
+            shader,
             pipeline,
             tabletop: None,
             relief: None,
@@ -452,15 +454,9 @@ impl MapRenderer {
                 context.sync_buffer(buffer, 0, buffer.size());
                 buffer
             };
-            let source =
-                crate::shader_params::prepare_shader("MAP_", include_str!("../shaders/map.wgsl"));
-            let shader = context.create_shader(gpu::ShaderDesc {
-                source: &source,
-                naga_module: None,
-            });
             let pipeline = Self::pipeline(
                 context,
-                &shader,
+                &self.shader,
                 self.surface_format,
                 "vs_tabletop",
                 &[gpu::VertexFetchState {

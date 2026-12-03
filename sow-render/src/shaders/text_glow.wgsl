@@ -475,21 +475,31 @@ fn building_shape_sdf(p: vec2<f32>, radius: f32, shape_id: f32) -> f32 {
         return length(p) - radius;                                  // City -> circle
     }
     if (shape_id < 1.5) {
-        return sd_polygon(p, radius * 1.12, 3.0, 1.5707963);        // MissileSilo -> triangle (vertex up)
+        return sd_polygon(p, radius * 1.28, 3.0, 1.5707963);        // MissileSilo -> triangle (vertex up)
     }
     if (shape_id < 2.5) {
-        return sd_polygon(p, radius * 1.08, 4.0, 0.0);              // SAM -> square (flat sides)
+        return sd_polygon(p, radius * 1.12, 4.0, 0.0);              // SAM -> square (flat sides)
     }
     if (shape_id < 3.5) {
-        return sd_polygon(p, radius * 1.04, 5.0, 1.5707963);        // Port -> pentagon (vertex up)
+        return sd_polygon(p, radius * 1.08, 5.0, 1.5707963);        // Port -> pentagon (vertex up)
     }
     if (shape_id < 4.5) {
-        return sd_polygon(p, radius * 1.04, 6.0, 1.5707963);        // TradingPost -> hexagon (flat top)
+        return sd_polygon(p, radius * 1.08, 6.0, 1.5707963);        // TradingPost -> hexagon (flat top)
     }
     if (shape_id < 5.5) {
-        return sd_polygon(p, radius * 1.02, 8.0, 0.0);              // Tower -> octagon (flat sides)
+        return sd_polygon(p, radius * 1.04, 8.0, 0.0);              // Tower -> octagon (flat sides)
     }
-    return sd_polygon(p, radius * 1.12, 4.0, 0.7853982);            // MilitaryCamp -> diamond
+    return sd_polygon(p, radius * 1.22, 4.0, 0.7853982);            // MilitaryCamp -> diamond
+}
+
+fn building_shape_border_w(shape_id: f32) -> f32 {
+    if (shape_id < 0.5) { return 0.058; } // Circle
+    if (shape_id < 1.5) { return 0.044; } // Triangle
+    if (shape_id < 2.5) { return 0.056; } // Square
+    if (shape_id < 3.5) { return 0.060; } // Pentagon
+    if (shape_id < 4.5) { return 0.060; } // Hexagon
+    if (shape_id < 5.5) { return 0.064; } // Octagon
+    return 0.050;                         // Diamond
 }
 
 // Procedural SDF building LOD marker (KIND_BUILDING_MARKER = 15.0).
@@ -503,7 +513,7 @@ fn shade_building_marker(in: VertexOutput) -> vec4<f32> {
     let glyph_alpha = clamp(in.content_rect.y, 0.0, 1.0);
     let sprite_blend = clamp(in.content_rect.z, 0.0, 1.0);
     let stack_hint = clamp(in.content_rect.w, 0.0, 1.0);
-    let icon_fill = clamp(in.face_dilate, 0.35, 1.0);
+    let icon_fill = clamp(in.face_dilate, 0.25, 1.0);
     let highlight_w = max(in.outline_thickness, 0.0);
     let under_construction = in.outline_color.a > 0.5;
 
@@ -522,7 +532,9 @@ fn shade_building_marker(in: VertexOutput) -> vec4<f32> {
     );
     let tex = textureSample(building_atlas, building_sampler, art_uv);
 
-    let icon_local = p / (0.68 * icon_fill) + vec2<f32>(0.5, 0.5);
+    let is_triangle = shape_id > 0.5 && shape_id < 1.5;
+    let icon_p = p - vec2<f32>(0.0, select(0.0, 0.036, is_triangle));
+    let icon_local = icon_p / (0.68 * icon_fill) + vec2<f32>(0.5, 0.5);
     let icon_in_bounds = step(0.0, icon_local.x) * step(icon_local.x, 1.0)
         * step(0.0, icon_local.y) * step(icon_local.y, 1.0);
     let icon_uv = vec2<f32>(
@@ -538,7 +550,7 @@ fn shade_building_marker(in: VertexOutput) -> vec4<f32> {
     let fill_rgb = select(scale_rgb_value(in.color.rgb, fill_darken), in.color.rgb, under_construction);
     let border_rgb = select(scale_rgb_value(in.outline_color.rgb, border_darken), in.outline_color.rgb, under_construction);
 
-    let border_w = 0.068;
+    let border_w = building_shape_border_w(shape_id);
     let shape_alpha = 1.0 - smoothstep(-fw, fw, sdf);
     let inner_mask = 1.0 - smoothstep(-fw, fw, sdf + border_w);
     var badge_rgb = mix(border_rgb, fill_rgb, inner_mask);
@@ -863,27 +875,35 @@ fn shade_route_junction(in: VertexOutput) -> vec4<f32> {
     let hw = max(in.uv_rect.w, 0.5);
     let px = 1.0 / hw;
     let count = clamp(i32(in.underlay_offset_y + 0.5), 2, 4);
-    let dirs = array<vec2<f32>, 4>(
-        route_arm_dir(in.content_rect.xy),
-        route_arm_dir(in.content_rect.zw),
-        route_arm_dir(in.outline_color.xy),
-        route_arm_dir(vec2<f32>(in.face_dilate, in.outline_thickness)),
-    );
+    let d0 = route_arm_dir(in.content_rect.xy);
+    let d1 = route_arm_dir(in.content_rect.zw);
+    let shadow_off = vec2<f32>(max(hw * 0.22, 1.0));
     var d = 1e9;
     var d_ext = 1e9;
+    var ds = 1e9;
     var q = vec2<f32>(0.0);
-    var dir = dirs[0];
+    var dir = d0;
     for (var i = 0; i < count; i = i + 1) {
-        let o = route_offset(p, c, c + dirs[i] * radius);
+        // Avoid `array<vec2<f32>, 4>`: Mali GLSL ES 3.00 rejects `vec2[4]` with S0032.
+        var arm = d0;
+        if (i == 1) {
+            arm = d1;
+        } else if (i == 2) {
+            arm = route_arm_dir(in.outline_color.xy);
+        } else if (i == 3) {
+            arm = route_arm_dir(vec2<f32>(in.face_dilate, in.outline_thickness));
+        }
+        let o = route_offset(p, c, c + arm * radius);
         let l = dot(o, o);
         if (l < d * d) {
             d = sqrt(l);
             q = o;
-            dir = dirs[i];
+            dir = arm;
         }
         // Extended union approximates the legs continuing out of the pool, so
         // the pool's drop shadow never darkens the road surface beyond it.
-        d_ext = min(d_ext, length(route_offset(p, c, c + dirs[i] * (radius + hw * 3.0))));
+        d_ext = min(d_ext, length(route_offset(p, c, c + arm * (radius + hw * 3.0))));
+        ds = min(ds, length(route_offset(p - shadow_off, c, c + arm * radius)));
     }
     let r = d / hw;
     let along = dot(p - c, dir) / hw;
@@ -909,11 +929,6 @@ fn shade_route_junction(in: VertexOutput) -> vec4<f32> {
     }
     rgb *= route_terrain_mul(in.color.xy + (p - c) * in.underlay_softness, in.underlay_softness);
     let cov = route_band(r, edge, px);
-    let shadow_off = vec2<f32>(max(hw * 0.22, 1.0));
-    var ds = 1e9;
-    for (var i = 0; i < count; i = i + 1) {
-        ds = min(ds, length(route_offset(p - shadow_off, c, c + dirs[i] * radius)));
-    }
     // 1.45 half-widths: covers the legs' surface plus their drop-shadow band,
     // so the two shadows never stack in the notch between arms.
     let on_legs = route_band(d_ext / hw, 1.45, px * 2.0);
@@ -1088,7 +1103,264 @@ fn shade_range_field(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(acc.rgb / max(acc.a, 1e-4), out_a);
 }
 
+// StarCraft-inspired tactical ground order confirmation burst (KIND_ORDER_PING = 19.0).
+// Single-quad procedural SDF: inward-converging directional chevrons, expanding
+// shockwave ripple(s), rotating segmented ring, center diamond pip, and neon glow.
+fn shade_order_ping(in: VertexOutput) -> vec4<f32> {
+    let p = in.local_uv * 2.0 - vec2<f32>(1.0, 1.0);
+    let d = length(p);
+    // Compute derivatives in uniform control flow before any early return.
+    let aa = max(fwidth(d) * 1.15, 0.005);
+    if (d >= 1.0) {
+        return vec4<f32>(0.0);
+    }
+
+    let t = clamp(in.uv_rect.x, 0.0, 1.0);
+    let style = in.uv_rect.y;
+    let reduced = in.uv_rect.z > 0.5;
+    let is_assault = style > 0.5 && style < 1.5;
+    let is_transport = style > 1.5 && style < 2.5;
+
+    let s = max(in.face_dilate, 0.5);
+    let r_px = 0.5 * max(in.quad_size.x, in.quad_size.y);
+    let k = indicator_stroke_scale(r_px, s);
+
+    // 1) Four inward-converging StarCraft chevrons (diagonal 45 deg for assaults).
+    let rot45 = vec2<f32>(p.x + p.y, p.y - p.x) * 0.70710678;
+    let fp = select(p, rot45, is_assault);
+    let ap = abs(fp);
+    let q = select(vec2<f32>(ap.y, ap.x), ap, ap.x >= ap.y);
+
+    let snap_t = clamp(t / 0.58, 0.0, 1.0);
+    let snap = select(1.0 - pow(max(1.0 - snap_t, 0.0001), 3.0), 0.72, reduced);
+    let tip_r = mix(0.66, 0.23, snap);
+    let arm_len = mix(0.20, 0.145, snap);
+    let cv = vec2<f32>(q.x - tip_r, q.y);
+    let ch = clamp((cv.x + cv.y) / max(2.0 * arm_len, 0.001), 0.0, 1.0);
+    let chev_d = length(cv - vec2<f32>(arm_len * ch, arm_len * ch)) / k;
+    let chev_w = 0.024 + aa * 0.45 / k;
+    let chev_alpha = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.52, 0.96, t));
+    let chev_mask = (1.0 - smoothstep(chev_w - aa / k, chev_w + aa / k, chev_d)) * chev_alpha;
+    let chev_core = (1.0 - smoothstep(chev_w * 0.36 - aa * 0.5 / k, chev_w * 0.36 + aa * 0.7 / k, chev_d)) * chev_alpha;
+
+    // 2) Expanding outer shockwave ripple (+ trailing wake for transport boats / inner pulse for assault).
+    let rip_t = select(1.0 - pow(max(1.0 - t, 0.0001), 2.2), 0.62, reduced);
+    let rip_r = mix(0.16, 0.94, rip_t);
+    let rip_w = mix(0.036, 0.015, t) + aa * 0.45 / k;
+    let rip_d = abs(d - rip_r) / k;
+    let rip_a = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.32, 1.0, t));
+    let rip_mask = (1.0 - smoothstep(rip_w - aa / k, rip_w + aa / k, rip_d)) * rip_a;
+
+    let t2 = clamp((t - 0.16) / 0.84, 0.0, 1.0);
+    let rip2_t = select(1.0 - pow(max(1.0 - t2, 0.0001), 2.0), 0.42, reduced);
+    let rip2_r = mix(0.14, 0.90, rip2_t);
+    let rip2_d = abs(d - rip2_r) / k;
+    let rip2_a = select(0.0, smoothstep(0.0, 0.08, t2) * (1.0 - smoothstep(0.30, 1.0, t2)), is_transport);
+    let rip2_mask = (1.0 - smoothstep(rip_w - aa / k, rip_w + aa / k, rip2_d)) * rip2_a;
+
+    let tin = clamp(t / 0.55, 0.0, 1.0);
+    let rip_in_r = mix(0.10, 0.56, select(tin, 0.5, reduced));
+    let rip_in_d = abs(d - rip_in_r) / k;
+    let rip_in_a = select(0.0, smoothstep(0.0, 0.08, tin) * (1.0 - smoothstep(0.35, 1.0, tin)), is_assault);
+    let rip_in_mask = (1.0 - smoothstep(0.018 + aa * 0.4 / k - aa / k, 0.018 + aa * 0.4 / k + aa / k, rip_in_d)) * rip_in_a;
+
+    // 3) Rotating segmented tactical lock-on ring.
+    let tau = 6.28318530718;
+    let norm_ang = atan2(p.y, p.x) / tau + 0.5;
+    let seg_count = select(6.0, 4.0, is_transport);
+    let rot_phase = select(t * 0.34, 0.06, reduced);
+    let seg_pos = fract((norm_ang - rot_phase) * seg_count);
+    let seg_edge = abs(seg_pos - 0.5);
+    let ang_aa = max(aa / (max(d, 0.25) * tau) * seg_count * 1.4, 0.014);
+    let seg_mask = 1.0 - smoothstep(0.28 - ang_aa, 0.28 + ang_aa, seg_edge);
+    let seg_r = mix(0.42, 0.62, select(t, 0.5, reduced));
+    let seg_d = abs(d - seg_r) / k;
+    let seg_w = 0.019 + aa * 0.35 / k;
+    let seg_a = smoothstep(0.04, 0.16, t) * (1.0 - smoothstep(0.56, 1.0, t));
+    let outer_seg = (1.0 - smoothstep(seg_w - aa / k, seg_w + aa / k, seg_d)) * seg_mask * seg_a;
+
+    // 4) Center impact diamond pip flashing at t = 0..0.44.
+    let pip_d = (abs(p.x) + abs(p.y)) * 0.70710678;
+    let pip_r = mix(0.055, 0.125, clamp(t / 0.35, 0.0, 1.0));
+    let pip_a = (1.0 - smoothstep(0.06, 0.44, t)) * smoothstep(0.0, 0.04, t);
+    let pip_mask = (1.0 - smoothstep(pip_r - aa, pip_r + aa, pip_d)) * pip_a;
+
+    let edge_fade = 1.0 - smoothstep(0.92, 1.0, d);
+    let lit = clamp(chev_mask + rip_mask * 0.92 + rip2_mask * 0.78 + rip_in_mask * 0.85 + outer_seg * 0.85 + pip_mask, 0.0, 1.0);
+    let core = clamp(chev_core * 0.9 + pip_mask * 0.95 + rip_mask * 0.35, 0.0, 1.0);
+
+    let glow_gain = max(in.outline_color.a, 0.0);
+    let glow = (
+        exp(-11.0 * chev_d) * chev_alpha * 0.52 +
+        exp(-14.0 * rip_d) * rip_a * 0.44 +
+        exp(-15.0 * seg_d) * seg_mask * seg_a * 0.32 +
+        exp(-18.0 * pip_d) * pip_a * 0.36
+    ) * glow_gain * edge_fade;
+
+    // Subtle dark contrast halo keeps neon green readable over sand/snow/water tiles.
+    let min_shape = min(chev_d, min(rip_d, seg_d));
+    let rim_shadow = (1.0 - smoothstep(0.032, 0.068, min_shape)) * (1.0 - lit) * 0.32 * max(chev_alpha, rip_a);
+
+    let energy_a = clamp(max(lit, glow), 0.0, 1.0);
+    let combined_a = clamp(max(energy_a, rim_shadow), 0.0, 1.0) * edge_fade;
+    let out_a = combined_a * in.color.a * globals.shader_params[__TEXT_OPACITY__].x;
+    if (out_a <= 0.001) {
+        return vec4<f32>(0.0);
+    }
+
+    let energy_rgb = mix(in.color.rgb, in.outline_color.rgb, clamp(core, 0.0, 1.0)) * (1.0 + 0.32 * core);
+    let shadow_weight = clamp((rim_shadow * (1.0 - energy_a)) / max(combined_a, 0.001), 0.0, 0.68);
+    let final_rgb = mix(energy_rgb, vec3<f32>(0.015, 0.04, 0.03), shadow_weight);
+    return vec4<f32>(final_rgb, out_a);
+}
+
+// Single-quad marching dashed tactical order vector (KIND_ORDER_LINE = 20.0).
+fn shade_order_line(in: VertexOutput) -> vec4<f32> {
+    let p = in.local_uv * in.quad_size;
+    let s = max(in.face_dilate, 0.5);
+    let aa = max(max(fwidth(p.x), fwidth(p.y)), 0.75 * s);
+
+    let a = in.uv_rect.xy;
+    let b = in.uv_rect.zw;
+    let ba = b - a;
+    let len_sq = max(dot(ba, ba), 1.0);
+    let seg_len = sqrt(len_sq);
+    let proj = clamp(dot(p - a, ba) / len_sq, 0.0, 1.0);
+    let along = proj * seg_len;
+    let dist = length((p - a) - ba * proj);
+
+    let half_w = max(in.content_rect.x * 0.5, 0.5);
+    let dash_len = max(in.content_rect.y, 4.0);
+    let phase = in.content_rect.z;
+    let dash_pos = fract(along / dash_len - phase);
+    let dash_aa = clamp((aa * 1.1) / dash_len, 0.02, 0.2);
+    let dash_mask = smoothstep(0.08 - dash_aa, 0.08 + dash_aa, dash_pos)
+        * (1.0 - smoothstep(0.58 - dash_aa, 0.58 + dash_aa, dash_pos));
+
+    let end_pad = min(seg_len * 0.22, 22.0 * s);
+    let end_fade = smoothstep(0.0, max(end_pad, 1.0), along)
+        * smoothstep(0.0, max(end_pad, 1.0), seg_len - along);
+
+    let line_core = 1.0 - smoothstep(half_w - aa * 0.65, half_w + aa * 0.65, dist);
+    let bloom = exp(-dist / max(half_w * 2.2, 2.0)) * 0.45;
+    let active_dash = mix(0.28, 1.0, dash_mask);
+    let rim_shadow = (1.0 - smoothstep(half_w + 0.5 * s, half_w + 2.4 * s, dist)) * (1.0 - line_core) * 0.34;
+
+    let energy_a = clamp(max(line_core, bloom) * dash_mask, 0.0, 1.0);
+    let combined_a = clamp(max(energy_a, rim_shadow * active_dash), 0.0, 1.0) * end_fade;
+    let out_a = combined_a * in.color.a * globals.shader_params[__TEXT_OPACITY__].x;
+    if (out_a <= 0.001) {
+        return vec4<f32>(0.0);
+    }
+
+    let core_rgb = mix(in.color.rgb, in.outline_color.rgb, clamp(line_core * 0.72, 0.0, 1.0));
+    let shadow_weight = clamp((rim_shadow * active_dash * (1.0 - energy_a)) / max(combined_a, 0.001), 0.0, 0.68);
+    let final_rgb = mix(core_rgb, vec3<f32>(0.015, 0.04, 0.03), shadow_weight);
+    return vec4<f32>(final_rgb, out_a);
+}
+
+fn css_mix(a: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
+    let sa = sqrt(max(a, vec3<f32>(0.0)));
+    let sb = sqrt(max(b, vec3<f32>(0.0)));
+    let m = mix(sa, sb, t);
+    return m * m;
+}
+
+fn css_linear_gradient(
+    word_uv: vec2<f32>,
+    angle_deg: f32,
+    mid_bias: f32,
+    c_top: vec3<f32>,
+    c_mid: vec3<f32>,
+    c_bot: vec3<f32>,
+) -> vec3<f32> {
+    let rad = angle_deg * 0.0174532925;
+    let dir = vec2<f32>(sin(rad), -cos(rad));
+    let span = max(abs(dir.x) + abs(dir.y), 1e-4);
+    let t = clamp(dot(word_uv - vec2<f32>(0.5, 0.5), dir) / span + 0.5, 0.0, 1.0);
+    let m = clamp(mid_bias, 0.15, 0.85);
+    let t_hi = smoothstep(0.0, m, t);
+    let t_lo = smoothstep(m, 1.0, t);
+    return css_mix(css_mix(c_top, c_mid, t_hi), c_bot, t_lo);
+}
+
+fn resolve_glyph_fill_rgb(in: VertexOutput) -> vec3<f32> {
+    let grad_enabled = globals.shader_params[__TEXT_GRADIENT_ENABLED__].x > 0.5;
+    let apply_all = globals.shader_params[__TEXT_GRADIENT_APPLY_ALL__].x > 0.5;
+    let is_custom_palette = in.kind > 0.75;
+    let is_auto_grad = (in.kind > 0.55 && in.kind <= 0.75) || (apply_all && in.kind <= 0.55);
+
+    var c_top = in.color.rgb;
+    var c_mid = in.color.rgb;
+    var c_bot = in.color.rgb;
+    var mul = vec3<f32>(1.0);
+    let hi_boost = clamp(globals.shader_params[__TEXT_GRADIENT_HIGHLIGHT__].x, 0.0, 1.5);
+
+    if (is_custom_palette) {
+        mul = max(in.color.rgb, vec3<f32>(0.0));
+        if (in.kind > 1.3) {
+            c_top = globals.shader_params[__TEXT_GRAD_ADVANCE_TOP__].rgb;
+            c_mid = globals.shader_params[__TEXT_GRAD_ADVANCE_MID__].rgb;
+            c_bot = globals.shader_params[__TEXT_GRAD_ADVANCE_BOT__].rgb;
+        } else if (in.kind > 1.1) {
+            c_top = globals.shader_params[__TEXT_GRAD_ORDER_TOP__].rgb;
+            c_mid = globals.shader_params[__TEXT_GRAD_ORDER_MID__].rgb;
+            c_bot = globals.shader_params[__TEXT_GRAD_ORDER_BOT__].rgb;
+        } else if (in.kind > 0.9) {
+            c_top = globals.shader_params[__TEXT_GRAD_STREAK_TOP__].rgb;
+            c_mid = globals.shader_params[__TEXT_GRAD_STREAK_MID__].rgb;
+            c_bot = globals.shader_params[__TEXT_GRAD_STREAK_BOT__].rgb;
+        } else {
+            c_top = globals.shader_params[__TEXT_GRAD_GOLD_TOP__].rgb;
+            c_mid = globals.shader_params[__TEXT_GRAD_GOLD_MID__].rgb;
+            c_bot = globals.shader_params[__TEXT_GRAD_GOLD_BOT__].rgb;
+        }
+    } else if (is_auto_grad && grad_enabled) {
+        let base = max(in.color.rgb, vec3<f32>(0.0));
+        let max_ch = max(base.r, max(base.g, max(base.b, 0.001)));
+        let pure = base / max_ch;
+        c_top = css_mix(base, vec3<f32>(0.98, 0.985, 1.0), clamp(0.36 + 0.36 * hi_boost, 0.0, 0.92));
+        c_mid = mix(base, pure * clamp(max_ch * 1.08, 0.0, 1.0), 0.30);
+        c_bot = pow(clamp(base, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.55)) * 0.44;
+    }
+
+    if (!grad_enabled || (!is_custom_palette && !is_auto_grad)) {
+        return select(in.color.rgb, c_mid * mul, is_custom_palette) * globals.shader_params[__TEXT_FILL_TINT__].rgb;
+    }
+
+    let word_uv = clamp(mix(in.content_rect.xy, in.content_rect.zw, in.local_uv), vec2<f32>(0.0), vec2<f32>(1.0));
+    let angle = globals.shader_params[__TEXT_GRADIENT_ANGLE__].x;
+    let mid_bias = globals.shader_params[__TEXT_GRADIENT_MID_BIAS__].x;
+    var rgb = css_linear_gradient(word_uv, angle, mid_bias, c_top, c_mid, c_bot) * mul;
+
+    // Extra subtle top specular crest on custom palettes proportional to highlight control.
+    if (is_custom_palette && hi_boost > 0.001) {
+        let top_crest = (1.0 - smoothstep(0.0, 0.28, word_uv.y)) * 0.14 * hi_boost;
+        rgb = css_mix(rgb, vec3<f32>(1.0, 0.99, 0.96) * mul, clamp(top_crest, 0.0, 0.45));
+    }
+
+    // Animated diagonal CSS sheen sweeping cleanly across gradient text.
+    let sheen = globals.shader_params[__TEXT_GRADIENT_SHEEN__].x;
+    if (sheen > 0.001) {
+        let speed = globals.shader_params[__TEXT_GRADIENT_SHEEN_SPEED__].x;
+        let cycle = fract(globals.terrain_flags.y * speed * 0.38);
+        let sweep_pos = mix(-0.40, 1.40, smoothstep(0.0, 0.62, cycle));
+        let sheen_coord = word_uv.x * 0.78 + word_uv.y * 0.36;
+        let band = exp(-pow((sheen_coord - sweep_pos) / 0.14, 2.0));
+        let vis = smoothstep(0.0, 0.10, cycle) * (1.0 - smoothstep(0.52, 0.66, cycle));
+        rgb += vec3<f32>(0.96, 0.98, 1.0) * (band * vis * sheen * 0.52);
+    }
+
+    return rgb * globals.shader_params[__TEXT_FILL_TINT__].rgb;
+}
+
 fn shade_text(in: VertexOutput) -> vec4<f32> {
+    if (in.kind > 19.5) {
+        return shade_order_line(in);
+    }
+    if (in.kind > 18.5) {
+        return shade_order_ping(in);
+    }
     if (in.kind > 17.5) {
         return shade_route_junction(in);
     }
@@ -1147,7 +1419,8 @@ fn shade_text(in: VertexOutput) -> vec4<f32> {
     let centerDist = screenPxRange * (sd_c - 0.5) + in.face_dilate * globals.shader_params[__TEXT_SDF_FILL_GAIN__].x;
 
     let fillAlpha = clamp(centerDist + 0.5, 0.0, 1.0);
-    let outlineAlpha = clamp(in.outline_thickness * globals.shader_params[__TEXT_SDF_OUTLINE_GAIN__].x + centerDist + 0.5, 0.0, 1.0) * (1.0 - fillAlpha);
+    let outline_w = max(in.outline_thickness * globals.shader_params[__TEXT_SDF_OUTLINE_GAIN__].x, 0.0);
+    let outlineMask = clamp(outline_w + centerDist + 0.5, 0.0, 1.0);
 
     let shadowUv = in.uv - uv_dy * in.underlay_offset_y * globals.shader_params[__TEXT_SHADOW_OFFSET_SCALE__].x;
     let msd_s = sample_atlas(shadowUv, in.uv_rect);
@@ -1155,12 +1428,29 @@ fn shade_text(in: VertexOutput) -> vec4<f32> {
     let shadowDist = screenPxRange * (sd_s - 0.5);
     let softness = max(in.underlay_softness * globals.shader_params[__TEXT_SHADOW_SOFTNESS_SCALE__].x * screenPxRange, 0.001);
     let shadowAlpha = clamp((shadowDist + 0.5) / (1.0 + softness), 0.0, 1.0) * globals.shader_params[__TEXT_SHADOW_GAIN__].x;
+    let haloSoft = max(outline_w * 0.55 + 1.0, 0.5);
+    let haloAlpha = clamp((centerDist + outline_w + haloSoft) / haloSoft, 0.0, 1.0)
+        * 0.32
+        * step(0.05, outline_w)
+        * globals.shader_params[__TEXT_SHADOW_GAIN__].x;
 
-    let fill_a = fillAlpha * in.color.a * globals.shader_params[__TEXT_OPACITY__].x;
-    let black_a = max(outlineAlpha, shadowAlpha) * in.outline_color.a * globals.shader_params[__TEXT_OPACITY__].x;
-    let final_a = max(fill_a, black_a);
-    let fill_ratio = fill_a / max(final_a, 0.0001);
-    let final_rgb = mix(in.outline_color.rgb * globals.shader_params[__TEXT_OUTLINE_TINT__].rgb, in.color.rgb * globals.shader_params[__TEXT_FILL_TINT__].rgb, fill_ratio);
+    let darkMask = clamp(max(outlineMask, max(shadowAlpha, haloAlpha)), 0.0, 1.0);
+    let relDark = clamp(in.outline_color.a / max(in.color.a, 0.0001), 0.0, 1.0);
+    let darkAlpha = darkMask * relDark;
+    let compA = fillAlpha + darkAlpha * (1.0 - fillAlpha);
+    let final_a = compA * clamp(in.color.a, 0.0, 1.0) * globals.shader_params[__TEXT_OPACITY__].x;
+    if (final_a <= 0.0005) {
+        return vec4<f32>(0.0);
+    }
+
+    let fill_rgb = resolve_glyph_fill_rgb(in);
+    let baseOutline = mix(
+        globals.shader_params[__TEXT_OUTLINE_COLOR__].rgb,
+        in.outline_color.rgb,
+        step(0.05, dot(in.outline_color.rgb, vec3<f32>(1.0))),
+    );
+    let outline_rgb = baseOutline * globals.shader_params[__TEXT_OUTLINE_TINT__].rgb;
+    let final_rgb = (fill_rgb * fillAlpha + outline_rgb * darkAlpha * (1.0 - fillAlpha)) / max(compA, 0.0001);
 
     return vec4<f32>(final_rgb, final_a);
 }

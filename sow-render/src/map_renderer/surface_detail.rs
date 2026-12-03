@@ -1,7 +1,7 @@
 use blade_graphics as gpu;
 use std::sync::OnceLock;
 
-const SIZE: u32 = 128;
+const SIZE: u32 = 256;
 const MIPS: u32 = SIZE.ilog2() + 1;
 const MATERIALS: [&str; 3] = ["grass", "earth", "rock"];
 
@@ -143,31 +143,41 @@ fn surface(material: usize, uv: [f32; 2]) -> (f32, f32) {
         x + 0.12 * (broad - 0.5),
         y + 0.12 * (noise(uv, 7, 47) - 0.5),
     ];
-    let grain = noise(warped, 51, 71) - 0.5;
-    let clumps = noise(warped, 19, 91) - 0.5;
+    let grain = noise(warped, 91, 71) - 0.5;
+    let clumps = noise(warped, 15, 91) - 0.5;
     match material {
         0 => {
-            // A sheared periodic field gives the grass tufts a narrow grain.
-            let blades = noise([warped[0] + 2.0 * warped[1], warped[1]], 43, 119) - 0.5;
+            let blades = noise([warped[0] + 2.0 * warped[1], warped[1]], 33, 119) - 0.5;
+            let tufts = blades * (0.6 + clumps);
             (
-                0.29 * clumps + 0.35 * blades + 0.10 * grain,
-                0.33 * clumps + 0.38 * blades + 0.17 * grain,
+                0.18 * clumps + 0.75 * tufts + 0.14 * grain,
+                0.35 * clumps + 0.62 * tufts + 0.18 * grain,
             )
         }
         1 => {
-            let pebble = ((noise(warped, 28, 151) - 0.69) * 4.8).clamp(0.0, 1.0);
+            // Jitter the stones within their cells. Each fades to zero before the cell edge.
+            const GRAVEL_CELLS: i32 = 31;
+            let px = warped[0] * GRAVEL_CELLS as f32;
+            let py = warped[1] * GRAVEL_CELLS as f32;
+            let gx = (px.floor() as i32).rem_euclid(GRAVEL_CELLS);
+            let gy = (py.floor() as i32).rem_euclid(GRAVEL_CELLS);
+            let dx = px - px.floor() - (0.32 + 0.36 * hash(gx, gy, 151));
+            let dy = py - py.floor() - (0.32 + 0.36 * hash(gx, gy, 153));
+            let radius = 0.10 + 0.19 * hash(gx, gy, 157);
+            let pebble = (1.0 - (dx * dx + 1.35 * dy * dy) / (radius * radius)).max(0.0);
             (
-                0.25 * pebble + 0.16 * clumps + 0.13 * grain,
-                0.40 * pebble + 0.23 * clumps + 0.24 * grain - 0.05,
+                0.40 * pebble + 0.16 * clumps + 0.12 * grain,
+                0.52 * pebble + 0.22 * clumps + 0.20 * grain - 0.05,
             )
         }
         _ => {
-            let strata =
-                ((4.0 * x + 9.0 * y + 0.9 * broad + 0.25 * clumps) * std::f32::consts::TAU).sin();
-            let ledge = strata.clamp(-0.35, 0.45);
+            let strata = (x + 6.0 * y + 0.9 * broad + 0.2 * clumps).rem_euclid(1.0);
+            let split = strata.min(1.0 - strata);
+            let fissure = (1.0 - split / (0.09 + 0.07 * broad)).max(0.0);
+            let ledge = (strata * std::f32::consts::TAU).sin();
             (
-                0.31 * ledge + 0.27 * clumps + 0.12 * grain,
-                0.43 * ledge + 0.29 * clumps + 0.17 * grain,
+                0.22 * ledge - 0.39 * fissure + 0.19 * clumps + 0.13 * grain,
+                0.24 * ledge - 0.52 * fissure + 0.17 * clumps + 0.21 * grain + 0.04,
             )
         }
     }
@@ -191,8 +201,8 @@ fn bake() -> Vec<u8> {
         for (index, &(_, brightness)) in samples.iter().enumerate() {
             let (x, y) = (index % size, index / size);
             let h = |x: usize, y: usize| samples[(y % size) * size + x % size].0;
-            let dx = (h(x + size - 1, y) - h(x + 1, y)) * 2.4;
-            let dy = (h(x, y + size - 1) - h(x, y + 1)) * 2.4;
+            let dx = (h(x + size - 1, y) - h(x + 1, y)) * 3.2;
+            let dy = (h(x, y + size - 1) - h(x, y + 1)) * 3.2;
             level.push([encode(dx), encode(dy), encode(brightness), 255]);
         }
         for m in 0..MIPS {

@@ -3,10 +3,11 @@ use crate::text::msdf::{FontAtlas, MsdfChar};
 use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages};
 use crate::text::types::{
     BuildingMarkerInstance, KIND_ARC, KIND_BUILDING_MARKER, KIND_BUILDING_SPRITE, KIND_CROSS,
-    KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON, KIND_RANGE_FIELD, KIND_RECT, KIND_RING,
-    KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING, KIND_SPRITE,
-    KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite, OutlineStyle, RangeField,
-    TextGlobals, TextInstanceGpu, TextPaintStyle, TextShaderData,
+    KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON, KIND_ORDER_LINE, KIND_ORDER_PING,
+    KIND_RANGE_FIELD, KIND_RECT, KIND_RING, KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION,
+    KIND_SELECTION_RING, KIND_SPRITE, KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite,
+    OrderPingStyle, OutlineStyle, RangeField, TextGlobals, TextGradient, TextInstanceGpu,
+    TextPaintStyle, TextShaderData,
 };
 use blade_graphics as gpu;
 
@@ -456,6 +457,26 @@ fn shape_arabic_run(
     (run_advance, item_count)
 }
 
+fn glyph_content_rect(
+    offset_x: f32,
+    offset_y: f32,
+    width: f32,
+    height: f32,
+    visual_bounds: Option<[f32; 4]>,
+) -> [f32; 4] {
+    let Some([bx0, by0, bx1, by1]) = visual_bounds else {
+        return [0.0, 0.0, 1.0, 1.0];
+    };
+    let bw = (bx1 - bx0).max(1e-4);
+    let bh = (by1 - by0).max(1e-4);
+    [
+        (offset_x - bx0) / bw,
+        (offset_y - by0) / bh,
+        (offset_x + width - bx0) / bw,
+        (offset_y + height - by0) / bh,
+    ]
+}
+
 fn emit_prepared_text(
     instances: &mut Vec<TextInstanceGpu>,
     items: &[PreparedTextItem],
@@ -466,18 +487,27 @@ fn emit_prepared_text(
     pos: [f32; 2],
     color: [f32; 4],
     settings: TextPaintStyle,
+    visual_bounds: Option<[f32; 4]>,
 ) {
     let font_scale = scale / font_unit;
     let align_offset = advance_width * align_x * font_scale;
+    let unscaled_align = advance_width * align_x;
     for item in items {
         let offset_x = item.offset[0] * font_scale - align_offset;
         let offset_y = item.offset[1] * font_scale;
         let size = [item.size[0] * font_scale, item.size[1] * font_scale];
+        let content_rect = glyph_content_rect(
+            item.offset[0] - unscaled_align,
+            item.offset[1],
+            item.size[0],
+            item.size[1],
+            visual_bounds,
+        );
         instances.push(TextInstanceGpu {
             screen_pos: [pos[0] + offset_x, pos[1] + offset_y],
             size,
             uv_rect: item.uv_rect,
-            content_rect: [0.0, 0.0, 1.0, 1.0],
+            content_rect,
             color,
             outline_color: settings.outline.color,
             face_dilate: settings.face_dilate,
@@ -499,6 +529,7 @@ fn emit_prepared_text_if_fits(
     pos: [f32; 2],
     color: [f32; 4],
     settings: TextPaintStyle,
+    visual_bounds: Option<[f32; 4]>,
 ) -> bool {
     if instances.len().saturating_add(items.len()) > MAX_TEXT_GLYPHS {
         return false;
@@ -513,6 +544,7 @@ fn emit_prepared_text_if_fits(
         pos,
         color,
         settings,
+        visual_bounds,
     );
     true
 }
@@ -570,6 +602,7 @@ pub struct TextRenderer {
     terrain_map: [f32; 2],
     terrain_relief: [f32; 4],
     terrain_enabled: bool,
+    time_secs: f32,
     upload_instances: Vec<TextInstanceGpu>,
 }
 
@@ -758,6 +791,7 @@ impl TextRenderer {
             terrain_map: [0.0; 2],
             terrain_relief: [1.0, 1.0, 1.0, 0.0],
             terrain_enabled: false,
+            time_secs: 0.0,
             upload_instances: Vec::with_capacity(4096),
         }
     }
@@ -799,6 +833,14 @@ impl TextRenderer {
         self.font_atlas_tex.upload(encoder, context);
         self.building_atlas_tex.upload(encoder, context);
         self.status_atlas_tex.upload(encoder, context);
+    }
+
+    pub fn set_time(&mut self, time_secs: f32) {
+        self.time_secs = if time_secs.is_finite() {
+            time_secs.rem_euclid(10_000.0)
+        } else {
+            0.0
+        };
     }
 
     pub fn begin_frame(&mut self) {
@@ -856,6 +898,30 @@ impl TextRenderer {
             pos,
             color,
             settings,
+            prepared.visual_bounds,
+        )
+    }
+
+    /// Emit prepared text shaded with a CSS-style multi-stop gradient in `text_glow.wgsl`.
+    pub fn push_prepared_text_gradient(
+        &mut self,
+        prepared: &PreparedText,
+        pos: [f32; 2],
+        final_font_size: f32,
+        color: [f32; 4],
+        settings: TextPaintStyle,
+        gradient: TextGradient,
+    ) -> bool {
+        let kind = gradient.kind_value();
+        self.push_prepared_text_transformed(
+            prepared,
+            pos,
+            final_font_size,
+            color,
+            settings,
+            move |_, glyph| {
+                glyph.kind = kind;
+            },
         )
     }
 
@@ -913,6 +979,7 @@ impl TextRenderer {
         if item_count > MAX_TEXT_GLYPHS {
             return;
         }
+        let visual_bounds = prepared_text_bounds(prepared_text_scratch, advance_width, align_x);
         let _ = emit_prepared_text_if_fits(
             upload_instances,
             prepared_text_scratch,
@@ -923,6 +990,7 @@ impl TextRenderer {
             pos,
             color,
             settings,
+            visual_bounds,
         );
     }
 
@@ -1122,6 +1190,87 @@ impl TextRenderer {
         });
     }
 
+    /// StarCraft-inspired tactical ground order confirmation ping in one batched GPU quad.
+    /// `radius` is `[rx, ry]` in physical pixels; `progress` is `0.0..=1.0`;
+    /// `core_glow` is `[core_r, core_g, core_b, glow_gain]`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_order_ping(
+        &mut self,
+        center: [f32; 2],
+        radius: [f32; 2],
+        px_scale: f32,
+        progress: f32,
+        style: OrderPingStyle,
+        reduced_motion: bool,
+        color: [f32; 4],
+        core_glow: [f32; 4],
+    ) {
+        let rx = radius[0].max(0.0);
+        let ry = radius[1].max(0.0);
+        if !rx.is_finite() || !ry.is_finite() || rx <= 0.5 || ry <= 0.5 || color[3] <= 0.001 {
+            return;
+        }
+        self.push_inst(TextInstanceGpu {
+            screen_pos: [center[0] - rx, center[1] - ry],
+            size: [rx * 2.0, ry * 2.0],
+            uv_rect: [
+                progress.clamp(0.0, 1.0),
+                style.shader_id(),
+                if reduced_motion { 1.0 } else { 0.0 },
+                0.0,
+            ],
+            content_rect: [0.0, 0.0, 1.0, 1.0],
+            color,
+            outline_color: core_glow,
+            face_dilate: px_scale.max(0.5),
+            outline_thickness: 0.0,
+            underlay_offset_y: 0.0,
+            underlay_softness: 0.0,
+            kind: KIND_ORDER_PING,
+        });
+    }
+
+    /// Single-quad marching dashed tactical order vector from `from` to `to` in physical pixels.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_order_line(
+        &mut self,
+        from: [f32; 2],
+        to: [f32; 2],
+        thickness: f32,
+        dash_px: f32,
+        phase: f32,
+        px_scale: f32,
+        color: [f32; 4],
+    ) {
+        let dx = to[0] - from[0];
+        let dy = to[1] - from[1];
+        let len_sq = dx * dx + dy * dy;
+        if !len_sq.is_finite() || len_sq < 16.0 || thickness <= 0.0 || color[3] <= 0.001 {
+            return;
+        }
+        let pad = (thickness * 2.6 + 6.0 * px_scale.max(0.5)).max(6.0);
+        let lo = [from[0].min(to[0]) - pad, from[1].min(to[1]) - pad];
+        let hi = [from[0].max(to[0]) + pad, from[1].max(to[1]) + pad];
+        self.push_inst(TextInstanceGpu {
+            screen_pos: lo,
+            size: [hi[0] - lo[0], hi[1] - lo[1]],
+            uv_rect: [from[0] - lo[0], from[1] - lo[1], to[0] - lo[0], to[1] - lo[1]],
+            content_rect: [
+                thickness.max(0.75),
+                dash_px.max(4.0),
+                phase.rem_euclid(1.0),
+                px_scale.max(0.5),
+            ],
+            color,
+            outline_color: [0.85, 1.0, 0.92, 0.85],
+            face_dilate: px_scale.max(0.5),
+            outline_thickness: 0.0,
+            underlay_offset_y: 0.0,
+            underlay_softness: 0.0,
+            kind: KIND_ORDER_LINE,
+        });
+    }
+
     /// Push an anti-aliased clockwise arc with a normalized rotational phase.
     /// `rotation_phase` is measured in complete turns and wraps at 1.0.
     pub fn push_rotating_arc(
@@ -1275,7 +1424,7 @@ impl TextRenderer {
                 marker.border_color[2],
                 if marker.under_construction { 1.0 } else { 0.0 },
             ],
-            face_dilate: marker.icon_fill.clamp(0.35, 1.0),
+            face_dilate: marker.icon_fill.clamp(0.25, 1.0),
             outline_thickness: marker.highlight_width.max(0.0),
             underlay_offset_y: marker.icon_uv[0],
             underlay_softness: marker.icon_uv[1],
@@ -1555,7 +1704,7 @@ impl TextRenderer {
             screen_size,
             terrain_map: self.terrain_map,
             terrain_relief: self.terrain_relief,
-            terrain_flags: [f32::from(self.terrain_enabled), 0.0],
+            terrain_flags: [f32::from(self.terrain_enabled), self.time_secs],
             _pad: [0.0; 2],
             shader_params: *shader_params,
         };

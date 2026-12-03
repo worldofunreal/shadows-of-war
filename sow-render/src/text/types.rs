@@ -116,6 +116,38 @@ impl Default for TextPaintStyle {
 }
 
 pub const KIND_GLYPH: f32 = 0.0;
+
+/// CSS-style multi-stop gradient preset applied to MSDF glyphs (`kind <= 1.5`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextGradient {
+    /// Solid fill color unless `text.gradient.apply_all` is enabled in Dev Tools.
+    None,
+    /// Procedural 3-stop studio bevel gradient derived from the glyph's base linear color.
+    AutoFromColor,
+    /// Capture / Gold palette (`text.grad.gold_*`).
+    Gold,
+    /// Streak palette (`text.grad.streak_*`).
+    Streak,
+    /// Troop order palette (`text.grad.order_*`).
+    Order,
+    /// Advance / Surge palette (`text.grad.advance_*`).
+    Advance,
+}
+
+impl TextGradient {
+    /// Encoded `TextInstanceGpu::kind` value inside the MSDF text range (`<= 1.5`).
+    #[inline]
+    pub const fn kind_value(self) -> f32 {
+        match self {
+            Self::None => KIND_GLYPH,
+            Self::AutoFromColor => 0.6,
+            Self::Gold => 0.8,
+            Self::Streak => 1.0,
+            Self::Order => 1.2,
+            Self::Advance => 1.4,
+        }
+    }
+}
 pub const KIND_DISC: f32 = 2.0;
 pub const KIND_RING: f32 = 3.0;
 pub const KIND_SPRITE: f32 = 4.0;
@@ -142,6 +174,36 @@ pub const KIND_RANGE_FIELD: f32 = 17.0;
 /// Procedural road/railway intersection pool (`shade_route_junction`): one quad per
 /// junction node, drawn over the leg caps so crossings read as a single surface.
 pub const KIND_ROUTE_JUNCTION: f32 = 18.0;
+
+/// Procedural StarCraft-style tactical ground order confirmation burst (`shade_order_ping`).
+pub const KIND_ORDER_PING: f32 = 19.0;
+
+/// Procedural animated tactical order vector line (`shade_order_line`).
+pub const KIND_ORDER_LINE: f32 = 20.0;
+
+/// Visual archetype of a ground order confirmation ping.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderPingStyle {
+    /// Land troop move / neutral expansion (cardinal inward chevrons + ripple + 6-dash ring).
+    TroopExpand,
+    /// Land troop hostile assault (45-deg diagonal lock-on chevrons + sharper inner pulse).
+    TroopAssault,
+    /// Amphibious transport boats with troops (double naval wake ripples + 4 landing brackets).
+    TransportBoats,
+    /// Warship manual move order on water (cardinal chevrons + sonar ring + tactical vector).
+    WarshipMove,
+}
+
+impl OrderPingStyle {
+    pub(crate) const fn shader_id(self) -> f32 {
+        match self {
+            Self::TroopExpand => 0.0,
+            Self::TroopAssault => 1.0,
+            Self::TransportBoats => 2.0,
+            Self::WarshipMove => 3.0,
+        }
+    }
+}
 
 /// Motif of a range field. The game rule behind the radius stays with the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

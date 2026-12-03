@@ -669,7 +669,7 @@ pub static PARAMS: &[ParamDef] = &[
         "relief.terrain.surface_detail",
         "Surface detail",
         "Terrain",
-        0.0,
+        0.85,
         0.0,
         1.0,
         0.01,
@@ -1441,12 +1441,23 @@ pub static PARAMS: &[ParamDef] = &[
         "lod.building.sprite_zoom",
         "Buildings show full art above zoom",
         "Zoom LOD",
-        22.0,
+        12.0,
         2.0,
         40.0,
         0.5,
         "px/tile",
         "LOD_BUILDING_SPRITE_ZOOM"
+    ),
+    number!(
+        "lod.building.grow_zoom",
+        "Sprites lock to tiles above zoom",
+        "Zoom LOD",
+        26.0,
+        8.0,
+        60.0,
+        1.0,
+        "px/tile",
+        "LOD_BUILDING_GROW_ZOOM"
     ),
     number!(
         "lod.building.dot_zoom",
@@ -2694,6 +2705,13 @@ pub static PARAMS: &[ParamDef] = &[
         "TEXT_FILL_TINT"
     ),
     linear_color!(
+        "text.outline.color",
+        "Outline color",
+        "Text",
+        [0.015, 0.018, 0.028],
+        "TEXT_OUTLINE_COLOR"
+    ),
+    linear_color!(
         "text.outline.tint",
         "Text outline tint",
         "Text",
@@ -2710,6 +2728,205 @@ pub static PARAMS: &[ParamDef] = &[
         0.01,
         "",
         "TEXT_OPACITY"
+    ),
+    legacy_bool!(
+        "vfx_feedback_cards",
+        "Floating text backpanels",
+        "World feedback",
+        false
+    ),
+    legacy_number!(
+        "feedback_text_scale",
+        "Floating text size",
+        "World feedback",
+        0.86,
+        0.4,
+        2.0,
+        0.02,
+        "×"
+    ),
+    legacy_number!(
+        "feedback_streak_scale",
+        "Streak size boost",
+        "World feedback",
+        1.0,
+        0.5,
+        2.0,
+        0.02,
+        "×"
+    ),
+    legacy_number!(
+        "feedback_outline_boost",
+        "Floating outline scale",
+        "World feedback",
+        1.35,
+        0.0,
+        3.0,
+        0.05,
+        "×"
+    ),
+    legacy_number!(
+        "feedback_shadow_boost",
+        "Floating shadow scale",
+        "World feedback",
+        1.15,
+        0.0,
+        3.0,
+        0.05,
+        "×"
+    ),
+    flag!(
+        "text.gradient.enabled",
+        "Text gradients",
+        "Text gradients",
+        1.0,
+        "TEXT_GRADIENT_ENABLED"
+    ),
+    flag!(
+        "text.gradient.apply_all",
+        "Apply gradient to all text",
+        "Text gradients",
+        0.0,
+        "TEXT_GRADIENT_APPLY_ALL"
+    ),
+    number!(
+        "text.gradient.angle",
+        "Gradient angle",
+        "Text gradients",
+        168.0,
+        0.0,
+        360.0,
+        1.0,
+        "°",
+        "TEXT_GRADIENT_ANGLE"
+    ),
+    number!(
+        "text.gradient.mid_bias",
+        "Mid-stop balance",
+        "Text gradients",
+        0.48,
+        0.15,
+        0.85,
+        0.02,
+        "",
+        "TEXT_GRADIENT_MID_BIAS"
+    ),
+    number!(
+        "text.gradient.highlight",
+        "Top highlight boost",
+        "Text gradients",
+        0.55,
+        0.0,
+        1.5,
+        0.02,
+        "×",
+        "TEXT_GRADIENT_HIGHLIGHT"
+    ),
+    number!(
+        "text.gradient.sheen",
+        "Animated sheen",
+        "Text gradients",
+        0.42,
+        0.0,
+        1.5,
+        0.02,
+        "×",
+        "TEXT_GRADIENT_SHEEN"
+    ),
+    number!(
+        "text.gradient.sheen_speed",
+        "Sheen speed",
+        "Text gradients",
+        0.72,
+        0.0,
+        3.0,
+        0.02,
+        "Hz",
+        "TEXT_GRADIENT_SHEEN_SPEED"
+    ),
+    linear_color!(
+        "text.grad.gold_top",
+        "Capture / Gold top",
+        "Text gradients",
+        [1.0, 0.905, 0.624],
+        "TEXT_GRAD_GOLD_TOP"
+    ),
+    linear_color!(
+        "text.grad.gold_mid",
+        "Capture / Gold mid",
+        "Text gradients",
+        [1.0, 0.352, 0.007],
+        "TEXT_GRAD_GOLD_MID"
+    ),
+    linear_color!(
+        "text.grad.gold_bot",
+        "Capture / Gold bottom",
+        "Text gradients",
+        [0.604, 0.046, 0.0],
+        "TEXT_GRAD_GOLD_BOT"
+    ),
+    linear_color!(
+        "text.grad.streak_top",
+        "Streak top",
+        "Text gradients",
+        [1.0, 0.815, 0.708],
+        "TEXT_GRAD_STREAK_TOP"
+    ),
+    linear_color!(
+        "text.grad.streak_mid",
+        "Streak mid",
+        "Text gradients",
+        [1.0, 0.095, 0.016],
+        "TEXT_GRAD_STREAK_MID"
+    ),
+    linear_color!(
+        "text.grad.streak_bot",
+        "Streak bottom",
+        "Text gradients",
+        [0.578, 0.004, 0.065],
+        "TEXT_GRAD_STREAK_BOT"
+    ),
+    linear_color!(
+        "text.grad.order_top",
+        "Troop order top",
+        "Text gradients",
+        [0.847, 1.0, 0.913],
+        "TEXT_GRAD_ORDER_TOP"
+    ),
+    linear_color!(
+        "text.grad.order_mid",
+        "Troop order mid",
+        "Text gradients",
+        [0.009, 0.888, 0.205],
+        "TEXT_GRAD_ORDER_MID"
+    ),
+    linear_color!(
+        "text.grad.order_bot",
+        "Troop order bottom",
+        "Text gradients",
+        [0.001, 0.262, 0.089],
+        "TEXT_GRAD_ORDER_BOT"
+    ),
+    linear_color!(
+        "text.grad.advance_top",
+        "Advance top",
+        "Text gradients",
+        [0.807, 0.973, 1.0],
+        "TEXT_GRAD_ADVANCE_TOP"
+    ),
+    linear_color!(
+        "text.grad.advance_mid",
+        "Advance mid",
+        "Text gradients",
+        [0.010, 0.578, 1.0],
+        "TEXT_GRAD_ADVANCE_MID"
+    ),
+    linear_color!(
+        "text.grad.advance_bot",
+        "Advance bottom",
+        "Text gradients",
+        [0.008, 0.084, 0.687],
+        "TEXT_GRAD_ADVANCE_BOT"
     ),
     number!(
         "emoji.size_scale",
@@ -3455,8 +3672,10 @@ pub const SECTION_GROUPS: &[(&str, &[&str])] = &[
     (
         "Text & Icons",
         &[
-            "World text",
+            "World feedback",
+            "Text gradients",
             "Text",
+            "World text",
             "Emoji",
             "Avatars",
             "Icons",
