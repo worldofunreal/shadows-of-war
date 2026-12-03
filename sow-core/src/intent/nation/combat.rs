@@ -1334,7 +1334,29 @@ impl SowEngine {
                     }
                 } else if policy.uses_regional_nation_planning && has_neutral {
                     (0, true)
-                } else if !attackable_targets.is_empty() && troops >= max_troops * trigger_ratio {
+                } else if !attackable_targets.is_empty() && trigger_met {
+                    let tribe_targets: Vec<u16> = if policy.uses_tribe_bypass
+                        && defender_target.is_none()
+                        && slot.ghost_retaliation.is_none()
+                        && campaign_target.is_none()
+                    {
+                        attackable_targets
+                            .iter()
+                            .copied()
+                            .filter(|&tid| {
+                                self.state.player(tid).is_some_and(|t| {
+                                    t.player_type == crate::player::PlayerType::Bot
+                                })
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let candidate_targets = if tribe_targets.is_empty() {
+                        &attackable_targets
+                    } else {
+                        &tribe_targets
+                    };
                     let target_owner = if bot_iq >= 130 {
                         let pro_score = |t_id: u16| {
                             let mut s = self.ai_target_prey_score(troops, t_id);
@@ -1354,9 +1376,9 @@ impl SowEngine {
                             }
                             s
                         };
-                        let mut best_target = attackable_targets[0];
+                        let mut best_target = candidate_targets[0];
                         let mut best_score = pro_score(best_target);
-                        for &t_id in &attackable_targets[1..] {
+                        for &t_id in &candidate_targets[1..] {
                             let score = pro_score(t_id);
                             if score > best_score {
                                 best_score = score;
@@ -1365,8 +1387,8 @@ impl SowEngine {
                         }
                         best_target
                     } else if bot_iq >= 100 {
-                        let mut weakest = attackable_targets[0];
-                        for &t_id in &attackable_targets {
+                        let mut weakest = candidate_targets[0];
+                        for &t_id in candidate_targets {
                             if let (Some(p_t), Some(p_w)) =
                                 (self.state.player(t_id), self.state.player(weakest))
                                 && p_t.troops < p_w.troops
@@ -1378,8 +1400,8 @@ impl SowEngine {
                     } else {
                         let p_mut = self.state.player_mut(bot_id).unwrap();
                         let roll =
-                            p_mut.bot_rng.next_int(0, attackable_targets.len() as i32) as usize;
-                        attackable_targets[roll]
+                            p_mut.bot_rng.next_int(0, candidate_targets.len() as i32) as usize;
+                        candidate_targets[roll]
                     };
 
                     // Keep the historical random stream for active non-Nation
@@ -1483,7 +1505,7 @@ impl SowEngine {
                     let affordable = troops * (1.0 - slot.profile.reserve_ratio);
                     let committed =
                         if target_is_tribe {
-                            Some((target_troops * 4.0).min(affordable))
+                            Some((target_troops * 4.0).max(troops * 0.10).min(affordable))
                         } else if is_team_game
                             || (affordable >= target_troops * 0.20 && target_troops < troops)
                         {
@@ -1513,7 +1535,7 @@ impl SowEngine {
                                 .map(|p| p.troops.max(0.0))
                                 .unwrap_or(0.0);
                             target_owner = tribe_alt;
-                            Some((tt * 4.0).min(affordable))
+                            Some((tt * 4.0).max(troops * 0.10).min(affordable))
                         } else {
                             None
                         };
@@ -2345,7 +2367,7 @@ impl SowEngine {
             .unwrap_or_default();
         let width = self.state.map.width.max(1);
         self.ensure_sam_tiles_cache();
-        let enemy_sams: Vec<(u32, u32, u32, usize)> = self
+        let mut enemy_sams: Vec<(u32, u32, u32, usize)> = self
             .bot_sam_tiles_cache
             .as_deref()
             .unwrap_or(&[])
@@ -2358,10 +2380,33 @@ impl SowEngine {
                 (ch > 0).then_some((sam_tile % width, sam_tile / width, range, ch))
             })
             .collect();
-        let silo_capacity: usize = silos
-            .iter()
-            .map(|silo| usize::from(silo_charges(silo)))
-            .sum();
+        enemy_sams.sort_unstable_by_key(|&(sx, _, _, _)| sx);
+        let max_sam_range = enemy_sams.iter().map(|&(_, _, r, _)| r).max().unwrap_or(0);
+
+        let mut ready_silos: Vec<(u32, u8, usize, u32, u32)> = Vec::new();
+        let mut eligible_by_min_lvl = [0usize; 9];
+        let mut silo_capacity: usize = 0;
+        for silo in &silos {
+            let cap = usize::from(silo_charges(silo));
+            silo_capacity += cap;
+            let ready = usize::from(self.nuclear_charges(silo.id, cap as u8));
+            let active_lvl = silo.active_level();
+            for (lvl, slot) in eligible_by_min_lvl.iter_mut().enumerate() {
+                if self.legacy_building_rules || active_lvl >= lvl as u8 {
+                    *slot += ready;
+                }
+            }
+            if ready > 0 {
+                ready_silos.push((
+                    silo.tile_idx,
+                    active_lvl,
+                    ready,
+                    silo.tile_idx % width,
+                    silo.tile_idx / width,
+                ));
+            }
+        }
+        let mut launchers: Vec<(u32, u32, u32, usize)> = Vec::with_capacity(ready_silos.len());
 
         // Find best structure to nuke
         let mut best_score = -1.0;
@@ -2375,7 +2420,13 @@ impl SowEngine {
                 && p.owner_id == bot_id
                 && matches!(p.kind, crate::game::ProjectileKind::Nuke { level: 3 | 4 })
         });
+        let atom_price = self.nuclear_price(bot_id, NukeKind::AtomBomb);
+        let hydro_price = self.nuclear_price(bot_id, NukeKind::HydrogenBomb);
         let mirv_price = self.nuclear_price(bot_id, NukeKind::MIRV);
+        let can_mirv = self.legacy_building_rules
+            || max_camp_level >= NukeKind::MIRV.required_military_camp_level();
+        let can_hydro = self.legacy_building_rules
+            || max_camp_level >= NukeKind::HydrogenBomb.required_military_camp_level();
 
         let target_buildings: Vec<crate::building::Building> =
             if let Some(shared_data) = shared.filter(|s| s.populated) {
@@ -2397,7 +2448,7 @@ impl SowEngine {
                     .collect()
             };
         let owners = self.state.map.owner_states();
-        let target_coords: Vec<(u32, u32)> = target_buildings
+        let mut target_coords: Vec<(u32, u32)> = target_buildings
             .iter()
             .filter(|b| {
                 owners.get(b.tile_idx as usize).is_some_and(|raw| {
@@ -2406,6 +2457,7 @@ impl SowEngine {
             })
             .map(|b| (b.tile_idx % width, b.tile_idx / width))
             .collect();
+        target_coords.sort_unstable_by_key(|&(ox, _)| ox);
 
         for b in target_buildings {
             if b.owner_id != primary_target || b.under_construction {
@@ -2432,30 +2484,44 @@ impl SowEngine {
             let bx = b.tile_idx % width;
             let by = b.tile_idx / width;
 
-            // SAM avoidance
+            // SAM avoidance (X-sorted slice scan)
             let mut covering = 0usize;
-            for &(sx, sy, range, ch) in &enemy_sams {
-                if bx.abs_diff(sx).max(by.abs_diff(sy)) <= range {
-                    covering += ch;
-                }
-            }
-            let mut nearby = 0usize;
-            for &(ox, oy) in &target_coords {
-                let dx = ox.abs_diff(bx);
-                let dy = oy.abs_diff(by);
-                if dx <= 80 && dy <= 80 && dx * dx + dy * dy <= 80 * 80 {
-                    nearby += 1;
-                    if nearby >= 8 {
+            if max_sam_range > 0 {
+                let sam_start = enemy_sams
+                    .partition_point(|&(sx, _, _, _)| sx < bx.saturating_sub(max_sam_range));
+                let sam_x_max = bx.saturating_add(max_sam_range);
+                for &(sx, sy, range, ch) in &enemy_sams[sam_start..] {
+                    if sx > sam_x_max {
                         break;
+                    }
+                    if bx.abs_diff(sx).max(by.abs_diff(sy)) <= range {
+                        covering += ch;
                     }
                 }
             }
+
+            let mut nearby = 0usize;
+            let coord_start = target_coords.partition_point(|&(ox, _)| ox < bx.saturating_sub(80));
+            let coord_x_max = bx.saturating_add(80);
+            for &(ox, oy) in &target_coords[coord_start..] {
+                if ox > coord_x_max {
+                    break;
+                }
+                let dy = oy.abs_diff(by);
+                if dy <= 80 {
+                    let dx = ox.abs_diff(bx);
+                    if dx * dx + dy * dy <= 80 * 80 {
+                        nearby += 1;
+                        if nearby >= 8 {
+                            break;
+                        }
+                    }
+                }
+            }
+
             let mut kind = NukeKind::AtomBomb;
             let mut shots = covering + 1;
-            let can_mirv = self.legacy_building_rules
-                || max_camp_level >= NukeKind::MIRV.required_military_camp_level();
-            let can_hydro = self.legacy_building_rules
-                || max_camp_level >= NukeKind::HydrogenBomb.required_military_camp_level();
+            let mut price = atom_price;
             if can_mirv
                 && !mirv_in_flight
                 && covering >= 2
@@ -2464,53 +2530,46 @@ impl SowEngine {
             {
                 kind = NukeKind::MIRV;
                 shots = 1;
-            } else if can_hydro
-                && nearby >= 3
-                && gold >= self.nuclear_price(bot_id, NukeKind::HydrogenBomb) * shots as f64
-            {
+                price = mirv_price;
+            } else if can_hydro && nearby >= 3 && gold >= hydro_price * shots as f64 {
                 kind = NukeKind::HydrogenBomb;
+                price = hydro_price;
             }
-            if gold < self.nuclear_price(bot_id, kind) * shots as f64 {
+            if gold < price * shots as f64 {
                 continue;
             }
             let min_lvl = kind.required_military_camp_level();
-            let eligible_charges: usize = silos
-                .iter()
-                .filter(|s| self.legacy_building_rules || s.active_level() >= min_lvl)
-                .map(|s| usize::from(self.nuclear_charges(s.id, silo_charges(s))))
-                .sum();
+            let eligible_charges = eligible_by_min_lvl[usize::from(min_lvl).min(8)];
             if eligible_charges < shots {
                 needs_more_charges |= shots > silo_capacity;
                 continue;
             }
+            score += 3000.0 * nearby as f64;
+            if let Some(&count) = self.recent_nuke_targets.get(&(primary_target, b.tile_idx)) {
+                score -= 50_000.0 * count as f64;
+            }
+            if best_score > 0.0 && score <= best_score {
+                continue;
+            }
             if shots > 1 {
-                let width = self.state.map.width;
-                let mut launchers: Vec<_> = silos
-                    .iter()
-                    .filter_map(|silo| {
-                        if !self.legacy_building_rules && silo.active_level() < min_lvl {
-                            return None;
-                        }
-                        let ready = usize::from(self.nuclear_charges(silo.id, silo_charges(silo)));
-                        (ready > 0).then_some((
-                            (silo.tile_idx % width).abs_diff(bx)
-                                + (silo.tile_idx / width).abs_diff(by),
-                            silo.id,
-                            crate::execution::sam::sam_tile_distance(
-                                silo.tile_idx,
-                                b.tile_idx,
-                                width,
-                            )
+                launchers.clear();
+                for &(silo_tile, active_lvl, ready, sx, sy) in &ready_silos {
+                    if !self.legacy_building_rules && active_lvl < min_lvl {
+                        continue;
+                    }
+                    launchers.push((
+                        sx.abs_diff(bx) + sy.abs_diff(by),
+                        silo_tile,
+                        crate::execution::sam::sam_tile_distance(silo_tile, b.tile_idx, width)
                             .div_ceil(2),
-                            ready,
-                        ))
-                    })
-                    .collect();
+                        ready,
+                    ));
+                }
                 launchers.sort_unstable();
                 let mut available = 0;
                 let mut earliest = u32::MAX;
                 let mut latest = 0;
-                for (_, _, eta, ready) in launchers {
+                for &(_, _, eta, ready) in &launchers {
                     available += ready;
                     earliest = earliest.min(eta);
                     latest = latest.max(eta);
@@ -2522,12 +2581,6 @@ impl SowEngine {
                     needs_more_charges = true;
                     continue;
                 }
-            }
-            score += 3000.0 * nearby as f64;
-
-            // Target dedup
-            if let Some(&count) = self.recent_nuke_targets.get(&(primary_target, b.tile_idx)) {
-                score -= 50_000.0 * count as f64;
             }
 
             if score > best_score {

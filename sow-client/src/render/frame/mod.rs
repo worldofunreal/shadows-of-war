@@ -442,19 +442,27 @@ impl SowApp {
                             .gfx
                             .player_palette_cache
                             .as_ref()
-                            .is_some_and(|c| c.key == palette_key);
+                            .is_some_and(|c| !c.dirty && c.key == palette_key);
                         if !cache_hit {
                             let default_player_color = pack_player_territory_color(
                                 sow_core::player::TRIBE_TERRITORY_RGB,
                                 blend_mode,
                             );
-                            let mut colors = Box::new(crate::render::gpu::PlayerColors {
-                                colors: [[default_player_color; 4];
-                                    crate::render::gpu::PLAYER_COLOR_SLOTS / 4],
+                            let cache = self.gfx.player_palette_cache.get_or_insert_with(|| {
+                                crate::app::PlayerPaletteCache {
+                                    key: palette_key,
+                                    dirty: true,
+                                    colors: Box::new(crate::render::gpu::PlayerColors {
+                                        colors: [[default_player_color; 4];
+                                            crate::render::gpu::PLAYER_COLOR_SLOTS / 4],
+                                    }),
+                                    skin_styles: Box::new(crate::render::gpu::PlayerSkinStyles {
+                                        styles: [[0.0f32; 4]; 256],
+                                    }),
+                                }
                             });
-                            let mut skin_styles = Box::new(crate::render::gpu::PlayerSkinStyles {
-                                styles: [[0.0f32; 4]; 256],
-                            });
+                            cache.colors.colors.fill([default_player_color; 4]);
+                            cache.skin_styles.styles.fill([0.0f32; 4]);
                             if let Some(snap) = &self.sim.current_snapshot {
                                 for p in &snap.players {
                                     if (p.id as usize) < crate::render::gpu::PLAYER_COLOR_SLOTS {
@@ -473,23 +481,21 @@ impl SowApp {
                                         let packed =
                                             pack_player_territory_color(rgb, owner_blend_mode);
                                         let id = p.id as usize;
-                                        colors.colors[id / 4][id % 4] = packed;
+                                        cache.colors.colors[id / 4][id % 4] = packed;
                                     }
-                                    if (p.id as usize) < skin_styles.styles.len() {
-                                        skin_styles.styles[p.id as usize] = tile_effect_styles(
-                                            p.skin_style,
-                                            p.leader,
-                                            p.empowered_attack,
-                                            my_id != 0 && p.id == my_id,
-                                        );
+                                    if (p.id as usize) < cache.skin_styles.styles.len() {
+                                        cache.skin_styles.styles[p.id as usize] =
+                                            tile_effect_styles(
+                                                p.skin_style,
+                                                p.leader,
+                                                p.empowered_attack,
+                                                my_id != 0 && p.id == my_id,
+                                            );
                                     }
                                 }
                             }
-                            self.gfx.player_palette_cache = Some(crate::app::PlayerPaletteCache {
-                                key: palette_key,
-                                colors,
-                                skin_styles,
-                            });
+                            cache.key = palette_key;
+                            cache.dirty = false;
                         }
                         let palette_cache = self
                             .gfx

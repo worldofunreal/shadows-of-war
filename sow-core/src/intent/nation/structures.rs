@@ -244,10 +244,24 @@ pub(super) fn find_district_site_in_owned_cities(
         .get(pid)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
+    let player_gold = engine.state.player(bot_id).map_or(0.0, |p| p.gold);
     let kind_idx = kind as usize;
     let mut eligible: Vec<CityAnchor> = Vec::new();
     for (ci, &city) in owned_cities.iter().enumerate() {
         if city.active_level < 1 {
+            continue;
+        }
+        if !engine.legacy_building_rules
+            && engine
+                .foundation_quote_with_limits(
+                    bot_id,
+                    kind,
+                    city.active_level,
+                    player_gold,
+                    kind.max_level(),
+                )
+                .is_none_or(|(_, cost, _)| !cost.is_finite() || player_gold + 1e-6 < cost)
+        {
             continue;
         }
         let count = owned_counts.get(ci).map_or_else(
@@ -258,6 +272,7 @@ pub(super) fn find_district_site_in_owned_cities(
                     kind,
                     &engine.building_grid,
                     city,
+                    owned_cities,
                     &engine.state.config,
                 )
             },
@@ -317,6 +332,7 @@ pub(super) fn find_district_site_in_owned_cities(
             radius * 2,
             &engine.building_grid,
             city,
+            owned_cities,
             cfg,
             (
                 city.x as i32 - radius,

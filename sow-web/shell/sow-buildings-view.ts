@@ -32,7 +32,7 @@ export interface CityFoundationsMeta {
   maxRadius: number;
   radiusStep: number;
   citySpacing: number;
-  districtCaps: number[];
+  districtCaps: (number | null)[];
 }
 
 export interface BuildingCodexParams {
@@ -44,7 +44,7 @@ export interface BuildingCodexParams {
   homeHref: string;
   playHref: string;
   buildingPrices?: Record<string, number[]>;
-  buildingEffects?: Record<string, Record<string, number>[]>;
+  buildingEffects?: Record<string, Record<string, number | null>[]>;
   buildingAlternatives?: Record<string, number[]>;
   buildingMeta?: Record<string, BuildingMetaEntry>;
   buildingDurations?: Record<string, number[]>;
@@ -66,7 +66,7 @@ const DEFAULT_FOUNDATIONS: CityFoundationsMeta = {
   maxRadius: 11,
   radiusStep: 1,
   citySpacing: 4,
-  districtCaps: [1, 2, 3],
+  districtCaps: [null, null, null],
 };
 
 const TRANSLATION_KEY_BY_KIND: Record<VisibleBuildingKind, string> = {
@@ -185,7 +185,6 @@ function tierMilestoneTone(
   kind: VisibleBuildingKind,
   level: number,
 ): "gold" | "cyan" | "crimson" | "emerald" | null {
-  if (kind === "City" && (level === 4 || level === 8)) return "emerald";
   if (kind === "TradingPost" && (level === 5 || level === 6)) return "gold";
   if (kind === "Tower" && level === 5) return "cyan";
   if (kind === "MilitaryCamp" && level >= 5 && level <= 7) return "crimson";
@@ -205,9 +204,6 @@ function renderFoundationsOverview(params: {
     maxRadius: foundations.maxRadius,
     radiusStep: foundations.radiusStep,
     citySpacing: foundations.citySpacing,
-    c1: foundations.districtCaps[0] ?? 1,
-    c2: foundations.districtCaps[1] ?? 2,
-    c3: foundations.districtCaps[2] ?? 3,
   };
 
   const pillars: Array<{ icon: string; card: FoundationCardCopy }> = [
@@ -397,7 +393,7 @@ function renderStatPill(params: {
 function renderMilestoneChips(params: {
   kind: VisibleBuildingKind;
   level: number;
-  current: Record<string, number>;
+  current: Record<string, number | null>;
   copy: ReturnType<typeof buildingPageText>;
   translate: (key: string) => string;
   format: Intl.NumberFormat;
@@ -417,15 +413,7 @@ function renderMilestoneChips(params: {
     );
   }
 
-  if (kind === "City" && (level === 4 || level === 8)) {
-    const cap = Number(current.district_limit ?? (level === 8 ? 3 : 2));
-    chips.push(
-      `<span class="sow-bcard__milestone sow-bcard__milestone--emerald">` +
-        `${renderHudIcon("ring_build", icoCls)}` +
-        `<span>${escapeAttr(interpolateTokens(copy.codex.districtCapUnlock, { n: cap }))}</span>` +
-        `</span>`,
-    );
-  } else if (kind === "TradingPost" && level === 1) {
+  if (kind === "TradingPost" && level === 1) {
     chips.push(
       `<span class="sow-bcard__milestone sow-bcard__milestone--gold">` +
         `${renderHudIcon("trading_post", icoCls)}` +
@@ -481,8 +469,8 @@ function renderBuildingTierCard(params: {
   cumulativePrice: number;
   alternativeCount: number;
   durationSec: number;
-  current: Record<string, number>;
-  previous: Record<string, number>;
+  current: Record<string, number | null>;
+  previous: Record<string, number | null>;
   atlas: BuildingAtlasManifest | null;
   atlasUrl: string;
   badgeAtlasUrl: string;

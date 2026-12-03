@@ -887,7 +887,7 @@ impl SowEngine {
         }
         let mut counts = vec![[0u16; crate::game::BUILDING_KIND_COUNT]; owned_cities.len()];
         let mut covering = vec![0u8; owner_indices.len()];
-        let mut active_cities: Vec<(u32, u32, u32, u64, u8, usize)> = Vec::new();
+        let mut active_cities: Vec<(u32, u32, u32, u64, u8, usize, u64)> = Vec::new();
         let mut max_r = 0u32;
         for (orig_ci, &city) in owned_cities.iter().enumerate() {
             if city.active_level < 1 {
@@ -903,6 +903,7 @@ impl SowEngine {
                 u64::from(r) * u64::from(r),
                 city.active_level,
                 orig_ci,
+                city.id,
             ));
         }
         if active_cities.is_empty() {
@@ -925,8 +926,8 @@ impl SowEngine {
             let by = b.tile_idx / map_w;
             let kind_idx = b.kind as usize;
             let x_limit = bx.saturating_add(max_r);
-            let mut max_cov = 0u8;
-            for &(cx, cy, r, r_sq, active_level, orig_ci) in &active_cities {
+            let mut best_owner: Option<(u64, std::cmp::Reverse<u8>, u64, usize, u8)> = None;
+            for &(cx, cy, r, r_sq, active_level, orig_ci, city_id) in &active_cities {
                 if cx > x_limit {
                     break;
                 }
@@ -935,14 +936,26 @@ impl SowEngine {
                 }
                 let dx = u64::from(bx.abs_diff(cx));
                 let dy = u64::from(by.abs_diff(cy));
-                if dx * dx + dy * dy <= r_sq {
-                    if owner_matches {
-                        counts[orig_ci][kind_idx] = counts[orig_ci][kind_idx].saturating_add(1);
+                let dist_sq = dx * dx + dy * dy;
+                if dist_sq <= r_sq {
+                    let key = (dist_sq, std::cmp::Reverse(active_level), city_id);
+                    if best_owner.is_none_or(|(bd, bl, bid, _, _)| key < (bd, bl, bid)) {
+                        best_owner = Some((
+                            dist_sq,
+                            std::cmp::Reverse(active_level),
+                            city_id,
+                            orig_ci,
+                            active_level,
+                        ));
                     }
-                    max_cov = max_cov.max(active_level);
                 }
             }
-            covering[local_i] = max_cov;
+            if let Some((_, _, _, orig_ci, best_level)) = best_owner {
+                if owner_matches {
+                    counts[orig_ci][kind_idx] = counts[orig_ci][kind_idx].saturating_add(1);
+                }
+                covering[local_i] = best_level;
+            }
         }
         shared.city_district_counts_by_owner[pid] = counts;
         shared.building_covering_level_by_owner[pid] = covering;

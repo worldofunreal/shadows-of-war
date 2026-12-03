@@ -547,8 +547,17 @@ impl SowApp {
         self.ui.railway_render_state.invalidate_snapshot();
         self.sim.last_synced_cost_tick = None;
         self.sim.last_synced_hud_key = None;
-        self.sim.fog_dirty = true;
-        self.gfx.player_palette_cache = None;
+        if let Some(cache) = self.gfx.player_palette_cache.as_mut() {
+            cache.dirty = true;
+        }
+        let fog_needed = crate::theme::dev_config::DevConfig::with(|dev| dev.fog_of_war)
+            || (self.sim.map_w > 0
+                && self.sim.map_h > 0
+                && self.sim.fog_visible.blocks.len()
+                    != ((self.sim.map_w as usize * self.sim.map_h as usize) + 63) / 64);
+        if fog_needed {
+            self.sim.fog_dirty = true;
+        }
         self.sync_hud_player_state();
         self.sync_building_costs();
         if let Some(accepted) = placement_result {
@@ -702,13 +711,22 @@ impl SowApp {
         }
         self.sim.current_snapshot = Some(snap);
         self.sim.last_synced_hud_key = None;
-        self.gfx.player_palette_cache = None;
+        if let Some(cache) = self.gfx.player_palette_cache.as_mut() {
+            cache.dirty = true;
+        }
         if let Some(accepted) = placement_result {
             self.finish_building_confirmation(accepted);
         }
 
         // Recompute Fog of War once before rendering instead of per catchup tick.
-        self.sim.fog_dirty = true;
+        if crate::theme::dev_config::DevConfig::with(|dev| dev.fog_of_war)
+            || (self.sim.map_w > 0
+                && self.sim.map_h > 0
+                && self.sim.fog_visible.blocks.len()
+                    != ((self.sim.map_w as usize * self.sim.map_h as usize) + 63) / 64)
+        {
+            self.sim.fog_dirty = true;
+        }
 
         self.time.interp.stamp_applied(web_time::Instant::now());
     }

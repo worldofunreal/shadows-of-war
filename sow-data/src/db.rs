@@ -2311,6 +2311,13 @@ impl PlayerDb {
                 .profile
                 .menu_guides
                 .contains_key("weekly_ranked_unlock");
+        let enroll_public = tips_on && !account.profile.menu_guides.contains_key("public_entry");
+        let enroll_custom = tips_on && !account.profile.menu_guides.contains_key("custom_entry");
+        let enroll_store = tips_on && !account.profile.menu_guides.contains_key("store_entry");
+        let enroll_skins = tips_on && !account.profile.menu_guides.contains_key("skins_entry");
+        let enroll_ranked = tips_on
+            && account.profile.ranked_matches == 0
+            && !account.profile.menu_guides.contains_key("ranked_entry");
         let needs_hand_sync = tactics_done
             && (account.profile.daily_missions_day != epoch_day
                 || account.profile.daily_mission_ids.len() < 3
@@ -2322,6 +2329,11 @@ impl PlayerDb {
             && !enroll_post_match
             && !enroll_daily
             && !enroll_weekly
+            && !enroll_public
+            && !enroll_custom
+            && !enroll_store
+            && !enroll_skins
+            && !enroll_ranked
             && !needs_hand_sync
         {
             return Ok(account);
@@ -2393,6 +2405,43 @@ impl PlayerDb {
                                 crate::profile::default_guide_progress_for_id(
                                     "weekly_ranked_unlock",
                                 ),
+                            );
+                            mutated = true;
+                        }
+                        if !account.profile.menu_guides.contains_key("public_entry") {
+                            account.profile.menu_guides.insert(
+                                "public_entry".to_string(),
+                                crate::profile::default_guide_progress_for_id("public_entry"),
+                            );
+                            mutated = true;
+                        }
+                        if !account.profile.menu_guides.contains_key("custom_entry") {
+                            account.profile.menu_guides.insert(
+                                "custom_entry".to_string(),
+                                crate::profile::default_guide_progress_for_id("custom_entry"),
+                            );
+                            mutated = true;
+                        }
+                        if !account.profile.menu_guides.contains_key("store_entry") {
+                            account.profile.menu_guides.insert(
+                                "store_entry".to_string(),
+                                crate::profile::default_guide_progress_for_id("store_entry"),
+                            );
+                            mutated = true;
+                        }
+                        if !account.profile.menu_guides.contains_key("skins_entry") {
+                            account.profile.menu_guides.insert(
+                                "skins_entry".to_string(),
+                                crate::profile::default_guide_progress_for_id("skins_entry"),
+                            );
+                            mutated = true;
+                        }
+                        if account.profile.ranked_matches == 0
+                            && !account.profile.menu_guides.contains_key("ranked_entry")
+                        {
+                            account.profile.menu_guides.insert(
+                                "ranked_entry".to_string(),
+                                crate::profile::default_guide_progress_for_id("ranked_entry"),
                             );
                             mutated = true;
                         }

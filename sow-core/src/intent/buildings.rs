@@ -1,6 +1,6 @@
 use crate::building::{
-    Building, CityAnchor, CityArsenalBuild, city_arsenal_cost_gold, city_covers_coord,
-    max_covering_city_level, structure_max_affordable_upgrade,
+    Building, CityAnchor, CityArsenalBuild, city_anchors_from_buildings, city_arsenal_cost_gold,
+    max_covering_city_level, owning_city_for_coord, structure_max_affordable_upgrade,
     structure_multi_upgrade_cost_and_ticks, validate_match_structure_site,
 };
 use crate::engine::SowEngine;
@@ -15,12 +15,56 @@ impl SowEngine {
         kind: BuildingKind,
     ) -> Option<(u8, f64, u32)> {
         // AI planning already refreshed the aggregates for this turn.
-        let city_level = self
+        let agg_city_level = self
             .building_aggregates
             .get(usize::from(owner_id))
             .map_or(0, |aggregate| aggregate.highest_city_level);
         let gold = self.state.player(owner_id)?.gold;
-        self.foundation_quote_with_limits(owner_id, kind, city_level, gold, kind.max_level())
+        if self.legacy_building_rules || !kind.is_non_city() {
+            return self.foundation_quote_with_limits(
+                owner_id,
+                kind,
+                agg_city_level,
+                gold,
+                kind.max_level(),
+            );
+        }
+        let mut city_levels: Vec<u8> = self
+            .buildings
+            .iter()
+            .filter(|b| b.owner_id == owner_id && b.kind == BuildingKind::City)
+            .filter_map(|b| {
+                let level = b.active_level();
+                (level > 0).then_some(level)
+            })
+            .collect();
+        if city_levels.is_empty() {
+            return self.foundation_quote_with_limits(
+                owner_id,
+                kind,
+                agg_city_level,
+                gold,
+                kind.max_level(),
+            );
+        }
+        city_levels.sort_unstable();
+        city_levels.dedup();
+        let mut best_affordable: Option<(u8, f64, u32)> = None;
+        let mut lowest_quote: Option<(u8, f64, u32)> = None;
+        for &city_level in &city_levels {
+            let Some(quote) =
+                self.foundation_quote_with_limits(owner_id, kind, city_level, gold, kind.max_level())
+            else {
+                continue;
+            };
+            if lowest_quote.is_none() {
+                lowest_quote = Some(quote);
+            }
+            if quote.1.is_finite() && gold + 1e-6 >= quote.1 {
+                best_affordable = Some(quote);
+            }
+        }
+        best_affordable.or(lowest_quote)
     }
 
     /// Foundation quote for a structure placed at a specific City site.
@@ -67,13 +111,24 @@ impl SowEngine {
         {
             return None;
         }
+        let cities = self.player_city_level_counts(owner_id);
         let (cost, ticks) = crate::building::cost::structure_foundation_quote(
             kind,
             level,
             self.structure_build_count(owner_id, kind),
             &self.state.config,
+            &cities,
         )?;
         Some((level, cost, ticks))
+    }
+
+    fn player_city_level_counts(&self, owner_id: u16) -> crate::building::cost::CityLevelCounts {
+        crate::building::cost::count_city_levels(
+            self.buildings
+                .iter()
+                .filter(|b| b.owner_id == owner_id && b.kind == BuildingKind::City)
+                .map(|b| self.building_reserved_level(*b)),
+        )
     }
 
     fn foundation_city_level_at(
@@ -96,14 +151,9 @@ impl SowEngine {
         } else {
             let x = target_tile % width;
             let y = target_tile / width;
-            self.buildings
-                .iter()
-                .filter(|building| building.owner_id == owner_id)
-                .filter_map(|building| CityAnchor::from_building(building, width))
-                .filter(|city| city_covers_coord(*city, x, y, &self.state.config))
-                .map(|city| city.active_level)
-                .max()
-                .unwrap_or(0)
+            let cities = city_anchors_from_buildings(&self.buildings, width);
+            owning_city_for_coord(owner_id, x, y, &cities, &self.state.config)
+                .map_or(0, |city| city.active_level)
         };
         Some(city_level)
     }
@@ -120,7 +170,7 @@ impl SowEngine {
             .unwrap_or(0)
     }
 
-    pub(super) fn foundation_quote_with_limits(
+    pub(crate) fn foundation_quote_with_limits(
         &self,
         owner_id: u16,
         kind: BuildingKind,
@@ -133,6 +183,7 @@ impl SowEngine {
         } else {
             level_cap
         };
+        let cities = self.player_city_level_counts(owner_id);
         let (level, cost, ticks) = crate::building::cost::structure_foundation_quote_for_budget(
             kind,
             if kind == BuildingKind::City
@@ -145,6 +196,7 @@ impl SowEngine {
             level_cap,
             self.structure_build_count(owner_id, kind),
             &self.state.config,
+            &cities,
             budget,
         )?;
         self.campaign_allows_building(kind, level)
@@ -254,15 +306,15 @@ impl SowEngine {
         }
         let bx = building.tile_idx % w;
         let by = building.tile_idx / w;
-        let covering = self
-            .buildings
-            .iter()
-            .filter(|c| c.owner_id == building.owner_id)
-            .filter_map(|c| CityAnchor::from_building(c, w))
-            .filter(|&city| city_covers_coord(city, bx, by, &self.state.config))
-            .map(|city| city.active_level)
-            .max()
-            .unwrap_or(0);
+        let cities = city_anchors_from_buildings(&self.buildings, w);
+        let covering = owning_city_for_coord(
+            building.owner_id,
+            bx,
+            by,
+            &cities,
+            &self.state.config,
+        )
+        .map_or(0, |city| city.active_level);
         kind_cap.min(covering)
     }
 
@@ -1107,34 +1159,44 @@ mod tests {
 
         engine.buildings[0].level = 8;
         let tower_tile = 10 * 32 + 21;
-        let (level, _, _) = engine
+        let (level, lv8_cost, _) = engine
             .foundation_quote_at(1, BuildingKind::Tower, tower_tile)
             .unwrap();
         assert_eq!(level, 8);
-        let (_, affordable_cost, _) = engine
-            .foundation_quote_at_with_budget(1, BuildingKind::Tower, tower_tile, 0.0, 1)
+        assert!(lv8_cost > config.cost_tower);
+        // Districts no longer downgrade to level 1 when gold is below the rule's target level.
+        let (low_level, low_cost, _) = engine
+            .foundation_quote_at_with_budget(1, BuildingKind::Tower, tower_tile, 0.0, 8)
             .unwrap();
-        engine.state.player_mut(1).unwrap().gold = affordable_cost;
-        let (level, cost, _) = engine
-            .foundation_quote_at(1, BuildingKind::Tower, tower_tile)
-            .unwrap();
-        assert_eq!((level, cost), (1, affordable_cost));
+        assert_eq!((low_level, low_cost), (8, lv8_cost));
+        engine.state.player_mut(1).unwrap().gold = config.cost_tower;
+        let pre_len = engine.buildings.len();
+        engine.apply_build_structure_intent(1, BuildingKind::Tower, tower_tile);
+        assert_eq!(engine.buildings.len(), pre_len);
+        engine.state.player_mut(1).unwrap().gold = lv8_cost;
         engine.apply_build_structure_intent(1, BuildingKind::Tower, tower_tile);
         assert_eq!(engine.state.player(1).unwrap().gold, 0.0);
-        assert!(engine.buildings.iter().any(|b| {
-            b.kind == BuildingKind::Tower && b.tile_idx == tower_tile && b.level == 1
-        }));
+        let built_tower = engine.buildings.last_mut().unwrap();
+        assert_eq!(built_tower.kind, BuildingKind::Tower);
+        assert_eq!(built_tower.tile_idx, tower_tile);
+        assert_eq!(built_tower.level, 1);
+        assert_eq!(engine.upgrade_targets.get(&built_tower.id).copied(), Some(8));
 
         let city_tile = 10 * 32 + 25;
         let (level, cost, duration) = engine
             .foundation_quote_at(1, BuildingKind::City, city_tile)
             .unwrap();
-        assert_eq!((level, cost), (6, config.cost_city));
+        assert_eq!(level, 6);
+        assert!(
+            cost > config.cost_city,
+            "rule-leveled Lv6 City foundation must charge levels 2..=6 on top of base cost (got {cost})"
+        );
         assert!(
             engine
                 .foundation_quote_at_level(1, BuildingKind::City, city_tile, 5)
                 .is_none()
         );
+        engine.state.player_mut(1).unwrap().gold = config.cost_city;
         engine.apply_build_structure_intent(1, BuildingKind::City, city_tile);
         assert_eq!(engine.buildings.len(), 5);
         engine.state.player_mut(1).unwrap().gold = cost;
@@ -2145,5 +2207,75 @@ mod tests {
         assert_eq!(engine.buildings.len(), 4);
         engine.apply_build_structure_intent(1, BuildingKind::Farm, 16 * 64 + 20);
         assert_eq!(engine.buildings.len(), 4);
+    }
+
+    #[test]
+    fn overlapping_cities_own_and_cap_districts_exclusively() {
+        let config = GameConfig::default();
+        let mut state = GameState::new(7, 64, 64, config.clone());
+        state.phase = GamePhase::Playing;
+        let mut player = Player::new_human(1, "Builder".into(), [1.0, 0.0, 0.0], &config);
+        player.gold = 100_000.0;
+        player.tile_count = 64 * 64;
+        state.register_player(player);
+        for y in 0..64 {
+            for x in 0..64 {
+                state.map.set_owner_id(x, y, 1);
+            }
+        }
+
+        let mut engine = SowEngine::new(state, WaterComponents::default());
+        engine.legacy_building_rules = false;
+        // Two owned Cities 10 tiles apart (radius at Lv1 is >= 4, overlapping midpoint at x=25).
+        engine.add_building(Building {
+            id: 100,
+            owner_id: 1,
+            tile_idx: 20 * 64 + 20,
+            kind: BuildingKind::City,
+            level: 3,
+            under_construction: false,
+            ticks_until_complete: 0,
+            base_level: 3,
+        });
+        engine.add_building(Building {
+            id: 101,
+            owner_id: 1,
+            tile_idx: 20 * 64 + 30,
+            kind: BuildingKind::City,
+            level: 1,
+            under_construction: false,
+            ticks_until_complete: 0,
+            base_level: 1,
+        });
+        engine.refresh_building_grid();
+
+        // Near City A (x=23, within City B's radius at Lv1? Wait: place Farm at x=23, closer to x=20 than x=30).
+        let farm_a = 20 * 64 + 23;
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, farm_a);
+        assert_eq!(engine.buildings.len(), 3);
+        let farm_a_bld = engine
+            .buildings
+            .iter()
+            .copied()
+            .find(|b| b.tile_idx == farm_a)
+            .unwrap();
+        assert_eq!(engine.building_upgrade_level_cap(farm_a_bld), 3);
+
+        // Second Farm near City A is rejected (Lv1..3 cap is 1 per City).
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, 20 * 64 + 24);
+        assert_eq!(engine.buildings.len(), 3);
+
+        // Farm near City B (x=27, closer to x=30 than x=20) succeeds independently for City B,
+        // and is capped by City B's level (Lv1), even if City A is Lv3 and overlaps x=27!
+        let farm_b = 20 * 64 + 27;
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, farm_b);
+        assert_eq!(engine.buildings.len(), 4);
+        let farm_b_bld = engine
+            .buildings
+            .iter()
+            .copied()
+            .find(|b| b.tile_idx == farm_b)
+            .unwrap();
+        assert_eq!(engine.building_upgrade_level_cap(farm_b_bld), 1);
     }
 }

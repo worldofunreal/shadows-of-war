@@ -632,6 +632,9 @@ fn new_personal_allies(
     let Some(new_me) = new.iter().find(|player| player.id == my_id) else {
         return Vec::new();
     };
+    if new_me.alliances.is_empty() {
+        return Vec::new();
+    }
     let old_me = old.iter().find(|player| player.id == my_id);
     let new_by_id: HashMap<u16, &sow_core::protocol::PlayerSnapshot> =
         new.iter().map(|player| (player.id, player)).collect();

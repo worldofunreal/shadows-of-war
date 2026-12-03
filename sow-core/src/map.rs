@@ -75,6 +75,10 @@ pub struct GameMap {
     pub dirty_tiles: Vec<usize>,
     #[serde(skip)]
     ownership_revision: u64,
+    #[serde(skip)]
+    neighbor_counts: Vec<Vec<(u16, u32)>>,
+    #[serde(skip)]
+    neighbor_counts_valid: bool,
 }
 
 impl PartialEq for GameMap {
@@ -106,6 +110,8 @@ impl GameMap {
             state: vec![0; size],
             dirty_tiles: Vec::new(),
             ownership_revision: 0,
+            neighbor_counts: Vec::new(),
+            neighbor_counts_valid: true,
         }
     }
 
@@ -150,10 +156,140 @@ impl GameMap {
         if old != new {
             self.state[r] = new;
             self.dirty_tiles.push(r);
-            if old & Self::PLAYER_ID_MASK != new & Self::PLAYER_ID_MASK {
+            let old_owner = old & Self::PLAYER_ID_MASK;
+            let new_owner = new & Self::PLAYER_ID_MASK;
+            if old_owner != new_owner {
                 self.ownership_revision = self.ownership_revision.wrapping_add(1);
+                if self.neighbor_counts_valid {
+                    self.update_neighbor_counts_for_tile(x, y, r, old_owner, new_owner);
+                }
             }
         }
+    }
+
+    pub fn ensure_neighbor_counts(&mut self) {
+        if !self.neighbor_counts_valid {
+            self.rebuild_neighbor_counts();
+        }
+    }
+
+    /// Returns deterministically ordered `(neighbor_owner_id, edge_count)` pairs
+    /// for `owner_id`. `neighbor_owner_id == 0` counts 8-neighbor edges to neutral land.
+    pub fn neighbor_entries(&mut self, owner_id: u16) -> &[(u16, u32)] {
+        self.ensure_neighbor_counts();
+        if owner_id == 0 {
+            return &[];
+        }
+        self.neighbor_counts
+            .get(usize::from(owner_id))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn adjust_neighbor_edge(&mut self, owner: u16, neighbor: u16, delta: i32) {
+        let idx = usize::from(owner);
+        if delta > 0 {
+            if self.neighbor_counts.len() <= idx {
+                self.neighbor_counts.resize_with(idx + 1, Vec::new);
+            }
+            let entries = &mut self.neighbor_counts[idx];
+            match entries.binary_search_by_key(&neighbor, |&(id, _)| id) {
+                Ok(pos) => entries[pos].1 += delta as u32,
+                Err(pos) => entries.insert(pos, (neighbor, delta as u32)),
+            }
+        } else if delta < 0
+            && let Some(entries) = self.neighbor_counts.get_mut(idx)
+            && let Ok(pos) = entries.binary_search_by_key(&neighbor, |&(id, _)| id)
+        {
+            let dec = (-delta) as u32;
+            if entries[pos].1 <= dec {
+                entries.remove(pos);
+            } else {
+                entries[pos].1 -= dec;
+            }
+        }
+    }
+
+    fn update_neighbor_counts_for_tile(
+        &mut self,
+        x: u32,
+        y: u32,
+        r: usize,
+        old_owner: u16,
+        new_owner: u16,
+    ) {
+        const DELTAS: [(i32, i32); 8] = [
+            (1, 0),
+            (-1, 0),
+            (0, -1),
+            (0, 1),
+            (1, -1),
+            (-1, -1),
+            (1, 1),
+            (-1, 1),
+        ];
+        let tile_is_land = self.terrain[r].is_land();
+        let w = self.width as i32;
+        let h = self.height as i32;
+        for &(dx, dy) in &DELTAS {
+            let nx = x as i32 + dx;
+            let ny = y as i32 + dy;
+            if nx < 0 || nx >= w || ny < 0 || ny >= h {
+                continue;
+            }
+            let nr = (ny as u32 * self.width + nx as u32) as usize;
+            let n_owner = self.state[nr] & Self::PLAYER_ID_MASK;
+            let n_is_land = self.terrain[nr].is_land();
+            if old_owner != 0 && n_owner != old_owner && (n_owner != 0 || n_is_land) {
+                self.adjust_neighbor_edge(old_owner, n_owner, -1);
+            }
+            if n_owner != 0 && old_owner != n_owner && (old_owner != 0 || tile_is_land) {
+                self.adjust_neighbor_edge(n_owner, old_owner, -1);
+            }
+            if new_owner != 0 && n_owner != new_owner && (n_owner != 0 || n_is_land) {
+                self.adjust_neighbor_edge(new_owner, n_owner, 1);
+            }
+            if n_owner != 0 && new_owner != n_owner && (new_owner != 0 || tile_is_land) {
+                self.adjust_neighbor_edge(n_owner, new_owner, 1);
+            }
+        }
+    }
+
+    fn rebuild_neighbor_counts(&mut self) {
+        const DELTAS: [(i32, i32); 8] = [
+            (1, 0),
+            (-1, 0),
+            (0, -1),
+            (0, 1),
+            (1, -1),
+            (-1, -1),
+            (1, 1),
+            (-1, 1),
+        ];
+        self.neighbor_counts.clear();
+        let w = self.width as i32;
+        let h = self.height as i32;
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let r = (y * self.width + x) as usize;
+                let owner = self.state[r] & Self::PLAYER_ID_MASK;
+                if owner == 0 {
+                    continue;
+                }
+                for &(dx, dy) in &DELTAS {
+                    let nx = x as i32 + dx;
+                    let ny = y as i32 + dy;
+                    if nx < 0 || nx >= w || ny < 0 || ny >= h {
+                        continue;
+                    }
+                    let nr = (ny as u32 * self.width + nx as u32) as usize;
+                    let n_owner = self.state[nr] & Self::PLAYER_ID_MASK;
+                    if n_owner != owner && (n_owner != 0 || self.terrain[nr].is_land()) {
+                        self.adjust_neighbor_edge(owner, n_owner, 1);
+                    }
+                }
+            }
+        }
+        self.neighbor_counts_valid = true;
     }
     #[inline(always)]
     pub fn for_each_neighbor(&self, x: u32, y: u32, mut f: impl FnMut(u32, u32)) {
@@ -264,6 +400,7 @@ impl GameMap {
             }
         }
         self.terrain = new_terrain;
+        self.neighbor_counts_valid = false;
     }
 }
 

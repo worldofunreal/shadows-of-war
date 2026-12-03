@@ -468,7 +468,12 @@ impl SowEngine {
         arc
     }
 
-    fn update_warship_home_port(&mut self, index: usize, ports: &[ActiveNavalPort]) -> bool {
+    fn update_warship_home_port(
+        &mut self,
+        index: usize,
+        ports: &[ActiveNavalPort],
+        ports_by_owner: &crate::fast_hash::FxHashMap<u16, Vec<usize>>,
+    ) -> bool {
         let owner_id = self.fleets[index].owner_id;
         let current = self.fleets[index].current_tile;
         let component = self.water.component_of(current);
@@ -476,13 +481,16 @@ impl SowEngine {
             .warship
             .as_ref()
             .and_then(|state| state.home_port_id);
+        let owner_port_indices = ports_by_owner
+            .get(&owner_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
         if component != 0
             && let Some(home) = home_port_id.and_then(|id| {
-                ports.iter().find(|port| {
-                    port.id == id
-                        && port.owner_id == owner_id
-                        && port.water_components.contains(&component)
-                })
+                owner_port_indices
+                    .iter()
+                    .map(|&pi| &ports[pi])
+                    .find(|port| port.id == id && port.water_components.contains(&component))
             })
         {
             if let Some(state) = self.fleets[index].warship.as_mut() {
@@ -494,9 +502,10 @@ impl SowEngine {
         let width = self.state.map.width;
         let x = current % width;
         let y = current / width;
-        let nearest = ports
+        let nearest = owner_port_indices
             .iter()
-            .filter(|port| port.owner_id == owner_id && port.water_components.contains(&component))
+            .map(|&pi| &ports[pi])
+            .filter(|port| port.water_components.contains(&component))
             .flat_map(|port| {
                 port.water_tiles.iter().copied().map(move |shore| {
                     let distance = (shore % width).abs_diff(x) + (shore / width).abs_diff(y);
@@ -540,9 +549,9 @@ impl SowEngine {
             == self.state.tick % WARSHIP_TARGET_SCAN_INTERVAL_TICKS
     }
 
-    fn build_fleet_spatial_index(&self) -> std::collections::HashMap<(u32, u32), Vec<usize>> {
+    fn build_fleet_spatial_index(&self) -> crate::fast_hash::FxHashMap<(u32, u32), Vec<usize>> {
         let width = self.state.map.width;
-        let mut spatial = std::collections::HashMap::<(u32, u32), Vec<usize>>::new();
+        let mut spatial = crate::fast_hash::FxHashMap::<(u32, u32), Vec<usize>>::default();
         for (index, fleet) in self.fleets.iter().enumerate() {
             if fleet.troops > 0.0 {
                 spatial
@@ -560,13 +569,15 @@ impl SowEngine {
         spatial
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn find_warship_target(
         &self,
         index: usize,
-        spatial: &std::collections::HashMap<(u32, u32), Vec<usize>>,
+        spatial: &crate::fast_hash::FxHashMap<(u32, u32), Vec<usize>>,
         ports: &[ActiveNavalPort],
-        assigned_transport_targets: &std::collections::HashMap<u64, u64>,
-        pending_transport_targets: &std::collections::HashSet<u64>,
+        ports_by_owner: &crate::fast_hash::FxHashMap<u16, Vec<usize>>,
+        assigned_transport_targets: &crate::fast_hash::FxHashMap<u64, u64>,
+        pending_transport_targets: &crate::fast_hash::FxHashSet<u64>,
         candidate_indices: &mut Vec<usize>,
     ) -> Option<usize> {
         let width = self.state.map.width;
@@ -595,7 +606,7 @@ impl SowEngine {
             .copied()
             .filter(|&candidate| candidate != index)
             .filter(|&candidate| {
-                self.warship_target_is_valid(index, candidate, ports)
+                self.warship_target_is_valid(index, candidate, ports, ports_by_owner)
                     && (self.fleets[candidate].unit_type != crate::game::UnitType::TransportShip
                         || (!pending_transport_targets.contains(&self.fleets[candidate].id)
                             && !assigned_transport_targets
@@ -624,6 +635,7 @@ impl SowEngine {
         source_index: usize,
         target_index: usize,
         ports: &[ActiveNavalPort],
+        ports_by_owner: &crate::fast_hash::FxHashMap<u16, Vec<usize>>,
     ) -> bool {
         let source = &self.fleets[source_index];
         let target = &self.fleets[target_index];
@@ -674,12 +686,14 @@ impl SowEngine {
                         <= WARSHIP_PATROL_RANGE * WARSHIP_PATROL_RANGE
                     && !self
                         .trade_ship_destination_is_friendly(source.owner_id, target.target_owner)
-                    && !self.trade_ship_is_protected_by_port(target_index, ports)
-                    && ports.iter().any(|port| {
-                        port.id == home_port
-                            && port.owner_id == source.owner_id
-                            && port.water_components.contains(&source_component)
-                    })
+                    && !self.trade_ship_is_protected_by_port(target_index, ports, ports_by_owner)
+                    && ports_by_owner
+                        .get(&source.owner_id)
+                        .is_some_and(|indices| {
+                            indices.iter().map(|&pi| &ports[pi]).any(|port| {
+                                port.id == home_port && port.water_components.contains(&source_component)
+                            })
+                        })
             }
         }
     }
@@ -701,6 +715,10 @@ impl SowEngine {
         }
 
         let ports = self.active_naval_ports();
+        let mut ports_by_owner = crate::fast_hash::FxHashMap::<u16, Vec<usize>>::default();
+        for (pi, port) in ports.iter().enumerate() {
+            ports_by_owner.entry(port.owner_id).or_default().push(pi);
+        }
         let mut docked_per_port = std::collections::HashMap::<u64, usize>::new();
         for fleet in &self.fleets {
             if let Some(state) = fleet.warship.as_ref()
@@ -711,19 +729,19 @@ impl SowEngine {
             }
         }
 
-        let fleet_indices: std::collections::HashMap<u64, usize> = self
+        let fleet_indices: crate::fast_hash::FxHashMap<u64, usize> = self
             .fleets
             .iter()
             .enumerate()
             .map(|(index, fleet)| (fleet.id, index))
             .collect();
-        let pending_transport_targets: std::collections::HashSet<u64> = self
+        let pending_transport_targets: crate::fast_hash::FxHashSet<u64> = self
             .projectiles
             .iter()
             .filter(|projectile| projectile.kind == crate::game::ProjectileKind::Shell)
             .filter_map(|projectile| projectile.target_fleet_id)
             .collect();
-        let mut assigned_transport_targets = std::collections::HashMap::<u64, u64>::new();
+        let mut assigned_transport_targets = crate::fast_hash::FxHashMap::<u64, u64>::default();
         for (index, fleet) in self.fleets.iter().enumerate() {
             if fleet.unit_type != crate::game::UnitType::Warship || fleet.troops <= 0.0 {
                 continue;
@@ -736,7 +754,7 @@ impl SowEngine {
                 continue;
             };
             if self.fleets[target_index].unit_type == crate::game::UnitType::TransportShip
-                && self.warship_target_is_valid(index, target_index, &ports)
+                && self.warship_target_is_valid(index, target_index, &ports, &ports_by_owner)
             {
                 assigned_transport_targets.insert(target_id, fleet.id);
             }
@@ -756,8 +774,8 @@ impl SowEngine {
                 continue;
             }
 
-            let home_port_available = self.update_warship_home_port(index, &ports);
-            self.apply_warship_repairs(index, &mut docked_per_port, &ports);
+            let home_port_available = self.update_warship_home_port(index, &ports, &ports_by_owner);
+            self.apply_warship_repairs(index, &mut docked_per_port, &ports, &ports_by_owner);
             if self.fleets[index].troops <= 0.0 {
                 continue;
             }
@@ -806,7 +824,7 @@ impl SowEngine {
                 .and_then(|state| state.target_fleet);
             let mut target_index = current_target_id.and_then(|id| fleet_indices.get(&id).copied());
             if target_index
-                .is_some_and(|target| !self.warship_target_is_valid(index, target, &ports))
+                .is_some_and(|target| !self.warship_target_is_valid(index, target, &ports, &ports_by_owner))
             {
                 target_index = None;
                 if let Some(state) = self.fleets[index].warship.as_mut() {
@@ -833,6 +851,7 @@ impl SowEngine {
                     index,
                     spatial_index,
                     &ports,
+                    &ports_by_owner,
                     &assigned_transport_targets,
                     &pending_transport_targets,
                     &mut candidate_indices,
@@ -894,19 +913,23 @@ impl SowEngine {
         &self,
         fleet_index: usize,
         ports: &[ActiveNavalPort],
+        ports_by_owner: &crate::fast_hash::FxHashMap<u16, Vec<usize>>,
     ) -> bool {
         let fleet = &self.fleets[fleet_index];
         let width = self.state.map.width;
         let (x, y) = (fleet.current_tile % width, fleet.current_tile / width);
         let component = self.water.component_of(fleet.current_tile);
-        ports.iter().any(|port| {
-            port.owner_id == fleet.owner_id
-                && port.water_components.contains(&component)
-                && (port.tile_idx % width)
-                    .abs_diff(x)
-                    .max((port.tile_idx / width).abs_diff(y))
-                    <= WARSHIP_DOCKING_RANGE
-        })
+        ports_by_owner
+            .get(&fleet.owner_id)
+            .is_some_and(|indices| {
+                indices.iter().map(|&pi| &ports[pi]).any(|port| {
+                    port.water_components.contains(&component)
+                        && (port.tile_idx % width)
+                            .abs_diff(x)
+                            .max((port.tile_idx / width).abs_diff(y))
+                            <= WARSHIP_DOCKING_RANGE
+                })
+            })
     }
 
     fn apply_warship_repairs(
@@ -914,6 +937,7 @@ impl SowEngine {
         index: usize,
         docked_per_port: &mut std::collections::HashMap<u64, usize>,
         ports: &[ActiveNavalPort],
+        ports_by_owner: &crate::fast_hash::FxHashMap<u16, Vec<usize>>,
     ) {
         let fleet = &self.fleets[index];
         let owner_id = fleet.owner_id;
@@ -923,18 +947,22 @@ impl SowEngine {
             .warship
             .as_ref()
             .map_or(1_000.0, crate::warp_fleet::WarshipState::max_health);
-        let component = self.water.component_of(tile);
-        let passive_port = ports.iter().any(|port| {
-            if port.owner_id != owner_id || !port.water_components.contains(&component) {
-                return false;
+        if fleet.troops < max_health {
+            let component = self.water.component_of(tile);
+            let passive_port = ports_by_owner.get(&owner_id).is_some_and(|indices| {
+                indices.iter().map(|&pi| &ports[pi]).any(|port| {
+                    if !port.water_components.contains(&component) {
+                        return false;
+                    }
+                    let dx = (port.tile_idx % width).abs_diff(tile % width);
+                    let dy = (port.tile_idx / width).abs_diff(tile / width);
+                    dx * dx + dy * dy <= 150 * 150
+                })
+            });
+            if passive_port {
+                self.fleets[index].troops =
+                    (self.fleets[index].troops + self.state.config.per_tick(10.0)).min(max_health);
             }
-            let dx = (port.tile_idx % width).abs_diff(tile % width);
-            let dy = (port.tile_idx / width).abs_diff(tile / width);
-            dx * dx + dy * dy <= 150 * 150
-        });
-        if passive_port {
-            self.fleets[index].troops =
-                (self.fleets[index].troops + self.state.config.per_tick(10.0)).min(max_health);
         }
         let Some(state) = self.fleets[index].warship.as_ref() else {
             return;
@@ -945,17 +973,20 @@ impl SowEngine {
         let Some(port_id) = state.retreat_port_id else {
             return;
         };
-        let Some(port) = self.buildings.iter().find(|port| {
-            port.id == port_id
-                && port.owner_id == owner_id
-                && port.kind == crate::game::BuildingKind::Port
-                && !port.under_construction
-        }) else {
+        let Some(port_level) = ports_by_owner
+            .get(&owner_id)
+            .and_then(|indices| {
+                indices
+                    .iter()
+                    .map(|&pi| &ports[pi])
+                    .find(|port| port.id == port_id)
+            })
+            .map(|port| port.active_level)
+        else {
             return;
         };
         let docked = docked_per_port.get(&port_id).copied().unwrap_or(1).max(1) as f64;
-        let repair_per_second =
-            crate::building::port_repair_per_second(port.active_level()) / docked;
+        let repair_per_second = crate::building::port_repair_per_second(port_level) / docked;
         self.fleets[index].troops = (self.fleets[index].troops
             + self.state.config.per_tick(repair_per_second))
         .min(max_health);

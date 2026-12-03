@@ -43,44 +43,16 @@ pub(super) fn ghost_alliance_probability(
 
 impl SowEngine {
     pub(super) fn nation_scan_neighbors(&mut self, bot_id: u16) -> (Vec<u16>, bool) {
-        self.placement_scratch.border_scratch.clear();
-        let map_width = self.state.map.width;
-        let start_idx = self
-            .state
-            .player_mut(bot_id)
-            .map(|p| p.bot_rng.rand() as u32)
-            .unwrap_or(0);
-        if let Some(player) = self.state.player(bot_id) {
-            player.border_tiles.sample_ones(
-                start_idx,
-                256,
-                &mut self.placement_scratch.border_scratch,
-            );
-        }
-
         let mut neighbor_players = std::mem::take(&mut self.placement_scratch.neighbor_scratch);
         neighbor_players.clear();
         let mut has_neutral = false;
 
-        if !self.placement_scratch.border_scratch.is_empty() {
-            for border_tile in self.placement_scratch.border_scratch.iter().copied() {
-                let bx = border_tile % map_width;
-                let by = border_tile / map_width;
-                self.state.map.for_each_neighbor(bx, by, |nx, ny| {
-                    let owner = self.state.map.owner_id(nx, ny);
-                    if owner != bot_id {
-                        if owner == 0 {
-                            if self.state.map.terrain[self.state.map.ref_id(nx, ny)].is_land() {
-                                has_neutral = true;
-                            }
-                        } else {
-                            neighbor_players.push(owner);
-                        }
-                    }
-                });
+        for &(owner, _) in self.state.map.neighbor_entries(bot_id) {
+            if owner == 0 {
+                has_neutral = true;
+            } else {
+                neighbor_players.push(owner);
             }
-            neighbor_players.sort_unstable();
-            neighbor_players.dedup();
         }
 
         (neighbor_players, has_neutral)

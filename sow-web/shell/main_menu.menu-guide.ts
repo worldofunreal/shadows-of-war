@@ -48,7 +48,30 @@ const POST_MATCH_PRIORITY = [
     "daily_ops_unlock",
     "weekly_ranked_unlock",
 ];
-const ALL_GUIDE_IDS = ["welcome", ...POST_MATCH_PRIORITY];
+const ENTRY_GUIDES = [
+    "public_entry",
+    "custom_entry",
+    "ranked_entry",
+    "store_entry",
+    "skins_entry",
+];
+const PRE_MATCH_PRIORITY = ["welcome", ...ENTRY_GUIDES];
+const POST_MATCH_ORDER = [...POST_MATCH_PRIORITY, ...ENTRY_GUIDES];
+const ALL_GUIDE_IDS = ["welcome", ...POST_MATCH_PRIORITY, ...ENTRY_GUIDES];
+
+// Screens where each guided control is actually present. The render gate uses
+// this per-target map instead of a blanket home-only check so the heroes and
+// lobby-surface whispers can show on their own screen.
+const GUIDE_TARGET_SCREENS: Record<string, string[]> = {
+    menu_heroes: ["home"],
+    menu_campaign: ["home"],
+    menu_missions: ["home"],
+    menu_ranked: ["home"],
+    menu_browser: ["home"],
+    menu_store: ["home"],
+    menu_create: ["browser", "create"],
+    menu_skins: ["heroes"],
+};
 
 const WHISPER_SVG =
     "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
@@ -288,6 +311,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
     function maybeAutoCompleteObservedOutcomes(state: CampaignRecord, facts: CampaignRecord) {
         const screen = String(facts.screen || "");
         const missionsOpen = Boolean(facts.missionsOpen);
+        const skinPickerOpen = Boolean(facts.skinPickerOpen);
         for (const guideId of ALL_GUIDE_IDS) {
             const desc = descriptorFor(guideId);
             if (!desc || isGuideTerminal(state, desc)) continue;
@@ -297,16 +321,31 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
                 completeGuide(desc);
             } else if (desc.targetKey === "menu_missions" && missionsOpen) {
                 completeGuide(desc);
+            } else if (desc.targetKey === "menu_browser" && screen === "browser") {
+                completeGuide(desc);
+            } else if (desc.targetKey === "menu_create" && screen === "create") {
+                completeGuide(desc);
+            } else if (desc.targetKey === "menu_store" && screen === "store") {
+                completeGuide(desc);
+            } else if (desc.targetKey === "menu_skins" && skinPickerOpen) {
+                completeGuide(desc);
             }
         }
     }
 
-    function pickEligibleGuide(state: CampaignRecord, matchesPlayed: number): GuideDescriptor | null {
-        const order = matchesPlayed >= 1 ? POST_MATCH_PRIORITY : ["welcome"];
+    function pickEligibleGuide(
+        state: CampaignRecord,
+        matchesPlayed: number,
+        screen: string,
+    ): GuideDescriptor | null {
+        const order = matchesPlayed >= 1 ? POST_MATCH_ORDER : PRE_MATCH_PRIORITY;
         for (const guideId of order) {
             const desc = descriptorFor(guideId);
             if (!desc) continue;
-            if (!isGuideTerminal(state, desc)) return desc;
+            if (isGuideTerminal(state, desc)) continue;
+            const allowed = GUIDE_TARGET_SCREENS[desc.targetKey] || ["home"];
+            if (!allowed.includes(screen)) continue;
+            return desc;
         }
         return null;
     }
@@ -386,8 +425,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             facts.settingsOpen ||
             facts.heroInfoOpen ||
             facts.authModalOpen ||
-            facts.skinPickerOpen ||
-            String(facts.screen || "") !== "home"
+            facts.skinPickerOpen
         ) {
             hideWhisper();
             return;
@@ -397,8 +435,9 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             return;
         }
 
+        const screen = String(facts.screen || "");
         const matchesPlayed = Number(facts.matchesPlayed || 0);
-        const candidate = pickEligibleGuide(state, matchesPlayed);
+        const candidate = pickEligibleGuide(state, matchesPlayed, screen);
         if (!candidate) {
             hideWhisper();
             return;

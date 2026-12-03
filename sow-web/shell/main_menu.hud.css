@@ -6304,55 +6304,62 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
 }
 
-/* Building Selection & Upgrade Tactical Card */
+/* Building Selection & Upgrade Docked Sheet (matches .sow-hud__sheet / .sow-policies) */
 .sow-hud__map-menu.is-building-card {
+  position: fixed;
+  inset-inline: 0;
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  transform: none;
+  z-index: 175;
   width: auto;
   height: auto;
-  transform: translate(-50%, -50%);
+  max-height: min(68dvh, calc(100dvh - max(52px, var(--sow-sat))));
+  display: flex;
+  flex-direction: column;
   pointer-events: auto;
 }
 
-.sow-hud__building-card {
+.sow-hud__building-card,
+.sow-hud__building-card.is-city-overview,
+.sow-hud__building-card.is-city-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: min(
-    214px,
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  max-width: min(
-    296px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  padding: 10px 12px;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: inherit;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border);
-  border-radius: var(--sow-tactical-surface-radius);
-  max-height: max(
-    0px,
-    calc(var(--sow-hud-building-card-viewport-height, 100vh) - 20px)
-  );
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  border-top: 2px solid var(--sow-tactical-surface-accent-border);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
   background: var(--sow-panel-card);
-  box-shadow: var(--sow-tactical-card-shadow);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    var(--sow-surface-shadow);
   backdrop-filter: blur(var(--sow-tactical-surface-blur));
+  -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
   color: #f8f3e8;
   pointer-events: auto;
   user-select: none;
   -webkit-user-select: none;
+  animation: sow-hud-sheet-in-bottom 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .sow-hud__map-menu.is-building-entering .sow-hud__building-card {
-  animation: sow-building-card-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sow-hud-sheet-in-bottom 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes sow-building-card-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.94);
+    transform: translateY(8px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -6367,77 +6374,24 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
   to {
     opacity: 0;
-    transform: translateY(4px) scale(0.95);
+    transform: translateY(8px) scale(0.98);
   }
 }
 
-.sow-hud__building-card > * {
-  flex-shrink: 0;
-}
-
-.sow-hud__building-card.is-city-overview {
-  width: min(
-    336px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  max-width: min(
-    336px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  gap: 7px;
-  padding: 10px 11px;
-}
-
-.sow-hud__building-card.is-city-overview > .sow-hud__city-districts-section {
-  flex-shrink: 1;
-  min-height: 0;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-card-caret {
+.sow-hud__building-card-caret {
   display: none;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-card.is-city-overview {
-  width: min(368px, calc(100vw - 16px));
-  max-width: calc(100vw - 16px);
-  max-height: min(
-    64dvh,
-    max(0px, calc(var(--sow-hud-building-card-viewport-height, 100vh) - 16px))
-  );
-  padding: 10px 11px;
-  gap: 8px;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__city-district-list {
-  max-height: none;
-  overflow: visible;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-upgrade-btn {
-  min-height: 44px;
 }
 
 .sow-hud__building-card-close {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 7px;
-  background: rgba(12, 18, 24, 0.8);
-  color: rgba(246, 240, 226, 0.78);
-  font-size: 16px;
-  font-weight: 700;
+  width: 30px;
+  height: 30px;
+  font-size: 18px;
   line-height: 1;
+  color: rgba(244, 239, 226, 0.88);
   cursor: pointer;
-}
-
-.sow-hud__building-card-close:hover {
-  border-color: var(--sow-tactical-surface-accent-border);
-  color: #fff;
 }
 
 @media (pointer: coarse) {
@@ -6481,259 +6435,97 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   line-height: 1;
   letter-spacing: 0.02em;
   pointer-events: none;
-}
-
-.sow-hud__building-card-caret {
-  position: absolute;
-  left: calc(50% + var(--caret-offset-x, 0px));
-  width: 10px;
-  height: 10px;
-  background: var(--sow-tactical-panel-base);
-  pointer-events: none;
-}
-
-.sow-hud__map-menu[data-placement="below"] .sow-hud__building-card > * {
-  flex-shrink: 0;
-}
-
-.sow-hud__building-card.is-city-overview {
-  width: min(
-    336px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  max-width: min(
-    336px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  gap: 7px;
-  padding: 10px 11px;
-}
-
-.sow-hud__building-card.is-city-overview > .sow-hud__city-districts-section {
-  flex-shrink: 1;
-  min-height: 0;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-card-caret {
-  display: none;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-card.is-city-overview {
-  width: min(368px, calc(100vw - 16px));
-  max-width: calc(100vw - 16px);
-  max-height: min(
-    64dvh,
-    max(0px, calc(var(--sow-hud-building-card-viewport-height, 100vh) - 16px))
-  );
-  padding: 10px 11px;
-  gap: 8px;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__city-district-list {
-  max-height: none;
-  overflow: visible;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-upgrade-btn {
-  min-height: 44px;
-}
-
-.sow-hud__building-card-close {
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 7px;
-  background: rgba(12, 18, 24, 0.8);
-  color: rgba(246, 240, 226, 0.78);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.sow-hud__building-card-close:hover {
-  border-color: var(--sow-tactical-surface-accent-border);
-  color: #fff;
-}
-
-@media (pointer: coarse) {
-  .sow-hud__building-card-close {
-    width: 34px;
-    height: 34px;
-  }
-}
-
-.sow-hud__city-radius-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(235, 226, 206, 0.8);
-  font-size: 10px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.sow-hud__card-hotkey {
-  display: none;
-}
-
-#sow-hud[data-dock-hotkeys] .sow-hud__card-hotkey {
-  display: inline-grid;
-  place-items: center;
-  min-inline-size: 19px;
-  height: 19px;
-  padding: 0 4px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.36);
-  color: #fff5d8;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.02em;
-  pointer-events: none;
-}
-
-.sow-hud__building-card-caret {
-  top: -6px;
-  border-top: 1px solid color-mix(in srgb, var(--sow-gold) 68%, transparent);
-  border-left: 1px solid color-mix(in srgb, var(--sow-gold) 68%, transparent);
-  transform: translateX(-50%) rotate(45deg);
-}
-
-.sow-hud__map-menu[data-placement="above"] .sow-hud__building-card > * {
-  flex-shrink: 0;
-}
-
-.sow-hud__building-card.is-city-overview {
-  width: min(
-    336px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  max-width: min(
-    336px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  gap: 7px;
-  padding: 10px 11px;
-}
-
-.sow-hud__building-card.is-city-overview > .sow-hud__city-districts-section {
-  flex-shrink: 1;
-  min-height: 0;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-card-caret {
-  display: none;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-card.is-city-overview {
-  width: min(368px, calc(100vw - 16px));
-  max-width: calc(100vw - 16px);
-  max-height: min(
-    64dvh,
-    max(0px, calc(var(--sow-hud-building-card-viewport-height, 100vh) - 16px))
-  );
-  padding: 10px 11px;
-  gap: 8px;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__city-district-list {
-  max-height: none;
-  overflow: visible;
-}
-
-.sow-hud__map-menu.is-building-card.is-city-sheet .sow-hud__building-upgrade-btn {
-  min-height: 44px;
-}
-
-.sow-hud__building-card-close {
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 7px;
-  background: rgba(12, 18, 24, 0.8);
-  color: rgba(246, 240, 226, 0.78);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.sow-hud__building-card-close:hover {
-  border-color: var(--sow-tactical-surface-accent-border);
-  color: #fff;
-}
-
-@media (pointer: coarse) {
-  .sow-hud__building-card-close {
-    width: 34px;
-    height: 34px;
-  }
-}
-
-.sow-hud__city-radius-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(235, 226, 206, 0.8);
-  font-size: 10px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.sow-hud__card-hotkey {
-  display: none;
-}
-
-#sow-hud[data-dock-hotkeys] .sow-hud__card-hotkey {
-  display: inline-grid;
-  place-items: center;
-  min-inline-size: 19px;
-  height: 19px;
-  padding: 0 4px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.36);
-  color: #fff5d8;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.02em;
-  pointer-events: none;
-}
-
-.sow-hud__building-card-caret {
-  bottom: -6px;
-  border-right: 1px solid rgba(255, 255, 255, 0.16);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
-  transform: translateX(-50%) rotate(45deg);
 }
 
 .sow-hud__building-card-head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 9px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), transparent);
+}
+
+.sow-hud__building-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.sow-hud__building-sheet-body > * {
+  flex-shrink: 0;
+}
+
+@media (min-width: 900px) and (min-height: 601px) {
+  .sow-hud__map-menu.is-building-card {
+    inset-inline: auto var(--sow-sheet-end);
+    left: auto;
+    right: auto;
+    top: var(--sow-sheet-top);
+    bottom: auto;
+    width: min(420px, calc(100vw - var(--sow-sheet-end) - 16px));
+    max-height: calc(100dvh - var(--sow-sheet-top) - 16px);
+  }
+  .sow-hud__map-menu.is-building-card .sow-hud__building-card,
+  .sow-hud__map-menu.is-building-card.is-building-entering .sow-hud__building-card {
+    border-bottom: 1px solid var(--sow-tactical-surface-border);
+    border-radius: var(--sow-tactical-surface-radius);
+    animation-name: sow-hud-sheet-in-side;
+  }
+  .sow-hud__building-sheet-body {
+    padding-bottom: 12px;
+  }
+}
+
+/* iPad / Portrait Tablet */
+@media (min-width: 600px) and (max-width: 899px) and (min-height: 601px) {
+  .sow-hud__map-menu.is-building-card {
+    inset-inline: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: max(12px, var(--sow-sab));
+    top: auto;
+    width: min(540px, calc(100vw - 24px));
+    max-height: 64dvh;
+  }
+  .sow-hud__map-menu.is-building-card .sow-hud__building-card {
+    border-bottom: 1px solid var(--sow-tactical-surface-border);
+    border-radius: 16px;
+  }
+  .sow-hud__building-sheet-body {
+    padding-bottom: 12px;
+  }
+}
+
+/* Compact Horizontal Mobile */
+@media (orientation: landscape) and (max-height: 600px),
+  (orientation: landscape) and (max-width: 899px) {
+  .sow-hud__map-menu.is-building-card {
+    inset-inline-start: max(10px, var(--sow-sal));
+    inset-inline-end: calc(max(10px, var(--sow-sar)) + 52px);
+    left: auto;
+    right: auto;
+    transform: none;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    max-width: 660px;
+    margin-inline: auto;
+    max-height: min(76dvh, calc(100dvh - 10px));
+  }
+  .sow-hud__map-menu.is-building-card .sow-hud__building-card,
+  .sow-hud__map-menu.is-building-card.is-building-entering .sow-hud__building-card {
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+    animation-name: sow-hud-sheet-in-bottom;
+  }
 }
 
 .sow-hud__building-card-thumb {
@@ -7077,43 +6869,20 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 }
 
 @media (max-width: 720px) {
-  .sow-hud__building-card {
-    min-width: min(
-      204px,
-      max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-    );
-    max-width: min(
-      276px,
-      max(0px, calc(100vw - 20px)),
-      max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-    );
-    padding: 9px 10px;
-    gap: 7px;
-  }
-
   .sow-hud__building-upgrade-btn {
     min-height: 42px;
   }
 }
 
 @media (max-height: 520px) and (orientation: landscape) {
-  .sow-hud__building-card {
-    gap: 5px;
-    min-width: min(
-      196px,
-      max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-    );
-    max-width: min(
-      284px,
-      max(0px, calc(100vw - 24px)),
-      max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-    );
-    padding: 7px 9px;
-    border-radius: 10px;
-  }
-
   .sow-hud__building-card-head {
     gap: 7px;
+    padding: 8px 10px;
+  }
+
+  .sow-hud__building-sheet-body {
+    gap: 6px;
+    padding: 8px 10px 10px;
   }
 
   .sow-hud__building-card-thumb {
@@ -7143,7 +6912,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
 
   .sow-hud__building-upgrade-btn {
-    min-height: 34px;
+    min-height: 36px;
     padding: 4px 6px 4px 8px;
     border-radius: 7px;
   }
@@ -7170,39 +6939,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   .sow-hud__building-progress-time {
     font-size: 12px;
   }
-
-  .sow-hud__building-card.is-city-overview {
-    max-width: min(
-      320px,
-      max(0px, calc(100vw - 24px)),
-      max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-    );
-    max-height: max(
-      0px,
-      calc(var(--sow-hud-building-card-viewport-height, 100vh) - 14px)
-    );
-    padding: 7px 9px;
-    gap: 5px;
-  }
-
-  .sow-hud__building-card.is-city-overview .sow-hud__city-district-list {
-    max-height: 116px;
-  }
-}
-
-.sow-hud__building-card.is-city-card {
-  width: min(
-    328px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  max-width: min(
-    328px,
-    max(0px, calc(100vw - 24px)),
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  gap: 7px;
-  padding: 10px 11px;
 }
 
 .sow-hud__city-badges {
@@ -7385,22 +7121,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 }
 
 @media (max-width: 720px) {
-  .sow-hud__building-card.is-city-card {
-    width: min(
-      300px,
-      max(0px, calc(100vw - 16px)),
-      max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-    );
-    max-width: min(
-      300px,
-      max(0px, calc(100vw - 16px)),
-      max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-    );
-    padding: 7px 9px;
-    gap: 5px;
-    overflow: visible;
-  }
-
   .sow-hud__building-card.is-city-card .sow-hud__building-card-thumb {
     width: 32px;
     height: 32px;
@@ -11185,6 +10905,76 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 
 .sow-hud__city-districts-head.is-built-head {
   margin-top: 2px;
+  gap: 8px;
+}
+
+.sow-hud__city-upgrade-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 5px 3px 8px;
+  border: 1px solid var(--sow-button-primary-border);
+  border-radius: var(--sow-button-radius);
+  background: var(--sow-button-primary-bg);
+  box-shadow:
+    var(--sow-button-primary-shadow),
+    0 0 12px rgba(255, 190, 60, 0.24);
+  color: var(--sow-button-primary-text);
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 120ms ease, transform 120ms ease;
+}
+
+.sow-hud__city-upgrade-all-btn:hover:not(.is-locked) {
+  filter: brightness(1.06);
+}
+
+.sow-hud__city-upgrade-all-btn:active:not(.is-locked) {
+  transform: translateY(1px);
+}
+
+.sow-hud__city-upgrade-all-btn.is-locked {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: linear-gradient(
+    180deg,
+    rgba(52, 60, 66, 0.92) 0%,
+    rgba(33, 39, 44, 0.96) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #b7b1a6;
+}
+
+.sow-hud__city-upgrade-all-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.sow-hud__city-upgrade-all-label em {
+  font-style: normal;
+  opacity: 0.85;
+}
+
+.sow-hud__city-upgrade-all-btn .sow-hud__building-upgrade-pill {
+  height: 20px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+
+.sow-hud__city-upgrade-all-btn.is-locked .sow-hud__building-upgrade-arrow {
+  opacity: 0.65;
+  filter: grayscale(0.5);
+}
+
+.sow-hud__city-upgrade-all-btn.is-locked .sow-hud__building-upgrade-cost {
+  border-color: rgba(232, 93, 74, 0.45);
+  background: rgba(44, 16, 16, 0.78);
+  color: #ff9485;
 }
 
 .sow-hud__city-district-build-grid {
@@ -11234,6 +11024,31 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 
 .sow-hud__city-district-count,
 .sow-hud__city-district-cost,
+.sow-hud__city-district-lvl-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  padding: 1px 4px;
+  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+  border-radius: 4px;
+  background: rgba(10, 16, 22, 0.86);
+  color: var(--sow-gold-bright);
+  font-size: 9.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  z-index: 1;
+}
+
+.sow-hud__city-district-lvl-badge[hidden] {
+  display: none;
+}
+
+#sow-hud[data-dock-hotkeys] .sow-hud__city-district-lvl-badge {
+  top: 22px;
+  right: 3px;
+}
+
 #sow-hud[data-dock-hotkeys] .sow-hud__city-district-btn .sow-hud__dock-hotkey {
   position: absolute;
   display: inline-flex;
@@ -11261,6 +11076,31 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 .sow-hud__city-district-count[hidden],
 .sow-hud__city-district-cost[hidden] {
   display: none;
+}
+
+.sow-hud__city-district-lvl-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  padding: 1px 4px;
+  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+  border-radius: 4px;
+  background: rgba(10, 16, 22, 0.86);
+  color: var(--sow-gold-bright);
+  font-size: 9.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  z-index: 1;
+}
+
+.sow-hud__city-district-lvl-badge[hidden] {
+  display: none;
+}
+
+#sow-hud[data-dock-hotkeys] .sow-hud__city-district-lvl-badge {
+  top: 22px;
+  right: 3px;
 }
 
 #sow-hud[data-dock-hotkeys] .sow-hud__city-district-btn .sow-hud__dock-hotkey {
@@ -11302,9 +11142,8 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: 164px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  max-height: none;
+  overflow: visible;
 }
 
 .sow-hud__city-district-row {
@@ -11319,6 +11158,19 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.045);
   font-size: 11px;
+}
+
+.sow-hud__city-district-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.sow-hud__city-district-upgrade-btn.is-max-offer {
+  box-shadow:
+    0 0 0 1px rgba(255, 204, 92, 0.65),
+    0 0 10px rgba(255, 190, 60, 0.24);
 }
 
 .sow-hud__city-district-row-icon {

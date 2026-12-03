@@ -631,6 +631,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (next !== null && eraView) {
       eraView.closePanels();
     }
+    if (
+      next !== null &&
+      hudRefs?.mapMenu &&
+      hudRefs.mapMenu.classList.contains("is-building-card") &&
+      !hudRefs.mapMenu.classList.contains("hidden")
+    ) {
+      send("close_map_context_menu");
+    }
     if (next !== "settings" && hudDropdownOpenKey) {
       hudDropdownOpenKey = null;
       if (hudRefs && hudRoot) syncDropdownScope(hudRoot, null);
@@ -3437,6 +3445,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           if (countEl.textContent !== countText) countEl.textContent = countText;
           countEl.hidden = optLimit <= 0;
         }
+        const optLevel = Math.max(1, Math.floor(Number(opt.foundation_level) || 1));
+        const lvlBadge = distBtn.querySelector<HTMLElement>("[data-district-level]");
+        if (lvlBadge) {
+          const lvlText = optLevel > 1 ? "Lv." + String(optLevel) : "";
+          if (lvlBadge.textContent !== lvlText) lvlBadge.textContent = lvlText;
+          lvlBadge.hidden = optLevel <= 1;
+        }
         const costEl = distBtn.querySelector<HTMLElement>("[data-district-cost]");
         if (costEl) {
           const optCost = Number.isFinite(Number(opt.cost))
@@ -3486,8 +3501,79 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               upCostEl.textContent = upCostText;
             }
           }
+          const maxBtn = row.querySelector<HTMLButtonElement>("[data-upgrade-building-max]");
+          if (maxBtn) {
+            const dMax = d.upgrade.max;
+            const canMax = Boolean(dMax) && Boolean(d.upgrade.enabled);
+            maxBtn.disabled = !canMax;
+            maxBtn.classList.toggle("is-locked", !canMax);
+            maxBtn.setAttribute("aria-disabled", String(!canMax));
+            if (dMax) {
+              const maxLvlEl = maxBtn.querySelector<HTMLElement>(
+                "[data-district-max-level]",
+              );
+              const maxLvlText = "Lv." + String(dMax.target_level);
+              if (maxLvlEl && maxLvlEl.textContent !== maxLvlText) {
+                maxLvlEl.textContent = maxLvlText;
+              }
+              const maxCostEl = maxBtn.querySelector<HTMLElement>(
+                "[data-district-max-cost]",
+              );
+              const maxCostText = formatHudMetric(
+                Math.max(0, Math.ceil(Number(dMax.cost) || 0)),
+              );
+              if (maxCostEl && maxCostEl.textContent !== maxCostText) {
+                maxCostEl.textContent = maxCostText;
+              }
+            }
+          }
         }
       });
+    }
+    const upgradeAllBtn = menu.querySelector<HTMLButtonElement>(
+      "[data-upgrade-city-all-max]",
+    );
+    if (upgradeAllBtn) {
+      const allInfo = building.upgrade_all_max;
+      const canAll = Boolean(allInfo && allInfo.enabled && allInfo.count > 0);
+      upgradeAllBtn.disabled = !canAll;
+      upgradeAllBtn.classList.toggle("is-locked", !canAll);
+      upgradeAllBtn.setAttribute("aria-disabled", String(!canAll));
+      if (allInfo) {
+        const countEl = upgradeAllBtn.querySelector<HTMLElement>(
+          "[data-upgrade-all-count]",
+        );
+        const countText =
+          allInfo.count > 0
+            ? "(" + String(allInfo.count) + ")"
+            : "(" + String(allInfo.upgradable_count) + ")";
+        if (countEl && countEl.textContent !== countText) {
+          countEl.textContent = countText;
+        }
+        const costEl = upgradeAllBtn.querySelector<HTMLElement>(
+          "[data-upgrade-all-cost]",
+        );
+        const costText =
+          allInfo.count > 0
+            ? formatHudMetric(Math.max(0, Math.ceil(Number(allInfo.cost) || 0)))
+            : "";
+        if (costEl && costEl.textContent !== costText) {
+          costEl.textContent = costText;
+        }
+        if (costEl && costEl.parentElement) {
+          costEl.parentElement.hidden = costText === "";
+        }
+      }
+    }
+    const upgradeAllGlobalBtn = menu.querySelector<HTMLButtonElement>(
+      "[data-upgrade-all-max-global]",
+    );
+    if (upgradeAllGlobalBtn) {
+      // The global fan-out has no live payload; clear the click lock each patch so a
+      // rejected/no-op turn never leaves the button permanently disabled.
+      upgradeAllGlobalBtn.disabled = false;
+      upgradeAllGlobalBtn.classList.remove("is-locked");
+      upgradeAllGlobalBtn.setAttribute("aria-disabled", "false");
     }
     const upgrade = building.upgrade;
     if (!upgrade) return;
@@ -3628,25 +3714,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function positionBuildingDetailsCard(
     menu: HTMLElement,
-    mapMenu: HudMapMenu,
+    _mapMenu: HudMapMenu,
   ): void {
-    const bld = mapMenu.building;
-    const anchorX = Number.isFinite(Number(bld && bld.anchor_x))
-      ? Number(bld!.anchor_x)
-      : Number(mapMenu.x || 0);
-    const anchorY = Number.isFinite(Number(bld && bld.anchor_y))
-      ? Number(bld!.anchor_y)
-      : Number(mapMenu.y || 0);
-    const card =
-      menu.querySelector<HTMLElement>(".sow-hud__building-card") || menu;
     const viewport = window.visualViewport;
-    const viewLeft = (viewport && viewport.offsetLeft) || 0;
-    const viewTop = (viewport && viewport.offsetTop) || 0;
     const vw = (viewport && viewport.width) || window.innerWidth || 800;
     const vh = (viewport && viewport.height) || window.innerHeight || 600;
-    const rawAnchorRadius = Math.max(20, Number(bld && bld.anchor_radius) || 28);
-    const anchorRadius = Math.min(rawAnchorRadius, Math.max(48, vh * 0.24));
     const viewportWidth = vw + "px";
+    const viewportHeight = vh + "px";
     if (
       menu.style.getPropertyValue("--sow-hud-building-card-viewport-width") !==
       viewportWidth
@@ -3656,22 +3730,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         viewportWidth,
       );
     }
-    const width = card.offsetWidth || 232;
-    const halfW = width * 0.5;
-    let bottomLimit = viewTop + vh - 96;
-    if (
-      hudRefs &&
-      hudRefs.dock &&
-      !hudRefs.dock.hidden &&
-      typeof hudRefs.dock.getBoundingClientRect === "function"
-    ) {
-      const dockRect = hudRefs.dock.getBoundingClientRect();
-      if (dockRect && dockRect.height > 0 && dockRect.top > viewTop) {
-        bottomLimit = Math.min(bottomLimit, dockRect.top - 10);
-      }
-    }
-    const availableHeight = Math.max(0, Math.min(vh, bottomLimit - viewTop));
-    const viewportHeight = availableHeight + "px";
     if (
       menu.style.getPropertyValue("--sow-hud-building-card-viewport-height") !==
       viewportHeight
@@ -3681,47 +3739,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         viewportHeight,
       );
     }
-    const isCityOverview = card.classList.contains("is-city-overview");
-    const portraitSheet = isCityOverview && vw <= 599 && vh > vw;
-    menu.classList.toggle("is-city-sheet", portraitSheet);
-    if (portraitSheet) {
-      menu.style.left = (viewLeft + vw * 0.5).toFixed(1) + "px";
-      const sheetHeight = card.offsetHeight || Math.max(1, availableHeight - 16);
-      const halfSheetH = sheetHeight * 0.5;
-      const minSheetY = viewTop + halfSheetH + 8;
-      const sheetTop = Math.max(minSheetY, bottomLimit - halfSheetH - 6);
-      menu.style.top = sheetTop.toFixed(1) + "px";
-      menu.dataset.placement = "sheet";
-      menu.style.setProperty("--caret-offset-x", "0px");
-      return;
+    if (menu.style.left) menu.style.left = "";
+    if (menu.style.top) menu.style.top = "";
+    if (menu.style.getPropertyValue("--caret-offset-x")) {
+      menu.style.removeProperty("--caret-offset-x");
     }
-    const height = card.offsetHeight || Math.max(1, availableHeight - 20);
-    const halfH = height * 0.5;
-    const gap = 10;
-    const belowCenterY = anchorY + anchorRadius + gap + halfH;
-    const aboveCenterY = anchorY - anchorRadius - gap - halfH;
-    const placeBelow =
-      belowCenterY + halfH <= bottomLimit ||
-      aboveCenterY - halfH < viewTop + 12;
-    const rawCenterY = placeBelow ? belowCenterY : aboveCenterY;
-    const minX = viewLeft + halfW + 10;
-    const maxX = Math.max(minX, viewLeft + vw - halfW - 10);
-    const minY = viewTop + halfH + 10;
-    const maxY = Math.max(
-      minY,
-      Math.min(viewTop + vh - halfH - 10, bottomLimit - halfH),
-    );
-    const left = Math.min(Math.max(anchorX, minX), maxX);
-    const top = Math.min(Math.max(rawCenterY, minY), maxY);
-    menu.style.left = left.toFixed(1) + "px";
-    menu.style.top = top.toFixed(1) + "px";
-    menu.dataset.placement = placeBelow ? "below" : "above";
-    const caretLimit = Math.max(0, halfW - 18);
-    const caretOffsetX = Math.max(
-      -caretLimit,
-      Math.min(caretLimit, anchorX - left),
-    );
-    menu.style.setProperty("--caret-offset-x", caretOffsetX.toFixed(1) + "px");
+    menu.dataset.placement = "sheet";
   }
 
   function renderBuildingProductionGrid(
@@ -3908,6 +3931,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const session = String(mapMenu.session) + ":" + String(mapMenu.tile_idx);
     const wasHiddenOrClosing =
       menu.classList.contains("hidden") || menu.classList.contains("is-closing");
+    if (wasHiddenOrClosing) {
+      if (activeHudPanel !== null) setHudPanel(null);
+      if (devSidebarOpen) {
+        devSidebarOpen = false;
+        send("toggle_dev_sidebar");
+      }
+      eraView?.closePanels();
+    }
     cancelMapMenuClose(menu);
     menu.dataset.session = String(mapMenu.session);
     menu.dataset.tileIdx = String(mapMenu.tile_idx);
@@ -3915,7 +3946,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     delete menu.dataset.ringSwitchDir;
     lastRadialView = "";
     menu.classList.remove("hidden", "has-tether", "is-ring-switching");
-    menu.classList.add("is-building-card");
+    menu.classList.add("is-building-card", "is-building-sheet");
 
     const productionSig = production
       ? [
@@ -3935,6 +3966,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       kind === "City"
         ? String(building.city_radius || 0) +
           ":" +
+          (building.upgrade_all_max ? "allmax" : "noallmax") +
+          ":" +
           districts
             .map(function (d) {
               return (
@@ -3947,7 +3980,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                 (d.under_construction
                   ? "c"
                   : d.upgrade
-                    ? "u" + String(d.upgrade.next_level)
+                    ? "u" +
+                      String(d.upgrade.next_level) +
+                      (d.upgrade.max ? "m" + String(d.upgrade.max.target_level) : "")
                     : d.city_capped
                       ? "x"
                       : "m")
@@ -4084,7 +4119,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (isCityFoundation || (!hasProductionPanel && underConstruction && !upgrade)) {
         // The compact world-anchored progress bar already shows the countdown on the building.
         menu.classList.add("hidden");
-        menu.classList.remove("is-building-card", "has-tether", "is-city-sheet");
+        menu.classList.remove(
+          "is-building-card",
+          "is-building-sheet",
+          "has-tether",
+          "is-city-sheet",
+        );
         if (menu.dataset.renderKey) menu.replaceChildren();
         menu.dataset.renderKey = "";
         return false;
@@ -4122,9 +4162,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           Number(building.building_id) || 0,
           production || {},
         );
+        const closeBtnHtml =
+          '<button type="button" class="sow-hud__close-btn sow-hud__sheet-btn sow-hud__building-card-close" data-command="close_map_context_menu" aria-label="Close">×</button>';
         card.className = "sow-hud__building-card is-city-card";
         card.innerHTML =
-          '<span class="sow-hud__building-card-caret" aria-hidden="true"></span>' +
           '<div class="sow-hud__building-card-head">' +
           '<span class="sow-hud__building-card-thumb" aria-hidden="true">' +
           buildingIcon(
@@ -4146,10 +4187,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "</span>" +
           "</div>" +
           "</div>" +
+          closeBtnHtml +
           "</div>" +
+          '<div class="sow-hud__building-sheet-body">' +
           constructionHtml +
           chipsHtml +
-          (production?.warship ? productionHtml + footerHtml : footerHtml + productionHtml);
+          (production?.warship ? productionHtml + footerHtml : footerHtml + productionHtml) +
+          "</div>";
       } else {
         const buildingTitle = buildingTierTitle(kind, level);
         const isMax = !upgrade && maxLevel > 0 && level >= maxLevel;
@@ -4171,8 +4215,31 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               ) +
               "</span>"
             : "";
-        const closeBtnHtml = isCityOverview
-          ? '<button type="button" class="sow-hud__building-card-close" data-command="close_map_context_menu" aria-label="Close">×</button>'
+        const closeBtnHtml =
+          '<button type="button" class="sow-hud__close-btn sow-hud__sheet-btn sow-hud__building-card-close" data-command="close_map_context_menu" aria-label="Close">×</button>';
+        const upgradeAllBtnHtml =
+          isCityOverview && building.upgrade_all_max
+            ? '<button type="button" class="sow-hud__city-upgrade-all-btn" data-upgrade-city-all-max="' +
+              String(building.building_id) +
+              '">' +
+              statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
+              '<span class="sow-hud__city-upgrade-all-label">' +
+              escapeHudText(
+                SOW_t("hud.city_upgrade_all_max") || "Upgrade All Max",
+              ) +
+              ' <em data-upgrade-all-count></em></span>' +
+              '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
+              hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
+              "<b data-upgrade-all-cost></b></span></button>"
+            : "";
+        const upgradeAllGlobalBtnHtml = isCityOverview
+          ? '<button type="button" class="sow-hud__city-upgrade-all-btn is-global" data-upgrade-all-max-global="1">' +
+            statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
+            '<span class="sow-hud__city-upgrade-all-label">' +
+            escapeHudText(
+              SOW_t("hud.upgrade_all_max_global") || "Upgrade All Max (Global)",
+            ) +
+            "</span></button>"
           : "";
 
         const cityDistrictsHtml =
@@ -4197,6 +4264,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                     '">' +
                     buildingIcon(opt.kind, 1, "sow-hud__city-district-art") +
                     '<span class="sow-hud__city-district-count" data-district-count></span>' +
+                    '<span class="sow-hud__city-district-lvl-badge" data-district-level hidden></span>' +
                     '<span class="sow-hud__city-district-cost">' +
                     hudIcon("gold", "sow-hud__city-district-cost-icon") +
                     "<b data-district-cost></b></span>" +
@@ -4213,15 +4281,34 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                   " (" +
                   String(districts.length) +
                   ")</span>" +
+                  upgradeAllBtnHtml +
+                  upgradeAllGlobalBtnHtml +
                   "</div>" +
                   '<div class="sow-hud__city-district-list">' +
                   districts
                     .map(function (d) {
                       const title = buildingTierTitle(d.kind, Math.max(1, d.level));
+                      const maxBtnHtml =
+                        d.upgrade && d.upgrade.max
+                          ? '<button type="button" class="sow-hud__city-district-upgrade-btn is-max-offer" data-upgrade-building-max="' +
+                            String(d.building_id) +
+                            '">' +
+                            '<span class="sow-hud__building-upgrade-cta">' +
+                            '<span class="sow-hud__building-upgrade-label">' +
+                            escapeHudText(SOW_t("hud.map_action_upgrade_max") || "Max") +
+                            ' <em data-district-max-level>Lv.' +
+                            String(d.upgrade.max.target_level) +
+                            "</em></span></span>" +
+                            '<span class="sow-hud__building-upgrade-meta">' +
+                            '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
+                            hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
+                            "<b data-district-max-cost></b></span></span></button>"
+                          : "";
                       const rightHtml = d.under_construction
                         ? '<span class="sow-hud__city-district-status is-building" data-district-timer></span>'
                         : d.upgrade
-                          ? '<button type="button" class="sow-hud__city-district-upgrade-btn" data-upgrade-building="' +
+                          ? '<div class="sow-hud__city-district-actions">' +
+                            '<button type="button" class="sow-hud__city-district-upgrade-btn" data-upgrade-building="' +
                             String(d.building_id) +
                             '">' +
                             '<span class="sow-hud__building-upgrade-cta">' +
@@ -4232,7 +4319,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                             '<span class="sow-hud__building-upgrade-meta">' +
                             '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
                             hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
-                            "<b data-district-upgrade-cost></b></span></span></button>"
+                            "<b data-district-upgrade-cost></b></span></span></button>" +
+                            maxBtnHtml +
+                            "</div>"
                           : d.city_capped
                             ? '<span class="sow-hud__city-district-status is-capped">' +
                               escapeHudText(SOW_t("hud.city_capped_badge")) +
@@ -4269,7 +4358,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           ? "sow-hud__building-card is-city-overview"
           : "sow-hud__building-card";
         card.innerHTML =
-          '<span class="sow-hud__building-card-caret" aria-hidden="true"></span>' +
           '<div class="sow-hud__building-card-head">' +
           '<span class="sow-hud__building-card-thumb" aria-hidden="true">' +
           buildingIcon(kind, Math.max(1, level), "sow-hud__building-card-art") +
@@ -4289,10 +4377,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "</div>" +
           closeBtnHtml +
           "</div>" +
+          '<div class="sow-hud__building-sheet-body">' +
           chipsHtml +
           (isCityOverview
             ? footerHtml + cityDistrictsHtml
-            : cityDistrictsHtml + footerHtml);
+            : cityDistrictsHtml + footerHtml) +
+          "</div>";
       }
       menu.replaceChildren(card);
       menu.dataset.renderKey = renderKey;
@@ -5441,7 +5531,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     cancelMapMenuClose(menu);
     menu.classList.remove(
       "is-building-card",
-      "is-city-sheet",
+      "is-building-sheet",
+      "has-tether",
       "is-building-entering",
     );
     delete menu.dataset.placement;
@@ -9576,6 +9667,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         devSidebarOpen = false;
         send("toggle_dev_sidebar");
       }
+      if (
+        hudRefs?.mapMenu &&
+        hudRefs.mapMenu.classList.contains("is-building-card") &&
+        !hudRefs.mapMenu.classList.contains("hidden")
+      ) {
+        send("close_map_context_menu");
+      }
       if (hadOpen) renderHud();
     });
     eraView.render(hudState.hud.era);
@@ -10943,6 +11041,47 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         }
         return;
       }
+      const districtMaxBtn = target.closest<HTMLButtonElement>("[data-upgrade-building-max]");
+      if (districtMaxBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (districtMaxBtn.disabled) return;
+        const buildingId = Number(districtMaxBtn.dataset.upgradeBuildingMax);
+        if (Number.isSafeInteger(buildingId) && buildingId > 0) {
+          districtMaxBtn.disabled = true;
+          districtMaxBtn.classList.add("is-locked");
+          districtMaxBtn.setAttribute("aria-disabled", "true");
+          send("upgrade_building_max", { building_id: buildingId });
+        }
+        return;
+      }
+      const upgradeAllBtn = target.closest<HTMLButtonElement>("[data-upgrade-city-all-max]");
+      if (upgradeAllBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (upgradeAllBtn.disabled) return;
+        const cityId = Number(upgradeAllBtn.dataset.upgradeCityAllMax);
+        if (Number.isSafeInteger(cityId) && cityId > 0) {
+          upgradeAllBtn.disabled = true;
+          upgradeAllBtn.classList.add("is-locked");
+          upgradeAllBtn.setAttribute("aria-disabled", "true");
+          send("upgrade_city_all_max", { city_id: cityId });
+        }
+        return;
+      }
+      const upgradeAllGlobalBtn = target.closest<HTMLButtonElement>(
+        "[data-upgrade-all-max-global]",
+      );
+      if (upgradeAllGlobalBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (upgradeAllGlobalBtn.disabled) return;
+        upgradeAllGlobalBtn.disabled = true;
+        upgradeAllGlobalBtn.classList.add("is-locked");
+        upgradeAllGlobalBtn.setAttribute("aria-disabled", "true");
+        send("upgrade_all_max_global");
+        return;
+      }
       const mapButton = target.closest<HTMLButtonElement>("[data-map-action]");
       const mapGroup = target.closest<HTMLElement>("[data-map-group]");
       const mapBack = target.closest<HTMLButtonElement>("[data-map-back]");
@@ -11034,6 +11173,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         setHudPanel(null);
         devSidebarOpen = !devSidebarOpen;
         if (devSidebarOpen && eraView) eraView.closePanels();
+        if (
+          devSidebarOpen &&
+          hudRefs?.mapMenu &&
+          hudRefs.mapMenu.classList.contains("is-building-card") &&
+          !hudRefs.mapMenu.classList.contains("hidden")
+        ) {
+          send("close_map_context_menu");
+        }
         send("toggle_dev_sidebar");
         renderHud();
       } else if (cmd === "toggle_leaderboard") {

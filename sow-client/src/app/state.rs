@@ -54,6 +54,7 @@ pub struct PlayerPaletteCacheKey {
 
 pub struct PlayerPaletteCache {
     pub key: PlayerPaletteCacheKey,
+    pub dirty: bool,
     pub colors: Box<crate::render::gpu::PlayerColors>,
     pub skin_styles: Box<crate::render::gpu::PlayerSkinStyles>,
 }

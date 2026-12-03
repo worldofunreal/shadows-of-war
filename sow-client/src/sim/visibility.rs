@@ -25,6 +25,9 @@ pub(crate) fn compute_visibility(
         let total_tiles = map_w * map_h;
         let total_blocks = (total_tiles + 63) as usize / 64;
         let visibility_changed = !already_fully_visible(fog_visible, total_blocks);
+        if !visibility_changed && already_fully_visible(fog_explored, total_blocks) {
+            return false;
+        }
         fog_visible.blocks.resize(total_blocks, 0);
         fog_explored.blocks.resize(total_blocks, 0);
         for i in 0..total_blocks {
@@ -41,6 +44,12 @@ pub(crate) fn compute_visibility(
         let total_tiles = map_w * map_h;
         let total_blocks = (total_tiles + 63) as usize / 64;
         let visibility_changed = !already_fully_visible(fog_visible, total_blocks);
+        if !visibility_changed
+            && fog_explored.blocks.len() == total_blocks
+            && fog_explored.blocks.iter().all(|&block| block == 0)
+        {
+            return false;
+        }
         fog_visible.blocks.resize(total_blocks, 0);
         fog_explored.blocks.resize(total_blocks, 0);
         for i in 0..total_blocks {

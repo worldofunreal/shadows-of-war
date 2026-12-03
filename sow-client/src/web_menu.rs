@@ -245,6 +245,13 @@ enum WebMenuCommand {
     UpgradeBuilding {
         building_id: u64,
     },
+    UpgradeBuildingMax {
+        building_id: u64,
+    },
+    UpgradeCityAllMax {
+        city_id: u64,
+    },
+    UpgradeAllMaxGlobal,
     SelectNextCity {
         #[serde(default)]
         reverse: bool,
@@ -1573,6 +1580,15 @@ impl SowApp {
                 WebMenuCommand::UpgradeBuilding { building_id } => {
                     self.upgrade_building_by_id(building_id);
                 }
+                WebMenuCommand::UpgradeBuildingMax { building_id } => {
+                    self.upgrade_building_max_by_id(building_id);
+                }
+                WebMenuCommand::UpgradeCityAllMax { city_id } => {
+                    self.upgrade_city_all_max(city_id);
+                }
+                WebMenuCommand::UpgradeAllMaxGlobal => {
+                    self.upgrade_all_max_global();
+                }
                 WebMenuCommand::SelectNextCity { reverse } => {
                     if !self.ui.tutorial_camera_only {
                         self.select_next_city(reverse);
@@ -2632,6 +2648,53 @@ fn quantize_tenths_i64(value: f64) -> (i64, i8) {
 }
 
 /// Era badge and open offer for the local player, with a signature that changes only when
+fn era_signature(app: &SowApp, my_pid: u16) -> u64 {
+    use sow_core::era::{Era, Skill};
+    let Some(engine) = app
+        .sim
+        .engine
+        .as_ref()
+        .filter(|engine| engine.eras_enabled())
+    else {
+        return 0;
+    };
+    let eras = &engine.eras;
+    let mine = eras.player(my_pid);
+    let current = eras.era_of(my_pid);
+    let paused = mine.is_some_and(|m| m.paused);
+    let mask = mine.map_or(0, |m| m.council_mask());
+    let council_step = (eras.council_rank(my_pid, Skill::Cities) > 0)
+        .then(|| engine.council_step(my_pid))
+        .flatten();
+    let alive = engine
+        .state
+        .player(my_pid)
+        .is_some_and(|player| player.alive)
+        && !app.ui.observing
+        && !app.ui.is_spectating;
+    let pending = mine.and_then(|m| m.offer.zip(m.offered)).filter(|_| alive);
+    let mut signature = u64::from(current as u8) | (u64::from(paused) << 8);
+    for era in Era::ALL {
+        let deal = engine.era_deal(my_pid, era);
+        let kept = mine.and_then(|m| m.slots[era as usize]);
+        let cost = engine.era_swap_cost(my_pid, era);
+        signature = signature.rotate_left(7)
+            ^ kept.map_or(0, |card| card as u64 + 1)
+            ^ (cost as u64) << 20
+            ^ deal.iter().fold(0, |acc, card| acc * 31 + *card as u64);
+    }
+    signature ^= u64::from(mask) << 12;
+    if let Some(step) = council_step {
+        signature ^= step.building_id.rotate_left(17) ^ u64::from(step.target_level) << 40;
+    }
+    if let Some((offer, _)) = pending {
+        signature ^= offer.opened_tick.rotate_left(32) | 1 << 63;
+    }
+    signature
+}
+
+/// Builds the full Era summary + per-era policy pool for the HUD drawer, plus a
+/// scalar signature that misses only when a player choice, offer, or swap cost
 /// either changes (the HUD keeps its own countdown clock between publishes).
 fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
     use sow_core::era::{CouncilModule, Era, OFFER_SECONDS, SAFE_SLOT, Skill};
@@ -2643,6 +2706,7 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
     else {
         return (0, serde_json::Value::Null);
     };
+    let signature = era_signature(app, my_pid);
     let eras = &engine.eras;
     let mine = eras.player(my_pid).cloned().unwrap_or_default();
     let current = eras.era_of(my_pid);
@@ -2675,17 +2739,12 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
         })
     });
     // Every era: its deal, whether it is reached, the kept policy and the swap price.
-    let mut signature = u64::from(current as u8) | (u64::from(paused) << 8);
     let policies: Vec<serde_json::Value> = Era::ALL
         .into_iter()
         .map(|era| {
             let deal = engine.era_deal(my_pid, era);
             let kept = mine.slots[era as usize];
             let cost = engine.era_swap_cost(my_pid, era);
-            signature = signature.rotate_left(7)
-                ^ kept.map_or(0, |card| card as u64 + 1)
-                ^ (cost as u64) << 20
-                ^ deal.iter().fold(0, |acc, card| acc * 31 + *card as u64);
             serde_json::json!({
                 "era": era.key(),
                 "index": era as u8,
@@ -2707,13 +2766,6 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             })
         })
         .collect();
-    signature ^= u64::from(mask) << 12;
-    if let Some(step) = council_step {
-        signature ^= step.building_id.rotate_left(17) ^ u64::from(step.target_level) << 40;
-    }
-    if let Some((offer, _)) = pending {
-        signature ^= offer.opened_tick.rotate_left(32) | 1 << 63;
-    }
     let held: Vec<serde_json::Value> = Era::ALL
         .into_iter()
         .zip(mine.slots)
@@ -2937,7 +2989,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         inbox_signature,
         alliance_inbox_count,
         help_cooldown_seconds,
-        era_signature: era_payload(app, my_pid).0,
+        era_signature: era_signature(app, my_pid),
         notification_revision: hud.notification_revision,
         launch_notice_tick: if hud.hud_notifications.iter().any(|notice| {
             notice.fleet_id.is_some() && notice.spawned_at.elapsed().as_secs_f32() < 3.6
@@ -4770,7 +4822,7 @@ fn building_detail_payload(
         _ => None,
     };
 
-    let (city_radius, district_options, districts) = if building.kind == BuildingKind::City {
+    let (city_radius, district_options, districts, upgrade_all_max) = if building.kind == BuildingKind::City {
         let map_w = app.sim.map_w.max(1);
         let city_level = building.active_level();
         let radius = if city_level > 0 {
@@ -4780,13 +4832,8 @@ fn building_detail_payload(
         };
         let cx = building.tile_idx % map_w;
         let cy = building.tile_idx / map_w;
-        let anchor = sow_core::building::CityAnchor {
-            id: building.id,
-            owner_id: building.owner_id,
-            x: cx,
-            y: cy,
-            active_level: city_level,
-        };
+        let all_cities =
+            sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, map_w);
         let has_coastal_site = if city_level > 0 {
             app.sim.engine.as_ref().is_some_and(|engine| {
                 let map = &engine.state.map;
@@ -4796,7 +4843,14 @@ fn building_detail_payload(
                 let max_y = (cy + radius).min(map.height.saturating_sub(1));
                 (min_y..=max_y).any(|y| {
                     (min_x..=max_x).any(|x| {
-                        sow_core::building::city_covers_coord(anchor, x, y, &app.sim.config)
+                        sow_core::building::owning_city_for_coord(
+                            my_id,
+                            x,
+                            y,
+                            &all_cities,
+                            &app.sim.config,
+                        )
+                        .is_some_and(|owner_city| owner_city.id == building.id)
                             && map.owner_id(x, y) == my_id
                             && sow_core::building::structure_footprint_touches_water(
                                 BuildingKind::Port,
@@ -4812,7 +4866,9 @@ fn building_detail_payload(
         } else {
             false
         };
-        let limit = sow_core::building::city_district_kind_limit(city_level);
+        let kind_limit = sow_core::building::city_district_kind_limit(city_level);
+        // Unlimited per-kind caps are reported as limit 0 so the shell hides the counter.
+        let limit = if kind_limit == u32::MAX { 0 } else { kind_limit };
         let options: Vec<serde_json::Value> = BuildingKind::ACTIVE_DISTRICTS
             .iter()
             .map(|&kind| {
@@ -4824,27 +4880,33 @@ fn building_detail_payload(
                             d.id != building.id
                                 && d.owner_id == my_id
                                 && d.kind == kind
-                                && sow_core::building::city_covers_coord(
-                                    anchor,
+                                && sow_core::building::owning_city_for_coord(
+                                    my_id,
                                     d.tile_idx % map_w,
                                     d.tile_idx / map_w,
+                                    &all_cities,
                                     &app.sim.config,
                                 )
+                                .is_some_and(|owner_city| owner_city.id == building.id)
                         })
                         .count() as u32
                 } else {
                     0
                 };
-                let at_limit = city_level >= 1 && count >= limit;
-                let cost = app
+                let at_limit = city_level >= 1 && kind_limit != u32::MAX && count >= kind_limit;
+                let (foundation_level, cost) = app
                     .building_foundation_quote_at(kind, building.tile_idx)
-                    .map_or(app.ui.app.hud_state.building_costs[kind as usize], |(_, cost)| cost);
+                    .unwrap_or((
+                        app.building_foundation_level(kind),
+                        app.ui.app.hud_state.building_costs[kind as usize],
+                    ));
                 let unlocked = app.campaign_building_max_level(kind) >= 1;
                 let coastal_ok = kind != BuildingKind::Port || has_coastal_site;
                 let affordable = cost.is_finite() && gold >= cost;
                 serde_json::json!({
                     "kind": kind.as_str(),
                     "cost": cost,
+                    "foundation_level": foundation_level,
                     "count": count,
                     "limit": limit,
                     "at_limit": at_limit,
@@ -4863,12 +4925,14 @@ fn building_detail_payload(
                         && d.owner_id == my_id
                         && d.kind.is_non_city()
                         && d.kind.is_enabled()
-                        && sow_core::building::city_covers_coord(
-                            anchor,
+                        && sow_core::building::owning_city_for_coord(
+                            my_id,
                             d.tile_idx % map_w,
                             d.tile_idx / map_w,
+                            &all_cities,
                             &app.sim.config,
                         )
+                        .is_some_and(|owner_city| owner_city.id == building.id)
                 })
                 .map(|d| {
                     let d_level = d.active_level();
@@ -4902,14 +4966,26 @@ fn building_detail_payload(
                         app.sim
                             .engine
                             .as_ref()
-                            .and_then(|engine| engine.structure_upgrade_quote(d.id))
-                            .map(|(cost, _)| {
-                                serde_json::json!({
+                            .and_then(|engine| {
+                                let (cost, _) = engine.structure_upgrade_quote(d.id)?;
+                                let max_offer = engine
+                                    .max_affordable_upgrade_level(d.id, gold, cap)
+                                    .filter(|(target, _, _)| *target > next_level)
+                                    .map(|(target, total_cost, max_ticks)| {
+                                        serde_json::json!({
+                                            "target_level": target,
+                                            "cost": total_cost,
+                                            "seconds": (f64::from(max_ticks) * tick_ms / 1000.0).ceil(),
+                                            "is_cap_max": target >= cap,
+                                        })
+                                    });
+                                Some(serde_json::json!({
                                     "next_level": next_level,
                                     "cost": cost,
                                     "seconds": (f64::from(upgrade_ticks) * tick_ms / 1000.0).ceil(),
                                     "enabled": cost.is_finite() && gold >= cost,
-                                })
+                                    "max": max_offer,
+                                }))
                             })
                     } else {
                         None
@@ -4933,9 +5009,22 @@ fn building_detail_payload(
         } else {
             Vec::new()
         };
-        (Some(radius), options, covered_districts)
+        let (all_plan, all_cost, upgradable_count) = if city_level > 0 && !under_construction {
+            app.plan_city_districts_upgrade_all_max(building.id)
+        } else {
+            (Vec::new(), 0.0, 0)
+        };
+        let upgrade_all_max = (upgradable_count > 0).then(|| {
+            serde_json::json!({
+                "count": all_plan.len(),
+                "upgradable_count": upgradable_count,
+                "cost": all_cost,
+                "enabled": !all_plan.is_empty(),
+            })
+        });
+        (Some(radius), options, covered_districts, upgrade_all_max)
     } else {
-        (None, Vec::new(), Vec::new())
+        (None, Vec::new(), Vec::new(), None)
     };
     let active_level = building.active_level();
     let sam_active =
@@ -4967,6 +5056,7 @@ fn building_detail_payload(
         "city_radius": city_radius,
         "district_options": district_options,
         "districts": districts,
+        "upgrade_all_max": upgrade_all_max,
         "construction": construction,
         "production": production,
         "anchor_x": anchor_x,

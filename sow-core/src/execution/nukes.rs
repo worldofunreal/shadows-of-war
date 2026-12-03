@@ -146,17 +146,24 @@ impl SowEngine {
         let mut separations = Vec::new();
         let mut detonations = Vec::new();
         let mut shell_impacts = Vec::new();
-        let fleet_targets: std::collections::HashMap<_, _> = self
-            .fleets
+        let fleet_targets: crate::fast_hash::FxHashMap<_, _> = if self
+            .projectiles
             .iter()
-            .filter(|fleet| fleet.troops > 0.0)
-            .map(|fleet| {
-                (
-                    fleet.id,
-                    (fleet.owner_id, fleet.unit_type, fleet.current_tile),
-                )
-            })
-            .collect();
+            .any(|p| p.active && p.kind == ProjectileKind::Shell)
+        {
+            self.fleets
+                .iter()
+                .filter(|fleet| fleet.troops > 0.0)
+                .map(|fleet| {
+                    (
+                        fleet.id,
+                        (fleet.owner_id, fleet.unit_type, fleet.current_tile),
+                    )
+                })
+                .collect()
+        } else {
+            Default::default()
+        };
 
         for proj in &mut self.projectiles {
             if !proj.active {

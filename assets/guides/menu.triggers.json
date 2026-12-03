@@ -30,6 +30,41 @@
         "weekly_ranked",
         "weekly_ranked_complete"
       ]
+    },
+    "public_entry": {
+      "entry": "public_match",
+      "step_ids": [
+        "public_match",
+        "public_match_complete"
+      ]
+    },
+    "custom_entry": {
+      "entry": "custom_create",
+      "step_ids": [
+        "custom_create",
+        "custom_create_complete"
+      ]
+    },
+    "ranked_entry": {
+      "entry": "ranked_duel",
+      "step_ids": [
+        "ranked_duel",
+        "ranked_duel_complete"
+      ]
+    },
+    "store_entry": {
+      "entry": "store_shop",
+      "step_ids": [
+        "store_shop",
+        "store_shop_complete"
+      ]
+    },
+    "skins_entry": {
+      "entry": "skins_picker",
+      "step_ids": [
+        "skins_picker",
+        "skins_picker_complete"
+      ]
     }
   },
   "strings": {
@@ -43,7 +78,17 @@
       "menu.guide.weekly_ranked.title": "Weekly Ops & Ranked",
       "menu.guide.weekly_ranked.hint": "Challenge 1v1 Ranked duels or tackle Weekly Ops for bigger rewards.",
       "menu.guide.skip": "Dismiss",
-      "menu.guide.hide_all": "Hide tips"
+      "menu.guide.hide_all": "Hide tips",
+      "menu.guide.public_match.title": "Join a public match",
+      "menu.guide.public_match.hint": "Open the match browser to see live games and hop into one.",
+      "menu.guide.custom_create.title": "Create your own match",
+      "menu.guide.custom_create.hint": "Use Create game to pick the map, mode and rules, then invite friends.",
+      "menu.guide.ranked_duel.title": "Try a Ranked duel",
+      "menu.guide.ranked_duel.hint": "Quick Match pairs you into a 1v1 Ranked duel for rating and rewards.",
+      "menu.guide.store_shop.title": "Explore the Store",
+      "menu.guide.store_shop.hint": "Get new heroes, skins and bundles with your gems.",
+      "menu.guide.skins_picker.title": "Pick your skin",
+      "menu.guide.skins_picker.hint": "Open Skins to equip a look you own and stand out in battle."
     },
     "es": {
       "menu.guide.welcome_heroes.title": "Tus comandantes",
@@ -55,7 +100,17 @@
       "menu.guide.weekly_ranked.title": "Semanales y Ranked 1v1",
       "menu.guide.weekly_ranked.hint": "Prueba Ranked 1v1 o completa semanales por mejores premios.",
       "menu.guide.skip": "Ocultar",
-      "menu.guide.hide_all": "No mostrar más"
+      "menu.guide.hide_all": "No mostrar más",
+      "menu.guide.public_match.title": "Únete a una partida pública",
+      "menu.guide.public_match.hint": "Abre el navegador de partidas para ver partidas en vivo y unirte.",
+      "menu.guide.custom_create.title": "Crea tu propia partida",
+      "menu.guide.custom_create.hint": "Usa Crear partida para elegir mapa, modo y reglas e invitar a amigos.",
+      "menu.guide.ranked_duel.title": "Prueba un duelo Ranked",
+      "menu.guide.ranked_duel.hint": "Partida rápida te empareja en un duelo 1v1 Ranked por rango y premios.",
+      "menu.guide.store_shop.title": "Explora la Tienda",
+      "menu.guide.store_shop.hint": "Consigue héroes, skins y packs con tus gemas.",
+      "menu.guide.skins_picker.title": "Elige tu skin",
+      "menu.guide.skins_picker.hint": "Abre Skins para equipar un aspecto que tengas y destacar en batalla."
     },
     "fr": {
       "menu.guide.welcome_heroes.title": "Vos commandants",
@@ -67,7 +122,17 @@
       "menu.guide.weekly_ranked.title": "Hebdos et Classé 1v1",
       "menu.guide.weekly_ranked.hint": "Tentez le Classé 1v1 ou visez les grands objectifs hebdos.",
       "menu.guide.skip": "Fermer",
-      "menu.guide.hide_all": "Masquer les conseils"
+      "menu.guide.hide_all": "Masquer les conseils",
+      "menu.guide.public_match.title": "Rejoignez une partie publique",
+      "menu.guide.public_match.hint": "Ouvrez le navigateur de parties pour voir les matchs en direct et en rejoindre un.",
+      "menu.guide.custom_create.title": "Créez votre partie",
+      "menu.guide.custom_create.hint": "Avec Créer une partie, choisissez carte, mode et règles, puis invitez des amis.",
+      "menu.guide.ranked_duel.title": "Tentez un duel Classé",
+      "menu.guide.ranked_duel.hint": "Partie rapide vous lance en duel 1v1 Classé pour le classement et des récompenses.",
+      "menu.guide.store_shop.title": "Découvrez la Boutique",
+      "menu.guide.store_shop.hint": "Obtenez héros, skins et packs avec vos gemmes.",
+      "menu.guide.skins_picker.title": "Choisissez votre skin",
+      "menu.guide.skins_picker.hint": "Ouvrez Skins pour équiper un look possédé et vous démarquer en bataille."
     },
     "de": {
       "menu.guide.welcome_heroes.title": "Deine Feldherren",
@@ -79,7 +144,17 @@
       "menu.guide.weekly_ranked.title": "Wochenziele & Rangliste",
       "menu.guide.weekly_ranked.hint": "Spiele 1v1-Rangliste oder sichere große Wochenbelohnungen.",
       "menu.guide.skip": "Schließen",
-      "menu.guide.hide_all": "Tipps ausblenden"
+      "menu.guide.hide_all": "Tipps ausblenden",
+      "menu.guide.public_match.title": "Tritt einem öffentlichen Match bei",
+      "menu.guide.public_match.hint": "Öffne den Match-Browser, sieh laufende Spiele und steig in eines ein.",
+      "menu.guide.custom_create.title": "Erstelle dein eigenes Match",
+      "menu.guide.custom_create.hint": "Mit Spiel erstellen wählst du Karte, Modus und Regeln und lädst Freunde ein.",
+      "menu.guide.ranked_duel.title": "Probier ein Ranglisten-Duell",
+      "menu.guide.ranked_duel.hint": "Schnelles Match bringt dich ins 1v1-Ranglisten-Duell um Wertung und Belohnungen.",
+      "menu.guide.store_shop.title": "Entdecke den Shop",
+      "menu.guide.store_shop.hint": "Hol dir neue Helden, Skins und Pakete mit deinen Edelsteinen.",
+      "menu.guide.skins_picker.title": "Wähl deinen Skin",
+      "menu.guide.skins_picker.hint": "Öffne Skins, rüste einen Look aus, den du besitzt, und falle im Kampf auf."
     },
     "it": {
       "menu.guide.welcome_heroes.title": "I tuoi comandanti",
@@ -91,7 +166,17 @@
       "menu.guide.weekly_ranked.title": "Settimanali e Classificata",
       "menu.guide.weekly_ranked.hint": "Sfida 1v1 Classificata o punta ai grandi premi settimanali.",
       "menu.guide.skip": "Chiudi",
-      "menu.guide.hide_all": "Nascondi consigli"
+      "menu.guide.hide_all": "Nascondi consigli",
+      "menu.guide.public_match.title": "Unisciti a una partita pubblica",
+      "menu.guide.public_match.hint": "Apri il browser delle partite per vedere match live e unirti a uno.",
+      "menu.guide.custom_create.title": "Crea la tua partita",
+      "menu.guide.custom_create.hint": "Con Crea partita scegli mappa, modalità e regole, poi invita gli amici.",
+      "menu.guide.ranked_duel.title": "Prova un duello Classificato",
+      "menu.guide.ranked_duel.hint": "Partita rapida ti abbina in un duello 1v1 Classificato per grado e premi.",
+      "menu.guide.store_shop.title": "Esplora il Negozio",
+      "menu.guide.store_shop.hint": "Ottieni nuovi eroi, skin e pacchetti con le tue gemme.",
+      "menu.guide.skins_picker.title": "Scegli la tua skin",
+      "menu.guide.skins_picker.hint": "Apri Skin per equipaggiare un look che possiedi e distinguerti in battaglia."
     },
     "tr": {
       "menu.guide.welcome_heroes.title": "Komutanlarını tanı",
@@ -103,7 +188,17 @@
       "menu.guide.weekly_ranked.title": "Haftalık ve Dereceli",
       "menu.guide.weekly_ranked.hint": "Daha büyük ödüller için 1v1 Dereceli ya da Haftalık oyna.",
       "menu.guide.skip": "Kapat",
-      "menu.guide.hide_all": "İpuçlarını gizle"
+      "menu.guide.hide_all": "İpuçlarını gizle",
+      "menu.guide.public_match.title": "Herkese açık maça katıl",
+      "menu.guide.public_match.hint": "Canlı maçları görmek ve birine katılmak için maç tarayıcısını aç.",
+      "menu.guide.custom_create.title": "Kendi maçını oluştur",
+      "menu.guide.custom_create.hint": "Maç oluştur ile harita, mod ve kuralları seç, sonra arkadaşlarını davet et.",
+      "menu.guide.ranked_duel.title": "Dereceli düello dene",
+      "menu.guide.ranked_duel.hint": "Hızlı maç seni puan ve ödüller için 1v1 Dereceli düelloya eşler.",
+      "menu.guide.store_shop.title": "Mağazayı keşfet",
+      "menu.guide.store_shop.hint": "Elmaslarınla yeni kahramanlar, skinler ve paketler al.",
+      "menu.guide.skins_picker.title": "Skinini seç",
+      "menu.guide.skins_picker.hint": "Sahip olduğun bir görünümü kuşanmak ve savaşta öne çıkmak için Skinler'i aç."
     },
     "zh-cn": {
       "menu.guide.welcome_heroes.title": "认识你的统帅",
@@ -115,7 +210,17 @@
       "menu.guide.weekly_ranked.title": "周常与排位 1v1",
       "menu.guide.weekly_ranked.hint": "挑战 1v1 排位赛或冲击高额周常奖励。",
       "menu.guide.skip": "关闭",
-      "menu.guide.hide_all": "不再提示"
+      "menu.guide.hide_all": "不再提示",
+      "menu.guide.public_match.title": "加入公开对局",
+      "menu.guide.public_match.hint": "打开对局浏览器，查看正在进行的比赛并加入一场。",
+      "menu.guide.custom_create.title": "创建你自己的对局",
+      "menu.guide.custom_create.hint": "用创建对局选择地图、模式和规则，再邀请好友。",
+      "menu.guide.ranked_duel.title": "试试排位对决",
+      "menu.guide.ranked_duel.hint": "快速匹配会为你安排 1v1 排位对决，赢取段位与奖励。",
+      "menu.guide.store_shop.title": "逛逛商店",
+      "menu.guide.store_shop.hint": "用宝石获取新英雄、皮肤和礼包。",
+      "menu.guide.skins_picker.title": "挑选你的皮肤",
+      "menu.guide.skins_picker.hint": "打开皮肤，装备已拥有的外观，在战场上脱颖而出。"
     },
     "ja": {
       "menu.guide.welcome_heroes.title": "指揮官を知ろう",
@@ -127,7 +232,17 @@
       "menu.guide.weekly_ranked.title": "ウィークリーとランク戦",
       "menu.guide.weekly_ranked.hint": "1v1ランク戦や週替わり作戦で豪華報酬を狙おう。",
       "menu.guide.skip": "閉じる",
-      "menu.guide.hide_all": "ヒントを隠す"
+      "menu.guide.hide_all": "ヒントを隠す",
+      "menu.guide.public_match.title": "公開マッチに参加",
+      "menu.guide.public_match.hint": "マッチブラウザを開いて進行中の試合を見て、1つ参加しよう。",
+      "menu.guide.custom_create.title": "自分のマッチを作成",
+      "menu.guide.custom_create.hint": "マッチ作成でマップ・モード・ルールを選び、友達を招待。",
+      "menu.guide.ranked_duel.title": "ランク戦デュエルに挑戦",
+      "menu.guide.ranked_duel.hint": "クイックマッチはレートと報酬をかけた1v1ランク戦に組み合わせます。",
+      "menu.guide.store_shop.title": "ストアを見る",
+      "menu.guide.store_shop.hint": "ジェムで新しいヒーロー、スキン、バンドルを入手。",
+      "menu.guide.skins_picker.title": "スキンを選ぶ",
+      "menu.guide.skins_picker.hint": "スキンを開いて所持中の見た目を装備し、戦場で目立てよう。"
     },
     "ko": {
       "menu.guide.welcome_heroes.title": "지휘관 살펴보기",
@@ -139,7 +254,17 @@
       "menu.guide.weekly_ranked.title": "주간 작전 및 랭크",
       "menu.guide.weekly_ranked.hint": "1v1 랭크전에 도전하거나 더 큰 주간 보상을 노려보세요.",
       "menu.guide.skip": "닫기",
-      "menu.guide.hide_all": "팁 숨기기"
+      "menu.guide.hide_all": "팁 숨기기",
+      "menu.guide.public_match.title": "공개 매치 참가",
+      "menu.guide.public_match.hint": "매치 브라우저를 열어 진행 중인 경기를 보고 하나에 참가하세요.",
+      "menu.guide.custom_create.title": "나만의 매치 만들기",
+      "menu.guide.custom_create.hint": "매치 만들기로 지도, 모드, 규칙을 정하고 친구를 초대하세요.",
+      "menu.guide.ranked_duel.title": "랭크 결투 도전",
+      "menu.guide.ranked_duel.hint": "빠른 매치는 등급과 보상을 건 1v1 랭크 결투로 연결합니다.",
+      "menu.guide.store_shop.title": "상점 둘러보기",
+      "menu.guide.store_shop.hint": "젬으로 새 영웅, 스킨, 번들을 얻으세요.",
+      "menu.guide.skins_picker.title": "스킨 선택",
+      "menu.guide.skins_picker.hint": "스킨을 열어 보유 중인 외형을 장착하고 전장에서 돋보이세요."
     },
     "ar": {
       "menu.guide.welcome_heroes.title": "تعرّف على قادتك",
@@ -151,7 +276,17 @@
       "menu.guide.weekly_ranked.title": "الأسبوعية والتصنيف 1v1",
       "menu.guide.weekly_ranked.hint": "نافس في 1v1 المصنف أو أنجز المهام الأسبوعية لجوائز أكبر.",
       "menu.guide.skip": "إغلاق",
-      "menu.guide.hide_all": "إخفاء النصائح"
+      "menu.guide.hide_all": "إخفاء النصائح",
+      "menu.guide.public_match.title": "انضم إلى مباراة عامة",
+      "menu.guide.public_match.hint": "افتح متصفح المباريات لرؤية المباريات الجارية والانضمام إلى واحدة.",
+      "menu.guide.custom_create.title": "أنشئ مباراتك الخاصة",
+      "menu.guide.custom_create.hint": "استخدم إنشاء مباراة لاختيار الخريطة والوضع والقواعد ثم ادعُ أصدقاءك.",
+      "menu.guide.ranked_duel.title": "جرّب مبارزة مصنّفة",
+      "menu.guide.ranked_duel.hint": "المباراة السريعة تضعك في مبارزة 1v1 مصنّفة من أجل التصنيف والمكافآت.",
+      "menu.guide.store_shop.title": "استكشف المتجر",
+      "menu.guide.store_shop.hint": "احصل على أبطال وجلود وحزم جديدة بجواهرِك.",
+      "menu.guide.skins_picker.title": "اختر جلدك",
+      "menu.guide.skins_picker.hint": "افتح الجلود لتجهيز مظهر تملكه والتميّز في المعركة."
     },
     "ru": {
       "menu.guide.welcome_heroes.title": "Познакомься с героями",
@@ -163,7 +298,17 @@
       "menu.guide.weekly_ranked.title": "Неделя и Рейтинг 1v1",
       "menu.guide.weekly_ranked.hint": "Сражайся в Рейтинге 1v1 или выполняй цели недели.",
       "menu.guide.skip": "Скрыть",
-      "menu.guide.hide_all": "Убрать подсказки"
+      "menu.guide.hide_all": "Убрать подсказки",
+      "menu.guide.public_match.title": "Присоединись к публичному матчу",
+      "menu.guide.public_match.hint": "Открой браузер матчей, посмотри живые игры и войди в одну.",
+      "menu.guide.custom_create.title": "Создай свой матч",
+      "menu.guide.custom_create.hint": "В «Создать матч» выбери карту, режим и правила и позови друзей.",
+      "menu.guide.ranked_duel.title": "Попробуй рейтинговую дуэль",
+      "menu.guide.ranked_duel.hint": "Быстрый матч подберёт дуэль 1v1 в Рейтинге за очки и награды.",
+      "menu.guide.store_shop.title": "Загляни в Магазин",
+      "menu.guide.store_shop.hint": "Получай новых героев, скины и наборы за свои кристаллы.",
+      "menu.guide.skins_picker.title": "Выбери скин",
+      "menu.guide.skins_picker.hint": "Открой «Скины», надень имеющийся образ и выделяйся в бою."
     },
     "vi": {
       "menu.guide.welcome_heroes.title": "Gặp gỡ danh tướng",
@@ -175,7 +320,17 @@
       "menu.guide.weekly_ranked.title": "Nhiệm vụ tuần & Hạng 1v1",
       "menu.guide.weekly_ranked.hint": "Thử sức Đấu hạng 1v1 hoặc săn thưởng lớn ở mục Tuần.",
       "menu.guide.skip": "Đóng",
-      "menu.guide.hide_all": "Ẩn gợi ý"
+      "menu.guide.hide_all": "Ẩn gợi ý",
+      "menu.guide.public_match.title": "Tham gia trận công khai",
+      "menu.guide.public_match.hint": "Mở trình duyệt trận để xem các trận đang diễn ra và tham gia một trận.",
+      "menu.guide.custom_create.title": "Tạo trận của riêng bạn",
+      "menu.guide.custom_create.hint": "Dùng Tạo trận để chọn bản đồ, chế độ và luật, rồi mời bạn bè.",
+      "menu.guide.ranked_duel.title": "Thử đấu hạng",
+      "menu.guide.ranked_duel.hint": "Ghép nhanh đưa bạn vào trận đấu hạng 1v1 để tranh hạng và thưởng.",
+      "menu.guide.store_shop.title": "Khám phá Cửa hàng",
+      "menu.guide.store_shop.hint": "Nhận tướng, skin và gói mới bằng ngọc của bạn.",
+      "menu.guide.skins_picker.title": "Chọn skin của bạn",
+      "menu.guide.skins_picker.hint": "Mở Skin để trang bị diện mạo đã sở hữu và nổi bật trong trận."
     },
     "id": {
       "menu.guide.welcome_heroes.title": "Kenali komandanmu",
@@ -187,7 +342,17 @@
       "menu.guide.weekly_ranked.title": "Mingguan & Peringkat 1v1",
       "menu.guide.weekly_ranked.hint": "Tantang duel 1v1 Peringkat atau kejar hadiah Mingguan.",
       "menu.guide.skip": "Tutup",
-      "menu.guide.hide_all": "Sembunyikan tips"
+      "menu.guide.hide_all": "Sembunyikan tips",
+      "menu.guide.public_match.title": "Gabung pertandingan publik",
+      "menu.guide.public_match.hint": "Buka penjelajah pertandingan untuk melihat laga live dan ikut satu.",
+      "menu.guide.custom_create.title": "Buat pertandinganmu sendiri",
+      "menu.guide.custom_create.hint": "Pakai Buat pertandingan untuk memilih peta, mode, dan aturan, lalu undang teman.",
+      "menu.guide.ranked_duel.title": "Coba duel Peringkat",
+      "menu.guide.ranked_duel.hint": "Match cepat memasangkanmu ke duel 1v1 Peringkat demi rating dan hadiah.",
+      "menu.guide.store_shop.title": "Jelajahi Toko",
+      "menu.guide.store_shop.hint": "Dapatkan hero, skin, dan bundel baru dengan gemamu.",
+      "menu.guide.skins_picker.title": "Pilih skin-mu",
+      "menu.guide.skins_picker.hint": "Buka Skin untuk memakai tampilan yang kamu miliki dan menonjol di pertempuran."
     },
     "fil": {
       "menu.guide.welcome_heroes.title": "Kilalanin ang mga pinuno",
@@ -199,7 +364,17 @@
       "menu.guide.weekly_ranked.title": "Lingguhan at Ranked 1v1",
       "menu.guide.weekly_ranked.hint": "Subukan ang 1v1 Ranked o tapusin ang Lingguhang misyon.",
       "menu.guide.skip": "Isara",
-      "menu.guide.hide_all": "Itago ang payo"
+      "menu.guide.hide_all": "Itago ang payo",
+      "menu.guide.public_match.title": "Sumali sa pampublikong laban",
+      "menu.guide.public_match.hint": "Buksan ang browser ng laban para makita ang live na laro at sumali sa isa.",
+      "menu.guide.custom_create.title": "Gumawa ng sariling laban",
+      "menu.guide.custom_create.hint": "Gamitin ang Gumawa ng laban para pumili ng mapa, mode at panuntunan, tapos imbitahan ang mga kaibigan.",
+      "menu.guide.ranked_duel.title": "Subukan ang Ranked duel",
+      "menu.guide.ranked_duel.hint": "Ang Quick Match ay ipapares ka sa 1v1 Ranked duel para sa rating at premyo.",
+      "menu.guide.store_shop.title": "Tuklasin ang Tindahan",
+      "menu.guide.store_shop.hint": "Kumuha ng bagong hero, skin at bundle gamit ang iyong mga hiyas.",
+      "menu.guide.skins_picker.title": "Piliin ang iyong skin",
+      "menu.guide.skins_picker.hint": "Buksan ang Skins para isuot ang anyong pag-aari mo at maging kakaiba sa labanan."
     },
     "pt-br": {
       "menu.guide.welcome_heroes.title": "Seus comandantes",
@@ -211,7 +386,17 @@
       "menu.guide.weekly_ranked.title": "Semanais e Ranqueado 1v1",
       "menu.guide.weekly_ranked.hint": "Encare duelos 1v1 ou cumpra metas semanais por prêmios maiores.",
       "menu.guide.skip": "Dispensar",
-      "menu.guide.hide_all": "Ocultar dicas"
+      "menu.guide.hide_all": "Ocultar dicas",
+      "menu.guide.public_match.title": "Entre numa partida pública",
+      "menu.guide.public_match.hint": "Abra o navegador de partidas para ver jogos ao vivo e entrar em um.",
+      "menu.guide.custom_create.title": "Crie sua própria partida",
+      "menu.guide.custom_create.hint": "Use Criar partida para escolher mapa, modo e regras e convidar amigos.",
+      "menu.guide.ranked_duel.title": "Experimente um duelo Ranqueado",
+      "menu.guide.ranked_duel.hint": "A Partida rápida te coloca num duelo 1v1 Ranqueado por classificação e prêmios.",
+      "menu.guide.store_shop.title": "Explore a Loja",
+      "menu.guide.store_shop.hint": "Consiga novos heróis, skins e pacotes com suas gemas.",
+      "menu.guide.skins_picker.title": "Escolha sua skin",
+      "menu.guide.skins_picker.hint": "Abra Skins para equipar um visual que você tem e se destacar na batalha."
     }
   },
   "steps": [
@@ -301,6 +486,116 @@
     },
     {
       "id": "weekly_ranked_complete",
+      "type": "end"
+    },
+    {
+      "id": "public_match",
+      "type": "guide",
+      "title_key": "menu.guide.public_match.title",
+      "hint_key": "menu.guide.public_match.hint",
+      "trigger": {
+        "type": "ui",
+        "action": "menu_browser",
+        "outcome": "browser_ready",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "menu_browser",
+        "gesture": "tap"
+      },
+      "next": "public_match_complete"
+    },
+    {
+      "id": "public_match_complete",
+      "type": "end"
+    },
+    {
+      "id": "custom_create",
+      "type": "guide",
+      "title_key": "menu.guide.custom_create.title",
+      "hint_key": "menu.guide.custom_create.hint",
+      "trigger": {
+        "type": "ui",
+        "action": "menu_create",
+        "outcome": "create_ready",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "menu_create",
+        "gesture": "tap"
+      },
+      "next": "custom_create_complete"
+    },
+    {
+      "id": "custom_create_complete",
+      "type": "end"
+    },
+    {
+      "id": "ranked_duel",
+      "type": "guide",
+      "title_key": "menu.guide.ranked_duel.title",
+      "hint_key": "menu.guide.ranked_duel.hint",
+      "trigger": {
+        "type": "ui",
+        "action": "menu_ranked",
+        "outcome": "ranked_ready",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "menu_ranked",
+        "gesture": "tap"
+      },
+      "next": "ranked_duel_complete"
+    },
+    {
+      "id": "ranked_duel_complete",
+      "type": "end"
+    },
+    {
+      "id": "store_shop",
+      "type": "guide",
+      "title_key": "menu.guide.store_shop.title",
+      "hint_key": "menu.guide.store_shop.hint",
+      "trigger": {
+        "type": "ui",
+        "action": "menu_store",
+        "outcome": "store_ready",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "menu_store",
+        "gesture": "tap"
+      },
+      "next": "store_shop_complete"
+    },
+    {
+      "id": "store_shop_complete",
+      "type": "end"
+    },
+    {
+      "id": "skins_picker",
+      "type": "guide",
+      "title_key": "menu.guide.skins_picker.title",
+      "hint_key": "menu.guide.skins_picker.hint",
+      "trigger": {
+        "type": "ui",
+        "action": "menu_skins",
+        "outcome": "skins_ready",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "menu_skins",
+        "gesture": "tap"
+      },
+      "next": "skins_picker_complete"
+    },
+    {
+      "id": "skins_picker_complete",
       "type": "end"
     }
   ],

@@ -337,12 +337,14 @@ fn placement_site_status(
                     .filter(|b| {
                         b.owner_id == query.my_id
                             && b.kind == query.kind
-                            && sow_core::building::city_covers_coord(
-                                city,
+                            && sow_core::building::owning_city_for_coord(
+                                query.my_id,
                                 b.tile_idx % query.map_w,
                                 b.tile_idx / query.map_w,
+                                &cities,
                                 query.config,
                             )
+                            .is_some_and(|owner_city| owner_city.id == city.id)
                     })
                     .count() as u32
             },

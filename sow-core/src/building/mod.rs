@@ -516,8 +516,9 @@ mod tests {
                 } else if kind == BuildingKind::Port {
                     None
                 } else if kind == BuildingKind::TradingPost {
-                    // The Trading Post at (11,8) is in both Lv1 Cities’ ranges.
-                    None
+                    // The Trading Post at (11,8) belongs exclusively to City 1 (closest to (8,8),
+                    // or lower ID at equal distance), so City 3 at (14,8) has 0/1 Trading Posts.
+                    matches!((x, y), (12, 8) | (18, 8)).then_some(())
                 } else {
                     matches!((x, y), (12, 8) | (18, 8)).then_some(())
                 };
@@ -526,6 +527,35 @@ mod tests {
                         .ok();
                 assert_eq!(actual, expected, "kind={kind:?} click=({x},{y})");
             }
+            // Also verify (10,8) belongs exclusively to City 1 (which already has 1/1 TradingPost
+            // at (11,8)), so TradingPost is rejected there while Farm is accepted.
+            let near_city_one = xy_idx(10, 8, w);
+            assert!(
+                validate_match_structure_site(
+                    &map,
+                    1,
+                    BuildingKind::TradingPost,
+                    near_city_one,
+                    &grid,
+                    &cities,
+                    None,
+                    &cfg,
+                )
+                .is_err()
+            );
+            assert!(
+                validate_match_structure_site(
+                    &map,
+                    1,
+                    BuildingKind::Farm,
+                    near_city_one,
+                    &grid,
+                    &cities,
+                    None,
+                    &cfg,
+                )
+                .is_ok()
+            );
         }
     }
 

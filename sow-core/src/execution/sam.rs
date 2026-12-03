@@ -2,7 +2,6 @@ use crate::engine::SowEngine;
 use crate::game::{BuildingKind, GamePhase, Projectile, ProjectileKind};
 use crate::game_config::GameConfig;
 use std::cmp::Reverse;
-use std::collections::HashSet;
 
 const SAM_STEPS_PER_TICK: u8 = 4;
 pub(crate) const SAM_COOLDOWN_TICKS: u32 = 90;
@@ -121,13 +120,47 @@ impl SowEngine {
 
         let width = self.state.map.width;
         let tick = self.state.tick;
-        let mut intercepted = HashSet::new();
-        let mut spent = HashSet::new();
-        let mut reserved = HashSet::new();
+        let has_active_interceptors = self
+            .projectiles
+            .iter()
+            .any(|p| p.active && p.kind == ProjectileKind::SAMMissile);
+        self.ensure_sam_tiles_cache();
+        let batteries: Vec<_> = self
+            .bot_sam_tiles_cache
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|&(tile_idx, owner_id, range, id, charges_cap)| {
+                if range == 0 {
+                    return None;
+                }
+                let card_charges = self
+                    .state
+                    .player(owner_id)
+                    .map_or(0, |player| player.era_bonus.sam_charges);
+                let charges = self.nuclear_charges(id, charges_cap.saturating_add(card_charges));
+                (charges > 0).then_some((
+                    tile_idx,
+                    tile_idx % width,
+                    tile_idx / width,
+                    owner_id,
+                    id,
+                    charges,
+                    range,
+                ))
+            })
+            .collect();
+        if batteries.is_empty() && !has_active_interceptors {
+            return;
+        }
+        let max_battery_range = batteries.iter().map(|b| b.6).max().unwrap_or(0);
+        let max_horizon = max_battery_range.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize;
+
+        let mut intercepted = crate::fast_hash::FxHashSet::default();
+        let mut spent = crate::fast_hash::FxHashSet::default();
 
         let mut targets: Vec<SamTarget> = Vec::new();
-        let mut target_index_by_id: std::collections::HashMap<u64, usize> =
-            std::collections::HashMap::new();
+        let mut target_index_by_id = crate::fast_hash::FxHashMap::<u64, usize>::default();
         for p in &self.projectiles {
             if !p.active {
                 continue;
@@ -138,8 +171,13 @@ impl SowEngine {
             if level == 3 {
                 continue;
             }
+            let stride = usize::from(p.steps_per_tick.max(1));
             let first = p.path.get(p.path_cursor).copied().unwrap_or(p.dst_tile);
-            let last = p.path.last().copied().unwrap_or(first);
+            let end_idx = p
+                .path_cursor
+                .saturating_add(max_horizon.saturating_mul(stride))
+                .min(p.path.len().saturating_sub(1));
+            let last = p.path.get(end_idx).copied().unwrap_or(first);
             let fx = first % width;
             let fy = first / width;
             let lx = last % width;
@@ -151,7 +189,7 @@ impl SowEngine {
                 level,
                 dst_tile: p.dst_tile,
                 path_cursor: p.path_cursor,
-                stride: usize::from(p.steps_per_tick.max(1)),
+                stride,
                 path: p.path.clone(),
                 min_x: fx.min(lx),
                 max_x: fx.max(lx),
@@ -160,6 +198,8 @@ impl SowEngine {
             });
             target_index_by_id.insert(p.id, idx);
         }
+
+        let mut target_unavailable = vec![false; targets.len()];
 
         // SAMs store the assigned projectile in the existing target slot.
         for interceptor in self
@@ -188,102 +228,98 @@ impl SowEngine {
             if sam_tile_distance(current, incoming, width) <= 1 {
                 spent.insert(interceptor.id);
                 intercepted.insert(target.id);
+                target_unavailable[t_idx] = true;
             } else if tick >= interceptor.expires_at_tick {
                 spent.insert(interceptor.id);
             } else {
-                reserved.insert(target.id);
+                target_unavailable[t_idx] = true;
             }
         }
 
-        self.ensure_sam_tiles_cache();
-        let batteries: Vec<_> = self
-            .bot_sam_tiles_cache
-            .as_deref()
-            .unwrap_or(&[])
-            .iter()
-            .filter_map(|&(tile_idx, owner_id, range, id, charges_cap)| {
-                if range == 0 {
-                    return None;
-                }
-                let card_charges = self
-                    .state
-                    .player(owner_id)
-                    .map_or(0, |player| player.era_bonus.sam_charges);
-                let charges = self.nuclear_charges(id, charges_cap.saturating_add(card_charges));
-                (charges > 0).then_some((
-                    tile_idx,
-                    tile_idx % width,
-                    tile_idx / width,
-                    owner_id,
-                    id,
-                    charges,
-                    range,
-                ))
-            })
+        let mut open_target_indices: Vec<usize> = (0..targets.len())
+            .filter(|&i| !target_unavailable[i])
             .collect();
         let mut shots = Vec::new();
         let mut reloads = Vec::new();
-        for (battery_tile, bx, by, battery_owner, battery_id, charges, range) in batteries {
-            let mut candidates = Vec::new();
-            let horizon = range.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize;
-            for target in &targets {
-                if bx < target.min_x.saturating_sub(range)
-                    || bx > target.max_x.saturating_add(range)
-                    || by < target.min_y.saturating_sub(range)
-                    || by > target.max_y.saturating_add(range)
-                {
-                    continue;
-                }
-                if intercepted.contains(&target.id)
-                    || reserved.contains(&target.id)
-                    || battery_owner == target.owner_id
-                    || self.players_friendly(battery_owner, target.owner_id)
-                {
-                    continue;
-                }
-                let future = target
-                    .path
-                    .iter()
-                    .skip(target.path_cursor)
-                    .step_by(target.stride)
-                    .take(horizon + 1);
-                if let Some((time, &tile)) = future.enumerate().find(|&(time, &tile)| {
-                    let distance = (tile % width).abs_diff(bx).max((tile / width).abs_diff(by));
-                    distance <= range
-                        && distance.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize == time
-                }) {
-                    candidates.push((Reverse(target.level), time, target.id, tile));
-                }
-            }
-            candidates.sort_unstable();
-            for &(_, travel, target_id, tile) in candidates.iter().take(usize::from(charges)) {
-                reserved.insert(target_id);
-                reloads.push(battery_id);
-                if travel == 0 {
-                    intercepted.insert(target_id);
-                    continue;
-                }
-                let id = self.state.next_projectile_id;
-                self.state.next_projectile_id = id.wrapping_add(1).max(1);
-                shots.push(Projectile {
-                    id,
-                    kind: ProjectileKind::SAMMissile,
-                    owner_id: battery_owner,
-                    src_tile: battery_tile,
-                    dst_tile: tile,
-                    path: std::sync::Arc::new(crate::pathfinding::bresenham_line(
-                        battery_tile,
-                        tile,
-                        width,
-                    )),
-                    path_cursor: 0,
-                    steps_per_tick: SAM_STEPS_PER_TICK,
-                    active: true,
-                    source_fleet_id: None,
-                    target_fleet_id: Some(target_id),
-                    damage: 0.0,
-                    expires_at_tick: tick.saturating_add(travel as u64),
+
+        if !open_target_indices.is_empty() && !batteries.is_empty() {
+            open_target_indices.sort_unstable_by_key(|&i| targets[i].min_x);
+            let max_target_span = open_target_indices
+                .iter()
+                .map(|&i| targets[i].max_x - targets[i].min_x)
+                .max()
+                .unwrap_or(0);
+            let mut candidates: Vec<(Reverse<u8>, usize, u64, u32, usize)> = Vec::new();
+
+            for (battery_tile, bx, by, battery_owner, battery_id, charges, range) in batteries {
+                candidates.clear();
+                let horizon = range.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize;
+                let x_limit = bx.saturating_add(range);
+                let lo = open_target_indices.partition_point(|&i| {
+                    targets[i].min_x < bx.saturating_sub(range.saturating_add(max_target_span))
                 });
+                for &t_idx in &open_target_indices[lo..] {
+                    let target = &targets[t_idx];
+                    if target.min_x > x_limit {
+                        break;
+                    }
+                    if target_unavailable[t_idx]
+                        || bx < target.min_x.saturating_sub(range)
+                        || bx > target.max_x.saturating_add(range)
+                        || by < target.min_y.saturating_sub(range)
+                        || by > target.max_y.saturating_add(range)
+                        || battery_owner == target.owner_id
+                        || self.players_friendly(battery_owner, target.owner_id)
+                    {
+                        continue;
+                    }
+                    let future = target
+                        .path
+                        .iter()
+                        .skip(target.path_cursor)
+                        .step_by(target.stride)
+                        .take(horizon + 1);
+                    if let Some((time, &tile)) = future.enumerate().find(|&(time, &tile)| {
+                        let distance =
+                            (tile % width).abs_diff(bx).max((tile / width).abs_diff(by));
+                        distance <= range
+                            && distance.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize == time
+                    }) {
+                        candidates.push((Reverse(target.level), time, target.id, tile, t_idx));
+                    }
+                }
+                candidates.sort_unstable();
+                for &(_, travel, target_id, tile, t_idx) in
+                    candidates.iter().take(usize::from(charges))
+                {
+                    target_unavailable[t_idx] = true;
+                    reloads.push(battery_id);
+                    if travel == 0 {
+                        intercepted.insert(target_id);
+                        continue;
+                    }
+                    let id = self.state.next_projectile_id;
+                    self.state.next_projectile_id = id.wrapping_add(1).max(1);
+                    shots.push(Projectile {
+                        id,
+                        kind: ProjectileKind::SAMMissile,
+                        owner_id: battery_owner,
+                        src_tile: battery_tile,
+                        dst_tile: tile,
+                        path: std::sync::Arc::new(crate::pathfinding::bresenham_line(
+                            battery_tile,
+                            tile,
+                            width,
+                        )),
+                        path_cursor: 0,
+                        steps_per_tick: SAM_STEPS_PER_TICK,
+                        active: true,
+                        source_fleet_id: None,
+                        target_fleet_id: Some(target_id),
+                        damage: 0.0,
+                        expires_at_tick: tick.saturating_add(travel as u64),
+                    });
+                }
             }
         }
         for id in reloads {

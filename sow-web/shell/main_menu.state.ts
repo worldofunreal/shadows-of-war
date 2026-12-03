@@ -574,6 +574,7 @@ export interface HudBuildingProduction {
 export interface HudCityDistrictOption {
     kind: string;
     cost: number;
+    foundation_level?: number;
     count?: number;
     limit?: number;
     at_limit?: boolean;
@@ -596,6 +597,12 @@ export interface HudCityDistrictItem {
         cost: number;
         seconds: number;
         enabled: boolean;
+        max?: {
+            target_level: number;
+            cost: number;
+            seconds: number;
+            is_cap_max: boolean;
+        } | null;
     } | null;
 }
 
@@ -615,6 +622,12 @@ export interface HudMapMenuBuilding {
     city_radius?: number | null;
     district_options?: HudCityDistrictOption[];
     districts?: HudCityDistrictItem[];
+    upgrade_all_max?: {
+        count: number;
+        upgradable_count: number;
+        cost: number;
+        enabled: boolean;
+    } | null;
     anchor_x?: number;
     anchor_y?: number;
     anchor_radius?: number;

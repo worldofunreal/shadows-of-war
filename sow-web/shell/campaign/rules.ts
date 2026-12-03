@@ -351,6 +351,10 @@ export const UI_TARGETS: Record<string, string> = {
     menu_heroes: '#sow-menu [data-nav-screen="heroes"]',
     menu_missions: '#sow-menu [data-command="open_missions"]',
     menu_ranked: '#sow-menu [data-command="quick_match"]',
+    menu_store: '#sow-menu [data-nav-screen="store"]',
+    menu_skins: '#sow-menu [data-command="open_skin_picker"]',
+    menu_browser: '#sow-menu [data-command="open_browser"]',
+    menu_create: '#sow-menu .sow-custom-hub__tab[data-command="open_create"]',
     attack_ratio: "#sow-hud-slider",
     hud_center_camera: '#sow-hud [data-command="center_camera"]',
     hud_inbox: '#sow-hud [data-command="toggle_inbox"]',
@@ -424,6 +428,10 @@ export const MENU_GUIDE_OUTCOMES: Record<string, CampaignRecord> = Object.freeze
     heroes_ready: Object.freeze({ control: "menu_heroes", kind: "screen", screen: "heroes" }),
     missions_ready: Object.freeze({ control: "menu_missions", kind: "counter" }),
     ranked_ready: Object.freeze({ control: "menu_ranked", kind: "counter" }),
+    browser_ready: Object.freeze({ control: "menu_browser", kind: "screen", screen: "browser" }),
+    create_ready: Object.freeze({ control: "menu_create", kind: "screen", screen: "create" }),
+    store_ready: Object.freeze({ control: "menu_store", kind: "screen", screen: "store" }),
+    skins_ready: Object.freeze({ control: "menu_skins", kind: "counter" }),
 });
 
 export function zoomInputMode(info: CampaignRecord = {}): "pinch" | "trackpad" | "wheel" {

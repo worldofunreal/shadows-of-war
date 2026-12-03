@@ -790,7 +790,7 @@ pub struct DefenseInfluence {
 }
 
 impl DefenseInfluence {
-    const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         capture_multiplier: 1.0,
         priority_bonus: 0.0,
         attacker_loss_multiplier: 1.0,
@@ -812,6 +812,8 @@ struct DefenseTower {
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DefenseGrid {
     cells: Vec<Vec<DefenseTower>>,
+    #[serde(skip)]
+    owner_max_range: Vec<u32>,
     pub grid_w: u32,
     pub grid_h: u32,
     pub cell_size: u32,
@@ -865,6 +867,7 @@ impl DefenseGrid {
         for cell in self.cells.iter_mut() {
             cell.clear();
         }
+        self.owner_max_range.clear();
 
         for &b in buildings {
             if b.kind == BuildingKind::Tower && b.active_level() > 0 {
@@ -875,6 +878,11 @@ impl DefenseGrid {
                 let active_level = b.active_level();
                 let range = tower_range_for_level(active_level, cfg, range_multiplier(b.owner_id));
                 if range > 0 && cx < grid_w && cy < grid_h {
+                    let oid = usize::from(b.owner_id);
+                    if self.owner_max_range.len() <= oid {
+                        self.owner_max_range.resize(oid + 1, 0);
+                    }
+                    self.owner_max_range[oid] = self.owner_max_range[oid].max(range as u32);
                     self.cells[(cy * grid_w + cx) as usize].push(DefenseTower {
                         owner_id: b.owner_id,
                         x: bx,
@@ -931,11 +939,23 @@ impl DefenseGrid {
         map_width: u32,
         target_owner: u16,
     ) -> (f64, f64) {
-        if map_width == 0 || self.cell_size == 0 || self.grid_w == 0 {
+        if target_owner == 0 || map_width == 0 || self.cell_size == 0 || self.grid_w == 0 {
             return (0.0, 0.0);
         }
 
-        let max_range = MAX_TOWER_REACH;
+        let max_range = if !self.owner_max_range.is_empty() {
+            let r = self
+                .owner_max_range
+                .get(usize::from(target_owner))
+                .copied()
+                .unwrap_or(0);
+            if r == 0 {
+                return (0.0, 0.0);
+            }
+            r
+        } else {
+            MAX_TOWER_REACH
+        };
         let cx_min = tile_x.saturating_sub(max_range) / self.cell_size;
         let cx_max = ((tile_x + max_range) / self.cell_size).min(self.grid_w - 1);
         let cy_min = tile_y.saturating_sub(max_range) / self.cell_size;
@@ -946,6 +966,9 @@ impl DefenseGrid {
         for cy in cy_min..=cy_max {
             for cx in cx_min..=cx_max {
                 let cell = &self.cells[(cy * self.grid_w + cx) as usize];
+                if cell.is_empty() {
+                    continue;
+                }
                 if cell.len() < DEFENSE_OWNER_INDEX_THRESHOLD {
                     for tower in cell {
                         if tower.owner_id == target_owner {

@@ -1183,16 +1183,11 @@ impl SowApp {
                     });
                 }
             }
+            // Unreachable: `UpgradeStructureMax` always returns early above via the
+            // gold-respecting `upgrade_structure_max`. Kept only for match exhaustiveness;
+            // it must never send a `kind.max_level()` upgrade that ignores gold.
             MapMenuAction::UpgradeStructureMax => {
-                if let Some((building_id, max_level)) = self
-                    .owned_building_on_tile(tile_idx)
-                    .map(|b| (b.id, b.kind.max_level()))
-                {
-                    self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructureTo {
-                        building_id,
-                        target_level: max_level,
-                    });
-                }
+                unreachable!("UpgradeStructureMax is handled by the early return above")
             }
             MapMenuAction::Nuke => {
                 self.launch_nuke_at(sow_core::game::NukeKind::AtomBomb, tile_idx);
@@ -2683,6 +2678,253 @@ impl SowApp {
             return false;
         }
         self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructure { building_id })
+    }
+
+    pub(crate) fn upgrade_building_max_by_id(&mut self, building_id: u64) -> bool {
+        if self.ui.observing
+            || self.ui.tutorial_camera_only
+            || self.ui.app.phase != crate::ClientPhase::Playing
+        {
+            return false;
+        }
+        let owner_id = self
+            .sim
+            .my_player_id
+            .unwrap_or(self.ui.app.hud_state.my_player_id);
+        let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
+            return false;
+        };
+        if !matches!(snapshot.phase, sow_core::game::GamePhase::Playing) {
+            return false;
+        }
+        let Some(b) = snapshot
+            .buildings
+            .iter()
+            .find(|b| b.id == building_id && b.owner_id == owner_id)
+        else {
+            return false;
+        };
+        if !b.kind.is_enabled() || b.under_construction || b.arsenal_build.is_some() {
+            return false;
+        }
+        let gold = self.current_player_gold();
+        let campaign_max = self.campaign_building_max_level(b.kind);
+        let Some((target_level, cost, _)) = self
+            .sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.max_affordable_upgrade_level(building_id, gold, campaign_max))
+        else {
+            return self.upgrade_building_by_id(building_id);
+        };
+        if !cost.is_finite() || gold + 1e-6 < cost {
+            return false;
+        }
+        self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructureTo {
+            building_id,
+            target_level,
+        })
+    }
+
+    pub(crate) fn plan_city_districts_upgrade_all_max(
+        &self,
+        city_id: u64,
+    ) -> (Vec<(u64, u8)>, f64, usize) {
+        let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
+            return (Vec::new(), 0.0, 0);
+        };
+        let owner_id = self
+            .sim
+            .my_player_id
+            .unwrap_or(self.ui.app.hud_state.my_player_id);
+        let map_w = self.sim.map_w;
+        if map_w == 0 || !matches!(snapshot.phase, sow_core::game::GamePhase::Playing) {
+            return (Vec::new(), 0.0, 0);
+        }
+        let all_cities =
+            sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, map_w);
+        let Some(city_anchor) = all_cities
+            .iter()
+            .copied()
+            .find(|c| c.id == city_id && c.owner_id == owner_id && c.active_level >= 1)
+        else {
+            return (Vec::new(), 0.0, 0);
+        };
+
+        struct DistrictPlanCandidate {
+            id: u64,
+            kind: sow_core::game::BuildingKind,
+            from_level: u8,
+            sim_level: u8,
+            cap: u8,
+            spent_cost: f64,
+        }
+
+        let engine = self.sim.engine.as_ref();
+        let mut candidates: Vec<DistrictPlanCandidate> = snapshot
+            .buildings
+            .iter()
+            .filter(|d| {
+                d.owner_id == owner_id
+                    && d.kind.is_enabled()
+                    && !d.under_construction
+                    && d.arsenal_build.is_none()
+                    // The city itself joins its districts so "all max" also raises the
+                    // city to its own affordable cap; districts stay bound to this city.
+                    && (d.id == city_id
+                        || (d.kind.is_non_city()
+                            && sow_core::building::owning_city_for_coord(
+                                owner_id,
+                                d.tile_idx % map_w,
+                                d.tile_idx / map_w,
+                                &all_cities,
+                                &self.sim.config,
+                            )
+                            .is_some_and(|c| c.id == city_anchor.id)))
+            })
+            .filter_map(|d| {
+                let from_level = d.level.max(d.upgrade_target_level);
+                // A city is capped by its own kind/campaign limits, not by its current
+                // level; districts cannot exceed the covering city's active level.
+                let mut cap = if d.id == city_id {
+                    d.kind
+                        .max_level()
+                        .min(self.campaign_building_max_level(d.kind))
+                } else {
+                    d.kind
+                        .max_level()
+                        .min(city_anchor.active_level)
+                        .min(self.campaign_building_max_level(d.kind))
+                };
+                if let Some(eng) = engine {
+                    while cap > from_level && !eng.campaign_allows_building(d.kind, cap) {
+                        cap -= 1;
+                    }
+                }
+                (from_level < cap).then_some(DistrictPlanCandidate {
+                    id: d.id,
+                    kind: d.kind,
+                    from_level,
+                    sim_level: from_level,
+                    cap,
+                    spent_cost: 0.0,
+                })
+            })
+            .collect();
+
+        let upgradable_count = candidates.len();
+        if candidates.is_empty() {
+            return (Vec::new(), 0.0, 0);
+        }
+
+        let mut remaining_gold = self.current_player_gold().max(0.0);
+        let mut total_cost = 0.0;
+        loop {
+            let mut best: Option<(usize, f64)> = None;
+            for (idx, c) in candidates.iter().enumerate() {
+                if c.sim_level >= c.cap {
+                    continue;
+                }
+                let next_lvl = c.sim_level.saturating_add(1);
+                let step_cost = if let Some(eng) = engine {
+                    let Some((cum_cost, _, _)) = eng.structure_upgrade_to_quote(c.id, next_lvl)
+                    else {
+                        continue;
+                    };
+                    (cum_cost - c.spent_cost).max(0.0)
+                } else {
+                    sow_core::building::cost::structure_upgrade_cost_gold(c.kind, next_lvl)
+                };
+                if !step_cost.is_finite() || remaining_gold + 1e-6 < step_cost {
+                    continue;
+                }
+                let replace = match best {
+                    None => true,
+                    Some((b_idx, b_cost)) => {
+                        let b = &candidates[b_idx];
+                        (c.sim_level, step_cost, c.id) < (b.sim_level, b_cost, b.id)
+                    }
+                };
+                if replace {
+                    best = Some((idx, step_cost));
+                }
+            }
+            let Some((chosen_idx, step_cost)) = best else {
+                break;
+            };
+            let chosen = &mut candidates[chosen_idx];
+            chosen.sim_level = chosen.sim_level.saturating_add(1);
+            chosen.spent_cost += step_cost;
+            total_cost += step_cost;
+            remaining_gold = (remaining_gold - step_cost).max(0.0);
+        }
+
+        let upgrades: Vec<(u64, u8)> = candidates
+            .into_iter()
+            .filter(|c| c.sim_level > c.from_level)
+            .map(|c| (c.id, c.sim_level))
+            .collect();
+        (upgrades, total_cost, upgradable_count)
+    }
+
+    pub(crate) fn upgrade_city_all_max(&mut self, city_id: u64) -> bool {
+        if self.ui.observing
+            || self.ui.tutorial_camera_only
+            || self.ui.app.phase != crate::ClientPhase::Playing
+        {
+            return false;
+        }
+        let (plan, _, _) = self.plan_city_districts_upgrade_all_max(city_id);
+        if plan.is_empty() {
+            return false;
+        }
+        let mut sent_any = false;
+        for (building_id, target_level) in plan {
+            sent_any |= self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructureTo {
+                building_id,
+                target_level,
+            });
+        }
+        sent_any
+    }
+
+    /// Fan-out of the per-city all-max plan over every owned city, highest level first
+    /// so gold prioritises the cities that yield the most. Unpayable steps are rejected
+    /// by the authoritative intent (no level downgrade), matching the per-city semantics.
+    pub(crate) fn upgrade_all_max_global(&mut self) -> bool {
+        if self.ui.observing
+            || self.ui.tutorial_camera_only
+            || self.ui.app.phase != crate::ClientPhase::Playing
+        {
+            return false;
+        }
+        let owner_id = self
+            .sim
+            .my_player_id
+            .unwrap_or(self.ui.app.hud_state.my_player_id);
+        let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
+            return false;
+        };
+        if !matches!(snapshot.phase, sow_core::game::GamePhase::Playing) {
+            return false;
+        }
+        let mut cities: Vec<(u64, u8)> = snapshot
+            .buildings
+            .iter()
+            .filter(|b| {
+                b.owner_id == owner_id
+                    && b.kind == sow_core::game::BuildingKind::City
+                    && b.kind.is_enabled()
+            })
+            .map(|b| (b.id, b.level.max(b.upgrade_target_level)))
+            .collect();
+        // Stable order: level descending, then building id ascending.
+        cities.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut sent_any = false;
+        for (city_id, _) in cities {
+            sent_any |= self.upgrade_city_all_max(city_id);
+        }
+        sent_any
     }
 
     pub(crate) fn select_next_city(&mut self, reverse: bool) -> bool {

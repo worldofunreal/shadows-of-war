@@ -389,6 +389,7 @@ struct RenderedBuilding {
 #[derive(Default)]
 pub(crate) struct BuildingRenderCache {
     tick: Option<u64>,
+    buildings_fp: u64,
     map_w: u32,
     lod: Option<BuildingLod>,
     player_id: u16,
@@ -405,18 +406,42 @@ pub(crate) struct BuildingRenderCache {
     flash_tile_totals: HashMap<u32, (u8, u16, BuildingKind, u8)>,
 }
 
+fn buildings_render_fingerprint(snapshot: &SimSnapshot) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mix = |h: &mut u64, v: u64| {
+        *h = (*h ^ v).wrapping_mul(0x0100_0000_01b3);
+    };
+    mix(&mut hash, snapshot.buildings.len() as u64);
+    mix(&mut hash, snapshot.players.len() as u64);
+    for b in &snapshot.buildings {
+        mix(&mut hash, b.id);
+        mix(&mut hash, u64::from(b.tile_idx));
+        mix(&mut hash, u64::from(b.owner_id));
+        mix(
+            &mut hash,
+            u64::from(b.kind as u8)
+                | (u64::from(b.level) << 8)
+                | (u64::from(b.under_construction) << 16)
+                | (u64::from(b.arsenal_build.is_some()) << 17),
+        );
+    }
+    hash
+}
+
 impl BuildingRenderCache {
     #[inline]
     fn matches(
         &self,
-        tick: u64,
+        tick: Option<u64>,
+        buildings_fp: u64,
         map_w: u32,
         lod: BuildingLod,
         player_id: u16,
         fog_of_war: bool,
         selected_tile: Option<u32>,
     ) -> bool {
-        self.tick == Some(tick)
+        self.tick == tick
+            && self.buildings_fp == buildings_fp
             && self.map_w == map_w
             && self.lod == Some(lod)
             && self.player_id == player_id
@@ -625,8 +650,19 @@ fn render_buildings(
 
     let mut celebration_budget = 24usize;
     let hovered_tile = next_hovered_building.map(|(tile, _)| tile);
+    let (view_min, view_max) = input.world_bounds_for_screen(
+        [-96.0 * sf, -96.0 * sf],
+        [screen_w + 96.0 * sf, screen_h + 96.0 * sf],
+    );
 
     for building in buildings {
+        if building.bx < view_min[0]
+            || building.bx > view_max[0]
+            || building.by < view_min[1]
+            || building.by > view_max[1]
+        {
+            continue;
+        }
         let center = world_to_screen(building.bx, building.by, input, sf);
         let is_selected = selected_tile == Some(building.tile_idx);
         let metrics = lod.metrics(
@@ -2223,8 +2259,10 @@ fn cached_buildings<'a>(
     selected_tile: Option<u32>,
 ) -> &'a [RenderedBuilding] {
     let map_w = sim.map_w.max(1);
+    let buildings_fp = buildings_render_fingerprint(snapshot);
+    let fog_tick = fog_of_war.then_some(snapshot.tick);
     let cache = &mut ui.building_render_cache;
-    if !cache.matches(snapshot.tick, map_w, lod, my_id, fog_of_war, selected_tile) {
+    if !cache.matches(fog_tick, buildings_fp, map_w, lod, my_id, fog_of_war, selected_tile) {
         collect_buildings(
             snapshot,
             map_w,
@@ -2235,7 +2273,8 @@ fn cached_buildings<'a>(
             selected_tile,
             cache,
         );
-        cache.tick = Some(snapshot.tick);
+        cache.tick = fog_tick;
+        cache.buildings_fp = buildings_fp;
         cache.map_w = map_w;
         cache.lod = Some(lod);
         cache.player_id = my_id;

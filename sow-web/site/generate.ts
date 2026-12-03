@@ -77,7 +77,7 @@ export async function publish(
     biographies: { leaders: Record<string, Record<string, any>> };
     mapExplorer: string;
     buildingPrices?: Record<string, number[]>;
-    buildingEffects?: Record<string, Record<string, number>[]>;
+    buildingEffects?: Record<string, Record<string, number | null>[]>;
     buildingAlternatives?: Record<string, number[]>;
     buildingMeta?: Record<string, BuildingMetaEntry>;
     buildingDurations?: Record<string, number[]>;

@@ -295,15 +295,13 @@ impl SowEngine {
             .buildings
             .iter()
             .map(|b| {
-                let mut production = self
-                    .building_productions
-                    .get(&b.id)
-                    .cloned()
-                    .unwrap_or_default();
-                production.normalize_legacy_warship();
+                let is_port = b.kind == crate::game::BuildingKind::Port;
                 let has_anti_nuke = self.legacy_building_rules
                     && b.kind == crate::game::BuildingKind::City
-                    && production.has_anti_nuke;
+                    && self
+                        .building_productions
+                        .get(&b.id)
+                        .is_some_and(|p| p.has_anti_nuke);
                 let nuke_ready = match b.kind {
                     crate::game::BuildingKind::MilitaryCamp => {
                         let tier = crate::game::BuildingKind::strategic_tier(b.active_level());
@@ -314,18 +312,39 @@ impl SowEngine {
                     }
                     _ => false,
                 };
-                let (arsenal_build, warship_queue) = if b.kind == crate::game::BuildingKind::Port {
-                    (production.active_warship_build(), production.warship_queue)
+                let (arsenal_build, warship_queue) = if is_port {
+                    self.building_productions.get(&b.id).map_or_else(
+                        || (None, Vec::new()),
+                        |prod| {
+                            let mut production = prod.clone();
+                            production.normalize_legacy_warship();
+                            (production.active_warship_build(), production.warship_queue)
+                        },
+                    )
                 } else {
                     (None, Vec::new())
                 };
-                let sam_cooldown_ticks = self.nuclear_wait_ticks(b.id);
-                let upgrade_target_level = self
-                    .upgrade_targets
-                    .get(&b.id)
-                    .copied()
-                    .filter(|&target| target > b.level)
-                    .unwrap_or(0);
+                let sam_cooldown_ticks = match b.kind {
+                    crate::game::BuildingKind::SAM | crate::game::BuildingKind::MissileSilo => {
+                        self.nuclear_wait_ticks(b.id)
+                    }
+                    crate::game::BuildingKind::Tower
+                    | crate::game::BuildingKind::MilitaryCamp
+                        if b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL =>
+                    {
+                        self.nuclear_wait_ticks(b.id)
+                    }
+                    _ => 0,
+                };
+                let upgrade_target_level = if self.upgrade_targets.is_empty() {
+                    0
+                } else {
+                    self.upgrade_targets
+                        .get(&b.id)
+                        .copied()
+                        .filter(|&target| target > b.level)
+                        .unwrap_or(0)
+                };
                 crate::protocol::BuildingSnapshot {
                     id: b.id,
                     tile_idx: b.tile_idx,

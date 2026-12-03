@@ -28,6 +28,9 @@ pub struct TickProfile {
 
 impl SowEngine {
     pub(crate) fn sync_building_ownership(&mut self) {
+        if self.state.map.dirty_tiles.is_empty() {
+            return;
+        }
         let mut transfers = Vec::new();
         for b in &mut self.buildings {
             let col = b.tile_idx % self.state.map.width;

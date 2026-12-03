@@ -332,14 +332,20 @@ impl ComponentIdBuffer {
         self.len = len;
     }
 
-    fn prepare(&mut self, index: usize) {
-        assert!(index < self.len);
-        let chunk_index = index / COMPONENT_ID_CHUNK_TILES;
+    fn prepare_chunk(&mut self, start_index: usize, limit: usize) -> usize {
+        assert!(start_index < self.len);
+        let chunk_index = start_index / COMPONENT_ID_CHUNK_TILES;
+        let offset = start_index % COMPONENT_ID_CHUNK_TILES;
+        let count = (COMPONENT_ID_CHUNK_TILES - offset)
+            .min(self.len - start_index)
+            .min(limit.max(1));
         if chunk_index == self.chunks.len() {
             self.chunks
                 .push(vec![0; COMPONENT_ID_CHUNK_TILES].into_boxed_slice());
+        } else {
+            self.chunks[chunk_index][offset..offset + count].fill(0);
         }
-        self.chunks[chunk_index][index % COMPONENT_ID_CHUNK_TILES] = 0;
+        count
     }
 
     fn get(&self, index: usize) -> u32 {
@@ -396,9 +402,18 @@ struct OwnerLandmassBuffer {
 }
 
 impl OwnerLandmassBuffer {
-    fn prepare(&mut self, index: usize) {
-        self.ensure_chunk(index);
-        *self.get_mut(index).unwrap() = LargestLandmass::default();
+    fn prepare_chunk(&mut self, start_index: usize, total: usize, limit: usize) -> usize {
+        self.ensure_chunk(start_index);
+        let chunk_index = start_index / OWNER_PREPARE_CHUNK;
+        let offset = start_index % OWNER_PREPARE_CHUNK;
+        let count = (OWNER_PREPARE_CHUNK - offset)
+            .min(total - start_index)
+            .min(limit.max(1));
+        self.len = self.len.max(start_index + count);
+        if let Some(chunk) = self.chunks[chunk_index].as_deref_mut() {
+            chunk[offset..offset + count].fill(LargestLandmass::default());
+        }
+        count
     }
 
     fn get(&self, index: usize) -> Option<&LargestLandmass> {
@@ -655,15 +670,17 @@ impl NameplateLandCache {
         let height = identity.height as usize;
         let tile_count = identity.tile_count;
         let mut operations = 0usize;
+        let mut next_budget_check = 256usize;
 
         loop {
             if operation_limit.is_some_and(|limit| operations >= limit) {
                 return Ok(false);
             }
-            if operations.is_multiple_of(256)
-                && budget.is_some_and(|budget| started_at.elapsed() >= budget)
-            {
-                return Ok(false);
+            if operations >= next_budget_check {
+                next_budget_check = operations + 256;
+                if budget.is_some_and(|budget| started_at.elapsed() >= budget) {
+                    return Ok(false);
+                }
             }
 
             let phase = self.rebuild_work.as_ref().unwrap().phase;
@@ -674,9 +691,14 @@ impl NameplateLandCache {
                         self.rebuild_work.as_mut().unwrap().phase = RebuildPhase::Prepare;
                         continue;
                     }
-                    self.staging_largest_by_owner.prepare(index);
-                    self.rebuild_work.as_mut().unwrap().owner_prepare_index += 1;
-                    operations += 1;
+                    let max_ops = operation_limit.map_or(OWNER_PREPARE_CHUNK, |limit| {
+                        limit.saturating_sub(operations).max(1)
+                    });
+                    let prepared = self
+                        .staging_largest_by_owner
+                        .prepare_chunk(index, OWNER_COUNT, max_ops);
+                    self.rebuild_work.as_mut().unwrap().owner_prepare_index += prepared;
+                    operations += prepared;
                 }
                 RebuildPhase::Prepare => {
                     let index = self.rebuild_work.as_ref().unwrap().prepare_index;
@@ -684,9 +706,12 @@ impl NameplateLandCache {
                         self.rebuild_work.as_mut().unwrap().phase = RebuildPhase::Components;
                         continue;
                     }
-                    self.component_ids.prepare(index);
-                    self.rebuild_work.as_mut().unwrap().prepare_index += 1;
-                    operations += 1;
+                    let max_ops = operation_limit.map_or(COMPONENT_ID_CHUNK_TILES, |limit| {
+                        limit.saturating_sub(operations).max(1)
+                    });
+                    let prepared = self.component_ids.prepare_chunk(index, max_ops);
+                    self.rebuild_work.as_mut().unwrap().prepare_index += prepared;
+                    operations += prepared;
                 }
                 RebuildPhase::Components => {
                     let seed = self.rebuild_work.as_ref().unwrap().seed_cursor;

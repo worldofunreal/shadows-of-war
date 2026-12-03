@@ -4116,7 +4116,10 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
                     "troops": credited_rate(config.city_troop_income * building::city_income_level_weight(level)),
                     "gold": credited_rate(config.city_gold_income * building::city_gold_level_weight(level)),
                     "radius": building::city_construction_radius(level, &config),
-                    "district_limit": building::city_district_kind_limit(level),
+                    "district_limit": match building::city_district_kind_limit(level) {
+                        u32::MAX => serde_json::Value::Null,
+                        cap => serde_json::json!(cap),
+                    },
                     "reinforcements": building::city_upgrade_reinforcements(level, config.city_max_troops),
                 }),
                 BuildingKind::MilitaryCamp => serde_json::json!({
@@ -4215,11 +4218,12 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
         "maxRadius": building::city_construction_radius(8, &config),
         "radiusStep": config.city_radius_per_level,
         "citySpacing": building::CITY_MIN_SPACING,
-        "districtCaps": [
-            building::city_district_kind_limit(1),
-            building::city_district_kind_limit(4),
-            building::city_district_kind_limit(8),
-        ],
+        "districtCaps": [1u8, 4, 8].map(|level| {
+            match building::city_district_kind_limit(level) {
+                u32::MAX => serde_json::Value::Null,
+                cap => serde_json::json!(cap),
+            }
+        }),
     });
     serde_json::to_writer(
         &mut metadata,

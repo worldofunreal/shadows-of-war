@@ -1937,29 +1937,10 @@ mod bot_iq_alliance_tests {
             engine.state.config.bot_difficulty = difficulty;
             engine.state.next_building_id = engine.buildings.len() as u64 + 1;
             engine.buildings[0].level = 8;
-            engine.state.player_mut(1).unwrap().gold = 80.0;
-            if difficulty == BotDifficulty::Terminator {
-                let mut unbounded = test_engine_nation_mid_game();
-                unbounded.state.config.bot_difficulty = difficulty;
-                unbounded.buildings[0].level = 8;
-                unbounded.state.player_mut(1).unwrap().gold = 80.0;
-                let shared = unbounded.build_single_structure_shared(1);
-                let agg = unbounded.building_aggregates[1];
-                assert!(
-                    matches!(
-                        unbounded
-                            .pro_decide_structure_action(
-                                1, 140, 80.0, 1600, agg, None, false, &shared
-                            )
-                            .map(|decision| decision.intent),
-                        Some(GameplayIntent::BuildStructure {
-                            kind: BuildingKind::City,
-                            ..
-                        })
-                    ),
-                    "the same site and budget should reproduce the unbounded Pro preference"
-                );
-            }
+            engine.refresh_building_aggregates();
+            let city_cost = engine.foundation_quote(1, BuildingKind::City).unwrap().1;
+            let budget = city_cost + 50.0;
+            engine.state.player_mut(1).unwrap().gold = budget;
             assert!(
                 matches!(
                     decide(&mut engine),

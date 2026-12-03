@@ -191,6 +191,11 @@ pub const KNOWN_MENU_GUIDE_IDS: &[&str] = &[
     "post_match_missions",
     "daily_ops_unlock",
     "weekly_ranked_unlock",
+    "public_entry",
+    "custom_entry",
+    "ranked_entry",
+    "store_entry",
+    "skins_entry",
 ];
 
 pub fn is_known_menu_guide_id(guide_id: &str) -> bool {
@@ -203,6 +208,11 @@ pub fn guide_steps_for_id(guide_id: &str) -> Option<(&'static str, &'static str)
         "post_match_missions" => Some(("pm_missions", "pm_missions_complete")),
         "daily_ops_unlock" => Some(("daily_unlocked", "daily_unlocked_complete")),
         "weekly_ranked_unlock" => Some(("weekly_ranked", "weekly_ranked_complete")),
+        "public_entry" => Some(("public_match", "public_match_complete")),
+        "custom_entry" => Some(("custom_create", "custom_create_complete")),
+        "ranked_entry" => Some(("ranked_duel", "ranked_duel_complete")),
+        "store_entry" => Some(("store_shop", "store_shop_complete")),
+        "skins_entry" => Some(("skins_picker", "skins_picker_complete")),
         _ => None,
     }
 }

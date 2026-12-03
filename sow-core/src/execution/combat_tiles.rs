@@ -2074,15 +2074,19 @@ impl SowEngine {
                     );
                     let capture_cost_factor = 1.0 + (2.0 * sample - 1.0) * CAPTURE_COST_VARIATION;
 
-                    let defense = self.defense_grid.influence(
-                        target_tile.x,
-                        target_tile.y,
-                        map_w,
-                        execution.target_owner,
-                        execution.owner_id,
-                        self.state.seed,
-                        &self.state.config,
-                    );
+                    let defense = if execution.target_owner == 0 {
+                        crate::building::DefenseInfluence::NONE
+                    } else {
+                        self.defense_grid.influence(
+                            target_tile.x,
+                            target_tile.y,
+                            map_w,
+                            execution.target_owner,
+                            execution.owner_id,
+                            self.state.seed,
+                            &self.state.config,
+                        )
+                    };
 
                     let mut defender_tile_count = 0;
                     let tile_cost = if execution.target_owner == 0 {
@@ -2427,15 +2431,17 @@ impl SowEngine {
                             let terrain = self.state.map.terrain_type(nx, ny);
                             let mut prio =
                                 execution.calc_priority(num_owned_by_me, terrain, tick_now);
-                            prio += self.defense_grid.priority_bonus(
-                                nx,
-                                ny,
-                                map_w,
-                                execution.target_owner,
-                                execution.owner_id,
-                                self.state.seed,
-                                &self.state.config,
-                            ) as i64;
+                            if execution.target_owner != 0 {
+                                prio += self.defense_grid.priority_bonus(
+                                    nx,
+                                    ny,
+                                    map_w,
+                                    execution.target_owner,
+                                    execution.owner_id,
+                                    self.state.seed,
+                                    &self.state.config,
+                                ) as i64;
+                            }
                             prio += crate::execution::directional_bias(execution.focus, nx, ny);
                             let seq = execution.insert_seq_counter;
                             execution.insert_seq_counter =

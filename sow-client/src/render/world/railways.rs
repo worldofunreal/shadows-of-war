@@ -49,6 +49,7 @@ pub(crate) struct RailwayRenderState {
     railway_tracks: std::sync::Arc<Vec<RailwayTrack>>,
     track_index_by_key: HashMap<(u64, u64), usize>,
     track_index_by_tile: HashMap<u32, Vec<(u64, u64)>>,
+    track_index_dirty: bool,
     routes_by_track_key: HashMap<(u64, u64), Vec<usize>>,
     segments: Vec<RailSegment>,
     junctions: Vec<RailJunction>,
@@ -57,6 +58,9 @@ pub(crate) struct RailwayRenderState {
     train_cells: HashMap<(i32, i32), Vec<usize>>,
     seen: Vec<u64>,
     train_seen: Vec<u64>,
+    scratch_dirs: Vec<[f32; 2]>,
+    player_colors: HashMap<u16, [f32; 4]>,
+    player_colors_tick: Option<u64>,
     fog_of_war: bool,
     frame: u64,
     station_tiles: Vec<(u64, u32)>,
@@ -108,7 +112,8 @@ impl RailwayRenderState {
             self.segments.clear();
             self.cells.clear();
             self.track_index_by_key.clear();
-            self.track_index_by_tile = index_tracks(&snapshot.railway_tracks, map_w);
+            self.track_index_by_tile.clear();
+            self.track_index_dirty = true;
             self.cached_preview_key = None;
             self.hovered_segment = None;
             for track in snapshot.railway_tracks.iter() {
@@ -484,12 +489,19 @@ pub(crate) fn render(
     // Drawn after hover/placement highlights so their per-leg strips cannot
     // re-stack over the junction and bring back the old capped look.
     if zoom_scaled >= min_zoom {
+        let j_margin = 4.0f32;
+        let mut dirs = std::mem::take(&mut state.scratch_dirs);
         for junction in &state.junctions {
-            if junction.arms.len() < 2 {
+            if junction.arms.len() < 2
+                || junction.point[0] < view_min[0] - j_margin
+                || junction.point[0] > view_max[0] + j_margin
+                || junction.point[1] < view_min[1] - j_margin
+                || junction.point[1] > view_max[1] + j_margin
+            {
                 continue;
             }
             let center = input.world_to_screen(junction.point);
-            let mut dirs: Vec<[f32; 2]> = Vec::with_capacity(junction.arms.len());
+            dirs.clear();
             let mut hw_max = 0.0f32;
             let mut level_max = 1u8;
             let mut visible = true;
@@ -546,10 +558,22 @@ pub(crate) fn render(
                 1.0 / input.camera_zoom.max(0.01),
             );
         }
+        state.scratch_dirs = dirs;
     }
 
     if vehicle_limit == 0 || zoom_scaled < min_zoom {
         return;
+    }
+    if state.player_colors_tick != Some(snapshot.tick) {
+        state.player_colors.clear();
+        state.player_colors.reserve(snapshot.players.len());
+        for player in &snapshot.players {
+            state.player_colors.insert(
+                player.id,
+                crate::render::world::nameplates::player_color(player),
+            );
+        }
+        state.player_colors_tick = Some(snapshot.tick);
     }
     let mut vehicles = 0;
     for y in bound(1, true, sim.map_h)..=bound(1, false, sim.map_h) {
@@ -576,11 +600,10 @@ pub(crate) fn render(
                 let elapsed =
                     snapshot.tick.saturating_sub(route.opened_at) % u64::from(route.period_ticks);
                 let phase = (elapsed as f32 / route.period_ticks as f32) * route.length * 2.0;
-                let color = snapshot
-                    .players
-                    .iter()
-                    .find(|player| player.id == route.owner_id)
-                    .map(crate::render::world::nameplates::player_color)
+                let color = state
+                    .player_colors
+                    .get(&route.owner_id)
+                    .copied()
                     .unwrap_or([0.85, 0.8, 0.66, 1.0]);
                 // Vehicles match the track under the lead car, not the Trading Post.
                 let lead = phase.rem_euclid(route.length * 2.0);
@@ -812,6 +835,10 @@ fn render_placement_rail_highlight(
     let tracks_ptr = std::sync::Arc::as_ptr(&snapshot.railway_tracks) as usize;
     let key = (kind, tile_idx, tracks_ptr, snapshot.buildings.len());
     if state.cached_preview_key != Some(key) {
+        if state.track_index_dirty {
+            state.track_index_by_tile = index_tracks(&snapshot.railway_tracks, sim.map_w);
+            state.track_index_dirty = false;
+        }
         state.station_tiles.clear();
         state.station_tiles.extend(
             snapshot

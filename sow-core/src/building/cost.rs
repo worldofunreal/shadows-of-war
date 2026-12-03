@@ -44,7 +44,7 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
 /// included. Only City upgrades read it.
 pub type CityLevelCounts = [u32; 9];
 
-pub(crate) fn count_city_levels(levels: impl Iterator<Item = u8>) -> CityLevelCounts {
+pub fn count_city_levels(levels: impl Iterator<Item = u8>) -> CityLevelCounts {
     let mut counts = [0; 9];
     for level in levels {
         for count in &mut counts[..=usize::from(level.min(8))] {
@@ -108,6 +108,7 @@ pub fn structure_foundation_quote(
     level: u8,
     built: u32,
     cfg: &GameConfig,
+    cities: &CityLevelCounts,
 ) -> Option<(f64, u32)> {
     if !(1..=kind.max_level()).contains(&level) {
         return None;
@@ -119,48 +120,41 @@ pub fn structure_foundation_quote(
     } else {
         base_ticks
     };
-    if level > 1 && kind != BuildingKind::City {
+    if level > 1 {
         let (upgrade_cost, upgrade_ticks, _) =
-            structure_multi_upgrade_cost_and_ticks(kind, 1, level, false, 0, cfg.tutorial, &[0; 9])?;
+            structure_multi_upgrade_cost_and_ticks(kind, 1, level, false, 0, cfg.tutorial, cities)?;
         cost += upgrade_cost;
         ticks = ticks.saturating_add(upgrade_ticks);
     }
     cost.is_finite().then_some((cost, ticks))
 }
 
-/// Prices a new structure at the highest level supported by its City and current gold.
-/// If even level one is unaffordable, returns that quote so the UI can show the shortfall.
+/// Prices a new structure at its rule-determined starting level (`foundation_level` capped by
+/// `level_cap`), charging the full final cost for that target level without downgrading for budget.
 pub fn structure_foundation_quote_for_budget(
     kind: BuildingKind,
     city_level: u8,
     level_cap: u8,
     built: u32,
     cfg: &GameConfig,
-    gold: f64,
+    cities: &CityLevelCounts,
+    _gold: f64,
 ) -> Option<(u8, f64, u32)> {
     let foundation_level = kind.foundation_level(city_level);
-    if kind == BuildingKind::City {
+    let target_level = if kind == BuildingKind::City {
         if foundation_level > level_cap {
             return None;
         }
-        let (cost, ticks) = structure_foundation_quote(kind, foundation_level, built, cfg)?;
-        return Some((foundation_level, cost, ticks));
-    }
-    let max_level = foundation_level.min(level_cap);
-    if max_level == 0 {
-        return None;
-    }
-
-    let mut best = None;
-    let mut cheapest = None;
-    for level in 1..=max_level {
-        let (cost, ticks) = structure_foundation_quote(kind, level, built, cfg)?;
-        cheapest.get_or_insert((level, cost, ticks));
-        if cost <= gold {
-            best = Some((level, cost, ticks));
+        foundation_level
+    } else {
+        let clamped = foundation_level.min(level_cap);
+        if clamped == 0 {
+            return None;
         }
-    }
-    best.or(cheapest)
+        clamped
+    };
+    let (cost, ticks) = structure_foundation_quote(kind, target_level, built, cfg, cities)?;
+    Some((target_level, cost, ticks))
 }
 
 #[inline]

@@ -287,13 +287,14 @@ pub fn validate_city_spacing(
 }
 
 /// Maximum number of districts of the same kind allowed within one City's radius.
+/// Active Cities group every nearby building via exclusive nearest-City membership,
+/// with no per-kind cap: any level >= 1 is unlimited (`u32::MAX`); level 0 keeps 0.
 #[inline]
 pub const fn city_district_kind_limit(city_level: u8) -> u32 {
-    match city_level {
-        0 => 0,
-        1..=3 => 1,
-        4..=7 => 2,
-        _ => 3,
+    if city_level == 0 {
+        0
+    } else {
+        u32::MAX
     }
 }
 
@@ -317,8 +318,32 @@ pub fn validate_district_city_range(
     }
 }
 
-/// Validates that `(x, y)` lies inside an owned active City's radius and that at least one
-/// covering owned City still has capacity for another district of `kind`.
+/// Single canonical owning City for `(x, y)` among owned active covering Cities:
+/// picks the nearest covering City, breaking ties by highest active level then lowest ID.
+#[inline]
+pub fn owning_city_for_coord(
+    owner_id: u16,
+    x: u32,
+    y: u32,
+    cities: &[CityAnchor],
+    cfg: &GameConfig,
+) -> Option<CityAnchor> {
+    let mut best: Option<(i64, std::cmp::Reverse<u8>, u64, CityAnchor)> = None;
+    for &city in cities {
+        if city.owner_id != owner_id || !city_covers_coord(city, x, y, cfg) {
+            continue;
+        }
+        let dist_sq = euclid_sq(i64::from(x), i64::from(y), i64::from(city.x), i64::from(city.y));
+        let key = (dist_sq, std::cmp::Reverse(city.active_level), city.id);
+        if best.is_none_or(|(bd, bl, bid, _)| key < (bd, bl, bid)) {
+            best = Some((dist_sq, std::cmp::Reverse(city.active_level), city.id, city));
+        }
+    }
+    best.map(|(_, _, _, city)| city)
+}
+
+/// Validates that `(x, y)` belongs to one owning City (`required_city_id` if specified)
+/// and that owning City still has capacity for another district of `kind`.
 pub fn validate_district_city_placement(
     owner_id: u16,
     x: u32,
@@ -328,25 +353,20 @@ pub fn validate_district_city_placement(
     cfg: &GameConfig,
     count_kind_in_city: impl Fn(CityAnchor) -> u32,
 ) -> Result<(), PlacementError> {
-    let mut covered_any = false;
-    for &city in cities {
-        if city.owner_id == owner_id
-            && required_city_id.is_none_or(|id| city.id == id)
-            && city_covers_coord(city, x, y, cfg)
-        {
-            covered_any = true;
-            if count_kind_in_city(city) < city_district_kind_limit(city.active_level) {
-                return Ok(());
-            }
-        }
+    let Some(owner_city) = owning_city_for_coord(owner_id, x, y, cities, cfg) else {
+        return Err(PlacementError::OutsideCityRange);
+    };
+    if required_city_id.is_some_and(|id| owner_city.id != id) {
+        return Err(PlacementError::OutsideCityRange);
     }
-    if covered_any {
-        Err(PlacementError::CityDistrictLimit)
+    if count_kind_in_city(owner_city) < city_district_kind_limit(owner_city.active_level) {
+        Ok(())
     } else {
-        Err(PlacementError::OutsideCityRange)
+        Err(PlacementError::CityDistrictLimit)
     }
 }
 
+#[inline]
 pub fn max_covering_city_level(
     owner_id: u16,
     x: u32,
@@ -354,16 +374,7 @@ pub fn max_covering_city_level(
     cities: &[CityAnchor],
     cfg: &GameConfig,
 ) -> u8 {
-    let mut best = 0u8;
-    for &city in cities {
-        if city.active_level <= best || city.owner_id != owner_id {
-            continue;
-        }
-        if city_covers_coord(city, x, y, cfg) {
-            best = city.active_level;
-        }
-    }
-    best
+    owning_city_for_coord(owner_id, x, y, cities, cfg).map_or(0, |city| city.active_level)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -597,7 +608,7 @@ pub fn validate_structure_site(
     )
 }
 
-/// Counts existing non-city districts of `kind` owned by `owner_id` inside `city`'s radius.
+/// Counts existing non-city districts of `kind` owned by `owner_id` whose owning City is `city`.
 #[inline]
 pub fn count_district_kind_in_city(
     map: &GameMap,
@@ -605,6 +616,7 @@ pub fn count_district_kind_in_city(
     kind: BuildingKind,
     existing: &BuildingGrid,
     city: CityAnchor,
+    cities: &[CityAnchor],
     cfg: &GameConfig,
 ) -> u32 {
     let radius = city_construction_radius(city.active_level, cfg);
@@ -612,8 +624,9 @@ pub fn count_district_kind_in_city(
         .iter_non_city_in_range(city.x, city.y, radius)
         .filter(|b| {
             b.kind == kind
-                && city_covers_coord(city, b.x, b.y, cfg)
                 && map.owner_id(b.x, b.y) == owner_id
+                && owning_city_for_coord(owner_id, b.x, b.y, cities, cfg)
+                    .is_some_and(|owner_city| owner_city.id == city.id)
         })
         .count() as u32
 }
@@ -635,7 +648,7 @@ pub fn validate_match_structure_site(
         validate_city_spacing(owner_id, x, y, cities)
     } else {
         validate_district_city_placement(owner_id, x, y, cities, required_city_id, cfg, |city| {
-            count_district_kind_in_city(map, owner_id, kind, existing, city, cfg)
+            count_district_kind_in_city(map, owner_id, kind, existing, city, cities, cfg)
         })
     }
 }
@@ -944,7 +957,7 @@ pub fn nearest_match_structure_site_in_bounds(
             {
                 return false;
             }
-            count_district_kind_in_city(map, owner_id, kind, existing, city, cfg)
+            count_district_kind_in_city(map, owner_id, kind, existing, city, cities, cfg)
                 < city_district_kind_limit(city.active_level)
         })
         .collect();
@@ -962,9 +975,8 @@ pub fn nearest_match_structure_site_in_bounds(
             return false;
         }
         let (tx, ty) = idx_xy(tile, w);
-        eligible_cities
-            .iter()
-            .any(|&city| city_covers_coord(city, tx, ty, cfg))
+        owning_city_for_coord(owner_id, tx, ty, cities, cfg)
+            .is_some_and(|owner_city| eligible_cities.iter().any(|c| c.id == owner_city.id))
             && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
     })
 }
@@ -980,6 +992,7 @@ pub fn nearest_site_in_city_bounds(
     radius: i32,
     existing: &BuildingGrid,
     city: CityAnchor,
+    cities: &[CityAnchor],
     cfg: &GameConfig,
     bounds: (i32, i32, i32, i32),
 ) -> Option<u32> {
@@ -988,10 +1001,6 @@ pub fn nearest_site_in_city_bounds(
     }
     let w = map.width;
     let owners = map.owner_states();
-    let city_r = i64::from(city_construction_radius(city.active_level, cfg));
-    let city_r_sq = city_r * city_r;
-    let cx = i64::from(city.x);
-    let cy = i64::from(city.y);
     nearest_site_in_bounds_with(map, x, y, radius, bounds, |tile| {
         if owners
             .get(tile as usize)
@@ -1000,7 +1009,8 @@ pub fn nearest_site_in_city_bounds(
             return false;
         }
         let (tx, ty) = idx_xy(tile, w);
-        euclid_sq(i64::from(tx), i64::from(ty), cx, cy) <= city_r_sq
+        owning_city_for_coord(owner_id, tx, ty, cities, cfg)
+            .is_some_and(|owner_city| owner_city.id == city.id)
             && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
     })
 }
