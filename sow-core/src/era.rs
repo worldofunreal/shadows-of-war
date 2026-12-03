@@ -5,11 +5,11 @@
 //! - **Policies**: each era entered deals three policies with a timer (the safe centre one if
 //!   it runs out). The kept one is a permanent bonus or a one-time payout (paid the first
 //!   time only). A player can swap an era's policy for another of that era's three for gold.
-//! - **Council skills**: each era entered gives two skill points for a talent tree of five
-//!   branches. A skill lets the Council (the bot planner, on a staged 10-second turn) run one
-//!   family of decisions for the player; its ranks raise how far. A point comes back for gold.
+//! - **Council**: the bot planner plays for a human on a staged 10-second turn, through the
+//!   modules they turn on (economy, defense, expansion, offensive). It never answers
+//!   alliances, sends resources or launches nukes: those stay with the player.
 //!
-//! With Cities learned, the Council splits the income: half for the capital's next era step,
+//! With the economy module on, the Council splits the income: half for the capital's next era step,
 //! half as a budget for everything else it builds. Neither side starves the other, and the
 //! era (a policy and two skill points) never waits on a Farm.
 
@@ -17,16 +17,13 @@ use crate::engine::SowEngine;
 use crate::game::{BuildingKind, GamePhase, NukeKind};
 use crate::protocol::{GameplayIntent, StampedIntent};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Wall-clock seconds an offer stays open before the default center policy is kept.
 pub const OFFER_SECONDS: u64 = 30;
 
 /// Index of the safe card in every offer; it is also the one kept when the timer runs out.
 pub const SAFE_SLOT: usize = 1;
-
-/// Skill points each era entered gives.
-pub const SKILL_POINTS_PER_ERA: u8 = 2;
 
 /// Ticks between two Council turns for one player (10 s at the default tick). Each player's
 /// turns are staged by id so their work spreads over the interval: the capital step at
@@ -43,16 +40,17 @@ pub fn council_turn(tick: u64, player_id: u16, act: bool) -> bool {
 /// Ticks between two looks at every player's best City (1 s at the default tick).
 const ERA_SCAN_TICKS: u64 = 10;
 
-/// IQ the bot planner plays at when it acts for a human's Council.
-pub const COUNCIL_IQ: u32 = 110;
+/// IQ the bot planner plays at when it acts for a human's Council: the top of the range, so
+/// it runs the pro Ghost brain while the player's modules choose what it may do.
+pub const COUNCIL_IQ: u32 = 180;
 
 /// Share of income the capital keeps while it climbs; the rest of the Council builds with the
 /// other share, saved up to [`COUNCIL_BUDGET_SECONDS`] of income.
 const CAPITAL_SHARE: f64 = 0.5;
 const COUNCIL_BUDGET_SECONDS: f64 = 120.0;
 
-/// Swapping a policy or returning a skill point costs this many seconds of gold income per
-/// era of the row (Ancient ×1 … Future ×8)…
+/// Swapping a policy costs this many seconds of gold income per era of the policy
+/// (Ancient ×1 … Future ×8)…
 const SWAP_INCOME_SECONDS: f64 = 60.0;
 /// …and never less than this much gold.
 const SWAP_MIN_GOLD: f64 = 100.0;
@@ -125,7 +123,7 @@ impl Era {
         }
     }
 
-    /// Gold to swap this era's policy, or to return a point of a skill in this era's row.
+    /// Seconds of gold income it costs to swap this era's policy.
     fn swap_seconds(self) -> f64 {
         SWAP_INCOME_SECONDS * f64::from(self.level())
     }
@@ -368,38 +366,7 @@ impl EraBonus {
     }
 }
 
-/// The five branches of the Council's skill tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[repr(u8)]
-pub enum Branch {
-    Buildings,
-    Defense,
-    Army,
-    Nuclear,
-    Diplomacy,
-}
-
-impl Branch {
-    pub const ALL: [Branch; 5] = [
-        Branch::Buildings,
-        Branch::Defense,
-        Branch::Army,
-        Branch::Nuclear,
-        Branch::Diplomacy,
-    ];
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Branch::Buildings => "buildings",
-            Branch::Defense => "defense",
-            Branch::Army => "army",
-            Branch::Nuclear => "nuclear",
-            Branch::Diplomacy => "diplomacy",
-        }
-    }
-}
-
-/// One Council skill: a family of decisions the Council may take for the player.
+/// One family of decisions the Council may take for the player, at its module's rank.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Skill {
@@ -423,22 +390,10 @@ pub enum Skill {
     Landings,
     /// Land attacks on any player who is not an ally.
     Offensive,
-    /// Atom and Hydrogen launches only at whoever launched at this player.
-    Deterrence,
-    /// Atom and Hydrogen launches at enemies.
-    Bombing,
-    Mirv,
-    AnswerAlliances,
-    ProposeAlliances,
-    /// Answers allies' help calls and resource requests, sends them resources.
-    HelpAllies,
 }
 
-/// Skills a player has learned, one rank count per [`Skill`].
-pub type SkillRanks = [u8; Skill::ALL.len()];
-
 impl Skill {
-    pub const ALL: [Skill; 19] = {
+    pub const ALL: [Skill; 13] = {
         use Skill::*;
         [
             Cities,
@@ -454,80 +409,15 @@ impl Skill {
             Warships,
             Landings,
             Offensive,
-            Deterrence,
-            Bombing,
-            Mirv,
-            AnswerAlliances,
-            ProposeAlliances,
-            HelpAllies,
         ]
     };
 
-    /// `(branch, row era, ranks)`.
-    pub const fn spec(self) -> (Branch, Era, u8) {
-        use Branch::*;
-        use Era::*;
-        match self {
-            Skill::Cities => (Buildings, Ancient, 3),
-            Skill::Farms => (Buildings, Ancient, 3),
-            Skill::TradingPosts => (Buildings, Classical, 3),
-            Skill::Ports => (Buildings, Renaissance, 2),
-            Skill::Towers => (Defense, Ancient, 3),
-            Skill::Retaliation => (Defense, Medieval, 1),
-            Skill::Sam => (Defense, Atomic, 2),
-            Skill::AntiNukes => (Defense, Atomic, 1),
-            Skill::Camps => (Army, Ancient, 3),
-            Skill::HuntTribes => (Army, Classical, 2),
-            Skill::Warships => (Army, Renaissance, 2),
-            Skill::Landings => (Army, Industrial, 1),
-            Skill::Offensive => (Army, Modern, 1),
-            Skill::Deterrence => (Nuclear, Atomic, 1),
-            Skill::Bombing => (Nuclear, Modern, 1),
-            Skill::Mirv => (Nuclear, Future, 1),
-            Skill::AnswerAlliances => (Diplomacy, Classical, 1),
-            Skill::ProposeAlliances => (Diplomacy, Medieval, 1),
-            Skill::HelpAllies => (Diplomacy, Renaissance, 1),
-        }
-    }
-
-    pub const fn branch(self) -> Branch {
-        self.spec().0
-    }
-
-    pub const fn era(self) -> Era {
-        self.spec().1
-    }
-
+    /// Ranks this skill reaches when its module is on; each rank raises how far it goes.
     pub const fn max_rank(self) -> u8 {
-        self.spec().2
-    }
-
-    pub fn from_key(key: &str) -> Option<Skill> {
-        Self::ALL.into_iter().find(|skill| skill.key() == key)
-    }
-
-    /// Stable id for text keys (`hud.era_skill_<key>` and `…_body`).
-    pub const fn key(self) -> &'static str {
         match self {
-            Skill::Cities => "cities",
-            Skill::Farms => "farms",
-            Skill::TradingPosts => "trading_posts",
-            Skill::Ports => "ports",
-            Skill::Towers => "towers",
-            Skill::Retaliation => "retaliation",
-            Skill::Sam => "sam",
-            Skill::AntiNukes => "anti_nukes",
-            Skill::Camps => "camps",
-            Skill::HuntTribes => "hunt_tribes",
-            Skill::Warships => "warships",
-            Skill::Landings => "landings",
-            Skill::Offensive => "offensive",
-            Skill::Deterrence => "deterrence",
-            Skill::Bombing => "bombing",
-            Skill::Mirv => "mirv",
-            Skill::AnswerAlliances => "answer_alliances",
-            Skill::ProposeAlliances => "propose_alliances",
-            Skill::HelpAllies => "help_allies",
+            Skill::Cities | Skill::Farms | Skill::TradingPosts | Skill::Towers | Skill::Camps => 3,
+            Skill::Ports | Skill::Sam | Skill::HuntTribes | Skill::Warships => 2,
+            Skill::Retaliation | Skill::AntiNukes | Skill::Landings | Skill::Offensive => 1,
         }
     }
 
@@ -547,7 +437,7 @@ impl Skill {
     }
 }
 
-/// Fast 1-click Auto-Pilot module groups for real-time play (bitmask in `PlayerEraCards`).
+/// The Council's 1-click modules (bitmask in [`PlayerEraCards::mask`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum CouncilModule {
@@ -555,18 +445,14 @@ pub enum CouncilModule {
     Defense,
     Expansion,
     Offensive,
-    Diplomacy,
-    Nuclear,
 }
 
 impl CouncilModule {
-    pub const ALL: [CouncilModule; 6] = [
+    pub const ALL: [CouncilModule; 4] = [
         CouncilModule::Economy,
         CouncilModule::Defense,
         CouncilModule::Expansion,
         CouncilModule::Offensive,
-        CouncilModule::Diplomacy,
-        CouncilModule::Nuclear,
     ];
 
     pub const fn bit(self) -> u8 {
@@ -579,8 +465,6 @@ impl CouncilModule {
             CouncilModule::Defense => "defense",
             CouncilModule::Expansion => "expansion",
             CouncilModule::Offensive => "offensive",
-            CouncilModule::Diplomacy => "diplomacy",
-            CouncilModule::Nuclear => "nuclear",
         }
     }
 
@@ -591,13 +475,11 @@ impl CouncilModule {
             CouncilModule::Defense => &[Towers, Retaliation, Sam, AntiNukes],
             CouncilModule::Expansion => &[Camps, HuntTribes, Warships, Landings],
             CouncilModule::Offensive => &[Offensive],
-            CouncilModule::Diplomacy => &[AnswerAlliances, ProposeAlliances, HelpAllies],
-            CouncilModule::Nuclear => &[Deterrence, Bombing, Mirv],
         }
     }
 }
 
-/// One player's policies, skills and the open offer waiting for their answer.
+/// One player's policies, Council modules and the open offer waiting for their answer.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlayerEraCards {
@@ -607,8 +489,8 @@ pub struct PlayerEraCards {
     pub paid: u32,
     /// Eras entered (1 = Ancient … 8 = Future).
     pub points: u8,
-    /// Council skill ranks.
-    pub ranks: SkillRanks,
+    /// Council modules turned on, one bit per [`CouncilModule`].
+    pub mask: u8,
     /// Cards dealt for the open offer.
     pub offered: Option<[Card; 3]>,
     /// The open offer's era and timer.
@@ -617,8 +499,6 @@ pub struct PlayerEraCards {
     pub paused: bool,
     /// The player has launched a nuke (ends the Peace Dividend).
     pub launched_nuke: bool,
-    /// Players who launched a nuke at this one (Deterrence targets).
-    pub nuked_by: BTreeSet<u16>,
     /// Gold the Council may still spend on anything but the capital while the capital climbs.
     pub budget: f64,
 }
@@ -634,70 +514,17 @@ impl PlayerEraCards {
         Era::from_index(self.points.saturating_sub(1)).unwrap_or(Era::Ancient)
     }
 
+    /// `skill`'s rank: its maximum while one of its modules is on, otherwise 0.
     pub fn rank(&self, skill: Skill) -> u8 {
-        self.ranks[skill as usize]
-    }
-
-    pub fn skill_points(&self) -> u8 {
-        self.points * SKILL_POINTS_PER_ERA
-    }
-
-    pub fn used_skill_points(&self) -> u8 {
-        self.ranks.iter().sum()
-    }
-
-    /// Bitmask of enabled 1-click [`CouncilModule`]s derived from [`Self::ranks`].
-    pub fn council_mask(&self) -> u8 {
-        let mut mask = 0u8;
-        for module in CouncilModule::ALL {
-            if module.skills().iter().any(|skill| self.rank(*skill) > 0) {
-                mask |= module.bit();
-            }
-        }
-        mask
-    }
-
-    /// Enables every underlying skill of each module toggled in `mask` at its maximum rank.
-    pub fn set_council_mask(&mut self, mask: u8) {
-        self.ranks = [0; Skill::ALL.len()];
-        for module in CouncilModule::ALL {
-            if mask & module.bit() != 0 {
-                for &skill in module.skills() {
-                    self.ranks[skill as usize] = skill.max_rank();
-                }
-            }
-        }
-    }
-
-    /// A skill below the first row of its branch needs a point in an earlier row of it.
-    fn row_open(&self, skill: Skill) -> bool {
-        let earlier = || {
-            Skill::ALL
-                .into_iter()
-                .filter(|s| s.branch() == skill.branch() && s.era() < skill.era())
-        };
-        earlier().next().is_none() || earlier().any(|s| self.rank(s) > 0)
-    }
-
-    pub fn can_learn(&self, skill: Skill) -> bool {
-        self.points > 0
-            && skill.era() <= self.era()
-            && self.rank(skill) < skill.max_rank()
-            && self.used_skill_points() < self.skill_points()
-            && self.row_open(skill)
-    }
-
-    /// A point comes back only if every learned skill of its branch keeps its row open.
-    pub fn can_unlearn(&self, skill: Skill) -> bool {
-        if self.rank(skill) == 0 {
-            return false;
-        }
-        let mut after = self.clone();
-        after.ranks[skill as usize] -= 1;
-        Skill::ALL
+        let on = CouncilModule::ALL
             .into_iter()
-            .filter(|s| s.branch() == skill.branch() && after.rank(*s) > 0)
-            .all(|s| after.row_open(s))
+            .any(|module| self.mask & module.bit() != 0 && module.skills().contains(&skill));
+        if on { skill.max_rank() } else { 0 }
+    }
+
+    /// Bitmask of the enabled [`CouncilModule`]s.
+    pub fn council_mask(&self) -> u8 {
+        self.mask
     }
 }
 
@@ -716,7 +543,7 @@ pub struct EraState {
 }
 
 impl EraState {
-    /// The era `player_id` has reached (Ancient until their first City 2).
+    /// The era `player_id` has reached (Ancient before any has opened).
     pub fn era_of(&self, player_id: u16) -> Era {
         self.player(player_id)
             .map_or(Era::Ancient, PlayerEraCards::era)
@@ -733,10 +560,10 @@ impl EraState {
             .map_or(0, |cards| cards.rank(skill))
     }
 
-    /// Whether the Council works for this player: they learned a skill and have not paused it.
+    /// Whether the Council works for this player: a module is on and they have not paused it.
     pub fn council_active(&self, player_id: u16) -> bool {
         self.player(player_id)
-            .is_some_and(|cards| !cards.paused && cards.used_skill_points() > 0)
+            .is_some_and(|cards| !cards.paused && cards.mask != 0)
     }
 
     /// Whether the planner builds for this player (the capital step runs on its own).
@@ -747,7 +574,7 @@ impl EraState {
             })
     }
 
-    /// Whether the planner attacks, sails, launches or deals with allies for this player.
+    /// Whether the planner attacks or sails for this player.
     pub fn council_acts(&self, player_id: u16) -> bool {
         Skill::ALL.into_iter().any(|skill| {
             skill.building().is_none()
@@ -844,8 +671,8 @@ impl SowEngine {
         })
     }
 
-    /// Moves `pid` into `era` (one more policy, two more skill points): bots take a dealt
-    /// policy at once, humans get the three with a timer.
+    /// Moves `pid` into `era` (one more policy): bots take a dealt policy at once, humans get
+    /// the three with a timer.
     fn open_era(&mut self, pid: u16, era: Era, level: u8) {
         let Some(player) = self.state.player(pid) else {
             return;
@@ -908,7 +735,7 @@ impl SowEngine {
         }
     }
 
-    /// Gold `player_id` pays to swap a policy of `era`, or return a skill point of its row.
+    /// Gold `player_id` pays to swap a policy of `era`.
     pub fn era_swap_cost(&self, player_id: u16, era: Era) -> f64 {
         let ticks_per_second = 1000.0 / f64::from(self.state.config.tick_rate_ms.max(1.0));
         self.state.player(player_id).map_or(SWAP_MIN_GOLD, |player| {
@@ -969,27 +796,6 @@ impl SowEngine {
         self.refresh_era_bonus(player_id);
     }
 
-    pub(crate) fn apply_learn_skill(&mut self, player_id: u16, skill: Skill) {
-        if let Some(cards) = self.eras.players.get_mut(&player_id)
-            && cards.can_learn(skill)
-        {
-            cards.ranks[skill as usize] += 1;
-        }
-    }
-
-    /// Returns one point of `skill` for gold (its row's swap price).
-    pub(crate) fn apply_unlearn_skill(&mut self, player_id: u16, skill: Skill) {
-        if self
-            .eras
-            .player(player_id)
-            .is_some_and(|cards| cards.can_unlearn(skill))
-            && self.pay_era_gold(player_id, self.era_swap_cost(player_id, skill.era()))
-            && let Some(cards) = self.eras.players.get_mut(&player_id)
-        {
-            cards.ranks[skill as usize] -= 1;
-        }
-    }
-
     fn refresh_era_bonus(&mut self, player_id: u16) {
         let bonus = self
             .eras
@@ -1003,35 +809,23 @@ impl SowEngine {
     }
 
     pub(crate) fn apply_set_council_mask(&mut self, player_id: u16, mask: u8) {
-        let sanitized = mask & 0b0011_1111;
-        let entries = self.eras.players.entry(player_id).or_default();
-        let was_empty = entries.council_mask() == 0;
-        entries.set_council_mask(sanitized);
-        if sanitized != 0 && was_empty {
-            entries.paused = false;
+        let known = CouncilModule::ALL
+            .into_iter()
+            .fold(0, |bits, module| bits | module.bit());
+        let mask = mask & known;
+        let cards = self.eras.players.entry(player_id).or_default();
+        if mask != 0 && cards.mask == 0 {
+            cards.paused = false;
         }
+        cards.mask = mask;
     }
 
     pub(crate) fn apply_era_automation_paused(&mut self, player_id: u16, paused: bool) {
         self.eras.players.entry(player_id).or_default().paused = paused;
     }
 
-    /// `attacker` launched at `target_tile`: ends their Peace Dividend and marks them as a
-    /// Deterrence target for the victim.
-    pub(crate) fn note_era_nuke(&mut self, attacker: u16, target_tile: u32) {
-        let width = self.state.map.width.max(1);
-        let victim = self
-            .state
-            .map
-            .owner_id(target_tile % width, target_tile / width);
-        if victim != 0 && victim != attacker {
-            self.eras
-                .players
-                .entry(victim)
-                .or_default()
-                .nuked_by
-                .insert(attacker);
-        }
+    /// `attacker` launched a nuke: ends their Peace Dividend.
+    pub(crate) fn note_era_nuke(&mut self, attacker: u16) {
         if let Some(cards) = self.eras.players.get_mut(&attacker)
             && !cards.launched_nuke
         {
@@ -1112,8 +906,9 @@ impl SowEngine {
         }
     }
 
-    /// The Council's version of the planner's `intent` for `player_id`, or `None` when their
-    /// skills do not cover it. Builds are paid only from gold above the capital reserve.
+    /// The planner's `intent` for `player_id`, or `None` when their modules do not cover it.
+    /// Nukes, alliances and resource transfers never pass. Builds are paid only from gold
+    /// above the capital reserve.
     pub(crate) fn council_intent(
         &self,
         player_id: u16,
@@ -1160,56 +955,13 @@ impl SowEngine {
             | GameplayIntent::BuildingProductionMax { kind, .. } => match kind {
                 CityArsenalKind::Warship => rank(Skill::Warships) > 0,
                 CityArsenalKind::AntiNuke => rank(Skill::AntiNukes) > 0,
-                CityArsenalKind::Nuke => {
-                    rank(Skill::Deterrence) + rank(Skill::Bombing) + rank(Skill::Mirv) > 0
-                }
+                CityArsenalKind::Nuke => false,
             },
             GameplayIntent::BuildShip { kind, .. } => {
                 *kind == crate::game::UnitType::Warship && rank(Skill::Warships) > 0
             }
             GameplayIntent::MoveWarships { .. } | GameplayIntent::PatrolWarships { .. } => {
                 rank(Skill::Warships) >= 2
-            }
-            GameplayIntent::LaunchNuke { kind, target_tile } => {
-                let width = self.state.map.width.max(1);
-                let victim = self
-                    .state
-                    .map
-                    .owner_id(target_tile % width, target_tile / width);
-                if victim == 0 || allied(victim) {
-                    return None;
-                }
-                let deterrence =
-                    rank(Skill::Deterrence) > 0 && cards.nuked_by.contains(&victim);
-                let kind = match kind {
-                    NukeKind::MIRV if rank(Skill::Mirv) > 0 => NukeKind::MIRV,
-                    // Without MIRV the strongest allowed bomb stands in for one.
-                    _ if rank(Skill::Bombing) > 0 || deterrence => {
-                        if *kind != NukeKind::AtomBomb
-                            && self.player_has_nuclear_capability(player_id, NukeKind::HydrogenBomb)
-                        {
-                            NukeKind::HydrogenBomb
-                        } else {
-                            NukeKind::AtomBomb
-                        }
-                    }
-                    _ => return None,
-                };
-                return Some(GameplayIntent::LaunchNuke {
-                    kind,
-                    target_tile: *target_tile,
-                });
-            }
-            GameplayIntent::AcceptAlliance { .. } | GameplayIntent::RejectAlliance { .. } => {
-                rank(Skill::AnswerAlliances) > 0
-            }
-            GameplayIntent::ProposeAlliance { .. } => rank(Skill::ProposeAlliances) > 0,
-            GameplayIntent::AcceptHelpCall { .. }
-            | GameplayIntent::IgnoreHelpCall { .. }
-            | GameplayIntent::AcceptResourceRequest { .. }
-            | GameplayIntent::RejectResourceRequest { .. } => rank(Skill::HelpAllies) > 0,
-            GameplayIntent::SendResources { target_player, .. } => {
-                rank(Skill::HelpAllies) > 0 && allied(*target_player)
             }
             _ => false,
         };

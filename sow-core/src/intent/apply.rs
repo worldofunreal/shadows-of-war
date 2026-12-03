@@ -786,12 +786,6 @@ impl SowEngine {
             GameplayIntent::SwapEraPolicy { era, slot } => {
                 self.apply_swap_era_policy(stamped.player_id, *era, *slot);
             }
-            GameplayIntent::LearnSkill { skill } => {
-                self.apply_learn_skill(stamped.player_id, *skill);
-            }
-            GameplayIntent::UnlearnSkill { skill } => {
-                self.apply_unlearn_skill(stamped.player_id, *skill);
-            }
             GameplayIntent::SetEraAutomationPaused { paused } => {
                 self.apply_era_automation_paused(stamped.player_id, *paused);
             }
