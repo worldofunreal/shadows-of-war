@@ -404,7 +404,7 @@ impl SowApp {
         self.portal_join_started_at = Some(web_time::Instant::now());
         self.ui.app.main_menu_state.ranked_search_active = matchmaking_join || ranked_ffa;
         self.ui.app.main_menu_state.ranked_ffa_search_active = ranked_ffa;
-        self.ui.app.main_menu_state.ranked_search_elapsed_secs = 0;
+        self.ui.app.main_menu_state.ranked_search_remaining_secs = 0;
         self.ui.app.main_menu_state.ranked_matchup = None;
         if let Some(cfg) = config {
             self.ui.app.main_menu_state.custom_game_config = cfg;

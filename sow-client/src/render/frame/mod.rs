@@ -1011,7 +1011,11 @@ impl SowApp {
                                 let linear_alpha = self.time.interp.linear_alpha(now);
                                 let pack = crate::render::world::movers::MoverPackParams {
                                     input: &self.input,
-                                    zoom_scaled: self.input.camera_zoom / sf.max(0.01),
+                                    zoom_scaled: (self.input.camera_zoom / sf.max(0.01))
+                                        * crate::render::world::overlays::macro_lod_boost(
+                                            &self.input,
+                                            sf,
+                                        ),
                                     linear_alpha,
                                     shader_params: &dev.shader_params,
                                     sprites_enabled: dev.vfx_movers,

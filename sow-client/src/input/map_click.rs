@@ -1552,6 +1552,7 @@ impl SowApp {
         self.ui.click_markers.push(crate::app::ClickMarker {
             world_x: x,
             world_y: y,
+            origin_world: None,
             start_time: web_time::Instant::now(),
             kind: crate::app::ClickMarkerKind::Generic,
         });
@@ -2155,6 +2156,7 @@ impl SowApp {
         self.ui.click_markers.push(crate::app::ClickMarker {
             world_x: col as f32 + 0.5,
             world_y: row as f32 + 0.5,
+            origin_world: None,
             start_time: web_time::Instant::now(),
             kind: crate::app::ClickMarkerKind::Generic,
         });

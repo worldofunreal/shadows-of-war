@@ -17,6 +17,7 @@ const BUILDING_UPGRADE_SCALES: [f32; 4] = [1.0, 1.15, 1.3, 1.5];
 /// Cross-owner spacing ratio relative to `min_spacing_px` so frontline enemy structures stay visible.
 const BUILDING_DIFF_OWNER_SPACING_RATIO: f32 = 0.45;
 const BUILDING_MARKER_TRANSITION_RATIO: f32 = 0.65;
+const BUILDING_LEVEL_LABELS: [&str; 9] = ["", "1", "2", "3", "4", "5", "6", "7", "8"];
 const BUILDING_CELEBRATION_OFFSETS: [[f32; 2]; 4] =
     [[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
 
@@ -25,6 +26,16 @@ pub(crate) fn world_to_screen(world_x: f32, world_y: f32, input: &InputState, sf
     let [x, y] = input.world_to_screen([world_x, world_y]);
     let sf = sf.max(0.01);
     [x / sf, y / sf]
+}
+
+/// Narrow-viewport multiplier for far/macro LOD cutoffs.
+/// Desktop (`>= 1280` CSS px longest side) gets `1.0` (unchanged); phones scale up
+/// smoothly (capped at `1.85×`) so macro transitions happen at a similar map fraction.
+#[inline]
+pub(crate) fn macro_lod_boost(input: &InputState, sf: f32) -> f32 {
+    let sf = sf.max(0.01);
+    let longest_css = (input.screen_w.max(input.screen_h) / sf).max(1.0);
+    (1280.0 / longest_css).clamp(1.0, 1.85)
 }
 
 pub(crate) fn render_overlays(
@@ -119,6 +130,7 @@ struct BuildingLod {
     band: i16,
     quantized_zoom: f32,
     sprite_zoom: f32,
+    grow_zoom: f32,
     dot_zoom: f32,
     district_zoom: f32,
     show_districts: bool,
@@ -184,23 +196,26 @@ fn building_marker_shape(kind: BuildingKind) -> BuildingMarkerShape {
 #[inline]
 fn building_shape_scale(kind: BuildingKind) -> f32 {
     match kind {
-        BuildingKind::MissileSilo => 1.28,
-        BuildingKind::City => 1.22,
-        BuildingKind::Port | BuildingKind::TradingPost => 1.08,
-        BuildingKind::SAM | BuildingKind::MilitaryCamp => 1.05,
-        BuildingKind::Farm => 1.04,
-        BuildingKind::Tower => 1.0,
+        BuildingKind::MissileSilo | BuildingKind::Farm => 1.56,
+        BuildingKind::MilitaryCamp => 1.38,
+        BuildingKind::SAM => 1.22,
+        BuildingKind::City => 1.18,
+        BuildingKind::Port | BuildingKind::TradingPost => 1.12,
+        BuildingKind::Tower => 1.04,
     }
 }
 
+/// Inner icon fill ratio inside the scaled polygon quad: dividing by `building_shape_scale`
+/// keeps every building's inner glyph crisp and uniform while pointy polygons expand around it.
 #[inline]
 fn building_icon_fill(kind: BuildingKind) -> f32 {
-    match kind {
-        BuildingKind::MissileSilo => 0.68,
-        BuildingKind::MilitaryCamp => 0.72,
+    let base_fill = match kind {
+        BuildingKind::MissileSilo | BuildingKind::Farm => 0.72,
+        BuildingKind::MilitaryCamp => 0.74,
         BuildingKind::City => 0.80,
         _ => 0.76,
-    }
+    };
+    (base_fill / building_shape_scale(kind)).clamp(0.25, 1.0)
 }
 
 /// Strategic priority for deterministic overlap resolution and painter's order.
@@ -231,18 +246,24 @@ impl BuildingLod {
     /// Cutoffs from the Dev Tools "Zoom LOD" tab are CSS pixels per tile.
     fn for_zoom(
         zoom_scaled: f32,
+        viewport_boost: f32,
         params: &[[f32; 4]; sow_render::shader_params::PARAM_CAPACITY],
     ) -> Self {
         let setting = |id| sow_render::shader_params::number_value(params, id);
+        let boost = viewport_boost.max(1.0);
         let zoom = zoom_scaled.max(BUILDING_CULL_FLOOR);
         let band = (zoom.log2() * BUILDING_ZOOM_STEPS_PER_OCTAVE).floor() as i16;
         let quantized_zoom = 2.0_f32.powf(band as f32 / BUILDING_ZOOM_STEPS_PER_OCTAVE);
-        let district_zoom = setting("lod.building.district_zoom").max(0.0);
+        let sprite_zoom = setting("lod.building.sprite_zoom").max(2.0);
+        let grow_zoom = setting("lod.building.grow_zoom").max(sprite_zoom);
+        let dot_zoom = setting("lod.building.dot_zoom").max(0.0) / boost;
+        let district_zoom = setting("lod.building.district_zoom").max(0.0) / boost;
         Self {
             band,
             quantized_zoom,
-            sprite_zoom: setting("lod.building.sprite_zoom").max(2.0),
-            dot_zoom: setting("lod.building.dot_zoom").max(0.0),
+            sprite_zoom,
+            grow_zoom,
+            dot_zoom,
             district_zoom,
             show_districts: zoom_scaled >= district_zoom,
             icon_px: setting("lod.building.icon_px").max(8.0),
@@ -259,6 +280,7 @@ impl BuildingLod {
         keep_visible: bool,
     ) -> BuildingLodMetrics {
         let sprite_zoom = self.sprite_zoom;
+        let grow_zoom = self.grow_zoom.max(sprite_zoom);
         let dot_zoom = if keep_visible {
             0.0
         } else if kind == BuildingKind::City {
@@ -269,13 +291,33 @@ impl BuildingLod {
         .min(sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO);
         let marker_zoom = (sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO).max(dot_zoom);
         let shape_scale = building_shape_scale(kind);
-        let footprint_css = building_footprint_marker_size(kind, zoom_scaled, 0.0);
         let upgrade_scale = building_upgrade_scale(level.max(1));
         let (fp_w, fp_h) = kind.footprint_dimensions();
-        let sprite_css = [
-            (footprint_css[0] * upgrade_scale).min(fp_w as f32 * zoom_scaled),
-            (footprint_css[1] * upgrade_scale).min(fp_h as f32 * zoom_scaled),
-        ];
+        let anchored_at = |z: f32| {
+            let fp = building_footprint_marker_size(kind, z, 0.0);
+            [
+                (fp[0] * upgrade_scale).min(fp_w as f32 * z),
+                (fp[1] * upgrade_scale).min(fp_h as f32 * z),
+            ]
+        };
+        let sprite_css = if zoom_scaled >= grow_zoom {
+            anchored_at(zoom_scaled)
+        } else {
+            // Mid-close zoom: sprites hold a readable screen floor (visually growing relative
+            // to tiles as you zoom out) before morphing into simplified badges below `sprite_zoom`.
+            let grow_t = smoothstep_lod(sprite_zoom, grow_zoom, zoom_scaled);
+            let at_grow = anchored_at(grow_zoom);
+            let mid_base = if kind == BuildingKind::City {
+                (self.icon_px * 1.65).max(34.0)
+            } else {
+                (self.icon_px * 1.18).max(24.0)
+            };
+            let mid_size = mid_base * (0.92 + 0.08 * upgrade_scale);
+            [
+                mid_size + (at_grow[0] - mid_size) * grow_t,
+                mid_size + (at_grow[1] - mid_size) * grow_t,
+            ]
+        };
         let dot_size = self.dot_px * shape_scale;
         let icon_size = self.icon_px.max(self.dot_px) * shape_scale;
 
@@ -426,7 +468,7 @@ fn render_buildings(
         ui.prev_hovered_building = None;
         return;
     }
-    let lod = BuildingLod::for_zoom(zoom_scaled, &dev.shader_params);
+    let lod = BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params);
     let screen_w = input.screen_w / sf;
     let screen_h = input.screen_h / sf;
     let my_id = sim.my_player_id.unwrap_or(0);
@@ -725,6 +767,45 @@ fn render_buildings(
                     under_construction: building.under_construction,
                     highlight_width,
                 });
+                if building.level > 1 {
+                    let level_alpha = metrics.glyph_alpha * (1.0 - metrics.sprite_blend) * alpha;
+                    if level_alpha > 0.15 {
+                        let label = BUILDING_LEVEL_LABELS
+                            .get(usize::from(building.level))
+                            .copied()
+                            .unwrap_or("8");
+                        let base_badge_px =
+                            (animated_size[1] / building_shape_scale(building.kind)).max(10.0 * sf);
+                        let font_size = (base_badge_px * 0.56).clamp(9.0 * sf, 16.0 * sf);
+                        let top_factor = match building_marker_shape(building.kind) {
+                            BuildingMarkerShape::Triangle | BuildingMarkerShape::Diamond => 0.50,
+                            _ => 0.46,
+                        };
+                        let label_pos = [
+                            animated_center[0],
+                            animated_center[1]
+                                - animated_size[1] * top_factor
+                                - font_size * 0.58,
+                        ];
+                        text.push_string(
+                            label,
+                            label_pos,
+                            font_size,
+                            [1.0, 1.0, 1.0, level_alpha],
+                            sow_render::text::TextPaintStyle {
+                                face_dilate: 0.04,
+                                outline: sow_render::text::OutlineStyle {
+                                    color: [0.04, 0.06, 0.10, 0.94 * level_alpha],
+                                    thickness: (2.0 * sf).max(1.2),
+                                    shadow_y: 0.7 * sf,
+                                    ..sow_render::text::OutlineStyle::default()
+                                },
+                                underlay_softness: 0.25,
+                            },
+                            (0.5, 0.0),
+                        );
+                    }
+                }
             }
         }
 
@@ -1071,7 +1152,7 @@ pub(crate) fn building_at_pointer(
 
     let (lod, fog_of_war) = DevConfig::with(|dev| {
         (
-            BuildingLod::for_zoom(zoom_scaled, &dev.shader_params),
+            BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params),
             dev.fog_of_war,
         )
     });
@@ -1137,7 +1218,7 @@ fn pick_owned_building_at_pointer(
         if in_footprint {
             return Some(building.tile_idx);
         }
-        if badge_hit.is_none() && metrics.sprite_blend < 0.999 {
+        if badge_hit.is_none() {
             let center = world_to_screen(building.bx, building.by, input, sf);
             let dx = pointer_x - center[0];
             let dy = pointer_y - center[1];
@@ -1290,6 +1371,27 @@ fn render_warship_selection_overlays(
             ring_color,
             core_glow,
         );
+        if mode == sow_core::warp_fleet::WarshipMode::Holding
+            && fleet.path_cursor < fleet.path.len()
+            && let Some(&dest_tile) = fleet.path.last()
+        {
+            let dx = (dest_tile as usize % map_w) as f32 + 0.5;
+            let dy = (dest_tile as usize / map_w) as f32 + 0.5;
+            let dest_center = input.world_to_screen([dx, dy]);
+            text.push_order_line(
+                center,
+                dest_center,
+                2.0 * sf,
+                12.0 * sf,
+                if reduced_motion {
+                    0.0
+                } else {
+                    (elapsed * 1.4).fract()
+                },
+                sf,
+                [0.20, 0.98, 0.50, 0.56],
+            );
+        }
     }
 
     if ui.app.hud_state.warship_move_targeting {
@@ -1302,7 +1404,7 @@ fn render_warship_selection_overlays(
             } else {
                 elapsed.fract()
             },
-            [0.96, 0.83, 0.47, 0.7],
+            [0.22, 0.98, 0.52, 0.82],
         );
     }
 }
@@ -1407,7 +1509,9 @@ pub(crate) fn building_screen_anchor_bottom(
 ) -> [f32; 2] {
     let center = world_to_screen(bx, by, input, sf);
     let zoom_scaled = input.camera_zoom / sf;
-    let lod = DevConfig::with(|dev| BuildingLod::for_zoom(zoom_scaled, &dev.shader_params));
+    let lod = DevConfig::with(|dev| {
+        BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params)
+    });
     let metrics = lod.metrics(kind, level.max(1), zoom_scaled, true);
     let bottom_y = center[1] + metrics.size_css[1] * 0.5 + 6.0;
     [center[0], bottom_y]
@@ -1494,7 +1598,7 @@ fn render_building_selection_focus(
         .map(|b| b.under_construction)
         .unwrap_or(menu.building_under_construction);
 
-    let lod = BuildingLod::for_zoom(zoom_scaled, &dev.shader_params);
+    let lod = BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params);
     let metrics = lod.metrics(kind, level, zoom_scaled, true);
     let building_size = [metrics.size_css[0] * sf, metrics.size_css[1] * sf];
     let (ring_center, base_radius) =

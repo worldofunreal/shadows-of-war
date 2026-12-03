@@ -383,6 +383,11 @@ impl SowApp {
         let mut foreground_text_start = None;
         if let Some(text) = &mut self.gfx.text_renderer {
             text.begin_frame();
+            text.set_time(if self.ui.app.settings_state.reduced_motion {
+                0.0
+            } else {
+                crate::render::world::movers::trail_clock()
+            });
             if let Some(render_ctx) = &self.gfx.render_ctx {
                 self.gfx.avatars.sync_atlas(text, &render_ctx.context);
             }

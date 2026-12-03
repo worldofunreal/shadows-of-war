@@ -1856,7 +1856,8 @@ pub(super) fn render_nameplates(
         (sow_render::shader_params::number_value(&dev.shader_params, "lod.nameplate.macro_top_n")
             .round()
             .clamp(0.0, 30.0)) as usize;
-    let in_macro_lod = macro_zoom > 0.0 && zoom_scaled < macro_zoom;
+    let macro_zoom_scaled = zoom_scaled * super::overlays::macro_lod_boost(input, sf);
+    let in_macro_lod = macro_zoom > 0.0 && macro_zoom_scaled < macro_zoom;
     let mut macro_top_ids = [(0u32, 0u16); 30];
     let mut macro_top_len = 0usize;
     if in_macro_lod && macro_top_n > 0 {
@@ -1988,7 +1989,7 @@ pub(super) fn render_nameplates(
             }
         };
 
-        if zoom_scaled < bot_hide_zoom && !is_me && !has_human_priority {
+        if macro_zoom_scaled < bot_hide_zoom && !is_me && !has_human_priority {
             frame_plans.push(PreparedNameplate {
                 player_index,
                 has_human_priority,

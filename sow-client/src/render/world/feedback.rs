@@ -8,15 +8,17 @@ use crate::render::avatars::AvatarSlots;
 use crate::render::gpu::TextRenderer;
 use crate::render::motion::cascade_callout_motion;
 use crate::render::world::overlays::world_to_screen;
-use crate::render::{dev_emoji_outline, dev_text_style};
+use crate::render::{dev_feedback_emoji_outline, dev_feedback_text_style, dev_text_style};
 use crate::theme::dev_config::DevConfig;
 use sow_core::protocol::{AttackSnapshot, SimSnapshot};
 use sow_render::FontAtlas;
-use sow_render::text::{AVATAR_GOLD_SLOT, NameplateStatusSprite};
+use sow_render::text::{AVATAR_GOLD_SLOT, NameplateStatusSprite, OrderPingStyle, TextGradient};
 use web_time::Instant;
 
-const CLICK_MARKER_DURATION: f32 = 0.16;
-const NAVAL_ORDER_MARKER_DURATION: f32 = 0.58;
+const CLICK_MARKER_DURATION: f32 = 0.24;
+const TROOP_ORDER_MARKER_DURATION: f32 = 0.56;
+const NAVAL_ORDER_MARKER_DURATION: f32 = 0.62;
+const WARSHIP_MOVE_MARKER_DURATION: f32 = 0.56;
 const TRANSPORT_TARGET_FADE_IN_SECS: f32 = 0.2;
 const TRANSPORT_TARGET_FADE_OUT_SECS: f32 = 0.3;
 const TRANSPORT_TARGET_ROTATIONS_PER_SEC: f32 = 1.0;
@@ -26,10 +28,10 @@ const TRANSPORT_TARGET_ETA_BOLD_DILATE: f32 = 0.6;
 const ATTACK_BADGE_FONT_SIZE: f32 = 13.0;
 const ATTACK_BADGE_UPDATE_SECS: f32 = 0.09;
 const OUTGOING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0; 4];
-const INCOMING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0, 90.0 / 255.0, 90.0 / 255.0, 1.0];
+const INCOMING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0, 0.09, 0.09, 1.0];
 const MAX_FEEDBACK_ROWS: usize = 8;
-const GOLD_COLOR: [f32; 4] = [1.0, 0.83, 0.39, 1.0];
-const LOSS_COLOR: [f32; 4] = [1.0, 0.55, 0.53, 1.0];
+const GOLD_COLOR: [f32; 4] = [1.0, 0.42, 0.02, 1.0];
+const LOSS_COLOR: [f32; 4] = [0.98, 0.08, 0.08, 1.0];
 
 fn attack_badge_instance_requirement(amount_text: &str) -> usize {
     amount_text.chars().count().saturating_add(2)
@@ -269,17 +271,33 @@ fn draw_feedback_card(
     );
 }
 
-fn cascade_callout_color(kind: CascadeCalloutKind, chain_step: u8) -> [f32; 4] {
+fn cascade_callout_style(
+    kind: CascadeCalloutKind,
+    chain_step: u8,
+    naval_order: bool,
+) -> ([f32; 4], TextGradient) {
     match kind {
-        CascadeCalloutKind::Advance if chain_step < 3 => crate::rgb(103, 232, 249),
-        CascadeCalloutKind::Advance | CascadeCalloutKind::Surge => crate::rgb(92, 232, 142),
-        CascadeCalloutKind::Capture => GOLD_COLOR,
-        CascadeCalloutKind::AttackStalled => crate::rgb(244, 155, 99),
-        CascadeCalloutKind::AttackOrder => crate::rgb(221, 234, 248),
+        CascadeCalloutKind::Advance if chain_step < 3 => {
+            ([0.01, 0.58, 1.0, 1.0], TextGradient::Advance)
+        }
+        CascadeCalloutKind::Advance | CascadeCalloutKind::Surge => {
+            ([0.015, 0.86, 0.25, 1.0], TextGradient::AutoFromColor)
+        }
+        CascadeCalloutKind::Capture => (GOLD_COLOR, TextGradient::Gold),
+        CascadeCalloutKind::AttackStalled => {
+            ([0.96, 0.19, 0.02, 1.0], TextGradient::AutoFromColor)
+        }
+        CascadeCalloutKind::AttackOrder if naval_order => {
+            ([0.015, 0.88, 0.62, 1.0], TextGradient::AutoFromColor)
+        }
+        CascadeCalloutKind::AttackOrder if chain_step >= 2 => {
+            ([0.18, 0.96, 0.06, 1.0], TextGradient::AutoFromColor)
+        }
+        CascadeCalloutKind::AttackOrder => ([0.01, 0.89, 0.20, 1.0], TextGradient::Order),
         CascadeCalloutKind::KillStreak | CascadeCalloutKind::MultiKill => match chain_step {
-            0..=3 => crate::rgb(255, 215, 109),
-            4..=6 => crate::rgb(255, 159, 96),
-            _ => crate::rgb(255, 115, 127),
+            0..=3 => ([1.0, 0.14, 0.02, 1.0], TextGradient::Streak),
+            4..=6 => ([1.0, 0.045, 0.30, 1.0], TextGradient::AutoFromColor),
+            _ => ([1.0, 0.02, 0.05, 1.0], TextGradient::AutoFromColor),
         },
     }
 }
@@ -311,7 +329,15 @@ fn render_cascade_callout(
 
     let sf = layout.sf;
     let shield = callout.kind == CascadeCalloutKind::AttackStalled;
-    let font_scale = dev.font_size_scale.max(0.1);
+    let is_order = callout.kind == CascadeCalloutKind::AttackOrder;
+    let show_cards = dev.vfx_feedback_cards;
+    let fb_scale = dev.feedback_text_scale.clamp(0.25, 3.0);
+    let streak_scale = if emphatic {
+        dev.feedback_streak_scale.clamp(0.25, 3.0)
+    } else {
+        1.0
+    };
+    let font_scale = dev.font_size_scale.max(0.1) * fb_scale * streak_scale;
     let font_size = if emphatic { 17.5 } else { 14.0 } * font_scale * sf * motion.text_scale;
     let spacing = dev.font_char_spacing.max(0.1);
     let key = spacing.to_bits();
@@ -324,7 +350,11 @@ fn render_cascade_callout(
         }
     };
     let measure = prepared.measure_at(font_size);
-    let icon_size = if shield { 23.0 * sf } else { font_size * 0.95 };
+    let icon_size = if shield {
+        23.0 * fb_scale * sf
+    } else {
+        font_size * 0.95
+    };
     let icon_w = callout
         .icon
         .map_or(0.0, |_| icon_size * motion.icon_scale[0]);
@@ -332,15 +362,21 @@ fn render_cascade_callout(
         .icon
         .map_or(0.0, |_| icon_size * motion.icon_scale[1]);
     let gap = if callout.icon.is_some() && !callout.label.is_empty() {
-        5.0 * sf
+        5.0 * fb_scale * sf
     } else {
         0.0
     };
     let width = icon_w + gap + measure.width;
-    let size = [width + 16.0 * sf, icon_h.max(measure.height) + 10.0 * sf];
+    let size = if !show_cards {
+        [width + 6.0 * sf, icon_h.max(measure.height) + 4.0 * sf]
+    } else if is_order {
+        [width + 14.0 * sf, icon_h.max(measure.height) + 8.0 * sf]
+    } else {
+        [width + 16.0 * sf, icon_h.max(measure.height) + 10.0 * sf]
+    };
     let required = prepared
         .instance_count()
-        .saturating_add(1 + usize::from(callout.icon.is_some()));
+        .saturating_add(usize::from(show_cards) * (1 + usize::from(is_order)) + usize::from(callout.icon.is_some()));
     if text.remaining_instance_capacity() < required {
         return;
     }
@@ -364,7 +400,13 @@ fn render_cascade_callout(
     ) else {
         return;
     };
-    let color = cascade_callout_color(callout.kind, callout.chain_step);
+    let (color, gradient) = cascade_callout_style(callout.kind, callout.chain_step, callout.naval_order);
+    let confirm_flash = if is_order && !layout.reduced_motion {
+        (1.0 - (elapsed / 0.18).clamp(0.0, 1.0)).powi(2)
+    } else {
+        0.0
+    };
+    let flash = motion.flash.max(confirm_flash * 0.85);
     if let Some(t) = motion.ring_t
         && callout.ring_radius > 0.0
         && text.remaining_instance_capacity() > required
@@ -379,18 +421,50 @@ fn render_cascade_callout(
             sf,
         );
     }
-    draw_feedback_card(text, center, size, color, motion.alpha, sf);
+    if show_cards {
+        if is_order {
+            text.push_rounded_rect(
+                center,
+                size,
+                0.32,
+                [0.03, 0.06, 0.045, motion.alpha * 0.92],
+                [
+                    color[0] + (1.0 - color[0]) * confirm_flash * 0.6,
+                    color[1] + (1.0 - color[1]) * confirm_flash * 0.6,
+                    color[2] + (1.0 - color[2]) * confirm_flash * 0.6,
+                    motion.alpha * (0.78 + 0.22 * confirm_flash),
+                ],
+                (1.25 + 0.45 * confirm_flash) * sf.max(1.0),
+            );
+            let ping_dur = if callout.naval_order {
+                NAVAL_ORDER_MARKER_DURATION
+            } else {
+                TROOP_ORDER_MARKER_DURATION
+            };
+            if elapsed < ping_dur {
+                let stem_alpha =
+                    motion.alpha * (1.0 - (elapsed / ping_dur).clamp(0.0, 1.0)) * 0.82;
+                text.push_rect(
+                    [center[0] - 1.0 * sf, center[1] + size[1] * 0.5],
+                    [2.0 * sf, 7.0 * sf],
+                    [color[0], color[1], color[2], stem_alpha],
+                );
+            }
+        } else {
+            draw_feedback_card(text, center, size, color, motion.alpha, sf);
+        }
+    }
 
     let left = center[0] - width * 0.5;
     if let Some(icon) = callout.icon {
         let icon_center = [left + icon_w * 0.5, center[1]];
         let tint = [
             1.0,
-            1.0 - 0.04 * motion.flash,
-            1.0 - 0.16 * motion.flash,
+            1.0 - 0.04 * flash,
+            1.0 - 0.16 * flash,
             motion.alpha,
         ];
-        let outline = dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, motion.alpha]);
+        let outline = dev_feedback_emoji_outline(dev, sf, [0.0, 0.0, 0.0, motion.alpha]);
         match icon {
             CascadeIcon::Status(NameplateStatusSprite::Troops) => {
                 text.push_troop_icon(icon_center, icon_h * 0.5, motion.alpha, outline);
@@ -412,13 +486,18 @@ fn render_cascade_callout(
         }
     }
     if !callout.label.is_empty() {
-        let text_color = [
-            color[0] + (1.0 - color[0]) * motion.flash,
-            color[1] + (1.0 - color[1]) * motion.flash,
-            color[2] + (1.0 - color[2]) * motion.flash,
-            motion.alpha,
-        ];
-        let _ = text.push_prepared_text(
+        let text_color = if gradient == TextGradient::AutoFromColor {
+            [
+                color[0] + (1.0 - color[0]) * flash * 0.55,
+                color[1] + (1.0 - color[1]) * flash * 0.55,
+                color[2] + (1.0 - color[2]) * flash * 0.55,
+                motion.alpha,
+            ]
+        } else {
+            let pop = 1.0 + flash * 0.42;
+            [pop, pop, pop, motion.alpha]
+        };
+        let _ = text.push_prepared_text_gradient(
             prepared,
             [
                 left + icon_w + gap,
@@ -426,7 +505,8 @@ fn render_cascade_callout(
             ],
             font_size,
             text_color,
-            dev_text_style(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
+            dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
+            gradient,
         );
     }
 }
@@ -494,6 +574,7 @@ fn render_transport_targets(
                 };
 
                 ui.transport_target_seen.insert(fleet.id);
+                let is_warship = fleet.unit_type == sow_core::game::UnitType::Warship;
                 let marker =
                     ui.transport_target_markers
                         .entry(fleet.id)
@@ -501,9 +582,11 @@ fn render_transport_targets(
                             tile_idx,
                             eta_seconds: None,
                             eta_text: String::new(),
+                            is_warship,
                             start_time: now,
                             fade_out_at: None,
                         });
+                marker.is_warship = is_warship;
                 if marker.tile_idx != tile_idx || marker.fade_out_at.is_some() {
                     marker.tile_idx = tile_idx;
                     marker.start_time = now;
@@ -580,12 +663,12 @@ fn render_transport_targets(
             (age * TRANSPORT_TARGET_ROTATIONS_PER_SEC).fract()
         };
         let center_px = [center[0] * sf, center[1] * sf];
-        text.push_landing_beacon(
-            center_px,
-            25.0 * sf,
-            rotation,
-            [player_rgb[0], player_rgb[1], player_rgb[2], alpha],
-        );
+        let beacon_color = if marker.is_warship {
+            [0.20, 0.98, 0.50, alpha]
+        } else {
+            [player_rgb[0], player_rgb[1], player_rgb[2], alpha]
+        };
+        text.push_landing_beacon(center_px, 25.0 * sf, rotation, beacon_color);
         if marker.eta_seconds.is_some() {
             let font_size = TRANSPORT_TARGET_ETA_FONT_SIZE * sf;
             let mut style = dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]);
@@ -652,6 +735,8 @@ fn render_death_nameplate(
         return;
     }
     let sf = layout.sf;
+    let fb_scale = dev.feedback_text_scale.clamp(0.25, 3.0);
+    let show_cards = dev.vfx_feedback_cards;
     let stack_y = layout.combat_stack_y(anchor[1]);
     let elapsed = now
         .saturating_duration_since(animation.start_time)
@@ -662,19 +747,27 @@ fn render_death_nameplate(
     {
         let status_color = match animation.icon {
             NameplateStatusSprite::Radiation => GOLD_COLOR,
-            NameplateStatusSprite::Boat => crate::rgb(124, 226, 242),
+            NameplateStatusSprite::Boat => [0.02, 0.78, 0.96, 1.0],
             _ => animation.color.map(|channel| channel.max(0.42)),
         };
-        let base_font = 16.0 * dev.font_size_scale.max(0.1) * sf;
+        let icon_size = 15.0 * fb_scale * sf;
+        let avatar_size = 40.0 * fb_scale * sf;
+        let gap = 6.0 * fb_scale * sf;
+        let pad_x = if show_cards { 16.0 } else { 6.0 } * sf;
+        let pad_y = if show_cards { 10.0 } else { 4.0 } * sf;
+        // The name gets what is left of the 72% screen-width cap after icon, avatar and padding.
+        let chrome = icon_size + avatar_size + 2.0 * gap + pad_x;
+        let base_font = 16.0 * dev.font_size_scale.max(0.1) * fb_scale * sf;
         let natural_width = animation.prepared_name.measure_at(base_font).width;
-        let font_size = base_font * (layout.screen[0] * 0.72 / natural_width.max(1.0)).min(1.0);
+        let name_budget = layout.screen[0] * 0.72 - chrome;
+        let font_size = base_font * (name_budget / natural_width.max(1.0)).clamp(0.0, 1.0);
         let measure = animation.prepared_name.measure_at(font_size);
-        let avatar_size = 20.0 * sf;
-        let icon_size = 15.0 * sf;
-        let stack_width = measure.width.max(avatar_size);
-        let width = icon_size + stack_width + 6.0 * sf;
-        let size = [width + 16.0 * sf, avatar_size + measure.height + 13.0 * sf];
-        let required = animation.prepared_name.instance_count().saturating_add(3);
+        let width = icon_size + gap + avatar_size + gap + measure.width;
+        let size = [width + pad_x, avatar_size.max(measure.height) + pad_y];
+        let required = animation
+            .prepared_name
+            .instance_count()
+            .saturating_add(2 + usize::from(show_cards));
         let distance = if layout.reduced_motion { 0.0 } else { eased };
         let offset_x = animation.curve_direction * 6.0 * 4.0 * distance * (1.0 - distance);
         if text.remaining_instance_capacity() >= required
@@ -692,35 +785,37 @@ fn render_death_nameplate(
             {
                 push_feedback_ring(text, anchor, status_color, 31.0, elapsed / 0.48, sf);
             }
-            draw_feedback_card(text, center, size, status_color, alpha, sf);
+            if show_cards {
+                draw_feedback_card(text, center, size, status_color, alpha, sf);
+            }
             let left = center[0] - width * 0.5;
             text.push_icon(
                 animation.icon,
                 [left + icon_size * 0.5, center[1]],
                 icon_size * 0.5,
                 [1.0, 1.0, 1.0, alpha],
-                dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, alpha]),
+                dev_feedback_emoji_outline(dev, sf, [0.0, 0.0, 0.0, alpha]),
             );
-            let name_x = left + icon_size + 6.0 * sf + stack_width * 0.5;
-            let top = center[1] - size[1] * 0.5 + 5.0 * sf;
+            let avatar_x = left + icon_size + gap + avatar_size * 0.5;
             let avatar = crate::render::world::nameplates::prepare_death_avatar(
                 text,
                 avatars,
                 &animation.avatar,
-                [name_x, top + avatar_size * 0.5],
+                [avatar_x, center[1]],
                 avatar_size * 0.5,
             );
             crate::render::world::nameplates::paint_prepared_avatar(text, avatar, alpha);
-            let name_y = top + avatar_size + 3.0 * sf + measure.height * 0.5;
-            let _ = text.push_prepared_text(
+            let name_left = avatar_x + avatar_size * 0.5 + gap;
+            let _ = text.push_prepared_text_gradient(
                 &animation.prepared_name,
                 [
-                    name_x - measure.width * 0.5,
-                    feedback_baseline(&animation.prepared_name, font_size, name_y),
+                    name_left,
+                    feedback_baseline(&animation.prepared_name, font_size, center[1]),
                 ],
                 font_size,
-                [0.97, 0.95, 0.91, alpha],
-                dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]),
+                [0.95, 0.92, 0.87, alpha],
+                dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]),
+                TextGradient::AutoFromColor,
             );
         }
     }
@@ -744,7 +839,7 @@ fn render_death_nameplate(
             text,
             layout,
             dev,
-            [anchor[0], stack_y + (23.0 - rise) * sf],
+            [anchor[0], stack_y + (21.0 * fb_scale - rise) * sf],
             gold,
             casualties,
             motion.alpha,
@@ -791,27 +886,35 @@ fn render_reward_row_always(
         return;
     }
     let sf = layout.sf;
-    let font_size = 16.0 * dev.font_size_scale.max(0.1) * scale * sf;
-    let icon_size = 16.0 * scale * sf;
-    let gap = 4.0 * sf;
+    let fb_scale = dev.feedback_text_scale.clamp(0.25, 3.0);
+    let show_cards = dev.vfx_feedback_cards;
+    let font_size = 16.0 * dev.font_size_scale.max(0.1) * scale * fb_scale * sf;
+    let icon_size = 16.0 * scale * fb_scale * sf;
+    let gap = 4.0 * fb_scale * sf;
     let assist = gold.is_some_and(|(_, is_assist)| is_assist);
     let loss_gap = if gold.is_some() && casualties.is_some() {
-        9.0 * sf
+        9.0 * fb_scale * sf
     } else {
         0.0
     };
     let mut width = if assist { icon_size + gap } else { 0.0 } + loss_gap;
     let mut height = icon_size;
-    let mut required = 1 + usize::from(assist);
+    let mut required = usize::from(show_cards) + usize::from(assist);
     let entries = [
         (
             gold.map(|(amount, _)| amount),
             NameplateStatusSprite::Gold,
             GOLD_COLOR,
+            TextGradient::Gold,
         ),
-        (casualties, NameplateStatusSprite::Troops, LOSS_COLOR),
+        (
+            casualties,
+            NameplateStatusSprite::Troops,
+            LOSS_COLOR,
+            TextGradient::AutoFromColor,
+        ),
     ];
-    for (amount, _, _) in entries {
+    for (amount, _, _, _) in entries {
         if let Some(amount) = amount {
             let measure = amount.measure_at(font_size);
             width += icon_size + gap + measure.width;
@@ -822,7 +925,11 @@ fn render_reward_row_always(
     if text.remaining_instance_capacity() < required {
         return;
     }
-    let size = [width + 16.0 * sf, height + 9.0 * sf];
+    let size = if show_cards {
+        [width + 16.0 * sf, height + 9.0 * sf]
+    } else {
+        [width + 6.0 * sf, height + 4.0 * sf]
+    };
     let Some(center) = (if always_visible {
         layout.clamp_to_screen(anchor, size)
     } else {
@@ -830,18 +937,20 @@ fn render_reward_row_always(
     }) else {
         return;
     };
-    draw_feedback_card(
-        text,
-        center,
-        size,
-        if gold.is_some() {
-            GOLD_COLOR
-        } else {
-            LOSS_COLOR
-        },
-        alpha,
-        sf,
-    );
+    if show_cards {
+        draw_feedback_card(
+            text,
+            center,
+            size,
+            if gold.is_some() {
+                GOLD_COLOR
+            } else {
+                LOSS_COLOR
+            },
+            alpha,
+            sf,
+        );
+    }
     let mut left = center[0] - width * 0.5;
     if assist {
         text.push_status_sprite(
@@ -852,13 +961,17 @@ fn render_reward_row_always(
         );
         left += icon_size + gap;
     }
-    let style = dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]);
-    for (amount, icon, color) in entries {
+    let style = dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]);
+    for (amount, icon, color, gradient) in entries {
         let Some(amount) = amount else {
             continue;
         };
         let icon_center = [left + icon_size * 0.5, center[1]];
-        let tint = [color[0], color[1], color[2], alpha];
+        let tint = if gradient == TextGradient::Gold {
+            [1.0, 1.0, 1.0, alpha]
+        } else {
+            [color[0], color[1], color[2], alpha]
+        };
         if icon == NameplateStatusSprite::Gold
             && let Some(coin_uv) = text.avatar_uv(AVATAR_GOLD_SLOT)
         {
@@ -867,12 +980,13 @@ fn render_reward_row_always(
             text.push_status_sprite(icon, icon_center, icon_size, [1.0, 1.0, 1.0, alpha]);
         }
         left += icon_size + gap;
-        let _ = text.push_prepared_text(
+        let _ = text.push_prepared_text_gradient(
             amount,
             [left, feedback_baseline(amount, font_size, center[1])],
             font_size,
             tint,
             style,
+            gradient,
         );
         left += amount.measure_at(font_size).width + loss_gap;
     }
@@ -915,7 +1029,8 @@ fn render_click_markers(
     }
 
     let sf = sf.max(0.01);
-    let zoom_scaled = (input.camera_zoom / sf).max(0.0).min(1.0);
+    let reduced_motion = ui.app.settings_state.reduced_motion;
+    let zoom_factor = (input.camera_zoom / sf).clamp(0.48, 1.35);
     let screen_w = input.screen_w / sf;
     let screen_h = input.screen_h / sf;
 
@@ -923,7 +1038,9 @@ fn render_click_markers(
         let elapsed = now.duration_since(marker.start_time).as_secs_f32();
         let duration = match marker.kind {
             crate::app::ClickMarkerKind::Generic => CLICK_MARKER_DURATION,
+            crate::app::ClickMarkerKind::TroopOrder { .. } => TROOP_ORDER_MARKER_DURATION,
             crate::app::ClickMarkerKind::TransportOrder => NAVAL_ORDER_MARKER_DURATION,
+            crate::app::ClickMarkerKind::WarshipMove => WARSHIP_MOVE_MARKER_DURATION,
         };
         if elapsed >= duration {
             return false;
@@ -931,25 +1048,96 @@ fn render_click_markers(
 
         let t = (elapsed / duration).clamp(0.0, 1.0);
         let center = world_to_screen(marker.world_x, marker.world_y, input, sf);
-        if center[0] < -80.0
-            || center[0] > screen_w + 80.0
-            || center[1] < -80.0
-            || center[1] > screen_h + 80.0
+        let has_origin = marker.origin_world.is_some();
+        if !has_origin
+            && (center[0] < -80.0
+                || center[0] > screen_w + 80.0
+                || center[1] < -80.0
+                || center[1] > screen_h + 80.0)
         {
             return true;
         }
 
-        let center = [center[0] * sf, center[1] * sf];
+        let center_px = [center[0] * sf, center[1] * sf];
         match marker.kind {
             crate::app::ClickMarkerKind::Generic => {
-                let color = [1.0, 1.0, 1.0, (1.0 - t) * 200.0 / 255.0];
-                text.push_ring(center, 24.0 * t * zoom_scaled * sf, color, 1.5 * sf);
-                text.push_cross(center, 4.0 * zoom_scaled * (1.0 - t) * sf, color, 1.0 * sf);
+                let color = [0.76, 1.0, 0.86, (1.0 - t) * 0.82];
+                text.push_ring(center_px, 22.0 * t * zoom_factor * sf, color, 1.6 * sf);
+                text.push_cross(
+                    center_px,
+                    4.5 * zoom_factor * (1.0 - t) * sf,
+                    color,
+                    1.1 * sf,
+                );
+            }
+            crate::app::ClickMarkerKind::TroopOrder { hostile: false } => {
+                let r = 26.0 * zoom_factor * sf;
+                text.push_order_ping(
+                    center_px,
+                    [r, r * 0.88],
+                    sf,
+                    t,
+                    OrderPingStyle::TroopExpand,
+                    reduced_motion,
+                    [0.18, 0.98, 0.44, 0.96],
+                    [0.86, 1.0, 0.92, 0.95],
+                );
+            }
+            crate::app::ClickMarkerKind::TroopOrder { hostile: true } => {
+                let r = 28.0 * zoom_factor * sf;
+                text.push_order_ping(
+                    center_px,
+                    [r, r * 0.88],
+                    sf,
+                    t,
+                    OrderPingStyle::TroopAssault,
+                    reduced_motion,
+                    [0.30, 1.0, 0.36, 0.98],
+                    [0.90, 1.0, 0.86, 1.0],
+                );
             }
             crate::app::ClickMarkerKind::TransportOrder => {
-                let color = [0.28, 0.88, 1.0, (1.0 - t) * 0.95];
-                text.push_ring(center, 34.0 * t * zoom_scaled * sf, color, 2.2 * sf);
-                text.push_cross(center, 5.0 * zoom_scaled * (1.0 - t) * sf, color, 1.5 * sf);
+                let r = 32.0 * zoom_factor * sf;
+                text.push_order_ping(
+                    center_px,
+                    [r, r * 0.88],
+                    sf,
+                    t,
+                    OrderPingStyle::TransportBoats,
+                    reduced_motion,
+                    [0.14, 0.98, 0.66, 0.98],
+                    [0.85, 1.0, 0.96, 0.98],
+                );
+            }
+            crate::app::ClickMarkerKind::WarshipMove => {
+                if let Some([ox, oy]) = marker.origin_world {
+                    let origin = world_to_screen(ox, oy, input, sf);
+                    let origin_px = [origin[0] * sf, origin[1] * sf];
+                    text.push_order_line(
+                        origin_px,
+                        center_px,
+                        2.2 * sf,
+                        12.0 * sf,
+                        if reduced_motion {
+                            0.0
+                        } else {
+                            (elapsed * 2.4).fract()
+                        },
+                        sf,
+                        [0.20, 1.0, 0.48, (1.0 - t) * 0.68],
+                    );
+                }
+                let r = 30.0 * zoom_factor * sf;
+                text.push_order_ping(
+                    center_px,
+                    [r, r * 0.88],
+                    sf,
+                    t,
+                    OrderPingStyle::WarshipMove,
+                    reduced_motion,
+                    [0.20, 1.0, 0.48, 0.98],
+                    [0.86, 1.0, 0.92, 0.98],
+                );
             }
         }
         true
@@ -975,8 +1163,10 @@ fn render_attack_badges(
         return;
     }
 
+    let fb_scale = dev.feedback_text_scale.clamp(0.25, 3.0);
+    let combined_scale = dev.font_size_scale.max(0.1) * fb_scale;
     let style_key = [
-        dev.font_size_scale.to_bits(),
+        combined_scale.to_bits(),
         dev.font_char_spacing.to_bits(),
     ];
     if ui.attack_badge_style_key != Some(style_key) {
@@ -995,12 +1185,12 @@ fn render_attack_badges(
 
     let my_id = sim.my_player_id.unwrap_or(ui.app.hud_state.my_player_id);
     let sf = sf.max(0.01);
-    let font_size = ATTACK_BADGE_FONT_SIZE * dev.font_size_scale.max(0.1);
+    let font_size = ATTACK_BADGE_FONT_SIZE * combined_scale;
     let char_spacing = dev.font_char_spacing.max(0.1);
     let screen_w = input.screen_w / sf;
     let screen_h = input.screen_h / sf;
-    let text_style = dev_text_style(dev, sf, [0.0, 0.0, 0.0, 0.9]);
-    let emoji_outline = dev_emoji_outline(dev, sf, [0.0, 0.0, 0.0, 0.9]);
+    let text_style = dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, 0.92]);
+    let emoji_outline = dev_feedback_emoji_outline(dev, sf, [0.0, 0.0, 0.0, 0.92]);
     let horizontal_cull_margin = 80.0 + font_size + 3.0;
 
     for attack in &snapshot.attacks {

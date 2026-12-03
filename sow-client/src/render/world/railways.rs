@@ -350,7 +350,7 @@ pub(crate) fn render(
     now: Instant,
 ) {
     let state = &mut ui.railway_render_state;
-    let min_zoom = dev.railway_min_zoom.max(0.01);
+    let min_zoom = (dev.railway_min_zoom / super::overlays::macro_lod_boost(input, sf)).max(0.01);
     if !dev.vfx_railways || sim.map_w == 0 || sim.map_h == 0 {
         state.hovered_segment = None;
         return;

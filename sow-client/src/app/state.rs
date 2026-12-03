@@ -487,6 +487,7 @@ impl MapContextMenuView {
 pub struct ClickMarker {
     pub world_x: f32,
     pub world_y: f32,
+    pub origin_world: Option<[f32; 2]>,
     pub start_time: web_time::Instant,
     pub kind: ClickMarkerKind,
 }
@@ -494,7 +495,9 @@ pub struct ClickMarker {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClickMarkerKind {
     Generic,
+    TroopOrder { hostile: bool },
     TransportOrder,
+    WarshipMove,
 }
 
 #[derive(Clone, Debug)]
@@ -510,6 +513,7 @@ pub struct TransportTargetMarker {
     pub tile_idx: u32,
     pub eta_seconds: Option<u32>,
     pub eta_text: String,
+    pub is_warship: bool,
     pub start_time: web_time::Instant,
     pub fade_out_at: Option<web_time::Instant>,
 }
@@ -728,7 +732,7 @@ impl CascadeCalloutKind {
     pub(crate) fn duration(self) -> f32 {
         match self {
             Self::AttackStalled => 0.95,
-            Self::AttackOrder => 1.5,
+            Self::AttackOrder => 1.15,
             _ => 1.65,
         }
     }
@@ -751,6 +755,8 @@ pub struct CascadeCallout {
     pub screen_offset_y: f32,
     pub start_time: Instant,
     pub sound_pending: bool,
+    pub accumulated_amount: Option<f64>,
+    pub naval_order: bool,
     pub prepared_label: Option<(u32, PreparedText)>,
 }
 
@@ -772,6 +778,8 @@ impl CascadeCallout {
             ring_radius: 0.0,
             screen_offset_y: -22.0,
             sound_pending: kind.cascade_priority() != 0,
+            accumulated_amount: None,
+            naval_order: false,
             prepared_label: None,
         }
     }
@@ -1223,6 +1231,54 @@ impl UiState {
         let index = queue.partition_point(|queued| queued.priority() > priority);
         queue.insert(index, notice);
         true
+    }
+
+    pub(crate) fn push_order_confirmation(
+        &mut self,
+        world: [f32; 2],
+        troops: f64,
+        naval: bool,
+        now: Instant,
+    ) {
+        if !troops.is_finite() || troops <= 0.0 {
+            return;
+        }
+        if let Some(prev) = self.world_feedback.iter_mut().find_map(|notice| {
+            let WorldFeedback::Callout(callout) = notice else {
+                return None;
+            };
+            if callout.kind != CascadeCalloutKind::AttackOrder || callout.naval_order != naval {
+                return None;
+            }
+            if now.saturating_duration_since(callout.start_time) > Duration::from_millis(850) {
+                return None;
+            }
+            let dx = callout.world[0] - world[0];
+            let dy = callout.world[1] - world[1];
+            (dx * dx + dy * dy <= 14.0 * 14.0).then_some(callout)
+        }) {
+            let total = prev.accumulated_amount.unwrap_or(0.0) + troops;
+            prev.accumulated_amount = Some(total);
+            prev.world = world;
+            prev.label = format!("+{}", crate::utils::format_number(total));
+            prev.prepared_label = None;
+            prev.chain_step = prev.chain_step.saturating_add(1);
+            prev.start_time = now;
+            return;
+        }
+        let mut callout = CascadeCallout::new(
+            world,
+            format!("+{}", crate::utils::format_number(troops)),
+            CascadeCalloutKind::AttackOrder,
+            Some(CascadeIcon::Status(
+                sow_render::text::NameplateStatusSprite::Troops,
+            )),
+            now,
+        );
+        callout.accumulated_amount = Some(troops);
+        callout.naval_order = naval;
+        callout.screen_offset_y = -30.0;
+        self.push_world_feedback(WorldFeedback::Callout(callout), now);
     }
 
     pub(crate) fn push_trade_payout(&mut self, world: [f32; 2], gold: f64, now: Instant) {

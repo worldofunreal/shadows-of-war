@@ -227,16 +227,26 @@ impl SowApp {
             self.ui.manual_build_tiles.insert(tile);
         }
         match &intent {
-            sow_core::protocol::GameplayIntent::LaunchFleet { target_tile, .. } => {
+            sow_core::protocol::GameplayIntent::LaunchFleet {
+                target_tile,
+                troops,
+            } => {
                 let wx = (*target_tile % self.sim.map_w) as f32 + 0.5;
                 let wy = (*target_tile / self.sim.map_w) as f32 + 0.5;
                 let now = web_time::Instant::now();
+                if self.ui.click_markers.len() >= 24 {
+                    self.ui.click_markers.remove(0);
+                }
                 self.ui.click_markers.push(crate::app::ClickMarker {
                     world_x: wx,
                     world_y: wy,
+                    origin_world: None,
                     start_time: now,
                     kind: crate::app::ClickMarkerKind::TransportOrder,
                 });
+                if let Some(sent) = troops.filter(|t| t.is_finite() && *t > 0.0) {
+                    self.ui.push_order_confirmation([wx, wy], sent, true, now);
+                }
                 self.sfx
                     .play_transport_launch(now, self.spatial_sound_params(wx, wy));
             }
@@ -249,15 +259,37 @@ impl SowApp {
             sow_core::protocol::GameplayIntent::ScuttleFleet { .. } => {
                 self.sfx.play_fleet_recall_or_scuttle(true);
             }
-            sow_core::protocol::GameplayIntent::MoveWarships { target_tile, .. } => {
+            sow_core::protocol::GameplayIntent::MoveWarships {
+                unit_ids,
+                target_tile,
+            } => {
                 let map_w = self.sim.map_w.max(1);
                 let wx = (*target_tile % map_w) as f32 + 0.5;
                 let wy = (*target_tile / map_w) as f32 + 0.5;
-                self.sfx.play_fleet_order(
-                    web_time::Instant::now(),
-                    false,
-                    Some(self.spatial_sound_params(wx, wy)),
-                );
+                let now = web_time::Instant::now();
+                let origin_world = self.sim.current_snapshot.as_ref().and_then(|snap| {
+                    let mut sum_x = 0.0_f32;
+                    let mut sum_y = 0.0_f32;
+                    let mut count = 0_u32;
+                    for fleet in snap.fleets.iter().filter(|f| unit_ids.contains(&f.id)) {
+                        sum_x += (fleet.current_tile % map_w) as f32 + 0.5;
+                        sum_y += (fleet.current_tile / map_w) as f32 + 0.5;
+                        count += 1;
+                    }
+                    (count > 0).then(|| [sum_x / count as f32, sum_y / count as f32])
+                });
+                if self.ui.click_markers.len() >= 24 {
+                    self.ui.click_markers.remove(0);
+                }
+                self.ui.click_markers.push(crate::app::ClickMarker {
+                    world_x: wx,
+                    world_y: wy,
+                    origin_world,
+                    start_time: now,
+                    kind: crate::app::ClickMarkerKind::WarshipMove,
+                });
+                self.sfx
+                    .play_fleet_order(now, false, Some(self.spatial_sound_params(wx, wy)));
             }
             sow_core::protocol::GameplayIntent::PatrolWarships { .. } => {
                 self.sfx
@@ -292,9 +324,13 @@ impl SowApp {
             sow_core::protocol::GameplayIntent::Spawn { x, y } => {
                 let wx = *x as f32 + 0.5;
                 let wy = *y as f32 + 0.5;
+                if self.ui.click_markers.len() >= 24 {
+                    self.ui.click_markers.remove(0);
+                }
                 self.ui.click_markers.push(crate::app::ClickMarker {
                     world_x: wx,
                     world_y: wy,
+                    origin_world: None,
                     start_time: web_time::Instant::now(),
                     kind: crate::app::ClickMarkerKind::Generic,
                 });
@@ -303,6 +339,30 @@ impl SowApp {
             }
             sow_core::protocol::GameplayIntent::Attack(attack) => {
                 let now = web_time::Instant::now();
+                let cursor_world = self.input.screen_to_world([
+                    self.input.last_mouse_x as f32,
+                    self.input.last_mouse_y as f32,
+                ]);
+                let (wx, wy) = if let Some(tile) = attack.target_tile
+                    && self.sim.map_w > 0
+                {
+                    let map_w = self.sim.map_w;
+                    ((tile % map_w) as f32 + 0.5, (tile / map_w) as f32 + 0.5)
+                } else {
+                    (cursor_world[0], cursor_world[1])
+                };
+                if self.ui.click_markers.len() >= 24 {
+                    self.ui.click_markers.remove(0);
+                }
+                self.ui.click_markers.push(crate::app::ClickMarker {
+                    world_x: wx,
+                    world_y: wy,
+                    origin_world: None,
+                    start_time: now,
+                    kind: crate::app::ClickMarkerKind::TroopOrder {
+                        hostile: attack.target_owner != 0,
+                    },
+                });
                 // Flash enemy borders red
                 self.ui
                     .border_flashes
@@ -327,33 +387,15 @@ impl SowApp {
                         Some(sow_core::player::PlayerType::Bot) | None => 1,
                     }
                 };
-                let world = self.input.screen_to_world([
-                    self.input.last_mouse_x as f32,
-                    self.input.last_mouse_y as f32,
-                ]);
                 self.sfx.play_attack_order(
                     now,
                     commitment,
                     target_archetype,
                     attack.target_owner,
-                    self.spatial_sound_params(world[0], world[1]),
+                    self.spatial_sound_params(wx, wy),
                 );
-                if let Some(troops) = attack.troops.filter(|t| t.is_finite() && *t > 0.0) {
-                    use crate::app::{
-                        CascadeCallout, CascadeCalloutKind, CascadeIcon, WorldFeedback,
-                    };
-                    let mut callout = CascadeCallout::new(
-                        world,
-                        format!("+{}", crate::utils::format_number(troops)),
-                        CascadeCalloutKind::AttackOrder,
-                        Some(CascadeIcon::Status(
-                            sow_render::text::NameplateStatusSprite::Troops,
-                        )),
-                        now,
-                    );
-                    callout.screen_offset_y = -46.0;
-                    self.ui
-                        .push_world_feedback(WorldFeedback::Callout(callout), now);
+                if let Some(troops) = attack.troops {
+                    self.ui.push_order_confirmation([wx, wy], troops, false, now);
                 }
                 let my_id = self
                     .sim
