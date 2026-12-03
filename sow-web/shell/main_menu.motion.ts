@@ -965,6 +965,49 @@ export function flyArcPointsToKeyframes(points: readonly FlyArcPoint[]): Keyfram
 }
 
 /**
+ * Samples a stylized Disney/CapCut perk-delivery trajectory: squash & gather at the card origin,
+ * pop up slightly larger in mid-air so the icon reads crisply, bow along a smooth quadratic Bézier
+ * arc, and compress cleanly into the topbar Era slot at impact.
+ */
+export function samplePerkDeliveryArc(dx: number, dy: number, steps = 18): FlyArcPoint[] {
+    const safeSteps = Math.max(6, Math.floor(steps));
+    const sx = dx * 0.02;
+    const sy = -8;
+    const dist = Math.hypot(dx, dy);
+    const sideSign = dx < 0 ? -1 : 1;
+    const sideBow = sideSign * clampNumber(22, dist * 0.12, 84);
+    const controlX = dx * 0.48 + sideBow;
+    const controlY = dy * 0.55 - clampNumber(18, Math.abs(dx) * 0.15, 72);
+
+    const points: FlyArcPoint[] = [
+        { offset: 0, x: 0, y: 0, scale: 1, rotateDeg: 0, opacity: 1 },
+        { offset: 0.06, x: 0, y: 5, scale: 0.9, rotateDeg: 0, opacity: 1 },
+        { offset: 0.13, x: sx, y: sy, scale: 1.22, rotateDeg: dx < 0 ? -4 : 4, opacity: 1 },
+    ];
+
+    for (let i = 1; i <= safeSteps; i++) {
+        const r = i / safeSteps;
+        const t = easeInOutCubic(r);
+        const inv = 1 - t;
+        const x = inv * inv * sx + 2 * inv * t * controlX + t * t * dx;
+        const y = inv * inv * sy + 2 * inv * t * controlY + t * t * dy;
+        const swell = t < 0.35 ? Math.sin((t / 0.35) * Math.PI) * 0.06 : 0;
+        const scale = 1.22 - 0.8 * t + swell;
+        const rotateDeg = Math.sin(Math.PI * t) * 11 * sideSign;
+        const opacity = t > 0.9 ? 1 - 0.15 * ((t - 0.9) / 0.1) : 1;
+        points.push({
+            offset: Number((0.13 + 0.87 * r).toFixed(4)),
+            x,
+            y,
+            scale,
+            rotateDeg,
+            opacity,
+        });
+    }
+    return points;
+}
+
+/**
  * Returns staggered launch offsets (ms) for multi-token store bundle gem bursts.
  */
 export function planStoreBurstStagger(count: number, staggerMs = 55): number[] {

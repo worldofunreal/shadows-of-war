@@ -259,12 +259,6 @@ enum WebMenuCommand {
         era: String,
         slot: u8,
     },
-    /// Skill key (`"farms"`); `unlearn` returns a point for gold.
-    SetEraSkill {
-        skill: String,
-        #[serde(default)]
-        unlearn: bool,
-    },
     SetEraAutomationPaused {
         paused: bool,
     },
@@ -1600,19 +1594,6 @@ impl SowApp {
                         self.send_intent(sow_core::protocol::GameplayIntent::SwapEraPolicy {
                             era,
                             slot,
-                        });
-                    }
-                }
-                WebMenuCommand::SetEraSkill { skill, unlearn } => {
-                    use sow_core::protocol::GameplayIntent;
-                    if let Some(skill) = sow_core::era::Skill::from_key(&skill)
-                        && !self.ui.observing
-                        && !self.ui.is_spectating
-                    {
-                        self.send_intent(if unlearn {
-                            GameplayIntent::UnlearnSkill { skill }
-                        } else {
-                            GameplayIntent::LearnSkill { skill }
                         });
                     }
                 }
@@ -6706,7 +6687,7 @@ struct MenuInputs {
     waiting: bool,
     ranked_search_active: bool,
     ranked_ffa_search_active: bool,
-    ranked_search_elapsed_secs: u32,
+    ranked_search_remaining_secs: u32,
     ranked_matchup: Option<sow_core::protocol::LobbyInfo>,
     match_preparing: bool,
     player_name: String,
@@ -6773,7 +6754,7 @@ fn menu_inputs(app: &SowApp) -> MenuInputs {
         waiting: state.is_waiting,
         ranked_search_active: state.ranked_search_active,
         ranked_ffa_search_active: state.ranked_ffa_search_active,
-        ranked_search_elapsed_secs: state.ranked_search_elapsed_secs,
+        ranked_search_remaining_secs: state.ranked_search_remaining_secs,
         ranked_matchup: if (app.ui.app.phase == crate::ClientPhase::MainMenu && state.is_waiting)
             || (app.ui.app.phase == crate::ClientPhase::Splash
                 && splash.job == crate::ui::loading_screen::SplashJob::EnterGame)
@@ -6995,7 +6976,7 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         "waiting": inputs.waiting,
         "ranked_search_active": inputs.ranked_search_active,
         "ranked_ffa_search_active": inputs.ranked_ffa_search_active,
-        "ranked_search_elapsed_secs": inputs.ranked_search_elapsed_secs,
+        "ranked_search_remaining_secs": inputs.ranked_search_remaining_secs,
         "ranked_matchup": inputs.ranked_matchup,
         "match_preparing": inputs.match_preparing,
         "player_name": inputs.player_name,

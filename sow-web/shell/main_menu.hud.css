@@ -899,16 +899,16 @@ html[dir="rtl"] #sow-hud-dev-layer {
   border: 1px solid var(--sow-tactical-surface-border);
   border-top-color: var(--sow-tactical-surface-accent-border);
   border-inline-start: 2px solid color-mix(in srgb, var(--sow-gold) 58%, transparent);
-  border-radius: var(--sow-tactical-surface-radius-compact);
-  padding: 10px 8px 8px;
+  border-radius: 9px;
+  padding: 8px 3px 6px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 12%),
     var(--sow-tactical-card-shadow);
-  width: 70px;
+  width: 44px;
   backdrop-filter: blur(var(--sow-tactical-surface-blur));
   -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
   transition:
@@ -939,10 +939,10 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__slider-vertical-wrap::before {
   content: "";
   position: absolute;
-  inset-inline-start: 7px;
+  inset-inline-start: 2px;
   top: 6px;
   bottom: 6px;
-  width: 5px;
+  width: 3px;
   background: linear-gradient(
     to top,
     rgba(255, 255, 255, 0.22) 0,
@@ -2044,7 +2044,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   display: grid;
   place-items: center;
   width: 100%;
-  min-height: 26px;
+  min-height: 22px;
   position: relative;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   background: radial-gradient(
@@ -2066,9 +2066,9 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__army-allocation strong {
   color: var(--sow-gold-bright);
-  font: 800 14px/1 var(--sow-ui-font);
+  font: 800 11.5px/1 var(--sow-ui-font);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.03em;
+  letter-spacing: -0.02em;
   text-shadow:
     0 0 12px rgba(255, 213, 79, 0.4),
     0 1px 2px rgba(0, 0, 0, 0.9);
@@ -3609,6 +3609,7 @@ html[dir="rtl"] .sow-hud__request-toast.is-leaving-dismiss {
 
 .sow-hud__dev-header {
   position: relative;
+  z-index: 1;
   flex: none;
   display: flex;
   align-items: center;
@@ -9375,8 +9376,8 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   }
 
   .sow-hud__rail-card {
-    width: 58px;
-    padding: 8px 6px;
+    width: 44px;
+    padding: 7px 3px 5px;
   }
 
   .sow-hud__slider-vertical-wrap {
@@ -9505,8 +9506,8 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     gap: 6px;
   }
   .sow-hud__rail-card {
-    width: 58px;
-    padding: 8px 6px;
+    width: 44px;
+    padding: 7px 3px 5px;
   }
   .sow-hud__slider-vertical-wrap {
     height: 94px;
@@ -9535,12 +9536,12 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
       --sow-hud-layout-operations-bottom,
       calc(max(6px, var(--sow-sab)) + var(--sow-dock-reserve) + 8px)
     );
-    width: min(560px, calc(100vw - 124px));
-    max-height: min(30vh, 180px);
+    width: min(560px, calc(100vw - 110px));
+    max-height: min(32dvh, 152px);
   }
   .sow-hud__operations-list {
     grid-auto-rows: max-content;
-    max-height: 65px;
+    max-height: 132px;
   }
   .sow-hud__operation {
     grid-template-columns: 28px minmax(0, 1fr) max-content max-content;
@@ -9887,9 +9888,10 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     inset-inline-start: var(--sow-hud-left-edge);
   }
   #sow-hud[data-compact="true"] .sow-hud__rail-card {
-    width: 52px;
-    padding: 5px 4px;
+    width: 36px;
+    padding: 5px 2px 4px;
     gap: 3px;
+    border-radius: 8px;
   }
   #sow-hud[data-compact="true"] .sow-hud__slider-vertical-wrap {
     height: 58px;
@@ -9903,7 +9905,11 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     background-size: 15px 15px;
   }
   #sow-hud[data-compact="true"] .sow-hud__army-allocation {
-    min-height: 30px;
+    min-height: 22px;
+  }
+  #sow-hud[data-compact="true"] .sow-hud__army-allocation strong {
+    font-size: 10px;
+    letter-spacing: -0.03em;
   }
   #sow-hud[data-compact="true"] .sow-hud__right-rail {
     inset-inline-end: var(--sow-hud-right-edge);
@@ -9930,11 +9936,11 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     bottom: var(--sow-hud-bottom-edge);
     left: auto;
     right: auto;
-    inset-inline-start: calc(var(--sow-hud-left-edge) + 60px);
+    inset-inline-start: calc(var(--sow-hud-left-edge) + 44px);
     inset-inline-end: auto;
     width: fit-content;
     max-width: calc(
-      100vw - var(--sow-hud-left-edge) - var(--sow-hud-right-edge) - 116px
+      100vw - var(--sow-hud-left-edge) - var(--sow-hud-right-edge) - 96px
     );
     transform: none;
   }
@@ -9942,7 +9948,7 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     .sow-hud__dock:has(.sow-hud__deploy-panel:not(.hidden)) {
     width: min(
       360px,
-      calc(100vw - var(--sow-hud-left-edge) - var(--sow-hud-right-edge) - 116px)
+      calc(100vw - var(--sow-hud-left-edge) - var(--sow-hud-right-edge) - 96px)
     );
     max-width: 360px;
   }
@@ -10046,7 +10052,7 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
       )
     );
     min-width: 168px;
-    max-height: min(36dvh, 140px);
+    max-height: min(var(--sow-hud-layout-operations-max-height, 36dvh), 116px);
     min-height: 0;
     padding: 4px;
     transform: none;
@@ -10063,12 +10069,12 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   }
   @media (orientation: portrait) {
     #sow-hud[data-compact="true"] .sow-hud__operations {
-      width: min(560px, calc(100vw - 124px));
+      width: min(560px, calc(100vw - 102px));
     }
   }
   #sow-hud[data-compact="true"] .sow-hud__operations-list {
     overflow-y: auto;
-    max-height: calc(min(36dvh, 140px) - 8px);
+    max-height: calc(min(var(--sow-hud-layout-operations-max-height, 36dvh), 116px) - 8px);
   }
   #sow-hud[data-compact="true"] .sow-hud__operation {
     min-height: 36px;
@@ -11051,9 +11057,17 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 :root[data-sow-gpu-tier="low"] .sow-era.is-entering::before,
 :root[data-sow-gpu-tier="low"] .sow-era__card.is-locked-in::after,
 :root[data-sow-gpu-tier="low"] .sow-era-badge.is-era-upgraded::after,
+:root[data-sow-gpu-tier="low"] .sow-era-badge.is-perk-received::after,
+:root[data-sow-gpu-tier="low"] .sow-era-delivery__trail,
+:root[data-sow-gpu-tier="low"] .sow-era-delivery__ring.is-outer,
+:root[data-sow-gpu-tier="low"] .sow-era-delivery__spark,
 :root[data-sow-gpu-tier="low"] #sow-hud-surrender-modal.is-entering .sow-hud__exit-card::before {
   display: none;
   animation: none;
+}
+
+:root[data-sow-gpu-tier="low"] .sow-era-delivery__token {
+  box-shadow: 0 6px 14px rgb(0 0 0 / 55%);
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -11076,9 +11090,16 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   .sow-era.is-entering::before,
   .sow-era__card.is-locked-in::after,
   .sow-era-badge.is-era-upgraded::after,
+  .sow-era-badge.is-perk-received::after,
+  .sow-era-delivery__trail,
+  .sow-era-delivery__ring.is-outer,
+  .sow-era-delivery__spark,
   #sow-hud-surrender-modal.is-entering .sow-hud__exit-card::before {
     display: none;
     animation: none;
+  }
+  .sow-era-delivery__token {
+    box-shadow: 0 6px 14px rgb(0 0 0 / 55%);
   }
 }
 
@@ -11410,28 +11431,36 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 
 .sow-era[data-era="ancient"],
 .sow-policies[data-era="ancient"],
-.sow-era-herald[data-era="ancient"] { --sow-era-accent: #d9a75c; }
+.sow-era-herald[data-era="ancient"],
+.sow-era-delivery[data-era="ancient"] { --sow-era-accent: #d9a75c; }
 .sow-era[data-era="classical"],
 .sow-policies[data-era="classical"],
-.sow-era-herald[data-era="classical"] { --sow-era-accent: #e2c27a; }
+.sow-era-herald[data-era="classical"],
+.sow-era-delivery[data-era="classical"] { --sow-era-accent: #e2c27a; }
 .sow-era[data-era="medieval"],
 .sow-policies[data-era="medieval"],
-.sow-era-herald[data-era="medieval"] { --sow-era-accent: #c98b4b; }
+.sow-era-herald[data-era="medieval"],
+.sow-era-delivery[data-era="medieval"] { --sow-era-accent: #c98b4b; }
 .sow-era[data-era="renaissance"],
 .sow-policies[data-era="renaissance"],
-.sow-era-herald[data-era="renaissance"] { --sow-era-accent: #7fb7d8; }
+.sow-era-herald[data-era="renaissance"],
+.sow-era-delivery[data-era="renaissance"] { --sow-era-accent: #7fb7d8; }
 .sow-era[data-era="industrial"],
 .sow-policies[data-era="industrial"],
-.sow-era-herald[data-era="industrial"] { --sow-era-accent: #d07a45; }
+.sow-era-herald[data-era="industrial"],
+.sow-era-delivery[data-era="industrial"] { --sow-era-accent: #d07a45; }
 .sow-era[data-era="atomic"],
 .sow-policies[data-era="atomic"],
-.sow-era-herald[data-era="atomic"] { --sow-era-accent: #9ad94f; }
+.sow-era-herald[data-era="atomic"],
+.sow-era-delivery[data-era="atomic"] { --sow-era-accent: #9ad94f; }
 .sow-era[data-era="modern"],
 .sow-policies[data-era="modern"],
-.sow-era-herald[data-era="modern"] { --sow-era-accent: #5fc4e8; }
+.sow-era-herald[data-era="modern"],
+.sow-era-delivery[data-era="modern"] { --sow-era-accent: #5fc4e8; }
 .sow-era[data-era="future"],
 .sow-policies[data-era="future"],
-.sow-era-herald[data-era="future"] { --sow-era-accent: #c08cff; }
+.sow-era-herald[data-era="future"],
+.sow-era-delivery[data-era="future"] { --sow-era-accent: #c08cff; }
 
 .sow-era__stage {
   display: flex;
@@ -11589,9 +11618,10 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 }
 
 .sow-era__card:disabled:not(.is-chosen) {
-  opacity: 0.4;
+  opacity: 0.3;
   cursor: default;
-  transform: none;
+  transform: scale3d(0.975, 0.975, 1);
+  transition: opacity 150ms ease, transform 150ms ease;
 }
 
 .sow-era__key {
@@ -11807,12 +11837,45 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   );
   animation: sow-era-badge-shimmer 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+.sow-era-badge.is-perk-received {
+  animation: sow-perk-badge-receive 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.sow-era-badge.is-perk-received::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 18%,
+    color-mix(in srgb, var(--sow-era-accent, var(--sow-gold-bright)) 60%, #fff) 50%,
+    transparent 82%
+  );
+  animation: sow-era-badge-shimmer 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
 .sow-era-badge[hidden] { display: none; }
 .sow-era-badge[data-paused="true"] .sow-era-badge__cards { opacity: 0.45; }
 .sow-era-badge__cards { display: inline-flex; gap: 2px; }
 .sow-era-badge__council { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 800; white-space: nowrap; }
 .sow-era-badge[data-paused="true"] .sow-era-badge__council { opacity: 0.45; }
-.sow-era-badge__card { display: grid; place-items: center; width: 20px; height: 20px; }
+.sow-era-badge__card { position: relative; display: grid; place-items: center; width: 20px; height: 20px; }
+.sow-era-badge__card.is-perk-pending {
+  opacity: 0;
+  transform: scale3d(0.35, 0.35, 1);
+}
+.sow-era-badge__card.is-perk-socketed {
+  animation: sow-perk-socket-pop 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.sow-era-badge__card.is-perk-socketed::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid var(--sow-gold-bright);
+  pointer-events: none;
+  animation: sow-perk-socket-halo 460ms ease-out both;
+}
 .sow-era-badge__glyph { width: 15px; height: 15px; color: var(--sow-gold-bright); object-fit: contain; }
 button.sow-era-badge__cards {
   padding: 0;
@@ -12348,6 +12411,21 @@ button.sow-era-badge__cards {
   0% { opacity: 0; transform: translateX(-90%); }
   45% { opacity: 0.95; }
   100% { opacity: 0; transform: translateX(100%); }
+}
+@keyframes sow-perk-badge-receive {
+  0% { transform: scale3d(0.95, 0.95, 1); }
+  42% { transform: scale3d(1.06, 1.06, 1); }
+  100% { transform: scale3d(1, 1, 1); }
+}
+@keyframes sow-perk-socket-pop {
+  0% { opacity: 0; transform: scale3d(0.4, 0.4, 1); }
+  48% { opacity: 1; transform: scale3d(1.38, 1.38, 1); }
+  76% { opacity: 1; transform: scale3d(0.94, 0.94, 1); }
+  100% { opacity: 1; transform: scale3d(1, 1, 1); }
+}
+@keyframes sow-perk-socket-halo {
+  0% { opacity: 0.95; transform: scale3d(0.55, 0.55, 1); }
+  100% { opacity: 0; transform: scale3d(1.8, 1.8, 1); }
 }
 
 /* ── Mid-Screen Era Advance Herald (AoE / Civilization ceremonial banner) ───── */
@@ -12931,6 +13009,273 @@ button.sow-era-badge__cards {
   display: none;
 }
 
+/* ── Era Perk Delivery VFX (Card -> Topbar Socketing, 100% GPU) ──────────── */
+.sow-era-delivery {
+  --sow-era-accent: var(--sow-gold);
+  position: fixed;
+  inset: 0;
+  z-index: 235;
+  pointer-events: none;
+  overflow: hidden;
+  contain: layout style;
+}
+
+.sow-era-delivery__token {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 2px solid color-mix(in srgb, var(--sow-era-accent) 92%, #fff);
+  background: radial-gradient(
+    circle at 50% 35%,
+    color-mix(in srgb, var(--sow-era-accent) 42%, #1d2230),
+    rgb(9 12 18 / 95%) 74%
+  );
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--sow-era-accent) 70%, transparent),
+    0 8px 20px rgb(0 0 0 / 62%),
+    inset 0 1px 0 rgb(255 255 255 / 45%);
+  will-change: transform, opacity;
+}
+
+.sow-era-delivery__token-core {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.sow-era-delivery__glyph {
+  width: 28px;
+  height: 28px;
+  color: color-mix(in srgb, var(--sow-era-accent) 35%, #fff8eb);
+  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 70%));
+}
+
+.sow-era-delivery__trail {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 42px;
+  height: 42px;
+  margin: -21px 0 0 -21px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--sow-era-accent) 52%, #fff) 0%,
+    color-mix(in srgb, var(--sow-era-accent) 22%, transparent) 55%,
+    transparent 76%
+  );
+  will-change: transform, opacity;
+}
+
+.sow-era-delivery__trail .sow-era-delivery__glyph {
+  width: 20px;
+  height: 20px;
+  opacity: calc(var(--trail-opacity, 0.35) * 0.9);
+  transform: scale3d(var(--trail-scale, 0.7), var(--trail-scale, 0.7), 1);
+  filter: none;
+}
+
+.sow-era-delivery__launch,
+.sow-era-delivery__impact {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.sow-era-delivery__launch-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-radius: 16px;
+  border: 2px solid color-mix(in srgb, var(--sow-era-accent) 88%, #fff);
+  will-change: transform, opacity;
+  animation: sow-perk-launch-ring 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sow-era-delivery__flash {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #fff 0%,
+    color-mix(in srgb, var(--sow-era-accent) 85%, #fff) 36%,
+    transparent 72%
+  );
+  will-change: transform, opacity;
+  animation: sow-perk-impact-flash 300ms ease-out forwards;
+}
+
+.sow-era-delivery__ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--sow-era-accent) 90%, #fff);
+  will-change: transform, opacity;
+  animation: sow-perk-impact-ring 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sow-era-delivery__ring.is-outer {
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--sow-era-accent) 55%, #fff);
+  animation: sow-perk-impact-ring-outer 540ms 40ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sow-era-delivery__spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 10px;
+  height: 3px;
+  margin: -1.5px 0 0 -5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sow-era-accent) 70%, #fff),
+    #fffdf5
+  );
+  will-change: transform, opacity;
+  animation: sow-perk-spark-burst 420ms var(--delay, 0ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sow-era-delivery__callout {
+  position: fixed;
+  z-index: 236;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(290px, calc(100vw - 24px));
+  padding: 6px 13px 6px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sow-era-accent) 52%, var(--sow-tactical-surface-border));
+  border-top: 2px solid var(--sow-era-accent);
+  background: rgb(9 12 18 / 92%);
+  box-shadow:
+    0 8px 22px rgb(0 0 0 / 58%),
+    0 0 18px color-mix(in srgb, var(--sow-era-accent) 26%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 14%);
+  color: #fff8eb;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: translate3d(-50%, 0, 0);
+  will-change: transform, opacity;
+  animation: sow-perk-callout-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sow-era-delivery__callout.is-exiting {
+  animation: sow-perk-callout-out 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.sow-era-delivery__callout-icon {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  color: var(--sow-era-accent);
+}
+
+.sow-era-delivery__callout-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 600px), (orientation: landscape) and (max-height: 600px) {
+  .sow-era-delivery__token {
+    width: 42px;
+    height: 42px;
+    margin: -21px 0 0 -21px;
+    border-radius: 11px;
+  }
+  .sow-era-delivery__glyph {
+    width: 22px;
+    height: 22px;
+  }
+  .sow-era-delivery__trail {
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+  }
+  .sow-era-delivery__callout {
+    padding: 5px 11px 5px 8px;
+    font-size: 11px;
+    gap: 6px;
+  }
+  .sow-era-delivery__callout-icon {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+@keyframes sow-perk-launch-ring {
+  0% { opacity: 0.92; transform: scale3d(0.7, 0.7, 1); }
+  100% { opacity: 0; transform: scale3d(1.9, 1.9, 1); }
+}
+
+@keyframes sow-perk-impact-flash {
+  0% { opacity: 0.95; transform: scale3d(0.35, 0.35, 1); }
+  100% { opacity: 0; transform: scale3d(1.65, 1.65, 1); }
+}
+
+@keyframes sow-perk-impact-ring {
+  0% { opacity: 0.95; transform: scale3d(0.35, 0.35, 1); }
+  100% { opacity: 0; transform: scale3d(2.4, 2.4, 1); }
+}
+
+@keyframes sow-perk-impact-ring-outer {
+  0% { opacity: 0.68; transform: scale3d(0.5, 0.5, 1); }
+  100% { opacity: 0; transform: scale3d(3.2, 3.2, 1); }
+}
+
+@keyframes sow-perk-spark-burst {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(var(--rot, 0deg)) scale3d(0.4, 0.8, 1);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(calc(var(--dx, 0px) * 0.25), calc(var(--dy, 0px) * 0.25), 0)
+      rotate(var(--rot, 0deg)) scale3d(1.15, 1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx, 0px), var(--dy, 0px), 0) rotate(var(--rot, 0deg))
+      scale3d(0.2, 0.6, 1);
+  }
+}
+
+@keyframes sow-perk-callout-in {
+  0% { opacity: 0; transform: translate3d(-50%, -8px, 0) scale3d(0.92, 0.92, 1); }
+  100% { opacity: 1; transform: translate3d(-50%, 0, 0) scale3d(1, 1, 1); }
+}
+
+@keyframes sow-perk-callout-out {
+  0% { opacity: 1; transform: translate3d(-50%, 0, 0) scale3d(1, 1, 1); }
+  100% { opacity: 0; transform: translate3d(-50%, -8px, 0) scale3d(0.95, 0.95, 1); }
+}
+
 #sow-hud.is-reduced-motion .sow-era-herald,
 #sow-hud.is-reduced-motion .sow-era-herald * {
   animation: none !important;
@@ -12952,6 +13297,12 @@ button.sow-era-badge__cards {
 #sow-hud.is-reduced-motion .sow-era-chip.is-chip-entering,
 #sow-hud.is-reduced-motion .sow-era-badge.is-era-upgraded,
 #sow-hud.is-reduced-motion .sow-era-badge.is-era-upgraded::after,
+#sow-hud.is-reduced-motion .sow-era-badge.is-perk-received,
+#sow-hud.is-reduced-motion .sow-era-badge.is-perk-received::after,
+#sow-hud.is-reduced-motion .sow-era-badge__card.is-perk-socketed,
+#sow-hud.is-reduced-motion .sow-era-badge__card.is-perk-socketed::after,
+#sow-hud.is-reduced-motion .sow-era-delivery,
+#sow-hud.is-reduced-motion .sow-era-delivery *,
 #sow-hud.is-reduced-motion .sow-era.is-urgent .sow-era__count,
 #sow-hud.is-reduced-motion .sow-hud__map-menu.is-closing .sow-hud__map-radial,
 #sow-hud.is-reduced-motion .sow-hud__map-menu.is-closing .sow-hud__building-card,
@@ -12975,6 +13326,12 @@ button.sow-era-badge__cards {
   .sow-era-chip.is-chip-entering,
   .sow-era-badge.is-era-upgraded,
   .sow-era-badge.is-era-upgraded::after,
+  .sow-era-badge.is-perk-received,
+  .sow-era-badge.is-perk-received::after,
+  .sow-era-badge__card.is-perk-socketed,
+  .sow-era-badge__card.is-perk-socketed::after,
+  .sow-era-delivery,
+  .sow-era-delivery *,
   .sow-era.is-urgent .sow-era__count,
   .sow-era-badge__tree[data-free="true"],
   .sow-hud__map-menu.is-closing .sow-hud__map-radial,

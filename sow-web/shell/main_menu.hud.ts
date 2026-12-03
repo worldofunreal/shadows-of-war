@@ -7479,7 +7479,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     writeHudDensity(document.getElementById("sow-story"), density, true);
     if (density < 1) {
       const operationCap =
-        Math.max(0, (hudScreen.height * 0.2) / density).toFixed(1) + "px";
+        Math.max(0, (hudScreen.height * 0.28) / density).toFixed(1) + "px";
       if (
         hudRoot.style.getPropertyValue(
           "--sow-hud-layout-operations-max-height",
@@ -7638,7 +7638,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const operationCap =
       Math.max(
         0,
-        Math.min(window.innerHeight * 0.2, freeOperationsHeight) / density,
+        Math.min(window.innerHeight * 0.28, freeOperationsHeight) / density,
       ).toFixed(1) + "px";
     if (
       hudRoot.style.getPropertyValue(
