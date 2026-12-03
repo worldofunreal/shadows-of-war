@@ -3071,9 +3071,6 @@ mod tick;
 pub use tick::TickProfile;
 
 #[cfg(test)]
-mod zz_probe;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game::{GameEvent, GameState};
