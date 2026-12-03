@@ -6,6 +6,7 @@ pub struct SettingsState {
     reduced_motion_is_explicit: bool,
     pub free_zoom_out: bool,
     pub terrain_relief: bool,
+    terrain_relief_is_explicit: bool,
     pub show_fps_ping: bool,
     pub show_match_clock: bool,
     pub show_dev_tools: bool,
@@ -64,12 +65,6 @@ impl SettingsState {
                     .flatten()
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(settings.free_zoom_out);
-                settings.terrain_relief = storage
-                    .get_item(Self::TERRAIN_RELIEF_KEY)
-                    .ok()
-                    .flatten()
-                    .and_then(|value| value.parse().ok())
-                    .unwrap_or(settings.terrain_relief);
                 settings.show_fps_ping = storage
                     .get_item(Self::SHOW_FPS_PING_KEY)
                     .ok()
@@ -88,6 +83,16 @@ impl SettingsState {
                     .flatten()
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(settings.show_dev_tools);
+            }
+            let stored_terrain_relief = storage
+                .as_ref()
+                .and_then(|storage| storage.get_item(Self::TERRAIN_RELIEF_KEY).ok().flatten())
+                .and_then(|value| value.parse::<bool>().ok());
+            if let Some(value) = stored_terrain_relief {
+                settings.terrain_relief = value;
+                settings.terrain_relief_is_explicit = true;
+            } else {
+                settings.terrain_relief = !crate::web_canvas::is_low_end_mobile();
             }
             let stored_reduced_motion = storage
                 .as_ref()
@@ -113,6 +118,11 @@ impl SettingsState {
         self.reduced_motion_is_explicit = true;
     }
 
+    pub(crate) fn set_terrain_relief(&mut self, value: bool) {
+        self.terrain_relief = value;
+        self.terrain_relief_is_explicit = true;
+    }
+
     pub fn persist_local(&self) {
         #[cfg(target_arch = "wasm32")]
         if let Some(storage) =
@@ -123,7 +133,6 @@ impl SettingsState {
                 (Self::SFX_VOLUME_KEY, self.sfx_volume.to_string()),
                 (Self::MUTE_ALL_KEY, self.mute_all.to_string()),
                 (Self::FREE_ZOOM_OUT_KEY, self.free_zoom_out.to_string()),
-                (Self::TERRAIN_RELIEF_KEY, self.terrain_relief.to_string()),
                 (Self::SHOW_FPS_PING_KEY, self.show_fps_ping.to_string()),
                 (
                     Self::SHOW_MATCH_CLOCK_KEY,
@@ -133,6 +142,15 @@ impl SettingsState {
             ] {
                 if let Err(error) = storage.set_item(key, &value) {
                     log::warn!("settings: localStorage save failed for {key}: {error:?}");
+                }
+            }
+            if self.terrain_relief_is_explicit {
+                let value = self.terrain_relief.to_string();
+                if let Err(error) = storage.set_item(Self::TERRAIN_RELIEF_KEY, &value) {
+                    log::warn!(
+                        "settings: localStorage save failed for {}: {error:?}",
+                        Self::TERRAIN_RELIEF_KEY
+                    );
                 }
             }
             if self.reduced_motion_is_explicit {
@@ -158,6 +176,7 @@ impl Default for SettingsState {
             reduced_motion_is_explicit: false,
             free_zoom_out: true,
             terrain_relief: true,
+            terrain_relief_is_explicit: false,
             show_fps_ping: false,
             show_match_clock: false,
             show_dev_tools: false,

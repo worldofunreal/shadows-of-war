@@ -50,7 +50,7 @@ fn main() {
         manual_barriers: false,
     });
     let format = gpu::TextureFormat::Rgba8Unorm;
-    let mut mr = MapRenderer::new(&context, MAP, MAP, format, &terrain_bytes());
+    let mut mr = MapRenderer::new(&context, MAP, MAP, format, &terrain_bytes(), true);
     let mut text = TextRenderer::new(&context, format, &TextAtlasImages);
 
     encoder.start();
@@ -232,6 +232,7 @@ fn main() {
         globals.flash_duration_ticks = 64.0;
         globals.shader_params = params;
         mr.draw(
+            &context,
             &mut encoder,
             view,
             globals,

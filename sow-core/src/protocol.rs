@@ -23,7 +23,8 @@ pub const GAMEPLAY_FORMAT_VERSION: u64 = 10;
 // 16: player snapshots include per-kind paid foundation counts for shared cost quotes.
 // 17: city-centric districts, Farm district, Tower+SAM and MilitaryCamp+Silo merges.
 // 18: Ranked FFA join payload and lobby kind.
-pub const LIVE_PROTOCOL_VERSION: u64 = 18;
+// 19: Factory building and its GameConfig rate and price; Farm gold rate removed.
+pub const LIVE_PROTOCOL_VERSION: u64 = 19;
 
 /// What two builds must share to play together. The public version is left out on
 /// purpose: a server, price or menu release must not lock out store and portal clients.

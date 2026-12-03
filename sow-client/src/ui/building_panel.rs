@@ -239,15 +239,24 @@ pub(crate) fn building_metrics(
                 "/s",
             ),
             BuildingMetric::new(
-                Icon::Gold,
-                config.farm_gold_income
-                    * weight(sow_core::building::farm_gold_level_weight)
-                    * hero(District::Farm, Resource::Gold)
-                    * per_second,
+                Icon::Troops,
+                config.city_max_troops
+                    * weight(|level| {
+                        sow_core::building::city_capacity_level_weight(level)
+                            * sow_core::building::FARM_CITY_CAPACITY_SHARE
+                    }),
                 "+",
-                "/s",
+                " cap",
             ),
         ],
+        BuildingKind::Factory => vec![BuildingMetric::new(
+            Icon::Gold,
+            config.factory_gold_income
+                * weight(sow_core::building::gold_building_level_weight)
+                * per_second,
+            "+",
+            "/s",
+        )],
         BuildingKind::MilitaryCamp => {
             let mut stats = vec![
                 BuildingMetric::new(
@@ -503,17 +512,29 @@ impl crate::app::SowApp {
             }
         }
         if let Some(route) = trade_route {
-            let return_gold = BuildingMetric::new(
-                Icon::Gold,
-                sow_core::building::cart_stop_gold(
-                    BuildingKind::TradingPost,
-                    route.station_stop_count,
+            let trade_bonus = leader.resource_bonus_multiplier(
+                sow_core::geo_entities::Source::District(
+                    sow_core::geo_entities::District::TradingPost,
                 ),
-                "+",
-                " / trip",
+                sow_core::geo_entities::Resource::Gold,
             );
-            current.push(return_gold);
-            next.push(return_gold);
+            let return_gold = |route: &sow_core::building::RailwayLink| {
+                BuildingMetric::new(
+                    Icon::Gold,
+                    sow_core::building::cart_stop_gold(BuildingKind::TradingPost, route, config)
+                        * trade_bonus,
+                    "+",
+                    " / trip",
+                )
+            };
+            current.push(return_gold(route));
+            if next_level <= building.kind.max_level() {
+                let mut upgraded = route.clone();
+                upgraded.level = next_level;
+                upgraded.period_ticks =
+                    sow_core::building::trading_post_period_ticks(route.distance, next_level, config);
+                next.push(return_gold(&upgraded));
+            }
         }
         let upgrade_ticks = |target_level| {
             let ticks =

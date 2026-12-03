@@ -100,10 +100,20 @@ impl SowApp {
                 }
                 sow_core::game::GameEvent::TransportShipLanded { owner_id, x, y } => {
                     self.show_ambient_naval_impact(snap, owner_id, x, y, now_instant);
-                    self.sfx.play_transport_landed(
-                        now_instant,
-                        self.spatial_sound_params(x as f32 + 0.5, y as f32 + 0.5),
-                    );
+                    let tile_idx = (y * map_w + x) as usize;
+                    let landed_on_me = my_id != 0
+                        && self
+                            .gfx
+                            .map_renderer
+                            .as_ref()
+                            .and_then(|mr| mr.owners.get(tile_idx).copied())
+                            == Some(my_id);
+                    if my_id != 0 && (owner_id == my_id || landed_on_me) {
+                        self.sfx.play_transport_landed(
+                            now_instant,
+                            self.spatial_sound_params(x as f32 + 0.5, y as f32 + 0.5),
+                        );
+                    }
                 }
                 sow_core::game::GameEvent::NavalActionRejected { player_id, reason } => {
                     if player_id != my_id || my_id == 0 {
@@ -227,13 +237,15 @@ impl SowApp {
                         .play_warship_spawned(now_instant, self.spatial_sound_params(x, y));
                 }
                 sow_core::game::GameEvent::NavalShot { owner_id, tile, .. } => {
-                    let x = tile % map_w;
-                    let y = tile / map_w;
-                    self.sfx.play_naval_shot(
-                        now_instant,
-                        (u32::from(owner_id) << 16) ^ tile,
-                        self.spatial_sound_params(x as f32 + 0.5, y as f32 + 0.5),
-                    );
+                    if my_id != 0 && owner_id == my_id {
+                        let x = tile % map_w;
+                        let y = tile / map_w;
+                        self.sfx.play_naval_shot(
+                            now_instant,
+                            (u32::from(owner_id) << 16) ^ tile,
+                            self.spatial_sound_params(x as f32 + 0.5, y as f32 + 0.5),
+                        );
+                    }
                 }
                 sow_core::game::GameEvent::NavalImpact {
                     owner_id,
@@ -294,18 +306,21 @@ impl SowApp {
                             now_instant,
                         );
                     }
-                    let spatial = self.spatial_sound_params(world[0], world[1]);
-                    if captured && involved {
-                        self.sfx.play_trade_captured(won, new_receipt, spatial);
-                    } else {
-                        self.sfx.play_naval_impact(
-                            now_instant,
-                            sunk,
-                            won && sunk,
-                            new_receipt,
-                            (u32::from(owner_id) << 16) ^ tile,
-                            spatial,
-                        );
+                    if involved {
+                        let spatial = self.spatial_sound_params(world[0], world[1]);
+                        if captured {
+                            self.sfx
+                                .play_trade_captured(now_instant, won, new_receipt, spatial);
+                        } else {
+                            self.sfx.play_naval_impact(
+                                now_instant,
+                                sunk,
+                                won && sunk,
+                                new_receipt,
+                                (u32::from(owner_id) << 16) ^ tile,
+                                spatial,
+                            );
+                        }
                     }
                 }
                 sow_core::game::GameEvent::TradeShipCaptured {
@@ -329,6 +344,7 @@ impl SowApp {
                             now_instant,
                         );
                         self.sfx.play_trade_captured(
+                            now_instant,
                             owner_id == my_id,
                             new_receipt,
                             self.spatial_sound_params(wx, wy),
@@ -347,6 +363,10 @@ impl SowApp {
                     gold,
                 } => {
                     if my_id != 0 && owner_id == my_id && gold.is_finite() && gold > 0.0 {
+                        // Every payout shows at once; only the coin sound is paced by the queue.
+                        let map_w = self.sim.map_w.max(1);
+                        let world = [(tile % map_w) as f32 + 0.5, (tile / map_w) as f32 + 0.5];
+                        self.ui.push_trade_payout(world, gold, now_instant);
                         self.ui.routine_feedback.submit(
                             RoutineFeedback::Trade {
                                 tile,

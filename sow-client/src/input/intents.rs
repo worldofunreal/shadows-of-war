@@ -47,6 +47,7 @@ fn paused_tutorial_intent_allowed(
                     sow_core::game::BuildingKind::City
                         | sow_core::game::BuildingKind::MilitaryCamp
                         | sow_core::game::BuildingKind::Farm
+                        | sow_core::game::BuildingKind::Factory
                         | sow_core::game::BuildingKind::TradingPost
                         | sow_core::game::BuildingKind::Port
                         | sow_core::game::BuildingKind::Tower
@@ -110,6 +111,7 @@ fn paused_tutorial_progress(
                 sow_core::game::BuildingKind::City => "cities",
                 sow_core::game::BuildingKind::MilitaryCamp => "military_camps",
                 sow_core::game::BuildingKind::Farm => "farms",
+                sow_core::game::BuildingKind::Factory => "factories",
                 sow_core::game::BuildingKind::TradingPost => "trading_posts",
                 sow_core::game::BuildingKind::Port => "ports",
                 sow_core::game::BuildingKind::Tower => "towers",
@@ -308,11 +310,14 @@ impl SowApp {
                         crate::app::audio::ArsenalSoundKind::QueueAntiNuke
                     }
                 };
-                self.sfx.play_arsenal_queued(audio_kind);
+                self.sfx
+                    .play_arsenal_queued(web_time::Instant::now(), audio_kind);
             }
             sow_core::protocol::GameplayIntent::CancelWarshipQueue { .. } => {
-                self.sfx
-                    .play_arsenal_queued(crate::app::audio::ArsenalSoundKind::Cancel);
+                self.sfx.play_arsenal_queued(
+                    web_time::Instant::now(),
+                    crate::app::audio::ArsenalSoundKind::Cancel,
+                );
             }
             sow_core::protocol::GameplayIntent::ExpressEmote { kind, .. } => {
                 self.sfx.play_emote(
@@ -411,19 +416,22 @@ impl SowApp {
             sow_core::protocol::GameplayIntent::UpgradeStructure { building_id }
             | sow_core::protocol::GameplayIntent::UpgradeStructureTo { building_id, .. } => {
                 if self.sim.map_w > 0
-                    && let Some(tile_idx) = self
+                    && let Some((tile_idx, kind)) = self
                         .sim
                         .current_snapshot
                         .as_ref()
                         .and_then(|s| s.buildings.iter().find(|b| b.id == *building_id))
-                        .map(|b| b.tile_idx)
+                        .map(|b| (b.tile_idx, b.kind))
                 {
                     let now = web_time::Instant::now();
                     self.ui.building_action_pulses.insert(tile_idx, now);
                     let wx = (tile_idx % self.sim.map_w) as f32 + 0.5;
                     let wy = (tile_idx / self.sim.map_w) as f32 + 0.5;
-                    self.sfx
-                        .play_upgrade_start(now, self.spatial_sound_params(wx, wy));
+                    self.sfx.play_upgrade_start(
+                        now,
+                        crate::building_sound_kind(kind),
+                        self.spatial_sound_params(wx, wy),
+                    );
                 }
             }
             _ => {}

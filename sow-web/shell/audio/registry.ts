@@ -20,6 +20,7 @@ import {
     synthBuildingSelect,
     synthBuildingUpgrade,
     synthBuildingUpgradeProgress,
+    synthGoldFlow,
 } from "./recipes/buildings.ts";
 import {
     synthAttackCancelled,
@@ -109,6 +110,8 @@ export interface CueDefinition {
     readonly spatial: boolean;
     readonly cooldownMs: number;
     readonly gain: number;
+    /** Relative DSP node weight used by `VoiceBudgetGate` (1=light, 2=medium, 3=heavy). */
+    readonly voiceWeight?: number;
 }
 
 /** Max concurrent active voices allowed per category (critical cues bypass soft caps). */
@@ -124,6 +127,8 @@ export const CATEGORY_VOICE_BUDGET: Record<AudioCategory, number> = {
 
 /** Regular voice limit, with two extra slots reserved for critical cues. */
 export const MAX_TOTAL_VOICES = 22;
+/** Weighted node-load budget so heavy multi-layer climaxes don't stack unchecked. */
+export const MAX_VOICE_LOAD = 34;
 
 export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
     // ── Combat & Land ──────────────────────────────────────────────────
@@ -158,6 +163,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: true,
         cooldownMs: 1800,
         gain: 0.9,
+        voiceWeight: 3,
     },
     [AudioCue.LandExpand]: {
         synth: synthLandExpand,
@@ -206,6 +212,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: true,
         cooldownMs: 520,
         gain: 0.92,
+        voiceWeight: 3,
     },
     [AudioCue.PlayerEliminated]: {
         synth: synthPlayerEliminated,
@@ -214,6 +221,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: true,
         cooldownMs: 420,
         gain: 0.92,
+        voiceWeight: 3,
     },
 
     // ── Naval & Trade ──────────────────────────────────────────────────
@@ -356,6 +364,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: true,
         cooldownMs: 350,
         gain: 0.94,
+        voiceWeight: 3,
     },
     [AudioCue.MirvSplit]: {
         synth: synthMirvSplit,
@@ -364,6 +373,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: true,
         cooldownMs: 300,
         gain: 0.92,
+        voiceWeight: 3,
     },
     [AudioCue.SamIntercept]: {
         synth: synthSamIntercept,
@@ -372,6 +382,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: true,
         cooldownMs: 180,
         gain: 0.86,
+        voiceWeight: 2,
     },
     [AudioCue.NukeImpact]: {
         synth: synthNukeImpact,
@@ -380,6 +391,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: true,
         cooldownMs: 220,
         gain: 1.0,
+        voiceWeight: 3,
     },
 
     // ── Diplomacy, Abilities & Emotes ──────────────────────────────────
@@ -465,6 +477,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: false,
         cooldownMs: 1500,
         gain: 0.96,
+        voiceWeight: 3,
     },
     [AudioCue.Defeat]: {
         synth: synthDefeat,
@@ -473,6 +486,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: false,
         cooldownMs: 1500,
         gain: 0.92,
+        voiceWeight: 3,
     },
 
     // ── GUI / UX-UI ────────────────────────────────────────────────────
@@ -677,5 +691,15 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: false,
         cooldownMs: 900,
         gain: 0.86,
+        voiceWeight: 3,
+    },
+    [AudioCue.GoldFlow]: {
+        synth: synthGoldFlow,
+        category: "building",
+        priority: "normal",
+        spatial: true,
+        cooldownMs: 120,
+        gain: 0.78,
+        voiceWeight: 1,
     },
 };

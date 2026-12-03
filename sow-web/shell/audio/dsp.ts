@@ -195,6 +195,10 @@ export interface BufferPlayOptions {
     dest?: AudioNode;
 }
 
+function maxFilterHz(ctx: AudioContext): number {
+    return Math.min(19000, (ctx.sampleRate || 44100) * 0.45);
+}
+
 /**
  * Plays a pre-baked physical-modeling or foley `AudioBuffer` with sample-accurate
  * envelope, optional filter sweep, pitch bend, stereo offset, and dual reverb sends.
@@ -207,6 +211,7 @@ export function playBuffer(v: VoiceRenderCtx, opt: BufferPlayOptions): void {
     const decay = opt.decay != null ? Math.max(0.015, opt.decay) : Math.max(0.02, naturalDur);
     const total = opt.loop ? attack + decay + 0.015 : Math.min(naturalDur + 0.015, attack + decay + 0.015);
     const peak = Math.max(0.0002, opt.gain);
+    const filterMax = maxFilterHz(v.ctx);
 
     const src = v.ctx.createBufferSource();
     src.buffer = opt.buffer;
@@ -223,10 +228,10 @@ export function playBuffer(v: VoiceRenderCtx, opt: BufferPlayOptions): void {
     if (opt.filterType && opt.filterFreq) {
         const filter = v.ctx.createBiquadFilter();
         filter.type = opt.filterType;
-        filter.frequency.setValueAtTime(clamp(opt.filterFreq, 30, 19000), start);
+        filter.frequency.setValueAtTime(clamp(opt.filterFreq, 30, filterMax), start);
         if (opt.filterFreqEnd != null) {
             filter.frequency.exponentialRampToValueAtTime(
-                clamp(opt.filterFreqEnd, 30, 19000),
+                clamp(opt.filterFreqEnd, 30, filterMax),
                 start + attack + decay,
             );
         }
@@ -236,15 +241,20 @@ export function playBuffer(v: VoiceRenderCtx, opt: BufferPlayOptions): void {
     }
 
     const env = v.ctx.createGain();
-    if (opt.randomOffset || (opt.attack != null && opt.attack > 0.002)) {
+    const rampedAttack = Boolean(opt.randomOffset || (opt.attack != null && opt.attack > 0.002));
+    if (rampedAttack) {
+        env.gain.value = 0.0001;
         env.gain.setValueAtTime(0.0001, start);
         env.gain.linearRampToValueAtTime(peak, start + attack);
     } else {
         // Preserve ultra-crisp 0-ms physical foley transients from baked buffers
+        env.gain.value = peak;
         env.gain.setValueAtTime(peak, start);
+        if (opt.decay != null || opt.loop) {
+            env.gain.setValueAtTime(peak, start + attack);
+        }
     }
     if (opt.decay != null || opt.loop) {
-        env.gain.setValueAtTime(peak, start + attack);
         env.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
     }
 
@@ -341,6 +351,7 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
     }
 
     const env = v.ctx.createGain();
+    env.gain.value = 0.0001;
     env.gain.setValueAtTime(0.0001, start);
     env.gain.linearRampToValueAtTime(peak, start + attack);
     if (hold > 0) {
@@ -350,12 +361,13 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
 
     let chain: AudioNode = osc;
     if (opt.filterType && opt.filterFreq) {
+        const filterMax = maxFilterHz(v.ctx);
         const filter = v.ctx.createBiquadFilter();
         filter.type = opt.filterType;
-        filter.frequency.setValueAtTime(clamp(opt.filterFreq, 35, 19000), start);
+        filter.frequency.setValueAtTime(clamp(opt.filterFreq, 35, filterMax), start);
         if (opt.filterFreqEnd != null) {
             filter.frequency.exponentialRampToValueAtTime(
-                clamp(opt.filterFreqEnd, 35, 19000),
+                clamp(opt.filterFreqEnd, 35, filterMax),
                 start + totalEnv,
             );
         }
@@ -436,6 +448,7 @@ export function playFmTone(v: VoiceRenderCtx, opt: FmToneOptions): void {
     modGain.gain.exponentialRampToValueAtTime(endDepth, start + attack + decay);
 
     const env = v.ctx.createGain();
+    env.gain.value = 0.0001;
     env.gain.setValueAtTime(0.0001, start);
     env.gain.linearRampToValueAtTime(peak, start + attack);
     env.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);

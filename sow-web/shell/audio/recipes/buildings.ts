@@ -16,6 +16,7 @@
  */
 
 import {
+    clamp,
     playBuffer,
     playFilteredNoise,
     playFmTone,
@@ -26,6 +27,8 @@ import {
     playBrassEnsemble,
     playCasinoChime,
     playCoinShower,
+    playGoldEarn,
+    playGoldSpend,
     playHarpGliss,
     playHarpPluck,
     playLiquidSplash,
@@ -38,6 +41,7 @@ import {
     ArsenalActionSubtype,
     BuildingAudioKind,
     BuildingModeSubtype,
+    GoldFlowAudioSubtype,
     type CueTrigger,
 } from "../types.ts";
 
@@ -160,23 +164,72 @@ export function synthBuildingPlace(v: VoiceRenderCtx, t: CueTrigger): void {
     }
 }
 
-/** `BuildingUpgrade` — Addictive Supercell double craftsmanship tap + ascending golden sparkle! */
-export function synthBuildingUpgrade(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // Dual ascending stone/smith strikes
-    playTactilePop(v, { material: "stone", pitch: 1.04, popBend: 1.2, gain: 0.38, pan: -0.18 });
-    playSteelImpact(v, { heavy: false, pitch: 1.26, delay: 0.072, gain: 0.26, pan: 0.18, wetSend: 0.24 });
+/**
+ * `BuildingUpgrade` — Per-building craftsmanship start signature (`subtype`: `BuildingAudioKind`).
+ * Paired in Rust with `GoldFlow(Spend)` so upgrades carry both structure identity + gold spend.
+ */
+export function synthBuildingUpgrade(v: VoiceRenderCtx, t: CueTrigger): void {
+    const kind = Math.round(t.subtype);
 
-    // Radiant ascending celesta fifth + luxury coin sparkle!
-    playCasinoChime(v, { freq: 587.33, delay: 0.01, decay: 0.26, gain: 0.26, sparkle: 0.55, pan: -0.2 });
-    playCasinoChime(v, { freq: 880.0, delay: 0.076, decay: 0.38, gain: 0.3, sparkle: 0.8, pan: 0.22 });
-    playCoinShower(v, {
-        count: 2,
-        delay: 0.085,
-        spacing: 0.038,
-        pitch: 1.12,
-        pitchClimb: 0.06,
-        gain: 0.2,
-        spread: 0.42,
+    switch (kind) {
+        case BuildingAudioKind.City:
+            playTactilePop(v, { material: "stone", pitch: 0.96, popBend: 1.16, gain: 0.36, pan: -0.15 });
+            playCasinoChime(v, { freq: 587.33, delay: 0.032, decay: 0.3, gain: 0.2, sparkle: 0.45, pan: 0.18 });
+            break;
+        case BuildingAudioKind.TradingPost:
+            playTactilePop(v, { material: "stone", pitch: 1.08, gain: 0.28, pan: -0.14 });
+            playSteelImpact(v, { heavy: false, pitch: 1.24, delay: 0.045, gain: 0.22, pan: 0.16, wetSend: 0.22 });
+            break;
+        case BuildingAudioKind.Port:
+            playBuffer(v, { buffer: v.bank.woodThock[1], rate: vary(v.rng, 0.92, 0.05), gain: 0.36 });
+            playLiquidSplash(v, { delay: 0.02, decay: 0.22, pitch: 1.06, gain: 0.22, heavy: false });
+            break;
+        case BuildingAudioKind.MilitaryCamp:
+            playTactilePop(v, { material: "wood", pitch: 1.08, popBend: 1.18, gain: 0.36 });
+            playHarpPluck(v, { freq: 440.0, delay: 0.025, decay: 0.32, gain: 0.2, pan: 0.18 });
+            break;
+        case BuildingAudioKind.SAM:
+            playBuffer(v, { buffer: v.bank.brassLatch[0], rate: 1.16, gain: 0.3 });
+            playCasinoChime(v, { freq: 880.0, delay: 0.04, decay: 0.22, gain: 0.16, sparkle: 0.3 });
+            break;
+        case BuildingAudioKind.MissileSilo:
+            playSteelImpact(v, { heavy: true, pitch: 0.78, gain: 0.32, wetSend: 0.3 });
+            playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.035, rate: 0.84, gain: 0.28 });
+            break;
+        case BuildingAudioKind.Tower:
+        default:
+            playTactilePop(v, { material: "stone", pitch: 1.06, popBend: 1.2, gain: 0.36, pan: -0.16 });
+            playCasinoChime(v, { freq: 739.99, delay: 0.045, decay: 0.26, gain: 0.2, sparkle: 0.45, pan: 0.18 });
+            break;
+    }
+}
+
+/**
+ * `GoldFlow` — Composable economy stem layered alongside building, arsenal, kill, and trade cues.
+ * `subtype`: `0` = Spend (muted coins out), `1` = Earn (bright treasury chime), `2` = Bounty (kill payout).
+ */
+export function synthGoldFlow(v: VoiceRenderCtx, t: CueTrigger): void {
+    const kind = Math.round(t.subtype);
+    const scale = clamp(t.intensity, 0.25, 1.0);
+
+    if (kind === GoldFlowAudioSubtype.Spend) {
+        playGoldSpend(v, 0.03, 0.24 + scale * 0.08);
+        return;
+    }
+    if (kind === GoldFlowAudioSubtype.Bounty) {
+        playGoldEarn(v, {
+            delay: 0.38,
+            count: 2,
+            gain: 0.22 + scale * 0.06,
+            chimeFreq: 1174.66, // D6 bright bounty ping
+        });
+        return;
+    }
+    playGoldEarn(v, {
+        delay: 0.02,
+        count: scale > 0.7 ? 4 : 3,
+        gain: 0.24 + scale * 0.08,
+        chimeFreq: 880.0,
     });
 }
 
@@ -465,50 +518,48 @@ export function synthBuildingModeEnter(v: VoiceRenderCtx, t: CueTrigger): void {
 
 /**
  * `BuildingSelect` — Selecting an existing structure on the map (`BuildingDetails` card opens).
- * Modulated by `BuildingAudioKind` so each structure feels physically recognizable.
+ * Clean per-structure tactile foley (no casino sparkle on manual inspection).
  */
 export function synthBuildingSelect(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
 
-    // Universal tactile card-open seal
     playTactilePop(v, {
         material: kind === BuildingAudioKind.MilitaryCamp || kind === BuildingAudioKind.Port ? "wood" : "stone",
-        pitch: 1.08,
-        popBend: 1.16,
-        gain: 0.32,
-        shimmerSend: 0.18,
+        pitch: 1.04,
+        popBend: 1.12,
+        gain: 0.28,
+        shimmerSend: 0.1,
     });
 
     switch (kind) {
         case BuildingAudioKind.City:
-            playCasinoChime(v, { freq: 587.33, delay: 0.01, decay: 0.32, gain: 0.22, sparkle: 0.55 });
+            playHarpPluck(v, { freq: 587.33, delay: 0.008, decay: 0.28, gain: 0.18, shimmerSend: 0.28 });
             break;
         case BuildingAudioKind.TradingPost:
             playBuffer(v, {
                 buffer: v.bank.steelClash[0],
                 delay: 0.008,
-                rate: vary(v.rng, 1.35, 0.04),
-                decay: 0.095,
-                gain: 0.16,
-                wetSend: 0.22,
+                rate: vary(v.rng, 1.28, 0.04),
+                decay: 0.08,
+                gain: 0.14,
+                wetSend: 0.18,
             });
             break;
         case BuildingAudioKind.Port:
-            playCasinoChime(v, { freq: 739.99, delay: 0.012, decay: 0.26, gain: 0.18, sparkle: 0.4 });
+            playBuffer(v, { buffer: v.bank.woodThock[1], delay: 0.01, rate: 0.94, decay: 0.08, gain: 0.2 });
             break;
         case BuildingAudioKind.MilitaryCamp:
-            playHarpPluck(v, { freq: 440.0, delay: 0.01, decay: 0.32, gain: 0.22, shimmerSend: 0.38 });
+            playHarpPluck(v, { freq: 440.0, delay: 0.01, decay: 0.28, gain: 0.18, shimmerSend: 0.28 });
             break;
         case BuildingAudioKind.SAM:
-            playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.008, rate: 1.26, gain: 0.24 });
-            playCasinoChime(v, { freq: 1174.66, delay: 0.018, decay: 0.18, gain: 0.14, sparkle: 0.3 });
+            playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.008, rate: 1.18, gain: 0.22 });
             break;
         case BuildingAudioKind.MissileSilo:
-            playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.008, rate: 0.86, gain: 0.28, wetSend: 0.24 });
+            playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.008, rate: 0.86, gain: 0.24, wetSend: 0.2 });
             break;
         case BuildingAudioKind.Tower:
         default:
-            playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.01, rate: 0.98, gain: 0.22 });
+            playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.01, rate: 0.98, gain: 0.2 });
             break;
     }
 }

@@ -48,7 +48,14 @@ impl SowEngine {
             if let Some(station) = station
                 && (!progress.returning || station.owner_id == link.owner_id)
             {
-                let gold = cart_stop_gold(station.kind, link.station_stop_count);
+                let trade_bonus = self.state.player(link.owner_id).map_or(1.0, |trader| {
+                    use crate::geo_entities::{District, Resource, Source};
+                    trader.leader.resource_bonus_multiplier(
+                        Source::District(District::TradingPost),
+                        Resource::Gold,
+                    )
+                });
+                let gold = cart_stop_gold(station.kind, &link, &self.state.config) * trade_bonus;
                 if gold > 0.0
                     && let Some(owner) = self
                         .state
@@ -207,6 +214,7 @@ impl SowEngine {
             + agg.city_capacity_level_weight
                 * config.city_max_troops
                 * player.leader.city_troop_capacity_multiplier()
+            + agg.farm_capacity_level_weight * config.city_max_troops
             + agg.district_capacity_level_weight * config.district_max_troops;
         capacity *= player.era_bonus.max_troops;
         if player.player_type == crate::player::PlayerType::Bot {
@@ -495,7 +503,7 @@ mod zero_troop_bot_income_tests {
 
     #[test]
     fn land_trade_delivery_emits_event_matching_credited_gold() {
-        use crate::building::Building;
+        use crate::building::{Building, cart_stop_gold};
         use crate::game::{BuildingKind, GameEvent};
 
         let config = GameConfig {
@@ -503,7 +511,6 @@ mod zero_troop_bot_income_tests {
             gold_base_income: 0.0,
             territory_gold_amount: 0.0,
             city_gold_income: 0.0,
-            farm_gold_income: 0.0,
             port_gold_income: 0.0,
             ..GameConfig::default()
         };
@@ -601,13 +608,15 @@ mod zero_troop_bot_income_tests {
             .railway_links
             .iter()
             .find(|link| link.from_building_id == 1)
-            .unwrap();
+            .unwrap()
+            .clone();
         assert_eq!(first_route.station_stop_count, 5);
         let second_route = engine
             .railway_links
             .iter()
             .find(|link| link.from_building_id == 4)
-            .unwrap();
+            .unwrap()
+            .clone();
         assert_eq!(second_route.station_stop_count, 4);
         assert!(first_route.station_path.ends_with(&[2, 5, 3]));
         assert!(second_route.station_path.ends_with(&[2, 5, 3]));
@@ -642,16 +651,20 @@ mod zero_troop_bot_income_tests {
         let post_tile = 8 * 24 + 6;
         let other_post_tile = 8 * 24 + 8;
         let farm_tile = 8 * 24 + 12;
+        let trade_config = engine.state.config.clone();
+        let pay = |kind, route: &crate::building::RailwayLink| {
+            cart_stop_gold(kind, route, &trade_config)
+        };
         let expected = [
-            (1, post_tile, 9.6),
-            (2, other_post_tile, 9.6),
-            (2, city_tile, 6.4),
-            (1, farm_tile, 4.8),
-            (3, port_tile, 8.0),
-            (2, other_post_tile, 12.0),
-            (2, city_tile, 8.0),
-            (1, farm_tile, 6.0),
-            (3, port_tile, 10.0),
+            (1, post_tile, pay(BuildingKind::TradingPost, &first_route)),
+            (2, other_post_tile, pay(BuildingKind::TradingPost, &first_route)),
+            (2, city_tile, pay(BuildingKind::City, &first_route)),
+            (1, farm_tile, pay(BuildingKind::Farm, &first_route)),
+            (3, port_tile, pay(BuildingKind::Port, &first_route)),
+            (2, other_post_tile, pay(BuildingKind::TradingPost, &second_route)),
+            (2, city_tile, pay(BuildingKind::City, &second_route)),
+            (1, farm_tile, pay(BuildingKind::Farm, &second_route)),
+            (3, port_tile, pay(BuildingKind::Port, &second_route)),
         ];
         assert_eq!(
             events.len(),
@@ -737,7 +750,10 @@ mod zero_troop_bot_income_tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(captured_city_payments, [(3, 6.4)]);
+        assert_eq!(
+            captured_city_payments,
+            [(3, pay(BuildingKind::City, &first_route))]
+        );
 
         engine.state.events.clear();
         engine.buildings.retain(|building| building.id != 2);
@@ -774,7 +790,10 @@ mod zero_troop_bot_income_tests {
         assert!(!in_flight.returning);
 
         // Reaching the Farm and Port keeps the original split until this trip is complete.
-        for (tile, owner, amount) in [(farm_tile, 1, 4.8), (port_tile, 3, 8.0)] {
+        for (tile, owner, amount) in [
+            (farm_tile, 1, pay(BuildingKind::Farm, &first_route)),
+            (port_tile, 3, pay(BuildingKind::Port, &first_route)),
+        ] {
             engine.state.events.clear();
             engine.state.tick = engine.trade_route_progress[route_index].next_arrival_tick;
             engine.execute_income();
@@ -806,7 +825,7 @@ mod zero_troop_bot_income_tests {
                 _ => None,
             })
             .collect();
-        let expected_return = 9.6;
+        let expected_return = pay(BuildingKind::TradingPost, &first_route);
         assert!(matches!(
             returned_gold.as_slice(),
             [(1, tile, gold)] if *tile == post_tile && (*gold - expected_return).abs() < 1e-6

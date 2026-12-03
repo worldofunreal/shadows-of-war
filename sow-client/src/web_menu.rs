@@ -453,6 +453,9 @@ enum WebMenuCommand {
     FocusPlayer {
         player_id: u16,
     },
+    LocateTeam {
+        team: String,
+    },
     FocusWorld {
         x: f32,
         y: f32,
@@ -612,7 +615,7 @@ struct HudScalarKey {
     transport_ship_count: u32,
     selected_nuke: u8,
     nuclear_unlocked: [bool; 3],
-    building_costs: [u64; 9],
+    building_costs: [u64; sow_core::game::BUILDING_KIND_COUNT],
     settings_mute: bool,
     settings_music_volume: u32,
     settings_sfx_volume: u32,
@@ -1528,7 +1531,7 @@ impl SowApp {
                     self.ui.app.settings_state.persist_local();
                 }
                 WebMenuCommand::SetTerrainRelief { value } => {
-                    self.ui.app.settings_state.terrain_relief = value;
+                    self.ui.app.settings_state.set_terrain_relief(value);
                     self.ui.app.settings_state.persist_local();
                     self.sync_tabletop_view(self.should_draw_world());
                 }
@@ -2364,6 +2367,14 @@ impl SowApp {
                     {
                         self.input.tutorial_camera_focus = false;
                         self.focus_camera_on_world(world_x, world_y, 8.0);
+                    }
+                }
+                WebMenuCommand::LocateTeam { team } => {
+                    let target = sow_core::protocol::Team::parse(&team)
+                        .and_then(|team_id| self.team_home_tile(team_id));
+                    if let Some((tile_x, tile_y)) = target {
+                        self.input.tutorial_camera_focus = false;
+                        self.focus_camera_on_world(tile_x as f32 + 0.5, tile_y as f32 + 0.5, 10.0);
                     }
                 }
                 WebMenuCommand::FocusWorld {
@@ -3487,16 +3498,7 @@ fn tutorial_building_anchors(
                     )
                     .and_then(|point| tutorial_screen_anchor(point, viewport_w, viewport_h))
                     .map(|([x, y], offscreen)| {
-                        let key = match kind {
-                            sow_core::game::BuildingKind::City => "City",
-                            sow_core::game::BuildingKind::MilitaryCamp => "MilitaryCamp",
-                            sow_core::game::BuildingKind::Farm => "Farm",
-                            sow_core::game::BuildingKind::TradingPost => "TradingPost",
-                            sow_core::game::BuildingKind::Tower => "Tower",
-                            sow_core::game::BuildingKind::Port => "Port",
-                            sow_core::game::BuildingKind::MissileSilo => "MissileSilo",
-                            sow_core::game::BuildingKind::SAM => "SAM",
-                        };
+                        let key = kind.as_str();
                         (
                             key.to_string(),
                             serde_json::json!({"x":x,"y":y,"offscreen":offscreen}),
@@ -4156,6 +4158,7 @@ fn player_json(
         "avatar": &player.campaign_avatar,
         "avatar_slug": player.campaign_avatar.as_deref().filter(|slug| !slug.is_empty()).unwrap_or(player.leader.art_slug()),
                 "team": player.team,
+        "team_rgb": player.team.map(team_rgb_json),
         "active_emote": player.active_emote,
         "disconnected": player.disconnected,
         "traitor": player.traitor,
@@ -4208,6 +4211,13 @@ fn build_leaderboard(
     serde_json::Value::Array(payload)
 }
 
+/// A team's map color as 0-255 RGB, the tint the HUD shows for that team.
+fn team_rgb_json(team: sow_core::protocol::Team) -> serde_json::Value {
+    let [r, g, b] = sow_core::player::team_territory_rgb(team);
+    let channel = |value: f32| (value * 255.0).round() as u8;
+    serde_json::json!([channel(r), channel(g), channel(b)])
+}
+
 fn build_team_leaderboard(snapshot: &sow_core::protocol::SimSnapshot) -> serde_json::Value {
     let mut teams: BTreeMap<sow_core::protocol::Team, (u32, u32)> = BTreeMap::new();
     for player in &snapshot.players {
@@ -4232,6 +4242,7 @@ fn build_team_leaderboard(snapshot: &sow_core::protocol::SimSnapshot) -> serde_j
             .map(|(team, (tile_count, members))| {
                 serde_json::json!({
                     "team": team,
+                    "team_rgb": team_rgb_json(team),
                     "tile_count": tile_count,
                     "territory_pct": (tile_count as f32 / snapshot.total_land_tiles.max(1) as f32).clamp(0.0, 1.0),
                     "members": members,
@@ -4257,6 +4268,7 @@ fn build_hover_payload(
     let mut towers = 0u32;
     let mut military_camps = 0u32;
     let mut farms = 0u32;
+    let mut factories = 0u32;
     let mut sams = 0u32;
     let mut missile_silos = 0u32;
     let mut max_city_level = 0u8;
@@ -4287,6 +4299,7 @@ fn build_hover_payload(
                 }
             }
             sow_core::game::BuildingKind::Farm => farms += 1,
+            sow_core::game::BuildingKind::Factory => factories += 1,
             sow_core::game::BuildingKind::SAM => sams += 1,
             sow_core::game::BuildingKind::MissileSilo => missile_silos += 1,
         }
@@ -4305,6 +4318,7 @@ fn build_hover_payload(
     }));
     payload["cities"] = serde_json::json!(cities);
     payload["farms"] = serde_json::json!(farms);
+    payload["factories"] = serde_json::json!(factories);
     payload["trading_posts"] = serde_json::json!(trading_posts);
     payload["ports"] = serde_json::json!(ports);
     payload["towers"] = serde_json::json!(towers);
@@ -5419,16 +5433,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
     };
     let selected_building = hud
         .building_placement
-        .map(|placement| match placement.kind {
-            sow_core::game::BuildingKind::City => "City",
-            sow_core::game::BuildingKind::Tower => "Tower",
-            sow_core::game::BuildingKind::TradingPost => "TradingPost",
-            sow_core::game::BuildingKind::Port => "Port",
-            sow_core::game::BuildingKind::MilitaryCamp => "MilitaryCamp",
-            sow_core::game::BuildingKind::Farm => "Farm",
-            sow_core::game::BuildingKind::MissileSilo => "MissileSilo",
-            sow_core::game::BuildingKind::SAM => "SAM",
-        });
+        .map(|placement| placement.kind.as_str());
     let selected_nuke = hud.selected_nuke_kind.map(|kind| match kind {
         sow_core::game::NukeKind::AtomBomb => "AtomBomb",
         sow_core::game::NukeKind::HydrogenBomb => "HydrogenBomb",
@@ -5893,6 +5898,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "sam": costs[5],
             "missilesilo": costs[6],
             "farm": costs[7],
+            "factory": costs[8],
         },
         "emotes": sow_core::emote::EMOTES,
         "emote_active": me.is_some_and(|player| player.emote_active),

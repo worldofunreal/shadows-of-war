@@ -325,6 +325,7 @@ impl SowApp {
                         let severity = ((old_attack.troops as f32) / my_troops).clamp(0.2, 1.0);
                         if self.ui.push_attack_stalled(world, now) {
                             self.sfx.play_attack_stalled(
+                                now,
                                 severity,
                                 self.spatial_sound_params(world[0], world[1]),
                             );
@@ -376,10 +377,12 @@ impl SowApp {
                     self.ui
                         .blast_scene
                         .spawn_building_demolition(b_new, self.sim.map_w, now);
-                    let wx = (b_new.tile_idx % map_w) as f32 + 0.5;
-                    let wy = (b_new.tile_idx / map_w) as f32 + 0.5;
-                    self.sfx
-                        .play_building_demolished(now, self.spatial_sound_params(wx, wy));
+                    if my_id != 0 && b_new.owner_id == my_id {
+                        let wx = (b_new.tile_idx % map_w) as f32 + 0.5;
+                        let wy = (b_new.tile_idx / map_w) as f32 + 0.5;
+                        self.sfx
+                            .play_building_demolished(now, self.spatial_sound_params(wx, wy));
+                    }
                 }
                 if !self.sim.config.tutorial
                     && my_id != 0

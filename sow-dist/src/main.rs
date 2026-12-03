@@ -4128,11 +4128,14 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
                 }),
                 BuildingKind::Farm => serde_json::json!({
                     "troops": credited_rate(config.farm_troop_income * building::farm_troop_level_weight(level)),
-                    "gold": credited_rate(config.farm_gold_income * building::farm_gold_level_weight(level)),
-                    "reserve": troop_capacity,
+                    "reserve": config.city_max_troops * building::city_capacity_level_weight(level) * building::FARM_CITY_CAPACITY_SHARE,
+                }),
+                BuildingKind::Factory => serde_json::json!({
+                    "gold": credited_rate(config.factory_gold_income * building::gold_building_level_weight(level)),
                 }),
                 BuildingKind::TradingPost => serde_json::json!({
                     "travel": building::trading_post_speed_multiplier(level),
+                    "gold": credited_rate(config.trading_post_gold_income * building::gold_building_level_weight(level)),
                     "reserve": troop_capacity,
                 }),
                 BuildingKind::Tower => serde_json::json!({
@@ -4178,6 +4181,7 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
                 "isDistrict": matches!(
                     kind,
                     BuildingKind::Farm
+                        | BuildingKind::Factory
                         | BuildingKind::TradingPost
                         | BuildingKind::Port
                         | BuildingKind::Tower

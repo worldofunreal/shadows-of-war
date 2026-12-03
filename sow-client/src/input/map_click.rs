@@ -1223,63 +1223,12 @@ impl SowApp {
         self.confirm_building_placement();
     }
 
+    /// The core moves a spawn to the nearest spot the player can take, so the
+    /// click goes out as it is.
     fn spawn_at(&mut self, col: i32, row: i32) {
-        let idx = (row * self.sim.map_w as i32 + col) as usize;
-        let Some(renderer) = self.gfx.map_renderer.as_ref() else {
-            return;
-        };
-        let is_land = renderer
-            .terrain
-            .get(idx)
-            .is_some_and(|terrain| terrain & 0x80 != 0);
-        let owner = renderer.owners.get(idx).copied().unwrap_or(0);
-        let (target_col, target_row) = if is_land && owner == 0 {
-            (col, row)
-        } else {
-            let mut best_tile = None;
-            let mut best_dist = i32::MAX;
-            for dy in -5..=5 {
-                for dx in -5..=5 {
-                    let tx = col + dx;
-                    let ty = row + dy;
-                    if tx < 0
-                        || tx >= self.sim.map_w as i32
-                        || ty < 0
-                        || ty >= self.sim.map_h as i32
-                    {
-                        continue;
-                    }
-                    let dist = sow_core::building::hex_distance(col, row, tx, ty);
-                    let n_idx = (ty * self.sim.map_w as i32 + tx) as usize;
-                    let free_land = self.gfx.map_renderer.as_ref().is_some_and(|mr| {
-                        mr.owners.get(n_idx).copied() == Some(0)
-                            && mr
-                                .terrain
-                                .get(n_idx)
-                                .is_some_and(|terrain| terrain & 0x80 != 0)
-                    });
-                    if dist <= 5 && free_land && dist < best_dist {
-                        best_dist = dist;
-                        best_tile = Some((tx, ty));
-                    }
-                }
-            }
-            let Some(tile) = best_tile else {
-                self.add_click_marker(col, row);
-                let key = if is_land {
-                    "hud.spawn_too_close"
-                } else {
-                    "hud.build_land"
-                };
-                self.add_map_feedback(crate::ui::UiText::new(key));
-                return;
-            };
-            tile
-        };
-
         self.send_intent(sow_core::protocol::GameplayIntent::Spawn {
-            x: target_col as u32,
-            y: target_row as u32,
+            x: col as u32,
+            y: row as u32,
         });
     }
 

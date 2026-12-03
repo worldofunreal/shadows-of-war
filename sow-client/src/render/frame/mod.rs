@@ -32,6 +32,12 @@ fn map_shader_params(
         params[slot][0] = if has_terrain_art { 1.0 } else { 0.0 };
         params[slot][1] = if has_terrain_tiles { 1.0 } else { 0.0 };
     }
+    #[cfg(target_arch = "wasm32")]
+    if crate::web_canvas::is_low_end_mobile()
+        && let Some(slot) = sow_render::shader_params::shader_slot("relief.terrain.surface_detail")
+    {
+        params[slot][0] = 0.0;
+    }
     if let Some(slot) = sow_render::shader_params::shader_slot("alliance.intensity") {
         params[slot][1] = sf.max(0.5);
     }
@@ -175,13 +181,19 @@ impl SowApp {
                     if let Some(ref mr) = self.gfx.map_renderer {
                         render_ctx.command_encoder.init_texture(mr.terrain_texture);
                         render_ctx.command_encoder.init_texture(mr.owner_texture);
-                        if let Some(ref tr) = self.gfx.text_renderer {
+                        if !self.gfx.text_atlas_uploaded
+                            && let Some(ref tr) = self.gfx.text_renderer
+                        {
                             tr.init_textures(&mut render_ctx.command_encoder);
                             tr.upload_atlas(&mut render_ctx.command_encoder, &render_ctx.context);
+                            self.gfx.text_atlas_uploaded = true;
                         }
-                        if let Some(ref mover) = self.gfx.mover_renderer {
+                        if !self.gfx.mover_atlas_uploaded
+                            && let Some(ref mover) = self.gfx.mover_renderer
+                        {
                             mover
                                 .upload_atlas(&mut render_ctx.command_encoder, &render_ctx.context);
+                            self.gfx.mover_atlas_uploaded = true;
                         }
                         self.gfx.needs_first_upload = false;
                         mr.upload_terrain(&mut render_ctx.command_encoder);
@@ -202,6 +214,7 @@ impl SowApp {
                     tr.init_textures(&mut render_ctx.command_encoder);
                     tr.upload_atlas(&mut render_ctx.command_encoder, &render_ctx.context);
                     self.gfx.text_renderer = Some(tr);
+                    self.gfx.text_atlas_uploaded = true;
                 }
 
                 if draw_world {
@@ -887,6 +900,7 @@ impl SowApp {
                                 mr.clear_terrain_tiles(&render_ctx.context);
                             }
                             mr.draw(
+                                &render_ctx.context,
                                 &mut render_ctx.command_encoder,
                                 frame.texture_view(),
                                 globals,

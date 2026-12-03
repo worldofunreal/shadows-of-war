@@ -164,6 +164,8 @@ impl SowApp {
                 avatars: crate::render::avatars::AvatarSlots::new(),
                 prev_sync_point,
                 needs_first_upload,
+                text_atlas_uploaded: false,
+                mover_atlas_uploaded: false,
                 configured_physical: winit::dpi::PhysicalSize::new(0, 0),
                 player_palette_cache: None,
             },

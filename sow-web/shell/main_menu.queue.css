@@ -679,6 +679,18 @@
   gap: 6px;
 }
 
+.sow-menu__roster-team-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: rgb(var(--sow-team-rgb));
+  box-shadow: 0 0 8px rgba(var(--sow-team-rgb), 0.6);
+}
+
 .sow-menu__roster-name-group strong {
   color: #f8fafc;
   font-size: 14px;

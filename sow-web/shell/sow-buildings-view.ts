@@ -11,6 +11,7 @@ import {
 export const VISIBLE_BUILDING_KINDS = [
   "City",
   "Farm",
+  "Factory",
   "TradingPost",
   "Port",
   "Tower",
@@ -53,6 +54,7 @@ export interface BuildingCodexParams {
 const DEFAULT_META: Record<VisibleBuildingKind, BuildingMetaEntry> = {
   City: { cartBonusPct: 100, isDistrict: false, coastalOnly: false, maxLevel: 8 },
   Farm: { cartBonusPct: 75, isDistrict: true, coastalOnly: false, maxLevel: 8 },
+  Factory: { cartBonusPct: 150, isDistrict: true, coastalOnly: false, maxLevel: 8 },
   TradingPost: { cartBonusPct: 150, isDistrict: true, coastalOnly: false, maxLevel: 8 },
   Port: { cartBonusPct: 125, isDistrict: true, coastalOnly: true, maxLevel: 8 },
   Tower: { cartBonusPct: 25, isDistrict: true, coastalOnly: false, maxLevel: 8 },
@@ -70,6 +72,7 @@ const DEFAULT_FOUNDATIONS: CityFoundationsMeta = {
 const TRANSLATION_KEY_BY_KIND: Record<VisibleBuildingKind, string> = {
   City: "city",
   Farm: "farm",
+  Factory: "factory",
   TradingPost: "trading_post",
   Port: "port",
   Tower: "tower",
@@ -274,7 +277,7 @@ function directoryTagsHtml(
     tags.push(`<span class="sow-bcodex__tag sow-bcodex__tag--emerald">${escapeAttr(copy.codex.coreAnchor)}</span>`);
   } else if (kind === "Port") {
     tags.push(`<span class="sow-bcodex__tag sow-bcodex__tag--cyan">${escapeAttr(copy.codex.roleTagCoastal)}</span>`);
-  } else if (kind === "TradingPost") {
+  } else if (kind === "Factory") {
     tags.push(`<span class="sow-bcodex__tag sow-bcodex__tag--gold">${escapeAttr(copy.codex.roleTagFactory)}</span>`);
   } else if (kind === "Tower") {
     tags.push(`<span class="sow-bcodex__tag sow-bcodex__tag--cyan">${escapeAttr(copy.codex.roleTagSam)}</span>`);
@@ -427,13 +430,6 @@ function renderMilestoneChips(params: {
       `<span class="sow-bcard__milestone sow-bcard__milestone--gold">` +
         `${renderHudIcon("trading_post", icoCls)}` +
         `<span>${escapeAttr(copy.route)}</span>` +
-        `</span>`,
-    );
-  } else if (kind === "TradingPost" && level === 5) {
-    chips.push(
-      `<span class="sow-bcard__milestone sow-bcard__milestone--gold">` +
-        `${renderHudIcon("trading_post", icoCls)}` +
-        `<span>${escapeAttr(copy.codex.factoryUnlock)}</span>` +
         `</span>`,
     );
   } else if (kind === "TradingPost" && level === 6) {
@@ -675,6 +671,7 @@ export function renderBuildingCodex(codexParams: BuildingCodexParams): string {
   const metaMap = {
     City: codexParams.buildingMeta?.City ?? DEFAULT_META.City,
     Farm: codexParams.buildingMeta?.Farm ?? DEFAULT_META.Farm,
+    Factory: codexParams.buildingMeta?.Factory ?? DEFAULT_META.Factory,
     TradingPost: codexParams.buildingMeta?.TradingPost ?? DEFAULT_META.TradingPost,
     Port: codexParams.buildingMeta?.Port ?? DEFAULT_META.Port,
     Tower: codexParams.buildingMeta?.Tower ?? DEFAULT_META.Tower,

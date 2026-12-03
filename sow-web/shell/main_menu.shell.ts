@@ -507,6 +507,15 @@ function menuMusicPrepareSpectrum() {
         if (canvas) canvas.hidden = true;
         return;
     }
+    const mobile =
+        /Android/i.test(navigator.userAgent || "") ||
+        Boolean(window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches);
+    if (mobile) {
+        menuMusic.spectrumUnavailable = true;
+        const canvas = menuMusicSpectrumCanvas();
+        if (canvas) canvas.hidden = true;
+        return;
+    }
     const context = audioEngine.ensureContext();
     if (!context) {
         menuMusic.spectrumUnavailable = true;

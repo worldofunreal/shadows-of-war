@@ -21,7 +21,6 @@ import {
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
-    playBountyCoins,
     playBrassEnsemble,
     playCasinoChime,
     playChoirPad,
@@ -35,25 +34,25 @@ import {
 } from "../instruments.ts";
 import { CombatAudioSubtype, EliminationAudioSubtype, type CueTrigger } from "../types.ts";
 
-/** `DeployTroops` — Authoritative war-drum double-slam + silk banner snap + royal chime. */
+/** `DeployTroops` — Authoritative war-drum double-slam + silk banner snap + wooden crest seal. */
 export function synthDeployTroops(v: VoiceRenderCtx, _t: CueTrigger): void {
     const pitch = vary(v.rng, 1.02, 0.05);
     const tapDelay = 0.064 + v.rng() * 0.014;
 
     // Primary warm war-drum drop + crisp rallying tap
-    playTaikoHit(v, { heavy: false, pitch, gain: 0.52, rimCrack: 0.4, wetSend: 0.28 });
-    playTaikoHit(v, { heavy: false, pitch: pitch * 1.18, delay: tapDelay, gain: 0.36, rimCrack: 0.28 });
+    playTaikoHit(v, { heavy: false, pitch, gain: 0.5, rimCrack: 0.4, wetSend: 0.28 });
+    playTaikoHit(v, { heavy: false, pitch: pitch * 1.18, delay: tapDelay, gain: 0.34, rimCrack: 0.28 });
 
     // Silk banner cloth unfurl
-    playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.12, gain: 0.2, bright: false });
+    playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.12, gain: 0.19, bright: false });
 
-    // Subtle royal harmonic confirmation
-    playCasinoChime(v, {
-        freq: vary(v.rng, 587.33, 0.01), // D5
-        delay: tapDelay + 0.008,
-        decay: 0.26,
-        gain: 0.16,
-        sparkle: 0.32,
+    // Grounded wooden crest seal (dry tactical feel, zero casino chime)
+    playTactilePop(v, {
+        material: "wood",
+        pitch: 1.04,
+        delay: tapDelay + 0.004,
+        gain: 0.22,
+        shimmerSend: 0.08,
     });
 }
 
@@ -99,98 +98,82 @@ export function synthAttackOrder(v: VoiceRenderCtx, t: CueTrigger): void {
     const flip = (Math.floor(v.rng() * 2) + attackComboStep) % 2 === 0 ? 1 : -1;
 
     if (archetype === CombatAudioSubtype.Wilderness) {
-        // 0 · Wilderness: crisp carved wood/stone contact + airy flick + joyful D Major9 combo chime
+        // 0 · Wilderness: crisp carved wood/stone contact + airy parchment flick + soft muted harp pluck
         const woodIdx = targetVariant % 3;
         playBuffer(v, {
             buffer: woodIdx === 0 ? v.bank.stoneClick[0] : v.bank.woodThock[woodIdx],
-            rate: vary(v.rng, 1.08 * targetPitchBias + comboRatio * 0.12, 0.03),
-            decay: 0.042,
-            gain: 0.25 + commit * 0.08,
+            rate: vary(v.rng, 1.04 * targetPitchBias + comboRatio * 0.08, 0.03),
+            decay: 0.045,
+            gain: 0.26 + commit * 0.08,
             filterType: "highpass",
-            filterFreq: 420,
-            shimmerSend: 0.16,
+            filterFreq: 340,
+            shimmerSend: 0.12,
         });
         playFilteredNoise(v, {
             color: "parchment",
             delay: 0.002,
             attack: 0.003,
             decay: 0.048,
-            gain: 0.12 + commit * 0.06,
+            gain: 0.12 + commit * 0.05,
             filterType: "bandpass",
-            filterFreq: 1600 * targetPitchBias,
-            filterFreqEnd: 3400 * targetPitchBias,
-            filterQ: 1.5,
+            filterFreq: 1450 * targetPitchBias,
+            filterFreqEnd: 2600 * targetPitchBias,
+            filterQ: 1.3,
             pan: flip * 0.12,
         });
         playBuffer(v, {
             buffer: v.bank.harpPluck,
-            delay: 0.007,
-            rate: clamp(vary(v.rng, targetNote, 0.006) / 293.6648, 0.5, 4.2),
-            decay: 0.15 + commit * 0.05,
-            gain: 0.17 + commit * 0.07 + comboRatio * 0.05,
-            filterType: "highpass",
-            filterFreq: 420,
+            delay: 0.006,
+            rate: clamp(vary(v.rng, targetNote * 0.75, 0.006) / 293.6648, 0.5, 3.2),
+            decay: 0.14 + commit * 0.04,
+            gain: 0.15 + commit * 0.06,
+            filterType: "lowpass",
+            filterFreq: 2600,
             pan: -flip * 0.14,
-            shimmerSend: 0.34,
+            shimmerSend: 0.22,
         });
-        if (attackComboStep >= 2) {
-            playCasinoChime(v, {
-                freq: targetNote,
-                delay: 0.014,
-                decay: 0.16,
-                gain: 0.075 + comboRatio * 0.055,
-                sparkle: 0.35 + comboRatio * 0.25,
-                shimmerSend: 0.38,
-            });
-        }
         return;
     }
 
     if (archetype === CombatAudioSubtype.Tribe) {
-        // 1 · Tribe: warm carved-wood drum tap + crisp rim accent + pentatonic celesta glint
+        // 1 · Tribe: warm carved-wood drum tap + crisp hide rim snap (clean tactical foley)
         const woodIdx = (targetVariant % 2) + 1;
         playBuffer(v, {
             buffer: v.bank.woodThock[woodIdx],
-            rate: vary(v.rng, 0.98 * targetPitchBias + comboRatio * 0.1, 0.04),
-            decay: 0.068,
+            rate: vary(v.rng, 0.96 * targetPitchBias + comboRatio * 0.08, 0.04),
+            decay: 0.072,
             gain: 0.34 + commit * 0.1,
             filterType: "highpass",
-            filterFreq: 160,
+            filterFreq: 150,
             wetSend: 0.2,
         });
         playBuffer(v, {
-            buffer: v.bank.harpPluck,
-            delay: 0.008,
-            rate: clamp(vary(v.rng, targetNote * 0.75, 0.008) / 293.6648, 0.5, 3.8),
-            decay: 0.18 + commit * 0.04,
-            gain: 0.16 + commit * 0.06,
-            pan: flip * 0.18,
-            shimmerSend: 0.26,
-        });
-        playCasinoChime(v, {
-            freq: targetNote * 0.75,
-            delay: 0.016,
-            decay: 0.16,
-            gain: 0.1 + comboRatio * 0.05,
-            sparkle: 0.26 + comboRatio * 0.18,
-            shimmerSend: 0.28,
+            buffer: v.bank.woodThock[2],
+            delay: 0.01,
+            rate: vary(v.rng, 1.24 * targetPitchBias, 0.04),
+            decay: 0.036,
+            gain: 0.18 + commit * 0.06,
+            filterType: "bandpass",
+            filterFreq: 1400,
+            filterQ: 0.7,
+            pan: flip * 0.2,
         });
         return;
     }
 
     if (archetype === CombatAudioSubtype.Nation) {
-        // 2 · Nation: warm marble/wood seal + crisp subtle steel glint + royal brass chord
+        // 2 · Nation: marble/wood seal + clean blade glint + tight royal horn breath (no casino bell)
         playBuffer(v, {
-            buffer: v.bank.woodThock[2],
-            rate: vary(v.rng, 1.1 * targetPitchBias, 0.04),
-            decay: 0.045,
+            buffer: v.bank.stoneClick[0],
+            rate: vary(v.rng, 1.02 * targetPitchBias, 0.04),
+            decay: 0.048,
             gain: 0.24 + commit * 0.07,
             filterType: "highpass",
-            filterFreq: 200,
+            filterFreq: 180,
         });
         playSteelImpact(v, {
             heavy: false,
-            pitch: vary(v.rng, 1.08 * targetPitchBias + comboRatio * 0.1, 0.04),
+            pitch: vary(v.rng, 1.06 * targetPitchBias + comboRatio * 0.08, 0.04),
             delay: 0.005,
             gain: 0.14 + commit * 0.05,
             wetSend: 0.18,
@@ -199,56 +182,41 @@ export function synthAttackOrder(v: VoiceRenderCtx, t: CueTrigger): void {
         const brassFreq = brassNotes[(targetVariant + Math.floor(attackComboStep / 2)) % brassNotes.length];
         playBrassEnsemble(v, {
             freq: brassFreq,
-            delay: 0.014,
-            attack: 0.016,
-            hold: 0.018,
-            decay: 0.14 + commit * 0.04,
-            gain: 0.16 + commit * 0.06,
-            brightness: 1.08 + comboRatio * 0.2,
-            goldenHall: true,
-        });
-        playCasinoChime(v, {
-            freq: targetNote,
-            delay: 0.02,
-            decay: 0.19,
-            gain: 0.11 + comboRatio * 0.05,
-            sparkle: 0.36,
-            shimmerSend: 0.34,
+            delay: 0.012,
+            attack: 0.018,
+            hold: 0.016,
+            decay: 0.13 + commit * 0.04,
+            gain: 0.15 + commit * 0.05,
+            brightness: 0.96 + comboRatio * 0.18,
+            goldenHall: false,
         });
         return;
     }
 
-    // 3 · Human (PvP): clean dual stereo blade-shear (L→R) + harp & combo sparkle!
-    playSteelImpact(v, {
-        heavy: false,
-        pitch: vary(v.rng, 1.08 * targetPitchBias + comboRatio * 0.1, 0.04),
-        gain: 0.17 + commit * 0.06,
-        pan: -0.32 * flip,
-        wetSend: 0.2,
-    });
+    // 3 · Human (PvP): crisp dual stereo blade-shear (L→R) + tight drum weight (no casino chime)
     playBuffer(v, {
-        buffer: v.bank.harpPluck,
-        delay: 0.008,
-        rate: clamp(vary(v.rng, targetNote * 0.5, 0.006) / 293.6648, 0.5, 3.6),
-        decay: 0.2,
-        gain: 0.18 + commit * 0.06,
-        shimmerSend: 0.3,
+        buffer: v.bank.taikoDrum[0],
+        rate: vary(v.rng, 1.12 * targetPitchBias, 0.04),
+        decay: 0.09,
+        gain: 0.22 + commit * 0.07,
+        filterType: "highpass",
+        filterFreq: 95,
     });
     playSteelImpact(v, {
         heavy: false,
-        pitch: vary(v.rng, 1.24 * targetPitchBias + comboRatio * 0.12, 0.04),
-        delay: 0.022,
-        gain: 0.14 + commit * 0.05,
-        pan: 0.34 * flip,
-        wetSend: 0.22,
+        pitch: vary(v.rng, 1.06 * targetPitchBias + comboRatio * 0.08, 0.04),
+        delay: 0.004,
+        gain: 0.16 + commit * 0.06,
+        pan: -0.32 * flip,
+        wetSend: 0.18,
     });
-    playCasinoChime(v, {
-        freq: targetNote,
-        delay: 0.026,
-        decay: 0.2,
-        gain: 0.12 + commit * 0.05 + comboRatio * 0.05,
-        sparkle: 0.45 + comboRatio * 0.2,
-        shimmerSend: 0.38,
+    playSteelImpact(v, {
+        heavy: false,
+        pitch: vary(v.rng, 1.22 * targetPitchBias + comboRatio * 0.1, 0.04),
+        delay: 0.022,
+        gain: 0.13 + commit * 0.05,
+        pan: 0.34 * flip,
+        wetSend: 0.2,
     });
 }
 
@@ -571,7 +539,6 @@ export function synthPlayerEliminated(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = subtype & (EliminationAudioSubtype.Bounty - 1);
     const isHuman = kind === EliminationAudioSubtype.Human;
     const isNation = kind === EliminationAudioSubtype.Nation;
-    if ((subtype & EliminationAudioSubtype.Bounty) !== 0) playBountyCoins(v);
 
     if (isHuman) {
         // Full cinema kingdom-collapse event!

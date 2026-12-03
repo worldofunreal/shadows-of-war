@@ -819,14 +819,9 @@ impl SowEngine {
             ),
             GameplayIntent::Spawn { x, y } => {
                 if let crate::game::GamePhase::Spawning { .. } = self.state.phase {
-                    let x = *x;
-                    let y = *y;
                     let pid = stamped.player_id;
 
-                    if self.state.map.is_valid_coord(x as i32, y as i32)
-                        && self.state.map.terrain[self.state.map.ref_id(x, y)].is_land()
-                        && self.state.map.owner_id(x, y) == 0
-                    {
+                    if let Some((x, y)) = self.human_spawn_spot(pid, *x, *y) {
                         // Clear old tiles and buildings for this player
                         self.state.clear_player_tiles(pid);
                         let had_defense_post = self.buildings.iter().any(|b| {

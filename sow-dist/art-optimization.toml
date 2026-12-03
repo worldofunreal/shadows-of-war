@@ -216,7 +216,7 @@ recipe_version = 1
 [profiles.atlas_buildings]
 format = "webp"
 max_width = 1056
-max_height = 1024
+max_height = 1056
 quality = 64
 alpha = "preserve"
 alpha_quality = 80

@@ -63,14 +63,13 @@ impl SowApp {
         self.sim.offline_last_update = web_time::Instant::now();
         self.ui.mover_scene = crate::render::world::movers::MoverScene::new();
 
-        let spawn_focus = (
-            config
-                .player_spawn
-                .map_or(map_w as f32 * 0.5, |(x, _)| x as f32 + 0.5),
-            config
-                .player_spawn
-                .map_or(map_h as f32 * 0.5, |(_, y)| y as f32 + 0.5),
-        );
+        // A team match opens on its team's gathering point, where the deploy starts.
+        let home = config
+            .player_spawn
+            .or_else(|| self.my_team().and_then(|team| self.team_home_tile(team)));
+        let spawn_focus = home.map_or((map_w as f32 * 0.5, map_h as f32 * 0.5), |(x, y)| {
+            (x as f32 + 0.5, y as f32 + 0.5)
+        });
         let tutorial_frame = crate::campaign::tutorial_camera_frame(
             self.ui.tutorial_campaign,
             &config,

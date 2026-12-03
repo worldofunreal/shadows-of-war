@@ -38,7 +38,7 @@ pub(crate) struct AiTickShared {
     pub(super) buildings_by_owner: Vec<Vec<usize>>,
     pub(crate) all_cities: Vec<crate::building::CityAnchor>,
     pub(super) cities_by_owner: Vec<Vec<crate::building::CityAnchor>>,
-    pub(super) city_district_counts_by_owner: Vec<Vec<[u16; 8]>>,
+    pub(super) city_district_counts_by_owner: Vec<Vec<[u16; crate::game::BUILDING_KIND_COUNT]>>,
     pub(super) building_covering_level_by_owner: Vec<Vec<u8>>,
     pub(super) warships_by_owner: Vec<Vec<usize>>,
     pub(super) global_fp: u64,
@@ -885,7 +885,7 @@ impl SowEngine {
             }
             return;
         }
-        let mut counts = vec![[0u16; 8]; owned_cities.len()];
+        let mut counts = vec![[0u16; crate::game::BUILDING_KIND_COUNT]; owned_cities.len()];
         let mut covering = vec![0u8; owner_indices.len()];
         let mut active_cities: Vec<(u32, u32, u32, u64, u8, usize)> = Vec::new();
         let mut max_r = 0u32;

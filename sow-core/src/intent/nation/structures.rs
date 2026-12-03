@@ -40,7 +40,7 @@ pub(super) fn bot_structure_target_count(
             let val = ((city_equivalent as f64) * 0.55 * factor).floor() as u32;
             if factor >= 0.4 { val.max(1) } else { val }
         }
-        BuildingKind::Farm => {
+        BuildingKind::Farm | BuildingKind::Factory => {
             let val = ((city_equivalent as f64) * 0.55 * factor).floor() as u32;
             if factor >= 0.4 { val.max(1) } else { val }
         }

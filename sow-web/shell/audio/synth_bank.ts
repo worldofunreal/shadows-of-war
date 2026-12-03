@@ -961,7 +961,7 @@ export class AudioResourceBank {
     readonly warmCurve: Float32Array<ArrayBuffer>;
     readonly softLimiterCurve: Float32Array<ArrayBuffer>;
 
-    constructor(ctx: AudioContext) {
+    constructor(ctx: AudioContext, options?: { reverbs?: boolean }) {
         const sr = ctx.sampleRate || 44100;
 
         const noises = genNoiseSet(sr);
@@ -1002,8 +1002,14 @@ export class AudioResourceBank {
             toMonoAudioBuffer(ctx, genSteelClash(sr, 1), sr),
         ];
 
-        this.arenaImpulse = toStereoAudioBuffer(ctx, genArenaIR(sr), sr);
-        this.casinoHallImpulse = toStereoAudioBuffer(ctx, genCasinoHallIR(sr), sr);
+        if (options?.reverbs === false) {
+            const silent = ctx.createBuffer(1, 1, sr);
+            this.arenaImpulse = silent;
+            this.casinoHallImpulse = silent;
+        } else {
+            this.arenaImpulse = toStereoAudioBuffer(ctx, genArenaIR(sr), sr);
+            this.casinoHallImpulse = toStereoAudioBuffer(ctx, genCasinoHallIR(sr), sr);
+        }
         this.reverbImpulse = this.arenaImpulse;
 
         this.brassWave = buildPeriodicWave(ctx, [

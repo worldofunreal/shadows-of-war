@@ -15,9 +15,10 @@ const GUTTER_PX: u32 = 2;
 const ART_MARGIN_PX: u32 = 2;
 const ART_ALPHA_CUTOFF: u8 = 8;
 /// Building art stems in `assets/art/buildings`.
-const BUILDING_KINDS: [(BuildingKind, &str); 8] = [
+const BUILDING_KINDS: [(BuildingKind, &str); 9] = [
     (BuildingKind::City, "city"),
     (BuildingKind::TradingPost, "trading-post"),
+    (BuildingKind::Factory, "factory"),
     (BuildingKind::Port, "port"),
     (BuildingKind::Tower, "tower"),
     (BuildingKind::MilitaryCamp, "military-camp"),
@@ -143,30 +144,7 @@ pub fn pack(args: PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sy
             metadata.push((name, level, filename, digest));
         };
         let source = building_art_source(&dir, stem);
-        let factory_source = (kind == BuildingKind::TradingPost)
-            .then(|| building_art_source(&dir, "factory"))
-            .flatten();
-        if let (Some(source), Some(factory_source)) = (source.as_ref(), factory_source.as_ref()) {
-            let split = usize::from(kind.max_level() / 2);
-            for (sheet_source, start, end, level_base) in [
-                (source, 0, split, 1),
-                (factory_source, split, usize::from(kind.max_level()), split as u8 + 1),
-            ] {
-                let bytes = fs::read(sheet_source)?;
-                let sheet = image::load_from_memory(&bytes)?.into_rgba8();
-                let frames = building_sheet_cells(&sheet, kind.max_level())
-                    .map_err(|error| format!("{}: {error}", sheet_source.display()))?;
-                let digest = sha256(&bytes);
-                for (index, frame) in frames.into_iter().enumerate().skip(start).take(end - start) {
-                    add(
-                        level_base + (index - start) as u8,
-                        frame,
-                        sheet_source,
-                        digest.clone(),
-                    );
-                }
-            }
-        } else if let Some(source) = source {
+        if let Some(source) = source {
             let bytes = fs::read(&source)?;
             let sheet = image::load_from_memory(&bytes)?.into_rgba8();
             let frames = building_sheet_cells(&sheet, kind.max_level())
@@ -399,10 +377,7 @@ fn rust_registry(
             let Some((kind, raw_level)) = rect.name.split_once(':') else {
                 return Err("building atlas key must contain kind:level".into());
             };
-            if !matches!(
-                kind,
-                "City" | "Tower" | "TradingPost" | "Port" | "MilitaryCamp" | "Farm" | "SAM" | "MissileSilo"
-            ) {
+            if !BuildingKind::ALL.iter().any(|known| known.as_str() == kind) {
                 return Err(format!("unknown building kind in atlas: {kind}").into());
             }
             let level: u8 = raw_level.parse()?;

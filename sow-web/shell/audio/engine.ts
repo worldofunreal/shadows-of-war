@@ -39,6 +39,7 @@ import {
     CATEGORY_VOICE_BUDGET,
     CUE_REGISTRY,
     MAX_TOTAL_VOICES,
+    MAX_VOICE_LOAD,
     type CueDefinition,
 } from "./registry.ts";
 import {
@@ -54,9 +55,20 @@ import {
 interface ActiveVoiceEntry {
     category: AudioCategory;
     expiresAtMs: number;
+    weight: number;
 }
 
 const PLAYBACK_ORDER = ["critical", "foreground", "normal", "background"] as const;
+
+function detectMobileAudioProfile(): { isAndroid: boolean; isMobile: boolean } {
+    if (typeof navigator === "undefined" || typeof window === "undefined") {
+        return { isAndroid: false, isMobile: false };
+    }
+    const isAndroid = /Android/i.test(navigator.userAgent || "");
+    const isMobile =
+        isAndroid || Boolean(window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches);
+    return { isAndroid, isMobile };
+}
 
 /** Pure voice-budget & cooldown gate extracted so unit tests can exercise it without DOM AudioContext. */
 export class VoiceBudgetGate {
@@ -74,7 +86,7 @@ export class VoiceBudgetGate {
         this.active.length = write;
     }
 
-    admit(cue: AudioCueId, def: CueDefinition, nowMs: number): boolean {
+    admit(cue: AudioCueId, def: CueDefinition, nowMs: number, scale = 1): boolean {
         const prev = this.lastPlayedMs.get(cue);
         if (prev != null && nowMs - prev < def.cooldownMs) {
             return false;
@@ -87,17 +99,30 @@ export class VoiceBudgetGate {
         const total = this.active.length;
         const critical = def.priority === "critical";
         const foreground = def.priority === "foreground";
-        const totalLimit = MAX_TOTAL_VOICES + (critical ? 2 : foreground ? 0 : -2);
+        const maxVoices = scale < 1 ? Math.max(8, Math.round(MAX_TOTAL_VOICES * scale)) : MAX_TOTAL_VOICES;
+        const totalLimit = maxVoices + (critical ? 2 : foreground ? 0 : -2);
         if (total >= totalLimit) {
             return false;
         }
 
+        const cueWeight = Math.max(1, def.voiceWeight ?? 1);
+        let totalLoad = 0;
         let catCount = 0;
         for (let i = 0; i < total; i++) {
+            totalLoad += this.active[i].weight;
             if (this.active[i].category === def.category) catCount++;
         }
+        const maxLoad = scale < 1 ? Math.max(14, Math.round(MAX_VOICE_LOAD * scale)) : MAX_VOICE_LOAD;
+        const loadLimit = maxLoad + (critical ? 6 : foreground ? 2 : 0);
+        if (!critical && totalLoad + cueWeight > loadLimit) {
+            return false;
+        }
         const reserved = def.priority === "background" ? 2 : foreground ? 0 : 1;
-        if (!critical && catCount >= Math.max(1, CATEGORY_VOICE_BUDGET[def.category] - reserved)) {
+        const catCap =
+            scale < 1
+                ? Math.max(1, Math.ceil(CATEGORY_VOICE_BUDGET[def.category] * scale))
+                : CATEGORY_VOICE_BUDGET[def.category];
+        if (!critical && catCount >= Math.max(1, catCap - reserved)) {
             return false;
         }
 
@@ -108,8 +133,8 @@ export class VoiceBudgetGate {
         return true;
     }
 
-    record(category: AudioCategory, expiresAtMs: number): void {
-        this.active.push({ category, expiresAtMs });
+    record(category: AudioCategory, expiresAtMs: number, weight = 1): void {
+        this.active.push({ category, expiresAtMs, weight: Math.max(1, weight) });
     }
 
     count(nowMs: number): number {
@@ -144,6 +169,8 @@ export class AudioEngine implements SowAudioPublicApi {
     private sfxVolume = 0.6;
     private musicVolume = 0.4;
     private tabHidden = false;
+    private isAndroid = false;
+    private isMobile = false;
     private uiSeedCounter = 0x13572468;
     private readonly gate = new VoiceBudgetGate();
     private readonly monitorNodes = new WeakSet<AudioNode>();
@@ -222,9 +249,14 @@ export class AudioEngine implements SowAudioPublicApi {
         if (typeof window === "undefined" || typeof window.AudioContext !== "function") {
             return null;
         }
+        const profile = detectMobileAudioProfile();
+        this.isAndroid = profile.isAndroid;
+        this.isMobile = profile.isMobile;
         let ctx: AudioContext;
         try {
-            ctx = new window.AudioContext({ latencyHint: "interactive" });
+            ctx = new window.AudioContext({
+                latencyHint: this.isAndroid ? "playback" : this.isMobile ? "balanced" : "interactive",
+            });
         } catch {
             try {
                 ctx = new window.AudioContext();
@@ -233,7 +265,7 @@ export class AudioEngine implements SowAudioPublicApi {
             }
         }
 
-        const bank = new AudioResourceBank(ctx);
+        const bank = new AudioResourceBank(ctx, { reverbs: !this.isMobile });
 
         // Master broadcast glue compressor
         const compressor = ctx.createDynamicsCompressor();
@@ -246,7 +278,7 @@ export class AudioEngine implements SowAudioPublicApi {
         // Protective warm soft-ceiling limiter (prevents harsh digital clip on stacked climaxes)
         const softLimiter = ctx.createWaveShaper();
         softLimiter.curve = bank.softLimiterCurve;
-        softLimiter.oversample = "2x";
+        softLimiter.oversample = this.isMobile ? "none" : "2x";
 
         const masterGain = ctx.createGain();
         masterGain.gain.value = this.effectiveMasterGain();
@@ -254,17 +286,19 @@ export class AudioEngine implements SowAudioPublicApi {
         // Bus 1: Gameplay SFX -> Warm Studio Punch & Velvet Presence EQ -> Compressor
         const sfxBus = ctx.createGain();
         sfxBus.gain.value = this.sfxVolume;
-        const sfxEqIn = this.buildEqStrip(
-            ctx,
-            [
-                { type: "highpass", freq: 32, q: 0.7 },
-                { type: "peaking", freq: 110, q: 0.85, gain: 1.8 },
-                { type: "peaking", freq: 340, q: 1.0, gain: -1.4 },
-                { type: "peaking", freq: 2900, q: 0.85, gain: -2.0 },
-                { type: "highshelf", freq: 8500, gain: -1.2 },
-            ],
-            compressor,
-        );
+        const sfxEqStages = this.isMobile
+            ? [
+                  { type: "highpass" as const, freq: 35, q: 0.7 },
+                  { type: "highshelf" as const, freq: 8500, gain: -1.2 },
+              ]
+            : [
+                  { type: "highpass" as const, freq: 32, q: 0.7 },
+                  { type: "peaking" as const, freq: 110, q: 0.85, gain: 1.8 },
+                  { type: "peaking" as const, freq: 340, q: 1.0, gain: -1.4 },
+                  { type: "peaking" as const, freq: 2900, q: 0.85, gain: -2.0 },
+                  { type: "highshelf" as const, freq: 8500, gain: -1.2 },
+              ];
+        const sfxEqIn = this.buildEqStrip(ctx, sfxEqStages, compressor);
         sfxBus.connect(sfxEqIn);
         const criticalBus = ctx.createGain();
         criticalBus.gain.value = this.sfxVolume;
@@ -273,16 +307,18 @@ export class AudioEngine implements SowAudioPublicApi {
         // Bus 2: UI / UX -> Tactile Wood & Glass Velvet EQ -> Compressor
         const uiBus = ctx.createGain();
         uiBus.gain.value = this.sfxVolume;
-        const uiEqIn = this.buildEqStrip(
-            ctx,
-            [
-                { type: "highpass", freq: 65, q: 0.7 },
-                { type: "peaking", freq: 240, q: 0.8, gain: 1.2 },
-                { type: "peaking", freq: 3200, q: 0.9, gain: -2.2 },
-                { type: "highshelf", freq: 8000, gain: -1.6 },
-            ],
-            compressor,
-        );
+        const uiEqStages = this.isMobile
+            ? [
+                  { type: "highpass" as const, freq: 65, q: 0.7 },
+                  { type: "highshelf" as const, freq: 8000, gain: -1.6 },
+              ]
+            : [
+                  { type: "highpass" as const, freq: 65, q: 0.7 },
+                  { type: "peaking" as const, freq: 240, q: 0.8, gain: 1.2 },
+                  { type: "peaking" as const, freq: 3200, q: 0.9, gain: -2.2 },
+                  { type: "highshelf" as const, freq: 8000, gain: -1.6 },
+              ];
+        const uiEqIn = this.buildEqStrip(ctx, uiEqStages, compressor);
         uiBus.connect(uiEqIn);
 
         // Bus 3: Menu Music (passes transparently into master glue)
@@ -291,45 +327,48 @@ export class AudioEngine implements SowAudioPublicApi {
         musicBus.connect(compressor);
 
         // Dual stereo convolution spaces: Fortress Arena (0.72 s) + Golden Royal Hall (1.45 s)
+        // Skipped on mobile/Android so the real-time audio callback meets tight hardware deadlines.
         let arenaConvolver: ConvolverNode | null = null;
         let arenaReturn: GainNode | null = null;
         let casinoConvolver: ConvolverNode | null = null;
         let casinoReturn: GainNode | null = null;
-        try {
-            arenaConvolver = ctx.createConvolver();
-            arenaConvolver.buffer = bank.arenaImpulse;
-            arenaReturn = ctx.createGain();
-            arenaReturn.gain.value = this.sfxVolume * 0.3;
-            const arenaEq = this.buildEqStrip(
-                ctx,
-                [
-                    { type: "highpass", freq: 160, q: 0.7 },
-                    { type: "lowpass", freq: 5800, q: 0.7 },
-                ],
-                arenaReturn,
-            );
-            arenaConvolver.connect(arenaEq);
-            arenaReturn.connect(compressor);
+        if (!this.isMobile) {
+            try {
+                arenaConvolver = ctx.createConvolver();
+                arenaConvolver.buffer = bank.arenaImpulse;
+                arenaReturn = ctx.createGain();
+                arenaReturn.gain.value = this.sfxVolume * 0.3;
+                const arenaEq = this.buildEqStrip(
+                    ctx,
+                    [
+                        { type: "highpass", freq: 160, q: 0.7 },
+                        { type: "lowpass", freq: 5800, q: 0.7 },
+                    ],
+                    arenaReturn,
+                );
+                arenaConvolver.connect(arenaEq);
+                arenaReturn.connect(compressor);
 
-            casinoConvolver = ctx.createConvolver();
-            casinoConvolver.buffer = bank.casinoHallImpulse;
-            casinoReturn = ctx.createGain();
-            casinoReturn.gain.value = this.sfxVolume * 0.34;
-            const casinoEq = this.buildEqStrip(
-                ctx,
-                [
-                    { type: "highpass", freq: 220, q: 0.7 },
-                    { type: "lowpass", freq: 7800, q: 0.7 },
-                ],
-                casinoReturn,
-            );
-            casinoConvolver.connect(casinoEq);
-            casinoReturn.connect(compressor);
-        } catch {
-            arenaConvolver = null;
-            arenaReturn = null;
-            casinoConvolver = null;
-            casinoReturn = null;
+                casinoConvolver = ctx.createConvolver();
+                casinoConvolver.buffer = bank.casinoHallImpulse;
+                casinoReturn = ctx.createGain();
+                casinoReturn.gain.value = this.sfxVolume * 0.34;
+                const casinoEq = this.buildEqStrip(
+                    ctx,
+                    [
+                        { type: "highpass", freq: 220, q: 0.7 },
+                        { type: "lowpass", freq: 7800, q: 0.7 },
+                    ],
+                    casinoReturn,
+                );
+                casinoConvolver.connect(casinoEq);
+                casinoReturn.connect(compressor);
+            } catch {
+                arenaConvolver = null;
+                arenaReturn = null;
+                casinoConvolver = null;
+                casinoReturn = null;
+            }
         }
 
         compressor.connect(softLimiter);
@@ -536,11 +575,12 @@ export class AudioEngine implements SowAudioPublicApi {
         bypassGate = false,
     ): number {
         if (!this.ctx || !this.bank || !this.sfxBus || !this.criticalBus || !this.uiBus) return 0;
-        if (!bypassGate && !this.gate.admit(trigger.cue, def, nowMs)) return 0;
+        if (!bypassGate && !this.gate.admit(trigger.cue, def, nowMs, this.isMobile ? 0.5 : 1)) return 0;
 
         const ctx = this.ctx;
         const bank = this.bank;
-        const now = ctx.currentTime + 0.004;
+        const lookahead = this.isAndroid ? 0.028 : this.isMobile ? 0.014 : 0.004;
+        const now = ctx.currentTime + lookahead;
         const perspective = computePerspective(trigger.pan, trigger.gain, def.spatial);
         const targetBus = def.category === "ui" ? this.uiBus
             : def.priority === "critical" ? this.criticalBus : this.sfxBus;
@@ -613,7 +653,7 @@ export class AudioEngine implements SowAudioPublicApi {
             createWarmDrive: () => {
                 const shaper = ctx.createWaveShaper();
                 shaper.curve = bank.warmCurve;
-                shaper.oversample = "2x";
+                shaper.oversample = this.isMobile ? "none" : "2x";
                 return shaper;
             },
             createPanNode: (panOffset: number, dest?: AudioNode) => {
@@ -631,7 +671,11 @@ export class AudioEngine implements SowAudioPublicApi {
 
         try {
             def.synth(renderCtx, trigger);
-            this.gate.record(def.category, nowMs + Math.ceil(maxDurationSec * 1000));
+            this.gate.record(
+                def.category,
+                nowMs + Math.ceil(maxDurationSec * 1000),
+                def.voiceWeight ?? 1,
+            );
             return maxDurationSec;
         } catch {
             // Never allow an audio error to disturb gameplay or UI loops.

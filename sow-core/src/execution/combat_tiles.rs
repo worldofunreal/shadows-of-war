@@ -8,7 +8,7 @@ use crate::game_config::max_tiles_cap_for_troops;
 use crate::geo_entities::{Ability, LossWhen, Side, Source, Target};
 use crate::map::TerrainType;
 use crate::rng::{NextIntExt, stable_tile_sample};
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 
 const CAPTURE_COST_VARIATION_SALT: u64 = 0xA076_1D64_78BD_642F;
 const CAPTURE_COST_VARIATION: f64 = 0.10;
@@ -19,10 +19,17 @@ const FINISHING_TILES_MAX: u32 = 80;
 const MIN_PLAYER_FRONT: f64 = 25.0;
 const FINISHING_TILES_MAX_COUNT: usize = FINISHING_TILES_MAX as usize;
 
-type PendingFrontier = HashMap<(u32, u32), PrioritizedTile>;
+type PendingFrontier = crate::fast_hash::FxHashMap<(u32, u32), PrioritizedTile>;
 
-fn index_pending_frontier(execution: &mut AttackExecution) -> PendingFrontier {
-    let mut pending = HashMap::with_capacity(execution.to_conquer.len());
+fn index_pending_frontier(execution: &mut AttackExecution, pending: &mut PendingFrontier) {
+    let len = execution.to_conquer.len();
+    // Don't clear a huge table on every small front after a large one.
+    if pending.capacity() > len.saturating_mul(4).max(64) {
+        *pending = PendingFrontier::default();
+    } else {
+        pending.clear();
+    }
+    pending.reserve(len);
     for tile in execution.to_conquer.iter().copied() {
         pending
             .entry((tile.x, tile.y))
@@ -32,7 +39,6 @@ fn index_pending_frontier(execution: &mut AttackExecution) -> PendingFrontier {
     if pending.len() != execution.to_conquer.len() {
         execution.to_conquer = BinaryHeap::from(pending.values().copied().collect::<Vec<_>>());
     }
-    pending
 }
 
 fn push_pending_tile(
@@ -1627,6 +1633,7 @@ impl SowEngine {
         let surge_cooldown_ok =
             tutorial_mode && tick_now.saturating_sub(self.blitz_last_cascade_tick) >= 30;
 
+        let mut pending_frontier = PendingFrontier::default();
         for i in 0..self.attacks.len() {
             let owner_id = self.attacks[i].owner_id;
             let target_owner = self.attacks[i].target_owner;
@@ -1635,7 +1642,7 @@ impl SowEngine {
             {
                 continue;
             }
-            let mut pending_frontier = index_pending_frontier(&mut self.attacks[i]);
+            index_pending_frontier(&mut self.attacks[i], &mut pending_frontier);
             let finish_now = target_owner != 0
                 && self.state.player(target_owner).is_some_and(|target| {
                     target.alive && target.tile_count > 0 && target.tile_count <= finish_threshold
@@ -2737,7 +2744,7 @@ mod tests {
     use crate::player::{Player, PlayerType};
     use crate::rng::NextIntExt;
     use crate::water_components::WaterComponents;
-    use std::collections::{BinaryHeap, HashMap, HashSet};
+    use std::collections::{BinaryHeap, HashSet};
     use wyrand::WyRand;
 
     #[test]
@@ -2754,7 +2761,7 @@ mod tests {
             x: 7,
             y: 9,
         };
-        let mut pending = HashMap::new();
+        let mut pending = super::PendingFrontier::default();
         let mut heap = BinaryHeap::new();
         push_pending_tile(&mut pending, &mut heap, first);
         push_pending_tile(&mut pending, &mut heap, better);

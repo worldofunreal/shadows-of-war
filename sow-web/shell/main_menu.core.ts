@@ -290,6 +290,13 @@ export function browserZoomInputMode(): ReturnType<typeof zoomInputMode> {
     });
 }
 
+/** A team's display name from its server name: "Red", "Blue", or "Team 3" and up. */
+export function teamDisplayName(team: string): string {
+    if (team === "Red") return SOW_t("hud.filter_red_team") || "Red Team";
+    if (team === "Blue") return SOW_t("hud.filter_blue_team") || "Blue Team";
+    return (SOW_t("hud.filter_team") || "Team") + " " + team.replace("Team ", "");
+}
+
 export function menuIcon(name: string, cls?: string): string {
     return window.SOW_hudIcon ? window.SOW_hudIcon(name, cls) : "";
 }

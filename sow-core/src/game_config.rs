@@ -68,8 +68,9 @@ fn default_city_gold_income() -> f64 {
     0.45 / NORMAL_GAME_SPEED
 }
 
+/// Balanced Port: below the MilitaryCamp's troop rate at every level.
 fn default_port_troop_income() -> f64 {
-    50.0 / NORMAL_GAME_SPEED
+    30.0 / NORMAL_GAME_SPEED
 }
 
 fn default_district_max_troops() -> f64 {
@@ -84,9 +85,6 @@ fn default_military_camp_gold_income() -> f64 {
     0.0
 }
 
-fn default_farm_gold_income() -> f64 {
-    0.55 / NORMAL_GAME_SPEED
-}
 
 fn default_city_base_radius() -> u32 {
     4
@@ -101,6 +99,10 @@ fn default_port_gold_income() -> f64 {
 }
 
 fn default_trading_post_gold_income() -> f64 {
+    1.25 / NORMAL_GAME_SPEED
+}
+
+fn default_factory_gold_income() -> f64 {
     1.25 / NORMAL_GAME_SPEED
 }
 
@@ -146,6 +148,10 @@ fn default_cost_military_camp() -> f64 {
 
 fn default_cost_farm() -> f64 {
     70.0
+}
+
+fn default_cost_factory() -> f64 {
+    75.0
 }
 
 fn default_cost_sam() -> f64 {
@@ -572,9 +578,6 @@ pub struct GameConfig {
     /// Gold income per game second added per weighted MilitaryCamp level (0 by default).
     #[serde(default = "default_military_camp_gold_income")]
     pub military_camp_gold_income: f64,
-    /// Gold income per game second added per weighted Farm level.
-    #[serde(default = "default_farm_gold_income")]
-    pub farm_gold_income: f64,
     /// Base district build radius around a level-1 City in tiles.
     #[serde(default = "default_city_base_radius")]
     pub city_base_radius: u32,
@@ -587,9 +590,12 @@ pub struct GameConfig {
     pub tower_priority: f64,
     /// Defensive troop loss multiplier per Tower within range.
     pub tower_strength: f64,
-    /// Gold per game second per weighted Trading Post level for Imperial Standards.
-    #[serde(alias = "factory_gold_income")]
+    /// Gold a Trading Post cart carries per game second of its trip, per weighted level
+    /// (also Imperial Standards' rate).
     pub trading_post_gold_income: f64,
+    /// Steady gold per game second per weighted Factory level.
+    #[serde(default = "default_factory_gold_income")]
+    pub factory_gold_income: f64,
     /// Gold income per game second added per weighted Port level.
     #[serde(default = "default_port_gold_income")]
     pub port_gold_income: f64,
@@ -627,8 +633,10 @@ pub struct GameConfig {
     /// Gold cost to place a Tower.
     pub cost_tower: f64,
     /// Gold cost to place a TradingPost.
-    #[serde(alias = "cost_factory")]
     pub cost_trading_post: f64,
+    /// Gold cost to place a Factory.
+    #[serde(default = "default_cost_factory")]
+    pub cost_factory: f64,
     /// Gold cost to place a Port.
     pub cost_port: f64,
     /// Gold cost to place a MilitaryCamp.
@@ -819,13 +827,13 @@ impl Default for GameConfig {
             farm_troop_income: default_farm_troop_income(),
             camp_capture_base_points: default_camp_capture_base_points(),
             military_camp_gold_income: default_military_camp_gold_income(),
-            farm_gold_income: default_farm_gold_income(),
             city_base_radius: default_city_base_radius(),
             city_radius_per_level: default_city_radius_per_level(),
             tower_range: 6.0,
             tower_priority: 120.0,
             tower_strength: 0.05,
             trading_post_gold_income: default_trading_post_gold_income(),
+            factory_gold_income: default_factory_gold_income(),
             port_gold_income: default_port_gold_income(),
             port_troop_income: default_port_troop_income(),
             hero_city_gold_income: default_hero_city_gold_income(),
@@ -838,6 +846,7 @@ impl Default for GameConfig {
             cost_city: 80.0,
             cost_tower: 50.0,
             cost_trading_post: 75.0,
+            cost_factory: default_cost_factory(),
             cost_port: 90.0,
             cost_military_camp: default_cost_military_camp(),
             cost_farm: default_cost_farm(),

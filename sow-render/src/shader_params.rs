@@ -2890,21 +2890,21 @@ pub static PARAMS: &[ParamDef] = &[
         "text.grad.order_top",
         "Troop order top",
         "Text gradients",
-        [0.847, 1.0, 0.913],
+        [1.0, 1.0, 1.0],
         "TEXT_GRAD_ORDER_TOP"
     ),
     linear_color!(
         "text.grad.order_mid",
         "Troop order mid",
         "Text gradients",
-        [0.009, 0.888, 0.205],
+        [0.799, 0.855, 1.0],
         "TEXT_GRAD_ORDER_MID"
     ),
     linear_color!(
         "text.grad.order_bot",
         "Troop order bottom",
         "Text gradients",
-        [0.001, 0.262, 0.089],
+        [0.305, 0.418, 0.578],
         "TEXT_GRAD_ORDER_BOT"
     ),
     linear_color!(

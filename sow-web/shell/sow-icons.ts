@@ -41,6 +41,7 @@ export const STATUS_CELLS: string[] = [
 export const BUILDING_GLYPHS: Record<string, string> = {
   city: "city",
   farm: "farm",
+  factory: "factory",
   tradingpost: "trading_post",
   port: "anchor",
   tower: "defense",
@@ -143,6 +144,7 @@ export const HUD_GLYPHS: Record<string, string> = {
     '<path d="M10 7.8a2 2 0 1 1 3 1.7c-.6.3-1 .7-1 1.4v.4M12 13.9h.01"/>',
   city: '<path d="M3 21h18M5 21V10l7-6 7 6v11M9 21v-6h6v6"/>',
   farm: '<path d="M3 20h18M4 20v-8l4-5 4 5v8M4 13h8M15 20V8a2 2 0 0 1 4 0v12M14 14h6"/>',
+  factory: '<path d="M3 21h18M4 21v-9l5 3v-3l5 3V8h2V4h3v17M7 18h2M12 18h2"/>',
   nuke: '<path d="M12 22V9M9 12l3-3 3 3M12 9l5-5M17 4h4M17 4V1M7 21h10M9 18h6"/>',
   upgrade:
     '<path d="m12 3 2.2 5.2L20 10l-4.4 3.5L17 19l-5-3-5 3 1.4-5.5L4 10l5.8-1.8L12 3Z"/>',

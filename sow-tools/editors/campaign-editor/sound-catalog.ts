@@ -18,6 +18,7 @@ import {
   EliminationAudioSubtype,
   EmoteAudioKind,
   FleetOrderSubtype,
+  GoldFlowAudioSubtype,
   MatchPhaseAudioKind,
   NukeAudioLevel,
   ResourceAudioSubtype,
@@ -661,6 +662,16 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     defaultIntensity: 0.8,
     burstIntervalMs: 130,
     burstCount: 4,
+  },
+  [AudioCue.GoldFlow]: {
+    description: "Canal componible de economía/oro (gasto al construir/mejorar vs. cobro/bounty).",
+    recipeFile: "recipes/buildings.ts",
+    defaultIntensity: 0.75,
+    variants: [
+      { label: "Spend (gasto)", subtype: GoldFlowAudioSubtype.Spend },
+      { label: "Earn (ingreso)", subtype: GoldFlowAudioSubtype.Earn },
+      { label: "Bounty (recompensa)", subtype: GoldFlowAudioSubtype.Bounty },
+    ],
   },
 };
 

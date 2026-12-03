@@ -71,7 +71,7 @@ pub struct MapRenderer {
     terrain_art_key: Option<String>,
     terrain_tiles: Option<(String, Vec<FontAtlasTexture>)>,
     shader: gpu::Shader,
-    pub pipeline: gpu::RenderPipeline,
+    flat_pipeline: Option<gpu::RenderPipeline>,
     tabletop: Option<TabletopDraw>,
     relief: Option<ReliefGrid>,
     surface_format: gpu::TextureFormat,
@@ -129,6 +129,7 @@ impl MapRenderer {
         height: u32,
         surface_format: gpu::TextureFormat,
         initial_terrain: &[u8],
+        enable_surface_detail: bool,
     ) -> Self {
         // Rgba8Unorm: 4 bytes per texel, row alignment to 256 bytes
         let terrain_bytes_per_row = (width * 4 + 255) & !255;
@@ -302,8 +303,6 @@ impl MapRenderer {
             "PlayerSkinStyles must match WGSL `struct PlayerSkinStyles` uniform layout"
         );
 
-        let pipeline = Self::pipeline(context, &shader, surface_format, "vs_main", &[]);
-
         let chunk_h = 32;
         let num_chunks = height.div_ceil(chunk_h);
 
@@ -356,7 +355,7 @@ impl MapRenderer {
             terrain_buffer,
             material_height_texture,
             material_height_view,
-            surface_detail: SurfaceDetail::new(context),
+            surface_detail: SurfaceDetail::new(context, enable_surface_detail),
             owner_texture,
             owner_view,
             owner_buffer,
@@ -368,7 +367,7 @@ impl MapRenderer {
             terrain_art_key: None,
             terrain_tiles: None,
             shader,
-            pipeline,
+            flat_pipeline: None,
             tabletop: None,
             relief: None,
             surface_format,
@@ -431,6 +430,13 @@ impl MapRenderer {
             }],
             multisample_state: gpu::MultisampleState::default(),
         })
+    }
+
+    pub fn ensure_flat_pipeline(&mut self, context: &gpu::Context) -> &gpu::RenderPipeline {
+        let surface_format = self.surface_format;
+        let shader = &self.shader;
+        self.flat_pipeline
+            .get_or_insert_with(|| Self::pipeline(context, shader, surface_format, "vs_main", &[]))
     }
 
     pub fn tabletop_projection(&mut self, context: &gpu::Context) -> Arc<Tabletop> {
@@ -1005,7 +1011,8 @@ impl MapRenderer {
     }
 
     pub fn draw(
-        &self,
+        &mut self,
+        context: &gpu::Context,
         encoder: &mut gpu::CommandEncoder,
         target_view: gpu::TextureView,
         globals: MapGlobals,
@@ -1013,6 +1020,10 @@ impl MapRenderer {
         player_skin_styles: PlayerSkinStyles,
         tabletop: bool,
     ) {
+        let use_tabletop = tabletop && self.tabletop.is_some();
+        if !use_tabletop {
+            self.ensure_flat_pipeline(context);
+        }
         let mut pass = encoder.render(
             "map_pass",
             gpu::RenderTargetSet {
@@ -1024,8 +1035,16 @@ impl MapRenderer {
                 depth_stencil: None,
             },
         );
-        let tabletop = self.tabletop.as_ref().filter(|_| tabletop);
-        let mut rc = pass.with(tabletop.map_or(&self.pipeline, |draw| &draw.pipeline));
+        let tabletop = self.tabletop.as_ref().filter(|_| use_tabletop);
+        let pipeline = tabletop.map_or_else(
+            || {
+                self.flat_pipeline
+                    .as_ref()
+                    .expect("flat pipeline initialized above")
+            },
+            |draw| &draw.pipeline,
+        );
+        let mut rc = pass.with(pipeline);
         let terrain_art_view = self
             .terrain_art
             .as_ref()
@@ -1115,9 +1134,9 @@ impl MapRenderer {
             texture.destroy(&render_ctx.context);
         }
         self.terrain_art_key = None;
-        render_ctx
-            .context
-            .destroy_render_pipeline(&mut self.pipeline);
+        if let Some(mut pipeline) = self.flat_pipeline.take() {
+            render_ctx.context.destroy_render_pipeline(&mut pipeline);
+        }
     }
 }
 

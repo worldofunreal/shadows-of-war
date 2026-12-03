@@ -70,6 +70,8 @@ pub struct GraphicsState {
     pub avatars: crate::render::avatars::AvatarSlots,
     pub prev_sync_point: Option<blade_graphics::SyncPoint>,
     pub needs_first_upload: bool,
+    pub text_atlas_uploaded: bool,
+    pub mover_atlas_uploaded: bool,
     pub configured_physical: winit::dpi::PhysicalSize<u32>,
     pub player_palette_cache: Option<PlayerPaletteCache>,
 }
@@ -697,10 +699,13 @@ impl DevVfxPreview {
 #[derive(Clone, Debug)]
 pub struct AttackBadgeLabel {
     pub troops: f64,
+    pub observed_troops: f64,
     pub text: String,
+    pub prepared: sow_render::text::PreparedText,
     pub width: f32,
     pub height: f32,
     pub last_update: web_time::Instant,
+    pub bump_at: Option<web_time::Instant>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -840,7 +845,7 @@ impl RoutineFeedbackQueue {
             }
         }
         if self.pending.len() == ROUTINE_QUEUE_CAPACITY {
-            // Drop the oldest visual receipt under load. Gold was already credited.
+            // Drop the oldest receipt under load. Gold and its popup were already shown.
             self.pending.pop_front();
         }
         self.pending.push_back((now, feedback));
@@ -940,7 +945,7 @@ pub(crate) fn structure_capture_priority(kind: sow_core::game::BuildingKind) -> 
     match kind {
         BuildingKind::City => 6,
         BuildingKind::Port => 5,
-        BuildingKind::TradingPost => 4,
+        BuildingKind::TradingPost | BuildingKind::Factory => 4,
         BuildingKind::SAM | BuildingKind::MissileSilo => 3,
         BuildingKind::Tower => 2,
         BuildingKind::MilitaryCamp | BuildingKind::Farm => 1,

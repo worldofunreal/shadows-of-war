@@ -322,7 +322,8 @@ impl SowEngine {
                         + agg.count_trading_post
                         + agg.count_port
                         + agg.count_military_camp
-                        + agg.count_farm;
+                        + agg.count_farm
+                        + agg.count_factory;
                     let prefers_towers_first = slot.policy().prefers_towers_first
                         && !is_campaign_faction
                         && agg.count_tower == 0;
@@ -330,6 +331,7 @@ impl SowEngine {
                         && [
                             BuildingKind::City,
                             BuildingKind::Farm,
+                            BuildingKind::Factory,
                             BuildingKind::TradingPost,
                             BuildingKind::MilitaryCamp,
                         ]
@@ -344,6 +346,7 @@ impl SowEngine {
                     let mut build_order = [
                         BuildingKind::City,
                         BuildingKind::Farm,
+                        BuildingKind::Factory,
                         BuildingKind::TradingPost,
                         BuildingKind::Port,
                         BuildingKind::MilitaryCamp,
@@ -410,6 +413,7 @@ impl SowEngine {
                                     && matches!(
                                         k,
                                         BuildingKind::City
+                                            | BuildingKind::Factory
                                             | BuildingKind::TradingPost
                                             | BuildingKind::MilitaryCamp
                                             | BuildingKind::Port

@@ -50,6 +50,7 @@ impl SowApp {
     }
 
     fn release_client_game_gpu(&mut self) {
+        self.gfx.avatars.end_match();
         if let Some(render_ctx) = self.gfx.render_ctx.as_mut() {
             if let Some(sp) = self.gfx.prev_sync_point.take() {
                 let _ = render_ctx.context.wait_for(&sp, !0);
@@ -57,14 +58,8 @@ impl SowApp {
             if let Some(mut mr) = self.gfx.map_renderer.take() {
                 mr.destroy(render_ctx);
             }
-            if let Some(mut blast) = self.gfx.blast_renderer.take() {
-                blast.destroy(render_ctx);
-            }
-            if let Some(mut mover) = self.gfx.mover_renderer.take() {
-                mover.destroy(render_ctx);
-            }
-            if let Some(mut text) = self.gfx.text_renderer.take() {
-                text.destroy(render_ctx);
+            if let Some(text) = self.gfx.text_renderer.as_mut() {
+                text.clear_terrain_view();
             }
             render_ctx.reset_command_encoder();
         }
@@ -399,6 +394,16 @@ impl SowApp {
                             && let Some(ref s) = self.gfx.surface
                         {
                             let format = s.info().format;
+                            let enable_surface_detail = {
+                                #[cfg(target_arch = "wasm32")]
+                                {
+                                    !crate::web_canvas::is_low_end_mobile()
+                                }
+                                #[cfg(not(target_arch = "wasm32"))]
+                                {
+                                    true
+                                }
+                            };
                             let mut map_renderer =
                                 crate::render::gpu::map_renderer::MapRenderer::new(
                                     &render_ctx.context,
@@ -406,22 +411,39 @@ impl SowApp {
                                     self.sim.map_h,
                                     format,
                                     &map_bytes,
+                                    enable_surface_detail,
                                 );
                             if self.ui.app.settings_state.terrain_relief {
                                 map_renderer.tabletop_projection(&render_ctx.context);
+                            } else {
+                                map_renderer.ensure_flat_pipeline(&render_ctx.context);
                             }
                             self.gfx.map_renderer = Some(map_renderer);
-                            self.gfx.mover_renderer = Some(crate::render::gpu::MoverRenderer::new(
-                                &render_ctx.context,
-                                format,
-                            ));
-                            self.gfx.text_renderer = text_atlases.map(|atlases| {
-                                crate::render::gpu::TextRenderer::new(
-                                    &render_ctx.context,
-                                    format,
-                                    &atlases,
-                                )
-                            });
+                            if self.gfx.mover_renderer.is_none() {
+                                self.gfx.mover_renderer =
+                                    Some(crate::render::gpu::MoverRenderer::new(
+                                        &render_ctx.context,
+                                        format,
+                                    ));
+                                self.gfx.mover_atlas_uploaded = false;
+                            }
+                            if self.gfx.blast_renderer.is_none() {
+                                self.gfx.blast_renderer =
+                                    Some(crate::render::gpu::BlastRenderer::new(
+                                        &render_ctx.context,
+                                        format,
+                                    ));
+                            }
+                            if self.gfx.text_renderer.is_none() {
+                                self.gfx.text_renderer = text_atlases.map(|atlases| {
+                                    crate::render::gpu::TextRenderer::new(
+                                        &render_ctx.context,
+                                        format,
+                                        &atlases,
+                                    )
+                                });
+                                self.gfx.text_atlas_uploaded = false;
+                            }
                             self.gfx.needs_first_upload = true;
                         }
 

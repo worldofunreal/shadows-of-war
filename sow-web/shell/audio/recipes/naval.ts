@@ -14,13 +14,11 @@ import {
     clamp,
     playBuffer,
     playFilteredNoise,
-    playFmTone,
     playTone,
     vary,
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
-    playBountyCoins,
     playBrassEnsemble,
     playCasinoChime,
     playCinematicBlast,
@@ -87,41 +85,40 @@ export function synthTransportLanded(v: VoiceRenderCtx, _t: CueTrigger): void {
 }
 
 /**
- * `FleetOrder` — Machined brass ship-engine telegraph latch + crisp bridge bell/sonar ping.
+ * `FleetOrder` — Machined brass ship-engine telegraph latch + crisp maritime bell.
  * `subtype`: 0 = Move, 1 = Patrol (dual telegraph confirmation).
  */
 export function synthFleetOrder(v: VoiceRenderCtx, t: CueTrigger): void {
     const patrol = Math.round(t.subtype) === FleetOrderSubtype.Patrol;
     playTactilePop(v, {
         material: "brass",
-        pitch: 1.05,
-        gain: 0.34,
-        shimmerSend: 0.18,
+        pitch: 1.02,
+        gain: 0.3,
+        shimmerSend: 0.14,
     });
-    const base = vary(v.rng, 739.99, 0.015); // F#5
-    playCasinoChime(v, {
-        freq: base,
+    playBuffer(v, {
+        buffer: v.bank.woodThock[2],
         delay: 0.012,
-        decay: 0.26,
-        gain: 0.24,
-        sparkle: 0.35,
-        pan: patrol ? -0.2 : 0,
+        rate: vary(v.rng, 1.12, 0.04),
+        decay: 0.06,
+        gain: 0.22,
+        pan: patrol ? -0.18 : 0,
     });
     if (patrol) {
         playBuffer(v, {
             buffer: v.bank.brassLatch[0],
-            delay: 0.095,
-            rate: 1.22,
+            delay: 0.092,
+            rate: 1.18,
             gain: 0.24,
-            pan: 0.22,
+            pan: 0.2,
         });
-        playCasinoChime(v, {
-            freq: 880.0, // A5
-            delay: 0.105,
-            decay: 0.3,
-            gain: 0.24,
-            sparkle: 0.45,
-            pan: 0.24,
+        playHarpPluck(v, {
+            freq: 587.33,
+            delay: 0.102,
+            decay: 0.28,
+            gain: 0.16,
+            pan: 0.22,
+            shimmerSend: 0.24,
         });
     }
 }
@@ -221,8 +218,7 @@ export function synthNavalImpact(v: VoiceRenderCtx, _t: CueTrigger): void {
 }
 
 /** `NavalSink` — Magazine blast + groaning twisted hull plunge + huge water plume. */
-export function synthNavalSink(v: VoiceRenderCtx, t: CueTrigger): void {
-    if (t.subtype >= 1) playBountyCoins(v);
+export function synthNavalSink(v: VoiceRenderCtx, _t: CueTrigger): void {
     playCinematicBlast(v, { scale: 0.72, tailSec: 0.56, gain: 0.62 });
     // Groaning collapsing iron hull bending downward
     playBuffer(v, {
@@ -296,19 +292,18 @@ export function synthTradeCaptured(v: VoiceRenderCtx, t: CueTrigger): void {
     playSteelImpact(v, { heavy: false, pitch: wonPrize ? 1.18 : 0.88, gain: 0.32, wetSend: 0.3 });
     playLiquidSplash(v, { delay: 0.01, decay: 0.24, pitch: 1.08, gain: 0.24, heavy: false });
 
-    if (t.subtype === 1) {
-        playBountyCoins(v);
-    } else if (!wonPrize) {
+    if (!wonPrize) {
         // Tense raided brass warning drop
-        playFmTone(v, {
-            carrierFreq: 311.13,
-            carrierFreqEnd: 207.65,
-            modRatio: 1.5,
-            modIndex: 1.1,
+        playBrassEnsemble(v, {
+            freq: 220.0,
+            freqEnd: 164.81,
             delay: 0.02,
+            attack: 0.018,
+            hold: 0.02,
             decay: 0.24,
-            gain: 0.22,
-            wetSend: 0.32,
+            gain: 0.24,
+            brightness: 0.82,
+            goldenHall: false,
         });
     }
 }

@@ -419,9 +419,8 @@ pub fn parse_roster(text: &str) -> Option<(Vec<Faction>, (u32, u32), [f32; 3])> 
             let kind = match raw_kind.trim().to_ascii_lowercase().as_str() {
                 "city" => sow_core::game::BuildingKind::City,
                 "tower" | "defense_tower" => sow_core::game::BuildingKind::Tower,
-                "tradingpost" | "trading_post" | "factory" => {
-                    sow_core::game::BuildingKind::TradingPost
-                }
+                "tradingpost" | "trading_post" => sow_core::game::BuildingKind::TradingPost,
+                "factory" => sow_core::game::BuildingKind::Factory,
                 "port" => sow_core::game::BuildingKind::Port,
                 "militarycamp" | "military_camp" => sow_core::game::BuildingKind::MilitaryCamp,
                 "farm" => sow_core::game::BuildingKind::Farm,

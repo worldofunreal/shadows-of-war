@@ -281,6 +281,68 @@ export function playBountyCoins(v: VoiceRenderCtx): void {
     playCoinShower(v, { count: 2, delay: 0.5, spacing: 0.055, gain: 0.22, spread: 0.35 });
 }
 
+/**
+ * Tactile gold-spend stem for composable pairing with `BuildingPlace`, `BuildingUpgrade`,
+ * and `ArsenalQueued`: warm leather-pouch weight + 2 descending heavy coin clinks (~25 ms after action).
+ */
+export function playGoldSpend(v: VoiceRenderCtx, delay = 0.028, gain = 0.28): void {
+    playBuffer(v, {
+        buffer: v.bank.woodThock[0],
+        delay,
+        rate: vary(v.rng, 0.86, 0.04),
+        decay: 0.045,
+        gain: gain * 0.45,
+        filterType: "lowpass",
+        filterFreq: 950,
+    });
+    const rates = [1.06, 0.94];
+    for (let i = 0; i < 2; i++) {
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[i],
+            delay: delay + 0.008 + i * 0.044,
+            rate: vary(v.rng, rates[i], 0.03),
+            decay: 0.16,
+            gain: gain * (i === 0 ? 0.92 : 0.72),
+            filterType: "bandpass",
+            filterFreq: 2150,
+            filterQ: 0.65,
+            pan: i === 0 ? -0.18 : 0.18,
+            shimmerSend: 0.24,
+        });
+    }
+}
+
+/**
+ * Bright D Major9 gold-earn stem for composable pairing with kills, bounties, captures, and trades.
+ */
+export function playGoldEarn(
+    v: VoiceRenderCtx,
+    opt: { delay?: number; count?: number; gain?: number; chimeFreq?: number } = {},
+): void {
+    const delay = opt.delay ?? 0.04;
+    const count = opt.count ?? 3;
+    const gain = opt.gain ?? 0.25;
+    playCoinShower(v, {
+        count,
+        delay,
+        spacing: 0.042,
+        pitch: 1.08,
+        pitchClimb: 0.05,
+        gain,
+        spread: 0.46,
+    });
+    if (opt.chimeFreq) {
+        playCasinoChime(v, {
+            freq: opt.chimeFreq,
+            delay: delay + 0.018,
+            decay: 0.34,
+            gain: gain * 0.72,
+            sparkle: 0.55,
+            shimmerSend: 0.5,
+        });
+    }
+}
+
 // ── 5. Stereo Orchestral Brass / War Horn Ensemble ───────────────────────────
 
 export interface BrassEnsembleOptions {

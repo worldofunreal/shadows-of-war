@@ -473,6 +473,8 @@ export interface HudLeaderboardPlayer {
     avatar_transition?: HudAvatarTransition | null;
     manual_emote_active?: boolean;
     team: string | null;
+    /** Team's map color as 0-255 RGB; null without a team. */
+    team_rgb?: [number, number, number] | null;
     active_emote: { kind: string; pinned: boolean; scripted: boolean; message?: string } | null;
     disconnected: boolean;
     traitor: boolean;
@@ -490,6 +492,8 @@ export interface HudLeaderboardPlayer {
 
 export interface HudLeaderboardTeam {
     team: string;
+    /** Team's map color as 0-255 RGB. */
+    team_rgb?: [number, number, number] | null;
     tile_count: number;
     territory_pct: number;
     members: number;
@@ -977,6 +981,7 @@ export interface MenuHudPayload {
               max_city_level?: number;
               cities: number;
               farms?: number;
+              factories?: number;
               trading_posts: number;
               ports: number;
               towers: number;

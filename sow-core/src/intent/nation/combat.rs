@@ -2425,6 +2425,7 @@ impl SowEngine {
                         }
                 }
                 BuildingKind::Farm => 9000.0 * (b.level as f64),
+                BuildingKind::Factory => 12000.0 * (b.level as f64),
                 BuildingKind::SAM | BuildingKind::MissileSilo => 4500.0 * (b.level as f64),
             };
 

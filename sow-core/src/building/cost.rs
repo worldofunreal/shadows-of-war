@@ -13,6 +13,7 @@ pub fn structure_build_cost_gold(kind: BuildingKind, _built: u32, cfg: &GameConf
         BuildingKind::Port => cfg.cost_port,
         BuildingKind::MilitaryCamp => cfg.cost_military_camp,
         BuildingKind::Farm => cfg.cost_farm,
+        BuildingKind::Factory => cfg.cost_factory,
         BuildingKind::SAM => cfg.cost_sam,
         BuildingKind::MissileSilo => 375.0,
     }
@@ -26,7 +27,10 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
         return f64::INFINITY;
     }
     let first_upgrade_cost = match kind {
-        BuildingKind::City | BuildingKind::MilitaryCamp | BuildingKind::TradingPost => 165.0,
+        BuildingKind::City
+        | BuildingKind::MilitaryCamp
+        | BuildingKind::TradingPost
+        | BuildingKind::Factory => 165.0,
         BuildingKind::Farm => 150.0,
         BuildingKind::Port => 180.0,
         BuildingKind::Tower => 120.0,
@@ -39,6 +43,16 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
 /// How many of a player's Cities stand at each level or higher (`[level]`), captured ones
 /// included. Only City upgrades read it.
 pub type CityLevelCounts = [u32; 9];
+
+pub(crate) fn count_city_levels(levels: impl Iterator<Item = u8>) -> CityLevelCounts {
+    let mut counts = [0; 9];
+    for level in levels {
+        for count in &mut counts[..=usize::from(level.min(8))] {
+            *count += 1;
+        }
+    }
+    counts
+}
 
 /// The first City a player takes to a level pays this share of the tier price ("new tech").
 const CITY_FIRST_UPGRADE_SHARE: f64 = 1.75;
@@ -67,6 +81,21 @@ pub fn structure_upgrade_cost_gold_owned(
         share *= CITY_PEER_UPGRADE_STEP;
     }
     (base * share.max(CITY_UPGRADE_FLOOR_SHARE)).round()
+}
+
+#[inline]
+pub(crate) fn paid_structure_upgrade_cost(
+    kind: BuildingKind,
+    target_level: u8,
+    cities: &CityLevelCounts,
+    discount_pct: u32,
+) -> (f64, bool) {
+    let cost = structure_upgrade_cost_gold_owned(kind, target_level, cities);
+    if discount_pct > 0 && cost.is_finite() && cost > 0.0 {
+        (cost * f64::from(100 - discount_pct) / 100.0, true)
+    } else {
+        (cost, false)
+    }
 }
 
 #[inline]
@@ -169,16 +198,11 @@ pub fn structure_multi_upgrade_cost_and_ticks(
         if free_lv2_tutorial && kind == BuildingKind::City && lvl == 2 {
             continue;
         }
-        let raw_cost = structure_upgrade_cost_gold_owned(kind, lvl, cities);
-        if !raw_cost.is_finite() {
+        let (step_cost, discounted) = paid_structure_upgrade_cost(kind, lvl, cities, discount_pct);
+        if !step_cost.is_finite() {
             return None;
         }
-        let step_cost = if discount_pct > 0 && raw_cost > 0.0 {
-            any_discounted = true;
-            raw_cost * f64::from(100 - discount_pct) / 100.0
-        } else {
-            raw_cost
-        };
+        any_discounted |= discounted;
         total_cost += step_cost;
     }
     Some((total_cost, total_ticks, any_discounted))

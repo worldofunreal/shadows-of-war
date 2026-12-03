@@ -49,22 +49,21 @@ export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
     const variant = Math.round(t.subtype);
 
     if (variant === 1) {
-        // Primary CTA (Play / Confirm / Buy): authoritative royal marble pop + warm golden glint
+        // Primary CTA (Play / Confirm / Buy): authoritative royal marble pop + warm harp seal
         playTactilePop(v, {
             material: "stone",
-            pitch: 1.04,
-            popBend: 1.2,
-            noteHz: 587.33, // D5
-            gain: 0.42,
-            shimmerSend: 0.22,
+            pitch: 1.02,
+            popBend: 1.12,
+            noteHz: 440.0, // A4 warm grounding
+            gain: 0.4,
+            shimmerSend: 0.16,
         });
-        playCasinoChime(v, {
-            freq: vary(v.rng, 880.0, 0.008), // A5 royal glint
-            delay: 0.01,
+        playHarpPluck(v, {
+            freq: 587.33, // D5 subtle noble seal
+            delay: 0.008,
             decay: 0.22,
-            gain: 0.16,
-            sparkle: 0.36,
-            shimmerSend: 0.36,
+            gain: 0.14,
+            shimmerSend: 0.24,
         });
         return;
     }
@@ -732,19 +731,18 @@ export function synthUiInfoTab(v: VoiceRenderCtx, t: CueTrigger): void {
     if (kind === UiInfoTabSubtype.Switch) {
         const on = ratio >= 0.5;
         playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            rate: vary(v.rng, on ? 1.24 : 0.84, 0.03),
-            decay: 0.046,
+            buffer: v.bank.woodThock[2],
+            rate: vary(v.rng, on ? 1.18 : 0.86, 0.03),
+            decay: 0.042,
             gain: 0.22,
-            shimmerSend: on ? 0.2 : 0.08,
+            shimmerSend: 0.08,
         });
-        playCasinoChime(v, {
-            freq: on ? 739.99 : 440.0,
+        playBuffer(v, {
+            buffer: v.bank.brassLatch[0],
             delay: 0.008,
-            decay: 0.13,
-            gain: 0.095,
-            sparkle: on ? 0.3 : 0.1,
-            shimmerSend: 0.24,
+            rate: vary(v.rng, on ? 1.16 : 0.86, 0.03),
+            decay: 0.038,
+            gain: 0.12,
         });
         return;
     }
@@ -753,17 +751,10 @@ export function synthUiInfoTab(v: VoiceRenderCtx, t: CueTrigger): void {
         // Filter chip / segmented option / dropdown pick: crisp carved-wood micro-snap
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
-            rate: vary(v.rng, 1.06 + ratio * 0.26, 0.035),
-            decay: 0.044,
-            gain: 0.25,
-            shimmerSend: 0.14,
-        });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.005,
-            rate: vary(v.rng, 1.18, 0.04),
-            decay: 0.034,
-            gain: 0.1,
+            rate: vary(v.rng, 1.04 + ratio * 0.22, 0.03),
+            decay: 0.042,
+            gain: 0.24,
+            shimmerSend: 0.1,
         });
         return;
     }
@@ -773,30 +764,20 @@ export function synthUiInfoTab(v: VoiceRenderCtx, t: CueTrigger): void {
         color: "parchment",
         attack: 0.005,
         decay: 0.072,
-        gain: 0.14,
+        gain: 0.15,
         filterType: "bandpass",
-        filterFreq: 1450,
-        filterFreqEnd: 2950,
-        filterQ: 1.5,
-        pan: (ratio - 0.5) * 0.36,
-        shimmerSend: 0.16,
+        filterFreq: 1350,
+        filterFreqEnd: 2650,
+        filterQ: 1.4,
+        pan: (ratio - 0.5) * 0.32,
+        shimmerSend: 0.12,
     });
     playBuffer(v, {
-        buffer: v.bank.brassLatch[0],
+        buffer: v.bank.woodThock[0],
         delay: 0.006,
-        rate: vary(v.rng, 1.08 + ratio * 0.24, 0.025),
-        decay: 0.044,
+        rate: vary(v.rng, 1.04 + ratio * 0.18, 0.025),
+        decay: 0.04,
         gain: 0.18,
-    });
-    const tabNotes = [587.33, 739.99, 880.0]; // D5, F#5, A5
-    const tabFreq = tabNotes[clamp(Math.round(ratio * 2), 0, 2)];
-    playCasinoChime(v, {
-        freq: tabFreq,
-        delay: 0.01,
-        decay: 0.17,
-        gain: 0.11,
-        sparkle: 0.28,
-        shimmerSend: 0.32,
     });
 }
 

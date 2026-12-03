@@ -118,9 +118,19 @@ export const AudioCue = {
     UiPurchaseAction: 64,
     UiBattleLaunch: 65,
     UiEraAdvance: 66,
+
+    // ── Composable Economy Channel (67, shared with Rust) ─────────────
+    GoldFlow: 67,
 } as const;
 
 export type AudioCueId = (typeof AudioCue)[keyof typeof AudioCue];
+
+/** Composable gold spend/earn subtypes for `GoldFlow`. */
+export const GoldFlowAudioSubtype = {
+    Spend: 0,
+    Earn: 1,
+    Bounty: 2,
+} as const;
 
 /** Building subtype codes matching `sow_core::game::BuildingKind` (`#[repr(u8)]`). */
 export const BuildingAudioKind = {

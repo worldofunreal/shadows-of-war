@@ -34,7 +34,7 @@ pub enum Gender {
 #[serde(rename_all = "snake_case")]
 pub enum District {
     City,
-    #[serde(rename = "trading_post", alias = "factory")]
+    #[serde(rename = "trading_post")]
     TradingPost,
     Port,
     #[serde(rename = "military_camp")]

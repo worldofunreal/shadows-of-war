@@ -13,12 +13,15 @@ use web_time::{Duration, Instant};
 
 use super::ability_burst::AbilityBurstGate;
 use crate::app::audio::{
-    AUDIO_EVENT_STRIDE, ArsenalSoundKind, AudioCue, BuildingSoundKind, PlayerSoundType,
-    ResourceSoundKind, SpatialSoundParams, flush_audio_batch, spatial_pan_gain,
+    AUDIO_EVENT_STRIDE, ArsenalSoundKind, AudioCue, BuildingSoundKind, GoldFlowSoundKind,
+    PlayerSoundType, ResourceSoundKind, SpatialSoundParams, flush_audio_batch, spatial_pan_gain,
 };
 
 const DEPLOY_GAP: Duration = Duration::from_millis(160);
 const ATTACK_ORDER_GAP: Duration = Duration::from_millis(130);
+const ATTACK_STALLED_GAP: Duration = Duration::from_millis(550);
+const CASCADE_GAP: Duration = Duration::from_millis(95);
+const KILL_STREAK_GAP: Duration = Duration::from_millis(450);
 const PLACEMENT_GAP: Duration = Duration::from_millis(180);
 const UPGRADE_PROGRESS_GAP: Duration = Duration::from_millis(950);
 const BUILDING_SELECT_GAP: Duration = Duration::from_millis(100);
@@ -30,6 +33,9 @@ const ERROR_GAP: Duration = Duration::from_millis(220);
 const FLEET_GAP: Duration = Duration::from_millis(180);
 const NAVAL_SINK_GAP: Duration = Duration::from_millis(380);
 const TRADE_GAP: Duration = Duration::from_millis(850);
+const TRADE_CAPTURE_GAP: Duration = Duration::from_millis(300);
+const GOLD_SPEND_GAP: Duration = Duration::from_millis(160);
+const GOLD_EARN_GAP: Duration = Duration::from_millis(240);
 const DIPLOMACY_GAP: Duration = Duration::from_millis(350);
 const EMOTE_GAP: Duration = Duration::from_millis(320);
 
@@ -77,6 +83,9 @@ pub(crate) struct SfxDirector {
     seed_seq: u32,
     last_deploy: Option<Instant>,
     last_attack_order: Option<Instant>,
+    last_attack_stalled: Option<Instant>,
+    last_cascade: Option<Instant>,
+    last_kill_streak: Option<Instant>,
     last_placement: Option<Instant>,
     last_upgrade_progress: Option<Instant>,
     last_building_select: Option<Instant>,
@@ -93,6 +102,9 @@ pub(crate) struct SfxDirector {
     last_naval_impact: Option<Instant>,
     last_naval_sink: Option<Instant>,
     last_trade: Option<Instant>,
+    last_trade_captured: Option<Instant>,
+    last_gold_spend: Option<Instant>,
+    last_gold_earn: Option<Instant>,
     last_diplomacy: Option<Instant>,
     last_emote: Option<Instant>,
     ability_burst: AbilityBurstGate,
@@ -113,6 +125,9 @@ impl Default for SfxDirector {
             seed_seq: 0x534f_5701,
             last_deploy: None,
             last_attack_order: None,
+            last_attack_stalled: None,
+            last_cascade: None,
+            last_kill_streak: None,
             last_placement: None,
             last_upgrade_progress: None,
             last_building_select: None,
@@ -129,6 +144,9 @@ impl Default for SfxDirector {
             last_naval_impact: None,
             last_naval_sink: None,
             last_trade: None,
+            last_trade_captured: None,
+            last_gold_spend: None,
+            last_gold_earn: None,
             last_diplomacy: None,
             last_emote: None,
             ability_burst: AbilityBurstGate::default(),
@@ -204,6 +222,9 @@ impl SfxDirector {
             1.0,
             Some(pending.seed),
         );
+        if pending.paid_gold {
+            self.play_gold_earn(now, true, 0.85, pending.spatial);
+        }
     }
 
     /// Flushes all queued cues for the current frame into TypeScript in one FFI call.
@@ -217,6 +238,9 @@ impl SfxDirector {
                 1.0,
                 Some(sink.seed),
             );
+            if sink.new_receipt {
+                self.play_gold_earn(sink.time, true, 0.85, sink.spatial);
+            }
         }
         if self.pending.is_empty() {
             return;
@@ -268,8 +292,15 @@ impl SfxDirector {
         );
     }
 
-    pub(crate) fn play_attack_stalled(&mut self, severity: f32, spatial: SpatialSoundParams) {
-        if !self.playing_allowed() {
+    pub(crate) fn play_attack_stalled(
+        &mut self,
+        now: Instant,
+        severity: f32,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.playing_allowed()
+            || !Self::open_gap(&mut self.last_attack_stalled, now, ATTACK_STALLED_GAP)
+        {
             return;
         }
         self.push_spatial(
@@ -370,8 +401,16 @@ impl SfxDirector {
         }
     }
 
-    pub(crate) fn play_cascade(&mut self, chain_step: u8, spatial: SpatialSoundParams) {
-        if !self.client_active || self.result_played {
+    pub(crate) fn play_cascade(
+        &mut self,
+        now: Instant,
+        chain_step: u8,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.client_active
+            || self.result_played
+            || !Self::open_gap(&mut self.last_cascade, now, CASCADE_GAP)
+        {
             return;
         }
         let step = chain_step.clamp(1, 8);
@@ -384,8 +423,16 @@ impl SfxDirector {
         );
     }
 
-    pub(crate) fn play_kill_streak(&mut self, chain_step: u8, spatial: SpatialSoundParams) {
-        if !self.client_active || self.result_played {
+    pub(crate) fn play_kill_streak(
+        &mut self,
+        now: Instant,
+        chain_step: u8,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.client_active
+            || self.result_played
+            || !Self::open_gap(&mut self.last_kill_streak, now, KILL_STREAK_GAP)
+        {
             return;
         }
         let step = chain_step.clamp(2, 8);
@@ -528,11 +575,14 @@ impl SfxDirector {
 
     pub(crate) fn play_trade_captured(
         &mut self,
+        now: Instant,
         won_prize: bool,
         new_receipt: bool,
         spatial: SpatialSoundParams,
     ) {
-        if !self.playing_allowed() {
+        if !self.playing_allowed()
+            || !Self::open_gap(&mut self.last_trade_captured, now, TRADE_CAPTURE_GAP)
+        {
             return;
         }
         self.push_spatial(
@@ -546,6 +596,58 @@ impl SfxDirector {
             },
             spatial,
             0.8,
+            None,
+        );
+        if new_receipt {
+            self.play_gold_earn(now, true, 0.85, spatial);
+        }
+    }
+
+    // ── Composable Economy Channel ─────────────────────────────────────
+
+    pub(crate) fn play_gold_spend(
+        &mut self,
+        now: Instant,
+        spatial: Option<SpatialSoundParams>,
+    ) {
+        if !self.playing_allowed() || !Self::open_gap(&mut self.last_gold_spend, now, GOLD_SPEND_GAP)
+        {
+            return;
+        }
+        if let Some(s) = spatial {
+            self.push_spatial(
+                AudioCue::GoldFlow,
+                GoldFlowSoundKind::Spend as u8,
+                s,
+                0.7,
+                None,
+            );
+        } else {
+            self.push_ui(AudioCue::GoldFlow, GoldFlowSoundKind::Spend as u8, 0.7, None);
+        }
+    }
+
+    pub(crate) fn play_gold_earn(
+        &mut self,
+        now: Instant,
+        bounty: bool,
+        intensity: f32,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.playing_allowed() || !Self::open_gap(&mut self.last_gold_earn, now, GOLD_EARN_GAP)
+        {
+            return;
+        }
+        let kind = if bounty {
+            GoldFlowSoundKind::Bounty
+        } else {
+            GoldFlowSoundKind::Earn
+        };
+        self.push_spatial(
+            AudioCue::GoldFlow,
+            kind as u8,
+            spatial,
+            intensity.clamp(0.2, 1.0),
             None,
         );
     }
@@ -563,15 +665,22 @@ impl SfxDirector {
             return;
         }
         self.push_spatial(AudioCue::BuildingPlace, kind as u8, spatial, 0.85, None);
+        self.play_gold_spend(now, Some(spatial));
     }
 
-    pub(crate) fn play_upgrade_start(&mut self, now: Instant, spatial: SpatialSoundParams) {
+    pub(crate) fn play_upgrade_start(
+        &mut self,
+        now: Instant,
+        kind: BuildingSoundKind,
+        spatial: SpatialSoundParams,
+    ) {
         if !self.playing_allowed() || !Self::open_gap(&mut self.last_placement, now, PLACEMENT_GAP)
         {
             return;
         }
         self.last_upgrade_progress = Some(now);
-        self.push_spatial(AudioCue::BuildingUpgrade, 0, spatial, 0.85, None);
+        self.push_spatial(AudioCue::BuildingUpgrade, kind as u8, spatial, 0.85, None);
+        self.play_gold_spend(now, Some(spatial));
     }
 
     pub(crate) fn take_upgrade_progress_sample(&mut self, now: Instant) -> bool {
@@ -626,11 +735,14 @@ impl SfxDirector {
         self.push_spatial(AudioCue::BuildingComplete, kind as u8, spatial, 0.9, None);
     }
 
-    pub(crate) fn play_arsenal_queued(&mut self, kind: ArsenalSoundKind) {
+    pub(crate) fn play_arsenal_queued(&mut self, now: Instant, kind: ArsenalSoundKind) {
         if !self.playing_allowed() {
             return;
         }
         self.push_ui(AudioCue::ArsenalQueued, kind as u8, 0.8, None);
+        if kind != ArsenalSoundKind::Cancel {
+            self.play_gold_spend(now, None);
+        }
     }
 
     pub(crate) fn play_building_demolished(&mut self, now: Instant, spatial: SpatialSoundParams) {
@@ -812,6 +924,14 @@ impl SfxDirector {
         self.seed_seq & 0x00FF_FFFF
     }
 
+    fn has_pending_cue(&self, cue: AudioCue, subtype: u8) -> bool {
+        let cue_id = cue as u16 as f32;
+        let sub = f32::from(subtype);
+        self.pending
+            .chunks_exact(AUDIO_EVENT_STRIDE)
+            .any(|slot| slot[0] == cue_id && slot[1] == sub)
+    }
+
     fn push_spatial(
         &mut self,
         cue: AudioCue,
@@ -820,6 +940,9 @@ impl SfxDirector {
         intensity: f32,
         seed: Option<u32>,
     ) {
+        if self.has_pending_cue(cue, subtype) {
+            return;
+        }
         let (pan, gain) = spatial_pan_gain(spatial);
         if gain <= 0.02 {
             return;
@@ -836,6 +959,9 @@ impl SfxDirector {
     }
 
     fn push_ui(&mut self, cue: AudioCue, subtype: u8, intensity: f32, seed: Option<u32>) {
+        if self.has_pending_cue(cue, subtype) {
+            return;
+        }
         let s = self.next_seed(seed);
         self.pending.extend_from_slice(&[
             cue as u16 as f32,

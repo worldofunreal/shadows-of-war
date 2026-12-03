@@ -19,6 +19,7 @@ import {
     openCustomRoomsCount,
     renderHeroBriefing,
     root,
+    teamDisplayName,
 } from "./main_menu.core.ts";
 import {
     isLowEndGpuTier,
@@ -3303,13 +3304,6 @@ function teamNameFromIndex(index: number): string {
     return "Team " + (index + 1);
 }
 
-function teamDisplayName(team: string, index: number): string {
-    if (index === 0) return SOW_t("hud.filter_red_team") || "Red Team";
-    if (index === 1) return SOW_t("hud.filter_blue_team") || "Blue Team";
-    if (index >= 2) return (SOW_t("hud.filter_team") || "Team") + " " + (index + 1);
-    return team;
-}
-
 function resolveLobbyTeams(lobby: MenuLobby | null, previewTeamCount = 0): string[] {
     const players = (lobby && lobby.players) || [];
     let maxSeen = -1;
@@ -3395,6 +3389,24 @@ export function formatQueueCountdown(lobby: MenuLobby | null): QueueCountdownSta
     };
 }
 
+function teamDotMarkup(player: MenuLobbyPlayer): string {
+    const team = player.team;
+    const teamIdx = team ? parseTeamIndex(team) : -1;
+    if (!team || teamIdx < 0) return "";
+    const rgb = getTeamRgb(teamIdx);
+    return (
+        "<span class='sow-menu__roster-team-dot' style='--sow-team-rgb:" +
+        rgb[0] +
+        ", " +
+        rgb[1] +
+        ", " +
+        rgb[2] +
+        "' title='" +
+        esc(teamDisplayName(team)) +
+        "' aria-hidden='true'></span>"
+    );
+}
+
 function renderQueuePlayerRow(player: MenuLobbyPlayer, lobby: MenuLobby | null, staggerIdx?: number) {
     const avatarUrl = avatarImage(player.leader);
     const isMe = player.player_id === menuUi.state!.my_player_id;
@@ -3454,6 +3466,7 @@ function renderQueuePlayerRow(player: MenuLobbyPlayer, lobby: MenuLobby | null, 
         avatarBackgroundCss(avatarUrl) +
         "\"></div>" +
         "<div class='sow-menu__roster-name-group'>" +
+        teamDotMarkup(player) +
         "<strong>" +
         esc(player.name) +
         "</strong>" +
@@ -3531,7 +3544,7 @@ function renderQueueRoster(lobby: MenuLobby | null, previewTeamCount = 0) {
                         return player.player_id === menuUi.state!.my_player_id;
                     });
                     const staggerIdx = Math.min(colIdx, 6);
-                    const title = teamDisplayName(team, teamIdx);
+                    const title = teamDisplayName(team);
                     return (
                         "<div class='sow-menu__team-col sow-menu__team-col--" +
                         slug +

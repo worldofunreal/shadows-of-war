@@ -83,6 +83,18 @@ pub enum AudioCue {
     BuildingUpgradeProgress = 57,
     BuildingModeEnter = 58,
     BuildingSelect = 59,
+
+    // ── Composable Economy Channel (67, matching TS `types.ts`) ────────
+    GoldFlow = 67,
+}
+
+/// Composable gold flow cue subtypes (matches `GoldFlowAudioSubtype` in TS).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum GoldFlowSoundKind {
+    Spend = 0,
+    Earn = 1,
+    Bounty = 2,
 }
 
 /// Player archetype for elimination cues (matches TS `PlayerEliminated` subtype).
@@ -148,7 +160,7 @@ pub struct SpatialSoundParams {
 pub fn spatial_pan_gain(spatial: SpatialSoundParams) -> (f32, f32) {
     const ZOOM_FLOOR: f32 = 0.75;
     const ZOOM_FULL: f32 = 8.5;
-    const ZOOM_MIN_GAIN: f32 = 0.28;
+    const ZOOM_MIN_GAIN: f32 = 0.18;
 
     let screen_x = spatial.camera_x + spatial.wx * spatial.camera_zoom;
     let p = (screen_x / spatial.screen_w.max(1.0)).clamp(0.0, 1.0);
@@ -162,7 +174,7 @@ pub fn spatial_pan_gain(spatial: SpatialSoundParams) -> (f32, f32) {
     let distance_tiles = (dx * dx + dy * dy).sqrt();
     let half_w = spatial.screen_w / (2.0 * zoom);
     let half_h = spatial.screen_h / (2.0 * zoom);
-    let max_dist = (half_w * half_w + half_h * half_h).sqrt() * 1.65;
+    let max_dist = (half_w * half_w + half_h * half_h).sqrt() * 1.12;
     let distance_factor = (1.0 - distance_tiles / max_dist.max(1.0)).clamp(0.0, 1.0);
     let distance_attenuation = distance_factor.sqrt();
 

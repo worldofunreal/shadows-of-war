@@ -1288,7 +1288,9 @@ fn resolve_glyph_fill_rgb(in: VertexOutput) -> vec3<f32> {
     let grad_enabled = globals.shader_params[__TEXT_GRADIENT_ENABLED__].x > 0.5;
     let apply_all = globals.shader_params[__TEXT_GRADIENT_APPLY_ALL__].x > 0.5;
     let is_custom_palette = in.kind > 0.75;
-    let is_auto_grad = (in.kind > 0.55 && in.kind <= 0.75) || (apply_all && in.kind <= 0.55);
+    let apply_plain = apply_all && in.kind <= 0.52;
+    let is_auto_grad = (in.kind > 0.52 && in.kind <= 0.75) || apply_plain;
+    let auto_strength = select(clamp((in.kind - 0.52) / 0.08, 0.0, 1.0), 1.0, apply_plain);
 
     var c_top = in.color.rgb;
     var c_mid = in.color.rgb;
@@ -1349,6 +1351,10 @@ fn resolve_glyph_fill_rgb(in: VertexOutput) -> vec3<f32> {
         let band = exp(-pow((sheen_coord - sweep_pos) / 0.14, 2.0));
         let vis = smoothstep(0.0, 0.10, cycle) * (1.0 - smoothstep(0.52, 0.66, cycle));
         rgb += vec3<f32>(0.96, 0.98, 1.0) * (band * vis * sheen * 0.52);
+    }
+
+    if (!is_custom_palette) {
+        rgb = mix(in.color.rgb, rgb, auto_strength);
     }
 
     return rgb * globals.shader_params[__TEXT_FILL_TINT__].rgb;

@@ -119,6 +119,29 @@ pub(crate) fn frontier_flags<F: Fn(u32) -> u16>(
     width: u32,
     height: u32,
 ) -> u32 {
+    let x = idx % width;
+    let y = idx / width;
+    if x > 0 && x + 1 < width && y > 0 && y + 1 < height {
+        let nw = idx - width - 1;
+        let n = idx - width;
+        let ne = idx - width + 1;
+        let w = idx - 1;
+        let e = idx + 1;
+        let sw = idx + width - 1;
+        let s = idx + width;
+        let se = idx + width + 1;
+        if owner_at(nw) == owner
+            && owner_at(n) == owner
+            && owner_at(ne) == owner
+            && owner_at(w) == owner
+            && owner_at(e) == owner
+            && owner_at(sw) == owner
+            && owner_at(s) == owner
+            && owner_at(se) == owner
+        {
+            return 255 << 16;
+        }
+    }
     let neighbors = get_neighbors_8(idx, width, height);
     let mut matching = 0u8;
     let mut total = 4u32;
@@ -174,19 +197,45 @@ pub(crate) fn frontier_flags<F: Fn(u32) -> u16>(
 /// 255 levels. Shaders decode with `v * 4 - 2`.
 const GRADIENT_RANGE: f32 = 2.0;
 
-/// 3x3 box blur with clamped edges.
-fn box_blur3(src: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let at = |x: usize, y: usize| src[y * w + x];
-    let mut out = vec![0.0; src.len()];
+/// Separable 3x3 clamped box sum in place. Running twice keeps sums in `u16` (`max <= 81 * 31`).
+fn box_sum3_u16_in_place<'a>(
+    buf: &mut [u16],
+    w: usize,
+    h: usize,
+    row_scratch: &mut [u16],
+    mut prev_row: &'a mut [u16],
+    mut curr_row: &'a mut [u16],
+) {
+    if w == 0 || h == 0 {
+        return;
+    }
     for y in 0..h {
-        for x in 0..w {
-            let (x0, x1) = (x.saturating_sub(1), (x + 1).min(w - 1));
-            let (y0, y1) = (y.saturating_sub(1), (y + 1).min(h - 1));
-            let row = |y| at(x0, y) + at(x, y) + at(x1, y);
-            out[y * w + x] = (row(y0) + row(y) + row(y1)) / 9.0;
+        let row = &mut buf[y * w..(y + 1) * w];
+        row_scratch.copy_from_slice(row);
+        for (x, dst) in row.iter_mut().enumerate() {
+            let x0 = x.saturating_sub(1);
+            let x1 = (x + 1).min(w - 1);
+            *dst = row_scratch[x0] + row_scratch[x] + row_scratch[x1];
         }
     }
-    out
+    prev_row.copy_from_slice(&buf[..w]);
+    curr_row.copy_from_slice(&buf[..w]);
+    for y in 0..h {
+        let row_start = y * w;
+        if y + 1 < h {
+            let next_start = (y + 1) * w;
+            for x in 0..w {
+                let next_val = buf[next_start + x];
+                buf[row_start + x] = prev_row[x] + curr_row[x] + next_val;
+            }
+            std::mem::swap(&mut prev_row, &mut curr_row);
+            curr_row.copy_from_slice(&buf[next_start..next_start + w]);
+        } else {
+            for x in 0..w {
+                buf[row_start + x] = prev_row[x] + curr_row[x] + curr_row[x];
+            }
+        }
+    }
 }
 
 pub(crate) fn fill_terrain_buffer(
@@ -201,22 +250,20 @@ pub(crate) fn fill_terrain_buffer(
     // Slopes come from lightly smoothed elevations: the map's integer steps
     // would otherwise light as tile-sized blocks.
     let (w, h) = (width as usize, height as usize);
-    let raw: Vec<f32> = terrain
+    let mut smooth81: Vec<u16> = terrain
         .iter()
-        .map(|&t| {
-            if t & 0x80 != 0 {
-                f32::from(t & 0x1F)
-            } else {
-                0.0
-            }
-        })
+        .map(|&t| if t & 0x80 != 0 { u16::from(t & 0x1F) } else { 0 })
         .collect();
-    let smooth = box_blur3(&box_blur3(&raw, w, h), w, h);
+    let mut row_scratch = vec![0u16; w];
+    let mut prev_row = vec![0u16; w];
+    let mut curr_row = vec![0u16; w];
+    box_sum3_u16_in_place(&mut smooth81, w, h, &mut row_scratch, &mut prev_row, &mut curr_row);
+    box_sum3_u16_in_place(&mut smooth81, w, h, &mut row_scratch, &mut prev_row, &mut curr_row);
     let at = |x: i64, y: i64| {
         if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
             0.0
         } else {
-            smooth[y as usize * w + x as usize]
+            f32::from(smooth81[y as usize * w + x as usize]) * (1.0 / 81.0)
         }
     };
     let pack = |d: f32| {
@@ -258,7 +305,7 @@ pub(crate) fn fill_terrain_buffer(
                         .into_iter()
                         .all(|n| n.is_some_and(|n| playable_land(terrain[n as usize])))
                 };
-                let center = smooth[src];
+                let center = f32::from(smooth81[src]) * (1.0 / 81.0);
                 let ridge_x = if land_pair(0, 1) {
                     center - east.max(west)
                 } else {

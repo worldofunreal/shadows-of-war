@@ -74,9 +74,7 @@ pub fn gold_income_per_second(
             * agg.military_camp_gold_level_weight
             * leader
                 .resource_bonus_multiplier(Source::District(District::MilitaryCamp), Resource::Gold)
-        + cfg.farm_gold_income
-            * agg.farm_gold_level_weight
-            * leader.resource_bonus_multiplier(Source::District(District::Farm), Resource::Gold)
+        + cfg.factory_gold_income * agg.factory_gold_level_weight
         + cfg.port_gold_income
             * agg.port_income_level_weight
             * leader.resource_bonus_multiplier(Source::District(District::Port), Resource::Gold)

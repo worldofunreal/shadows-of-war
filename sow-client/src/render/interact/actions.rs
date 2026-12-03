@@ -116,14 +116,19 @@ impl SowApp {
                             })
                         })
                         .map(|player| [player.centroid_x, player.centroid_y]);
-                    if let Some([world_x, world_y]) = self
+                    let own_land = self
                         .ui
                         .nameplates
                         .anchor_for(pid)
                         .filter(|_| player_anchor.is_some())
-                        .or(player_anchor)
-                    {
+                        .or(player_anchor);
+                    if let Some([world_x, world_y]) = own_land {
                         self.focus_camera_on_world(world_x, world_y, 10.0);
+                    } else if let Some((tile_x, tile_y)) =
+                        self.my_team().and_then(|team| self.team_home_tile(team))
+                    {
+                        // No land yet (deploy): home is the team's gathering point.
+                        self.center_camera_on(tile_x as f32, tile_y as f32);
                     }
                 }
                 UiAction::FocusTile(col, row) => {
@@ -323,6 +328,23 @@ impl SowApp {
         self.input.camera_focus_target = Some((world_x, world_y));
         self.input.camera_focus_waiting_for_input_release = false;
         self.input.target_zoom = zoom;
+    }
+
+    /// The local player's team, once the engine knows it.
+    pub(crate) fn my_team(&self) -> Option<sow_core::protocol::Team> {
+        let pid = self.sim.my_player_id?;
+        self.sim.engine.as_ref()?.state.player(pid)?.team
+    }
+
+    /// Tile where a team gathers: its spawned humans, else its pack center.
+    /// `None` when the team has no zone.
+    pub(crate) fn team_home_tile(&self, team: sow_core::protocol::Team) -> Option<(u32, u32)> {
+        let engine = self.sim.engine.as_ref()?;
+        let (x, y, w, h) = engine.team_spawn_area(&team);
+        if w == 0 || h == 0 {
+            return None;
+        }
+        Some(engine.team_anchor(&team).unwrap_or((x + w / 2, y + h / 2)))
     }
 
     /// Eases the camera onto a tile at the zoom the HUD's center buttons use.

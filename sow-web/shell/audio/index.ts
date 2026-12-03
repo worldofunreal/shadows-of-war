@@ -23,6 +23,7 @@ export {
     EliminationAudioSubtype,
     EmoteAudioKind,
     FleetOrderSubtype,
+    GoldFlowAudioSubtype,
     MatchPhaseAudioKind,
     NukeAudioLevel,
     ResourceAudioSubtype,
@@ -53,6 +54,7 @@ export {
     CATEGORY_VOICE_BUDGET,
     CUE_REGISTRY,
     MAX_TOTAL_VOICES,
+    MAX_VOICE_LOAD,
     type CueDefinition,
 } from "./registry.ts";
 

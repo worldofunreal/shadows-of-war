@@ -819,6 +819,14 @@ impl TextRenderer {
         self.terrain_enabled = enabled && relief.is_some();
     }
 
+    pub fn clear_terrain_view(&mut self) {
+        self.terrain_view = self.terrain_dummy_view;
+        self.relief_view = self.terrain_dummy_view;
+        self.terrain_map = [0.0; 2];
+        self.terrain_relief = [1.0, 1.0, 1.0, 0.0];
+        self.terrain_enabled = false;
+    }
+
     /// Transition all atlas textures to a defined layout before first use. Must be called once
     /// (alongside `upload_atlas`) before any draw.
     pub fn init_textures(&self, encoder: &mut gpu::CommandEncoder) {

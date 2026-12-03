@@ -35,7 +35,7 @@ pub enum GamePhase {
 pub enum BuildingKind {
     City,
     Tower,
-    #[serde(rename = "TradingPost", alias = "Factory")]
+    #[serde(rename = "TradingPost")]
     TradingPost,
     Port,
     #[serde(rename = "MilitaryCamp")]
@@ -43,10 +43,11 @@ pub enum BuildingKind {
     SAM,
     MissileSilo,
     Farm,
+    Factory,
 }
 
 impl BuildingKind {
-    pub const ALL: [BuildingKind; 8] = [
+    pub const ALL: [BuildingKind; 9] = [
         BuildingKind::City,
         BuildingKind::Tower,
         BuildingKind::TradingPost,
@@ -55,8 +56,9 @@ impl BuildingKind {
         BuildingKind::SAM,
         BuildingKind::MissileSilo,
         BuildingKind::Farm,
+        BuildingKind::Factory,
     ];
-    pub const NON_CITY: [BuildingKind; 7] = [
+    pub const NON_CITY: [BuildingKind; 8] = [
         BuildingKind::Tower,
         BuildingKind::TradingPost,
         BuildingKind::Port,
@@ -64,9 +66,11 @@ impl BuildingKind {
         BuildingKind::SAM,
         BuildingKind::MissileSilo,
         BuildingKind::Farm,
+        BuildingKind::Factory,
     ];
-    pub const ACTIVE_DISTRICTS: [BuildingKind; 5] = [
+    pub const ACTIVE_DISTRICTS: [BuildingKind; 6] = [
         BuildingKind::Farm,
+        BuildingKind::Factory,
         BuildingKind::TradingPost,
         BuildingKind::Port,
         BuildingKind::Tower,
@@ -78,10 +82,7 @@ impl BuildingKind {
     }
     #[inline]
     pub const fn grants_building_troop_capacity(self) -> bool {
-        matches!(
-            self,
-            BuildingKind::Farm | BuildingKind::Port | BuildingKind::MilitaryCamp
-        )
+        matches!(self, BuildingKind::Port | BuildingKind::MilitaryCamp)
     }
     #[inline]
     pub fn as_str(self) -> &'static str {
@@ -94,6 +95,7 @@ impl BuildingKind {
             BuildingKind::SAM => "SAM",
             BuildingKind::MissileSilo => "MissileSilo",
             BuildingKind::Farm => "Farm",
+            BuildingKind::Factory => "Factory",
         }
     }
 
@@ -142,6 +144,7 @@ impl BuildingKind {
             BuildingKind::Port => 30,
             BuildingKind::MilitaryCamp => 30,
             BuildingKind::Farm => 25,
+            BuildingKind::Factory => 35,
             BuildingKind::SAM => 90,
             BuildingKind::MissileSilo => 100,
         }
@@ -905,6 +908,44 @@ impl GameState {
 
     /// Hands every tile owned by `pid` back to nobody.
     pub(crate) fn clear_player_tiles(&mut self, pid: u16) {
+        // During deployment, a player's territory is confined to its spawn footprint.
+        // Clear that bounded area instead of scanning every tile on the map on each move.
+        if matches!(&self.phase, GamePhase::Spawning { .. })
+            && let Some((cx, cy, expected_tiles)) = self
+                .player(pid)
+                .map(|player| (player.home, player.tile_count as usize))
+                .and_then(|(home, count)| home.map(|(x, y)| (x, y, count)))
+        {
+            if expected_tiles == 0 {
+                return;
+            }
+            let radius = config::SPAWN_RADIUS as i32;
+            let side = (radius * 2 + 1) as usize;
+            let mut owned = Vec::with_capacity(side * side);
+            for dy in -radius..=radius {
+                for dx in -radius..=radius {
+                    if dx * dx + dy * dy > radius * radius {
+                        continue;
+                    }
+                    let nx = cx as i32 + dx;
+                    let ny = cy as i32 + dy;
+                    if self.map.is_valid_coord(nx, ny) {
+                        let (x, y) = (nx as u32, ny as u32);
+                        if self.map.owner_id(x, y) == pid {
+                            owned.push((x, y));
+                        }
+                    }
+                }
+            }
+            if owned.len() == expected_tiles {
+                for (x, y) in owned {
+                    self.set_tile_owner(x, y, 0);
+                }
+                return;
+            }
+        }
+
+        // Keep the exact fallback for any territory that is not a normal deploy footprint.
         let w = self.map.width;
         let owned: Vec<u32> = self
             .map

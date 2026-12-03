@@ -29,8 +29,6 @@ const NAMEPLATE_TEXT_COLOR: [f32; 4] = [1.0; 4];
 const NAMEPLATE_MIN_FONT: f32 = 8.0;
 const NAMEPLATE_MAX_FONT: f32 = 32.0;
 const NAMEPLATE_MAX_CATCHUP_TICKS: u64 = NAMEPLATE_SAMPLE_TICKS * 2;
-const SPAWN_STICKY_HOLD: Duration = Duration::from_millis(120);
-const SPAWN_SETTLE_DURATION: Duration = Duration::from_millis(180);
 const LAND_CACHE_ENTRY_BUDGET: Duration = Duration::from_millis(8);
 const LAND_CACHE_GAMEPLAY_BUDGET: Duration = Duration::from_micros(1_500);
 const LOD_DOT_RADIUS: f32 = 2.0;
@@ -57,8 +55,6 @@ const STATUS_BADGE_EXIT_PREP_END: f32 = 0.12;
 const STATUS_BADGE_EXIT_FADE_START: f32 = 0.34;
 const NAMEPLATE_RENDER_BADGE_CAPACITY: usize = NAMEPLATE_MAX_BADGES + STATUS_BADGE_COUNT + 1;
 const MAX_RANK_VFX: usize = 6;
-const TROOP_TRANSFER_TEXT_DELAY: f32 = 0.08;
-const TROOP_TRANSFER_GLYPH_DELAY: f32 = 0.035;
 const AVATAR_TRANSITION_EXIT_SECS: f32 = 0.15;
 const AVATAR_TRANSITION_ENTER_SECS: f32 = 0.5;
 const AVATAR_TRANSITION_CELEBRATE_SECS: f32 = 0.65;
@@ -68,14 +64,10 @@ const ANGRY_EVENT_COOLDOWN: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug)]
 pub(crate) struct NameplateVisualState {
-    from_center: MapPoint,
     to_center: MapPoint,
-    from_land_bounds: WorldRect,
     from_size: f32,
     to_size: f32,
     land_bounds: WorldRect,
-    center_changed_at: Option<Instant>,
-    slide_center: bool,
     source_name: String,
     player_type: PlayerType,
     display_name: String,
@@ -98,10 +90,7 @@ impl NameplateVisualState {
             return None;
         }
         let age = now.duration_since(self.troop_change_at?).as_secs_f32();
-        let duration = TROOP_TRANSFER_TEXT_DELAY
-            + TROOP_TRANSFER_GLYPH_DELAY
-                * self.prepared_troops.instance_count().saturating_sub(1) as f32
-            + 0.5;
+        let duration = crate::render::troop_transfer_duration(self.prepared_troops.instance_count());
         (age < duration).then_some(age)
     }
 }
@@ -154,6 +143,7 @@ pub(crate) struct NameplateSystem {
     sample_tick: Option<u64>,
     sample_at: Option<Instant>,
     order_my_id: Option<u16>,
+    local_player_index: Option<usize>,
     order: Vec<usize>,
     active_ids: HashSet<u16>,
     visuals: HashMap<u16, NameplateVisualState>,
@@ -1905,7 +1895,8 @@ pub(super) fn render_nameplates(
         let Some(state) = visuals.get_mut(&player.id) else {
             continue;
         };
-        let (center_world, land_bounds, spawn_settle_scale) = spawn_center_visual(state, now);
+        let center_world = state.to_center;
+        let land_bounds = state.land_bounds;
         let center = ScreenPoint(world_to_screen(
             center_world.0[0],
             center_world.0[1],
@@ -2024,7 +2015,7 @@ pub(super) fn render_nameplates(
             state.to_size
         } else {
             lerp(state.from_size, state.to_size, inverse_alpha)
-        }) * spawn_settle_scale;
+        });
 
         let scaled_size = nameplate_font_px(world_size, zoom_scaled, style);
 
@@ -2360,6 +2351,7 @@ fn sample_nameplates(
     now: Instant,
 ) {
     let my_id_changed = system.order_my_id != Some(my_id);
+    let global_sample_due = nameplate_sample_due(system.sample_tick, snapshot.tick, my_id_changed);
     let local_spawn = sim
         .latest_local_spawn
         .filter(|(tick, _, _)| system.local_spawn_tick != Some(*tick));
@@ -2395,9 +2387,14 @@ fn sample_nameplates(
     }
 
     if !refresh_just_completed
-        && !nameplate_sample_due(system.sample_tick, snapshot.tick, my_id_changed)
-        && local_spawn.is_none()
+        && !global_sample_due
+        && let Some(spawn) = local_spawn
+        && refresh_local_spawn_nameplate(text, snapshot, sim, system, dev, sf, my_id, spawn)
     {
+        return;
+    }
+
+    if !refresh_just_completed && !global_sample_due && local_spawn.is_none() {
         return;
     }
 
@@ -2462,16 +2459,12 @@ fn sample_nameplates(
             return;
         }
     }
-    let animate_local_spawn = if let Some((tick, x, y)) = local_spawn {
-        let updated = system
+    if let Some((tick, x, y)) = local_spawn {
+        system
             .land_cache
-            .update_spawn_anchor(&engine.state.map, my_id, x, y)
-            .is_some();
+            .update_spawn_anchor(&engine.state.map, my_id, x, y);
         system.local_spawn_tick = Some(tick);
-        updated
-    } else {
-        false
-    };
+    }
 
     let tick_gap = system
         .sample_tick
@@ -2487,18 +2480,23 @@ fn sample_nameplates(
     let inverse_sample_alpha = 1.0 - sample_alpha;
     let style_key = nameplate_metrics_style_key(dev);
     system.order.clear();
+    let mut local_player_index = None;
     system.order.extend(
         snapshot
             .players
             .iter()
             .enumerate()
-            .filter(|(_, player)| {
-                player.alive
+            .filter_map(|(index, player)| {
+                if player.id == my_id {
+                    local_player_index = Some(index);
+                }
+                (player.alive
                     && player.tile_count > 0
-                    && system.land_cache.rect_for(player.id).is_some()
-            })
-            .map(|(index, _)| index),
+                    && system.land_cache.rect_for(player.id).is_some())
+                .then_some(index)
+            }),
     );
+    system.local_player_index = local_player_index;
     system.order.sort_unstable_by(|a, b| {
         let a = &snapshot.players[*a];
         let b = &snapshot.players[*b];
@@ -2544,13 +2542,6 @@ fn sample_nameplates(
                 } else {
                     current_size
                 };
-            if animate_local_spawn && player.id == my_id && state.to_center != target_center {
-                let (visible_center, visible_bounds, _) = spawn_center_visual(state, now);
-                state.from_center = visible_center;
-                state.from_land_bounds = visible_bounds;
-                state.center_changed_at = Some(now);
-                state.slide_center = center_inside_land(visible_center, land_bounds);
-            }
             state.to_center = target_center;
             state.to_size = target_size;
             state.land_bounds = land_bounds;
@@ -2568,6 +2559,62 @@ fn sample_nameplates(
     system.order_my_id = Some(my_id);
 }
 
+/// A local deployment move changes only this player's land rectangle. Refresh its cached
+/// presentation in place; rebuilding and sorting every nameplate here makes each click scale with
+/// the whole lobby. If this player is not present yet, let the normal full sample add it.
+fn refresh_local_spawn_nameplate(
+    text: &TextRenderer,
+    snapshot: &SimSnapshot,
+    sim: &SimState,
+    system: &mut NameplateSystem,
+    dev: &DevConfig,
+    sf: f32,
+    my_id: u16,
+    spawn: (u64, u32, u32),
+) -> bool {
+    let Some(player_index) = system.local_player_index else {
+        return false;
+    };
+    let Some(player) = snapshot.players.get(player_index).filter(|player| {
+        player.id == my_id && player.alive && player.tile_count > 0
+    }) else {
+        return false;
+    };
+    if !system.active_ids.contains(&my_id) {
+        return false;
+    }
+    let Some(engine) = sim.engine.as_ref() else {
+        return false;
+    };
+    let Some(land_rect) = system
+        .land_cache
+        .update_spawn_anchor(&engine.state.map, my_id, spawn.1, spawn.2)
+    else {
+        return false;
+    };
+    let Some(state) = system.visuals.get_mut(&my_id) else {
+        return false;
+    };
+
+    let center = land_rect.center();
+    let land_bounds = land_rect.world_bounds();
+    let size = nameplate_world_size(player.tile_count);
+    state.to_center = center;
+    state.land_bounds = land_bounds;
+    state.from_size = size;
+    state.to_size = size;
+    refresh_nameplate_text_cache(
+        text,
+        state,
+        player,
+        nameplate_metrics_style_key(dev),
+        dev,
+        sf,
+    );
+    system.local_spawn_tick = Some(spawn.0);
+    true
+}
+
 fn new_nameplate_visual_state(
     player: &PlayerSnapshot,
     center: MapPoint,
@@ -2575,14 +2622,10 @@ fn new_nameplate_visual_state(
     land_bounds: WorldRect,
 ) -> NameplateVisualState {
     NameplateVisualState {
-        from_center: center,
         to_center: center,
-        from_land_bounds: land_bounds,
         from_size: size,
         to_size: size,
         land_bounds,
-        center_changed_at: None,
-        slide_center: false,
         source_name: String::new(),
         player_type: player.player_type,
         display_name: String::new(),
@@ -2598,35 +2641,6 @@ fn new_nameplate_visual_state(
         troop_change_at: None,
         troop_change_positive: false,
     }
-}
-
-fn spawn_center_visual(state: &NameplateVisualState, now: Instant) -> (MapPoint, WorldRect, f32) {
-    let Some(changed_at) = state.center_changed_at else {
-        return (state.to_center, state.land_bounds, 1.0);
-    };
-    let elapsed = now.duration_since(changed_at);
-    if elapsed < SPAWN_STICKY_HOLD {
-        return (state.from_center, state.from_land_bounds, 1.0);
-    }
-    let t = ((elapsed - SPAWN_STICKY_HOLD).as_secs_f32() / SPAWN_SETTLE_DURATION.as_secs_f32())
-        .clamp(0.0, 1.0);
-    let eased = t * t * (3.0 - 2.0 * t);
-    let center = if state.slide_center {
-        MapPoint([
-            lerp(state.from_center.0[0], state.to_center.0[0], eased),
-            lerp(state.from_center.0[1], state.to_center.0[1], eased),
-        ])
-    } else {
-        state.to_center
-    };
-    (center, state.land_bounds, 0.94 + 0.06 * eased)
-}
-
-fn center_inside_land(center: MapPoint, bounds: WorldRect) -> bool {
-    center.0[0] >= bounds.0[0]
-        && center.0[0] <= bounds.0[2]
-        && center.0[1] >= bounds.0[1]
-        && center.0[1] <= bounds.0[3]
 }
 
 fn refresh_nameplate_text_cache(
@@ -3446,6 +3460,11 @@ fn paint_prepared_nameplate(
             plan.emoji_outline,
         );
         if let Some(age) = troops.transfer_age {
+            let flare_rgb = if state.troop_change_positive {
+                crate::render::TROOP_GAIN_FLARE_RGB
+            } else {
+                crate::render::TROOP_LOSS_FLARE_RGB
+            };
             let _ = text.push_prepared_text_transformed(
                 &state.prepared_troops,
                 troops.text.position,
@@ -3453,24 +3472,14 @@ fn paint_prepared_nameplate(
                 NAMEPLATE_TEXT_COLOR,
                 plan.text_style,
                 |index, glyph| {
-                    let glyph_age =
-                        age - TROOP_TRANSFER_TEXT_DELAY - index as f32 * TROOP_TRANSFER_GLYPH_DELAY;
-                    let (scale, offset) = troop_transfer_motion(glyph_age);
-                    let tint = 1.0 - smoothstep((glyph_age / 0.45).clamp(0.0, 1.0));
-                    let target = if state.troop_change_positive {
-                        [0.35, 1.0, 0.45, 1.0]
-                    } else {
-                        [1.0, 0.35, 0.35, 1.0]
-                    };
-                    for (channel, target) in target.into_iter().enumerate() {
-                        glyph.color[channel] =
-                            NAMEPLATE_TEXT_COLOR[channel] * (1.0 - tint) + target * tint;
-                    }
-                    for (axis, scale) in scale.into_iter().enumerate() {
-                        glyph.screen_pos[axis] += glyph.size[axis] * (1.0 - scale) * 0.5;
-                        glyph.size[axis] *= scale;
-                    }
-                    glyph.screen_pos[1] += offset * troops.text.final_font_size;
+                    crate::render::apply_troop_transfer_glyph(
+                        glyph,
+                        index,
+                        age,
+                        troops.text.final_font_size,
+                        NAMEPLATE_TEXT_COLOR,
+                        flare_rgb,
+                    );
                 },
             );
         } else {

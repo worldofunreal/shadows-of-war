@@ -390,10 +390,11 @@ pub enum Skill {
     Landings,
     /// Land attacks on any player who is not an ally.
     Offensive,
+    Factories,
 }
 
 impl Skill {
-    pub const ALL: [Skill; 13] = {
+    pub const ALL: [Skill; 14] = {
         use Skill::*;
         [
             Cities,
@@ -409,13 +410,19 @@ impl Skill {
             Warships,
             Landings,
             Offensive,
+            Factories,
         ]
     };
 
     /// Ranks this skill reaches when its module is on; each rank raises how far it goes.
     pub const fn max_rank(self) -> u8 {
         match self {
-            Skill::Cities | Skill::Farms | Skill::TradingPosts | Skill::Towers | Skill::Camps => 3,
+            Skill::Cities
+            | Skill::Farms
+            | Skill::Factories
+            | Skill::TradingPosts
+            | Skill::Towers
+            | Skill::Camps => 3,
             Skill::Ports | Skill::Sam | Skill::HuntTribes | Skill::Warships => 2,
             Skill::Retaliation | Skill::AntiNukes | Skill::Landings | Skill::Offensive => 1,
         }
@@ -427,6 +434,7 @@ impl Skill {
         const SAM: u8 = BuildingKind::STRATEGIC_LEVEL;
         match self {
             Skill::Farms => Some((BuildingKind::Farm, &[1, 4, 8])),
+            Skill::Factories => Some((BuildingKind::Factory, &[1, 4, 8])),
             Skill::TradingPosts => Some((BuildingKind::TradingPost, &[1, 4, 8])),
             Skill::Camps => Some((BuildingKind::MilitaryCamp, &[1, 4, 8])),
             Skill::Ports => Some((BuildingKind::Port, &[1, 8])),
@@ -471,7 +479,7 @@ impl CouncilModule {
     pub const fn skills(self) -> &'static [Skill] {
         use Skill::*;
         match self {
-            CouncilModule::Economy => &[Cities, Farms, TradingPosts, Ports],
+            CouncilModule::Economy => &[Cities, Farms, Factories, TradingPosts, Ports],
             CouncilModule::Defense => &[Towers, Retaliation, Sam, AntiNukes],
             CouncilModule::Expansion => &[Camps, HuntTribes, Warships, Landings],
             CouncilModule::Offensive => &[Offensive],

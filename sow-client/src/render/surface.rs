@@ -22,9 +22,7 @@ impl SowApp {
                 Ok(s) => {
                     self.gfx.configured_physical = sz;
                     // winit's initial scale factor can be 1.0 on web; query the browser directly.
-                    let sf = web_sys::window()
-                        .map(|window| window.device_pixel_ratio() as f32)
-                        .unwrap_or(1.0);
+                    let sf = crate::web_canvas::device_pixel_ratio() as f32;
 
                     let vp = crate::viewport::Viewport::from_configured(self, sf);
                     vp.sync_to_app(self);
@@ -42,12 +40,23 @@ impl SowApp {
                     if let Some(mut old_mr) = self.gfx.map_renderer.take() {
                         let old_terrain = old_mr.terrain.clone();
                         old_mr.destroy(&render_ctx);
+                        let enable_surface_detail = {
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                !crate::web_canvas::is_low_end_mobile()
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            {
+                                true
+                            }
+                        };
                         self.gfx.map_renderer = Some(crate::render::gpu::MapRenderer::new(
                             &render_ctx.context,
                             self.sim.map_w,
                             self.sim.map_h,
                             format,
                             &old_terrain,
+                            enable_surface_detail,
                         ));
                         self.gfx.needs_first_upload = true;
                     }
@@ -65,6 +74,7 @@ impl SowApp {
                         &render_ctx.context,
                         format,
                     ));
+                    self.gfx.mover_atlas_uploaded = false;
                     if let Some(mut old_text) = self.gfx.text_renderer.take() {
                         old_text.destroy(&render_ctx);
                     }
@@ -72,6 +82,7 @@ impl SowApp {
                     self.gfx.text_renderer = super::text_atlases::get().map(|atlases| {
                         crate::render::gpu::TextRenderer::new(&render_ctx.context, format, &atlases)
                     });
+                    self.gfx.text_atlas_uploaded = false;
                     self.gfx.surface = Some(s);
                     self.gfx.render_ctx = Some(render_ctx);
                     log::info!("Successfully created surface on retry.");

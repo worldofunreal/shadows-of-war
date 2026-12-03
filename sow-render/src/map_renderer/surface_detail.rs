@@ -7,6 +7,7 @@ const MATERIALS: [&str; 3] = ["grass", "earth", "rock"];
 
 /// Repeating, palette-neutral albedo and normals shared by all maps.
 pub(super) struct SurfaceDetail {
+    enabled: bool,
     textures: [gpu::Texture; 3],
     pub views: [gpu::TextureView; 3],
     pub sampler: gpu::Sampler,
@@ -14,25 +15,41 @@ pub(super) struct SurfaceDetail {
 }
 
 impl SurfaceDetail {
-    pub fn new(context: &gpu::Context) -> Self {
-        static BAKED: OnceLock<Vec<u8>> = OnceLock::new();
-        let baked = BAKED.get_or_init(bake);
-        let buffer = context.create_buffer(gpu::BufferDesc {
-            name: "surface_detail_upload",
-            size: baked.len() as u64,
-            memory: gpu::Memory::Upload,
-        });
-        // Blade's upload buffer is host-mapped for its full size.
-        unsafe { std::ptr::copy_nonoverlapping(baked.as_ptr(), buffer.data(), baked.len()) };
-        context.sync_buffer(buffer, 0, buffer.size());
+    pub fn new(context: &gpu::Context, enabled: bool) -> Self {
+        let (size, mips, buffer) = if enabled {
+            static BAKED: OnceLock<Vec<u8>> = OnceLock::new();
+            let baked = BAKED.get_or_init(bake);
+            let buffer = context.create_buffer(gpu::BufferDesc {
+                name: "surface_detail_upload",
+                size: baked.len() as u64,
+                memory: gpu::Memory::Upload,
+            });
+            // Blade's upload buffer is host-mapped for its full size.
+            unsafe { std::ptr::copy_nonoverlapping(baked.as_ptr(), buffer.data(), baked.len()) };
+            context.sync_buffer(buffer, 0, buffer.size());
+            (SIZE, MIPS, buffer)
+        } else {
+            let pitch = row_pitch(1) as usize;
+            let buffer = context.create_buffer(gpu::BufferDesc {
+                name: "surface_detail_upload",
+                size: pitch as u64,
+                memory: gpu::Memory::Upload,
+            });
+            unsafe {
+                std::ptr::write_bytes(buffer.data(), 0, pitch);
+                std::ptr::copy_nonoverlapping([128u8, 128, 128, 255].as_ptr(), buffer.data(), 4);
+            }
+            context.sync_buffer(buffer, 0, buffer.size());
+            (1, 1, buffer)
+        };
         let textures = MATERIALS.map(|name| {
             context.create_texture(gpu::TextureDesc {
                 name,
                 format: gpu::TextureFormat::Rgba8Unorm,
-                size: extent(SIZE),
+                size: extent(size),
                 dimension: gpu::TextureDimension::D2,
                 array_layer_count: 1,
-                mip_level_count: MIPS,
+                mip_level_count: mips,
                 sample_count: 1,
                 usage: gpu::TextureUsage::COPY | gpu::TextureUsage::RESOURCE,
                 external: None,
@@ -55,10 +72,11 @@ impl SurfaceDetail {
             min_filter: gpu::FilterMode::Linear,
             mag_filter: gpu::FilterMode::Linear,
             mipmap_filter: gpu::FilterMode::Linear,
-            lod_max_clamp: Some((MIPS - 1) as f32),
+            lod_max_clamp: Some((mips - 1) as f32),
             ..Default::default()
         });
         Self {
+            enabled,
             textures,
             views,
             sampler,
@@ -68,6 +86,21 @@ impl SurfaceDetail {
 
     pub fn upload(&self, encoder: &mut gpu::CommandEncoder) {
         let mut transfer = encoder.transfer("surface_detail_upload");
+        if !self.enabled {
+            let pitch = row_pitch(1);
+            for texture in self.textures {
+                transfer.copy_buffer_to_texture(
+                    self.buffer.at(0),
+                    pitch,
+                    gpu::TexturePiece {
+                        mip_level: 0,
+                        ..texture.into()
+                    },
+                    extent(1),
+                );
+            }
+            return;
+        }
         let mut offset = 0;
         for texture in self.textures {
             for mip_level in 0..MIPS {
@@ -147,11 +180,14 @@ fn surface(material: usize, uv: [f32; 2]) -> (f32, f32) {
     let clumps = noise(warped, 15, 91) - 0.5;
     match material {
         0 => {
-            let blades = noise([warped[0] + 2.0 * warped[1], warped[1]], 33, 119) - 0.5;
-            let tufts = blades * (0.6 + clumps);
+            // Bake short tufts in two directions with bare gaps between clusters.
+            let along = noise([warped[0] + warped[1], warped[1]], 48, 119) - 0.5;
+            let across = noise([warped[0], warped[1] - warped[0]], 39, 121) - 0.5;
+            let cover = (0.52 + 1.3 * clumps).clamp(0.06, 1.0);
+            let tufts = (along + (across - along) * broad) * cover;
             (
-                0.18 * clumps + 0.75 * tufts + 0.14 * grain,
-                0.35 * clumps + 0.62 * tufts + 0.18 * grain,
+                0.22 * clumps + 0.65 * tufts + 0.16 * grain,
+                0.29 * clumps + 0.64 * tufts + 0.16 * grain,
             )
         }
         1 => {

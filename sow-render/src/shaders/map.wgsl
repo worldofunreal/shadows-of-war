@@ -1025,18 +1025,24 @@ fn sample_surface(layer: i32, uv: vec2<f32>, mip: f32) -> vec3<f32> {
         case 0: { return textureSampleLevel(surface_grass, surface_sampler, uv, mip).rgb; }
         case 1: { return textureSampleLevel(surface_earth, surface_sampler, uv, mip).rgb; }
         default: {
-            // Bend the rock bands across the formation without restarting them at tile edges.
-            let fold = terrain_band(uv, 0.23, 0.0);
-            let rock_uv = uv * vec2<f32>(0.65, 0.78) + vec2<f32>(0.34, -0.28) * fold;
+            let rock_uv = uv * vec2<f32>(0.65, 0.78);
             return textureSampleLevel(surface_rock, surface_sampler, rock_uv, mip).rgb;
         }
     }
 }
 
 fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, material: f32, amount: f32) -> f32 {
+    let patch_fade = 1.0 - smoothstep(0.32, 0.85, pixel_world);
+    if patch_fade <= 0.0 {
+        return 1.0;
+    }
+    // Clearings survive farther out than individual blades. Fix their positions in the world.
+    let zone = terrain_band(world, 0.054, 0.0);
+    let grass = 1.0 - smoothstep(0.25, 1.3, material);
+    let patch_light = zone * grass * 0.14 * patch_fade;
     let fade = 1.0 - smoothstep(0.08, 0.27, pixel_world);
     if fade <= 0.0 {
-        return 1.0;
+        return 1.0 + patch_light * amount;
     }
     let slope = length(decode_gradient(gradient));
     // Highland faces expose rock while the gentler foot of the same slope keeps its soil.
@@ -1045,7 +1051,9 @@ fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, 
     let first = i32(floor(layer));
     let blend = fract(layer);
     let scale = 0.16;
-    let uv = world * scale;
+    // Smooth offsets in both axes change the local spacing and direction without texture seams.
+    let across = terrain_band(vec2<f32>(world.y, -world.x) + vec2<f32>(51.0, 93.0), 0.071, 0.0);
+    let uv = (world + vec2<f32>(5.0 * zone, 4.3 * across)) * scale;
     let mip = max(0.0, log2(max(1.0, pixel_world * scale * f32(textureDimensions(surface_grass).x))));
     var detail = sample_surface(first, uv, mip);
     if blend > 0.01 && first < 2 {
@@ -1055,7 +1063,8 @@ fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, 
     let normal_light = dot(perturbation.xy, vec2<f32>(-0.5, -0.5));
     let sunlight = clamp(globals.shader_params[__RELIEF_LIGHT_AMOUNT__].x, 0.0, 1.0);
     let contrast = clamp(perturbation.z * 1.10 + normal_light * 0.62 * sunlight, -0.31, 0.32);
-    return 1.0 + contrast * fade * amount;
+    let density = mix(1.0, mix(0.32, 1.10, smoothstep(-0.30, 0.24, zone)), grass);
+    return 1.0 + (patch_light + contrast * density * fade) * amount;
 }
 
 fn classic_water_color(tile: u32) -> vec3<f32> {

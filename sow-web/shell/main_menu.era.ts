@@ -62,6 +62,7 @@ const COUNCIL_MODULES: CouncilModuleSpec[] = [
       [
         SOW_t("hud.era_skill_cities"),
         SOW_t("hud.era_skill_farms"),
+        SOW_t("hud.era_skill_factories"),
         SOW_t("hud.era_skill_trading_posts"),
         SOW_t("hud.era_skill_ports"),
       ].join(" · "),

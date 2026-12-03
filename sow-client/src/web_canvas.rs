@@ -16,10 +16,46 @@ thread_local! {
     // Window measurements cross the wasm/JS boundary. They only change on a viewport event,
     // never as part of a render frame, so keep one cached sample for the hot path.
     static VIEWPORT_CACHE: std::cell::Cell<Option<BrowserViewport>> = const { std::cell::Cell::new(None) };
+    static LOW_END_MOBILE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     static MOBILE_POINTER: Option<web_sys::MediaQueryList> = web_sys::window()
         .and_then(|window| window.match_media("(hover: none) and (pointer: coarse)").ok().flatten());
     static DESKTOP_HOVER_POINTER: Option<web_sys::MediaQueryList> = web_sys::window()
         .and_then(|window| window.match_media("(hover: hover) and (pointer: fine)").ok().flatten());
+}
+
+pub fn is_low_end_mobile() -> bool {
+    LOW_END_MOBILE.with(|cache| {
+        if let Some(cached) = cache.get() {
+            return cached;
+        }
+        let low_end = (|| {
+            let window = web_sys::window()?;
+            let navigator = window.navigator();
+            let is_android = navigator
+                .user_agent()
+                .ok()
+                .is_some_and(|ua| ua.to_ascii_lowercase().contains("android"));
+            let mobile = is_android || is_mobile_pointer();
+            if !mobile {
+                return Some(false);
+            }
+            let device_memory = js_sys::Reflect::get(
+                navigator.as_ref(),
+                &wasm_bindgen::JsValue::from_str("deviceMemory"),
+            )
+            .ok()
+            .and_then(|v| v.as_f64());
+            let cores = navigator.hardware_concurrency();
+            Some(
+                device_memory.is_some_and(|gb| gb <= 4.0)
+                    || (cores > 0.0 && cores <= 4.0)
+                    || (is_android && device_memory.is_none() && (cores == 0.0 || cores <= 6.0)),
+            )
+        })()
+        .unwrap_or(false);
+        cache.set(Some(low_end));
+        low_end
+    })
 }
 
 fn read_browser_viewport() -> BrowserViewport {
@@ -49,7 +85,9 @@ fn read_browser_viewport() -> BrowserViewport {
             (width, height)
         });
     let raw_dpr = window.device_pixel_ratio();
-    let dpr = if is_mobile_pointer() {
+    let dpr = if is_low_end_mobile() {
+        raw_dpr.min(1.15)
+    } else if is_mobile_pointer() {
         raw_dpr.min(1.5)
     } else {
         raw_dpr

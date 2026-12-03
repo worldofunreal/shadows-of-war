@@ -4,11 +4,13 @@ use super::structures::{
     find_city_site_from_candidates, find_district_site_in_owned_cities,
     has_district_capacity_in_owned_cities,
 };
+use crate::building::cost::{count_city_levels, paid_structure_upgrade_cost};
 use crate::building::{
-    Building, BuildingAggregate, MAX_WARSHIP_QUEUE, cart_stop_gold, city_capacity_level_weight,
-    city_district_kind_limit, city_gold_level_weight, city_income_level_weight,
-    farm_gold_level_weight, farm_troop_level_weight, military_camp_troop_level_weight,
-    port_income_level_weight, structure_max_affordable_upgrade, trading_post_period_ticks,
+    Building, BuildingAggregate, FARM_CITY_CAPACITY_SHARE, MAX_WARSHIP_QUEUE,
+    city_capacity_level_weight, city_district_kind_limit, city_gold_level_weight,
+    city_income_level_weight, farm_troop_level_weight, gold_building_level_weight,
+    military_camp_troop_level_weight, port_income_level_weight, railway_distance_bonus,
+    structure_max_affordable_upgrade,
 };
 use crate::engine::SowEngine;
 use crate::execution::income_rates::gold_income_per_second;
@@ -301,19 +303,21 @@ impl SowEngine {
                     + nuke_bonus
             }
             BuildingKind::TradingPost => {
-                let Some((distance, stop_count)) = trade_route else {
+                let Some((distance, _)) = trade_route else {
                     return 0.0;
                 };
-                let trips_per_game_second = |level| {
-                    if level == 0 {
-                        return 0.0;
-                    }
-                    let ticks = trading_post_period_ticks(distance, level, cfg);
-                    let seconds = cfg.per_tick(f64::from(ticks));
-                    if seconds > 0.0 { seconds.recip() } else { 0.0 }
-                };
-                let extra_trips = trips_per_game_second(to_lvl) - trips_per_game_second(from_lvl);
-                extra_trips * cart_stop_gold(kind, stop_count) * weights.gold_value_weight
+                let d_gold = (gold_building_level_weight(to_lvl)
+                    - gold_building_level_weight(from_lvl))
+                    * cfg.trading_post_gold_income
+                    * railway_distance_bonus(distance)
+                    * hero_gold(District::TradingPost);
+                d_gold * weights.gold_value_weight
+            }
+            BuildingKind::Factory => {
+                let d_gold = (gold_building_level_weight(to_lvl)
+                    - gold_building_level_weight(from_lvl))
+                    * cfg.factory_gold_income;
+                d_gold * weights.gold_value_weight + 8.0
             }
             BuildingKind::MilitaryCamp => {
                 let d_troop = (military_camp_troop_level_weight(to_lvl)
@@ -330,13 +334,14 @@ impl SowEngine {
                 d_troop * weights.troop_value_weight + 16.0 + silo_unlock
             }
             BuildingKind::Farm => {
-                let d_gold = (farm_gold_level_weight(to_lvl) - farm_gold_level_weight(from_lvl))
-                    * cfg.farm_gold_income
-                    * hero_gold(District::Farm);
                 let d_troop = (farm_troop_level_weight(to_lvl) - farm_troop_level_weight(from_lvl))
                     * cfg.farm_troop_income
                     * hero_troop(District::Farm);
-                d_gold * weights.gold_value_weight + d_troop * weights.troop_value_weight + 8.0
+                let d_cap = (city_capacity_level_weight(to_lvl)
+                    - city_capacity_level_weight(from_lvl))
+                    * FARM_CITY_CAPACITY_SHARE
+                    * cfg.city_max_troops;
+                d_troop * weights.troop_value_weight + d_cap * weights.troop_cap_bonus_weight + 8.0
             }
             BuildingKind::Port => {
                 let d_weight =
@@ -433,6 +438,7 @@ impl SowEngine {
             .get(pid)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
+        let city_levels = count_city_levels(owned_cities.iter().map(|city| city.active_level));
 
         for (local_i, &idx) in owner_indices.iter().enumerate() {
             let Some(&b) = self.buildings.get(idx) else {
@@ -477,7 +483,9 @@ impl SowEngine {
             } else {
                 None
             };
-            let (single_cost, _) = self.paid_structure_upgrade_quote(b);
+            let discount = self.upgrade_discount_pct(b);
+            let (single_cost, _) =
+                paid_structure_upgrade_cost(b.kind, b.level + 1, &city_levels, discount);
             if single_cost.is_finite() && single_cost <= lookahead_budget {
                 let value = self.marginal_value_for_upgrade(
                     b.kind,
@@ -514,17 +522,19 @@ impl SowEngine {
             }
 
             // Evaluate atomic multi-level jump via UpgradeStructureTo when gold covers 2+ levels.
-            let discount = self.upgrade_discount_pct(b);
-            if let Some((target_lvl, multi_cost, _)) = structure_max_affordable_upgrade(
-                b.kind,
-                b.level,
-                max_allowed,
-                false,
-                discount,
-                self.state.config.tutorial,
-                &self.city_level_counts(b.owner_id),
-                player_gold,
-            ) && target_lvl >= b.level + 2
+            if max_allowed >= b.level + 2
+                && single_cost <= player_gold + 1e-6
+                && let Some((target_lvl, multi_cost, _)) = structure_max_affordable_upgrade(
+                    b.kind,
+                    b.level,
+                    max_allowed,
+                    false,
+                    discount,
+                    self.state.config.tutorial,
+                    &city_levels,
+                    player_gold,
+                )
+                && target_lvl >= b.level + 2
             {
                 let value = self.marginal_value_for_upgrade(
                     b.kind,
@@ -555,10 +565,11 @@ impl SowEngine {
 
         // 3. Score founding new structures by ROI FIRST, then run terrain placement lazily
         //    from highest ROI downward only while a candidate can beat best_overall / best_affordable.
-        let mut foundation_ranked = [(0usize, BuildingKind::City, 0.0f64, 0.0f64); 6];
+        let mut foundation_ranked = [(0usize, BuildingKind::City, 0.0f64, 0.0f64); 7];
         let mut ranked_len = 0usize;
         for (order_idx, kind) in [
             BuildingKind::TradingPost,
+            BuildingKind::Factory,
             BuildingKind::Farm,
             BuildingKind::City,
             BuildingKind::MilitaryCamp,
@@ -769,6 +780,7 @@ impl SowEngine {
                 BuildingKind::TradingPost => 95.0 + 20.0 * f64::from(b.level),
                 BuildingKind::Port => 80.0 + 18.0 * f64::from(b.level),
                 BuildingKind::Farm => 75.0 + 16.0 * f64::from(b.level),
+                BuildingKind::Factory => 90.0 + 20.0 * f64::from(b.level),
                 BuildingKind::MilitaryCamp => 70.0 + 18.0 * f64::from(b.level),
                 BuildingKind::SAM => 60.0 + 12.0 * f64::from(b.level),
                 BuildingKind::Tower => {

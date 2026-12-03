@@ -1,8 +1,7 @@
 use crate::building::{
     Building, CityAnchor, CityArsenalBuild, city_arsenal_cost_gold, city_covers_coord,
     max_covering_city_level, structure_max_affordable_upgrade,
-    structure_multi_upgrade_cost_and_ticks, structure_upgrade_cost_gold_owned,
-    validate_match_structure_site,
+    structure_multi_upgrade_cost_and_ticks, validate_match_structure_site,
 };
 use crate::engine::SowEngine;
 use crate::game::{
@@ -163,20 +162,23 @@ impl SowEngine {
 
     /// How many of the player's Cities stand at each level or higher, for City upgrade prices.
     pub fn city_level_counts(&self, owner_id: u16) -> crate::building::cost::CityLevelCounts {
-        let mut counts = [0; 9];
-        for city in self
-            .buildings
-            .iter()
-            .filter(|b| b.owner_id == owner_id && b.kind == BuildingKind::City)
-        {
-            for count in counts
-                .iter_mut()
-                .take(usize::from(city.active_level().min(8)) + 1)
-            {
-                *count += 1;
-            }
+        crate::building::cost::count_city_levels(
+            self.buildings
+                .iter()
+                .filter(|b| b.owner_id == owner_id && b.kind == BuildingKind::City)
+                .map(Building::active_level),
+        )
+    }
+
+    fn upgrade_city_level_counts(
+        &self,
+        building: Building,
+    ) -> crate::building::cost::CityLevelCounts {
+        if building.kind == BuildingKind::City {
+            self.city_level_counts(building.owner_id)
+        } else {
+            [0; 9]
         }
-        counts
     }
 
     /// Upgrade discount percent for `building`: its owner's hero discount plus era cards.
@@ -315,7 +317,7 @@ impl SowEngine {
             free_lv2,
             discount,
             self.state.config.tutorial,
-            &self.city_level_counts(building.owner_id),
+            &self.upgrade_city_level_counts(building),
         )
     }
 
@@ -367,23 +369,18 @@ impl SowEngine {
             free_lv2,
             discount,
             self.state.config.tutorial,
-            &self.city_level_counts(building.owner_id),
+            &self.upgrade_city_level_counts(building),
             gold,
         )
     }
 
     pub(super) fn paid_structure_upgrade_quote(&self, building: Building) -> (f64, bool) {
-        let cost = structure_upgrade_cost_gold_owned(
+        crate::building::cost::paid_structure_upgrade_cost(
             building.kind,
             building.level.saturating_add(1),
-            &self.city_level_counts(building.owner_id),
-        );
-        let discount = self.upgrade_discount_pct(building);
-        if discount > 0 && cost.is_finite() && cost > 0.0 {
-            (cost * f64::from(100 - discount) / 100.0, true)
-        } else {
-            (cost, false)
-        }
+            &self.upgrade_city_level_counts(building),
+            self.upgrade_discount_pct(building),
+        )
     }
 
     pub(super) fn apply_build_structure_intent(

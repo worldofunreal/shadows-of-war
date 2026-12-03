@@ -91,10 +91,7 @@ impl SowApp {
             return;
         }
         // Bypass winit's initial 1.0 scale factor to avoid a zoom mismatch.
-        let sf = web_sys::window()
-            .map(|window| window.device_pixel_ratio() as f32)
-            .unwrap_or(1.0)
-            .max(0.01);
+        let sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
         let vp = crate::viewport::Viewport {
             physical: physical_size,
             scale_factor: sf,

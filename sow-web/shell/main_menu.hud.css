@@ -2243,6 +2243,26 @@ html[dir="rtl"] #sow-hud-dev-layer {
   min-width: 0;
 }
 
+.sow-hud__deploy-locate {
+  margin-inline-start: auto;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--sow-gold) 48%, transparent);
+  border-radius: var(--sow-tactical-surface-radius-compact);
+  background: rgb(0 0 0 / 35%);
+  color: var(--sow-gold-bright);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sow-hud__deploy-locate:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .sow-hud__deploy-title {
   min-width: 0;
   overflow: hidden;
@@ -2916,6 +2936,17 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+.sow-hud__team-summary.has-team-rgb {
+  border-left: 4px solid rgb(var(--sow-team-rgb));
+  background: linear-gradient(
+    90deg,
+    rgba(var(--sow-team-rgb), 0.16) 0%,
+    rgba(var(--sow-team-rgb), 0.03) 100%
+  );
+}
+.sow-hud__player-card.has-team-rgb:not(.sow-hud__team-summary) {
+  border-left: 3px solid rgb(var(--sow-team-rgb));
 }
 .sow-hud__team-summary.is-team-red {
   border-left: 4px solid #ff4757;

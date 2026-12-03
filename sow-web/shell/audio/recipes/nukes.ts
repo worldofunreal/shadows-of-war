@@ -16,7 +16,6 @@
 import {
     playBuffer,
     playFilteredNoise,
-    playFmTone,
     playTone,
     vary,
     type VoiceRenderCtx,
@@ -52,21 +51,17 @@ export function synthNukeArmed(v: VoiceRenderCtx, t: CueTrigger): void {
         goldenHall: false,
     });
 
-    // Escalating crisp telemetry target-lock pings
+    // Clean acoustic relay detents instead of FM chiptune chirps
     const pulses = isMirv ? 3 : isHydro ? 2 : 1;
-    const baseHz = isMirv ? 659.25 : isHydro ? 739.99 : 880.0;
     for (let i = 0; i < pulses; i++) {
-        playFmTone(v, {
-            carrierFreq: baseHz * (1 + i * 0.14),
-            carrierFreqEnd: baseHz * (1.12 + i * 0.14),
-            modRatio: 2.0,
-            modIndex: 0.42,
-            delay: 0.025 + i * 0.072,
-            attack: 0.003,
-            decay: 0.12,
-            gain: 0.18,
-            pan: pulses > 1 ? -0.3 + (0.6 * i) / (pulses - 1) : 0,
-            shimmerSend: 0.34,
+        playBuffer(v, {
+            buffer: v.bank.brassLatch[0],
+            delay: 0.03 + i * 0.068,
+            rate: 1.05 + i * 0.14,
+            decay: 0.045,
+            gain: 0.22,
+            pan: pulses > 1 ? -0.28 + (0.56 * i) / (pulses - 1) : 0,
+            wetSend: 0.22,
         });
     }
 }

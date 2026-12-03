@@ -61,7 +61,6 @@ impl SowApp {
             RoutineFeedback::Trade {
                 gold, from_cart, ..
             } => {
-                self.ui.push_trade_payout(world, gold, now);
                 self.sfx
                     .play_trade_delivered(now, gold as f32, from_cart, spatial);
             }
@@ -94,9 +93,9 @@ impl SowApp {
             let kind = callout.kind;
             let spatial = self.spatial_sound_params(wx, wy);
             if kind.is_streak() {
-                self.sfx.play_kill_streak(step, spatial);
+                self.sfx.play_kill_streak(now, step, spatial);
             } else {
-                self.sfx.play_cascade(step, spatial);
+                self.sfx.play_cascade(now, step, spatial);
             }
             if kind == CascadeCalloutKind::Surge {
                 self.ui

@@ -33,8 +33,8 @@ const MAX_FEEDBACK_ROWS: usize = 8;
 const GOLD_COLOR: [f32; 4] = [1.0, 0.42, 0.02, 1.0];
 const LOSS_COLOR: [f32; 4] = [0.98, 0.08, 0.08, 1.0];
 
-fn attack_badge_instance_requirement(amount_text: &str) -> usize {
-    amount_text.chars().count().saturating_add(2)
+fn attack_badge_instance_requirement(prepared: &sow_render::text::PreparedText) -> usize {
+    prepared.instance_count().saturating_add(3)
 }
 
 fn transport_eta_baseline_y(
@@ -77,12 +77,58 @@ pub(crate) fn render(
     now: Instant,
 ) {
     let mut layout = FeedbackLayout::new(input, sf.max(0.01), ui.app.settings_state.reduced_motion);
+    render_team_spawn_zone(text, snapshot, sim, input, sf);
     render_click_markers(text, ui, input, dev, sf, now);
     render_transport_targets(text, snapshot, sim, ui, input, dev, sf, now);
     render_world_feedback(text, ui, input, dev, avatars, &mut layout, now);
     render_attack_badges(
-        text, snapshot, sim, ui, input, dev, avatars, &layout, sf, now,
+        text, snapshot, sim, ui, input, dev, avatars, &mut layout, sf, now,
     );
+}
+
+/// Deployment phase: outlines the local player's team spawn zone, the area its
+/// members deploy into. Clicks outside it stay silent, as before.
+fn render_team_spawn_zone(
+    text: &mut TextRenderer,
+    snapshot: &SimSnapshot,
+    sim: &SimState,
+    input: &InputState,
+    sf: f32,
+) {
+    if !matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. }) {
+        return;
+    }
+    let (Some(engine), Some(pid)) = (sim.engine.as_ref(), sim.my_player_id) else {
+        return;
+    };
+    let Some((x, y, w, h)) = engine.player_spawn_zone(pid) else {
+        return;
+    };
+    let Some(team) = snapshot
+        .players
+        .iter()
+        .find(|p| p.id == pid)
+        .and_then(|p| p.team)
+    else {
+        return;
+    };
+    let sf = sf.max(0.01);
+    let corner = |tile_x: u32, tile_y: u32| {
+        let [sx, sy] = world_to_screen(tile_x as f32, tile_y as f32, input, sf);
+        [sx * sf, sy * sf]
+    };
+    let [r, g, b] = sow_core::player::team_territory_rgb(team);
+    let color = [r, g, b, 0.9];
+    let (x1, y1) = (x + w, y + h);
+    let edges = [
+        (corner(x, y), corner(x1, y)),
+        (corner(x1, y), corner(x1, y1)),
+        (corner(x1, y1), corner(x, y1)),
+        (corner(x, y1), corner(x, y)),
+    ];
+    for (from, to) in edges {
+        text.push_order_line(from, to, 2.0 * sf, 14.0 * sf, 0.0, sf, color);
+    }
 }
 
 struct FeedbackLayout {
@@ -288,12 +334,12 @@ fn cascade_callout_style(
             ([0.96, 0.19, 0.02, 1.0], TextGradient::AutoFromColor)
         }
         CascadeCalloutKind::AttackOrder if naval_order => {
-            ([0.015, 0.88, 0.62, 1.0], TextGradient::AutoFromColor)
+            ([0.45, 0.92, 1.0, 1.0], TextGradient::AutoFromColor)
         }
         CascadeCalloutKind::AttackOrder if chain_step >= 2 => {
-            ([0.18, 0.96, 0.06, 1.0], TextGradient::AutoFromColor)
+            ([0.96, 0.98, 1.0, 1.0], TextGradient::AutoFromColor)
         }
-        CascadeCalloutKind::AttackOrder => ([0.01, 0.89, 0.20, 1.0], TextGradient::Order),
+        CascadeCalloutKind::AttackOrder => ([0.92, 0.95, 1.0, 1.0], TextGradient::Order),
         CascadeCalloutKind::KillStreak | CascadeCalloutKind::MultiKill => match chain_step {
             0..=3 => ([1.0, 0.14, 0.02, 1.0], TextGradient::Streak),
             4..=6 => ([1.0, 0.045, 0.30, 1.0], TextGradient::AutoFromColor),
@@ -1079,8 +1125,8 @@ fn render_click_markers(
                     t,
                     OrderPingStyle::TroopExpand,
                     reduced_motion,
-                    [0.18, 0.98, 0.44, 0.96],
-                    [0.86, 1.0, 0.92, 0.95],
+                    [0.92, 0.96, 1.0, 0.96],
+                    [1.0, 1.0, 1.0, 0.95],
                 );
             }
             crate::app::ClickMarkerKind::TroopOrder { hostile: true } => {
@@ -1092,8 +1138,8 @@ fn render_click_markers(
                     t,
                     OrderPingStyle::TroopAssault,
                     reduced_motion,
-                    [0.30, 1.0, 0.36, 0.98],
-                    [0.90, 1.0, 0.86, 1.0],
+                    [0.98, 0.98, 1.0, 0.98],
+                    [1.0, 1.0, 1.0, 1.0],
                 );
             }
             crate::app::ClickMarkerKind::TransportOrder => {
@@ -1105,8 +1151,8 @@ fn render_click_markers(
                     t,
                     OrderPingStyle::TransportBoats,
                     reduced_motion,
-                    [0.14, 0.98, 0.66, 0.98],
-                    [0.85, 1.0, 0.96, 0.98],
+                    [0.45, 0.92, 1.0, 0.98],
+                    [0.94, 0.99, 1.0, 0.98],
                 );
             }
             crate::app::ClickMarkerKind::WarshipMove => {
@@ -1124,7 +1170,7 @@ fn render_click_markers(
                             (elapsed * 2.4).fract()
                         },
                         sf,
-                        [0.20, 1.0, 0.48, (1.0 - t) * 0.68],
+                        [0.56, 0.90, 1.0, (1.0 - t) * 0.68],
                     );
                 }
                 let r = 30.0 * zoom_factor * sf;
@@ -1135,8 +1181,8 @@ fn render_click_markers(
                     t,
                     OrderPingStyle::WarshipMove,
                     reduced_motion,
-                    [0.20, 1.0, 0.48, 0.98],
-                    [0.86, 1.0, 0.92, 0.98],
+                    [0.56, 0.90, 1.0, 0.98],
+                    [0.94, 0.99, 1.0, 0.98],
                 );
             }
         }
@@ -1152,7 +1198,7 @@ fn render_attack_badges(
     input: &InputState,
     dev: &DevConfig,
     avatars: &AvatarSlots,
-    layout: &FeedbackLayout,
+    layout: &mut FeedbackLayout,
     sf: f32,
     now: Instant,
 ) {
@@ -1173,7 +1219,8 @@ fn render_attack_badges(
         ui.attack_badge_labels.clear();
         ui.attack_badge_style_key = Some(style_key);
     }
-    if ui.attack_badge_cache_tick != Some(snapshot.tick) {
+    let tick_changed = ui.attack_badge_cache_tick != Some(snapshot.tick);
+    if tick_changed {
         ui.attack_badge_active_ids.clear();
         ui.attack_badge_active_ids
             .extend(snapshot.attacks.iter().map(|attack| attack.id));
@@ -1214,28 +1261,67 @@ fn render_attack_badges(
             continue;
         }
 
+        let mut incremented = false;
+        let prev_bump_at = if let Some(entry) = ui.attack_badge_labels.get_mut(&attack.id) {
+            if tick_changed {
+                if attack.troops > entry.observed_troops + 0.5 {
+                    incremented = true;
+                    let can_restart = entry
+                        .bump_at
+                        .is_none_or(|start| now.duration_since(start).as_secs_f32() >= 0.14);
+                    if can_restart {
+                        entry.bump_at = Some(now);
+                    }
+                }
+                entry.observed_troops = attack.troops;
+            }
+            entry.bump_at
+        } else {
+            None
+        };
+
         let needs_update = ui.attack_badge_labels.get(&attack.id).is_none_or(|entry| {
-            (entry.troops - attack.troops).abs() > 0.0001
-                && now.duration_since(entry.last_update).as_secs_f32() >= ATTACK_BADGE_UPDATE_SECS
+            incremented
+                || ((entry.troops - attack.troops).abs() > 0.0001
+                    && now.duration_since(entry.last_update).as_secs_f32()
+                        >= ATTACK_BADGE_UPDATE_SECS)
         });
         if needs_update {
             let label = crate::utils::format_number(attack.troops);
-            let measure = text.measure_string(&label, font_size * sf, char_spacing);
+            let prepared = text.prepare_string(&label, char_spacing, 0.0);
+            let measure = prepared.measure_at(font_size * sf);
             ui.attack_badge_labels.insert(
                 attack.id,
                 crate::app::AttackBadgeLabel {
                     troops: attack.troops,
+                    observed_troops: attack.troops,
                     text: label,
+                    prepared,
                     width: measure.width / sf,
                     height: measure.height / sf,
                     last_update: now,
+                    bump_at: prev_bump_at,
                 },
             );
         }
 
-        let Some(entry) = ui.attack_badge_labels.get(&attack.id) else {
+        let Some(entry) = ui.attack_badge_labels.get_mut(&attack.id) else {
             continue;
         };
+        let bump_age = if layout.reduced_motion {
+            None
+        } else if let Some(start) = entry.bump_at {
+            let age = now.duration_since(start).as_secs_f32();
+            if age < crate::render::troop_transfer_duration(entry.prepared.instance_count()) {
+                Some(age)
+            } else {
+                entry.bump_at = None;
+                None
+            }
+        } else {
+            None
+        };
+
         let icon_size = font_size;
         let gap = 3.0;
         let troop_row_width = icon_size + gap + entry.width;
@@ -1258,9 +1344,30 @@ fn render_attack_badges(
             continue;
         }
 
-        let required = attack_badge_instance_requirement(&entry.text);
+        let required = attack_badge_instance_requirement(&entry.prepared);
         if text.remaining_instance_capacity() < required {
             continue;
+        }
+
+        let row_center_px = [screen[0] * sf, (row_top + row_height * 0.5) * sf];
+        let is_outgoing = attack.target_owner != my_id;
+        let flare_rgb = if is_outgoing {
+            crate::render::TROOP_GAIN_FLARE_RGB
+        } else {
+            crate::render::HOSTILE_SURGE_FLARE_RGB
+        };
+        if let Some(age) = bump_age
+            && age < 0.36
+            && layout.take_effects(1)
+        {
+            push_feedback_ring(
+                text,
+                row_center_px,
+                [flare_rgb[0], flare_rgb[1], flare_rgb[2], 1.0],
+                21.0,
+                (age / 0.36).clamp(0.0, 1.0),
+                sf,
+            );
         }
 
         let attacker = snapshot
@@ -1275,26 +1382,49 @@ fn render_attack_badges(
             icon_size * sf,
         );
 
+        let (icon_scale, icon_offset) = bump_age
+            .map(crate::render::motion::troop_transfer_motion)
+            .unwrap_or(([1.0; 2], 0.0));
         text.push_troop_icon(
             [
                 (row_left + icon_size * 0.5) * sf,
-                (row_top + row_height * 0.5) * sf,
+                (row_top + row_height * 0.5 + icon_offset * icon_size) * sf,
             ],
-            icon_size * 0.5 * sf,
+            icon_size * 0.5 * icon_scale[1] * sf,
             1.0,
             emoji_outline,
         );
-        text.push_string(
-            &entry.text,
-            [
-                (row_left + icon_size + gap) * sf,
-                (row_top + (row_height - entry.height) * 0.5 + entry.height * 0.85) * sf,
-            ],
-            font_size * sf,
-            text_color,
-            text_style,
-            (0.0, char_spacing),
-        );
+        let label_pos = [
+            (row_left + icon_size + gap) * sf,
+            feedback_baseline(&entry.prepared, font_size * sf, row_center_px[1]),
+        ];
+        if let Some(age) = bump_age {
+            let _ = text.push_prepared_text_transformed(
+                &entry.prepared,
+                label_pos,
+                font_size * sf,
+                text_color,
+                text_style,
+                |index, glyph| {
+                    crate::render::apply_troop_transfer_glyph(
+                        glyph,
+                        index,
+                        age,
+                        font_size * sf,
+                        text_color,
+                        flare_rgb,
+                    );
+                },
+            );
+        } else {
+            let _ = text.push_prepared_text(
+                &entry.prepared,
+                label_pos,
+                font_size * sf,
+                text_color,
+                text_style,
+            );
+        }
     }
 }
 

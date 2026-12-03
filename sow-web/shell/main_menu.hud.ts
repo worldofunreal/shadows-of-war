@@ -27,7 +27,12 @@ import {
   setAvatarImage,
   setAvatarPortrait,
 } from "./avatar-presentation.ts";
-import { abilityIconMarkup, browserZoomInputMode, esc } from "./main_menu.core.ts";
+import {
+  abilityIconMarkup,
+  browserZoomInputMode,
+  esc,
+  teamDisplayName,
+} from "./main_menu.core.ts";
 import { computeEndgameStatRollups } from "./main_menu.motion.ts";
 import { renderLocaleSettingRow, renderTerrainViewSettingRow } from "./main_menu.settings.ts";
 import {
@@ -283,6 +288,7 @@ type HudRefs = {
   deployTimer: HTMLElement;
   deployFill: HTMLElement;
   deployStatus: HTMLElement;
+  deployLocate: HTMLElement;
   awaitingPlayers: HTMLElement;
   buildingsStrip: HTMLElement;
   worldProgressOverlay: HTMLElement;
@@ -1625,6 +1631,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       deployTimer: requiredHudElement("sow-hud-deploy-timer"),
       deployFill: requiredHudElement("sow-hud-deploy-fill"),
       deployStatus: requiredHudElement("sow-hud-deploy-status"),
+      deployLocate: requiredHudElement("sow-hud-deploy-locate"),
       awaitingPlayers: requiredHudElement("sow-hud-awaiting-players"),
       buildingsStrip: requiredHudElement("sow-hud-buildings-strip"),
       worldProgressOverlay: requiredHudElement(
@@ -1815,12 +1822,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         },
         ...teamNames.map((team) => ({
           value: team,
-          label:
-            team === "Red"
-              ? SOW_t("hud.filter_red_team") || "Red Team"
-              : team === "Blue"
-                ? SOW_t("hud.filter_blue_team") || "Blue Team"
-                : team,
+          label: teamDisplayName(team),
         })),
       ],
     });
@@ -2256,6 +2258,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '            <span class="sow-hud__deploy-status" id="sow-hud-deploy-status" hidden>' +
       SOW_t("hud.ready") +
       "</span>" +
+      '            <button type="button" class="sow-hud__deploy-locate" id="sow-hud-deploy-locate" hidden></button>' +
       "          </div>" +
       '          <div class="sow-hud__deploy-track" aria-hidden="true">' +
       '            <i class="sow-hud__deploy-fill" id="sow-hud-deploy-fill"></i>' +
@@ -6767,6 +6770,45 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return { card, rank, name, territory, key: "" };
   }
 
+  /** Scoreboard team title with the member count: "RED TEAM (3)", "TEAM 3 (2)". */
+  function teamCountTitle(team: string, members: number): string {
+    if (team === "Red") return SOW_t("lobbies.red_team", { count: members });
+    if (team === "Blue") return SOW_t("lobbies.blue_team", { count: members });
+    return SOW_t("lobbies.numbered_team", {
+      number: team.replace("Team ", ""),
+      count: members,
+    });
+  }
+
+  /** Deploy-phase locate target: my team in team modes, else the rival in a 1v1. */
+  function deployLocateTarget(players: HudLeaderboardPlayer[]): {
+    labelKey: string;
+    command: "locate_team" | "focus_player";
+    team?: string;
+    playerId?: number;
+    enabled: boolean;
+  } | null {
+    const me = players.find((player) => player.is_me);
+    if (!me) return null;
+    if (me.team) {
+      return {
+        labelKey: "hud.locate_team",
+        command: "locate_team",
+        team: me.team,
+        enabled: true,
+      };
+    }
+    const rivals = players.filter((player) => player.is_human && !player.is_me);
+    const rival = rivals.length === 1 ? rivals[0] : undefined;
+    if (!rival) return null;
+    return {
+      labelKey: "hud.locate_rival",
+      command: "focus_player",
+      playerId: rival.id,
+      enabled: rival.tile_count > 0,
+    };
+  }
+
   function updateLeaderboardTeamRow(
     row: LeaderboardTeamRow,
     team: HudLeaderboardTeam,
@@ -6782,17 +6824,24 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (row.key !== key) {
       row.key = key;
       row.rank.textContent = "#" + (index + 1);
-      row.name.textContent = SOW_t(
-        team.team === "Red" ? "lobbies.red_team" : "lobbies.blue_team",
-        {
-          count: team.members,
-        },
-      );
+      row.name.textContent = teamCountTitle(team.team, team.members);
       row.territory.textContent =
         Math.round((team.territory_pct || 0) * 100) + "%";
       row.card.dataset.team = team.team;
       row.card.classList.toggle("is-team-red", team.team === "Red");
       row.card.classList.toggle("is-team-blue", team.team === "Blue");
+      setTeamTint(row.card, team.team_rgb);
+    }
+  }
+
+  /** Tints a leaderboard card with its team's map color; red and blue keep their classes. */
+  function setTeamTint(card: HTMLElement, rgb: [number, number, number] | null | undefined) {
+    if (rgb) {
+      card.style.setProperty("--sow-team-rgb", rgb.join(", "));
+      card.classList.add("has-team-rgb");
+    } else {
+      card.style.removeProperty("--sow-team-rgb");
+      card.classList.remove("has-team-rgb");
     }
   }
 
@@ -6934,6 +6983,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     } else {
       row.card.classList.remove("is-team-red", "is-team-blue");
     }
+    setTeamTint(row.card, player.team_rgb);
 
     const displayRank = index + 1;
     row.card.classList.toggle("is-top-1", displayRank === 1);
@@ -9333,6 +9383,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           buildingTierTitle("Farm", 1),
         ],
         [
+          hov.factories || 0,
+          buildingIcon("Factory", 1, "sow-hud__inline-icon"),
+          buildingTierTitle("Factory", 1),
+        ],
+        [
           hov.trading_posts || 0,
           buildingIcon("TradingPost", 1, "sow-hud__inline-icon"),
           buildingTierTitle("TradingPost", 1),
@@ -9835,22 +9890,32 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hudRefs!.deployBtn.style.display = isDeploying ? "grid" : "none";
       hudRefs!.deployBtn.dataset.spawned = String(hasSpawned);
       hudRefs!.deployBtn.dataset.urgency = urgency;
-      if (hasSpawned) {
-        hudRefs!.deployBtn.dataset.command = "center_camera";
-        hudRefs!.deployBtn.setAttribute("role", "button");
-        hudRefs!.deployBtn.setAttribute("tabindex", "0");
-        const centerLabel = SOW_t("hud.center_camera");
-        hudRefs!.deployBtn.setAttribute("aria-label", centerLabel);
-        SOWTooltip.set(hudRefs!.deployBtn, centerLabel);
-      } else {
-        delete hudRefs!.deployBtn.dataset.command;
-        hudRefs!.deployBtn.removeAttribute("role");
-        hudRefs!.deployBtn.removeAttribute("tabindex");
-        hudRefs!.deployBtn.removeAttribute("aria-label");
-        SOWTooltip.clear(hudRefs!.deployBtn);
-      }
+      // Home works from the first moment of deploy: the team's gathering point
+      // until the human has land, then the human.
+      hudRefs!.deployBtn.dataset.command = "center_camera";
+      hudRefs!.deployBtn.setAttribute("role", "button");
+      hudRefs!.deployBtn.setAttribute("tabindex", "0");
+      const centerLabel = SOW_t("hud.center_camera");
+      hudRefs!.deployBtn.setAttribute("aria-label", centerLabel);
+      SOWTooltip.set(hudRefs!.deployBtn, centerLabel);
       if (hudRefs!.deployStatus) {
         hudRefs!.deployStatus.hidden = !hasSpawned;
+      }
+      const locate =
+        isDeploying && !hasSpawned
+          ? deployLocateTarget(hud.leaderboard ?? [])
+          : null;
+      const locateBtn = hudRefs!.deployLocate;
+      locateBtn.hidden = !locate;
+      if (locate) {
+        const label = SOW_t(locate.labelKey);
+        if (locateBtn.textContent !== label) locateBtn.textContent = label;
+        locateBtn.toggleAttribute("disabled", !locate.enabled);
+        locateBtn.dataset.command = locate.command;
+        locateBtn.dataset.team = locate.team ?? "";
+        locateBtn.dataset.playerId = String(locate.playerId ?? "");
+      } else {
+        delete locateBtn.dataset.command;
       }
       if (isDeploying && hudRefs!.deployTimer) {
         const timerText = spawnSecs.toFixed(1) + "s";
@@ -9874,7 +9939,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const buildUnlocks = campaignUnlocks(hud);
       hudRefs!.buildingButtons.forEach(function (button) {
         const kind = button.dataset.kind || "";
-        const index = ["City", "Tower", "TradingPost", "Port", "MilitaryCamp", "SAM", "MissileSilo", "Farm"].indexOf(kind);
+        const index = ["City", "Tower", "TradingPost", "Port", "MilitaryCamp", "SAM", "MissileSilo", "Farm", "Factory"].indexOf(kind);
         const level = hud.building_levels?.[index] ?? 1;
         if (button.dataset.foundationLevel !== String(level)) {
           button.dataset.foundationLevel = String(level);
@@ -10561,11 +10626,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         }
         const reason = document.getElementById("sow-hud-endgame-reason")!;
         const winner = hud.winning_team
-          ? hud.winning_team === "Red"
-            ? SOW_t("hud.filter_red_team")
-            : hud.winning_team === "Blue"
-              ? SOW_t("hud.filter_blue_team")
-              : hud.winning_team
+          ? teamDisplayName(hud.winning_team)
           : hud.winner_name || SOW_t("hud.victory");
         if (ffaMode && !isWinner) {
           reason.hidden = false;
@@ -11356,6 +11417,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (!isNaN(pid)) {
           send("focus_player", { player_id: pid });
         }
+      } else if (cmd === "locate_team") {
+        const team = btn.dataset.team;
+        if (team) send("locate_team", { team });
       } else if (cmd === "spawn_troops") {
         send("spawn_troops");
       } else if (cmd === "select_building") {
@@ -11574,6 +11638,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const activePlacement = hudState?.hud?.building_placement;
         const districtHotkeys = [
           "Farm",
+          "Factory",
           "TradingPost",
           "Port",
           "Tower",

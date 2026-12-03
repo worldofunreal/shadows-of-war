@@ -169,7 +169,9 @@ fn building_lod_icon(kind: BuildingKind, level: u8) -> NameplateStatusSprite {
             NameplateStatusSprite::LodSam
         }
         BuildingKind::Tower => NameplateStatusSprite::LodTower,
-        BuildingKind::TradingPost | BuildingKind::Farm => NameplateStatusSprite::LodTradingPost,
+        BuildingKind::TradingPost | BuildingKind::Farm | BuildingKind::Factory => {
+            NameplateStatusSprite::LodTradingPost
+        }
         BuildingKind::Port => NameplateStatusSprite::LodPort,
         BuildingKind::MilitaryCamp if level >= BuildingKind::STRATEGIC_LEVEL => {
             NameplateStatusSprite::LodSilo
@@ -185,7 +187,7 @@ fn building_marker_shape(kind: BuildingKind) -> BuildingMarkerShape {
     match kind {
         BuildingKind::City => BuildingMarkerShape::Circle,
         BuildingKind::MissileSilo | BuildingKind::Farm => BuildingMarkerShape::Triangle,
-        BuildingKind::SAM => BuildingMarkerShape::Square,
+        BuildingKind::SAM | BuildingKind::Factory => BuildingMarkerShape::Square,
         BuildingKind::Port => BuildingMarkerShape::Pentagon,
         BuildingKind::TradingPost => BuildingMarkerShape::Hexagon,
         BuildingKind::Tower => BuildingMarkerShape::Octagon,
@@ -200,7 +202,7 @@ fn building_shape_scale(kind: BuildingKind) -> f32 {
         BuildingKind::MilitaryCamp => 1.38,
         BuildingKind::SAM => 1.22,
         BuildingKind::City => 1.18,
-        BuildingKind::Port | BuildingKind::TradingPost => 1.12,
+        BuildingKind::Port | BuildingKind::TradingPost | BuildingKind::Factory => 1.12,
         BuildingKind::Tower => 1.04,
     }
 }
@@ -227,7 +229,7 @@ fn building_priority_rank(kind: BuildingKind) -> u8 {
         BuildingKind::City => 6,
         BuildingKind::SAM => 5,
         BuildingKind::Port => 4,
-        BuildingKind::TradingPost => 3,
+        BuildingKind::TradingPost | BuildingKind::Factory => 3,
         BuildingKind::Farm => 2,
         BuildingKind::Tower => 1,
         BuildingKind::MilitaryCamp => 0,
@@ -1313,9 +1315,11 @@ fn render_warship_selection_overlays(
         {
             continue;
         }
-        let tile = fleet.current_tile as usize;
-        let wx = (tile % map_w) as f32 + 0.5;
-        let wy = (tile / map_w) as f32 + 0.5;
+        let (wx, wy) = ui
+            .mover_scene
+            .fleet_render_pos(fleet.id, snapshot.tick)
+            .map(|p| (p[0], p[1]))
+            .unwrap_or_else(|| super::movers::fleet_world_pos(fleet, map_w as u32));
         let center = input.world_to_screen([wx, wy]);
         // The ring shows this ship's firing range, set by its home Port level.
         let range_radius = fleet.warship.as_ref().map_or(

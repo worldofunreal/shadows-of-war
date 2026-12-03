@@ -10,8 +10,6 @@ pub const RAILWAY_LINK_DISTANCE: u32 = 72;
 pub const RAILWAY_MAX_CANDIDATES_PER_STATION: usize = 64;
 /// Maximum rail path length for an edge or a Trading Post delivery route.
 pub const RAILWAY_MAX_ROUTE_DISTANCE: u32 = 102;
-const RAILWAY_STOP_GOLD: f64 = 8.0;
-const RAILWAY_STOP_GOLD_PER_TRIP_CAP: f64 = 32.0;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RailwayLink {
@@ -267,8 +265,8 @@ pub fn tower_range_for_level(
     (f64::from(range) * range_multiplier).round() as i32
 }
 
-/// Cumulative weights multiplying the configured level-one income rates.
-fn trading_post_gold_level_weight(level: u8) -> f64 {
+/// Gold curve shared by the Factory's steady income and the Trading Post's cart cargo.
+pub fn gold_building_level_weight(level: u8) -> f64 {
     [0.0, 1.0, 3.75, 8.25, 17.25, 65.25, 161.25, 353.25, 737.25][usize::from(level.min(8))]
 }
 
@@ -279,7 +277,7 @@ pub fn trading_post_speed_multiplier(level: u8) -> f64 {
 
 pub const fn cart_stop_multiplier(kind: BuildingKind) -> f64 {
     match kind {
-        BuildingKind::TradingPost => 1.50,
+        BuildingKind::TradingPost | BuildingKind::Factory => 1.50,
         BuildingKind::Port => 1.25,
         BuildingKind::City => 1.00,
         BuildingKind::Farm => 0.75,
@@ -289,12 +287,28 @@ pub const fn cart_stop_multiplier(kind: BuildingKind) -> f64 {
     }
 }
 
-pub fn cart_stop_gold(kind: BuildingKind, stop_count: u16) -> f64 {
-    if stop_count == 0 {
+/// Linear premium from 1x at zero distance to almost 2x at the legal L-route maximum.
+pub fn railway_distance_bonus(distance: u32) -> f64 {
+    let max_route_distance = (f64::from(RAILWAY_LINK_DISTANCE) * std::f64::consts::SQRT_2).ceil();
+    1.0 + (f64::from(distance) / max_route_distance).clamp(0.0, 1.0)
+}
+
+/// Gold a cart leaves at one stop. Each trip carries the Trading Post's rate for the whole
+/// round trip, scaled by its level and route length, split across its stops and weighted by
+/// the stop's kind. Faster carts pay the same gold per second in more frequent bursts.
+pub fn cart_stop_gold(
+    kind: BuildingKind,
+    link: &RailwayLink,
+    cfg: &crate::game_config::GameConfig,
+) -> f64 {
+    if link.station_stop_count == 0 || link.period_ticks == 0 {
         return 0.0;
     }
-    let base = RAILWAY_STOP_GOLD.min(RAILWAY_STOP_GOLD_PER_TRIP_CAP / f64::from(stop_count));
-    base * cart_stop_multiplier(kind)
+    let cargo = cfg.per_tick(f64::from(link.period_ticks))
+        * cfg.trading_post_gold_income
+        * gold_building_level_weight(link.level)
+        * railway_distance_bonus(link.distance);
+    cargo / f64::from(link.station_stop_count) * cart_stop_multiplier(kind)
 }
 
 pub fn military_camp_troop_level_weight(level: u8) -> f64 {
@@ -406,9 +420,8 @@ pub fn military_camp_gold_level_weight(level: u8) -> f64 {
     gold_upgrade_level_weight(level)
 }
 
-pub fn farm_gold_level_weight(level: u8) -> f64 {
-    gold_upgrade_level_weight(level)
-}
+/// A Farm houses this share of a same-level City's troop capacity: Farms are population.
+pub const FARM_CITY_CAPACITY_SHARE: f64 = 0.25;
 
 fn gold_upgrade_level_weight(level: u8) -> f64 {
     match level.min(8) {
@@ -441,7 +454,6 @@ pub fn district_capacity_weight_for_kind(kind: BuildingKind, level: u8) -> f64 {
     let base = income_level_weight(level);
     match kind {
         BuildingKind::MilitaryCamp => base * 2.0,
-        BuildingKind::Farm => base * 1.25,
         BuildingKind::Port => base * 0.5,
         _ => 0.0,
     }
@@ -523,12 +535,15 @@ pub struct BuildingAggregate {
     pub port_fleet_slots: u32,
     pub military_camp_levels: u32,
     pub farm_levels: u32,
+    pub factory_levels: u32,
     pub sam_levels: u32,
     pub silo_levels: u32,
     pub military_camp_troop_level_weight: f64,
     pub military_camp_gold_level_weight: f64,
     pub farm_troop_level_weight: f64,
-    pub farm_gold_level_weight: f64,
+    /// Farm troop capacity, in City capacity weight.
+    pub farm_capacity_level_weight: f64,
+    pub factory_gold_level_weight: f64,
     pub port_income_level_weight: f64,
     /// Trading Post gold weight.
     pub trading_post_income_level_weight: f64,
@@ -558,6 +573,7 @@ pub struct BuildingAggregate {
     pub count_port: u32,
     pub count_military_camp: u32,
     pub count_farm: u32,
+    pub count_factory: u32,
     pub count_sam: u32,
     pub count_silo: u32,
 }
@@ -572,6 +588,7 @@ impl BuildingAggregate {
             BuildingKind::Port => self.count_port,
             BuildingKind::MilitaryCamp => self.count_military_camp,
             BuildingKind::Farm => self.count_farm,
+            BuildingKind::Factory => self.count_factory,
             BuildingKind::SAM => self.count_sam,
             BuildingKind::MissileSilo => self.count_silo,
         }
@@ -587,6 +604,7 @@ impl BuildingAggregate {
             BuildingKind::Port => self.port_levels,
             BuildingKind::MilitaryCamp => self.military_camp_levels,
             BuildingKind::Farm => self.farm_levels,
+            BuildingKind::Factory => self.factory_levels,
             BuildingKind::SAM => self.sam_levels,
             BuildingKind::MissileSilo => self.silo_levels,
         }
@@ -641,6 +659,7 @@ impl BuildingAggregate {
             BuildingKind::Port => self.count_port += 1,
             BuildingKind::MilitaryCamp => self.count_military_camp += 1,
             BuildingKind::Farm => self.count_farm += 1,
+            BuildingKind::Factory => self.count_factory += 1,
             BuildingKind::SAM => self.count_sam += 1,
             BuildingKind::MissileSilo => self.count_silo += 1,
         }
@@ -679,6 +698,7 @@ impl BuildingAggregate {
                 }
             }
             BuildingKind::Farm => self.farm_levels += active_lvl as u32,
+            BuildingKind::Factory => self.factory_levels += active_lvl as u32,
             BuildingKind::SAM => self.sam_levels += u32::from(active_lvl),
             BuildingKind::MissileSilo => self.silo_levels += u32::from(active_lvl),
         }
@@ -698,7 +718,7 @@ impl BuildingAggregate {
                 self.city_capacity_level_weight += gain(&city_capacity_level_weight);
             }
             BuildingKind::TradingPost => {
-                self.trading_post_income_level_weight += gain(&trading_post_gold_level_weight);
+                self.trading_post_income_level_weight += gain(&gold_building_level_weight);
                 self.trading_post_hero_level_weight += gain(&|level| f64::from(level));
             }
             BuildingKind::Port => {
@@ -712,7 +732,12 @@ impl BuildingAggregate {
             }
             BuildingKind::Farm => {
                 self.farm_troop_level_weight += gain(&farm_troop_level_weight);
-                self.farm_gold_level_weight += gain(&farm_gold_level_weight);
+                self.farm_capacity_level_weight += gain(&|level| {
+                    city_capacity_level_weight(level) * FARM_CITY_CAPACITY_SHARE
+                });
+            }
+            BuildingKind::Factory => {
+                self.factory_gold_level_weight += gain(&gold_building_level_weight);
             }
             BuildingKind::Tower | BuildingKind::SAM | BuildingKind::MissileSilo => {}
         }
@@ -1489,9 +1514,10 @@ mod trading_post_route_tests {
     }
 
     #[test]
-    fn trading_post_speed_stages_across_levels_without_changing_stop_gold() {
+    fn trading_post_levels_speed_carts_and_raise_gold_per_second() {
         let state = land_state(32, 32);
         let mut prev_period = u32::MAX;
+        let mut prev_rate = 0.0;
         for level in 1..=8 {
             let stations = [
                 station(1, BuildingKind::TradingPost, 8, 8, 32, level),
@@ -1507,14 +1533,11 @@ mod trading_post_route_tests {
             );
             prev_period = link.period_ticks;
             assert_eq!(link.station_stop_count, 2);
-            assert_eq!(
-                cart_stop_gold(BuildingKind::TradingPost, link.station_stop_count),
-                12.0
-            );
-            assert_eq!(
-                cart_stop_gold(BuildingKind::City, link.station_stop_count),
-                8.0
-            );
+            let trip_gold = cart_stop_gold(BuildingKind::TradingPost, link, &state.config)
+                + cart_stop_gold(BuildingKind::City, link, &state.config);
+            let rate = trip_gold / f64::from(link.period_ticks);
+            assert!(rate > prev_rate, "level {level} must pay more gold per second");
+            prev_rate = rate;
         }
         assert!(prev_period >= 60);
     }

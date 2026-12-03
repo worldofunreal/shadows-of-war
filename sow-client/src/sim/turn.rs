@@ -140,6 +140,7 @@ impl TutorialObservation {
                     sow_core::game::BuildingKind::Port => "ports",
                     sow_core::game::BuildingKind::MilitaryCamp => "military_camps",
                     sow_core::game::BuildingKind::Farm => "farms",
+                    sow_core::game::BuildingKind::Factory => "factories",
                     sow_core::game::BuildingKind::SAM => "sams",
                     sow_core::game::BuildingKind::MissileSilo => "missile_silos",
                 };
@@ -210,6 +211,7 @@ impl TutorialObservation {
             (sow_core::game::BuildingKind::City, "city"),
             (sow_core::game::BuildingKind::MilitaryCamp, "military_camp"),
             (sow_core::game::BuildingKind::Farm, "farm"),
+            (sow_core::game::BuildingKind::Factory, "factory"),
             (sow_core::game::BuildingKind::TradingPost, "trading_post"),
             (sow_core::game::BuildingKind::Tower, "tower"),
             (sow_core::game::BuildingKind::Port, "port"),
@@ -274,6 +276,7 @@ impl TutorialObservation {
                 sow_core::game::BuildingKind::City => "city",
                 sow_core::game::BuildingKind::MilitaryCamp => "military_camp",
                 sow_core::game::BuildingKind::Farm => "farm",
+                sow_core::game::BuildingKind::Factory => "factory",
                 sow_core::game::BuildingKind::TradingPost => "trading_post",
                 sow_core::game::BuildingKind::Tower => "tower",
                 sow_core::game::BuildingKind::Port => "port",
@@ -415,6 +418,7 @@ impl TutorialObservation {
                         sow_core::game::BuildingKind::Port => "ports",
                         sow_core::game::BuildingKind::MilitaryCamp => "military_camps",
                         sow_core::game::BuildingKind::Farm => "farms",
+                        sow_core::game::BuildingKind::Factory => "factories",
                         sow_core::game::BuildingKind::SAM => "sams",
                         sow_core::game::BuildingKind::MissileSilo => "missile_silos",
                     };

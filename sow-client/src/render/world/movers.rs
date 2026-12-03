@@ -531,6 +531,7 @@ pub struct MoverScene {
     mirv_split_origins: Vec<(u16, u32, [f32; 2], u64)>,
     player_colors: HashMap<u16, [f32; 3]>,
     last_snap_tick: u64,
+    last_linear_alpha: f32,
     last_curve_tuning: u32,
     map_w: u32,
     located_fleet: Option<(u64, web_time::Instant)>,
@@ -559,6 +560,7 @@ impl MoverScene {
             mirv_split_origins: Vec::new(),
             player_colors: HashMap::new(),
             last_snap_tick: u64::MAX,
+            last_linear_alpha: 0.0,
             last_curve_tuning: 0,
             map_w: 1,
             located_fleet: None,
@@ -585,6 +587,21 @@ impl MoverScene {
 
     pub fn highlight_fleet(&mut self, fleet_id: u64) {
         self.located_fleet = Some((fleet_id, web_time::Instant::now()));
+    }
+
+    /// World position of a fleet sprite for the current frame: the same prev→curr
+    /// lerp `pack_gpu` draws with, so ground overlays stay glued to the hull.
+    /// `None` when the scene has not ingested this snapshot (movers disabled).
+    pub(crate) fn fleet_render_pos(&self, id: u64, snap_tick: u64) -> Option<[f32; 2]> {
+        if self.last_snap_tick != snap_tick {
+            return None;
+        }
+        let slot = self.slots.get(*self.id_to_idx.get(&id)? as usize)?;
+        let a = self.last_linear_alpha;
+        Some([
+            slot.prev_x + (slot.curr_x - slot.prev_x) * a,
+            slot.prev_y + (slot.curr_y - slot.prev_y) * a,
+        ])
     }
 
     pub(crate) fn mirv_split_world(&self, owner_id: u16, split_tile: u32) -> [f32; 2] {
@@ -1262,6 +1279,7 @@ impl MoverScene {
         params: &MoverPackParams<'_>,
         renderer: &mut crate::render::gpu::MoverRenderer,
     ) {
+        self.last_linear_alpha = params.linear_alpha;
         let setting = |id: &str, fallback: f32| {
             sow_render::shader_params::shader_slot(id)
                 .map(|slot| params.shader_params[slot][0])
