@@ -564,37 +564,20 @@ impl SowApp {
             let Some(e) = self.sim.engine.as_mut() else {
                 return;
             };
-            let local_spawn_targets =
-                if matches!(e.state.phase, sow_core::game::GamePhase::Spawning { .. }) {
-                    turn.intents
-                        .iter()
-                        .rev()
-                        .filter_map(|stamped| {
-                            if stamped.player_id != my_id {
-                                return None;
-                            }
-                            let sow_core::protocol::GameplayIntent::Spawn { x, y } =
-                                &stamped.intent
-                            else {
-                                return None;
-                            };
-                            let map = &e.state.map;
-                            (*x < map.width
-                                && *y < map.height
-                                && map.owner_id(*x, *y) == 0
-                                && map.terrain[map.ref_id(*x, *y)].is_land())
-                            .then_some((*x, *y))
-                        })
-                        .collect::<Vec<_>>()
-                } else {
-                    Vec::new()
-                };
+            // The core moves a spawn to the nearest valid spot, so the local anchor is
+            // read from the placed home after the turn applies, not from the click.
+            let local_spawn_sent =
+                matches!(e.state.phase, sow_core::game::GamePhase::Spawning { .. })
+                    && turn.intents.iter().any(|stamped| {
+                        stamped.player_id == my_id
+                            && matches!(
+                                stamped.intent,
+                                sow_core::protocol::GameplayIntent::Spawn { .. }
+                            )
+                    });
             let troops_spent = e.apply_intents_tracking_troop_spend(&turn.intents, Some(my_id));
             let placement_result =
                 building_confirmation_result(pending, my_id, &turn.intents, &e.state.events);
-            let local_spawn_target = local_spawn_targets
-                .into_iter()
-                .find(|(x, y)| e.state.map.owner_id(*x, *y) == my_id);
             if observe_tutorial {
                 // Capture accepted actions before tick() clears their events.
                 self.sim.tutorial_observation.observe_events(e, my_id);
@@ -627,6 +610,9 @@ impl SowApp {
             } else {
                 e.build_snapshot()
             };
+            let local_spawn_target = local_spawn_sent
+                .then(|| e.state.player(my_id).and_then(|player| player.home))
+                .flatten();
             let mut events = std::mem::take(&mut e.state.events);
             events.append(&mut lifecycle_events);
             events.append(&mut ability_events);

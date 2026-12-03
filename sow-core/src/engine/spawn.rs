@@ -904,7 +904,10 @@ impl SowEngine {
         reach: u32,
         ok: impl Fn(u32, u32) -> bool,
     ) -> Option<(u32, u32)> {
-        let (w, h) = (i64::from(self.state.map.width), i64::from(self.state.map.height));
+        let (w, h) = (
+            i64::from(self.state.map.width),
+            i64::from(self.state.map.height),
+        );
         let (cx, cy) = (i64::from(cx), i64::from(cy));
         let mut best: Option<(i64, u32, u32)> = None;
         for r in 0..=i64::from(reach) {

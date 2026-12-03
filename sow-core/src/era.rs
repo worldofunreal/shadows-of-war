@@ -112,14 +112,14 @@ impl Era {
     pub const fn cards(self) -> [Card; 3] {
         use Card::*;
         match self {
-            Era::Ancient => [TerraNullius, SquattersRights, GoodFences],
+            Era::Ancient => [TerraNullius, GoodFences, SquattersRights],
             Era::Classical => [CivilizingMission, SpoilsOfWar, BreadAndCircuses],
             Era::Medieval => [DivineRight, FeudalObligations, HoldTheLine],
             Era::Renaissance => [NavalBlockade, JointStock, PrintingPress],
             Era::Industrial => [VoluntaryConscription, InvisibleHand, CoalAndSteel],
             Era::Atomic => [PeacefulAtom, PeaceThroughStrength, PeaceDividend],
             Era::Modern => [ShockAndAwe, TooBigToFail, MilitaryIndustrialComplex],
-            Era::Future => [MissionAccomplished, EndOfHistory, GunboatDiplomacy],
+            Era::Future => [EndOfHistory, MissionAccomplished, GunboatDiplomacy],
         }
     }
 
@@ -162,10 +162,12 @@ pub enum Card {
 /// What a one-time card pays the moment it is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Payout {
-    /// This many seconds of the player's current gold income.
-    GoldSeconds(u32),
-    /// Troops refilled to the player's maximum.
-    RefillTroops,
+    /// Troops and gold granted immediately. Troops are capped by the player's troop capacity.
+    ResourceBundle {
+        troops: u32,
+        gold_seconds: u16,
+        flat_gold: u32,
+    },
 }
 
 impl Card {
@@ -243,8 +245,46 @@ impl Card {
     /// One-time payout, or `None` for a permanent bonus.
     pub const fn payout(self) -> Option<Payout> {
         match self {
-            Card::FeudalObligations => Some(Payout::RefillTroops),
-            Card::TooBigToFail => Some(Payout::GoldSeconds(300)),
+            Card::GoodFences => Some(Payout::ResourceBundle {
+                troops: 5_000,
+                gold_seconds: 0,
+                flat_gold: 100,
+            }),
+            Card::SpoilsOfWar => Some(Payout::ResourceBundle {
+                troops: 10_000,
+                gold_seconds: 30,
+                flat_gold: 0,
+            }),
+            Card::FeudalObligations => Some(Payout::ResourceBundle {
+                troops: 20_000,
+                gold_seconds: 60,
+                flat_gold: 0,
+            }),
+            Card::JointStock => Some(Payout::ResourceBundle {
+                troops: 40_000,
+                gold_seconds: 90,
+                flat_gold: 0,
+            }),
+            Card::InvisibleHand => Some(Payout::ResourceBundle {
+                troops: 80_000,
+                gold_seconds: 120,
+                flat_gold: 0,
+            }),
+            Card::PeaceThroughStrength => Some(Payout::ResourceBundle {
+                troops: 160_000,
+                gold_seconds: 180,
+                flat_gold: 0,
+            }),
+            Card::TooBigToFail => Some(Payout::ResourceBundle {
+                troops: 320_000,
+                gold_seconds: 300,
+                flat_gold: 0,
+            }),
+            Card::MissionAccomplished => Some(Payout::ResourceBundle {
+                troops: 640_000,
+                gold_seconds: 360,
+                flat_gold: 0,
+            }),
             _ => None,
         }
     }
@@ -252,31 +292,35 @@ impl Card {
     /// Adds this card's permanent bonus. `launched_nuke` ends the Peace Dividend.
     fn add_to(self, bonus: &mut EraBonus, launched_nuke: bool) {
         match self {
-            Card::TerraNullius => bonus.neutral_speed += 0.20,
-            Card::SquattersRights => bonus.neutral_strength += 0.25,
-            Card::GoodFences | Card::HoldTheLine => bonus.defense += 0.20,
+            Card::TerraNullius => bonus.tribe_attack += 0.25,
+            Card::SquattersRights => bonus.gold += 0.10,
+            Card::HoldTheLine => bonus.defense += 0.20,
             Card::CivilizingMission => bonus.tribe_attack += 0.20,
-            Card::SpoilsOfWar => bonus.tribe_bounty += 1.0,
             Card::BreadAndCircuses => {
                 bonus.gold += 0.15;
                 bonus.troops -= 0.05;
             }
             Card::DivineRight => bonus.attack += 0.15,
             Card::NavalBlockade => bonus.warship_cost -= 0.30,
-            Card::JointStock | Card::InvisibleHand => bonus.gold += 0.10,
             Card::PrintingPress => bonus.trade_upgrade_pct += 25,
             Card::ProudlyLandlocked => bonus.troops += 0.10,
             Card::VoluntaryConscription => bonus.max_troops += 0.15,
             Card::CoalAndSteel => bonus.military_upgrade_pct += 25,
             Card::PeacefulAtom => bonus.nuke_cost -= 0.25,
-            Card::PeaceThroughStrength => bonus.sam_charges += 1,
             Card::PeaceDividend if !launched_nuke => bonus.gold += 0.15,
             Card::ShockAndAwe => bonus.attack += 0.20,
             Card::MilitaryIndustrialComplex => bonus.upgrade_pct += 20,
-            Card::MissionAccomplished => bonus.mirv_cost -= 0.30,
             Card::EndOfHistory => bonus.attack += 0.25,
             Card::GunboatDiplomacy => bonus.transport_troops += 0.50,
-            Card::PeaceDividend | Card::FeudalObligations | Card::TooBigToFail => {}
+            Card::GoodFences
+            | Card::SpoilsOfWar
+            | Card::FeudalObligations
+            | Card::JointStock
+            | Card::InvisibleHand
+            | Card::PeaceThroughStrength
+            | Card::TooBigToFail
+            | Card::MissionAccomplished
+            | Card::PeaceDividend => {}
         }
     }
 }
@@ -789,16 +833,19 @@ impl SowEngine {
         cards.paid |= card.bit();
         let ticks_per_second = 1000.0 / f64::from(self.state.config.tick_rate_ms.max(1.0));
         if first_time && let Some(player) = self.state.player_mut(player_id) {
-            match card.payout() {
-                Some(Payout::GoldSeconds(seconds)) => {
-                    let gold =
-                        player.gold_per_tick.max(0.0) * ticks_per_second * f64::from(seconds);
-                    player.credit_gold(gold);
-                }
-                Some(Payout::RefillTroops) => {
-                    player.troops = player.troops.max(player.max_troops);
-                }
-                None => {}
+            if let Some(Payout::ResourceBundle {
+                troops,
+                gold_seconds,
+                flat_gold,
+            }) = card.payout()
+            {
+                let troop_cap = player.max_troops;
+                player.credit_troops_capped(f64::from(troops), troop_cap);
+                let gold = f64::from(flat_gold)
+                    + player.gold_per_tick.max(0.0)
+                        * ticks_per_second
+                        * f64::from(gold_seconds);
+                player.credit_gold(gold);
             }
         }
         self.refresh_era_bonus(player_id);
