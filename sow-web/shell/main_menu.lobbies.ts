@@ -3351,7 +3351,7 @@ export function formatQueueCountdown(lobby: MenuLobby | null): QueueCountdownSta
         if (menuUi.state?.ranked_ffa_search_active) {
             return {
                 text: SOW_t("lobbies.ranked_ffa_searching", {
-                    seconds: menuUi.state.ranked_search_elapsed_secs || 0,
+                    seconds: menuUi.state.ranked_search_remaining_secs || 0,
                 }),
                 urgent: false,
                 counting: false,
@@ -3883,7 +3883,7 @@ export function updateRankedQueue() {
         syncOdometerValue(
             timer,
             SOW_t("lobbies.ranked_searching", {
-                seconds: state.ranked_search_elapsed_secs || 0,
+                seconds: state.ranked_search_remaining_secs || 0,
             }),
             { dir: 1, reduced },
         );
@@ -3976,7 +3976,7 @@ export function renderQueue() {
                 : "<span data-ranked-elapsed>" +
                   esc(
                       SOW_t("lobbies.ranked_searching", {
-                          seconds: menuUi.state!.ranked_search_elapsed_secs || 0,
+                          seconds: menuUi.state!.ranked_search_remaining_secs || 0,
                       }),
                   ) +
                   "</span>") +

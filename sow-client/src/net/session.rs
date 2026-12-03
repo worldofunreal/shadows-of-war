@@ -181,7 +181,7 @@ impl SowApp {
         self.ui.app.main_menu_state.is_waiting = false;
         self.ui.app.main_menu_state.ranked_search_active = false;
         self.ui.app.main_menu_state.ranked_ffa_search_active = false;
-        self.ui.app.main_menu_state.ranked_search_elapsed_secs = 0;
+        self.ui.app.main_menu_state.ranked_search_remaining_secs = 0;
         clear_lobby_snapshot(&mut self.ui.app.main_menu_state);
         self.ui.app.main_menu_state.go_home();
         self.ui.app.main_menu_state.pending_join_lobby_id = None;

@@ -12,7 +12,8 @@ pub use sow_data::{MAX_MATCH_PARTICIPANTS, MIN_RANKED_FFA_PARTICIPANTS};
 /// 7: ships are built toward a target tile instead of a named port.
 /// 8: city-centric structures and city arsenal.
 /// 9: `AttackIntent::target_tile` for directional attacks/expansion.
-pub const GAMEPLAY_FORMAT_VERSION: u64 = 9;
+/// 10: Council skill intents removed; the Council intents after them moved up.
+pub const GAMEPLAY_FORMAT_VERSION: u64 = 10;
 // 10: website authentication uses game-owned opaque sessions.
 // 11: the start message's GameConfig carries bot tuning (`ai`).
 // 12: city arsenal intent & snapshot state.
@@ -194,14 +195,6 @@ pub enum GameplayIntent {
     SwapEraPolicy {
         era: crate::era::Era,
         slot: u8,
-    },
-    /// Spend a skill point on one rank of a Council skill.
-    LearnSkill {
-        skill: crate::era::Skill,
-    },
-    /// Return one rank of a Council skill for gold.
-    UnlearnSkill {
-        skill: crate::era::Skill,
     },
     /// Stop or resume the Council.
     SetEraAutomationPaused {
@@ -385,7 +378,8 @@ pub enum ServerMessage {
         terminal_turn: u64,
     },
     RankedSearching {
-        elapsed_secs: u32,
+        /// Seconds left in the shared queue round.
+        remaining_secs: u32,
     },
     /// Identifies this lobby owner's immutable server route. Sent at connect so
     /// clients can reconnect to the same release after a transient WS loss.

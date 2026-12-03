@@ -371,7 +371,7 @@ export interface MenuState {
     ranked_matchup?: MenuLobby | null;
     ranked_search_active?: boolean;
     ranked_ffa_search_active?: boolean;
-    ranked_search_elapsed_secs?: number;
+    ranked_search_remaining_secs?: number;
     match_preparing: boolean;
     player_name: string;
     selected_leader: string;

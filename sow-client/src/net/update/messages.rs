@@ -330,11 +330,11 @@ impl SowApp {
                             "[VERSION] Server announced version {version}; keeping this client"
                         );
                     }
-                    ServerMessage::RankedSearching { elapsed_secs } => {
+                    ServerMessage::RankedSearching { remaining_secs } => {
                         self.ui.app.main_menu_state.ranked_matchup = None;
                         self.ui.app.main_menu_state.ranked_search_active = true;
                         self.ui.app.main_menu_state.ranked_ffa_search_active = false;
-                        self.ui.app.main_menu_state.ranked_search_elapsed_secs = elapsed_secs;
+                        self.ui.app.main_menu_state.ranked_search_remaining_secs = remaining_secs;
                     }
                     ServerMessage::ServerOwner {
                         release_id,
@@ -382,7 +382,7 @@ impl SowApp {
                             menu.my_player_id = None;
                             menu.ranked_search_active = false;
                             menu.ranked_ffa_search_active = false;
-                            menu.ranked_search_elapsed_secs = 0;
+                            menu.ranked_search_remaining_secs = 0;
                             menu.is_waiting = false;
                             self.ui.app.phase = ClientPhase::MainMenu;
                             self.sim.my_lobby_id = None;
@@ -400,7 +400,7 @@ impl SowApp {
                             menu.my_player_id = None;
                             menu.ranked_search_active = true;
                             menu.ranked_ffa_search_active = false;
-                            menu.ranked_search_elapsed_secs = 0;
+                            menu.ranked_search_remaining_secs = 0;
                             menu.is_waiting = true;
                             self.ui.app.phase = ClientPhase::MainMenu;
                             self.sim.my_lobby_id = None;
@@ -508,7 +508,7 @@ impl SowApp {
                         menu.is_waiting = false;
                         menu.ranked_search_active = false;
                         menu.ranked_ffa_search_active = false;
-                        menu.ranked_search_elapsed_secs = 0;
+                        menu.ranked_search_remaining_secs = 0;
                         menu.pending_join_lobby_id = None;
                         menu.joined_lobby_id = None;
                         menu.is_lobby_host = false;
@@ -538,7 +538,7 @@ impl SowApp {
                     ServerMessage::JoinAck(ack) => {
                         self.ui.app.main_menu_state.ranked_search_active = false;
                         self.ui.app.main_menu_state.ranked_ffa_search_active = false;
-                        self.ui.app.main_menu_state.ranked_search_elapsed_secs = 0;
+                        self.ui.app.main_menu_state.ranked_search_remaining_secs = 0;
                         let wait_bucket =
                             crate::store_portals::wait_bucket(self.portal_join_started_at.take());
                         let mode = self.portal_match_mode;

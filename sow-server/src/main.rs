@@ -880,6 +880,9 @@ struct RankedQueueEntry {
     last_bot_attempt: Option<tokio::time::Instant>,
 }
 
+/// Length of the shared Ranked 1v1 queue round.
+const RANKED_ROUND: Duration = Duration::from_secs(5);
+
 enum RankedQueueMessage {
     Search(RankedQueuePlayer),
     Cancel { account_id: String, session_id: u64 },
@@ -1550,6 +1553,9 @@ async fn run_ranked_queue(
         .expect("ranked matchmaking HTTP client");
     let mut pending = Vec::<RankedQueueEntry>::new();
     let mut interval = tokio::time::interval(Duration::from_millis(100));
+    // One shared round clock: searchers join a countdown already in progress and
+    // whoever has no human pair when it reaches zero gets a ranked bot.
+    let mut round_started = tokio::time::Instant::now();
     loop {
         tokio::select! {
             message = rx.recv() => match message {
@@ -1559,11 +1565,14 @@ async fn run_ranked_queue(
             _ = interval.tick() => {
                 while let Ok(message) = rx.try_recv() { accept_ranked_queue_message(&games, &mut pending, message, &db_client, &db_url, &db_secret).await; }
                 let now = tokio::time::Instant::now();
+                while now.saturating_duration_since(round_started) >= RANKED_ROUND {
+                    round_started += RANKED_ROUND;
+                }
+                let remaining = (round_started + RANKED_ROUND).saturating_duration_since(now).as_secs_f32().ceil() as u32;
                 for entry in &mut pending {
-                    let elapsed = now.saturating_duration_since(entry.player.search_started_at).as_secs().min(u64::from(u32::MAX)) as u32;
-                    if elapsed != entry.last_reported_secs {
-                        entry.last_reported_secs = elapsed;
-                        let update = sow_core::protocol::ServerMessage::RankedSearching { elapsed_secs: elapsed };
+                    if remaining != entry.last_reported_secs {
+                        entry.last_reported_secs = remaining;
+                        let update = sow_core::protocol::ServerMessage::RankedSearching { remaining_secs: remaining };
                         if let Ok(bytes) = bincode::serialize(&update) { let _ = entry.player.client_tx.try_send(bytes); }
                     }
                 }
@@ -1576,9 +1585,9 @@ async fn run_ranked_queue(
                     continue;
                 }
                 let Some(expired_index) = pending.iter().enumerate()
-                    .filter(|(_, entry)| now.saturating_duration_since(entry.player.search_started_at) > Duration::from_secs(5)
+                    .filter(|(_, entry)| entry.player.search_started_at < round_started
                         && !entry.player.client_tx.is_closed()
-                        && entry.last_bot_attempt.is_none_or(|attempt| now.saturating_duration_since(attempt) >= Duration::from_secs(5)))
+                        && entry.last_bot_attempt.is_none_or(|attempt| now.saturating_duration_since(attempt) >= RANKED_ROUND))
                     .min_by_key(|(_, entry)| entry.player.search_started_at).map(|(index, _)| index) else { continue; };
                 pending[expired_index].last_bot_attempt = Some(now);
                 let account_id = pending[expired_index].player.account_id.clone();
