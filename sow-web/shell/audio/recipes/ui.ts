@@ -49,30 +49,22 @@ export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
     const variant = Math.round(t.subtype);
 
     if (variant === 1) {
-        // Primary CTA (Play / Confirm / Buy): authoritative royal marble-and-brass pop + golden glint
+        // Primary CTA (Play / Confirm / Buy): authoritative royal marble pop + warm golden glint
         playTactilePop(v, {
             material: "stone",
-            pitch: 1.06,
-            popBend: 1.24,
+            pitch: 1.04,
+            popBend: 1.2,
             noteHz: 587.33, // D5
-            gain: 0.44,
-            shimmerSend: 0.24,
-        });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.008,
-            rate: vary(v.rng, 1.18, 0.04),
-            decay: 0.055,
-            gain: 0.16,
-            shimmerSend: 0.18,
+            gain: 0.42,
+            shimmerSend: 0.22,
         });
         playCasinoChime(v, {
             freq: vary(v.rng, 880.0, 0.008), // A5 royal glint
             delay: 0.01,
             decay: 0.22,
-            gain: 0.18,
-            sparkle: 0.45,
-            shimmerSend: 0.42,
+            gain: 0.16,
+            sparkle: 0.36,
+            shimmerSend: 0.36,
         });
         return;
     }
@@ -545,46 +537,47 @@ export function synthUiHover(v: VoiceRenderCtx, t: CueTrigger): void {
         // Primary CTA hover: silky airy glass whisper
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
-            rate: vary(v.rng, 1.48, 0.03),
-            decay: 0.022,
-            gain: 0.1,
-            filterType: "highpass",
-            filterFreq: 1700,
+            rate: vary(v.rng, 1.24, 0.03),
+            decay: 0.024,
+            gain: 0.075,
+            filterType: "bandpass",
+            filterFreq: 1400,
+            filterQ: 0.7,
         });
         playBuffer(v, {
             buffer: v.bank.celestaBell,
             delay: 0.004,
-            rate: clamp(1174.66 / CELESTA_REF_HZ, 0.5, 3.8),
-            decay: 0.085,
-            gain: 0.065,
-            filterType: "highpass",
-            filterFreq: 2100,
-            shimmerSend: 0.3,
+            rate: clamp(880.0 / CELESTA_REF_HZ, 0.5, 3.0),
+            decay: 0.09,
+            gain: 0.055,
+            filterType: "lowpass",
+            filterFreq: 3200,
+            shimmerSend: 0.24,
         });
         return;
     }
 
     if (kind === UiHoverSubtype.Card) {
         // Hero / Lobby / Episode card hover: luxury ivory piano-tile brush
-        const idx = clamp(Math.round(slot * 5) + 5, 5, MAJOR9_D.length - 2);
+        const idx = clamp(Math.round(slot * 5) + 4, 4, MAJOR9_D.length - 4);
         const noteHz = MAJOR9_D[idx];
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
-            rate: vary(v.rng, 1.08 + slot * 0.44, 0.03),
+            rate: vary(v.rng, 1.02 + slot * 0.34, 0.03),
             decay: 0.025,
-            gain: 0.12,
-            filterType: "highpass",
-            filterFreq: 1250,
+            gain: 0.09,
+            filterType: "lowpass",
+            filterFreq: 2400,
         });
         playBuffer(v, {
             buffer: v.bank.harpPluck,
             delay: 0.003,
-            rate: clamp(noteHz / HARP_REF_HZ, 0.5, 3.8),
-            decay: 0.09,
-            gain: 0.055,
-            filterType: "highpass",
-            filterFreq: 680,
-            shimmerSend: 0.24,
+            rate: clamp(noteHz / HARP_REF_HZ, 0.5, 3.2),
+            decay: 0.095,
+            gain: 0.05,
+            filterType: "lowpass",
+            filterFreq: 2800,
+            shimmerSend: 0.2,
         });
         return;
     }
@@ -592,21 +585,22 @@ export function synthUiHover(v: VoiceRenderCtx, t: CueTrigger): void {
     // Standard button / tab / dropdown hover: barely-there velvet air brush
     playBuffer(v, {
         buffer: v.bank.woodThock[2],
-        rate: vary(v.rng, 1.38, 0.04),
+        rate: vary(v.rng, 1.18, 0.035),
         decay: 0.02,
-        gain: 0.1,
-        filterType: "highpass",
-        filterFreq: 1650,
+        gain: 0.075,
+        filterType: "bandpass",
+        filterFreq: 1350,
+        filterQ: 0.7,
     });
     playFilteredNoise(v, {
         color: "parchment",
-        attack: 0.003,
-        decay: 0.022,
-        gain: 0.045,
+        attack: 0.004,
+        decay: 0.024,
+        gain: 0.035,
         filterType: "bandpass",
-        filterFreq: 2800,
-        filterFreqEnd: 3600,
-        filterQ: 2.0,
+        filterFreq: 1850,
+        filterFreqEnd: 2450,
+        filterQ: 1.3,
     });
 }
 

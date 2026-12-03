@@ -251,16 +251,17 @@ export class AudioEngine implements SowAudioPublicApi {
         const masterGain = ctx.createGain();
         masterGain.gain.value = this.effectiveMasterGain();
 
-        // Bus 1: Gameplay SFX -> Studio Punch & Air EQ -> Compressor
+        // Bus 1: Gameplay SFX -> Warm Studio Punch & Velvet Presence EQ -> Compressor
         const sfxBus = ctx.createGain();
         sfxBus.gain.value = this.sfxVolume;
         const sfxEqIn = this.buildEqStrip(
             ctx,
             [
-                { type: "highpass", freq: 28, q: 0.7 },
-                { type: "peaking", freq: 105, q: 0.9, gain: 2.6 },
-                { type: "peaking", freq: 320, q: 1.1, gain: -1.8 },
-                { type: "highshelf", freq: 4800, gain: 2.2 },
+                { type: "highpass", freq: 32, q: 0.7 },
+                { type: "peaking", freq: 110, q: 0.85, gain: 1.8 },
+                { type: "peaking", freq: 340, q: 1.0, gain: -1.4 },
+                { type: "peaking", freq: 2900, q: 0.85, gain: -2.0 },
+                { type: "highshelf", freq: 8500, gain: -1.2 },
             ],
             compressor,
         );
@@ -269,15 +270,16 @@ export class AudioEngine implements SowAudioPublicApi {
         criticalBus.gain.value = this.sfxVolume;
         criticalBus.connect(sfxEqIn);
 
-        // Bus 2: UI / UX -> Tactile Presence & Casino Sparkle EQ -> Compressor
+        // Bus 2: UI / UX -> Tactile Wood & Glass Velvet EQ -> Compressor
         const uiBus = ctx.createGain();
         uiBus.gain.value = this.sfxVolume;
         const uiEqIn = this.buildEqStrip(
             ctx,
             [
-                { type: "highpass", freq: 55, q: 0.7 },
-                { type: "peaking", freq: 2600, q: 0.85, gain: 1.8 },
-                { type: "highshelf", freq: 6500, gain: 2.8 },
+                { type: "highpass", freq: 65, q: 0.7 },
+                { type: "peaking", freq: 240, q: 0.8, gain: 1.2 },
+                { type: "peaking", freq: 3200, q: 0.9, gain: -2.2 },
+                { type: "highshelf", freq: 8000, gain: -1.6 },
             ],
             compressor,
         );
@@ -288,7 +290,7 @@ export class AudioEngine implements SowAudioPublicApi {
         musicBus.gain.value = this.musicVolume;
         musicBus.connect(compressor);
 
-        // Dual stereo convolution spaces: Fortress Arena (0.85 s) + Golden Casino Hall (1.65 s)
+        // Dual stereo convolution spaces: Fortress Arena (0.72 s) + Golden Royal Hall (1.45 s)
         let arenaConvolver: ConvolverNode | null = null;
         let arenaReturn: GainNode | null = null;
         let casinoConvolver: ConvolverNode | null = null;
@@ -297,23 +299,31 @@ export class AudioEngine implements SowAudioPublicApi {
             arenaConvolver = ctx.createConvolver();
             arenaConvolver.buffer = bank.arenaImpulse;
             arenaReturn = ctx.createGain();
-            arenaReturn.gain.value = this.sfxVolume * 0.56;
-            const arenaHp = ctx.createBiquadFilter();
-            arenaHp.type = "highpass";
-            arenaHp.frequency.value = 135;
-            arenaConvolver.connect(arenaHp);
-            arenaHp.connect(arenaReturn);
+            arenaReturn.gain.value = this.sfxVolume * 0.3;
+            const arenaEq = this.buildEqStrip(
+                ctx,
+                [
+                    { type: "highpass", freq: 160, q: 0.7 },
+                    { type: "lowpass", freq: 5800, q: 0.7 },
+                ],
+                arenaReturn,
+            );
+            arenaConvolver.connect(arenaEq);
             arenaReturn.connect(compressor);
 
             casinoConvolver = ctx.createConvolver();
             casinoConvolver.buffer = bank.casinoHallImpulse;
             casinoReturn = ctx.createGain();
-            casinoReturn.gain.value = this.sfxVolume * 0.54;
-            const casinoHp = ctx.createBiquadFilter();
-            casinoHp.type = "highpass";
-            casinoHp.frequency.value = 210;
-            casinoConvolver.connect(casinoHp);
-            casinoHp.connect(casinoReturn);
+            casinoReturn.gain.value = this.sfxVolume * 0.34;
+            const casinoEq = this.buildEqStrip(
+                ctx,
+                [
+                    { type: "highpass", freq: 220, q: 0.7 },
+                    { type: "lowpass", freq: 7800, q: 0.7 },
+                ],
+                casinoReturn,
+            );
+            casinoConvolver.connect(casinoEq);
             casinoReturn.connect(compressor);
         } catch {
             arenaConvolver = null;
@@ -394,10 +404,10 @@ export class AudioEngine implements SowAudioPublicApi {
             this.musicBus.gain.setTargetAtTime(this.musicVolume, now, ramp);
         }
         if (this.arenaReturn) {
-            this.arenaReturn.gain.setTargetAtTime(this.sfxVolume * 0.56, now, ramp);
+            this.arenaReturn.gain.setTargetAtTime(this.sfxVolume * 0.3, now, ramp);
         }
         if (this.casinoReturn) {
-            this.casinoReturn.gain.setTargetAtTime(this.sfxVolume * 0.54, now, ramp);
+            this.casinoReturn.gain.setTargetAtTime(this.sfxVolume * 0.34, now, ramp);
         }
     }
 

@@ -236,7 +236,7 @@ export function playBuffer(v: VoiceRenderCtx, opt: BufferPlayOptions): void {
     }
 
     const env = v.ctx.createGain();
-    if (opt.attack != null && opt.attack > 0.002) {
+    if (opt.randomOffset || (opt.attack != null && opt.attack > 0.002)) {
         env.gain.setValueAtTime(0.0001, start);
         env.gain.linearRampToValueAtTime(peak, start + attack);
     } else {

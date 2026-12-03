@@ -390,17 +390,15 @@ export function synthBuildingUpgradeProgress(v: VoiceRenderCtx, t: CueTrigger): 
         });
     }
 
-    // Subtle bright metallic hammer spark on accent beat (every ~3rd tick)
+    // Subtle warm marimba accent on beat 2 (gentle craftsmanship cadence, no metallic clang)
     if (beat === 2) {
-        playBuffer(v, {
-            buffer: v.bank.steelClash[0],
-            delay: 0.012,
-            rate: vary(v.rng, 1.48, 0.06),
-            decay: 0.075,
-            gain: 0.09,
-            filterType: "highpass",
-            filterFreq: 1800,
-            wetSend: 0.28,
+        playCasinoChime(v, {
+            freq: tech ? 880.0 : 587.33,
+            delay: 0.016,
+            decay: 0.14,
+            gain: 0.075,
+            sparkle: 0.15,
+            shimmerSend: 0.2,
         });
     }
 }

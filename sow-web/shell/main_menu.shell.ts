@@ -280,7 +280,8 @@ interface MenuMusicState {
     activated: boolean;
     completedCycleId: number;
     playBlocked: boolean;
-    blockedDeck: number | null;
+    pageHidden: boolean;
+    pausedByUser: boolean;
     pendingVolume: number | null;
     crossfade: MenuMusicCrossfade | null;
     mediaMetadataSet: boolean;
@@ -321,7 +322,8 @@ const menuMusic: MenuMusicState = {
     activated: false,
     completedCycleId: -1,
     playBlocked: false,
-    blockedDeck: null,
+    pageHidden: false,
+    pausedByUser: false,
     pendingVolume: null,
     crossfade: null,
     mediaMetadataSet: false,
@@ -343,6 +345,21 @@ function menuMusicVolume() {
 
 function menuMusicMuted() {
     return Boolean(menuMusic.state && menuMusic.state.settings && menuMusic.state.settings.mute_all);
+}
+
+function menuMusicInForeground() {
+    return !menuMusic.pageHidden && document.visibilityState === "visible";
+}
+
+function menuMusicCanPlay() {
+    return (
+        menuMusicInForeground() &&
+        menuMusic.activated &&
+        !menuMusic.pausedByUser &&
+        !menuMusicLoaderActive(menuMusic.state) &&
+        !menuMusicMuted() &&
+        menuMusicVolume() > 0
+    );
 }
 
 function menuMusicAssetUrl(track: MenuMusicTrack) {
@@ -388,7 +405,7 @@ function menuMusicSpectrumIsActive(canvas: HTMLCanvasElement | null) {
         !!menuUi.state &&
         menuUi.state.phase === "MainMenu" &&
         !menuMusicLoaderActive(menuUi.state) &&
-        document.visibilityState === "visible"
+        menuMusicInForeground()
     );
 }
 
@@ -647,6 +664,12 @@ function menuMusicPausePlayback() {
         deck.pause();
     });
     menuMusicSetVolumes(menuMusicMixes());
+    menuMusicSyncMediaPlayback();
+}
+
+function menuMusicPauseForPage() {
+    menuMusicCancelSpectrumFrame();
+    menuMusicPausePlayback();
 }
 
 function menuMusicReset() {
@@ -667,15 +690,12 @@ function menuMusicSetTrack(track: MenuMusicTrack) {
     const url = menuMusicAssetUrl(track);
     if (!url) return;
     menuMusic.track = track;
-    menuMusicCancelFrame();
-    menuMusic.crossfade = null;
+    menuMusicPausePlayback();
     menuMusic.active = 0;
     menuMusic.playBlocked = false;
-    menuMusic.blockedDeck = null;
     menuMusic.fetchRequested = false;
     if (!menuMusic.decks) return;
     menuMusic.decks.forEach(function (deck) {
-        deck.pause();
         try {
             deck.currentTime = 0;
         } catch {}
@@ -751,15 +771,40 @@ function menuMusicScheduleCrossfade() {
     });
 }
 
-function menuMusicPlaybackFailed(error: unknown, index: number) {
-    const errorName = error && typeof error === "object" && "name" in error ? error.name : undefined;
-    if (errorName === "NotAllowedError") {
-        menuMusic.playBlocked = true;
-        menuMusic.blockedDeck = index;
-        return true;
+function menuMusicSyncMediaPlayback() {
+    const session = window.navigator?.mediaSession;
+    if (session) {
+        session.playbackState = menuMusic.decks?.some((deck) => !deck.paused && !deck.ended)
+            ? "playing"
+            : "paused";
     }
-    console.error("[SOW MUSIC] Opus playback failed:", error);
-    return false;
+}
+
+function menuMusicInstallMediaControls() {
+    const session = window.navigator?.mediaSession;
+    if (!session?.setActionHandler) return;
+    const actions: [MediaSessionAction, () => void][] = [
+        ["play", () => {
+            if (!menuMusicInForeground()) return;
+            menuMusic.pausedByUser = false;
+            syncMenuMusic(menuMusic.state, true);
+        }],
+        ["pause", () => {
+            menuMusic.pausedByUser = true;
+            menuMusicPausePlayback();
+        }],
+        ["stop", () => {
+            menuMusic.pausedByUser = true;
+            menuMusicReset();
+        }],
+    ];
+    for (const [action, handler] of actions) {
+        try {
+            session.setActionHandler(action, handler);
+        } catch {
+            // Browsers can support Media Session without exposing every action.
+        }
+    }
 }
 
 function menuMusicSetMediaMetadata() {
@@ -786,55 +831,30 @@ function menuMusicSetMediaMetadata() {
     }
 }
 
-function menuMusicPlayDeck(index: number, userGesture: boolean) {
+function menuMusicPlayDeck(index: number) {
     const deck = menuMusic.decks && menuMusic.decks[index];
-    if (
-        !deck ||
-        !menuMusic.activated ||
-        menuMusicLoaderActive(menuMusic.state) ||
-        menuMusicMuted() ||
-        menuMusicVolume() <= 0
-    )
-        return false;
+    if (!deck || menuMusic.playBlocked || !menuMusicCanPlay()) return false;
     if (!menuMusic.fetchRequested) menuMusicBeginLoading();
-    if (userGesture) {
-        menuMusic.playBlocked = false;
-        menuMusic.blockedDeck = null;
-    }
-    if (menuMusic.playBlocked && !userGesture) return false;
     if (!deck.paused) return true;
-    try {
-        const result = deck.play();
-        const started = function () {
-            menuMusic.playBlocked = false;
-            menuMusic.blockedDeck = null;
-            menuMusicSetMediaMetadata();
-            if (menuMusic.crossfade && menuMusic.crossfade.incoming === index) menuMusicScheduleCrossfade();
-        };
-        if (result && typeof result.then === "function") {
-            result.then(started).catch(function (error) {
-                const blocked = menuMusicPlaybackFailed(error, index);
-                if (!blocked && menuMusic.crossfade && menuMusic.crossfade.incoming === index) {
-                    menuMusic.crossfade = null;
-                    menuMusicSetVolumes(menuMusicMixes());
-                }
-            });
-        } else {
-            started();
-        }
-        return true;
-    } catch (error) {
-        const blocked = menuMusicPlaybackFailed(error, index);
-        if (!blocked && menuMusic.crossfade && menuMusic.crossfade.incoming === index) {
+    const context = menuMusic.audioContext;
+    if (context && context.state !== "running") void context.resume().catch(() => {});
+    const crossfade = menuMusic.crossfade;
+    void deck.play().catch(function (error: unknown) {
+        if (!deck.paused) return;
+        if (crossfade === menuMusic.crossfade && crossfade?.incoming === index) {
             menuMusic.crossfade = null;
             menuMusicSetVolumes(menuMusicMixes());
         }
-        return false;
-    }
+        const name = error && typeof error === "object" && "name" in error ? error.name : undefined;
+        if (name === "AbortError" || !menuMusicCanPlay()) return;
+        if (name === "NotAllowedError") menuMusic.playBlocked = true;
+        else console.error("[SOW MUSIC] Opus playback failed:", error);
+    });
+    return true;
 }
 
 function menuMusicBeginCrossfade() {
-    if (!menuMusic.decks || menuMusic.crossfade || menuMusicLoaderActive(menuMusic.state)) return;
+    if (!menuMusic.decks || menuMusic.crossfade || menuMusic.playBlocked || !menuMusicCanPlay()) return;
     const incoming = 1 - menuMusic.active;
     try {
         menuMusic.decks[incoming].currentTime = 0;
@@ -846,7 +866,7 @@ function menuMusicBeginCrossfade() {
         startedAt: null,
     };
     menuMusicSetVolumes(menuMusicMixes());
-    if (!menuMusicPlayDeck(incoming, false)) menuMusic.crossfade = null;
+    if (!menuMusicPlayDeck(incoming)) menuMusic.crossfade = null;
 }
 
 function menuMusicCreatePlayer() {
@@ -861,11 +881,26 @@ function menuMusicCreatePlayer() {
             deck.addEventListener("error", function () {
                 console.error("[SOW MUSIC] Opus theme failed to load:", deck.error || "media error");
             });
+            deck.addEventListener("play", function () {
+                if (!menuMusicCanPlay()) deck.pause();
+            });
+            deck.addEventListener("playing", function () {
+                if (!menuMusicCanPlay()) {
+                    deck.pause();
+                    return;
+                }
+                if (deck.paused) return;
+                menuMusic.playBlocked = false;
+                menuMusicSetMediaMetadata();
+                menuMusicSyncMediaPlayback();
+                if (menuMusic.crossfade?.incoming === index) menuMusicScheduleCrossfade();
+            });
+            deck.addEventListener("pause", menuMusicSyncMediaPlayback);
             deck.addEventListener("timeupdate", function () {
                 if (
                     index !== menuMusic.active ||
-                    menuMusic.crossfade ||
-                    menuMusicLoaderActive(menuMusic.state)
+                    deck.paused ||
+                    deck.ended
                 )
                     return;
                 if (
@@ -877,7 +912,8 @@ function menuMusicCreatePlayer() {
                 }
             });
             deck.addEventListener("ended", function () {
-                if (index !== menuMusic.active || menuMusicLoaderActive(menuMusic.state)) return;
+                menuMusicSyncMediaPlayback();
+                if (index !== menuMusic.active || !deck.ended || !menuMusicCanPlay()) return;
                 if (menuMusic.crossfade && menuMusic.crossfade.outgoing === index) {
                     menuMusicFinishCrossfade();
                     return;
@@ -888,7 +924,7 @@ function menuMusicCreatePlayer() {
                     menuMusic.decks![menuMusic.active].currentTime = 0;
                 } catch {}
                 menuMusicSetVolumes(menuMusicMixes());
-                menuMusicPlayDeck(menuMusic.active, false);
+                menuMusicPlayDeck(menuMusic.active);
             });
             deck.src = url;
         });
@@ -923,21 +959,14 @@ function syncMenuMusic(nextState: MenuState | null, userGesture: boolean, volume
     }
     if (menuMusicResetOnMenuReturn(previousState, nextState)) menuMusicReset();
     menuMusicSetTrack(nextState.phase === "Playing" ? "gameplay" : "menu");
-    if (menuMusicMuted() || menuMusicVolume() <= 0) {
-        menuMusic.playBlocked = false;
-        menuMusic.blockedDeck = null;
-        menuMusicSetVolumes(menuMusicMixes());
+    if (!menuMusicCanPlay()) {
+        menuMusicPausePlayback();
         return;
     }
-    if (!menuMusic.activated) return;
     if (!menuMusic.decks && !menuMusicCreatePlayer()) return;
     menuMusicSetVolumes(menuMusicMixes());
-    const nextDeck = menuMusic.crossfade
-        ? menuMusic.crossfade.incoming
-        : menuMusic.blockedDeck == null
-          ? menuMusic.active
-          : menuMusic.blockedDeck;
-    menuMusicPlayDeck(nextDeck, Boolean(userGesture));
+    const nextDeck = menuMusic.crossfade?.incoming ?? menuMusic.active;
+    menuMusicPlayDeck(nextDeck);
 }
 
 // Music is optional during the initial loader; start its request when that
@@ -967,24 +996,18 @@ function menuMusicUnlockFromClick(event: MouseEvent) {
         !(event.target instanceof Node) ||
         typeof root.contains !== "function" ||
         root.contains(event.target) ||
-        !menuMusic.activated ||
         !menuMusic.state ||
-        menuMusicLoaderActive(menuMusic.state) ||
-        menuMusicMuted() ||
-        menuMusicVolume() <= 0
+        !menuMusicCanPlay()
     )
         return;
-    const deckIndex = menuMusic.crossfade
-        ? menuMusic.crossfade.incoming
-        : menuMusic.blockedDeck == null
-          ? menuMusic.active
-          : menuMusic.blockedDeck;
+    const deckIndex = menuMusic.crossfade?.incoming ?? menuMusic.active;
     const deck = menuMusic.decks && menuMusic.decks[deckIndex];
     if (!menuMusic.playBlocked && (!deck || !deck.paused)) return;
     syncMenuMusic(menuMusic.state, true);
 }
 
 menuMusicCreatePlayer();
+menuMusicInstallMediaControls();
 window.addEventListener("sow:loader-ready", menuMusicStartAtLoaderEnd, { once: true });
 document.addEventListener("click", menuMusicUnlockFromClick, true);
 
@@ -4037,7 +4060,16 @@ export function scheduleLeaderPersist(preferRandom: boolean, leaderId: string | 
 }
 
 window.addEventListener("pagehide", function () {
+    menuMusic.pageHidden = true;
+    menuMusicPauseForPage();
     flushLeaderPersist();
+});
+
+window.addEventListener("pageshow", function () {
+    if (!menuMusic.pageHidden) return;
+    menuMusic.pageHidden = false;
+    syncMenuMusic(menuMusic.state, false);
+    menuMusicSyncSpectrum();
 });
 
 root.addEventListener("error", function (event) {
@@ -6308,7 +6340,7 @@ window.addEventListener("sow:loader-cycle-ready", function (event) {
 
 document.addEventListener("visibilitychange", function () {
     if (document.visibilityState !== "visible") {
-        menuMusicCancelSpectrumFrame();
+        menuMusicPauseForPage();
         flushLeaderPersist();
         if (window.SOW_menu_guide) window.SOW_menu_guide.pause();
         if (menuUi.state && (rewardAnimationRunning || progressionAnimationTarget)) {
@@ -6321,6 +6353,7 @@ document.addEventListener("visibilitychange", function () {
         }
         return;
     }
+    syncMenuMusic(menuMusic.state, false);
     if (!menuUi.state || menuUi.state.phase !== "MainMenu") return;
     menuMusicSyncSpectrum();
     if (typeof resumeExternalPurchaseDelivery === "function") resumeExternalPurchaseDelivery(true);

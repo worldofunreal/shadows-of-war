@@ -35,32 +35,25 @@ import {
 } from "../instruments.ts";
 import { CombatAudioSubtype, EliminationAudioSubtype, type CueTrigger } from "../types.ts";
 
-/** `DeployTroops` — Authoritative Clash Royale war-drum double-slam + banner snap + royal crest lock. */
+/** `DeployTroops` — Authoritative war-drum double-slam + silk banner snap + royal chime. */
 export function synthDeployTroops(v: VoiceRenderCtx, _t: CueTrigger): void {
-    const pitch = vary(v.rng, 1.04, 0.06);
-    const tapDelay = 0.062 + v.rng() * 0.016;
+    const pitch = vary(v.rng, 1.02, 0.05);
+    const tapDelay = 0.064 + v.rng() * 0.014;
 
-    // Primary heavy war-drum drop + trailing rallying tap
-    playTaikoHit(v, { heavy: false, pitch, gain: 0.56, rimCrack: 0.55, wetSend: 0.34 });
-    playTaikoHit(v, { heavy: false, pitch: pitch * 1.18, delay: tapDelay, gain: 0.4, rimCrack: 0.4 });
+    // Primary warm war-drum drop + crisp rallying tap
+    playTaikoHit(v, { heavy: false, pitch, gain: 0.52, rimCrack: 0.4, wetSend: 0.28 });
+    playTaikoHit(v, { heavy: false, pitch: pitch * 1.18, delay: tapDelay, gain: 0.36, rimCrack: 0.28 });
 
-    // Banner cloth unfurl
-    playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.13, gain: 0.24, bright: false });
+    // Silk banner cloth unfurl
+    playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.12, gain: 0.2, bright: false });
 
-    // Confirming royal stone emblem + bright harmonic chime
-    playTactilePop(v, {
-        material: "stone",
-        pitch: 1.08,
-        delay: tapDelay,
-        gain: 0.28,
-        shimmerSend: 0.18,
-    });
+    // Subtle royal harmonic confirmation
     playCasinoChime(v, {
         freq: vary(v.rng, 587.33, 0.01), // D5
         delay: tapDelay + 0.008,
-        decay: 0.28,
-        gain: 0.2,
-        sparkle: 0.4,
+        decay: 0.26,
+        gain: 0.16,
+        sparkle: 0.32,
     });
 }
 
@@ -154,126 +147,108 @@ export function synthAttackOrder(v: VoiceRenderCtx, t: CueTrigger): void {
     }
 
     if (archetype === CombatAudioSubtype.Tribe) {
-        // 1 · Tribe: taut wood-and-hide rim snap + mechanical bronze latch + tribal pentatonic accent
-        const woodIdx = (targetVariant % 2) + 1; // woodThock[1] or [2]
+        // 1 · Tribe: warm carved-wood drum tap + crisp rim accent + pentatonic celesta glint
+        const woodIdx = (targetVariant % 2) + 1;
         playBuffer(v, {
             buffer: v.bank.woodThock[woodIdx],
             rate: vary(v.rng, 0.98 * targetPitchBias + comboRatio * 0.1, 0.04),
             decay: 0.068,
             gain: 0.34 + commit * 0.1,
             filterType: "highpass",
-            filterFreq: 190, // tight chest punch, zero boomy sub mud
-            wetSend: 0.22,
+            filterFreq: 160,
+            wetSend: 0.2,
         });
         playBuffer(v, {
-            buffer: v.bank.woodThock[2],
-            delay: 0.011,
-            rate: vary(v.rng, 1.38 * targetPitchBias, 0.05),
-            decay: 0.036,
-            gain: 0.22 + commit * 0.08,
-            filterType: "highpass",
-            filterFreq: 760,
-            pan: flip * 0.22,
-        });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[targetVariant % 2],
-            delay: 0.016,
-            rate: vary(v.rng, 1.06 + comboRatio * 0.16, 0.04),
-            decay: 0.048,
-            gain: 0.2 + commit * 0.08,
-            shimmerSend: 0.18,
+            buffer: v.bank.harpPluck,
+            delay: 0.008,
+            rate: clamp(vary(v.rng, targetNote * 0.75, 0.008) / 293.6648, 0.5, 3.8),
+            decay: 0.18 + commit * 0.04,
+            gain: 0.16 + commit * 0.06,
+            pan: flip * 0.18,
+            shimmerSend: 0.26,
         });
         playCasinoChime(v, {
             freq: targetNote * 0.75,
-            delay: 0.02,
-            decay: 0.14,
-            gain: 0.09 + comboRatio * 0.06,
-            sparkle: 0.28 + comboRatio * 0.2,
+            delay: 0.016,
+            decay: 0.16,
+            gain: 0.1 + comboRatio * 0.05,
+            sparkle: 0.26 + comboRatio * 0.18,
             shimmerSend: 0.28,
         });
         return;
     }
 
     if (archetype === CombatAudioSubtype.Nation) {
-        // 2 · Nation: compact UiHeroEquip-inspired disciplined steel + brassLatch + tight brass lock
+        // 2 · Nation: warm marble/wood seal + crisp subtle steel glint + royal brass chord
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
-            rate: vary(v.rng, 1.15 * targetPitchBias, 0.04),
-            decay: 0.042,
-            gain: 0.22 + commit * 0.07,
+            rate: vary(v.rng, 1.1 * targetPitchBias, 0.04),
+            decay: 0.045,
+            gain: 0.24 + commit * 0.07,
             filterType: "highpass",
-            filterFreq: 260,
+            filterFreq: 200,
         });
         playSteelImpact(v, {
             heavy: false,
-            pitch: vary(v.rng, 1.06 * targetPitchBias + comboRatio * 0.12, 0.05),
+            pitch: vary(v.rng, 1.08 * targetPitchBias + comboRatio * 0.1, 0.04),
             delay: 0.005,
-            gain: 0.22 + commit * 0.08,
-            wetSend: 0.22,
+            gain: 0.14 + commit * 0.05,
+            wetSend: 0.18,
         });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[1],
-            delay: 0.013,
-            rate: vary(v.rng, 0.98 + targetVariant * 0.03 + comboRatio * 0.12, 0.03),
-            decay: 0.055,
-            gain: 0.26 + commit * 0.08,
-            shimmerSend: 0.2,
-        });
-        // Tight royal brass harmonic accent (high-passed cleanly so it never muddies rapid taps)
         const brassNotes = [293.66, 329.63, 369.99, 440.0]; // D4, E4, F#4, A4
         const brassFreq = brassNotes[(targetVariant + Math.floor(attackComboStep / 2)) % brassNotes.length];
         playBrassEnsemble(v, {
             freq: brassFreq,
-            delay: 0.02,
-            attack: 0.014,
-            hold: 0.016,
-            decay: 0.13 + commit * 0.04,
+            delay: 0.014,
+            attack: 0.016,
+            hold: 0.018,
+            decay: 0.14 + commit * 0.04,
             gain: 0.16 + commit * 0.06,
-            brightness: 1.2 + comboRatio * 0.25,
+            brightness: 1.08 + comboRatio * 0.2,
             goldenHall: true,
         });
         playCasinoChime(v, {
             freq: targetNote,
-            delay: 0.024,
-            decay: 0.18,
-            gain: 0.1 + comboRatio * 0.06,
-            sparkle: 0.45,
-            shimmerSend: 0.36,
+            delay: 0.02,
+            decay: 0.19,
+            gain: 0.11 + comboRatio * 0.05,
+            sparkle: 0.36,
+            shimmerSend: 0.34,
         });
         return;
     }
 
-    // 3 · Human (PvP): exhilarating dual stereo steel riposte (L→R) + brass lock + combo sparkle!
+    // 3 · Human (PvP): clean dual stereo blade-shear (L→R) + harp & combo sparkle!
     playSteelImpact(v, {
         heavy: false,
-        pitch: vary(v.rng, 1.1 * targetPitchBias + comboRatio * 0.12, 0.05),
-        gain: 0.24 + commit * 0.09,
-        pan: -0.34 * flip,
-        wetSend: 0.24,
+        pitch: vary(v.rng, 1.08 * targetPitchBias + comboRatio * 0.1, 0.04),
+        gain: 0.17 + commit * 0.06,
+        pan: -0.32 * flip,
+        wetSend: 0.2,
     });
     playBuffer(v, {
-        buffer: v.bank.brassLatch[targetVariant % 2],
+        buffer: v.bank.harpPluck,
         delay: 0.008,
-        rate: vary(v.rng, 1.12 + comboRatio * 0.16, 0.03),
-        decay: 0.048,
-        gain: 0.24 + commit * 0.08,
-        shimmerSend: 0.22,
+        rate: clamp(vary(v.rng, targetNote * 0.5, 0.006) / 293.6648, 0.5, 3.6),
+        decay: 0.2,
+        gain: 0.18 + commit * 0.06,
+        shimmerSend: 0.3,
     });
     playSteelImpact(v, {
         heavy: false,
-        pitch: vary(v.rng, 1.3 * targetPitchBias + comboRatio * 0.15, 0.05),
-        delay: 0.024,
-        gain: 0.2 + commit * 0.08,
-        pan: 0.36 * flip,
-        wetSend: 0.28,
+        pitch: vary(v.rng, 1.24 * targetPitchBias + comboRatio * 0.12, 0.04),
+        delay: 0.022,
+        gain: 0.14 + commit * 0.05,
+        pan: 0.34 * flip,
+        wetSend: 0.22,
     });
     playCasinoChime(v, {
         freq: targetNote,
-        delay: 0.028,
+        delay: 0.026,
         decay: 0.2,
-        gain: 0.13 + commit * 0.06 + comboRatio * 0.06,
-        sparkle: 0.55 + comboRatio * 0.25,
-        shimmerSend: 0.42,
+        gain: 0.12 + commit * 0.05 + comboRatio * 0.05,
+        sparkle: 0.45 + comboRatio * 0.2,
+        shimmerSend: 0.38,
     });
 }
 
@@ -333,13 +308,13 @@ export function synthUnderAttack(v: VoiceRenderCtx, t: CueTrigger): void {
             brightness: 1.15 + sev * 0.25,
             goldenHall: false,
         });
-        // Ringing fortress steel warning accent
+        // Subtle fortress steel warning glint
         playSteelImpact(v, {
             heavy: false,
-            pitch: i === 0 ? 1.1 : 1.24,
+            pitch: i === 0 ? 1.08 : 1.2,
             delay,
-            gain: 0.16 + sev * 0.06,
-            wetSend: 0.4,
+            gain: 0.1 + sev * 0.04,
+            wetSend: 0.32,
         });
     }
 }

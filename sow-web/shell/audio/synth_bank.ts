@@ -166,81 +166,88 @@ function normalizeStereo(
 
 /** Carved rosewood / oak / marimba mallet impact (`variant`: 0=rosewood, 1=heavy oak, 2=crisp marimba). */
 export function genWoodThock(sr: number, variant: 0 | 1 | 2): Float32Array {
-    const dur = variant === 1 ? 0.11 : variant === 2 ? 0.08 : 0.092;
+    const dur = variant === 1 ? 0.115 : variant === 2 ? 0.085 : 0.095;
     const len = Math.floor(sr * dur);
     const out = new Float32Array(len);
     const rng = createRng(0x776f6f64 + variant * 1337);
 
-    const bases = [280, 210, 385];
+    const bases = [235, 178, 330];
     const base = bases[variant];
 
-    // Layer 1: Fundamental cavity resonance with fast compression pitch-snap (+38% -> 0 in 5 ms)
-    const bodyDecay = Math.exp(-1 / (0.024 * sr));
-    const snapDecay = Math.exp(-1 / (0.0026 * sr));
+    // Layer 1: Warm fundamental wood cavity resonance with smooth mallet pitch-drop
+    const bodyDecay = Math.exp(-1 / (0.028 * sr));
+    const snapDecay = Math.exp(-1 / (0.0032 * sr));
+    const atkSamples = Math.floor(sr * 0.0014);
     let bodyEnv = 1.0;
-    let snap = 0.38;
+    let snap = 0.28;
     let ph0 = 0;
     let grainLP = 0;
-    const malletLen = Math.floor(sr * 0.0032);
+    const malletLen = Math.floor(sr * 0.0036);
 
     for (let i = 0; i < len; i++) {
         ph0 += (2 * Math.PI * base * (1 + snap)) / sr;
-        let sample = Math.sin(ph0) * bodyEnv;
+        const atk = i < atkSamples ? i / atkSamples : 1;
+        let sample = Math.sin(ph0) * bodyEnv * atk;
         bodyEnv *= bodyDecay;
         snap *= snapDecay;
 
         if (i < malletLen) {
             const malletEnv = Math.sin((Math.PI * i) / malletLen);
-            grainLP += 0.34 * ((rng() * 2 - 1) - grainLP);
-            sample += (malletEnv * 0.62 + grainLP * malletEnv * 0.92) * 0.84;
+            grainLP += 0.22 * ((rng() * 2 - 1) - grainLP);
+            sample += (malletEnv * 0.36 + grainLP * malletEnv * 0.45) * 0.68;
         }
         out[i] = sample;
     }
 
-    // Layer 2: Fast-damping hardwood bar overtones (woody crispness, zero metallic ring!)
-    addDampedPartial(out, sr, base * 2.74, 0.5, 0.013);
-    addDampedPartial(out, sr, base * 5.18, 0.22, 0.0048);
-    addDampedPartial(out, sr, base * 8.6, 0.11, 0.0024);
+    // Layer 2: Fast-damped hardwood overtones (warm woody knock, zero tinny ring)
+    addDampedPartial(out, sr, base * 2.52, 0.28, 0.011, 0, 0, atkSamples);
+    addDampedPartial(out, sr, base * 4.4, 0.09, 0.004, 0, 0, atkSamples);
 
     for (let i = 0; i < len; i++) {
-        out[i] = Math.tanh(out[i] * 1.25);
+        out[i] = Math.tanh(out[i] * 1.05);
     }
-    return cleanAndNormalize(out, 0.92, Math.floor(sr * 0.008));
+    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.01));
 }
 
-/** Polished marble / granite tactile click with physical slab micro-rebound. */
+/** Polished marble / jade tactile click with soft cushioned micro-settle. */
 export function genStoneClick(sr: number, variant: 0 | 1): Float32Array {
-    const dur = variant === 1 ? 0.13 : 0.1;
+    const dur = variant === 1 ? 0.12 : 0.095;
     const len = Math.floor(sr * dur);
     const out = new Float32Array(len);
     const rng = createRng(0x53544f4e + variant * 911);
 
+    // Grounded low-mid stone body dominates; upper modes damp out within 5-8 ms
+    const atkSamp = Math.floor(sr * 0.0012);
     const modes =
-        variant === 0 ? [350, 1240, 2580, 4420, 6500] : [210, 780, 1690, 3180, 5120];
-    const amps = [0.78, 0.88, 0.6, 0.36, 0.18];
-    const decays = [0.022, 0.014, 0.0085, 0.005, 0.0028];
-    const reboundIdx = Math.floor(sr * (variant === 1 ? 0.0155 : 0.0115));
+        variant === 0 ? [240, 620, 1380, 2650] : [175, 460, 1040, 2120];
+    const amps = [0.95, 0.52, 0.28, 0.12];
+    const decays = [0.022, 0.011, 0.0055, 0.0028];
+    const reboundIdx = Math.floor(sr * (variant === 1 ? 0.014 : 0.0105));
 
     for (let m = 0; m < modes.length; m++) {
-        addDampedPartial(out, sr, modes[m], amps[m], decays[m], 0);
-        if (m < 3) {
-            addDampedPartial(out, sr, modes[m] * 0.96, amps[m] * 0.3, decays[m] * 0.8, reboundIdx);
+        addDampedPartial(out, sr, modes[m], amps[m], decays[m], 0, 0, atkSamp);
+        if (m < 2) {
+            addDampedPartial(out, sr, modes[m] * 0.94, amps[m] * 0.18, decays[m] * 0.7, reboundIdx, 0, atkSamp);
         }
     }
 
-    const gritLen = Math.floor(sr * 0.0022);
+    // Band-limited marble contact tap (smoothed, no raw white-noise fizz)
+    const gritLen = Math.floor(sr * 0.003);
+    let gritLP = 0;
     for (let i = 0; i < gritLen; i++) {
-        out[i] += (rng() * 2 - 1) * (1 - i / gritLen) * 0.72;
+        const win = Math.sin((Math.PI * i) / gritLen);
+        gritLP += 0.25 * ((rng() * 2 - 1) - gritLP);
+        out[i] += gritLP * win * 0.42;
     }
     for (let i = 0; i < len; i++) {
-        out[i] = Math.tanh(out[i] * 1.12);
+        out[i] = Math.tanh(out[i] * 1.02);
     }
-    return cleanAndNormalize(out, 0.92, Math.floor(sr * 0.008));
+    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.01));
 }
 
-/** Precision machined brass / steel multi-bounce latch (`variant`: 0=tight detent, 1=heavy bolt). */
+/** Precision damped watchmaker brass detent (`variant`: 0=tight silky tick, 1=solid bolt seat). */
 export function genBrassLatch(sr: number, variant: 0 | 1): Float32Array {
-    const dur = variant === 1 ? 0.12 : 0.085;
+    const dur = variant === 1 ? 0.095 : 0.072;
     const len = Math.floor(sr * dur);
     const out = new Float32Array(len);
     const rng = createRng(0x4c415443 + variant * 409);
@@ -249,38 +256,39 @@ export function genBrassLatch(sr: number, variant: 0 | 1): Float32Array {
         variant === 0
             ? [
                   { at: 0.0, amp: 1.0, pitch: 1.0 },
-                  { at: 0.0048, amp: 0.42, pitch: 1.14 },
-                  { at: 0.0125, amp: 0.65, pitch: 0.92 },
+                  { at: 0.0085, amp: 0.34, pitch: 1.12 },
               ]
             : [
-                  { at: 0.0, amp: 0.92, pitch: 0.85 },
-                  { at: 0.0072, amp: 0.48, pitch: 1.04 },
-                  { at: 0.0185, amp: 1.0, pitch: 0.78 },
+                  { at: 0.0, amp: 0.88, pitch: 0.88 },
+                  { at: 0.0115, amp: 0.56, pitch: 0.78 },
               ];
-    const modes = [260, 1480, 2940, 4880, 7420];
-    const modeAmps = [0.55, 0.72, 0.64, 0.42, 0.24];
-    const modeDecays = [0.018, 0.016, 0.011, 0.0065, 0.0038];
-    const sparkLen = Math.floor(sr * 0.0014);
+    const atkSamp = Math.floor(sr * 0.0009);
+    const modes = [260, 880, 1980, 3650];
+    const modeAmps = [0.78, 0.48, 0.3, 0.14];
+    const modeDecays = [0.016, 0.009, 0.005, 0.0025];
+    const sparkLen = Math.floor(sr * 0.0018);
 
     for (const b of bounces) {
         const idx = Math.floor(b.at * sr);
+        let lp = 0;
         for (let k = 0; k < sparkLen && idx + k < len; k++) {
-            out[idx + k] += (rng() * 2 - 1) * (1 - k / sparkLen) * b.amp * 0.55;
+            const win = Math.sin((Math.PI * k) / sparkLen);
+            lp += 0.3 * ((rng() * 2 - 1) - lp);
+            out[idx + k] += lp * win * b.amp * 0.36;
         }
         for (let m = 0; m < modes.length; m++) {
-            addDampedPartial(out, sr, modes[m] * b.pitch, modeAmps[m] * b.amp, modeDecays[m], idx);
+            addDampedPartial(out, sr, modes[m] * b.pitch, modeAmps[m] * b.amp, modeDecays[m], idx, 0, atkSamp);
         }
     }
     for (let i = 0; i < len; i++) {
-        out[i] = Math.tanh(out[i] * 1.08);
+        out[i] = Math.tanh(out[i] * 1.02);
     }
-    return cleanAndNormalize(out, 0.92, Math.floor(sr * 0.006));
+    return cleanAndNormalize(out, 0.88, Math.floor(sr * 0.008));
 }
 
 /**
- * Physical Gold Coin Resonator (`variant`: 0=sovereign, 1=bright ducat, 2=tumbling triple-bounce).
- * Uses measured metallic circular-disc eigenratios with beating asymmetry doublets (±6–13 Hz)
- * for unmistakable casino / Supercell gold coin sparkle.
+ * Musical Gold Sovereign Resonator (`variant`: 0=warm sovereign, 1=bright ducat, 2=soft coin bounce).
+ * Tuned musical disc modes with gentle beating doublets and silky mallet onset — rich & sparkly, never tinny.
  */
 export function genGoldCoin(sr: number, variant: 0 | 1 | 2): Float32Array {
     const dur = 0.42;
@@ -288,40 +296,39 @@ export function genGoldCoin(sr: number, variant: 0 | 1 | 2): Float32Array {
     const out = new Float32Array(len);
     const rng = createRng(0x474f4c44 + variant * 773);
 
-    const f0 = variant === 0 ? 2680 : variant === 1 ? 3040 : 2840;
-    const ratios = [1.0, 1.503, 2.318, 3.19, 3.854, 4.92, 5.71];
-    const amps = [0.95, 0.46, 0.74, 0.34, 0.44, 0.22, 0.15];
-    const decays = [0.22, 0.16, 0.145, 0.095, 0.08, 0.055, 0.038];
-    const beatHz = [6.4, 0, 9.8, 0, 13.2, 0, 0];
-    const atkSamp = Math.floor(sr * 0.0006);
+    const f0 = variant === 0 ? 1980 : variant === 1 ? 2240 : 2100;
+    const ratios = [1.0, 1.501, 2.26, 3.01];
+    const amps = [1.0, 0.42, 0.34, 0.14];
+    const decays = [0.22, 0.14, 0.09, 0.055];
+    const beatHz = [5.2, 0, 7.8, 0];
+    const atkSamp = Math.floor(sr * 0.0016);
 
-    const clinkLen = Math.floor(sr * 0.0018);
+    const clinkLen = Math.floor(sr * 0.0028);
+    let clinkLP = 0;
     for (let i = 0; i < clinkLen; i++) {
-        out[i] += (rng() * 2 - 1) * (1 - i / clinkLen) * 0.85;
+        const win = Math.sin((Math.PI * i) / clinkLen);
+        clinkLP += 0.28 * ((rng() * 2 - 1) - clinkLP);
+        out[i] += clinkLP * win * 0.34;
     }
 
     for (let m = 0; m < ratios.length; m++) {
         const f = f0 * ratios[m];
         if (beatHz[m] > 0) {
-            addDampedPartial(out, sr, f, amps[m] * 0.62, decays[m], 0, 0, atkSamp);
-            addDampedPartial(out, sr, f + beatHz[m], amps[m] * 0.38, decays[m], 0, 0.7, atkSamp);
+            addDampedPartial(out, sr, f, amps[m] * 0.64, decays[m], 0, 0, atkSamp);
+            addDampedPartial(out, sr, f + beatHz[m], amps[m] * 0.36, decays[m], 0, 0.7, atkSamp);
         } else {
             addDampedPartial(out, sr, f, amps[m], decays[m], 0, 0, atkSamp);
         }
     }
 
-    // Variant 2 adds authentic rapid coin-on-coin tumble bounces (19 ms & 35 ms)!
     if (variant === 2) {
         const rebounds = [
-            { at: 0.019, scale: 0.56, pitch: 1.07 },
-            { at: 0.035, scale: 0.36, pitch: 1.13 },
+            { at: 0.022, scale: 0.48, pitch: 1.06 },
+            { at: 0.04, scale: 0.28, pitch: 1.12 },
         ];
         for (const rb of rebounds) {
             const idx = Math.floor(rb.at * sr);
-            for (let k = 0; k < clinkLen && idx + k < len; k++) {
-                out[idx + k] += (rng() * 2 - 1) * (1 - k / clinkLen) * 0.55 * rb.scale;
-            }
-            for (let m = 0; m < 4; m++) {
+            for (let m = 0; m < 3; m++) {
                 addDampedPartial(
                     out,
                     sr,
@@ -329,33 +336,33 @@ export function genGoldCoin(sr: number, variant: 0 | 1 | 2): Float32Array {
                     amps[m] * rb.scale,
                     decays[m] * 0.82,
                     idx,
+                    0,
+                    atkSamp,
                 );
             }
         }
     }
-    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.02));
+    return cleanAndNormalize(out, 0.88, Math.floor(sr * 0.025));
 }
 
 /**
- * Lush Glassy Celesta / Vibraphone Chime tuned to C5 (523.25 Hz).
- * Soft felt-hammer knock + warm shimmering fundamental + angelic crystal bell partials.
+ * Silky Felt-Hammer Celesta / Vibraphone Chime tuned to C5 (523.25 Hz).
+ * Soft wool-mallet onset + singing fundamental + lush harmonic overtones (zero metallic ping).
  */
 export function genCelestaBell(sr: number): Float32Array {
-    const dur = 0.92;
+    const dur = 0.94;
     const len = Math.floor(sr * dur);
     const out = new Float32Array(len);
     const rng = createRng(0x43454c45);
 
     const f0 = CELESTA_REF_HZ;
-    const atkSamp = Math.floor(sr * 0.0022);
+    const atkSamp = Math.floor(sr * 0.0038);
     const partials = [
-        { r: 1.0, a: 1.0, d: 0.52, beat: 2.3 },
-        { r: 2.0, a: 0.44, d: 0.32, beat: 3.6 },
-        { r: 3.001, a: 0.22, d: 0.19, beat: 0 },
-        { r: 4.004, a: 0.16, d: 0.12, beat: 5.2 },
-        { r: 5.42, a: 0.095, d: 0.07, beat: 0 }, // glassy celesta sparkle overtone
-        { r: 6.01, a: 0.075, d: 0.055, beat: 0 },
-        { r: 8.02, a: 0.045, d: 0.034, beat: 0 },
+        { r: 1.0, a: 1.0, d: 0.56, beat: 1.9 },
+        { r: 2.0, a: 0.36, d: 0.32, beat: 2.8 },
+        { r: 3.0, a: 0.14, d: 0.16, beat: 0 },
+        { r: 4.0, a: 0.075, d: 0.09, beat: 3.8 },
+        { r: 5.02, a: 0.028, d: 0.045, beat: 0 },
     ];
 
     for (const p of partials) {
@@ -368,19 +375,19 @@ export function genCelestaBell(sr: number): Float32Array {
         }
     }
 
-    // Soft felt-mallet knock on first 5 ms (gives warm acoustic start instead of synth ping!)
-    const feltLen = Math.floor(sr * 0.0055);
+    // Soft wool-felt mallet cushion (warm low-mid breath, zero high-frequency ping)
+    const feltLen = Math.floor(sr * 0.0065);
     let feltLP = 0;
     for (let i = 0; i < feltLen; i++) {
         const feltEnv = Math.sin((Math.PI * i) / feltLen);
-        feltLP += 0.18 * ((rng() * 2 - 1) - feltLP);
-        out[i] += (feltLP * 1.45 + Math.sin((2 * Math.PI * 1650 * i) / sr) * 0.22) * feltEnv * 0.44;
+        feltLP += 0.08 * ((rng() * 2 - 1) - feltLP);
+        out[i] += feltLP * feltEnv * 0.55;
     }
 
     for (let i = 0; i < len; i++) {
-        out[i] = Math.tanh(out[i] * 0.84);
+        out[i] = Math.tanh(out[i] * 0.8);
     }
-    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.04));
+    return cleanAndNormalize(out, 0.88, Math.floor(sr * 0.045));
 }
 
 /**
@@ -452,28 +459,27 @@ export function genTaikoDrum(sr: number, variant: 0 | 1): Float32Array {
     const out = new Float32Array(len);
     const rng = createRng(0x5441494b + variant * 613);
 
-    const fStart = variant === 1 ? 158 : 196;
-    const fEnd = variant === 1 ? 46 : 62;
-    const bendMul = Math.exp(-1 / ((variant === 1 ? 0.055 : 0.038) * sr));
-    const tau = variant === 1 ? 0.19 : 0.135;
+    const fStart = variant === 1 ? 142 : 178;
+    const fEnd = variant === 1 ? 44 : 58;
+    const bendMul = Math.exp(-1 / ((variant === 1 ? 0.052 : 0.036) * sr));
+    const tau = variant === 1 ? 0.2 : 0.14;
     const e0Mul = Math.exp(-1 / (tau * sr));
-    const e1Mul = Math.exp(-1 / (tau * 0.42 * sr));
-    const e2Mul = Math.exp(-1 / (tau * 0.24 * sr));
-    const slapMul = Math.exp(-1 / (0.0052 * sr));
+    const e1Mul = Math.exp(-1 / (tau * 0.36 * sr));
+    const e2Mul = Math.exp(-1 / (tau * 0.2 * sr));
+    const slapMul = Math.exp(-1 / (0.0045 * sr));
 
     let bend = fStart - fEnd;
     let e0 = 1.0;
-    let e1 = 0.34;
-    let e2 = 0.18;
-    let slapEnv = 1.45;
+    let e1 = 0.26;
+    let e2 = 0.11;
+    let slapEnv = 0.95;
     let ph0 = 0;
     let ph1 = 0;
     let ph2 = 0;
     let slapLP = 0;
     let slapHP = 0;
-    const atkLen = Math.floor(sr * 0.0025);
-    const slapLen = Math.floor(sr * 0.022);
-    const snapLen = Math.floor(sr * 0.0026);
+    const atkLen = Math.floor(sr * 0.0032);
+    const slapLen = Math.floor(sr * 0.018);
     const twoPiOverSr = (2 * Math.PI) / sr;
 
     for (let i = 0; i < len; i++) {
@@ -485,7 +491,7 @@ export function genTaikoDrum(sr: number, variant: 0 | 1): Float32Array {
         ph1 += step * 1.593;
         ph2 += step * 2.136;
 
-        const atk = i < atkLen ? i / atkLen : 1;
+        const atk = i < atkLen ? 0.5 * (1 - Math.cos((Math.PI * i) / atkLen)) : 1;
         const body = (Math.sin(ph0) * e0 + Math.sin(ph1) * e1 + Math.sin(ph2) * e2) * atk;
         e0 *= e0Mul;
         e1 *= e1Mul;
@@ -494,64 +500,86 @@ export function genTaikoDrum(sr: number, variant: 0 | 1): Float32Array {
         let slap = 0;
         if (i < slapLen) {
             const raw = rng() * 2 - 1;
-            slapLP += 0.34 * (raw - slapLP);
-            slapHP += 0.06 * (slapLP - slapHP);
-            slap = (slapLP - slapHP) * slapEnv;
+            slapLP += 0.22 * (raw - slapLP);
+            slapHP += 0.045 * (slapLP - slapHP);
+            slap = (slapLP - slapHP) * slapEnv * atk;
             slapEnv *= slapMul;
-            if (i < snapLen) {
-                slap += Math.sin((Math.PI * i) / snapLen) * 0.58;
-            }
         }
 
-        const mix = body * 1.25 + slap * 0.72;
-        out[i] = Math.tanh(mix * 1.55 + 0.16 * mix * mix);
+        const mix = body * 1.12 + slap * 0.52;
+        out[i] = Math.tanh(mix * 1.15);
     }
-    return cleanAndNormalize(out, 0.94, Math.floor(sr * 0.025));
+    return cleanAndNormalize(out, 0.92, Math.floor(sr * 0.028));
 }
 
 /**
- * Forged Steel Impact (`variant`: 0=sword/anvil bright clash, 1=heavy armor/battleship crunch).
- * 11 inharmonic metal plate modes + transient spark + gritty metallic scrape onset.
+ * Crisp Forged Blade & Armor Impact (`variant`: 0=sword shear & glint, 1=heavy armor/hull thud).
+ * Avoids resonant low-mid "kitchen-pot" plate modes: pairs a tight low-mid momentum punch
+ * with a silky bandpass blade-shear transient and fast-damped high metallic shimmer (>2.2 kHz).
  */
 export function genSteelClash(sr: number, variant: 0 | 1): Float32Array {
-    const dur = variant === 1 ? 0.4 : 0.32;
+    const dur = variant === 1 ? 0.26 : 0.21;
     const len = Math.floor(sr * dur);
     const out = new Float32Array(len);
     const rng = createRng(0x53544545 + variant * 829);
 
-    const base = variant === 1 ? 310 : 620;
-    const ratios = [1.0, 1.38, 1.79, 2.34, 2.91, 3.67, 4.48, 5.39, 6.42, 7.85, 9.4];
-    const amps = [0.72, 0.85, 0.76, 0.64, 0.55, 0.46, 0.38, 0.31, 0.25, 0.19, 0.14];
-    const baseTau = variant === 1 ? 0.16 : 0.13;
+    // Layer 1: Tight physical momentum thump (no hollow 300-900 Hz tin-pot ringing)
+    const bodyStart = variant === 1 ? 165 : 240;
+    const bodyEnd = variant === 1 ? 68 : 105;
+    const bodyTau = variant === 1 ? 0.032 : 0.02;
+    const bodyDecay = Math.exp(-1 / (bodyTau * sr));
+    const bendDecay = Math.exp(-1 / (0.008 * sr));
+    const atkSamp = Math.floor(sr * 0.0014);
+    let bodyEnv = variant === 1 ? 0.85 : 0.52;
+    let bodyBend = bodyStart - bodyEnd;
+    let ph = 0;
 
-    for (let m = 0; m < ratios.length; m++) {
-        const tau = baseTau / Math.pow(ratios[m], 0.52);
-        addDampedPartial(out, sr, base * ratios[m], amps[m], tau, 0, rng() * Math.PI);
-        // Subtle metallic beating sideband on lower plate modes for realistic shimmer
-        if (m < 4) {
-            addDampedPartial(out, sr, base * ratios[m] * 1.009, amps[m] * 0.34, tau * 0.75, 0, 1.3);
+    // Layer 2: Silky filtered blade-shear air & spark transient (bandlimited 2.2-5.5 kHz)
+    const shearLen = Math.floor(sr * (variant === 1 ? 0.038 : 0.032));
+    const shearDecay = Math.exp(-1 / ((variant === 1 ? 0.011 : 0.009) * sr));
+    let shearEnv = 1.0;
+    let lp1 = 0,
+        lp2 = 0,
+        hp = 0;
+    const lpCoeff = variant === 1 ? 0.36 : 0.48;
+    const hpCoeff = variant === 1 ? 0.14 : 0.22;
+
+    for (let i = 0; i < len; i++) {
+        const atk = i < atkSamp ? i / atkSamp : 1;
+        const f = bodyEnd + bodyBend;
+        bodyBend *= bendDecay;
+        ph += (2 * Math.PI * f) / sr;
+        let sample = Math.sin(ph) * bodyEnv * atk;
+        bodyEnv *= bodyDecay;
+
+        if (i < shearLen) {
+            const w = rng() * 2 - 1;
+            lp1 += lpCoeff * (w - lp1);
+            lp2 += lpCoeff * (lp1 - lp2);
+            hp += hpCoeff * (lp2 - hp);
+            sample += (lp2 - hp) * shearEnv * atk * (variant === 1 ? 0.95 : 1.15);
+            shearEnv *= shearDecay;
         }
+        out[i] = sample;
     }
 
-    // Impact spark & brief high-frequency metallic scrape grit (first 16 ms)
-    const sparkLen = Math.floor(sr * 0.004);
-    const scrapeLen = Math.floor(sr * 0.018);
-    const scrapeW = (2 * Math.PI * (variant === 1 ? 210 : 370)) / sr;
-    const scrapeMul = Math.exp(-1 / (0.007 * sr));
-    let scrapeEnv = 0.75;
+    // Layer 3: Subtle, fast-damped crystalline steel edge shimmer (high Q, quick fade)
+    const highBase = variant === 1 ? 1480 : 2380;
+    const ratios = [1.0, 1.498, 2.01, 2.74];
+    const amps = variant === 1 ? [0.22, 0.16, 0.1, 0.05] : [0.28, 0.2, 0.12, 0.06];
+    const taus = variant === 1 ? [0.055, 0.042, 0.028, 0.018] : [0.048, 0.036, 0.024, 0.014];
 
-    for (let i = 0; i < scrapeLen; i++) {
-        if (i < sparkLen) {
-            out[i] += (rng() * 2 - 1) * (1 - i / sparkLen) * 1.15;
+    for (let m = 0; m < ratios.length; m++) {
+        addDampedPartial(out, sr, highBase * ratios[m], amps[m], taus[m], 0, rng() * Math.PI, atkSamp);
+        if (m < 2) {
+            addDampedPartial(out, sr, highBase * ratios[m] + 6.5, amps[m] * 0.28, taus[m] * 0.8, 0, 1.1, atkSamp);
         }
-        out[i] *= 1 + Math.sin(scrapeW * i) * scrapeEnv * 0.42;
-        scrapeEnv *= scrapeMul;
     }
 
     for (let i = 0; i < len; i++) {
-        out[i] = Math.tanh(out[i] * 0.66);
+        out[i] = Math.tanh(out[i] * 0.88);
     }
-    return cleanAndNormalize(out, 0.92, Math.floor(sr * 0.02));
+    return cleanAndNormalize(out, 0.88, Math.floor(sr * 0.022));
 }
 
 /** True stereo Paul Kellet pink noise + leaky-integrated DC-blocked brown noise + white noise. */
@@ -751,68 +779,76 @@ export function genParchmentWhoosh(sr: number): [Float32Array, Float32Array] {
 }
 
 /**
- * Tactical Fortress / Outdoor Arena Impulse Response (0.85 s true stereo).
- * Asymmetric early reflections (8–45 ms) + progressive air-damped velvet tail.
+ * Tactical Fortress / Outdoor Arena Impulse Response (0.72 s true stereo).
+ * Diffused soft early-reflection clusters + air-damped velvet tail (zero Dirac comb spikes).
  */
 export function genArenaIR(sr: number): [Float32Array, Float32Array] {
-    const len = Math.floor(sr * 0.85);
+    const len = Math.floor(sr * 0.72);
     const left = new Float32Array(len);
     const right = new Float32Array(len);
     const rng = createRng(0x4152454e);
 
-    const earlyL = [0.008, 0.015, 0.023, 0.032, 0.041];
-    const earlyR = [0.011, 0.018, 0.027, 0.036, 0.045];
+    // Smoothly diffused early reflection puffs (3.5 ms Hann-windowed micro-clusters)
+    const earlyL = [0.009, 0.017, 0.028, 0.041];
+    const earlyR = [0.012, 0.022, 0.034, 0.047];
+    const puffLen = Math.max(16, Math.floor(sr * 0.0038));
     for (let k = 0; k < earlyL.length; k++) {
-        const g = 0.58 * Math.pow(0.74, k);
+        const g = 0.22 * Math.pow(0.72, k);
         const iL = Math.floor(earlyL[k] * sr);
         const iR = Math.floor(earlyR[k] * sr);
-        if (iL < len) left[iL] += g * (k % 2 === 0 ? 1 : -1);
-        if (iR < len) right[iR] += g * (k % 2 === 0 ? -1 : 1);
+        let lpL = 0;
+        let lpR = 0;
+        for (let j = 0; j < puffLen; j++) {
+            const win = 0.5 * (1 - Math.cos((2 * Math.PI * j) / (puffLen - 1)));
+            lpL += 0.25 * ((rng() * 2 - 1) - lpL);
+            lpR += 0.25 * ((rng() * 2 - 1) - lpR);
+            if (iL + j < len) left[iL + j] += lpL * win * g;
+            if (iR + j < len) right[iR + j] += lpR * win * g;
+        }
     }
 
     let lpL = 0;
     let lpR = 0;
-    const preDelay = Math.floor(sr * 0.012);
-    const bloomLen = Math.floor(sr * 0.025);
+    const preDelay = Math.floor(sr * 0.014);
+    const bloomLen = Math.floor(sr * 0.032);
     const tailLen = len - preDelay;
     const invTail = 1 / tailLen;
-    const decayMul = Math.exp(-4.4 * invTail);
+    const decayMul = Math.exp(-4.8 * invTail);
     let env = 1.0;
 
     for (let i = preDelay; i < len; i++) {
         const k = i - preDelay;
         const t = k * invTail;
         const bloom = k < bloomLen ? k / bloomLen : 1;
-        const w = env * (1 - t) * bloom * 0.78;
+        const w = env * (1 - t) * bloom * 0.72;
         env *= decayMul;
 
-        const damp = 0.34 - 0.27 * t;
+        const damp = 0.24 - 0.19 * t;
         lpL += damp * ((rng() * 2 - 1) - lpL);
         lpR += damp * ((rng() * 2 - 1) - lpR);
         left[i] += lpL * w;
         right[i] += lpR * w;
     }
-    return normalizeStereo(left, right, 0.85);
+    return normalizeStereo(left, right, 0.8);
 }
 
 /**
- * Lush Golden Casino / Royal Hall Shimmer Impulse Response (1.65 s true stereo).
- * 14 ms clean pre-delay keeps dry transients punchy; bright silky upper shimmer band
- * gives rewards, coins, celesta chords, and victory fanfares a wide, expensive halo.
+ * Lush Golden Royal Hall Shimmer Impulse Response (1.45 s true stereo).
+ * 16 ms clean pre-delay keeps dry transients punchy; silky warm-velvet air tail.
  */
 export function genCasinoHallIR(sr: number): [Float32Array, Float32Array] {
-    const len = Math.floor(sr * 1.65);
+    const len = Math.floor(sr * 1.45);
     const left = new Float32Array(len);
     const right = new Float32Array(len);
     const rng = createRng(0x43415349);
 
-    const preDelay = Math.floor(sr * 0.014);
-    const bloomLen = Math.floor(sr * 0.04);
+    const preDelay = Math.floor(sr * 0.016);
+    const bloomLen = Math.floor(sr * 0.045);
     const tailLen = len - preDelay;
     const invTail = 1 / tailLen;
-    const warmMul = Math.exp(-4.2 * invTail);
-    const brightMul = Math.exp(-5.1 * invTail);
-    const chorusW = (2 * Math.PI * 1.7) / sr;
+    const warmMul = Math.exp(-4.5 * invTail);
+    const brightMul = Math.exp(-5.6 * invTail);
+    const chorusW = (2 * Math.PI * 1.4) / sr;
     const cdr = Math.cos(chorusW);
     const cdi = Math.sin(chorusW);
 
@@ -832,33 +868,33 @@ export function genCasinoHallIR(sr: number): [Float32Array, Float32Array] {
         const u = k * invTail;
         const bloom = k < bloomLen ? k / bloomLen : 1;
         const fade = (1 - u) * bloom;
-        const wWarm = envWarm * fade * 0.8;
-        const wBright = envBright * fade * 0.44;
+        const wWarm = envWarm * fade * 0.85;
+        const wBright = envBright * fade * 0.28;
         envWarm *= warmMul;
         envBright *= brightMul;
 
         const wL = rng() * 2 - 1;
         const wR = rng() * 2 - 1;
 
-        const damp = 0.24 - 0.16 * u;
+        const damp = 0.2 - 0.14 * u;
         warmL += damp * (wL - warmL);
         warmR += damp * (wR - warmR);
 
-        brightL += 0.55 * (wL - brightL);
-        hpL += 0.18 * (brightL - hpL);
-        brightR += 0.55 * (wR - brightR);
-        hpR += 0.18 * (brightR - hpR);
+        brightL += 0.36 * (wL - brightL);
+        hpL += 0.12 * (brightL - hpL);
+        brightR += 0.36 * (wR - brightR);
+        hpR += 0.12 * (brightR - hpR);
 
         const ncr = cr * cdr - ci * cdi;
         const nci = cr * cdi + ci * cdr;
         cr = ncr;
         ci = nci;
-        const chorus = 0.92 + 0.08 * ci;
+        const chorus = 0.94 + 0.06 * ci;
 
         left[i] = (warmL * wWarm + (brightL - hpL) * wBright) * chorus;
-        right[i] = (warmR * wWarm + (brightR - hpR) * wBright) * (1.84 - chorus);
+        right[i] = (warmR * wWarm + (brightR - hpR) * wBright) * (1.88 - chorus);
     }
-    return normalizeStereo(left, right, 0.82);
+    return normalizeStereo(left, right, 0.8);
 }
 
 // ── Web Audio Resource Bank ──────────────────────────────────────────────────
@@ -971,19 +1007,19 @@ export class AudioResourceBank {
         this.reverbImpulse = this.arenaImpulse;
 
         this.brassWave = buildPeriodicWave(ctx, [
-            0, 1.0, 0.86, 0.72, 0.54, 0.4, 0.28, 0.19, 0.13, 0.085, 0.055, 0.032, 0.018,
+            0, 1.0, 0.68, 0.44, 0.28, 0.17, 0.1, 0.06, 0.035, 0.02, 0.01,
         ]);
         this.choirWave = buildPeriodicWave(ctx, [
-            0, 1.0, 0.56, 0.34, 0.22, 0.11, 0.08, 0.045, 0.022,
+            0, 1.0, 0.46, 0.22, 0.11, 0.055, 0.028, 0.012,
         ]);
-        this.marimbaWave = buildPeriodicWave(ctx, [0, 1.0, 0.09, 0.12, 0.28, 0.04, 0.02]);
+        this.marimbaWave = buildPeriodicWave(ctx, [0, 1.0, 0.06, 0.08, 0.18, 0.02]);
 
         const curveLen = 1024;
         this.warmCurve = new Float32Array(new ArrayBuffer(curveLen * 4));
         for (let i = 0; i < curveLen; i++) {
             const x = (i / (curveLen - 1)) * 2 - 1;
-            const asym = x + 0.14 * x * x;
-            this.warmCurve[i] = Math.tanh(asym * 2.4) / Math.tanh(2.4);
+            const asym = x + 0.08 * x * x;
+            this.warmCurve[i] = Math.tanh(asym * 1.45) / Math.tanh(1.45);
         }
 
         this.softLimiterCurve = new Float32Array(new ArrayBuffer(curveLen * 4));

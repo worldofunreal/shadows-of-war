@@ -60,15 +60,17 @@ export function playTactilePop(v: VoiceRenderCtx, opt: TactilePopOptions): void 
         delay,
         rate: pitch,
         rateEnd: opt.popBend ? pitch * opt.popBend : undefined,
-        decay: opt.material === "wood" ? 0.095 : 0.115,
-        gain: opt.gain * 0.92,
+        decay: opt.material === "wood" ? 0.088 : 0.1,
+        gain: opt.gain * 0.85,
+        filterType: "lowpass",
+        filterFreq: opt.material === "brass" ? 5200 : 4200,
         pan: opt.pan,
         shimmerSend: opt.shimmerSend ?? 0.06,
     });
 
-    // Layer 2: Tight tactile low-mid "thock/bubble" body (22 ms, physical wood/stone weight)
-    const bodyStart = opt.material === "brass" ? 245 : opt.material === "stone" ? 185 : 210;
-    const bodyEnd = opt.popBend && opt.popBend > 1 ? bodyStart * 1.42 : bodyStart * 0.54;
+    // Layer 2: Tight tactile low-mid "thock/bubble" body (22 ms, warm wood/stone weight)
+    const bodyStart = opt.material === "brass" ? 215 : opt.material === "stone" ? 168 : 192;
+    const bodyEnd = opt.popBend && opt.popBend > 1 ? bodyStart * 1.32 : bodyStart * 0.56;
     playTone(v, {
         wave: v.bank.marimbaWave,
         type: "triangle",
@@ -76,10 +78,10 @@ export function playTactilePop(v: VoiceRenderCtx, opt: TactilePopOptions): void 
         freqEnd: bodyEnd * pitch,
         delay,
         attack: 0.002,
-        decay: 0.024,
-        gain: opt.gain * 0.3,
+        decay: 0.022,
+        gain: opt.gain * 0.28,
         filterType: "lowpass",
-        filterFreq: 860,
+        filterFreq: 720,
         pan: opt.pan,
     });
 
@@ -88,15 +90,15 @@ export function playTactilePop(v: VoiceRenderCtx, opt: TactilePopOptions): void 
         playTone(v, {
             wave: v.bank.marimbaWave,
             type: "triangle",
-            freq: vary(v.rng, opt.noteHz, 0.012),
-            freqStart: opt.noteHz * (opt.popBend && opt.popBend < 1 ? 1.05 : 0.94),
+            freq: vary(v.rng, opt.noteHz, 0.01),
+            freqStart: opt.noteHz * (opt.popBend && opt.popBend < 1 ? 1.04 : 0.95),
             pitchSnapTime: 0.012,
             delay: delay + 0.002,
-            attack: 0.002,
+            attack: 0.0025,
             decay: 0.044,
-            gain: opt.gain * 0.19,
+            gain: opt.gain * 0.17,
             filterType: "lowpass",
-            filterFreq: 2200,
+            filterFreq: 1850,
             pan: opt.pan,
             shimmerSend: opt.shimmerSend ?? 0.12,
         });
@@ -118,38 +120,41 @@ export interface CasinoChimeOptions {
 
 /**
  * Lush glassy Celesta / Vibraphone bell pitched cleanly from `celestaBell` +
- * optional wide stereo octave sparkle blooming into the 1.65 s golden hall.
+ * optional wide stereo octave shimmer blooming into the golden hall.
  */
 export function playCasinoChime(v: VoiceRenderCtx, opt: CasinoChimeOptions): void {
     const delay = opt.delay ?? 0;
-    const baseRate = clamp(opt.freq / CELESTA_REF_HZ, 0.25, 3.8);
+    const baseRate = clamp(opt.freq / CELESTA_REF_HZ, 0.25, 3.2);
     const sparkle = opt.sparkle ?? 0.45;
     const pan = opt.pan ?? 0;
 
-    // Warm glassy fundamental mallet strike
+    // Warm silky fundamental mallet strike
     playBuffer(v, {
         buffer: v.bank.celestaBell,
         delay,
-        rate: vary(v.rng, baseRate, 0.004),
-        decay: opt.decay ?? 0.55,
+        rate: vary(v.rng, baseRate, 0.0035),
+        decay: opt.decay ?? 0.56,
         gain: opt.gain,
+        filterType: "lowpass",
+        filterFreq: 6800,
         pan,
-        shimmerSend: opt.shimmerSend ?? 0.48,
+        shimmerSend: opt.shimmerSend ?? 0.44,
     });
 
-    // Wide stereo upper-octave fairy-dust shimmer (opposite pan + 9 ms Haas spread for lush width)
-    if (sparkle > 0.05 && baseRate * 2 <= 3.9) {
-        const oppPan = Math.abs(pan) > 0.15 ? -pan * 0.9 : (v.rng() > 0.5 ? 0.44 : -0.44);
+    // Wide stereo upper-octave fairy-dust shimmer (gentle LP cap prevents harsh piercing highs)
+    if (sparkle > 0.05 && baseRate * 2 <= 3.35) {
+        const oppPan = Math.abs(pan) > 0.15 ? -pan * 0.9 : (v.rng() > 0.5 ? 0.42 : -0.42);
         playBuffer(v, {
             buffer: v.bank.celestaBell,
-            delay: delay + 0.009,
-            rate: baseRate * 2.004,
-            decay: (opt.decay ?? 0.48) * 0.55,
-            gain: opt.gain * 0.32 * sparkle,
-            filterType: "highpass",
-            filterFreq: 1850,
+            delay: delay + 0.011,
+            rate: baseRate * 2.003,
+            decay: (opt.decay ?? 0.48) * 0.52,
+            gain: opt.gain * 0.2 * sparkle,
+            filterType: "bandpass",
+            filterFreq: 3200,
+            filterQ: 0.7,
             pan: clamp(oppPan, -0.85, 0.85),
-            shimmerSend: 0.68,
+            shimmerSend: 0.6,
         });
     }
 }
@@ -259,10 +264,11 @@ export function playCoinShower(v: VoiceRenderCtx, opt: CoinShowerOptions): void 
             rate,
             decay: 0.28 + v.rng() * 0.14,
             gain: opt.gain * accent,
-            filterType: "highpass",
-            filterFreq: 1400,
+            filterType: "bandpass",
+            filterFreq: 3100,
+            filterQ: 0.55,
             pan,
-            shimmerSend: 0.46,
+            shimmerSend: 0.42,
         });
 
         // Natural gravity/bounce spacing jitter
@@ -306,30 +312,30 @@ export function playBrassEnsemble(v: VoiceRenderCtx, opt: BrassEnsembleOptions):
     const bright = clamp(opt.brightness ?? 1.0, 0.5, 1.7);
     const width = opt.width ?? 0.36;
 
-    // 3 detuned unison brass players across L / C / R
+    // 3 detuned unison brass players across L / C / R (zero comb-filtering stagger)
     const voices = [
         { cents: 0, pan: 0, gainScale: 0.44 },
-        { cents: -9.5, pan: -width, gainScale: 0.3 },
-        { cents: 10.2, pan: width, gainScale: 0.3 },
+        { cents: -8.5, pan: -width, gainScale: 0.29 },
+        { cents: 9.2, pan: width, gainScale: 0.29 },
     ];
 
-    const startCutoff = clamp(opt.freq * 2.2 * bright, 260, 1800);
-    const peakCutoff = clamp(opt.freq * 6.8 * bright, 680, 5200);
-    const endCutoff = clamp(opt.freq * 2.6 * bright, 300, 1600);
+    const startCutoff = clamp(opt.freq * 1.9 * bright, 220, 1400);
+    const peakCutoff = clamp(opt.freq * 4.4 * bright, 540, 3600);
+    const endCutoff = clamp(opt.freq * 2.1 * bright, 260, 1300);
 
     for (const voice of voices) {
         const f = opt.freq * Math.pow(2, voice.cents / 1200);
         // Embouchure scoop: real brass players lip slightly into the note over ~32 ms
-        const fScoop = f * 0.986;
+        const fScoop = f * 0.988;
 
         playTone(v, {
             wave: v.bank.brassWave,
             type: "sawtooth",
             freq: f,
             freqStart: fScoop,
-            pitchSnapTime: 0.034,
+            pitchSnapTime: 0.032,
             freqEnd: opt.freqEnd ? opt.freqEnd * Math.pow(2, voice.cents / 1200) : undefined,
-            delay: delay + (voice.pan === 0 ? 0 : 0.004),
+            delay,
             attack,
             hold,
             decay,
@@ -337,25 +343,25 @@ export function playBrassEnsemble(v: VoiceRenderCtx, opt: BrassEnsembleOptions):
             filterType: "lowpass",
             filterFreq: peakCutoff,
             filterFreqEnd: endCutoff,
-            filterQ: 1.55,
+            filterQ: 0.85,
             pan: voice.pan,
-            wetSend: opt.goldenHall ? 0.14 : 0.42,
-            shimmerSend: opt.goldenHall ? 0.48 : 0.08,
+            wetSend: opt.goldenHall ? 0.12 : 0.36,
+            shimmerSend: opt.goldenHall ? 0.42 : 0.06,
         });
     }
 
-    // Subtle brass mouthpiece breath "chiff" at attack (makes it sound acoustic!)
+    // Subtle brass mouthpiece breath "chiff" at attack
     playFilteredNoise(v, {
         color: "pink",
         delay,
-        attack: 0.008,
-        decay: Math.min(0.085, attack * 2.2),
-        gain: opt.gain * 0.18,
+        attack: 0.009,
+        decay: Math.min(0.08, attack * 2.1),
+        gain: opt.gain * 0.12,
         filterType: "bandpass",
-        filterFreq: clamp(startCutoff * 1.4, 500, 2600),
-        filterFreqEnd: clamp(peakCutoff * 0.65, 400, 1800),
-        filterQ: 2.0,
-        wetSend: opt.goldenHall ? 0.08 : 0.25,
+        filterFreq: clamp(startCutoff * 1.25, 420, 2100),
+        filterFreqEnd: clamp(peakCutoff * 0.55, 340, 1450),
+        filterQ: 1.4,
+        wetSend: opt.goldenHall ? 0.08 : 0.22,
     });
 }
 
@@ -422,43 +428,45 @@ export interface TaikoHitOptions {
 export function playTaikoHit(v: VoiceRenderCtx, opt: TaikoHitOptions): void {
     const delay = opt.delay ?? 0;
     const heavy = Boolean(opt.heavy);
-    const rate = vary(v.rng, opt.pitch ?? 1.0, 0.055);
-    const drive = v.createWarmDrive();
-    drive.connect(opt.pan ? v.createPanNode(opt.pan) : v.out);
+    const rate = vary(v.rng, opt.pitch ?? 1.0, 0.05);
+    const dest = opt.pan ? v.createPanNode(opt.pan) : v.out;
 
-    // Layer 1: Pre-baked nonlinear Bessel taiko membrane + calfskin slap
+    // Layer 1: Clean nonlinear Bessel taiko membrane + calfskin slap (no double-clipping)
     playBuffer(v, {
         buffer: v.bank.taikoDrum[heavy ? 1 : 0],
         delay,
         rate,
-        gain: opt.gain * 0.92,
-        wetSend: opt.wetSend ?? (heavy ? 0.44 : 0.24),
-        dest: drive,
+        gain: opt.gain * 0.88,
+        wetSend: opt.wetSend ?? (heavy ? 0.36 : 0.2),
+        dest,
     });
 
-    // Layer 2: Focused sub-chest weight
+    // Layer 2: Focused warm sub-chest weight through gentle tube curve
+    const subDrive = v.createWarmDrive();
+    subDrive.connect(dest);
     playSubDrop(
         v,
-        (heavy ? 115 : 138) * rate,
+        (heavy ? 108 : 132) * rate,
         (heavy ? 36 : 48) * rate,
-        heavy ? 0.34 : 0.19,
-        opt.gain * (heavy ? 0.56 : 0.4),
+        heavy ? 0.32 : 0.18,
+        opt.gain * (heavy ? 0.48 : 0.34),
         delay,
-        drive,
+        subDrive,
     );
 
-    // Layer 3: Optional sharp wooden rim/stick crack
+    // Layer 3: Optional crisp wooden rim/stick crack
     if (opt.rimCrack && opt.rimCrack > 0.05) {
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
             delay,
-            rate: vary(v.rng, 1.35 * rate, 0.08),
-            decay: 0.055,
-            gain: opt.gain * 0.42 * opt.rimCrack,
-            filterType: "highpass",
-            filterFreq: 750,
+            rate: vary(v.rng, 1.3 * rate, 0.07),
+            decay: 0.05,
+            gain: opt.gain * 0.32 * opt.rimCrack,
+            filterType: "bandpass",
+            filterFreq: 1450,
+            filterQ: 0.7,
             pan: opt.pan,
-            wetSend: 0.2,
+            wetSend: 0.16,
         });
     }
 }
@@ -475,35 +483,39 @@ export interface SteelImpactOptions {
     wetSend?: number;
 }
 
-/** Multi-layer forged steel clash (`steelClash` buffer + transient spark + optional FM sheen). */
+/** Multi-layer forged steel clash (`steelClash` buffer + subtle high crystalline glint, zero FM pot-clang). */
 export function playSteelImpact(v: VoiceRenderCtx, opt: SteelImpactOptions): void {
     const delay = opt.delay ?? 0;
     const heavy = Boolean(opt.heavy);
-    const rate = vary(v.rng, opt.pitch ?? 1.0, 0.1);
+    const rate = vary(v.rng, opt.pitch ?? 1.0, 0.08);
 
     playBuffer(v, {
         buffer: v.bank.steelClash[heavy ? 1 : 0],
         delay,
         rate,
-        gain: opt.gain,
+        gain: opt.gain * 0.88,
+        filterType: "lowpass",
+        filterFreq: heavy ? 4600 : 6800,
         pan: opt.pan,
-        wetSend: opt.wetSend ?? 0.28,
+        wetSend: opt.wetSend ?? 0.22,
     });
 
-    // Crisp metal-on-metal bright spark ring
-    playFmTone(v, {
-        carrierFreq: vary(v.rng, heavy ? 420 : 1180, 0.12) * rate,
-        carrierFreqEnd: (heavy ? 240 : 860) * rate,
-        modRatio: heavy ? 1.57 : 2.31,
-        modIndex: 1.9,
-        modIndexEnd: 0.15,
-        delay,
-        attack: 0.002,
-        decay: heavy ? 0.16 : 0.12,
-        gain: opt.gain * 0.28,
-        pan: opt.pan,
-        wetSend: opt.wetSend ?? 0.25,
-    });
+    // Whisper-soft high blade glint (>2.3 kHz harmonic shimmer, fast 65 ms fade)
+    if (!heavy) {
+        playFmTone(v, {
+            carrierFreq: vary(v.rng, 2240, 0.08) * rate,
+            carrierFreqEnd: 1860 * rate,
+            modRatio: 2.0,
+            modIndex: 0.38,
+            modIndexEnd: 0.05,
+            delay: delay + 0.002,
+            attack: 0.0025,
+            decay: 0.068,
+            gain: opt.gain * 0.11,
+            pan: opt.pan,
+            wetSend: opt.wetSend ?? 0.18,
+        });
+    }
 }
 
 // ── 9. Hollywood 4-Stage Cinematic Explosion / Cannon Blast ────────────────────
@@ -521,76 +533,72 @@ export interface CinematicBlastOptions {
 
 /**
  * 4-stage time-aligned Hollywood blast:
- *   1. 0 ms:   Razor-sharp gunpowder/EMP whip crack transient
+ *   1. 0 ms:   Tight gunpowder/EMP crack transient
  *   2. 4 ms:   Tube-saturated concussive chest shockwave
- *   3. 14 ms:  Wide stereo crackling fireball (`explosionCrackle`) sweeping down
+ *   3. 14 ms:  Wide stereo crackling fireball (`explosionCrackle`) sweeping down cleanly
  *   4. 45 ms:  Rolling canyon/arena reverb thunder tail
  */
 export function playCinematicBlast(v: VoiceRenderCtx, opt: CinematicBlastOptions): void {
     const delay = opt.delay ?? 0;
     const s = clamp(opt.scale, 0.3, 1.5);
-    const drive = v.createWarmDrive();
-    drive.connect(v.out);
+    const subDrive = v.createWarmDrive();
+    subDrive.connect(v.out);
 
-    // Stage 1: Blinding transient snap/crack (cuts cleanly through busy mixes)
+    // Stage 1: Crisp transient snap/crack (bandlimited so it cuts without hiss)
     playFilteredNoise(v, {
-        color: "white",
+        color: "pink",
         delay,
-        attack: 0.0015,
-        decay: 0.045 + s * 0.055,
-        gain: opt.gain * (0.48 + s * 0.16),
+        attack: 0.002,
+        decay: 0.042 + s * 0.05,
+        gain: opt.gain * (0.42 + s * 0.14),
         filterType: "bandpass",
-        filterFreq: vary(v.rng, 2400 - s * 480, 0.15),
-        filterFreqEnd: 420,
-        filterQ: 0.9,
-        dest: drive,
+        filterFreq: vary(v.rng, 1850 - s * 360, 0.12),
+        filterFreqEnd: 340,
+        filterQ: 0.85,
     });
 
-    // Stage 2: Tube-saturated concussive shockwave punch
-    const fStart = vary(v.rng, 165 - s * 38, 0.08);
-    const fEnd = Math.max(20, 44 - s * 14);
-    playSubDrop(v, fStart, fEnd, 0.16 + s * 0.42, opt.gain * (0.64 + s * 0.16), delay + 0.004, drive);
+    // Stage 2: Tube-saturated concussive shockwave punch (isolated on its own drive)
+    const fStart = vary(v.rng, 155 - s * 34, 0.08);
+    const fEnd = Math.max(22, 44 - s * 14);
+    playSubDrop(v, fStart, fEnd, 0.16 + s * 0.42, opt.gain * (0.62 + s * 0.14), delay + 0.004, subDrive);
 
-    // Warm chest-punch harmonic body (so you FEEL the boom on laptop speakers too!)
+    // Warm chest-punch harmonic body
     playBuffer(v, {
         buffer: v.bank.taikoDrum[s >= 0.85 ? 1 : 0],
         delay: delay + 0.003,
-        rate: vary(v.rng, clamp(1.18 - s * 0.34, 0.55, 1.25), 0.07),
+        rate: vary(v.rng, clamp(1.15 - s * 0.32, 0.55, 1.22), 0.06),
         decay: 0.25 + s * 0.25,
-        gain: opt.gain * 0.54,
-        dest: drive,
+        gain: opt.gain * 0.5,
     });
 
-    // Stage 3: Wide stereo crackling fireball & masonry debris roar
+    // Stage 3: Wide stereo crackling fireball & masonry debris roar (clean headroom, no intermod fuzz)
     playFilteredNoise(v, {
         color: "crackle",
         delay: delay + 0.012,
-        attack: 0.012,
+        attack: 0.014,
         decay: opt.tailSec,
-        gain: opt.gain * (0.58 + s * 0.14),
+        gain: opt.gain * (0.52 + s * 0.12),
         filterType: "lowpass",
-        filterFreq: clamp(2900 - s * 750, 950, 3200),
-        filterFreqEnd: clamp(180 - s * 55, 85, 220),
-        filterQ: 0.85,
-        playbackRate: vary(v.rng, clamp(1.15 - s * 0.22, 0.65, 1.2), 0.08),
-        wetSend: 0.42 + s * 0.18,
-        dest: drive,
+        filterFreq: clamp(2350 - s * 580, 820, 2600),
+        filterFreqEnd: clamp(165 - s * 45, 80, 210),
+        filterQ: 0.75,
+        playbackRate: vary(v.rng, clamp(1.12 - s * 0.2, 0.65, 1.18), 0.07),
+        wetSend: 0.36 + s * 0.14,
     });
 
     // Optional Stage 3b: Secondary pressure-wave shock slapback (Hydrogen Bomb)
     if (opt.doubleShock) {
-        playSubDrop(v, 88, 22, 0.72, opt.gain * 0.55, delay + 0.165, drive);
+        playSubDrop(v, 84, 24, 0.7, opt.gain * 0.52, delay + 0.165, subDrive);
         playFilteredNoise(v, {
             color: "crackle",
             delay: delay + 0.17,
             attack: 0.025,
             decay: opt.tailSec * 0.85,
-            gain: opt.gain * 0.38,
+            gain: opt.gain * 0.34,
             filterType: "lowpass",
-            filterFreq: 860,
+            filterFreq: 760,
             filterFreqEnd: 95,
-            wetSend: 0.65,
-            dest: drive,
+            wetSend: 0.52,
         });
     }
 
@@ -601,10 +609,10 @@ export function playCinematicBlast(v: VoiceRenderCtx, opt: CinematicBlastOptions
             delay: delay + 0.04,
             attack: 0.035,
             decay: opt.tailSec * 0.92,
-            gain: opt.gain * (0.34 + s * 0.14),
+            gain: opt.gain * (0.3 + s * 0.12),
             filterType: "lowpass",
-            filterFreq: 560,
-            filterFreqEnd: 110,
+            filterFreq: 480,
+            filterFreqEnd: 105,
             dest: v.wet,
         });
     }
