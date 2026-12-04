@@ -915,6 +915,18 @@ impl SowApp {
                         self.fetch_cloud_progress();
                         continue;
                     }
+                    if operation == "claim achievement" && status == Some(409) {
+                        // The server already recorded this achievement's extra as claimed.
+                        // Sync the authoritative profile so the codex shows "Claimed".
+                        self.ui.app.main_menu_state.store_busy = false;
+                        self.ui.app.main_menu_state.error_message = None;
+                        self.profile_action_retry_at = None;
+                        log::info!(
+                            "[achievements] claim achievement returned 409 conflict (already claimed); syncing cloud progress"
+                        );
+                        self.fetch_cloud_progress();
+                        continue;
+                    }
                     if operation == "leader selection"
                         || operation.starts_with("campaign completion:")
                     {

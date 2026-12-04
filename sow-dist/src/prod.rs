@@ -3215,12 +3215,28 @@ fn verify_public(paths: &Paths, config: &Config, release: &Release) -> Result<()
         format!("{}/", config.public_origin),
         format!("{}/play/", config.public_origin),
     ] {
-        run(
-            "curl",
-            &["-fsS", "--max-time", "20", "-o", "/dev/null", &url],
-            Some(&paths.root),
-        )
-        .with_context(|| format!("public origin check failed for {url}"))?;
+        // The full-page download can stall briefly while the deploy restarts
+        // services and the host pages; retry instead of aborting the release.
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match run(
+                "curl",
+                &["-fsS", "--max-time", "30", "-o", "/dev/null", &url],
+                Some(&paths.root),
+            ) {
+                Ok(()) => break,
+                Err(error) if attempt < 3 => {
+                    println!(
+                        "  public origin check for {url} failed (attempt {attempt}/3): {error}; retrying"
+                    );
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                }
+                Err(error) => {
+                    return Err(error.context(format!("public origin check failed for {url}")));
+                }
+            }
+        }
     }
     println!("  public origin and assetlinks verified for {}", release.id);
     Ok(())

@@ -355,6 +355,12 @@ pub struct AchievementView {
     pub progress: u64,
     pub target: u64,
     pub unlocked: bool,
+    /// The extra reward has been claimed (or was paid before manual claims).
+    #[serde(default)]
+    pub claimed: bool,
+    /// Unlocked with an extra reward that is still waiting to be claimed.
+    #[serde(default)]
+    pub claimable: bool,
     /// Extra reward paid with this achievement, on top of its laurels.
     #[serde(default)]
     pub reward_crowns: u64,
@@ -552,6 +558,9 @@ pub struct MatchStartRecord {
     pub replay_status: ReplayVerificationStatus,
     #[serde(default)]
     pub registration_cancelled: bool,
+    /// Legacy records without a timestamp read as 0 and count as aged.
+    #[serde(default)]
+    pub registered_at_ms: u64,
 }
 
 /// Current server status for a relay-recorded multiplayer result.

@@ -72,6 +72,10 @@ pub struct PlayerProgress {
     pub menu_guides: std::collections::BTreeMap<String, sow_data::profile::MenuGuideProgress>,
     #[serde(default)]
     pub unlocked_achievements: std::collections::BTreeSet<String>,
+    /// Achievements whose extra reward the server has paid out on a manual claim.
+    /// Server-owned: the client displays these but never sets them.
+    #[serde(default)]
+    pub claimed_achievements: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub missions_progress: std::collections::BTreeMap<String, sow_data::missions::MissionRecord>,
     #[serde(default)]
@@ -343,6 +347,7 @@ impl PlayerProgress {
         let local_guides = std::mem::take(&mut self.menu_guides);
         let local_missions = std::mem::take(&mut self.missions_progress);
         let server_episodes = cloud.completed_episodes.clone();
+        let server_claimed_achievements = cloud.claimed_achievements.clone();
         if cloud.has_history() || !self.has_history() {
             *self = cloud;
         }
@@ -388,6 +393,9 @@ impl PlayerProgress {
             }
         }
         self.unlocked_achievements.extend(local_achievements);
+        // Achievement claims come from the server only, like mission claims: the
+        // client never sets them, so the cloud's paid-out set is authoritative.
+        self.claimed_achievements = server_claimed_achievements;
         let confirmed_guides = std::mem::replace(&mut self.menu_guides, local_guides);
         self.merge_menu_guides(confirmed_guides);
     }

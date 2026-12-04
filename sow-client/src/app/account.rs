@@ -1426,6 +1426,30 @@ impl SowApp {
         self.post_profile_action("claim mission", "/profile/missions/claim", fields);
     }
 
+    pub(crate) fn claim_achievement_reward(&mut self, achievement_id: &str) {
+        // The server owns the extra reward and the claimed flag. Nothing is
+        // credited here: balances change only when the server's profile arrives,
+        // so a rejected claim leaves no reward behind.
+        let has_extra = sow_data::rewards::achievement_rewards(achievement_id).is_some();
+        let unlocked = self
+            .progress
+            .unlocked_achievements
+            .contains(achievement_id);
+        let claimed = self
+            .progress
+            .claimed_achievements
+            .contains(achievement_id);
+        if !has_extra || !unlocked || claimed {
+            return;
+        }
+        let mut fields = serde_json::Map::new();
+        fields.insert(
+            "achievement_id".into(),
+            serde_json::Value::String(achievement_id.to_string()),
+        );
+        self.post_profile_action("claim achievement", "/profile/achievements/claim", fields);
+    }
+
     pub(crate) fn claim_campaign_hero(&mut self, leader_id: &str) {
         if !sow_data::campaign::ADVANCED_TACTICS_HERO_CHOICES.contains(&leader_id)
             || self.progress.advanced_tactics_hero_claimed.is_some()

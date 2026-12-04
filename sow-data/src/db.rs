@@ -330,7 +330,9 @@ pub struct SessionDefeats {
 
 /// Deserialize one stored account. Every stored-account parse goes through here.
 pub fn parse_account(raw: &[u8]) -> serde_json::Result<PlayerAccount> {
-    serde_json::from_slice(raw)
+    let mut account: PlayerAccount = serde_json::from_slice(raw)?;
+    account.profile.backfill_achievement_claims();
+    Ok(account)
 }
 
 #[derive(Clone, Debug)]
@@ -422,6 +424,16 @@ pub struct PlayerProfile {
     /// cannot create or advance them.
     #[serde(default)]
     pub unlocked_achievements: std::collections::BTreeSet<String>,
+    /// Achievements whose extra reward (crowns/gems/hero/skin) has been claimed.
+    /// Laurels stay automatic; only the extra grant moves through a manual claim.
+    /// Server-owned: the client can display these but never sets them.
+    #[serde(default)]
+    pub claimed_achievements: std::collections::BTreeSet<String>,
+    /// One-time gate for the claim backfill. Achievements unlocked before manual
+    /// claims existed were already paid their extra at unlock time, so the first
+    /// load marks them claimed to avoid paying skin_5/skin_9 twice.
+    #[serde(default)]
+    pub achievement_claims_backfilled: bool,
     /// Durable external-mirror cursor. The server profile remains canonical;
     /// Google Play retries any revision that has not been confirmed.
     #[serde(default)]
@@ -541,6 +553,8 @@ impl Default for PlayerProfile {
             reward_receipts: std::collections::BTreeMap::new(),
             menu_guides: std::collections::BTreeMap::new(),
             unlocked_achievements: std::collections::BTreeSet::new(),
+            claimed_achievements: std::collections::BTreeSet::new(),
+            achievement_claims_backfilled: false,
             playgames_sync_revision: 0,
             playgames_synced_revision: 0,
             crazygames_synced_revision: 0,
@@ -743,11 +757,12 @@ impl PlayerProfile {
         }
     }
 
-    /// Unlock achievements from server-owned aggregates and pay their rewards.
-    /// The set, laurel total and any extra grant move together, so retries
-    /// cannot pay an achievement twice. Returns the definitions that unlocked
-    /// so the caller can present them. A reward that adds a hero or skin is
-    /// picked up by the next refresh when it changes another total.
+    /// Unlock achievements from server-owned aggregates and pay their laurels.
+    /// The set and laurel total move together, so retries cannot award an
+    /// achievement twice. Extra rewards (crowns/gems/hero/skin) are NOT paid
+    /// here: they wait for a manual `claim_achievement_reward`, which records
+    /// its own receipt. Returns the definitions that unlocked so the caller
+    /// can present them.
     pub fn refresh_achievements(&mut self) -> Vec<crate::rewards::AchievementDefinition> {
         let totals = self.achievement_totals();
         let unlocked =
@@ -756,27 +771,24 @@ impl PlayerProfile {
             self.unlocked_achievements
                 .insert(achievement.id.to_string());
             self.laurels = self.laurels.saturating_add(achievement.points);
-            let Some(reward) = crate::rewards::achievement_rewards(achievement.id) else {
-                continue;
-            };
-            self.crowns = self.crowns.saturating_add(reward.crowns);
-            self.gems = self.gems.saturating_add(reward.gems);
-            if let Some(hero_id) = reward.hero {
-                let leader = crate::leaders::Leader::of(hero_id);
-                if crate::commerce::owns_leader(&self.owned_leaders, leader) {
-                    self.gems = self
-                        .gems
-                        .saturating_add(crate::rewards::achievement_duplicate_gems(leader));
-                } else {
-                    self.owned_leaders
-                        .insert(crate::commerce::leader_id(leader).to_string());
-                }
-            }
-            if let Some(skin_id) = reward.skin {
-                self.owned_skins.insert(skin_id.to_string());
-            }
         }
         unlocked
+    }
+
+    /// One-time backfill: achievements unlocked before manual claims existed
+    /// were already paid their extra reward at unlock time. Mark those claimed
+    /// so the new claim flow cannot pay skin_5/skin_9 a second time. Gated by a
+    /// persisted flag so unlocks earned after the migration stay claimable.
+    pub fn backfill_achievement_claims(&mut self) {
+        if self.achievement_claims_backfilled {
+            return;
+        }
+        for id in &self.unlocked_achievements {
+            if crate::rewards::achievement_rewards(id).is_some() {
+                self.claimed_achievements.insert(id.clone());
+            }
+        }
+        self.achievement_claims_backfilled = true;
     }
 
     /// Refresh achievements after a store purchase and record a
@@ -816,6 +828,8 @@ impl PlayerProfile {
             .iter()
             .map(|achievement| {
                 let reward = crate::rewards::achievement_rewards(achievement.id);
+                let unlocked = self.unlocked_achievements.contains(achievement.id);
+                let claimed = self.claimed_achievements.contains(achievement.id);
                 crate::profile::AchievementView {
                     id: achievement.id.to_string(),
                     category: achievement.category.to_string(),
@@ -825,7 +839,9 @@ impl PlayerProfile {
                     progress: crate::rewards::achievement_progress(achievement.id, &totals)
                         .min(achievement.target),
                     target: achievement.target,
-                    unlocked: self.unlocked_achievements.contains(achievement.id),
+                    unlocked,
+                    claimed,
+                    claimable: unlocked && !claimed && reward.is_some(),
                     reward_crowns: reward.map_or(0, |reward| reward.crowns),
                     reward_gems: reward.map_or(0, |reward| reward.gems),
                     reward_hero: reward.and_then(|reward| reward.hero).map(str::to_string),
@@ -5443,6 +5459,112 @@ impl PlayerDb {
         Ok(account)
     }
 
+    /// Manually claim the extra reward (crowns/gems/hero/skin) of an unlocked
+    /// achievement. Laurels are paid automatically at unlock; only the extra
+    /// grant waits here. Mirrors `claim_mission_reward`: the balance change, the
+    /// claimed flag and a durable `achievement:{id}` receipt move together in one
+    /// atomic update, so a retry or concurrent claim can only pay once.
+    pub async fn claim_achievement_reward(
+        &self,
+        account_id: &str,
+        achievement_id: &str,
+    ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
+        if !crate::rewards::all_achievements()
+            .iter()
+            .any(|achievement| achievement.id == achievement_id)
+        {
+            return Err(format!("unknown achievement: {achievement_id}").into());
+        }
+        let reward = crate::rewards::achievement_rewards(achievement_id)
+            .ok_or_else(|| format!("achievement has no extra reward: {achievement_id}"))?;
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let receipt_id = format!("achievement:{achievement_id}");
+        let mut failure: Option<String> = None;
+        let account = self
+            .update_account_atomic(account_id, &[], |account| {
+                failure = None;
+                if account.kind != AccountKind::Human {
+                    failure =
+                        Some("achievement rewards are only available for human accounts".to_string());
+                    return;
+                }
+                if !account
+                    .profile
+                    .unlocked_achievements
+                    .contains(achievement_id)
+                {
+                    failure = Some("achievement is not unlocked".to_string());
+                    return;
+                }
+                if account.profile.claimed_achievements.contains(achievement_id)
+                    || account.profile.reward_receipts.contains_key(&receipt_id)
+                {
+                    failure = Some("achievement reward already claimed".to_string());
+                    return;
+                }
+
+                let crowns_before = account.profile.crowns;
+                let gems_before = account.profile.gems;
+                account.profile.crowns = account.profile.crowns.saturating_add(reward.crowns);
+                account.profile.gems = account.profile.gems.saturating_add(reward.gems);
+                if let Some(hero_id) = reward.hero {
+                    let leader = crate::leaders::Leader::of(hero_id);
+                    if crate::commerce::owns_leader(&account.profile.owned_leaders, leader) {
+                        account.profile.gems = account
+                            .profile
+                            .gems
+                            .saturating_add(crate::rewards::achievement_duplicate_gems(leader));
+                    } else {
+                        account
+                            .profile
+                            .owned_leaders
+                            .insert(crate::commerce::leader_id(leader).to_string());
+                    }
+                }
+                if let Some(skin_id) = reward.skin {
+                    account.profile.owned_skins.insert(skin_id.to_string());
+                }
+                account
+                    .profile
+                    .claimed_achievements
+                    .insert(achievement_id.to_string());
+                account.profile.achievement_claims_backfilled = true;
+
+                // The claim celebration is this receipt's presentation, so it is
+                // recorded already presented: the generic reward choreography
+                // (which only picks up applied, unpresented receipts) never pays
+                // or shows it a second time.
+                account.profile.reward_receipts.insert(
+                    receipt_id.clone(),
+                    crate::profile::RewardReceipt {
+                        id: receipt_id.clone(),
+                        match_id: receipt_id.clone(),
+                        crowns: account.profile.crowns.saturating_sub(crowns_before),
+                        gems: account.profile.gems.saturating_sub(gems_before),
+                        laurels: 0,
+                        unlocked_achievements: vec![achievement_id.to_string()],
+                        level_before: Some(account.profile.level),
+                        level_after: Some(account.profile.level),
+                        created_at: now,
+                        status: crate::profile::RewardSettlementStatus::Applied,
+                        presented_at: Some(now),
+                        ..Default::default()
+                    },
+                );
+                account.updated_at = now;
+            })
+            .await?;
+
+        if let Some(err) = failure {
+            return Err(err.into());
+        }
+        Ok(account)
+    }
+
     pub async fn swap_mission(
         &self,
         account_id: &str,
@@ -5732,6 +5854,10 @@ impl PlayerDb {
             metadata,
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
         })?;
         info!(
             "Registered match {match_id} with {} players",
@@ -5841,6 +5967,7 @@ impl PlayerDb {
                 metadata,
                 replay_status: ReplayVerificationStatus::Rejected,
                 registration_cancelled: true,
+                registered_at_ms: 0,
             }
         };
         let bytes = serde_json::to_vec(&record)?;
@@ -5848,6 +5975,44 @@ impl PlayerDb {
         drop(starts);
         txn.commit()?;
         Ok(true)
+    }
+
+    /// Pending registrations that never accepted durable replay data and aged
+    /// past the relay handoff window. A failed relay handoff whose cancel call
+    /// also failed would otherwise retain its server release forever.
+    pub fn stale_unstarted_match_starts(
+        &self,
+        now_ms: u64,
+        max_age_ms: u64,
+    ) -> Result<Vec<MatchStartRecord>, Box<dyn std::error::Error + Send + Sync>> {
+        use crate::profile::MatchWorkRecord;
+        let db = self.redb_db.as_ref().ok_or("Redb database unavailable")?;
+        let txn = db.begin_read()?;
+        let work = txn.open_table(PENDING_REPLAY_VERIFICATIONS_TABLE)?;
+        let mut with_work = std::collections::BTreeSet::new();
+        for entry in work.iter()? {
+            let (_, value) = entry?;
+            let record: MatchWorkRecord = serde_json::from_slice(value.value())?;
+            with_work.insert(record.work.match_id().to_owned());
+        }
+        let matches = txn.open_table(MATCHES_TABLE)?;
+        let starts = txn.open_table(MATCH_STARTS_TABLE)?;
+        let mut stale = Vec::new();
+        for entry in starts.iter()? {
+            let (_, value) = entry?;
+            let record: MatchStartRecord = serde_json::from_slice(value.value())?;
+            if record.replay_status != ReplayVerificationStatus::Pending
+                || record.registration_cancelled
+                || record.registered_at_ms > now_ms
+                || now_ms.saturating_sub(record.registered_at_ms) <= max_age_ms
+                || with_work.contains(&record.match_id)
+                || matches.get(record.match_id.as_str())?.is_some()
+            {
+                continue;
+            }
+            stale.push(record);
+        }
+        Ok(stale)
     }
 
     pub fn registered_human_participant(
@@ -7928,7 +8093,7 @@ mod tests {
             );
             db.save_match_start_record(MatchStartRecord { match_id:"42".into(), player_ids:vec![account.into()],
                 metadata:serde_json::json!({"relay_players":[{"database_account_id":account,"is_internal":false}]}),
-                replay_status:ReplayVerificationStatus::Pending, registration_cancelled:false }).unwrap();
+                replay_status:ReplayVerificationStatus::Pending, registration_cancelled:false, registered_at_ms:0 }).unwrap();
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
             std::thread::scope(|scope| {
                 for _ in 0..4 {
@@ -7968,7 +8133,7 @@ mod tests {
         assert_eq!(db.match_work(&work.key()).unwrap().unwrap().work, work);
         for id in 100..180 {
             db.save_match_start_record(MatchStartRecord { match_id:id.to_string(), player_ids:vec![account.into()],
-                metadata:serde_json::json!({"relay_players":[{"database_account_id":account,"is_internal":false}]}), replay_status:ReplayVerificationStatus::Pending, registration_cancelled:false }).unwrap();
+                metadata:serde_json::json!({"relay_players":[{"database_account_id":account,"is_internal":false}]}), replay_status:ReplayVerificationStatus::Pending, registration_cancelled:false, registered_at_ms:0 }).unwrap();
             db.queue_match_work(MatchWork::Progress {
                 match_id: id.to_string(),
                 sequence: 0,
@@ -8050,6 +8215,7 @@ mod tests {
             metadata: serde_json::json!({"server_release_id":"release-recovery"}),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         })
         .unwrap();
         let work = |sequence| MatchWork::Progress {
@@ -8087,6 +8253,53 @@ mod tests {
     }
 
     #[test]
+    fn stale_unstarted_registrations_are_swept_and_release_retention() {
+        use crate::profile::{MatchStartRecord, MatchWork};
+        let temp = tempfile::tempdir().unwrap();
+        let db = super::PlayerDb::new(
+            "redis://127.0.0.1/",
+            None,
+            Some(std::sync::Arc::new(
+                crate::redb_store::init_database(temp.path().join("stale.redb")).unwrap(),
+            )),
+        );
+        let now = 1_000_000_000_000u64;
+        let day = 24 * 60 * 60 * 1000;
+        for (id, registered_at_ms) in [("424270", 0), ("424271", now), ("424272", 0)] {
+            db.save_match_start_record(MatchStartRecord {
+                match_id: id.into(),
+                player_ids: vec!["account".into()],
+                metadata: serde_json::json!({"server_release_id":"release-stale"}),
+                replay_status: ReplayVerificationStatus::Pending,
+                registration_cancelled: false,
+                registered_at_ms,
+            })
+            .unwrap();
+        }
+        db.queue_match_work(MatchWork::Progress {
+            match_id: "424272".into(),
+            sequence: 0,
+            sha256: format!("{:064x}", 0),
+            closing: false,
+        })
+        .unwrap();
+
+        assert_eq!(db.release_work_counts("release-stale").unwrap(), (3, 3));
+        let stale = db.stale_unstarted_match_starts(now, day).unwrap();
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].match_id, "424270");
+        assert!(
+            db.cancel_unstarted_match_start(
+                &stale[0].match_id,
+                stale[0].player_ids.clone(),
+                stale[0].metadata.clone()
+            )
+            .unwrap()
+        );
+        assert_eq!(db.release_work_counts("release-stale").unwrap(), (2, 2));
+    }
+
+    #[test]
     fn only_unstarted_matches_without_replay_work_can_be_cancelled() {
         use crate::profile::{MatchStartRecord, MatchWork};
         let temp = tempfile::tempdir().unwrap();
@@ -8107,6 +8320,7 @@ mod tests {
             metadata: metadata.clone(),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         })
         .unwrap();
         assert!(
@@ -8132,6 +8346,7 @@ mod tests {
             metadata: metadata.clone(),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         })
         .unwrap();
         db.queue_match_work(MatchWork::Progress {
@@ -8284,6 +8499,7 @@ mod tests {
             }),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         };
         let mut record = super::provisional_match_record(&start, 10);
         record.participants = vec![
@@ -8391,6 +8607,7 @@ mod tests {
             }),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         };
         db.save_match_start_record(start.clone()).unwrap();
         let result = VerifiedMatchResult {
@@ -8510,6 +8727,7 @@ mod tests {
             }),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         };
         db.save_match_start_record(start).unwrap();
 
@@ -8659,6 +8877,7 @@ mod tests {
             }),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         };
         db.save_match_start_record(start).unwrap();
         let human_id = accounts[0].id.clone();
@@ -8799,6 +9018,7 @@ mod tests {
             }),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         })
         .unwrap();
 
@@ -8968,6 +9188,7 @@ mod tests {
             }),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         })
         .unwrap();
         let final_result = VerifiedMatchResult {
@@ -9082,6 +9303,7 @@ mod tests {
             }),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         })
         .unwrap();
 
@@ -9905,6 +10127,7 @@ mod tests {
             metadata: serde_json::json!({"server_release_id":"release-a"}),
             replay_status: ReplayVerificationStatus::Pending,
             registration_cancelled: false,
+            registered_at_ms: 0,
         };
         let start_bytes = serde_json::to_vec(&start).unwrap();
         let txn = metadata.begin_write().unwrap();
@@ -10111,25 +10334,55 @@ mod tests {
         assert!(profile.laurels >= 100);
     }
 
-    #[test]
-    fn skin_milestones_refresh_on_purchase_and_pay_gems() {
-        let mut profile = PlayerProfile::default();
-        profile.owned_skins.insert("ember_vein".to_string());
-        let unlocked = profile.refresh_achievements();
-        assert!(
-            unlocked
-                .iter()
-                .any(|achievement| achievement.id == "skin_1")
+    #[tokio::test]
+    async fn skin_milestones_refresh_on_purchase_and_pay_gems() {
+        let temp = tempfile::tempdir().unwrap();
+        let metadata = std::sync::Arc::new(
+            crate::redb_store::init_database(temp.path().join("skin-claims.redb")).unwrap(),
         );
-        assert!(profile.unlocked_achievements.contains("skin_1"));
-
-        for skin in ["storm_grid", "royal_lattice", "tidal_crest", "hex_bastion"] {
-            profile.owned_skins.insert(skin.to_string());
+        let db = PlayerDb::new("redis://127.0.0.1:6379/0", None, Some(metadata));
+        let player = "0123456789abcdef0123456789abcdef";
+        let mut account = test_account(AccountKind::Human);
+        account.id = player.to_string();
+        for skin in [
+            "ember_vein",
+            "storm_grid",
+            "royal_lattice",
+            "tidal_crest",
+            "hex_bastion",
+        ] {
+            account.profile.owned_skins.insert(skin.to_string());
         }
-        let gems_before = profile.gems;
-        profile.refresh_achievements();
-        assert!(profile.unlocked_achievements.contains("skin_5"));
-        assert_eq!(profile.gems, gems_before + 25);
+        db.insert_account_sync(account).unwrap();
+
+        // Refresh unlocks the skin milestones but no longer auto-pays the extra
+        // gems; those wait for a manual claim.
+        let refreshed = db
+            .update_account_atomic(player, &[], |acc| {
+                acc.profile.refresh_achievements();
+            })
+            .await
+            .unwrap();
+        assert!(refreshed.profile.unlocked_achievements.contains("skin_1"));
+        assert!(refreshed.profile.unlocked_achievements.contains("skin_5"));
+        assert_eq!(refreshed.profile.gems, 0);
+        assert!(!refreshed.profile.claimed_achievements.contains("skin_5"));
+
+        // The extra gems are paid exactly once, on the manual claim.
+        let gems_before = refreshed.profile.gems;
+        let claimed = db.claim_achievement_reward(player, "skin_5").await.unwrap();
+        assert_eq!(claimed.profile.gems, gems_before + 25);
+        assert!(claimed.profile.claimed_achievements.contains("skin_5"));
+        assert!(
+            claimed
+                .profile
+                .reward_receipts
+                .contains_key("achievement:skin_5")
+        );
+
+        // A retry cannot pay twice.
+        let double_claim = db.claim_achievement_reward(player, "skin_5").await;
+        assert!(double_claim.is_err());
     }
 
     #[test]

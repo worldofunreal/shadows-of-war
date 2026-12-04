@@ -2050,6 +2050,10 @@ async fn main() {
             post(handle_menu_guide_progress),
         )
         .route("/profile/missions/claim", post(handle_claim_mission))
+        .route(
+            "/profile/achievements/claim",
+            post(handle_claim_achievement),
+        )
         .route("/profile/missions/swap", post(handle_swap_mission))
         .route("/profile/anonymous/report", post(handle_report_player))
         .route("/profile/anonymous/blocks", post(handle_blocks))
@@ -3737,6 +3741,52 @@ async fn handle_claim_mission(
             }),
         )
             .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ClaimAchievementRequest {
+    account_id: String,
+    #[serde(default)]
+    auth_secret: Option<String>,
+    achievement_id: String,
+}
+
+/// POST /profile/achievements/claim — securely claim an achievement's extra reward.
+async fn handle_claim_achievement(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<ClaimAchievementRequest>,
+) -> impl IntoResponse {
+    let account_id = match store_account_for_request(
+        &state,
+        &headers,
+        &payload.account_id,
+        payload.auth_secret.as_deref(),
+    )
+    .await
+    {
+        Ok(account_id) => account_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .db
+        .claim_achievement_reward(&account_id, payload.achievement_id.trim())
+        .await
+    {
+        Ok(account) => (StatusCode::OK, Json(account.without_auth_secret())).into_response(),
+        Err(error) => {
+            let message = error.to_string();
+            let status = if message.starts_with("unknown achievement")
+                || message.contains("no extra reward")
+            {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::CONFLICT
+            };
+            (status, Json(ErrorResponse { error: message })).into_response()
+        }
     }
 }
 

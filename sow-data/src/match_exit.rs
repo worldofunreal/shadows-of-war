@@ -40,6 +40,7 @@ fn now_ms() -> u64 {
 
 const MAX_RETRY_DELAY_SECS: u64 = 5 * 60;
 const VERIFICATION_STALL_MS: u64 = 5 * 60 * 1000;
+const UNSTARTED_REGISTRATION_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 
 fn retry_delay_secs(attempts: u32) -> u64 {
     5u64.saturating_mul(1u64 << attempts.saturating_sub(1).min(6))
@@ -1260,6 +1261,7 @@ pub(super) async fn worker(
     let mut closure_streak = 0u8;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
     let mut stall_scan = tokio::time::interval(Duration::from_secs(30));
+    let mut unstarted_scan = tokio::time::interval(Duration::from_secs(60 * 60));
     loop {
         if !confirmed_notifications_pruned {
             match state.db.remove_confirmed_match_notifications() {
@@ -1300,6 +1302,26 @@ pub(super) async fn worker(
                         }
                     },
                     Err(error) => error!("[rewards] stalled verification scan failed: {error}"),
+                }
+            },
+            _ = unstarted_scan.tick() => {
+                match state.db.stale_unstarted_match_starts(now_ms(), UNSTARTED_REGISTRATION_MAX_AGE_MS) {
+                    Ok(records) => for record in records {
+                        match has_match_artifacts(&record.match_id) {
+                            Ok(true) => continue,
+                            Ok(false) => {}
+                            Err(error) => {
+                                error!("[rewards] stale registration artifact check failed for {}: {error}", record.match_id);
+                                continue;
+                            }
+                        }
+                        match state.db.cancel_unstarted_match_start(&record.match_id, record.player_ids.clone(), record.metadata.clone()) {
+                            Ok(true) => info!("[rewards] cancelled stale unstarted registration match={}", record.match_id),
+                            Ok(false) => {}
+                            Err(error) => error!("[rewards] stale registration cancel failed for {}: {error}", record.match_id),
+                        }
+                    },
+                    Err(error) => error!("[rewards] stale unstarted registration scan failed: {error}"),
                 }
             },
             Some(_) = notifications.recv() => {},
