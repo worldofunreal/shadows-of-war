@@ -7353,10 +7353,9 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   border: 1px solid var(--sow-tactical-surface-border);
   border-top-color: var(--sow-tactical-surface-accent-border);
   border-radius: var(--sow-tactical-surface-radius-compact);
-  box-shadow:
-    var(--sow-tactical-surface-compact-shadow),
-    0 0 8px rgb(218 165 32 / 25%);
+  box-shadow: var(--sow-tactical-surface-compact-shadow);
   pointer-events: none;
+  contain: layout paint style;
   will-change: transform;
 }
 
@@ -7405,8 +7404,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   transform-origin: left center;
   background: var(--sow-fill-construction-gradient);
   box-shadow: var(--sow-fill-construction-shadow);
-  transition: transform 120ms linear;
-  will-change: transform;
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -7415,31 +7412,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   .sow-hud__celebration-ring,
   .sow-hud__celebration-sparkle {
     box-shadow: none !important;
-  }
-}
-
-.sow-hud__world-building-fill::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.35) 50%,
-    transparent 100%
-  );
-  animation: sow-shimmer 1.8s infinite linear;
-}
-
-@keyframes sow-shimmer {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
   }
 }
 

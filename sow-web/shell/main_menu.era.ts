@@ -857,6 +857,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   }
 
   function hide(minimize: boolean): void {
+    // A pending era offer is a forced choice: outside clicks, Escape and panel switches
+    // must not dismiss it. Only locking in a card (dataset.chosen) or the offer expiring
+    // (current.offer cleared by the server) closes the overlay.
+    if (current?.offer && !overlay.dataset.chosen) return;
     const wasVisible = !overlay.classList.contains("hidden");
     hudRoot.dataset.eraOpen = "false";
     if (minimize && current?.offer) {

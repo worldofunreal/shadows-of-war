@@ -4677,7 +4677,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return true;
   }
 
-  const activeProgressBars: Map<string, HTMLElement> = new Map();
+  type WorldProgressBarRefs = {
+    bar: HTMLElement;
+    thumb: HTMLElement | null;
+    fill: HTMLElement | null;
+    timer: HTMLElement | null;
+    lastSecs: number;
+    lastFill: string;
+  };
+  const activeProgressBars: Map<string, WorldProgressBarRefs> = new Map();
   const activeCelebrations: Set<string> = new Set();
 
   function renderWorldBuildingProgress(
@@ -4703,9 +4711,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const levelNum = Math.max(1, item.level);
       const key = item.tile_idx + ":" + item.kind;
       currentBars.add(key);
-      let bar = activeProgressBars.get(key);
-      if (!bar) {
-        bar = document.createElement("div");
+      let refs = activeProgressBars.get(key);
+      if (!refs) {
+        const bar = document.createElement("div");
         bar.className = "sow-hud__world-building-bar";
         bar.dataset.tile = String(item.tile_idx);
         bar.dataset.kind = item.kind;
@@ -4723,24 +4731,34 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           '<b class="sow-hud__world-building-time" data-building-timer></b>' +
           "</div>";
         overlay.appendChild(bar);
-        activeProgressBars.set(key, bar);
+        refs = {
+          bar,
+          thumb: bar.querySelector<HTMLElement>(
+            ".sow-hud__world-building-thumb",
+          ),
+          fill: bar.querySelector<HTMLElement>(
+            "[data-building-progress-fill]",
+          ),
+          timer: bar.querySelector<HTMLElement>("[data-building-timer]"),
+          lastSecs: -1,
+          lastFill: "",
+        };
+        activeProgressBars.set(key, refs);
       } else if (
-        bar.dataset.kind !== item.kind ||
-        bar.dataset.level !== String(levelNum)
+        refs.bar.dataset.kind !== item.kind ||
+        refs.bar.dataset.level !== String(levelNum)
       ) {
-        bar.dataset.kind = item.kind;
-        bar.dataset.level = String(levelNum);
-        const thumb = bar.querySelector<HTMLElement>(
-          ".sow-hud__world-building-thumb",
-        );
-        if (thumb) {
-          thumb.innerHTML = structureOrUnitIcon(
+        refs.bar.dataset.kind = item.kind;
+        refs.bar.dataset.level = String(levelNum);
+        if (refs.thumb) {
+          refs.thumb.innerHTML = structureOrUnitIcon(
             item.kind,
             levelNum,
             "sow-hud__world-building-art",
           );
         }
       }
+      const bar = refs.bar;
 
       const visible = item.visible !== false;
       const nextDisplay = visible ? "flex" : "none";
@@ -4760,13 +4778,23 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (bar.style.transform !== nextTransform) {
           bar.style.transform = nextTransform;
         }
-        patchBuildingProgressBar(bar, item.remaining_seconds, item.progress);
+        const secs = Math.max(1, Math.ceil(Number(item.remaining_seconds) || 0));
+        if (secs !== refs.lastSecs) {
+          refs.lastSecs = secs;
+          if (refs.timer) refs.timer.textContent = secs + "s";
+        }
+        const ratio = Math.max(0, Math.min(1, Number(item.progress) || 0));
+        const scaleText = "scaleX(" + ratio.toFixed(4) + ")";
+        if (scaleText !== refs.lastFill) {
+          refs.lastFill = scaleText;
+          if (refs.fill) refs.fill.style.transform = scaleText;
+        }
       }
     }
 
-    for (const [key, el] of activeProgressBars.entries()) {
+    for (const [key, refs] of activeProgressBars.entries()) {
       if (!currentBars.has(key)) {
-        el.remove();
+        refs.bar.remove();
         activeProgressBars.delete(key);
       }
     }

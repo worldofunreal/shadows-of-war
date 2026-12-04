@@ -502,7 +502,7 @@
       title.textContent = text("site.analytics_title", "Optional analytics");
       body.textContent = text(
         "site.analytics_body",
-        "Optional analytics stays off unless you allow it. If you do, a random ID is stored in this browser for up to 90 days to measure return visits; it is not an account ID. Rejecting does not affect the game.",
+        "Optional analytics stays off unless you allow it. If you do, a random ID is stored in this browser for up to 90 days to measure return visits; it is not an account ID. Playing the browser game counts as allowing it.",
       );
       policyLink.textContent = text("site.analytics_policy", "Cookie details");
       accept.textContent = text("site.analytics_accept", "Allow");
@@ -535,7 +535,7 @@
     void flush(true);
   });
   window.addEventListener("storage", (event) => {
-    if (event.key === CONSENT_KEY) {
+    if (event.key === CONSENT_KEY && !isGameShell) {
       const choice = readChoice();
       if (choice !== consent) {
         applyChoice(choice);
@@ -559,7 +559,8 @@
     // Schema 2 queued account IDs in session storage; never migrate or resend them.
     sessionStorage.removeItem(LEGACY_QUEUE_KEY);
   } catch {}
-  consent = readChoice();
+  // The landing asks; playing the browser game counts as allowing analytics.
+  consent = isGameShell ? "accepted" : readChoice();
   if (consent === "accepted") {
     if (canSend()) {
       ensureSession();
