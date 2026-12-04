@@ -8,7 +8,7 @@ use crate::protocol::GameplayIntent;
 use crate::rng::NextIntExt;
 use wyrand::WyRand;
 
-use super::profile::{AiBehaviorPolicy, BotDecision, BotDecisionKind, ai_tier};
+use super::profile::{AiBehaviorPolicy, AiTier, BotDecision, BotDecisionKind, ai_tier};
 
 const GHOST_ALLIANCE_CHOICE_SALT: u64 = 0x4748_414c_0000_0001;
 
@@ -470,8 +470,30 @@ impl SowEngine {
             let has_hostile_neighbor = neighbor_players.iter().any(|&nid| {
                 !self.resources_can_move(bot_id, nid) && !p_me.alliances.contains(&nid)
             });
+            // Ghosts/Nations also cry for help when incoming troops overwhelm them (>=3x),
+            // reusing this same emergency path and its unified 30s ask cooldown.
+            let personality_tier = matches!(
+                ai_tier(p_me.player_type, p_me.is_ai_controlled),
+                Some(AiTier::Ghost | AiTier::Nation)
+            );
+            let overwhelmed = personality_tier && {
+                let incoming: f64 = self
+                    .ai_attack_index
+                    .get(bot_id as usize)
+                    .map(|indices| {
+                        indices
+                            .iter()
+                            .filter_map(|&i| self.attacks.get(i))
+                            .filter(|a| !a.retreating && !p_me.alliances.contains(&a.owner_id))
+                            .map(|a| a.troops)
+                            .sum()
+                    })
+                    .unwrap_or(0.0);
+                incoming > 0.0 && incoming >= p_me.troops * 3.0
+            };
             let extreme_emergency = (is_under_attack && troop_ratio < 0.35)
-                || (troop_ratio < 0.12 && has_hostile_neighbor);
+                || (troop_ratio < 0.12 && has_hostile_neighbor)
+                || overwhelmed;
 
             if extreme_emergency {
                 let can_send_help_call = self.can_trigger_help_call(bot_id)
@@ -529,16 +551,9 @@ impl SowEngine {
                         if can_send_help_call {
                             self.trigger_help_call(bot_id);
                             if self.help_calls_proposed.iter().any(|h| h.caller == bot_id) {
-                                let tick = self.state.tick;
-                                if let Some(player) = self.state.player_mut(bot_id) {
-                                    crate::emote::express(
-                                        player,
-                                        Some(crate::emote::EmoteKind::Help),
-                                        false,
-                                        false,
-                                        tick,
-                                    );
-                                }
+                                // Public personality emote via express_ai; the unified 30s ask
+                                // cooldown above already paces it (soft cooldown bypassed).
+                                self.ai_emote_emit(bot_id, crate::emote::EmoteKind::Help, false);
                             }
                         } else if let Some((target, ask_gold, ask_troops)) = resource_request_target
                         {

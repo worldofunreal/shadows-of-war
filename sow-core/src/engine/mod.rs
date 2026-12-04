@@ -394,6 +394,17 @@ pub(crate) struct IndexedTradePort {
     pub y: u32,
 }
 
+/// Merchant sea routes between port pairs. A route is a pure function of `state.sea_lanes`
+/// and the two port ids, so it is kept across ticks and dropped only when that Arc is replaced.
+/// ponytail: every owned-port × rival-port pair is memoized (P² paths). Fine at ~100 ports;
+/// add an LRU if memory shows up in a WASM heap profile.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LaneRouteMemo {
+    pub(crate) lanes: Option<std::sync::Arc<Vec<crate::sea_lane::SeaLane>>>,
+    pub(crate) adjacency: crate::sea_lane::SeaLaneAdjacency,
+    pub(crate) routes: crate::fast_hash::FxHashMap<(u64, u64), Option<std::sync::Arc<Vec<u32>>>>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PortTopologyCache {
     pub valid: bool,
@@ -593,6 +604,12 @@ pub struct SowEngine {
     /// Live human id → tick when another AI-originated Help Call or plain Resource Request may arrive.
     #[serde(default)]
     pub ai_recipient_ask_cooldown_until: std::collections::HashMap<PlayerId, u32>,
+    /// AI id → tick when another spontaneous/action personality emote is allowed (~30s soft).
+    #[serde(default)]
+    pub(crate) ai_emote_cooldown_until: std::collections::HashMap<PlayerId, u32>,
+    /// AI id → tick when the hard one-emote-per-window limit (~5s) lifts.
+    #[serde(default)]
+    pub(crate) ai_emote_window_until: std::collections::HashMap<PlayerId, u32>,
     #[serde(default)]
     pub next_help_call_id: u64,
     /// `(proposer, target, created_tick)` resource requests silently ignored by a Ghost.
@@ -689,7 +706,12 @@ pub struct SowEngine {
     #[serde(skip)]
     pub(crate) port_topology_cache: PortTopologyCache,
     #[serde(skip)]
+    pub(crate) lane_routes: LaneRouteMemo,
+    #[serde(skip)]
     pub(crate) active_naval_ports_cache: ActiveNavalPortsCache,
+    /// Team spawn zones, cut from terrain on first use (`team_spawn_area`).
+    #[serde(skip)]
+    pub(crate) team_zone_cache: std::sync::OnceLock<Vec<(u32, u32, u32, u32)>>,
     #[serde(skip)]
     pub(crate) city_coastal_access_cache: std::collections::HashMap<(u32, u32), bool>,
     #[serde(skip)]
@@ -1452,6 +1474,8 @@ impl SowEngine {
             help_call_cooldown_until: std::collections::HashMap::new(),
             ai_help_ask_cooldown_until: std::collections::HashMap::new(),
             ai_recipient_ask_cooldown_until: std::collections::HashMap::new(),
+            ai_emote_cooldown_until: std::collections::HashMap::new(),
+            ai_emote_window_until: std::collections::HashMap::new(),
             next_help_call_id: 1,
             ghost_resource_request_ignored: std::collections::BTreeSet::new(),
             campaign_unlocks,
@@ -1503,7 +1527,9 @@ impl SowEngine {
             playing_ticks: 0,
             finish_threshold_cache: None,
             port_topology_cache: PortTopologyCache::default(),
+            lane_routes: LaneRouteMemo::default(),
             active_naval_ports_cache: ActiveNavalPortsCache::default(),
+            team_zone_cache: std::sync::OnceLock::new(),
             city_coastal_access_cache: std::collections::HashMap::new(),
             ai_building_cache: crate::intent::nation::AiTickShared::default(),
             bot_build_fail_until: std::collections::HashMap::new(),
@@ -1741,6 +1767,10 @@ impl SowEngine {
         self.ai_help_ask_cooldown_until
             .retain(|_, until| *until > tick);
         self.ai_recipient_ask_cooldown_until
+            .retain(|_, until| *until > tick);
+        self.ai_emote_cooldown_until
+            .retain(|_, until| *until > tick);
+        self.ai_emote_window_until
             .retain(|_, until| *until > tick);
         // Unanswered resource requests and trade offers lapse, so a stale price cannot be taken later.
         self.resource_requests_proposed.retain(|r| {
@@ -2052,7 +2082,7 @@ impl SowEngine {
             return;
         }
         let players = &self.state;
-        self.defense_grid.rebuild_with_range(
+        self.defense_grid.rebuild_with_policy(
             &self.buildings,
             self.state.map.width,
             self.state.map.height,
@@ -2062,6 +2092,16 @@ impl SowEngine {
                 players
                     .player(owner)
                     .map_or(1.0, |player| player.leader.tower_range_multiplier())
+            },
+            |owner| {
+                players
+                    .player(owner)
+                    .map_or(1.0, |player| player.era_bonus.tower_defense_multiplier)
+            },
+            |owner| {
+                players
+                    .player(owner)
+                    .is_some_and(|player| player.era_bonus.city_tower_defense)
             },
         );
         self.defense_grid_dirty = false;
@@ -2093,6 +2133,8 @@ impl SowEngine {
         self.help_call_cooldown_until.remove(&player_id);
         self.ai_help_ask_cooldown_until.remove(&player_id);
         self.ai_recipient_ask_cooldown_until.remove(&player_id);
+        self.ai_emote_cooldown_until.remove(&player_id);
+        self.ai_emote_window_until.remove(&player_id);
         self.clear_campaign_assaults_for(player_id);
     }
 

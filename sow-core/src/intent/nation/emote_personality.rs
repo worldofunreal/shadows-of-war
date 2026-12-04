@@ -1,0 +1,484 @@
+//! Autonomous personality emotes for Ghosts and Nations (never Tribes, never live humans).
+//!
+//! Maps the openfrontio `NationEmojiBehavior` feel onto SoW's four emotes: periodic
+//! probabilistic checks plus hooks on the bot's own actions and reciprocity to fresh
+//! human emotes. Every roll is seeded from `engine.seed + bot_id + tick` (replay-safe)
+//! and both anti-spam cooldowns live in the serialized engine state, never in per-think
+//! scratch. Emotes only: no relation, diplomacy or balance side effects.
+
+use crate::emote::EmoteKind;
+use crate::engine::SowEngine;
+use crate::game::GamePhase;
+use crate::game_config::AiEmoteTuning;
+use crate::protocol::GameplayIntent;
+use crate::rng::NextIntExt;
+use wyrand::WyRand;
+
+use super::profile::{AiTier, ai_tier};
+
+/// Cadence salt keeps the personality interval independent of the think scheduler.
+const EMOTE_CADENCE_SALT: u64 = 0x454D_4F54_455F_4341;
+const SALT_BRAG: u64 = 0x4252_4147_0000_0001;
+const SALT_MOCK: u64 = 0x4D4F_434B_0000_0002;
+const SALT_GREET: u64 = 0x4752_4545_5400_0003;
+const SALT_CHARM: u64 = 0x4348_4152_4D00_0004;
+const SALT_IDLE: u64 = 0x4944_4C45_0000_0005;
+const SALT_THREAT: u64 = 0x5448_5245_4154_0006;
+const SALT_VICTORY: u64 = 0x5649_4354_4F52_0007;
+
+/// Deterministic `1 in n` roll (`n <= 1` always fires), seeded like `roll_ai_emergency_help_ask`.
+fn emote_roll_one_in(seed: u64, bot_id: u16, tick: u64, salt: u64, n: u32) -> bool {
+    if n <= 1 {
+        return true;
+    }
+    let mut rng = WyRand::new(
+        seed ^ u64::from(bot_id).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ tick.wrapping_mul(0xD6E8_FEB8_6659_FD93)
+            ^ salt,
+    );
+    rng.next_int(0, n as i32) == 0
+}
+
+/// Deterministic percent roll (`pct >= 100` always fires, `0` never).
+fn emote_roll_pct(seed: u64, bot_id: u16, tick: u64, salt: u64, pct: u32) -> bool {
+    if pct >= 100 {
+        return true;
+    }
+    if pct == 0 {
+        return false;
+    }
+    let mut rng = WyRand::new(
+        seed ^ u64::from(bot_id).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ tick.wrapping_mul(0xD6E8_FEB8_6659_FD93)
+            ^ salt,
+    );
+    rng.next_int(0, 100) < pct as i32
+}
+
+impl SowEngine {
+    /// Personality is for Ghosts and Nations only: never Tribes, never live humans.
+    fn ai_emote_tier_ok(&self, bot_id: u16) -> bool {
+        self.state.player(bot_id).is_some_and(|p| {
+            matches!(
+                ai_tier(p.player_type, p.is_ai_controlled),
+                Some(AiTier::Ghost | AiTier::Nation)
+            ) && p.alive
+                && !self.campaign_halted_ids.contains(&p.id)
+        })
+    }
+
+    /// Starts one personality emote through the public `express_ai` path and marks both
+    /// anti-spam layers, without checking any cooldown (the caller gates).
+    fn ai_emote_start(&mut self, bot_id: u16, kind: EmoteKind) -> bool {
+        let cfg = self.state.config.ai.emote;
+        let tick = self.state.tick;
+        let tick_u32 = self.current_tick_u32();
+        let phase = self.state.phase.clone();
+        let Some(player) = self.state.player_mut(bot_id) else {
+            return false;
+        };
+        if !crate::emote::can_ai_express(player, &phase) {
+            return false;
+        }
+        crate::emote::express_ai(player, kind, &phase, tick);
+        self.ai_emote_window_until
+            .insert(bot_id, tick_u32.saturating_add(cfg.hard_window_ticks));
+        self.ai_emote_cooldown_until
+            .insert(bot_id, tick_u32.saturating_add(cfg.soft_cooldown_ticks));
+        true
+    }
+
+    /// Emits one personality emote. The hard ~5s window always applies; `soft_gate` also
+    /// applies the ~30s per-bot cooldown. Returns whether an emote was started.
+    pub(crate) fn ai_emote_emit(&mut self, bot_id: u16, kind: EmoteKind, soft_gate: bool) -> bool {
+        let tick_u32 = self.current_tick_u32();
+        if self
+            .ai_emote_window_until
+            .get(&bot_id)
+            .is_some_and(|&until| until > tick_u32)
+        {
+            return false;
+        }
+        if soft_gate
+            && self
+                .ai_emote_cooldown_until
+                .get(&bot_id)
+                .is_some_and(|&until| until > tick_u32)
+        {
+            return false;
+        }
+        self.ai_emote_start(bot_id, kind)
+    }
+
+    /// Periodic personality sweep, invoked from `execute_ai_think` with its own per-bot
+    /// cadence (independent of the combat/build think schedule, runs even when no bot acts).
+    pub(super) fn ai_emote_personality_pass(&mut self) {
+        let cfg = self.state.config.ai.emote;
+        if !cfg.enabled || self.state.phase != GamePhase::Playing {
+            return;
+        }
+        let tick = self.state.tick;
+        let min = cfg.check_window[0].max(1);
+        let max = cfg.check_window[1].max(min);
+        let mut due: Vec<u16> = Vec::new();
+        for p in &self.state.players {
+            if !matches!(
+                ai_tier(p.player_type, p.is_ai_controlled),
+                Some(AiTier::Ghost | AiTier::Nation)
+            ) {
+                continue;
+            }
+            if !p.alive || !p.has_spawned || self.campaign_halted_ids.contains(&p.id) {
+                continue;
+            }
+            let mut rng = WyRand::new(
+                self.state
+                    .seed
+                    .wrapping_add(u64::from(p.id))
+                    .wrapping_add(EMOTE_CADENCE_SALT),
+            );
+            let interval = rng.next_int(min as i32, max as i32 + 1).max(1) as u64;
+            let offset = rng.next_int(0, interval as i32) as u64;
+            if tick % interval == offset {
+                due.push(p.id);
+            }
+        }
+        for bot_id in due {
+            self.ai_emote_personality_check(bot_id, cfg);
+        }
+    }
+
+    /// One bot's probabilistic situation check. First matching trigger wins (the hard
+    /// window allows a single emote per check).
+    fn ai_emote_personality_check(&mut self, bot_id: u16, cfg: AiEmoteTuning) {
+        let tick = self.state.tick;
+        let tick_u32 = self.current_tick_u32();
+        if self
+            .ai_emote_window_until
+            .get(&bot_id)
+            .is_some_and(|&until| until > tick_u32)
+        {
+            return;
+        }
+        let soft_ready = self
+            .ai_emote_cooldown_until
+            .get(&bot_id)
+            .is_none_or(|&until| until <= tick_u32);
+
+        // Reciprocity answers fresh human emotes even inside the soft cooldown.
+        if let Some(kind) = self.ai_emote_reciprocity(bot_id, cfg) {
+            self.ai_emote_emit(bot_id, kind, false);
+            return;
+        }
+        if !soft_ready {
+            return;
+        }
+
+        // Brag: #1 in tiles (low probability).
+        if emote_roll_one_in(self.state.seed, bot_id, tick, SALT_BRAG, cfg.brag_chance)
+            && self.ai_emote_is_tile_leader(bot_id)
+            && self.ai_emote_emit(bot_id, EmoteKind::Celebrate, true)
+        {
+            return;
+        }
+
+        // Mock a human traitor — only the most hostile bot, no pile-on.
+        if emote_roll_one_in(self.state.seed, bot_id, tick, SALT_MOCK, cfg.traitor_mock_chance)
+            && self.ai_emote_is_traitor_mocker(bot_id)
+            && self.ai_emote_emit(bot_id, EmoteKind::Threat, true)
+        {
+            return;
+        }
+
+        // Early-game greeting to a nearby human.
+        if self.playing_ticks <= cfg.early_greet_ticks
+            && emote_roll_one_in(self.state.seed, bot_id, tick, SALT_GREET, cfg.greet_chance)
+            && self.ai_emote_has_nearby_human(bot_id)
+            && self.ai_emote_emit(bot_id, EmoteKind::Greet, true)
+        {
+            return;
+        }
+
+        // Charm a human ally.
+        if emote_roll_one_in(self.state.seed, bot_id, tick, SALT_CHARM, cfg.charm_chance)
+            && self.ai_emote_has_human_ally(bot_id)
+            && self.ai_emote_emit(bot_id, EmoteKind::Greet, true)
+        {
+            return;
+        }
+
+        // Spontaneous friendly idle.
+        if emote_roll_one_in(self.state.seed, bot_id, tick, SALT_IDLE, cfg.idle_greet_chance) {
+            self.ai_emote_emit(bot_id, EmoteKind::Greet, true);
+        }
+    }
+
+    /// Answers a fresh emote from a nearby or allied live human: Threat→Threat,
+    /// Greet→Greet, Celebrate→Celebrate, Help→Greet. Emote only, no relation changes.
+    /// The freshness window (< hard window) guarantees one answer per human emote event.
+    fn ai_emote_reciprocity(&mut self, bot_id: u16, cfg: AiEmoteTuning) -> Option<EmoteKind> {
+        let fresh = u64::from(cfg.reciprocate_fresh_ticks);
+        if fresh == 0 {
+            return None;
+        }
+        let tick = self.state.tick;
+        let neighbors: Vec<u16> = self
+            .state
+            .map
+            .neighbor_entries(bot_id)
+            .iter()
+            .map(|&(id, _)| id)
+            .filter(|&id| id != 0)
+            .collect();
+        let me = self.state.player(bot_id)?;
+        for p in &self.state.players {
+            if !p.is_live_human() || !p.alive || !p.has_spawned {
+                continue;
+            }
+            let Some(emote) = p.active_emote else {
+                continue;
+            };
+            // Scripted campaign lines are not player communication.
+            if emote.scripted || tick.saturating_sub(emote.started_tick) > fresh {
+                continue;
+            }
+            let related = me.alliances.contains(&p.id)
+                || (me.team.is_some() && me.team == p.team)
+                || neighbors.contains(&p.id);
+            if !related {
+                continue;
+            }
+            return Some(match emote.kind {
+                EmoteKind::Threat => EmoteKind::Threat,
+                EmoteKind::Greet => EmoteKind::Greet,
+                EmoteKind::Celebrate => EmoteKind::Celebrate,
+                EmoteKind::Help => EmoteKind::Greet,
+            });
+        }
+        None
+    }
+
+    /// Strict tile leader (ties broken by lowest id, matching the winner tie-break).
+    fn ai_emote_is_tile_leader(&self, bot_id: u16) -> bool {
+        let Some(me) = self.state.player(bot_id) else {
+            return false;
+        };
+        me.tile_count > 0
+            && !self.state.players.iter().any(|p| {
+                p.id != bot_id
+                    && (p.tile_count > me.tile_count
+                        || (p.tile_count == me.tile_count && p.id < bot_id))
+            })
+    }
+
+    /// Only the most hostile Ghost/Nation mocks each human traitor (openfrontio avoids
+    /// pile-on). Hostility proxy without relation scores: bordering the traitor first,
+    /// then largest territory, then lowest id.
+    fn ai_emote_is_traitor_mocker(&mut self, bot_id: u16) -> bool {
+        let tick_u32 = self.current_tick_u32();
+        let traitors: Vec<u16> = self
+            .state
+            .players
+            .iter()
+            .filter(|p| p.is_live_human() && crate::diplomacy::is_traitor_active(p, tick_u32))
+            .map(|p| p.id)
+            .collect();
+        for traitor_id in traitors {
+            let traitor_team = self.state.player(traitor_id).and_then(|p| p.team);
+            let candidates: Vec<u16> = self
+                .state
+                .players
+                .iter()
+                .filter(|p| {
+                    matches!(
+                        ai_tier(p.player_type, p.is_ai_controlled),
+                        Some(AiTier::Ghost | AiTier::Nation)
+                    ) && p.alive
+                        && !self.campaign_halted_ids.contains(&p.id)
+                        && !p.alliances.contains(&traitor_id)
+                        && !(p.team.is_some() && p.team == traitor_team)
+                })
+                .map(|p| p.id)
+                .collect();
+            let mut best: Option<(u16, bool, u32)> = None;
+            for cid in candidates {
+                let borders = self
+                    .state
+                    .map
+                    .neighbor_entries(cid)
+                    .iter()
+                    .any(|&(id, _)| id == traitor_id);
+                let tiles = self.state.player(cid).map_or(0, |p| p.tile_count);
+                let better = match best {
+                    None => true,
+                    Some((bid, bb, bt)) => {
+                        (borders, tiles, std::cmp::Reverse(cid))
+                            > (bb, bt, std::cmp::Reverse(bid))
+                    }
+                };
+                if better {
+                    best = Some((cid, borders, tiles));
+                }
+            }
+            if best.is_some_and(|(id, _, _)| id == bot_id) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn ai_emote_has_nearby_human(&mut self, bot_id: u16) -> bool {
+        let neighbors: Vec<u16> = self
+            .state
+            .map
+            .neighbor_entries(bot_id)
+            .iter()
+            .map(|&(id, _)| id)
+            .collect();
+        neighbors.iter().any(|&id| {
+            self.state
+                .player(id)
+                .is_some_and(|p| p.is_live_human() && p.alive)
+        })
+    }
+
+    fn ai_emote_has_human_ally(&self, bot_id: u16) -> bool {
+        self.state.player(bot_id).is_some_and(|me| {
+            me.alliances.iter().any(|&id| {
+                self.state
+                    .player(id)
+                    .is_some_and(|p| p.is_live_human() && p.alive)
+            })
+        })
+    }
+
+    /// Action hooks at the single decision-apply choke point of `execute_ai_think`:
+    /// attacking another player Threatens (unprovoked more often than retaliation),
+    /// betraying an ally Threatens. Alliance formation Greets from `form_campaign_alliance`.
+    pub(crate) fn ai_emote_on_action(&mut self, bot_id: u16, intent: &GameplayIntent) {
+        let cfg = self.state.config.ai.emote;
+        if !cfg.enabled || !self.ai_emote_tier_ok(bot_id) {
+            return;
+        }
+        let tick = self.state.tick;
+        match intent {
+            GameplayIntent::Attack(attack) => {
+                let target = attack.target_owner;
+                if target != 0 && target != bot_id {
+                    self.ai_emote_threat_attack(bot_id, target, cfg, tick);
+                }
+            }
+            GameplayIntent::LaunchFleet { target_tile, .. } => {
+                let w = self.state.map.width;
+                if w == 0 {
+                    return;
+                }
+                let target = self.state.map.owner_id(target_tile % w, target_tile / w);
+                if target != 0 && target != bot_id {
+                    self.ai_emote_threat_attack(bot_id, target, cfg, tick);
+                }
+            }
+            GameplayIntent::BreakAlliance { .. } => {
+                self.ai_emote_emit(bot_id, EmoteKind::Threat, true);
+            }
+            _ => {}
+        }
+    }
+
+    fn ai_emote_threat_attack(
+        &mut self,
+        bot_id: u16,
+        target: u16,
+        cfg: AiEmoteTuning,
+        tick: u64,
+    ) {
+        // Retaliation when the target is actively attacking us; otherwise unprovoked.
+        let retaliating = self
+            .ai_attack_index
+            .get(bot_id as usize)
+            .is_some_and(|indices| {
+                indices.iter().any(|&i| {
+                    self.attacks
+                        .get(i)
+                        .is_some_and(|a| a.owner_id == target && !a.retreating)
+                })
+            });
+        let pct = if retaliating {
+            cfg.threat_retaliation_pct
+        } else {
+            cfg.threat_attack_pct
+        };
+        if emote_roll_pct(self.state.seed, bot_id, tick, SALT_THREAT, pct) {
+            self.ai_emote_emit(bot_id, EmoteKind::Threat, true);
+        }
+    }
+
+    /// Greet on a freshly formed alliance (canonical formation point, both directions).
+    pub(crate) fn ai_emote_alliance_formed(&mut self, a: u16, b: u16) {
+        if !self.state.config.ai.emote.enabled {
+            return;
+        }
+        for bot_id in [a, b] {
+            if self.ai_emote_tier_ok(bot_id) {
+                self.ai_emote_emit(bot_id, EmoteKind::Greet, true);
+            }
+        }
+    }
+
+    /// Victory confirmation (`end_game`, phase still Playing): the winning bot celebrates,
+    /// and a human winner is congratulated — in FFA only by the largest Ghost/Nation, in
+    /// Teams by every surviving one (openfrontio pattern). Bypasses the spam cooldowns:
+    /// this is the terminal moment of the match.
+    pub(crate) fn ai_emote_victory(
+        &mut self,
+        winner_id: u16,
+        winning_team: Option<crate::protocol::Team>,
+    ) {
+        let cfg = self.state.config.ai.emote;
+        if !cfg.enabled {
+            return;
+        }
+        let tick = self.state.tick;
+        let winner_is_human = self
+            .state
+            .player(winner_id)
+            .is_some_and(|p| p.is_live_human());
+        let team_game = self.state.config.game_mode != "FFA";
+        let bots: Vec<u16> = self
+            .state
+            .players
+            .iter()
+            .filter(|p| {
+                matches!(
+                    ai_tier(p.player_type, p.is_ai_controlled),
+                    Some(AiTier::Ghost | AiTier::Nation)
+                ) && p.alive
+                    && !self.campaign_halted_ids.contains(&p.id)
+            })
+            .map(|p| p.id)
+            .collect();
+        let mut largest: Option<(u16, u32)> = None;
+        for &id in &bots {
+            let tiles = self.state.player(id).map_or(0, |p| p.tile_count);
+            if largest.is_none_or(|(lid, lt)| tiles > lt || (tiles == lt && id < lid)) {
+                largest = Some((id, tiles));
+            }
+        }
+        for bot_id in bots {
+            let me_team = self.state.player(bot_id).and_then(|p| p.team);
+            let won = bot_id == winner_id || (winning_team.is_some() && me_team == winning_team);
+            if won {
+                if emote_roll_pct(self.state.seed, bot_id, tick, SALT_VICTORY, cfg.victory_celebrate_pct)
+                {
+                    self.ai_emote_start(bot_id, EmoteKind::Celebrate);
+                }
+            } else if winner_is_human {
+                let congratulate =
+                    team_game || largest.is_some_and(|(id, _)| id == bot_id);
+                if congratulate {
+                    self.ai_emote_start(bot_id, EmoteKind::Celebrate);
+                }
+            }
+        }
+    }
+}

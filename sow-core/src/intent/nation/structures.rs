@@ -303,7 +303,6 @@ pub(super) fn find_district_site_in_owned_cities(
             (dx * dx + dy * dy, c.id)
         });
     }
-    let map = &engine.state.map;
     let cfg = &engine.state.config;
     let total = eligible.len();
     let max_cities = total.min(6);
@@ -323,28 +322,39 @@ pub(super) fn find_district_site_in_owned_cities(
                 dx * dx + dy * dy <= i64::from(radius) * i64::from(radius)
             })
             .unwrap_or((city.x as i32, city.y as i32));
-        if let Some(site) = nearest_site_in_city_bounds(
-            map,
-            bot_id,
-            kind,
-            ax,
-            ay,
-            radius * 2,
-            &engine.building_grid,
-            city,
-            owned_cities,
-            cfg,
-            (
-                city.x as i32 - radius,
-                city.y as i32 - radius,
-                city.x as i32 + radius,
-                city.y as i32 + radius,
-            ),
-        ) {
+        if let Some(site) = find_site_for_district(engine, bot_id, kind, city, owned_cities, ax, ay) {
             return Some(site);
         }
     }
     None
+}
+
+/// Both the Ghost and the Council use the same local footprint and City ownership search.
+pub(super) fn find_site_for_district(
+    engine: &SowEngine,
+    owner: u16,
+    kind: BuildingKind,
+    city: CityAnchor,
+    cities: &[CityAnchor],
+    x: i32,
+    y: i32,
+) -> Option<u32> {
+    let config = &engine.state.config;
+    let radius = city_construction_radius(city.active_level, config) as i32;
+    let (cx, cy) = (city.x as i32, city.y as i32);
+    nearest_site_in_city_bounds(
+        &engine.state.map,
+        owner,
+        kind,
+        x,
+        y,
+        radius * 2,
+        &engine.building_grid,
+        city,
+        cities,
+        config,
+        (cx - radius, cy - radius, cx + radius, cy + radius),
+    )
 }
 
 fn collect_nearby_cities_for_probe(
@@ -405,6 +415,7 @@ pub(super) fn find_city_site_from_candidates(
     bot_id: u16,
     candidates: StructureCandidates<'_>,
     owned_cities: &[CityAnchor],
+    density_radius: u32,
 ) -> Option<u32> {
     let map = &engine.state.map;
     let w = map.width;
@@ -418,76 +429,80 @@ pub(super) fn find_city_site_from_candidates(
     let mut city_entries = owned_cities.to_vec();
     city_entries.sort_unstable_by_key(|city| city.x);
     let mut nearby = Vec::new();
-
-    for &(nx, ny) in candidates.interior {
-        if !map.is_valid_coord(nx, ny) {
-            continue;
-        }
-        if !collect_nearby_cities_for_probe(
-            &city_entries,
-            nx,
-            ny,
-            8,
-            map_w,
-            map_h,
-            &mut nearby,
-        ) {
-            continue;
-        }
-        let (ux, uy) = (nx as u32, ny as u32);
-        let idx = uy * w + ux;
-        if validate_city_spacing(bot_id, ux, uy, &nearby).is_ok()
-            && validate_structure_site(map, bot_id, BuildingKind::City, idx, &engine.building_grid)
-                .is_ok()
+    let mut best: Option<(usize, u32)> = None;
+    // Keep the same interior then border sample order. If the capital's area is dense,
+    // compare the same bounded set of probes for a site with fewer neighbors.
+    let probes = candidates
+        .interior
+        .iter()
+        .map(|&(x, y)| (x, y, true))
+        .chain(
+            candidates
+                .border
+                .iter()
+                .map(|&tile| ((tile % w) as i32, (tile / w) as i32, false)),
+        );
+    for (x, y, interior) in probes {
+        if !map.is_valid_coord(x, y)
+            || !collect_nearby_cities_for_probe(&city_entries, x, y, 8, map_w, map_h, &mut nearby)
         {
-            return Some(idx);
-        }
-        if let Some(site) = nearest_match_structure_site_in_bounds(
-            map,
-            bot_id,
-            BuildingKind::City,
-            nx,
-            ny,
-            8,
-            &engine.building_grid,
-            &nearby,
-            None,
-            cfg,
-            bounds,
-        ) {
-            return Some(site);
-        }
-    }
-    for &idx in candidates.border {
-        let (bx, by) = ((idx % w) as i32, (idx / w) as i32);
-        if !collect_nearby_cities_for_probe(
-            &city_entries,
-            bx,
-            by,
-            8,
-            map_w,
-            map_h,
-            &mut nearby,
-        ) {
             continue;
         }
-        if let Some(site) = nearest_match_structure_site_in_bounds(
+        if interior && density_radius == 0 {
+            let (ux, uy) = (x as u32, y as u32);
+            let tile = uy * w + ux;
+            if validate_city_spacing(bot_id, ux, uy, &nearby).is_ok()
+                && validate_structure_site(
+                    map,
+                    bot_id,
+                    BuildingKind::City,
+                    tile,
+                    &engine.building_grid,
+                )
+                .is_ok()
+            {
+                return Some(tile);
+            }
+        }
+        let Some(site) = nearest_match_structure_site_in_bounds(
             map,
             bot_id,
             BuildingKind::City,
-            bx,
-            by,
+            x,
+            y,
             8,
             &engine.building_grid,
             &nearby,
             None,
             cfg,
             bounds,
-        ) {
+        ) else {
+            continue;
+        };
+        if density_radius == 0 {
             return Some(site);
         }
+        let (sx, sy) = (site % w, site / w);
+        let left = city_entries.partition_point(|c| c.x < sx.saturating_sub(density_radius));
+        let density = city_entries[left..]
+            .iter()
+            .take_while(|c| c.x <= sx.saturating_add(density_radius))
+            .filter(|c| city_within_radius(**c, sx, sy, density_radius))
+            .count();
+        if density == 0 {
+            return Some(site);
+        }
+        if best.is_none_or(|(best_density, _)| density < best_density) {
+            best = Some((density, site));
+        }
     }
-    None
+    best.map(|(_, site)| site)
+}
+
+pub(super) fn city_within_radius(city: CityAnchor, x: u32, y: u32, radius: u32) -> bool {
+    let dx = u64::from(city.x.abs_diff(x));
+    let dy = u64::from(city.y.abs_diff(y));
+    dx * dx + dy * dy <= u64::from(radius).pow(2)
 }
 
 pub(super) const PLACEMENT_ATTEMPTS: i32 = 8;

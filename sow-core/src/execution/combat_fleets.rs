@@ -4,10 +4,10 @@ use crate::game::{GameEvent, GamePhase};
 use crate::geo_entities::LossWhen;
 use crate::warp_fleet::{WARSHIP_TARGET_RANGE, best_shore_spawn_for_transport};
 
-/// Full warship speed (level-8 home Port), before the Port speed bonus every boat gets.
+/// Full warship speed (level 8), before the Port speed bonus every boat gets.
 const WARSHIP_BASE_STEPS_PER_TICK: f64 = 0.8;
 
-/// A warship's speed before the Port speed bonus: its home Port level's share of full speed.
+/// A warship's speed before the Port speed bonus: its level's share of full speed.
 fn warship_base_steps_per_tick(fleet: &crate::warp_fleet::WarpFleet) -> f64 {
     WARSHIP_BASE_STEPS_PER_TICK
         * fleet
@@ -481,12 +481,19 @@ impl SowEngine {
             .warship
             .as_ref()
             .and_then(|state| state.home_port_id);
+        // Warship speed and firing range follow the owner's highest active City level,
+        // independent of any Port; without a City they count as level 1.
+        let city_level = self
+            .building_aggregates
+            .get(owner_id as usize)
+            .map_or(0, |aggregate| aggregate.highest_city_level)
+            .clamp(1, 8);
         let owner_port_indices = ports_by_owner
             .get(&owner_id)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         if component != 0
-            && let Some(home) = home_port_id.and_then(|id| {
+            && let Some(_home) = home_port_id.and_then(|id| {
                 owner_port_indices
                     .iter()
                     .map(|&pi| &ports[pi])
@@ -494,7 +501,7 @@ impl SowEngine {
             })
         {
             if let Some(state) = self.fleets[index].warship.as_mut() {
-                state.port_level = home.active_level;
+                state.port_level = city_level;
             }
             return true;
         }
@@ -509,7 +516,7 @@ impl SowEngine {
             .flat_map(|port| {
                 port.water_tiles.iter().copied().map(move |shore| {
                     let distance = (shore % width).abs_diff(x) + (shore / width).abs_diff(y);
-                    (distance, port.id, shore, port.active_level)
+                    (distance, port.id, shore)
                 })
             })
             .min();
@@ -519,27 +526,34 @@ impl SowEngine {
             let state = fleet
                 .warship
                 .get_or_insert_with(|| crate::warp_fleet::WarshipState::new(current));
-            state.patrol_target = None;
-            if let Some((_, port_id, shore, port_level)) = nearest {
+            state.port_level = city_level;
+            if let Some((_, port_id, shore)) = nearest {
+                let reassigned = home_port_id != Some(port_id);
                 state.home_port_id = Some(port_id);
-                state.patrol_tile = shore;
-                state.port_level = port_level;
-                (true, home_port_id != Some(port_id))
-            } else {
-                state.home_port_id = None;
-                state.patrol_tile = current;
-                state.port_level = 1;
-                if state.mode != crate::warp_fleet::WarshipMode::Docked {
-                    state.mode = crate::warp_fleet::WarshipMode::Patrolling;
-                    state.retreat_port_id = None;
-                    fleet.retreating = false;
+                // A manual patrol center (Holding or any manual order) survives home
+                // reassignment; only autonomous ships follow the new home shore.
+                if state.mode != crate::warp_fleet::WarshipMode::Holding
+                    && state.manual_order_tick == 0
+                {
+                    state.patrol_tile = shore;
                 }
-                (false, true)
+                (
+                    true,
+                    reassigned && state.mode == crate::warp_fleet::WarshipMode::Patrolling,
+                )
+            } else {
+                // No active Port on this water body: keep the home id, orders, patrol
+                // center and route. The ship still patrols and fights at its current
+                // health, but cannot retreat, dock, repair or deliver captured trade.
+                (false, false)
             }
         };
         if clear_route {
             self.fleets[index].dst_tile = current;
             self.fleets[index].replace_path(Vec::new());
+            if let Some(state) = self.fleets[index].warship.as_mut() {
+                state.patrol_target = None;
+            }
         }
         has_port
     }
@@ -880,17 +894,12 @@ impl SowEngine {
                         self.chase_fleet(index, target_index);
                     }
                 }
-            } else if home_port_available
-                && mode == crate::warp_fleet::WarshipMode::Patrolling
+            } else if mode == crate::warp_fleet::WarshipMode::Patrolling
                 && self.fleets[index].path_cursor >= self.fleets[index].path.len()
             {
+                // Patrol continues without an active Port: the ship keeps sailing its
+                // patrol center instead of idling until a Port becomes available again.
                 self.set_next_patrol_route(index);
-            } else if !home_port_available
-                && !is_retreating
-                && mode == crate::warp_fleet::WarshipMode::Patrolling
-            {
-                self.fleets[index].dst_tile = current;
-                self.fleets[index].replace_path(Vec::new());
             }
 
             if is_retreating {

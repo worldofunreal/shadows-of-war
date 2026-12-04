@@ -257,6 +257,62 @@ pub struct IqBand {
     pub max: u32,
 }
 
+/// Autonomous personality emotes for Ghosts and Nations (never Tribes). Chances
+/// are `1 in N` per personality check unless named `_pct` (percent). Cooldowns and
+/// windows are ticks of 100 ms. Defaults are conservative to avoid spam.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct AiEmoteTuning {
+    pub enabled: bool,
+    /// Inclusive `[min, max]` ticks between personality checks per bot (~3–10 s).
+    pub check_window: [u64; 2],
+    /// Soft per-bot cooldown after a spontaneous or action emote (~30 s).
+    pub soft_cooldown_ticks: u32,
+    /// Hard limit: one personality emote per bot per window (~5 s).
+    pub hard_window_ticks: u32,
+    /// Celebrate when #1 in tiles (brag).
+    pub brag_chance: u32,
+    /// Greet a human ally (charm).
+    pub charm_chance: u32,
+    /// Greet a nearby human in the early game.
+    pub greet_chance: u32,
+    /// Friendly idle Greet when nothing else fired.
+    pub idle_greet_chance: u32,
+    /// Threat a human traitor (only the most hostile bot mocks).
+    pub traitor_mock_chance: u32,
+    /// Percent chance to Threat on an unprovoked attack.
+    pub threat_attack_pct: u32,
+    /// Percent chance to Threat when retaliating.
+    pub threat_retaliation_pct: u32,
+    /// Percent chance the winning bot celebrates victory.
+    pub victory_celebrate_pct: u32,
+    /// Early-game greeting window in playing ticks (~60 s).
+    pub early_greet_ticks: u32,
+    /// A human emote is answered only while this fresh (ticks, ~2 s).
+    pub reciprocate_fresh_ticks: u32,
+}
+
+impl Default for AiEmoteTuning {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            check_window: [30, 100], // 3–10 s
+            soft_cooldown_ticks: 300, // 30 s
+            hard_window_ticks: 50,    // 5 s
+            brag_chance: 300,
+            charm_chance: 250,
+            greet_chance: 250,
+            idle_greet_chance: 500,
+            traitor_mock_chance: 3,
+            threat_attack_pct: 50,
+            threat_retaliation_pct: 25,
+            victory_celebrate_pct: 50,
+            early_greet_ticks: 600, // 60 s
+            reciprocate_fresh_ticks: 20, // 2 s
+        }
+    }
+}
+
 /// Bot timing and posture per tier. Think windows are inclusive `[min, max]`
 /// ticks between decisions; each bot keeps one seeded interval in its window.
 /// Ghosts and nations scale both by their own IQ (`intent::nation::profile`):
@@ -277,6 +333,8 @@ pub struct AiTuning {
     pub tribe_vanilla: AiPosture,
     pub tribe_terminator: AiPosture,
     pub iq_mix: [IqBand; 4],
+    /// Autonomous personality emotes (Ghosts and Nations only).
+    pub emote: AiEmoteTuning,
 }
 
 impl Default for AiTuning {
@@ -333,6 +391,7 @@ impl Default for AiTuning {
                     max: 180,
                 },
             ],
+            emote: AiEmoteTuning::default(),
         }
     }
 }
@@ -383,6 +442,37 @@ impl AiTuning {
                 "ai.iq_mix bands must have 60 <= min <= max <= 180 and at least one weight > 0"
                     .into(),
             );
+        }
+        let emote = &self.emote;
+        let [emin, emax] = emote.check_window;
+        if emin < 1 || emin > emax || emax > Self::MAX_THINK_TICKS {
+            return Err(format!(
+                "ai.emote.check_window must be [min, max] with 1 <= min <= max <= {}",
+                Self::MAX_THINK_TICKS
+            ));
+        }
+        if emote.soft_cooldown_ticks == 0 || emote.hard_window_ticks == 0 {
+            return Err("ai.emote.soft_cooldown_ticks and hard_window_ticks must be > 0".into());
+        }
+        for (name, n) in [
+            ("brag_chance", emote.brag_chance),
+            ("charm_chance", emote.charm_chance),
+            ("greet_chance", emote.greet_chance),
+            ("idle_greet_chance", emote.idle_greet_chance),
+            ("traitor_mock_chance", emote.traitor_mock_chance),
+        ] {
+            if n == 0 {
+                return Err(format!("ai.emote.{name} must be > 0 (1 in N)"));
+            }
+        }
+        for (name, pct) in [
+            ("threat_attack_pct", emote.threat_attack_pct),
+            ("threat_retaliation_pct", emote.threat_retaliation_pct),
+            ("victory_celebrate_pct", emote.victory_celebrate_pct),
+        ] {
+            if pct > 100 {
+                return Err(format!("ai.emote.{name} must be 0..=100"));
+            }
         }
         Ok(())
     }

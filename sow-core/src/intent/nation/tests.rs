@@ -4260,3 +4260,240 @@ mod bot_iq_alliance_tests {
         );
     }
 }
+
+/// The Council's spend order: Cities first, focus districts, district upgrades, then new
+/// Cities with the surplus, preferring less dense ground once the capital's area is full.
+mod council_policy_tests {
+    use crate::building::cost::paid_structure_upgrade_cost;
+    use crate::engine::SowEngine;
+    use crate::era::{CouncilEconomy, PlayerEraCards};
+    use crate::game::{BuildingKind, GamePhase, GameState};
+    use crate::intent::nation::structures::{
+        StructureCandidates, city_within_radius, find_city_site_from_candidates,
+    };
+    use crate::map::MapTile;
+    use crate::player::{Player, PlayerType};
+    use crate::water_components::WaterComponents;
+
+    const OWNER: u16 = 1;
+    const CAPITAL: u64 = 100;
+    /// `(tick + owner) % 300 == 0`: a Council gold turn, and not an attack turn.
+    const GOLD_TICK: u64 = 299;
+
+    fn land(engine: &mut SowEngine, x: u32, y: u32, owner: u16) {
+        let idx = engine.state.map.ref_id(x, y);
+        engine.state.map.terrain[idx] = MapTile::from_byte(0b1000_0000);
+        engine.state.map.set_owner_id(x, y, owner);
+    }
+
+    fn region(engine: &mut SowEngine, cx: u32, cy: u32, r: u32, owner: u16) {
+        let (w, h) = (engine.state.map.width, engine.state.map.height);
+        for y in cy.saturating_sub(r)..=(cy + r).min(h - 1) {
+            for x in cx.saturating_sub(r)..=(cx + r).min(w - 1) {
+                land(engine, x, y, owner);
+            }
+        }
+    }
+
+    fn place(engine: &mut SowEngine, id: u64, kind: BuildingKind, x: u32, y: u32, level: u8) {
+        let w = engine.state.map.width;
+        engine.buildings.push(crate::building::Building {
+            id,
+            owner_id: OWNER,
+            tile_idx: y * w + x,
+            kind,
+            level,
+            under_construction: false,
+            ticks_until_complete: 0,
+            base_level: 1,
+        });
+    }
+
+    fn council_engine(economy: CouncilEconomy, size: u32) -> SowEngine {
+        let mut game = GameState::new(7, size, size, crate::game_config::GameConfig::default());
+        game.phase = GamePhase::Playing;
+        let mut player = Player::new_bot(
+            OWNER,
+            "You".into(),
+            [1.0, 0.0, 0.0],
+            &game.config,
+        );
+        player.player_type = PlayerType::Human;
+        player.is_ai_controlled = false;
+        player.gold = 0.0;
+        player.tile_count = 100;
+        player.home = Some((20, 20));
+        game.players.push(player);
+        game.player_lookup = vec![None, Some(0)];
+        let mut engine = SowEngine::new(game, WaterComponents::default());
+        engine.eras.players.insert(
+            OWNER,
+            PlayerEraCards {
+                mask: economy as u8,
+                points: 8,
+                ..Default::default()
+            },
+        );
+        engine.state.tick = GOLD_TICK;
+        engine
+    }
+
+    fn gold(engine: &mut SowEngine, amount: f64) {
+        engine.state.player_mut(OWNER).unwrap().gold = amount;
+    }
+
+    fn owned_kinds(engine: &SowEngine) -> Vec<BuildingKind> {
+        engine
+            .buildings
+            .iter()
+            .filter(|b| b.owner_id == OWNER && b.kind.is_non_city())
+            .map(|b| b.kind)
+            .collect()
+    }
+
+    fn city_count(engine: &SowEngine) -> usize {
+        engine
+            .buildings
+            .iter()
+            .filter(|b| b.owner_id == OWNER && b.kind == BuildingKind::City)
+            .count()
+    }
+
+    fn reserved(engine: &SowEngine, id: u64) -> u8 {
+        let b = engine.buildings.iter().find(|b| b.id == id).unwrap();
+        engine.building_reserved_level(*b)
+    }
+
+    #[test]
+    fn capital_takes_its_next_level_first_even_in_troops_mode() {
+        let mut engine = council_engine(CouncilEconomy::Troops, 48);
+        region(&mut engine, 20, 20, 10, OWNER);
+        place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 1);
+        let step = engine.council_step(OWNER).expect("capital has a next level");
+        gold(&mut engine, step.cost);
+        engine.execute_ai_think();
+        assert_eq!(
+            reserved(&engine, CAPITAL),
+            2,
+            "Troops mode must still raise the capital before anything else"
+        );
+        assert!(engine.state.player(OWNER).unwrap().gold < 1.0);
+    }
+
+    #[test]
+    fn gold_mode_founds_gold_districts_not_troop_districts() {
+        let mut engine = council_engine(CouncilEconomy::Gold, 48);
+        region(&mut engine, 20, 20, 12, OWNER);
+        place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 4);
+        gold(&mut engine, 1e9);
+        engine.execute_ai_think();
+        let kinds = owned_kinds(&engine);
+        assert!(
+            kinds.contains(&BuildingKind::Factory)
+                || kinds.contains(&BuildingKind::TradingPost)
+                || kinds.contains(&BuildingKind::Port),
+            "Gold mode must add gold districts, got {kinds:?}"
+        );
+        assert!(
+            !kinds.contains(&BuildingKind::Farm) && !kinds.contains(&BuildingKind::MilitaryCamp),
+            "Gold mode must not build troop districts, got {kinds:?}"
+        );
+    }
+
+    #[test]
+    fn troops_mode_founds_troop_districts_not_gold_districts() {
+        let mut engine = council_engine(CouncilEconomy::Troops, 48);
+        region(&mut engine, 20, 20, 12, OWNER);
+        place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 4);
+        gold(&mut engine, 1e9);
+        engine.execute_ai_think();
+        let kinds = owned_kinds(&engine);
+        assert!(
+            kinds.contains(&BuildingKind::Farm) || kinds.contains(&BuildingKind::MilitaryCamp),
+            "Troops mode must add troop districts, got {kinds:?}"
+        );
+        assert!(
+            !kinds.contains(&BuildingKind::Factory) && !kinds.contains(&BuildingKind::TradingPost),
+            "Troops mode must not build gold districts, got {kinds:?}"
+        );
+    }
+
+    /// A full district quota and a capital mid-climb: the surplus raises the existing
+    /// district, and no new City is founded while that upgrade is unpaid.
+    #[test]
+    fn district_upgrades_claim_gold_before_a_new_city() {
+        let mut engine = council_engine(CouncilEconomy::Balanced, 48);
+        region(&mut engine, 20, 20, 12, OWNER);
+        place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 2);
+        place(&mut engine, 200, BuildingKind::Factory, 21, 20, 1);
+        place(&mut engine, 201, BuildingKind::Farm, 20, 21, 2);
+        place(&mut engine, 202, BuildingKind::TradingPost, 19, 20, 2);
+        place(&mut engine, 203, BuildingKind::MilitaryCamp, 20, 19, 2);
+        place(&mut engine, 204, BuildingKind::Port, 21, 21, 2);
+        let capital_step = engine.council_step(OWNER).unwrap().cost;
+        let counts = engine.city_level_counts(OWNER);
+        let factory_step = paid_structure_upgrade_cost(BuildingKind::Factory, 2, &counts, 0).0;
+        gold(&mut engine, capital_step + factory_step + 1.0);
+        engine.execute_ai_think();
+        assert_eq!(reserved(&engine, CAPITAL), 3, "capital climbs first");
+        assert_eq!(reserved(&engine, 200), 2, "the leftover raises the district");
+        assert_eq!(city_count(&engine), 1, "no new City while upkeep is unpaid");
+    }
+
+    #[test]
+    fn a_new_city_is_founded_only_once_upkeep_is_paid() {
+        let mut engine = council_engine(CouncilEconomy::Balanced, 48);
+        region(&mut engine, 20, 20, 14, OWNER);
+        place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 2);
+        place(&mut engine, 200, BuildingKind::Factory, 21, 20, 2);
+        place(&mut engine, 201, BuildingKind::Farm, 20, 21, 2);
+        place(&mut engine, 202, BuildingKind::TradingPost, 19, 20, 2);
+        place(&mut engine, 203, BuildingKind::MilitaryCamp, 20, 19, 2);
+        place(&mut engine, 204, BuildingKind::Port, 21, 21, 2);
+        gold(&mut engine, 1e9);
+        engine.execute_ai_think();
+        assert_eq!(
+            city_count(&engine),
+            2,
+            "with the quota full and districts at cap, the surplus founds a City"
+        );
+    }
+
+    #[test]
+    fn a_dense_capital_area_pushes_new_cities_to_open_ground() {
+        let mut engine = council_engine(CouncilEconomy::Balanced, 64);
+        let (w, h) = (engine.state.map.width, engine.state.map.height);
+        for y in 0..h {
+            for x in 0..w {
+                land(&mut engine, x, y, OWNER);
+            }
+        }
+        for (i, (x, y)) in [(10, 10), (12, 10), (10, 12), (12, 12)]
+            .into_iter()
+            .enumerate()
+        {
+            place(&mut engine, 300 + i as u64, BuildingKind::City, x, y, 2);
+        }
+        engine.refresh_building_grid();
+        let owned = crate::building::city_anchors_from_buildings(&engine.buildings, w);
+        let interior = [(11i32, 11i32), (50i32, 50i32)];
+        let candidates = || StructureCandidates {
+            border: &[],
+            interior: &interior,
+        };
+        let near = find_city_site_from_candidates(&engine, OWNER, candidates(), &owned, 0)
+            .expect("a site near home");
+        let (nx, ny) = (near % w, near / w);
+        assert!(
+            city_within_radius(owned[0], nx, ny, 8),
+            "without density pressure the search stays near home"
+        );
+        let far = find_city_site_from_candidates(&engine, OWNER, candidates(), &owned, 8)
+            .expect("a site on open ground");
+        let (fx, fy) = (far % w, far / w);
+        assert!(
+            !owned.iter().any(|c| city_within_radius(*c, fx, fy, 8)),
+            "once the capital area is dense the search prefers open ground"
+        );
+    }
+}

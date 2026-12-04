@@ -1,5 +1,12 @@
-use crate::building::find_structure_site_near;
+use crate::building::cost::{
+    count_city_levels, structure_foundation_quote, structure_foundation_quote_for_budget,
+};
+use crate::building::{
+    city_construction_radius, city_district_kind_limit, find_structure_site_near,
+    structure_build_cost_gold,
+};
 use crate::engine::SowEngine;
+use crate::era::Skill;
 use crate::game::BuildingKind;
 use crate::protocol::GameplayIntent;
 use crate::rng::NextIntExt;
@@ -7,26 +14,235 @@ use crate::rng::NextIntExt;
 use super::profile::{AiSlot, AiTier, BotDecision, BotDecisionKind};
 use super::structures::{
     BotCityExpansion, PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_count,
-    cheapest_gold_cost, find_city_site_from_candidates, find_district_site_in_owned_cities,
+    cheapest_gold_cost, city_within_radius, find_city_site_from_candidates,
+    find_district_site_in_owned_cities, find_site_for_district,
     resolve_military_camp_from_candidates, resolve_structure_from_candidates, stack_build_decision,
 };
 
 impl SowEngine {
-    /// Highest level the bot builder may take `kind` to for `bot_id`: the campaign cap, or
-    /// the kind's max; for a human, only what their Council's skills allow (0 = not at all).
-    fn ai_build_level_cap(&self, bot_id: u16, kind: BuildingKind) -> u8 {
-        let cap = self
-            .campaign_unlocks
+    /// Campaign cap, or the kind's normal maximum for autonomous bots.
+    fn ai_build_level_cap(&self, kind: BuildingKind) -> u8 {
+        self.campaign_unlocks
             .as_ref()
-            .map_or(kind.max_level(), |unlocks| unlocks.building_level(kind));
-        let human = self
-            .state
-            .player(bot_id)
-            .is_some_and(|p| super::profile::ai_tier(p.player_type, p.is_ai_controlled).is_none());
-        if human {
-            cap.min(self.council_level_cap(bot_id, kind))
-        } else {
-            cap
+            .map_or(kind.max_level(), |unlocks| unlocks.building_level(kind))
+    }
+
+    fn council_run_structure_build(&mut self, owner: u16, shared: &super::AiTickShared) {
+        let Some(cards) = self.eras.player(owner).filter(|cards| !cards.paused) else {
+            return;
+        };
+        let mut caps = [0; crate::game::BUILDING_KIND_COUNT];
+        for skill in Skill::ALL {
+            if let Some((kind, levels)) = skill.building()
+                && let Some(&level) = levels.get(usize::from(cards.rank(skill)).wrapping_sub(1))
+            {
+                caps[kind as usize] = caps[kind as usize].max(level);
+            }
+        }
+        let can_build_cities = cards.rank(Skill::Cities) > 0;
+        let turn = (self.state.tick + u64::from(owner)) / cards.council_gold_ticks();
+        let pid = usize::from(owner);
+        let indices = shared.buildings_by_owner[pid].as_slice();
+        let cities = shared.cities_by_owner[pid].as_slice();
+        let counts = &shared.city_district_counts_by_owner[pid];
+        let covering = &shared.building_covering_level_by_owner[pid];
+        let mut gold = self.upgrade_all_gold(owner);
+        let capital = indices
+            .iter()
+            .copied()
+            .filter_map(|index| {
+                let b = self.buildings[index];
+                (b.kind == BuildingKind::City).then(|| (index, self.building_reserved_level(b)))
+            })
+            .max_by_key(|&(index, level)| (level, std::cmp::Reverse(index)));
+
+        // 1. The capital's next level has first claim on gold. The other Cities can
+        // catch up to its active level, after the capital has paid the new tier price.
+        if can_build_cities && let Some((index, _)) = capital {
+            let city_counts = count_city_levels(cities.iter().map(|c| c.active_level));
+            let capital = self.buildings[index];
+            let cap = capital.active_level();
+            if let Some((step, discounted)) = self.council_capital_step(capital, &city_counts) {
+                if !self.commit_structure_upgrade(owner, index, step.target_level, step.cost) {
+                    return;
+                }
+                gold -= step.cost;
+                if discounted {
+                    let w = self.state.map.width;
+                    self.state.announce_leader_ability(
+                        owner,
+                        Some((capital.tile_idx % w, capital.tile_idx / w)),
+                    );
+                }
+            }
+            let city_plan = self.plan_upgrade_candidates(
+                owner,
+                gold,
+                |kind| if kind == BuildingKind::City { cap } else { 0 },
+                &city_counts,
+                indices
+                    .iter()
+                    .copied()
+                    .filter(|&i| self.buildings[i].kind == BuildingKind::City)
+                    .map(|i| (i, cap, cap)),
+            );
+            let full_cost = city_plan.full_cost;
+            let spent = self.commit_upgrade_plan(owner, city_plan);
+            if spent + 1e-6 < full_cost {
+                return;
+            }
+            gold = self.upgrade_all_gold(owner);
+        }
+
+        // 2. One foundation per enabled economy kind. Use the paid turn number so
+        // the local search rotates even when the rhythm divides the number of Cities.
+        let mut founded_district = false;
+        let kinds = [
+            BuildingKind::Factory,
+            BuildingKind::Farm,
+            BuildingKind::TradingPost,
+            BuildingKind::MilitaryCamp,
+            BuildingKind::Port,
+        ];
+        if !cities.is_empty() {
+            for kind in kinds
+                .into_iter()
+                .cycle()
+                .skip((turn % 2) as usize)
+                .take(kinds.len())
+            {
+                let kind_index = kind as usize;
+                let cap = caps[kind_index];
+                if cap == 0 || gold < structure_build_cost_gold(kind, 0, &self.state.config) {
+                    continue;
+                }
+                let start = (turn as usize + kind_index) % cities.len();
+                let mut probes = 0;
+                for offset in 0..cities.len() {
+                    let ci = (start + offset) % cities.len();
+                    let city = cities[ci];
+                    if city.active_level == 0
+                        || counts.get(ci).is_some_and(|counts| {
+                            u32::from(counts[kind_index])
+                                >= city_district_kind_limit(city.active_level)
+                        })
+                    {
+                        continue;
+                    }
+                    if probes == 6 {
+                        break;
+                    }
+                    probes += 1;
+                    if kind == BuildingKind::Port
+                        && !self.city_has_coastal_access(
+                            city.y * self.state.map.width + city.x,
+                            city_construction_radius(city.active_level, &self.state.config),
+                        )
+                    {
+                        continue;
+                    }
+                    let Some(site) = find_site_for_district(
+                        self,
+                        owner,
+                        kind,
+                        city,
+                        cities,
+                        city.x as i32,
+                        city.y as i32,
+                    ) else {
+                        continue;
+                    };
+                    if let Some(quote) = structure_foundation_quote_for_budget(
+                        kind,
+                        city.active_level,
+                        cap,
+                        0,
+                        &self.state.config,
+                        &[0; 9],
+                        gold,
+                    ) && self.commit_structure_foundation(owner, kind, site, quote)
+                    {
+                        gold -= quote.1;
+                        founded_district = true;
+                    }
+                    break;
+                }
+            }
+        }
+
+        // 3. The cached coverage stays valid until a City upgrade finishes. Paid
+        // upgrades and the districts just founded already have their levels reserved.
+        let district_plan = self.plan_upgrade_candidates(
+            owner,
+            gold,
+            |kind| caps[kind as usize],
+            &[0; 9],
+            indices
+                .iter()
+                .copied()
+                .zip(covering.iter().copied())
+                .filter(|&(i, cap)| cap > 0 && self.buildings[i].kind.is_non_city())
+                .map(|(i, cap)| (i, cap, cap)),
+        );
+        let full_cost = district_plan.full_cost;
+        let spent = self.commit_upgrade_plan(owner, district_plan);
+
+        // 4. Found at most one City per gold turn. Wait for the first foundation to
+        // finish before expanding from it. An existing City need not finish paid upgrades.
+        if !can_build_cities || founded_district || spent + 1e-6 < full_cost {
+            return;
+        }
+        let highest_active = cities
+            .iter()
+            .map(|city| city.active_level)
+            .max()
+            .unwrap_or(0);
+        if highest_active == 0 && capital.is_some() {
+            return;
+        }
+        let kind = BuildingKind::City;
+        let gold = self.upgrade_all_gold(owner);
+        if gold < structure_build_cost_gold(kind, 0, &self.state.config) {
+            return;
+        }
+        let city_counts = count_city_levels(indices.iter().filter_map(|&index| {
+            let b = self.buildings[index];
+            (b.kind == kind).then(|| self.building_reserved_level(b))
+        }));
+        let level = kind.foundation_level(highest_active);
+        let Some((cost, duration)) =
+            structure_foundation_quote(kind, level, 0, &self.state.config, &city_counts)
+        else {
+            return;
+        };
+        if gold < cost {
+            return;
+        }
+        // 5. Once four Cities share the capital's area, prefer a less dense site.
+        // Keep the original near-home preference when starting out.
+        let mut density_radius = 0;
+        if cities.len() >= 4
+            && let Some((index, _)) = capital
+        {
+            let capital = self.buildings[index];
+            let w = self.state.map.width;
+            let radius = city_construction_radius(capital.active_level(), &self.state.config)
+                .saturating_mul(2);
+            if cities
+                .iter()
+                .copied()
+                .filter(|&city| {
+                    city_within_radius(city, capital.tile_idx % w, capital.tile_idx / w, radius)
+                })
+                .take(4)
+                .count()
+                == 4
+            {
+                density_radius = radius;
+            }
+        }
+        if let Some(site) = self.pro_find_city_site(owner, shared, density_radius) {
+            self.commit_structure_foundation(owner, kind, site, (level, cost, duration));
         }
     }
 
@@ -42,18 +258,14 @@ impl SowEngine {
         // ── Structure building (IQ-scaled, all bots) ─────────────────
         if slot.do_structures {
             {
-                let (player_gold, player_tile_count, is_bot) = {
-                    if let Some(player) = self.state.player(bot_id) {
-                        (
-                            player.gold,
-                            player.tile_count,
-                            super::profile::ai_tier(player.player_type, player.is_ai_controlled)
-                                .is_some(),
-                        )
-                    } else {
-                        return;
-                    }
+                let Some(player) = self.state.player(bot_id) else {
+                    return;
                 };
+                if super::profile::ai_tier(player.player_type, player.is_ai_controlled).is_none() {
+                    self.council_run_structure_build(bot_id, shared);
+                    return;
+                }
+                let (player_gold, player_tile_count) = (player.gold, player.tile_count);
                 if player_gold >= cheapest_gold_cost(&self.state.config) {
                     let fallback_shared =
                         (!shared.populated).then(|| self.build_single_structure_shared(bot_id));
@@ -64,7 +276,7 @@ impl SowEngine {
                         .copied()
                         .unwrap_or_default();
                     let city_equivalent = (player_tile_count / 1000).max(1);
-                    let city_expansion = (is_bot && !self.legacy_building_rules)
+                    let city_expansion = (!self.legacy_building_rules)
                         .then(|| BotCityExpansion::new(&agg, city_equivalent, bot_iq));
                     let can_found_city = city_expansion.is_none_or(|policy| policy.can_found);
                     let prefer_first_district =
@@ -83,7 +295,7 @@ impl SowEngine {
                     });
                     let sam_defense_enabled = bot_iq >= 100
                         && has_enemy_nuclear_capability
-                        && self.ai_build_level_cap(bot_id, BuildingKind::Tower)
+                        && self.ai_build_level_cap(BuildingKind::Tower)
                             >= BuildingKind::STRATEGIC_LEVEL
                         && self.campaign_allows_building(
                             BuildingKind::Tower,
@@ -103,6 +315,10 @@ impl SowEngine {
                     let mut all_owned_buildings_covered = false;
                     if sam_defense_enabled && !self.legacy_building_rules {
                         let width = self.state.map.width.max(1);
+                        let sam_range_multiplier = self
+                            .state
+                            .player(bot_id)
+                            .map_or(1.0, |player| player.era_bonus.sam_range_multiplier);
                         let sams: Vec<_> = owner_indices
                             .iter()
                             .filter_map(|&idx| self.buildings.get(idx))
@@ -111,8 +327,10 @@ impl SowEngine {
                                     && t.active_level() >= BuildingKind::STRATEGIC_LEVEL
                             })
                             .map(|t| {
-                                let range =
-                                    crate::execution::sam::tower_sam_range(t.active_level(), 1.0);
+                                let range = crate::execution::sam::tower_sam_range(
+                                    t.active_level(),
+                                    sam_range_multiplier,
+                                );
                                 (t.tile_idx, range)
                             })
                             .collect();
@@ -235,9 +453,9 @@ impl SowEngine {
                         matches!(slot.tier, AiTier::Ghost | AiTier::Nation)
                             && bot_iq >= 100
                             && agg.highest_city_level >= BuildingKind::STRATEGIC_LEVEL - 1
-                            && self.ai_build_level_cap(bot_id, BuildingKind::City)
+                            && self.ai_build_level_cap(BuildingKind::City)
                                 >= BuildingKind::STRATEGIC_LEVEL
-                            && self.ai_build_level_cap(bot_id, BuildingKind::MilitaryCamp)
+                            && self.ai_build_level_cap(BuildingKind::MilitaryCamp)
                                 >= BuildingKind::STRATEGIC_LEVEL
                             && self.campaign_allows_building(
                                 BuildingKind::MilitaryCamp,
@@ -364,7 +582,7 @@ impl SowEngine {
                         let mut level_cap = if self.campaign_unlocks.is_some() {
                             1
                         } else {
-                            self.ai_build_level_cap(bot_id, kind)
+                            self.ai_build_level_cap(kind)
                         };
                         if kind == BuildingKind::City
                             && level_cap > 0
@@ -453,7 +671,7 @@ impl SowEngine {
                     });
                     let decisions_before_building = decisions.len();
                     for kind in build_order {
-                        if !kind.is_enabled() || self.ai_build_level_cap(bot_id, kind) == 0 {
+                        if !kind.is_enabled() || self.ai_build_level_cap(kind) == 0 {
                             continue;
                         }
                         if kind == BuildingKind::Tower
@@ -497,7 +715,7 @@ impl SowEngine {
                                 bot_id,
                                 kind,
                                 player_gold,
-                                self.ai_build_level_cap(bot_id, kind),
+                                self.ai_build_level_cap(kind),
                                 Some(shared),
                             ) {
                                 if let Some(p_me) = self.state.player_mut(bot_id) {
@@ -523,7 +741,7 @@ impl SowEngine {
                                 bot_id,
                                 kind,
                                 player_gold,
-                                self.ai_build_level_cap(bot_id, kind),
+                                self.ai_build_level_cap(kind),
                                 Some(shared),
                             ) {
                                 if let Some(p_me) = self.state.player_mut(bot_id) {
@@ -622,6 +840,7 @@ impl SowEngine {
                                             bot_id,
                                             candidates,
                                             owned_cities,
+                                            0,
                                         )
                                     } else if kind == BuildingKind::MilitaryCamp
                                         && self.legacy_building_rules
@@ -676,7 +895,7 @@ impl SowEngine {
                             bot_id,
                             kind,
                             player_gold,
-                            self.ai_build_level_cap(bot_id, kind),
+                            self.ai_build_level_cap(kind),
                             Some(shared),
                         ) {
                             if let Some(p_me) = self.state.player_mut(bot_id) {
@@ -696,7 +915,7 @@ impl SowEngine {
                             bot_id,
                             BuildingKind::Tower,
                             player_gold,
-                            self.ai_build_level_cap(bot_id, BuildingKind::Tower),
+                            self.ai_build_level_cap(BuildingKind::Tower),
                             Some(shared),
                         ) {
                             if let Some(player) = self.state.player_mut(bot_id) {

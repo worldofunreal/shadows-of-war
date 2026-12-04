@@ -193,6 +193,15 @@ impl SowEngine {
             );
         }
 
+        self.pro_find_city_site(bot_id, shared, 0)
+    }
+
+    pub(super) fn pro_find_city_site(
+        &mut self,
+        bot_id: u16,
+        shared: &super::AiTickShared,
+        density_radius: u32,
+    ) -> Option<u32> {
         // General candidate pool (borders + home + interior samples) for founding a new City.
         {
             let (state, scratch) = (&mut self.state, &mut self.placement_scratch);
@@ -228,10 +237,11 @@ impl SowEngine {
         };
         let owned_cities = shared
             .cities_by_owner
-            .get(pid)
+            .get(usize::from(bot_id))
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let resolved = find_city_site_from_candidates(self, bot_id, candidates, owned_cities);
+        let resolved =
+            find_city_site_from_candidates(self, bot_id, candidates, owned_cities, density_radius);
         self.placement_scratch.border_scratch = border_candidates;
         self.placement_scratch.interior_scratch = interior_candidates;
         resolved

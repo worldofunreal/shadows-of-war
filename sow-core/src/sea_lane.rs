@@ -161,7 +161,7 @@ pub fn update_sea_lanes(engine: &mut crate::engine::SowEngine) {
 }
 
 /// Pre-built adjacency list for a slice of [`SeaLane`]s so repeated queries do not rebuild it.
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Debug)]
 pub(crate) struct SeaLaneAdjacency {
     adj: std::collections::HashMap<u64, Vec<(u64, usize)>>,
 }

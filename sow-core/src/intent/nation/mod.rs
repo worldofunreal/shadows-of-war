@@ -6,6 +6,7 @@ use wyrand::WyRand;
 mod build;
 mod combat;
 mod diplomacy;
+mod emote_personality;
 mod pro_ai;
 pub(crate) mod profile;
 mod structures;
@@ -112,8 +113,8 @@ impl SowEngine {
         let mut schedule: Vec<AiSlot> = Vec::new();
 
         for p in self.state.players.iter() {
-            // A human gets a slot only while their Council has skills to use;
-            // `council_intent` keeps only the decisions those skills cover.
+            // A human gets a slot only while their Council is on; `council_intent` keeps
+            // only the decisions their economy and attack settings cover.
             let (tier, human) = match ai_tier(p.player_type, p.is_ai_controlled) {
                 Some(tier) => (tier, false),
                 None if self.eras.council_active(p.id) => (profile::AiTier::Ghost, true),
@@ -122,19 +123,29 @@ impl SowEngine {
             if !p.alive || self.campaign_halted_ids.contains(&p.id) {
                 continue;
             }
-            // A Council acts once per turn, staged by player id.
+            // A Council attacks every 10 s and spends gold on the player's rhythm, both staged
+            // by player id.
             if human {
-                if !crate::era::council_turn(tick, p.id, true) {
+                let Some(cards) = self.eras.player(p.id) else {
                     continue;
-                }
-                let do_attack = self.eras.council_acts(p.id);
-                let do_structures = self.eras.council_builds(p.id)
-                    && !self.campaign_structures_held(p.id)
-                    && p.gold >= cheapest_gold_cost(&self.state.config);
+                };
+                let do_attack = crate::era::council_attack_turn(tick, p.id)
+                    && self.eras.council_acts(p.id);
+                let do_structures =
+                    crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
+                        && self.state.config.buildings_enabled
+                        && self.eras_enabled()
+                        && self.eras.council_builds(p.id)
+                        && p.gold > 0.0;
                 if !do_attack && !do_structures {
                     continue;
                 }
                 let is_under_attack = do_attack && self.ai_is_under_attack(p.id).0;
+                // Aggressive is the Ghost brain whole, its delayed counterattacks included.
+                let ghost_retaliation = (do_attack
+                    && cards.council_attack() == crate::era::CouncilAttack::Aggressive)
+                    .then(|| self.ghost_retaliation_for(p.id, tick).0)
+                    .flatten();
                 let mut profile = ai_profile_for(
                     &self.state.config.ai,
                     tier,
@@ -152,7 +163,7 @@ impl SowEngine {
                     do_attack,
                     do_structures,
                     is_under_attack,
-                    ghost_retaliation: None,
+                    ghost_retaliation,
                     profile,
                 });
                 continue;
@@ -231,7 +242,7 @@ impl SowEngine {
                 bot_id,
                 tier,
                 do_attack,
-                do_structures,
+                do_structures: can_build,
                 is_under_attack,
                 ghost_retaliation,
                 profile,
@@ -239,19 +250,17 @@ impl SowEngine {
         }
 
         let schedule = self.cap_ai_schedule(schedule);
+
+        // Personality emotes (Ghosts/Nations) run on their own per-bot cadence, independent
+        // of the combat/build schedule and even when no bot acts this tick.
+        self.ai_emote_personality_pass();
+
         if schedule.is_empty() {
             return;
         }
 
         // ── Refresh shared building/boat counts once for this AI update ────
-        let cheapest_gold = cheapest_gold_cost(&self.state.config);
-        let any_structures = schedule.iter().any(|slot| {
-            slot.do_structures
-                && self
-                    .state
-                    .player(slot.bot_id)
-                    .is_some_and(|p| p.gold >= cheapest_gold)
-        });
+        let any_structures = schedule.iter().any(|slot| slot.do_structures);
         let any_attacks = schedule.iter().any(|slot| slot.do_attack);
         if any_structures {
             self.refresh_building_grid();
@@ -264,12 +273,7 @@ impl SowEngine {
         let map_w = self.state.map.width;
         if any_structures && map_w > 0 {
             for slot in &schedule {
-                if !slot.do_structures
-                    || !self
-                        .state
-                        .player(slot.bot_id)
-                        .is_some_and(|p| p.gold >= cheapest_gold)
-                {
+                if !slot.do_structures {
                     continue;
                 }
                 self.ensure_owner_city_district_counts(slot.bot_id, map_w);
@@ -505,31 +509,14 @@ impl SowEngine {
 
         self.ai_building_cache = shared;
 
-        // A human's slot applies only what their Council's skills cover; its builds come out
-        // of the Council budget.
-        let mut council_foundation_levels = Vec::new();
-        let mut decisions: Vec<BotDecision> = decisions
-            .into_iter()
-            .filter_map(|d| {
-                let human = self
-                    .state
-                    .player(d.bot_id)
-                    .is_some_and(|p| ai_tier(p.player_type, p.is_ai_controlled).is_none());
-                if !human {
-                    return Some(d);
-                }
-                let intent = self.council_intent(d.bot_id, d.intent)?;
-                if let Some((kind, level, cost)) = self.council_build_quote(d.bot_id, &intent) {
-                    if let crate::protocol::GameplayIntent::BuildStructure { target_tile, .. } =
-                        &intent
-                    {
-                        council_foundation_levels.push((d.bot_id, kind, *target_tile, level));
-                    }
-                    self.charge_council_budget(d.bot_id, cost);
-                }
-                Some(BotDecision { intent, ..d })
+        // Only combat and fleets go through the Council intent filter. Its construction
+        // already ran in priority order against the live gold and the indexed sites.
+        decisions.retain(|d| {
+            self.state.player(d.bot_id).is_none_or(|p| {
+                ai_tier(p.player_type, p.is_ai_controlled).is_some()
+                    || self.council_allows_intent(d.bot_id, &d.intent)
             })
-            .collect();
+        });
 
         // ── Apply decisions deterministically ───────────────────────────────
         decisions.sort_by_key(|d| (d.bot_id, d.kind));
@@ -544,6 +531,8 @@ impl SowEngine {
                 .collect();
         }
         for (intent_index, d) in decisions.into_iter().enumerate() {
+            // Personality action hooks (attack/betrayal Threat) at the single launch point.
+            self.ai_emote_on_action(d.bot_id, &d.intent);
             let fleet = match &d.intent {
                 crate::protocol::GameplayIntent::LaunchFleet {
                     target_tile,
@@ -557,29 +546,7 @@ impl SowEngine {
                 player_id: d.bot_id,
                 intent: d.intent,
             };
-            let council_target_level = match &stamped.intent {
-                crate::protocol::GameplayIntent::BuildStructure { kind, target_tile } => {
-                    council_foundation_levels
-                        .iter()
-                        .position(|&(pid, saved_kind, tile, _)| {
-                            pid == stamped.player_id && saved_kind == *kind && tile == *target_tile
-                        })
-                        .map(|index| council_foundation_levels.remove(index).3)
-                }
-                _ => None,
-            };
-            if let (
-                Some(target_level),
-                crate::protocol::GameplayIntent::BuildStructure { kind, target_tile },
-            ) = (council_target_level, &stamped.intent)
-            {
-                self.apply_build_structure_intent_at_level(
-                    stamped.player_id,
-                    *kind,
-                    *target_tile,
-                    target_level,
-                );
-            } else if let Some(route) = route {
+            if let Some(route) = route {
                 self.apply_stamped_intent_with_fleet_route(&stamped, route, intent_index as u32);
             } else {
                 self.apply_stamped_intent(&stamped, intent_index as u32);
@@ -592,7 +559,6 @@ impl SowEngine {
         for port in self.buildings.iter().filter(|port| {
             port.owner_id == owner_id
                 && port.kind == crate::game::BuildingKind::Port
-                && !port.under_construction
                 && port.active_level() >= 1
                 && self
                     .building_productions
@@ -632,7 +598,6 @@ impl SowEngine {
         for port in self.buildings.iter().filter(|port| {
             port.owner_id == owner_id
                 && port.kind == crate::game::BuildingKind::Port
-                && !port.under_construction
                 && port.active_level() >= 1
         }) {
             crate::building::for_each_structure_coastal_water_tile(

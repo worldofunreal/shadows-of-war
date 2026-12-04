@@ -38,7 +38,8 @@ pub struct WarshipState {
     pub manual_order_tick: u64,
     pub docked_ticks: u32,
     pub patrol_cycle: u32,
-    /// Level of the home Port; sets this ship's speed and firing range (0 counts as 1).
+    /// Owner's highest active City level; sets this ship's speed and firing range
+    /// (0 counts as 1). Name kept as `port_level` for snapshot compatibility.
     #[serde(default)]
     pub port_level: u8,
 }
@@ -130,7 +131,6 @@ pub fn resolve_warship_route(
     for port in buildings.iter().filter(|building| {
         building.owner_id == owner_id
             && building.kind == crate::game::BuildingKind::Port
-            && !building.under_construction
             && building.active_level() >= 1
     }) {
         has_ready_port = true;
@@ -649,13 +649,13 @@ pub fn best_shore_spawn_for_transport(
 /// Euclidean tiles within which a warship spots enemy fleets and goes after them.
 pub const WARSHIP_TARGET_RANGE: u32 = 64;
 
-/// Firing range by home Port level 1–8: close quarters at level 1, the full spotting range
-/// at level 8.
+/// Firing range by warship level 1–8 (the owner's highest active City level): close
+/// quarters at level 1, the full spotting range at level 8.
 pub const WARSHIP_ATTACK_RANGE_BY_PORT_LEVEL: [u32; 8] = [4, 6, 9, 13, 20, 29, 43, 64];
 
-/// Share of the full warship speed by home Port level 1–8. Level 1 (5.2 tiles/s at the
-/// default tick) still outruns a transport (4.7 tiles/s) with the same Port bonus; level 8 is
-/// the full speed.
+/// Share of the full warship speed by warship level 1–8 (the owner's highest active City
+/// level). Level 1 (5.2 tiles/s at the default tick) still outruns a transport (4.7 tiles/s)
+/// with the same Port bonus; level 8 is the full speed.
 pub const WARSHIP_SPEED_SHARE_BY_PORT_LEVEL: [f64; 8] =
     [0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.0];
 
@@ -664,6 +664,14 @@ pub const TRANSPORT_BASE_SPEED_TILES_PER_SECOND: f64 = 4.7;
 #[inline]
 pub fn transport_base_steps_per_tick(tick_rate_ms: f32) -> f64 {
     TRANSPORT_BASE_SPEED_TILES_PER_SECOND * (f64::from(tick_rate_ms) / 1000.0)
+}
+
+/// Military boat slots reserved for TransportShips at a given fleet capacity: warship
+/// production may only fill `capacity - reserve`, while transports keep the full capacity.
+/// Same reserve the Pro bots use, applied to every player.
+#[inline]
+pub fn transport_slot_reserve(capacity: u32) -> u32 {
+    (capacity / 3).clamp(2, 6)
 }
 
 /// Moving fleet over water.

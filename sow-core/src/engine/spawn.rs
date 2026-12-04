@@ -636,10 +636,18 @@ impl SowEngine {
     }
 
     /// OF teamSpawnArea parity (GameImpl.ts:960): each team owns one zone of
-    /// the map and every member spawns inside it.
+    /// the map and every member spawns inside it. Zones are cut once per match.
     pub fn team_spawn_area(&self, team: &crate::protocol::Team) -> (u32, u32, u32, u32) {
-        let (w, h) = (self.state.map.width, self.state.map.height);
-        Self::team_zones(w, h, self.state.config.team_count)
+        let map = &self.state.map;
+        self.team_zone_cache
+            .get_or_init(|| {
+                Self::team_zones(
+                    map.width,
+                    map.height,
+                    self.state.config.team_count,
+                    |x, y| map.terrain[map.ref_id(x, y)].is_land(),
+                )
+            })
             .get(team.index())
             .copied()
             .unwrap_or((0, 0, 0, 0))
@@ -680,46 +688,80 @@ impl SowEngine {
 
     /// Spawn zones `(x, y, width, height)` for `team_count` teams. A rectangle
     /// that holds n teams is cut across its longer side into parts for n / 2
-    /// teams and the rest. Two teams keep the original left and right halves.
-    pub(crate) fn team_zones(width: u32, height: u32, team_count: u8) -> Vec<(u32, u32, u32, u32)> {
+    /// teams and the rest, at the line that splits its land in that ratio, so
+    /// a team whose slice is mostly sea still gets its share of land. Two teams
+    /// keep the original left and right halves.
+    pub(crate) fn team_zones(
+        width: u32,
+        height: u32,
+        team_count: u8,
+        land: impl Fn(u32, u32) -> bool,
+    ) -> Vec<(u32, u32, u32, u32)> {
         let team_count = team_count.clamp(1, crate::protocol::Team::MAX_TEAMS);
         if team_count == 2 {
             let half = width / 2;
             return vec![(0, 0, half, height), (half, 0, width - half, height)];
         }
         let mut zones = Vec::with_capacity(usize::from(team_count));
-        Self::split_zone((0, 0, width, height), usize::from(team_count), &mut zones);
+        Self::split_zone(
+            (0, 0, width, height),
+            usize::from(team_count),
+            &land,
+            &mut zones,
+        );
         zones
     }
 
-    fn split_zone(zone: (u32, u32, u32, u32), teams: usize, out: &mut Vec<(u32, u32, u32, u32)>) {
+    fn split_zone<F: Fn(u32, u32) -> bool>(
+        zone: (u32, u32, u32, u32),
+        teams: usize,
+        land: &F,
+        out: &mut Vec<(u32, u32, u32, u32)>,
+    ) {
         if teams <= 1 {
             out.push(zone);
             return;
         }
         let (x, y, w, h) = zone;
         let near = teams / 2;
-        let cut = if w >= h {
-            (u64::from(w) * near as u64 / teams as u64) as u32
+        let len = if w >= h { w } else { h };
+        // Land per line across the cut axis, one row-major pass.
+        let mut lines = vec![0u64; len as usize];
+        for yy in y..y + h {
+            for xx in x..x + w {
+                if land(xx, yy) {
+                    lines[if w >= h { xx - x } else { yy - y } as usize] += 1;
+                }
+            }
+        }
+        let total: u64 = lines.iter().sum();
+        let cut = if total == 0 {
+            (u64::from(len) * near as u64 / teams as u64) as u32
         } else {
-            (u64::from(h) * near as u64 / teams as u64) as u32
-        };
+            let target = total * near as u64 / teams as u64;
+            let (mut acc, mut cut) = (0, 0);
+            while cut < len && acc < target {
+                acc += lines[cut as usize];
+                cut += 1;
+            }
+            cut
+        }
+        .clamp(1, len.saturating_sub(1).max(1));
         let (first, second) = if w >= h {
             ((x, y, cut, h), (x + cut, y, w - cut, h))
         } else {
             ((x, y, w, cut), (x, y + cut, w, h - cut))
         };
-        Self::split_zone(first, near, out);
-        Self::split_zone(second, teams - near, out);
+        Self::split_zone(first, near, land, out);
+        Self::split_zone(second, teams - near, land, out);
     }
 
-    /// Ticks between deployment-phase follow checks.
-    pub(crate) const FOLLOW_PERIOD_TICKS: u64 = 10;
-    /// Grouped teams (3+): members land 12–`GROUP_RADIUS` tiles from their
-    /// team's centroid and are pulled back only past `FOLLOW_DISTANCE`.
-    const GROUP_MIN: i32 = 12;
-    const GROUP_RADIUS: i32 = 72;
-    const FOLLOW_DISTANCE: i64 = 2 * Self::GROUP_RADIUS as i64;
+    /// Ticks between one ghost's deploy checks; each ghost has its own phase.
+    pub(crate) const DEPLOY_CHECK_TICKS: u64 = 10;
+    /// Ghosts hold still for the last ticks of the deploy window.
+    const DEPLOY_SETTLE_TICKS: u64 = 20;
+    /// A reactive ghost reacts to another player's home this close.
+    const REACT_RADIUS: u64 = 40;
 
     /// Matches whose teams own zones: two or more teams, outside co-op.
     fn zones_teams(&self) -> bool {
@@ -727,42 +769,15 @@ impl SowEngine {
         config.team_count >= 2 && !crate::game_config::is_coop_game_mode(&config.game_mode)
     }
 
-    /// Only matches with 3+ teams group members around their anchor. Two
-    /// teams and co-op spread across their half.
-    fn groups_teams(&self) -> bool {
-        self.zones_teams() && self.state.config.team_count >= 3
-    }
-
-    /// Where a team member lands. Grouped teams: the first member takes the
-    /// closest free land to the team's pack center; the rest a band around their
-    /// anchor inside the zone, widening once, then the closest free zone land to
-    /// the anchor. Other teams: a random zone spot. Then a ring near the team, or
-    /// anywhere.
+    /// Where a team member lands: a random free spot anywhere in its team's
+    /// zone, so the team spreads over its whole side. Then a ring near the
+    /// team, or anywhere.
     pub(crate) fn team_member_spawn(
         &self,
         rng: &mut wyrand::WyRand,
         team: &crate::protocol::Team,
     ) -> Option<(u32, u32)> {
-        let area = self.team_spawn_area(team);
-        self.groups_teams()
-            .then(|| {
-                // Nobody placed yet: the first member takes the pack center.
-                if self.team_centroid(team).is_none() {
-                    return self
-                        .team_anchor(team)
-                        .and_then(|(cx, cy)| self.nearest_spawn_in_area(cx, cy, area));
-                }
-                self.team_band_spawn(rng, team, Self::GROUP_MIN, Self::GROUP_RADIUS)
-                    .or_else(|| {
-                        self.team_band_spawn(rng, team, Self::GROUP_RADIUS, 2 * Self::GROUP_RADIUS)
-                    })
-                    .or_else(|| {
-                        self.team_anchor(team)
-                            .and_then(|(cx, cy)| self.nearest_spawn_in_area(cx, cy, area))
-                    })
-            })
-            .flatten()
-            .or_else(|| self.find_spawn_in_area(rng, area))
+        self.find_spawn_in_area(rng, self.team_spawn_area(team))
             .or_else(|| {
                 self.team_anchor(team)
                     .and_then(|(cx, cy)| self.find_valid_spawn_near(rng, cx, cy, 12, 36, None))
@@ -770,71 +785,71 @@ impl SowEngine {
             .or_else(|| self.find_valid_spawn(rng))
     }
 
-    /// Free land `min_d`–`max_d` tiles from the team's anchor, inside its zone.
-    fn team_band_spawn(
-        &self,
-        rng: &mut wyrand::WyRand,
-        team: &crate::protocol::Team,
-        min_d: i32,
-        max_d: i32,
-    ) -> Option<(u32, u32)> {
-        let (cx, cy) = self.team_anchor(team)?;
-        self.find_valid_spawn_near(rng, cx, cy, min_d, max_d, Some(self.team_spawn_area(team)))
-    }
-
-    /// Deployment-phase bots in grouped teams stay with their team. A placed
-    /// bot too far from its team's anchor (a human teammate's spawn, else the
-    /// team centroid) moves into the team's band, but only when that is closer
-    /// than where it stands. Every client makes the same moves.
-    pub(crate) fn follow_team_in_deploy(&mut self, now: u64) {
+    /// Deploy-phase ghosts are not all alike. Each match draws its mix in
+    /// ranges (35–50% quiet, 25–35% reactive, the rest restless) and each ghost
+    /// rolls its own temperament, so a small match can land anywhere around it.
+    /// Quiet ghosts stay put. Reactive ones move off, after a random beat, when
+    /// another player's home sits within `REACT_RADIUS`. Restless ones hop now
+    /// and then, which can set reactive neighbours off. Hops go 20–80 tiles and
+    /// stay in the ghost's zone. All from (seed, pid, tick): every client makes
+    /// the same moves.
+    pub(crate) fn ghost_deploy_moves(&mut self, now: u64, end_tick: u64) {
+        use crate::rng::NextIntExt;
         use wyrand::WyRand;
-        if !self.groups_teams() {
+        if self.state.config.ranked_1v1 || now + Self::DEPLOY_SETTLE_TICKS >= end_tick {
             return;
         }
         let seed = self.state.seed;
-        let movers: Vec<(u16, crate::protocol::Team)> = self
+        let mut mix = WyRand::new(seed.wrapping_add(0xDE_9107));
+        let quiet = mix.next_int(35, 51);
+        let reactive = quiet + mix.next_int(25, 36);
+        let due: Vec<(u16, (u32, u32))> = self
             .state
             .players
             .iter()
-            .filter(|p| p.is_ai_controlled && p.has_spawned)
-            .filter_map(|p| p.team.map(|team| (p.id, team)))
+            .filter(|p| {
+                p.is_ai_controlled
+                    && p.tile_count > 0
+                    && (now + u64::from(p.id)) % Self::DEPLOY_CHECK_TICKS == 0
+            })
+            .filter_map(|p| p.home.map(|home| (p.id, home)))
             .collect();
-        for (pid, team) in movers {
-            let Some((cx, cy)) = self.team_anchor(&team) else {
-                continue;
-            };
-            let Some(home) = self
-                .state
-                .players
-                .iter()
-                .find(|p| p.id == pid)
-                .and_then(|p| p.home)
-            else {
-                continue;
-            };
-            let gap = |(x, y): (u32, u32)| {
-                let (dx, dy) = (i64::from(x) - i64::from(cx), i64::from(y) - i64::from(cy));
-                dx * dx + dy * dy
-            };
-            // Beside a human, ghosts stay within their band of it; a ghosts-only
-            // team keeps the looser follow distance.
-            let reach = if self.team_has_human(&team) {
-                i64::from(Self::GROUP_RADIUS)
+        for (pid, (hx, hy)) in due {
+            // pid is spread by a large odd factor: with a plain `pid + now`, every
+            // ghost's check tick gives the same sum and they would all roll alike.
+            let ghost = seed.wrapping_add(u64::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let roll = WyRand::new(ghost.wrapping_add(0x7E3B)).next_int(0, 100);
+            let mut rng = WyRand::new(ghost.wrapping_add(now));
+            let moves = if roll < quiet {
+                false
+            } else if roll < reactive {
+                self.home_crowded(pid, hx, hy) && rng.chance(2)
             } else {
-                Self::FOLLOW_DISTANCE
+                rng.chance(3)
             };
-            let here = gap(home);
-            if here <= reach * reach {
+            if !moves {
                 continue;
             }
-            let mut rng = WyRand::new(seed.wrapping_add(u64::from(pid)).wrapping_add(now));
-            let spot = self.team_band_spawn(&mut rng, &team, Self::GROUP_MIN, Self::GROUP_RADIUS);
-            let Some(spot) = spot.filter(|&s| gap(s) < here) else {
-                continue;
-            };
-            self.state.clear_player_tiles(pid);
-            self.state.place_spawn(pid, spot.0, spot.1);
+            let zone = self.player_spawn_zone(pid);
+            if let Some((x, y)) = self.find_valid_spawn_near(&mut rng, hx, hy, 20, 80, zone) {
+                self.state.clear_player_tiles(pid);
+                self.state.place_spawn(pid, x, y);
+            }
         }
+    }
+
+    /// Whether another player (human or ghost) has a home within
+    /// `REACT_RADIUS` of `(x, y)`.
+    fn home_crowded(&self, pid: u16, x: u32, y: u32) -> bool {
+        self.state.players.iter().any(|p| {
+            if p.id == pid || p.tile_count == 0 || !p.is_human() {
+                return false;
+            }
+            let n = p.tile_count as u64;
+            let (px, py) = (p.sum_x / n, p.sum_y / n);
+            px.abs_diff(u64::from(x)).pow(2) + py.abs_diff(u64::from(y)).pow(2)
+                <= Self::REACT_RADIUS.pow(2)
+        })
     }
 
     /// Sample free land inside a team's area, keeping the member floor to
@@ -877,21 +892,6 @@ impl SowEngine {
             }
         }
         None
-    }
-
-    /// Closest free land inside `area` to `(cx, cy)` that keeps the member floor.
-    fn nearest_spawn_in_area(
-        &self,
-        cx: u32,
-        cy: u32,
-        area: (u32, u32, u32, u32),
-    ) -> Option<(u32, u32)> {
-        self.nearest_tile(cx, cy, area.2.max(area.3), |ux, uy| {
-            Self::in_area(area, ux, uy)
-                && self.state.map.owner_id(ux, uy) == 0
-                && self.land_at(ux, uy)
-                && self.home_clear(ux, uy)
-        })
     }
 
     /// Closest tile to `(cx, cy)` that passes `ok`, searched in square rings out
@@ -969,11 +969,17 @@ impl SowEngine {
         area: Option<(u32, u32, u32, u32)>,
     ) -> Option<(u32, u32)> {
         use crate::rng::NextIntExt;
+        let max_d = max_d.max(min_d + 1);
         for _ in 0..200 {
-            let ang = rng.next_int(0, 360) as f64 * std::f64::consts::TAU / 360.0;
-            let dist = rng.next_int(min_d, max_d.max(min_d + 1)) as f64;
-            let nx = cx as i32 + (ang.cos() * dist).round() as i32;
-            let ny = cy as i32 + (ang.sin() * dist).round() as i32;
+            // Integer offsets in the ring: no trig, so every client agrees.
+            let (dx, dy) = (
+                rng.next_int(-max_d, max_d + 1),
+                rng.next_int(-max_d, max_d + 1),
+            );
+            if !(min_d * min_d..=max_d * max_d).contains(&(dx * dx + dy * dy)) {
+                continue;
+            }
+            let (nx, ny) = (cx as i32 + dx, cy as i32 + dy);
             if !self.state.map.is_valid_coord(nx, ny) {
                 continue;
             }
@@ -1046,14 +1052,9 @@ impl SowEngine {
         })
     }
 
-    /// Whether a real (non-ghost) player of `team` has spawned.
-    fn team_has_human(&self, team: &crate::protocol::Team) -> bool {
-        self.members_centroid(team, true).is_some()
-    }
-
     /// Matchmaking fillers each draw a temperament from their own seeded RNG:
     /// very near (2–8), near (8–16) or a bit far (16–36) from an anchor. The
-    /// anchor is the team's anchor, else a placed human. Team spawns stay in the
+    /// anchor is the team's anchor, else a placed human. Co-op spawns stay in the
     /// team's half. Ranked 1v1 and non-ghost humans return `None` (no change).
     pub(crate) fn filler_spawn_point(
         &self,
@@ -1062,10 +1063,10 @@ impl SowEngine {
         is_ai_controlled: bool,
     ) -> Option<(u32, u32)> {
         use crate::rng::NextIntExt;
-        // Grouped teams use their own looser band (`team_member_spawn`).
+        // Zoned teams spread over their zone (`team_member_spawn`).
         if !is_ai_controlled
             || self.state.config.ranked_1v1
-            || (team.is_some() && self.groups_teams())
+            || (team.is_some() && self.zones_teams())
         {
             return None;
         }
@@ -1190,11 +1191,7 @@ impl SowEngine {
 #[cfg(test)]
 mod team_deploy_tests {
     use super::*;
-    use crate::game::GameState;
-    use crate::game_config::GameConfig;
-    use crate::player::Player;
     use crate::protocol::Team;
-    use crate::water_components::WaterComponents;
 
     fn overlaps(a: (u32, u32, u32, u32), b: (u32, u32, u32, u32)) -> bool {
         a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
@@ -1203,7 +1200,7 @@ mod team_deploy_tests {
     #[test]
     fn two_teams_keep_the_original_halves() {
         assert_eq!(
-            SowEngine::team_zones(100, 50, 2),
+            SowEngine::team_zones(100, 50, 2, |_, _| true),
             vec![(0, 0, 50, 50), (50, 0, 50, 50)]
         );
     }
@@ -1212,7 +1209,7 @@ mod team_deploy_tests {
     fn every_team_count_tiles_the_map_without_overlap() {
         let (w, h) = (300, 200);
         for count in 2..=Team::MAX_TEAMS {
-            let zones = SowEngine::team_zones(w, h, count);
+            let zones = SowEngine::team_zones(w, h, count, |x, y| (x * 7 + y * 3) % 5 != 0);
             assert_eq!(zones.len(), usize::from(count), "{count} teams");
             let area: u64 = zones
                 .iter()
@@ -1225,50 +1222,5 @@ mod team_deploy_tests {
                 assert!(zones[i + 1..].iter().all(|&other| !overlaps(zone, other)));
             }
         }
-    }
-
-    #[test]
-    fn bot_drifting_from_its_team_is_spawned_back_next_to_it() {
-        let config = GameConfig {
-            game_mode: "Teams".to_string(),
-            team_count: 3,
-            ..Default::default()
-        };
-        let mut state = GameState::new(7, 400, 100, config.clone());
-        let cluster = [10u32, 30, 50, 70];
-        for (id, x) in (1u16..).zip(cluster.into_iter().chain([390])) {
-            let mut bot = Player::new_human(id, format!("Bot{id}"), [1.0; 3], &config);
-            bot.is_ai_controlled = true;
-            bot.team = Some(Team::RED);
-            state.register_player(bot);
-            state.place_spawn(id, x, 50);
-        }
-        let mut engine = SowEngine::new(state, WaterComponents::default());
-        let (cx, cy) = engine.team_centroid(&Team::RED).expect("team has tiles");
-        engine.follow_team_in_deploy(1);
-
-        let home = |engine: &SowEngine, id: u16| {
-            engine
-                .state
-                .players
-                .iter()
-                .find(|p| p.id == id)
-                .and_then(|p| p.home)
-                .expect("placed bot has a home")
-        };
-        for (id, x) in (1u16..).zip(cluster) {
-            assert_eq!(home(&engine, id), (x, 50), "bot {id} near its team stays");
-        }
-        let (hx, hy) = home(&engine, 5);
-        let (dx, dy) = (i64::from(hx) - i64::from(cx), i64::from(hy) - i64::from(cy));
-        assert!(
-            dx * dx + dy * dy <= 72 * 72,
-            "bot 5 landed at {hx},{hy}, team centroid {cx},{cy}"
-        );
-        assert_eq!(
-            engine.state.map.owner_id(390, 50),
-            0,
-            "old spawn tiles freed"
-        );
     }
 }

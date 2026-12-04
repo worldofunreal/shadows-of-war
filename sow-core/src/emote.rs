@@ -109,6 +109,9 @@ pub struct ActiveEmote {
     /// Campaign lines speak to the player even when the speaker is an enemy.
     #[serde(default)]
     pub scripted: bool,
+    /// Autonomous AI personality emotes are public: every viewer of the nameplate sees them.
+    #[serde(default)]
+    pub public: bool,
     pub started_tick: u64,
     pub event_id: u64,
 }
@@ -138,6 +141,7 @@ pub fn express(
                 kind,
                 pinned,
                 scripted,
+                public: false,
                 started_tick: tick,
                 event_id: player.emote_event_id,
             })
@@ -162,14 +166,35 @@ pub fn can_ai_express(player: &crate::player::Player, phase: &crate::game::GameP
         && (player.is_ai_controlled || player.player_type != crate::player::PlayerType::Human)
 }
 
+/// Starts an autonomous personality emote for an AI-controlled player (Ghost, Nation, Tribe).
+/// The bubble is public: anyone who sees the nameplate sees it, enemies included.
+/// Human emotes keep their ally/team privacy because `express` leaves `public = false`.
+pub fn express_ai(
+    player: &mut crate::player::Player,
+    kind: EmoteKind,
+    phase: &crate::game::GamePhase,
+    tick: u64,
+) {
+    if !can_ai_express(player, phase) {
+        return;
+    }
+    express(player, Some(kind), false, false, tick);
+    if let Some(emote) = player.active_emote.as_mut() {
+        emote.public = true;
+    }
+}
+
 /// The same audience is used by map bubbles and HUD notices; camera visibility is separate.
-/// Whether `viewer` sees `sender`'s bubble: scripted campaign lines are for everyone, player emotes for allies and team.
+/// Whether `viewer` sees `sender`'s bubble: scripted campaign lines and public AI emotes are for
+/// everyone, human player emotes for allies and team.
 pub fn is_visible(
     players: &[crate::protocol::PlayerSnapshot],
     sender: &crate::protocol::PlayerSnapshot,
     viewer: u16,
 ) -> bool {
-    sender.active_emote.is_some_and(|emote| emote.scripted)
+    sender
+        .active_emote
+        .is_some_and(|emote| emote.scripted || emote.public)
         || is_recipient(players, sender.id, viewer)
 }
 
@@ -299,6 +324,7 @@ mod tests {
                 kind: definition.kind,
                 pinned: false,
                 scripted: false,
+                public: false,
                 started_tick: 5,
                 event_id: 1,
             };

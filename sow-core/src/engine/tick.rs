@@ -169,10 +169,10 @@ impl SowEngine {
                     .collect();
                 for pid in due {
                     let mut rng = WyRand::new(seed.wrapping_add(pid as u64).wrapping_add(now));
-                    // Team ghosts land in their team's zone (3+ teams: a loose
-                    // band around teammates); other players take any free
-                    // land. (The world-map path lands here: random_spawn=false,
-                    // so spawn_human never places anyone.)
+                    // Team ghosts land anywhere in their team's zone; other
+                    // players take any free land. (The world-map path lands
+                    // here: random_spawn=false, so spawn_human never places
+                    // anyone.)
                     let team = self
                         .state
                         .players
@@ -189,9 +189,7 @@ impl SowEngine {
                 }
             }
 
-            if self.state.tick % Self::FOLLOW_PERIOD_TICKS == 0 {
-                self.follow_team_in_deploy(self.state.tick);
-            }
+            self.ghost_deploy_moves(self.state.tick, end_tick);
 
             if self.state.tick >= end_tick {
                 self.state.phase = crate::game::GamePhase::Playing;
@@ -642,6 +640,8 @@ impl SowEngine {
     }
 
     fn end_game(&mut self, winner_id: u16, winning_team: Option<crate::protocol::Team>) {
+        // Personality celebration while the phase is still Playing (express_ai gates on it).
+        self.ai_emote_victory(winner_id, winning_team);
         self.state.winner = Some(winner_id);
         self.state.winning_team = winning_team;
         self.state.phase = crate::game::GamePhase::GameOver;

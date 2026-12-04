@@ -90,6 +90,7 @@ impl SowEngine {
         self.foundation_quote_with_limits(owner_id, kind, city_level, budget, level_cap)
     }
 
+    #[cfg(test)]
     pub(crate) fn foundation_quote_at_level(
         &self,
         owner_id: u16,
@@ -249,7 +250,7 @@ impl SowEngine {
             .map_or(0, |player| player.structure_build_counts[kind as usize])
     }
 
-    fn tutorial_city_upgrade_free_available(&self, player_id: u16) -> bool {
+    pub(crate) fn tutorial_city_upgrade_free_available(&self, player_id: u16) -> bool {
         if !self.state.config.tutorial
             || !self.state.config.buildings_enabled
             || self.state.config.player_leader.id() != "boudica"
@@ -441,31 +442,6 @@ impl SowEngine {
         kind: BuildingKind,
         target_tile: u32,
     ) {
-        self.apply_build_structure_intent_with_level(player_id, kind, target_tile, None);
-    }
-
-    pub(crate) fn apply_build_structure_intent_at_level(
-        &mut self,
-        player_id: u16,
-        kind: BuildingKind,
-        target_tile: u32,
-        target_level: u8,
-    ) {
-        self.apply_build_structure_intent_with_level(
-            player_id,
-            kind,
-            target_tile,
-            Some(target_level),
-        );
-    }
-
-    fn apply_build_structure_intent_with_level(
-        &mut self,
-        player_id: u16,
-        kind: BuildingKind,
-        target_tile: u32,
-        target_level: Option<u8>,
-    ) {
         if self.state.phase != GamePhase::Playing {
             return;
         }
@@ -543,19 +519,24 @@ impl SowEngine {
             spawn_idx
         };
 
-        let quote = target_level.map_or_else(
-            || self.foundation_quote_at(player_id, kind, spawn_idx),
-            |level| self.foundation_quote_at_level(player_id, kind, spawn_idx, level),
-        );
-        let Some((level, cost, dur)) = quote else {
-            return;
-        };
+        if let Some(quote) = self.foundation_quote_at(player_id, kind, spawn_idx) {
+            self.commit_structure_foundation(player_id, kind, spawn_idx, quote);
+        }
+    }
 
+    /// Commits a validated site at the quoted level, cost and duration.
+    pub(crate) fn commit_structure_foundation(
+        &mut self,
+        player_id: u16,
+        kind: BuildingKind,
+        spawn_idx: u32,
+        (level, cost, dur): (u8, f64, u32),
+    ) -> bool {
         let Some(player_mut) = self.state.player_mut(player_id) else {
-            return;
+            return false;
         };
         if player_mut.gold < cost || !cost.is_finite() {
-            return;
+            return false;
         }
         player_mut.gold = (player_mut.gold - cost).max(0.0);
         player_mut.structures_built = player_mut.structures_built.saturating_add(1);
@@ -592,6 +573,7 @@ impl SowEngine {
             kind,
             level: 1,
         });
+        true
     }
 
     pub(super) fn apply_upgrade_structure_intent(&mut self, player_id: u16, building_id: u64) {
@@ -651,26 +633,39 @@ impl SowEngine {
         else {
             return;
         };
+        if self.commit_structure_upgrade(player_id, idx, target_level, cost) && discounted {
+            let width = self.state.map.width;
+            self.state.announce_leader_ability(
+                player_id,
+                Some((building.tile_idx % width, building.tile_idx / width)),
+            );
+        }
+    }
+
+    /// Charges `cost` and takes the building at `idx` toward `target_level`: extends the
+    /// upgrade it is already doing, or starts the next level. The caller has validated and
+    /// priced the target. Returns false when the player cannot pay.
+    pub(crate) fn commit_structure_upgrade(
+        &mut self,
+        player_id: u16,
+        idx: usize,
+        target_level: u8,
+        cost: f64,
+    ) -> bool {
         let Some(player_mut) = self.state.player_mut(player_id) else {
-            return;
+            return false;
         };
         if player_mut.gold < cost || !cost.is_finite() {
-            return;
+            return false;
         }
         player_mut.gold = (player_mut.gold - cost).max(0.0);
 
-        if extending_active_upgrade {
-            if target_level > self.buildings[idx].level {
+        let building = self.buildings[idx];
+        if building.under_construction {
+            if target_level > building.level {
                 self.upgrade_targets.insert(building.id, target_level);
             }
-            if discounted {
-                let width = self.state.map.width;
-                self.state.announce_leader_ability(
-                    player_id,
-                    Some((building.tile_idx % width, building.tile_idx / width)),
-                );
-            }
-            return;
+            return true;
         }
 
         let step_level = building.level.saturating_add(1);
@@ -701,13 +696,7 @@ impl SowEngine {
             kind: b_kind,
             level: b_level,
         });
-        if discounted {
-            let width = self.state.map.width;
-            self.state.announce_leader_ability(
-                player_id,
-                Some((building.tile_idx % width, building.tile_idx / width)),
-            );
-        }
+        true
     }
 
     pub(super) fn apply_building_production_intent(
@@ -798,7 +787,6 @@ impl SowEngine {
         }
         let building = self.buildings.iter().find(|b| b.id == building_id)?;
         if building.owner_id != player_id
-            || building.under_construction
             || building.kind != BuildingKind::Port
             || building.active_level() < 1
         {
@@ -818,9 +806,11 @@ impl SowEngine {
             return None;
         }
         let capacity = crate::building::player_fleet_capacity(&self.buildings, player_id);
+        let warship_cap =
+            capacity.saturating_sub(crate::warp_fleet::transport_slot_reserve(capacity));
         let queued_total = self.queued_warships_for_player(player_id);
         let cap_room =
-            capacity.saturating_sub(self.boat_slots_used(player_id).saturating_add(queued_total));
+            warship_cap.saturating_sub(self.boat_slots_used(player_id).saturating_add(queued_total));
         let max_count = queue_room.min(cap_room as usize);
         if max_count == 0 {
             return None;
@@ -987,7 +977,7 @@ impl SowEngine {
         let Some(building) = self.buildings.iter().find(|b| b.id == building_id).copied() else {
             return false;
         };
-        if building.owner_id != player_id || building.under_construction {
+        if building.owner_id != player_id {
             return false;
         }
 
@@ -1026,8 +1016,10 @@ impl SowEngine {
                     return false;
                 }
                 let capacity = crate::building::player_fleet_capacity(&self.buildings, player_id);
+                let warship_cap =
+                    capacity.saturating_sub(crate::warp_fleet::transport_slot_reserve(capacity));
                 let queued = self.queued_warships_for_player(player_id);
-                if self.boat_slots_used(player_id).saturating_add(queued) >= capacity {
+                if self.boat_slots_used(player_id).saturating_add(queued) >= warship_cap {
                     self.state.events.push(GameEvent::NavalActionRejected {
                         player_id,
                         reason: NavalActionFailure::CapacityFull,
@@ -1164,15 +1156,27 @@ mod tests {
             .unwrap();
         assert_eq!(level, 8);
         assert!(lv8_cost > config.cost_tower);
-        // Districts no longer downgrade to level 1 when gold is below the rule's target level.
+        // With no gold the quote falls back to level 1 so the dock still shows a price…
         let (low_level, low_cost, _) = engine
             .foundation_quote_at_with_budget(1, BuildingKind::Tower, tower_tile, 0.0, 8)
             .unwrap();
-        assert_eq!((low_level, low_cost), (8, lv8_cost));
-        engine.state.player_mut(1).unwrap().gold = config.cost_tower;
+        assert_eq!((low_level, low_cost), (1, config.cost_tower));
+        // …and the foundation still rejects without charging anything.
+        engine.state.player_mut(1).unwrap().gold = 0.0;
         let pre_len = engine.buildings.len();
         engine.apply_build_structure_intent(1, BuildingKind::Tower, tower_tile);
         assert_eq!(engine.buildings.len(), pre_len);
+        // Gold for exactly one level builds level 1, not the rule's level 8.
+        let cheap_tower_tile = 10 * 32 + 20;
+        engine.state.player_mut(1).unwrap().gold = config.cost_tower;
+        engine.apply_build_structure_intent(1, BuildingKind::Tower, cheap_tower_tile);
+        assert_eq!(engine.state.player(1).unwrap().gold, 0.0);
+        let cheap_tower = engine.buildings.last().unwrap();
+        assert_eq!(cheap_tower.kind, BuildingKind::Tower);
+        assert_eq!(cheap_tower.tile_idx, cheap_tower_tile);
+        assert_eq!(cheap_tower.level, 1);
+        assert!(!engine.upgrade_targets.contains_key(&cheap_tower.id));
+        // Abundant gold still pays the full cumulative price of the rule's level.
         engine.state.player_mut(1).unwrap().gold = lv8_cost;
         engine.apply_build_structure_intent(1, BuildingKind::Tower, tower_tile);
         assert_eq!(engine.state.player(1).unwrap().gold, 0.0);
@@ -1183,6 +1187,7 @@ mod tests {
         assert_eq!(engine.upgrade_targets.get(&built_tower.id).copied(), Some(8));
 
         let city_tile = 10 * 32 + 25;
+        engine.state.player_mut(1).unwrap().gold = 1_000_000.0;
         let (level, cost, duration) = engine
             .foundation_quote_at(1, BuildingKind::City, city_tile)
             .unwrap();
@@ -1196,9 +1201,16 @@ mod tests {
                 .foundation_quote_at_level(1, BuildingKind::City, city_tile, 5)
                 .is_none()
         );
+        // Base gold only: the City quotes level 1 at the base price; zero gold still rejects.
         engine.state.player_mut(1).unwrap().gold = config.cost_city;
+        let (cheap_level, cheap_cost, _) = engine
+            .foundation_quote_at(1, BuildingKind::City, city_tile)
+            .unwrap();
+        assert_eq!((cheap_level, cheap_cost), (1, config.cost_city));
+        engine.state.player_mut(1).unwrap().gold = 0.0;
+        let pre_len = engine.buildings.len();
         engine.apply_build_structure_intent(1, BuildingKind::City, city_tile);
-        assert_eq!(engine.buildings.len(), 5);
+        assert_eq!(engine.buildings.len(), pre_len);
         engine.state.player_mut(1).unwrap().gold = cost;
         engine.apply_build_structure_intent(1, BuildingKind::City, city_tile);
         assert_eq!(engine.state.player(1).unwrap().gold, 0.0);
@@ -2152,7 +2164,7 @@ mod tests {
     }
 
     #[test]
-    fn city_district_kind_limit_scales_at_levels_one_four_and_eight() {
+    fn city_district_kind_limit_adds_one_every_two_levels() {
         let config = GameConfig::default();
         let mut state = GameState::new(1, 64, 64, config.clone());
         state.phase = GamePhase::Playing;
@@ -2178,35 +2190,41 @@ mod tests {
         });
         engine.refresh_building_grid();
 
-        // City Lv1..3 allows max 1 of each district kind.
+        let limits: Vec<u32> = (0..=8)
+            .map(crate::building::city_district_kind_limit)
+            .collect();
+        assert_eq!(limits, [0, 1, 1, 2, 2, 3, 3, 4, 4]);
+
+        // City Lv1 owns one Farm.
         engine.apply_build_structure_intent(1, BuildingKind::Farm, 20 * 64 + 24);
         assert_eq!(engine.buildings.len(), 2);
-        engine.apply_build_structure_intent(1, BuildingKind::Farm, 20 * 64 + 26);
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, 24 * 64 + 20);
         assert_eq!(engine.buildings.len(), 2);
 
-        // City Lv4..7 unlocks 2 of each district kind, and blocks a 3rd.
+        // City Lv3 owns two.
         engine
             .buildings
             .iter_mut()
             .find(|b| b.kind == BuildingKind::City)
             .unwrap()
-            .level = 4;
-        engine.apply_build_structure_intent(1, BuildingKind::Farm, 20 * 64 + 26);
-        assert_eq!(engine.buildings.len(), 3);
+            .level = 3;
         engine.apply_build_structure_intent(1, BuildingKind::Farm, 24 * 64 + 20);
         assert_eq!(engine.buildings.len(), 3);
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, 20 * 64 + 26);
+        assert_eq!(engine.buildings.len(), 3);
 
-        // City Lv8 unlocks 3 of each district kind, and blocks a 4th.
+        // City Lv8 owns four, and no fifth.
         engine
             .buildings
             .iter_mut()
             .find(|b| b.kind == BuildingKind::City)
             .unwrap()
             .level = 8;
-        engine.apply_build_structure_intent(1, BuildingKind::Farm, 24 * 64 + 20);
-        assert_eq!(engine.buildings.len(), 4);
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, 20 * 64 + 26);
         engine.apply_build_structure_intent(1, BuildingKind::Farm, 16 * 64 + 20);
-        assert_eq!(engine.buildings.len(), 4);
+        assert_eq!(engine.buildings.len(), 5);
+        engine.apply_build_structure_intent(1, BuildingKind::Farm, 20 * 64 + 14);
+        assert_eq!(engine.buildings.len(), 5);
     }
 
     #[test]
@@ -2261,15 +2279,23 @@ mod tests {
             .unwrap();
         assert_eq!(engine.building_upgrade_level_cap(farm_a_bld), 3);
 
-        // Second Farm near City A is rejected (Lv1..3 cap is 1 per City).
+        // Second Farm near City A is accepted: active Cities take every nearby
+        // district (no per-kind cap), still owned exclusively by City A.
         engine.apply_build_structure_intent(1, BuildingKind::Farm, 20 * 64 + 24);
-        assert_eq!(engine.buildings.len(), 3);
+        assert_eq!(engine.buildings.len(), 4);
+        let farm_a2_bld = engine
+            .buildings
+            .iter()
+            .copied()
+            .find(|b| b.tile_idx == 20 * 64 + 24)
+            .unwrap();
+        assert_eq!(engine.building_upgrade_level_cap(farm_a2_bld), 3);
 
         // Farm near City B (x=27, closer to x=30 than x=20) succeeds independently for City B,
         // and is capped by City B's level (Lv1), even if City A is Lv3 and overlaps x=27!
         let farm_b = 20 * 64 + 27;
         engine.apply_build_structure_intent(1, BuildingKind::Farm, farm_b);
-        assert_eq!(engine.buildings.len(), 4);
+        assert_eq!(engine.buildings.len(), 5);
         let farm_b_bld = engine
             .buildings
             .iter()
