@@ -16,117 +16,93 @@ import { renderHudIcon } from "./sow-icons.ts";
 
 type Send = (type: string, extra?: Record<string, string | number | boolean>) => boolean;
 
+// Icons mirror the live effects in sow-core era.rs: the eight one-time ResourceBundle
+// cards (payout()) share the loot-sack glyph; permanent cards (add_to()) show their bonus.
 const CARD_ICONS: Record<string, string> = {
   terra_nullius: "ring_attack",
-  squatters_rights: "troops",
-  good_fences: "defense",
+  squatters_rights: "gold",
+  good_fences: "inbox",
   civilizing_mission: "attack",
-  spoils_of_war: "gold",
+  spoils_of_war: "inbox",
   bread_and_circuses: "gold",
   divine_right: "attack",
-  feudal_obligations: "troops",
+  feudal_obligations: "inbox",
   hold_the_line: "defense",
   naval_blockade: "ring_fleet",
-  joint_stock: "gold",
+  joint_stock: "inbox",
   printing_press: "trading_post",
   proudly_landlocked: "troops",
   voluntary_conscription: "military_camp",
-  invisible_hand: "gold",
+  invisible_hand: "inbox",
   coal_and_steel: "upgrade",
   peaceful_atom: "nuke",
-  peace_through_strength: "defense",
+  peace_through_strength: "inbox",
   peace_dividend: "ring_alliance",
   shock_and_awe: "ring_attack",
-  too_big_to_fail: "gold",
+  too_big_to_fail: "inbox",
   military_industrial_complex: "upgrade",
-  mission_accomplished: "nuke",
+  mission_accomplished: "inbox",
   end_of_history: "attack",
   gunboat_diplomacy: "fleet",
 };
 
-interface CouncilModuleSpec {
-  key: string;
-  bit: number;
+/**
+ * The Council's settings byte (`council_mask`), owned by the core (`era::CouncilEconomy`, `era::CouncilAttack`):
+ * economy in bits 0–1, attack in bits 2–3, gold rhythm in bits 4–5.
+ */
+interface CouncilSelectorSpec {
+  key: "economy" | "attack" | "rhythm";
+  shift: number;
   icon: string;
-  title: () => string;
-  summary: () => string;
+  /** Option values in display order. */
+  values: number[];
+  label: (value: number) => string;
+  body: (value: number) => string;
 }
 
-const COUNCIL_MODULES: CouncilModuleSpec[] = [
+const ECONOMY_KEYS = ["off", "balanced", "gold", "troops"] as const;
+const ATTACK_KEYS = ["off", "passive", "balanced", "aggressive"] as const;
+/** Seconds between the Council's gold turns, by rhythm value (0 = the 30 s default). */
+const RHYTHM_SECONDS = [30, 15, 60] as const;
+
+const COUNCIL_SELECTORS: CouncilSelectorSpec[] = [
   {
     key: "economy",
-    bit: 1 << 0,
+    shift: 0,
     icon: "city",
-    title: () => SOW_t("hud.era_branch_buildings"),
-    summary: () =>
-      [
-        SOW_t("hud.era_skill_cities"),
-        SOW_t("hud.era_skill_farms"),
-        SOW_t("hud.era_skill_factories"),
-        SOW_t("hud.era_skill_trading_posts"),
-        SOW_t("hud.era_skill_ports"),
-      ].join(" · "),
+    values: [0, 1, 2, 3],
+    label: (v) => SOW_t("hud.council_" + ECONOMY_KEYS[v]),
+    body: (v) => SOW_t("hud.council_economy_" + ECONOMY_KEYS[v] + "_body"),
   },
   {
-    key: "defense",
-    bit: 1 << 1,
-    icon: "defense",
-    title: () => SOW_t("hud.era_branch_defense"),
-    summary: () =>
-      [
-        SOW_t("hud.era_skill_towers"),
-        SOW_t("hud.era_skill_sam"),
-        SOW_t("hud.era_skill_anti_nukes"),
-        SOW_t("hud.era_skill_retaliation"),
-      ].join(" · "),
-  },
-  {
-    key: "expansion",
-    bit: 1 << 2,
-    icon: "ring_attack",
-    title: () => SOW_t("hud.era_branch_army"),
-    summary: () =>
-      [
-        SOW_t("hud.era_skill_camps"),
-        SOW_t("hud.era_skill_hunt_tribes"),
-        SOW_t("hud.era_skill_warships"),
-        SOW_t("hud.era_skill_landings"),
-      ].join(" · "),
-  },
-  {
-    key: "offensive",
-    bit: 1 << 3,
+    key: "attack",
+    shift: 2,
     icon: "attack",
-    title: () => SOW_t("hud.era_skill_offensive"),
-    summary: () => SOW_t("hud.era_skill_offensive_body"),
+    values: [0, 1, 2, 3],
+    label: (v) => SOW_t("hud.council_" + ATTACK_KEYS[v]),
+    body: (v) => SOW_t("hud.council_attack_" + ATTACK_KEYS[v] + "_body"),
+  },
+  {
+    key: "rhythm",
+    shift: 4,
+    icon: "upgrade",
+    values: [1, 0, 2],
+    label: (v) => String(RHYTHM_SECONDS[v] ?? 30) + " s",
+    body: () => SOW_t("hud.council_rhythm_body"),
   },
 ];
 
-interface CouncilPresetSpec {
-  id: string;
-  mask: number;
-  icon: string;
-  label: () => string;
+function councilField(mask: number, shift: number): number {
+  return (mask >> shift) & 3;
 }
 
-const COUNCIL_PRESETS: CouncilPresetSpec[] = [
-  { id: "eco", mask: 1 << 0, icon: "city", label: () => SOW_t("hud.era_branch_buildings") },
-  { id: "def", mask: (1 << 0) | (1 << 1), icon: "defense", label: () => SOW_t("hud.era_branch_defense") },
-  { id: "war", mask: (1 << 0) | (1 << 2) | (1 << 3), icon: "attack", label: () => SOW_t("hud.era_skill_offensive") },
-  { id: "all", mask: 0b1111, icon: "upgrade", label: () => SOW_t("menu.all") },
-  { id: "off", mask: 0, icon: "close", label: () => "OFF" },
-];
+/** Whether the Council does anything: an economy or attack setting is on. */
+function councilOn(mask: number): boolean {
+  return councilField(mask, 0) !== 0 || councilField(mask, 2) !== 0;
+}
 
-const ERA_INDEX: Record<string, number> = {
-  ancient: 0,
-  classical: 1,
-  medieval: 2,
-  renaissance: 3,
-  industrial: 4,
-  atomic: 5,
-  modern: 6,
-  future: 7,
-};
+export const ERA_IDS = ["ancient", "classical", "medieval", "renaissance", "industrial", "atomic", "modern", "future"];
+const ERA_INDEX: Record<string, number> = Object.fromEntries(ERA_IDS.map((era, index) => [era, index]));
 
 const ERA_ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"] as const;
 
@@ -263,6 +239,19 @@ function eraArtUrl(eraId: string): string {
   return 'url("' + prefix + "shell/eras/" + eraId + '.webp")';
 }
 
+export function applyEraScene(element: HTMLElement, eraId: string): void {
+  element.dataset.era = eraId;
+  const art = eraArtUrl(eraId);
+  const crest = ERA_CREST_SVG[eraId];
+  // Use the era's existing crest until its painted scene is available.
+  const scene = art === "none" && crest
+    ? 'url("data:image/svg+xml,' + encodeURIComponent(
+        crest.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ').replaceAll("currentColor", "#7fb7d8"),
+      ) + '")'
+    : art;
+  element.style.setProperty("--sow-era-art", scene);
+}
+
 function cardTitle(card: string): string {
   return SOW_t("hud.era_card_" + card);
 }
@@ -368,14 +357,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   function effectivePaused(era: HudEra | null): boolean {
     if (!era) return false;
     return optimisticPaused !== null ? optimisticPaused : Boolean(era.paused);
-  }
-
-  function countEnabledModules(mask: number): number {
-    let count = 0;
-    for (const mod of COUNCIL_MODULES) {
-      if ((mask & mod.bit) !== 0) count++;
-    }
-    return count;
   }
 
   function clearOptimisticSoon(): void {
@@ -946,6 +927,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       .map((card, slot) => {
         const safe = slot === offer.safe_slot;
         const isOnce = Boolean(offer.once[slot]);
+        const isClaimed = isOnce && Boolean(offer.claimed?.[slot]);
         return (
           '<button type="button" class="sow-era__card' +
           (safe ? " is-safe" : "") +
@@ -968,8 +950,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
           esc(cardTitle(card)) +
           "</strong>" +
           (isOnce
-            ? '<span class="sow-era__type" data-type="once">' +
-              esc(SOW_t("hud.era_card_once")) +
+            ? '<span class="sow-era__type" data-type="' +
+              (isClaimed ? "claimed" : "once") +
+              '">' +
+              esc(SOW_t(isClaimed ? "hud.era_claimed" : "hud.era_card_once")) +
               "</span>"
             : "") +
           (safe ? '<span class="sow-era__safe">★ DEFAULT</span>' : "") +
@@ -982,12 +966,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         );
       })
       .join("");
-    overlay.dataset.era = offer.era;
-    overlay.style.setProperty("--sow-era-art", eraArtUrl(offer.era));
+    applyEraScene(overlay, offer.era);
     delete overlay.dataset.chosen;
     overlay.innerHTML =
       '<div class="sow-era__stage">' +
-      '<header class="sow-era__banner">' +
+      '<header class="sow-era__banner sow-era-scene">' +
       '<div class="sow-era__banner-top">' +
       '<span class="sow-era__kicker">' +
       esc(SOW_t("hud.era_new")) +
@@ -1031,7 +1014,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (!badge) return;
     const mask = effectiveMask(era);
     const paused = effectivePaused(era);
-    const activeCount = countEnabledModules(mask);
+    const on = councilOn(mask);
     const key = era
       ? [
           era.era,
@@ -1113,16 +1096,16 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
           "</button>"
         : "") +
       '<button type="button" class="sow-era-badge__tree" data-tab="skills"' +
-      (activeCount > 0 && !paused ? ' data-free="true"' : "") +
+      (on && !paused ? ' data-free="true"' : "") +
       ' data-sow-tooltip="' +
       esc(SOW_t("hud.era_skills")) +
       '" data-sow-tooltip-placement="bottom">' +
       renderHudIcon("tools", "sow-era-badge__glyph") +
       "<b>" +
-      (activeCount > 0 ? String(activeCount) + "/" + COUNCIL_MODULES.length : "AUTO") +
+      (on ? "ON" : "OFF") +
       "</b></button>" +
       (era.council && !paused ? renderCouncil(era.council) : "") +
-      (mask !== 0
+      (on
         ? '<button type="button" class="sow-era-badge__pause" aria-pressed="' +
           String(paused) +
           '" aria-label="' +
@@ -1157,12 +1140,22 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       '<div class="sow-policies__grid">' +
       ordered
         .map((row) => {
-          const cards = row.cards
-            .map((card, slot) => {
+          const entries = row.cards.map((card, slot) => ({ card, slot }));
+          // A kept policy can fall outside the current deal (Proudly Landlocked kept
+          // before a Port existed, or a naval one kept before the Port was lost):
+          // render it as the era's active card so it never looks unselected.
+          if (row.kept_extra && !row.cards.includes(row.kept_extra)) {
+            entries.push({ card: row.kept_extra, slot: -1 });
+          }
+          const cards = entries
+            .map(({ card, slot }) => {
               const id = row.era + ":" + slot;
               const kept = row.kept === card;
               const isOnce = Boolean(row.once[slot]);
-              const state = !row.reached || !row.kept ? "locked" : kept ? "active" : "open";
+              const isClaimed = isOnce && Boolean(row.claimed?.[slot]);
+              // Swapping back to an already-paid bundle costs gold and pays nothing
+              // (set_policy only pays the first time), so it is never offered.
+              const state = !row.reached || !row.kept ? "locked" : kept ? "active" : isClaimed ? "claimed" : "open";
               const label =
                 state === "locked"
                   ? row.reached
@@ -1170,9 +1163,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
                     : SOW_t("hud.era_locked", { era: eraName(row.index, locale()) })
                   : kept
                     ? SOW_t("hud.era_active")
-                    : picked === id
-                      ? SOW_t("hud.era_swap_confirm", { cost: gold(row.swap_cost) })
-                      : SOW_t("hud.era_swap", { cost: gold(row.swap_cost) });
+                    : isClaimed
+                      ? SOW_t("hud.era_claimed")
+                      : picked === id
+                        ? SOW_t("hud.era_swap_confirm", { cost: gold(row.swap_cost) })
+                        : SOW_t("hud.era_swap", { cost: gold(row.swap_cost) });
               return (
                 '<button type="button" class="sow-era__card sow-policy" data-era="' +
                 row.era +
@@ -1190,9 +1185,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
                 '<span class="sow-era__card-head"><strong class="sow-era__card-title">' +
                 esc(cardTitle(card)) +
                 "</strong>" +
-                (isOnce
-                  ? '<span class="sow-era__type" data-type="once">' +
-                    esc(SOW_t("hud.era_card_once")) +
+                (isOnce && state !== "claimed"
+                  ? '<span class="sow-era__type" data-type="' +
+                    (isClaimed ? "claimed" : "once") +
+                    '">' +
+                    esc(SOW_t(isClaimed ? "hud.era_claimed" : "hud.era_card_once")) +
                     "</span>"
                   : "") +
                 '</span><span class="sow-era__card-body">' +
@@ -1220,61 +1217,65 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     );
   }
 
-  /** Council Auto-Pilot tab: 1-click presets + clean stacked module cards. */
+  /** Council tab: one row per setting, each a segmented choice; options above the
+   * player's era stay locked and name the era that opens them. */
   function renderCouncilPanel(era: HudEra): string {
     const mask = effectiveMask(era);
-    const presets =
-      '<div class="sow-council__presets" role="group">' +
-      COUNCIL_PRESETS.map((preset) => {
-        const isCurrent = mask === preset.mask;
-        return (
-          '<button type="button" class="sow-council__preset' +
-          (isCurrent ? " is-active" : "") +
-          '" data-preset-mask="' +
-          preset.mask +
-          '" aria-pressed="' +
-          String(isCurrent) +
-          '">' +
-          renderHudIcon(preset.icon, "sow-council__preset-icon") +
-          "<b>" +
-          esc(preset.label()) +
-          "</b></button>"
-        );
-      }).join("") +
-      "</div>";
-
-    const modules =
-      '<div class="sow-council__grid">' +
-      COUNCIL_MODULES.map((mod) => {
-        const enabled = (mask & mod.bit) !== 0;
-        return (
-          '<button type="button" class="sow-era__card sow-council__module' +
-          (enabled ? " is-on" : "") +
-          '" data-module-bit="' +
-          mod.bit +
-          '" aria-pressed="' +
-          String(enabled) +
-          '">' +
-          '<span class="sow-era__card-art sow-council__module-icon" aria-hidden="true">' +
-          renderHudIcon(mod.icon, "sow-era__card-glyph") +
-          "</span>" +
-          '<span class="sow-era__card-copy">' +
-          '<strong class="sow-era__card-title">' +
-          esc(mod.title()) +
-          "</strong>" +
-          '<span class="sow-era__card-body">' +
-          esc(mod.summary()) +
-          "</span>" +
-          "</span>" +
-          '<span class="sow-council__module-pill">' +
-          (enabled ? "ON" : "OFF") +
-          "</span>" +
-          "</button>"
-        );
-      }).join("") +
-      "</div>";
-
-    return '<div class="sow-council">' + presets + modules + "</div>";
+    const eraIndex = ERA_INDEX[era.era] ?? era.index;
+    const rows = COUNCIL_SELECTORS.map((sel) => {
+      const value = councilField(mask, sel.shift);
+      const unlockEras =
+        sel.key === "rhythm" ? null : era.council_unlock_eras?.[sel.key] || null;
+      const buttons = sel.values
+        .map((v) => {
+          const needs = unlockEras ? (unlockEras[v] ?? 0) : 0;
+          const locked = needs > eraIndex;
+          const tip = locked
+            ? SOW_t("hud.council_unlocks_in", { era: eraName(needs, locale()) })
+            : sel.body(v);
+          return (
+            '<button type="button" class="sow-council__preset' +
+            (v === value ? " is-active" : "") +
+            '" data-council-shift="' +
+            sel.shift +
+            '" data-council-value="' +
+            v +
+            '" aria-pressed="' +
+            String(v === value) +
+            '"' +
+            (locked ? ' aria-disabled="true" data-locked="true"' : "") +
+            ' data-sow-tooltip="' +
+            esc(tip) +
+            '" data-sow-tooltip-placement="top"><b>' +
+            esc(sel.label(v)) +
+            "</b></button>"
+          );
+        })
+        .join("");
+      return (
+        '<div class="sow-era__card sow-council__module sow-council__row' +
+        (sel.key !== "rhythm" && value !== 0 ? " is-on" : "") +
+        '" data-council-row="' +
+        sel.key +
+        '">' +
+        '<span class="sow-era__card-art sow-council__module-icon" aria-hidden="true">' +
+        renderHudIcon(sel.icon, "sow-era__card-glyph") +
+        "</span>" +
+        '<span class="sow-era__card-copy">' +
+        '<strong class="sow-era__card-title">' +
+        esc(SOW_t("hud.council_" + sel.key)) +
+        "</strong>" +
+        '<span class="sow-era__card-body" data-council-body>' +
+        esc(sel.body(value)) +
+        "</span>" +
+        "</span>" +
+        '<div class="sow-council__presets" role="group">' +
+        buttons +
+        "</div>" +
+        "</div>"
+      );
+    }).join("");
+    return '<div class="sow-council"><div class="sow-council__grid">' + rows + "</div></div>";
   }
 
   function ensureTreeFrame(): { banner: HTMLElement; body: HTMLElement } {
@@ -1284,7 +1285,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (!stage || !banner || !body) {
       tree.innerHTML =
         '<div class="sow-era__stage">' +
-        '<header class="sow-era__banner sow-policies__banner"></header>' +
+        '<header class="sow-era__banner sow-era-scene sow-policies__banner"></header>' +
         '<div class="sow-policies__body"></div>' +
         "</div>";
       stage = tree.querySelector<HTMLElement>(".sow-era__stage")!;
@@ -1295,19 +1296,20 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   }
 
   function syncCouncilInPlace(body: HTMLElement, mask: number): void {
-    body.querySelectorAll<HTMLButtonElement>(".sow-council__preset").forEach((btn) => {
-      const active = Number(btn.dataset.presetMask) === mask;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", String(active));
-    });
-    body.querySelectorAll<HTMLButtonElement>(".sow-council__module").forEach((btn) => {
-      const bit = Number(btn.dataset.moduleBit);
-      const on = (mask & bit) !== 0;
-      btn.classList.toggle("is-on", on);
-      btn.setAttribute("aria-pressed", String(on));
-      const pill = btn.querySelector<HTMLElement>(".sow-council__module-pill");
-      if (pill) pill.textContent = on ? "ON" : "OFF";
-    });
+    for (const sel of COUNCIL_SELECTORS) {
+      const row = body.querySelector<HTMLElement>('[data-council-row="' + sel.key + '"]');
+      if (!row) continue;
+      const value = councilField(mask, sel.shift);
+      if (sel.key !== "rhythm") row.classList.toggle("is-on", value !== 0);
+      row.querySelectorAll<HTMLButtonElement>(".sow-council__preset").forEach((btn) => {
+        const active = Number(btn.dataset.councilValue) === value;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+      const bodyEl = row.querySelector<HTMLElement>("[data-council-body]");
+      const text = sel.body(value);
+      if (bodyEl && bodyEl.textContent !== text) bodyEl.textContent = text;
+    }
   }
 
   function renderTree(): void {
@@ -1315,10 +1317,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (tree.hidden || !era) return;
     const mask = effectiveMask(era);
     const paused = effectivePaused(era);
-    const activeCount = countEnabledModules(mask);
+    const on = councilOn(mask);
     const eraIndex = ERA_INDEX[era.era] ?? era.index;
-    tree.dataset.era = era.era;
-    tree.style.setProperty("--sow-era-art", eraArtUrl(era.era));
+    applyEraScene(tree, era.era);
 
     const { banner, body } = ensureTreeFrame();
 
@@ -1337,9 +1338,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       const pauseLabel = SOW_t(paused ? "hud.era_resume" : "hud.era_pause");
       const statusText = paused
         ? SOW_t("hud.era_paused")
-        : activeCount > 0
-          ? SOW_t("hud.era_active") + " · " + activeCount + "/" + COUNCIL_MODULES.length
-          : "AUTO OFF";
+        : on
+          ? SOW_t("hud.era_active")
+          : SOW_t("hud.council_off");
       const councilStep =
         era.council && !paused
           ? SOW_t("hud.era_council_step", {
@@ -1386,7 +1387,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
             esc(councilStep) +
             "</b></span>"
           : "") +
-        (mask !== 0
+        (on
           ? '<button type="button" class="sow-council__pause-btn" aria-pressed="' +
             String(paused) +
             '">' +
@@ -1403,7 +1404,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
 
     const bodyKey =
       tab === "skills"
-        ? ["skills", locale()].join("|")
+        ? ["skills", eraIndex, JSON.stringify(era.council_unlock_eras || null), locale()].join("|")
         : ["policies", JSON.stringify(era.policies), picked, locale()].join("|");
 
     if (bodyKey !== treeBodyKey) {
@@ -1453,10 +1454,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   }
 
   function commitCouncilMask(nextMask: number): void {
-    const cleanMask = nextMask & COUNCIL_MODULES.reduce((bits, mod) => bits | mod.bit, 0);
+    const cleanMask = nextMask & 0b11_1111;
     const prevMask = effectiveMask(current);
     optimisticMask = cleanMask;
-    if (cleanMask !== 0 && prevMask === 0) optimisticPaused = false;
+    if (councilOn(cleanMask) && !councilOn(prevMask)) optimisticPaused = false;
     badgeKey = "";
     treeHeadKey = "";
     playUiCue(AudioCue.UiClick);
@@ -1489,17 +1490,12 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       return;
     }
 
-    const presetBtn = target.closest<HTMLButtonElement>(".sow-council__preset");
-    if (presetBtn && presetBtn.dataset.presetMask != null) {
-      commitCouncilMask(Number(presetBtn.dataset.presetMask));
-      return;
-    }
-
-    const moduleBtn = target.closest<HTMLButtonElement>(".sow-council__module");
-    if (moduleBtn && moduleBtn.dataset.moduleBit != null) {
-      const bit = Number(moduleBtn.dataset.moduleBit);
+    const choice = target.closest<HTMLButtonElement>(".sow-council__preset");
+    if (choice && choice.dataset.councilShift != null && choice.dataset.locked !== "true") {
+      const shift = Number(choice.dataset.councilShift);
+      const value = Number(choice.dataset.councilValue) & 3;
       const mask = effectiveMask(current);
-      commitCouncilMask(mask ^ bit);
+      commitCouncilMask((mask & ~(3 << shift)) | (value << shift));
       return;
     }
 

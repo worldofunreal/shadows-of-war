@@ -307,7 +307,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
   -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
   pointer-events: auto;
   cursor: pointer;
-  user-select: none;
   transition:
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -1234,10 +1233,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.sow-control-crest {
-  touch-action: manipulation;
-}
-
 .sow-control-crest:active {
   transform: scale(0.97);
 }
@@ -1561,7 +1556,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
     0 3px 10px rgb(0 0 0 / 38%);
   color: var(--sow-gold-bright);
   cursor: pointer;
-  touch-action: manipulation;
   transition:
     transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -1837,7 +1831,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
     0 3px 8px rgb(0 0 0 / 42%);
   color: #e9e5dc;
   cursor: pointer;
-  touch-action: manipulation;
   transition:
     transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 160ms ease,
@@ -2474,7 +2467,6 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   color: #f5f1e8;
   font-size: 16px;
   pointer-events: auto;
-  touch-action: manipulation;
   animation: sow-hud-sheet-in-bottom 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -2541,7 +2533,7 @@ html[dir="rtl"] .sow-hud__deploy-fill {
     border-radius: 14px;
     animation-name: sow-hud-sheet-in-side;
   }
-  .sow-hud__settings.sow-hud__sheet {
+  :is(.sow-hud__settings, .sow-hud__map-menu.is-building-card).sow-hud__sheet {
     bottom: auto;
     max-height: calc(100dvh - var(--sow-sheet-top) - 12px);
   }
@@ -3324,7 +3316,6 @@ html[dir="rtl"] .sow-hud__request-timer-fill {
   line-height: 1.2;
   letter-spacing: 0.025em;
   overflow-wrap: anywhere;
-  touch-action: manipulation;
 }
 .sow-hud__request-card.is-inactive .sow-hud__request-identity {
   opacity: 0.55;
@@ -3368,7 +3359,6 @@ html[dir="rtl"] .sow-hud__request-timer-fill {
   font-weight: 850;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  touch-action: manipulation;
   transition:
     transform 0.16s ease,
     border-color 0.16s ease,
@@ -3508,7 +3498,6 @@ html[data-sow-skin] .sow-hud__request-toast.is-stacked::before {
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  touch-action: manipulation;
   transition:
     transform 160ms ease,
     border-color 160ms ease;
@@ -3786,7 +3775,6 @@ html[dir="rtl"] .sow-hud__request-toast.is-leaving-dismiss {
   letter-spacing: 0.06em;
   color: var(--sow-gold);
   cursor: pointer;
-  user-select: none;
 }
 .sow-hud__dev-category-dot {
   width: 7px;
@@ -4025,7 +4013,6 @@ html[dir="rtl"] .sow-hud__request-toast.is-leaving-dismiss {
   letter-spacing: 0.02em;
   background: color-mix(in srgb, var(--sow-gold) 6%, rgb(255 255 255 / 3%));
   border-bottom: 1px solid transparent;
-  user-select: none;
 }
 .sow-hud__dev-section[open] > summary {
   border-bottom-color: var(--sow-tactical-surface-border);
@@ -4537,7 +4524,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
 
   /* Settings hugs its compact grid; Dev Tools leaves upper map clear for live inspection */
-  .sow-hud__settings.sow-hud__sheet {
+  :is(.sow-hud__settings, .sow-hud__map-menu.is-building-card).sow-hud__sheet {
     height: auto;
     max-height: min(82dvh, calc(100dvh - max(8px, env(safe-area-inset-top, 0px)) - 12px));
   }
@@ -5772,7 +5759,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 /* Command ring: one fixed six-slot shape for every context and submenu.
    Wedges are drawn in SVG; slot buttons sit on the icon radius for focus,
    screen readers and tutorial targets. Pointer input is resolved by angle in JS. */
-.sow-hud__map-menu {
+.sow-hud__map-menu:not(.is-building-card) {
   --ring-size: clamp(216px, 58vmin, 272px);
   --ring-relation: var(--sow-muted);
   position: absolute;
@@ -5793,9 +5780,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   border-radius: 50%;
   pointer-events: auto;
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
   animation: sow-ring-in 200ms cubic-bezier(0.2, 1.25, 0.35, 1) both;
 }
 
@@ -5820,7 +5804,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   animation: sow-ring-out 110ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
-.sow-hud__map-menu.is-closing .sow-hud__building-card {
+.sow-hud__map-menu.is-building-card.is-closing {
   animation: sow-building-card-out 110ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
@@ -6236,7 +6220,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 }
 
 @media (pointer: coarse) {
-  .sow-hud__map-menu {
+  .sow-hud__map-menu:not(.is-building-card) {
     --ring-size: clamp(240px, 66vmin, 288px);
   }
   .sow-hud__ring-icon {
@@ -6304,68 +6288,36 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
 }
 
-/* Building Selection & Upgrade Docked Sheet (matches .sow-hud__sheet / .sow-policies) */
 .sow-hud__map-menu.is-building-card {
-  position: fixed;
-  inset-inline: 0;
-  left: 0;
-  right: 0;
-  top: auto;
-  bottom: 0;
-  transform: none;
   z-index: 175;
-  width: auto;
   height: auto;
-  max-height: min(68dvh, calc(100dvh - max(52px, var(--sow-sat))));
-  display: flex;
-  flex-direction: column;
-  pointer-events: auto;
+  max-height: 68dvh;
 }
 
-.sow-hud__building-card,
-.sow-hud__building-card.is-city-overview,
-.sow-hud__building-card.is-city-card {
+.sow-hud__map-menu.is-building-card:not(.is-building-entering, .is-closing) {
+  animation: none;
+}
+
+.sow-hud__building-card {
+  --sow-era-accent: var(--sow-building-accent, var(--sow-gold));
+  --sow-era-scene-start: rgb(9 11 16 / 58%);
+  --sow-era-scene-end: rgb(9 11 16 / 96%);
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0;
-  width: 100%;
   min-width: 0;
-  max-width: none;
-  max-height: inherit;
-  padding: 0;
+  min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top: 2px solid var(--sow-tactical-surface-accent-border);
-  border-bottom: 0;
-  border-radius: 18px 18px 0 0;
-  background: var(--sow-panel-card);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 12%),
-    var(--sow-surface-shadow);
-  backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
   color: #f8f3e8;
-  pointer-events: auto;
-  user-select: none;
-  -webkit-user-select: none;
-  animation: sow-hud-sheet-in-bottom 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.sow-hud__map-menu.is-building-entering .sow-hud__building-card {
-  animation: sow-hud-sheet-in-bottom 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes sow-building-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
+[data-building-kind="city"] { --sow-building-accent: #f1c66d; }
+[data-building-kind="farm"] { --sow-building-accent: #a6cf72; }
+[data-building-kind="factory"] { --sow-building-accent: #f4a06b; }
+[data-building-kind="tradingpost"] { --sow-building-accent: #68d8be; }
+[data-building-kind="port"] { --sow-building-accent: #79c8fc; }
+[data-building-kind="tower"] { --sow-building-accent: #b9a7fc; }
+[data-building-kind="militarycamp"] { --sow-building-accent: #f39191; }
 
 @keyframes sow-building-card-out {
   from {
@@ -6443,8 +6395,8 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   align-items: center;
   gap: 9px;
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--sow-era-accent) 32%, transparent);
+  background: rgb(7 10 15 / 27%);
 }
 
 .sow-hud__building-sheet-body {
@@ -6455,77 +6407,11 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 12px 12px;
 }
 
 .sow-hud__building-sheet-body > * {
   flex-shrink: 0;
-}
-
-@media (min-width: 900px) and (min-height: 601px) {
-  .sow-hud__map-menu.is-building-card {
-    inset-inline: auto var(--sow-sheet-end);
-    left: auto;
-    right: auto;
-    top: var(--sow-sheet-top);
-    bottom: auto;
-    width: min(420px, calc(100vw - var(--sow-sheet-end) - 16px));
-    max-height: calc(100dvh - var(--sow-sheet-top) - 16px);
-  }
-  .sow-hud__map-menu.is-building-card .sow-hud__building-card,
-  .sow-hud__map-menu.is-building-card.is-building-entering .sow-hud__building-card {
-    border-bottom: 1px solid var(--sow-tactical-surface-border);
-    border-radius: var(--sow-tactical-surface-radius);
-    animation-name: sow-hud-sheet-in-side;
-  }
-  .sow-hud__building-sheet-body {
-    padding-bottom: 12px;
-  }
-}
-
-/* iPad / Portrait Tablet */
-@media (min-width: 600px) and (max-width: 899px) and (min-height: 601px) {
-  .sow-hud__map-menu.is-building-card {
-    inset-inline: auto;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    bottom: max(12px, var(--sow-sab));
-    top: auto;
-    width: min(540px, calc(100vw - 24px));
-    max-height: 64dvh;
-  }
-  .sow-hud__map-menu.is-building-card .sow-hud__building-card {
-    border-bottom: 1px solid var(--sow-tactical-surface-border);
-    border-radius: 16px;
-  }
-  .sow-hud__building-sheet-body {
-    padding-bottom: 12px;
-  }
-}
-
-/* Compact Horizontal Mobile */
-@media (orientation: landscape) and (max-height: 600px),
-  (orientation: landscape) and (max-width: 899px) {
-  .sow-hud__map-menu.is-building-card {
-    inset-inline-start: max(10px, var(--sow-sal));
-    inset-inline-end: calc(max(10px, var(--sow-sar)) + 52px);
-    left: auto;
-    right: auto;
-    transform: none;
-    top: auto;
-    bottom: 0;
-    width: auto;
-    max-width: 660px;
-    margin-inline: auto;
-    max-height: min(76dvh, calc(100dvh - 10px));
-  }
-  .sow-hud__map-menu.is-building-card .sow-hud__building-card,
-  .sow-hud__map-menu.is-building-card.is-building-entering .sow-hud__building-card {
-    border-radius: 16px 16px 0 0;
-    border-bottom: 0;
-    animation-name: sow-hud-sheet-in-bottom;
-  }
 }
 
 .sow-hud__building-card-thumb {
@@ -6558,8 +6444,15 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   flex: 1 1 auto;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   min-width: 0;
+}
+
+.sow-hud__building-card-names {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
 }
 
 .sow-hud__building-card-title {
@@ -6684,7 +6577,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 }
 
 .sow-hud__building-upgrade-btn.is-max-offer {
-  margin-top: 6px;
   box-shadow: 0 0 0 1px rgba(255, 204, 92, 0.65), 0 0 14px rgba(255, 190, 60, 0.28);
 }
 
@@ -6793,14 +6685,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   height: 13px;
   flex-shrink: 0;
   object-fit: contain;
-}
-
-.sow-hud__building-card.is-constructing {
-  min-width: min(
-    196px,
-    max(0px, calc(var(--sow-hud-building-card-viewport-width, 100vw) - 20px))
-  );
-  padding: 8px 10px;
 }
 
 .sow-hud__building-progress {
@@ -7165,16 +7049,60 @@ html[dir="rtl"] .sow-hud__dev-play::before {
     padding: 4px 6px 4px 8px;
   }
 
-  .sow-hud__building-card.is-city-card .sow-hud__building-upgrade-btn.is-max-offer {
-    margin-top: 3px;
-  }
-
   .sow-hud__building-card.is-city-card .sow-hud__building-upgrade-pill {
     height: 22px;
     padding: 0 6px;
     font-size: 11px;
   }
 
+}
+
+/* Combined upgrade control: wide Max principal + square +1 addon on the same row. */
+.sow-hud__building-upgrade-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+
+.sow-hud__building-upgrade-row > .sow-hud__building-upgrade-btn {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.sow-hud__building-card .sow-hud__building-upgrade-row .sow-hud__building-upgrade-btn.is-plus-one {
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
+  aspect-ratio: 1 / 1;
+  gap: 2px;
+  width: auto;
+  min-height: 0;
+  padding: 3px;
+}
+
+.sow-hud__building-upgrade-row .is-plus-one .sow-hud__building-upgrade-cta {
+  gap: 3px;
+}
+
+.sow-hud__building-upgrade-row .is-plus-one .sow-hud__building-upgrade-label {
+  font-size: 12px;
+}
+
+.sow-hud__building-upgrade-row .is-plus-one .sow-hud__building-upgrade-pill {
+  height: 15px;
+  padding: 0 3px;
+  font-size: 9.5px;
+}
+
+#sow-hud[data-dock-hotkeys] .sow-hud__building-upgrade-row .is-plus-one .sow-hud__card-hotkey {
+  min-inline-size: 13px;
+  height: 13px;
+  padding: 0 2px;
+  font-size: 9px;
 }
 
 /* ==========================================================================
@@ -7210,8 +7138,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   font-size: 13px;
   cursor: pointer;
   pointer-events: auto;
-  user-select: none;
-  -webkit-user-select: none;
   transition:
     transform 100ms ease,
     background-color 100ms ease,
@@ -7248,8 +7174,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   backdrop-filter: blur(var(--sow-tactical-surface-blur));
   color: #f8f3e8;
   pointer-events: auto;
-  user-select: none;
-  -webkit-user-select: none;
   animation: sow-building-card-in 160ms cubic-bezier(0.2, 1.15, 0.35, 1) both;
 }
 
@@ -7337,7 +7261,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
     transform 120ms ease,
     background-color 120ms ease,
     border-color 120ms ease;
-  user-select: none;
 }
 
 .sow-hud__placement-action-btn:hover:not(:disabled) {
@@ -8704,7 +8627,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   font-weight: 850;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  touch-action: manipulation;
 }
 #sow-hud .sow-hud__transfer-dir::before {
   content: "↑ ";
@@ -8755,7 +8677,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   font-weight: 850;
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
-  touch-action: manipulation;
   transition:
     transform 0.16s ease,
     border-color 0.16s ease,
@@ -8838,7 +8759,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   line-height: 1.25;
   letter-spacing: 0.025em;
   overflow-wrap: anywhere;
-  touch-action: manipulation;
 }
 
 .sow-hud__transfer-actions button,
@@ -10189,11 +10109,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   #sow-hud[data-compact="true"] .sow-hud__operations {
     transform-origin: right bottom;
   }
-  #sow-hud[data-compact="true"] .sow-hud__fleet-control {
-    left: 0;
-    right: auto;
-    translate: none;
-  }
   html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__dock-inner {
     transform-origin: right bottom;
   }
@@ -10278,9 +10193,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 @media (hover: none), (pointer: coarse) {
   #sow-hud * {
     transition-property: transform, opacity !important;
-  }
-  #sow-hud button {
-    touch-action: manipulation;
   }
   #sow-hud button:hover,
   .sow-hud__icon-btn:hover,
@@ -10639,31 +10551,25 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 }
 
 /* ── Fleet Control Panel (Move / Patrol) ─────────────────────────────────── */
-/* Warship command card: floats above the dock on the shared tactical card surface. */
-.sow-hud__fleet-control {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  right: auto;
-  translate: -50% 0;
-  width: max-content;
-  min-width: 214px;
-  max-width: calc(100vw - 24px);
+/* Warship command sheet: reuses the shared .sow-hud__sheet layout (bottom sheet
+   on mobile, right side on desktop) instead of the old dock popover. The surface,
+   border and entrance animation come from .sow-hud__sheet; only the content-sized
+   height is tuned here. Visibility stays derived from the warship selection. */
+.sow-hud__fleet-control.sow-hud__sheet {
+  height: auto;
+  max-height: min(52dvh, calc(100dvh - max(52px, var(--sow-sat))));
+}
+.sow-hud__fleet-body {
+  display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 9px 11px 10px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border);
-  border-radius: var(--sow-tactical-surface-radius);
-  background: var(--sow-panel-card);
-  box-shadow: var(--sow-tactical-card-shadow);
-  backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  color: #f8f3e8;
-  pointer-events: auto;
-  user-select: none;
-  -webkit-user-select: none;
-  animation: sow-building-card-in 160ms cubic-bezier(0.2, 1.15, 0.35, 1) both;
+  gap: 10px;
+}
+@media (min-width: 900px) and (min-height: 601px) {
+  .sow-hud__fleet-control.sow-hud__sheet {
+    bottom: auto;
+    width: min(340px, calc(100vw - var(--sow-sheet-end) - 16px));
+    max-height: calc(100dvh - var(--sow-sheet-top) - 12px);
+  }
 }
 
 .sow-hud__fleet-control-head {
@@ -10905,6 +10811,7 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 
 .sow-hud__city-districts-head.is-built-head {
   margin-top: 2px;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -10979,27 +10886,27 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 
 .sow-hud__city-district-build-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
 
 .sow-hud__city-district-btn {
   position: relative;
-  display: block;
-  aspect-ratio: 1;
-  min-width: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-inline-size: 0;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--sow-building-accent) 42%, #141922);
   border-radius: 8px;
-  background: rgba(12, 18, 24, 0.88);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sow-building-accent) 16%, #131821), #131821);
   color: #f6f0e2;
   cursor: pointer;
   transition: border-color 140ms ease, transform 120ms ease;
 }
 
 .sow-hud__city-district-btn:hover:not(:disabled) {
-  border-color: var(--sow-gold-bright);
+  border-color: var(--sow-building-accent);
 }
 
 .sow-hud__city-district-btn:active:not(:disabled) {
@@ -11007,117 +10914,65 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 }
 
 .sow-hud__city-district-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.65;
   cursor: default;
 }
 
-/* The sprite owns the whole tile; every label sits on its own plate over it. */
+.sow-hud__city-district-btn[aria-busy="true"] {
+  border-color: var(--sow-building-accent);
+  cursor: wait;
+}
+
 .sow-hud__city-district-art {
-  position: absolute;
-  inset: 3px;
   display: block;
-  width: calc(100% - 6px);
-  height: calc(100% - 6px);
+  width: 44px;
+  height: 44px;
   object-fit: contain;
   pointer-events: none;
+}
+
+.sow-hud__city-district-btn .sow-hud__city-district-name {
+  max-inline-size: 100%;
+}
+
+.sow-hud__city-district-meta,
+.sow-hud__city-district-cost {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
 }
 
 .sow-hud__city-district-count,
 .sow-hud__city-district-cost,
 .sow-hud__city-district-lvl-badge {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  padding: 1px 4px;
+  padding: 1px 3px;
   border: 1px solid var(--sow-tactical-surface-accent-border-soft);
   border-radius: 4px;
-  background: rgba(10, 16, 22, 0.86);
+  background: rgb(10 16 22 / 86%);
   color: var(--sow-gold-bright);
-  font-size: 9.5px;
-  font-weight: 900;
+  font-size: 10px;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  z-index: 1;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.sow-hud__city-district-lvl-badge[hidden] {
+.sow-hud__city-district-btn [hidden] {
   display: none;
-}
-
-#sow-hud[data-dock-hotkeys] .sow-hud__city-district-lvl-badge {
-  top: 22px;
-  right: 3px;
-}
-
-#sow-hud[data-dock-hotkeys] .sow-hud__city-district-btn .sow-hud__dock-hotkey {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 2px 5px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 5px;
-  background: rgba(8, 12, 16, 0.78);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-  font-size: 12px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  z-index: 1;
 }
 
 .sow-hud__city-district-count {
-  top: 3px;
-  left: 3px;
-  color: #fff2cf;
-}
-
-.sow-hud__city-district-count[hidden],
-.sow-hud__city-district-cost[hidden] {
-  display: none;
-}
-
-.sow-hud__city-district-lvl-badge {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  padding: 1px 4px;
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
-  border-radius: 4px;
-  background: rgba(10, 16, 22, 0.86);
-  color: var(--sow-gold-bright);
-  font-size: 9.5px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  z-index: 1;
-}
-
-.sow-hud__city-district-lvl-badge[hidden] {
-  display: none;
-}
-
-#sow-hud[data-dock-hotkeys] .sow-hud__city-district-lvl-badge {
-  top: 22px;
-  right: 3px;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  color: #fff2cf;
 }
 
 #sow-hud[data-dock-hotkeys] .sow-hud__city-district-btn .sow-hud__dock-hotkey {
-  top: 3px;
-  right: 3px;
-  min-inline-size: 0;
-  min-block-size: 0;
-  color: #fff2cf;
-}
-
-.sow-hud__city-district-cost {
-  bottom: 3px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - 6px);
-  color: var(--sow-gold-bright);
-  white-space: nowrap;
+  right: auto;
+  inset-inline-end: 3px;
+  font-size: 11px;
 }
 
 .sow-hud__city-district-cost-icon {
@@ -11129,8 +10984,7 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 }
 
 .sow-hud__city-district-btn.is-locked .sow-hud__city-district-cost {
-  border-color: rgba(232, 93, 74, 0.5);
-  background: rgba(44, 16, 16, 0.82);
+  border-color: rgb(232 93 74 / 50%);
   color: #ff9c8e;
 }
 
@@ -11155,8 +11009,9 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   min-height: 36px;
   padding: 5px 7px;
   border: 1px solid rgba(255, 255, 255, 0.08);
+  border-inline-start-color: var(--sow-building-accent);
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.045);
+  background: rgb(12 17 24 / 80%);
   font-size: 11px;
 }
 
@@ -11171,6 +11026,27 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   box-shadow:
     0 0 0 1px rgba(255, 204, 92, 0.65),
     0 0 10px rgba(255, 190, 60, 0.24);
+}
+
+.sow-hud__city-district-actions .sow-hud__city-district-upgrade-btn.is-plus-one {
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
+  aspect-ratio: 1 / 1;
+  gap: 1px;
+  width: auto;
+  min-height: 0;
+  padding: 2px;
+}
+
+.sow-hud__city-district-actions .is-plus-one .sow-hud__building-upgrade-label {
+  font-size: 11px;
+}
+
+.sow-hud__city-district-actions .is-plus-one .sow-hud__building-upgrade-pill {
+  height: 14px;
+  padding: 0 3px;
+  font-size: 9px;
 }
 
 .sow-hud__city-district-row-icon {
@@ -11272,7 +11148,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
   color: #f4efe2;
   pointer-events: auto;
-  touch-action: manipulation;
   overflow: hidden;
   animation: sow-hud-sheet-in-bottom 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -11360,13 +11235,20 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   gap: 5px;
   padding: 10px 12px 9px;
   border-bottom: 1px solid color-mix(in srgb, var(--sow-era-accent) 28%, var(--sow-tactical-surface-border));
+}
+
+.sow-era-scene {
   background:
     linear-gradient(
       140deg,
-      color-mix(in srgb, var(--sow-era-accent) 18%, rgb(9 11 16 / 82%)) 0%,
-      rgb(9 11 16 / 94%) 72%
+      color-mix(in srgb, var(--sow-era-accent) 18%, var(--sow-era-scene-start, rgb(9 11 16 / 82%))) 0%,
+      var(--sow-era-scene-end, rgb(9 11 16 / 94%)) 72%
     ),
-    var(--sow-era-art, none) center / cover no-repeat;
+    var(--sow-era-art, none) var(--sow-era-art-position, center / cover) no-repeat;
+}
+
+[data-era="renaissance"] {
+  --sow-era-art-position: right 18px top 8px / 90px;
 }
 
 .sow-era__banner-top {
@@ -11937,6 +11819,11 @@ button.sow-era-badge__cards {
   color: var(--sow-era-accent);
 }
 
+.sow-council__preset[data-locked="true"] {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
 .sow-council__preset.is-active {
   border-color: var(--sow-era-accent);
   background: color-mix(in srgb, var(--sow-era-accent) 24%, rgb(12 16 22 / 94%));
@@ -11960,10 +11847,6 @@ button.sow-era-badge__cards {
 .sow-council__module .sow-era__card-copy,
 .sow-policy .sow-era__card-copy {
   padding-inline-end: 0;
-}
-
-.sow-council__module:active {
-  transform: scale(0.99);
 }
 
 .sow-council__module.is-on {
@@ -12000,23 +11883,13 @@ button.sow-era-badge__cards {
   color: #fff8eb;
 }
 
-.sow-council__module-pill {
-  flex-shrink: 0;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  background: var(--sow-tactical-track-bg);
-  color: rgba(244, 239, 226, 0.65);
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.sow-council__row {
+  grid-template-columns: 44px minmax(0, 1fr);
+  cursor: default;
 }
 
-.sow-council__module.is-on .sow-council__module-pill {
-  border-color: var(--sow-era-accent);
-  background: var(--sow-era-accent);
-  color: #0b0f14;
+.sow-council__row .sow-council__presets {
+  grid-column: 1 / -1;
 }
 
 /* Compact Policies list inside sheet */
@@ -12093,6 +11966,11 @@ button.sow-era-badge__cards {
   opacity: 0.44;
   cursor: default;
   filter: grayscale(0.75);
+}
+/* One-time bundle already collected: spent, not swappable, still readable. */
+.sow-policy[data-state="claimed"] {
+  opacity: 0.6;
+  cursor: default;
 }
 .sow-policy[data-picked="true"] {
   border-color: var(--sow-era-accent);
@@ -12321,7 +12199,6 @@ button.sow-era-badge__cards {
   width: min(390px, calc(100vw - 20px));
   transform: translate3d(-50%, 0, 0);
   pointer-events: none;
-  user-select: none;
   isolation: isolate;
   opacity: 0;
   transition: left 360ms cubic-bezier(0.16, 1, 0.3, 1), max-width 360ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -13188,9 +13065,9 @@ button.sow-era-badge__cards {
 #sow-hud.is-reduced-motion .sow-era-delivery *,
 #sow-hud.is-reduced-motion .sow-era.is-urgent .sow-era__count,
 #sow-hud.is-reduced-motion .sow-hud__map-menu.is-closing .sow-hud__map-radial,
-#sow-hud.is-reduced-motion .sow-hud__map-menu.is-closing .sow-hud__building-card,
+#sow-hud.is-reduced-motion .sow-hud__map-menu.is-building-card.is-closing,
 #sow-hud.is-reduced-motion .sow-hud__map-menu.is-ring-switching .sow-hud__map-radial,
-#sow-hud.is-reduced-motion .sow-hud__map-menu.is-building-entering .sow-hud__building-card { animation: none; transition: none; }
+#sow-hud.is-reduced-motion .sow-hud__map-menu.is-building-card.is-building-entering { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .sow-era-herald,
   .sow-era-herald * { animation: none !important; transition: none !important; }
@@ -13218,7 +13095,7 @@ button.sow-era-badge__cards {
   .sow-era.is-urgent .sow-era__count,
   .sow-era-badge__tree[data-free="true"],
   .sow-hud__map-menu.is-closing .sow-hud__map-radial,
-  .sow-hud__map-menu.is-closing .sow-hud__building-card,
+  .sow-hud__map-menu.is-building-card.is-closing,
   .sow-hud__map-menu.is-ring-switching .sow-hud__map-radial,
-  .sow-hud__map-menu.is-building-entering .sow-hud__building-card { animation: none; transition: none; }
+  .sow-hud__map-menu.is-building-card.is-building-entering { animation: none; transition: none; }
 }

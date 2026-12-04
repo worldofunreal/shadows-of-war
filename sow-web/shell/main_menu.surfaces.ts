@@ -18,6 +18,7 @@ import { render, renderSettingsPrivacySection } from "./main_menu.shell.ts";
 import {
     renderAdvisorTipsSettingRow,
     renderMatchClockSettingRow,
+    renderAutoPlaceDistrictsSettingRow,
     renderLocaleSettingRow,
     renderTerrainViewSettingRow,
     renderMusicSpectrum,
@@ -320,6 +321,7 @@ export function renderSettings() {
         renderLocaleSettingRow() +
         renderAdvisorTipsSettingRow() +
         renderMatchClockSettingRow() +
+        renderAutoPlaceDistrictsSettingRow(settings.auto_place_districts !== false) +
         renderTerrainViewSettingRow(settings.terrain_relief !== false) +
         "<label class='sow-hud__setting-row sow-menu__settings-switch-row'>" +
         "<span class='sow-menu__settings-row-label'>" +
@@ -399,6 +401,7 @@ export function surfaceSettingsRenderKey(deleteBusy: boolean, deleteError: strin
         s?.sfx_volume == null ? 0.6 : s?.sfx_volume,
         Boolean(s?.free_zoom_out),
         s?.terrain_relief !== false,
+        s?.auto_place_districts !== false,
         Boolean(s?.show_fps_ping),
         Boolean(s?.show_match_clock),
         Boolean(s?.show_dev_tools),

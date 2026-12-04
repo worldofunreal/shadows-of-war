@@ -256,8 +256,8 @@ const enCodex: CodexCopy = {
   samUnlock: "SAM Anti-Missile",
   districtCapUnlock: "{n}× Districts / kind",
   placementCity: "{citySpacing} tiles from own Cities",
-  placementDistrict: "Inside City · Lv ≤ City · no per-kind cap",
-  placementCoastal: "Coastal inside City · Lv ≤ City · no per-kind cap",
+  placementDistrict: "Inside City · Lv ≤ City · 1–4 / kind",
+  placementCoastal: "Coastal inside City · Lv ≤ City · 1–4 / kind",
   sameGoldTooltip: "Same budget as building {n} new N1 structures.",
   investedShort: "Total",
   maxLevel: "Max N8",
@@ -303,8 +303,8 @@ const esCodex: CodexCopy = {
   samUnlock: "SAM antimisil",
   districtCapUnlock: "{n}× Distritos / tipo",
   placementCity: "A {citySpacing} casillas de tus Ciudades",
-  placementDistrict: "En Ciudad · Nv ≤ Ciudad · sin límite por tipo",
-  placementCoastal: "Costa en Ciudad · Nv ≤ Ciudad · sin límite por tipo",
+  placementDistrict: "En Ciudad · Nv ≤ Ciudad · 1–4 / tipo",
+  placementCoastal: "Costa en Ciudad · Nv ≤ Ciudad · 1–4 / tipo",
   sameGoldTooltip: "El costo equivale a construir {n} estructuras N1 nuevas.",
   investedShort: "Total",
   maxLevel: "Máx. N8",
@@ -810,10 +810,10 @@ export function buildingLine(kind: string, locale: string) {
   const code = localeCode(locale);
   const names = localizedTiers[code]?.[kind as BuildingKind] ?? lines[kind]?.[code === "es" ? "es" : "en"];
   const localized = pageLocales[code] ?? pageLocales.en;
-  return names?.map((name, index) => ({
-    name,
-    era: localized.eras[lines[kind].en.length === 4 ? Math.min(7, index + 5) : index],
-  })) ?? [];
+  return names?.map((name, index) => {
+    const eraIndex = lines[kind].en.length === 4 ? Math.min(7, index + 5) : index;
+    return { name, era: localized.eras[eraIndex], eraIndex };
+  }) ?? [];
 }
 
 /** Localized name of era `index` (0 = Ancient … 7 = Futurist); one era per building level. */
@@ -835,8 +835,8 @@ const goldUnits: Record<string, string> = {
 const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   ar: {
     placementCity: "{citySpacing} خانات من مدنك",
-    placementDistrict: "داخل المدينة · Nv ≤ المدينة · بلا حد لكل نوع",
-    placementCoastal: "ساحلي داخل المدينة · Nv ≤ المدينة · بلا حد لكل نوع",
+    placementDistrict: "داخل المدينة · Nv ≤ المدينة · 1–4/نوع",
+    placementCoastal: "ساحلي داخل المدينة · Nv ≤ المدينة · 1–4/نوع",
     sameGoldTooltip: "نفس ميزانية بناء {n} مبنى N1 جديد.",
     investedShort: "الإجمالي",
     maxLevel: "الحد N8",
@@ -853,8 +853,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   de: {
     placementCity: "{citySpacing} Felder zu eigenen Städten",
-    placementDistrict: "In Stadt · St. ≤ Stadt · kein Limit pro Typ",
-    placementCoastal: "Küste in Stadt · St. ≤ Stadt · kein Limit pro Typ",
+    placementDistrict: "In Stadt · St. ≤ Stadt · 1–4/Typ",
+    placementCoastal: "Küste in Stadt · St. ≤ Stadt · 1–4/Typ",
     sameGoldTooltip: "Entspricht den Baukosten von {n} neuen N1-Gebäuden.",
     investedShort: "Gesamt",
     maxLevel: "Max. N8",
@@ -871,8 +871,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   fil: {
     placementCity: "{citySpacing} tile mula sa sariling Lungsod",
-    placementDistrict: "Sa Lungsod · Ant. ≤ Lungsod · walang limitasyon bawat uri",
-    placementCoastal: "Pampang sa Lungsod · Ant. ≤ Lungsod · walang limitasyon bawat uri",
+    placementDistrict: "Sa Lungsod · Ant. ≤ Lungsod · 1–4/uri",
+    placementCoastal: "Pampang sa Lungsod · Ant. ≤ Lungsod · 1–4/uri",
     sameGoldTooltip: "Katumbas ng pagtatayo ng {n} bagong gusaling N1.",
     investedShort: "Kabuuan",
     maxLevel: "Max N8",
@@ -889,8 +889,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   fr: {
     placementCity: "À {citySpacing} cases de vos Villes",
-    placementDistrict: "En Ville · Nv ≤ Ville · sans limite par type",
-    placementCoastal: "Côte en Ville · Nv ≤ Ville · sans limite par type",
+    placementDistrict: "En Ville · Nv ≤ Ville · 1–4/type",
+    placementCoastal: "Côte en Ville · Nv ≤ Ville · 1–4/type",
     sameGoldTooltip: "Même budget que construire {n} nouvelles structures N1.",
     investedShort: "Total",
     maxLevel: "Max N8",
@@ -907,8 +907,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   id: {
     placementCity: "{citySpacing} petak dari Kota sendiri",
-    placementDistrict: "Dalam Kota · Lv ≤ Kota · tanpa batas per jenis",
-    placementCoastal: "Pesisir Kota · Lv ≤ Kota · tanpa batas per jenis",
+    placementDistrict: "Dalam Kota · Lv ≤ Kota · 1–4/jenis",
+    placementCoastal: "Pesisir Kota · Lv ≤ Kota · 1–4/jenis",
     sameGoldTooltip: "Setara biaya membangun {n} struktur N1 baru.",
     investedShort: "Total",
     maxLevel: "Maks N8",
@@ -925,8 +925,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   it: {
     placementCity: "A {citySpacing} caselle dalle tue Città",
-    placementDistrict: "In Città · Lv ≤ Città · nessun limite per tipo",
-    placementCoastal: "Costa in Città · Lv ≤ Città · nessun limite per tipo",
+    placementDistrict: "In Città · Lv ≤ Città · 1–4/tipo",
+    placementCoastal: "Costa in Città · Lv ≤ Città · 1–4/tipo",
     sameGoldTooltip: "Pari al costo di costruzione di {n} nuove strutture N1.",
     investedShort: "Totale",
     maxLevel: "Max N8",
@@ -943,8 +943,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   ja: {
     placementCity: "自分の都市から{citySpacing}マス",
-    placementDistrict: "都市圏内 · Lv≤都市 · 種類別上限なし",
-    placementCoastal: "都市圏沿岸 · Lv≤都市 · 種類別上限なし",
+    placementDistrict: "都市圏内 · Lv≤都市 · 各1–4",
+    placementCoastal: "都市圏沿岸 · Lv≤都市 · 各1–4",
     sameGoldTooltip: "新規N1施設を{n}棟建てるのと同等の予算です。",
     investedShort: "累計",
     maxLevel: "最大N8",
@@ -961,8 +961,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   ko: {
     placementCity: "내 도시에서 {citySpacing}타일",
-    placementDistrict: "도시 내 · Lv≤도시 · 종류별 제한 없음",
-    placementCoastal: "도시 해안 · Lv≤도시 · 종류별 제한 없음",
+    placementDistrict: "도시 내 · Lv≤도시 · 종당 1–4",
+    placementCoastal: "도시 해안 · Lv≤도시 · 종당 1–4",
     sameGoldTooltip: "새 N1 건물 {n}개를 짓는 것과 같은 비용입니다.",
     investedShort: "누적",
     maxLevel: "최대 N8",
@@ -979,8 +979,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   "pt-br": {
     placementCity: "A {citySpacing} casas das suas Cidades",
-    placementDistrict: "Na Cidade · Nv ≤ Cidade · sem limite por tipo",
-    placementCoastal: "Costa na Cidade · Nv ≤ Cidade · sem limite por tipo",
+    placementDistrict: "Na Cidade · Nv ≤ Cidade · 1–4/tipo",
+    placementCoastal: "Costa na Cidade · Nv ≤ Cidade · 1–4/tipo",
     sameGoldTooltip: "Equivale ao custo de construir {n} novas estruturas N1.",
     investedShort: "Total",
     maxLevel: "Máx N8",
@@ -997,8 +997,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   ru: {
     placementCity: "{citySpacing} клетки от своих городов",
-    placementDistrict: "В городе · Ур. ≤ Города · без лимита на вид",
-    placementCoastal: "Берег города · Ур. ≤ Города · без лимита на вид",
+    placementDistrict: "В городе · Ур. ≤ Города · 1–4/вид",
+    placementCoastal: "Берег города · Ур. ≤ Города · 1–4/вид",
     sameGoldTooltip: "Равно цене постройки {n} новых зданий 1-го уровня.",
     investedShort: "Всего",
     maxLevel: "Макс. N8",
@@ -1015,8 +1015,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   tr: {
     placementCity: "Kendi Şehirlerinden {citySpacing} kare",
-    placementDistrict: "Şehir içi · Sv ≤ Şehir · tür sınırı yok",
-    placementCoastal: "Şehir kıyısı · Sv ≤ Şehir · tür sınırı yok",
+    placementDistrict: "Şehir içi · Sv ≤ Şehir · 1–4/tür",
+    placementCoastal: "Şehir kıyısı · Sv ≤ Şehir · 1–4/tür",
     sameGoldTooltip: "{n} yeni N1 bina inşa etme bütçesine eşittir.",
     investedShort: "Toplam",
     maxLevel: "Azami N8",
@@ -1033,8 +1033,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   vi: {
     placementCity: "Cách Thành phố của mình {citySpacing} ô",
-    placementDistrict: "Trong Thành phố · Cấp ≤ TP · không giới hạn mỗi loại",
-    placementCoastal: "Ven biển TP · Cấp ≤ TP · không giới hạn mỗi loại",
+    placementDistrict: "Trong Thành phố · Cấp ≤ TP · 1–4/loại",
+    placementCoastal: "Ven biển TP · Cấp ≤ TP · 1–4/loại",
     sameGoldTooltip: "Tương đương ngân sách xây {n} công trình N1 mới.",
     investedShort: "Tổng",
     maxLevel: "Tối đa N8",
@@ -1051,8 +1051,8 @@ const extraCodexLocales: Record<string, Partial<CodexCopy>> = {
   },
   "zh-cn": {
     placementCity: "距己方城市 {citySpacing} 格",
-    placementDistrict: "城市半径内 · 等级≤城市 · 每类无上限",
-    placementCoastal: "城圈沿海 · 等级≤城市 · 每类无上限",
+    placementDistrict: "城市半径内 · 等级≤城市 · 每类1–4",
+    placementCoastal: "城圈沿海 · 等级≤城市 · 每类1–4",
     sameGoldTooltip: "相当于建造 {n} 座全新 1 级建筑的预算。",
     investedShort: "总计",
     maxLevel: "满级 N8",

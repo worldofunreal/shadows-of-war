@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <title>Play Shadows of War — MMORTS Strategy Game</title>
     <meta name="description" content="Enter Shadows of War, a match-based MMORTS. Choose a historical leader, expand territory, build your economy, and fight for control of the map.">
     <meta name="keywords" content="MMORTS, RTS, multiplayer strategy, territory conquest, grand strategy, Shadows of War">
@@ -45,6 +45,20 @@
             height: 100%;
             background-color: #0a0a0f;
             overflow: hidden;
+        }
+        /* Page input policy: the map owns pinch zoom, the page never zooms or selects.
+           A rule on every element, because touch-action stops at each scroll container. */
+        * {
+            touch-action: pan-x pan-y;
+        }
+        body {
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        input, textarea, [contenteditable="true"] {
+            user-select: text;
+            -webkit-user-select: text;
         }
         :root {
             --sow-sat: env(safe-area-inset-top, 0px);
@@ -440,6 +454,20 @@
             } else if (root.requestFullscreen) {
                 root.requestFullscreen().catch(function () {});
             }
+        });
+
+        // iOS Safari ignores user-scalable=no; its pinch arrives as gesture events.
+        document.addEventListener('gesturestart', function (event) {
+            event.preventDefault();
+        });
+        // The map reads the keyboard only while #blade has focus. A mouse click on the
+        // menu or HUD keeps that focus and starts no text selection; text fields still focus.
+        document.addEventListener('mousedown', function (event) {
+            var target = event.target;
+            if (!(target instanceof Element) || target.id === 'blade') return;
+            if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+            if (event.offsetX > target.clientWidth || event.offsetY > target.clientHeight) return; // scrollbar
+            event.preventDefault();
         });
 
     </script>

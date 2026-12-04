@@ -41,7 +41,6 @@
 .sow-story button {
   font: inherit;
   cursor: pointer;
-  touch-action: manipulation;
 }
 .sow-story button:focus-visible {
   outline: var(--sow-tactical-focus-outline);
@@ -1743,7 +1742,6 @@
   height: 100%;
   object-fit: contain;
   object-position: bottom center;
-  user-select: none;
   filter: drop-shadow(0 10px 22px rgb(0 0 0 / 62%)) drop-shadow(0 0 1px rgb(245 194 73 / 45%));
 }
 .sow-story__host[data-host-flip="true"] .sow-story__host-sprite {

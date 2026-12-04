@@ -2304,6 +2304,42 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
   object-fit: contain;
 }
 
+:is(.sow-profile-host, #sow-menu) .sow-profile__achievement-extra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+:is(.sow-profile-host, #sow-menu) .sow-profile__achievement-extra-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(129, 140, 248, 0.14);
+  border: 1px solid rgba(129, 140, 248, 0.4);
+  color: #c7d2fe;
+  font-size: 10.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+:is(.sow-profile-host, #sow-menu) .sow-profile__achievement-extra-pill img {
+  width: 13px;
+  height: 13px;
+  object-fit: contain;
+}
+
+:is(.sow-profile-host, #sow-menu) .sow-profile__achievement-claim {
+  min-height: 30px;
+  padding: 6px 14px;
+  font-size: 0.74rem;
+}
+
 :is(.sow-profile-host, #sow-menu) .sow-profile__achievement-info span {
   color: #94a3b8;
   font-size: 11.5px;

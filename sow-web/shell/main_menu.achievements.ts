@@ -46,6 +46,10 @@ export interface ProfileAchievement {
     progress: number;
     target: number;
     unlocked: boolean;
+    /** Server flag: the extra reward has been claimed (or was paid pre-migration). */
+    claimed?: boolean;
+    /** Server flag: unlocked with an extra reward still waiting to be claimed. */
+    claimable?: boolean;
     /** Extra reward paid with this achievement, on top of its laurels. */
     reward_crowns?: number;
     reward_gems?: number;
@@ -861,6 +865,8 @@ export function resolveProfileAchievements(data: AchievementProfileInput): Profi
             target: target,
             progress: Math.min(target, progress),
             unlocked,
+            claimed: srv ? srv.claimed : undefined,
+            claimable: srv ? srv.claimable : undefined,
             reward_crowns: srv ? srv.reward_crowns : undefined,
             reward_gems: srv ? srv.reward_gems : undefined,
             reward_hero: srv ? srv.reward_hero : undefined,
@@ -1401,11 +1407,56 @@ function renderAchievementBadgeIcon(ach: EnrichedAchievement): string {
     );
 }
 
+/** Extra reward (gems/crowns/hero/skin) pill plus the manual Claim/Claimed
+ * action. Laurels are automatic; only the extra grant is claimed, and only on
+ * the player's own profile. Reuses the mission claim button styling. */
+function achievementExtraRewardHtml(ach: EnrichedAchievement, isOwnProfile: boolean): string {
+    const gems = Number(ach.reward_gems) || 0;
+    const crowns = Number(ach.reward_crowns) || 0;
+    const hero = ach.reward_hero || "";
+    const skin = ach.reward_skin || "";
+    const hasExtra = gems > 0 || crowns > 0 || Boolean(hero) || Boolean(skin);
+    if (!hasExtra) return "";
+    let pill = "<span class='sow-profile__achievement-extra-pill'>";
+    if (gems > 0) {
+        pill +=
+            "<img src='" + esc(currencyAsset("gem")) + "' alt='' width='14' height='14' /><span>+" + esc(gems) + "</span>";
+    }
+    if (crowns > 0) {
+        pill +=
+            "<img src='" + esc(currencyAsset("crown")) + "' alt='' width='14' height='14' /><span>+" + esc(crowns) + "</span>";
+    }
+    if (hero) {
+        const leader = leaderById(hero);
+        pill += "<span>" + esc(leader ? leaderDisplayName(leader) : hero) + "</span>";
+    }
+    if (skin) {
+        pill += "<span>" + esc(skin) + "</span>";
+    }
+    pill += "</span>";
+    let action = "";
+    if (isOwnProfile) {
+        if (ach.claimed) {
+            action =
+                "<span class='sow-missions__claimed-badge'>" + esc(tText("missions.claimed", "Claimed")) + "</span>";
+        } else if (ach.unlocked) {
+            action =
+                "<button type='button' class='sow-missions__btn-claim sow-profile__achievement-claim' data-command='claim_achievement' data-achievement-id='" +
+                esc(ach.id) +
+                "'>" +
+                esc(tText("missions.claim", "Claim")) +
+                "</button>";
+        }
+    }
+    return "<div class='sow-profile__achievement-extra'>" + pill + action + "</div>";
+}
+
 export function renderAchievementCard(
     ach: EnrichedAchievement,
-    options?: { compact?: boolean; tagText?: string },
+    options?: { compact?: boolean; tagText?: string; isOwnProfile?: boolean },
 ): string {
     const compact = Boolean(options?.compact);
+    const isOwnProfile = Boolean(options?.isOwnProfile);
     const completedLabel = tText("profile.achievement_completed", "Completed");
     const mythicLabel = tText("profile.achievement_mythic", "Mythic");
     const laurelsWord = tText("profile.laurels", "Laurels");
@@ -1482,6 +1533,7 @@ export function renderAchievementCard(
         "</b>" +
         "</div>" +
         "</div>" +
+        achievementExtraRewardHtml(ach, isOwnProfile) +
         "</article>"
     );
 }
@@ -1490,6 +1542,7 @@ export function renderAchievementChainCard(
     chainKey: string,
     seriesItems: EnrichedAchievement[],
     selectedTierId?: string | null,
+    isOwnProfile?: boolean,
 ): string {
     const sorted = seriesItems.slice().sort((a, b) => a.target - b.target);
     const unlockedCount = sorted.filter((a) => a.unlocked).length;
@@ -1611,6 +1664,7 @@ export function renderAchievementChainCard(
         "</b>" +
         "</div>" +
         "</div>" +
+        achievementExtraRewardHtml(active, Boolean(isOwnProfile)) +
         "<div class='sow-ach-chain__steps' role='group' aria-label='" +
         esc(seriesTitle) +
         "'>" +

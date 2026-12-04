@@ -34,7 +34,7 @@ import {
   teamDisplayName,
 } from "./main_menu.core.ts";
 import { computeEndgameStatRollups } from "./main_menu.motion.ts";
-import { renderLocaleSettingRow, renderTerrainViewSettingRow } from "./main_menu.settings.ts";
+import { renderAutoPlaceDistrictsSettingRow, renderLocaleSettingRow, renderTerrainViewSettingRow } from "./main_menu.settings.ts";
 import {
   createRequestToastDeckState,
   dismissAllRequestToasts,
@@ -63,7 +63,7 @@ import {
   resolveTransferMaxTarget,
 } from "./transfer-hotkeys.ts";
 import { resolveFfaExitView } from "./ffa-exit-view.ts";
-import { createEraView, ERA_BADGE_MARKUP } from "./main_menu.era.ts";
+import { applyEraScene, createEraView, ERA_BADGE_MARKUP, ERA_IDS } from "./main_menu.era.ts";
 import type {
   HudAvatarIdentity,
   HudAvatarTransition,
@@ -88,7 +88,13 @@ import type {
   MenuSettings,
 } from "./main_menu.state.ts";
 
-type HudPanel = "leaderboard" | "inbox" | "settings" | null;
+type HudPanel =
+  | "leaderboard"
+  | "inbox"
+  | "settings"
+  | "building"
+  | "fleet"
+  | null;
 const DEFAULT_ATTACK_RATIO = 0.25;
 type HudCommandValue = string | number | boolean | null | number[] | string[];
 type HudCommandPayload = Record<string, HudCommandValue>;
@@ -571,6 +577,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     reduced_motion: false,
     free_zoom_out: false,
     terrain_relief: true,
+    auto_place_districts: true,
     show_fps_ping: false,
     show_match_clock: false,
     show_dev_tools: false,
@@ -631,12 +638,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (next !== null && eraView) {
       eraView.closePanels();
     }
-    if (
-      next !== null &&
-      hudRefs?.mapMenu &&
-      hudRefs.mapMenu.classList.contains("is-building-card") &&
-      !hudRefs.mapMenu.classList.contains("hidden")
-    ) {
+    // Leaving the building sheet tells Rust to drop the map context menu; the
+    // payload stays the source of truth for the card itself. Fleet keeps its
+    // selection when another sheet takes over (no command on leave).
+    if (previous === "building" && next !== "building") {
       send("close_map_context_menu");
     }
     if (next !== "settings" && hudDropdownOpenKey) {
@@ -2226,32 +2231,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         : "") +
       renderLocaleSettingRow("hud-settings-language") +
       renderTerrainViewSettingRow(hudState?.settings?.terrain_relief !== false) +
+      renderAutoPlaceDistrictsSettingRow(hudState?.settings?.auto_place_districts !== false) +
       "    </section>" +
       "  </div>" +
       "</aside>" +
       '<div class="sow-hud__dock-stack" id="sow-hud-dock-stack">' +
       '<footer class="sow-hud__dock" id="sow-hud-dock">' +
-      '<div class="sow-hud__fleet-control" id="sow-hud-fleet-control" style="display:none" role="region" aria-label="Warship">' +
-      '  <div class="sow-hud__fleet-control-head">' +
-      unitIcon("warship", "sow-hud__fleet-control-icon") +
-      '    <strong class="sow-hud__fleet-control-count" data-fleet-count>×1</strong>' +
-      '    <span class="sow-hud__fleet-control-mode" data-fleet-mode></span>' +
-      '    <button type="button" class="sow-hud__fleet-control-close" data-fleet-order="clear" aria-label="Close">×</button>' +
-      "  </div>" +
-      '  <div class="sow-hud__fleet-control-actions">' +
-      '    <button type="button" class="sow-hud__fleet-order-btn" data-fleet-order="move">' +
-      '      <span class="sow-hud__fleet-order-label">' + escapeHudText(SOW_t("hud.fleet_order_move")) + "</span>" +
-      '      <kbd class="sow-hud__fleet-order-key">M</kbd>' +
-      "    </button>" +
-      '    <button type="button" class="sow-hud__fleet-order-btn" data-fleet-order="patrol">' +
-      '      <span class="sow-hud__fleet-order-label">' + escapeHudText(SOW_t("hud.fleet_order_patrol")) + "</span>" +
-      '      <kbd class="sow-hud__fleet-order-key">P</kbd>' +
-      "    </button>" +
-      "  </div>" +
-      '  <div class="sow-hud__fleet-control-hint hidden" data-fleet-hint>' +
-      escapeHudText(SOW_t("hud.fleet_order_move_hint")) +
-      "  </div>" +
-      "</div>" +
       '  <div class="sow-hud__dock-inner" id="sow-hud-dock-inner">' +
       '    <div class="sow-hud__dock-actions">' +
       '      <div class="sow-hud__deploy-panel hidden" id="sow-hud-deploy-btn" data-spawned="false" data-urgency="normal">' +
@@ -2393,6 +2378,42 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '    <p class="sow-hud__inbox-empty" id="sow-hud-inbox-empty" hidden>' +
       SOW_t("hud.no_pending_requests") +
       "</p>" +
+      "  </div>" +
+      "</aside>" +
+      '<aside class="sow-hud__panel sow-hud__sheet sow-hud__fleet-control hidden" id="sow-hud-fleet-control" role="region" aria-labelledby="sow-hud-fleet-title">' +
+      '  <div class="sow-hud__sheet-header sow-hud__fleet-header">' +
+      '    <div class="sow-hud__sheet-title-group">' +
+      '      <span class="sow-hud__sheet-title-badge" aria-hidden="true">' +
+      unitIcon("warship", "sow-hud__fleet-control-icon") +
+      "      </span>" +
+      '      <h3 class="sow-hud__sheet-title" id="sow-hud-fleet-title">' +
+      escapeHudText(SOW_t("hud.fleet_title")) +
+      "      </h3>" +
+      "    </div>" +
+      '    <button class="sow-hud__close-btn sow-hud__sheet-btn" type="button" data-fleet-order="clear" aria-label="' +
+      escapeHudText(SOW_t("hud.fleet_clear_selection")) +
+      '">' +
+      hudIcon("close", "sow-hud__close-icon") +
+      "</button>" +
+      "  </div>" +
+      '  <div class="sow-hud__sheet-body sow-hud__fleet-body">' +
+      '    <div class="sow-hud__fleet-control-head">' +
+      '      <strong class="sow-hud__fleet-control-count" data-fleet-count>×1</strong>' +
+      '      <span class="sow-hud__fleet-control-mode" data-fleet-mode></span>' +
+      "    </div>" +
+      '    <div class="sow-hud__fleet-control-actions">' +
+      '      <button type="button" class="sow-hud__fleet-order-btn" data-fleet-order="move">' +
+      '        <span class="sow-hud__fleet-order-label">' + escapeHudText(SOW_t("hud.fleet_order_move")) + "</span>" +
+      '        <kbd class="sow-hud__fleet-order-key">M</kbd>' +
+      "      </button>" +
+      '      <button type="button" class="sow-hud__fleet-order-btn" data-fleet-order="patrol">' +
+      '        <span class="sow-hud__fleet-order-label">' + escapeHudText(SOW_t("hud.fleet_order_patrol")) + "</span>" +
+      '        <kbd class="sow-hud__fleet-order-key">P</kbd>' +
+      "      </button>" +
+      "    </div>" +
+      '    <div class="sow-hud__fleet-control-hint hidden" data-fleet-hint>' +
+      escapeHudText(SOW_t("hud.fleet_order_move_hint")) +
+      "    </div>" +
       "  </div>" +
       "</aside>" +
       '<aside class="sow-hud__dialog sow-hud__transfer hidden" id="sow-hud-transfer" role="dialog" aria-modal="false" aria-labelledby="sow-hud-transfer-title">' +
@@ -2956,6 +2977,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         send("set_terrain_relief", { value: target.value === "relief" });
         return;
       }
+      if (target instanceof HTMLInputElement && target.dataset.setting === "auto_place_districts") {
+        MenuSfx.toggleSwitch(target.checked);
+        send("set_auto_place_districts", { value: target.checked });
+        return;
+      }
       const input = target.closest("[data-hud-setting]");
       if (!(input instanceof HTMLInputElement)) return;
       const setting = input.dataset.hudSetting;
@@ -3423,6 +3449,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       patchBuildingProductionButtons(menu, building.production, busy, availableGold);
     }
     if (Array.isArray(building.district_options)) {
+      const pending = building.district_options.some((option) => option.pending);
       building.district_options.forEach(function (opt) {
         const distBtn = menu.querySelector<HTMLButtonElement>(
           '[data-select-district="' + opt.kind + '"]',
@@ -3430,11 +3457,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (!distBtn) return;
         const enabled = Boolean(opt.enabled);
         distBtn.disabled = !enabled;
+        const busy = String(Boolean(opt.pending));
+        if (distBtn.getAttribute("aria-busy") !== busy) distBtn.setAttribute("aria-busy", busy);
         distBtn.classList.toggle("is-at-limit", Boolean(opt.at_limit));
         distBtn.classList.toggle("is-coast-locked", Boolean(opt.coast_required));
         distBtn.classList.toggle(
           "is-locked",
-          !enabled && !opt.at_limit && !opt.coast_required,
+          !enabled && !pending && !opt.at_limit && !opt.coast_required,
         );
         distBtn.setAttribute("aria-disabled", String(!enabled));
         const optCount = Number(opt.count) || 0;
@@ -3446,6 +3475,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           countEl.hidden = optLimit <= 0;
         }
         const optLevel = Math.max(1, Math.floor(Number(opt.foundation_level) || 1));
+        if (distBtn.dataset.artLevel !== String(optLevel)) {
+          const art = distBtn.querySelector(".sow-hud__city-district-art");
+          if (art) art.outerHTML = buildingIcon(opt.kind, optLevel, "sow-hud__city-district-art");
+          distBtn.dataset.artLevel = String(optLevel);
+        }
         const lvlBadge = distBtn.querySelector<HTMLElement>("[data-district-level]");
         if (lvlBadge) {
           const lvlText = optLevel > 1 ? "Lv." + String(optLevel) : "";
@@ -3460,7 +3494,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           if (costEl.textContent !== optCost) costEl.textContent = optCost;
           if (costEl.parentElement) costEl.parentElement.hidden = optCost === "";
         }
-        const optLabel = buildingTierTitle(opt.kind, 1);
+        const optLabel = buildingTierTitle(opt.kind, optLevel);
+        const nameEl = distBtn.querySelector<HTMLElement>("[data-district-name]");
+        if (nameEl && nameEl.textContent !== optLabel) nameEl.textContent = optLabel;
         const optTooltip = opt.at_limit
           ? optLabel + " · " + SOW_t("hud.build_city_district_limit")
           : opt.coast_required
@@ -3530,51 +3566,37 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         }
       });
     }
-    const upgradeAllBtn = menu.querySelector<HTMLButtonElement>(
-      "[data-upgrade-city-all-max]",
+    // "Upgrade all" buttons: on when the gold buys a level; "(n)" goes up now, the pill is
+    // the price of taking everything in scope to its maximum.
+    const patchUpgradeAll = (
+      btn: HTMLButtonElement | null,
+      info: HudMapMenuBuilding["upgrade_all_max"],
+    ): void => {
+      if (!btn) return;
+      const can = Boolean(info && info.enabled && info.count > 0);
+      btn.disabled = !can;
+      btn.classList.toggle("is-locked", !can);
+      btn.setAttribute("aria-disabled", String(!can));
+      const countEl = btn.querySelector<HTMLElement>("[data-upgrade-all-count]");
+      const countText = info
+        ? "(" + String(info.count > 0 ? info.count : info.upgradable_count) + ")"
+        : "";
+      if (countEl && countEl.textContent !== countText) countEl.textContent = countText;
+      const costEl = btn.querySelector<HTMLElement>("[data-upgrade-all-cost]");
+      const costText = info
+        ? formatHudMetric(Math.max(0, Math.ceil(Number(info.full_cost) || 0)))
+        : "";
+      if (costEl && costEl.textContent !== costText) costEl.textContent = costText;
+      if (costEl && costEl.parentElement) costEl.parentElement.hidden = costText === "";
+    };
+    patchUpgradeAll(
+      menu.querySelector<HTMLButtonElement>("[data-upgrade-city-all-max]"),
+      building.upgrade_all_max,
     );
-    if (upgradeAllBtn) {
-      const allInfo = building.upgrade_all_max;
-      const canAll = Boolean(allInfo && allInfo.enabled && allInfo.count > 0);
-      upgradeAllBtn.disabled = !canAll;
-      upgradeAllBtn.classList.toggle("is-locked", !canAll);
-      upgradeAllBtn.setAttribute("aria-disabled", String(!canAll));
-      if (allInfo) {
-        const countEl = upgradeAllBtn.querySelector<HTMLElement>(
-          "[data-upgrade-all-count]",
-        );
-        const countText =
-          allInfo.count > 0
-            ? "(" + String(allInfo.count) + ")"
-            : "(" + String(allInfo.upgradable_count) + ")";
-        if (countEl && countEl.textContent !== countText) {
-          countEl.textContent = countText;
-        }
-        const costEl = upgradeAllBtn.querySelector<HTMLElement>(
-          "[data-upgrade-all-cost]",
-        );
-        const costText =
-          allInfo.count > 0
-            ? formatHudMetric(Math.max(0, Math.ceil(Number(allInfo.cost) || 0)))
-            : "";
-        if (costEl && costEl.textContent !== costText) {
-          costEl.textContent = costText;
-        }
-        if (costEl && costEl.parentElement) {
-          costEl.parentElement.hidden = costText === "";
-        }
-      }
-    }
-    const upgradeAllGlobalBtn = menu.querySelector<HTMLButtonElement>(
-      "[data-upgrade-all-max-global]",
+    patchUpgradeAll(
+      menu.querySelector<HTMLButtonElement>("[data-upgrade-all-max-global]"),
+      building.upgrade_all_global,
     );
-    if (upgradeAllGlobalBtn) {
-      // The global fan-out has no live payload; clear the click lock each patch so a
-      // rejected/no-op turn never leaves the button permanently disabled.
-      upgradeAllGlobalBtn.disabled = false;
-      upgradeAllGlobalBtn.classList.remove("is-locked");
-      upgradeAllGlobalBtn.setAttribute("aria-disabled", "false");
-    }
     const upgrade = building.upgrade;
     if (!upgrade) return;
     const levelEl = menu.querySelector<HTMLElement>("[data-card-upgrade-level]");
@@ -3712,41 +3734,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
   }
 
-  function positionBuildingDetailsCard(
-    menu: HTMLElement,
-    _mapMenu: HudMapMenu,
-  ): void {
-    const viewport = window.visualViewport;
-    const vw = (viewport && viewport.width) || window.innerWidth || 800;
-    const vh = (viewport && viewport.height) || window.innerHeight || 600;
-    const viewportWidth = vw + "px";
-    const viewportHeight = vh + "px";
-    if (
-      menu.style.getPropertyValue("--sow-hud-building-card-viewport-width") !==
-      viewportWidth
-    ) {
-      menu.style.setProperty(
-        "--sow-hud-building-card-viewport-width",
-        viewportWidth,
-      );
-    }
-    if (
-      menu.style.getPropertyValue("--sow-hud-building-card-viewport-height") !==
-      viewportHeight
-    ) {
-      menu.style.setProperty(
-        "--sow-hud-building-card-viewport-height",
-        viewportHeight,
-      );
-    }
-    if (menu.style.left) menu.style.left = "";
-    if (menu.style.top) menu.style.top = "";
-    if (menu.style.getPropertyValue("--caret-offset-x")) {
-      menu.style.removeProperty("--caret-offset-x");
-    }
-    menu.dataset.placement = "sheet";
-  }
-
   function renderBuildingProductionGrid(
     buildingId: number,
     production: HudBuildingProduction,
@@ -3860,11 +3847,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "is-building-entering",
       "is-ring-switching",
       "has-tether",
-      "is-city-sheet",
+      "sow-hud__sheet",
     );
     if (menu.dataset.renderKey) menu.replaceChildren();
     menu.dataset.renderKey = "";
-    delete menu.dataset.placement;
     delete menu.dataset.level;
     delete menu.dataset.ringSwitchDir;
     lastBuildingCardSession = "";
@@ -3931,13 +3917,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const session = String(mapMenu.session) + ":" + String(mapMenu.tile_idx);
     const wasHiddenOrClosing =
       menu.classList.contains("hidden") || menu.classList.contains("is-closing");
-    if (wasHiddenOrClosing) {
-      if (activeHudPanel !== null) setHudPanel(null);
-      if (devSidebarOpen) {
-        devSidebarOpen = false;
-        send("toggle_dev_sidebar");
-      }
-      eraView?.closePanels();
+    if (wasHiddenOrClosing && activeHudPanel !== "building") {
+      // Opening the building sheet goes through the same panel slot as the
+      // other sheets, so mutual exclusion (era/dev/leaderboard/inbox/settings)
+      // is handled in one place.
+      setHudPanel("building");
     }
     cancelMapMenuClose(menu);
     menu.dataset.session = String(mapMenu.session);
@@ -3946,7 +3930,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     delete menu.dataset.ringSwitchDir;
     lastRadialView = "";
     menu.classList.remove("hidden", "has-tether", "is-ring-switching");
-    menu.classList.add("is-building-card", "is-building-sheet");
+    menu.classList.add("is-building-card", "sow-hud__sheet");
+    if (menu.getAttribute("role") !== "region") {
+      menu.setAttribute("role", "region");
+      menu.setAttribute("aria-label", SOW_t("hud.buildings"));
+    }
+    menu.style.removeProperty("left");
+    menu.style.removeProperty("top");
+    menu.style.removeProperty("--caret-offset-x");
 
     const productionSig = production
       ? [
@@ -3967,6 +3958,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         ? String(building.city_radius || 0) +
           ":" +
           (building.upgrade_all_max ? "allmax" : "noallmax") +
+          (building.upgrade_all_global ? "+global" : "") +
           ":" +
           districts
             .map(function (d) {
@@ -4033,6 +4025,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (menu.dataset.renderKey !== renderKey) {
       const card = document.createElement("div");
       card.dataset.buildingKind = kind.toLowerCase();
+      const locale = window.SOW_LOCALE || "en";
+      const tier = buildingLine(kind, locale)[visualLevel - 1];
+      if (tier) applyEraScene(card, ERA_IDS[tier.eraIndex]);
+      const title = tier?.name ?? buildingTierTitle(kind, visualLevel);
+      const titleHtml = '<div class="sow-hud__building-card-names">' +
+        (tier ? '<span class="sow-era__kicker">' + escapeHudText(tier.era) + '</span>' : '') +
+        '<strong class="sow-hud__building-card-title">' + escapeHudText(title) + '</strong></div>';
       const chipsHtml = chips.length
         ? '<div class="sow-hud__building-card-stats">' +
           chips
@@ -4059,8 +4058,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "</div>"
         : "";
 
-      const footerHtml = upgrade
-        ? '<button type="button" class="sow-hud__building-upgrade-btn" data-map-action="upgrade_structure" aria-keyshortcuts="u">' +
+      // One control per row: Max is the wide principal button, +1 the square addon at its end.
+      // Without a separate max offer the single affordable level is the max, so +1 stays wide.
+      const plusOneWideBtnHtml = upgrade
+        ? '<button type="button" class="sow-hud__building-upgrade-btn" data-map-action="upgrade_structure" aria-keyshortcuts="+">' +
           '<span class="sow-hud__building-upgrade-cta">' +
           statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
           '<span class="sow-hud__building-upgrade-label">' +
@@ -4068,7 +4069,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           ' <em data-building-upgrade-level>Lv.' +
           upgrade.next_level +
           "</em></span>" +
-          '<kbd class="sow-hud__card-hotkey" aria-hidden="true">U</kbd>' +
+          '<kbd class="sow-hud__card-hotkey" aria-hidden="true">+</kbd>' +
           "</span>" +
           '<span class="sow-hud__building-upgrade-meta">' +
           '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
@@ -4080,40 +4081,59 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "<b data-building-time></b>" +
           "</span>" +
           "</span>" +
-          "</button>" +
-          (upgrade.max
-            ? '<button type="button" class="sow-hud__building-upgrade-btn is-max-offer" data-map-action="upgrade_structure_max" aria-keyshortcuts="Shift+U">' +
-              '<span class="sow-hud__building-upgrade-cta">' +
-              statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
-              '<span class="sow-hud__building-upgrade-label">' +
-              '<span data-building-max-cta>' +
-              escapeHudText(
-                upgrade.max.is_cap_max
-                  ? SOW_t("hud.map_action_upgrade_max")
-                  : "→",
-              ) +
-              "</span> " +
-              '<em data-building-max-level>Lv.' +
-              upgrade.max.target_level +
-              '</em></span>' +
-              '<kbd class="sow-hud__card-hotkey" aria-hidden="true">⇧U</kbd>' +
-              "</span>" +
-              '<span class="sow-hud__building-upgrade-meta">' +
-              '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
-              hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
-              "<b data-building-max-cost>" +
-              escapeHudText(
-                formatHudMetric(
-                  Math.max(0, Math.ceil(Number(upgrade.max.cost) || 0)),
-                ),
-              ) +
-              "</b></span>" +
-              '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-time">' +
-              statusIcon("clock", "sow-hud__building-upgrade-meta-icon") +
-              "<b data-building-max-time>" +
-              Math.max(1, Math.ceil(Number(upgrade.max.seconds) || 0)) +
-              "s</b></span></span></button>"
-            : "")
+          "</button>"
+        : "";
+      const plusOneAddonBtnHtml =
+        '<button type="button" class="sow-hud__building-upgrade-btn is-plus-one" data-map-action="upgrade_structure" aria-keyshortcuts="+">' +
+        '<span class="sow-hud__building-upgrade-cta">' +
+        '<span class="sow-hud__building-upgrade-label">+1</span>' +
+        '<kbd class="sow-hud__card-hotkey" aria-hidden="true">+</kbd>' +
+        "</span>" +
+        '<span class="sow-hud__building-upgrade-meta">' +
+        '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
+        "<b data-building-cost></b>" +
+        "</span>" +
+        "</span>" +
+        "</button>";
+      const maxPrincipalBtnHtml =
+        upgrade && upgrade.max
+        ? '<button type="button" class="sow-hud__building-upgrade-btn is-max-offer" data-map-action="upgrade_structure_max" aria-keyshortcuts="u">' +
+          '<span class="sow-hud__building-upgrade-cta">' +
+          statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
+          '<span class="sow-hud__building-upgrade-label">' +
+          '<span data-building-max-cta>' +
+          escapeHudText(
+            upgrade.max.is_cap_max
+              ? SOW_t("hud.map_action_upgrade_max")
+              : "→",
+          ) +
+          "</span> " +
+          '<em data-building-max-level>Lv.' +
+          upgrade.max.target_level +
+          '</em></span>' +
+          '<kbd class="sow-hud__card-hotkey" aria-hidden="true">U</kbd>' +
+          "</span>" +
+          '<span class="sow-hud__building-upgrade-meta">' +
+          '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
+          hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
+          "<b data-building-max-cost>" +
+          escapeHudText(
+            formatHudMetric(
+              Math.max(0, Math.ceil(Number(upgrade.max.cost) || 0)),
+            ),
+          ) +
+          "</b></span>" +
+          '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-time">' +
+          statusIcon("clock", "sow-hud__building-upgrade-meta-icon") +
+          "<b data-building-max-time>" +
+          Math.max(1, Math.ceil(Number(upgrade.max.seconds) || 0)) +
+          "s</b></span></span></button>"
+        : "";
+      const footerHtml = upgrade
+        ? '<div class="sow-hud__building-upgrade-row">' +
+          maxPrincipalBtnHtml +
+          (upgrade.max ? plusOneAddonBtnHtml : plusOneWideBtnHtml) +
+          "</div>"
         : "";
 
       if (isCityFoundation || (!hasProductionPanel && underConstruction && !upgrade)) {
@@ -4121,15 +4141,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         menu.classList.add("hidden");
         menu.classList.remove(
           "is-building-card",
-          "is-building-sheet",
+          "sow-hud__sheet",
           "has-tether",
-          "is-city-sheet",
         );
         if (menu.dataset.renderKey) menu.replaceChildren();
         menu.dataset.renderKey = "";
         return false;
       } else if (hasProductionPanel) {
-        const buildingTitle = buildingTierTitle(kind, visualLevel);
         const traitsHtml =
           (building.coastal
             ? '<span class="sow-hud__city-trait is-coastal" title="Coastal">' +
@@ -4164,7 +4182,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         );
         const closeBtnHtml =
           '<button type="button" class="sow-hud__close-btn sow-hud__sheet-btn sow-hud__building-card-close" data-command="close_map_context_menu" aria-label="Close">×</button>';
-        card.className = "sow-hud__building-card is-city-card";
+        card.className = "sow-hud__building-card sow-era-scene is-city-card";
         card.innerHTML =
           '<div class="sow-hud__building-card-head">' +
           '<span class="sow-hud__building-card-thumb" aria-hidden="true">' +
@@ -4175,9 +4193,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           ) +
           "</span>" +
           '<div class="sow-hud__building-card-identity">' +
-          '<strong class="sow-hud__building-card-title">' +
-          escapeHudText(buildingTitle) +
-          "</strong>" +
+          titleHtml +
           '<div class="sow-hud__city-badges">' +
           traitsHtml +
           '<span class="sow-hud__building-card-level' +
@@ -4195,7 +4211,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           (production?.warship ? productionHtml + footerHtml : footerHtml + productionHtml) +
           "</div>";
       } else {
-        const buildingTitle = buildingTierTitle(kind, level);
         const isMax = !upgrade && maxLevel > 0 && level >= maxLevel;
         const levelBadgeHtml = upgrade
           ? "Lv." +
@@ -4225,22 +4240,24 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
               '<span class="sow-hud__city-upgrade-all-label">' +
               escapeHudText(
-                SOW_t("hud.city_upgrade_all_max") || "Upgrade All Max",
+                SOW_t("hud.city_upgrade_all_max") || "Upgrade All in Range",
               ) +
               ' <em data-upgrade-all-count></em></span>' +
               '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
               hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
               "<b data-upgrade-all-cost></b></span></button>"
             : "";
-        const upgradeAllGlobalBtnHtml = isCityOverview
-          ? '<button type="button" class="sow-hud__city-upgrade-all-btn is-global" data-upgrade-all-max-global="1">' +
-            statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
-            '<span class="sow-hud__city-upgrade-all-label">' +
-            escapeHudText(
-              SOW_t("hud.upgrade_all_max_global") || "Upgrade All Max (Global)",
-            ) +
-            "</span></button>"
-          : "";
+        const upgradeAllGlobalBtnHtml =
+          isCityOverview && building.upgrade_all_global
+            ? '<button type="button" class="sow-hud__city-upgrade-all-btn is-global" data-upgrade-all-max-global="1">' +
+              statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
+              '<span class="sow-hud__city-upgrade-all-label">' +
+              escapeHudText(SOW_t("hud.upgrade_all_max_global") || "MAX ALL") +
+              " <em data-upgrade-all-count></em></span>" +
+              '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
+              hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
+              "<b data-upgrade-all-cost></b></span></button>"
+            : "";
 
         const cityDistrictsHtml =
           isCityOverview && (districtOptions.length > 0 || districts.length > 0)
@@ -4254,20 +4271,27 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               districtOptions
                 .map(function (opt, idx) {
                   const hotkey = idx + 1;
+                  const artLevel = Math.max(1, Math.floor(Number(opt.foundation_level) || 1));
                   return (
                     '<button type="button" class="sow-hud__city-district-btn" data-select-district="' +
                     escapeHudText(opt.kind) +
+                    '" data-building-kind="' +
+                    escapeHudText(opt.kind.toLowerCase()) +
+                    '" data-art-level="' +
+                    String(artLevel) +
                     '" data-city-id="' +
                     String(building.building_id) +
                     '" aria-keyshortcuts="' +
                     hotkey +
                     '">' +
-                    buildingIcon(opt.kind, 1, "sow-hud__city-district-art") +
-                    '<span class="sow-hud__city-district-count" data-district-count></span>' +
+                    buildingIcon(opt.kind, artLevel, "sow-hud__city-district-art") +
+                    '<span class="sow-hud__city-district-name" data-district-name></span>' +
+                    '<span class="sow-hud__city-district-meta">' +
                     '<span class="sow-hud__city-district-lvl-badge" data-district-level hidden></span>' +
                     '<span class="sow-hud__city-district-cost">' +
                     hudIcon("gold", "sow-hud__city-district-cost-icon") +
-                    "<b data-district-cost></b></span>" +
+                    "<b data-district-cost></b></span></span>" +
+                    '<span class="sow-hud__city-district-count" data-district-count hidden></span>' +
                     dockHotkey(hotkey) +
                     "</button>"
                   );
@@ -4304,23 +4328,36 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                             hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
                             "<b data-district-max-cost></b></span></span></button>"
                           : "";
+                      // Same combo as the building card: Max principal, square +1 addon last.
+                      const plusOneWideHtml = d.upgrade
+                        ? '<button type="button" class="sow-hud__city-district-upgrade-btn" data-upgrade-building="' +
+                          String(d.building_id) +
+                          '">' +
+                          '<span class="sow-hud__building-upgrade-cta">' +
+                          statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
+                          '<span class="sow-hud__building-upgrade-label">Lv.' +
+                          String(d.upgrade.next_level) +
+                          "</span></span>" +
+                          '<span class="sow-hud__building-upgrade-meta">' +
+                          '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
+                          hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
+                          "<b data-district-upgrade-cost></b></span></span></button>"
+                        : "";
+                      const plusOneAddonHtml =
+                        '<button type="button" class="sow-hud__city-district-upgrade-btn is-plus-one" data-upgrade-building="' +
+                        String(d.building_id) +
+                        '" aria-keyshortcuts="+">' +
+                        '<span class="sow-hud__building-upgrade-cta">' +
+                        '<span class="sow-hud__building-upgrade-label">+1</span></span>' +
+                        '<span class="sow-hud__building-upgrade-meta">' +
+                        '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
+                        "<b data-district-upgrade-cost></b></span></span></button>";
                       const rightHtml = d.under_construction
                         ? '<span class="sow-hud__city-district-status is-building" data-district-timer></span>'
                         : d.upgrade
                           ? '<div class="sow-hud__city-district-actions">' +
-                            '<button type="button" class="sow-hud__city-district-upgrade-btn" data-upgrade-building="' +
-                            String(d.building_id) +
-                            '">' +
-                            '<span class="sow-hud__building-upgrade-cta">' +
-                            statusIcon("arrow-up", "sow-hud__building-upgrade-arrow") +
-                            '<span class="sow-hud__building-upgrade-label">Lv.' +
-                            String(d.upgrade.next_level) +
-                            "</span></span>" +
-                            '<span class="sow-hud__building-upgrade-meta">' +
-                            '<span class="sow-hud__building-upgrade-pill sow-hud__building-upgrade-cost">' +
-                            hudIcon("gold", "sow-hud__building-upgrade-meta-icon") +
-                            "<b data-district-upgrade-cost></b></span></span></button>" +
                             maxBtnHtml +
+                            (d.upgrade.max ? plusOneAddonHtml : plusOneWideHtml) +
                             "</div>"
                           : d.city_capped
                             ? '<span class="sow-hud__city-district-status is-capped">' +
@@ -4330,6 +4367,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                       return (
                         '<div class="sow-hud__city-district-row" data-district-row-id="' +
                         String(d.building_id) +
+                        '" data-building-kind="' +
+                        escapeHudText(d.kind.toLowerCase()) +
                         '">' +
                         buildingIcon(
                           d.kind,
@@ -4354,18 +4393,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               "</div>"
             : "";
 
-        card.className = isCityOverview
-          ? "sow-hud__building-card is-city-overview"
-          : "sow-hud__building-card";
+        card.className = "sow-hud__building-card sow-era-scene" + (isCityOverview ? " is-city-overview" : "");
         card.innerHTML =
           '<div class="sow-hud__building-card-head">' +
           '<span class="sow-hud__building-card-thumb" aria-hidden="true">' +
-          buildingIcon(kind, Math.max(1, level), "sow-hud__building-card-art") +
+          buildingIcon(kind, visualLevel, "sow-hud__building-card-art") +
           "</span>" +
           '<div class="sow-hud__building-card-identity">' +
-          '<strong class="sow-hud__building-card-title">' +
-          escapeHudText(buildingTitle) +
-          "</strong>" +
+          titleHtml +
           '<div class="sow-hud__city-badges">' +
           radiusPillHtml +
           '<span class="sow-hud__building-card-level' +
@@ -4416,7 +4451,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
 
     patchBuildingDetailsCard(menu, building, hud.gold);
-    positionBuildingDetailsCard(menu, mapMenu);
     return true;
   }
 
@@ -5529,13 +5563,16 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
     if (!mapMenu) return false;
     cancelMapMenuClose(menu);
+    if (menu.getAttribute("role") !== "menu") {
+      menu.setAttribute("role", "menu");
+      menu.setAttribute("aria-label", SOW_t("hud.map_actions"));
+    }
     menu.classList.remove(
       "is-building-card",
-      "is-building-sheet",
+      "sow-hud__sheet",
       "has-tether",
       "is-building-entering",
     );
-    delete menu.dataset.placement;
     lastBuildingCardSession = "";
     const hud: HudRingState = hudState?.hud || {};
     const session = String(mapMenu.session) + ":" + String(mapMenu.tile_idx);
@@ -5733,6 +5770,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     window.addEventListener(
       "pointerdown",
       function (event) {
+        // Only the primary button (touch/pen contact reports button 0) drives
+        // the radial; middle/right clicks must not press or activate a slot.
+        if (event.button !== 0) return;
         ring.pointerDown = true;
         ring.pointerId = event.pointerId;
         const menu = openRingMenu();
@@ -5773,6 +5813,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     window.addEventListener(
       "pointerup",
       function (event) {
+        if (event.button !== 0) return;
         ring.pointerDown = false;
         const menu = openRingMenu();
         const press = ring.press;
@@ -9667,13 +9708,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         devSidebarOpen = false;
         send("toggle_dev_sidebar");
       }
-      if (
-        hudRefs?.mapMenu &&
-        hudRefs.mapMenu.classList.contains("is-building-card") &&
-        !hudRefs.mapMenu.classList.contains("hidden")
-      ) {
-        send("close_map_context_menu");
-      }
+      // setHudPanel(null) above already closes the building sheet when it held
+      // the slot, so no separate map-menu exclusion is needed here.
       if (hadOpen) renderHud();
     });
     eraView.render(hudState.hud.era);
@@ -10152,7 +10188,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const fleetControlEl = document.getElementById("sow-hud-fleet-control");
     if (fleetControlEl) {
       const fc = !isDeploying ? hud.fleet_control : null;
-      fleetControlEl.style.display = fc && fc.selected_count > 0 ? "flex" : "none";
+      const fleetSelected = Boolean(fc && fc.selected_count > 0);
+      // Fleet is a payload-derived sheet: it holds the panel slot while warships
+      // are selected and no other sheet is open. Moving it into a sheet never
+      // clears the selection; it only yields the slot to another panel.
+      if (fleetSelected && activeHudPanel === null) activeHudPanel = "fleet";
+      else if (!fleetSelected && activeHudPanel === "fleet") activeHudPanel = null;
+      const fleetVisible =
+        fleetSelected && (activeHudPanel === null || activeHudPanel === "fleet");
+      fleetControlEl.classList.toggle("hidden", !fleetVisible);
       if (fc && fc.selected_count > 0) {
         const countEl = fleetControlEl.querySelector<HTMLElement>("[data-fleet-count]");
         const countText = "×" + fc.selected_count;
@@ -10228,6 +10272,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const terrainView = hudRefs!.settings.querySelector<HTMLSelectElement>("[data-setting='terrain_view']");
         if (terrainView && document.activeElement !== terrainView)
           terrainView.value = settings.terrain_relief === false ? "flat" : "relief";
+        const autoPlace = hudRefs!.settings.querySelector<HTMLInputElement>("[data-setting='auto_place_districts']");
+        if (autoPlace) autoPlace.checked = settings.auto_place_districts !== false;
         const clockInput = hudRefs!.settings.querySelector<HTMLInputElement>('[data-hud-setting="show_match_clock"]');
         if (clockInput) clockInput.checked = settings.show_match_clock === true;
         if (fpsPingInput && document.activeElement !== fpsPingInput)
@@ -10763,6 +10809,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const openBuilding = mapMenuOpen && hud.map_menu?.view === "building_details"
       ? hud.map_menu.building
       : null;
+    // The building card is payload-driven: when Rust closes it, release the
+    // panel slot without sending another close command.
+    if (!openBuilding && activeHudPanel === "building") activeHudPanel = null;
     renderWorldBuildingProgress(
       hud.buildings_in_progress,
       openBuilding?.production?.warship ? hud.map_menu?.tile_idx : undefined,
@@ -10792,6 +10841,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         isOver ||
         devSidebarOpen ||
         settingsOpen ||
+        activeHudPanel === "fleet" ||
         mapMenuOpen,
       ),
     );
@@ -10842,6 +10892,19 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         !hudRefs.inbox.contains(target) &&
         !target.closest('[data-command="toggle_inbox"]')
       ) {
+        setHudPanel(null);
+        renderHud();
+      }
+      if (
+        activeHudPanel === "building" &&
+        hudRefs.mapMenu &&
+        hudRefs.mapMenu.classList.contains("is-building-card") &&
+        !hudRefs.mapMenu.classList.contains("hidden") &&
+        !hudRefs.mapMenu.contains(target) &&
+        !target.closest("#blade")
+      ) {
+        // Click-outside closes the building sheet. Map (canvas) clicks are left
+        // to Rust, which already opens/switches/closes the card on tile clicks.
         setHudPanel(null);
         renderHud();
       }
@@ -11173,14 +11236,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         setHudPanel(null);
         devSidebarOpen = !devSidebarOpen;
         if (devSidebarOpen && eraView) eraView.closePanels();
-        if (
-          devSidebarOpen &&
-          hudRefs?.mapMenu &&
-          hudRefs.mapMenu.classList.contains("is-building-card") &&
-          !hudRefs.mapMenu.classList.contains("hidden")
-        ) {
-          send("close_map_context_menu");
-        }
+        // setHudPanel(null) already closes the building sheet when it held the
+        // slot; no separate map-menu exclusion is needed here.
         send("toggle_dev_sidebar");
         renderHud();
       } else if (cmd === "toggle_leaderboard") {
@@ -11578,7 +11635,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       } else if (cmd === "select_nuke") {
         send("select_nuke", { kind: btn.dataset.kind || "AtomBomb" });
       } else if (cmd === "close_map_context_menu") {
-        send("close_map_context_menu");
+        if (activeHudPanel === "building") setHudPanel(null);
+        else send("close_map_context_menu");
       } else if (cmd === "select_next_city") {
         send("select_next_city", { reverse: false });
       } else if (cmd === "confirm_endgame_leave") {
@@ -11587,8 +11645,31 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         send("continue_observing");
       }
     }
+    // Middle-click on in-game entity buttons opens the corresponding panel
+    // (preventDefault stops the browser autoscroll). No new context menu.
+    function handleHudAuxClick(event: MouseEvent): void {
+      if (event.button !== 1) return;
+      const target = event.target;
+      if (!(target instanceof Element) || !hudRoot) return;
+      const fleetBtn = target.closest("[data-fleet-order]");
+      if (fleetBtn && hudRoot.contains(fleetBtn)) {
+        event.preventDefault();
+        if (activeHudPanel !== "fleet") setHudPanel("fleet");
+        renderHud();
+        return;
+      }
+      const buildingBtn = target.closest('[data-command="select_building"]');
+      if (buildingBtn && hudRoot.contains(buildingBtn)) {
+        event.preventDefault();
+        // Existing building-panel opening route (selects an owned city and
+        // opens its building sheet).
+        send("select_next_city", { reverse: false });
+        return;
+      }
+    }
     installSurfaceHoverPressAudio(hudRoot);
     hudRoot.addEventListener("click", handleHudClick);
+    hudRoot.addEventListener("auxclick", handleHudAuxClick);
     hudDevLayer!.addEventListener("click", handleHudClick);
     bindRingInput();
   }
@@ -11709,7 +11790,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     "keydown",
     function (event) {
       if (!hudInitialized || hudRoot?.hidden || !hudRefs) return;
-      if (betrayalOpen || activeHudPanel !== null) return;
+      if (
+        betrayalOpen ||
+        (activeHudPanel !== null && activeHudPanel !== "building")
+      ) {
+        return;
+      }
       if (
         (hudRefs.surrender && !hudRefs.surrender.classList.contains("hidden")) ||
         (hudRefs.endgame && !hudRefs.endgame.classList.contains("hidden"))
@@ -11737,17 +11823,30 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           return;
         }
         if (hudAction === "upgrade_next" || hudAction === "upgrade_max") {
-          const upgradeBtn = hudRoot?.querySelector<HTMLButtonElement>(
+          const plusOneSelector =
+            "#sow-hud-map-menu:not(.hidden) .sow-hud__building-upgrade-btn:not(.is-max-offer)";
+          const cityPlusOneSelector =
+            '#sow-hud-map-menu:not(.hidden) .sow-hud__city-district-upgrade-btn[aria-keyshortcuts="+"]';
+          // Max is the priority; when only one level is affordable the +1 button is the max.
+          const selectors =
             hudAction === "upgrade_max"
-              ? "#sow-hud-map-menu:not(.hidden) .sow-hud__building-upgrade-btn.is-max-offer"
-              : "#sow-hud-map-menu:not(.hidden) .sow-hud__building-upgrade-btn:not(.is-max-offer)",
-          );
-          if (
-            upgradeBtn &&
-            !upgradeBtn.hidden &&
-            !upgradeBtn.disabled &&
-            upgradeBtn.getClientRects().length
-          ) {
+              ? [
+                  "#sow-hud-map-menu:not(.hidden) .sow-hud__building-upgrade-btn.is-max-offer",
+                  plusOneSelector,
+                ]
+              : [plusOneSelector, cityPlusOneSelector];
+          const upgradeBtn = selectors
+            .flatMap(function (selector) {
+              return Array.from(
+                hudRoot?.querySelectorAll<HTMLButtonElement>(selector) ?? [],
+              );
+            })
+            .find(function (btn) {
+              return (
+                !btn.hidden && !btn.disabled && btn.getClientRects().length
+              );
+            });
+          if (upgradeBtn) {
             event.preventDefault();
             event.stopPropagation();
             if (event.repeat) return;
@@ -11954,6 +12053,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         return;
       }
       if (event.key === "Escape" && activeHudPanel === "inbox") {
+        event.preventDefault();
+        event.stopPropagation();
+        setHudPanel(null);
+        renderHud();
+        return;
+      }
+      if (event.key === "Escape" && activeHudPanel === "building") {
         event.preventDefault();
         event.stopPropagation();
         setHudPanel(null);

@@ -293,6 +293,7 @@ export interface MenuSettings {
     reduced_motion: boolean;
     free_zoom_out: boolean;
     terrain_relief: boolean;
+    auto_place_districts: boolean;
     show_fps_ping: boolean;
     show_match_clock: boolean;
     show_dev_tools: boolean;
@@ -404,6 +405,8 @@ export interface MenuState {
     quick_match_revision: number;
     menu_guide_save_pending: boolean;
     achievements: unknown;
+    claimed_achievements?: string[];
+    claimable_achievements?: string[];
     campaign: MenuCampaign;
     selected_skin: string | null;
     store_busy: boolean;
@@ -578,6 +581,7 @@ export interface HudCityDistrictOption {
     count?: number;
     limit?: number;
     at_limit?: boolean;
+    pending?: boolean;
     unlocked: boolean;
     coast_required: boolean;
     enabled: boolean;
@@ -606,6 +610,16 @@ export interface HudCityDistrictItem {
     } | null;
 }
 
+/** An "Upgrade all" button: buildings raised now and their price, and the price of taking
+ * everything in scope to its maximum. */
+export interface HudUpgradeAll {
+    count: number;
+    upgradable_count: number;
+    cost: number;
+    full_cost: number;
+    enabled: boolean;
+}
+
 export interface HudMapMenuBuilding {
     building_id?: number;
     tile_idx?: number;
@@ -622,12 +636,10 @@ export interface HudMapMenuBuilding {
     city_radius?: number | null;
     district_options?: HudCityDistrictOption[];
     districts?: HudCityDistrictItem[];
-    upgrade_all_max?: {
-        count: number;
-        upgradable_count: number;
-        cost: number;
-        enabled: boolean;
-    } | null;
+    /** "Upgrade all in range" for this City. */
+    upgrade_all_max?: HudUpgradeAll | null;
+    /** MAX ALL: every City and building the player owns. */
+    upgrade_all_global?: HudUpgradeAll | null;
     anchor_x?: number;
     anchor_y?: number;
     anchor_radius?: number;
@@ -763,6 +775,8 @@ export interface HudEraOffer {
   cards: string[];
   /** Whether each offered card pays once instead of a permanent bonus. */
   once: boolean[];
+  /** Whether each offered card's one-time payout was already collected this match. */
+  claimed?: boolean[];
   safe_slot: number;
   remaining_ms: number;
   total_ms: number;
@@ -774,17 +788,14 @@ export interface HudEraPolicies {
   index: number;
   cards: string[];
   once: boolean[];
+  /** Whether each dealt card's one-time payout was already collected this match. */
+  claimed?: boolean[];
   reached: boolean;
   kept: string | null;
+  /** Kept policy that no longer matches the deal (e.g. landlocked kept, then a Port built). */
+  kept_extra?: string | null;
   /** Gold to swap the kept policy for another of this era. */
   swap_cost: number;
-}
-
-/** One 1-click Auto-Pilot module of the Council. */
-export interface HudCouncilModule {
-  key: string;
-  bit: number;
-  enabled: boolean;
 }
 
 export interface HudEra {
@@ -793,9 +804,10 @@ export interface HudEra {
   cards: { era: string; card: string }[];
   paused: boolean;
   has_automation: boolean;
-  /** Bitmask of enabled Council Auto-Pilot modules. */
+  /** Council settings byte: economy bits 0–1, attack bits 2–3, gold rhythm bits 4–5. */
   council_mask: number;
-  modules: HudCouncilModule[];
+  /** Era index each economy and attack level unlocks at, by level (0 = Off). */
+  council_unlock_eras?: { economy: number[]; attack: number[] } | null;
   /** The Council's next capital step, or null when it has nothing to upgrade. */
   council: { kind: string; level: number; cost: number } | null;
   /** Eras entered. */

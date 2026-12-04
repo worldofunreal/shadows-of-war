@@ -16,13 +16,22 @@ describe("resolveBuildingHudHotkey", () => {
     defaultPrevented: false,
   };
 
-  test("resolves U / Shift+U for building upgrade next and max", () => {
+  test("resolves U / Shift+U for max upgrade and + for a single level", () => {
     expect(resolveBuildingHudHotkey({ ...baseEvent, code: "KeyU" })).toBe(
-      "upgrade_next",
+      "upgrade_max",
     );
     expect(
       resolveBuildingHudHotkey({ ...baseEvent, code: "KeyU", shiftKey: true }),
     ).toBe("upgrade_max");
+    expect(
+      resolveBuildingHudHotkey({ ...baseEvent, code: "NumpadAdd" }),
+    ).toBe("upgrade_next");
+    expect(resolveBuildingHudHotkey({ ...baseEvent, code: "Equal" })).toBe(
+      "upgrade_next",
+    );
+    expect(
+      resolveBuildingHudHotkey({ ...baseEvent, code: "Equal", shiftKey: true }),
+    ).toBe("upgrade_next");
   });
 
   test("resolves C / Shift+C for cycling cities forward and backward", () => {

@@ -476,7 +476,7 @@ function renderAchSummaryView(enriched: EnrichedAchievement[], isOwnProfile: boo
         (almostLocked.length
             ? "<div class='sow-profile__achievement-grid'>" +
               almostLocked
-                  .map((a) => renderAchievementCard(a, { tagText: wowCategoryTitle(a.wowCategory) }))
+                  .map((a) => renderAchievementCard(a, { tagText: wowCategoryTitle(a.wowCategory), isOwnProfile }))
                   .join("") +
               "</div>"
             : "<p class='sow-profile__empty'>" +
@@ -493,7 +493,7 @@ function renderAchSummaryView(enriched: EnrichedAchievement[], isOwnProfile: boo
         (highlights.length
             ? "<div class='sow-profile__achievement-grid'>" +
               highlights
-                  .map((a) => renderAchievementCard(a, { tagText: wowCategoryTitle(a.wowCategory) }))
+                  .map((a) => renderAchievementCard(a, { tagText: wowCategoryTitle(a.wowCategory), isOwnProfile }))
                   .join("") +
               "</div>"
             : "<p class='sow-profile__empty'>" +
@@ -702,11 +702,11 @@ export function renderAchResultsMarkup(
         const cardsHtml =
             limitedChains
                 .map(([key, list]) =>
-                    renderAchievementChainCard(key, list, state.selectedTiers[key] || null),
+                    renderAchievementChainCard(key, list, state.selectedTiers[key] || null, isOwnProfile),
                 )
                 .join("") +
             sortAchievementsList(singles, sortBy)
-                .map((a) => renderAchievementCard(a))
+                .map((a) => renderAchievementCard(a, { isOwnProfile }))
                 .join("");
 
         const loadMoreChains =
@@ -748,6 +748,7 @@ export function renderAchResultsMarkup(
             .map((a) =>
                 renderAchievementCard(a, {
                     tagText: scopeCategory === "all" ? wowCategoryTitle(a.wowCategory) : undefined,
+                    isOwnProfile,
                 }),
             )
             .join("") +

@@ -105,3 +105,10 @@ export function renderMatchClockSettingRow() {
         "<input class='sow-hud__switch' type='checkbox' role='switch' data-setting='show_match_clock'" +
         (menuUi.state?.settings?.show_match_clock ? " checked" : "") + "></label>";
 }
+
+export function renderAutoPlaceDistrictsSettingRow(enabled: boolean) {
+    return "<label class='sow-hud__setting-row sow-menu__settings-switch-row'>" +
+        "<span class='sow-menu__settings-row-label'>" + esc(SOW_t("hud.auto_place_districts")) + "</span>" +
+        "<input class='sow-hud__switch' type='checkbox' role='switch' data-setting='auto_place_districts'" +
+        (enabled ? " checked" : "") + "></label>";
+}

@@ -3771,9 +3771,26 @@ function showMatchGoalToast(
         openProfile(null);
         menuUi.profileTab = "achievements";
         render();
-        root.querySelector<HTMLElement>("#sow-profile-last-match-goals")?.focus({ preventScroll: true });
+        focusFirstClaimableAchievement();
     });
     resume();
+}
+
+/** Guidance: focus the first claimable achievement card when the codex opens.
+ * The codex may load asynchronously, so retry briefly before falling back to
+ * the match-goals anchor. */
+function focusFirstClaimableAchievement(attempt = 0): void {
+    const claim = root.querySelector<HTMLElement>("[data-command='claim_achievement']");
+    if (claim) {
+        claim.focus({ preventScroll: true });
+        return;
+    }
+    if (attempt === 0) {
+        root.querySelector<HTMLElement>("#sow-profile-last-match-goals")?.focus({ preventScroll: true });
+    }
+    if (attempt < 3 && menuUi.profileTab === "achievements" && menuUi.profileOpen) {
+        window.setTimeout(() => focusFirstClaimableAchievement(attempt + 1), 300);
+    }
 }
 
 function maybePresentMatchGoalToast(): void {
@@ -3823,11 +3840,14 @@ function syncMatchGoalProfileBadge(): void {
             (summary.advances.length || summary.unlockedIds.length) &&
             !hasViewedMatchGoals(accountId, summary.matchId),
     );
+    const claimable = menuUi.state?.claimable_achievements;
+    const rewardsReady = Boolean(accountId && Array.isArray(claimable) && claimable.length);
     const button = root.querySelector<HTMLElement>(
         ".sow-menu__main-nav-item[data-nav-screen='profile']",
     );
     if (!button) return;
     button.classList.toggle("has-unseen-match-goals", unseen);
+    button.classList.toggle("has-claimable-rewards", rewardsReady);
     let marker = button.querySelector<HTMLElement>(".sow-menu__nav-marker");
     if (!marker) {
         marker = document.createElement("span");
@@ -3835,12 +3855,14 @@ function syncMatchGoalProfileBadge(): void {
         marker.setAttribute("aria-hidden", "true");
         button.appendChild(marker);
     }
-    marker.hidden = !unseen;
+    marker.hidden = !(unseen || rewardsReady);
     const label = SOW_t("menu.profile");
-    button.setAttribute(
-        "aria-label",
-        unseen ? label + ", " + SOW_t("profile.match_goals_new") : label,
-    );
+    const suffix = rewardsReady
+        ? SOW_t("missions.directive_ready") || "Reward Ready!"
+        : unseen
+          ? SOW_t("profile.match_goals_new")
+          : "";
+    button.setAttribute("aria-label", suffix ? label + ", " + suffix : label);
 }
 
 function maybePresentRewards() {
@@ -5198,6 +5220,14 @@ root.addEventListener("click", function (event) {
         }
         return;
     }
+    if (command === "claim_achievement") {
+        const achievementId = target.dataset.achievementId;
+        if (achievementId) {
+            MenuSfx.purchaseConfirm();
+            claimAchievementReward(achievementId);
+        }
+        return;
+    }
     if (command === "request_swap_mission") {
         const missionId = target.dataset.missionId;
         if (missionId) {
@@ -5536,6 +5566,10 @@ export interface MissionCelebrationOptions {
     crowns: number;
     gems: number;
     doubledWithAd: boolean;
+    /** Optional kicker override (e.g. the achievements codex label). */
+    kickerLabel?: string;
+    /** Optional completed-label override (defaults to missions.mission_completed). */
+    completedLabel?: string;
 }
 
 function attachMissionBanner(stageEl: HTMLElement, options: MissionCelebrationOptions) {
@@ -5543,11 +5577,12 @@ function attachMissionBanner(stageEl: HTMLElement, options: MissionCelebrationOp
     const banner = document.createElement("div");
     banner.className = "sow-menu__mission-banner";
     const categoryLabel =
-        options.category === "onboarding"
+        options.kickerLabel ||
+        (options.category === "onboarding"
             ? SOW_t("missions.tab_onboarding")
             : options.category === "weekly"
               ? SOW_t("missions.tab_weekly")
-              : SOW_t("missions.tab_daily");
+              : SOW_t("missions.tab_daily"));
     banner.innerHTML =
         "<div class='sow-menu__mission-banner-aura' aria-hidden='true'></div>" +
         "<div class='sow-menu__mission-shockwave' aria-hidden='true'></div>" +
@@ -5562,7 +5597,7 @@ function attachMissionBanner(stageEl: HTMLElement, options: MissionCelebrationOp
         "<div class='sow-menu__mission-kicker'>" +
         esc(categoryLabel) +
         " · " +
-        esc(SOW_t("missions.mission_completed") || "Misión Cumplida") +
+        esc(options.completedLabel || SOW_t("missions.mission_completed") || "Misión Cumplida") +
         "</div>" +
         "<span class='sow-menu__mission-kicker-wing' aria-hidden='true'></span>" +
         "</div>" +
@@ -5685,6 +5720,61 @@ setMissionClaimHandler(function (mission: MenuMission, doubled: boolean) {
         doubledWithAd: doubled,
     });
 });
+
+/** Manual claim of an achievement's extra reward (gems/crowns/hero/skin).
+ * Mirrors claimMission: optimistic claimed mark + celebration, then the
+ * server's authoritative profile confirms the balance. Laurels are automatic
+ * and never claimed here. Only reachable from the own-profile codex. */
+function claimAchievementReward(achievementId: string): void {
+    const state = menuUi.state;
+    if (!state || !achievementId) return;
+    if (
+        Array.isArray(state.claimed_achievements) &&
+        state.claimed_achievements.includes(achievementId)
+    ) {
+        return;
+    }
+    const data = menuUi.profileData;
+    const srv =
+        data && Array.isArray(data.achievements)
+            ? data.achievements.find((a) => a && a.id === achievementId)
+            : null;
+    const gems = Number(srv?.reward_gems) || 0;
+    const crowns = Number(srv?.reward_crowns) || 0;
+    if (gems <= 0 && crowns <= 0 && !srv?.reward_hero && !srv?.reward_skin) return;
+
+    if (!Array.isArray(state.claimed_achievements)) state.claimed_achievements = [];
+    if (!state.claimed_achievements.includes(achievementId)) {
+        state.claimed_achievements.push(achievementId);
+    }
+    if (Array.isArray(state.claimable_achievements)) {
+        state.claimable_achievements = state.claimable_achievements.filter(
+            (id) => id !== achievementId,
+        );
+    }
+    if (srv) {
+        srv.claimed = true;
+        srv.claimable = false;
+    }
+    refreshProfileAchievements(false);
+    send("claim_achievement_reward", { achievement_id: achievementId });
+
+    const definition = getAchievementDefinition(achievementId) || srv;
+    const title = definition
+        ? enrichAchievement(definition, { isOwnProfile: true }).localizedTitle
+        : achievementId;
+    runMissionRewardCelebration({
+        missionId: achievementId,
+        title,
+        category: "achievement",
+        icon: "crown",
+        crowns,
+        gems,
+        doubledWithAd: false,
+        kickerLabel: SOW_t("profile.achievements") || "Achievements",
+        completedLabel: SOW_t("profile.achievement_completed") || "Completed",
+    });
+}
 
 document.addEventListener("pointerdown", function (event) {
     const target = event.target instanceof Element ? event.target : null;
@@ -6255,6 +6345,8 @@ root.addEventListener("change", function (event) {
         send("set_free_zoom_out", { value: input.checked });
     if (input instanceof HTMLInputElement && input.dataset.setting === "show_match_clock")
         send("set_show_match_clock", { value: input.checked });
+    if (input instanceof HTMLInputElement && input.dataset.setting === "auto_place_districts")
+        send("set_auto_place_districts", { value: input.checked });
     if (input instanceof HTMLInputElement && input.dataset.setting === "show_fps_ping")
         send("set_show_fps_ping", { value: input.checked });
     if (input instanceof HTMLInputElement && input.dataset.setting === "show_dev_tools")

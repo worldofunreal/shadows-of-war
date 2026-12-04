@@ -66,7 +66,7 @@ const DEFAULT_FOUNDATIONS: CityFoundationsMeta = {
   maxRadius: 11,
   radiusStep: 1,
   citySpacing: 4,
-  districtCaps: [null, null, null],
+  districtCaps: [1, 2, 3, 4],
 };
 
 const TRANSLATION_KEY_BY_KIND: Record<VisibleBuildingKind, string> = {

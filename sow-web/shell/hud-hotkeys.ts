@@ -34,7 +34,12 @@ export function resolveBuildingHudHotkey(
     return null;
   }
   if (event.code === "KeyU") {
-    return event.shiftKey ? "upgrade_max" : "upgrade_next";
+    // Max is the priority; Shift+U stays an alias.
+    return "upgrade_max";
+  }
+  if (event.code === "NumpadAdd" || event.code === "Equal") {
+    // US layouts reach "+" through Shift+=; accept Equal with or without shift.
+    return "upgrade_next";
   }
   if (event.code === "KeyC") {
     return event.shiftKey ? "prev_city" : "next_city";
