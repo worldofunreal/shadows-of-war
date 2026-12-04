@@ -254,7 +254,7 @@ impl SowEngine {
             .iter()
             .map(|a| {
                 let (fcx, fcy) = if a.target_owner != 0 {
-                    a.frontier_centroid()
+                    a.front_anchor(&self.state.map).unwrap_or((0.0, 0.0))
                 } else {
                     (0.0, 0.0)
                 };

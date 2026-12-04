@@ -1046,4 +1046,92 @@ mod tests {
             "expected Island B expansion (b={island_b_gains}, a={island_a_gains})"
         );
     }
+
+    /// The attacker holds a strip across row 3; the target lies on rows 2 and 4 on both sides of
+    /// it. The frontier mean lands on the attacker's own row, so it is not a target tile.
+    fn strip_attack() -> (GameState, crate::execution::AttackExecution) {
+        let mut game = GameState::new(77, 9, 7, GameConfig::default());
+        game.phase = GamePhase::Playing;
+        game.map.terrain.fill(MapTile::from_byte(0x80));
+        for id in [1, 2, 3] {
+            game.register_player(Player::new_human(
+                id,
+                format!("P{id}"),
+                [0.5; 3],
+                &game.config,
+            ));
+        }
+        for x in 2..=6 {
+            game.set_tile_owner(x, 3, 1);
+            game.set_tile_owner(x, 2, 2);
+            game.set_tile_owner(x, 4, 2);
+        }
+        let border_tiles = game
+            .player(1)
+            .unwrap()
+            .border_tiles
+            .ones()
+            .collect::<Vec<_>>();
+        let mut rng = WyRand::new(5);
+        let mut sequence = 0;
+        let to_conquer = build_attack_frontier(
+            &game,
+            &DefenseGrid::default(),
+            1,
+            2,
+            border_tiles,
+            None,
+            &mut rng,
+            &mut sequence,
+        );
+        let attack = crate::execution::AttackExecution {
+            id: 1,
+            owner_id: 1,
+            target_owner: 2,
+            created_tick: 0,
+            troops: 1_000.0,
+            to_conquer,
+            insert_seq_counter: sequence,
+            rng,
+            retreating: false,
+            landed: false,
+            focus: None,
+        };
+        (game, attack)
+    }
+
+    #[test]
+    fn front_anchor_is_a_target_border_tile_even_when_the_mean_is_not() {
+        let (game, attack) = strip_attack();
+        let (ax, ay) = attack
+            .front_anchor(&game.map)
+            .expect("frontier has live tiles");
+        let (tx, ty) = (ax as u32, ay as u32);
+        assert_eq!(
+            game.map.owner_id(tx, ty),
+            2,
+            "front anchor ({tx}, {ty}) sits outside the territory being attacked"
+        );
+        assert!(
+            attack
+                .to_conquer
+                .iter()
+                .any(|tile| (tile.x, tile.y) == (tx, ty)),
+            "front anchor must be a queued frontier tile"
+        );
+    }
+
+    #[test]
+    fn front_anchor_skips_frontier_tiles_the_target_has_lost() {
+        let (mut game, attack) = strip_attack();
+        let (ax, ay) = attack
+            .front_anchor(&game.map)
+            .expect("frontier has live tiles");
+        game.set_tile_owner(ax as u32, ay as u32, 3);
+        let (bx, by) = attack
+            .front_anchor(&game.map)
+            .expect("frontier still has live tiles");
+        assert_ne!((bx, by), (ax, ay));
+        assert_eq!(game.map.owner_id(bx as u32, by as u32), 2);
+    }
 }

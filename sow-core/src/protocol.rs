@@ -971,7 +971,8 @@ pub struct AttackSnapshot {
     pub target_owner: u16,
     pub troops: f64,
     pub retreating: bool,
-    /// Front-line centroid (world-space tile coords).
+    /// Front anchor: a frontier tile the target still holds, nearest the front's centre
+    /// (world-space tile coords). `(0, 0)` when there is no such tile or the attack is neutral.
     pub front_cx: f32,
     pub front_cy: f32,
 }

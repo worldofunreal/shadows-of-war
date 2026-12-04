@@ -174,22 +174,41 @@ impl AttackExecution {
         self.focus = Some(new_focus);
     }
 
-    /// Centroid of the queued frontier tiles (the attack's leading edge).
-    /// Iterates the heap's backing slice — no pop, no alloc.
-    pub fn frontier_centroid(&self) -> (f32, f32) {
-        let slice = self.to_conquer.iter();
-        let mut sx: u64 = 0;
-        let mut sy: u64 = 0;
-        let mut n: u32 = 0;
-        for t in slice {
-            sx += t.x as u64;
-            sy += t.y as u64;
-            n += 1;
+    /// Where the attack's badge and HUD focus sit: the frontier tile the target still holds that
+    /// is nearest the queue's mean. The mean is the same as before, so the badge moves the same
+    /// way; the snap keeps it on the target, since the mean itself can fall outside it (a ring,
+    /// a lake, a pocket of the attacker's land). Ties go to the lowest `(y, x)`. Two passes over
+    /// the heap's backing slice, no allocation; the map is read only for tiles that would
+    /// replace the current best.
+    pub fn front_anchor(&self, map: &crate::map::GameMap) -> Option<(f32, f32)> {
+        let (mut sum_x, mut sum_y, mut count) = (0u64, 0u64, 0u64);
+        for tile in self.to_conquer.iter() {
+            sum_x += u64::from(tile.x);
+            sum_y += u64::from(tile.y);
+            count += 1;
         }
-        if n == 0 {
-            return (0.0, 0.0);
+        if count == 0 {
+            return None;
         }
-        (sx as f32 / n as f32, sy as f32 / n as f32)
+        let mean_x = sum_x as f64 / count as f64;
+        let mean_y = sum_y as f64 / count as f64;
+        let target = self.target_owner;
+        let mut best: Option<(f64, u32, u32)> = None;
+        for tile in self.to_conquer.iter() {
+            let dx = f64::from(tile.x) - mean_x;
+            let dy = f64::from(tile.y) - mean_y;
+            let dist_sq = dx * dx + dy * dy;
+            let closer = match best {
+                None => true,
+                Some((best_sq, best_y, best_x)) => {
+                    dist_sq < best_sq || (dist_sq == best_sq && (tile.y, tile.x) < (best_y, best_x))
+                }
+            };
+            if closer && map.owner_id(tile.x, tile.y) == target {
+                best = Some((dist_sq, tile.y, tile.x));
+            }
+        }
+        best.map(|(_, y, x)| (x as f32, y as f32))
     }
 
     pub fn calc_priority(&mut self, num_owned_by_me: u32, terrain: TerrainType, tick: u64) -> i64 {
