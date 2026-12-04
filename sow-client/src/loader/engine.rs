@@ -103,6 +103,7 @@ impl SowApp {
         self.ui.attack_badge_active_ids.clear();
         self.ui.nameplates.reset();
         self.ui.building_render_cache = Default::default();
+        self.ui.upgrade_feedback.clear();
         self.ui.hovered_building = None;
         self.ui.prev_hovered_building = None;
         self.ui.railway_render_state.reset();

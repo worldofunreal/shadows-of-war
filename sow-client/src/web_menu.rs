@@ -578,7 +578,7 @@ thread_local! {
     /// on every publish attempt.
     static LAST_MY_PLAYER: RefCell<Option<(u64, u16, Option<MyPlayerSummary>)>> =
         const { RefCell::new(None) };
-    /// Per-snapshot tick summary of buildings/fleets/attacks so per-frame HUD checks do not
+    /// Per-snapshot tick summary of fleets and attacks so per-frame HUD checks do not
     /// rescan snapshots or fleets 60+ times per second.
     static LAST_HUD_TICK_SUMMARY: Cell<Option<HudTickSummaryKey>> = const { Cell::new(None) };
     /// WASM nameplates need the same rank cache for the top-three laurels/medals.
@@ -604,8 +604,8 @@ thread_local! {
 }
 
 type HudTickSummaryKey = (
-    (u64, u16, bool, usize, usize, usize),
-    (bool, u64, u32, u32, u32),
+    (u64, u16, bool, usize, usize),
+    (u64, u32, u32, u32),
 );
 type HoverInputKey = Option<(u64, u16, u16, u64, Option<u8>)>;
 type DiagnosticsKey = (bool, Option<u32>, Option<u32>);
@@ -2578,15 +2578,14 @@ fn hud_tick_summary(
     snapshot: Option<&sow_core::protocol::SimSnapshot>,
     my_pid: u16,
     engine: Option<&sow_core::engine::SowEngine>,
-) -> (bool, u64, u32, u32, u32) {
+) -> (u64, u32, u32, u32) {
     let Some(snapshot) = snapshot else {
-        return (false, 0, 0, 0, 0);
+        return (0, 0, 0, 0);
     };
     let key = (
         snapshot.tick,
         my_pid,
         engine.is_some(),
-        snapshot.buildings.len(),
         snapshot.fleets.len(),
         snapshot.attacks.len(),
     );
@@ -2596,12 +2595,6 @@ fn hud_tick_summary(
         {
             return summary;
         }
-        let has_active_construction = snapshot.buildings.iter().any(|building| {
-            building.owner_id == my_pid
-                && (building.under_construction
-                    || building.arsenal_build.is_some()
-                    || !building.warship_queue.is_empty())
-        });
         let combat_operations_tick = combat_operations_snapshot_tick(snapshot, my_pid, engine);
         let (warship_count, trade_ship_count, transport_ship_count) =
             snapshot
@@ -2625,7 +2618,6 @@ fn hud_tick_summary(
                     }
                 });
         let summary = (
-            has_active_construction,
             combat_operations_tick,
             warship_count,
             trade_ship_count,
@@ -2916,7 +2908,6 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
     let my_pid = app.sim.my_player_id.unwrap_or(hud.my_player_id);
     let me = my_player_summary(app, snapshot_tick, my_pid);
     let (
-        has_active_construction,
         combat_operations_tick,
         warship_count,
         trade_ship_count,
@@ -2930,7 +2921,6 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         || hud.sync_state.is_some()
         || tutorial_active
         || map_menu.is_some()
-        || has_active_construction
         || has_active_celebrations;
     let endgame_active = endgame_active_for_player(app, snapshot, me);
     let can_continue_observing = can_player_continue_observing(app, snapshot, me, endgame_active);
@@ -3101,7 +3091,6 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         map_menu_tile: map_menu.map(|menu| menu.tile_idx).unwrap_or(u32::MAX),
         world_hud_camera: (hud.building_placement.is_some()
             || map_menu.is_some()
-            || has_active_construction
             || has_active_celebrations)
             .then(|| {
                 (
@@ -5178,6 +5167,7 @@ fn build_combat_operations_payload(
         .flat_map(|engine| engine.fleets.iter())
         .map(|fleet| (fleet.id, fleet))
         .collect();
+    let local_map = engine.map(|engine| &engine.state.map);
     let player_identity = |player_id: u16| {
         players.get(&player_id).map(|player| {
             (
@@ -5210,8 +5200,8 @@ fn build_combat_operations_payload(
             };
             let focus = local_attacks
                 .get(&attack.id)
-                .filter(|attack| !attack.to_conquer.is_empty())
-                .map(|attack| attack.frontier_centroid())
+                .zip(local_map)
+                .and_then(|(local, map)| local.front_anchor(map))
                 .map(|(x, y)| (x + 0.5, y + 0.5))
                 .filter(|(x, y)| x.is_finite() && y.is_finite())
                 .or_else(|| {
@@ -5690,154 +5680,8 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "age_ms": feedback.spawned_at.elapsed().as_millis().min(u64::MAX as u128) as u64,
         })
     });
-    let tick_rate_ms = app.sim.config.tick_rate_ms;
     let viewport_w = app.input.screen_w / screen_scale;
     let viewport_h = app.input.screen_h / screen_scale;
-    let buildings_in_progress: Vec<serde_json::Value> = snapshot
-        .map(|snapshot| {
-            let map_w = app.sim.map_w.max(1);
-            // One pass over all buildings; the per-item city lookup below must stay O(1)
-            // because with council automation nearly every building is under construction.
-            let mut city_levels: HashMap<u32, u8> = HashMap::new();
-            for city in snapshot
-                .buildings
-                .iter()
-                .filter(|b| b.kind == sow_core::game::BuildingKind::City)
-            {
-                let entry = city_levels.entry(city.tile_idx).or_insert(0);
-                *entry = (*entry).max(city.active_level());
-            }
-            let mut items: Vec<serde_json::Value> = snapshot
-                .buildings
-                .iter()
-                .filter(|b| b.owner_id == my_pid && b.under_construction)
-                .map(|building| {
-                    let active_level = building.active_level();
-                    let visual_level =
-                        crate::render::world::overlays::building_visual_level(building).max(1);
-                    let remaining_seconds = (f64::from(building.ticks_until_complete)
-                        * f64::from(tick_rate_ms)
-                        / 1000.0)
-                        .max(0.0);
-                    let progress = crate::render::world::overlays::construction_progress(
-                        building.kind,
-                        active_level,
-                        building.reserved_level(),
-                        building.ticks_until_complete,
-                        app.sim.config.tutorial,
-                    )
-                    .unwrap_or(0.0);
-                    let city_level = city_levels.get(&building.tile_idx).copied();
-                    let anchor_kind = if city_level.is_some() {
-                        sow_core::game::BuildingKind::City
-                    } else {
-                        building.kind
-                    };
-                    let anchor_level = city_level.unwrap_or(0).max(visual_level);
-                    let [building_x, building_y] =
-                        crate::render::world::overlays::building_world_center(
-                            anchor_kind,
-                            building.tile_idx,
-                            map_w,
-                        );
-                    let [screen_x, screen_y] =
-                        crate::render::world::overlays::building_screen_anchor_bottom(
-                            building_x,
-                            building_y,
-                            anchor_kind,
-                            anchor_level,
-                            &app.input,
-                            screen_scale,
-                        );
-                    let visible = screen_x >= -120.0
-                        && screen_x <= viewport_w + 120.0
-                        && screen_y >= -60.0
-                        && screen_y <= viewport_h + 100.0;
-                    serde_json::json!({
-                        "tile_idx": building.tile_idx,
-                        "kind": building.kind.as_str(),
-                        "level": visual_level,
-                        "active_level": active_level,
-                        "remaining_seconds": remaining_seconds,
-                        "progress": progress,
-                        "screen_x": screen_x,
-                        "screen_y": screen_y,
-                        "visible": visible,
-                    })
-                })
-                .collect();
-            for building in snapshot.buildings.iter().filter(|b| {
-                b.owner_id == my_pid
-                    && matches!(
-                        b.kind,
-                        sow_core::game::BuildingKind::City | sow_core::game::BuildingKind::Port
-                    )
-            }) {
-                let Some(arsenal) = building
-                    .warship_queue
-                    .first()
-                    .copied()
-                    .or(building.arsenal_build)
-                else {
-                    continue;
-                };
-                let total = arsenal.total_ticks.max(1);
-                let remaining_seconds =
-                    (f64::from(arsenal.ticks_until_complete) * f64::from(tick_rate_ms) / 1000.0)
-                        .max(0.0);
-                let progress = (1.0 - f64::from(arsenal.ticks_until_complete) / f64::from(total))
-                    .clamp(0.0, 1.0);
-                let visual_level = building.active_level();
-                let [bx, by] = crate::render::world::overlays::building_world_center(
-                    building.kind,
-                    building.tile_idx,
-                    map_w,
-                );
-                let [screen_x, screen_y] =
-                    crate::render::world::overlays::building_screen_anchor_bottom(
-                        bx,
-                        by,
-                        building.kind,
-                        visual_level,
-                        &app.input,
-                        screen_scale,
-                    );
-                let visible = screen_x >= -120.0
-                    && screen_x <= viewport_w + 120.0
-                    && screen_y >= -60.0
-                    && screen_y <= viewport_h + 100.0;
-                items.push(serde_json::json!({
-                    "tile_idx": building.tile_idx,
-                    "kind": arsenal_kind_str(arsenal.kind),
-                    "level": 1,
-                    "active_level": 0,
-                    "remaining_seconds": remaining_seconds,
-                    "progress": progress,
-                    "screen_x": screen_x,
-                    "screen_y": screen_y,
-                    "visible": visible,
-                }));
-            }
-            // Zoomed out the buildings are already LOD badges; one bar per tile keeps the
-            // DOM overlay bounded instead of one bar per upgrading district.
-            let zoom_scaled = app.input.camera_zoom / screen_scale;
-            let sprite_zoom = crate::theme::dev_config::DevConfig::with(|dev| {
-                sow_render::shader_params::number_value(
-                    &dev.shader_params,
-                    "lod.building.sprite_zoom",
-                )
-            })
-            .max(2.0);
-            if zoom_scaled < sprite_zoom {
-                let mut seen_tiles = std::collections::HashSet::new();
-                items.retain(|item| {
-                    seen_tiles.insert(item.get("tile_idx").and_then(|tile| tile.as_u64()))
-                });
-            }
-            items
-        })
-        .unwrap_or_default();
-
     let building_celebrations: Vec<serde_json::Value> = snapshot
         .map(|_| {
             let now = web_time::Instant::now();
@@ -5883,55 +5727,6 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
         })
         .unwrap_or_default();
 
-    let building_in_progress = snapshot.and_then(|snapshot| {
-        snapshot
-            .buildings
-            .iter()
-            .find(|building| building.owner_id == my_pid && building.under_construction)
-            .map(|building| {
-                let active_level = building.active_level();
-                let remaining_seconds =
-                    (f64::from(building.ticks_until_complete) * f64::from(tick_rate_ms) / 1000.0)
-                        .max(0.0);
-                let progress = crate::render::world::overlays::construction_progress(
-                    building.kind,
-                    active_level,
-                    building.reserved_level(),
-                    building.ticks_until_complete,
-                    app.sim.config.tutorial,
-                )
-                .unwrap_or(0.0);
-                serde_json::json!({
-                    "kind": building.kind.as_str(),
-                    "level": crate::render::world::overlays::building_visual_level(building).max(1),
-                    "remaining_seconds": remaining_seconds,
-                    "progress": progress,
-                })
-            })
-            .or_else(|| {
-                snapshot.buildings.iter().find_map(|city| {
-                    (city.owner_id == my_pid && city.kind == sow_core::game::BuildingKind::City)
-                        .then_some(city.arsenal_build)
-                        .flatten()
-                        .map(|arsenal| {
-                            let total = arsenal.total_ticks.max(1);
-                            let remaining_seconds = (f64::from(arsenal.ticks_until_complete)
-                                * f64::from(tick_rate_ms)
-                                / 1000.0)
-                                .max(0.0);
-                            let progress = (1.0
-                                - f64::from(arsenal.ticks_until_complete) / f64::from(total))
-                            .clamp(0.0, 1.0);
-                            serde_json::json!({
-                                "kind": arsenal_kind_str(arsenal.kind),
-                                "level": 1,
-                                "remaining_seconds": remaining_seconds,
-                                "progress": progress,
-                            })
-                        })
-                })
-            })
-    });
     let fleet_control = snapshot.and_then(|snap| {
         if hud.selected_warship_ids.is_empty() {
             return None;
@@ -5998,8 +5793,6 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
         "has_spawned": me.is_some_and(|player| player.has_spawned),
         "selected_building": selected_building,
         "building_placement": placement_payload,
-        "building_in_progress": building_in_progress,
-        "buildings_in_progress": buildings_in_progress,
         "building_celebrations": building_celebrations,
         "selected_nuke": selected_nuke,
         "fleet_control": fleet_control,

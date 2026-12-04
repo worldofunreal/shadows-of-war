@@ -5,7 +5,7 @@ use crate::theme::dev_config::DevConfig;
 use sow_core::game::BuildingKind;
 use sow_core::protocol::SimSnapshot;
 use sow_render::text::{NameplateStatusSprite, RangeField, RangeFieldStyle};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use web_time::{Duration, Instant};
 
 const BUILDING_CULL_FLOOR: f32 = 0.05;
@@ -379,7 +379,8 @@ struct RenderedBuilding {
     kind: BuildingKind,
     level: u8,
     under_construction: bool,
-    keep_local_progress: bool,
+    local_construction: bool,
+    local_work: bool,
     owner_id: u16,
     tile_idx: u32,
     owner_rgb: [f32; 3],
@@ -400,8 +401,8 @@ pub(crate) struct BuildingRenderCache {
     spatial_heads: HashMap<(i32, i32), usize>,
     spatial_next: Vec<usize>,
     owner_colors: HashMap<u16, [f32; 3]>,
-    city_tiles: HashSet<u32>,
-    under_construction_tiles: HashSet<u32>,
+    city_levels: HashMap<u32, u8>,
+    work_by_tile: HashMap<u32, (u8, u64)>,
     flash_tick: Option<u64>,
     flash_tile_totals: HashMap<u32, (u8, u16, BuildingKind, u8)>,
 }
@@ -422,13 +423,23 @@ fn buildings_render_fingerprint(snapshot: &SimSnapshot) -> u64 {
             u64::from(b.kind as u8)
                 | (u64::from(b.level) << 8)
                 | (u64::from(b.under_construction) << 16)
-                | (u64::from(b.arsenal_build.is_some()) << 17),
+                | (u64::from(b.arsenal_build.is_some()) << 17)
+                | (u64::from(!b.warship_queue.is_empty()) << 18)
+                | (u64::from(b.upgrade_target_level) << 19),
         );
     }
     hash
 }
 
 impl BuildingRenderCache {
+    pub(super) fn progress_building(&self, tile: u32) -> Option<u64> {
+        self.work_by_tile.get(&tile).map(|&(_, id)| id)
+    }
+
+    pub(super) fn city_level(&self, tile: u32) -> Option<u8> {
+        self.city_levels.get(&tile).copied()
+    }
+
     #[inline]
     fn matches(
         &self,
@@ -636,7 +647,7 @@ fn render_buildings(
                 building.kind,
                 building.level,
                 zoom_scaled,
-                building.keep_local_progress,
+                building.local_work,
             );
             let building_size = [metrics.size_css[0] * sf, metrics.size_css[1] * sf];
             let (ring_center, base_radius) =
@@ -664,6 +675,12 @@ fn render_buildings(
 
     let mut celebration_budget = 24usize;
     let hovered_tile = next_hovered_building.map(|(tile, _)| tile);
+    let pulse = if reduced_motion {
+        1.0
+    } else {
+        0.95 + 0.05 * (range_field_clock(now) * 3.4).cos()
+    };
+    let work_color = [0.91 * pulse, 0.66 * pulse, 0.29 * pulse];
     let (view_min, view_max) = input.world_bounds_for_screen(
         [-96.0 * sf, -96.0 * sf],
         [screen_w + 96.0 * sf, screen_h + 96.0 * sf],
@@ -683,7 +700,7 @@ fn render_buildings(
             building.kind,
             building.level,
             zoom_scaled,
-            is_selected || building.keep_local_progress,
+            is_selected || building.local_work,
         );
         if !metrics.visible {
             continue;
@@ -703,7 +720,9 @@ fn render_buildings(
         let tile_idx = building.tile_idx;
         let is_pure_sprite = metrics.sprite_blend >= 0.999;
 
-        let alpha = if building.under_construction {
+        let alpha = if building.local_construction {
+            0.91
+        } else if building.under_construction {
             if is_pure_sprite { 0.5 } else { 0.85 }
         } else {
             1.0
@@ -779,6 +798,10 @@ fn render_buildings(
                 sprite_tint[2] += 0.08 * flash;
             }
         }
+        if building.local_construction {
+            sprite_tint[1] *= 0.91 * pulse;
+            sprite_tint[2] *= 0.72 * pulse;
+        }
         let animated_center = [building_center[0], building_center[1] + lift_y];
         let animated_size = [building_size[0] * sx, building_size[1] * sy];
         // Every kind and level has art in assets/art/buildings (checked by tests).
@@ -789,7 +812,9 @@ fn render_buildings(
             if is_pure_sprite {
                 text.push_building_sprite(animated_center, animated_size, uv_rect, sprite_tint);
             } else {
-                let (fill_rgb, border_rgb) = if building.under_construction {
+                let (fill_rgb, border_rgb) = if building.local_construction {
+                    (work_color, [0.85, 0.57, 0.23])
+                } else if building.under_construction {
                     (
                         [198.0 / 255.0, 198.0 / 255.0, 198.0 / 255.0],
                         [115.0 / 255.0, 115.0 / 255.0, 115.0 / 255.0],
@@ -1264,7 +1289,7 @@ fn pick_owned_building_at_pointer(
             building.kind,
             building.level,
             zoom_scaled,
-            selected_tile == Some(building.tile_idx) || building.keep_local_progress,
+            selected_tile == Some(building.tile_idx) || building.local_work,
         );
         if !metrics.visible {
             continue;
@@ -2343,7 +2368,7 @@ fn building_sort_key(
 ) -> (bool, bool, u8, u8, bool, std::cmp::Reverse<u32>) {
     (
         selected_tile == Some(b.tile_idx),
-        b.keep_local_progress,
+        b.local_work,
         building_priority_rank(b.kind),
         b.level,
         b.owner_id == my_id,
@@ -2367,8 +2392,8 @@ fn collect_buildings(
     let map_w = map_w.max(1);
     cache.buildings.clear();
     cache.scratch_candidates.clear();
-    cache.city_tiles.clear();
-    cache.under_construction_tiles.clear();
+    cache.city_levels.clear();
+    cache.work_by_tile.clear();
     cache.owner_colors.clear();
 
     for player in &snapshot.players {
@@ -2378,15 +2403,36 @@ fn collect_buildings(
 
     for building in &snapshot.buildings {
         if building.kind == BuildingKind::City {
-            cache.city_tiles.insert(building.tile_idx);
+            let level = building_visual_level(building);
+            let entry = cache.city_levels.entry(building.tile_idx).or_insert(level);
+            *entry = (*entry).max(level);
         }
-        if building.under_construction {
-            cache.under_construction_tiles.insert(building.tile_idx);
+        if building.owner_id != my_id {
+            continue;
+        }
+        let priority = if building.under_construction {
+            if building.kind == BuildingKind::City {
+                3
+            } else {
+                2
+            }
+        } else if building.arsenal_build.is_some() || !building.warship_queue.is_empty() {
+            1
+        } else {
+            continue;
+        };
+        let item = cache
+            .work_by_tile
+            .entry(building.tile_idx)
+            .or_insert((priority, building.id));
+        if priority > item.0 {
+            *item = (priority, building.id);
         }
     }
 
     for building in &snapshot.buildings {
-        if building.kind != BuildingKind::City && cache.city_tiles.contains(&building.tile_idx) {
+        if building.kind != BuildingKind::City && cache.city_levels.contains_key(&building.tile_idx)
+        {
             continue;
         }
         // Filter Fog of War BEFORE spatial thinning so hidden enemy structures never suppress
@@ -2394,16 +2440,20 @@ fn collect_buildings(
         if fog_of_war && building.owner_id != my_id && !fog_visible.contains(building.tile_idx) {
             continue;
         }
-        let has_active_city_build = building.kind == BuildingKind::City
-            && (building.under_construction
-                || building.arsenal_build.is_some()
-                || cache.under_construction_tiles.contains(&building.tile_idx));
-        let keep_local_progress =
-            building.owner_id == my_id && (building.under_construction || has_active_city_build);
+        let local_job = cache
+            .work_by_tile
+            .get(&building.tile_idx)
+            .filter(|&&(_, id)| {
+                building.owner_id == my_id
+                    && (building.kind == BuildingKind::City || id == building.id)
+            });
+        let local_construction = (building.owner_id == my_id && building.under_construction)
+            || local_job.is_some_and(|&(priority, _)| priority > 1);
+        let local_work = local_construction || local_job.is_some();
         if !lod.show_districts
             && building.kind.is_non_city()
             && selected_tile != Some(building.tile_idx)
-            && !keep_local_progress
+            && !local_work
         {
             continue;
         }
@@ -2419,7 +2469,8 @@ fn collect_buildings(
             kind: building.kind,
             level: building_visual_level(building),
             under_construction: building.under_construction,
-            keep_local_progress,
+            local_construction,
+            local_work,
             owner_id: building.owner_id,
             tile_idx: building.tile_idx,
             owner_rgb,
@@ -2460,7 +2511,7 @@ fn collect_buildings(
     for candidate in cache.scratch_candidates.drain(..) {
         let cell_x = (candidate.bx / cell_size).floor() as i32;
         let cell_y = (candidate.by / cell_size).floor() as i32;
-        let must_keep = selected_tile == Some(candidate.tile_idx) || candidate.keep_local_progress;
+        let must_keep = selected_tile == Some(candidate.tile_idx);
 
         let mut suppressed = false;
         if !must_keep {

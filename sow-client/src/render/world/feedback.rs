@@ -15,6 +15,9 @@ use sow_render::FontAtlas;
 use sow_render::text::{AVATAR_GOLD_SLOT, NameplateStatusSprite, OrderPingStyle, TextGradient};
 use web_time::Instant;
 
+mod upgrades;
+pub(crate) use upgrades::{UpgradeBurst, UpgradeFeedback};
+
 const CLICK_MARKER_DURATION: f32 = 0.24;
 const TROOP_ORDER_MARKER_DURATION: f32 = 0.56;
 const NAVAL_ORDER_MARKER_DURATION: f32 = 0.62;
@@ -27,6 +30,8 @@ const TRANSPORT_TARGET_ETA_FONT_SIZE: f32 = 16.0;
 const TRANSPORT_TARGET_ETA_BOLD_DILATE: f32 = 0.6;
 const ATTACK_BADGE_FONT_SIZE: f32 = 13.0;
 const ATTACK_BADGE_UPDATE_SECS: f32 = 0.09;
+/// Attacker avatar diameter as a multiple of the troop icon, so the owner reads at a glance.
+const ATTACK_BADGE_AVATAR_SCALE: f32 = 1.6;
 const OUTGOING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0; 4];
 const INCOMING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0, 0.09, 0.09, 1.0];
 const MAX_FEEDBACK_ROWS: usize = 8;
@@ -77,12 +82,25 @@ pub(crate) fn render(
     now: Instant,
 ) {
     let mut layout = FeedbackLayout::new(input, sf.max(0.01), ui.app.settings_state.reduced_motion);
+    if dev.vfx_world_buildings {
+        ui.upgrade_feedback
+            .render_toasts(text, input, dev, &layout, now);
+    }
     render_click_markers(text, ui, input, dev, sf, now);
     render_transport_targets(text, snapshot, sim, ui, input, dev, sf, now);
     render_world_feedback(text, ui, input, dev, avatars, &mut layout, now);
     render_attack_badges(
         text, snapshot, sim, ui, input, dev, avatars, &mut layout, sf, now,
     );
+    if dev.vfx_world_buildings {
+        upgrades::render(text, snapshot, sim, ui, input, dev, &mut layout, now);
+    } else {
+        ui.upgrade_feedback.clear();
+    }
+}
+
+fn compact_feedback(input: &InputState, sf: f32) -> bool {
+    input.screen_w / sf < 760.0 || input.screen_h / sf < 480.0
 }
 
 struct FeedbackLayout {
@@ -97,7 +115,7 @@ struct FeedbackLayout {
 
 impl FeedbackLayout {
     fn new(input: &InputState, sf: f32, reduced_motion: bool) -> Self {
-        let compact = input.screen_w / sf < 760.0 || input.screen_h / sf < 480.0;
+        let compact = compact_feedback(input, sf);
         Self {
             screen: [input.screen_w, input.screen_h],
             sf,
@@ -1298,22 +1316,23 @@ fn render_attack_badges(
             None
         };
 
+        // One row, centred on the front: [avatar] [troop icon] [count].
         let icon_size = font_size;
+        let avatar_size = icon_size * ATTACK_BADGE_AVATAR_SCALE;
         let gap = 3.0;
-        let troop_row_width = icon_size + gap + entry.width;
-        let row_height = icon_size.max(entry.height);
-        let total_height = icon_size + gap + row_height;
-        let row_left = screen[0] - troop_row_width * 0.5;
-        let avatar_top = screen[1] - total_height * 0.5;
-        let row_top = avatar_top + icon_size + gap;
+        let troop_group_width = icon_size + gap + entry.width;
+        let row_width = avatar_size + gap + troop_group_width;
+        let row_height = avatar_size.max(icon_size).max(entry.height);
+        let row_left = screen[0] - row_width * 0.5;
+        let row_top = screen[1] - row_height * 0.5;
         if row_left < 0.0
-            || row_left + troop_row_width > screen_w
-            || avatar_top < 0.0
+            || row_left + row_width > screen_w
+            || row_top < 0.0
             || row_top + row_height > screen_h
             || layout.overlaps([
                 row_left * sf,
-                avatar_top * sf,
-                (row_left + troop_row_width) * sf,
+                row_top * sf,
+                (row_left + row_width) * sf,
                 (row_top + row_height) * sf,
             ])
         {
@@ -1326,6 +1345,10 @@ fn render_attack_badges(
         }
 
         let row_center_px = [screen[0] * sf, (row_top + row_height * 0.5) * sf];
+        let troop_center_px = [
+            (row_left + avatar_size + gap + troop_group_width * 0.5) * sf,
+            row_center_px[1],
+        ];
         let is_outgoing = attack.target_owner != my_id;
         let flare_rgb = if is_outgoing {
             crate::render::TROOP_GAIN_FLARE_RGB
@@ -1338,7 +1361,7 @@ fn render_attack_badges(
         {
             push_feedback_ring(
                 text,
-                row_center_px,
+                troop_center_px,
                 [flare_rgb[0], flare_rgb[1], flare_rgb[2], 1.0],
                 21.0,
                 (age / 0.36).clamp(0.0, 1.0),
@@ -1354,16 +1377,17 @@ fn render_attack_badges(
             text,
             avatars,
             attacker,
-            [screen[0] * sf, (avatar_top + icon_size * 0.5) * sf],
-            icon_size * sf,
+            [(row_left + avatar_size * 0.5) * sf, row_center_px[1]],
+            avatar_size * sf,
         );
 
         let (icon_scale, icon_offset) = bump_age
             .map(crate::render::motion::troop_transfer_motion)
             .unwrap_or(([1.0; 2], 0.0));
+        let icon_left = row_left + avatar_size + gap;
         text.push_troop_icon(
             [
-                (row_left + icon_size * 0.5) * sf,
+                (icon_left + icon_size * 0.5) * sf,
                 (row_top + row_height * 0.5 + icon_offset * icon_size) * sf,
             ],
             icon_size * 0.5 * icon_scale[1] * sf,
@@ -1371,7 +1395,7 @@ fn render_attack_badges(
             emoji_outline,
         );
         let label_pos = [
-            (row_left + icon_size + gap) * sf,
+            (icon_left + icon_size + gap) * sf,
             feedback_baseline(&entry.prepared, font_size * sf, row_center_px[1]),
         ];
         if let Some(age) = bump_age {

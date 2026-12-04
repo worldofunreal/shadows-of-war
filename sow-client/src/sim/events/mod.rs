@@ -363,7 +363,7 @@ impl SowApp {
                     gold,
                 } => {
                     if my_id != 0 && owner_id == my_id && gold.is_finite() && gold > 0.0 {
-                        // Every payout shows at once; only the coin sound is paced by the queue.
+                        // Payouts coalesce spatially under a live cap; only the coin sound is paced by the queue.
                         let map_w = self.sim.map_w.max(1);
                         let world = [(tile % map_w) as f32 + 0.5, (tile / map_w) as f32 + 0.5];
                         self.ui.push_trade_payout(world, gold, now_instant);

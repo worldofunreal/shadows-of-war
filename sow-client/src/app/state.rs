@@ -761,6 +761,7 @@ pub struct CascadeCallout {
     pub screen_offset_y: f32,
     pub start_time: Instant,
     pub sound_pending: bool,
+    pub milestone: bool,
     pub accumulated_amount: Option<f64>,
     pub naval_order: bool,
     pub prepared_label: Option<(u32, PreparedText)>,
@@ -784,6 +785,7 @@ impl CascadeCallout {
             ring_radius: 0.0,
             screen_offset_y: -22.0,
             sound_pending: kind.cascade_priority() != 0,
+            milestone: false,
             accumulated_amount: None,
             naval_order: false,
             prepared_label: None,
@@ -814,6 +816,8 @@ const ROUTINE_FEEDBACK_INTERVAL: Duration = Duration::from_millis(125);
 const TRADE_FEEDBACK_INTERVAL: Duration = Duration::from_millis(350);
 const ROUTINE_FEEDBACK_MAX_AGE: Duration = Duration::from_secs(1);
 const GOLD_COALESCE_WINDOW: Duration = Duration::from_millis(450);
+const MAX_TRADE_POPUPS: usize = 12;
+const TRADE_COALESCE_RADIUS_SQ: f32 = 16.0 * 16.0;
 
 /// Submit compact receipts on a sim tick and present one at a time on the update loop.
 #[derive(Default)]
@@ -1114,6 +1118,7 @@ pub struct UiState {
     pub attack_badge_active_ids: std::collections::HashSet<u64>,
     pub(crate) nameplates: crate::render::world::nameplates::NameplateSystem,
     pub(crate) building_render_cache: crate::render::world::BuildingRenderCache,
+    pub(crate) upgrade_feedback: crate::render::world::UpgradeFeedback,
     pub(crate) railway_render_state: crate::render::world::RailwayRenderState,
     pub(crate) building_placement_cache: crate::input::placement::BuildingPlacementCache,
     pub building_levels_seen: std::collections::HashMap<u32, u8>,
@@ -1289,20 +1294,38 @@ impl UiState {
     }
 
     pub(crate) fn push_trade_payout(&mut self, world: [f32; 2], gold: f64, now: Instant) {
-        // Nearby arrivals at the same stop share a total and the first arrival's lifetime.
-        if let Some(popup) = self
-            .world_feedback
-            .iter_mut()
-            .find_map(|notice| match notice {
-                WorldFeedback::Trade(popup)
-                    if popup.world == world
-                        && now.saturating_duration_since(popup.start_time)
-                            < GOLD_COALESCE_WINDOW =>
-                {
-                    Some(popup)
-                }
-                _ => None,
-            })
+        // Nearby arrivals share a total and the first arrival's lifetime; past the live
+        // cap, overflow sums into the nearest popup instead of churning new ones.
+        let mut trade_count = 0;
+        let mut fresh_nearby = None;
+        let mut nearest = None;
+        let mut nearest_dist = f32::INFINITY;
+        for (index, notice) in self.world_feedback.iter().enumerate() {
+            let WorldFeedback::Trade(popup) = notice else {
+                continue;
+            };
+            trade_count += 1;
+            let dx = popup.world[0] - world[0];
+            let dy = popup.world[1] - world[1];
+            let dist = dx * dx + dy * dy;
+            if dist < nearest_dist {
+                nearest_dist = dist;
+                nearest = Some(index);
+            }
+            if fresh_nearby.is_none()
+                && dist <= TRADE_COALESCE_RADIUS_SQ
+                && now.saturating_duration_since(popup.start_time) < GOLD_COALESCE_WINDOW
+            {
+                fresh_nearby = Some(index);
+            }
+        }
+        let target = fresh_nearby.or(if trade_count >= MAX_TRADE_POPUPS {
+            nearest
+        } else {
+            None
+        });
+        if let Some(index) = target
+            && let WorldFeedback::Trade(popup) = &mut self.world_feedback[index]
         {
             popup.amount += gold;
             popup.prepared_amount = None;
@@ -1419,6 +1442,11 @@ impl UiState {
             if next_is_side {
                 if current.kind == next.kind {
                     waiting = Some(index);
+                    // In-place refreshes of the tile counter stay silent; only the first
+                    // advance of a burst and milestones earn a cue.
+                    if next.kind == CascadeCalloutKind::Advance && !next.milestone {
+                        next.sound_pending = false;
+                    }
                 }
                 continue;
             }
@@ -1519,17 +1547,19 @@ impl UiState {
             Some(m) => (format!("+{m} TILES!"), 26.0),
             None => (format!("+{streak} TILES"), 18.0),
         };
-        self.push_cascade_callout(
+        let mut callout = CascadeCallout::new(
             [wx, wy],
-            || label,
-            None,
+            String::new(),
             CascadeCalloutKind::Advance,
             Some(CascadeIcon::Status(
                 sow_render::text::NameplateStatusSprite::ArrowUp,
             )),
-            ring_radius,
             now,
         );
+        callout.chain_step = self.advance_cascade(None, now);
+        callout.ring_radius = ring_radius;
+        callout.milestone = milestone.is_some();
+        self.stage_cascade_callout(callout, now, || label);
     }
 
     pub(crate) fn trigger_viewport_alert(&mut self, kind: ViewportAlertKind) {

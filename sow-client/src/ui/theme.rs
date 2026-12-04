@@ -68,12 +68,12 @@ pub mod dev_config {
     impl Default for DevConfig {
         fn default() -> Self {
             Self {
-                thickness: 0.5,
+                thickness: 0.33,
                 darkness: 0.35,
                 shore_thickness: 0.35,
                 shore_darkness: 1.0,
                 conquest_duration: 1.5,
-                territory_opacity: 0.588,
+                territory_opacity: 0.84,
                 blend_mode: 0.0,
                 tribe_blend_mode: 0.0,
                 vfx_conquer: true,

@@ -21,6 +21,7 @@ const DEPLOY_GAP: Duration = Duration::from_millis(160);
 const ATTACK_ORDER_GAP: Duration = Duration::from_millis(130);
 const ATTACK_STALLED_GAP: Duration = Duration::from_millis(550);
 const CASCADE_GAP: Duration = Duration::from_millis(95);
+const LAND_EXPAND_GAP: Duration = Duration::from_millis(1400);
 const KILL_STREAK_GAP: Duration = Duration::from_millis(450);
 const PLACEMENT_GAP: Duration = Duration::from_millis(180);
 const UPGRADE_PROGRESS_GAP: Duration = Duration::from_millis(950);
@@ -103,6 +104,7 @@ pub(crate) struct SfxDirector {
     last_naval_sink: Option<Instant>,
     last_trade: Option<Instant>,
     last_trade_captured: Option<Instant>,
+    last_land_expand: Option<Instant>,
     last_gold_spend: Option<Instant>,
     last_gold_earn: Option<Instant>,
     last_diplomacy: Option<Instant>,
@@ -145,6 +147,7 @@ impl Default for SfxDirector {
             last_naval_sink: None,
             last_trade: None,
             last_trade_captured: None,
+            last_land_expand: None,
             last_gold_spend: None,
             last_gold_earn: None,
             last_diplomacy: None,
@@ -399,6 +402,29 @@ impl SfxDirector {
                 spatial,
             });
         }
+    }
+
+    /// Warm territorial pop for tile advances; the casino escalator stays reserved
+    /// for streaks and kills so sustained conquest never fatigues.
+    pub(crate) fn play_land_expand(
+        &mut self,
+        now: Instant,
+        milestone: bool,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.client_active
+            || self.result_played
+            || !Self::open_gap(&mut self.last_land_expand, now, LAND_EXPAND_GAP)
+        {
+            return;
+        }
+        self.push_spatial(
+            AudioCue::LandExpand,
+            u8::from(milestone),
+            spatial,
+            if milestone { 0.9 } else { 0.7 },
+            None,
+        );
     }
 
     pub(crate) fn play_cascade(

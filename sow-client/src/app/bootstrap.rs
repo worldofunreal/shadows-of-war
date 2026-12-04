@@ -295,6 +295,7 @@ impl SowApp {
                 attack_badge_active_ids: std::collections::HashSet::new(),
                 nameplates: crate::render::world::nameplates::NameplateSystem::default(),
                 building_render_cache: crate::render::world::BuildingRenderCache::default(),
+                upgrade_feedback: Default::default(),
                 railway_render_state: crate::render::world::RailwayRenderState::default(),
                 building_placement_cache: crate::input::placement::BuildingPlacementCache::default(
                 ),

@@ -1,4 +1,5 @@
 use crate::app::{RoutineFeedback, SowApp};
+use crate::render::world::UpgradeBurst;
 use sow_core::{
     game::{BuildingKind, GamePhase},
     protocol::{BuildingSnapshot, GameplayIntent, SimSnapshot, StampedIntent},
@@ -15,6 +16,20 @@ impl SowApp {
         let mut being_attacked_triggered = false;
         let mut under_attack_sound_triggered = false;
         let now = web_time::Instant::now();
+        let live_upgrades = my_id != 0
+            && self.ui.app.phase == crate::ClientPhase::Playing
+            && !self.ui.is_spectating
+            && !self.ui.observing
+            && self.ui.app.hud_state.sync_state.is_none()
+            && snap.phase == GamePhase::Playing
+            && self.sim.current_snapshot.as_ref().is_some_and(|previous| {
+                previous.phase == GamePhase::Playing
+                    && snap.tick >= previous.tick
+                    && snap.tick <= previous.tick.saturating_add(1)
+            });
+        if !live_upgrades {
+            self.ui.upgrade_feedback.clear();
+        }
         if let Some(mut existing) = self.sim.current_snapshot.take() {
             if !self.ui.is_spectating && !self.ui.observing {
                 for ally_id in new_personal_allies(&existing.players, &snap.players, my_id) {
@@ -341,6 +356,7 @@ impl SowApp {
             // Play completion feedback for local structures and detect captured enemy structures in regular games.
             let mut best_captured: Option<(BuildingKind, u32)> = None;
             let mut completion = None;
+            let mut upgrade_burst = None;
             let map_w = self.sim.map_w.max(1);
             let vfx_blasts = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
             let allow_demolition_vfx = vfx_blasts
@@ -362,6 +378,17 @@ impl SowApp {
                     && b_old.under_construction == b_new.under_construction
                 {
                     continue;
+                }
+                if live_upgrades
+                    && old_owner == my_id
+                    && b_new.owner_id == my_id
+                    && b_new.under_construction
+                    && b_new.level > 1
+                    && (!b_old.under_construction || b_new.level > b_old.level)
+                {
+                    upgrade_burst
+                        .get_or_insert_with(|| UpgradeBurst::new(&self.input, map_w, now))
+                        .record(&mut self.ui.upgrade_feedback, b_new, snap, &self.input);
                 }
                 // Queued levels stay under construction while active_level advances.
                 if completion.is_none()
