@@ -484,7 +484,17 @@ impl SowEngine {
                         indices
                             .iter()
                             .filter_map(|&i| self.attacks.get(i))
-                            .filter(|a| !a.retreating && !p_me.alliances.contains(&a.owner_id))
+                            .filter(|a| {
+                                !a.retreating
+                                    && !p_me.alliances.contains(&a.owner_id)
+                                    // Tribe pressure never triggers personality emotes.
+                                    && self.state.player(a.owner_id).is_some_and(|o| {
+                                        !matches!(
+                                            ai_tier(o.player_type, o.is_ai_controlled),
+                                            Some(AiTier::Tribe)
+                                        )
+                                    })
+                            })
                             .map(|a| a.troops)
                             .sum()
                     })

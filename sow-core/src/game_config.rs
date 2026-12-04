@@ -297,15 +297,15 @@ impl Default for AiEmoteTuning {
         Self {
             enabled: true,
             check_window: [30, 100], // 3–10 s
-            soft_cooldown_ticks: 300, // 30 s
+            soft_cooldown_ticks: 150, // 15 s
             hard_window_ticks: 50,    // 5 s
-            brag_chance: 300,
-            charm_chance: 250,
-            greet_chance: 250,
-            idle_greet_chance: 500,
+            brag_chance: 40,
+            charm_chance: 40,
+            greet_chance: 40,
+            idle_greet_chance: 60,
             traitor_mock_chance: 3,
-            threat_attack_pct: 50,
-            threat_retaliation_pct: 25,
+            threat_attack_pct: 10,
+            threat_retaliation_pct: 8,
             victory_celebrate_pct: 50,
             early_greet_ticks: 600, // 60 s
             reciprocate_fresh_ticks: 20, // 2 s

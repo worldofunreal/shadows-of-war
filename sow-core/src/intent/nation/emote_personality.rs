@@ -67,6 +67,19 @@ impl SowEngine {
         })
     }
 
+    /// Personality emotes are never directed at Tribes: only live humans or other
+    /// Ghosts/Nations are valid targets (ghosts read as human, tribes do not).
+    fn ai_emote_target_ok(&self, target: u16) -> bool {
+        self.state.player(target).is_some_and(|p| {
+            p.alive
+                && (p.is_live_human()
+                    || matches!(
+                        ai_tier(p.player_type, p.is_ai_controlled),
+                        Some(AiTier::Ghost | AiTier::Nation)
+                    ))
+        })
+    }
+
     /// Starts one personality emote through the public `express_ai` path and marks both
     /// anti-spam layers, without checking any cooldown (the caller gates).
     fn ai_emote_start(&mut self, bot_id: u16, kind: EmoteKind) -> bool {
@@ -364,7 +377,7 @@ impl SowEngine {
         match intent {
             GameplayIntent::Attack(attack) => {
                 let target = attack.target_owner;
-                if target != 0 && target != bot_id {
+                if target != 0 && target != bot_id && self.ai_emote_target_ok(target) {
                     self.ai_emote_threat_attack(bot_id, target, cfg, tick);
                 }
             }
@@ -374,7 +387,7 @@ impl SowEngine {
                     return;
                 }
                 let target = self.state.map.owner_id(target_tile % w, target_tile / w);
-                if target != 0 && target != bot_id {
+                if target != 0 && target != bot_id && self.ai_emote_target_ok(target) {
                     self.ai_emote_threat_attack(bot_id, target, cfg, tick);
                 }
             }
@@ -409,7 +422,9 @@ impl SowEngine {
             cfg.threat_attack_pct
         };
         if emote_roll_pct(self.state.seed, bot_id, tick, SALT_THREAT, pct) {
-            self.ai_emote_emit(bot_id, EmoteKind::Threat, true);
+            // Hard window only: attack Threats must not set the soft cooldown, or they
+            // starve the periodic variety (brag/greet/charm) and only Threat ever shows.
+            self.ai_emote_emit(bot_id, EmoteKind::Threat, false);
         }
     }
 

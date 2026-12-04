@@ -103,6 +103,32 @@ pub fn structure_build_duration_ticks(kind: BuildingKind) -> u32 {
     kind.construction_duration_ticks().max(1)
 }
 
+/// Total build time of a foundation placed straight at `target_level`: the foundation plus
+/// every bundled upgrade step, halved per step in the tutorial. Matches the ticks a
+/// multi-level foundation counts down from, so progress bars can use it as the denominator.
+pub fn structure_foundation_duration_ticks(
+    kind: BuildingKind,
+    target_level: u8,
+    tutorial: bool,
+) -> u32 {
+    let base = structure_build_duration_ticks(kind);
+    let mut ticks = if tutorial { (base / 2).max(1) } else { base };
+    if target_level > 1
+        && let Some((_, upgrade_ticks, _)) = structure_multi_upgrade_cost_and_ticks(
+            kind,
+            1,
+            target_level,
+            false,
+            0,
+            tutorial,
+            &[0; 9],
+        )
+    {
+        ticks = ticks.saturating_add(upgrade_ticks);
+    }
+    ticks
+}
+
 pub fn structure_foundation_quote(
     kind: BuildingKind,
     level: u8,
@@ -342,6 +368,36 @@ mod tests {
             ticks_until_complete: 0,
             base_level: 1,
         }
+    }
+
+    #[test]
+    fn foundation_duration_includes_bundled_upgrades_so_progress_bars_fill() {
+        let cfg = crate::game_config::GameConfig::default();
+        let mut tutorial_cfg = cfg.clone();
+        tutorial_cfg.tutorial = true;
+        for kind in [BuildingKind::City, BuildingKind::Factory, BuildingKind::Port] {
+            for target in [1u8, 2, 4, 8] {
+                let (_, quote_ticks) =
+                    structure_foundation_quote(kind, target, 0, &cfg, &[0; 9]).unwrap();
+                assert_eq!(
+                    structure_foundation_duration_ticks(kind, target, false),
+                    quote_ticks,
+                    "{kind:?} lv{target} bar denominator must match the sim countdown"
+                );
+                let (_, tutorial_ticks) =
+                    structure_foundation_quote(kind, target, 0, &tutorial_cfg, &[0; 9]).unwrap();
+                assert_eq!(
+                    structure_foundation_duration_ticks(kind, target, true),
+                    tutorial_ticks
+                );
+            }
+        }
+        // A multi-level foundation counts down more than the bare foundation time; using the
+        // bare time as the denominator pinned the progress bar at zero.
+        assert!(
+            structure_foundation_duration_ticks(BuildingKind::City, 4, false)
+                > BuildingKind::City.construction_duration_ticks()
+        );
     }
 
     #[test]
