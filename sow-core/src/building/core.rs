@@ -814,6 +814,8 @@ pub struct DefenseGrid {
     cells: Vec<Vec<DefenseTower>>,
     #[serde(skip)]
     owner_max_range: Vec<u32>,
+    #[serde(default)]
+    owner_defense_multiplier: Vec<f64>,
     pub grid_w: u32,
     pub grid_h: u32,
     pub cell_size: u32,
@@ -842,8 +844,7 @@ impl DefenseGrid {
         self.rebuild_with_range(buildings, map_width, map_height, cell_size, cfg, |_| 1.0);
     }
 
-    /// Like [`Self::rebuild`], scaling each tower's range by its owner's
-    /// tower-range hero bonus.
+    /// Like [`Self::rebuild`], scaling tower range by the owner's tower-range hero bonus.
     pub fn rebuild_with_range(
         &mut self,
         buildings: &[Building],
@@ -852,6 +853,31 @@ impl DefenseGrid {
         cell_size: u32,
         cfg: &crate::game_config::GameConfig,
         range_multiplier: impl Fn(u16) -> f64,
+    ) {
+        self.rebuild_with_policy(
+            buildings,
+            map_width,
+            map_height,
+            cell_size,
+            cfg,
+            range_multiplier,
+            |_| 1.0,
+            |_| false,
+        );
+    }
+
+    /// Rebuild tower defense, optionally treating Cities as defense posts for their owner.
+    /// `defense_multiplier` scales the attacker-loss component before the shared cap.
+    pub fn rebuild_with_policy(
+        &mut self,
+        buildings: &[Building],
+        map_width: u32,
+        map_height: u32,
+        cell_size: u32,
+        cfg: &crate::game_config::GameConfig,
+        range_multiplier: impl Fn(u16) -> f64,
+        defense_multiplier: impl Fn(u16) -> f64,
+        city_defense_post: impl Fn(u16) -> bool,
     ) {
         let grid_w = map_width.div_ceil(cell_size);
         let grid_h = map_height.div_ceil(cell_size);
@@ -868,9 +894,12 @@ impl DefenseGrid {
             cell.clear();
         }
         self.owner_max_range.clear();
+        self.owner_defense_multiplier.clear();
 
         for &b in buildings {
-            if b.kind == BuildingKind::Tower && b.active_level() > 0 {
+            let is_defense_post = b.kind == BuildingKind::Tower
+                || (b.kind == BuildingKind::City && city_defense_post(b.owner_id));
+            if is_defense_post && b.active_level() > 0 {
                 let bx = b.tile_idx % map_width;
                 let by = b.tile_idx / map_width;
                 let cx = bx / cell_size;
@@ -883,6 +912,10 @@ impl DefenseGrid {
                         self.owner_max_range.resize(oid + 1, 0);
                     }
                     self.owner_max_range[oid] = self.owner_max_range[oid].max(range as u32);
+                    if self.owner_defense_multiplier.len() <= oid {
+                        self.owner_defense_multiplier.resize_with(oid + 1, || 1.0);
+                    }
+                    self.owner_defense_multiplier[oid] = defense_multiplier(b.owner_id);
                     self.cells[(cy * grid_w + cx) as usize].push(DefenseTower {
                         owner_id: b.owner_id,
                         x: bx,
@@ -1051,7 +1084,15 @@ impl DefenseGrid {
             capture_multiplier: 1.0 + 3.0 * strongest_coverage * sample,
             priority_bonus: cfg.tower_priority * weighted_levels * (0.5 + sample),
             attacker_loss_multiplier: 1.0
-                + (cfg.tower_strength * weighted_levels * (0.5 + sample)).clamp(0.0, 0.50),
+                + (cfg.tower_strength
+                    * weighted_levels
+                    * (0.5 + sample)
+                    * self
+                        .owner_defense_multiplier
+                        .get(usize::from(target_owner))
+                        .copied()
+                        .unwrap_or(1.0))
+                    .clamp(0.0, 0.50),
         }
     }
 }

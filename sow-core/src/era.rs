@@ -3,19 +3,20 @@
 //!
 //! Two systems ride on eras:
 //! - **Policies**: each era entered deals three policies with a timer (the safe centre one if
-//!   it runs out). The kept one is a permanent bonus or a one-time payout (paid the first
+//!   it runs out). The kept one is a permanent bonus or a one-time effect (applied the first
 //!   time only). A player can swap an era's policy for another of that era's three for gold.
-//! - **Council**: the bot planner plays for a human on a staged 10-second turn, through the
-//!   modules they turn on (economy, defense, expansion, offensive). It never answers
-//!   alliances, sends resources or launches nukes: those stay with the player.
+//! - **Council**: the bot planner plays for a human through two selectors the era opens step by
+//!   step. Economy (off, balanced, gold, troops) spends gold on the player's rhythm (every 15, 30
+//!   or 60 s, the gold theirs in between); attack (off, passive, balanced, aggressive) takes a
+//!   turn every 10 s. It never answers alliances or sends resources; only an Aggressive Council
+//!   from the Atomic era launches nukes.
 //!
-//! With the economy module on, the Council splits the income: half for the capital's next era step,
-//! half as a budget for everything else it builds. Neither side starves the other, and the
-//! era (a policy and two skill points) never waits on a Farm.
+//! The economy raises its Cities first, adds districts for its focus, upgrades existing
+//! districts, then founds more Cities with the remaining gold.
 
 use crate::engine::SowEngine;
 use crate::game::{BuildingKind, GamePhase, NukeKind};
-use crate::protocol::{GameplayIntent, StampedIntent};
+use crate::protocol::GameplayIntent;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -25,29 +26,27 @@ pub const OFFER_SECONDS: u64 = 30;
 /// Index of the safe card in every offer; it is also the one kept when the timer runs out.
 pub const SAFE_SLOT: usize = 1;
 
-/// Ticks between two Council turns for one player (10 s at the default tick). Each player's
-/// turns are staged by id so their work spreads over the interval: the capital step at
-/// offset 0, everything else half an interval later.
+/// Ticks between two Council attack turns for one player (10 s at the default tick).
 const COUNCIL_INTERVAL_TICKS: u64 = 100;
 
-/// Whether `player_id`'s Council acts this tick: `act` picks the planner turn, otherwise the
-/// capital-step turn.
-pub fn council_turn(tick: u64, player_id: u16, act: bool) -> bool {
-    let offset = if act { COUNCIL_INTERVAL_TICKS / 2 } else { 0 };
-    (tick + u64::from(player_id) + offset) % COUNCIL_INTERVAL_TICKS == 0
+/// Whether `player_id`'s Council attacks this tick. Staged by id, half an interval away from
+/// the gold turns, so players' turns spread over the interval.
+pub fn council_attack_turn(tick: u64, player_id: u16) -> bool {
+    (tick + u64::from(player_id) + COUNCIL_INTERVAL_TICKS / 2) % COUNCIL_INTERVAL_TICKS == 0
+}
+
+/// Whether `player_id`'s Council spends gold this tick, every `gold_ticks` (their rhythm),
+/// staged by id. Between gold turns the gold is the player's.
+pub fn council_gold_turn(tick: u64, player_id: u16, gold_ticks: u64) -> bool {
+    (tick + u64::from(player_id)) % gold_ticks.max(1) == 0
 }
 
 /// Ticks between two looks at every player's best City (1 s at the default tick).
 const ERA_SCAN_TICKS: u64 = 10;
 
 /// IQ the bot planner plays at when it acts for a human's Council: the top of the range, so
-/// it runs the pro Ghost brain while the player's modules choose what it may do.
+/// it runs the pro Ghost brain while the player's settings choose what it may do.
 pub const COUNCIL_IQ: u32 = 180;
-
-/// Share of income the capital keeps while it climbs; the rest of the Council builds with the
-/// other share, saved up to [`COUNCIL_BUDGET_SECONDS`] of income.
-const CAPITAL_SHARE: f64 = 0.5;
-const COUNCIL_BUDGET_SECONDS: f64 = 120.0;
 
 /// Swapping a policy costs this many seconds of gold income per era of the policy
 /// (Ancient ×1 … Future ×8)…
@@ -159,7 +158,7 @@ pub enum Card {
     GunboatDiplomacy,
 }
 
-/// What a one-time card pays the moment it is kept.
+/// What a one-time card grants the moment it is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Payout {
     /// Troops and gold granted immediately. Troops are capped by the player's troop capacity.
@@ -168,6 +167,8 @@ pub enum Payout {
         gold_seconds: u16,
         flat_gold: u32,
     },
+    /// Refill the player's troops to capacity immediately.
+    RefillTroops,
 }
 
 impl Card {
@@ -208,7 +209,7 @@ impl Card {
 
     /// Needs a Port to use: dealt as Proudly Landlocked to a player without one.
     pub const fn naval(self) -> bool {
-        matches!(self, Card::NavalBlockade | Card::GunboatDiplomacy)
+        matches!(self, Card::NavalBlockade)
     }
 
     /// Stable id for text keys (`hud.era_card_<key>` and `…_body`).
@@ -242,23 +243,14 @@ impl Card {
         }
     }
 
-    /// One-time payout, or `None` for a permanent bonus.
+    /// One-time effect, or `None` for a permanent bonus.
     pub const fn payout(self) -> Option<Payout> {
         match self {
-            Card::GoodFences => Some(Payout::ResourceBundle {
-                troops: 5_000,
+            Card::SpoilsOfWar => Some(Payout::RefillTroops),
+            Card::FeudalObligations => Some(Payout::ResourceBundle {
+                troops: 10_000,
                 gold_seconds: 0,
                 flat_gold: 100,
-            }),
-            Card::SpoilsOfWar => Some(Payout::ResourceBundle {
-                troops: 10_000,
-                gold_seconds: 30,
-                flat_gold: 0,
-            }),
-            Card::FeudalObligations => Some(Payout::ResourceBundle {
-                troops: 20_000,
-                gold_seconds: 60,
-                flat_gold: 0,
             }),
             Card::JointStock => Some(Payout::ResourceBundle {
                 troops: 40_000,
@@ -280,11 +272,6 @@ impl Card {
                 gold_seconds: 300,
                 flat_gold: 0,
             }),
-            Card::MissionAccomplished => Some(Payout::ResourceBundle {
-                troops: 640_000,
-                gold_seconds: 360,
-                flat_gold: 0,
-            }),
             _ => None,
         }
     }
@@ -294,8 +281,9 @@ impl Card {
         match self {
             Card::TerraNullius => bonus.tribe_attack += 0.25,
             Card::SquattersRights => bonus.gold += 0.10,
-            Card::HoldTheLine => bonus.defense += 0.20,
-            Card::CivilizingMission => bonus.tribe_attack += 0.20,
+            Card::GoodFences => bonus.tower_defense_multiplier *= 1.25,
+            Card::HoldTheLine => bonus.city_tower_defense = true,
+            Card::CivilizingMission => bonus.tribe_bounty *= 2.0,
             Card::BreadAndCircuses => {
                 bonus.gold += 0.15;
                 bonus.troops -= 0.05;
@@ -310,16 +298,15 @@ impl Card {
             Card::PeaceDividend if !launched_nuke => bonus.gold += 0.15,
             Card::ShockAndAwe => bonus.attack += 0.20,
             Card::MilitaryIndustrialComplex => bonus.upgrade_pct += 20,
-            Card::EndOfHistory => bonus.attack += 0.25,
-            Card::GunboatDiplomacy => bonus.transport_troops += 0.50,
-            Card::GoodFences
-            | Card::SpoilsOfWar
+            Card::EndOfHistory => bonus.sam_range_multiplier *= 1.25,
+            Card::MissionAccomplished => bonus.nuke_speed_multiplier *= 1.50,
+            Card::GunboatDiplomacy => bonus.conquest_speed_multiplier *= 1.25,
+            Card::SpoilsOfWar
             | Card::FeudalObligations
             | Card::JointStock
             | Card::InvisibleHand
             | Card::PeaceThroughStrength
             | Card::TooBigToFail
-            | Card::MissionAccomplished
             | Card::PeaceDividend => {}
         }
     }
@@ -337,6 +324,10 @@ pub struct EraBonus {
     /// Attack and defense multipliers against other players.
     pub attack: f64,
     pub defense: f64,
+    /// Multiplier on the tower-defense loss dealt to attackers.
+    pub tower_defense_multiplier: f64,
+    /// Cities contribute tower defense with the same range and strength as towers.
+    pub city_tower_defense: bool,
     pub warship_cost: f64,
     /// Atom and Hydrogen bomb price multiplier.
     pub nuke_cost: f64,
@@ -350,6 +341,12 @@ pub struct EraBonus {
     pub tribe_attack: f64,
     /// Multiplier on this player's share of an eliminated tribe's gold.
     pub tribe_bounty: f64,
+    /// Multiplier on SAM interception range.
+    pub sam_range_multiplier: f64,
+    /// Multiplier on nuke path steps per tick.
+    pub nuke_speed_multiplier: f64,
+    /// Multiplier on territory tiles captured per tick.
+    pub conquest_speed_multiplier: f64,
     /// Extra interceptions each SAM Tower holds.
     pub sam_charges: u8,
     /// Upgrade discount percent: Ports and Trading Posts, Camps and Towers, and every kind.
@@ -366,6 +363,8 @@ impl Default for EraBonus {
             max_troops: 1.0,
             attack: 1.0,
             defense: 1.0,
+            tower_defense_multiplier: 1.0,
+            city_tower_defense: false,
             warship_cost: 1.0,
             nuke_cost: 1.0,
             mirv_cost: 1.0,
@@ -374,6 +373,9 @@ impl Default for EraBonus {
             neutral_strength: 1.0,
             tribe_attack: 1.0,
             tribe_bounty: 1.0,
+            sam_range_multiplier: 1.0,
+            nuke_speed_multiplier: 1.0,
+            conquest_speed_multiplier: 1.0,
             sam_charges: 0,
             trade_upgrade_pct: 0,
             military_upgrade_pct: 0,
@@ -389,6 +391,13 @@ impl EraBonus {
             card.add_to(&mut bonus, launched_nuke);
         }
         bonus
+    }
+
+    /// Tiles a nuke projectile advances on each simulation tick.
+    pub fn nuke_steps_per_tick(&self) -> u8 {
+        (2.0 * self.nuke_speed_multiplier)
+            .round()
+            .clamp(1.0, f64::from(u8::MAX)) as u8
     }
 
     /// Upgrade discount percent for `kind`.
@@ -424,7 +433,6 @@ pub enum Skill {
     Retaliation,
     /// Towers at SAM level.
     Sam,
-    AntiNukes,
     Camps,
     /// Land attacks on neutral land and tribes; rank 2 commits more troops.
     HuntTribes,
@@ -438,7 +446,7 @@ pub enum Skill {
 }
 
 impl Skill {
-    pub const ALL: [Skill; 14] = {
+    pub const ALL: [Skill; 13] = {
         use Skill::*;
         [
             Cities,
@@ -448,7 +456,6 @@ impl Skill {
             Towers,
             Retaliation,
             Sam,
-            AntiNukes,
             Camps,
             HuntTribes,
             Warships,
@@ -468,12 +475,12 @@ impl Skill {
             | Skill::Towers
             | Skill::Camps => 3,
             Skill::Ports | Skill::Sam | Skill::HuntTribes | Skill::Warships => 2,
-            Skill::Retaliation | Skill::AntiNukes | Skill::Landings | Skill::Offensive => 1,
+            Skill::Retaliation | Skill::Landings | Skill::Offensive => 1,
         }
     }
 
     /// The building this skill builds and upgrades, and the level cap each rank allows.
-    /// Cities are separate: see [`SowEngine::council_level_cap`].
+    /// City levels are handled by the Council's City priority.
     pub const fn building(self) -> Option<(BuildingKind, &'static [u8])> {
         const SAM: u8 = BuildingKind::STRATEGIC_LEVEL;
         match self {
@@ -489,50 +496,75 @@ impl Skill {
     }
 }
 
-/// The Council's 1-click modules (bitmask in [`PlayerEraCards::mask`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[repr(u8)]
-pub enum CouncilModule {
-    Economy,
-    Defense,
-    Expansion,
-    Offensive,
+/// The Council's economy selector (bits 0–1 of [`PlayerEraCards::mask`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CouncilEconomy {
+    Off,
+    /// Cities plus districts that produce gold or troops.
+    Balanced,
+    /// Cities first, then their Factories, Trading Posts and Ports.
+    Gold,
+    /// Cities, Farms, Military Camps and Ports.
+    Troops,
 }
 
-impl CouncilModule {
-    pub const ALL: [CouncilModule; 4] = [
-        CouncilModule::Economy,
-        CouncilModule::Defense,
-        CouncilModule::Expansion,
-        CouncilModule::Offensive,
+impl CouncilEconomy {
+    pub const ALL: [CouncilEconomy; 4] = [
+        CouncilEconomy::Off,
+        CouncilEconomy::Balanced,
+        CouncilEconomy::Gold,
+        CouncilEconomy::Troops,
     ];
 
-    pub const fn bit(self) -> u8 {
-        1 << (self as u8)
-    }
-
-    pub const fn key(self) -> &'static str {
+    /// Every economy option is available from the start.
+    pub const fn unlock_era(self) -> Era {
         match self {
-            CouncilModule::Economy => "economy",
-            CouncilModule::Defense => "defense",
-            CouncilModule::Expansion => "expansion",
-            CouncilModule::Offensive => "offensive",
-        }
-    }
-
-    pub const fn skills(self) -> &'static [Skill] {
-        use Skill::*;
-        match self {
-            CouncilModule::Economy => &[Cities, Farms, Factories, TradingPosts, Ports],
-            CouncilModule::Defense => &[Towers, Retaliation, Sam, AntiNukes],
-            CouncilModule::Expansion => &[Camps, HuntTribes, Warships, Landings],
-            CouncilModule::Offensive => &[Offensive],
+            Self::Off | Self::Balanced | Self::Gold | Self::Troops => Era::Ancient,
         }
     }
 }
 
-/// One player's policies, Council modules and the open offer waiting for their answer.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// The Council's attack selector (bits 2–3 of [`PlayerEraCards::mask`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CouncilAttack {
+    Off,
+    /// Tribes only, plus towers and counterattacks.
+    Passive,
+    /// Also weak neighbors, and warships.
+    Balanced,
+    /// The Ghost brain unfiltered: any neighbor, landings, and nukes from [`COUNCIL_NUKE_ERA`].
+    Aggressive,
+}
+
+impl CouncilAttack {
+    pub const ALL: [CouncilAttack; 4] = [
+        CouncilAttack::Off,
+        CouncilAttack::Passive,
+        CouncilAttack::Balanced,
+        CouncilAttack::Aggressive,
+    ];
+
+    /// Every attack option is available from the start.
+    pub const fn unlock_era(self) -> Era {
+        match self {
+            Self::Off | Self::Passive | Self::Balanced | Self::Aggressive => Era::Ancient,
+        }
+    }
+}
+
+/// Era from which an Aggressive Council launches nukes.
+pub const COUNCIL_NUKE_ERA: Era = Era::Atomic;
+
+/// Ticks between two Council gold turns by the rhythm bits (4–5 of [`PlayerEraCards::mask`]):
+/// 30 s, 15 s (the default) or 60 s at the default tick.
+const COUNCIL_GOLD_TICKS: [u64; 3] = [300, 150, 600];
+
+/// Council settings a new player starts with: Balanced economy, attack off, 15 s gold rhythm.
+/// Every option is available from Ancient, so the Council works from the first City.
+pub const DEFAULT_COUNCIL_MASK: u8 = (CouncilEconomy::Balanced as u8) | (1 << 4);
+
+/// One player's policies, Council settings and the open offer waiting for their answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlayerEraCards {
     /// The policy kept for each era entered.
@@ -541,7 +573,8 @@ pub struct PlayerEraCards {
     pub paid: u32,
     /// Eras entered (1 = Ancient … 8 = Future).
     pub points: u8,
-    /// Council modules turned on, one bit per [`CouncilModule`].
+    /// Council settings: economy in bits 0–1 ([`CouncilEconomy`]), attack in bits 2–3
+    /// ([`CouncilAttack`]), gold rhythm in bits 4–5 ([`COUNCIL_GOLD_TICKS`]).
     pub mask: u8,
     /// Cards dealt for the open offer.
     pub offered: Option<[Card; 3]>,
@@ -551,8 +584,24 @@ pub struct PlayerEraCards {
     pub paused: bool,
     /// The player has launched a nuke (ends the Peace Dividend).
     pub launched_nuke: bool,
-    /// Gold the Council may still spend on anything but the capital while the capital climbs.
+    /// Retains the old gold field in serialized checkpoints.
     pub budget: f64,
+}
+
+impl Default for PlayerEraCards {
+    fn default() -> Self {
+        Self {
+            slots: [None; 8],
+            paid: 0,
+            points: 0,
+            mask: DEFAULT_COUNCIL_MASK,
+            offered: None,
+            offer: None,
+            paused: false,
+            launched_nuke: false,
+            budget: 0.0,
+        }
+    }
 }
 
 impl PlayerEraCards {
@@ -566,15 +615,42 @@ impl PlayerEraCards {
         Era::from_index(self.points.saturating_sub(1)).unwrap_or(Era::Ancient)
     }
 
-    /// `skill`'s rank: its maximum while one of its modules is on, otherwise 0.
+    pub fn council_economy(&self) -> CouncilEconomy {
+        CouncilEconomy::ALL[usize::from(self.mask & 3)]
+    }
+
+    pub fn council_attack(&self) -> CouncilAttack {
+        CouncilAttack::ALL[usize::from((self.mask >> 2) & 3)]
+    }
+
+    /// Ticks between two Council gold turns.
+    pub fn council_gold_ticks(&self) -> u64 {
+        COUNCIL_GOLD_TICKS
+            .get(usize::from((self.mask >> 4) & 3))
+            .copied()
+            .unwrap_or(COUNCIL_GOLD_TICKS[0])
+    }
+
+    /// `skill`'s rank: its maximum while the economy or attack setting covers it, otherwise 0.
     pub fn rank(&self, skill: Skill) -> u8 {
-        let on = CouncilModule::ALL
-            .into_iter()
-            .any(|module| self.mask & module.bit() != 0 && module.skills().contains(&skill));
+        use CouncilAttack as A;
+        use CouncilEconomy as E;
+        let (economy, attack) = (self.council_economy(), self.council_attack());
+        let on = match skill {
+            Skill::Cities => economy != E::Off,
+            Skill::Factories | Skill::TradingPosts => {
+                matches!(economy, E::Balanced | E::Gold)
+            }
+            Skill::Farms | Skill::Camps => matches!(economy, E::Balanced | E::Troops),
+            Skill::Ports => economy != E::Off,
+            Skill::Towers | Skill::Sam | Skill::HuntTribes | Skill::Retaliation => attack != A::Off,
+            Skill::Warships | Skill::Offensive => attack >= A::Balanced,
+            Skill::Landings => attack == A::Aggressive,
+        };
         if on { skill.max_rank() } else { 0 }
     }
 
-    /// Bitmask of the enabled [`CouncilModule`]s.
+    /// The Council settings byte.
     pub fn council_mask(&self) -> u8 {
         self.mask
     }
@@ -612,15 +688,16 @@ impl EraState {
             .map_or(0, |cards| cards.rank(skill))
     }
 
-    /// Whether the Council works for this player: a module is on and they have not paused it.
+    /// Whether the Council works for this player: economy or attack is on and they have not
+    /// paused it.
     pub fn council_active(&self, player_id: u16) -> bool {
         self.player(player_id)
-            .is_some_and(|cards| !cards.paused && cards.mask != 0)
+            .is_some_and(|cards| !cards.paused && cards.mask & 0b1111 != 0)
     }
 
-    /// Whether the planner builds for this player (the capital step runs on its own).
+    /// Whether the Council has Cities or districts it may build or upgrade.
     pub fn council_builds(&self, player_id: u16) -> bool {
-        self.council_rank(player_id, Skill::Cities) >= 2
+        self.council_rank(player_id, Skill::Cities) > 0
             || Skill::ALL.into_iter().any(|skill| {
                 skill.building().is_some() && self.council_rank(player_id, skill) > 0
             })
@@ -653,8 +730,7 @@ impl SowEngine {
             && !self.legacy_building_rules
     }
 
-    /// Opens each player's next era when their best City reaches it, closes offers whose
-    /// timer ran out and runs the capital step.
+    /// Opens each player's next era when their best City reaches it and closes expired offers.
     pub fn execute_eras(&mut self) {
         if self.state.phase != GamePhase::Playing || !self.eras_enabled() {
             return;
@@ -670,7 +746,6 @@ impl SowEngine {
         for pid in expired {
             self.close_era_offer(pid);
         }
-        self.execute_council();
         if tick % ERA_SCAN_TICKS != 0 {
             return;
         }
@@ -833,19 +908,22 @@ impl SowEngine {
         cards.paid |= card.bit();
         let ticks_per_second = 1000.0 / f64::from(self.state.config.tick_rate_ms.max(1.0));
         if first_time && let Some(player) = self.state.player_mut(player_id) {
-            if let Some(Payout::ResourceBundle {
-                troops,
-                gold_seconds,
-                flat_gold,
-            }) = card.payout()
-            {
-                let troop_cap = player.max_troops;
-                player.credit_troops_capped(f64::from(troops), troop_cap);
-                let gold = f64::from(flat_gold)
-                    + player.gold_per_tick.max(0.0)
-                        * ticks_per_second
-                        * f64::from(gold_seconds);
-                player.credit_gold(gold);
+            match card.payout() {
+                Some(Payout::RefillTroops) => player.troops = player.max_troops.max(0.0),
+                Some(Payout::ResourceBundle {
+                    troops,
+                    gold_seconds,
+                    flat_gold,
+                }) => {
+                    let troop_cap = player.max_troops;
+                    player.credit_troops_capped(f64::from(troops), troop_cap);
+                    let gold = f64::from(flat_gold)
+                        + player.gold_per_tick.max(0.0)
+                            * ticks_per_second
+                            * f64::from(gold_seconds);
+                    player.credit_gold(gold);
+                }
+                None => {}
             }
         }
         self.refresh_era_bonus(player_id);
@@ -858,18 +936,31 @@ impl SowEngine {
             .map_or_else(EraBonus::default, |cards| {
                 EraBonus::from_cards(cards.held(), cards.launched_nuke)
             });
+        let previous = self
+            .state
+            .player(player_id)
+            .map_or_else(EraBonus::default, |player| player.era_bonus);
+        if previous.city_tower_defense != bonus.city_tower_defense
+            || previous.tower_defense_multiplier != bonus.tower_defense_multiplier
+        {
+            self.defense_grid_dirty = true;
+        }
+        if previous.sam_range_multiplier != bonus.sam_range_multiplier {
+            self.bot_sam_tiles_cache = None;
+        }
         if let Some(player) = self.state.player_mut(player_id) {
             player.era_bonus = bonus;
         }
     }
 
+    /// Sets the Council settings byte. Only an unknown rhythm rejects the whole change;
+    /// every economy and attack option is available from the start.
     pub(crate) fn apply_set_council_mask(&mut self, player_id: u16, mask: u8) {
-        let known = CouncilModule::ALL
-            .into_iter()
-            .fold(0, |bits, module| bits | module.bit());
-        let mask = mask & known;
         let cards = self.eras.players.entry(player_id).or_default();
-        if mask != 0 && cards.mask == 0 {
+        if mask >> 6 != 0 || (mask >> 4) & 3 == 3 {
+            return;
+        }
+        if mask & 0b1111 != 0 && cards.mask & 0b1111 == 0 {
             cards.paused = false;
         }
         cards.mask = mask;
@@ -889,104 +980,64 @@ impl SowEngine {
         }
     }
 
-    /// The capital: `player_id`'s City with the highest paid level (lowest id on a tie).
-    fn council_capital(&self, player_id: u16) -> Option<(crate::building::Building, u8)> {
-        self.buildings
+    /// The next capital upgrade shown in the HUD. A paid level already in progress
+    /// counts as handled until the capital is ready to take its next step.
+    pub fn council_step(&self, player_id: u16) -> Option<CouncilStep> {
+        let capital = self
+            .buildings
             .iter()
+            .copied()
             .filter(|b| b.owner_id == player_id && b.kind == BuildingKind::City)
-            .map(|b| (*b, self.building_reserved_level(*b)))
-            .max_by_key(|(b, level)| (*level, std::cmp::Reverse(b.id)))
+            .max_by_key(|b| (self.building_reserved_level(*b), std::cmp::Reverse(b.id)))?;
+        if capital.under_construction || capital.level >= BuildingKind::City.max_level() {
+            return None;
+        }
+        let counts = self.city_level_counts(player_id);
+        self.council_capital_step(capital, &counts)
+            .map(|(step, _)| step)
     }
 
-    /// The capital's next step toward the next era. `None` while it is building or upgrading,
-    /// already at that era's level, or past Future.
-    pub fn council_step(&self, player_id: u16) -> Option<CouncilStep> {
-        let next = Era::from_index(self.eras.player(player_id).map_or(0, |cards| cards.points))?;
-        let (capital, level) = self.council_capital(player_id)?;
-        if capital.under_construction || level > capital.active_level() || level >= next.level()
+    pub(crate) fn council_capital_step(
+        &self,
+        capital: crate::building::Building,
+        counts: &crate::building::cost::CityLevelCounts,
+    ) -> Option<(CouncilStep, bool)> {
+        if capital.under_construction
+            || capital.level == 0
+            || capital.level >= BuildingKind::City.max_level()
         {
             return None;
         }
-        let target_level = level + 1;
-        let (cost, _, _) = self.structure_upgrade_to_quote(capital.id, target_level)?;
-        Some(CouncilStep {
-            building_id: capital.id,
-            kind: BuildingKind::City,
+        let target_level = capital.level + 1;
+        let (cost, discounted) = crate::building::cost::paid_structure_upgrade_cost(
+            BuildingKind::City,
             target_level,
-            cost,
-        })
+            counts,
+            self.upgrade_discount_pct(capital),
+        );
+        Some((
+            CouncilStep {
+                building_id: capital.id,
+                kind: BuildingKind::City,
+                target_level,
+                cost,
+            },
+            discounted,
+        ))
     }
 
-    /// Whether the capital still climbs for `player_id`'s Council: Cities is learned and an
-    /// era is left. Only then is the rest held to its budget.
-    fn council_capital_climbs(&self, player_id: u16) -> bool {
-        self.eras.council_rank(player_id, Skill::Cities) > 0
-            && self
-                .eras
-                .player(player_id)
-                .is_some_and(|cards| usize::from(cards.points) < Era::ALL.len())
-    }
-
-    /// Highest level the Council may take `kind` to for `player_id` (0 = not at all).
-    /// Cities: rank 1 only the capital step (0 here), 2 founds new ones, 3 raises the
-    /// others up to the capital's level, so none pays the first-to-a-level price.
-    pub(crate) fn council_level_cap(&self, player_id: u16, kind: BuildingKind) -> u8 {
-        let rank = |skill| self.eras.council_rank(player_id, skill);
-        if kind == BuildingKind::City {
-            return match rank(Skill::Cities) {
-                0 | 1 => 0,
-                2 => 1,
-                _ => self
-                    .council_capital(player_id)
-                    .map_or(1, |(_, level)| level.max(1)),
-            };
-        }
-        Skill::ALL
-            .into_iter()
-            .filter_map(|skill| {
-                let (of, caps) = skill.building()?;
-                let rank = usize::from(rank(skill));
-                (of == kind && rank > 0).then(|| caps[rank.min(caps.len()) - 1])
-            })
-            .max()
-            .unwrap_or(0)
-    }
-
-    pub(crate) fn council_foundation_level_cap(&self, player_id: u16, kind: BuildingKind) -> u8 {
-        let cap = self.council_level_cap(player_id, kind);
-        if kind == BuildingKind::City && cap > 0 {
-            kind.max_level()
-        } else {
-            cap
-        }
-    }
-
-    /// The planner's `intent` for `player_id`, or `None` when their modules do not cover it.
-    /// Nukes, alliances and resource transfers never pass. Builds are paid only from gold
-    /// above the capital reserve.
-    pub(crate) fn council_intent(
-        &self,
-        player_id: u16,
-        intent: GameplayIntent,
-    ) -> Option<GameplayIntent> {
+    /// The planner's `intent` for `player_id`, or `None` when their settings do not cover it.
+    /// Alliances and resource transfers never pass; nukes only for an Aggressive Council from
+    /// [`COUNCIL_NUKE_ERA`]. Construction runs separately in the Council gold turn.
+    pub(crate) fn council_allows_intent(&self, player_id: u16, intent: &GameplayIntent) -> bool {
         use crate::game::CityArsenalKind;
-        let cards = self.eras.player(player_id).filter(|cards| !cards.paused)?;
+        let Some(cards) = self.eras.player(player_id).filter(|cards| !cards.paused) else {
+            return false;
+        };
         let rank = |skill| cards.rank(skill);
         let allied =
             |other: u16| crate::execution::hero_effects::allied(&self.state, player_id, other);
-        let allowed = match &intent {
-            GameplayIntent::BuildStructure { .. }
-            | GameplayIntent::UpgradeStructure { .. }
-            | GameplayIntent::UpgradeStructureTo { .. } => {
-                let (kind, level, cost) = self.council_build_quote(player_id, &intent)?;
-                (matches!(&intent, GameplayIntent::BuildStructure { .. })
-                    || level <= self.council_level_cap(player_id, kind))
-                    && (!self.council_capital_climbs(player_id) || cost <= cards.budget)
-                    && self
-                        .state
-                        .player(player_id)
-                        .is_some_and(|player| player.gold >= cost)
-            }
+        match intent {
             GameplayIntent::Attack(attack) => {
                 let target = attack.target_owner;
                 let attacking_me = || {
@@ -995,21 +1046,46 @@ impl SowEngine {
                     })
                 };
                 let tribe = target == 0
-                    || self.state.player(target).is_some_and(|p| {
-                        p.player_type == crate::player::PlayerType::Bot
-                    });
+                    || self
+                        .state
+                        .player(target)
+                        .is_some_and(|p| p.player_type == crate::player::PlayerType::Bot);
+                // Balanced swallows only the weak: fewer troops by a margin and less land.
+                let fair_game = || {
+                    cards.council_attack() == CouncilAttack::Aggressive
+                        || self
+                            .state
+                            .player(player_id)
+                            .zip(self.state.player(target))
+                            .is_some_and(|(me, them)| {
+                                them.troops < me.troops * 0.75 && them.tile_count < me.tile_count
+                            })
+                };
                 (target == 0 || !allied(target))
                     && (if tribe {
                         rank(Skill::HuntTribes) > 0
                     } else {
-                        rank(Skill::Offensive) > 0
+                        rank(Skill::Offensive) > 0 && fair_game()
                     } || rank(Skill::Retaliation) > 0 && attacking_me())
+            }
+            GameplayIntent::LaunchNuke { target_tile, .. } => {
+                let owner = self
+                    .state
+                    .map
+                    .owner_states()
+                    .get(*target_tile as usize)
+                    .map_or(0, |raw| raw & crate::map::GameMap::PLAYER_ID_MASK);
+                cards.council_attack() == CouncilAttack::Aggressive
+                    && cards.era() >= COUNCIL_NUKE_ERA
+                    && owner != 0
+                    && owner != player_id
+                    && !allied(owner)
             }
             GameplayIntent::LaunchFleet { .. } => rank(Skill::Landings) > 0,
             GameplayIntent::BuildingProduction { kind, .. }
             | GameplayIntent::BuildingProductionMax { kind, .. } => match kind {
                 CityArsenalKind::Warship => rank(Skill::Warships) > 0,
-                CityArsenalKind::AntiNuke => rank(Skill::AntiNukes) > 0,
+                CityArsenalKind::AntiNuke => false,
                 CityArsenalKind::Nuke => false,
             },
             GameplayIntent::BuildShip { kind, .. } => {
@@ -1019,113 +1095,6 @@ impl SowEngine {
                 rank(Skill::Warships) >= 2
             }
             _ => false,
-        };
-        allowed.then_some(intent)
-    }
-
-    /// Charges the Council budget for a build or upgrade it decided for `player_id`.
-    pub(crate) fn charge_council_budget(&mut self, player_id: u16, cost: f64) {
-        if !self.council_capital_climbs(player_id) {
-            return;
-        }
-        if let Some(cards) = self.eras.players.get_mut(&player_id) {
-            cards.budget -= cost;
-        }
-    }
-
-    /// `(kind, target level, cost)` of a planner build or upgrade for `player_id`.
-    pub(crate) fn council_build_quote(
-        &self,
-        player_id: u16,
-        intent: &GameplayIntent,
-    ) -> Option<(BuildingKind, u8, f64)> {
-        let owned = |id: u64| {
-            self.buildings
-                .iter()
-                .find(|b| b.id == id && b.owner_id == player_id)
-        };
-        match *intent {
-            GameplayIntent::BuildStructure { kind, target_tile } => {
-                let player_gold = self.state.player(player_id)?.gold;
-                let cards = self.eras.player(player_id)?;
-                let budget = if self.council_capital_climbs(player_id) {
-                    player_gold.min(cards.budget)
-                } else {
-                    player_gold
-                };
-                let (level, cost, _) = self.foundation_quote_at_with_budget(
-                    player_id,
-                    kind,
-                    target_tile,
-                    budget,
-                    self.council_foundation_level_cap(player_id, kind),
-                )?;
-                Some((kind, level, cost))
-            }
-            GameplayIntent::UpgradeStructure { building_id } => {
-                let b = owned(building_id)?;
-                let target = self.building_reserved_level(*b).saturating_add(1);
-                let (cost, _, _) = self.structure_upgrade_to_quote(building_id, target)?;
-                Some((b.kind, target, cost))
-            }
-            GameplayIntent::UpgradeStructureTo {
-                building_id,
-                target_level,
-            } => {
-                let b = owned(building_id)?;
-                let (cost, _, _) = self.structure_upgrade_to_quote(building_id, target_level)?;
-                Some((b.kind, target_level, cost))
-            }
-            _ => None,
-        }
-    }
-
-    /// Once per Council turn for each human: tops up the budget with the rest's share of the
-    /// turn's income, and takes the capital step as soon as the gold is there.
-    fn execute_council(&mut self) {
-        let tick = self.state.tick;
-        let mut orders = Vec::new();
-        let mut budgets = Vec::new();
-        for player in &self.state.players {
-            if !player.alive
-                || crate::intent::nation::profile::ai_tier(
-                    player.player_type,
-                    player.is_ai_controlled,
-                )
-                .is_some()
-                || !council_turn(tick, player.id, false)
-                || self.eras.council_rank(player.id, Skill::Cities) == 0
-            {
-                continue;
-            }
-            if self.council_capital_climbs(player.id) {
-                let income = player.gold_per_tick.max(0.0);
-                let ticks_per_second = 1000.0 / f64::from(self.state.config.tick_rate_ms.max(1.0));
-                budgets.push((
-                    player.id,
-                    income * COUNCIL_INTERVAL_TICKS as f64 * (1.0 - CAPITAL_SHARE),
-                    income * ticks_per_second * COUNCIL_BUDGET_SECONDS,
-                ));
-            }
-            if let Some(step) = self.council_step(player.id)
-                && player.gold >= step.cost
-            {
-                orders.push(StampedIntent {
-                    player_id: player.id,
-                    intent: GameplayIntent::UpgradeStructureTo {
-                        building_id: step.building_id,
-                        target_level: step.target_level,
-                    },
-                });
-            }
-        }
-        for (pid, share, cap) in budgets {
-            if let Some(cards) = self.eras.players.get_mut(&pid) {
-                cards.budget = (cards.budget + share).min(cap);
-            }
-        }
-        for (index, order) in orders.iter().enumerate() {
-            self.apply_stamped_intent(order, index as u32);
         }
     }
 }

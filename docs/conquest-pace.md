@@ -27,9 +27,8 @@ presupuesto = mín(presupuesto, tope_por_tropas × (tick_rate_ms / 100) × game_
 
 después del tope (el tope no los limita):
             neutral: × NEUTRAL_CAPTURE_SPEED_MULTIPLIER (6.0) × ritmo_del_mapa (1.0–1.15)
-                     × política Terra Nullius (1.2, `EraBonus::neutral_speed`)
             jugador: × endgame (1.0–1.35) × defensor_chico (1.0–2.0)
-            todos:   × campamentos (apagado) × habilidades de héroe
+            todos:   × política Future (+25%) × campamentos (apagado) × habilidades de héroe
 ```
 
 | Pieza | Valor | Dónde | Origen |
@@ -46,6 +45,7 @@ después del tope (el tope no los limita):
 | ritmo del mapa (neutral) | 1.0 hasta 50% ocupado, 1.15 en 90% | `neutral_expansion_pacing_multiplier` | nuestro |
 | endgame (jugador) | 1.0 hasta 15% del mapa tuyo, 1.35 en 50% | `endgame_conquest_multiplier` | nuestro |
 | defensor chico (jugador) | 2.0 con ≤200 casillas del defensor, 1.0 con ≥2,000 | `small_defender_multiplier` | nuestro |
+| política Future | ×1.25 para cualquier objetivo | `EraBonus::conquest_speed_multiplier` en `combat_tiles.rs` | nuestro |
 | campamentos | `1 + puntos/300`; apagado porque `camp_capture_base_points = 0` | `camp_conquest_multiplier` en `building/core.rs` | nuestro |
 
 ### Qué manda en cada situación
@@ -69,7 +69,7 @@ jugador: costo = clamp(tropas_defensor / (5 × tropas_efectivas), 0.2, 1.5)
 - `velocidad_terreno`: llano 16.5, colina 20, montaña 25 (`terrain_capture_speed`).
 - Los multiplicadores de héroe específicos de asedio y defensa de ciudad solo aplican en la casilla que ocupa la ciudad (`BuildingGrid::city_covers_tile`).
 - Contra jugador, un defensor con tantas tropas como tu ataque, o menos, cuesta lo mínimo (0.2). Con 7.5 veces tus tropas o más, cuesta 7.5 veces más (1.5).
-- `tropas_efectivas = tropas_ataque × fuerza_ataque_héroe × ataque_cartas / (fuerza_defensa_héroe × defensa_cartas)`. Las políticas de era (`EraBonus` en `era.rs`, aplicadas en `attack_strength` y `defense_strength`): contra jugadores hasta +60% de ataque (Divine Right of Kings, Shock and Awe, The End of History), +20% más contra tribus (Civilizing Mission) y +20% de defensa cada una (Good Fences, Hold the Line); en tierra neutral, Squatters' Rights da fuerza ×1.25 (costo por casilla ×0.8).
+- `tropas_efectivas = tropas_ataque × fuerza_ataque_héroe × ataque_cartas / (fuerza_defensa_héroe × defensa_cartas)`. Las políticas de era (`EraBonus` en `era.rs`): Terra Nullius da +25% de fuerza contra tribus; Good Fences aumenta 25% la defensa de torres; Hold the Line hace que las ciudades aporten esa misma defensa y alcance; Civilizing Mission duplica el oro recibido al eliminar tribus; End of History aumenta 25% el alcance SAM; Mission Accomplished aumenta 50% la velocidad de los nukes; Gunboat Diplomacy aumenta 25% las casillas conquistadas por tick después del tope. Squatters' Rights suma 10% al oro y no cambia el costo por casilla.
 
 ## 3. Lo que cuesta en tropas (cuánto dura el ataque)
 
@@ -133,4 +133,5 @@ No adivinar con una sola pieza: calcular las cuatro con los números de la parti
 
 - **2026-11-29**: frente sin duplicados (`5f7e3806`). Neutral: bono 3.0 → 6.0 y se quitó el freno de 0.7 al inicio. Factor de frente contra jugador 3.0 → 6.0.
 - **2026-11-30**: multiplicador de tropas de 1.5x en 10M → 1.25x en 100M. Factor de frente: tribus 6, naciones y humanos 4. Endgame 1.75x → 1.35x. Frente mínimo 25 contra jugadores. Bono por defensor chico (2.0 → 1.0 entre 200 y 2,000 casillas). Remate máximo 36 → 80 casillas. Exponente del tope por tropas 0.65 → 0.60.
+- **2026-12-03**: Gunboat Diplomacy suma ×1.25 al presupuesto de conquista después del tope, contra cualquier objetivo.
 - **Pendiente**: campamentos militares sobre el frente, antes del tope y con un máximo; siguen apagados hasta balancear lo demás.

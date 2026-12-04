@@ -286,16 +286,13 @@ pub fn validate_city_spacing(
     Ok(())
 }
 
-/// Maximum number of districts of the same kind allowed within one City's radius.
-/// Active Cities group every nearby building via exclusive nearest-City membership,
-/// with no per-kind cap: any level >= 1 is unlimited (`u32::MAX`); level 0 keeps 0.
+/// Maximum number of districts of the same kind one City owns (exclusive nearest-City
+/// membership): one more every two levels, so 1 at Lv1–2, 2 at Lv3–4, 3 at Lv5–6 and 4 at
+/// Lv7–8. Level 0 (a foundation) owns none.
 #[inline]
 pub const fn city_district_kind_limit(city_level: u8) -> u32 {
-    if city_level == 0 {
-        0
-    } else {
-        u32::MAX
-    }
+    let level = if city_level > 8 { 8 } else { city_level };
+    level.div_ceil(2) as u32
 }
 
 pub fn validate_district_city_range(
@@ -1009,9 +1006,9 @@ pub fn nearest_site_in_city_bounds(
             return false;
         }
         let (tx, ty) = idx_xy(tile, w);
-        owning_city_for_coord(owner_id, tx, ty, cities, cfg)
-            .is_some_and(|owner_city| owner_city.id == city.id)
-            && validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
+        validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
+            && owning_city_for_coord(owner_id, tx, ty, cities, cfg)
+                .is_some_and(|owner_city| owner_city.id == city.id)
     })
 }
 

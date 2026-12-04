@@ -1908,6 +1908,7 @@ impl SowEngine {
             // Hero expansion-speed abilities, after the cap so long fronts keep them.
             // Tribes are the bot players (not nations or humans).
             if let Some(player) = self.state.player(execution.owner_id) {
+                budget *= player.era_bonus.conquest_speed_multiplier;
                 budget *= targeted_multiplier(
                     &self.state,
                     execution.owner_id,

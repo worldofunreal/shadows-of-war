@@ -25,14 +25,19 @@ pub fn sam_range(tier: u8) -> f32 {
     }
 }
 
-/// Intercept range of a Tower at `level` with its owner's tower range multiplier, or 0
+/// SAM interception range with the supplied owner range multiplier applied.
+pub fn sam_range_with_multiplier(tier: u8, range_multiplier: f64) -> u32 {
+    (f64::from(sam_range(tier)) * range_multiplier)
+        .round()
+        .max(0.0) as u32
+}
+
+/// Intercept range of a Tower at `level` with the supplied range multiplier, or 0
 /// below [`BuildingKind::STRATEGIC_LEVEL`]. Separate from the Tower's troop-defense range.
 pub fn tower_sam_range(level: u8, range_multiplier: f64) -> u32 {
     match BuildingKind::strategic_tier(level) {
         0 => 0,
-        tier => (f64::from(sam_range(tier)) * range_multiplier)
-            .round()
-            .max(0.0) as u32,
+        tier => sam_range_with_multiplier(tier, range_multiplier),
     }
 }
 
@@ -78,10 +83,10 @@ impl SowEngine {
                 .filter_map(|b| {
                     let lvl = b.active_level();
                     if b.kind == BuildingKind::Tower && lvl >= BuildingKind::STRATEGIC_LEVEL {
-                        let mult = self
-                            .state
-                            .player(b.owner_id)
-                            .map_or(1.0, |p| p.leader.tower_range_multiplier());
+                        let player = self.state.player(b.owner_id);
+                        let mult = player.map_or(1.0, |p| {
+                            p.leader.tower_range_multiplier() * p.era_bonus.sam_range_multiplier
+                        });
                         let range = tower_sam_range(lvl, mult);
                         Some((
                             b.tile_idx,
@@ -91,7 +96,11 @@ impl SowEngine {
                             BuildingKind::strategic_tier(lvl),
                         ))
                     } else if b.kind == BuildingKind::SAM && lvl > 0 {
-                        let range = sam_range(lvl) as u32;
+                        let range_multiplier = self
+                            .state
+                            .player(b.owner_id)
+                            .map_or(1.0, |player| player.era_bonus.sam_range_multiplier);
+                        let range = sam_range_with_multiplier(lvl, range_multiplier);
                         Some((b.tile_idx, b.owner_id, range, b.id, lvl))
                     } else {
                         None

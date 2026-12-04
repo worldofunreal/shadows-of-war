@@ -191,6 +191,10 @@ impl SowEngine {
             target_tile,
             w,
         ));
+        let steps_per_tick = self
+            .state
+            .player(player_id)
+            .map_or(2, |player| player.era_bonus.nuke_steps_per_tick());
 
         self.projectiles.push(crate::game::Projectile {
             id,
@@ -200,7 +204,7 @@ impl SowEngine {
             dst_tile: target_tile,
             path,
             path_cursor: 0,
-            steps_per_tick: 2,
+            steps_per_tick,
             active: true,
             source_fleet_id: None,
             target_fleet_id: None,

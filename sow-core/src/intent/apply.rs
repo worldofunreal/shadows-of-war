@@ -147,6 +147,8 @@ impl SowEngine {
         self.building_aggregates_dirty = true;
         if new_alliance {
             self.hero_alliance_formed(proposer, target);
+            // Personality Greet for any Ghost/Nation party at the canonical formation point.
+            self.ai_emote_alliance_formed(proposer, target);
         }
     }
 
@@ -765,6 +767,9 @@ impl SowEngine {
                     Some(*target_level),
                 );
             }
+            GameplayIntent::UpgradeAll { city_id } => {
+                self.apply_upgrade_all_intent(stamped.player_id, *city_id);
+            }
             GameplayIntent::BuildShip { target_tile, kind } => {
                 self.apply_build_ship_intent(stamped.player_id, *target_tile, *kind);
             }
@@ -1240,10 +1245,12 @@ impl SowEngine {
             (src_tile, landing_tile),
             path,
         );
+        // Warship level follows the owner's highest active City, not the spawning Port.
         let port_level = self
-            .buildings
-            .binary_search_by_key(&home_port_id, |building| building.id)
-            .map_or(1, |index| self.buildings[index].active_level());
+            .building_aggregates
+            .get(usize::from(pid))
+            .map_or(0, |aggregate| aggregate.highest_city_level)
+            .clamp(1, 8);
         if let Some(warship) = fleet.warship.as_mut() {
             warship.home_port_id = Some(home_port_id);
             warship.patrol_tile = patrol_tile;

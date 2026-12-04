@@ -129,8 +129,10 @@ pub fn structure_foundation_quote(
     cost.is_finite().then_some((cost, ticks))
 }
 
-/// Prices a new structure at its rule-determined starting level (`foundation_level` capped by
-/// `level_cap`), charging the full final cost for that target level without downgrading for budget.
+/// Prices a new structure at the highest level `gold` can pay, up to its rule-determined
+/// starting level (`foundation_level` capped by `level_cap`). Every quote carries the full
+/// cumulative cost of the level it names. When nothing is affordable it falls back to the
+/// level 1 quote so the dock still shows a price and the build intent rejects for gold.
 pub fn structure_foundation_quote_for_budget(
     kind: BuildingKind,
     city_level: u8,
@@ -138,7 +140,7 @@ pub fn structure_foundation_quote_for_budget(
     built: u32,
     cfg: &GameConfig,
     cities: &CityLevelCounts,
-    _gold: f64,
+    gold: f64,
 ) -> Option<(u8, f64, u32)> {
     let foundation_level = kind.foundation_level(city_level);
     let target_level = if kind == BuildingKind::City {
@@ -153,8 +155,20 @@ pub fn structure_foundation_quote_for_budget(
         }
         clamped
     };
-    let (cost, ticks) = structure_foundation_quote(kind, target_level, built, cfg, cities)?;
-    Some((target_level, cost, ticks))
+    let mut level_one = None;
+    for level in (1..=target_level).rev() {
+        let Some((cost, ticks)) = structure_foundation_quote(kind, level, built, cfg, cities)
+        else {
+            continue;
+        };
+        if level == 1 {
+            level_one = Some((level, cost, ticks));
+        }
+        if cost.is_finite() && gold + 1e-6 >= cost {
+            return Some((level, cost, ticks));
+        }
+    }
+    level_one
 }
 
 #[inline]

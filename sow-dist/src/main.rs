@@ -4213,17 +4213,19 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
             (kind.as_str(), durations)
         })
         .collect::<std::collections::BTreeMap<_, _>>();
+    let district_caps: Vec<serde_json::Value> = [1u8, 3, 5, 7]
+        .into_iter()
+        .map(|level| match building::city_district_kind_limit(level) {
+            u32::MAX => serde_json::Value::Null,
+            cap => serde_json::json!(cap),
+        })
+        .collect();
     let city_foundations = serde_json::json!({
         "baseRadius": building::city_construction_radius(1, &config),
         "maxRadius": building::city_construction_radius(8, &config),
         "radiusStep": config.city_radius_per_level,
         "citySpacing": building::CITY_MIN_SPACING,
-        "districtCaps": [1u8, 4, 8].map(|level| {
-            match building::city_district_kind_limit(level) {
-                u32::MAX => serde_json::Value::Null,
-                cap => serde_json::json!(cap),
-            }
-        }),
+        "districtCaps": district_caps,
     });
     serde_json::to_writer(
         &mut metadata,

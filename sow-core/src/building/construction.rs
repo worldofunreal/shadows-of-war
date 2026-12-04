@@ -235,6 +235,21 @@ const SHORT_RANGE_MIN_DIST_SQ: u64 = 28 * 28;
 const TRADE_SHIP_SPAWN_SPACING_TICKS: u64 = 15;
 
 impl SowEngine {
+    /// Rebuilds the lane adjacency and drops memoized routes only when `state.sea_lanes` is a new Arc.
+    fn sync_lane_routes(&mut self) {
+        let memo = &mut self.lane_routes;
+        if memo
+            .lanes
+            .as_ref()
+            .is_some_and(|lanes| std::sync::Arc::ptr_eq(lanes, &self.state.sea_lanes))
+        {
+            return;
+        }
+        memo.lanes = Some(self.state.sea_lanes.clone());
+        memo.adjacency = crate::sea_lane::SeaLaneAdjacency::build(&self.state.sea_lanes);
+        memo.routes.clear();
+    }
+
     pub(crate) fn refresh_port_topology_cache(&mut self) {
         let map_width = self.state.map.width.max(1);
         let fp = crate::engine::compute_port_fingerprint(
@@ -709,8 +724,8 @@ impl SowEngine {
 
     /// Compatibility path for tests or scenarios supplying explicit synthetic `state.sea_lanes`.
     fn execute_trade_ships_via_sea_lanes(&mut self) {
+        self.sync_lane_routes();
         let sea_lanes = self.state.sea_lanes.clone();
-        let adjacency = crate::sea_lane::SeaLaneAdjacency::build(&sea_lanes);
         let map_width = self.state.map.width.max(1);
         let ports: Vec<TradePort> = self
             .port_topology_cache
@@ -722,11 +737,12 @@ impl SowEngine {
                 tile_idx: p.tile_idx,
             })
             .collect();
-        let mut route_cache =
-            std::collections::HashMap::<(u64, u64), Option<std::sync::Arc<Vec<u32>>>>::new();
-        let mut retained = std::collections::HashMap::<u16, u32>::new();
+        let mut retained = crate::fast_hash::FxHashMap::<u16, u32>::default();
         let mut to_remove = Vec::new();
         let mut punt_arrivals = Vec::new();
+        let crate::engine::LaneRouteMemo {
+            adjacency, routes, ..
+        } = &mut self.lane_routes;
 
         for (index, fleet) in self.fleets.iter_mut().enumerate() {
             if fleet.unit_type != UnitType::TradeShip || fleet.troops <= 0.0 {
@@ -778,14 +794,14 @@ impl SowEngine {
             }
             if fleet.path.is_empty() || arrived || !route_is_current {
                 let Some(route) = find_trade_route_via_lanes(
-                    &adjacency,
+                    adjacency,
                     &sea_lanes,
                     map_width,
                     &ports,
                     fleet.owner_id,
                     Some(fleet.current_tile),
                     arrived.then_some(fleet.dst_tile),
-                    &mut route_cache,
+                    routes,
                 ) else {
                     to_remove.push(index);
                     continue;
@@ -808,6 +824,9 @@ impl SowEngine {
         }
 
         let mut new_fleets = Vec::new();
+        let crate::engine::LaneRouteMemo {
+            adjacency, routes, ..
+        } = &mut self.lane_routes;
         let player_ids: Vec<_> = self
             .state
             .players
@@ -828,14 +847,7 @@ impl SowEngine {
             let count = retained.entry(player_id).or_default();
             while *count < capacity {
                 let Some(route) = find_trade_route_via_lanes(
-                    &adjacency,
-                    &sea_lanes,
-                    map_width,
-                    &ports,
-                    player_id,
-                    None,
-                    None,
-                    &mut route_cache,
+                    adjacency, &sea_lanes, map_width, &ports, player_id, None, None, routes,
                 ) else {
                     break;
                 };
@@ -916,7 +928,7 @@ fn find_trade_route_via_lanes(
     owner_id: u16,
     preferred_tile: Option<u32>,
     avoid_destination_tile: Option<u32>,
-    route_cache: &mut std::collections::HashMap<(u64, u64), Option<std::sync::Arc<Vec<u32>>>>,
+    route_cache: &mut crate::fast_hash::FxHashMap<(u64, u64), Option<std::sync::Arc<Vec<u32>>>>,
 ) -> Option<TradeRoute> {
     let mut sources: Vec<_> = ports
         .iter()

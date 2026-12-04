@@ -105,6 +105,10 @@ impl SowEngine {
             }
         }
 
+        let steps_per_tick = self
+            .state
+            .player(owner)
+            .map_or(2, |player| player.era_bonus.nuke_steps_per_tick());
         for tile in targets {
             let id = self.state.next_projectile_id;
             self.state.next_projectile_id = id.wrapping_add(1).max(1);
@@ -116,7 +120,7 @@ impl SowEngine {
                 dst_tile: tile,
                 path: std::sync::Arc::new(crate::pathfinding::bresenham_line(split, tile, width)),
                 path_cursor: 0,
-                steps_per_tick: 2,
+                steps_per_tick,
                 active: true,
                 source_fleet_id: None,
                 target_fleet_id: None,
