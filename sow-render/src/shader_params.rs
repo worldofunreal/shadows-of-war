@@ -1741,6 +1741,13 @@ pub static PARAMS: &[ParamDef] = &[
         "MAP_CONQUEST_INTERIOR_FLASH"
     ),
     linear_color!(
+        "conquest.flash_color",
+        "Conquest flash color",
+        "Conquest",
+        [1.0, 1.0, 1.0],
+        "MAP_CONQUEST_FLASH_COLOR"
+    ),
+    linear_color!(
         "conquest.mountain_color",
         "Mountain conquest flash (Hannibal)",
         "Conquest",

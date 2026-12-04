@@ -1498,7 +1498,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         if flash_val > 0.0 && globals.effect_shockwave > 0.0 {
             let shockwave = flash_val * globals.effect_shockwave;
             let albedo_linear = srgb_to_linear(owner_albedo(owner_id));
-            var flash_tint = vec3<f32>(1.0, 1.0, 1.0);
+            var flash_tint = globals.shader_params[__MAP_CONQUEST_FLASH_COLOR__].rgb;
             if owner_id < 256u && player_skin_styles.styles[owner_id].y > 0.5 {
                 flash_tint = vec3<f32>(1.0, 1.0, 1.0) - albedo_linear;
             }
