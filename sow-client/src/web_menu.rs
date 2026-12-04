@@ -174,6 +174,9 @@ enum WebMenuCommand {
         #[serde(default)]
         doubled_by_ad: bool,
     },
+    ClaimAchievementReward {
+        achievement_id: String,
+    },
     SwapMission {
         mission_id: String,
         #[serde(default)]
@@ -226,6 +229,9 @@ enum WebMenuCommand {
         value: bool,
     },
     SetTerrainRelief {
+        value: bool,
+    },
+    SetAutoPlaceDistricts {
         value: bool,
     },
     SetFreeZoomOut {
@@ -617,6 +623,7 @@ struct HudScalarKey {
     awaiting_players: bool,
     has_spawned: bool,
     selected_building: Option<crate::ui::hud::state::BuildingPlacement>,
+    district_order_pending: bool,
     warship_count: u32,
     trade_ship_count: u32,
     transport_ship_count: u32,
@@ -629,6 +636,7 @@ struct HudScalarKey {
     settings_reduced_motion: bool,
     settings_free_zoom_out: bool,
     settings_terrain_relief: bool,
+    settings_auto_place_districts: bool,
     settings_show_fps_ping: bool,
     settings_show_match_clock: bool,
     match_status_second: u64,
@@ -1441,6 +1449,9 @@ impl SowApp {
                 } => {
                     self.claim_mission_reward(&mission_id, doubled_by_ad);
                 }
+                WebMenuCommand::ClaimAchievementReward { achievement_id } => {
+                    self.claim_achievement_reward(&achievement_id);
+                }
                 WebMenuCommand::ClaimCampaignHero { leader_id } => {
                     self.claim_campaign_hero(&leader_id);
                 }
@@ -1542,6 +1553,10 @@ impl SowApp {
                     self.ui.app.settings_state.persist_local();
                     self.sync_tabletop_view(self.should_draw_world());
                 }
+                WebMenuCommand::SetAutoPlaceDistricts { value } => {
+                    self.ui.app.settings_state.auto_place_districts = value;
+                    self.ui.app.settings_state.persist_local();
+                }
                 WebMenuCommand::SetFreeZoomOut { value } => {
                     self.ui.app.settings_state.free_zoom_out = value;
                     self.ui.app.settings_state.persist_local();
@@ -1584,10 +1599,10 @@ impl SowApp {
                     self.upgrade_building_max_by_id(building_id);
                 }
                 WebMenuCommand::UpgradeCityAllMax { city_id } => {
-                    self.upgrade_city_all_max(city_id);
+                    self.upgrade_all(Some(city_id));
                 }
                 WebMenuCommand::UpgradeAllMaxGlobal => {
-                    self.upgrade_all_max_global();
+                    self.upgrade_all(None);
                 }
                 WebMenuCommand::SelectNextCity { reverse } => {
                     if !self.ui.tutorial_camera_only {
@@ -2684,6 +2699,7 @@ fn era_signature(app: &SowApp, my_pid: u16) -> u64 {
             ^ deal.iter().fold(0, |acc, card| acc * 31 + *card as u64);
     }
     signature ^= u64::from(mask) << 12;
+    signature ^= u64::from(mine.map_or(0, |m| m.paid)) << 32;
     if let Some(step) = council_step {
         signature ^= step.building_id.rotate_left(17) ^ u64::from(step.target_level) << 40;
     }
@@ -2697,7 +2713,9 @@ fn era_signature(app: &SowApp, my_pid: u16) -> u64 {
 /// scalar signature that misses only when a player choice, offer, or swap cost
 /// either changes (the HUD keeps its own countdown clock between publishes).
 fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
-    use sow_core::era::{CouncilModule, Era, OFFER_SECONDS, SAFE_SLOT, Skill};
+    use sow_core::era::{
+        Card, CouncilAttack, CouncilEconomy, Era, OFFER_SECONDS, SAFE_SLOT, Skill,
+    };
     let Some(engine) = app
         .sim
         .engine
@@ -2724,6 +2742,9 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
         && !app.ui.is_spectating;
     let pending = mine.offer.zip(mine.offered).filter(|_| alive);
     let tick_ms = f64::from(app.sim.config.tick_rate_ms.max(1.0));
+    // One-time payouts already collected this match; mirrors Card::bit() on the
+    // PlayerEraCards::paid bitmask so the shell can mark bundles as claimed.
+    let claimed = |card: Card| mine.paid & (1u32 << (card as u8)) != 0;
     let offer = pending.map(|(offer, offered)| {
         let remaining_ticks = offer.deadline_tick.saturating_sub(engine.state.tick);
         serde_json::json!({
@@ -2733,6 +2754,7 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "level": offer.level,
             "cards": offered.map(|card| card.key()),
             "once": offered.map(|card| card.payout().is_some()),
+            "claimed": offered.map(|card| claimed(card)),
             "safe_slot": SAFE_SLOT,
             "remaining_ms": remaining_ticks as f64 * tick_ms,
             "total_ms": OFFER_SECONDS as f64 * 1000.0,
@@ -2750,22 +2772,20 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
                 "index": era as u8,
                 "cards": deal.map(|card| card.key()),
                 "once": deal.map(|card| card.payout().is_some()),
+                "claimed": deal.map(|card| claimed(card)),
                 "reached": (era as u8) < mine.points,
                 "kept": kept.map(|card| card.key()),
+                // A kept policy can fall outside the deal (landlocked kept, then a
+                // Port built); expose it so the shell still renders it as active.
+                "kept_extra": kept.filter(|card| !deal.contains(card)).map(|card| card.key()),
                 "swap_cost": cost,
             })
         })
         .collect();
-    let modules: Vec<serde_json::Value> = CouncilModule::ALL
-        .into_iter()
-        .map(|module| {
-            serde_json::json!({
-                "key": module.key(),
-                "bit": module.bit(),
-                "enabled": (mask & module.bit()) != 0,
-            })
-        })
-        .collect();
+    let unlock_eras = serde_json::json!({
+        "economy": CouncilEconomy::ALL.map(|option| option.unlock_era() as u8),
+        "attack": CouncilAttack::ALL.map(|option| option.unlock_era() as u8),
+    });
     let held: Vec<serde_json::Value> = Era::ALL
         .into_iter()
         .zip(mine.slots)
@@ -2778,9 +2798,9 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "index": current as u8,
             "cards": held,
             "paused": paused,
-            "has_automation": mask != 0,
+            "has_automation": mask & 0b1111 != 0,
             "council_mask": mask,
-            "modules": modules,
+            "council_unlock_eras": unlock_eras,
             "points": mine.points,
             "policies": policies,
             "council": council_step.map(|step| serde_json::json!({
@@ -2952,6 +2972,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         awaiting_players: hud.awaiting_players,
         has_spawned: me.is_some_and(|player| player.has_spawned),
         selected_building: hud.building_placement,
+        district_order_pending: hud.automatic_district_order.is_some(),
         warship_count,
         trade_ship_count,
         transport_ship_count,
@@ -2967,6 +2988,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         settings_reduced_motion: app.ui.app.settings_state.reduced_motion,
         settings_free_zoom_out: app.ui.app.settings_state.free_zoom_out,
         settings_terrain_relief: app.ui.app.settings_state.terrain_relief,
+        settings_auto_place_districts: app.ui.app.settings_state.auto_place_districts,
         settings_show_fps_ping: app.ui.app.settings_state.show_fps_ping,
         settings_show_match_clock: app.ui.app.settings_state.show_match_clock,
         match_clock_seconds: snapshot.and_then(|snapshot| match_clock_seconds(app, snapshot)),
@@ -4588,6 +4610,22 @@ fn metrics_json(metrics: &[crate::ui::building_panel::BuildingMetric]) -> Vec<se
         .collect()
 }
 
+/// "Upgrade all" button state: buildings raised now, their price, and the price of taking
+/// everything in scope to its maximum. `None` when nothing in scope can go up.
+fn upgrade_all_payload(
+    plan: &sow_core::intent::upgrade_all::UpgradeAllPlan,
+) -> Option<serde_json::Value> {
+    (plan.full_cost > 0.0).then(|| {
+        serde_json::json!({
+            "count": plan.steps.len(),
+            "upgradable_count": plan.upgradable,
+            "cost": plan.cost,
+            "full_cost": plan.full_cost,
+            "enabled": !plan.steps.is_empty(),
+        })
+    })
+}
+
 fn building_detail_payload(
     app: &SowApp,
     snapshot: &sow_core::protocol::SimSnapshot,
@@ -4754,8 +4792,11 @@ fn building_detail_payload(
                 .ceil() as u32;
             let campaign_unlocked =
                 app.campaign_action_unlocked(sow_core::campaign::CampaignAction::Warship);
-            let capacity_ok = player
-                .is_some_and(|p| p.boats_in_use.saturating_add(queued_warships) < p.boat_capacity);
+            let capacity_ok = player.is_some_and(|p| {
+                p.boats_in_use.saturating_add(queued_warships)
+                    < p.boat_capacity
+                        .saturating_sub(sow_core::warp_fleet::transport_slot_reserve(p.boat_capacity))
+            });
             let queue_items: Vec<serde_json::Value> = if !building.warship_queue.is_empty() {
                 building
                     .warship_queue
@@ -4815,7 +4856,7 @@ fn building_detail_payload(
                     "cost": cost,
                     "seconds": seconds,
                     "affordable": affordable,
-                    "enabled": !building.under_construction && campaign_unlocked && capacity_ok && !queue_full && affordable,
+                    "enabled": campaign_unlocked && capacity_ok && !queue_full && affordable,
                 }
             }))
         }
@@ -4910,9 +4951,12 @@ fn building_detail_payload(
                     "count": count,
                     "limit": limit,
                     "at_limit": at_limit,
+                    "pending": app.ui.app.hud_state.automatic_district_order
+                        .is_some_and(|(order, _)| order.city_id == Some(building.id) && order.kind == kind),
                     "unlocked": unlocked,
                     "coast_required": kind == BuildingKind::Port && !has_coastal_site,
-                    "enabled": !under_construction && city_level >= 1 && !at_limit && unlocked && coastal_ok && affordable,
+                    "enabled": app.ui.app.hud_state.automatic_district_order.is_none()
+                        && !under_construction && city_level >= 1 && !at_limit && unlocked && coastal_ok && affordable,
                 })
             })
             .collect();
@@ -5009,19 +5053,9 @@ fn building_detail_payload(
         } else {
             Vec::new()
         };
-        let (all_plan, all_cost, upgradable_count) = if city_level > 0 && !under_construction {
-            app.plan_city_districts_upgrade_all_max(building.id)
-        } else {
-            (Vec::new(), 0.0, 0)
-        };
-        let upgrade_all_max = (upgradable_count > 0).then(|| {
-            serde_json::json!({
-                "count": all_plan.len(),
-                "upgradable_count": upgradable_count,
-                "cost": all_cost,
-                "enabled": !all_plan.is_empty(),
-            })
-        });
+        let upgrade_all_max = (city_level > 0)
+            .then(|| upgrade_all_payload(&app.plan_upgrade_all(Some(building.id))))
+            .flatten();
         (Some(radius), options, covered_districts, upgrade_all_max)
     } else {
         (None, Vec::new(), Vec::new(), None)
@@ -5057,6 +5091,9 @@ fn building_detail_payload(
         "district_options": district_options,
         "districts": districts,
         "upgrade_all_max": upgrade_all_max,
+        "upgrade_all_global": (building.kind == BuildingKind::City)
+            .then(|| upgrade_all_payload(&app.plan_upgrade_all(None)))
+            .flatten(),
         "construction": construction,
         "production": production,
         "anchor_x": anchor_x,
@@ -6757,6 +6794,7 @@ fn settings_payload(app: &SowApp) -> serde_json::Value {
         "reduced_motion": settings.reduced_motion,
         "free_zoom_out": settings.free_zoom_out,
         "terrain_relief": settings.terrain_relief,
+        "auto_place_districts": settings.auto_place_districts,
         "show_fps_ping": settings.show_fps_ping,
         "show_match_clock": settings.show_match_clock,
         "show_dev_tools": settings.show_dev_tools,
@@ -7057,6 +7095,19 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         Some(&playability),
     );
 
+    // Unlocked achievements with an extra reward still waiting to be claimed.
+    // The shell uses this for the profile "rewards ready" guidance marker.
+    let claimable_achievements: Vec<String> = progress
+        .unlocked_achievements
+        .iter()
+        .filter(|id| {
+            let id = id.as_str();
+            !progress.claimed_achievements.contains(id)
+                && sow_data::rewards::achievement_rewards(id).is_some()
+        })
+        .cloned()
+        .collect();
+
     serde_json::json!({
         "phase": phase_name(inputs.phase),
         "loader_cycle_id": inputs.loader_cycle_id,
@@ -7107,6 +7158,8 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         "quick_match_revision": inputs.quick_match_revision,
         "menu_guide_save_pending": inputs.menu_guide_save_pending,
         "achievements": progress.unlocked_achievements,
+        "claimed_achievements": progress.claimed_achievements,
+        "claimable_achievements": claimable_achievements,
         "missions": missions,
         "missions_progress": progress.missions_progress,
         "daily_swaps_used": daily_swaps_used,

@@ -496,6 +496,8 @@ fn render_buildings(
         return;
     }
     let lod = BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params);
+    let building_scale =
+        sow_render::shader_params::number_value(&dev.shader_params, "building_icon.size_scale");
     let screen_w = input.screen_w / sf;
     let screen_h = input.screen_h / sf;
     let my_id = sim.my_player_id.unwrap_or(0);
@@ -771,6 +773,7 @@ fn render_buildings(
         if let Some(uv_rect) =
             crate::render::gpu::building_sprite_uv(building.kind, building.level.max(1))
         {
+            let building_instance = text.instance_count();
             if is_pure_sprite {
                 text.push_building_sprite(animated_center, animated_size, uv_rect, sprite_tint);
             } else {
@@ -845,6 +848,11 @@ fn render_buildings(
                     }
                 }
             }
+            text.track_building_outline(
+                building_instance,
+                building_scale,
+                is_selected || is_hovered,
+            );
         }
 
         if is_pure_sprite
@@ -1162,6 +1170,7 @@ fn render_buildings(
             }
         }
     }
+    text.prepare_building_outlines();
     ui.building_upgrade_flashes = building_upgrade_flashes;
     ui.building_action_pulses = building_action_pulses;
     ui.hovered_building = next_hovered_building;
@@ -1357,7 +1366,7 @@ fn render_warship_selection_overlays(
             .map(|p| (p[0], p[1]))
             .unwrap_or_else(|| super::movers::fleet_world_pos(fleet, map_w as u32));
         let center = input.world_to_screen([wx, wy]);
-        // The ring shows this ship's firing range, set by its home Port level.
+        // The ring shows this ship's firing range, set by its owner's highest City level.
         let range_radius = fleet.warship.as_ref().map_or(
             sow_core::warp_fleet::WARSHIP_TARGET_RANGE,
             sow_core::warp_fleet::WarshipState::attack_range,
@@ -1719,21 +1728,38 @@ fn render_building_selection_focus(
                 0
             }
         });
-    if tower_level > 0 {
-        let range_multiplier = sim
-            .engine
-            .as_ref()
-            .and_then(|engine| {
-                engine
-                    .buildings
-                    .iter()
-                    .find(|building| building.tile_idx == menu.tile_idx)
-                    .and_then(|building| engine.state.player(building.owner_id))
-                    .map(|player| player.leader.tower_range_multiplier())
+    let (range_multiplier, sam_range_multiplier, city_tower_defense) = sim
+        .engine
+        .as_ref()
+        .and_then(|engine| {
+            engine
+                .buildings
+                .iter()
+                .find(|building| building.tile_idx == menu.tile_idx)
+                .and_then(|building| engine.state.player(building.owner_id))
+                .map(|player| {
+                    (
+                        player.leader.tower_range_multiplier(),
+                        player.era_bonus.sam_range_multiplier,
+                        player.era_bonus.city_tower_defense,
+                    )
+                })
+        })
+        .unwrap_or((1.0, 1.0, false));
+    let city_defense_level = if kind == BuildingKind::City && city_tower_defense {
+        snapshot_buildings
+            .iter()
+            .find(|building| {
+                building.tile_idx == menu.tile_idx && building.kind == BuildingKind::City
             })
-            .unwrap_or(1.0);
+            .map_or(0, |building| building.active_level())
+    } else {
+        0
+    };
+    let defense_level = tower_level.max(city_defense_level);
+    if defense_level > 0 {
         let range =
-            sow_core::building::tower_range_for_level(tower_level, &sim.config, range_multiplier);
+            sow_core::building::tower_range_for_level(defense_level, &sim.config, range_multiplier);
         push_range_field(
             text,
             anchor_center,
@@ -1746,7 +1772,12 @@ fn render_building_selection_focus(
             reduced_motion,
             now,
         );
-        let sam_range = sow_core::execution::sam::tower_sam_range(tower_level, range_multiplier);
+    }
+    if tower_level > 0 {
+        let sam_range = sow_core::execution::sam::tower_sam_range(
+            tower_level,
+            range_multiplier * sam_range_multiplier,
+        );
         if sam_range > 0 {
             push_range_field(
                 text,
@@ -1767,7 +1798,11 @@ fn render_building_selection_focus(
         .find(|building| building.tile_idx == menu.tile_idx && building.kind == BuildingKind::SAM)
         .map_or(0, |building| building.active_level());
     if sam_level > 0 {
-        let sam_radius = sow_core::execution::sam::sam_range(sam_level) * zoom;
+        let sam_radius = sow_core::execution::sam::sam_range_with_multiplier(
+            sam_level,
+            sam_range_multiplier,
+        ) as f32
+            * zoom;
         push_range_field(
             text,
             anchor_center,
@@ -2127,11 +2162,15 @@ fn render_building_placement_preview(
         );
     }
     let dragging = input.building_drag.is_some();
-    let level = if kind == BuildingKind::City {
-        ui.app.hud_state.building_foundation_levels[kind as usize].max(1)
-    } else {
-        1
-    };
+    // The ghost wears the level this site will actually build with the player's current gold,
+    // from the same canonical quote the dock and the build intent use.
+    let level = engine
+        .foundation_quote_at(my_id, kind, placement.tile_idx)
+        .map_or(
+            ui.app.hud_state.building_foundation_levels[kind as usize],
+            |(level, _, _)| level,
+        )
+        .max(1);
     let sprite_size = building_sprite_size(
         building_footprint_marker_size(kind, zoom / sf, BUILDING_MIN_MARKER_SIZE),
         sf,

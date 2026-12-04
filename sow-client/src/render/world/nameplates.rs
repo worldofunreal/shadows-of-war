@@ -351,6 +351,10 @@ fn avatar_transition_emote(expression: AvatarExpression) -> EmoteKind {
 }
 
 impl AvatarPlan {
+    fn size(self) -> [f32; 2] {
+        self.scale.map(|scale| self.radius * 2.0 * scale)
+    }
+
     fn base_instance_count(self) -> usize {
         usize::from(matches!(self.content, AvatarContent::Sprite(_)))
     }
@@ -2196,6 +2200,8 @@ pub(super) fn render_nameplates(
         .remaining_instance_capacity()
         .saturating_sub(base_reserved)
         .saturating_sub(campaign_message_instances);
+    let avatar_scale =
+        sow_render::shader_params::number_value(&dev.shader_params, "avatar.size_scale");
     let mut tutorial_target_hit_bounds = None;
     for plan in frame_plans.iter() {
         let player = &snapshot.players[plan.player_index];
@@ -2257,7 +2263,14 @@ pub(super) fn render_nameplates(
                 if let Some(avatar) = &mut full.avatar {
                     *avatar = apply_avatar_entry(*avatar, full.avatar_entry_age, reduced_motion);
                 }
-                paint_prepared_nameplate(text, state, full);
+                paint_prepared_nameplate(
+                    text,
+                    state,
+                    full,
+                    avatar_scale,
+                    sf,
+                    &mut decoration_budget,
+                );
             }
             NameplatePresentation::Compact => paint_lod_marker(text, plan.marker, sf),
             NameplatePresentation::Hidden => {}
@@ -3363,10 +3376,25 @@ fn paint_prepared_nameplate(
     text: &mut TextRenderer,
     state: &NameplateVisualState,
     plan: FullNameplate,
+    avatar_scale: f32,
+    sf: f32,
+    decoration_budget: &mut usize,
 ) {
     let before = text.instance_count();
+    let mut outline_count = 0;
     if let Some(avatar) = plan.avatar {
         paint_prepared_avatar(text, avatar, 1.0);
+        if let AvatarContent::Sprite(uv) = avatar.content {
+            outline_count = text.push_building_outlines(
+                avatar.center,
+                avatar.size().map(|px| px * avatar_scale),
+                avatar.blend.map_or(uv, |(previous, _)| previous),
+                avatar.alpha,
+                sf,
+                *decoration_budget,
+            );
+            *decoration_budget -= outline_count;
+        }
     }
     for vfx in plan.rank_vfx[..plan.rank_vfx_count].iter().flatten() {
         match *vfx {
@@ -3509,7 +3537,9 @@ fn paint_prepared_nameplate(
     }
     debug_assert!(
         text.instance_count().saturating_sub(before)
-            <= plan.instance_count + plan.avatar.map_or(0, AvatarPlan::transition_instance_count)
+            <= plan.instance_count
+                + plan.avatar.map_or(0, AvatarPlan::transition_instance_count)
+                + outline_count
     );
 }
 
@@ -3518,7 +3548,7 @@ pub(crate) fn paint_prepared_avatar(text: &mut TextRenderer, avatar: AvatarPlan,
     let tint = [1.0, 1.0, 1.0, alpha];
     match avatar.content {
         AvatarContent::Sprite(uv) => {
-            let size = avatar.scale.map(|scale| avatar.radius * 2.0 * scale);
+            let size = avatar.size();
             if let Some((previous, mix)) = avatar.blend {
                 text.push_sprite(avatar.center, size, previous, [1.0, 1.0, 1.0, alpha]);
                 text.push_sprite(avatar.center, size, uv, [1.0, 1.0, 1.0, alpha * mix]);

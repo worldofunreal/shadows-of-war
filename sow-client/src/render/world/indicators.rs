@@ -291,14 +291,19 @@ impl Aim {
                 })
                 .filter_map(|b| {
                     let (bx, by) = tile_to_world(b.tile_idx, map.width);
+                    let owner = engine.state.player(b.owner_id);
+                    let sam_range_multiplier =
+                        owner.map_or(1.0, |player| player.era_bonus.sam_range_multiplier);
                     let r = if b.kind == BuildingKind::Tower {
-                        let mult = engine
-                            .state
-                            .player(b.owner_id)
-                            .map_or(1.0, |p| p.leader.tower_range_multiplier());
+                        let mult = owner.map_or(1.0, |player| {
+                            player.leader.tower_range_multiplier() * sam_range_multiplier
+                        });
                         sow_core::execution::sam::tower_sam_range(b.active_level(), mult) as f32
                     } else {
-                        sow_core::execution::sam::sam_range(b.active_level()).floor()
+                        sow_core::execution::sam::sam_range_with_multiplier(
+                            b.active_level(),
+                            sam_range_multiplier,
+                        ) as f32
                     };
                     let mut enter = 0.0f32;
                     let mut leave = 1.0f32;

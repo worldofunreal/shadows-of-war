@@ -1204,8 +1204,8 @@ impl SowApp {
             .ui
             .app
             .hud_state
-            .building_placement
-            .is_some_and(|placement| placement.pending)
+            .pending_building_confirmation()
+            .is_some()
         {
             return;
         }
@@ -1227,7 +1227,7 @@ impl SowApp {
         });
     }
 
-    fn nearest_visible_structure_site(
+    fn nearest_building_site_in_bounds(
         &mut self,
         kind: sow_core::game::BuildingKind,
         x: i32,
@@ -1557,10 +1557,7 @@ impl SowApp {
             .as_mut()
             .unwrap()
             .pending = true;
-        if self.send_intent(sow_core::protocol::GameplayIntent::BuildStructure {
-            kind: placement.kind,
-            target_tile: placement.tile_idx,
-        }) {
+        if self.send_building_placement(placement) {
             if let Some(city_id) = placement.city_id
                 && self
                     .ui
@@ -1586,7 +1583,25 @@ impl SowApp {
         }
     }
 
+    fn send_building_placement(
+        &mut self,
+        placement: crate::ui::hud::state::BuildingPlacement,
+    ) -> bool {
+        self.send_intent(sow_core::protocol::GameplayIntent::BuildStructure {
+            kind: placement.kind,
+            target_tile: placement.tile_idx,
+        })
+    }
+
     pub(crate) fn finish_building_confirmation(&mut self, accepted: bool) {
+        if let Some((order, _)) = self.ui.app.hud_state.automatic_district_order.take() {
+            if accepted {
+                self.emit_building_placement_feedback(order);
+            } else {
+                self.add_map_feedback(crate::ui::UiText::new("hud.action_unavailable"));
+            }
+            return;
+        }
         let Some(placement) = self
             .ui
             .app
@@ -1619,6 +1634,7 @@ impl SowApp {
             return false;
         };
         !placement.pending
+            && self.ui.app.hud_state.automatic_district_order.is_none()
             && !self.ui.observing
             && !self.ui.tutorial_camera_only
             && self.ui.app.phase == crate::ClientPhase::Playing
@@ -2181,8 +2197,8 @@ impl SowApp {
                 .ui
                 .app
                 .hud_state
-                .building_placement
-                .is_some_and(|p| p.pending)
+                .pending_building_confirmation()
+                .is_some()
             || !self
                 .sim
                 .current_snapshot
@@ -2205,7 +2221,17 @@ impl SowApp {
             self.clear_placement();
             return;
         }
-        if let Some(shortfall) = self.building_gold_shortfall(kind) {
+        // Keep the preview for tutorial steps that teach placement.
+        let automatic = city_id.is_some()
+            && self.ui.app.settings_state.auto_place_districts
+            && self.ui.tutorial_paused_action
+                != Some(crate::app::TutorialPausedAction::BuildUntilStarted)
+            && self
+                .sim
+                .engine
+                .as_ref()
+                .is_some_and(|engine| !engine.legacy_building_rules);
+        if !automatic && let Some(shortfall) = self.building_gold_shortfall(kind) {
             self.add_map_feedback(shortfall);
             return;
         }
@@ -2218,11 +2244,28 @@ impl SowApp {
             self.sim.current_snapshot.as_ref().and_then(|snap| {
                 snap.buildings
                     .iter()
-                    .find(|b| b.id == cid && b.kind == sow_core::game::BuildingKind::City)
-                    .map(|b| ((b.tile_idx % map_w) as i32, (b.tile_idx / map_w) as i32))
+                    .find(|b| {
+                        b.id == cid
+                            && b.owner_id == my_id
+                            && b.kind == sow_core::game::BuildingKind::City
+                            && b.active_level() > 0
+                    })
+                    .map(|b| {
+                        let x = (b.tile_idx % map_w) as i32;
+                        let y = (b.tile_idx / map_w) as i32;
+                        let radius = sow_core::building::city_construction_radius(
+                            b.active_level(),
+                            &self.sim.config,
+                        ) as i32;
+                        (x, y, (x - radius, y - radius, x + radius, y + radius))
+                    })
             })
         });
-        let (origin_x, origin_y) = city_center.unwrap_or_else(|| {
+        if city_id.is_some() && city_center.is_none() {
+            self.add_map_feedback(crate::ui::UiText::new("hud.action_unavailable"));
+            return;
+        }
+        let (origin_x, origin_y) = city_center.map(|(x, y, _)| (x, y)).unwrap_or_else(|| {
             let [ox, oy] = self
                 .input
                 .screen_to_world([self.input.screen_w * 0.5, self.input.screen_h * 0.45]);
@@ -2262,15 +2305,43 @@ impl SowApp {
         let requested_y = origin_y.clamp(0, map_h as i32 - 1);
         let requested_tile = requested_y as u32 * map_w + requested_x as u32;
         let site = tutorial_site.or_else(|| {
-            let bounds = if city_id.is_some() {
-                Some((0, 0, map_w as i32 - 1, map_h as i32 - 1))
-            } else {
-                self.visible_building_anchor_bounds(kind)
-            };
+            let bounds = city_center
+                .map(|(_, _, bounds)| bounds)
+                .or_else(|| self.visible_building_anchor_bounds(kind));
             bounds.and_then(|bounds| {
-                self.nearest_visible_structure_site(kind, origin_x, origin_y, bounds, city_id)
+                self.nearest_building_site_in_bounds(kind, origin_x, origin_y, bounds, city_id)
             })
         });
+        if automatic {
+            let Some(tile_idx) = site else {
+                self.add_map_feedback(crate::ui::UiText::new("hud.build_no_space"));
+                return;
+            };
+            if let Some(shortfall) = self.building_gold_shortfall_at(kind, Some(tile_idx)) {
+                self.add_map_feedback(shortfall);
+                return;
+            }
+            self.clear_placement_inner(false);
+            let order = crate::ui::hud::state::BuildingPlacement {
+                kind,
+                tile_idx,
+                city_id,
+                pending: true,
+            };
+            let tick = self
+                .sim
+                .current_snapshot
+                .as_ref()
+                .map_or(0, |snapshot| snapshot.tick);
+            let reply_ticks = (3_000.0 / self.sim.config.tick_rate_ms.max(1.0)).ceil() as u64;
+            self.ui.app.hud_state.automatic_district_order = Some((order, tick + reply_ticks));
+            if !self.send_building_placement(order)
+                && self.ui.app.hud_state.automatic_district_order.is_some()
+            {
+                self.finish_building_confirmation(false);
+            }
+            return;
+        }
         let tile = site.unwrap_or(requested_tile);
         let was_building_mode = self.ui.app.hud_state.building_placement.is_some();
         self.input.key_pan_up = false;
@@ -2481,7 +2552,7 @@ impl SowApp {
                 false
             }
         };
-        if !qualifies || producer.under_construction {
+        if !qualifies {
             return;
         }
         let queue_len = producer.warship_queue.len().max(usize::from(
@@ -2511,7 +2582,12 @@ impl SowApp {
             })
             .sum();
         if kind == sow_core::game::CityArsenalKind::Warship
-            && player.boats_in_use.saturating_add(queued_warships) >= player.boat_capacity
+            && player.boats_in_use.saturating_add(queued_warships)
+                >= player
+                    .boat_capacity
+                    .saturating_sub(sow_core::warp_fleet::transport_slot_reserve(
+                        player.boat_capacity,
+                    ))
         {
             self.add_map_feedback(crate::ui::UiText::new("hud.fleet_capacity_full"));
             return;
@@ -2726,205 +2802,42 @@ impl SowApp {
         })
     }
 
-    pub(crate) fn plan_city_districts_upgrade_all_max(
+    /// What "Upgrade all" would do now: a City's range (`Some(city)`) or the whole metropolis,
+    /// priced by the same engine planner the intent runs.
+    pub(crate) fn plan_upgrade_all(
         &self,
-        city_id: u64,
-    ) -> (Vec<(u64, u8)>, f64, usize) {
-        let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
-            return (Vec::new(), 0.0, 0);
+        city_id: Option<u64>,
+    ) -> sow_core::intent::upgrade_all::UpgradeAllPlan {
+        let Some(engine) = self.sim.engine.as_ref() else {
+            return Default::default();
         };
         let owner_id = self
             .sim
             .my_player_id
             .unwrap_or(self.ui.app.hud_state.my_player_id);
-        let map_w = self.sim.map_w;
-        if map_w == 0 || !matches!(snapshot.phase, sow_core::game::GamePhase::Playing) {
-            return (Vec::new(), 0.0, 0);
-        }
-        let all_cities =
-            sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, map_w);
-        let Some(city_anchor) = all_cities
-            .iter()
-            .copied()
-            .find(|c| c.id == city_id && c.owner_id == owner_id && c.active_level >= 1)
-        else {
-            return (Vec::new(), 0.0, 0);
-        };
-
-        struct DistrictPlanCandidate {
-            id: u64,
-            kind: sow_core::game::BuildingKind,
-            from_level: u8,
-            sim_level: u8,
-            cap: u8,
-            spent_cost: f64,
-        }
-
-        let engine = self.sim.engine.as_ref();
-        let mut candidates: Vec<DistrictPlanCandidate> = snapshot
-            .buildings
-            .iter()
-            .filter(|d| {
-                d.owner_id == owner_id
-                    && d.kind.is_enabled()
-                    && !d.under_construction
-                    && d.arsenal_build.is_none()
-                    // The city itself joins its districts so "all max" also raises the
-                    // city to its own affordable cap; districts stay bound to this city.
-                    && (d.id == city_id
-                        || (d.kind.is_non_city()
-                            && sow_core::building::owning_city_for_coord(
-                                owner_id,
-                                d.tile_idx % map_w,
-                                d.tile_idx / map_w,
-                                &all_cities,
-                                &self.sim.config,
-                            )
-                            .is_some_and(|c| c.id == city_anchor.id)))
-            })
-            .filter_map(|d| {
-                let from_level = d.level.max(d.upgrade_target_level);
-                // A city is capped by its own kind/campaign limits, not by its current
-                // level; districts cannot exceed the covering city's active level.
-                let mut cap = if d.id == city_id {
-                    d.kind
-                        .max_level()
-                        .min(self.campaign_building_max_level(d.kind))
-                } else {
-                    d.kind
-                        .max_level()
-                        .min(city_anchor.active_level)
-                        .min(self.campaign_building_max_level(d.kind))
-                };
-                if let Some(eng) = engine {
-                    while cap > from_level && !eng.campaign_allows_building(d.kind, cap) {
-                        cap -= 1;
-                    }
-                }
-                (from_level < cap).then_some(DistrictPlanCandidate {
-                    id: d.id,
-                    kind: d.kind,
-                    from_level,
-                    sim_level: from_level,
-                    cap,
-                    spent_cost: 0.0,
-                })
-            })
-            .collect();
-
-        let upgradable_count = candidates.len();
-        if candidates.is_empty() {
-            return (Vec::new(), 0.0, 0);
-        }
-
-        let mut remaining_gold = self.current_player_gold().max(0.0);
-        let mut total_cost = 0.0;
-        loop {
-            let mut best: Option<(usize, f64)> = None;
-            for (idx, c) in candidates.iter().enumerate() {
-                if c.sim_level >= c.cap {
-                    continue;
-                }
-                let next_lvl = c.sim_level.saturating_add(1);
-                let step_cost = if let Some(eng) = engine {
-                    let Some((cum_cost, _, _)) = eng.structure_upgrade_to_quote(c.id, next_lvl)
-                    else {
-                        continue;
-                    };
-                    (cum_cost - c.spent_cost).max(0.0)
-                } else {
-                    sow_core::building::cost::structure_upgrade_cost_gold(c.kind, next_lvl)
-                };
-                if !step_cost.is_finite() || remaining_gold + 1e-6 < step_cost {
-                    continue;
-                }
-                let replace = match best {
-                    None => true,
-                    Some((b_idx, b_cost)) => {
-                        let b = &candidates[b_idx];
-                        (c.sim_level, step_cost, c.id) < (b.sim_level, b_cost, b.id)
-                    }
-                };
-                if replace {
-                    best = Some((idx, step_cost));
-                }
-            }
-            let Some((chosen_idx, step_cost)) = best else {
-                break;
-            };
-            let chosen = &mut candidates[chosen_idx];
-            chosen.sim_level = chosen.sim_level.saturating_add(1);
-            chosen.spent_cost += step_cost;
-            total_cost += step_cost;
-            remaining_gold = (remaining_gold - step_cost).max(0.0);
-        }
-
-        let upgrades: Vec<(u64, u8)> = candidates
-            .into_iter()
-            .filter(|c| c.sim_level > c.from_level)
-            .map(|c| (c.id, c.sim_level))
-            .collect();
-        (upgrades, total_cost, upgradable_count)
+        let scope = city_id.map_or(
+            sow_core::intent::upgrade_all::UpgradeScope::All,
+            sow_core::intent::upgrade_all::UpgradeScope::City,
+        );
+        engine.plan_upgrade_all(
+            owner_id,
+            scope,
+            self.current_player_gold().max(0.0),
+            &sow_core::game::BuildingKind::max_level,
+        )
     }
 
-    pub(crate) fn upgrade_city_all_max(&mut self, city_id: u64) -> bool {
+    /// Sends one `UpgradeAll` intent for a City's range (`Some(city)`) or everything owned,
+    /// when the current gold buys at least one level.
+    pub(crate) fn upgrade_all(&mut self, city_id: Option<u64>) -> bool {
         if self.ui.observing
             || self.ui.tutorial_camera_only
             || self.ui.app.phase != crate::ClientPhase::Playing
+            || self.plan_upgrade_all(city_id).steps.is_empty()
         {
             return false;
         }
-        let (plan, _, _) = self.plan_city_districts_upgrade_all_max(city_id);
-        if plan.is_empty() {
-            return false;
-        }
-        let mut sent_any = false;
-        for (building_id, target_level) in plan {
-            sent_any |= self.send_intent(sow_core::protocol::GameplayIntent::UpgradeStructureTo {
-                building_id,
-                target_level,
-            });
-        }
-        sent_any
-    }
-
-    /// Fan-out of the per-city all-max plan over every owned city, highest level first
-    /// so gold prioritises the cities that yield the most. Unpayable steps are rejected
-    /// by the authoritative intent (no level downgrade), matching the per-city semantics.
-    pub(crate) fn upgrade_all_max_global(&mut self) -> bool {
-        if self.ui.observing
-            || self.ui.tutorial_camera_only
-            || self.ui.app.phase != crate::ClientPhase::Playing
-        {
-            return false;
-        }
-        let owner_id = self
-            .sim
-            .my_player_id
-            .unwrap_or(self.ui.app.hud_state.my_player_id);
-        let Some(snapshot) = self.sim.current_snapshot.as_ref() else {
-            return false;
-        };
-        if !matches!(snapshot.phase, sow_core::game::GamePhase::Playing) {
-            return false;
-        }
-        let mut cities: Vec<(u64, u8)> = snapshot
-            .buildings
-            .iter()
-            .filter(|b| {
-                b.owner_id == owner_id
-                    && b.kind == sow_core::game::BuildingKind::City
-                    && b.kind.is_enabled()
-            })
-            .map(|b| (b.id, b.level.max(b.upgrade_target_level)))
-            .collect();
-        // Stable order: level descending, then building id ascending.
-        cities.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        let mut sent_any = false;
-        for (city_id, _) in cities {
-            sent_any |= self.upgrade_city_all_max(city_id);
-        }
-        sent_any
+        self.send_intent(sow_core::protocol::GameplayIntent::UpgradeAll { city_id })
     }
 
     pub(crate) fn select_next_city(&mut self, reverse: bool) -> bool {

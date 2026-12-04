@@ -78,6 +78,8 @@ pub struct HudState {
     pub show_betrayal_warning: Option<(u16, sow_core::protocol::GameplayIntent)>,
     pub betrayal_warning_cached: Option<(u16, sow_core::protocol::GameplayIntent)>,
     pub building_placement: Option<BuildingPlacement>,
+    /// Automatic placement and the simulation tick at which its reply expires.
+    pub automatic_district_order: Option<(BuildingPlacement, u64)>,
     pub building_costs: [f64; sow_core::game::BUILDING_KIND_COUNT],
     pub building_foundation_levels: [u8; sow_core::game::BUILDING_KIND_COUNT],
     pub selected_nuke_kind: Option<sow_core::game::NukeKind>,
@@ -118,6 +120,7 @@ impl Default for HudState {
             show_betrayal_warning: None,
             betrayal_warning_cached: None,
             building_placement: None,
+            automatic_district_order: None,
             building_costs: [0.0; sow_core::game::BUILDING_KIND_COUNT],
             building_foundation_levels: [1; sow_core::game::BUILDING_KIND_COUNT],
             selected_nuke_kind: None,
@@ -137,6 +140,12 @@ impl Default for HudState {
 }
 
 impl HudState {
+    pub(crate) fn pending_building_confirmation(&self) -> Option<BuildingPlacement> {
+        self.automatic_district_order
+            .map(|(placement, _)| placement)
+            .or_else(|| self.building_placement.filter(|placement| placement.pending))
+    }
+
     pub fn push_map_feedback(&mut self, text: UiText, position: [f32; 2]) {
         let id = self.notification_revision.wrapping_add(1);
         self.map_feedback = Some(HudMapFeedback {

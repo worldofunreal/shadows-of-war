@@ -66,6 +66,7 @@ pub(crate) fn building_metrics(
     level: u8,
     falloff: sow_core::building::BaseFalloff,
     leader: sow_core::player::Leader,
+    era_bonus: sow_core::era::EraBonus,
     config: &sow_core::game_config::GameConfig,
 ) -> Vec<BuildingMetric> {
     if level == 0 {
@@ -118,6 +119,38 @@ pub(crate) fn building_metrics(
                 "+",
                 "/s",
             ));
+            if era_bonus.city_tower_defense {
+                let defense_weight = sow_core::building::tower_defense_weight(lvl_u8, config);
+                metrics.extend([
+                    BuildingMetric::new(
+                        Icon::Shield,
+                        (defense_weight
+                            * config.tower_strength
+                            * era_bonus.tower_defense_multiplier)
+                            .clamp(0.0, 0.50)
+                            * 100.0
+                            * leader.tower_loss_multiplier(sow_core::geo_entities::Side::Defender),
+                        "+",
+                        "% tower defense",
+                    ),
+                    BuildingMetric::new(
+                        Icon::Shield,
+                        sow_core::building::tower_capture_weight(lvl_u8),
+                        "×",
+                        "",
+                    ),
+                    BuildingMetric::new(
+                        Icon::Range,
+                        f64::from(sow_core::building::tower_range_for_level(
+                            lvl_u8,
+                            config,
+                            leader.tower_range_multiplier(),
+                        )),
+                        "Tower ",
+                        " range",
+                    ),
+                ]);
+            }
             metrics
         }
         BuildingKind::Port => {
@@ -195,7 +228,10 @@ pub(crate) fn building_metrics(
             let mut stats = vec![
                 BuildingMetric::new(
                     Icon::Shield,
-                    (defense_weight * config.tower_strength).clamp(0.0, 0.50)
+                    (defense_weight
+                        * config.tower_strength
+                        * era_bonus.tower_defense_multiplier)
+                        .clamp(0.0, 0.50)
                         * 100.0
                         * leader.tower_loss_multiplier(sow_core::geo_entities::Side::Defender),
                     "+",
@@ -220,7 +256,7 @@ pub(crate) fn building_metrics(
                     Icon::Range,
                     f64::from(sow_core::execution::sam::tower_sam_range(
                         lvl_u8,
-                        leader.tower_range_multiplier(),
+                        leader.tower_range_multiplier() * era_bonus.sam_range_multiplier,
                     )),
                     "SAM ",
                     "",
@@ -293,7 +329,10 @@ pub(crate) fn building_metrics(
         BuildingKind::SAM => {
             let mut stats = vec![BuildingMetric::new(
                 Icon::Range,
-                f64::from(sow_core::execution::sam::sam_range(level as u8)),
+                f64::from(sow_core::execution::sam::sam_range_with_multiplier(
+                    level as u8,
+                    era_bonus.sam_range_multiplier,
+                )),
                 "",
                 "",
             )];
@@ -462,6 +501,12 @@ impl crate::app::SowApp {
             .find(|player| player.id == my_id)
             .map(|player| player.leader)
             .unwrap_or_default();
+        let era_bonus = self
+            .sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.state.player(my_id))
+            .map_or_else(sow_core::era::EraBonus::default, |player| player.era_bonus);
         let config = &self.sim.config;
         let level = building.active_level();
         let aggregate = self
@@ -476,11 +521,25 @@ impl crate::app::SowApp {
         } else {
             aggregate.base_falloff(building.kind, building.base_level.clamp(1, level))
         };
-        let mut current = building_metrics(building.kind, level, falloff, leader, config);
+        let mut current = building_metrics(
+            building.kind,
+            level,
+            falloff,
+            leader,
+            era_bonus,
+            config,
+        );
         let seconds = |ticks: u32| f64::from(ticks) * config.tick_rate_ms as f64 / 1000.0;
         let reserved_level = building.level.max(building.upgrade_target_level);
         let next_level = reserved_level.saturating_add(1);
-        let mut next = building_metrics(building.kind, next_level, falloff, leader, config);
+        let mut next = building_metrics(
+            building.kind,
+            next_level,
+            falloff,
+            leader,
+            era_bonus,
+            config,
+        );
         let trade_route = if building.kind == BuildingKind::TradingPost {
             snapshot
                 .railway_links
@@ -798,8 +857,22 @@ mod tests {
         for (idx, expected) in expected_deltas.iter().enumerate() {
             let level = (idx + 1) as u8;
             let full = sow_core::building::BaseFalloff::FULL;
-            let current = building_metrics(BuildingKind::MilitaryCamp, level, full, leader, &cfg);
-            let next = building_metrics(BuildingKind::MilitaryCamp, level + 1, full, leader, &cfg);
+            let current = building_metrics(
+                BuildingKind::MilitaryCamp,
+                level,
+                full,
+                leader,
+                sow_core::era::EraBonus::default(),
+                &cfg,
+            );
+            let next = building_metrics(
+                BuildingKind::MilitaryCamp,
+                level + 1,
+                full,
+                leader,
+                sow_core::era::EraBonus::default(),
+                &cfg,
+            );
             let gains = upgrade_gains(&current, &next);
             let speed_chip = gains
                 .iter()

@@ -7,10 +7,12 @@ use sow_core::building::{
 };
 use sow_core::game::BuildingKind;
 use sow_core::protocol::SimSnapshot;
-use std::collections::HashMap;
-use web_time::Instant;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use web_time::{Duration, Instant};
 
 const MAX_RENDERED_TRAINS: usize = 60;
+const ROAD_REVEAL_DURATION: Duration = Duration::from_millis(500);
 /// Full road width in tiles per level (1 footpath … 5 highway, 6 steam … 8 maglev).
 const ROUTE_WIDTH_TILES: [f32; 8] = [0.20, 0.26, 0.32, 0.36, 0.46, 0.38, 0.42, 0.46];
 
@@ -20,6 +22,140 @@ struct RailSegment {
     path_tiles: Vec<u32>,
     length: f32,
     level: u8,
+    reveal: Option<RoadReveal>,
+}
+
+struct RoadReveal {
+    started: Instant,
+    new_stretches: Vec<Range<f32>>,
+}
+
+impl RoadReveal {
+    fn gaps(&self, now: Instant) -> impl Iterator<Item = Range<f32>> + '_ {
+        let progress = (now.duration_since(self.started).as_secs_f32()
+            / ROAD_REVEAL_DURATION.as_secs_f32())
+        .min(1.0);
+        self.new_stretches.iter().filter_map(move |stretch| {
+            let advance = (stretch.end - stretch.start) * progress * 0.5;
+            let gap = stretch.start + advance..stretch.end - advance;
+            (!gap.is_empty()).then_some(gap)
+        })
+    }
+}
+
+impl RailSegment {
+    fn visible_parts(&self, now: Instant) -> impl Iterator<Item = RoadPart<'_>> + '_ {
+        let mut from = 0.0;
+        self.reveal
+            .iter()
+            .flat_map(move |reveal| reveal.gaps(now))
+            .chain(std::iter::once(self.length..self.length))
+            .filter_map(move |gap| {
+                let visible = from..gap.start;
+                from = gap.end;
+                (!visible.is_empty()).then(|| RoadPart::clip(&self.points, visible, self.length))
+            })
+    }
+
+    fn for_each_visible_leg(&self, now: Instant, mut draw: impl FnMut([f32; 2], [f32; 2])) {
+        if self.reveal.is_none() {
+            for pair in self.points.windows(2) {
+                draw(pair[0], pair[1]);
+            }
+        } else {
+            for part in self.visible_parts(now) {
+                let mut points = part.points();
+                let mut a = points.next().unwrap();
+                for b in points {
+                    draw(a, b);
+                    a = b;
+                }
+            }
+        }
+    }
+
+    fn road_visible_at(&self, distance: f32, now: Instant) -> bool {
+        self.reveal.as_ref().is_none_or(|reveal| {
+            !reveal
+                .gaps(now)
+                .any(|gap| (gap.start..=gap.end).contains(&distance))
+        })
+    }
+}
+
+struct RoadPart<'a> {
+    start: [f32; 2],
+    turns: &'a [[f32; 2]],
+    end: [f32; 2],
+    start_leg: usize,
+    start_distance: f32,
+}
+
+impl<'a> RoadPart<'a> {
+    fn clip(points: &'a [[f32; 2]], visible: Range<f32>, length: f32) -> Self {
+        let last = points.len() - 1;
+        if visible.start == 0.0 && visible.end == length {
+            return Self {
+                start: points[0],
+                turns: &points[1..last],
+                end: points[last],
+                start_leg: 0,
+                start_distance: 0.0,
+            };
+        }
+        let mut distance = 0.0;
+        let mut start = None;
+        for (i, pair) in points.windows(2).enumerate() {
+            let [a, b] = [pair[0], pair[1]];
+            let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+            let leg = dx.abs() + dy.abs();
+            let next = distance + leg;
+            let point_at = |d: f32| {
+                let t = (d - distance) / leg;
+                [a[0] + dx * t, a[1] + dy * t]
+            };
+            if start.is_none() && visible.start < next {
+                start = Some((i, point_at(visible.start)));
+            }
+            if visible.end <= next
+                && let Some((first, point)) = start
+            {
+                return Self {
+                    start: point,
+                    turns: &points[first + 1..i + 1],
+                    end: point_at(visible.end),
+                    start_leg: first,
+                    start_distance: visible.start,
+                };
+            }
+            distance = next;
+        }
+        unreachable!("visible range is within the road")
+    }
+
+    fn points(self) -> impl Iterator<Item = [f32; 2]> + 'a {
+        std::iter::once(self.start)
+            .chain(self.turns.iter().copied())
+            .chain(std::iter::once(self.end))
+    }
+
+    fn screen_distance(&self, points: &[[f32; 2]], input: &InputState) -> f32 {
+        if input.tabletop.is_none() || self.start_distance == 0.0 {
+            return self.start_distance * input.camera_zoom;
+        }
+        let mut projected = points[..=self.start_leg]
+            .iter()
+            .copied()
+            .chain(std::iter::once(self.start))
+            .map(|point| input.world_to_screen(point));
+        let mut a = projected.next().unwrap();
+        let mut distance = 0.0;
+        for b in projected {
+            distance += (b[0] - a[0]).hypot(b[1] - a[1]);
+            a = b;
+        }
+        distance
+    }
 }
 
 /// Track-split node where several legs meet: drawn as one intersection pool.
@@ -33,13 +169,42 @@ struct RailTrainRoute {
     points: Vec<[f32; 2]>,
     path_tiles: Vec<u32>,
     track_keys: Vec<(u64, u64)>,
-    /// Track levels along the route: (end as a fraction of the route, level).
-    track_levels: Vec<(f32, u8)>,
+    track_stretches: Vec<TrainTrackStretch>,
+    track_distance: f32,
     owner_id: u16,
     level: u8,
     period_ticks: u32,
     opened_at: u64,
     length: f32,
+}
+
+struct TrainTrackStretch {
+    end_fraction: f32,
+    level: u8,
+    segment: usize,
+    reversed: bool,
+}
+
+impl RailTrainRoute {
+    fn track_at(&self, fraction: f32) -> Option<&TrainTrackStretch> {
+        self.track_stretches
+            .iter()
+            .find(|stretch| fraction <= stretch.end_fraction)
+    }
+
+    fn track_visible_at(&self, fraction: f32, state: &RailwayRenderState, now: Instant) -> bool {
+        self.track_at(fraction).is_none_or(|stretch| {
+            let segment = &state.segments[stretch.segment];
+            let from_end = ((stretch.end_fraction - fraction) * self.track_distance)
+                .clamp(0.0, segment.length);
+            let distance = if stretch.reversed {
+                from_end
+            } else {
+                segment.length - from_end
+            };
+            segment.road_visible_at(distance, now)
+        })
+    }
 }
 
 #[derive(Default)]
@@ -52,6 +217,9 @@ pub(crate) struct RailwayRenderState {
     track_index_dirty: bool,
     routes_by_track_key: HashMap<(u64, u64), Vec<usize>>,
     segments: Vec<RailSegment>,
+    reveal_ready: bool,
+    reveal_until: Option<Instant>,
+    revealing: Vec<usize>,
     junctions: Vec<RailJunction>,
     train_routes: Vec<RailTrainRoute>,
     cells: HashMap<(i32, i32), Vec<usize>>,
@@ -82,7 +250,28 @@ impl RailwayRenderState {
         self.snapshot_tick = None;
     }
 
-    fn sync(&mut self, snapshot: &SimSnapshot, map_w: u32, fog_of_war: bool) {
+    fn finish_reveals(&mut self) {
+        for index in self.revealing.drain(..) {
+            self.segments[index].reveal = None;
+        }
+        self.reveal_until = None;
+    }
+
+    fn sync(
+        &mut self,
+        snapshot: &SimSnapshot,
+        map_w: u32,
+        fog_of_war: bool,
+        animate: bool,
+        now: Instant,
+    ) {
+        let live_update =
+            self.reveal_ready && self.snapshot_tick.is_none_or(|tick| tick <= snapshot.tick);
+        self.reveal_ready = true;
+        let animate = animate && live_update;
+        if !animate || self.reveal_until.is_some_and(|end| now >= end) {
+            self.finish_reveals();
+        }
         if self.snapshot_tick == Some(snapshot.tick) && self.fog_of_war == fog_of_war {
             return;
         }
@@ -108,7 +297,17 @@ impl RailwayRenderState {
         self.fog_of_war = fog_of_war;
 
         if tracks_dirty {
-            self.railway_tracks.clone_from(&snapshot.railway_tracks);
+            let mut previous_reveals = HashMap::new();
+            for index in self.revealing.drain(..) {
+                let segment = &mut self.segments[index];
+                if let Some(reveal) = segment.reveal.take()
+                    && now < reveal.started + ROAD_REVEAL_DURATION
+                {
+                    previous_reveals.insert(segment.key, reveal);
+                }
+            }
+            self.reveal_until = None;
+            let mut replaced_edges = None;
             self.segments.clear();
             self.cells.clear();
             self.track_index_by_key.clear();
@@ -116,7 +315,7 @@ impl RailwayRenderState {
             self.track_index_dirty = true;
             self.cached_preview_key = None;
             self.hovered_segment = None;
-            for track in snapshot.railway_tracks.iter() {
+            for (track, unchanged) in match_tracks(&snapshot.railway_tracks, &self.railway_tracks) {
                 let path_tiles = if fog_of_war {
                     expand_path(&track.path, map_w)
                 } else {
@@ -132,16 +331,34 @@ impl RailwayRenderState {
                 }
                 let index = self.segments.len();
                 let key = track_key(track.from_node_id, track.to_node_id);
+                let length = polyline_length(&points);
+                let reveal = if unchanged {
+                    previous_reveals.remove(&key)
+                } else if animate {
+                    let replaced = replaced_edges.get_or_insert_with(|| {
+                        replaced_road_edges(&self.railway_tracks, &snapshot.railway_tracks, map_w)
+                    });
+                    new_road_reveal(track, length, map_w, replaced, now)
+                } else {
+                    None
+                };
+                if let Some(reveal) = &reveal {
+                    let end = reveal.started + ROAD_REVEAL_DURATION;
+                    self.reveal_until = Some(self.reveal_until.map_or(end, |last| last.max(end)));
+                    self.revealing.push(index);
+                }
                 assign_chunks(&mut self.cells, index, &track.path, map_w);
                 self.track_index_by_key.insert(key, index);
                 self.segments.push(RailSegment {
                     key,
-                    length: polyline_length(&points),
+                    length,
                     points,
                     path_tiles,
                     level: 1,
+                    reveal,
                 });
             }
+            self.railway_tracks.clone_from(&snapshot.railway_tracks);
             let mut junction_by_node: HashMap<u64, usize> = HashMap::new();
             self.junctions.clear();
             for (index, segment) in self.segments.iter().enumerate() {
@@ -188,17 +405,21 @@ impl RailwayRenderState {
                 let track_keys: Vec<_> = link
                     .station_path
                     .windows(2)
-                    .map(|pair| track_key(pair[0], pair[1]))
+                    .map(|pair| (pair[0], pair[1]))
                     .collect();
-                for &key in &track_keys {
-                    self.routes_by_track_key.entry(key).or_default().push(index);
+                for &(from, to) in &track_keys {
+                    self.routes_by_track_key
+                        .entry(track_key(from, to))
+                        .or_default()
+                        .push(index);
                 }
                 self.train_routes.push(RailTrainRoute {
                     length: polyline_length(&points),
                     points,
                     path_tiles,
                     track_keys,
-                    track_levels: Vec::new(),
+                    track_stretches: Vec::new(),
+                    track_distance: 0.0,
                     owner_id: link.owner_id,
                     level: link.level,
                     period_ticks: link.period_ticks,
@@ -275,17 +496,23 @@ impl RailwayRenderState {
         }
 
         for route in &mut self.train_routes {
-            route.track_levels.clear();
-            let mut total = 0.0;
-            for key in &route.track_keys {
-                if let Some(&index) = self.track_index_by_key.get(key) {
-                    total += self.segments[index].length;
-                    route.track_levels.push((total, self.segments[index].level));
+            route.track_stretches.clear();
+            route.track_distance = 0.0;
+            for &(from, to) in &route.track_keys {
+                if let Some(&index) = self.track_index_by_key.get(&track_key(from, to)) {
+                    let segment = &self.segments[index];
+                    route.track_distance += segment.length;
+                    route.track_stretches.push(TrainTrackStretch {
+                        end_fraction: route.track_distance,
+                        level: segment.level,
+                        segment: index,
+                        reversed: from > to,
+                    });
                 }
             }
-            if total > 0.0 {
-                for (end, _) in &mut route.track_levels {
-                    *end /= total;
+            if route.track_distance > 0.0 {
+                for stretch in &mut route.track_stretches {
+                    stretch.end_fraction /= route.track_distance;
                 }
             }
         }
@@ -295,6 +522,83 @@ impl RailwayRenderState {
 const CHUNK: i32 = 64;
 fn track_key(from: u64, to: u64) -> (u64, u64) {
     (from.min(to), from.max(to))
+}
+
+/// The simulation publishes its tracks in node-pair order.
+fn match_tracks<'a>(
+    tracks: &'a [RailwayTrack],
+    other: &'a [RailwayTrack],
+) -> impl Iterator<Item = (&'a RailwayTrack, bool)> {
+    let key = |track: &RailwayTrack| (track.from_node_id, track.to_node_id);
+    let mut other = other.iter().peekable();
+    tracks.iter().map(move |track| {
+        while other
+            .peek()
+            .is_some_and(|candidate| key(candidate) < key(track))
+        {
+            other.next();
+        }
+        (
+            track,
+            other.peek().is_some_and(|candidate| {
+                key(candidate) == key(track)
+                    && (std::sync::Arc::ptr_eq(&candidate.path, &track.path)
+                        || candidate.path == track.path)
+            }),
+        )
+    })
+}
+
+/// Junction splits replace a track's node IDs while keeping its physical edges.
+fn replaced_road_edges(
+    previous: &[RailwayTrack],
+    current: &[RailwayTrack],
+    map_w: u32,
+) -> HashSet<(u32, u32)> {
+    let mut edges = HashSet::new();
+    for (track, unchanged) in match_tracks(previous, current) {
+        if !unchanged {
+            let tiles = expand_path(&track.path, map_w);
+            edges.extend(tiles.windows(2).map(|pair| {
+                let (a, b) = (pair[0], pair[1]);
+                (a.min(b), a.max(b))
+            }));
+        }
+    }
+    edges
+}
+
+fn new_road_reveal(
+    track: &RailwayTrack,
+    length: f32,
+    map_w: u32,
+    replaced_edges: &HashSet<(u32, u32)>,
+    started: Instant,
+) -> Option<RoadReveal> {
+    let mut new_stretches = Vec::new();
+    if replaced_edges.is_empty() {
+        new_stretches.push(0.0..length);
+    } else {
+        let tiles = expand_path(&track.path, map_w);
+        let mut start = 0.0;
+        for (i, pair) in tiles.windows(2).enumerate() {
+            let (a, b) = (pair[0], pair[1]);
+            if replaced_edges.contains(&(a.min(b), a.max(b))) {
+                let end = i as f32;
+                if start < end {
+                    new_stretches.push(start..end);
+                }
+                start = end + 1.0;
+            }
+        }
+        if start < length {
+            new_stretches.push(start..length);
+        }
+    }
+    (!new_stretches.is_empty()).then_some(RoadReveal {
+        started,
+        new_stretches,
+    })
 }
 
 fn world_point(tile: u32, map_w: u32) -> [f32; 2] {
@@ -354,13 +658,16 @@ pub(crate) fn render(
     zoom_scaled: f32,
     now: Instant,
 ) {
+    let animate = !ui.app.settings_state.reduced_motion;
     let state = &mut ui.railway_render_state;
     let min_zoom = (dev.railway_min_zoom / super::overlays::macro_lod_boost(input, sf)).max(0.01);
     if !dev.vfx_railways || sim.map_w == 0 || sim.map_h == 0 {
+        state.finish_reveals();
+        state.reveal_ready = false;
         state.hovered_segment = None;
         return;
     }
-    state.sync(snapshot, sim.map_w, dev.fog_of_war);
+    state.sync(snapshot, sim.map_w, dev.fog_of_war, animate, now);
     let placement = ui.app.hud_state.building_placement.filter(|p| !p.pending);
     if zoom_scaled < min_zoom && placement.is_none() {
         state.hovered_segment = None;
@@ -417,16 +724,34 @@ pub(crate) fn render(
                         * ROUTE_WIDTH_TILES[usize::from(segment.level.clamp(1, 8) - 1)])
                     .max(width * (1.0 + 0.08 * f32::from(segment.level)))
                     .min(20.0 * sf.max(0.01));
-                    draw_route(
-                        text,
-                        input,
-                        &segment.points,
-                        full_width * 0.5,
-                        segment.level,
-                        opacity,
-                        [screen_w, screen_h],
-                        seconds,
-                    );
+                    if segment.reveal.is_some() {
+                        for part in segment.visible_parts(now) {
+                            let along = part.screen_distance(&segment.points, input);
+                            draw_route(
+                                text,
+                                input,
+                                part.points(),
+                                along,
+                                full_width * 0.5,
+                                segment.level,
+                                opacity,
+                                [screen_w, screen_h],
+                                seconds,
+                            );
+                        }
+                    } else {
+                        draw_route(
+                            text,
+                            input,
+                            segment.points.iter().copied(),
+                            0.0,
+                            full_width * 0.5,
+                            segment.level,
+                            opacity,
+                            [screen_w, screen_h],
+                            seconds,
+                        );
+                    }
                 }
             }
         }
@@ -445,6 +770,7 @@ pub(crate) fn render(
             width,
             sf,
             [screen_w, screen_h],
+            now,
         );
     } else if zoom_scaled >= min_zoom {
         let desktop_hover = crate::web_canvas::supports_desktop_hover()
@@ -465,6 +791,7 @@ pub(crate) fn render(
                 pointer_world,
                 max_world_dist,
                 dev.fog_of_war.then_some(&sim.fog_visible),
+                now,
             );
             if let Some(seg_idx) = state.hovered_segment {
                 render_hover_rail_highlight(
@@ -476,6 +803,7 @@ pub(crate) fn render(
                     dev.fog_of_war,
                     width,
                     [screen_w, screen_h],
+                    now,
                 );
             }
         } else {
@@ -515,6 +843,17 @@ pub(crate) fn render(
                 {
                     visible = false;
                     break;
+                }
+                if segment.reveal.is_some() {
+                    let offset = 0.25_f32.min(segment.length * 0.5);
+                    let distance = if at_start {
+                        offset
+                    } else {
+                        segment.length - offset
+                    };
+                    if !segment.road_visible_at(distance, now) {
+                        continue;
+                    }
                 }
                 let pts = &segment.points;
                 let (p0, p1) = if at_start {
@@ -606,19 +945,27 @@ pub(crate) fn render(
                     .copied()
                     .unwrap_or([0.85, 0.8, 0.66, 1.0]);
                 // Vehicles match the track under the lead car, not the Trading Post.
-                let lead = phase.rem_euclid(route.length * 2.0);
-                let fraction = lead.min(route.length * 2.0 - lead) / route.length.max(1e-3);
+                let fraction_at = |gap: f32| {
+                    let distance = (phase - gap).rem_euclid(route.length * 2.0);
+                    distance.min(route.length * 2.0 - distance) / route.length.max(1e-3)
+                };
                 let level = route
-                    .track_levels
-                    .iter()
-                    .find(|&&(end, _)| fraction <= end)
-                    .map_or(route.level, |&(_, level)| level);
+                    .track_at(fraction_at(0.0))
+                    .map_or(route.level, |stretch| stretch.level);
+                let gaps: &[f32] = match level {
+                    0..=5 => &[0.0],
+                    6 => &[0.0, 1.32, 2.64],
+                    7 => &[0.0, 1.18, 2.36, 3.54],
+                    _ => &[0.0, 1.05, 2.10, 3.15],
+                };
+                if state.reveal_until.is_some()
+                    && gaps
+                        .iter()
+                        .any(|&gap| !route.track_visible_at(fraction_at(gap), state, now))
+                {
+                    continue;
+                }
                 if level >= 6 {
-                    let gaps: &[f32] = match level {
-                        6 => &[0.0, 1.32, 2.64],
-                        7 => &[0.0, 1.18, 2.36, 3.54],
-                        _ => &[0.0, 1.05, 2.10, 3.15],
-                    };
                     for (car_index, &gap) in gaps.iter().enumerate() {
                         let (position, dir, loaded) =
                             train_position(&route.points, route.length, phase, gap);
@@ -676,6 +1023,7 @@ fn pick_hovered_rail_segment(
     pointer_world: [f32; 2],
     max_world_dist: f32,
     fog_visible: Option<&sow_core::bitset::DenseBitSet>,
+    now: Instant,
 ) -> Option<usize> {
     if state.segments.is_empty() || max_world_dist <= 0.0 {
         return None;
@@ -697,12 +1045,12 @@ fn pick_hovered_rail_segment(
                 {
                     continue;
                 }
-                for pair in seg.points.windows(2) {
-                    let d_sq = point_to_segment_dist_sq(pointer_world, pair[0], pair[1]);
+                seg.for_each_visible_leg(now, |a, b| {
+                    let d_sq = point_to_segment_dist_sq(pointer_world, a, b);
                     if d_sq <= max_sq && best.is_none_or(|(b_sq, _)| d_sq < b_sq) {
                         best = Some((d_sq, seg_idx));
                     }
-                }
+                });
             }
         }
     }
@@ -763,12 +1111,18 @@ fn render_hover_rail_highlight(
     fog_of_war: bool,
     width: f32,
     viewport: [f32; 2],
+    now: Instant,
 ) {
     let seg = &state.segments[seg_idx];
     if let Some(route_indices) = state.routes_by_track_key.get(&seg.key) {
         for &route_idx in route_indices {
             let route = &state.train_routes[route_idx];
-            if !route_visible(route, input, viewport[0], viewport[1], width * 2.0)
+            if (state.reveal_until.is_some()
+                && route
+                    .track_stretches
+                    .iter()
+                    .any(|stretch| state.segments[stretch.segment].reveal.is_some()))
+                || !route_visible(route, input, viewport[0], viewport[1], width * 2.0)
                 || (fog_of_war
                     && !route
                         .path_tiles
@@ -797,9 +1151,9 @@ fn render_hover_rail_highlight(
         }
     }
 
-    for pair in seg.points.windows(2) {
-        let a = input.world_to_screen(pair[0]);
-        let b = input.world_to_screen(pair[1]);
+    seg.for_each_visible_leg(now, |a, b| {
+        let a = input.world_to_screen(a);
+        let b = input.world_to_screen(b);
         if route_in_view(a, a, b, viewport[0], viewport[1], width * 3.0) {
             draw_highlight_leg(
                 text,
@@ -813,7 +1167,7 @@ fn render_hover_rail_highlight(
                 viewport,
             );
         }
-    }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -828,6 +1182,7 @@ fn render_placement_rail_highlight(
     width: f32,
     sf: f32,
     viewport: [f32; 2],
+    now: Instant,
 ) {
     let Some(engine) = sim.engine.as_ref() else {
         return;
@@ -874,9 +1229,9 @@ fn render_placement_rail_highlight(
             continue;
         };
         let segment = &state.segments[seg_idx];
-        for pair in segment.points.windows(2) {
-            let a = input.world_to_screen(pair[0]);
-            let b = input.world_to_screen(pair[1]);
+        segment.for_each_visible_leg(now, |a, b| {
+            let a = input.world_to_screen(a);
+            let b = input.world_to_screen(b);
             if route_in_view(a, a, b, viewport[0], viewport[1], width * 3.0) {
                 draw_highlight_leg(
                     text,
@@ -890,7 +1245,7 @@ fn render_placement_rail_highlight(
                     viewport,
                 );
             }
-        }
+        });
     }
 
     for pts in &state.cached_ghost_points {
@@ -1028,24 +1383,25 @@ fn draw_leg_marks(
 fn draw_route(
     text: &mut TextRenderer,
     input: &InputState,
-    points: &[[f32; 2]],
+    mut points: impl Iterator<Item = [f32; 2]>,
+    mut along: f32,
     half_width: f32,
     level: u8,
     opacity: f32,
     viewport: [f32; 2],
     seconds: f32,
 ) {
-    if opacity <= 0.0 || points.len() < 2 {
+    if opacity <= 0.0 {
         return;
     }
     let margin = half_width * 2.0 + 4.0;
-    let mut along = 0.0;
     let mut prev = None;
-    let mut world_prev = points[0];
-    let mut a = input.world_to_screen(points[0]);
-    let mut rest = points[1..]
-        .iter()
-        .map(|&point| (input.world_to_screen(point), point))
+    let Some(mut world_prev) = points.next() else {
+        return;
+    };
+    let mut a = input.world_to_screen(world_prev);
+    let mut rest = points
+        .map(|point| (input.world_to_screen(point), point))
         .peekable();
     while let Some((b, wb)) = rest.next() {
         if route_in_view(a, a, b, viewport[0], viewport[1], margin) {
@@ -1534,7 +1890,8 @@ mod tests {
         };
 
         let mut render_state = RailwayRenderState::default();
-        render_state.sync(&snap, map_w, false);
+        let now = Instant::now();
+        render_state.sync(&snap, map_w, false, true, now);
         assert_eq!(render_state.segments.len(), 1);
         assert_eq!(render_state.segments[0].level, 1);
         let orig_cells_len = render_state.cells.len();
@@ -1543,7 +1900,7 @@ mod tests {
         upgraded.level = 7;
         snap.tick = 2;
         snap.railway_links = std::sync::Arc::new(vec![upgraded]);
-        render_state.sync(&snap, map_w, false);
+        render_state.sync(&snap, map_w, false, true, now);
         assert_eq!(render_state.segments.len(), 1);
         assert_eq!(render_state.segments[0].level, 7);
         assert_eq!(render_state.cells.len(), orig_cells_len);
@@ -1563,15 +1920,16 @@ mod tests {
                 path_tiles: Vec::new(),
                 length: 25.0,
                 level: 1,
+                reveal: None,
             }],
             ..Default::default()
         };
         assert_eq!(
-            pick_hovered_rail_segment(&state, [15.0, 11.1], 1.25, None),
+            pick_hovered_rail_segment(&state, [15.0, 11.1], 1.25, None, Instant::now()),
             Some(0)
         );
         assert_eq!(
-            pick_hovered_rail_segment(&state, [15.0, 18.0], 1.25, None),
+            pick_hovered_rail_segment(&state, [15.0, 18.0], 1.25, None, Instant::now()),
             None
         );
     }

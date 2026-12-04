@@ -7,6 +7,7 @@ pub struct SettingsState {
     pub free_zoom_out: bool,
     pub terrain_relief: bool,
     terrain_relief_is_explicit: bool,
+    pub auto_place_districts: bool,
     pub show_fps_ping: bool,
     pub show_match_clock: bool,
     pub show_dev_tools: bool,
@@ -23,6 +24,8 @@ impl SettingsState {
     const REDUCED_MOTION_KEY: &'static str = "sow_settings_v1_reduced_motion";
     #[cfg(target_arch = "wasm32")]
     const TERRAIN_RELIEF_KEY: &'static str = "sow_settings_v1_terrain_relief";
+    #[cfg(target_arch = "wasm32")]
+    const AUTO_PLACE_DISTRICTS_KEY: &'static str = "sow_settings_v1_auto_place_districts";
     #[cfg(target_arch = "wasm32")]
     const FREE_ZOOM_OUT_KEY: &'static str = "sow_settings_v1_free_zoom_out";
     #[cfg(target_arch = "wasm32")]
@@ -65,6 +68,12 @@ impl SettingsState {
                     .flatten()
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(settings.free_zoom_out);
+                settings.auto_place_districts = storage
+                    .get_item(Self::AUTO_PLACE_DISTRICTS_KEY)
+                    .ok()
+                    .flatten()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(settings.auto_place_districts);
                 settings.show_fps_ping = storage
                     .get_item(Self::SHOW_FPS_PING_KEY)
                     .ok()
@@ -133,6 +142,10 @@ impl SettingsState {
                 (Self::SFX_VOLUME_KEY, self.sfx_volume.to_string()),
                 (Self::MUTE_ALL_KEY, self.mute_all.to_string()),
                 (Self::FREE_ZOOM_OUT_KEY, self.free_zoom_out.to_string()),
+                (
+                    Self::AUTO_PLACE_DISTRICTS_KEY,
+                    self.auto_place_districts.to_string(),
+                ),
                 (Self::SHOW_FPS_PING_KEY, self.show_fps_ping.to_string()),
                 (
                     Self::SHOW_MATCH_CLOCK_KEY,
@@ -177,6 +190,7 @@ impl Default for SettingsState {
             free_zoom_out: true,
             terrain_relief: true,
             terrain_relief_is_explicit: false,
+            auto_place_districts: true,
             show_fps_ping: false,
             show_match_clock: false,
             show_dev_tools: false,

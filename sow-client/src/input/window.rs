@@ -291,12 +291,31 @@ impl SowApp {
                     .map_context_menu
                     .filter(|m| m.view == MapContextMenuView::BuildingDetails)
                 {
-                    let action = if self.input.shift_pressed {
+                    // Max is the priority; Shift+U stays an alias. With only one affordable
+                    // level there is no separate max offer, so +1 already is the max.
+                    let action = if self
+                        .building_panel()
+                        .and_then(|panel| panel.upgrade)
+                        .is_some_and(|offer| offer.max_offer.is_some())
+                    {
                         crate::input::map_click::MapMenuAction::UpgradeStructureMax
                     } else {
                         crate::input::map_click::MapMenuAction::UpgradeStructure
                     };
                     self.handle_map_menu_action(menu.session, menu.tile_idx, action);
+                }
+            }
+            winit::keyboard::KeyCode::NumpadAdd | winit::keyboard::KeyCode::Equal => {
+                if let Some(menu) = self
+                    .input
+                    .map_context_menu
+                    .filter(|m| m.view == MapContextMenuView::BuildingDetails)
+                {
+                    self.handle_map_menu_action(
+                        menu.session,
+                        menu.tile_idx,
+                        crate::input::map_click::MapMenuAction::UpgradeStructure,
+                    );
                 }
             }
             _ => {}

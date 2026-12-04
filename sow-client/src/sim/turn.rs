@@ -9,7 +9,7 @@ fn building_confirmation_result(
     intents: &[sow_core::protocol::StampedIntent],
     events: &[GameEvent],
 ) -> Option<bool> {
-    let placement = placement.filter(|placement| placement.pending)?;
+    let placement = placement?;
     intents.iter().any(|stamped| stamped.player_id == my_id && matches!(
         stamped.intent, sow_core::protocol::GameplayIntent::BuildStructure { kind, target_tile }
             if kind == placement.kind && target_tile == placement.tile_idx
@@ -486,7 +486,7 @@ impl SowApp {
             && self.ui.tutorial_active
             && self.sim.config.tutorial
             && my_id != 0;
-        let pending = self.ui.app.hud_state.building_placement;
+        let pending = self.ui.app.hud_state.pending_building_confirmation();
         let intents = [sow_core::protocol::StampedIntent {
             player_id: actor_id,
             intent,
@@ -568,7 +568,7 @@ impl SowApp {
     pub(crate) fn handle_sim_turn(&mut self, turn: Turn) {
         let my_id = self.sim.my_player_id.unwrap_or(0);
         let observe_tutorial = self.net.is_offline && self.sim.config.tutorial && my_id != 0;
-        let pending = self.ui.app.hud_state.building_placement;
+        let pending = self.ui.app.hud_state.pending_building_confirmation();
         let (mut snap, events, local_spawn_target, placement_result, troops_spent) = {
             let Some(e) = self.sim.engine.as_mut() else {
                 return;
@@ -709,12 +709,18 @@ impl SowApp {
         if let Some((x, y)) = local_spawn_target {
             self.sim.latest_local_spawn = Some((snap.tick, x, y));
         }
+        let district_order_expired = self
+            .ui
+            .app
+            .hud_state
+            .automatic_district_order
+            .is_some_and(|(_, expires_at)| snap.tick >= expires_at);
         self.sim.current_snapshot = Some(snap);
         self.sim.last_synced_hud_key = None;
         if let Some(cache) = self.gfx.player_palette_cache.as_mut() {
             cache.dirty = true;
         }
-        if let Some(accepted) = placement_result {
+        if let Some(accepted) = placement_result.or(district_order_expired.then_some(false)) {
             self.finish_building_confirmation(accepted);
         }
 

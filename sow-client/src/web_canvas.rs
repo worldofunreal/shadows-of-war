@@ -69,7 +69,12 @@ fn read_browser_viewport() -> BrowserViewport {
     };
     let (width, height) = window
         .visual_viewport()
-        .map(|vv| (vv.width(), vv.height()))
+        // Pinch zoom shrinks the visual viewport by `scale`; undo it so a zoomed page never
+        // shrinks the map. Browser toolbars still resize it, since they leave `scale` at 1.
+        .map(|vv| {
+            let scale = vv.scale().max(1.0);
+            (vv.width() * scale, vv.height() * scale)
+        })
         .filter(|(width, height)| *width > 0.0 && *height > 0.0)
         .unwrap_or_else(|| {
             let width = window
