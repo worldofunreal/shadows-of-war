@@ -2262,6 +2262,10 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 @media (max-width: 680px), (orientation: portrait) {
+  .sow-heroes__roster {
+    padding-block-start: 4px;
+  }
+
   .sow-heroes__filters {
     gap: 0;
     border: 1px solid var(--sow-tactical-track-border);
