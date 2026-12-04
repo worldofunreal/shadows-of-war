@@ -181,6 +181,9 @@ pub const KIND_ORDER_PING: f32 = 19.0;
 /// Procedural animated tactical order vector line (`shade_order_line`).
 pub const KIND_ORDER_LINE: f32 = 20.0;
 
+/// Sprite alpha contour clipped to an overlapping world portrait.
+pub const KIND_BUILDING_OUTLINE: f32 = 21.0;
+
 /// Visual archetype of a ground order confirmation ping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderPingStyle {

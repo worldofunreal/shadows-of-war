@@ -35,6 +35,8 @@ var relief_atlas: texture_2d<f32>;
 
 __RELIEF_LIGHTING_FUNCTIONS__
 
+const KIND_BUILDING_OUTLINE: f32 = 21.0;
+
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -62,7 +64,13 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: TextInstance) -> VertexOutput {
         vec2(1.0, 1.0),
         vec2(0.0, 1.0),
     );
-    let local = corners[vi];
+    var local = corners[vi];
+    if inst.kind == KIND_BUILDING_OUTLINE {
+        // Limit the contour quad to the intersection with the portrait bounds.
+        let lo = max(inst.content_rect.xy, vec2<f32>(0.0));
+        let hi = min(inst.content_rect.xy + inst.content_rect.zw, vec2<f32>(1.0));
+        local = mix(lo, hi, local);
+    }
 
     var instance_scale = 1.0;
     if inst.kind > 1.5 && inst.kind < 2.5 { instance_scale = globals.shader_params[__TEXT_DISC_SCALE__].x; }
@@ -183,13 +191,17 @@ fn shade_arc(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(in.color.rgb * globals.shader_params[__TEXT_SHAPE_STROKE_TINT__].rgb, ring_alpha * arc_alpha * in.color.a * globals.shader_params[__TEXT_OPACITY__].x);
 }
 
+fn portrait_mask(local: vec2<f32>) -> f32 {
+    let d = rounded_rect_distance(local, 0.5);
+    let aa = max(fwidth(d), 1e-5);
+    return 1.0 - smoothstep(-aa, aa, d);
+}
+
 // Circular portrait from the avatar atlas (heroes, campaigns and bots).
 fn shade_sprite(in: VertexOutput) -> vec4<f32> {
     let span = max(in.uv_rect.zw - in.uv_rect.xy, vec2<f32>(1e-6));
     let local = (in.uv - in.uv_rect.xy) / span;
-    let d = rounded_rect_distance(local, 0.5);
-    let aa = max(fwidth(d), 1e-5);
-    let mask = 1.0 - smoothstep(-aa, aa, d);
+    let mask = portrait_mask(local);
     let uv = clamp(in.uv, in.uv_rect.xy, in.uv_rect.zw);
     let tex = textureSample(avatar_atlas, avatar_sampler, uv);
     return vec4<f32>(tex.rgb * in.color.rgb * globals.shader_params[__TEXT_AVATAR_TINT__].rgb, tex.a * mask * in.color.a * globals.shader_params[__TEXT_AVATAR_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x);
@@ -202,6 +214,41 @@ fn shade_building_sprite(in: VertexOutput) -> vec4<f32> {
         clamp(in.uv, in.uv_rect.xy, in.uv_rect.zw),
     );
     return vec4<f32>(tex.rgb * in.color.rgb * globals.shader_params[__TEXT_BUILDING_TINT__].rgb, tex.a * in.color.a * globals.shader_params[__TEXT_BUILDING_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x);
+}
+
+fn building_alpha_at(local: vec2<f32>, uv_rect: vec4<f32>) -> f32 {
+    if any(local < vec2<f32>(0.0)) || any(local > vec2<f32>(1.0)) {
+        return 0.0;
+    }
+    let uv = mix(uv_rect.xy, uv_rect.zw, local);
+    return textureSampleLevel(building_atlas, building_sampler, uv, 0.0).a;
+}
+
+fn shade_building_outline(in: VertexOutput) -> vec4<f32> {
+    let portrait_local = (in.local_uv - in.content_rect.xy) / in.content_rect.zw;
+    let mask = portrait_mask(portrait_local);
+    let opacity = in.color.a * globals.shader_params[__TEXT_BUILDING_OPACITY__].x
+        * globals.shader_params[__TEXT_AVATAR_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x;
+    if mask * opacity <= 0.001 {
+        return vec4<f32>(0.0);
+    }
+    let avatar_uv = mix(in.outline_color.xy, in.outline_color.zw,
+        clamp(portrait_local, vec2<f32>(0.0), vec2<f32>(1.0)));
+    let portrait_alpha = textureSampleLevel(avatar_atlas, avatar_sampler, avatar_uv, 0.0).a;
+    let local = in.local_uv;
+    let step_px = max(1.0, 1.35 * in.face_dilate) / in.quad_size;
+    let dx = vec2<f32>(step_px.x, 0.0);
+    let dy = vec2<f32>(0.0, step_px.y);
+    let a = building_alpha_at(local, in.uv_rect);
+    let left = building_alpha_at(local - dx, in.uv_rect);
+    let right = building_alpha_at(local + dx, in.uv_rect);
+    let up = building_alpha_at(local - dy, in.uv_rect);
+    let down = building_alpha_at(local + dy, in.uv_rect);
+    let light = max(a - min(min(left, right), min(up, down)), 0.0);
+    let shadow = 0.7 * max(max(max(left, right), max(up, down)) - a, 0.0);
+    let edge = light + shadow;
+    let rgb = mix(vec3<f32>(0.035, 0.018, 0.011), vec3<f32>(1.0, 0.78, 0.43), light / max(edge, 1e-4));
+    return vec4<f32>(rgb, edge * mask * portrait_alpha * opacity);
 }
 
 fn shade_status_sprite(in: VertexOutput) -> vec4<f32> {
@@ -1361,6 +1408,9 @@ fn resolve_glyph_fill_rgb(in: VertexOutput) -> vec3<f32> {
 }
 
 fn shade_text(in: VertexOutput) -> vec4<f32> {
+    if (in.kind == KIND_BUILDING_OUTLINE) {
+        return shade_building_outline(in);
+    }
     if (in.kind > 19.5) {
         return shade_order_line(in);
     }

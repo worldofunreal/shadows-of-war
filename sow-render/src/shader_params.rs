@@ -1595,7 +1595,7 @@ pub static PARAMS: &[ParamDef] = &[
         "border.tribe_zoom_cutoff",
         "Tribe borders hide below zoom",
         "Zoom LOD",
-        0.6,
+        0.0,
         0.0,
         100.0,
         0.1,

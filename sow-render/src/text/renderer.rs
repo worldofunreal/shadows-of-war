@@ -2,12 +2,12 @@ use crate::context::RenderContext;
 use crate::text::msdf::{FontAtlas, MsdfChar};
 use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages};
 use crate::text::types::{
-    BuildingMarkerInstance, KIND_ARC, KIND_BUILDING_MARKER, KIND_BUILDING_SPRITE, KIND_CROSS,
-    KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON, KIND_ORDER_LINE, KIND_ORDER_PING,
-    KIND_RANGE_FIELD, KIND_RECT, KIND_RING, KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION,
-    KIND_SELECTION_RING, KIND_SPRITE, KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite,
-    OrderPingStyle, OutlineStyle, RangeField, TextGlobals, TextGradient, TextInstanceGpu,
-    TextPaintStyle, TextShaderData,
+    BuildingMarkerInstance, KIND_ARC, KIND_BUILDING_MARKER, KIND_BUILDING_OUTLINE,
+    KIND_BUILDING_SPRITE, KIND_CROSS, KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON,
+    KIND_ORDER_LINE, KIND_ORDER_PING, KIND_RANGE_FIELD, KIND_RECT, KIND_RING, KIND_ROUNDED_RECT,
+    KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING, KIND_SPRITE, KIND_STATUS_SPRITE,
+    KIND_TRIANGLE, NameplateStatusSprite, OrderPingStyle, OutlineStyle, RangeField, TextGlobals,
+    TextGradient, TextInstanceGpu, TextPaintStyle, TextShaderData,
 };
 use blade_graphics as gpu;
 
@@ -46,6 +46,7 @@ pub fn building_sprite_uv(kind: sow_core::game::BuildingKind, level: u8) -> Opti
 pub const MAX_TEXT_GLYPHS: usize = 32_768;
 const RING_AA_MARGIN: f32 = 1.5;
 const CROSS_AA_MARGIN: f32 = 1.0;
+const BUILDING_MARKER_ART_RATIO: f32 = 0.68;
 #[cfg(not(target_arch = "wasm32"))]
 const ARABIC_FONT_BYTES: &[u8] =
     include_bytes!("../../../sow-web/site/fonts/noto-sans-arabic-regular.ttf");
@@ -581,6 +582,13 @@ fn cross_geometry(center: [f32; 2], half_size: f32) -> ([f32; 2], [f32; 2], [f32
     )
 }
 
+struct BuildingOutline {
+    center: [f32; 2],
+    half_size: [f32; 2],
+    uv_rect: [f32; 4],
+    opacity: f32,
+}
+
 pub struct TextRenderer {
     pub font_atlas_desc: FontAtlas,
     pub font_atlas_tex: FontAtlasTexture,
@@ -604,6 +612,8 @@ pub struct TextRenderer {
     terrain_enabled: bool,
     time_secs: f32,
     upload_instances: Vec<TextInstanceGpu>,
+    building_outlines: Vec<BuildingOutline>,
+    max_building_outline_half_width: f32,
 }
 
 impl TextRenderer {
@@ -793,6 +803,8 @@ impl TextRenderer {
             terrain_enabled: false,
             time_secs: 0.0,
             upload_instances: Vec::with_capacity(4096),
+            building_outlines: Vec::new(),
+            max_building_outline_half_width: 0.0,
         }
     }
 
@@ -853,6 +865,8 @@ impl TextRenderer {
 
     pub fn begin_frame(&mut self) {
         self.upload_instances.clear();
+        self.building_outlines.clear();
+        self.max_building_outline_half_width = 0.0;
     }
 
     /// Internal: push an instance, respecting buffer limits.
@@ -1407,10 +1421,9 @@ impl TextRenderer {
     pub fn push_building_marker(&mut self, marker: BuildingMarkerInstance) {
         // The SDF polygon uses radius 0.34 inside [0, 1], leaving generous room on each side
         // for pointed shapes (triangle/diamond), density halos, highlight rings, and AA fringe.
-        const LOGICAL_QUAD_RATIO: f32 = 0.68;
         let quad_size = [
-            marker.size[0].max(0.0) / LOGICAL_QUAD_RATIO,
-            marker.size[1].max(0.0) / LOGICAL_QUAD_RATIO,
+            marker.size[0].max(0.0) / BUILDING_MARKER_ART_RATIO,
+            marker.size[1].max(0.0) / BUILDING_MARKER_ART_RATIO,
         ];
         self.push_inst(TextInstanceGpu {
             screen_pos: [
@@ -1438,6 +1451,101 @@ impl TextRenderer {
             underlay_softness: marker.icon_uv[1],
             kind: KIND_BUILDING_MARKER,
         });
+    }
+
+    /// Retain the atlas geometry already queued for a visible world building.
+    pub fn track_building_outline(&mut self, instance: usize, scale: f32, focused: bool) {
+        let Some(sprite) = self.upload_instances.get(instance) else {
+            return;
+        };
+        let (art_ratio, blend) = match sprite.kind {
+            KIND_BUILDING_SPRITE => (1.0, 1.0),
+            KIND_BUILDING_MARKER if sprite.content_rect[2] > 0.0 => {
+                let blend = sprite.content_rect[2];
+                let icon_fill = sprite.face_dilate;
+                (BUILDING_MARKER_ART_RATIO * (icon_fill * (1.0 - blend) + blend), blend)
+            }
+            _ => return,
+        };
+        let half_size = sprite.size.map(|px| px * scale * art_ratio * 0.5);
+        if half_size[0] <= 0.0 || half_size[1] <= 0.0 {
+            return;
+        }
+        self.max_building_outline_half_width = self.max_building_outline_half_width.max(half_size[0]);
+        self.building_outlines.push(BuildingOutline {
+            center: [
+                sprite.screen_pos[0] + sprite.size[0] * 0.5,
+                sprite.screen_pos[1] + sprite.size[1] * 0.5,
+            ],
+            half_size,
+            uv_rect: sprite.uv_rect,
+            opacity: sprite.color[3] * blend * if focused { 0.94 } else { 0.58 },
+        });
+    }
+
+    /// Sort once so each portrait only visits buildings in its horizontal span.
+    pub fn prepare_building_outlines(&mut self) {
+        self.building_outlines
+            .sort_unstable_by(|a, b| a.center[0].total_cmp(&b.center[0]));
+    }
+
+    /// Queue atlas contours over the opaque portion of a portrait using spare text instances.
+    pub fn push_building_outlines(
+        &mut self,
+        center: [f32; 2],
+        size: [f32; 2],
+        avatar_uv: [f32; 4],
+        avatar_alpha: f32,
+        scale_factor: f32,
+        budget: usize,
+    ) -> usize {
+        let limit = budget.min(self.remaining_instance_capacity());
+        if limit == 0 || avatar_alpha <= 0.0 || size[0] <= 0.0 || size[1] <= 0.0 {
+            return 0;
+        }
+        let half_size = size.map(|px| px * 0.5);
+        let min = [center[0] - half_size[0], center[1] - half_size[1]];
+        let span = half_size[0] + self.max_building_outline_half_width;
+        let start = self.building_outlines.partition_point(|b| b.center[0] < center[0] - span);
+        let mut count = 0;
+        for building in &self.building_outlines[start..] {
+            let dx = (building.center[0] - center[0]).abs();
+            let dy = (building.center[1] - center[1]).abs();
+            if dx > span || count == limit {
+                break;
+            }
+            if dx >= half_size[0] + building.half_size[0]
+                || dy >= half_size[1] + building.half_size[1]
+            {
+                continue;
+            }
+            let screen_pos = [
+                building.center[0] - building.half_size[0],
+                building.center[1] - building.half_size[1],
+            ];
+            let building_size = building.half_size.map(|px| px * 2.0);
+            self.upload_instances.push(TextInstanceGpu {
+                screen_pos,
+                size: building_size,
+                uv_rect: building.uv_rect,
+                // Portrait bounds in building-local coordinates.
+                content_rect: [
+                    (min[0] - screen_pos[0]) / building_size[0],
+                    (min[1] - screen_pos[1]) / building_size[1],
+                    size[0] / building_size[0],
+                    size[1] / building_size[1],
+                ],
+                color: [0.0, 0.0, 0.0, building.opacity * avatar_alpha],
+                outline_color: avatar_uv,
+                face_dilate: scale_factor,
+                outline_thickness: 0.0,
+                underlay_offset_y: 0.0,
+                underlay_softness: 0.0,
+                kind: KIND_BUILDING_OUTLINE,
+            });
+            count += 1;
+        }
+        count
     }
 
     /// Push one of the pixel-art diplomacy sprites used by nameplates.
