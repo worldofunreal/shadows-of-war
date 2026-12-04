@@ -40,6 +40,16 @@ const TERRAIN_PALETTES: &[ParamOption] = &[
     ParamOption { label: "Classic", value: 0.0 },
     ParamOption { label: "OpenFrust", value: 1.0 },
 ];
+const TERRAIN_TEXTURES: &[ParamOption] = &[
+    ParamOption { label: "Auto", value: 0.0 },
+    ParamOption { label: "Grass tufts", value: 1.0 },
+    ParamOption { label: "Dry soil", value: 2.0 },
+    ParamOption { label: "Forest canopy", value: 3.0 },
+    ParamOption { label: "Rock strata", value: 4.0 },
+    ParamOption { label: "Moss patches", value: 5.0 },
+    ParamOption { label: "Sand ripples", value: 6.0 },
+    ParamOption { label: "Scree", value: 7.0 },
+];
 const BLEND_OPTIONS: &[ParamOption] = &[
     ParamOption {
         label: "Normal mix",
@@ -249,7 +259,7 @@ macro_rules! selection {
             kind: ParamKind::Select,
             default: [$default, 0.0, 0.0, 0.0],
             min: 0.0,
-            max: 3.0,
+            max: ($options)[($options).len() - 1].value,
             step: 1.0,
             unit: "",
             alpha: false,
@@ -266,7 +276,7 @@ pub static PARAMS: &[ParamDef] = &[
         "thickness",
         "Border width",
         "Borders",
-        0.5,
+        0.33,
         0.0,
         1.0,
         0.01,
@@ -316,7 +326,7 @@ pub static PARAMS: &[ParamDef] = &[
         "territory_opacity",
         "Territory opacity",
         "Territories",
-        0.588,
+        0.84,
         0.0,
         1.0,
         0.01,
@@ -668,7 +678,7 @@ pub static PARAMS: &[ParamDef] = &[
     number!(
         "relief.terrain.surface_detail",
         "Surface detail",
-        "Terrain",
+        "Texture preview",
         0.85,
         0.0,
         1.0,
@@ -679,9 +689,57 @@ pub static PARAMS: &[ParamDef] = &[
     flag!(
         "relief.terrain.close_materials",
         "Close-up materials",
-        "Terrain",
+        "Texture preview",
         1.0,
         "MAP_RELIEF_CLOSE_MATERIALS"
+    ),
+    selection!(
+        "relief.texture.preview", "Preview over map", "Texture preview", 0.0,
+        TERRAIN_TEXTURES, Some("MAP_TEXTURE_PREVIEW")
+    ),
+    selection!(
+        "relief.texture.plains", "Plains texture", "Material assignment", 0.0,
+        TERRAIN_TEXTURES, Some("MAP_TEXTURE_PLAINS")
+    ),
+    selection!(
+        "relief.texture.highlands", "Highlands texture", "Material assignment", 0.0,
+        TERRAIN_TEXTURES, Some("MAP_TEXTURE_HIGHLANDS")
+    ),
+    selection!(
+        "relief.texture.mountains", "Mountain texture", "Material assignment", 0.0,
+        TERRAIN_TEXTURES, Some("MAP_TEXTURE_MOUNTAINS")
+    ),
+    number!(
+        "relief.texture.forest_cover", "Forest coverage", "Material assignment",
+        0.45, 0.0, 1.0, 0.01, "×", "MAP_TEXTURE_FOREST_COVER"
+    ),
+    number!(
+        "relief.texture.scale", "Base repeat rate", "Texture detail",
+        0.16, 0.04, 0.45, 0.01, "repeats/tile", "MAP_TEXTURE_SCALE"
+    ),
+    number!(
+        "relief.texture.close_scale", "Close detail scale", "Texture detail",
+        3.1, 0.5, 7.0, 0.1, "×", "MAP_TEXTURE_CLOSE_SCALE"
+    ),
+    number!(
+        "relief.texture.close_zoom", "Close detail starts at", "Texture detail",
+        18.0, 6.0, 80.0, 1.0, "px/tile", "MAP_TEXTURE_CLOSE_ZOOM"
+    ),
+    number!(
+        "relief.texture.mip_bias", "Texture sharpness", "Texture detail",
+        0.45, -1.5, 1.5, 0.05, "×", "MAP_TEXTURE_SHARPNESS"
+    ),
+    number!(
+        "relief.texture.contrast", "Detail contrast", "Texture detail",
+        1.1, 0.0, 2.5, 0.05, "×", "MAP_TEXTURE_CONTRAST"
+    ),
+    number!(
+        "relief.texture.zone_size", "Variation zone size", "Texture detail",
+        18.5, 4.0, 64.0, 0.5, "tiles", "MAP_TEXTURE_ZONE_SIZE"
+    ),
+    number!(
+        "relief.texture.warp", "Pattern distortion", "Texture detail",
+        1.0, 0.0, 2.0, 0.05, "×", "MAP_TEXTURE_WARP"
     ),
     flag!(
         "relief.terrain.lower_midlands",
@@ -722,7 +780,7 @@ pub static PARAMS: &[ParamDef] = &[
         "land.plains.limit",
         "Plains end elevation",
         "Terrain",
-        10.0,
+        11.0,
         1.0,
         31.0,
         1.0,
@@ -741,6 +799,18 @@ pub static PARAMS: &[ParamDef] = &[
         "MAP_LAND_HIGHLANDS_LIMIT"
     ),
     number!(
+        "land.mountains.limit", "Mountain end elevation", "Terrain",
+        31.0, 1.0, 31.0, 1.0, "height", "MAP_LAND_MOUNTAINS_LIMIT"
+    ),
+    color!(
+        "land.snow.color", "Snow caps", "Terrain",
+        [246.0 / 255.0, 248.0 / 255.0, 1.0], "MAP_LAND_SNOW"
+    ),
+    number!(
+        "land.material_blend", "Elevation blend width", "Terrain",
+        0.9, 0.1, 4.0, 0.1, "height", "MAP_LAND_MATERIAL_BLEND"
+    ),
+    number!(
         "land.plains.elevation_tint",
         "Plains elevation tint",
         "Terrain",
@@ -755,7 +825,7 @@ pub static PARAMS: &[ParamDef] = &[
         "land.highlands.elevation_tint",
         "Highlands elevation tint",
         "Terrain",
-        2.0 / 255.0,
+        0.0002,
         -0.05,
         0.05,
         0.0001,
@@ -766,7 +836,7 @@ pub static PARAMS: &[ParamDef] = &[
         "land.noise_strength",
         "Cell color variation",
         "Terrain",
-        0.0,
+        0.065,
         0.0,
         0.2,
         0.001,
@@ -774,21 +844,10 @@ pub static PARAMS: &[ParamDef] = &[
         "MAP_LAND_NOISE"
     ),
     number!(
-        "land.shore_noise_scale",
-        "Shore variation scale",
-        "Terrain",
-        0.5,
-        0.0,
-        2.0,
-        0.01,
-        "×",
-        "MAP_LAND_SHORE_NOISE"
-    ),
-    number!(
         "land.highlands_noise_scale",
         "Highlands variation scale",
         "Terrain",
-        1.2,
+        1.29,
         0.0,
         3.0,
         0.01,
@@ -799,7 +858,7 @@ pub static PARAMS: &[ParamDef] = &[
         "land.mountains_noise_scale",
         "Mountain variation scale",
         "Terrain",
-        0.8,
+        2.09,
         0.0,
         3.0,
         0.01,
@@ -951,57 +1010,6 @@ pub static PARAMS: &[ParamDef] = &[
         "Map",
         [60.0 / 255.0, 60.0 / 255.0, 60.0 / 255.0],
         "MAP_BACKDROP"
-    ),
-    linear_color!(
-        "land.unclaimed.haze_color",
-        "Unclaimed land haze",
-        "Terrain",
-        [0.55, 0.58, 0.68],
-        "MAP_LAND_HAZE_COLOR"
-    ),
-    number!(
-        "land.unclaimed.haze_strength",
-        "Haze base",
-        "Terrain",
-        0.0,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_LAND_HAZE_BASE"
-    ),
-    number!(
-        "land.unclaimed.haze_wave",
-        "Haze variation",
-        "Terrain",
-        0.0,
-        0.0,
-        1.0,
-        0.01,
-        "",
-        "MAP_LAND_HAZE_WAVE"
-    ),
-    number!(
-        "land.unclaimed.haze_scale_x",
-        "Haze X scale",
-        "Terrain",
-        0.05,
-        0.0,
-        1.0,
-        0.001,
-        "",
-        "MAP_LAND_HAZE_SCALE_X"
-    ),
-    number!(
-        "land.unclaimed.haze_scale_y",
-        "Haze Y scale",
-        "Terrain",
-        0.07,
-        0.0,
-        1.0,
-        0.001,
-        "",
-        "MAP_LAND_HAZE_SCALE_Y"
     ),
     number!(
         "territory.local.fill",
@@ -1443,7 +1451,7 @@ pub static PARAMS: &[ParamDef] = &[
         "border.edge_softness",
         "Border edge softness",
         "Borders",
-        0.04,
+        0.244,
         0.001,
         0.3,
         0.001,
@@ -3667,6 +3675,7 @@ pub const SECTION_GROUPS: &[(&str, &[&str])] = &[
             "Railways",
         ],
     ),
+    ("Textures", &["Texture preview", "Material assignment", "Texture detail"]),
     (
         "Territory",
         &[
