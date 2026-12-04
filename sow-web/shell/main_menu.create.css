@@ -553,37 +553,150 @@
   white-space: nowrap;
 }
 
-/* Visual Map Thumbnail Strip */
-.sow-create__map-strip {
+/* Map picker: a head bar that slides a drawer down under the stage */
+.sow-create__map-picker {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.sow-create__map-picker-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.sow-create__map-picker-head.has-roster {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+}
+
+.sow-create__map-picker-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sow-create__map-picker-toggle:focus-visible {
+  outline: var(--sow-tactical-focus-outline);
+  outline-offset: var(--sow-tactical-focus-offset);
+}
+
+.sow-create__map-picker-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--sow-tactical-track-border);
+  border-radius: var(--sow-tactical-track-radius);
+  background: var(--sow-tactical-track-bg);
+  box-shadow: var(--sow-tactical-track-shadow);
+  color: #f5f1e8;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.sow-create__map-picker-toggle:hover .sow-create__map-picker-value {
+  border-color: var(--sow-tactical-track-accent-border);
+}
+
+.sow-create__map-picker.is-open .sow-create__map-picker-value {
+  border-color: var(--sow-gold);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sow-gold) 28%, transparent);
+}
+
+.sow-create__map-picker-value strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sow-create__map-picker-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--sow-muted);
+  transition: transform 220ms ease;
+}
+
+.sow-create__map-picker.is-open .sow-create__map-picker-chevron {
+  transform: rotate(180deg);
+}
+
+/* Drawer: grid rows animate 0fr to 1fr, so the slide needs no height measurement */
+.sow-create__map-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 280ms;
+}
+
+.sow-create__map-picker.is-open .sow-create__map-drawer {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+
+.sow-create__map-drawer-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sow-create__map-filters {
   display: flex;
   align-items: center;
   gap: 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 2px 1px 4px;
+  padding-top: 10px;
+}
+
+.sow-create__map-search {
+  flex: 1 1 auto;
+}
+
+.sow-create__map-search .sow-control-search__input {
+  height: 40px;
+}
+
+.sow-create__map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 10px;
+  max-height: min(40vh, 340px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 6px 6px;
   scrollbar-width: thin;
-  -webkit-overflow-scrolling: touch;
-  flex: 0 0 auto;
 }
 
-.sow-create__map-strip::-webkit-scrollbar {
-  height: 4px;
-}
-
-.sow-create__map-strip::-webkit-scrollbar-thumb {
-  background: var(--sow-tactical-surface-accent-border-soft);
-  border-radius: 4px;
-}
-
-.sow-create__map-thumb {
-  position: relative;
-  flex: 0 0 86px;
-  height: 50px;
+.sow-create__map-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   padding: 0;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #090d14;
   overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: var(--sow-tactical-track-radius);
+  background: #090d14;
+  color: #dbe4ef;
+  text-align: left;
   cursor: pointer;
   transition:
     border-color 150ms ease,
@@ -591,67 +704,63 @@
     box-shadow 150ms ease;
 }
 
-.sow-create__map-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.sow-create__map-card img {
   display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
   filter: brightness(0.72) saturate(0.85);
-  transition:
-    filter 150ms ease,
-    transform 180ms ease;
+  transition: filter 150ms ease;
 }
 
-.sow-create__map-thumb span {
-  position: absolute;
-  inset: auto 0 0 0;
-  padding: 3px 4px 2px;
-  background: linear-gradient(0deg, rgba(6, 8, 12, 0.95) 0%, rgba(6, 8, 12, 0.5) 75%, transparent 100%);
-  color: #dbe4ef;
-  font-size: 8px;
+.sow-create__map-card-name {
+  padding: 6px 9px 7px;
+  overflow: hidden;
+  background: rgb(8 10 14 / 92%);
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.04em;
+  text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: center;
 }
 
-.sow-create__map-thumb:hover {
-  border-color: var(--sow-tactical-surface-accent-border);
+.sow-create__map-card:hover {
+  border-color: var(--sow-tactical-track-accent-border);
   transform: translateY(-1px);
 }
 
-.sow-create__map-thumb:hover img {
+.sow-create__map-card:hover img {
   filter: brightness(0.95) saturate(1.05);
 }
 
-.sow-create__map-thumb.is-active {
+.sow-create__map-card.is-active {
   border-color: var(--sow-tactical-accent);
   box-shadow:
     0 0 0 1px var(--sow-tactical-accent),
     0 0 12px color-mix(in srgb, var(--sow-tactical-accent) 32%, transparent);
 }
 
-.sow-create__map-thumb.is-active img {
+.sow-create__map-card.is-active img {
   filter: brightness(1) saturate(1.08);
 }
 
-.sow-create__map-thumb.is-active span {
+.sow-create__map-card.is-active .sow-create__map-card-name {
   color: var(--sow-gold-bright);
 }
 
-/* Map & Roster Dropdown Selector Row */
-.sow-create__map-select-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  flex: 0 0 auto;
+.sow-create__map-card:focus-visible {
+  outline: var(--sow-tactical-focus-outline);
+  outline-offset: var(--sow-tactical-focus-offset);
 }
 
-.sow-create__map-select-row.has-roster {
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+.sow-create__map-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 18px 8px;
+  color: var(--sow-muted);
+  font-size: 12px;
+  text-align: center;
 }
 
 .sow-create__map-select {
@@ -884,9 +993,7 @@
 .sow-create__forces-card {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 12px;
-  flex: 1 1 auto;
 }
 
 .sow-menu__slider-field,
@@ -995,23 +1102,71 @@
   transform: scale(0.93);
 }
 
+/* Create sliders reuse the HUD troop bar: nameplate track, army fill, gold-rim thumb. */
 .sow-menu__range {
+  box-sizing: border-box;
   width: 100%;
+  height: 28px;
+  margin: 0;
   -webkit-appearance: none;
   appearance: none;
-  height: 8px;
-  border: 1px solid var(--sow-tactical-track-border);
-  border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--sow-tactical-accent) 85%, transparent) 0%,
-    color-mix(in srgb, var(--sow-tactical-accent) 85%, transparent) var(--sow-slider-fill, 50%),
-    rgba(11, 12, 16, 0.94) var(--sow-slider-fill, 50%),
-    rgba(11, 12, 16, 0.94) 100%
-  );
-  box-shadow: var(--sow-tactical-track-shadow);
+  background: transparent;
   outline: none;
   cursor: pointer;
+}
+
+.sow-menu__range::-webkit-slider-runnable-track {
+  box-sizing: border-box;
+  height: 20px;
+  border: 1px solid var(--sow-tactical-track-border);
+  border-radius: var(--sow-tactical-track-radius);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%)) 0 0 / 100% 42% no-repeat,
+    var(--sow-fill-army-gradient) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
+    var(--sow-tactical-track-bg);
+  box-shadow: var(--sow-tactical-track-shadow);
+  transition:
+    box-shadow 0.2s ease,
+    filter 0.2s ease;
+}
+
+.sow-menu__range::-moz-range-track {
+  box-sizing: border-box;
+  height: 20px;
+  border: 1px solid var(--sow-tactical-track-border);
+  border-radius: var(--sow-tactical-track-radius);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%)) 0 0 / 100% 42% no-repeat,
+    var(--sow-fill-army-gradient) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
+    var(--sow-tactical-track-bg);
+  box-shadow: var(--sow-tactical-track-shadow);
+  transition:
+    box-shadow 0.2s ease,
+    filter 0.2s ease;
+}
+
+.sow-menu__range:active::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%)) 0 0 / 100% 42% no-repeat,
+    var(--sow-fill-army-active-gradient) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
+    var(--sow-tactical-track-bg);
+  box-shadow:
+    var(--sow-tactical-track-shadow),
+    0 0 14px rgb(118 219 54 / 55%),
+    0 0 5px rgb(217 255 136 / 85%);
+  filter: brightness(1.12);
+}
+
+.sow-menu__range:active::-moz-range-track {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%)) 0 0 / 100% 42% no-repeat,
+    var(--sow-fill-army-active-gradient) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
+    var(--sow-tactical-track-bg);
+  box-shadow:
+    var(--sow-tactical-track-shadow),
+    0 0 14px rgb(118 219 54 / 55%),
+    0 0 5px rgb(217 255 136 / 85%);
+  filter: brightness(1.12);
 }
 
 .sow-menu__range:focus-visible {
@@ -1022,21 +1177,84 @@
 .sow-menu__range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 2px solid #fff8dc;
-  background: var(--sow-tactical-accent);
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  margin-top: -3px;
+  border: 1.5px solid var(--sow-gold-bright);
+  border-radius: 7px;
+  background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--sow-gold) 28%, #2a3b4c) 0%, #10161e 78%);
+  box-shadow:
+    0 4px 12px rgb(0 0 0 / 80%),
+    0 0 12px color-mix(in srgb, var(--sow-gold) 42%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 34%),
+    inset 0 -1px 0 rgb(0 0 0 / 65%);
   cursor: pointer;
-  box-shadow: 0 0 10px color-mix(in srgb, var(--sow-tactical-accent) 85%, transparent);
   transition:
-    transform 120ms ease,
-    box-shadow 120ms ease;
+    transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
-.sow-menu__range::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
-  box-shadow: 0 0 14px var(--sow-tactical-accent);
+.sow-menu__range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--sow-gold-bright);
+  border-radius: 7px;
+  background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--sow-gold) 28%, #2a3b4c) 0%, #10161e 78%);
+  box-shadow:
+    0 4px 12px rgb(0 0 0 / 80%),
+    0 0 12px color-mix(in srgb, var(--sow-gold) 42%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 34%),
+    inset 0 -1px 0 rgb(0 0 0 / 65%);
+  cursor: pointer;
+  transition:
+    transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.sow-menu__range:hover::-webkit-slider-thumb {
+  border-color: #fff6d6;
+  box-shadow:
+    0 5px 16px rgb(0 0 0 / 86%),
+    0 0 18px color-mix(in srgb, var(--sow-gold-bright) 68%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 45%);
+  transform: scale(1.08);
+}
+
+.sow-menu__range:hover::-moz-range-thumb {
+  border-color: #fff6d6;
+  box-shadow:
+    0 5px 16px rgb(0 0 0 / 86%),
+    0 0 18px color-mix(in srgb, var(--sow-gold-bright) 68%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 45%);
+  transform: scale(1.08);
+}
+
+.sow-menu__range:active::-webkit-slider-thumb {
+  border-color: #fff;
+  box-shadow:
+    0 6px 20px rgb(0 0 0 / 90%),
+    0 0 24px color-mix(in srgb, var(--sow-gold-bright) 85%, transparent),
+    0 0 12px rgb(182 240 106 / 80%),
+    inset 0 1px 0 rgb(255 255 255 / 55%),
+    inset 0 -1px 0 rgb(0 0 0 / 80%);
+  transform: scale(1.16);
+  filter: brightness(1.15);
+}
+
+.sow-menu__range:active::-moz-range-thumb {
+  border-color: #fff;
+  box-shadow:
+    0 6px 20px rgb(0 0 0 / 90%),
+    0 0 24px color-mix(in srgb, var(--sow-gold-bright) 85%, transparent),
+    0 0 12px rgb(182 240 106 / 80%),
+    inset 0 1px 0 rgb(255 255 255 / 55%),
+    inset 0 -1px 0 rgb(0 0 0 / 80%);
+  transform: scale(1.16);
+  filter: brightness(1.15);
 }
 
 .sow-menu__slider-row {
@@ -1228,7 +1446,7 @@
     min-height: 150px;
   }
 
-  .sow-create__map-select-row.has-roster {
+  .sow-create__map-picker-head.has-roster {
     grid-template-columns: 1fr;
     gap: 8px;
   }
@@ -1340,11 +1558,6 @@
     padding: 3px 7px;
   }
 
-  .sow-create__map-thumb {
-    flex: 0 0 68px;
-    height: 38px;
-  }
-
   .sow-create__mode-card {
     flex-direction: row;
     min-height: 34px;
@@ -1415,7 +1628,8 @@
   .sow-menu__map-preview-wrap::after,
   .sow-menu__map-preview-meta small.is-copy-entering,
   .sow-create__map-nav,
-  .sow-create__map-thumb {
+  .sow-create__map-drawer,
+  .sow-create__map-card {
     animation: none !important;
     transition: none !important;
   }

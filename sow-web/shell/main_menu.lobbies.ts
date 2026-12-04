@@ -14,10 +14,12 @@ import {
     lobbyThumb,
     localizedText,
     mapInfo,
+    mapRegion,
     menuIcon,
     menuUi,
     openCustomRoomsCount,
     renderHeroBriefing,
+    renderRegionFilterDropdown,
     root,
     teamDisplayName,
 } from "./main_menu.core.ts";
@@ -2259,6 +2261,7 @@ const CREATE_TACTICAL_ICONS: Record<string, string> = {
     roster: "<svg class='sow-create__svg-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M8 6h13'/><path d='M8 12h13'/><path d='M8 18h13'/><path d='M3 6h.01'/><path d='M3 12h.01'/><path d='M3 18h.01'/></svg>",
     prev: "<svg class='sow-create__svg-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m15 18-6-6 6-6'/></svg>",
     next: "<svg class='sow-create__svg-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m9 18 6-6-6-6'/></svg>",
+    down: "<svg class='sow-create__svg-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg>",
     plus: "<svg class='sow-create__svg-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 5v14M5 12h14'/></svg>",
     minus: "<svg class='sow-create__svg-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M5 12h14'/></svg>",
     search: "<svg class='sow-create__svg-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='11' cy='11' r='7'/><path d='m20 20-3.5-3.5'/></svg>",
@@ -2310,6 +2313,7 @@ export function cycleCreateMap(direction: number) {
 
 export function selectCreateMap(mapKey: string) {
     if (!mapKey) return;
+    menuUi.createMapPickerOpen = false;
     const catalog = availableMapCatalog();
     if (!menuUi.createDraft) menuUi.createDraft = cloneConfig();
     const currentKey = menuUi.createDraft.map_name || "world";
@@ -2384,7 +2388,7 @@ export function syncCreateDraft(form: HTMLFormElement) {
     const draft = menuUi.createDraft;
     const prevMap = draft.map_name || "world";
     Array.prototype.forEach.call(form.elements, function (field: Element) {
-        if (!(field instanceof HTMLInputElement) || !field.name) return;
+        if (!(field instanceof HTMLInputElement) || !field.name || field.closest("[data-create-map-drawer]")) return;
         if (field.name === "session_mode") {
             menuUi.createOffline = field.value === "offline";
         } else if (field.name === "visibility") {
@@ -2631,6 +2635,117 @@ export function syncCreateMapStage() {
     }
 }
 
+// Map picker: a head bar that slides a drawer down under the stage (search, region filter, map cards).
+function foldSearchText(value: string): string {
+    return value.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+}
+
+function filteredCreateMaps() {
+    const query = foldSearchText(menuUi.createMapSearchQuery);
+    const region = menuUi.createMapRegionFilter || "all";
+    return availableMapCatalog().filter(function (m) {
+        if (region !== "all" && mapRegion(m.key) !== region) return false;
+        return !query || foldSearchText(formatMapName(m) + " " + m.key).indexOf(query) >= 0;
+    });
+}
+
+function createMapCardsHtml(maps: ReturnType<typeof availableMapCatalog>, activeKey: string): string {
+    if (!maps.length) return "<p class='sow-create__map-empty'>" + esc(SOW_t("lobbies.no_maps_found")) + "</p>";
+    return maps
+        .map(function (m) {
+            const active = m.key === activeKey;
+            return (
+                "<button type='button' class='sow-create__map-card" +
+                (active ? " is-active" : "") +
+                "' data-command='select_create_map' data-map-key='" +
+                esc(m.key) +
+                "' aria-pressed='" +
+                String(active) +
+                "'><img src='" +
+                esc(lobbyThumb({ map_name: m.key })) +
+                "' alt='' loading='lazy' decoding='async'><span class='sow-create__map-card-name'>" +
+                esc(formatMapName(m)) +
+                "</span></button>"
+            );
+        })
+        .join("");
+}
+
+function renderCreateMapPicker(selectedMap: ReturnType<typeof mapInfo>, rosterControl: string): string {
+    const open = menuUi.createMapPickerOpen;
+    return (
+        "<div class='sow-create__map-picker" +
+        (open ? " is-open" : "") +
+        "' data-create-map-picker>" +
+        "<div class='sow-create__map-picker-head" +
+        (rosterControl ? " has-roster" : "") +
+        "'>" +
+        "<button type='button' class='sow-create__map-picker-toggle' data-command='toggle_create_map_picker' aria-expanded='" +
+        String(open) +
+        "' aria-controls='sow-create-map-drawer'>" +
+        "<span class='sow-create__field-chip'>" +
+        createTacticalIcon("map") +
+        "<span>" +
+        esc(SOW_t("lobbies.select_map")) +
+        "</span></span>" +
+        "<span class='sow-create__map-picker-value'>" +
+        "<strong data-create-map-picker-name>" +
+        esc(formatMapName(selectedMap)) +
+        "</strong>" +
+        "<span class='sow-create__map-picker-chevron' aria-hidden='true'>" +
+        createTacticalIcon("down") +
+        "</span></span>" +
+        "</button>" +
+        rosterControl +
+        "</div>" +
+        "<div class='sow-create__map-drawer' id='sow-create-map-drawer' data-create-map-drawer>" +
+        "<div class='sow-create__map-drawer-inner'>" +
+        "<div class='sow-create__map-filters'>" +
+        "<label class='sow-control-search sow-create__map-search'>" +
+        "<span class='sow-control-search__icon' aria-hidden='true'>" +
+        createTacticalIcon("search") +
+        "</span>" +
+        "<input class='sow-control-search__input' data-role='create-map-search' type='search' placeholder='" +
+        esc(SOW_t("lobbies.search_maps")) +
+        "' aria-label='" +
+        esc(SOW_t("lobbies.search_maps")) +
+        "' value='" +
+        esc(menuUi.createMapSearchQuery) +
+        "' autocomplete='off' spellcheck='false'></label>" +
+        renderRegionFilterDropdown({
+            key: "create-map-region",
+            label: SOW_t("lobbies.filter_maps_region"),
+            name: "map_region",
+            value: menuUi.createMapRegionFilter,
+        }) +
+        "</div>" +
+        "<div class='sow-create__map-grid' data-create-map-grid>" +
+        createMapCardsHtml(filteredCreateMaps(), selectedMap.key) +
+        "</div>" +
+        "</div></div>" +
+        "</div>"
+    );
+}
+
+/** Re-renders only the map cards, so the search field keeps focus while typing. */
+export function refreshCreateMapGrid() {
+    const grid = root.querySelector<HTMLElement>("[data-create-map-grid]");
+    if (!grid) return;
+    const selectedKey = (menuUi.createDraft && menuUi.createDraft.map_name) || "world";
+    grid.innerHTML = createMapCardsHtml(filteredCreateMaps(), selectedKey);
+}
+
+/** Opens or closes the drawer in place, so the slide animates without re-rendering the screen. */
+export function toggleCreateMapPicker() {
+    const open = !menuUi.createMapPickerOpen;
+    menuUi.createMapPickerOpen = open;
+    const picker = root.querySelector<HTMLElement>("[data-create-map-picker]");
+    if (!picker) return;
+    picker.classList.toggle("is-open", open);
+    const toggle = picker.querySelector<HTMLElement>(".sow-create__map-picker-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", String(open));
+}
+
 export function renderCreate() {
     const config = menuUi.createDraft || cloneConfig();
     menuUi.createDraft = config;
@@ -2743,42 +2858,6 @@ export function renderCreate() {
             );
         })
         .join("");
-
-    const mapCatalogOptions = catalog.map(function (m) {
-        return { value: m.key, label: formatMapName(m) + " (" + m.width + "×" + m.height + ")" };
-    });
-
-    const mapThumbsStripHtml =
-        catalog.length > 1
-            ? "<div class='sow-create__map-strip' role='listbox' aria-label='" +
-              esc(SOW_t("lobbies.select_map")) +
-              "'>" +
-              catalog
-                  .map(function (m) {
-                      const active = m.key === selectedMap.key;
-                      const thumb = lobbyThumb({ map_name: m.key });
-                      return (
-                          "<button type='button' role='option' aria-selected='" +
-                          String(active) +
-                          "' class='sow-create__map-thumb" +
-                          (active ? " is-active" : "") +
-                          "' data-command='select_create_map' data-map-key='" +
-                          esc(m.key) +
-                          "' data-sow-tooltip='" +
-                          esc(formatMapName(m)) +
-                          "' data-sow-tooltip-tone='gold'>" +
-                          "<img src='" +
-                          esc(thumb) +
-                          "' alt='' loading='lazy' decoding='async'>" +
-                          "<span>" +
-                          esc(formatMapName(m)) +
-                          "</span>" +
-                          "</button>"
-                      );
-                  })
-                  .join("") +
-              "</div>"
-            : "";
 
     const rosterPresets = Array.isArray(selectedMap.roster_presets) ? selectedMap.roster_presets : [];
     if (
@@ -3041,25 +3120,7 @@ export function renderCreate() {
         "</small>" +
         "</div>" +
         "</div>" +
-        mapThumbsStripHtml +
-        "<div class='sow-create__map-select-row" +
-        (rosterControl ? " has-roster" : "") +
-        "'>" +
-        "<label class='sow-menu__form-field sow-create__map-select'>" +
-        "<span class='sow-create__field-chip'>" +
-        createTacticalIcon("map") +
-        "<span>" +
-        esc(SOW_t("lobbies.select_map")) +
-        "</span></span>" +
-        SOW_renderDropdown({
-            key: "create-map",
-            name: "map_name",
-            value: selectedMap.key,
-            options: mapCatalogOptions,
-        }) +
-        "</label>" +
-        rosterControl +
-        "</div>" +
+        renderCreateMapPicker(selectedMap, rosterControl) +
         "</section>" +
         "</div>" +
         "<div class='sow-create__column sow-create__column--controls'>" +

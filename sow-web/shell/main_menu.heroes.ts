@@ -2,6 +2,7 @@ import {
     asset,
     currentScreen,
     esc,
+    filterIcon,
     leaderArtUrl,
     leaderArtSlug,
     leaderById,
@@ -11,6 +12,7 @@ import {
     menuUi,
     prepareLeaderArt,
     renderHeroBriefing,
+    renderRegionFilterDropdown,
     renderShowcaseLoader,
     root,
 } from "./main_menu.core.ts";
@@ -695,39 +697,15 @@ function heroesRoster(leaders: MenuLeader[]) {
     return active.concat(locked);
 }
 
-function heroesFilterIcon(shape: string) {
-    return "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>" +
-        shape + "</svg>";
-}
-
 const HEROES_SORT_ICON =
     "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m3 16 4 4 4-4'/><path d='M7 20V4'/><path d='m21 8-4-4-4 4'/><path d='M17 4v16'/></svg>";
-
-function renderHeroesRegionDropdown() {
-    return SOW_renderDropdown({
-        key: "heroes-region",
-        label: SOW_t("heroes.filter_leaders_region"),
-        name: "region",
-        icon: heroesFilterIcon("<circle cx='12' cy='12' r='9'/><ellipse cx='12' cy='12' rx='4' ry='9'/><path d='M3 12h18'/>"),
-        value: menuUi.heroesRegionFilter,
-        className: "sow-heroes__region" + (menuUi.heroesRegionFilter !== "all" ? " is-filtered" : ""),
-        options: [
-            { value: "all", label: SOW_t("heroes.all_regions"), shortLabel: SOW_t("heroes.region_filter") },
-            { value: "europe", label: SOW_t("heroes.europe") },
-            { value: "africa", label: SOW_t("heroes.africa") },
-            { value: "asia", label: SOW_t("heroes.asia") },
-            { value: "americas", label: SOW_t("heroes.americas") },
-            { value: "oceania", label: SOW_t("heroes.oceania") },
-        ],
-    });
-}
 
 function renderHeroesRarityDropdown() {
     return SOW_renderDropdown({
         key: "heroes-rarity",
         label: SOW_t("heroes.rarity_filter"),
         name: "rarity",
-        icon: heroesFilterIcon("<path d='m12 3 9 7-9 11-9-11 9-7ZM3 10h18'/>"),
+        icon: filterIcon("<path d='m12 3 9 7-9 11-9-11 9-7ZM3 10h18'/>"),
         value: menuUi.heroesRarityFilter || "all",
         className: "sow-heroes__rarity-filter" + (menuUi.heroesRarityFilter !== "all" ? " is-filtered" : ""),
         options: [
@@ -746,7 +724,7 @@ function renderHeroesStatusDropdown() {
         key: "heroes-status",
         label: tText("heroes.filter_status", "Filter by status"),
         name: "status",
-        icon: heroesFilterIcon("<rect x='4' y='5' width='16' height='14' rx='2'/><path d='m8 12 3 3 5-5'/>"),
+        icon: filterIcon("<rect x='4' y='5' width='16' height='14' rx='2'/><path d='m8 12 3 3 5-5'/>"),
         value: val,
         className: "sow-heroes__status-filter" + (val !== "all" ? " is-filtered" : ""),
         options: [
@@ -1589,7 +1567,12 @@ export function renderHeroes() {
         "' value=\"" +
         esc(menuUi.heroesSearchQuery) +
         "\" autocomplete='off' spellcheck='false'></label>" +
-        renderHeroesRegionDropdown() +
+        renderRegionFilterDropdown({
+            key: "heroes-region",
+            label: SOW_t("heroes.filter_leaders_region"),
+            name: "region",
+            value: menuUi.heroesRegionFilter,
+        }) +
         renderHeroesRarityDropdown() +
         renderHeroesStatusDropdown() +
         renderHeroesSortDropdown() +

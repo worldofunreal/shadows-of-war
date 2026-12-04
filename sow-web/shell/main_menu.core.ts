@@ -141,6 +141,9 @@ interface MenuUi {
     createOffline: boolean;
     createPrivate: boolean;
     createPassword: string;
+    createMapPickerOpen: boolean;
+    createMapSearchQuery: string;
+    createMapRegionFilter: string;
     pendingCreatePreview: PendingCreatePreview | null;
     passwordLobbyId: number | null;
     passwordDraft: string;
@@ -250,6 +253,9 @@ export const menuUi: MenuUi = {
     createOffline: false,
     createPrivate: false,
     createPassword: "",
+    createMapPickerOpen: false,
+    createMapSearchQuery: "",
+    createMapRegionFilter: "all",
     pendingCreatePreview: null,
     passwordLobbyId: null,
     passwordDraft: "",
@@ -914,6 +920,78 @@ const MAP_DISPLAY_NAMES: Record<string, string> = {
     southeastasia: "Southeast Asia",
     world: "World",
 };
+
+// Region of each map for the picker's region filter (same regions as the hero filter).
+// Maps not listed here, such as world and pangaea, span several regions: they show under "All" only.
+const MAP_REGION_BY_KEY: Record<string, string> = {
+    africa: "africa",
+    asia: "asia",
+    baja: "americas",
+    bajacalifornia: "americas",
+    bital_pass: "americas",
+    chapala: "americas",
+    eastanglia: "europe",
+    eastasia: "asia",
+    europe: "europe",
+    iberia: "europe",
+    indiansubcontinent: "asia",
+    maya: "americas",
+    mena: "asia",
+    middleeast: "asia",
+    northamerica: "americas",
+    oceania: "oceania",
+    pacific_northwest: "americas",
+    peten_bahlam_jol: "americas",
+    peten_clearing: "americas",
+    peten_dos_pilas: "americas",
+    peten_komkom: "americas",
+    peten_tikal: "americas",
+    peten_ucanal: "americas",
+    peten_yellow_rabbit: "americas",
+    riviera_maya: "americas",
+    se_asia: "asia",
+    southamerica: "americas",
+    southeastasia: "asia",
+    yucatan_peninsula: "americas",
+};
+
+export function mapRegion(key: string | null | undefined): string {
+    return MAP_REGION_BY_KEY[String(key || "").trim().toLowerCase()] || "";
+}
+
+export function filterIcon(shape: string): string {
+    return (
+        "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>" +
+        shape +
+        "</svg>"
+    );
+}
+
+/** Region filter shared by the hero roster and the create-game map picker. */
+export function renderRegionFilterDropdown(config: {
+    key: string;
+    label: string;
+    name: string;
+    value: string;
+}): string {
+    const value = config.value || "all";
+    return SOW_renderDropdown({
+        key: config.key,
+        label: config.label,
+        name: config.name,
+        icon: filterIcon("<circle cx='12' cy='12' r='9'/><ellipse cx='12' cy='12' rx='4' ry='9'/><path d='M3 12h18'/>"),
+        value: value,
+        className: "sow-filter-region" + (value !== "all" ? " is-filtered" : ""),
+        options: [
+            { value: "all", label: SOW_t("heroes.all_regions"), shortLabel: SOW_t("heroes.region_filter") },
+            { value: "europe", label: SOW_t("heroes.europe") },
+            { value: "africa", label: SOW_t("heroes.africa") },
+            { value: "asia", label: SOW_t("heroes.asia") },
+            { value: "americas", label: SOW_t("heroes.americas") },
+            { value: "oceania", label: SOW_t("heroes.oceania") },
+        ],
+    });
+}
 
 export function formatMapName(
     value: string | { map_name?: string; key?: string; display_name?: string } | null | undefined,
