@@ -1,5 +1,5 @@
 // Era advance sheet (new era, 3 compact policy choices, non-blocking 30s timer),
-// the topbar Era & Auto-Pilot badge, and the Council & Policies tactical sheet:
+// the right-rail Council & Eras entries, and the Council & Policies tactical sheet:
 // Both panels share the same Era-framed aesthetic across Desktop, iPad, Portrait Mobile,
 // and Compact Landscape Mobile without blocking the battlefield.
 import { AudioCue, playUiCue } from "./audio/index.ts";
@@ -256,34 +256,11 @@ function cardTitle(card: string): string {
   return SOW_t("hud.era_card_" + card);
 }
 
-/** The Council's next capital step: the building it upgrades as soon as gold reaches cost. */
-function renderCouncil(step: NonNullable<HudEra["council"]>): string {
-  const tier = buildingLine(step.kind, locale())[Math.max(1, step.level) - 1];
-  const text = SOW_t("hud.era_council_step", {
-    building: tier ? tier.name : step.kind,
-    level: step.level,
-    cost: Math.round(step.cost).toLocaleString(locale()),
-  });
-  return (
-    '<span class="sow-era-badge__council" data-sow-tooltip="' +
-    esc(SOW_t("hud.era_council_note")) +
-    '" data-sow-tooltip-placement="bottom">' +
-    renderHudIcon(step.kind.toLowerCase(), "sow-era-badge__glyph") +
-    "<b>" +
-    esc(text) +
-    "</b></span>"
-  );
-}
-
 export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: () => void) {
   const overlay = document.createElement("section");
   overlay.className = "sow-era hidden";
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-labelledby", "sow-era-name");
-  const chip = document.createElement("button");
-  chip.type = "button";
-  chip.className = "sow-era-chip";
-  chip.hidden = true;
   const tree = document.createElement("aside");
   tree.className = "sow-policies hidden";
   tree.hidden = true;
@@ -297,7 +274,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   const deliveryLayer = document.createElement("div");
   deliveryLayer.className = "sow-era-delivery";
   deliveryLayer.setAttribute("aria-hidden", "true");
-  hudRoot.append(overlay, chip, tree, herald, deliveryLayer);
+  hudRoot.append(overlay, tree, herald, deliveryLayer);
 
   let tab: "policies" | "skills" = "skills";
   let picked = "";
@@ -315,25 +292,20 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   let timer = 0;
   let restoreFocus: HTMLElement | null = null;
   let current: HudEra | null = null;
-  let badgeKey = "";
   let lastEraId = "";
   let lastAnnouncedEra = "";
   let overlayEnterTimer = 0;
   let overlayCloseTimer = 0;
-  let badgeUpgradeTimer = 0;
   let offerShowTimer = 0;
   let heraldExitTimer = 0;
   let heraldClearTimer = 0;
   let deliverySeq = 0;
   let pendingDelivery: { era: string; card: string; token: number } | null = null;
-  let recentSocketCard: { era: string; card: string; until: number } | null = null;
   let activeDeliveryAnims: Animation[] = [];
   let deliveryFlyAudioTimer = 0;
   let deliveryCleanupTimer = 0;
   let deliveryCalloutTimer = 0;
   let deliveryCalloutRemoveTimer = 0;
-  let badgeReceiveTimer = 0;
-  let badgeSocketClearTimer = 0;
   let chooseHideTimer = 0;
   const reducedMotionMq = window.matchMedia
     ? window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -366,8 +338,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       optimisticPaused = null;
       treeHeadKey = "";
       treeBodyKey = "";
-      badgeKey = "";
-      renderBadge(current);
       renderTree();
     }, 1500);
   }
@@ -387,8 +357,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       });
     }
     overlay.classList.toggle("is-urgent", seconds <= 5);
-    chip.textContent = SOW_t("hud.era_reopen", { seconds });
-    chip.classList.toggle("is-urgent", seconds <= 5);
     if (seconds <= 0) stopTimer();
   }
 
@@ -429,77 +397,19 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     window.clearTimeout(deliveryCleanupTimer);
     window.clearTimeout(deliveryCalloutTimer);
     window.clearTimeout(deliveryCalloutRemoveTimer);
-    window.clearTimeout(badgeReceiveTimer);
-    window.clearTimeout(badgeSocketClearTimer);
     window.clearTimeout(chooseHideTimer);
     deliveryFlyAudioTimer = 0;
     deliveryCleanupTimer = 0;
     deliveryCalloutTimer = 0;
     deliveryCalloutRemoveTimer = 0;
-    badgeReceiveTimer = 0;
-    badgeSocketClearTimer = 0;
     chooseHideTimer = 0;
-    const badge = hudRoot.querySelector<HTMLElement>("#sow-hud-era");
-    if (badge) {
-      badge.classList.remove("is-perk-received");
-      if (revealPending && pendingDelivery) {
-        badge
-          .querySelectorAll<HTMLElement>(".sow-era-badge__card.is-perk-pending")
-          .forEach((slotEl) => slotEl.classList.remove("is-perk-pending"));
-      }
-    }
     pendingDelivery = null;
-    recentSocketCard = null;
     deliveryLayer.innerHTML = "";
     delete deliveryLayer.dataset.era;
   }
 
-  function resolvePerkLandingPoint(
-    eraId: string,
-    card: string,
-  ): { x: number; y: number; badgeRect: DOMRect | null } {
-    const badge = hudRoot.querySelector<HTMLElement>("#sow-hud-era");
-    if (!badge || badge.hidden) {
-      return { x: window.innerWidth * 0.5, y: 26, badgeRect: null };
-    }
-    const badgeRect = badge.getBoundingClientRect();
-    const escapedEra = CSS.escape(eraId);
-    const escapedCard = CSS.escape(card);
-    const exactSlot =
-      badge.querySelector<HTMLElement>(
-        '.sow-era-badge__card[data-era="' + escapedEra + '"][data-card="' + escapedCard + '"]',
-      ) ||
-      badge.querySelector<HTMLElement>('.sow-era-badge__card[data-era="' + escapedEra + '"]');
-    if (exactSlot) {
-      const r = exactSlot.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5, badgeRect };
-      }
-    }
-    const isRtl = document.documentElement?.dir === "rtl";
-    const cardsContainer = badge.querySelector<HTMLElement>(".sow-era-badge__cards");
-    if (cardsContainer) {
-      const r = cardsContainer.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        const edgeX = isRtl ? r.left - 11 : r.right + 11;
-        const clampedX = Math.max(badgeRect.left + 12, Math.min(badgeRect.right - 12, edgeX));
-        return { x: clampedX, y: r.top + r.height * 0.5, badgeRect };
-      }
-    }
-    const nameEl = badge.querySelector<HTMLElement>(".sow-era-badge__name");
-    if (nameEl) {
-      const r = nameEl.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        const edgeX = isRtl ? r.left - 12 : r.right + 12;
-        const clampedX = Math.max(badgeRect.left + 14, Math.min(badgeRect.right - 14, edgeX));
-        return { x: clampedX, y: r.top + r.height * 0.5, badgeRect };
-      }
-    }
-    return {
-      x: badgeRect.left + badgeRect.width * 0.5,
-      y: badgeRect.top + badgeRect.height * 0.5,
-      badgeRect,
-    };
+  function resolvePerkLandingPoint(): { x: number; y: number } {
+    return { x: window.innerWidth * 0.5, y: 26 };
   }
 
   function triggerImpactAndCallout(
@@ -510,45 +420,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   ): void {
     if (token !== deliverySeq) return;
     pendingDelivery = null;
-    const landing = resolvePerkLandingPoint(eraId, card);
-    const badge = hudRoot.querySelector<HTMLElement>("#sow-hud-era");
+    const landing = resolvePerkLandingPoint();
     const reduced = isReducedMotion();
-    if (badge) {
-      const escapedEra = CSS.escape(eraId);
-      const escapedCard = CSS.escape(card);
-      const slotEl =
-        badge.querySelector<HTMLElement>(
-          '.sow-era-badge__card[data-era="' + escapedEra + '"][data-card="' + escapedCard + '"]',
-        ) ||
-        badge.querySelector<HTMLElement>('.sow-era-badge__card[data-era="' + escapedEra + '"]');
-      if (slotEl) {
-        slotEl.classList.remove("is-perk-pending");
-        if (!reduced) {
-          slotEl.classList.remove("is-perk-socketed");
-          slotEl.classList.add("is-perk-socketed");
-          window.clearTimeout(badgeSocketClearTimer);
-          badgeSocketClearTimer = window.setTimeout(() => {
-            badgeSocketClearTimer = 0;
-            slotEl.classList.remove("is-perk-socketed");
-          }, 520);
-        }
-      } else if (!reduced) {
-        recentSocketCard = { era: eraId, card, until: performance.now() + 900 };
-      }
-      if (!badge.hidden && !reduced) {
-        window.clearTimeout(badgeReceiveTimer);
-        badge.classList.remove("is-perk-received");
-        requestAnimationFrame(() => {
-          if (!badge.hidden && token === deliverySeq) {
-            badge.classList.add("is-perk-received");
-          }
-        });
-        badgeReceiveTimer = window.setTimeout(() => {
-          badgeReceiveTimer = 0;
-          badge.classList.remove("is-perk-received");
-        }, 460);
-      }
-    }
 
     playUiCue(AudioCue.UiHeroEquip, ERA_INDEX[eraId] ?? 0, 0.78);
 
@@ -570,10 +443,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
 
     const callout = document.createElement("div");
     callout.className = "sow-era-delivery__callout";
-    const calloutTop = Math.round((landing.badgeRect ? landing.badgeRect.bottom : landing.y + 16) + 8);
-    const centerAnchor = landing.badgeRect
-      ? landing.badgeRect.left + landing.badgeRect.width * 0.5
-      : landing.x;
+    const calloutTop = Math.round(landing.y + 24);
+    const centerAnchor = landing.x;
     const clampedLeft = Math.round(
       Math.max(108, Math.min(Math.max(108, window.innerWidth - 108), centerAnchor)),
     );
@@ -624,19 +495,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     }
 
     pendingDelivery = { era: opts.era, card: opts.card, token };
-    const badge = hudRoot.querySelector<HTMLElement>("#sow-hud-era");
-    if (badge) {
-      const existing = badge.querySelector<HTMLElement>(
-        '.sow-era-badge__card[data-era="' +
-          CSS.escape(opts.era) +
-          '"][data-card="' +
-          CSS.escape(opts.card) +
-          '"]',
-      );
-      if (existing) existing.classList.add("is-perk-pending");
-    }
-
-    const landing = resolvePerkLandingPoint(opts.era, opts.card);
+    const landing = resolvePerkLandingPoint();
     const startX = oRect.left + oRect.width * 0.5;
     const startY = oRect.top + oRect.height * 0.5;
     const dx = landing.x - startX;
@@ -716,13 +575,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       activeDeliveryAnims.push(anim);
       anim.onfinish = finishFlight;
       anim.oncancel = () => {
-        if (token === deliverySeq && pendingDelivery) {
-          pendingDelivery = null;
-          const curBadge = hudRoot.querySelector<HTMLElement>("#sow-hud-era");
-          curBadge
-            ?.querySelectorAll<HTMLElement>(".sow-era-badge__card.is-perk-pending")
-            .forEach((slotEl) => slotEl.classList.remove("is-perk-pending"));
-        }
+        if (token === deliverySeq) pendingDelivery = null;
       };
     } else {
       window.setTimeout(finishFlight, flightDuration);
@@ -838,8 +691,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     overlayCloseTimer = 0;
     window.clearTimeout(overlayEnterTimer);
     overlayEnterTimer = 0;
-    chip.hidden = true;
-    chip.classList.remove("is-chip-entering");
     overlay.classList.remove("is-closing", "is-minimizing", "hidden");
     if (!isReducedMotion()) {
       overlay.classList.add("is-entering");
@@ -863,13 +714,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (current?.offer && !overlay.dataset.chosen) return;
     const wasVisible = !overlay.classList.contains("hidden");
     hudRoot.dataset.eraOpen = "false";
-    if (minimize && current?.offer) {
-      chip.hidden = false;
-      if (!isReducedMotion()) chip.classList.add("is-chip-entering");
-    } else {
-      chip.hidden = true;
-      chip.classList.remove("is-chip-entering");
-    }
     if (wasVisible && overlay.contains(document.activeElement)) {
       (document.activeElement as HTMLElement).blur();
       if (restoreFocus && restoreFocus.isConnected) restoreFocus.focus({ preventScroll: true });
@@ -1011,126 +855,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       "</button>" +
       "</footer>" +
       "</div>";
-  }
-
-  function renderBadge(era: HudEra | null): void {
-    const badge = hudRoot.querySelector<HTMLElement>("#sow-hud-era");
-    if (!badge) return;
-    const mask = effectiveMask(era);
-    const paused = effectivePaused(era);
-    const on = councilOn(mask);
-    const key = era
-      ? [
-          era.era,
-          paused,
-          mask,
-          era.cards.map((c) => c.card).join(","),
-          era.council ? [era.council.kind, era.council.level, era.council.cost].join(":") : "",
-          locale(),
-        ].join("|")
-      : "";
-    if (key === badgeKey) return;
-    badgeKey = key;
-    badge.hidden = !era;
-    if (!era) {
-      lastEraId = "";
-      lastAnnouncedEra = "";
-      return;
-    }
-    const prevIdx = lastEraId ? (ERA_INDEX[lastEraId] ?? -1) : -1;
-    const index = ERA_INDEX[era.era] ?? era.index;
-    const upgraded = Boolean(lastEraId && lastEraId !== era.era && index > prevIdx);
-    lastEraId = era.era;
-    if (upgraded && era.era !== lastAnnouncedEra && !(era.offer && era.offer.era === era.era)) {
-      announceEra(era.era, index, null);
-    }
-    const name = eraName(index, locale());
-    const cards = era.cards
-      .map((held) => {
-        const isPending = Boolean(
-          pendingDelivery && pendingDelivery.era === held.era && pendingDelivery.card === held.card,
-        );
-        const isSocketed = Boolean(
-          !isPending &&
-            !isReducedMotion() &&
-            recentSocketCard &&
-            recentSocketCard.era === held.era &&
-            recentSocketCard.card === held.card &&
-            performance.now() <= recentSocketCard.until,
-        );
-        if (isSocketed) recentSocketCard = null;
-        return (
-          '<span class="sow-era-badge__card' +
-          (isPending ? " is-perk-pending" : "") +
-          (isSocketed ? " is-perk-socketed" : "") +
-          '" data-era="' +
-          esc(held.era) +
-          '" data-card="' +
-          esc(held.card) +
-          '" data-sow-tooltip="' +
-          esc(cardTitle(held.card) + " — " + SOW_t("hud.era_card_" + held.card + "_body")) +
-          '" data-sow-tooltip-placement="bottom">' +
-          cardIcon(held.card, "sow-era-badge__glyph") +
-          "</span>"
-        );
-      })
-      .join("");
-    if (badge.querySelector(".sow-era-badge__card.is-perk-socketed")) {
-      window.clearTimeout(badgeSocketClearTimer);
-      badgeSocketClearTimer = window.setTimeout(() => {
-        badgeSocketClearTimer = 0;
-        badge
-          .querySelectorAll<HTMLElement>(".sow-era-badge__card.is-perk-socketed")
-          .forEach((slotEl) => slotEl.classList.remove("is-perk-socketed"));
-      }, 520);
-    }
-    const pauseLabel = SOW_t(paused ? "hud.era_resume" : "hud.era_pause");
-    badge.dataset.paused = String(paused);
-    badge.innerHTML =
-      '<span class="sow-era-badge__name" data-sow-tooltip="' +
-      esc(SOW_t(paused ? "hud.era_paused" : "hud.era_manual_note")) +
-      '" data-sow-tooltip-placement="bottom">' +
-      esc(name) +
-      "</span>" +
-      (cards
-        ? '<button type="button" class="sow-era-badge__cards" data-tab="policies" data-sow-tooltip="' +
-          esc(SOW_t("hud.era_policies")) +
-          '" data-sow-tooltip-placement="bottom">' +
-          cards +
-          "</button>"
-        : "") +
-      '<button type="button" class="sow-era-badge__tree" data-tab="skills"' +
-      (on && !paused ? ' data-free="true"' : "") +
-      ' data-sow-tooltip="' +
-      esc(SOW_t("hud.era_skills")) +
-      '" data-sow-tooltip-placement="bottom">' +
-      renderHudIcon("tools", "sow-era-badge__glyph") +
-      "<b>" +
-      (on ? "ON" : "OFF") +
-      "</b></button>" +
-      (era.council && !paused ? renderCouncil(era.council) : "") +
-      (on
-        ? '<button type="button" class="sow-era-badge__pause" aria-pressed="' +
-          String(paused) +
-          '" aria-label="' +
-          esc(pauseLabel) +
-          '" data-sow-tooltip="' +
-          esc(pauseLabel) +
-          '" data-sow-tooltip-placement="bottom">' +
-          (paused ? "▶" : "❚❚") +
-          "</button>"
-        : "");
-    if (upgraded && !isReducedMotion()) {
-      window.clearTimeout(badgeUpgradeTimer);
-      badge.classList.remove("is-era-upgraded");
-      requestAnimationFrame(() => {
-        if (!badge.hidden) badge.classList.add("is-era-upgraded");
-      });
-      badgeUpgradeTimer = window.setTimeout(() => {
-        badgeUpgradeTimer = 0;
-        badge.classList.remove("is-era-upgraded");
-      }, 520);
-    }
   }
 
   function gold(cost: number): string {
@@ -1428,7 +1152,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       if (offerShowTimer) {
         window.clearTimeout(offerShowTimer);
         offerShowTimer = 0;
-        if (current?.offer) chip.hidden = false;
+      }
+      if (current?.offer && !overlay.dataset.chosen) {
+        show();
+        return;
       }
       if (isOpen()) hide(true);
     }
@@ -1451,10 +1178,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (offerShowTimer) {
       window.clearTimeout(offerShowTimer);
       offerShowTimer = 0;
-      if (current?.offer) chip.hidden = false;
     }
     if (!tree.hidden) openTree(false);
     if (isOpen()) hide(true);
+    if (current?.offer && !overlay.dataset.chosen && !isOpen()) show();
   }
 
   function commitCouncilMask(nextMask: number): void {
@@ -1462,10 +1189,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const prevMask = effectiveMask(current);
     optimisticMask = cleanMask;
     if (councilOn(cleanMask) && !councilOn(prevMask)) optimisticPaused = false;
-    badgeKey = "";
     treeHeadKey = "";
     playUiCue(AudioCue.UiClick);
-    renderBadge(current);
     renderTree();
     clearOptimisticSoon();
     send("set_council_mask", { mask: cleanMask });
@@ -1484,10 +1209,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (pauseBtn && current) {
       const nextPaused = !effectivePaused(current);
       optimisticPaused = nextPaused;
-      badgeKey = "";
       treeHeadKey = "";
       playUiCue(AudioCue.UiClick);
-      renderBadge(current);
       renderTree();
       clearOptimisticSoon();
       send("set_era_automation_paused", { paused: nextPaused });
@@ -1546,8 +1269,22 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         tree.hidden = true;
         tree.classList.add("hidden");
       }
+      lastEraId = "";
+      lastAnnouncedEra = "";
     }
-    renderBadge(current);
+    if (current) {
+      const prevIdx = lastEraId ? (ERA_INDEX[lastEraId] ?? -1) : -1;
+      const index = ERA_INDEX[current.era] ?? current.index;
+      const upgraded = Boolean(lastEraId && lastEraId !== current.era && index > prevIdx);
+      lastEraId = current.era;
+      if (
+        upgraded &&
+        current.era !== lastAnnouncedEra &&
+        !(current.offer && current.offer.era === current.era)
+      ) {
+        announceEra(current.era, index, null);
+      }
+    }
     renderTree();
     const offer = current && current.offer;
     if (!offer) {
@@ -1558,7 +1295,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       if (!(overlay.dataset.chosen && chooseHideTimer)) {
         hide(false);
       }
-      chip.hidden = true;
       return;
     }
     const key = offer.era + ":" + offer.id;
@@ -1591,8 +1327,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       } else {
         offerShowTimer = window.setTimeout(() => {
           offerShowTimer = 0;
-          if (offerKey === key && current?.offer && tree.hidden) show();
-          else if (offerKey === key && current?.offer) chip.hidden = false;
+          if (offerKey === key && current?.offer) show();
         }, 720);
       }
     } else {
@@ -1610,23 +1345,12 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     }
     if (target.closest(".sow-era__map")) hide(true);
   });
-  chip.addEventListener("click", show);
   hudRoot.addEventListener("click", (event) => {
-    const pause = (event.target as Element).closest(".sow-era-badge__pause");
-    if (pause && current) {
-      const nextPaused = !effectivePaused(current);
-      optimisticPaused = nextPaused;
-      badgeKey = "";
-      treeHeadKey = "";
-      renderBadge(current);
-      renderTree();
-      clearOptimisticSoon();
-      send("set_era_automation_paused", { paused: nextPaused });
-    }
-    const open = (event.target as Element).closest<HTMLElement>(".sow-era-badge [data-tab]");
-    if (open) {
-      const which = open.dataset.tab === "policies" ? "policies" : "skills";
-      openTree(Boolean(tree.hidden) || tab !== which, which);
+    const entry = (event.target as Element).closest<HTMLElement>(".sow-hud__era-entry");
+    if (entry && current) {
+      const which = entry.dataset.tab === "policies" ? "policies" : "skills";
+      if (which === "policies" && current.offer && !overlay.dataset.chosen) show();
+      else openTree(Boolean(tree.hidden) || tab !== which, which);
     }
   });
   document.addEventListener(
@@ -1666,5 +1390,3 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
 
   return { render, closePanels };
 }
-
-export const ERA_BADGE_MARKUP = '<div class="sow-era-badge" id="sow-hud-era" hidden></div>';

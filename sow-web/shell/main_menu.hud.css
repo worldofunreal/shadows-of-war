@@ -7325,107 +7325,11 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
 }
 
-/* ==========================================================================
-   World Building Progress Overlay & Floating Bars
-   ========================================================================== */
-
-.sow-hud__world-progress-overlay {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  z-index: 45;
-}
-
-.sow-hud__world-building-bar {
-  position: absolute;
-  left: 0;
-  top: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 6px;
-  min-width: 110px;
-  max-width: 140px;
-  height: 28px;
-  box-sizing: border-box;
-  background: var(--sow-tactical-surface-compact-bg);
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border);
-  border-radius: var(--sow-tactical-surface-radius-compact);
-  box-shadow: var(--sow-tactical-surface-compact-shadow);
-  pointer-events: none;
-  contain: layout paint style;
-  will-change: transform;
-}
-
-.sow-hud__world-building-thumb {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-}
-
-.sow-hud__world-building-bar.is-stacked {
-  margin-top: 32px;
-}
-
-.sow-hud__world-building-art {
-  width: 22px;
-  height: 22px;
-  object-fit: contain;
-  image-rendering: pixelated;
-}
-
-.sow-hud__world-building-track {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 18px;
-  padding: 0 6px;
-  overflow: hidden;
-  border: 1px solid var(--sow-tactical-track-accent-border);
-  border-radius: var(--sow-tactical-track-radius-compact);
-  background: var(--sow-tactical-track-bg);
-  box-shadow: var(--sow-tactical-track-shadow);
-}
-
-.sow-hud__world-building-fill {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  transform: scaleX(0);
-  transform-origin: left center;
-  background: var(--sow-fill-construction-gradient);
-  box-shadow: var(--sow-fill-construction-shadow);
-}
-
 @media (hover: none) and (pointer: coarse) {
-  .sow-hud__world-building-bar,
-  .sow-hud__world-building-fill,
   .sow-hud__celebration-ring,
   .sow-hud__celebration-sparkle {
     box-shadow: none !important;
   }
-}
-
-.sow-hud__world-building-time {
-  position: relative;
-  z-index: 1;
-  color: #fff8e6;
-  font-size: 11px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.95),
-    0 0 5px rgba(0, 0, 0, 0.8);
 }
 
 /* ==========================================================================
@@ -10383,6 +10287,23 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   }
 }
 
+/* Portrait: the match clock rides the top row in the gap between the
+   nameplate and the top-right button panel instead of dropping below it. */
+@media (orientation: portrait) and (max-width: 959px) {
+  .sow-hud__match-status {
+    top: 0;
+    left: auto;
+    transform: none;
+    inset-inline: calc(280px + 12px) 52px;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 720px) {
+  .sow-hud__match-status {
+    inset-inline-start: calc(min(224px, calc(100vw - 16px)) + 12px);
+  }
+}
+
 /* ── Warship Queue & Max ─────────────────────────────────────────────────── */
 .sow-hud__warship-prod-row {
   display: grid;
@@ -10685,8 +10606,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 :root[data-sow-gpu-tier="low"] #sow-hud .sow-hud__deploy-fill::after,
 :root[data-sow-gpu-tier="low"] .sow-era.is-entering::before,
 :root[data-sow-gpu-tier="low"] .sow-era__card.is-locked-in::after,
-:root[data-sow-gpu-tier="low"] .sow-era-badge.is-era-upgraded::after,
-:root[data-sow-gpu-tier="low"] .sow-era-badge.is-perk-received::after,
 :root[data-sow-gpu-tier="low"] .sow-era-delivery__trail,
 :root[data-sow-gpu-tier="low"] .sow-era-delivery__ring.is-outer,
 :root[data-sow-gpu-tier="low"] .sow-era-delivery__spark,
@@ -10718,8 +10637,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   #sow-hud .sow-hud__deploy-fill::after,
   .sow-era.is-entering::before,
   .sow-era__card.is-locked-in::after,
-  .sow-era-badge.is-era-upgraded::after,
-  .sow-era-badge.is-perk-received::after,
   .sow-era-delivery__trail,
   .sow-era-delivery__ring.is-outer,
   .sow-era-delivery__spark,
@@ -11515,152 +11432,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   color: #fff;
 }
 
-.sow-era-chip {
-  position: fixed;
-  left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom));
-  z-index: 205;
-  transform: translateX(-50%);
-  padding: 9px 16px;
-  border: 1px solid var(--sow-tactical-surface-accent-border);
-  border-radius: 999px;
-  background: var(--sow-panel-card);
-  box-shadow: var(--sow-tactical-card-shadow);
-  backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  color: var(--sow-gold-bright);
-  font: 900 13px/1 inherit;
-  cursor: pointer;
-  pointer-events: auto;
-}
-.sow-era-chip.is-chip-entering {
-  animation: sow-era-chip-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-.sow-era-chip.is-urgent { border-color: #ff6b5a; }
-
-.sow-era-badge {
-  position: relative;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 5px 3px 10px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border);
-  border-radius: var(--sow-tactical-surface-radius-compact);
-  background: var(--sow-tactical-surface-compact-bg);
-  box-shadow: var(--sow-tactical-surface-compact-shadow);
-  backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  color: #f7f3e8;
-  font-size: 12px;
-  font-weight: 800;
-  pointer-events: auto;
-}
-.sow-era-badge.is-era-upgraded {
-  animation: sow-era-badge-pop 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-.sow-era-badge.is-era-upgraded::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    110deg,
-    transparent 20%,
-    rgba(253, 230, 138, 0.52) 50%,
-    transparent 80%
-  );
-  animation: sow-era-badge-shimmer 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-.sow-era-badge.is-perk-received {
-  animation: sow-perk-badge-receive 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-.sow-era-badge.is-perk-received::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    110deg,
-    transparent 18%,
-    color-mix(in srgb, var(--sow-era-accent, var(--sow-gold-bright)) 60%, #fff) 50%,
-    transparent 82%
-  );
-  animation: sow-era-badge-shimmer 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-.sow-era-badge[hidden] { display: none; }
-.sow-era-badge[data-paused="true"] .sow-era-badge__cards { opacity: 0.45; }
-.sow-era-badge__cards { display: inline-flex; gap: 2px; }
-.sow-era-badge__council { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 800; white-space: nowrap; }
-.sow-era-badge[data-paused="true"] .sow-era-badge__council { opacity: 0.45; }
-.sow-era-badge__card { position: relative; display: grid; place-items: center; width: 20px; height: 20px; }
-.sow-era-badge__card.is-perk-pending {
-  opacity: 0;
-  transform: scale3d(0.35, 0.35, 1);
-}
-.sow-era-badge__card.is-perk-socketed {
-  animation: sow-perk-socket-pop 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-.sow-era-badge__card.is-perk-socketed::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 1.5px solid var(--sow-gold-bright);
-  pointer-events: none;
-  animation: sow-perk-socket-halo 460ms ease-out both;
-}
-.sow-era-badge__glyph { width: 15px; height: 15px; color: var(--sow-gold-bright); object-fit: contain; }
-button.sow-era-badge__cards {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.sow-era-badge__tree {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border: 1px solid var(--sow-tactical-surface-accent-border);
-  border-radius: 999px;
-  background: var(--sow-tactical-surface-subcard-bg);
-  color: var(--sow-gold-bright);
-  font: 900 11px/1.4 inherit;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.sow-era-badge__tree[data-free="true"] {
-  border-color: var(--sow-button-primary-border);
-  background: var(--sow-button-primary-bg);
-  color: var(--sow-button-primary-text);
-  animation: sow-skill-free 1.8s ease-in-out infinite;
-}
-.sow-era-badge__tree[data-free="true"] .sow-era-badge__glyph {
-  color: currentColor;
-}
-.sow-era-badge__pause {
-  min-width: 26px;
-  height: 22px;
-  border: 1px solid var(--sow-button-dark-border);
-  border-radius: 7px;
-  background: var(--sow-button-dark-bg);
-  color: var(--sow-button-dark-text);
-  font-size: 10px;
-  font-weight: 900;
-  cursor: pointer;
-}
-.sow-era-badge__pause[aria-pressed="true"] { border-color: var(--sow-gold); color: var(--sow-gold-bright); }
-@keyframes sow-skill-free {
-  50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sow-gold) 30%, transparent); }
-}
-
 /* ── Council Auto-Pilot & Policies Panel (matches .sow-era aesthetic) ────── */
 .sow-policies__banner {
   gap: 7px;
@@ -12131,36 +11902,6 @@ button.sow-era-badge__cards {
   45% { opacity: 0.9; }
   100% { opacity: 0; transform: translateX(95%); }
 }
-@keyframes sow-era-chip-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(0.9); }
-  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-}
-@keyframes sow-era-badge-pop {
-  0% { transform: scale(0.95); }
-  40% { transform: scale(1.07); }
-  100% { transform: scale(1); }
-}
-@keyframes sow-era-badge-shimmer {
-  0% { opacity: 0; transform: translateX(-90%); }
-  45% { opacity: 0.95; }
-  100% { opacity: 0; transform: translateX(100%); }
-}
-@keyframes sow-perk-badge-receive {
-  0% { transform: scale3d(0.95, 0.95, 1); }
-  42% { transform: scale3d(1.06, 1.06, 1); }
-  100% { transform: scale3d(1, 1, 1); }
-}
-@keyframes sow-perk-socket-pop {
-  0% { opacity: 0; transform: scale3d(0.4, 0.4, 1); }
-  48% { opacity: 1; transform: scale3d(1.38, 1.38, 1); }
-  76% { opacity: 1; transform: scale3d(0.94, 0.94, 1); }
-  100% { opacity: 1; transform: scale3d(1, 1, 1); }
-}
-@keyframes sow-perk-socket-halo {
-  0% { opacity: 0.95; transform: scale3d(0.55, 0.55, 1); }
-  100% { opacity: 0; transform: scale3d(1.8, 1.8, 1); }
-}
-
 /* ── Mid-Screen Era Advance Herald (AoE / Civilization ceremonial banner) ───── */
 .sow-era-herald {
   --sow-era-accent: var(--sow-gold);
@@ -13026,13 +12767,6 @@ button.sow-era-badge__cards {
 #sow-hud.is-reduced-motion .sow-era.is-closing,
 #sow-hud.is-reduced-motion .sow-era.is-entering::before,
 #sow-hud.is-reduced-motion .sow-era__card.is-locked-in::after,
-#sow-hud.is-reduced-motion .sow-era-chip.is-chip-entering,
-#sow-hud.is-reduced-motion .sow-era-badge.is-era-upgraded,
-#sow-hud.is-reduced-motion .sow-era-badge.is-era-upgraded::after,
-#sow-hud.is-reduced-motion .sow-era-badge.is-perk-received,
-#sow-hud.is-reduced-motion .sow-era-badge.is-perk-received::after,
-#sow-hud.is-reduced-motion .sow-era-badge__card.is-perk-socketed,
-#sow-hud.is-reduced-motion .sow-era-badge__card.is-perk-socketed::after,
 #sow-hud.is-reduced-motion .sow-era-delivery,
 #sow-hud.is-reduced-motion .sow-era-delivery *,
 #sow-hud.is-reduced-motion .sow-era.is-urgent .sow-era__count,
@@ -13055,17 +12789,9 @@ button.sow-era-badge__cards {
   .sow-era.is-closing,
   .sow-era.is-entering::before,
   .sow-era__card.is-locked-in::after,
-  .sow-era-chip.is-chip-entering,
-  .sow-era-badge.is-era-upgraded,
-  .sow-era-badge.is-era-upgraded::after,
-  .sow-era-badge.is-perk-received,
-  .sow-era-badge.is-perk-received::after,
-  .sow-era-badge__card.is-perk-socketed,
-  .sow-era-badge__card.is-perk-socketed::after,
   .sow-era-delivery,
   .sow-era-delivery *,
   .sow-era.is-urgent .sow-era__count,
-  .sow-era-badge__tree[data-free="true"],
   .sow-hud__map-menu.is-closing .sow-hud__map-radial,
   .sow-hud__map-menu.is-building-card.is-closing,
   .sow-hud__map-menu.is-ring-switching .sow-hud__map-radial,

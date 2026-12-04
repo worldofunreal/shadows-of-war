@@ -679,25 +679,6 @@ export interface HudBuildingPlacement {
     reason?: string | null;
 }
 
-export interface HudBuildingInProgress {
-    kind: string;
-    level: number;
-    remaining_seconds: number;
-    progress: number;
-}
-
-export interface HudBuildingProgressItem {
-    tile_idx: number;
-    kind: string;
-    level: number;
-    active_level?: number;
-    remaining_seconds: number;
-    progress: number;
-    screen_x: number;
-    screen_y: number;
-    visible?: boolean;
-}
-
 export interface HudBuildingCelebrationItem {
     tile_idx: number;
     kind: string;
@@ -890,8 +871,6 @@ export interface MenuHudPayload {
     has_spawned?: boolean;
     selected_building: string | null;
     building_placement: HudBuildingPlacement | null;
-    building_in_progress?: HudBuildingInProgress | null;
-    buildings_in_progress?: HudBuildingProgressItem[];
     building_celebrations?: HudBuildingCelebrationItem[];
     selected_nuke: string | null;
     fleet_control?: {

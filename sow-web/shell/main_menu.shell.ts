@@ -77,6 +77,7 @@ import {
     cycleCreateMap,
     formatQueueCountdown,
     joinedLobby,
+    refreshCreateMapGrid,
     renderBrowser,
     renderCampaign,
     renderCreate,
@@ -88,6 +89,7 @@ import {
     syncCreateDraft,
     syncCreateMapStage,
     syncLobbyCardLiveTelemetry,
+    toggleCreateMapPicker,
     updateCampaignSelection,
     updateLobbyViews,
     updateQueueDownloadProgress,
@@ -115,9 +117,19 @@ import {
     getAchievementDefinition,
 } from "./main_menu.achievements.ts";
 import {
+    animateCelebration,
+    buildCelebrationCardMarkup,
+    celebrationAchievementSpecs,
+    isLeaguePromotion,
+    type AchievementCelebrationSpec,
+    type CelebrationSpec,
+} from "./main_menu.celebration.ts";
+import {
+    hasCelebratedMatchGoals,
     hasHandledMatchGoalToast,
     hasViewedMatchGoals,
     latestMatchGoalSummary,
+    markMatchGoalsCelebrated,
     markMatchGoalToastHandled,
     matchGoalChainMeta,
     selectMatchGoalHighlights,
@@ -1829,6 +1841,8 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
         menuUi.createOffline = false;
         menuUi.createPrivate = false;
         menuUi.createPassword = "";
+        menuUi.createMapPickerOpen = false;
+        menuUi.createMapSearchQuery = "";
     }
     if (screen !== "queue" || joinedLobby() !== null) {
         menuUi.pendingCreatePreview = null;
@@ -3164,34 +3178,25 @@ function runRewardPresentation(receipts: MenuRewardReceipt[]) {
             selector: "[data-nav-screen='heroes']",
         };
     });
-    const unlockedAchievementIds = Array.from(
+    // Achievements no longer ride the currency cards: every unlock gets the
+    // full-screen celebration after the reward choreography settles.
+    const celebrationSpecs = celebrationAchievementSpecs(receipts);
+    const celebratedMatchIds = Array.from(
         new Set(
-            receipts.reduce<string[]>(function (acc, receipt) {
-                const matchReceipt =
-                    (receipt.id === receipt.match_id ||
-                        receipt.id === "verified_bonus:" + receipt.match_id) &&
-                    (receipt.verification_status === "verified" ||
-                        receipt.verification_status === "rejected");
-                if (matchReceipt) return acc;
-                return acc.concat(
-                    Array.isArray(receipt.unlocked_achievements) ? receipt.unlocked_achievements : [],
-                );
-            }, []),
+            receipts
+                .filter(function (receipt) {
+                    return (
+                        Array.isArray(receipt.unlocked_achievements) &&
+                        receipt.unlocked_achievements.length > 0 &&
+                        (receipt.id === receipt.match_id ||
+                            receipt.id === "verified_bonus:" + receipt.match_id)
+                    );
+                })
+                .map(function (receipt) {
+                    return receipt.match_id;
+                }),
         ),
-    ).filter(function (id: string) {
-        return /^[a-z][a-z0-9_]{0,63}$/.test(id);
-    });
-    const achievementStages: RewardStage[] = unlockedAchievementIds.map(function (id: string): RewardStage {
-        const definition = getAchievementDefinition(id);
-        return {
-            kind: "achievement",
-            amount: 0,
-            label: definition
-                ? enrichAchievement(definition, { isOwnProfile: true }).localizedTitle
-                : id.replace(/_/g, " "),
-            selector: ".sow-menu__portrait",
-        };
-    });
+    );
     const canonical = progressionFromState();
     const startValues = Object.assign({}, displayedProgression || canonical);
     const gainedLevels = new Set<number>();
@@ -3228,17 +3233,23 @@ function runRewardPresentation(receipts: MenuRewardReceipt[]) {
         { kind: "laurels" as const, amount: totals.laurels, selector: ".sow-menu__portrait" },
         ...leaderStages,
         ...levelStages,
-        ...achievementStages,
     ].filter(function (stage) {
-        return stage.kind === "leader" || stage.kind === "achievement" || stage.amount > 0;
+        return stage.kind === "leader" || stage.amount > 0;
     });
 
-    function finish(shown: boolean, skinPresented = false) {
+    function finish(shown: boolean, skinPresented = false, celebrated = false) {
         if (token !== rewardAnimationToken || !menuUi.state || menuUi.state.account_id !== accountId) return;
         writeProgression(progressionFromState());
         if (shown && !skinPresented) {
             removeRewardStage();
             if (offerUnlockedSkin(receipts, () => finish(true, true))) return;
+        }
+        if (shown && !celebrated && celebrationSpecs.length) {
+            removeRewardStage();
+            runCelebrationQueue(celebrationSpecs, celebratedMatchIds, accountId, token, () =>
+                finish(true, true, true),
+            );
+            return;
         }
         rewardAnimationToken += 1;
         rewardAnimationRunning = false;
@@ -3255,7 +3266,7 @@ function runRewardPresentation(receipts: MenuRewardReceipt[]) {
     }
 
     if (reducedRewardMotion()) {
-        if (!leaderStages.length && !achievementStages.length) {
+        if (!leaderStages.length) {
             finish(true);
             return;
         }
@@ -3279,6 +3290,132 @@ function runRewardPresentation(receipts: MenuRewardReceipt[]) {
         targetValues: canonical,
         onComplete: finish,
     });
+}
+
+interface CelebrationHandlers {
+    onContinue: () => void;
+    onAgain?: () => void;
+}
+
+/** Mounts one celebration poster on the shared reward-stage machinery (curtain, inert chrome, focus). */
+function presentCelebration(spec: CelebrationSpec, handlers: CelebrationHandlers) {
+    const layer = document.createElement("section");
+    layer.className = "sow-menu__reward-stage sow-menu__celebration-stage";
+    layer.dataset.celebration = spec.kind;
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute(
+        "aria-label",
+        spec.kind === "league"
+            ? SOW_t("ranked.league_up")
+            : SOW_t("endgame.achievement_unlocked"),
+    );
+    layer.innerHTML = buildCelebrationCardMarkup(spec);
+    const card = layer.querySelector<HTMLElement>(".sow-celebration__card")!;
+    const continueBtn = card.querySelector<HTMLButtonElement>("[data-celebration-continue]")!;
+    const againBtn = card.querySelector<HTMLButtonElement>("[data-celebration-again]");
+    layer._shell = root.querySelector<HTMLElement>(".sow-menu__shell");
+    layer._shellWasInert = Boolean(layer._shell && layer._shell.inert);
+    layer._restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    root.appendChild(layer);
+    activeRewardStage = layer;
+    if (layer._shell && "inert" in layer._shell) layer._shell.inert = true;
+    const motion = animateCelebration(card, spec, {
+        reduced: reducedRewardMotion(),
+        onImpact: function () {
+            playCelebrationSound("fanfare");
+        },
+        onReveal: function () {
+            playCelebrationSound("impact");
+        },
+    });
+    rankedStageCleanup = motion.cancel;
+    let dismissed = false;
+    const dismiss = function (event: Event, play = false) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (dismissed) return;
+        dismissed = true;
+        continueBtn.disabled = true;
+        if (againBtn) againBtn.disabled = true;
+        motion.finish();
+        removeRewardStage();
+        if (play) handlers.onAgain?.();
+        else handlers.onContinue();
+    };
+    continueBtn.addEventListener("click", (event) => dismiss(event));
+    againBtn?.addEventListener("click", (event) => dismiss(event, true));
+    layer.addEventListener("click", (event) => {
+        if (event.target instanceof Element && event.target.closest("button")) return;
+        motion.accelerate();
+    });
+    layer.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+            dismiss(event);
+            return;
+        }
+        if (event.key === "Tab" && againBtn) {
+            event.preventDefault();
+            (document.activeElement === againBtn ? continueBtn : againBtn).focus({ preventScroll: true });
+            return;
+        }
+        if (
+            (event.key === " " || event.key === "Enter") &&
+            event.target !== continueBtn &&
+            event.target !== againBtn
+        ) {
+            event.preventDefault();
+            motion.accelerate();
+        }
+    });
+    (againBtn || continueBtn).focus({ preventScroll: true });
+}
+
+/** Sequential unlock celebrations; the reward flow stays "running" until the queue settles. */
+function runCelebrationQueue(
+    specs: AchievementCelebrationSpec[],
+    matchIds: string[],
+    accountId: string | null,
+    token: number,
+    done: () => void,
+) {
+    let index = 0;
+    const showNext = function () {
+        if (token !== rewardAnimationToken) return;
+        if (index >= specs.length) {
+            if (accountId) {
+                matchIds.forEach(function (matchId) {
+                    markMatchGoalsCelebrated(accountId, matchId);
+                });
+            }
+            done();
+            return;
+        }
+        const spec = specs[index++];
+        presentCelebration(spec, { onContinue: showNext });
+    };
+    showNext();
+}
+
+/** League promotion: the big celebration replaces the standard ranked card, same dismiss contract. */
+function presentLeagueCelebration(result: RankedResult) {
+    const dismissContract = function (play: boolean) {
+        if (!menuUi.state) return;
+        rankedResultDismissedKey = rankedResultKey(menuUi.state);
+        send("dismiss_ranked_result");
+        if (play) {
+            menuUi.profileOpen = menuUi.storeOpen = menuUi.heroesOpen = menuUi.campaignOpen = false;
+            send(result.queue === "RankedFFA" ? "quick_match_ffa" : "quick_match");
+        }
+    };
+    presentCelebration(
+        { kind: "league", result, ladder: result.ladder || menuUi.rankedLadder },
+        {
+            onContinue: () => dismissContract(false),
+            onAgain: () => dismissContract(true),
+        },
+    );
+    rankedStageKey = menuUi.state ? rankedResultKey(menuUi.state) : null;
 }
 
 function rankedResultKey(state: MenuState) {
@@ -3305,6 +3442,10 @@ function rankedResultKicker(result: RankedResult) {
 }
 
 function presentRankedResult(result: RankedResult) {
+    if (isLeaguePromotion(result)) {
+        presentLeagueCelebration(result);
+        return;
+    }
     const layer = document.createElement("section");
     layer.className = "sow-menu__reward-stage sow-menu__ranked-result-stage";
     layer.setAttribute("role", "dialog");
@@ -3828,7 +3969,11 @@ function maybePresentMatchGoalToast(): void {
     )
         return;
     const highlights = selectMatchGoalHighlights(summary, matchGoalAchievementCatalog(summary));
-    if (highlights.length) showMatchGoalToast(accountId, summary, highlights);
+    // Unlocks already honored by the celebration screen; the toast keeps progress-only highlights.
+    const visibleHighlights = hasCelebratedMatchGoals(accountId, summary.matchId)
+        ? highlights.filter((highlight) => highlight.kind !== "unlock")
+        : highlights;
+    if (visibleHighlights.length) showMatchGoalToast(accountId, summary, visibleHighlights);
 }
 
 function syncMatchGoalProfileBadge(): void {
@@ -3948,7 +4093,10 @@ function updateDynamic() {
     ensureProgressionDisplay();
     if (
         reducedRewardMotion() &&
-        (progressionAnimationTarget || (rewardAnimationRunning && !activeRewardStage?.dataset.skinReward))
+        (progressionAnimationTarget ||
+            (rewardAnimationRunning &&
+                !activeRewardStage?.dataset.skinReward &&
+                !activeRewardStage?.dataset.celebration))
     ) {
         cancelRewardAnimation();
         writeProgression(progressionFromState());
@@ -5164,6 +5312,11 @@ root.addEventListener("click", function (event) {
         }
         return;
     }
+    if (command === "toggle_create_map_picker") {
+        MenuSfx.tactileStep();
+        toggleCreateMapPicker();
+        return;
+    }
     if (command === "step_create_slider") {
         const field = target.dataset.field;
         const step = Number(target.dataset.step) || 0;
@@ -5900,6 +6053,11 @@ window.addEventListener("sow:android-purchase-result", function (event) {
 root.addEventListener("keydown", function (event) {
     const keyboardTarget = event.target instanceof Element ? event.target : null;
     if (!keyboardTarget) return;
+    // Enter in the map search must not submit the create form (that would start a match).
+    if (event.key === "Enter" && keyboardTarget.matches("[data-role='create-map-search']")) {
+        event.preventDefault();
+        return;
+    }
     const profileTabElement = keyboardTarget.closest("[role='tab'][data-command='profile_tab']");
     const profileTab = profileTabElement instanceof HTMLElement ? profileTabElement : null;
     if (profileTab && ["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(event.key) >= 0) {
@@ -6221,6 +6379,11 @@ root.addEventListener("input", function (event) {
             updateLobbyViews();
         }
     }
+    if (input.dataset.role === "create-map-search") {
+        menuUi.createMapSearchQuery = input.value;
+        refreshCreateMapGrid();
+        return;
+    }
     if (input.dataset.role === "heroes-search") {
         menuUi.heroesSearchQuery = input.value;
         refreshHeroesRoster(true);
@@ -6298,6 +6461,7 @@ root.addEventListener("input", function (event) {
 root.addEventListener("change", function (event) {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) && !(input instanceof HTMLSelectElement)) return;
+    if (input.dataset.role === "create-map-search") return;
     if (input.dataset.role === "display-name") {
         const name = input.value.trim();
         if (name && name !== menuUi.state!.player_name) send("save_display_name", { name: name });
@@ -6315,6 +6479,7 @@ root.addEventListener("change", function (event) {
     }
     const createForm = input.closest("form[data-form='create']");
     if (createForm instanceof HTMLFormElement) {
+        if (input.name === "map_region") menuUi.createMapRegionFilter = input.value || "all";
         syncCreateDraft(createForm);
         render();
         return;

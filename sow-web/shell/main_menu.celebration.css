@@ -1,0 +1,907 @@
+/* ==========================================================================
+   Celebration stage — achievement unlocks & ranked league promotions.
+   One reusable poster: themed medallion slam, god rays, shockwaves, confetti,
+   kinetic title, staggered info reveal. Tier/league palettes drive everything.
+   ========================================================================== */
+
+.sow-menu__celebration-stage {
+  padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  align-items: safe center;
+}
+.sow-menu__celebration-stage::before {
+  background:
+    radial-gradient(ellipse at 50% 34%, rgba(58, 44, 18, 0.5), transparent 62%),
+    linear-gradient(to bottom, rgba(4, 6, 12, 0.86), rgba(3, 4, 9, 0.94));
+  position: fixed;
+}
+
+.sow-celebration__card {
+  --cel-light: #ffd36a;
+  --cel-glow: #c8974d;
+  --cel-accent: #e8ecef;
+  --cel-origin-y: 37%;
+  position: relative;
+  width: min(94vw, 540px);
+  box-sizing: border-box;
+  padding: clamp(20px, 3.6vh, 34px) clamp(18px, 4vw, 34px) clamp(16px, 2.6vh, 26px);
+  border-radius: 26px;
+  border: 1px solid color-mix(in srgb, var(--cel-glow) 62%, #3c4454);
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--cel-glow) 22%, transparent), transparent 56%),
+    linear-gradient(165deg, #1c1a22, #0b0a10 58%, #070609);
+  box-shadow:
+    0 30px 90px rgba(0, 0, 0, 0.8),
+    0 0 90px color-mix(in srgb, var(--cel-glow) 22%, transparent),
+    inset 0 1px 0 rgba(255, 244, 214, 0.22);
+  text-align: center;
+}
+.sow-celebration__card[data-ach-tier="elite"] {
+  --cel-light: #ffe9a8;
+  --cel-glow: #e2b857;
+  --cel-accent: #2aa5a0;
+}
+.sow-celebration__card[data-ach-tier="mythic"] {
+  --cel-light: #f3e2ff;
+  --cel-glow: #b06ae8;
+  --cel-accent: #ffd36a;
+}
+.sow-celebration__card--league {
+  --cel-light: var(--rank-light, #f1cb7d);
+  --cel-glow: var(--rank-glow, #c8974d);
+  --cel-accent: var(--rank-accent, #e2b857);
+}
+.sow-celebration__card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 16%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--cel-light), transparent);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+/* ── FX layer (clipped to the poster) ── */
+.sow-celebration__fx {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.sow-celebration__aura {
+  position: absolute;
+  left: 50%;
+  top: var(--cel-origin-y);
+  width: 130%;
+  height: 62%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    color-mix(in srgb, var(--cel-light) 26%, transparent) 0%,
+    color-mix(in srgb, var(--cel-glow) 14%, transparent) 44%,
+    transparent 72%
+  );
+  animation: sow-cel-aura-pulse 2.9s ease-in-out infinite alternate;
+}
+.sow-celebration__rays {
+  position: absolute;
+  left: 50%;
+  top: var(--cel-origin-y);
+  width: 150%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: repeating-conic-gradient(
+    from 6deg,
+    transparent 0deg 17deg,
+    color-mix(in srgb, var(--cel-light) 30%, transparent) 18deg 22deg,
+    transparent 23deg 40deg
+  );
+  mask-image: radial-gradient(circle, #000 4%, transparent 66%);
+  -webkit-mask-image: radial-gradient(circle, #000 4%, transparent 66%);
+  opacity: 0;
+}
+.sow-celebration__flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% var(--cel-origin-y),
+    color-mix(in srgb, var(--cel-light) 55%, transparent) 0%,
+    transparent 58%
+  );
+  opacity: 0;
+}
+.sow-celebration__shockwave {
+  position: absolute;
+  left: 50%;
+  top: var(--cel-origin-y);
+  width: 90px;
+  height: 90px;
+  border: 2px solid color-mix(in srgb, var(--cel-light) 85%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 34px color-mix(in srgb, var(--cel-glow) 60%, transparent);
+  opacity: 0;
+}
+.sow-celebration__particles {
+  position: absolute;
+  left: 50%;
+  top: var(--cel-origin-y);
+  width: 0;
+  height: 0;
+}
+.sow-celebration__confetti {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin-left: -3px;
+  margin-top: -3px;
+  background: var(--cc, #ffd36a);
+  border-radius: 1.5px;
+  will-change: transform, opacity;
+}
+.sow-celebration__confetti--circle {
+  border-radius: 50%;
+}
+.sow-celebration__confetti--spark {
+  border-radius: 2px;
+  box-shadow: 0 0 7px var(--cc, #ffd36a);
+}
+
+/* ── Content ── */
+.sow-celebration__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 1.5vh, 14px);
+}
+.sow-celebration__queue {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--cel-glow) 55%, rgba(255, 255, 255, 0.16));
+  background: rgba(10, 9, 14, 0.82);
+  color: var(--cel-light);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+.sow-celebration__kicker-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sow-celebration__wing {
+  display: block;
+  width: clamp(26px, 6vw, 64px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--cel-light) 80%, transparent), transparent);
+  position: relative;
+}
+.sow-celebration__wing::after {
+  content: "\25C6";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  color: var(--cel-light);
+  font-size: 7px;
+  text-shadow: 0 0 6px color-mix(in srgb, var(--cel-light) 80%, transparent);
+}
+.sow-celebration__wing:first-child::after {
+  right: auto;
+  left: 0;
+}
+.sow-celebration__kicker {
+  font-family: var(--sow-font-display, "Trajan Pro", Georgia, serif);
+  font-size: clamp(0.74rem, 1.4vw, 0.94rem);
+  font-weight: 900;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--cel-light);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--cel-glow) 65%, transparent);
+  white-space: nowrap;
+}
+
+/* ── Medallion ── */
+.sow-celebration__medallion {
+  position: relative;
+  width: clamp(148px, 27vh, 208px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  margin-block: 2px;
+}
+.sow-celebration__medallion-glow {
+  position: absolute;
+  inset: -14%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--cel-glow) 38%, transparent) 0%,
+    transparent 66%
+  );
+}
+.sow-celebration__laurel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 3px 10px color-mix(in srgb, var(--cel-glow) 55%, transparent));
+}
+.sow-celebration__medallion-ring {
+  position: absolute;
+  inset: 15%;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--cel-light) 72%, #6b5326);
+  background: radial-gradient(circle at 36% 30%, #2c2419, #0e0b07 76%);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--cel-light) 12%, transparent),
+    0 0 30px color-mix(in srgb, var(--cel-glow) 50%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--cel-glow) 40%, transparent);
+}
+.sow-celebration__medallion-core {
+  position: absolute;
+  inset: 21%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  color: var(--cel-light);
+}
+.sow-celebration__medallion-core svg {
+  width: 62%;
+  height: 62%;
+  filter: drop-shadow(0 2px 9px color-mix(in srgb, var(--cel-light) 70%, transparent));
+}
+.sow-celebration__medallion-core img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* The profile codex sizes these icons with #sow-menu specificity; the medallion outranks it. */
+#sow-menu .sow-celebration__medallion-core svg {
+  width: 62%;
+  height: 62%;
+}
+#sow-menu .sow-celebration__medallion-core img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 0;
+}
+#sow-menu .sow-celebration__medallion-core img.sow-celebration__art--hero {
+  object-fit: cover;
+  border-radius: 50%;
+}
+.sow-celebration__art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.sow-celebration__art--hero {
+  object-fit: cover;
+  border-radius: 50%;
+}
+.sow-celebration__mythic-flame {
+  position: absolute;
+  inset: 2%;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    #b06ae8 60deg,
+    #ffd36a 130deg,
+    #ff7a1a 200deg,
+    #d9b5ff 270deg,
+    transparent 340deg
+  );
+  mask-image: radial-gradient(circle, transparent 54%, #000 60%, #000 72%, transparent 79%);
+  -webkit-mask-image: radial-gradient(circle, transparent 54%, #000 60%, #000 72%, transparent 79%);
+  opacity: 0.85;
+  animation: sow-cel-flame-spin 7s linear infinite, sow-cel-hue 5s ease-in-out infinite alternate;
+}
+
+/* League medallion: real badge sprite, old league ghost fading out */
+.sow-celebration__medallion--league {
+  width: clamp(160px, 30vh, 232px);
+}
+.sow-celebration__league-emblem {
+  position: relative;
+  width: 82%;
+  aspect-ratio: 1;
+}
+.sow-celebration__league-emblem .sow-ranked__emblem {
+  width: 100%;
+  height: 100%;
+}
+.sow-celebration__league-emblem .sow-celebration__art {
+  object-fit: contain;
+}
+.sow-celebration__old-badge {
+  position: absolute;
+  top: -4%;
+  left: -6%;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 34%;
+  opacity: 0.9;
+}
+.sow-celebration__old-badge .sow-ranked__emblem {
+  width: 100%;
+  filter: grayscale(0.4) brightness(0.8);
+}
+.sow-celebration__old-badge small {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #b9b2a4;
+  text-transform: uppercase;
+}
+
+/* ── Title ── */
+.sow-celebration__title-box {
+  position: relative;
+  overflow: hidden;
+  padding: 2px 10px;
+  max-width: 100%;
+}
+.sow-celebration__title {
+  margin: 0;
+  font-family: var(--sow-font-display, "Trajan Pro", Georgia, serif);
+  font-size: clamp(23px, 5.2vw, 38px);
+  font-weight: 900;
+  line-height: 1.16;
+  letter-spacing: 0.03em;
+  color: var(--cel-light);
+  background: linear-gradient(
+    180deg,
+    #fff8e6 8%,
+    var(--cel-light) 52%,
+    color-mix(in srgb, var(--cel-glow) 82%, #6e4f1d) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.55);
+  overflow-wrap: anywhere;
+}
+.sow-celebration__sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.5) 50%,
+    transparent 62%
+  );
+  transform: translateX(-130%) skewX(-12deg);
+  opacity: 0;
+  pointer-events: none;
+}
+.sow-celebration__desc {
+  margin: 0;
+  max-width: 44ch;
+  color: #cfc7b8;
+  font-size: clamp(13px, 1.6vw, 15px);
+  line-height: 1.5;
+}
+
+/* ── Info pills & rewards ── */
+.sow-celebration__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.sow-celebration__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--cel-glow) 46%, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--cel-glow) 12%, rgba(14, 12, 18, 0.72));
+  color: #efe7d6;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.sow-celebration__pill b {
+  color: var(--cel-light);
+  font-variant-numeric: tabular-nums;
+}
+.sow-celebration__pill--laurels img {
+  width: 16px;
+  height: 16px;
+}
+.sow-celebration__pill--mythic {
+  border-color: rgba(176, 106, 232, 0.6);
+  background: linear-gradient(180deg, rgba(176, 106, 232, 0.24), rgba(64, 28, 96, 0.34));
+  color: #ecd9ff;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 11px;
+}
+.sow-celebration__pill--elite {
+  border-color: rgba(42, 165, 160, 0.55);
+  background: linear-gradient(180deg, rgba(42, 165, 160, 0.2), rgba(12, 52, 50, 0.34));
+  color: #d7f5f2;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 11px;
+}
+.sow-celebration__rewards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.sow-celebration__reward {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--cel-light) 42%, rgba(255, 255, 255, 0.12));
+  background: linear-gradient(180deg, rgba(30, 26, 18, 0.9), rgba(12, 10, 8, 0.92));
+  color: #f4ecdb;
+  font-size: 13.5px;
+  font-weight: 800;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--cel-glow) 20%, transparent);
+}
+.sow-celebration__reward b {
+  color: var(--cel-light);
+  font-variant-numeric: tabular-nums;
+}
+.sow-celebration__reward img {
+  width: 20px;
+  height: 20px;
+}
+.sow-celebration__rewards-note {
+  flex-basis: 100%;
+  color: #9d9484;
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+}
+
+/* ── League score vault ── */
+.sow-celebration__score-vault {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 18px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--cel-glow) 34%, rgba(255, 255, 255, 0.1));
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--cel-glow) 14%, transparent), transparent 70%),
+    linear-gradient(180deg, rgba(9, 10, 16, 0.86), rgba(13, 14, 22, 0.94));
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.66);
+}
+.sow-celebration__score {
+  color: var(--cel-light);
+  font-family: var(--sow-font-display, "Trajan Pro", Georgia, serif);
+  font-size: clamp(20px, 3.4vw, 28px);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.sow-celebration__delta {
+  padding: 4px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(74, 222, 128, 0.48);
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.22), rgba(20, 83, 45, 0.38));
+  color: #86efac;
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.sow-celebration__lore {
+  margin: 0;
+  max-width: 46ch;
+  color: #b6ad9d;
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.5;
+}
+.sow-celebration__card .sow-ranked__progress {
+  width: 100%;
+}
+.sow-celebration__card .sow-ranked__breakdown {
+  justify-content: center;
+  margin: 0;
+}
+
+/* ── Actions ── */
+.sow-celebration__actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  width: 100%;
+  margin-top: 4px;
+}
+.sow-celebration__actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 0;
+}
+.sow-celebration__hint {
+  color: #847c6e;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* ==========================================================================
+   Entrance choreography (scoped to .is-entering; base state is fully visible)
+   ========================================================================== */
+.sow-celebration__card.is-entering {
+  animation: sow-cel-card-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.sow-celebration__card.is-entering .sow-celebration__kicker-wrap {
+  animation: sow-cel-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__medallion {
+  animation: sow-cel-slam 640ms cubic-bezier(0.16, 1.28, 0.3, 1) 110ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__rays {
+  animation:
+    sow-cel-rays-in 700ms ease-out 240ms both,
+    sow-cel-spin 15s linear 240ms infinite;
+}
+.sow-celebration__card.is-entering .sow-celebration__flash {
+  animation: sow-cel-flash 460ms ease-out 210ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__shockwave {
+  animation: sow-cel-shockwave 950ms cubic-bezier(0.16, 1, 0.3, 1) 230ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__shockwave--late {
+  animation-delay: 430ms;
+}
+.sow-celebration__card.is-entering .sow-celebration__old-badge {
+  animation: sow-cel-old-out 460ms ease-in 260ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__title-box {
+  animation: sow-cel-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) 600ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__sheen {
+  animation: sow-cel-sheen 950ms ease-in-out 980ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__desc {
+  animation: sow-cel-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) 820ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__info {
+  animation: sow-cel-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) 980ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__rewards {
+  animation: sow-cel-pop 560ms cubic-bezier(0.16, 1.3, 0.3, 1) 1240ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__score-vault {
+  animation: sow-cel-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) 700ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__lore {
+  animation: sow-cel-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) 900ms both;
+}
+.sow-celebration__card.is-entering [data-celebration-progress] {
+  animation: sow-cel-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) 1020ms both;
+}
+.sow-celebration__card.is-entering .sow-ranked__breakdown {
+  animation: sow-cel-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) 1140ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__actions {
+  animation: sow-cel-rise 480ms cubic-bezier(0.16, 1, 0.3, 1) 1420ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__hint {
+  animation: sow-cel-fade 420ms ease-out 1720ms both;
+}
+.sow-celebration__card.is-entering .sow-celebration__queue {
+  animation: sow-cel-fade 420ms ease-out 500ms both;
+}
+
+/* Idle life after the reveal */
+.sow-celebration__card.is-revealed .sow-celebration__old-badge {
+  opacity: 0;
+}
+.sow-celebration__card.is-revealed:not(.is-static) .sow-celebration__medallion {
+  animation: sow-cel-float 3.6s ease-in-out infinite alternate;
+}
+.sow-celebration__card.is-revealed:not(.is-static) .sow-celebration__rays {
+  animation: sow-cel-spin 15s linear infinite;
+  opacity: 0.8;
+}
+.sow-celebration__card.is-revealed:not(.is-static) .sow-celebration__shockwave,
+.sow-celebration__card.is-revealed:not(.is-static) .sow-celebration__flash {
+  opacity: 0;
+}
+
+@keyframes sow-cel-card-in {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes sow-cel-slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.1) rotate(-8deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(0.94) rotate(2deg);
+  }
+  78% {
+    transform: scale(1.05) rotate(-1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+@keyframes sow-cel-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sow-cel-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  62% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes sow-cel-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes sow-cel-rays-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0.85;
+  }
+}
+@keyframes sow-cel-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+@keyframes sow-cel-flame-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sow-cel-hue {
+  0% {
+    filter: hue-rotate(0deg);
+  }
+  100% {
+    filter: hue-rotate(46deg);
+  }
+}
+@keyframes sow-cel-flash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes sow-cel-shockwave {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(4.6);
+  }
+}
+@keyframes sow-cel-old-out {
+  0% {
+    opacity: 0.9;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.62) rotate(-14deg) translateY(-10px);
+  }
+}
+@keyframes sow-cel-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-130%) skewX(-12deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(130%) skewX(-12deg);
+  }
+}
+@keyframes sow-cel-aura-pulse {
+  0% {
+    opacity: 0.6;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.06);
+  }
+}
+@keyframes sow-cel-float {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-5px);
+  }
+}
+
+/* ==========================================================================
+   Accessibility & device tiers
+   ========================================================================== */
+.sow-celebration__card.is-static,
+.sow-celebration__card.is-static *,
+.sow-celebration__card.is-static ::before {
+  animation: none !important;
+  transition: none !important;
+}
+.sow-celebration__card.is-static .sow-celebration__rays {
+  opacity: 0.55;
+}
+.sow-celebration__card.is-static .sow-celebration__old-badge {
+  opacity: 0;
+}
+.sow-celebration__card.is-static .sow-celebration__hint {
+  display: none;
+}
+
+#sow-menu[data-reduced-motion="true"] .sow-celebration__card,
+#sow-menu[data-reduced-motion="true"] .sow-celebration__card *,
+#sow-menu[data-reduced-motion="true"] .sow-celebration__card ::before {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sow-celebration__card,
+  .sow-celebration__card *,
+  .sow-celebration__card ::before {
+    animation: none !important;
+    transition: none !important;
+  }
+  .sow-celebration__rays {
+    opacity: 0.5;
+  }
+  .sow-celebration__old-badge {
+    opacity: 0;
+  }
+  .sow-celebration__hint {
+    display: none;
+  }
+}
+
+:root[data-sow-gpu-tier="low"] .sow-celebration__rays {
+  animation: none !important;
+  opacity: 0.5;
+}
+:root[data-sow-gpu-tier="low"] .sow-celebration__mythic-flame {
+  animation: none !important;
+  opacity: 0.55;
+}
+:root[data-sow-gpu-tier="low"] .sow-celebration__aura {
+  animation: none !important;
+}
+:root[data-sow-gpu-tier="low"] .sow-celebration__medallion {
+  animation-duration: 380ms !important;
+}
+:root[data-sow-gpu-tier="low"] .sow-celebration__confetti--spark {
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   Responsive fit
+   ========================================================================== */
+@media (min-width: 681px) and (orientation: landscape) {
+  .sow-celebration__card {
+    width: min(92vw, 600px);
+  }
+  .sow-celebration__medallion {
+    width: clamp(140px, 30vh, 200px);
+  }
+  .sow-celebration__medallion--league {
+    width: clamp(150px, 32vh, 220px);
+  }
+}
+@media (max-height: 600px) and (orientation: landscape) {
+  .sow-celebration__card {
+    padding: 14px 24px 12px;
+    gap: 6px;
+  }
+  .sow-celebration__content {
+    gap: 6px;
+  }
+  .sow-celebration__medallion {
+    width: clamp(96px, 22vh, 132px);
+  }
+  .sow-celebration__medallion--league {
+    width: clamp(104px, 24vh, 140px);
+  }
+  .sow-celebration__title {
+    font-size: clamp(18px, 3.4vh, 26px);
+  }
+  .sow-celebration__desc {
+    font-size: 12px;
+    max-width: 60ch;
+  }
+  .sow-celebration__lore {
+    display: none;
+  }
+  .sow-celebration__hint {
+    display: none;
+  }
+  .sow-celebration__score-vault {
+    padding: 8px 14px;
+  }
+}
+@media (max-width: 380px) {
+  .sow-celebration__kicker {
+    letter-spacing: 0.16em;
+  }
+  .sow-celebration__wing {
+    width: 18px;
+  }
+  .sow-celebration__actions {
+    gap: 8px;
+  }
+}

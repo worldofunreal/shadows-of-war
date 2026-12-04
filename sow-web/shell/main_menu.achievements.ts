@@ -1355,7 +1355,7 @@ function toRomanNumeral(num: number): string {
     return out;
 }
 
-function renderAchievementBadgeIcon(ach: EnrichedAchievement): string {
+export function renderAchievementBadgeIcon(ach: EnrichedAchievement): string {
     if (ach.heroSlug) {
         const heroArtSlug = leaderArtSlug(ach.heroSlug);
         return (

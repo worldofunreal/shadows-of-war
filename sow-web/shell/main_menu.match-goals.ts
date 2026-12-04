@@ -28,13 +28,14 @@ export interface MatchGoalHighlight {
 
 const viewedMatchByAccount = new Map<string, string>();
 const toastedMatchByAccount = new Map<string, string>();
+const celebratedMatchByAccount = new Map<string, string>();
 
-function storageKey(kind: "viewed" | "toasted", accountId: string): string {
+function storageKey(kind: "viewed" | "toasted" | "celebrated", accountId: string): string {
     return "sow.match-goals." + kind + "." + accountId.replace(/[^a-zA-Z0-9-]/g, "");
 }
 
-function readMatchMarker(kind: "viewed" | "toasted", accountId: string): string {
-    const memory = (kind === "viewed" ? viewedMatchByAccount : toastedMatchByAccount).get(accountId);
+function readMatchMarker(kind: "viewed" | "toasted" | "celebrated", accountId: string): string {
+    const memory = (kind === "viewed" ? viewedMatchByAccount : kind === "toasted" ? toastedMatchByAccount : celebratedMatchByAccount).get(accountId);
     if (memory) return memory;
     try {
         return window.localStorage.getItem(storageKey(kind, accountId)) || "";
@@ -43,8 +44,8 @@ function readMatchMarker(kind: "viewed" | "toasted", accountId: string): string 
     }
 }
 
-function writeMatchMarker(kind: "viewed" | "toasted", accountId: string, matchId: string): void {
-    (kind === "viewed" ? viewedMatchByAccount : toastedMatchByAccount).set(accountId, matchId);
+function writeMatchMarker(kind: "viewed" | "toasted" | "celebrated", accountId: string, matchId: string): void {
+    (kind === "viewed" ? viewedMatchByAccount : kind === "toasted" ? toastedMatchByAccount : celebratedMatchByAccount).set(accountId, matchId);
     try {
         window.localStorage.setItem(storageKey(kind, accountId), matchId);
     } catch {}
@@ -64,6 +65,15 @@ export function hasHandledMatchGoalToast(accountId: string, matchId: string): bo
 
 export function markMatchGoalToastHandled(accountId: string, matchId: string): void {
     writeMatchMarker("toasted", accountId, matchId);
+}
+
+/** Unlocks already honored by the full-screen celebration; the toast keeps only progress highlights. */
+export function hasCelebratedMatchGoals(accountId: string, matchId: string): boolean {
+    return readMatchMarker("celebrated", accountId) === matchId;
+}
+
+export function markMatchGoalsCelebrated(accountId: string, matchId: string): void {
+    writeMatchMarker("celebrated", accountId, matchId);
 }
 
 function validAdvance(value: MenuGoalAdvance): boolean {

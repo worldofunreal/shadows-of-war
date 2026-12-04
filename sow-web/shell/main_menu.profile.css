@@ -2130,7 +2130,7 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 .sow-heroes__search,
-.sow-heroes__region,
+.sow-filter-region,
 .sow-heroes__rarity-filter,
 .sow-heroes__status-filter,
 .sow-heroes__sort {
@@ -2163,7 +2163,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   display: block;
 }
 
-.sow-heroes__region,
+.sow-filter-region,
 .sow-heroes__rarity-filter,
 .sow-heroes__status-filter,
 .sow-heroes__sort {
@@ -2172,7 +2172,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   min-width: 94px;
 }
 
-.sow-heroes__region.is-filtered .sow-control-dropdown__trigger,
+.sow-filter-region.is-filtered .sow-control-dropdown__trigger,
 .sow-heroes__rarity-filter.is-filtered .sow-control-dropdown__trigger,
 .sow-heroes__status-filter.is-filtered .sow-control-dropdown__trigger {
   border-color: var(--sow-control-accent);
@@ -2180,7 +2180,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.25);
 }
 
-.sow-heroes__region.is-filtered .sow-control-dropdown__icon,
+.sow-filter-region.is-filtered .sow-control-dropdown__icon,
 .sow-heroes__rarity-filter.is-filtered .sow-control-dropdown__icon,
 .sow-heroes__status-filter.is-filtered .sow-control-dropdown__icon {
   color: var(--sow-gold-bright);

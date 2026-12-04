@@ -63,12 +63,11 @@ import {
   resolveTransferMaxTarget,
 } from "./transfer-hotkeys.ts";
 import { resolveFfaExitView } from "./ffa-exit-view.ts";
-import { applyEraScene, createEraView, ERA_BADGE_MARKUP, ERA_IDS } from "./main_menu.era.ts";
+import { applyEraScene, createEraView, ERA_IDS } from "./main_menu.era.ts";
 import type {
   HudAvatarIdentity,
   HudAvatarTransition,
   HudBuildingPlacement,
-  HudBuildingProgressItem,
   HudBuildingCelebrationItem,
   HudBuildingProduction,
   HudCombatOperation,
@@ -297,7 +296,6 @@ type HudRefs = {
   deployLocate: HTMLElement;
   awaitingPlayers: HTMLElement;
   buildingsStrip: HTMLElement;
-  worldProgressOverlay: HTMLElement;
   worldCelebrationsOverlay: HTMLElement;
   buildingButtons: HTMLButtonElement[];
   panelButtons: HTMLButtonElement[];
@@ -1647,9 +1645,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       deployLocate: requiredHudElement("sow-hud-deploy-locate"),
       awaitingPlayers: requiredHudElement("sow-hud-awaiting-players"),
       buildingsStrip: requiredHudElement("sow-hud-buildings-strip"),
-      worldProgressOverlay: requiredHudElement(
-        "sow-hud-world-progress-overlay",
-      ),
       worldCelebrationsOverlay: requiredHudElement(
         "sow-hud-world-celebrations-overlay",
       ),
@@ -1949,7 +1944,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '<span class="sow-hud__awaiting-players" id="sow-hud-awaiting-players" role="status" aria-live="polite" hidden>' +
       SOW_t("hud.awaiting_players") +
       "</span>" +
-      ERA_BADGE_MARKUP +
       "</div>" +
       '  <div class="sow-hud__status-right">' +
       '    <button class="sow-hud__icon-btn sow-hud__exit-pill" type="button" data-command="prompt_surrender" aria-label="' +
@@ -2079,19 +2073,19 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '  <output class="sow-hud__allocation-detail" id="sow-hud-army-allocation" for="sow-hud-slider" aria-hidden="true"></output>' +
       "</aside>" +
       '<aside class="sow-hud__right-rail" id="sow-hud-right-rail">' +
-      '  <button type="button" class="sow-hud__icon-btn" data-command="zoom_in" aria-label="' +
-      esc(SOW_t("hud.zoom_in")) +
+      '  <button type="button" class="sow-hud__icon-btn sow-hud__era-entry" data-tab="skills" aria-label="' +
+      esc(SOW_t("hud.era_skills")) +
       '" data-sow-tooltip="' +
-      esc(SOW_t("hud.zoom_in")) +
+      esc(SOW_t("hud.era_skills")) +
       '" data-sow-tooltip-placement="start">' +
-      hudIcon("plus") +
+      hudIcon("tools") +
       "</button>" +
-      '  <button type="button" class="sow-hud__icon-btn" data-command="zoom_out" aria-label="' +
-      esc(SOW_t("hud.zoom_out")) +
+      '  <button type="button" class="sow-hud__icon-btn sow-hud__era-entry" data-tab="policies" aria-label="' +
+      esc(SOW_t("hud.era_policies")) +
       '" data-sow-tooltip="' +
-      esc(SOW_t("hud.zoom_out")) +
+      esc(SOW_t("hud.era_policies")) +
       '" data-sow-tooltip-placement="start">' +
-      hudIcon("minus") +
+      hudIcon("ring_upgrade") +
       "</button>" +
       '  <button type="button" class="sow-hud__icon-btn" data-command="center_camera" aria-label="' +
       esc(SOW_t("hud.center_camera")) +
@@ -2608,7 +2602,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       SOW_t("hud.build_placement") +
       '"></div>' +
       "</div>" +
-      '<div class="sow-hud__world-progress-overlay" id="sow-hud-world-progress-overlay" aria-hidden="true"></div>' +
       '<div class="sow-hud__world-celebrations-overlay" id="sow-hud-world-celebrations-overlay" aria-hidden="true"></div>';
 
     if (hudDevLayer) {
@@ -4137,7 +4130,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         : "";
 
       if (isCityFoundation || (!hasProductionPanel && underConstruction && !upgrade)) {
-        // The compact world-anchored progress bar already shows the countdown on the building.
+        // The selected building shows its countdown on the map.
         menu.classList.add("hidden");
         menu.classList.remove(
           "is-building-card",
@@ -4159,8 +4152,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               hudIcon("speed", "sow-hud__city-trait-icon") +
               "</span>"
             : "");
-        // Show in-card progress only for Arsenal builds (Warship/Nuke), not building upgrades
-        // which already render the compact world-anchored bar.
+        // The production queue shows its progress here. Building upgrades use the map bar.
         const isArsenalBuild = Boolean(
           construction && (construction.kind === "Warship" || construction.kind === "Nuke"),
         );
@@ -4677,128 +4669,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return true;
   }
 
-  type WorldProgressBarRefs = {
-    bar: HTMLElement;
-    thumb: HTMLElement | null;
-    fill: HTMLElement | null;
-    timer: HTMLElement | null;
-    lastSecs: number;
-    lastFill: string;
-  };
-  const activeProgressBars: Map<string, WorldProgressBarRefs> = new Map();
   const activeCelebrations: Set<string> = new Set();
-
-  function renderWorldBuildingProgress(
-    items: HudBuildingProgressItem[] | null | undefined,
-    openPortTile?: number,
-  ): void {
-    const overlay = hudRefs && hudRefs.worldProgressOverlay;
-    if (!overlay) return;
-
-    if (!items || items.length === 0) {
-      if (activeProgressBars.size > 0) {
-        overlay.replaceChildren();
-        activeProgressBars.clear();
-      }
-      return;
-    }
-
-    const currentBars = new Set<string>();
-    const visibleTiles = new Set<number>();
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (item.kind === "Warship" && item.tile_idx === openPortTile) continue;
-      const levelNum = Math.max(1, item.level);
-      const key = item.tile_idx + ":" + item.kind;
-      currentBars.add(key);
-      let refs = activeProgressBars.get(key);
-      if (!refs) {
-        const bar = document.createElement("div");
-        bar.className = "sow-hud__world-building-bar";
-        bar.dataset.tile = String(item.tile_idx);
-        bar.dataset.kind = item.kind;
-        bar.dataset.level = String(levelNum);
-        bar.innerHTML =
-          '<span class="sow-hud__world-building-thumb" aria-hidden="true">' +
-          structureOrUnitIcon(
-            item.kind,
-            levelNum,
-            "sow-hud__world-building-art",
-          ) +
-          "</span>" +
-          '<div class="sow-hud__world-building-track" role="progressbar">' +
-          '<div class="sow-hud__world-building-fill" data-building-progress-fill></div>' +
-          '<b class="sow-hud__world-building-time" data-building-timer></b>' +
-          "</div>";
-        overlay.appendChild(bar);
-        refs = {
-          bar,
-          thumb: bar.querySelector<HTMLElement>(
-            ".sow-hud__world-building-thumb",
-          ),
-          fill: bar.querySelector<HTMLElement>(
-            "[data-building-progress-fill]",
-          ),
-          timer: bar.querySelector<HTMLElement>("[data-building-timer]"),
-          lastSecs: -1,
-          lastFill: "",
-        };
-        activeProgressBars.set(key, refs);
-      } else if (
-        refs.bar.dataset.kind !== item.kind ||
-        refs.bar.dataset.level !== String(levelNum)
-      ) {
-        refs.bar.dataset.kind = item.kind;
-        refs.bar.dataset.level = String(levelNum);
-        if (refs.thumb) {
-          refs.thumb.innerHTML = structureOrUnitIcon(
-            item.kind,
-            levelNum,
-            "sow-hud__world-building-art",
-          );
-        }
-      }
-      const bar = refs.bar;
-
-      const visible = item.visible !== false;
-      const nextDisplay = visible ? "flex" : "none";
-      if (bar.style.display !== nextDisplay) {
-        bar.style.display = nextDisplay;
-      }
-      if (visible) {
-        const stacked = visibleTiles.has(item.tile_idx);
-        bar.classList.toggle("is-stacked", stacked);
-        visibleTiles.add(item.tile_idx);
-        const nextTransform =
-          "translate3d(" +
-          item.screen_x.toFixed(1) +
-          "px, " +
-          item.screen_y.toFixed(1) +
-          "px, 0) translate(-50%, 0)";
-        if (bar.style.transform !== nextTransform) {
-          bar.style.transform = nextTransform;
-        }
-        const secs = Math.max(1, Math.ceil(Number(item.remaining_seconds) || 0));
-        if (secs !== refs.lastSecs) {
-          refs.lastSecs = secs;
-          if (refs.timer) refs.timer.textContent = secs + "s";
-        }
-        const ratio = Math.max(0, Math.min(1, Number(item.progress) || 0));
-        const scaleText = "scaleX(" + ratio.toFixed(4) + ")";
-        if (scaleText !== refs.lastFill) {
-          refs.lastFill = scaleText;
-          if (refs.fill) refs.fill.style.transform = scaleText;
-        }
-      }
-    }
-
-    for (const [key, refs] of activeProgressBars.entries()) {
-      if (!currentBars.has(key)) {
-        refs.bar.remove();
-        activeProgressBars.delete(key);
-      }
-    }
-  }
 
   function renderWorldBuildingCelebrations(
     items: HudBuildingCelebrationItem[] | null | undefined,
@@ -10840,10 +10711,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     // The building card is payload-driven: when Rust closes it, release the
     // panel slot without sending another close command.
     if (!openBuilding && activeHudPanel === "building") activeHudPanel = null;
-    renderWorldBuildingProgress(
-      hud.buildings_in_progress,
-      openBuilding?.production?.warship ? hud.map_menu?.tile_idx : undefined,
-    );
     renderWorldBuildingCelebrations(hud.building_celebrations);
     const panelStates: Record<string, boolean> = {
       toggle_leaderboard: leaderboardOpen,
@@ -12207,7 +12074,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     hudDropdownOpenKey = null;
     hudInitialized = false;
     hudRefs = null;
-    activeProgressBars.clear();
     activeCelebrations.clear();
     const cachedLbPlayers = lastLeaderboardPlayersPayload;
     const cachedLbTeams = lastLeaderboardTeamsPayload;

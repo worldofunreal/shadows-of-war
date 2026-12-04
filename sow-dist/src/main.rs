@@ -3718,6 +3718,7 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
             "main_menu.tutorial.css",
             "main_menu.profile.css",
             "main_menu.missions.css",
+            "main_menu.celebration.css",
         ],
         paths.is_local_preview(),
     )?;
