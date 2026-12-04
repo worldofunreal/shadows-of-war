@@ -124,11 +124,9 @@ impl SowApp {
                         .or(player_anchor);
                     if let Some([world_x, world_y]) = own_land {
                         self.focus_camera_on_world(world_x, world_y, 10.0);
-                    } else if let Some((tile_x, tile_y)) =
-                        self.my_team().and_then(|team| self.team_home_tile(team))
-                    {
-                        // No land yet (deploy): home is the team's gathering point.
-                        self.center_camera_on(tile_x as f32, tile_y as f32);
+                    } else if let Some(((world_x, world_y), zoom)) = self.my_zone_frame() {
+                        // Not deployed yet: home frames the team's whole deploy zone.
+                        self.focus_camera_on_world(world_x, world_y, zoom);
                     }
                 }
                 UiAction::FocusTile(col, row) => {
@@ -330,12 +328,6 @@ impl SowApp {
         self.input.target_zoom = zoom;
     }
 
-    /// The local player's team, once the engine knows it.
-    pub(crate) fn my_team(&self) -> Option<sow_core::protocol::Team> {
-        let pid = self.sim.my_player_id?;
-        self.sim.engine.as_ref()?.state.player(pid)?.team
-    }
-
     /// Tile where a team gathers: its spawned humans, else its pack center.
     /// `None` when the team has no zone.
     pub(crate) fn team_home_tile(&self, team: sow_core::protocol::Team) -> Option<(u32, u32)> {
@@ -350,6 +342,22 @@ impl SowApp {
     /// Eases the camera onto a tile at the zoom the HUD's center buttons use.
     fn center_camera_on(&mut self, tile_x: f32, tile_y: f32) {
         self.focus_camera_on_world(tile_x + 0.5, tile_y + 0.5, 10.0);
+    }
+
+    /// Center and zoom that show the local player's whole deploy zone with a margin.
+    /// `None` outside zoned team matches.
+    pub(crate) fn my_zone_frame(&self) -> Option<((f32, f32), f32)> {
+        let pid = self.sim.my_player_id?;
+        let (x, y, w, h) = self.sim.engine.as_ref()?.player_spawn_zone(pid)?;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let [x0, y0] = self.input.project_board([x as f32, y as f32]);
+        let [x1, y1] = self.input.project_board([(x + w) as f32, (y + h) as f32]);
+        let zoom = (self.input.screen_w / (x1 - x0).abs().max(1.0))
+            .min(self.input.screen_h / (y1 - y0).abs().max(1.0))
+            * 0.85;
+        Some(((x as f32 + w as f32 * 0.5, y as f32 + h as f32 * 0.5), zoom))
     }
 
     /// The radial's center: recenters on the owning entity's nameplate. Unowned land

@@ -51,6 +51,10 @@ struct Globals {
     dialog_border: vec4<f32>,
     // Active traitors' player ids, up to four: [id, id, id, id] (0 = empty).
     betrayal_owners: vec4<f32>,
+    // Deployment: local team's spawn zone in tiles [x, y, w, h] (w = 0: off).
+    deploy_zone: vec4<f32>,
+    // Deploy zone tint: sRGB team color and seconds for its motion (0 = still).
+    deploy_zone_color: vec4<f32>,
     effect_vignette: f32,
     preview_effect: f32,
     preview_phase: f32,
@@ -1031,6 +1035,30 @@ fn sample_surface(layer: i32, uv: vec2<f32>, mip: f32) -> vec3<f32> {
     }
 }
 
+fn close_surface_contrast(uv: vec2<f32>, footprint: f32, material: f32, zone: f32) -> f32 {
+    let dry = smoothstep(0.25, 1.0, material);
+    // A world-space coverage mask keeps the same groves in place while panning and zooming.
+    let canopy = smoothstep(0.06, 0.24, zone) * (1.0 - smoothstep(0.08, 0.25, material));
+    let fine_uv = uv * 3.1;
+    let mip = log2(max(1.0, footprint * 3.1));
+    var detail = 0.0;
+    if dry < 1.0 && canopy < 1.0 {
+        let blade = textureSampleLevel(surface_grass, surface_sampler, fine_uv, mip).a;
+        detail += (blade * 255.0 - 128.0) / 127.0 * 0.76 * (1.0 - dry) * (1.0 - canopy);
+    }
+    if dry > 0.0 {
+        let chip = textureSampleLevel(surface_earth, surface_sampler, fine_uv, mip).a;
+        detail += (chip * 255.0 - 128.0) / 127.0 * 0.59 * dry;
+    }
+    if canopy > 0.0 {
+        // Rock keeps its original RGB. Its free alpha holds the baked crown and shadow stamp.
+        let crown_mip = log2(max(1.0, footprint * 1.4));
+        let crown = textureSampleLevel(surface_rock, surface_sampler, uv * 1.4, crown_mip).a;
+        detail += ((crown * 255.0 - 128.0) / 127.0 * 0.95 - 0.045) * canopy;
+    }
+    return clamp(detail, -0.30, 0.32);
+}
+
 fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, material: f32, amount: f32) -> f32 {
     let patch_fade = 1.0 - smoothstep(0.32, 0.85, pixel_world);
     if patch_fade <= 0.0 {
@@ -1048,13 +1076,23 @@ fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, 
     // Highland faces expose rock while the gentler foot of the same slope keeps its soil.
     let exposed = smoothstep(0.20, 0.70, slope) * smoothstep(0.20, 1.0, material);
     let layer = mix(material, 2.0, exposed * 0.85);
-    let first = i32(floor(layer));
-    let blend = fract(layer);
     let scale = 0.16;
     // Smooth offsets in both axes change the local spacing and direction without texture seams.
     let across = terrain_band(vec2<f32>(world.y, -world.x) + vec2<f32>(51.0, 93.0), 0.071, 0.0);
     let uv = (world + vec2<f32>(5.0 * zone, 4.3 * across)) * scale;
-    let mip = max(0.0, log2(max(1.0, pixel_world * scale * f32(textureDimensions(surface_grass).x))));
+    let footprint = pixel_world * scale * f32(textureDimensions(surface_grass).x);
+    var close_weight = 0.0;
+    var close_detail = 0.0;
+    if globals.shader_params[__MAP_RELIEF_CLOSE_MATERIALS__].x > 0.5 && pixel_world < 0.044 && layer < 1.65 {
+        close_weight = (1.0 - smoothstep(0.016, 0.044, pixel_world)) * (1.0 - smoothstep(1.0, 1.65, layer));
+        close_detail = close_surface_contrast(uv, footprint, layer, zone);
+        if close_weight >= 1.0 {
+            return 1.0 + (patch_light + close_detail) * amount;
+        }
+    }
+    let first = i32(floor(layer));
+    let blend = fract(layer);
+    let mip = log2(max(1.0, footprint));
     var detail = sample_surface(first, uv, mip);
     if blend > 0.01 && first < 2 {
         detail = mix(detail, sample_surface(first + 1, uv, mip), smoothstep(0.01, 0.99, blend));
@@ -1064,7 +1102,7 @@ fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, 
     let sunlight = clamp(globals.shader_params[__RELIEF_LIGHT_AMOUNT__].x, 0.0, 1.0);
     let contrast = clamp(perturbation.z * 1.10 + normal_light * 0.62 * sunlight, -0.31, 0.32);
     let density = mix(1.0, mix(0.32, 1.10, smoothstep(-0.30, 0.24, zone)), grass);
-    return 1.0 + (patch_light + contrast * density * fade) * amount;
+    return 1.0 + (patch_light + mix(contrast * density * fade, close_detail, close_weight)) * amount;
 }
 
 fn classic_water_color(tile: u32) -> vec3<f32> {
@@ -1706,6 +1744,32 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     if (globals.fog_of_war > 0.0) {
         let vision_fade = tile_vision_fade(pixel_coords);
         base_color = base_color * mix(globals.shader_params[__MAP_FOG_VISIBILITY_FLOOR__].x, globals.shader_params[__MAP_FOG_VISIBILITY_GAIN__].x, vision_fade);
+    }
+
+    // ── Deploy zone: where the local team deploys ──
+    // Outside dims; inside takes a light team tint with a slow shimmer and a glow
+    // along the edge, where a line of light marches. Off (w = 0) costs one compare.
+    if globals.deploy_zone.z > 0.0 {
+        let p = vec2<f32>(world_x, world_y);
+        let lo = globals.deploy_zone.xy;
+        let q = max(lo - p, p - (lo + globals.deploy_zone.zw));
+        let inside = max(q.x, q.y) <= 0.0;
+        // Distance to the zone edge in screen pixels.
+        let edge_tiles = select(length(max(q, vec2<f32>(0.0))), -max(q.x, q.y), inside);
+        let edge_px = edge_tiles / max(pixel_world, 0.0001);
+        let team = srgb_to_linear(globals.deploy_zone_color.rgb);
+        let t = globals.deploy_zone_color.w;
+        if inside {
+            let shimmer = 0.5 + 0.5 * sin(t * 1.3 - (p.x + p.y) * 0.045);
+            base_color = mix(base_color, team, (0.08 + 0.06 * shimmer) * mix(0.45, 1.0, land_coverage));
+            let glow = 1.0 - smoothstep_safe(0.0, 36.0, edge_px);
+            base_color = base_color + team * glow * glow * (0.22 + 0.08 * sin(t * 2.2));
+        } else {
+            base_color = mix(base_color, vec3<f32>(0.02, 0.03, 0.04), 0.38);
+        }
+        let line = 1.0 - smoothstep_safe(1.5, 3.5, edge_px);
+        let march = smoothstep_safe(0.55, 1.0, fract((p.x - lo.x + p.y - lo.y) / 24.0 - t * 0.4));
+        base_color = mix(base_color, mix(team, vec3<f32>(1.0), 0.35 + 0.45 * march), line * 0.9);
     }
 
     // ── Unified Viewport Alert Vignette ──

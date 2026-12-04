@@ -627,7 +627,9 @@ impl crate::app::SowApp {
                     crate::render::world::overlays::construction_progress(
                         building.kind,
                         level,
+                        reserved_level,
                         building.ticks_until_complete,
+                        config.tutorial,
                     )
                 })
                 .flatten();

@@ -6,7 +6,7 @@ use crate::app::{
 use crate::death_nameplate::{GOLD_REWARD_DURATION, death_animation, gold_reward_elapsed};
 use crate::render::avatars::AvatarSlots;
 use crate::render::gpu::TextRenderer;
-use crate::render::motion::cascade_callout_motion;
+use crate::render::motion::{cascade_callout_motion, trade_popup_motion};
 use crate::render::world::overlays::world_to_screen;
 use crate::render::{dev_feedback_emoji_outline, dev_feedback_text_style, dev_text_style};
 use crate::theme::dev_config::DevConfig;
@@ -77,58 +77,12 @@ pub(crate) fn render(
     now: Instant,
 ) {
     let mut layout = FeedbackLayout::new(input, sf.max(0.01), ui.app.settings_state.reduced_motion);
-    render_team_spawn_zone(text, snapshot, sim, input, sf);
     render_click_markers(text, ui, input, dev, sf, now);
     render_transport_targets(text, snapshot, sim, ui, input, dev, sf, now);
     render_world_feedback(text, ui, input, dev, avatars, &mut layout, now);
     render_attack_badges(
         text, snapshot, sim, ui, input, dev, avatars, &mut layout, sf, now,
     );
-}
-
-/// Deployment phase: outlines the local player's team spawn zone, the area its
-/// members deploy into. Clicks outside it stay silent, as before.
-fn render_team_spawn_zone(
-    text: &mut TextRenderer,
-    snapshot: &SimSnapshot,
-    sim: &SimState,
-    input: &InputState,
-    sf: f32,
-) {
-    if !matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. }) {
-        return;
-    }
-    let (Some(engine), Some(pid)) = (sim.engine.as_ref(), sim.my_player_id) else {
-        return;
-    };
-    let Some((x, y, w, h)) = engine.player_spawn_zone(pid) else {
-        return;
-    };
-    let Some(team) = snapshot
-        .players
-        .iter()
-        .find(|p| p.id == pid)
-        .and_then(|p| p.team)
-    else {
-        return;
-    };
-    let sf = sf.max(0.01);
-    let corner = |tile_x: u32, tile_y: u32| {
-        let [sx, sy] = world_to_screen(tile_x as f32, tile_y as f32, input, sf);
-        [sx * sf, sy * sf]
-    };
-    let [r, g, b] = sow_core::player::team_territory_rgb(team);
-    let color = [r, g, b, 0.9];
-    let (x1, y1) = (x + w, y + h);
-    let edges = [
-        (corner(x, y), corner(x1, y)),
-        (corner(x1, y), corner(x1, y1)),
-        (corner(x1, y1), corner(x, y1)),
-        (corner(x, y1), corner(x, y)),
-    ];
-    for (from, to) in edges {
-        text.push_order_line(from, to, 2.0 * sf, 14.0 * sf, 0.0, sf, color);
-    }
 }
 
 struct FeedbackLayout {
@@ -258,12 +212,9 @@ fn render_world_feedback(
                 let elapsed = now
                     .saturating_duration_since(popup.start_time)
                     .as_secs_f32();
-                let Some(motion) = cascade_callout_motion(
-                    elapsed,
-                    TRADE_POPUP_DURATION,
-                    false,
-                    layout.reduced_motion,
-                ) else {
+                let Some(motion) =
+                    trade_popup_motion(elapsed, TRADE_POPUP_DURATION, layout.reduced_motion)
+                else {
                     continue;
                 };
                 let spacing = dev.font_char_spacing.max(0.1);
@@ -277,21 +228,21 @@ fn render_world_feedback(
                             .1
                     }
                 };
-                let rise = if layout.reduced_motion {
-                    0.0
-                } else {
-                    13.0 * motion.rise_progress
-                };
                 render_reward_row_always(
                     text,
                     layout,
                     dev,
-                    [anchor[0], anchor[1] - (24.0 + rise) * layout.sf],
+                    [anchor[0], anchor[1] - (24.0 + motion.rise_px) * layout.sf],
                     Some((prepared, false)),
                     None,
                     motion.alpha,
-                    0.82,
+                    0.82 * motion.scale,
                     true,
+                    RewardGoldStyle {
+                        color: [1.0; 4],
+                        gradient: TextGradient::None,
+                        icon_size: 24.0 * motion.scale,
+                    },
                 );
             }
             WorldFeedback::Impact(impact) => render_world_impact(text, impact, anchor, layout, now),
@@ -900,6 +851,14 @@ fn feedback_baseline(prepared: &sow_render::text::PreparedText, size: f32, cente
         .map_or(center_y, |bounds| center_y - (bounds[1] + bounds[3]) * 0.5)
 }
 
+#[derive(Clone, Copy)]
+struct RewardGoldStyle {
+    color: [f32; 4],
+    gradient: TextGradient,
+    /// Logical px, scaled by feedback_text_scale and sf at draw time.
+    icon_size: f32,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_reward_row(
     text: &mut TextRenderer,
@@ -912,7 +871,20 @@ fn render_reward_row(
     scale: f32,
 ) {
     render_reward_row_always(
-        text, layout, dev, anchor, gold, casualties, alpha, scale, false,
+        text,
+        layout,
+        dev,
+        anchor,
+        gold,
+        casualties,
+        alpha,
+        scale,
+        false,
+        RewardGoldStyle {
+            color: GOLD_COLOR,
+            gradient: TextGradient::Gold,
+            icon_size: 16.0 * scale,
+        },
     );
 }
 
@@ -927,6 +899,7 @@ fn render_reward_row_always(
     alpha: f32,
     scale: f32,
     always_visible: bool,
+    gold_style: RewardGoldStyle,
 ) {
     if alpha <= 0.02 || (gold.is_none() && casualties.is_none()) {
         return;
@@ -936,6 +909,7 @@ fn render_reward_row_always(
     let show_cards = dev.vfx_feedback_cards;
     let font_size = 16.0 * dev.font_size_scale.max(0.1) * scale * fb_scale * sf;
     let icon_size = 16.0 * scale * fb_scale * sf;
+    let gold_icon_size = gold_style.icon_size * fb_scale * sf;
     let gap = 4.0 * fb_scale * sf;
     let assist = gold.is_some_and(|(_, is_assist)| is_assist);
     let loss_gap = if gold.is_some() && casualties.is_some() {
@@ -950,21 +924,23 @@ fn render_reward_row_always(
         (
             gold.map(|(amount, _)| amount),
             NameplateStatusSprite::Gold,
-            GOLD_COLOR,
-            TextGradient::Gold,
+            gold_style.color,
+            gold_style.gradient,
+            gold_icon_size,
         ),
         (
             casualties,
             NameplateStatusSprite::Troops,
             LOSS_COLOR,
             TextGradient::AutoFromColor,
+            icon_size,
         ),
     ];
-    for (amount, _, _, _) in entries {
+    for (amount, _, _, _, entry_icon_size) in entries {
         if let Some(amount) = amount {
             let measure = amount.measure_at(font_size);
-            width += icon_size + gap + measure.width;
-            height = height.max(measure.height);
+            width += entry_icon_size + gap + measure.width;
+            height = height.max(entry_icon_size).max(measure.height);
             required = required.saturating_add(amount.instance_count().saturating_add(1));
         }
     }
@@ -1008,11 +984,11 @@ fn render_reward_row_always(
         left += icon_size + gap;
     }
     let style = dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]);
-    for (amount, icon, color, gradient) in entries {
+    for (amount, icon, color, gradient, entry_icon_size) in entries {
         let Some(amount) = amount else {
             continue;
         };
-        let icon_center = [left + icon_size * 0.5, center[1]];
+        let icon_center = [left + entry_icon_size * 0.5, center[1]];
         let tint = if gradient == TextGradient::Gold {
             [1.0, 1.0, 1.0, alpha]
         } else {
@@ -1021,11 +997,11 @@ fn render_reward_row_always(
         if icon == NameplateStatusSprite::Gold
             && let Some(coin_uv) = text.avatar_uv(AVATAR_GOLD_SLOT)
         {
-            text.push_sprite(icon_center, [icon_size; 2], coin_uv, [1.0, 1.0, 1.0, alpha]);
+            text.push_sprite(icon_center, [entry_icon_size; 2], coin_uv, [1.0, 1.0, 1.0, alpha]);
         } else {
-            text.push_status_sprite(icon, icon_center, icon_size, [1.0, 1.0, 1.0, alpha]);
+            text.push_status_sprite(icon, icon_center, entry_icon_size, [1.0, 1.0, 1.0, alpha]);
         }
-        left += icon_size + gap;
+        left += entry_icon_size + gap;
         let _ = text.push_prepared_text_gradient(
             amount,
             [left, feedback_baseline(amount, font_size, center[1])],

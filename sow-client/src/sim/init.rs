@@ -64,23 +64,28 @@ impl SowApp {
         self.sim.offline_last_update = web_time::Instant::now();
         self.ui.mover_scene = crate::render::world::movers::MoverScene::new();
 
-        // A team match opens on its team's gathering point, where the deploy starts.
-        let home = config
+        // A team match zooms in on the team's whole deploy zone.
+        let zone_frame = config
             .player_spawn
-            .or_else(|| self.my_team().and_then(|team| self.team_home_tile(team)));
-        let spawn_focus = home.map_or((map_w as f32 * 0.5, map_h as f32 * 0.5), |(x, y)| {
-            (x as f32 + 0.5, y as f32 + 0.5)
-        });
-        let tutorial_frame = crate::campaign::tutorial_camera_frame(
+            .is_none()
+            .then(|| self.my_zone_frame())
+            .flatten();
+        let spawn_focus = config
+            .player_spawn
+            .map_or((map_w as f32 * 0.5, map_h as f32 * 0.5), |(x, y)| {
+                (x as f32 + 0.5, y as f32 + 0.5)
+            });
+        let opening_frame = crate::campaign::tutorial_camera_frame(
             self.ui.tutorial_campaign,
             &config,
             self.input.screen_w,
             self.input.screen_h,
-        );
-        let focus = tutorial_frame.map_or(spawn_focus, |frame| frame.0);
+        )
+        .or(zone_frame);
+        let focus = opening_frame.map_or(spawn_focus, |frame| frame.0);
         let target_zoom =
-            tutorial_frame.map_or(if config.tutorial { 8.0 } else { 0.5 }, |frame| frame.1);
-        self.input.camera_zoom = tutorial_frame.map_or(0.5, |frame| (frame.1 * 0.65).max(0.5));
+            opening_frame.map_or(if config.tutorial { 8.0 } else { 0.5 }, |frame| frame.1);
+        self.input.camera_zoom = opening_frame.map_or(0.5, |frame| (frame.1 * 0.65).max(0.5));
         self.input.target_zoom = target_zoom;
         self.input.camera_x = self.input.screen_w * 0.5 - focus.0 * self.input.camera_zoom;
         self.input.camera_y = self.input.screen_h * 0.5 - focus.1 * self.input.camera_zoom;

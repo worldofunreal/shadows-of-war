@@ -4702,7 +4702,9 @@ fn building_detail_payload(
         let prog = crate::render::world::overlays::construction_progress(
             building.kind,
             building.active_level(),
+            building.reserved_level(),
             building.ticks_until_complete,
+            app.sim.config.tutorial,
         )
         .unwrap_or(0.0);
         Some(serde_json::json!({
@@ -5694,6 +5696,17 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
     let buildings_in_progress: Vec<serde_json::Value> = snapshot
         .map(|snapshot| {
             let map_w = app.sim.map_w.max(1);
+            // One pass over all buildings; the per-item city lookup below must stay O(1)
+            // because with council automation nearly every building is under construction.
+            let mut city_levels: HashMap<u32, u8> = HashMap::new();
+            for city in snapshot
+                .buildings
+                .iter()
+                .filter(|b| b.kind == sow_core::game::BuildingKind::City)
+            {
+                let entry = city_levels.entry(city.tile_idx).or_insert(0);
+                *entry = (*entry).max(city.active_level());
+            }
             let mut items: Vec<serde_json::Value> = snapshot
                 .buildings
                 .iter()
@@ -5709,26 +5722,18 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                     let progress = crate::render::world::overlays::construction_progress(
                         building.kind,
                         active_level,
+                        building.reserved_level(),
                         building.ticks_until_complete,
+                        app.sim.config.tutorial,
                     )
                     .unwrap_or(0.0);
-                    let has_city = snapshot.buildings.iter().any(|c| {
-                        c.tile_idx == building.tile_idx
-                            && c.kind == sow_core::game::BuildingKind::City
-                    });
-                    let anchor_kind = if has_city {
+                    let city_level = city_levels.get(&building.tile_idx).copied();
+                    let anchor_kind = if city_level.is_some() {
                         sow_core::game::BuildingKind::City
                     } else {
                         building.kind
                     };
-                    let anchor_level = if has_city {
-                        sow_core::building::city_snapshot_visual_level(
-                            &snapshot.buildings,
-                            building.tile_idx,
-                        ).max(visual_level)
-                    } else {
-                        visual_level
-                    };
+                    let anchor_level = city_level.unwrap_or(0).max(visual_level);
                     let [building_x, building_y] =
                         crate::render::world::overlays::building_world_center(
                             anchor_kind,
@@ -5813,6 +5818,22 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                     "visible": visible,
                 }));
             }
+            // Zoomed out the buildings are already LOD badges; one bar per tile keeps the
+            // DOM overlay bounded instead of one bar per upgrading district.
+            let zoom_scaled = app.input.camera_zoom / screen_scale;
+            let sprite_zoom = crate::theme::dev_config::DevConfig::with(|dev| {
+                sow_render::shader_params::number_value(
+                    &dev.shader_params,
+                    "lod.building.sprite_zoom",
+                )
+            })
+            .max(2.0);
+            if zoom_scaled < sprite_zoom {
+                let mut seen_tiles = std::collections::HashSet::new();
+                items.retain(|item| {
+                    seen_tiles.insert(item.get("tile_idx").and_then(|tile| tile.as_u64()))
+                });
+            }
             items
         })
         .unwrap_or_default();
@@ -5875,7 +5896,9 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                 let progress = crate::render::world::overlays::construction_progress(
                     building.kind,
                     active_level,
+                    building.reserved_level(),
                     building.ticks_until_complete,
+                    app.sim.config.tutorial,
                 )
                 .unwrap_or(0.0);
                 serde_json::json!({

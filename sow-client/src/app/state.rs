@@ -793,7 +793,7 @@ impl CascadeCallout {
 
 const MAX_WORLD_FEEDBACK: usize = 32;
 pub(crate) const NAVAL_FX_PER_UPDATE: u8 = 8;
-pub(crate) const TRADE_POPUP_DURATION: f32 = 1.7;
+pub(crate) const TRADE_POPUP_DURATION: f32 = 2.2;
 pub(crate) const WORLD_IMPACT_DURATION: f32 = 0.62;
 
 #[derive(Clone, Copy)]
@@ -917,15 +917,14 @@ pub struct CombatStreakTracker {
     pub kill_streak: u16,
     pub multi_kill_count: u8,
     pub last_kill_at: Option<web_time::Instant>,
-    rampage_announced: bool,
     pub advance_tile_streak: u32,
     pub advance_next_milestone: u32,
     pub advance_last_at: Option<web_time::Instant>,
 }
 
 const MULTI_KILL_WINDOW_SECS: f32 = 6.5;
-const ADVANCE_STREAK_WINDOW_SECS: f32 = 4.5;
-const INITIAL_ADVANCE_MILESTONE: u32 = 50;
+const ADVANCE_STREAK_WINDOW_SECS: f32 = 6.0;
+const INITIAL_ADVANCE_MILESTONE: u32 = 10;
 
 impl Default for CombatStreakTracker {
     fn default() -> Self {
@@ -933,7 +932,6 @@ impl Default for CombatStreakTracker {
             kill_streak: 0,
             multi_kill_count: 0,
             last_kill_at: None,
-            rampage_announced: false,
             advance_tile_streak: 0,
             advance_next_milestone: INITIAL_ADVANCE_MILESTONE,
             advance_last_at: None,
@@ -956,9 +954,10 @@ pub(crate) fn structure_capture_priority(kind: sow_core::game::BuildingKind) -> 
 fn multi_conquest_callout(count: u8) -> Option<(&'static str, u8)> {
     match count {
         0 | 1 => None,
-        2 => Some(("x2!", 2)),
-        3 => Some(("x3!", 4)),
-        4 => Some(("x4!", 6)),
+        2 => Some(("DOUBLE KILL!", 2)),
+        3 => Some(("TRIPLE KILL!", 4)),
+        4 => Some(("QUADRA KILL!", 6)),
+        5 => Some(("PENTA KILL!", 8)),
         _ => Some(("RAMPAGE!", 8)),
     }
 }
@@ -969,27 +968,30 @@ fn conquest_streak_callout(
 ) -> Option<(&'static str, u8)> {
     use sow_data::geo_entities::Gender;
     match streak {
-        0..=2 => None,
-        3 => Some(("UNSTOPPABLE!", 2)),
-        4 => Some(("DOMINATING!", 3)),
+        0 => None,
+        1 => Some(("KILL!", 1)),
+        2 => Some(("KILLING SPREE!", 2)),
+        3 => Some(("RAMPAGE!", 3)),
+        4 => Some(("UNSTOPPABLE!", 4)),
         5 => Some((
             match gender {
-                Some(Gender::Male) => "KING!",
-                Some(Gender::Female) => "QUEEN!",
-                None => "SOVEREIGN!",
+                Some(Gender::Male) => "MONSTER KING!",
+                Some(Gender::Female) => "MONSTER QUEEN!",
+                None => "MONSTER KILL!",
             },
-            4,
+            5,
         )),
-        6 => Some(("MYTHIC!", 5)),
-        7 => Some(("LEGEND!", 6)),
-        8 => Some(("DEITY!", 7)),
-        _ => Some(("RAMPAGE!", 8)),
+        6 => Some(("GODLIKE!", 6)),
+        7 => Some(("LEGENDARY!", 7)),
+        _ => Some(("BEYOND GODLIKE!", 8)),
     }
 }
 
 fn next_advance_milestone(current: u32) -> u32 {
     match current {
-        0..50 => 50,
+        0..10 => 10,
+        10..25 => 25,
+        25..50 => 50,
         50..100 => 100,
         100..250 => 250,
         250..500 => 500,
@@ -1010,7 +1012,6 @@ impl CombatStreakTracker {
         self.kill_streak = 0;
         self.multi_kill_count = 0;
         self.last_kill_at = None;
-        self.rampage_announced = false;
     }
 
     pub fn record_kill(
@@ -1395,6 +1396,10 @@ impl UiState {
         label: impl FnOnce() -> String,
     ) -> bool {
         let priority = next.kind.cascade_priority();
+        let next_is_side = matches!(
+            next.kind,
+            CascadeCalloutKind::Capture | CascadeCalloutKind::Advance
+        );
         let mut waiting = None;
         let mut free_at = now;
         for (index, notice) in self.world_feedback.iter().enumerate() {
@@ -1405,24 +1410,41 @@ impl UiState {
             if current_priority == 0 || notice.expired(now) {
                 continue;
             }
+            let current_is_side = matches!(
+                current.kind,
+                CascadeCalloutKind::Capture | CascadeCalloutKind::Advance
+            );
+            // Side popups (captures, tile counter) coexist with the streak cascade and with
+            // each other; they only coalesce with their own kind so a burst never hides them.
+            if next_is_side {
+                if current.kind == next.kind {
+                    waiting = Some(index);
+                }
+                continue;
+            }
+            if current_is_side {
+                continue;
+            }
             if !current.sound_pending {
                 free_at = free_at
                     .max(current.start_time + Duration::from_secs_f32(current.kind.duration()));
                 continue;
             }
-            if current_priority > priority
-                || (current.kind.is_streak()
-                    && next.kind.is_streak()
-                    && current.chain_step >= next.chain_step)
-            {
+            if current_priority > priority {
                 return false;
             }
             if current_priority == priority {
-                // Upgrades share the first reveal time so a sustained burst cannot defer it forever.
-                next.start_time = current.start_time;
                 if next.kind.is_streak() {
+                    // Upgrade in place: keep the higher tier and restart the reveal so a
+                    // sustained kill burst always shows the current best title instead of
+                    // being dropped.
+                    next.chain_step = next.chain_step.max(current.chain_step);
+                    next.start_time = now;
                     next.world = current.world;
                     next.screen_offset_y = current.screen_offset_y;
+                } else {
+                    // Upgrades share the first reveal time so a sustained burst cannot defer it forever.
+                    next.start_time = current.start_time;
                 }
             }
             waiting = Some(index);
@@ -1430,7 +1452,9 @@ impl UiState {
         if let Some(index) = waiting {
             self.world_feedback.remove(index);
         }
-        next.start_time = next.start_time.max(free_at);
+        if !next.kind.is_streak() {
+            next.start_time = next.start_time.max(free_at);
+        }
         next.label = label();
         self.push_world_feedback(WorldFeedback::Callout(next), now)
     }
@@ -1459,15 +1483,6 @@ impl UiState {
         now: web_time::Instant,
     ) -> Option<(&'static str, bool)> {
         let (label, min_step, kind) = self.combat_streaks.record_kill(gender, now)?;
-        if label == "RAMPAGE!"
-            && (if kind == CascadeCalloutKind::MultiKill {
-                self.combat_streaks.multi_kill_count > 5
-            } else {
-                self.combat_streaks.rampage_announced
-            })
-        {
-            return Some((label, false));
-        }
         let delay = Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(
             has_gold_reward,
         ));
@@ -1483,7 +1498,6 @@ impl UiState {
         callout.ring_radius = 27.0 + 4.0 * f32::from(min_step.min(5));
         callout.screen_offset_y = if has_gold_reward { 62.0 } else { 25.0 };
         let staged = self.stage_cascade_callout(callout, now, || label.to_string());
-        self.combat_streaks.rampage_announced |= label == "RAMPAGE!" && staged;
         Some((label, staged))
     }
 
@@ -1494,18 +1508,26 @@ impl UiState {
         wy: f32,
         now: web_time::Instant,
     ) {
-        let Some(milestone) = self.combat_streaks.record_advance(tiles_gained, now) else {
+        if tiles_gained == 0 {
             return;
+        }
+        let milestone = self.combat_streaks.record_advance(tiles_gained, now);
+        let streak = self.combat_streaks.advance_tile_streak;
+        // Always show a running tile counter so gradual advances still celebrate; crossing a
+        // milestone swaps in the emphatic label. Same-kind callouts coalesce in place.
+        let (label, ring_radius) = match milestone {
+            Some(m) => (format!("+{m} TILES!"), 26.0),
+            None => (format!("+{streak} TILES"), 18.0),
         };
         self.push_cascade_callout(
             [wx, wy],
-            || format!("+{milestone} TILES"),
+            || label,
             None,
             CascadeCalloutKind::Advance,
             Some(CascadeIcon::Status(
                 sow_render::text::NameplateStatusSprite::ArrowUp,
             )),
-            0.0,
+            ring_radius,
             now,
         );
     }
@@ -1728,51 +1750,58 @@ mod cascade_tests {
         let mut tracker = CombatStreakTracker::default();
         let t0 = web_time::Instant::now();
 
-        assert_eq!(tracker.record_kill(Some(Gender::Female), t0), None);
+        // Every kill celebrates: streak 1 already shows a title.
+        assert_eq!(
+            tracker.record_kill(Some(Gender::Female), t0),
+            Some(("KILL!", 1, CascadeCalloutKind::KillStreak))
+        );
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(2)),
-            Some(("x2!", 2, CascadeCalloutKind::MultiKill))
+            Some(("DOUBLE KILL!", 2, CascadeCalloutKind::MultiKill))
         );
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(4)),
-            Some(("x3!", 4, CascadeCalloutKind::MultiKill))
+            Some(("TRIPLE KILL!", 4, CascadeCalloutKind::MultiKill))
         );
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(5)),
-            Some(("x4!", 6, CascadeCalloutKind::MultiKill))
+            Some(("QUADRA KILL!", 6, CascadeCalloutKind::MultiKill))
         );
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(6)),
-            Some(("RAMPAGE!", 8, CascadeCalloutKind::MultiKill))
+            Some(("PENTA KILL!", 8, CascadeCalloutKind::MultiKill))
         );
 
         // Spaced kills beyond multi-conquest window fall back to streak ladder.
-        // Streak 5 on Male/Female/None resolves to KING! / QUEEN! / SOVEREIGN!.
+        // Streak 5 on Male/Female/None resolves to MONSTER KING! / MONSTER QUEEN! / MONSTER KILL!.
         assert_eq!(
             conquest_streak_callout(5, Some(Gender::Male)),
-            Some(("KING!", 4))
+            Some(("MONSTER KING!", 5))
         );
         assert_eq!(
             conquest_streak_callout(5, Some(Gender::Female)),
-            Some(("QUEEN!", 4))
+            Some(("MONSTER QUEEN!", 5))
         );
-        assert_eq!(conquest_streak_callout(5, None), Some(("SOVEREIGN!", 4)));
+        assert_eq!(
+            conquest_streak_callout(5, None),
+            Some(("MONSTER KILL!", 5))
+        );
 
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(20)),
-            Some(("MYTHIC!", 5, CascadeCalloutKind::KillStreak))
+            Some(("GODLIKE!", 6, CascadeCalloutKind::KillStreak))
         );
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(35)),
-            Some(("LEGEND!", 6, CascadeCalloutKind::KillStreak))
+            Some(("LEGENDARY!", 7, CascadeCalloutKind::KillStreak))
         );
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(50)),
-            Some(("DEITY!", 7, CascadeCalloutKind::KillStreak))
+            Some(("BEYOND GODLIKE!", 8, CascadeCalloutKind::KillStreak))
         );
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(65)),
-            Some(("RAMPAGE!", 8, CascadeCalloutKind::KillStreak))
+            Some(("BEYOND GODLIKE!", 8, CascadeCalloutKind::KillStreak))
         );
 
         tracker.reset();
@@ -1780,7 +1809,7 @@ mod cascade_tests {
         assert_eq!(tracker.multi_kill_count, 0);
         assert_eq!(
             tracker.record_kill(Some(Gender::Male), t0 + Duration::from_secs(90)),
-            None
+            Some(("KILL!", 1, CascadeCalloutKind::KillStreak))
         );
     }
 
@@ -1789,26 +1818,29 @@ mod cascade_tests {
         let mut tracker = CombatStreakTracker::default();
         let t0 = web_time::Instant::now();
 
-        assert_eq!(tracker.record_advance(12, t0), None);
-        assert_eq!(tracker.record_advance(8, t0 + Duration::from_secs(1)), None);
+        assert_eq!(tracker.record_advance(4, t0), None);
+        assert_eq!(
+            tracker.record_advance(6, t0 + Duration::from_secs(1)),
+            Some(10)
+        );
         // Crossing multiple thresholds in a single tick emits only the highest crossed milestone.
         assert_eq!(
-            tracker.record_advance(95, t0 + Duration::from_secs(2)),
+            tracker.record_advance(90, t0 + Duration::from_secs(2)),
             Some(100)
         );
         assert_eq!(
-            tracker.record_advance(135, t0 + Duration::from_secs(3)),
+            tracker.record_advance(150, t0 + Duration::from_secs(3)),
             Some(250)
         );
 
-        // Idle gap resets offensive push back to 50.
+        // Idle gap beyond the 6 s window resets the push back to the first milestone.
         assert_eq!(
-            tracker.record_advance(49, t0 + Duration::from_secs(10)),
+            tracker.record_advance(9, t0 + Duration::from_secs(10)),
             None
         );
         assert_eq!(
             tracker.record_advance(1, t0 + Duration::from_secs(11)),
-            Some(50)
+            Some(10)
         );
 
         tracker.reset_kills();

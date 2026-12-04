@@ -197,6 +197,9 @@ impl SowApp {
                     || (event.kind == sow_core::emote::EmoteKind::Help
                         && !event.scripted
                         && player.id != my_id)
+                    // Autonomous AI personality emotes live on the nameplate bubble only;
+                    // a HUD toast per ghost per event saturates the notice deck.
+                    || event.public
                     || existing
                         .players
                         .iter()

@@ -54,6 +54,10 @@ pub struct MapGlobals {
     pub dialog_border: [f32; 4],
     /// Active traitors' player ids, up to four: [id, id, id, id] (0 = empty).
     pub betrayal_owners: [f32; 4],
+    /// Deployment: the local team's spawn zone in tiles `[x, y, w, h]` (w = 0: off).
+    pub deploy_zone: [f32; 4],
+    /// Deploy zone tint: sRGB team color and seconds for its motion (0 = still).
+    pub deploy_zone_color: [f32; 4],
     pub effect_vignette: f32,
     pub preview_effect: f32,
     pub preview_phase: f32,

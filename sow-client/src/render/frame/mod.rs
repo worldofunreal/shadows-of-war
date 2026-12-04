@@ -653,6 +653,26 @@ impl SowApp {
                             }
                         }
 
+                        // Deployment: the local team's spawn zone, tinted in its color.
+                        let (deploy_zone, deploy_zone_color) = snapshot
+                            .filter(|snapshot| {
+                                matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. })
+                            })
+                            .and_then(|_| {
+                                let engine = self.sim.engine.as_ref()?;
+                                let pid = self.sim.my_player_id?;
+                                let (x, y, w, h) = engine.player_spawn_zone(pid)?;
+                                let team = engine.state.player(pid)?.team?;
+                                let [r, g, b] = sow_core::player::team_territory_rgb(team);
+                                let motion = if self.ui.app.settings_state.reduced_motion {
+                                    0.0
+                                } else {
+                                    self.time.start_time.elapsed().as_secs_f32() % 1000.0
+                                };
+                                Some(([x as f32, y as f32, w as f32, h as f32], [r, g, b, motion]))
+                            })
+                            .unwrap_or_default();
+
                         // ── Attack Border Flash ──
                         let (attack_flash_target, attack_flash_t) = {
                             self.ui.border_flash_intensities.clear();
@@ -875,6 +895,8 @@ impl SowApp {
                                 [0.0; 4]
                             },
                             betrayal_owners,
+                            deploy_zone,
+                            deploy_zone_color,
                             effect_vignette: if dev.vfx_screen_vignette { 1.0 } else { 0.0 },
                             preview_effect: preview_effect as f32,
                             preview_phase,

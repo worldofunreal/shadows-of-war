@@ -77,6 +77,7 @@ pub struct MapRenderer {
     surface_format: gpu::TextureFormat,
     pub width: u32,
     pub height: u32,
+    pub lower_midlands: bool,
     pub terrain: Vec<u8>,
     pub owners: Vec<u16>,
     /// Per-tile visual clocks (Rg32Uint): x = flash start tick (bit 31 = ability),
@@ -130,6 +131,7 @@ impl MapRenderer {
         surface_format: gpu::TextureFormat,
         initial_terrain: &[u8],
         enable_surface_detail: bool,
+        lower_midlands: bool,
     ) -> Self {
         // Rgba8Unorm: 4 bytes per texel, row alignment to 256 bytes
         let terrain_bytes_per_row = (width * 4 + 255) & !255;
@@ -373,6 +375,7 @@ impl MapRenderer {
             surface_format,
             width,
             height,
+            lower_midlands,
             terrain: initial_terrain.to_vec(),
             owners: vec![0; total],
             clock_texture,
@@ -441,7 +444,12 @@ impl MapRenderer {
 
     pub fn tabletop_projection(&mut self, context: &gpu::Context) -> Arc<Tabletop> {
         let draw = self.tabletop.get_or_insert_with(|| {
-            let projection = Arc::new(Tabletop::new(self.width, self.height, &self.terrain));
+            let projection = Arc::new(Tabletop::new(
+                self.width,
+                self.height,
+                &self.terrain,
+                self.lower_midlands,
+            ));
             let (vertices, indices) = projection.mesh();
             let upload = |name, bytes: &[u8]| {
                 let buffer = context.create_buffer(gpu::BufferDesc {

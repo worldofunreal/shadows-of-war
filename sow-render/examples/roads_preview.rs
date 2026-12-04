@@ -50,7 +50,7 @@ fn main() {
         manual_barriers: false,
     });
     let format = gpu::TextureFormat::Rgba8Unorm;
-    let mut mr = MapRenderer::new(&context, MAP, MAP, format, &terrain_bytes(), true);
+    let mut mr = MapRenderer::new(&context, MAP, MAP, format, &terrain_bytes(), true, true);
     let mut text = TextRenderer::new(&context, format, &TextAtlasImages);
 
     encoder.start();

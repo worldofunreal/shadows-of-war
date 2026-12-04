@@ -219,6 +219,59 @@ fn surface(material: usize, uv: [f32; 2]) -> (f32, f32) {
     }
 }
 
+// The spare alpha channels carry three baked close-up patterns: blades, chips and crowns.
+fn close_surface(material: usize, [u, v]: [f32; 2]) -> f32 {
+    let cells = [31, 43, 13][material];
+    let (px, py) = (u * cells as f32, v * cells as f32);
+    let (ix, iy) = (px.floor(), py.floor());
+    let gx = (ix as i32).rem_euclid(cells);
+    let gy = (iy as i32).rem_euclid(cells);
+    let jitter = |seed| hash(gx, gy, seed);
+    let x = px - ix - (0.41 + 0.18 * jitter(211));
+    let y = py - iy - (0.41 + 0.18 * jitter(223));
+    let disk = |dx: f32, dy: f32, radius: f32| {
+        (1.0 - (dx * dx + dy * dy) / (radius * radius)).max(0.0)
+    };
+    let size = jitter(229);
+    match material {
+        0 => {
+            let cover = noise([u, v], 8, 239);
+            if size > 0.15 + 0.8 * cover {
+                return 0.0;
+            }
+            let taper = (1.0 - (y / (0.22 + 0.08 * size)).abs()).max(0.0);
+            let bend = (jitter(233) - 0.5) * y;
+            let blade = |fan: f32| {
+                let d = (x - bend - fan * (y + 0.30)).abs();
+                taper * (1.0 - d / (0.023 + 0.024 * taper)).max(0.0)
+            };
+            let blades = blade(-0.45).max(blade(0.03)).max(blade(0.48));
+            0.56 * blades - 0.14 * disk(x - 0.04, y - 0.06, 0.22)
+        }
+        1 => {
+            // Sparse angular chips on matte soil, with a small lit face and a contact shadow.
+            if size < 0.35 {
+                return 0.0;
+            }
+            let radius = 0.08 + 0.15 * size;
+            let chip = (1.0 - (x.abs() + 0.72 * (y + 0.35 * x).abs()) / radius).max(0.0);
+            0.38 * chip - 0.21 * disk(x - 0.035, y - 0.035, radius)
+        }
+        _ => {
+            let radius = 0.16 + 0.075 * size;
+            let crown = |dx, dy| {
+                disk(dx, dy, radius)
+                    .max(disk(dx + 0.10, dy - 0.06, radius * 0.66))
+                    .max(disk(dx - 0.075, dy + 0.12, radius * 0.70))
+            };
+            let silhouette = (crown(x, y) * 3.2).min(1.0);
+            let light = crown(x + 0.04, y + 0.05) * silhouette;
+            let shadow = (crown(x - 0.05, y - 0.06) * 2.5).min(1.0);
+            0.44 * light - 0.30 * shadow - 0.08 * silhouette
+        }
+    }
+}
+
 fn bake() -> Vec<u8> {
     let mut data = Vec::new();
     let encode = |signed: f32| (128.0 + signed.clamp(-1.0, 1.0) * 127.0).round() as u8;
@@ -239,7 +292,8 @@ fn bake() -> Vec<u8> {
             let h = |x: usize, y: usize| samples[(y % size) * size + x % size].0;
             let dx = (h(x + size - 1, y) - h(x + 1, y)) * 3.2;
             let dy = (h(x, y + size - 1) - h(x, y + 1)) * 3.2;
-            level.push([encode(dx), encode(dy), encode(brightness), 255]);
+            let close = close_surface(material, [x as f32 / size as f32, y as f32 / size as f32]);
+            level.push([encode(dx), encode(dy), encode(brightness), encode(close)]);
         }
         for m in 0..MIPS {
             let side = size >> m;

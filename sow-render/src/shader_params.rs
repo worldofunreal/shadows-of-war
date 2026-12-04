@@ -676,6 +676,20 @@ pub static PARAMS: &[ParamDef] = &[
         "×",
         "MAP_RELIEF_SURFACE_DETAIL"
     ),
+    flag!(
+        "relief.terrain.close_materials",
+        "Close-up materials",
+        "Terrain",
+        1.0,
+        "MAP_RELIEF_CLOSE_MATERIALS"
+    ),
+    flag!(
+        "relief.terrain.lower_midlands",
+        "Lower hills (next match)",
+        "Terrain",
+        1.0,
+        "MAP_RELIEF_LOWER_MIDLANDS"
+    ),
     color!(
         "land.plains.color",
         "Plains",

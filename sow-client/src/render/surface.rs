@@ -57,6 +57,7 @@ impl SowApp {
                             format,
                             &old_terrain,
                             enable_surface_detail,
+                            old_mr.lower_midlands,
                         ));
                         self.gfx.needs_first_upload = true;
                     }

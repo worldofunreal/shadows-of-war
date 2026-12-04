@@ -251,6 +251,41 @@ pub(crate) fn cascade_callout_motion(
     })
 }
 
+/// Coin payout drift: quick fade-in, soft scale settle, decelerating rise, smooth taper.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TradePopupMotion {
+    pub alpha: f32,
+    /// Upward drift in logical pixels.
+    pub rise_px: f32,
+    pub scale: f32,
+}
+
+pub(crate) fn trade_popup_motion(
+    elapsed: f32,
+    duration: f32,
+    reduced_motion: bool,
+) -> Option<TradePopupMotion> {
+    if !elapsed.is_finite() || elapsed < 0.0 || duration <= 0.0 || elapsed >= duration {
+        return None;
+    }
+    let fade_out_secs = 0.45_f32.min(duration * 0.4);
+    let fade_out = 1.0
+        - smoothstep(((elapsed - (duration - fade_out_secs)) / fade_out_secs).clamp(0.0, 1.0));
+    let alpha = smoothstep((elapsed / 0.09).clamp(0.0, 1.0)) * fade_out;
+    if reduced_motion {
+        return Some(TradePopupMotion {
+            alpha,
+            rise_px: 0.0,
+            scale: 1.0,
+        });
+    }
+    Some(TradePopupMotion {
+        alpha,
+        rise_px: 18.0 * ease_out_cubic(elapsed / duration),
+        scale: lerp(0.86, 1.0, ease_out_cubic((elapsed / 0.22).clamp(0.0, 1.0))),
+    })
+}
+
 /// Procedural parameters for the StarCraft-style ground selection / hover ghost ring.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SelectionRingMotion {

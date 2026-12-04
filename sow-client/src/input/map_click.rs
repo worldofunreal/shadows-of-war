@@ -1218,9 +1218,23 @@ impl SowApp {
         self.confirm_building_placement();
     }
 
-    /// The core moves a spawn to the nearest spot the player can take, so the
-    /// click goes out as it is.
+    /// A click outside the team's zone only says so. Inside it, the core moves the
+    /// spawn to the nearest spot the player can take, so the click goes out as is.
     fn spawn_at(&mut self, col: i32, row: i32) {
+        let outside = self
+            .sim
+            .engine
+            .as_ref()
+            .zip(self.sim.my_player_id)
+            .and_then(|(engine, pid)| engine.player_spawn_zone(pid))
+            .is_some_and(|(x, y, w, h)| {
+                !(x as i32..(x + w) as i32).contains(&col)
+                    || !(y as i32..(y + h) as i32).contains(&row)
+            });
+        if outside {
+            self.add_map_feedback(crate::ui::UiText::new("hud.spawn_outside_team_zone"));
+            return;
+        }
         self.send_intent(sow_core::protocol::GameplayIntent::Spawn {
             x: col as u32,
             y: row as u32,

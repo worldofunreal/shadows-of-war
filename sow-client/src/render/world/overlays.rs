@@ -453,21 +453,33 @@ impl BuildingRenderCache {
 pub(crate) fn construction_progress(
     kind: BuildingKind,
     active_level: u8,
+    target_level: u8,
     ticks_until_complete: u32,
+    tutorial: bool,
 ) -> Option<f32> {
     if ticks_until_complete == 0 {
         return None;
     }
 
-    if active_level == 0 {
-        let total_ticks = kind.construction_duration_ticks();
-        return (total_ticks > 0)
-            .then(|| 1.0 - (ticks_until_complete as f32 / total_ticks as f32).clamp(0.0, 1.0));
-    }
-
-    let duration_current =
-        sow_core::building::core::upgrade_duration_ticks(kind, active_level.saturating_add(1));
-    Some(1.0 - (ticks_until_complete as f32 / duration_current as f32).clamp(0.0, 1.0))
+    // A foundation placed above level 1 counts down foundation + bundled upgrades, so the
+    // denominator must include them or the bar stays empty until the very last ticks.
+    let total_ticks = if active_level == 0 {
+        sow_core::building::structure_foundation_duration_ticks(
+            kind,
+            target_level.max(1),
+            tutorial,
+        )
+    } else {
+        let duration_current =
+            sow_core::building::core::upgrade_duration_ticks(kind, active_level.saturating_add(1));
+        if tutorial {
+            (duration_current / 2).max(1)
+        } else {
+            duration_current
+        }
+    };
+    (total_ticks > 0)
+        .then(|| 1.0 - (ticks_until_complete as f32 / total_ticks as f32).clamp(0.0, 1.0))
 }
 
 pub(crate) fn building_visual_level(building: &sow_core::protocol::BuildingSnapshot) -> u8 {

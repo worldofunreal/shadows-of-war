@@ -412,6 +412,9 @@ impl SowApp {
                                     format,
                                     &map_bytes,
                                     enable_surface_detail,
+                                    crate::ui::theme::dev_config::DevConfig::with(|dev| {
+                                        dev.value("relief.terrain.lower_midlands")[0] > 0.5
+                                    }),
                                 );
                             if self.ui.app.settings_state.terrain_relief {
                                 map_renderer.tabletop_projection(&render_ctx.context);

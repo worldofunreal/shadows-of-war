@@ -25,7 +25,7 @@ pub struct Tabletop {
 }
 
 impl Tabletop {
-    pub(super) fn new(width: u32, height: u32, terrain: &[u8]) -> Self {
+    pub(super) fn new(width: u32, height: u32, terrain: &[u8], lower_midlands: bool) -> Self {
         let cells_x = width.div_ceil(TILE_STEP) as usize;
         let cells_y = height.div_ceil(TILE_STEP) as usize;
         let step_x = width as f32 / cells_x as f32;
@@ -52,7 +52,14 @@ impl Tabletop {
                     + height_at((col + dx).min(width as usize - 1), row)
                     + height_at(col, row.saturating_sub(dy))
                     + height_at(col, (row + dy).min(height as usize - 1));
-                heights[y * stride + x] = (center * 0.5 + neighbors * 0.125) * max_height;
+                let height = center * 0.5 + neighbors * 0.125;
+                let height = if lower_midlands {
+                    // Preserve sea level and the picking cap. Half elevation keeps 70%, peaks 95%.
+                    height * (0.45 + 0.50 * height)
+                } else {
+                    height
+                };
+                heights[y * stride + x] = height * max_height;
             }
         }
 
