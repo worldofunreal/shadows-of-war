@@ -293,6 +293,7 @@ impl SowApp {
                 attack_badge_style_key: None,
                 attack_badge_cache_tick: None,
                 attack_badge_active_ids: std::collections::HashSet::new(),
+                attack_badge_motion: std::collections::HashMap::new(),
                 nameplates: crate::render::world::nameplates::NameplateSystem::default(),
                 building_render_cache: crate::render::world::BuildingRenderCache::default(),
                 upgrade_feedback: Default::default(),

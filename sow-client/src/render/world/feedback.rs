@@ -32,6 +32,8 @@ const ATTACK_BADGE_FONT_SIZE: f32 = 13.0;
 const ATTACK_BADGE_UPDATE_SECS: f32 = 0.09;
 /// Attacker avatar diameter as a multiple of the troop icon, so the owner reads at a glance.
 const ATTACK_BADGE_AVATAR_SCALE: f32 = 1.6;
+/// Troop-gain pops start at most this often; gains that arrive sooner join the next pop.
+const TROOP_GAIN_POP_SPACING_SECS: f32 = 1.0;
 const OUTGOING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0; 4];
 const INCOMING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0, 0.09, 0.09, 1.0];
 const MAX_FEEDBACK_ROWS: usize = 8;
@@ -1198,6 +1200,7 @@ fn render_attack_badges(
 ) {
     if !dev.vfx_attack_badges {
         ui.attack_badge_labels.clear();
+        ui.attack_badge_motion.clear();
         ui.attack_badge_active_ids.clear();
         ui.attack_badge_cache_tick = None;
         return;
@@ -1220,6 +1223,8 @@ fn render_attack_badges(
             .extend(snapshot.attacks.iter().map(|attack| attack.id));
         let active_ids = &ui.attack_badge_active_ids;
         ui.attack_badge_labels
+            .retain(|id, _| active_ids.contains(id));
+        ui.attack_badge_motion
             .retain(|id, _| active_ids.contains(id));
         ui.attack_badge_cache_tick = Some(snapshot.tick);
     }
@@ -1246,7 +1251,18 @@ fn render_attack_badges(
             continue;
         }
 
-        let screen = world_to_screen(attack.front_cx + 0.5, attack.front_cy + 0.5, input, sf);
+        let anchor = [attack.front_cx, attack.front_cy];
+        let badge_motion = ui
+            .attack_badge_motion
+            .entry(attack.id)
+            .and_modify(|motion| {
+                if tick_changed {
+                    motion.observe(anchor);
+                }
+            })
+            .or_insert_with(|| crate::render::motion::AttackBadgeMotion::new(anchor, now));
+        let shown = badge_motion.ease(now);
+        let screen = world_to_screen(shown[0] + 0.5, shown[1] + 0.5, input, sf);
         if screen[0] < -horizontal_cull_margin
             || screen[0] > screen_w + horizontal_cull_margin
             || screen[1] < -40.0
@@ -1255,27 +1271,29 @@ fn render_attack_badges(
             continue;
         }
 
-        let mut incremented = false;
-        let prev_bump_at = if let Some(entry) = ui.attack_badge_labels.get_mut(&attack.id) {
-            if tick_changed {
-                if attack.troops > entry.observed_troops + 0.5 {
-                    incremented = true;
-                    let can_restart = entry
-                        .bump_at
-                        .is_none_or(|start| now.duration_since(start).as_secs_f32() >= 0.14);
-                    if can_restart {
+        let mut popped = false;
+        let (prev_bump_at, prev_base) =
+            if let Some(entry) = ui.attack_badge_labels.get_mut(&attack.id) {
+                if tick_changed {
+                    if attack.troops < entry.observed_troops {
+                        entry.observed_troops = attack.troops;
+                    } else if attack.troops > entry.observed_troops + 0.5
+                        && entry.bump_at.is_none_or(|start| {
+                            now.duration_since(start).as_secs_f32() >= TROOP_GAIN_POP_SPACING_SECS
+                        })
+                    {
+                        popped = true;
                         entry.bump_at = Some(now);
+                        entry.observed_troops = attack.troops;
                     }
                 }
-                entry.observed_troops = attack.troops;
-            }
-            entry.bump_at
-        } else {
-            None
-        };
+                (entry.bump_at, entry.observed_troops)
+            } else {
+                (None, attack.troops)
+            };
 
         let needs_update = ui.attack_badge_labels.get(&attack.id).is_none_or(|entry| {
-            incremented
+            popped
                 || ((entry.troops - attack.troops).abs() > 0.0001
                     && now.duration_since(entry.last_update).as_secs_f32()
                         >= ATTACK_BADGE_UPDATE_SECS)
@@ -1288,7 +1306,7 @@ fn render_attack_badges(
                 attack.id,
                 crate::app::AttackBadgeLabel {
                     troops: attack.troops,
-                    observed_troops: attack.troops,
+                    observed_troops: prev_base,
                     text: label,
                     prepared,
                     width: measure.width / sf,
@@ -1305,13 +1323,10 @@ fn render_attack_badges(
         let bump_age = if layout.reduced_motion {
             None
         } else if let Some(start) = entry.bump_at {
+            // `bump_at` keeps the last pop's start: it is the spacing reference for the next pop.
             let age = now.duration_since(start).as_secs_f32();
-            if age < crate::render::troop_transfer_duration(entry.prepared.instance_count()) {
-                Some(age)
-            } else {
-                entry.bump_at = None;
-                None
-            }
+            (age < crate::render::troop_transfer_duration(entry.prepared.instance_count()))
+                .then_some(age)
         } else {
             None
         };

@@ -59,6 +59,105 @@ pub(crate) fn troop_transfer_motion(age: f32) -> ([f32; 2], f32) {
     )
 }
 
+/// Critically damped follow toward `target` (Unity's SmoothDamp form). Closes the gap without
+/// overshoot and carries velocity from frame to frame; `smooth_time` is roughly the time to close
+/// most of the gap.
+#[inline]
+pub(crate) fn follow_critically_damped(
+    current: [f32; 2],
+    velocity: &mut [f32; 2],
+    target: [f32; 2],
+    smooth_time: f32,
+    dt: f32,
+) -> [f32; 2] {
+    let dt = dt.max(0.0);
+    let omega = 2.0 / smooth_time.max(1e-4);
+    let x = omega * dt;
+    let decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
+    [
+        follow_axis(current[0], &mut velocity[0], target[0], omega, dt, decay),
+        follow_axis(current[1], &mut velocity[1], target[1], omega, dt, decay),
+    ]
+}
+
+#[inline]
+fn follow_axis(
+    current: f32,
+    velocity: &mut f32,
+    target: f32,
+    omega: f32,
+    dt: f32,
+    decay: f32,
+) -> f32 {
+    let change = current - target;
+    let temp = (*velocity + omega * change) * dt;
+    *velocity = (*velocity - omega * temp) * decay;
+    let next = target + (change + temp) * decay;
+    if (next - target) * change < 0.0 {
+        // Critically damped motion never passes its target; clamp any float overshoot.
+        *velocity = 0.0;
+        return target;
+    }
+    next
+}
+
+/// Time for an eased badge to close most of the gap to the anchor its tick reported. It must be
+/// longer than a tick (100 ms): a badge that arrives before the next anchor stops, and the
+/// stop-and-go reads as tile hops. It also absorbs the anchor's one-tile wobble along the frontier.
+const ANCHOR_EASE_SECS: f32 = 0.25;
+/// An anchor that jumps this far between ticks is a different front, not motion: take it directly.
+const ANCHOR_SNAP_TILES: f32 = 32.0;
+
+/// Eased on-screen anchor of an attack badge, in tile coordinates. Snapshots deliver the anchor
+/// once per tick; each frame the badge eases toward the latest one, so tile steps become one
+/// continuous glide with no overshoot. Extrapolating the last step instead overshoots by a whole
+/// tile whenever the front stops, so the anchor is never extrapolated.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AttackBadgeMotion {
+    anchor: [f32; 2],
+    shown: [f32; 2],
+    velocity: [f32; 2],
+    shown_at: web_time::Instant,
+}
+
+impl AttackBadgeMotion {
+    pub(crate) fn new(anchor: [f32; 2], now: web_time::Instant) -> Self {
+        Self {
+            anchor,
+            shown: anchor,
+            velocity: [0.0; 2],
+            shown_at: now,
+        }
+    }
+
+    /// Takes the anchor that a tick reported.
+    pub(crate) fn observe(&mut self, anchor: [f32; 2]) {
+        let moved = [anchor[0] - self.anchor[0], anchor[1] - self.anchor[1]];
+        let jumped =
+            moved[0] * moved[0] + moved[1] * moved[1] >= ANCHOR_SNAP_TILES * ANCHOR_SNAP_TILES;
+        self.anchor = anchor;
+        if jumped {
+            // A different front: take the anchor rather than sweep across the map to it.
+            self.shown = anchor;
+            self.velocity = [0.0; 2];
+        }
+    }
+
+    /// Eases the drawn position toward the latest anchor and returns it in tile coordinates.
+    pub(crate) fn ease(&mut self, now: web_time::Instant) -> [f32; 2] {
+        let dt = now.duration_since(self.shown_at).as_secs_f32();
+        self.shown_at = now;
+        self.shown = follow_critically_damped(
+            self.shown,
+            &mut self.velocity,
+            self.anchor,
+            ANCHOR_EASE_SECS,
+            dt,
+        );
+        self.shown
+    }
+}
+
 pub(crate) fn emote_motion(kind: EmoteKind, age: f32, reduced: bool, pinned: bool) -> EmoteMotion {
     if !age.is_finite() || age < 0.0 || (!pinned && age >= EMOTE_DURATION_SECS) {
         return EmoteMotion::default();

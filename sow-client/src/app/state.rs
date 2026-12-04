@@ -700,6 +700,8 @@ impl DevVfxPreview {
 #[derive(Clone, Debug)]
 pub struct AttackBadgeLabel {
     pub troops: f64,
+    /// Troop count the next troop-gain pop is measured from. Set when a pop starts and lowered
+    /// when troops fall, so gains that arrive inside the spacing window add up into one pop.
     pub observed_troops: f64,
     pub text: String,
     pub prepared: sow_render::text::PreparedText,
@@ -1116,6 +1118,8 @@ pub struct UiState {
     pub attack_badge_style_key: Option<[u32; 2]>,
     pub attack_badge_cache_tick: Option<u64>,
     pub attack_badge_active_ids: std::collections::HashSet<u64>,
+    pub attack_badge_motion:
+        std::collections::HashMap<u64, crate::render::motion::AttackBadgeMotion>,
     pub(crate) nameplates: crate::render::world::nameplates::NameplateSystem,
     pub(crate) building_render_cache: crate::render::world::BuildingRenderCache,
     pub(crate) upgrade_feedback: crate::render::world::UpgradeFeedback,

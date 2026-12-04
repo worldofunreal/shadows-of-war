@@ -98,6 +98,7 @@ impl SowApp {
         self.ui.transport_target_snapshot_tick = None;
         self.ui.reset_combat_feedback();
         self.ui.attack_badge_labels.clear();
+        self.ui.attack_badge_motion.clear();
         self.ui.attack_badge_style_key = None;
         self.ui.attack_badge_cache_tick = None;
         self.ui.attack_badge_active_ids.clear();
