@@ -410,6 +410,7 @@ impl SowApp {
                                 &render_ctx.context,
                                 dirty,
                                 conquest_duration,
+                                self.sim.config.tick_rate_ms / 1000.0,
                                 my_id,
                                 &self.sim.fog_visible,
                                 force_fog_upload,

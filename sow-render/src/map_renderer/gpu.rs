@@ -79,7 +79,16 @@ pub struct MapRenderer {
     pub height: u32,
     pub lower_midlands: bool,
     pub terrain: Vec<u8>,
+    /// Authoritative owners, current on the tick that changed them (input and fog read these).
     pub owners: Vec<u16>,
+    /// Owners the textures show. Each tick's conquests reach it in capture order over
+    /// the following tick, so a front glides instead of stepping at the sim rate.
+    shown_owners: Vec<u16>,
+    /// Owner changes not yet shown, oldest first; `paced[..paced_head]` are shown.
+    paced: Vec<sow_core::protocol::DirtyTile>,
+    paced_head: usize,
+    /// When every queued change must be on screen.
+    paced_deadline: web_time::Instant,
     /// Per-tile visual clocks (Rg32Uint): x = flash start tick (bit 31 = ability),
     /// y = tick the tile became hidden (0 = visible, `FADE_HIDDEN_SENTINEL` = dark
     /// from the first frame). The buffer is host-mapped, so it is also the CPU's
@@ -378,6 +387,10 @@ impl MapRenderer {
             lower_midlands,
             terrain: initial_terrain.to_vec(),
             owners: vec![0; total],
+            shown_owners: vec![0; total],
+            paced: Vec::new(),
+            paced_head: 0,
+            paced_deadline: web_time::Instant::now(),
             clock_texture,
             clock_view,
             clock_buffer,
@@ -709,18 +722,21 @@ impl MapRenderer {
     }
 
     /// Write dirty ownership tiles to the upload buffer and copy to GPU.
+    /// `tick_secs` is the sim tick length: a tick's conquests are shown over that span.
+    #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
         encoder: &mut gpu::CommandEncoder,
         context: &gpu::Context,
         dirty_tiles: &[sow_core::protocol::DirtyTile],
         conquest_duration: f32,
+        tick_secs: f32,
         my_player_id: u16,
         visible: &sow_core::bitset::DenseBitSet,
         force_full_upload: bool,
     ) {
         let now = web_time::Instant::now();
-        self.last_update = Some(now);
+        let prev_frame = self.last_update.replace(now);
         let now_tick = self.tick_at(now);
         self.flash_now_tick = now_tick;
         // The shader fades a flash over this many ticks of the shared clock.
@@ -744,9 +760,9 @@ impl MapRenderer {
             std::slice::from_raw_parts_mut(self.clock_buffer.data() as *mut u32, clock_total_u32)
         };
 
-        // Pack owner + border/water/land flags into the GPU buffer. Flash and fog fade
-        // live in their own textures, so a tile that is merely darkening is never
-        // repacked or re-uploaded. Uses visual owners only while a nuke crater is
+        // Pack shown owner + border/water/land flags into the GPU buffer. Flash and fog
+        // fade live in their own textures, so a tile that is merely darkening is never
+        // repacked or re-uploaded. Crater overlays apply only while a nuke crater is
         // expanding (0 idle cost).
         let terrain = &self.terrain;
         let terrain_guide = &self.frontier_guide;
@@ -777,8 +793,7 @@ impl MapRenderer {
             slice[dst] = val;
         };
 
-        // Pre-apply dirty tiles to self.owners and set conquest flash at the start
-        // so both the full upload path and decay updates use the correct owners.
+        // Authoritative owners change on their tick; crater holds key off that transition.
         for dt in dirty_tiles {
             let i = dt.index as usize;
             if i >= total {
@@ -786,26 +801,8 @@ impl MapRenderer {
             }
             let old_owner = self.owners[i];
             if old_owner != dt.new_owner {
-                let held_for_crater = self.crater_reveals.intercept_dirty_tile(
-                    dt.index,
-                    old_owner,
-                    dt.new_owner,
-                    width,
-                );
-                if !held_for_crater
-                    && conquest_involves_player(old_owner, dt.new_owner, my_player_id)
-                {
-                    start_flash_at(
-                        clock,
-                        clock_u32_per_row,
-                        &mut self.dirty_clock_chunks,
-                        dt.index,
-                        now_tick,
-                        false,
-                        chunk_h,
-                        width,
-                    );
-                }
+                self.crater_reveals
+                    .intercept_dirty_tile(dt.index, old_owner, dt.new_owner, width);
                 self.owners[i] = dt.new_owner;
             }
         }
@@ -813,13 +810,58 @@ impl MapRenderer {
         self.crater_reveals
             .advance(now, width, &mut self.revealed_scratch);
 
+        // Queue this tick behind any changes still unshown and give the queue one tick.
+        // ponytail: front chunks re-upload every frame during combat instead of every
+        // tick; upload only the dirty row span of a chunk if ?diag=1 shows MapUpdate cost.
+        if !dirty_tiles.is_empty() {
+            self.paced.drain(..self.paced_head);
+            self.paced_head = 0;
+            self.paced.extend_from_slice(dirty_tiles);
+            self.paced_deadline = now + std::time::Duration::from_secs_f32(tick_secs.max(0.0));
+        }
+        let full_vis_upload =
+            force_full_upload || self.last_visible_blocks.len() != visible.blocks.len();
+        let release_from = self.paced_head;
+        let release_to = release_from
+            + paced_release_count(
+                self.paced.len() - release_from,
+                prev_frame,
+                now,
+                self.paced_deadline,
+                full_vis_upload,
+            );
+        self.paced_head = release_to;
+        for dt in &self.paced[release_from..release_to] {
+            let i = dt.index as usize;
+            if i >= total {
+                continue;
+            }
+            let old_owner = self.shown_owners[i];
+            if old_owner == dt.new_owner {
+                continue;
+            }
+            self.shown_owners[i] = dt.new_owner;
+            if !self.crater_reveals.is_tile_held(dt.index, width)
+                && conquest_involves_player(old_owner, dt.new_owner, my_player_id)
+            {
+                start_flash_at(
+                    clock,
+                    clock_u32_per_row,
+                    &mut self.dirty_clock_chunks,
+                    dt.index,
+                    now_tick,
+                    false,
+                    chunk_h,
+                    width,
+                );
+            }
+        }
+
         // 1. Reset owner chunk tracking. Flash/fade chunks stay dirty until their
         //    upload runs, so an ability flash set between frames is not lost.
         self.dirty_chunks.fill(false);
 
         // 2. Vision: only the fade clock changes, so the owner texture is untouched.
-        let full_vis_upload =
-            force_full_upload || self.last_visible_blocks.len() != visible.blocks.len();
         let initial_vis = self.last_visible_blocks.is_empty();
         if full_vis_upload {
             for tile_idx in 0..total as u32 {
@@ -874,7 +916,7 @@ impl MapRenderer {
 
         if full_vis_upload {
             for tile_idx in 0..total as u32 {
-                pack(slice, &self.owners, &self.crater_reveals, tile_idx);
+                pack(slice, &self.shown_owners, &self.crater_reveals, tile_idx);
             }
             context.sync_buffer(self.owner_buffer, 0, self.owner_buffer.size());
             let src_piece: gpu::BufferPiece = self.owner_buffer.into();
@@ -908,10 +950,11 @@ impl MapRenderer {
             return;
         }
 
-        // 3. Pack new dirty tiles (skipping crater tiles still waiting for the blast front)
-        //    plus any crater tiles newly uncovered this frame, and their 8 neighbors.
+        // 3. Pack tiles shown this frame (skipping crater tiles still waiting for the blast
+        //    front) plus any crater tiles newly uncovered this frame, and their 8 neighbors.
         //    Stamp tiles so interior cells touched by multiple neighbors pack at most once.
-        if !dirty_tiles.is_empty() || !self.revealed_scratch.is_empty() {
+        let released = &self.paced[release_from..release_to];
+        if !released.is_empty() || !self.revealed_scratch.is_empty() {
             self.current_pack_stamp = self.current_pack_stamp.wrapping_add(1);
             if self.current_pack_stamp == 0 {
                 self.pack_stamp.fill(0);
@@ -926,7 +969,7 @@ impl MapRenderer {
                 }
                 if pack_stamp[i] != stamp {
                     pack_stamp[i] = stamp;
-                    pack(slice, &self.owners, &self.crater_reveals, tile_idx);
+                    pack(slice, &self.shown_owners, &self.crater_reveals, tile_idx);
                     let y = tile_idx / width;
                     dirty_chunks[(y / chunk_h) as usize] = true;
                 }
@@ -937,7 +980,7 @@ impl MapRenderer {
                         let ni = n_idx as usize;
                         if pack_stamp[ni] != stamp {
                             pack_stamp[ni] = stamp;
-                            pack(slice, &self.owners, &self.crater_reveals, n_idx);
+                            pack(slice, &self.shown_owners, &self.crater_reveals, n_idx);
                             let n_y = n_idx / width;
                             dirty_chunks[(n_y / chunk_h) as usize] = true;
                         }
@@ -945,7 +988,7 @@ impl MapRenderer {
                 }
             };
 
-            for dt in dirty_tiles {
+            for dt in released {
                 if self.crater_reveals.is_tile_held(dt.index, width) {
                     continue;
                 }
@@ -1159,6 +1202,27 @@ fn material_height_layout(width: u32, height: u32) -> (gpu::Extent, u32) {
 
 fn conquest_involves_player(old_owner: u16, new_owner: u16, my_player_id: u16) -> bool {
     my_player_id != 0 && (old_owner == my_player_id || new_owner == my_player_id)
+}
+
+/// How many queued owner changes to show this frame: the share of the time left
+/// until `deadline` that this frame covers, rounded up so the queue always drains.
+/// The first frame, a full upload and a late frame show everything at once.
+fn paced_release_count(
+    queued: usize,
+    prev_frame: Option<web_time::Instant>,
+    now: web_time::Instant,
+    deadline: web_time::Instant,
+    flush: bool,
+) -> usize {
+    let Some(prev) = prev_frame else {
+        return queued;
+    };
+    if queued == 0 || flush || now >= deadline {
+        return queued;
+    }
+    let span = deadline.duration_since(prev).as_secs_f32();
+    let share = now.duration_since(prev).as_secs_f32() / span.max(f32::EPSILON);
+    ((queued as f32 * share).ceil() as usize).min(queued)
 }
 
 /// Records the 64 Hz tick a conquest or ability flash started on this tile.
