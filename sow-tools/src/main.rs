@@ -7,6 +7,7 @@ mod building_atlas;
 mod exporter;
 mod image_map;
 mod map_audit;
+mod map_bake;
 mod map_roster;
 mod map_source_import;
 use exporter::ExportMapCtx;
@@ -47,6 +48,9 @@ enum Commands {
     /// Audit map bins and water topology without writing files.
     #[command(name = "map-audit")]
     MapAudit(MapAuditArgs),
+    /// Precompute terrain render data and water components into map.bin.
+    #[command(name = "bake-maps")]
+    BakeMaps(BakeMapsArgs),
     /// Update an existing map.bin roster from the local editor's stdin payload.
     #[command(name = "save-map-rosters")]
     SaveMapRosters(SaveMapRostersArgs),
@@ -159,6 +163,21 @@ struct MapAuditArgs {
     /// Emit machine-readable JSON.
     #[arg(long, default_value_t = false)]
     json: bool,
+}
+
+#[derive(Parser, Debug)]
+struct BakeMapsArgs {
+    /// Maps root directory.
+    #[arg(long, default_value = "assets/maps")]
+    maps_root: PathBuf,
+
+    /// Bake one map key instead of every map folder.
+    #[arg(long)]
+    map: Option<String>,
+
+    /// Write map.bin, map.bin.br and refresh catalog.bin.
+    #[arg(long, default_value_t = false)]
+    yes: bool,
 }
 
 #[derive(Parser, Debug)]
@@ -355,6 +374,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             maps_root: args.maps_root,
             map: args.map,
             json: args.json,
+        }),
+        Some(Commands::BakeMaps(args)) => map_bake::run(map_bake::BakeMapsArgs {
+            maps_root: args.maps_root,
+            map: args.map,
+            yes: args.yes,
         }),
         Some(Commands::SaveMapRosters(args)) => map_roster::run(map_roster::SaveMapRostersArgs {
             map: args.map,

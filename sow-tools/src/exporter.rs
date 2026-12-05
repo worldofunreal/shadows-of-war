@@ -71,6 +71,7 @@ pub fn export_map(ctx: ExportMapCtx) -> Result<(), Box<dyn std::error::Error>> {
         default_roster: None,
         rosters: Vec::new(),
         terrain: terrain_bytes,
+        bake: None,
     };
     if let Some(existing) = existing {
         let previous = map_file::parse(&existing)?;
