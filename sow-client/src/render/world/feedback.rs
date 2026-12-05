@@ -295,13 +295,24 @@ fn draw_feedback_card(
     alpha: f32,
     sf: f32,
 ) {
+    draw_feedback_card_with_outline(text, center, size, color, alpha, sf.max(1.0));
+}
+
+pub(super) fn draw_feedback_card_with_outline(
+    text: &mut TextRenderer,
+    center: [f32; 2],
+    size: [f32; 2],
+    color: [f32; 4],
+    alpha: f32,
+    outline_thickness: f32,
+) {
     text.push_rounded_rect(
         center,
         size,
         0.30,
         [0.035, 0.042, 0.048, alpha * 0.91],
         [color[0], color[1], color[2], alpha * 0.55],
-        sf.max(1.0),
+        outline_thickness,
     );
 }
 

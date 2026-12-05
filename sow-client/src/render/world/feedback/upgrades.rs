@@ -1,4 +1,7 @@
-use super::{FeedbackLayout, MAX_FEEDBACK_ROWS, compact_feedback, draw_feedback_card};
+use super::{
+    FeedbackLayout, MAX_FEEDBACK_ROWS, compact_feedback, draw_feedback_card,
+    draw_feedback_card_with_outline,
+};
 use crate::app::{InputState, MapContextMenuView, SimState, UiState};
 use crate::render::dev_feedback_text_style;
 use crate::render::gpu::{TextPaintStyle, TextRenderer, building_sprite_uv};
@@ -21,7 +24,11 @@ const HOLD_SECS: f32 = 1.1;
 const EXIT_SECS: f32 = 0.18;
 const TOAST_SECS: f32 = ENTER_SECS + HOLD_SECS + EXIT_SECS;
 const GOLD: [f32; 4] = [1.0, 0.73, 0.30, 1.0];
-const PROGRESS_TOAST_SIZE: [f32; 2] = [124.0, 34.0];
+const PROGRESS_TOAST_SIZE: [f32; 2] = [124.0, 40.0];
+const PROGRESS_ICON_SIZE: f32 = 24.0;
+const PROGRESS_TRACK_SIZE: [f32; 2] = [84.0, 12.0];
+const PROGRESS_FILL_INSET: f32 = 2.0;
+const PROGRESS_FILL_HEIGHT: f32 = 8.0;
 
 #[derive(Default)]
 pub(crate) struct UpgradeFeedback {
@@ -457,6 +464,7 @@ fn render_focus(
     input: &InputState,
     layout: &mut FeedbackLayout,
     mut style: TextPaintStyle,
+    accent: [f32; 4],
     map_w: u32,
     now: Instant,
 ) {
@@ -512,28 +520,46 @@ fn render_focus(
     if !layout.reduced_motion {
         center[1] += 4.0 * sf * (1.0 - alpha);
     }
-    draw_feedback_card(text, center, size, GOLD, alpha, sf);
+    draw_feedback_card_with_outline(
+        text,
+        center,
+        size,
+        accent,
+        alpha,
+        (0.75 * sf).max(0.5),
+    );
     p.icon.draw(
         text,
-        [center[0] - 48.0 * sf, center[1] - 7.0 * sf],
-        16.0 * sf,
+        [center[0] - 45.0 * sf, center[1]],
+        PROGRESS_ICON_SIZE * sf,
         alpha,
     );
-    let track = [center[0] + 7.0 * sf, center[1] + 8.0 * sf];
+    let track_center = [center[0] + 15.0 * sf, center[1] + 8.0 * sf];
     text.push_rounded_rect(
-        track,
-        [84.0 * sf, 6.0 * sf],
+        track_center,
+        PROGRESS_TRACK_SIZE.map(|axis| axis * sf),
         0.24,
         [0.08, 0.06, 0.035, alpha],
         [0.58, 0.38, 0.16, alpha],
         (0.8 * sf).max(0.5),
     );
-    let fill = 80.0 * sf * p.ratio.clamp(0.0, 1.0);
-    if fill > 0.0 {
-        text.push_rect(
-            [track[0] - 40.0 * sf + fill * 0.5, track[1]],
-            [fill, 3.5 * sf],
+    let fill_width = (PROGRESS_TRACK_SIZE[0] - 2.0 * PROGRESS_FILL_INSET)
+        * sf
+        * p.ratio.clamp(0.0, 1.0);
+    if fill_width > 0.0 {
+        let fill_height = PROGRESS_FILL_HEIGHT * sf;
+        let track_left = track_center[0] - PROGRESS_TRACK_SIZE[0] * sf * 0.5;
+        // push_rect takes a top-left; use center coordinates for both rounded shapes.
+        text.push_rounded_rect(
+            [
+                track_left + PROGRESS_FILL_INSET * sf + fill_width * 0.5,
+                track_center[1],
+            ],
+            [fill_width, fill_height],
+            0.5,
             [0.92, 0.54, 0.10, alpha],
+            [0.0; 4],
+            0.0,
         );
     }
     style.outline.color[3] *= alpha;
@@ -541,7 +567,7 @@ fn render_focus(
     let _ = text.push_prepared_text(
         &bar.label,
         [
-            center[0] + 7.0 * sf,
+            center[0] + 15.0 * sf,
             super::transport_eta_baseline_y(
                 &text.font_atlas_desc,
                 &label,
@@ -573,6 +599,12 @@ pub(super) fn render(
     let feedback = &mut ui.upgrade_feedback;
     let owner = sim.my_player_id.unwrap_or(ui.app.hud_state.my_player_id);
     let cache = &ui.building_render_cache;
+    let accent = snapshot
+        .players
+        .iter()
+        .find(|player| player.id == owner)
+        .map(crate::render::world::nameplates::player_color)
+        .unwrap_or(GOLD);
     let selected_progress = selected.and_then(|menu| {
         progress_at(snapshot, cache, menu.tile_idx, owner, sim, linear_alpha)
     });
@@ -619,6 +651,7 @@ pub(super) fn render(
         input,
         layout,
         label_style(dev, layout.sf),
+        accent,
         sim.map_w.max(1),
         now,
     );
