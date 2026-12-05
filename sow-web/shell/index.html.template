@@ -307,14 +307,6 @@
             pointer-events: none;
         }
 
-        @media (max-width: 599px) {
-            #web-loader .loader-text {
-                font-weight: 800;
-                letter-spacing: .08em;
-                text-transform: uppercase;
-            }
-        }
-
         #web-loader .sow-graphics-error {
             box-sizing: border-box;
             align-self: center;
@@ -359,7 +351,7 @@
             #web-loader .sow-hero-briefing__description { font-size: 12px; }
 
             #web-loader .loader-text {
-                font-size: 15px;
+                font-size: 12px;
             }
         }
 
@@ -379,7 +371,7 @@
             #web-loader .sow-hero-briefing__ability-name { font-size: 14px; }
             #web-loader .sow-hero-briefing__description { font-size: 11px; }
             #web-loader .loader-text {
-                font-size: 18px;
+                font-size: 10px;
             }
         }
 

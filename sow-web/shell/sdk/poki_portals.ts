@@ -175,7 +175,7 @@
         const target = event.target;
         const gameSurface = target && target.closest && target.closest("canvas, #sow-menu");
         if (!gameSurface) return;
-        event.preventDefault();
+        if (event.cancelable) event.preventDefault();
         event.stopImmediatePropagation();
     }
 

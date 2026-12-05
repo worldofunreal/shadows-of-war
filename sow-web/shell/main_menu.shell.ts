@@ -1605,6 +1605,10 @@ function applyBackdropVars(desktopVal: string, mobileVal: string) {
 }
 
 function updateHeroBackdrop(screen: string): void {
+    if (menuUi.state?.loader_job === "EnterGame" || menuUi.state?.loader_job === "ExitGame") {
+        pendingBackdrop = null;
+        return;
+    }
     let desktop: string;
     let mobile: string;
     if (screen === "profile") {

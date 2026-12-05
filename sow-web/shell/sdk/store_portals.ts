@@ -283,7 +283,6 @@
         }
         androidAuthAttempt += 1;
         androidPending(null);
-        androidStorage(ANDROID_ANONYMOUS_MODE);
         try {
             sessionStorage.removeItem("sow_playgames_identity");
         } catch {}
@@ -305,7 +304,7 @@
 
     function requestAndroidSilentAuth() {
         const pending = androidPending();
-        if (!androidLoaderReady || !pending || pending.indexOf("auto:") !== 0) return false;
+        if (!androidLoaderReady || !pending || pending.indexOf("auto:") !== 0 || !androidPurchasePort) return false;
         const rendezvousId = pending.slice("auto:".length);
         if (
             !postAndroidBridgeMessage({
@@ -640,9 +639,10 @@
 
         const params = new URLSearchParams(window.location.search);
         const rendezvousId = params.get("sow_playgames_rendezvous");
-        const anonymousMode =
-            params.get("sow_playgames_mode") === ANDROID_ANONYMOUS_MODE ||
-            androidStorage() === ANDROID_ANONYMOUS_MODE;
+        const anonymousMode = params.get("sow_playgames_mode") === ANDROID_ANONYMOUS_MODE;
+        // The native preference is authoritative; older web builds also persisted failed silent attempts here.
+        if (anonymousMode) androidStorage(ANDROID_ANONYMOUS_MODE);
+        else if (androidStorage() === ANDROID_ANONYMOUS_MODE) androidStorage("");
         let saved = null;
         try {
             saved = sessionStorage.getItem("sow_playgames_identity");
@@ -710,7 +710,6 @@
                     androidStorage("");
                     emitAuthStateChange();
                 } else {
-                    if (pending.indexOf("auto:") === 0) androidStorage(ANDROID_ANONYMOUS_MODE);
                     emitAuthStateChange();
                 }
             } else if (pending === "signout") {

@@ -71,13 +71,13 @@
         throw new Error("SOW_ASSETS_URL is not set; cannot resolve boot UI asset: " + file);
     }
 
-    function wireAssetFallback(img: HTMLImageElement, file: string) {
+    function wireAssetFallback(img: HTMLImageElement, file: string, requireCors = true) {
         const variants = assetPathVariants(file);
         let attempt = 0;
         img.onerror = function () {
             attempt += 1;
             if (attempt < variants.length) {
-                setImgSrc(img, assetUrl(variants[attempt]));
+                setImgSrc(img, assetUrl(variants[attempt]), requireCors);
             }
         };
     }
@@ -208,11 +208,18 @@
     }
 
     /** Set src after crossOrigin so CDN boot art can be read in canvas (portal iframe). */
-    function setImgSrc(img: HTMLImageElement | null, url: string) {
+    function setImgSrc(img: HTMLImageElement | null, url: string, requireCors = true) {
         if (!img || !url) {
             return;
         }
-        if (isCrossOriginAssetUrl(url)) {
+        const crossOrigin = requireCors && isCrossOriginAssetUrl(url);
+        if (
+            img.src === new URL(url, window.location.href).href &&
+            (crossOrigin ? img.crossOrigin === "anonymous" : !img.crossOrigin)
+        ) {
+            return;
+        }
+        if (crossOrigin) {
             img.crossOrigin = "anonymous";
         } else {
             img.removeAttribute("crossorigin");
@@ -556,7 +563,7 @@
             barFull.style.width = barWidth + "px";
         }
         if (loaderText) {
-            loaderText.style.fontSize = cfg.textSizePx * scale + "px";
+            loaderText.style.fontSize = cfg.textSizePx + "px";
             loaderText.style.marginTop = cfg.textNudgePx + "px";
         }
         if (pendingLeaderArt && pendingLeaderArt.prepared.variant !== leaderArtVariant()) {
@@ -648,21 +655,26 @@
             else loaderArtKey = "boot";
             if (!bootSplashPicture)
                 bootSplashPicture = document.querySelector<HTMLElement>("#web-loader .splash-picture");
+            // These bar sprites are DOM-only, so preserve the no-CORS preload request.
             setImgSrc(
                 document.getElementById("loader-bar-empty") as HTMLImageElement,
                 assetUrl(assetPathVariants("loader_empty.webp")[0]),
+                false,
             );
             setImgSrc(
                 document.getElementById("loader-bar-full") as HTMLImageElement,
                 assetUrl(assetPathVariants("loader_full.webp")[0]),
+                false,
             );
             wireAssetFallback(
                 document.getElementById("loader-bar-empty") as HTMLImageElement,
                 "loader_empty.webp",
+                false,
             );
             wireAssetFallback(
                 document.getElementById("loader-bar-full") as HTMLImageElement,
                 "loader_full.webp",
+                false,
             );
         }
 
@@ -683,6 +695,7 @@
             root.style.opacity = "1";
             root.style.pointerEvents = "auto";
             root.setAttribute("aria-hidden", "false");
+            layout();
             startProgress();
         }
     }
@@ -801,6 +814,7 @@
             root.style.pointerEvents = "auto";
             root.setAttribute("aria-hidden", "false");
             loaderVisible = true;
+            layout();
             startProgress();
         }
         syncRankedMatchup(state);
