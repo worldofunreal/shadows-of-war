@@ -4046,7 +4046,7 @@ function maybePresentRewards() {
         dismissMatchGoalToast();
     if (menuFlow.canPresent() && !rewardAnimationRunning && pending.length) {
         ensureProgressionDisplay();
-        runRewardPresentation(pending);
+        runRewardPresentation(menuFlow.presentable(pending));
         return;
     }
     const rankedResult = menuUi.state.menu_return && menuUi.state.menu_return.ranked_result;

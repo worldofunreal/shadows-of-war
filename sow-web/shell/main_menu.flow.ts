@@ -11,12 +11,19 @@ interface FlowPresentation {
     screen?: string;
 }
 
+// Store purchases have a "purchase:" receipt and no match, so a settling exit does not hold them.
+function isStorePurchaseReceipt(receipt: unknown): boolean {
+    const id = (receipt as { id?: unknown } | null)?.id;
+    return typeof id === "string" && id.indexOf("purchase:") === 0;
+}
+
 function create() {
     let phase = "waiting";
     let key: string | null = null;
     let requestedScreen: string | null = null;
     let destinationDelivered = false;
     let destinationHeld = false;
+    let exitConfirmed = true;
 
     function update(state: MenuState | null, presentation?: FlowPresentation) {
         presentation = presentation || {};
@@ -56,14 +63,13 @@ function create() {
                     });
                 });
         }
-        if (
-            !state ||
-            state.phase !== "MainMenu" ||
-            !confirmed ||
-            !presentation.visible ||
-            !presentation.ready
-        ) {
+        exitConfirmed = confirmed === true;
+        if (!state || state.phase !== "MainMenu" || !presentation.visible || !presentation.ready) {
             phase = "waiting";
+        } else if (!confirmed) {
+            // Exit still settling: only store purchases, which carry no match, may present.
+            const purchased = (presentation.receipts || []).some(isStorePurchaseReceipt);
+            phase = context && purchased ? "rewards" : "waiting";
         } else if (presentation.running || (presentation.receipts || []).length) {
             phase = "rewards";
         } else if (context && context.ranked_result && !context.ranked_result_presented) {
@@ -84,6 +90,9 @@ function create() {
         },
         canPresent: function () {
             return phase === "rewards";
+        },
+        presentable: function <T>(receipts: T[]): T[] {
+            return exitConfirmed ? receipts : receipts.filter(isStorePurchaseReceipt);
         },
         canPresentRanked: function () {
             return phase === "ranked";
