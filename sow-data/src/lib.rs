@@ -1,6 +1,6 @@
 //! Static game data, player database, and durable Redb storage.
 
-pub const MAX_MATCH_PARTICIPANTS: usize = 256;
+pub const MAX_MATCH_PARTICIPANTS: usize = 1024;
 pub const MIN_RANKED_FFA_PARTICIPANTS: usize = 16;
 /// Shared relay/verifier limits, derived from the registered simulation clock.
 pub const MAX_MATCH_SECONDS: u64 = 4 * 60 * 60;

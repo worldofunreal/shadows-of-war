@@ -294,9 +294,12 @@ impl BotPool {
 ///     can land for many ticks (a silence). Both are correct and intended —
 ///     that is literally independent placement.
 ///  5. When the reserved batch runs out, the lobby stops filling. A lobby can
-///     legitimately sit half-full forever. That is correct.
-/// Public Custom lobbies have no countdown: ghosts arrive over this window
-/// after the lobby opens.
+///     legitimately sit half-full forever. That is correct for Matchmaking
+///     and Ranked. Public Custom refills until full (see CUSTOM_FILL_WINDOW_SECS).
+/// Public Custom lobbies have no countdown. Ghosts arrive at random moments
+/// inside this window, and more are rolled whenever the lobby still needs
+/// them, so public Custom keeps filling until full. Private Custom lobbies get
+/// no ghosts.
 const CUSTOM_FILL_WINDOW_SECS: f32 = 45.0;
 
 pub fn inject_internal_bots(games: &mut [ServerLobby]) {
@@ -337,7 +340,12 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         //    independently picks when (across the whole countdown) it shows. ─
         if g.bot_fill_target.is_none() {
             let mut rng = rand::thread_rng();
-            let pct = rng.gen_range(min_pct..=max_pct);
+            // Public Custom ghosts keep arriving until the lobby is full; other kinds roll a share.
+            let pct = if public_custom {
+                1.0
+            } else {
+                rng.gen_range(min_pct..=max_pct)
+            };
             let mut target = ((max as f32) * pct).round() as usize;
             if g.kind == LobbyKind::RankedFFA {
                 // Ranked FFA must start with at least sixteen entrants, while
@@ -404,7 +412,16 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         } else {
             (LOBBY_COUNTDOWN_SECS - g.countdown_secs).max(0.0)
         };
-        if g.kind == LobbyKind::RankedFFA && g.pending_bots.len() < bots_needed_now {
+        // Refill end: Ranked FFA stays inside its countdown; public Custom refills
+        // inside a fresh window from now, so it keeps filling until full.
+        let refill_end = if public_custom {
+            elapsed + CUSTOM_FILL_WINDOW_SECS
+        } else {
+            LOBBY_COUNTDOWN_SECS
+        };
+        if (g.kind == LobbyKind::RankedFFA || public_custom)
+            && g.pending_bots.len() < bots_needed_now
+        {
             if let Some(pool) = BotPool::get() {
                 let used_ids: std::collections::HashSet<String> = g
                     .players
@@ -425,7 +442,7 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
                     (
                         entry.account_id,
                         entry.display_name,
-                        rng.gen_range(elapsed..=LOBBY_COUNTDOWN_SECS),
+                        rng.gen_range(elapsed..=refill_end),
                     )
                 }));
                 g.pending_bots
@@ -613,5 +630,53 @@ mod tests {
         assert_eq!(names.len(), selected.len());
         assert!(!ids.contains("bot-0"));
         assert!(!names.contains("Ghost 1"));
+    }
+
+    fn public_custom_lobby(id: u64, is_private: bool) -> crate::lobby::ServerLobby {
+        use sow_core::game_config::GameConfig;
+        use sow_core::protocol::LobbyKind;
+        crate::lobby::ServerLobby {
+            id,
+            kind: LobbyKind::Custom,
+            is_private,
+            phase: crate::lobby::LobbyPhase::Waiting,
+            countdown_secs: 0.0,
+            players: Vec::new(),
+            ready_players: HashSet::new(),
+            seed: 0,
+            config: GameConfig {
+                game_mode: "FFA".to_string(),
+                max_players: 8,
+                ..Default::default()
+            },
+            game_mode: "FFA".to_string(),
+            host_player_id: None,
+            password: None,
+            host_name: String::new(),
+            banned: HashSet::new(),
+            bot_fill_target: None,
+            pending_bots: Vec::new(),
+            fill_elapsed_secs: 0.0,
+        }
+    }
+
+    #[test]
+    fn public_custom_ghosts_keep_arriving_until_full_and_private_gets_none() {
+        BotPool::new(
+            (0..12)
+                .map(|index| BotPoolEntry {
+                    account_id: format!("custom-bot-{index}"),
+                    display_name: format!("Custom Ghost {index}"),
+                })
+                .collect(),
+        )
+        .install();
+        let mut games = vec![public_custom_lobby(1, false), public_custom_lobby(2, true)];
+        // 90 s of 0.1 s ticks: well past the 45 s fill window.
+        for _ in 0..900 {
+            super::inject_internal_bots(&mut games);
+        }
+        assert_eq!(games[0].players.len(), 8);
+        assert!(games[1].players.is_empty());
     }
 }

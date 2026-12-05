@@ -6,7 +6,8 @@ pub const MIN_MATCHMAKING_PLAYERS: u32 = 12;
 pub const MIN_RANKED_FFA_PARTICIPANTS: u32 = sow_core::protocol::MIN_RANKED_FFA_PARTICIPANTS as u32;
 pub const MIN_RANKED_FFA_CAPACITY: u32 = MIN_RANKED_FFA_PARTICIPANTS + 2;
 pub const MAX_RANKED_FFA_CAPACITY: u32 = 32;
-pub const MAX_MATCHMAKING_PLAYERS: u32 = sow_core::protocol::MAX_MATCH_PARTICIPANTS as u32;
+// Matchmaking keeps its existing population cap; larger rosters are for custom lobbies.
+pub const MAX_MATCHMAKING_PLAYERS: u32 = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MatchmakingPopulation {
