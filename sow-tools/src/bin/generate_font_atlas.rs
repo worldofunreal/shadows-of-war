@@ -2,7 +2,6 @@
 //!
 //! Usage:
 //! cargo run -p sow-tools --bin generate-font-atlas -- \
-//!   assets/fonts/WorkSans-Black.ttf \
 //!   sow-web/site/fonts/noto-sans-regular.ttf \
 //!   sow-web/site/fonts/noto-sans-arabic-regular.ttf \
 //!   sow-web/site/fonts/noto-sans-cjk-regular.ttc \
@@ -10,6 +9,7 @@
 //!   assets/generated/msdf-atlas.webp \
 //!   assets/generated/msdf-atlas.json
 //!
+//! Latin gameplay text always uses the official Work Sans Black face.
 //! The corpus sections select Vietnamese Latin diacritics, Cyrillic, Japanese,
 //! Korean, Simplified and Traditional Chinese, and Arabic glyphs; they stay separate from the ghost-name list.
 
@@ -82,9 +82,9 @@ struct GlyphSheet {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() != 8 {
+    if args.len() != 7 {
         eprintln!(
-            "Usage: {} <latin.ttf> <cyrillic.ttf> <arabic.ttf> <cjk.ttc> <unicode-glyphs.txt> <out.webp> <out.json>",
+            "Usage: {} <cyrillic.ttf> <arabic.ttf> <cjk.ttc> <unicode-glyphs.txt> <out.webp> <out.json>",
             args.first()
                 .map(String::as_str)
                 .unwrap_or("generate-font-atlas")
@@ -92,12 +92,13 @@ fn main() {
         std::process::exit(1);
     }
 
-    let latin_data = std::fs::read(&args[1]).expect("Failed to read Latin font");
-    let cyrillic_data = std::fs::read(&args[2]).expect("Failed to read Cyrillic font");
-    let arabic_data = std::fs::read(&args[3]).expect("Failed to read Arabic font");
-    let cjk_data = std::fs::read(&args[4]).expect("Failed to read CJK font collection");
+    let latin_data = std::fs::read("assets/fonts/WorkSans-Black.ttf")
+        .expect("Failed to read official Work Sans Black font");
+    let cyrillic_data = std::fs::read(&args[1]).expect("Failed to read Cyrillic font");
+    let arabic_data = std::fs::read(&args[2]).expect("Failed to read Arabic font");
+    let cjk_data = std::fs::read(&args[3]).expect("Failed to read CJK font collection");
     let glyphs_data =
-        std::fs::read_to_string(&args[5]).expect("Failed to read Unicode glyph corpus");
+        std::fs::read_to_string(&args[4]).expect("Failed to read Unicode glyph corpus");
     let latin = FontRef::try_from_slice(&latin_data).expect("Failed to parse Latin font");
     let cyrillic = FontRef::try_from_slice(&cyrillic_data).expect("Failed to parse Cyrillic font");
     let arabic = FontRef::try_from_slice(&arabic_data).expect("Failed to parse Arabic font");
@@ -403,7 +404,7 @@ fn main() {
     let image = image::RgbImage::from_raw(ATLAS_SIZE, ATLAS_SIZE, atlas_pixels)
         .expect("Failed to create atlas image");
     // The atlas is linear distance-field data, so keep every channel exact.
-    let file = std::fs::File::create(&args[6]).expect("Failed to create atlas WebP");
+    let file = std::fs::File::create(&args[5]).expect("Failed to create atlas WebP");
     image::codecs::webp::WebPEncoder::new_lossless(std::io::BufWriter::new(file))
         .write_image(
             image.as_raw(),
@@ -445,9 +446,9 @@ fn main() {
         "pages": ["msdf-atlas.webp"],
         "chars": chars_json,
         "info": {
-            "face": "Work Sans + Noto Sans Cyrillic + Noto Sans Arabic + Noto Sans CJK JP/KR/SC/TC",
+            "face": "Work Sans Black + Noto Sans Cyrillic + Noto Sans Arabic + Noto Sans CJK JP/KR/SC/TC",
             "size": FONT_SIZE as u32,
-            "bold": 0,
+            "bold": 1,
             "italic": 0,
             "charset": charset,
             "unicode": 1,
@@ -477,7 +478,7 @@ fn main() {
         "kernings": [],
     });
     std::fs::write(
-        &args[7],
+        &args[6],
         serde_json::to_string_pretty(&atlas_json).expect("Failed to serialize atlas JSON"),
     )
     .expect("Failed to write atlas JSON");
