@@ -553,11 +553,45 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     session: "",
     hot: -1,
     slots: [] as RingSlot[],
+    radial: null as HTMLElement | null,
+    readout: null as HTMLElement | null,
+    readoutTitle: null as HTMLElement | null,
+    readoutDetail: null as HTMLElement | null,
+    targetSummary: null as HTMLElement | null,
+    hub: null as HTMLElement | null,
+    portrait: null as HTMLImageElement | null,
+    emblem: null as HTMLElement | null,
+    buttons: [] as HTMLButtonElement[],
+    sectors: [] as HTMLElement[],
+    badges: [] as Array<HTMLElement | null>,
+    etas: [] as Array<HTMLElement | null>,
+    radialRect: null as {
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+    } | null,
+    geometryAnimatedUntil: 0,
+    positionKey: "",
+    positionMetricsDirty: true,
+    positionHalf: 0,
+    readoutSpace: 0,
+    positionX: null as number | null,
+    positionY: null as number | null,
+    positionViewportWidth: -1,
+    positionViewportHeight: -1,
     press: null as RingPress | null,
     hold: null as RingHold | null,
     holdConfirmed: false,
     pointerDown: false,
     pointerId: null as number | null,
+    pointerFrame: 0,
+    pendingPointerMove: null as {
+      menu: HTMLElement;
+      x: number;
+      y: number;
+      pointerType: string;
+    } | null,
   };
   const allocationHoverNone = window.matchMedia
     ? window.matchMedia("(hover: none)")
@@ -960,6 +994,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function statusIcon(kind: string, cls?: string): string {
     return renderStatusIcon(kind, cls, asset);
+  }
+
+  function territoryHudIcon(className = "sow-hud__inline-icon"): string {
+    return (
+      '<svg class="' +
+      className +
+      '" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<polygon points="12,2 17,5 17,10.5 12,13.5 7,10.5 7,5" fill="#34d399" fill-opacity="0.28" stroke="#34d399" stroke-width="1.6"/>' +
+      '<polygon points="7,10.5 12,13.5 12,19 7,22 2,19 2,13.5" fill="#fbbf24" fill-opacity="0.22" stroke="#fbbf24" stroke-width="1.6"/>' +
+      '<polygon points="17,10.5 22,13.5 22,19 17,22 12,19 12,13.5" fill="#34d399" fill-opacity="0.28" stroke="#34d399" stroke-width="1.6"/>' +
+      "</svg>"
+    );
   }
 
   function endgameStatsMarkup(prefix: string): string {
@@ -1933,10 +1979,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "" +
       '<header class="sow-hud__topbar">' +
       '<div class="sow-hud__match-status">' +
-      '<div class="sow-hud__territory-score" id="sow-hud-territory-score" hidden>' +
-      '<div class="sow-hud__territory-side" data-side="Red" role="group"><b></b><i aria-hidden="true"></i></div>' +
-      '<div class="sow-hud__territory-side" data-side="Blue" role="group"><b></b><i aria-hidden="true"></i></div>' +
-      '</div><span class="sow-hud__match-clock" id="sow-hud-match-clock" hidden></span>' +
+      '<span class="sow-hud__match-clock" id="sow-hud-match-clock" hidden></span>' +
       '<span class="sow-hud__awaiting-players" id="sow-hud-awaiting-players" role="status" aria-live="polite" hidden>' +
       SOW_t("hud.awaiting_players") +
       "</span>" +
@@ -2034,11 +2077,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "    </div>" +
       "  </div>" +
       '  <div class="sow-hud__hover-stats">' +
-      '    <span><svg class="sow-hud__inline-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-      '<polygon points="12,2 17,5 17,10.5 12,13.5 7,10.5 7,5" fill="#34d399" fill-opacity="0.28" stroke="#34d399" stroke-width="1.6"/>' +
-      '<polygon points="7,10.5 12,13.5 12,19 7,22 2,19 2,13.5" fill="#fbbf24" fill-opacity="0.22" stroke="#fbbf24" stroke-width="1.6"/>' +
-      '<polygon points="17,10.5 22,13.5 22,19 17,22 12,19 12,13.5" fill="#34d399" fill-opacity="0.28" stroke="#34d399" stroke-width="1.6"/>' +
-      '</svg><b id="sow-hud-hover-pct">0%</b></span>' +
+      '    <span>' + territoryHudIcon() + '<b id="sow-hud-hover-pct">0%</b></span>' +
       "    <span>" +
       hudIcon("troops", "sow-hud__inline-icon") +
       '<b id="sow-hud-hover-troops">0</b></span>' +
@@ -3887,6 +3926,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       Math.floor(Number(building.max_level) || level),
     );
     const construction = building.construction || null;
+    const cityUpgradeInProgress =
+      kind === "City" && level > 0 && construction?.kind === "City";
     const underConstruction =
       Boolean(building.under_construction) ||
       Boolean(construction) ||
@@ -4118,7 +4159,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "</div>"
         : "";
 
-      if (isCityFoundation || (!hasProductionPanel && underConstruction && !upgrade)) {
+      if (
+        isCityFoundation ||
+        (!hasProductionPanel && underConstruction && !upgrade && !cityUpgradeInProgress)
+      ) {
         // The selected building shows its countdown on the map.
         menu.classList.add("hidden");
         menu.classList.remove(
@@ -5119,9 +5163,74 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return hub;
   }
 
-  function renderRingReadout(menu: HTMLElement): void {
-    const readout = menu.querySelector<HTMLElement>(".sow-hud__ring-readout");
-    if (!readout) return;
+  function ringTargetSummaryMarkup(
+    info: NonNullable<HudMapMenu["target_info"]>,
+  ): string {
+    const metric = (label: string, icon: string, value: string) =>
+      '<span title="' +
+      esc(label) +
+      '" aria-label="' +
+      esc(label + " " + value) +
+      '">' +
+      icon +
+      "<b>" +
+      esc(value) +
+      "</b></span>";
+    const metrics = [
+      metric(
+        SOW_t("hud.territory"),
+        territoryHudIcon("sow-hud__ring-target-icon"),
+        Math.round((info.territory_pct || 0) * 100) + "%",
+      ),
+      metric(
+        SOW_t("hud.troops"),
+        hudIcon("troops", "sow-hud__ring-target-icon"),
+        formatCompactHudMetric(Math.floor(info.troops || 0)),
+      ),
+      metric(
+        SOW_t("hud.gold"),
+        '<img class="sow-hud__ring-target-icon sow-hud__currency-icon sow-hud__currency-icon--gold" src="' +
+          currencyAsset("gold") +
+          '" alt="" aria-hidden="true">',
+        formatHudMetric(Math.floor(info.gold || 0)),
+      ),
+    ];
+    if (typeof info.era_index === "number" && info.era_index >= 0) {
+      const era = eraName(info.era_index, window.SOW_LOCALE || "en");
+      metrics.push(
+        metric(era, hudIcon("upgrade", "sow-hud__ring-target-icon"), era),
+      );
+    }
+    return metrics.join("");
+  }
+
+  function renderRingTargetSummary(mapMenu: HudMapMenu): boolean {
+    const summary = ring.targetSummary;
+    if (!summary) return false;
+    const info =
+      supportsTouchHud() &&
+      mapMenu.view === "radial" &&
+      Number(mapMenu.target_player_id) > 0
+        ? mapMenu.target_info
+        : null;
+    const hidden = !info;
+    const html = info ? ringTargetSummaryMarkup(info) : "";
+    let changed = false;
+    if (summary.hidden !== hidden) {
+      summary.hidden = hidden;
+      changed = true;
+    }
+    if (summary.innerHTML !== html) {
+      summary.innerHTML = html;
+      changed = true;
+    }
+    if (changed) ring.positionMetricsDirty = true;
+    return changed;
+  }
+
+  function renderRingReadout(): boolean {
+    const readout = ring.readout;
+    if (!readout) return false;
     const hud: HudRingState = hudState?.hud || {};
     const mapMenu = hud.map_menu || {};
     const slot = ring.hot >= 0 ? ring.slots[ring.hot] : null;
@@ -5146,17 +5255,33 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         ? escapeHudText(SOW_t("hud.map_action_alliance_pending"))
         : relation && title !== relation ? escapeHudText(relation) : "";
     }
-    readout.dataset.state = slot
+    const state = slot
       ? ringSlotDisabled(slot)
         ? "blocked"
         : "action"
       : "target";
-    const titleNode = readout.querySelector("strong");
-    const detailNode = readout.querySelector("small");
-    if (!titleNode || !detailNode) return;
-    if (titleNode.textContent !== title) titleNode.textContent = title;
-    if (detailNode.innerHTML !== detail) detailNode.innerHTML = detail;
-    detailNode.hidden = !detail;
+    const titleNode = ring.readoutTitle;
+    const detailNode = ring.readoutDetail;
+    if (!titleNode || !detailNode) return false;
+    let changed = false;
+    if (readout.dataset.state !== state) {
+      readout.dataset.state = state;
+      changed = true;
+    }
+    if (titleNode.textContent !== title) {
+      titleNode.textContent = title;
+      changed = true;
+    }
+    if (detailNode.innerHTML !== detail) {
+      detailNode.innerHTML = detail;
+      changed = true;
+    }
+    if (detailNode.hidden !== !detail) {
+      detailNode.hidden = !detail;
+      changed = true;
+    }
+    if (changed) ring.positionMetricsDirty = true;
+    return changed;
   }
 
   function buildRing(
@@ -5175,6 +5300,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       document.createElement("strong"),
       document.createElement("small"),
     );
+    const targetSummary = document.createElement("div");
+    targetSummary.className = "sow-hud__ring-target-summary";
+    targetSummary.hidden = true;
+    readout.appendChild(targetSummary);
     const span = 360 / slots.length;
     const radial = document.createElement("div");
     radial.className = "sow-hud__map-radial";
@@ -5213,6 +5342,36 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     tether.className = "sow-hud__ring-tether";
     tether.setAttribute("aria-hidden", "true");
     menu.append(readout, radial, tether);
+    ring.radial = radial;
+    ring.readout = readout;
+    ring.readoutTitle = readout.querySelector<HTMLElement>("strong");
+    ring.readoutDetail = readout.querySelector<HTMLElement>("small");
+    ring.targetSummary = targetSummary;
+    ring.hub = radial.querySelector<HTMLElement>(".sow-hud__ring-hub");
+    ring.portrait = radial.querySelector<HTMLImageElement>(
+      ".sow-hud__ring-portrait",
+    );
+    ring.emblem = radial.querySelector<HTMLElement>(".sow-hud__ring-emblem");
+    ring.buttons = Array.from(
+      radial.querySelectorAll<HTMLButtonElement>(".sow-hud__ring-slot"),
+    );
+    ring.sectors = Array.from(
+      radial.querySelectorAll<HTMLElement>(".sow-hud__ring-sector"),
+    );
+    ring.badges = ring.buttons.map(function (button) {
+      return button.querySelector<HTMLElement>(".sow-hud__ring-badge");
+    });
+    ring.etas = ring.buttons.map(function (button) {
+      return button.querySelector<HTMLElement>(".sow-hud__ring-slot-eta");
+    });
+    ring.radialRect = null;
+    ring.geometryAnimatedUntil = performance.now() + (isHudMotionReduced() ? 0 : 200);
+    ring.positionKey = "";
+    ring.positionMetricsDirty = true;
+    ring.positionX = null;
+    ring.positionY = null;
+    ring.positionViewportWidth = -1;
+    ring.positionViewportHeight = -1;
   }
 
   // Live values (cost, reason, countdown) patch the built ring in place, so a
@@ -5223,16 +5382,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     availableGold: number | undefined,
     targetAvatar: HudAvatarIdentity | null | undefined = undefined,
   ): void {
-    const image = menu.querySelector<HTMLImageElement>(
-      ".sow-hud__ring-portrait",
-    );
-    const emblem = menu.querySelector<HTMLElement>(".sow-hud__ring-emblem");
-    if (image && emblem) renderAvatarIdentity(image, emblem, targetAvatar);
+    if (ring.portrait && ring.emblem)
+      renderAvatarIdentity(ring.portrait, ring.emblem, targetAvatar);
     const mapMenu: HudMapMenu = hudState?.hud?.map_menu || {};
-    const hub = menu.querySelector<HTMLElement>(".sow-hud__ring-hub");
-    if (hub) {
+    renderRingTargetSummary(mapMenu);
+    if (ring.hub) {
       const relation = mapMenu.relation || "neutral";
-      if (hub.dataset.relation !== relation) hub.dataset.relation = relation;
+      if (ring.hub.dataset.relation !== relation)
+        ring.hub.dataset.relation = relation;
     }
     const seconds = Number(mapMenu.alliance_remaining_seconds);
     const pendingRequest =
@@ -5243,15 +5400,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       seconds > 0;
     const allianceEtaText = allianceTimed ? formatAllianceCountdown(seconds) : "";
     slots.forEach(function (slot, index) {
-      const button = menu.querySelector<HTMLButtonElement>(
-        '.sow-hud__ring-slot[data-slot="' + index + '"]',
-      );
+      const button = ring.buttons[index];
       if (!button) return;
       if (slot.type === "action" && slot.item.action === "alliance") {
         button.classList.toggle("has-eta", allianceTimed);
-        const etaNode = button.querySelector<HTMLElement>(
-          ".sow-hud__ring-slot-eta",
-        );
+        const etaNode = ring.etas[index];
         if (etaNode) {
           if (etaNode.hidden !== !allianceTimed) etaNode.hidden = !allianceTimed;
           if (etaNode.textContent !== allianceEtaText)
@@ -5263,7 +5416,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const reason = ringSlotReason(slot, availableGold);
       const accessibleLabel = reason ? name + ". " + reason : name;
       if (button.disabled !== disabled) button.disabled = disabled;
-      button.setAttribute("aria-disabled", String(disabled));
+      const ariaDisabled = String(disabled);
+      if (button.getAttribute("aria-disabled") !== ariaDisabled)
+        button.setAttribute("aria-disabled", ariaDisabled);
       if (button.getAttribute("aria-label") !== accessibleLabel)
         button.setAttribute("aria-label", accessibleLabel);
       let blocked = "";
@@ -5277,64 +5432,110 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       else if (slot.type === "emote" && disabled) blocked = "clock";
       if (button.dataset.blocked !== blocked) {
         button.dataset.blocked = blocked;
-        const badge = button.querySelector<HTMLElement>(".sow-hud__ring-badge");
+        const badge = ring.badges[index];
         if (badge)
           badge.innerHTML = blocked
             ? hudIcon(blocked, "sow-hud__ring-badge-icon")
             : "";
       }
-      const sector = menu.querySelector<HTMLElement>(
-        '.sow-hud__ring-sector[data-slot="' + index + '"]',
-      );
+      const sector = ring.sectors[index];
       if (sector) sector.classList.toggle("is-disabled", disabled);
     });
     ring.slots = slots;
-    renderRingReadout(menu);
+    renderRingReadout();
   }
 
   function positionRing(menu: HTMLElement, mapMenu: HudMapMenu): void {
     const x = Number(mapMenu.x || 0);
     const y = Number(mapMenu.y || 0);
-    const half = menu.offsetWidth * 0.5;
-    const readout = menu.querySelector<HTMLElement>(".sow-hud__ring-readout");
-    const readoutSpace = readout ? readout.offsetHeight + 10 : 0;
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const positionKey =
+      x + ":" + y + ":" + viewportWidth + ":" + viewportHeight;
+    if (ring.positionKey === positionKey && !ring.positionMetricsDirty) return;
+    const viewportChanged =
+      ring.positionViewportWidth !== viewportWidth ||
+      ring.positionViewportHeight !== viewportHeight;
+    if (ring.positionMetricsDirty) {
+      ring.positionHalf = menu.offsetWidth * 0.5;
+      ring.readoutSpace = ring.readout ? ring.readout.offsetHeight + 10 : 0;
+      ring.positionMetricsDirty = false;
+    }
+    const half = ring.positionHalf;
     const minX = half + 8;
     const minY = half + 8;
-    const maxX = Math.max(minX, window.innerWidth - half - 8);
-    const maxY = Math.max(minY, window.innerHeight - half - 8);
+    const maxX = Math.max(minX, viewportWidth - half - 8);
+    const maxY = Math.max(minY, viewportHeight - half - 8);
     const left = Math.min(Math.max(x, minX), maxX);
     const top = Math.min(Math.max(y, minY), maxY);
-    menu.style.left = left + "px";
-    menu.style.top = top + "px";
-    menu.dataset.readout = top - half - readoutSpace < 8 ? "below" : "above";
+    const leftValue = left.toFixed(1) + "px";
+    const topValue = top.toFixed(1) + "px";
+    const moved = ring.positionX !== left || ring.positionY !== top;
+    if (viewportChanged) ring.radialRect = null;
+    if (moved) {
+      menu.style.setProperty("--ring-x", leftValue);
+      menu.style.setProperty("--ring-y", topValue);
+      if (
+        ring.radialRect &&
+        !viewportChanged &&
+        ring.positionX != null &&
+        ring.positionY != null
+      ) {
+        ring.radialRect.left += left - ring.positionX;
+        ring.radialRect.top += top - ring.positionY;
+      } else {
+        ring.radialRect = null;
+      }
+    }
+    ring.positionX = left;
+    ring.positionY = top;
+    ring.positionViewportWidth = viewportWidth;
+    ring.positionViewportHeight = viewportHeight;
+    const readoutSide = top - half - ring.readoutSpace < 8 ? "below" : "above";
+    if (menu.dataset.readout !== readoutSide) menu.dataset.readout = readoutSide;
     const dx = x - left;
     const dy = y - top;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    menu.classList.toggle("has-tether", distance > half * 0.2);
-    menu.style.setProperty("--tether-x", dx.toFixed(1) + "px");
-    menu.style.setProperty("--tether-y", dy.toFixed(1) + "px");
-    menu.style.setProperty(
-      "--tether-angle",
-      Math.atan2(dy, dx).toFixed(4) + "rad",
-    );
-    menu.style.setProperty(
-      "--tether-length",
-      Math.max(0, distance - half).toFixed(1) + "px",
-    );
+    const hasTether = distance > half * 0.2;
+    if (menu.classList.contains("has-tether") !== hasTether)
+      menu.classList.toggle("has-tether", hasTether);
+    const tetherX = dx.toFixed(1) + "px";
+    const tetherY = dy.toFixed(1) + "px";
+    const tetherAngle = Math.atan2(dy, dx).toFixed(4) + "rad";
+    const tetherLength = Math.max(0, distance - half).toFixed(1) + "px";
+    if (menu.style.getPropertyValue("--tether-x") !== tetherX)
+      menu.style.setProperty("--tether-x", tetherX);
+    if (menu.style.getPropertyValue("--tether-y") !== tetherY)
+      menu.style.setProperty("--tether-y", tetherY);
+    if (menu.style.getPropertyValue("--tether-angle") !== tetherAngle)
+      menu.style.setProperty("--tether-angle", tetherAngle);
+    if (menu.style.getPropertyValue("--tether-length") !== tetherLength)
+      menu.style.setProperty("--tether-length", tetherLength);
+    ring.positionKey = positionKey;
   }
 
   // Returns "hub", a slot index, or null. Direction picks the slot; while a
   // drag that opened the ring is in progress any distance past the hub counts.
   function ringSlotAt(
-    menu: HTMLElement,
     clientX: number,
     clientY: number,
     unbounded: boolean,
   ): "hub" | number | null {
-    const radial = menu.querySelector(".sow-hud__map-radial");
+    const radial = ring.radial;
     const count = ring.slots.length;
     if (!radial || !count) return null;
-    const rect = radial.getBoundingClientRect();
+    let rect = ring.radialRect;
+    if (!rect || performance.now() < ring.geometryAnimatedUntil) {
+      const bounds = radial.getBoundingClientRect();
+      rect = {
+        left: bounds.left,
+        top: bounds.top,
+        width: bounds.width,
+        height: bounds.height,
+      };
+      if (performance.now() >= ring.geometryAnimatedUntil)
+        ring.radialRect = rect;
+    }
     if (!rect.width || !rect.height) return null;
     const dx = ((clientX - rect.left) / rect.width) * 100 - 50;
     const dy = ((clientY - rect.top) / rect.height) * 100 - 50;
@@ -5345,50 +5546,40 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return Math.round(angle / (360 / count)) % count;
   }
 
-  function ringSlotButtonAt(
-    menu: HTMLElement,
-    index: number,
-  ): HTMLButtonElement | null {
-    return menu.querySelector<HTMLButtonElement>(
-      '.sow-hud__ring-slot[data-slot="' + index + '"]',
-    );
+  function ringSlotButtonAt(index: number): HTMLButtonElement | null {
+    return ring.buttons[index] || null;
   }
 
   function setRingHot(menu: HTMLElement, index: number): void {
     if (ring.hold && ring.hold.index !== index) ringHoldCancel(menu);
     if (ring.hot === index) return;
+    const previous = ring.hot;
     ring.hot = index;
-    menu
-      .querySelectorAll<HTMLElement>(
-        ".sow-hud__ring-sector, .sow-hud__ring-slot",
-      )
-      .forEach(function (element) {
-        element.classList.toggle(
-          "is-hot",
-          Number(element.dataset.slot) === index,
-        );
-      });
-    renderRingReadout(menu);
+    if (previous >= 0) {
+      ring.sectors[previous]?.classList.remove("is-hot");
+      ring.buttons[previous]?.classList.remove("is-hot");
+    }
+    if (index >= 0) {
+      ring.sectors[index]?.classList.add("is-hot");
+      ring.buttons[index]?.classList.add("is-hot");
+    }
+    if (renderRingReadout())
+      positionRing(menu, hudState?.hud?.map_menu || {});
   }
 
   function ringHoldStart(menu: HTMLElement, index: number): void {
     if (ring.hold && ring.hold.index === index) return;
     ringHoldCancel(menu);
     ring.hold = { index: index, started: performance.now() };
-    const sector = menu.querySelector<HTMLElement>(
-      '.sow-hud__ring-sector[data-slot="' + index + '"]',
-    );
+    const sector = ring.sectors[index];
     if (sector) sector.classList.add("is-arming");
   }
 
   function ringHoldCancel(menu: HTMLElement | null): void {
+    const heldIndex = ring.hold?.index;
     ring.hold = null;
-    if (menu)
-      menu
-        .querySelectorAll<HTMLElement>(".sow-hud__ring-sector.is-arming")
-        .forEach(function (sector) {
-          sector.classList.remove("is-arming");
-        });
+    if (menu && heldIndex != null)
+      ring.sectors[heldIndex]?.classList.remove("is-arming");
   }
 
   function ringActivate(
@@ -5397,7 +5588,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   ): void {
     if (target === "hub") {
       // The center goes back inside a submenu; at the root it focuses the nameplate and closes.
-      const back = menu.querySelector<HTMLButtonElement>("[data-map-back]");
+      const back = ring.hub?.matches("[data-map-back]")
+        ? (ring.hub as HTMLButtonElement)
+        : null;
       if (back) back.click();
       else {
         send("center_radial_home");
@@ -5407,7 +5600,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
     if (typeof target !== "number") return;
     setRingHot(menu, target);
-    const button = ringSlotButtonAt(menu, target);
+    const button = ringSlotButtonAt(target);
     if (!button || button.disabled) return;
     if (button.dataset.ringHold === "true") {
       const held =
@@ -5429,6 +5622,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const menu = hudRefs.mapMenu;
     const open = Boolean(mapMenu && mapMenu.open);
     if (open && mapMenu && mapMenu.view === "building_details") {
+      cancelRingPointerFrame();
       ring.session = "";
       mapMenuView = "root";
       ring.hot = -1;
@@ -5438,6 +5632,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
     const showRadial = Boolean(open && mapMenu && mapMenu.view === "radial");
     if (!showRadial) {
+      cancelRingPointerFrame();
       if (ring.session) {
         playUiCue(AudioCue.UiRadialClose);
       }
@@ -5466,6 +5661,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const session = String(mapMenu.session) + ":" + String(mapMenu.tile_idx);
     const newSession = ring.session !== session;
     if (newSession) {
+      cancelRingPointerFrame();
       playUiCue(AudioCue.UiRadialOpen);
       ring.session = session;
       menu.dataset.session = String(mapMenu.session);
@@ -5523,6 +5719,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       buildRing(menu, slots, mapMenu, hud);
       menu.dataset.renderKey = renderKey;
       if (viewChanged && !isHudMotionReduced()) {
+        ring.radialRect = null;
+        ring.geometryAnimatedUntil = performance.now() + 150;
         if (mapMenuAnimTimer) window.clearTimeout(mapMenuAnimTimer);
         menu.dataset.ringSwitchDir =
           mapMenuView === "root" ? "back" : "forward";
@@ -5553,26 +5751,43 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       : null;
   }
 
-  function ringPointer(menu: HTMLElement, event: PointerEvent): void {
-    const target = ringSlotAt(
-      menu,
-      event.clientX,
-      event.clientY,
-      Boolean(ring.press && ring.press.fromOpen),
-    );
+  function ringPointer(
+    menu: HTMLElement,
+    x: number,
+    y: number,
+    pointerType: string,
+  ): void {
+    const target = ringSlotAt(x, y, Boolean(ring.press && ring.press.fromOpen));
     const index = typeof target === "number" ? target : -1;
-    if (event.pointerType === "mouse" || ring.press) setRingHot(menu, index);
+    if (pointerType === "mouse" || ring.press) setRingHot(menu, index);
     if (!ring.press || index < 0) return;
-    const button = ringSlotButtonAt(menu, index);
+    const button = ringSlotButtonAt(index);
     if (button && !button.disabled && button.dataset.ringHold === "true")
       ringHoldStart(menu, index);
   }
 
-  const hoverTooltipPointer = {
-    x: 0,
-    y: 0,
-    active: false,
-  };
+  function cancelRingPointerFrame(): void {
+    if (ring.pointerFrame) window.cancelAnimationFrame(ring.pointerFrame);
+    ring.pointerFrame = 0;
+    ring.pendingPointerMove = null;
+  }
+
+  function scheduleRingPointer(menu: HTMLElement, event: PointerEvent): void {
+    ring.pendingPointerMove = {
+      menu: menu,
+      x: event.clientX,
+      y: event.clientY,
+      pointerType: event.pointerType,
+    };
+    if (ring.pointerFrame) return;
+    ring.pointerFrame = window.requestAnimationFrame(function () {
+      ring.pointerFrame = 0;
+      const move = ring.pendingPointerMove;
+      ring.pendingPointerMove = null;
+      if (move && openRingMenu() === move.menu)
+        ringPointer(move.menu, move.x, move.y, move.pointerType);
+    });
+  }
 
   function supportsDesktopHoverTooltip(): boolean {
     return (
@@ -5582,19 +5797,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     );
   }
 
-  function rectsOverlapWithPad(
-    left: number,
-    top: number,
-    width: number,
-    height: number,
-    other: DOMRect,
-    pad = 8,
-  ): boolean {
+  function supportsTouchHud(): boolean {
     return (
-      left < other.right + pad &&
-      left + width > other.left - pad &&
-      top < other.bottom + pad &&
-      top + height > other.top - pad
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      (window.matchMedia("(hover: none)").matches ||
+        window.matchMedia("(pointer: coarse)").matches)
     );
   }
 
@@ -5603,58 +5811,56 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
     if (vw <= 0 || vh <= 0) return;
-    const w = card.offsetWidth || 300;
-    const h = card.offsetHeight || 110;
     const margin = 12;
-    const matchStatus = hudRefs.matchStatus;
-    const statusRect =
-      matchStatus && matchStatus.offsetParent !== null
-        ? matchStatus.getBoundingClientRect()
-        : null;
-    const safeStatusBottom =
-      statusRect && statusRect.width > 0 && statusRect.height > 0
-        ? Math.ceil(statusRect.bottom) + 10
-        : margin;
-
-    let left: number;
-    let top: number;
-    if (hoverTooltipPointer.active) {
-      const offsetX = 18;
-      const offsetY = 18;
-      left = hoverTooltipPointer.x + offsetX;
-      if (left + w > vw - margin) {
-        left = hoverTooltipPointer.x - w - offsetX;
-      }
-      top = hoverTooltipPointer.y + offsetY;
-      if (top + h > vh - margin) {
-        top = hoverTooltipPointer.y - h - offsetY;
-      }
-      left = Math.min(Math.max(margin, left), Math.max(margin, vw - w - margin));
-      top = Math.min(Math.max(margin, top), Math.max(margin, vh - h - margin));
-      if (
-        statusRect &&
-        statusRect.width > 0 &&
-        statusRect.height > 0 &&
-        rectsOverlapWithPad(left, top, w, h, statusRect, 8)
-      ) {
-        const belowTop = safeStatusBottom;
-        if (belowTop + h <= vh - margin) {
-          top = belowTop;
-        }
-      }
-    } else {
-      left = Math.min(
-        Math.max(margin, Math.round((vw - w) / 2)),
-        Math.max(margin, vw - w - margin),
-      );
-      top = Math.min(safeStatusBottom, Math.max(margin, vh - h - margin));
+    const topbar = hudRefs.topbar;
+    const topbarRect = topbar?.getBoundingClientRect();
+    const nameplateRect = hudRefs.nameplate.getBoundingClientRect();
+    const topRightMenu = topbar?.querySelector<HTMLElement>(
+      ".sow-hud__status-right",
+    );
+    const menuRect = topRightMenu?.getBoundingClientRect();
+    const hasNameplate = nameplateRect.width > 0;
+    const hasMenu = !!menuRect && menuRect.width > 0;
+    let gapLeft = margin;
+    let gapRight = vw - margin;
+    if (hasNameplate && hasMenu && menuRect) {
+      const leftBlock =
+        nameplateRect.right <= menuRect.left ? nameplateRect : menuRect;
+      const rightBlock = leftBlock === nameplateRect ? menuRect : nameplateRect;
+      gapLeft = Math.max(margin, Math.ceil(leftBlock.right) + margin);
+      gapRight = Math.min(vw - margin, Math.floor(rightBlock.left) - margin);
+    } else if (hasNameplate) {
+      if (nameplateRect.left < vw / 2)
+        gapLeft = Math.ceil(nameplateRect.right) + margin;
+      else gapRight = Math.floor(nameplateRect.left) - margin;
+    } else if (hasMenu && menuRect) {
+      if (menuRect.left < vw / 2) gapLeft = Math.ceil(menuRect.right) + margin;
+      else gapRight = Math.floor(menuRect.left) - margin;
     }
-
+    const width = Math.max(0, Math.min(1200, gapRight - gapLeft));
+    const left = gapLeft + Math.max(0, (gapRight - gapLeft - width) / 2);
+    const top = Math.max(margin, Math.ceil(topbarRect?.top ?? margin));
     card.style.setProperty("--hover-x", Math.round(left) + "px");
+    card.style.setProperty("--hover-width", Math.round(width) + "px");
     card.style.setProperty("--hover-y", Math.round(top) + "px");
   }
 
   function bindRingInput() {
+    const invalidateRingGeometry = function () {
+      ring.positionKey = "";
+      ring.positionMetricsDirty = true;
+      ring.radialRect = null;
+      ring.positionViewportWidth = -1;
+      ring.positionViewportHeight = -1;
+      if (hudRefs?.hoverCard && !hudRefs.hoverCard.classList.contains("hidden"))
+        positionHoverCard(hudRefs.hoverCard);
+    };
+    window.addEventListener("resize", invalidateRingGeometry, { passive: true });
+    window.visualViewport?.addEventListener(
+      "resize",
+      invalidateRingGeometry,
+      { passive: true },
+    );
     window.addEventListener(
       "pointerdown",
       function (event) {
@@ -5667,34 +5873,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (!menu || !menu.contains(event.target as Node)) return;
         event.preventDefault();
         ring.press = { id: event.pointerId, fromOpen: false };
-        ringPointer(menu, event);
+        ringPointer(menu, event.clientX, event.clientY, event.pointerType);
       },
       true,
     );
     window.addEventListener(
       "pointermove",
       function (event) {
-        if (event.pointerType === "mouse" && supportsDesktopHoverTooltip()) {
-          hoverTooltipPointer.x = event.clientX;
-          hoverTooltipPointer.y = event.clientY;
-          hoverTooltipPointer.active = true;
-          if (
-            hudRefs &&
-            hudRefs.hoverCard &&
-            !hudRefs.hoverCard.classList.contains("hidden")
-          ) {
-            positionHoverCard(hudRefs.hoverCard);
-          }
-        }
         const menu = openRingMenu();
-        if (menu) ringPointer(menu, event);
-      },
-      true,
-    );
-    window.addEventListener(
-      "pointerleave",
-      function () {
-        hoverTooltipPointer.active = false;
+        if (menu) scheduleRingPointer(menu, event);
       },
       true,
     );
@@ -5703,6 +5890,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       function (event) {
         if (event.button !== 0) return;
         ring.pointerDown = false;
+        cancelRingPointerFrame();
         const menu = openRingMenu();
         const press = ring.press;
         ring.press = null;
@@ -5711,7 +5899,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           return;
         }
         const target = ringSlotAt(
-          menu,
           event.clientX,
           event.clientY,
           press.fromOpen,
@@ -5726,6 +5913,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "pointercancel",
       function () {
         ring.pointerDown = false;
+        cancelRingPointerFrame();
         ring.press = null;
         const menu = openRingMenu();
         if (menu) ringHoldCancel(menu);
@@ -9382,82 +9570,68 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
 
     if (hudRefs.hoverBlds) {
-      const art = window.SOW_BUILDING_ART;
-      const samIcon =
-        art && art.sprites && art.sprites.Tower && art.sprites.Tower["6"]
-          ? buildingIcon("Tower", 6, "sow-hud__inline-icon")
-          : buildingIcon("SAM", 1, "sow-hud__inline-icon");
-      const siloIcon =
-        art &&
-        art.sprites &&
-        art.sprites.MilitaryCamp &&
-        art.sprites.MilitaryCamp["6"]
-          ? buildingIcon("MilitaryCamp", 6, "sow-hud__inline-icon")
-          : hudIcon("nuke", "sow-hud__inline-icon");
-      const cityLevel = Math.max(1, Number(hov.max_city_level || 1));
-      const buildingCounts: Array<[number, string, string]> = [
+      const buildingLevels: Array<[number, string, string]> = [
         [
-          hov.cities || 0,
-          buildingIcon("City", cityLevel, "sow-hud__inline-icon"),
-          buildingTierTitle("City", cityLevel),
+          hov.city_levels ?? hov.cities ?? 0,
+          statusIcon("lod-city", "sow-hud__inline-icon"),
+          buildingTierTitle("City", 1),
         ],
         [
-          hov.farms || 0,
-          buildingIcon("Farm", 1, "sow-hud__inline-icon"),
+          hov.farm_levels ?? hov.farms ?? 0,
+          hudIcon("farm", "sow-hud__inline-icon"),
           buildingTierTitle("Farm", 1),
         ],
         [
-          hov.factories || 0,
-          buildingIcon("Factory", 1, "sow-hud__inline-icon"),
+          hov.factory_levels ?? hov.factories ?? 0,
+          hudIcon("factory", "sow-hud__inline-icon"),
           buildingTierTitle("Factory", 1),
         ],
         [
-          hov.trading_posts || 0,
-          buildingIcon("TradingPost", 1, "sow-hud__inline-icon"),
+          hov.trading_post_levels ?? hov.trading_posts ?? 0,
+          statusIcon("lod-trading-post", "sow-hud__inline-icon"),
           buildingTierTitle("TradingPost", 1),
         ],
         [
-          hov.ports || 0,
-          buildingIcon("Port", 1, "sow-hud__inline-icon"),
+          hov.port_levels ?? hov.ports ?? 0,
+          statusIcon("lod-port", "sow-hud__inline-icon"),
           buildingTierTitle("Port", 1),
         ],
         [
-          hov.towers || 0,
-          buildingIcon("Tower", 1, "sow-hud__inline-icon"),
+          hov.tower_levels ?? hov.towers ?? 0,
+          statusIcon("lod-tower", "sow-hud__inline-icon"),
           buildingTierTitle("Tower", 1),
         ],
         [
-          hov.sams || 0,
-          samIcon,
+          hov.sam_levels ?? hov.sams ?? 0,
+          statusIcon("lod-sam", "sow-hud__inline-icon"),
           buildingTierTitle("Tower", 6),
         ],
         [
-          hov.military_camps || 0,
-          buildingIcon("MilitaryCamp", 1, "sow-hud__inline-icon"),
+          hov.military_camp_levels ?? hov.military_camps ?? 0,
+          statusIcon("lod-military-camp", "sow-hud__inline-icon"),
           buildingTierTitle("MilitaryCamp", 1),
         ],
         [
-          hov.missile_silos || 0,
-          siloIcon,
+          hov.missile_silo_levels ?? hov.missile_silos ?? 0,
+          statusIcon("lod-silo", "sow-hud__inline-icon"),
           buildingTierTitle("MilitaryCamp", 6),
         ],
       ];
       const pills: string[] = [];
-      for (const [count, icon, title] of buildingCounts) {
-        if (count <= 0) continue;
+      for (const [levels, icon, title] of buildingLevels) {
+        if (levels <= 0) continue;
         pills.push(
           '<span class="sow-hud__hover-bld" title="' +
             esc(title) +
             '">' +
             icon +
             "<b>×" +
-            count +
+            levels +
             "</b></span>",
         );
       }
       hudRefs.hoverBlds.hidden = pills.length === 0;
       hudRefs.hoverBlds.innerHTML = pills.join("");
-      if (pills.length > 0) activateDeferredBuildingAtlases();
     }
 
     positionHoverCard(card);
@@ -10377,33 +10551,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     renderCombatOperations(hud.operations);
     renderMapFeedback(hud.map_feedback);
 
-    const territoryScore = document.getElementById("sow-hud-territory-score")!;
-    const teamScores = hud.team_leaderboard;
-    territoryScore.hidden = !Array.isArray(teamScores);
-    if (Array.isArray(teamScores)) {
-      territoryScore.style.setProperty("--territory-goal", String((hud.territory_goal ?? 0) * 100) + "%");
-      // The two sides show the two largest teams: Red before Blue, others after.
-      const rank = (team: string) => (team === "Red" ? 0 : team === "Blue" ? 1 : 2);
-      const shown = [...teamScores]
-        .sort((a, b) => b.territory_pct - a.territory_pct)
-        .slice(0, 2)
-        .sort((a, b) => rank(a.team) - rank(b.team));
-      [...territoryScore.children].forEach((child, index) => {
-        const side = child as HTMLElement;
-        const entry = shown[index];
-        if (!entry) return;
-        const team = entry.team;
-        side.dataset.side = team;
-        const share = Number(entry.territory_pct) || 0;
-        const own = hud.local_team === team;
-        const percent = Math.round(share * 100) + "%";
-        if (side.firstElementChild!.textContent !== percent) side.firstElementChild!.textContent = percent;
-        side.classList.toggle("is-own", own);
-        side.style.setProperty("--territory-share", String(share * 100) + "%");
-        const label = hud.local_team ? (own ? "own" : "rival") : index === 0 ? "first" : "second";
-        side.setAttribute("aria-label", SOW_t("hud.territory_" + label, { percent }));
-      });
-    }
     const matchClock = document.getElementById("sow-hud-match-clock")!;
     const seconds = hud.match_clock_seconds;
     matchClock.hidden = typeof seconds !== "number";

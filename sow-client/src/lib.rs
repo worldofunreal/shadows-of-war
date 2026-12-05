@@ -1,4 +1,4 @@
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 #![warn(dead_code, unused_variables, unused_imports)]
 #![cfg(target_arch = "wasm32")]
 use sow_net::client::SowClient;

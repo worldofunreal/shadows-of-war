@@ -967,6 +967,30 @@
   background: rgba(232, 121, 249, 0.1);
 }
 
+.sow-create__force-row--players {
+  --sow-create-slider-color: #38bdf8;
+}
+
+.sow-create__force-row--tribes {
+  --sow-create-slider-color: #f59e0b;
+}
+
+.sow-create__force-row--nations {
+  --sow-create-slider-color: #e879f9;
+}
+
+.sow-create__force-row--players .sow-menu__range,
+.sow-create__force-row--tribes .sow-menu__range,
+.sow-create__force-row--nations .sow-menu__range {
+  --sow-create-slider-gradient: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sow-create-slider-color) 65%, #fff),
+    var(--sow-create-slider-color)
+  );
+  --sow-create-slider-glow: color-mix(in srgb, var(--sow-create-slider-color) 55%, transparent);
+  --sow-create-slider-highlight: color-mix(in srgb, var(--sow-create-slider-color) 55%, #fff);
+}
+
 .sow-menu__slider-label b,
 .sow-create__force-val {
   color: #fff;
@@ -1035,7 +1059,7 @@
   border-radius: var(--sow-tactical-track-radius);
   background:
     linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%)) 0 0 / 100% 42% no-repeat,
-    var(--sow-fill-army-gradient) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
+    var(--sow-create-slider-gradient, var(--sow-fill-army-gradient)) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
     var(--sow-tactical-track-bg);
   box-shadow: var(--sow-tactical-track-shadow);
   transition:
@@ -1050,7 +1074,7 @@
   border-radius: var(--sow-tactical-track-radius);
   background:
     linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%)) 0 0 / 100% 42% no-repeat,
-    var(--sow-fill-army-gradient) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
+    var(--sow-create-slider-gradient, var(--sow-fill-army-gradient)) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
     var(--sow-tactical-track-bg);
   box-shadow: var(--sow-tactical-track-shadow);
   transition:
@@ -1061,24 +1085,24 @@
 .sow-menu__range:active::-webkit-slider-runnable-track {
   background:
     linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%)) 0 0 / 100% 42% no-repeat,
-    var(--sow-fill-army-active-gradient) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
+    var(--sow-create-slider-gradient, var(--sow-fill-army-active-gradient)) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
     var(--sow-tactical-track-bg);
   box-shadow:
     var(--sow-tactical-track-shadow),
-    0 0 14px rgb(118 219 54 / 55%),
-    0 0 5px rgb(217 255 136 / 85%);
+    0 0 14px var(--sow-create-slider-glow, rgb(118 219 54 / 55%)),
+    0 0 5px var(--sow-create-slider-highlight, rgb(217 255 136 / 85%));
   filter: brightness(1.12);
 }
 
 .sow-menu__range:active::-moz-range-track {
   background:
     linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%)) 0 0 / 100% 42% no-repeat,
-    var(--sow-fill-army-active-gradient) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
+    var(--sow-create-slider-gradient, var(--sow-fill-army-active-gradient)) 0 0 / var(--sow-slider-fill, 50%) 100% no-repeat,
     var(--sow-tactical-track-bg);
   box-shadow:
     var(--sow-tactical-track-shadow),
-    0 0 14px rgb(118 219 54 / 55%),
-    0 0 5px rgb(217 255 136 / 85%);
+    0 0 14px var(--sow-create-slider-glow, rgb(118 219 54 / 55%)),
+    0 0 5px var(--sow-create-slider-highlight, rgb(217 255 136 / 85%));
   filter: brightness(1.12);
 }
 
@@ -1365,8 +1389,32 @@
   }
 
   #sow-menu [data-screen-panel="create"] .sow-create__rules-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-create__rules-row .sow-create__rule-block {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-create__rules-row .sow-create__rule-label {
+    flex: 0 0 36%;
+    min-width: 0;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: initial;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-create__rules-row .sow-create__segmented {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-create__rules-row .sow-create__difficulty-dropdown {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .sow-create__session-bar--online:has(.sow-create__password-inline) {

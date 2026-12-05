@@ -2729,27 +2729,17 @@ export function renderCreate() {
         .join("");
 
     const currentDiff = config.bot_difficulty || "Vanilla";
-    const diffOptionsHtml = ["Vanilla", "Terminator"]
-        .map(function (diff) {
-            const isSelected = currentDiff === diff;
-            const icon = createTacticalIcon(diff === "Vanilla" ? "vanilla" : "terminator");
-            const label = diff === "Vanilla" ? SOW_t("lobbies.vanilla") : SOW_t("lobbies.terminator");
-            return (
-                "<button type='button' class='sow-menu__pill sow-create__toggle-pill" +
-                (isSelected ? " active" : "") +
-                "' data-command='set_create_diff' data-diff='" +
-                diff +
-                "' aria-pressed='" +
-                String(isSelected) +
-                "'>" +
-                icon +
-                "<span>" +
-                esc(label) +
-                "</span>" +
-                "</button>"
-            );
-        })
-        .join("");
+    const diffDropdown = SOW_renderDropdown({
+        key: "create-bot-difficulty",
+        name: "bot_difficulty",
+        value: currentDiff,
+        label: SOW_t("lobbies.bot_difficulty"),
+        className: "sow-create__difficulty-dropdown",
+        options: [
+            { value: "Vanilla", label: SOW_t("lobbies.vanilla") },
+            { value: "Terminator", label: SOW_t("lobbies.terminator") },
+        ],
+    });
 
     const currentSpawn = config.random_spawn !== false;
     const spawnOptionsHtml = [true, false]
@@ -2911,7 +2901,7 @@ export function renderCreate() {
     const teamCountVal = Math.max(2, Math.min(teamCountMax, Number(config.team_count) || 2));
     const teamCountControl =
         currentMode === "Teams"
-            ? "<div class='sow-menu__slider-field sow-create__force-row'>" +
+            ? "<div class='sow-menu__slider-field sow-create__force-row sow-create__force-row--players'>" +
               "<div class='sow-menu__slider-label sow-create__force-header'>" +
               "<span class='sow-create__force-title'>" +
               "<i class='sow-create__force-badge sow-create__force-badge--players'>" +
@@ -3073,9 +3063,7 @@ export function renderCreate() {
         "<span>" +
         esc(SOW_t("lobbies.bot_difficulty")) +
         "</span></span>" +
-        "<div class='sow-menu__pill-group sow-create__segmented'>" +
-        diffOptionsHtml +
-        "</div>" +
+        diffDropdown +
         "</div>" +
         "<div class='sow-create__rule-block'>" +
         "<span class='sow-create__rule-label'>" +
@@ -3092,7 +3080,7 @@ export function renderCreate() {
         speedControl +
         "</section>" +
         "<section class='sow-menu__custom-card sow-create__forces-card'>" +
-        "<div class='sow-menu__slider-field sow-create__force-row'>" +
+        "<div class='sow-menu__slider-field sow-create__force-row sow-create__force-row--players'>" +
         "<div class='sow-menu__slider-label sow-create__force-header'>" +
         "<span class='sow-create__force-title'>" +
         "<i class='sow-create__force-badge sow-create__force-badge--players'>" +
@@ -3121,7 +3109,7 @@ export function renderCreate() {
         "</div>" +
         "</div>" +
         teamCountControl +
-        "<div class='sow-menu__slider-field sow-create__force-row'>" +
+        "<div class='sow-menu__slider-field sow-create__force-row sow-create__force-row--tribes'>" +
         "<div class='sow-menu__slider-label sow-create__force-header'>" +
         "<span class='sow-create__force-title'>" +
         "<i class='sow-create__force-badge sow-create__force-badge--tribes'>" +
@@ -3149,7 +3137,7 @@ export function renderCreate() {
         "</button>" +
         "</div>" +
         "</div>" +
-        "<div class='sow-menu__slider-field sow-create__force-row'>" +
+        "<div class='sow-menu__slider-field sow-create__force-row sow-create__force-row--nations'>" +
         "<div class='sow-menu__slider-label sow-create__force-header'>" +
         "<span class='sow-create__force-title'>" +
         "<i class='sow-create__force-badge sow-create__force-badge--nations'>" +

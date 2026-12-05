@@ -74,8 +74,10 @@ export function renderSkinPicker(renderCard?: (skin: MenuSkinOffer) => string) {
         "<div class='sow-menu__overlay' data-menu-overlay='skin-picker'><section class='sow-menu__modal sow-skin-picker' role='dialog' aria-modal='true' aria-label='" +
         title + "'><div class='sow-menu__modal-head'><h2>" + title +
         "</h2><button class='sow-menu__icon-button' type='button' data-command='close_skin_picker' aria-label='" +
-        esc(SOW_t("menu.close")) + "'>×</button></div><div class='sow-store__skin-grid sow-store__skin-grid--patterns'>" +
+        esc(SOW_t("menu.close")) + "'>×</button></div><div class='sow-skin-picker__content'>" +
+        "<div class='sow-skin-picker__backpanel' aria-hidden='true'></div><div class='sow-skin-picker__scroll' tabindex='0'>" +
+        "<div class='sow-store__skin-grid sow-store__skin-grid--patterns'>" +
         (cards.join("") || "<p class='sow-menu__empty'>" + esc(SOW_t("store.offers_unavailable")) + "</p>") +
-        "</div></section></div>"
+        "</div></div></div></section></div>"
     );
 }

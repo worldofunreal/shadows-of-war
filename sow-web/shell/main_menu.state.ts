@@ -75,6 +75,7 @@ export interface MenuLobby {
     host_name: string;
     bot_count: number;
     nation_count: number;
+    global_speed_multiplier?: number;
     kind?: string;
     is_private?: boolean;
     bot_difficulty?: string;
@@ -704,6 +705,13 @@ export interface HudMapMenu {
     relation?: string | null;
     target_name?: string | null;
     target_avatar?: HudAvatarIdentity | null;
+    target_info?: {
+        territory_pct: number;
+        troops: number;
+        gold: number;
+        era_index?: number | null;
+        era_key?: string | null;
+    } | null;
     building?: HudMapMenuBuilding | null;
 }
 
@@ -765,35 +773,17 @@ export interface HudEraOffer {
   total_ms: number;
 }
 
-/** One era's policies: its three dealt cards and the one kept. */
-export interface HudEraPolicies {
-  era: string;
-  index: number;
-  cards: string[];
-  once: boolean[];
-  /** Whether each dealt card's one-time payout was already collected this match. */
-  claimed?: boolean[];
-  reached: boolean;
-  kept: string | null;
-  /** Kept policy that no longer matches the deal (e.g. landlocked kept, then a Port built). */
-  kept_extra?: string | null;
-}
-
 export interface HudEra {
   era: string;
   index: number;
   cards: { era: string; card: string }[];
-  paused: boolean;
   has_automation: boolean;
   /** Council settings byte: economy bits 0–1, attack bits 2–3, gold rhythm bits 4–5. */
   council_mask: number;
   /** Era index each economy and attack level unlocks at, by level (0 = Off). */
   council_unlock_eras?: { economy: number[]; attack: number[] } | null;
-  /** The Council's next capital step, or null when it has nothing to upgrade. */
-  council: { kind: string; level: number; cost: number } | null;
   /** Eras entered. */
   points: number;
-  policies: HudEraPolicies[];
   offer: HudEraOffer | null;
 }
 
@@ -982,15 +972,23 @@ export interface MenuHudPayload {
               is_allied?: boolean;
               era_index?: number | null;
               era_key?: string | null;
-              max_city_level?: number;
-              cities: number;
+              city_levels?: number;
+              farm_levels?: number;
+              factory_levels?: number;
+              trading_post_levels?: number;
+              port_levels?: number;
+              tower_levels?: number;
+              sam_levels?: number;
+              military_camp_levels?: number;
+              missile_silo_levels?: number;
+              cities?: number;
               farms?: number;
               factories?: number;
-              trading_posts: number;
-              ports: number;
-              towers: number;
+              trading_posts?: number;
+              ports?: number;
+              towers?: number;
               sams?: number;
-              military_camps: number;
+              military_camps?: number;
               missile_silos?: number;
           })
         | null;

@@ -1307,7 +1307,23 @@
         min-height: 180px;
         padding: 14px;
         border-radius: 16px;
-        width: min(42vw, 160px);
+        width: 100%;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .sow-menu__reward-stage--mission .sow-menu__reward-cards {
+        display: grid;
+        width: min(100%, 340px);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px;
+        justify-items: stretch;
+    }
+
+    .sow-menu__reward-stage--mission .sow-menu__reward-card:only-child {
+        grid-column: 1 / -1;
+        justify-self: center;
+        width: min(100%, 160px);
     }
 
     .sow-menu__reward-stage--mission .sow-menu__reward-medallion {

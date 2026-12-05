@@ -1,4 +1,5 @@
 import { esc, menuUi } from "./main_menu.core.ts";
+import { skinName } from "./main_menu.skins.ts";
 
 export function renderMusicSpectrum() {
     return "<canvas class='sow-menu__music-spectrum' data-menu-music-spectrum data-patch-preserve='music-spectrum' aria-hidden='true' hidden></canvas>";
@@ -79,6 +80,45 @@ export function renderTerrainViewSettingRow(relief: boolean) {
         "<select class='sow-menu__settings-dropdown sow-control-dropdown__trigger' data-setting='terrain_view'>" +
         "<option value='relief'" + (relief ? " selected" : "") + ">" + esc(SOW_t("menu.terrain_relief")) + "</option>" +
         "<option value='flat'" + (relief ? "" : " selected") + ">" + esc(SOW_t("menu.terrain_flat")) + "</option>" +
+        "</select></label>"
+    );
+}
+
+const SKIN_SVG =
+    "<svg class='sow-menu__settings-row-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='3' width='7' height='7' rx='1'/><rect x='14' y='3' width='7' height='7' rx='1'/><rect x='3' y='14' width='7' height='7' rx='1'/><rect x='14' y='14' width='7' height='7' rx='1'/></svg>";
+
+export function renderSkinSettingRow() {
+    const skins = (menuUi.state?.store?.skins || []).filter(function (skin) {
+        return skin.owned;
+    });
+    const selected = menuUi.state?.selected_skin || "";
+    const options = skins
+        .map(function (skin) {
+            return (
+                "<option value='" +
+                esc(skin.id) +
+                "'" +
+                (skin.id === selected ? " selected" : "") +
+                ">" +
+                esc(skinName(skin)) +
+                "</option>"
+            );
+        })
+        .join("");
+    return (
+        "<label class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
+        "<span class='sow-menu__settings-row-label'>" +
+        SKIN_SVG +
+        "<span>" +
+        esc(SOW_t("menu.skin")) +
+        "</span></span>" +
+        "<select class='sow-menu__settings-dropdown sow-control-dropdown__trigger' data-setting='skin'>" +
+        "<option value=''" +
+        (selected ? "" : " selected") +
+        ">" +
+        esc(SOW_t("menu.skin_default")) +
+        "</option>" +
+        options +
         "</select></label>"
     );
 }

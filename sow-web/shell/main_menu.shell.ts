@@ -89,7 +89,6 @@ import {
     stepCreateSlider,
     syncCreateDraft,
     syncCreateMapStage,
-    syncLobbyCardLiveTelemetry,
     updateCampaignSelection,
     updateLobbyViews,
     updateQueueDownloadProgress,
@@ -221,7 +220,7 @@ let deleteError = "";
 let activeMenuPointerId: number | null = null;
 let isDraggingSettingsSlider = false;
 let lastSettingsKey = "";
-let renderPending = false;
+let menuViewPending = false;
 let renderFlushTimer: number | null = null;
 let disconnectNoticeTimer: number | null = null;
 let disconnectNoticeDismissed = false;
@@ -638,6 +637,10 @@ function menuMusicScheduleSpectrumFrame() {
 }
 
 function menuMusicSyncSpectrum() {
+    if (!menuUi.settingsOpen) {
+        menuMusicCancelSpectrumFrame();
+        return;
+    }
     const canvas = menuMusicSpectrumCanvas();
     if (!menuMusicSpectrumIsActive(canvas)) {
         menuMusicCancelSpectrumFrame();
@@ -1378,8 +1381,6 @@ function removeOverlay(current: HTMLElement, key: string) {
 
 const PANEL_RUNTIME_CLASSES = [
     "is-active",
-    "sow-screen-panel--pre-enter",
-    "sow-screen-panel--staying",
     "sow-screen-panel--entering",
     "sow-screen-panel--leaving",
 ] as const;
@@ -1555,11 +1556,11 @@ function updateTopbar(): void {
     }
 }
 
-let backdropDecodeSeq = 0;
+let pendingBackdrop: { desktop: string; mobile: string; url: string } | null = null;
 let backdropCrossfadeTimer: number | null = null;
 const transientClassHandles = new WeakMap<HTMLElement, { raf?: number; timer?: number }>();
 
-function restartTransientClass(el: HTMLElement, className: string, durationMs = 420) {
+function clearTransientClass(el: HTMLElement, className: string) {
     const prev = transientClassHandles.get(el);
     if (prev) {
         if (prev.raf !== undefined && typeof window.cancelAnimationFrame === "function") {
@@ -1569,6 +1570,10 @@ function restartTransientClass(el: HTMLElement, className: string, durationMs = 
         transientClassHandles.delete(el);
     }
     el.classList.remove(className);
+}
+
+function restartTransientClass(el: HTMLElement, className: string, durationMs: number) {
+    clearTransientClass(el, className);
     const handle: { raf?: number; timer?: number } = {};
     transientClassHandles.set(el, handle);
     const arm = () => {
@@ -1618,11 +1623,15 @@ function updateHeroBackdrop(screen: string): void {
     const nextMobileVal = 'url("' + mobile + '")';
     const prevDesktopVal = root.style.getPropertyValue("--sow-hero-desktop");
     const prevMobileVal = root.style.getPropertyValue("--sow-hero-mobile");
-    if (prevDesktopVal === nextDesktopVal && prevMobileVal === nextMobileVal) return;
+    if (prevDesktopVal === nextDesktopVal && prevMobileVal === nextMobileVal) {
+        pendingBackdrop = null;
+        return;
+    }
 
     const backdrop = root.querySelector<HTMLElement>("[data-menu-backdrop]");
     const reducedMotion = reducedRewardMotion() || (typeof document !== "undefined" && document.hidden);
     if (!backdrop || (!prevDesktopVal && !prevMobileVal) || reducedMotion) {
+        pendingBackdrop = null;
         applyBackdropVars(nextDesktopVal, nextMobileVal);
         return;
     }
@@ -1632,10 +1641,14 @@ function updateHeroBackdrop(screen: string): void {
         (window.matchMedia("(orientation: portrait)").matches ||
             (screen === "campaign" && window.matchMedia("(max-width: 900px)").matches));
     const activeUrl = useMobileArt ? mobile : desktop;
-    const seq = ++backdropDecodeSeq;
+    if (pendingBackdrop?.desktop === desktop && pendingBackdrop.mobile === mobile && pendingBackdrop.url === activeUrl) return;
+    const request = { desktop, mobile, url: activeUrl };
+    pendingBackdrop = request;
 
     predecodeImageUrl(activeUrl, 90).then(function () {
-        if (seq !== backdropDecodeSeq || !root.isConnected) return;
+        if (pendingBackdrop !== request) return;
+        pendingBackdrop = null;
+        if (!root.isConnected) return;
         const currentBackdrop = root.querySelector<HTMLElement>("[data-menu-backdrop]");
         if (!currentBackdrop) {
             applyBackdropVars(nextDesktopVal, nextMobileVal);
@@ -1685,43 +1698,37 @@ function updateFrameChrome(screen: string, screenChanged = false) {
     }
     const activeNav = screenNav(screen);
     const navBar = root.querySelector<HTMLElement>(".sow-menu__main-nav");
-    const navButtons = Array.from(
-        root.querySelectorAll<HTMLElement>(".sow-menu__main-nav-item[data-nav-screen]"),
-    );
-    if (navBar && navButtons.length) {
-        const renderedItems = navButtons
-            .map(function (btn) {
-                return MAIN_NAV_ITEMS.find(function (candidate) {
-                    return candidate[0] === btn.dataset.navScreen;
-                });
-            })
-            .filter(function (entry): entry is string[] {
-                return Array.isArray(entry);
-            });
+    const navButtons = navBar?.querySelectorAll<HTMLElement>("[data-nav-screen]");
+    if (navBar && navButtons?.length && navBar.dataset.activeNav !== activeNav) {
+        const renderedItems = Array.from(navButtons, (btn) =>
+            MAIN_NAV_ITEMS.find((item) => item[0] === btn.dataset.navScreen),
+        ).filter((item): item is string[] => item !== undefined);
         const indices = computeMainNavIndices(activeNav, renderedItems.length ? renderedItems : MAIN_NAV_ITEMS);
-        navBar.style.setProperty("--sow-nav-count", String(indices.count));
         navBar.style.setProperty("--sow-nav-row-index", String(indices.rowIndex));
         navBar.style.setProperty("--sow-nav-col-index", String(indices.colIndex));
+        navBar.dataset.activeNav = activeNav;
     }
-    // Only the nav bar mirrors the screen; header balances and store links also carry data-nav-screen.
-    navButtons.forEach(function (item) {
-        const wasActive = item.classList.contains("is-active");
+    navButtons?.forEach(function (item) {
         const active = item.dataset.navScreen === activeNav;
-        const navItem = MAIN_NAV_ITEMS.find(function (candidate) {
-            return candidate[0] === item.dataset.navScreen;
-        });
-        const labelText = navItem ? SOW_t(navItem[2]) : "";
-        const labelNode = item.querySelector<HTMLElement>("small");
-        if (labelNode && labelText) labelNode.textContent = labelText;
-        if (labelText) item.setAttribute("aria-label", labelText);
-        item.classList.toggle("is-active", active);
-        if (!wasActive && active && !reducedMotion) {
-            restartTransientClass(item, "is-just-activated", 340);
-        } else if (!active) {
-            item.classList.remove("is-just-activated");
+        const navItem = MAIN_NAV_ITEMS.find((candidate) => candidate[0] === item.dataset.navScreen);
+        if (navItem) {
+            const label = SOW_t(navItem[2]);
+            if (item.getAttribute("aria-label") !== label) {
+                const labelNode = item.querySelector("small");
+                if (labelNode) labelNode.textContent = label;
+                item.setAttribute("aria-label", label);
+            }
         }
-        if (active) item.setAttribute("aria-current", "page");
-        else item.removeAttribute("aria-current");
+        if (reducedMotion) clearTransientClass(item, "is-just-activated");
+        if (active === item.classList.contains("is-active")) return;
+        item.classList.toggle("is-active", active);
+        if (active) {
+            item.setAttribute("aria-current", "page");
+            if (!reducedMotion) restartTransientClass(item, "is-just-activated", 380);
+        } else {
+            item.removeAttribute("aria-current");
+            clearTransientClass(item, "is-just-activated");
+        }
     });
     updateTopbar();
 }
@@ -1737,7 +1744,6 @@ export function activeScreenPanel() {
 export interface RenderOptions {
     precomputedKey?: string;
     forceReplace?: boolean;
-    background?: boolean;
 }
 
 function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = false) {
@@ -1749,9 +1755,7 @@ function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = 
         if (!next) return;
         const settings = menuUi.state.settings;
         sowScreenMotion.show(stage, next, !!settings.reduced_motion, function () {
-            if (renderPending && menuUi.state && activeMenuPointerId === null) {
-                render({ background: true });
-            }
+            if (menuViewPending) syncMenuStateView();
         });
         return;
     }
@@ -1792,14 +1796,7 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
         typeof precomputedOrOptions === "string"
             ? { precomputedKey: precomputedOrOptions }
             : precomputedOrOptions || {};
-    const stageForGuard = opts.background
-        ? root.querySelector<HTMLElement>("[data-screen-stage]")
-        : null;
-    if (opts.background && (activeMenuPointerId !== null || sowScreenMotion.isActive(stageForGuard))) {
-        renderPending = true;
-        return;
-    }
-    renderPending = false;
+    menuViewPending = false;
     const forceReplace = Boolean(opts.forceReplace);
     const screen = currentScreen();
     if (screen !== "home") menuUi.rankedQueuePickerOpen = false;
@@ -1828,9 +1825,7 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
             menuUi.createDraft.game_mode = pendingCreateMode;
             pendingCreateMode = null;
         }
-        if (menuUi.createDraft.game_mode !== "Coop") {
-            menuUi.createDraft.nation_count = 0;
-        } else if (!menuUi.createDraft.nation_count) {
+        if (menuUi.createDraft.game_mode === "Coop" && !menuUi.createDraft.nation_count) {
             menuUi.createDraft.nation_count = Math.min(Number(menuUi.state?.bot_limits?.nations) || 129, 8);
         }
         menuUi.createOffline = !!menuUi.state.custom_game_is_sp;
@@ -1870,12 +1865,10 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
         activeControl instanceof HTMLInputElement || activeControl instanceof HTMLTextAreaElement;
     const selStart = isTyping && isTextControl ? activeControl.selectionStart : null;
     const selEnd = isTyping && isTextControl ? activeControl.selectionEnd : null;
-    const currentPanel = activeScreenPanel();
-    const currentScrollOwner = sameScreen
-        ? screen === "create"
-            ? currentPanel && currentPanel.querySelector<HTMLElement>(".sow-create__scroll")
-            : currentPanel
-        : null;
+    const currentPanel = sameScreen && forceReplace ? activeScreenPanel() : null;
+    const currentScrollOwner = screen === "create"
+        ? currentPanel?.querySelector<HTMLElement>(".sow-create__scroll")
+        : currentPanel;
     const scrollTop = currentScrollOwner ? currentScrollOwner.scrollTop : null;
 
     if (!root.querySelector("[data-screen-stage]")) {
@@ -1917,7 +1910,7 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
         }
     }
     updateDynamic();
-    if (screen === "store") loadStoreCatalog();
+    if (screen === "store" && screenChanged) loadStoreCatalog();
     if (screen === "store" && screenChanged && typeof window.SOW_trackExperienceEvent === "function") {
         window.SOW_trackExperienceEvent({ name: "store_open" });
     }
@@ -3348,7 +3341,7 @@ function presentCelebration(spec: CelebrationSpec, handlers: CelebrationHandlers
     againBtn?.addEventListener("click", (event) => dismiss(event, true));
     layer.addEventListener("click", (event) => {
         if (event.target instanceof Element && event.target.closest("button")) return;
-        motion.accelerate();
+        motion.finish();
     });
     layer.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
@@ -3366,7 +3359,7 @@ function presentCelebration(spec: CelebrationSpec, handlers: CelebrationHandlers
             event.target !== againBtn
         ) {
             event.preventDefault();
-            motion.accelerate();
+            motion.finish();
         }
     });
     (againBtn || continueBtn).focus({ preventScroll: true });
@@ -4087,13 +4080,13 @@ function menuGuideFacts() {
 
 function updateDynamic() {
     if (!menuUi.state) return;
-    root.dataset.reducedMotion = String(reducedRewardMotion());
+    const reduced = reducedRewardMotion();
+    if (root.dataset.reducedMotion !== String(reduced)) root.dataset.reducedMotion = String(reduced);
     menuMusicSyncSpectrum();
     if (root.hidden) return;
-    if (menuUi.storeOpen && typeof loadStoreCatalog === "function") loadStoreCatalog();
     ensureProgressionDisplay();
     if (
-        reducedRewardMotion() &&
+        reduced &&
         (progressionAnimationTarget ||
             (rewardAnimationRunning &&
                 !activeRewardStage?.dataset.skinReward &&
@@ -4124,19 +4117,28 @@ function updateDynamic() {
             canonical.laurels === progressionAnimationTarget.laurels &&
             canonical.gems === progressionAnimationTarget.gems;
         if (changed && !sameTarget && !holdBundleGems) {
-            if (reducedRewardMotion() || root.hidden || document.visibilityState !== "visible")
+            if (reduced || document.visibilityState !== "visible")
                 writeProgression(canonical);
             else animateProgressionTo(canonical, 900, ++rewardAnimationToken);
         }
     }
-    const panel = activeScreenPanel() || root;
-    const settings = menuUi.state.settings;
-    const musicInput = root.querySelector<HTMLInputElement>("[data-setting='music_volume']");
-    const sfxInput = root.querySelector<HTMLInputElement>("[data-setting='sfx_volume']");
-    const freeZoomInput = root.querySelector<HTMLInputElement>("[data-setting='free_zoom_out']");
-    const fpsPingInput = root.querySelector<HTMLInputElement>("[data-setting='show_fps_ping']");
-    const devToolsInput = root.querySelector<HTMLInputElement>("[data-setting='show_dev_tools']");
-    const menuTipsInput = root.querySelector<HTMLInputElement>("[data-setting='menu_tips']");
+    if (menuUi.settingsOpen) {
+        const overlay = root.querySelector<HTMLElement>("[data-menu-overlay='settings']");
+        if (overlay) updateSettingsControls(overlay, menuUi.state);
+    }
+    const panel = activeScreenPanel();
+    if (panel?.dataset.screenPanel === "queue") updateQueueView(panel, reduced);
+    maybePresentRewards();
+}
+
+function updateSettingsControls(overlay: HTMLElement, state: MenuState) {
+    const settings = state.settings;
+    const musicInput = overlay.querySelector<HTMLInputElement>("[data-setting='music_volume']");
+    const sfxInput = overlay.querySelector<HTMLInputElement>("[data-setting='sfx_volume']");
+    const freeZoomInput = overlay.querySelector<HTMLInputElement>("[data-setting='free_zoom_out']");
+    const fpsPingInput = overlay.querySelector<HTMLInputElement>("[data-setting='show_fps_ping']");
+    const devToolsInput = overlay.querySelector<HTMLInputElement>("[data-setting='show_dev_tools']");
+    const menuTipsInput = overlay.querySelector<HTMLInputElement>("[data-setting='menu_tips']");
     for (const [sliderInput, rawVal, badgeKey] of [
         [musicInput, settings.music_volume, "music_vol"],
         [sfxInput, settings.sfx_volume, "sfx_vol"],
@@ -4150,10 +4152,10 @@ function updateDynamic() {
         if (sliderInput && !interacting) {
             sliderInput.value = String(rawVal == null ? 0.8 : rawVal);
         }
-        const badge = root.querySelector<HTMLElement>("[data-val-for='" + badgeKey + "']");
+        const badge = overlay.querySelector<HTMLElement>("[data-val-for='" + badgeKey + "']");
         if (badge && sliderInput) {
             const pct = Math.round(Number(sliderInput.value) * 100);
-            badge.textContent = pct + "%";
+            if (badge.textContent !== pct + "%") badge.textContent = pct + "%";
             sliderInput.style.setProperty("--sow-slider-fill", pct + "%");
             sliderInput.style.setProperty("--sow-music-fill", pct + "%");
         }
@@ -4165,7 +4167,10 @@ function updateDynamic() {
     if (freeZoomInput && document.activeElement !== freeZoomInput)
         freeZoomInput.checked = Boolean(settings.free_zoom_out);
     if (menuTipsInput && document.activeElement !== menuTipsInput)
-        menuTipsInput.checked = !menuUi.state.menu_tips_disabled;
+        menuTipsInput.checked = !state.menu_tips_disabled;
+}
+
+function updateQueueView(panel: HTMLElement, reduced: boolean) {
     const timer = panel.querySelector<HTMLElement>("[data-live-countdown]");
     const lobby = joinedLobby();
     if (timer) {
@@ -4177,21 +4182,12 @@ function updateDynamic() {
         const timerText = timer.querySelector<HTMLElement>("[data-live-countdown-text]") || timer;
         syncOdometerValue(timerText, cd.text, {
             dir: -1,
-            reduced: reducedRewardMotion(),
+            reduced,
         });
     }
-    updateQueueRoster(lobby);
-    updateQueueDownloadProgress();
-    updateRankedQueue();
-    const cardStatuses = panel.querySelectorAll<HTMLElement>("[data-lobby-status-for]");
-    for (let i = 0; i < cardStatuses.length; i++) {
-        const status = cardStatuses[i];
-        const card = status.closest<HTMLElement>("[data-lobby-card]");
-        if (!card) continue;
-        const cardLobby = findLobby(Number(status.dataset.lobbyStatusFor));
-        syncLobbyCardLiveTelemetry(card, cardLobby);
-    }
-    maybePresentRewards();
+    updateQueueRoster(panel, lobby);
+    updateQueueDownloadProgress(panel, lobby);
+    updateRankedQueue(panel);
 }
 
 document.addEventListener(
@@ -5262,9 +5258,7 @@ root.addEventListener("click", function (event) {
         const prevMode = menuUi.createDraft?.game_mode || "FFA";
         if (!menuUi.createDraft) menuUi.createDraft = cloneConfig();
         menuUi.createDraft.game_mode = mode;
-        if (mode !== "Coop") {
-            menuUi.createDraft.nation_count = 0;
-        } else if (prevMode !== "Coop" && !menuUi.createDraft.nation_count) {
+        if (mode === "Coop" && prevMode !== "Coop" && !menuUi.createDraft.nation_count) {
             menuUi.createDraft.nation_count = Math.min(Number(menuUi.state?.bot_limits?.nations) || 129, 8);
         }
         render();
@@ -5274,15 +5268,6 @@ root.addEventListener("click", function (event) {
                 { reduced: reducedRewardMotion() },
             );
         }
-        return;
-    }
-    if (command === "set_create_diff") {
-        const difficulty = target.dataset.diff;
-        if (!difficulty) return;
-        MenuSfx.filterChip(target);
-        if (!menuUi.createDraft) menuUi.createDraft = cloneConfig();
-        menuUi.createDraft.bot_difficulty = difficulty;
-        render();
         return;
     }
     if (command === "set_create_spawn") {
@@ -5503,9 +5488,7 @@ root.addEventListener("click", function (event) {
                 const prevMode = menuUi.createDraft?.game_mode || "FFA";
                 menuUi.createDraft = menuUi.createDraft || cloneConfig();
                 menuUi.createDraft.game_mode = createMode;
-                if (createMode !== "Coop") {
-                    menuUi.createDraft.nation_count = 0;
-                } else if (prevMode !== "Coop" && !menuUi.createDraft.nation_count) {
+                if (createMode === "Coop" && prevMode !== "Coop" && !menuUi.createDraft.nation_count) {
                     menuUi.createDraft.nation_count = Math.min(Number(menuUi.state?.bot_limits?.nations) || 129, 8);
                 }
                 render();
@@ -5969,7 +5952,7 @@ function finishMenuPointer(event: PointerEvent) {
     renderFlushTimer = setTimeout(function () {
         renderFlushTimer = null;
         activeMenuPointerId = null;
-        if (renderPending) render({ background: true });
+        if (menuViewPending) syncMenuStateView();
     }, 0);
 }
 
@@ -6357,9 +6340,6 @@ root.addEventListener("submit", function (event) {
         MenuSfx.battleLaunch();
         syncCreateDraft(form);
         const config = menuUi.createDraft || cloneConfig();
-        if (config.game_mode !== "Coop") {
-            config.nation_count = 0;
-        }
         if (menuUi.createOffline) {
             menuUi.pendingCreatePreview = null;
             send("start_single_player", { config: config });
@@ -6369,9 +6349,12 @@ root.addEventListener("submit", function (event) {
                 game_mode: String(config.game_mode || "FFA"),
                 max_players: Number(config.max_players) || 8,
                 bot_count: Number(config.bot_count) || 0,
-                nation_count: config.game_mode === "Coop" ? Number(config.nation_count) || 0 : 0,
+                nation_count: Number(config.nation_count) || 0,
                 team_count: Number(config.team_count) || 2,
                 bot_difficulty: String(config.bot_difficulty || "Vanilla"),
+                global_speed_multiplier:
+                    Number(config.global_speed_multiplier) ||
+                    Number(menuUi.state?.game_speed_presets?.find((preset) => preset.key === "normal")?.value),
                 has_password: Boolean(menuUi.createPassword),
             };
             predecodeImageUrl(lobbyThumb({ map_name: menuUi.pendingCreatePreview.map_name }), 140);
@@ -6439,10 +6422,8 @@ root.addEventListener("input", function (event) {
                 const mp = Number(menuUi.createDraft.max_players) || 8;
                 const bc = menuUi.createDraft.bot_count != null ? Number(menuUi.createDraft.bot_count) : 128;
                 const nc =
-                    menuUi.createDraft.game_mode === "Coop"
-                        ? menuUi.createDraft.nation_count != null
-                            ? Number(menuUi.createDraft.nation_count)
-                            : 0
+                    menuUi.createDraft.nation_count != null
+                        ? Number(menuUi.createDraft.nation_count)
                         : 0;
                 totalBadge.textContent = String(mp + bc + nc);
             }
@@ -6517,6 +6498,10 @@ root.addEventListener("change", function (event) {
     if (!input.dataset.setting) return;
     if (input.dataset.setting === "terrain_view") {
         send("set_terrain_relief", { value: input.value === "relief" });
+        return;
+    }
+    if (input.dataset.setting === "skin") {
+        if (!menuUi.state?.store_busy) send("equip_skin", { skin_id: input.value });
         return;
     }
     if (input.dataset.setting === "music_volume" || input.dataset.setting === "sfx_volume") {
@@ -6653,9 +6638,63 @@ document.addEventListener("visibilitychange", function () {
     else maybePresentRewards();
 });
 
+export function syncMenuStateView() {
+    const state = menuUi.state;
+    if (!state) return;
+    if (state.phase === "Playing") {
+        menuViewPending = false;
+        if (!root.hidden) {
+            root.hidden = true;
+            menuUi.lastRenderKey = "";
+            syncBladeCanvasVisibility();
+            menuMusicSyncSpectrum();
+        }
+        return;
+    }
+
+    const screen = currentScreen();
+    if (state.phase === "MainMenu" && !root.hidden && (
+        activeMenuPointerId !== null ||
+        (screen === menuUi.previousScreen && screen !== "queue" &&
+            sowScreenMotion.isActive(root.querySelector<HTMLElement>("[data-screen-stage]")))
+    )) {
+        // Collapse background DOM work while the tap or transition is in progress.
+        menuViewPending = true;
+        return;
+    }
+    menuViewPending = false;
+    const key = renderKey();
+    if (key !== menuUi.lastRenderKey) {
+        render({ precomputedKey: key });
+        return;
+    }
+
+    syncMenuSkinTheme(state);
+    root.hidden = state.phase !== "MainMenu";
+    syncBladeCanvasVisibility();
+    updateTopbar();
+    if (
+        menuUi.settingsOpen ||
+        menuUi.missionsModalOpen ||
+        menuUi.createMapPickerOpen ||
+        menuUi.authModalOpen ||
+        menuUi.purchaseModal ||
+        menuUi.skinPickerOpen ||
+        menuUi.heroInfoOpen ||
+        menuUi.profileMatchDetail ||
+        menuUi.passwordLobbyId != null ||
+        disconnectNoticeVisible
+    ) {
+        syncAllOverlays();
+        syncDropdowns();
+    }
+    updateLobbyViews();
+    updateDynamic();
+}
+
 function handleMenuStateUpdate(raw: string, parsed: MenuState) {
-    if (typeof raw !== "string" || raw === menuUi.lastRaw) {
-        updateDynamic();
+    if (typeof raw !== "string" || raw === menuUi.lastRaw) return;
+    if (!Number.isSafeInteger(parsed.loader_cycle_id) || parsed.loader_cycle_id < latestLoaderCycleId) {
         return;
     }
     const hadRankedMatchup = Boolean(menuUi.state?.ranked_matchup);
@@ -6667,11 +6706,6 @@ function handleMenuStateUpdate(raw: string, parsed: MenuState) {
     if (!hadRankedMatchup && menuUi.state?.ranked_matchup) {
         playUiCue(AudioCue.UiMatchFound);
     }
-    if (
-        !Number.isSafeInteger(menuUi.state!.loader_cycle_id) ||
-        menuUi.state!.loader_cycle_id < latestLoaderCycleId
-    )
-        return;
     latestLoaderCycleId = menuUi.state!.loader_cycle_id;
     menuUi.state = normalizeCompletedExitState(menuUi.state);
     reconcileLeaderSelection(menuUi.state);
@@ -6719,42 +6753,14 @@ function handleMenuStateUpdate(raw: string, parsed: MenuState) {
         window.SOW_tutorial_menu_state_update(menuUi.state);
     }
     syncProfilePreload(menuUi.state!);
-    if (menuUi.state!.phase === "MainMenu" && menuUi.state!.profile_ready) loadStoreCatalog();
+    if (menuUi.state!.phase === "MainMenu" && (menuUi.state!.profile_ready || menuUi.storeOpen)) loadStoreCatalog();
     if (menuUi.state!.waiting && menuUi.passwordLobbyId != null) {
         menuUi.passwordLobbyId = null;
         menuUi.passwordDraft = "";
     }
-    const key = renderKey();
-    if (key !== menuUi.lastRenderKey) {
-        render({ precomputedKey: key, background: true });
-    } else {
-        syncMenuSkinTheme(menuUi.state);
-        root.hidden = menuUi.state!.phase !== "MainMenu";
-        syncBladeCanvasVisibility();
-        updateTopbar();
-        if (
-            menuUi.settingsOpen ||
-            menuUi.missionsModalOpen ||
-            menuUi.createMapPickerOpen ||
-            menuUi.authModalOpen ||
-            menuUi.purchaseModal ||
-            menuUi.skinPickerOpen ||
-            menuUi.heroInfoOpen ||
-            menuUi.profileMatchDetail ||
-            menuUi.passwordLobbyId != null ||
-            disconnectNoticeVisible
-        ) {
-            syncAllOverlays();
-            syncDropdowns();
-        }
-        updateLobbyViews();
-        updateDynamic();
-    }
+    syncMenuStateView();
     syncWebLoaderForState(menuUi.state);
-    if (menuUi.state!.phase === "MainMenu") {
-        scheduleRewardPresentation(250);
-        maybePresentRewards();
-    }
+    if (menuUi.state!.phase === "MainMenu") scheduleRewardPresentation(250);
 }
 
 window.addEventListener("sow:locale-change", function () {

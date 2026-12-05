@@ -159,9 +159,7 @@
   gap: clamp(8px, 1.5vh, 14px);
 }
 .sow-celebration__queue {
-  position: absolute;
-  top: -6px;
-  right: -4px;
+  align-self: flex-end;
   padding: 3px 11px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--cel-glow) 55%, rgba(255, 255, 255, 0.16));
@@ -402,44 +400,51 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
 }
 .sow-celebration__pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 13px;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 8px 16px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--cel-glow) 46%, rgba(255, 255, 255, 0.14));
   background: color-mix(in srgb, var(--cel-glow) 12%, rgba(14, 12, 18, 0.72));
   color: #efe7d6;
-  font-size: 12.5px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.04em;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .sow-celebration__pill b {
   color: var(--cel-light);
   font-variant-numeric: tabular-nums;
 }
 .sow-celebration__pill--laurels img {
-  width: 16px;
-  height: 16px;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
 }
 .sow-celebration__pill--mythic {
   border-color: rgba(176, 106, 232, 0.6);
   background: linear-gradient(180deg, rgba(176, 106, 232, 0.24), rgba(64, 28, 96, 0.34));
   color: #ecd9ff;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 11px;
+  letter-spacing: 0.1em;
+  font-size: 14px;
 }
 .sow-celebration__pill--elite {
   border-color: rgba(42, 165, 160, 0.55);
   background: linear-gradient(180deg, rgba(42, 165, 160, 0.2), rgba(12, 52, 50, 0.34));
   color: #d7f5f2;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 11px;
+  letter-spacing: 0.1em;
+  font-size: 14px;
 }
 .sow-celebration__rewards {
   display: flex;

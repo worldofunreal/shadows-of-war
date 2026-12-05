@@ -20,6 +20,7 @@ import {
     renderMatchClockSettingRow,
     renderAutoPlaceDistrictsSettingRow,
     renderLocaleSettingRow,
+    renderSkinSettingRow,
     renderTerrainViewSettingRow,
     renderMusicSpectrum,
     renderSfxVolumeSettingRow,
@@ -323,6 +324,7 @@ export function renderSettings() {
         renderMatchClockSettingRow() +
         renderAutoPlaceDistrictsSettingRow(settings.auto_place_districts !== false) +
         renderTerrainViewSettingRow(settings.terrain_relief !== false) +
+        renderSkinSettingRow() +
         "<label class='sow-hud__setting-row sow-menu__settings-switch-row'>" +
         "<span class='sow-menu__settings-row-label'>" +
         zoomSvg +
@@ -407,6 +409,8 @@ export function surfaceSettingsRenderKey(deleteBusy: boolean, deleteError: strin
         Boolean(s?.show_dev_tools),
         Boolean(s?.show_dev_tools_available),
         Boolean(menuUi.state?.menu_tips_disabled),
+        menuUi.state?.selected_skin || "",
+        (menuUi.state?.store?.skins || []).filter((skin) => skin.owned).map((skin) => skin.id),
         Boolean(menuUi.signOutConfirmOpen),
         Boolean(menuUi.deleteArmed),
         deleteBusy,

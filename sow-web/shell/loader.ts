@@ -28,6 +28,7 @@
 
     const FADEOUT_MS = 250;
     const BAR_ASPECT = 2064 / 512;
+    const MOBILE_BAR_SCALE = 1.35;
     const MOBILE_BREAKPOINT = 600;
     const BOOT_SPLASH_MEDIA = "(max-width: 599px)";
     const LEADER_ART_MEDIA = "(orientation: portrait)";
@@ -498,12 +499,15 @@
         return LAYOUT[mode];
     }
 
-    function barWidthFor(mode: "portrait" | "landscape", screenW: number) {
+    function barWidthFor(mode: "portrait" | "landscape", screenW: number, scale: number) {
         if (mode === "portrait") {
             const inner = Math.max(160, screenW - LAYOUT.portrait.barSidePadPx * 2);
-            return inner * LAYOUT.portrait.barWidthRatio;
+            return Math.min(inner * LAYOUT.portrait.barWidthRatio * scale, screenW * 0.92, 560);
         }
-        return Math.min(LAYOUT.landscape.barMaxWidth, screenW * LAYOUT.landscape.barWidthRatio);
+        return Math.min(
+            Math.min(LAYOUT.landscape.barMaxWidth, screenW * LAYOUT.landscape.barWidthRatio) * scale,
+            screenW * 0.84,
+        );
     }
 
     function stageSize() {
@@ -529,12 +533,13 @@
         const mode = layoutMode();
         const cfg = layoutConfig(mode);
         const { w: screenW, h: screenH, top, left } = stageSize();
+        const scale = isMobile() ? MOBILE_BAR_SCALE : 1;
 
         root.style.top = top + "px";
         root.style.left = left + "px";
         root.style.width = screenW + "px";
         root.style.height = screenH + "px";
-        const barWidth = barWidthFor(mode, screenW);
+        const barWidth = barWidthFor(mode, screenW, scale);
         const barHeight = barWidth / BAR_ASPECT;
         const bottomPadding = Math.max(screenH * cfg.bottomRatio, cfg.bottomMinPx);
 
@@ -551,7 +556,7 @@
             barFull.style.width = barWidth + "px";
         }
         if (loaderText) {
-            loaderText.style.fontSize = cfg.textSizePx + "px";
+            loaderText.style.fontSize = cfg.textSizePx * scale + "px";
             loaderText.style.marginTop = cfg.textNudgePx + "px";
         }
         if (pendingLeaderArt && pendingLeaderArt.prepared.variant !== leaderArtVariant()) {

@@ -1840,6 +1840,9 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 @media (max-width: 680px), (orientation: portrait) {
   .sow-menu__reward-stage {
     padding: 118px 12px 70px;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    align-content: safe center;
   }
   .sow-menu__reward-cards {
     flex-direction: column;

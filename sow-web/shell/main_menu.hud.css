@@ -702,18 +702,24 @@ html[dir="rtl"] #sow-hud-dev-layer {
   position: fixed;
   top: 0;
   left: 0;
-  min-width: 276px;
-  max-width: min(400px, calc(100vw - 24px));
-  transform: translate3d(var(--hover-x, 0px), var(--hover-y, 0px), 0) scale(1);
-  transform-origin: top left;
+  box-sizing: border-box;
+  width: var(--hover-width, min(1200px, calc(100vw - 32px)));
+  transform: translate3d(
+      var(--hover-x, 12px),
+      var(--hover-y, 12px),
+      0
+    )
+    scale(1);
+  transform-origin: top center;
   background: var(--sow-panel-card);
   border: 1px solid var(--sow-tactical-surface-border);
   border-top-color: var(--sow-tactical-surface-accent-border);
   border-inline-start: 3px solid var(--hover-nation-color, var(--sow-gold));
   border-radius: var(--sow-tactical-surface-radius-compact);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
+  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.6fr);
+  align-items: center;
   gap: 8px;
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 12%),
@@ -729,7 +735,12 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-card.hidden {
   opacity: 0;
-  transform: translate3d(var(--hover-x, 0px), var(--hover-y, 0px), 0) scale(0.96);
+  transform: translate3d(
+      var(--hover-x, 12px),
+      var(--hover-y, 12px),
+      0
+    )
+    scale(0.98);
   pointer-events: none;
 }
 
@@ -741,15 +752,16 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-plate {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 64px minmax(0, 1fr);
   align-items: center;
+  min-width: 0;
   gap: 10px;
 }
 
 .sow-hud__hover-avatar-wrap {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 64px;
+  height: 64px;
   border-radius: var(--sow-tactical-surface-radius-compact);
   overflow: hidden;
   border: 1.5px solid color-mix(in srgb, var(--hover-nation-color, var(--sow-gold)) 82%, transparent);
@@ -790,7 +802,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 900;
-  font-size: 16px;
+  font-size: 18px;
   line-height: 1.15;
   letter-spacing: 0.02em;
   color: var(--sow-gold-bright);
@@ -830,11 +842,12 @@ html[dir="rtl"] #sow-hud-dev-layer {
 }
 
 .sow-hud__hover-stats {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+  min-width: 0;
   align-items: center;
-  gap: 6px;
-  font-size: 14px;
+  gap: 5px;
+  font-size: 15px;
   font-weight: 900;
   color: #f5f1e8;
 }
@@ -842,8 +855,10 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__hover-stats > span {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 0;
   gap: 5px;
-  padding: 4px 8px;
+  padding: 5px 6px;
   border-radius: var(--sow-tactical-track-radius-compact);
   border: 1px solid var(--sow-tactical-surface-border);
   background: var(--sow-tactical-surface-subcard-bg);
@@ -857,30 +872,116 @@ html[dir="rtl"] #sow-hud-dev-layer {
 }
 
 .sow-hud__hover-buildings {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-width: 0;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .sow-hud__hover-bld {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 40px;
   gap: 4px;
-  padding: 3px 7px;
+  padding: 3px 4px;
   border-radius: var(--sow-tactical-track-radius-compact);
   border: 1px solid var(--sow-tactical-surface-accent-border-soft);
   background: var(--sow-tactical-track-bg);
   color: var(--sow-gold-bright);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 900;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .sow-hud__hover-bld b {
   font-weight: 900;
   color: #f5f1e8;
+}
+
+.sow-hud__hover-card .sow-hud__inline-icon,
+.sow-hud__hover-card .sow-hud__currency-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  margin-inline: 5px;
+  transform: scale(1.65);
+  transform-origin: center;
+}
+
+.sow-hud__hover-bld .sow-hud__inline-icon {
+  width: 24px;
+  height: 24px;
+  margin-inline: 2px;
+  transform: scale(1.65);
+}
+
+/* Landscape compact keeps the same three groups together without stacking the building grid below them. */
+@media (orientation: landscape) and (max-height: 600px),
+  (orientation: landscape) and (max-width: 899px) {
+  .sow-hud__hover-card {
+    grid-template-columns:
+      minmax(128px, 0.85fr) minmax(168px, 1.1fr) minmax(164px, 1.1fr);
+    gap: 5px;
+    padding: 5px 7px;
+  }
+
+  .sow-hud__hover-plate {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .sow-hud__hover-avatar-wrap {
+    width: 44px;
+    height: 44px;
+  }
+
+  .sow-hud__hover-identity {
+    gap: 2px;
+  }
+
+  .sow-hud__hover-name {
+    font-size: 15px;
+  }
+
+  .sow-hud__hover-stats,
+  #sow-hud[data-compact="true"] .sow-hud__hover-card .sow-hud__hover-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+    font-size: 12px;
+  }
+
+  .sow-hud__hover-stats > span {
+    gap: 4px;
+    padding: 3px 4px;
+  }
+
+  .sow-hud__hover-buildings {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+  }
+
+  .sow-hud__hover-bld {
+    min-height: 34px;
+    flex-direction: column;
+    gap: 0;
+    padding: 1px;
+    font-size: 10px;
+    line-height: 1;
+  }
+
+  .sow-hud__hover-card .sow-hud__inline-icon,
+  .sow-hud__hover-card .sow-hud__currency-icon,
+  .sow-hud__hover-bld .sow-hud__inline-icon {
+    width: 20px;
+    height: 20px;
+    margin-inline: 0;
+    transform: none;
+  }
 }
 
 /* Left rail: attack ratio */
@@ -4908,6 +5009,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 
 #sow-hud-endgame-modal .sow-hud__endgame-card {
   position: relative;
+  isolation: isolate;
   overflow: hidden;
   border-top: 2px solid color-mix(in srgb, var(--sow-gold) 65%, transparent);
   background:
@@ -4917,6 +5019,29 @@ html[dir="rtl"] .sow-hud__dev-play::before {
       transparent 60%
     ),
     var(--sow-panel-card);
+}
+
+#sow-hud-endgame-modal .sow-hud__endgame-card::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background:
+    linear-gradient(135deg, rgb(8 10 14 / 54%), rgb(8 10 14 / 72%)),
+    var(--sow-endgame-hero-landscape, none) center / cover no-repeat;
+  content: "";
+  pointer-events: none;
+}
+
+@media (orientation: portrait) {
+  #sow-hud-endgame-modal .sow-hud__endgame-card::before {
+    background:
+      linear-gradient(135deg, rgb(8 10 14 / 54%), rgb(8 10 14 / 72%)),
+      var(
+          --sow-endgame-hero-portrait,
+          var(--sow-endgame-hero-landscape, none)
+        )
+        center / cover no-repeat;
+  }
 }
 
 #sow-hud-endgame-modal .sow-hud__endgame-card[data-result="victory"] {
@@ -5844,11 +5969,18 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   --ring-size: clamp(216px, 58vmin, 272px);
   --ring-relation: var(--sow-muted);
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 150;
   width: var(--ring-size);
   height: var(--ring-size);
-  transform: translate(-50%, -50%);
+  transform: translate3d(var(--ring-x, 0px), var(--ring-y, 0px), 0)
+    translate(-50%, -50%);
   pointer-events: none;
+}
+
+.sow-hud__map-menu:not(.is-building-card):not(.hidden) {
+  will-change: transform;
 }
 
 .sow-hud__map-menu.hidden {
@@ -6225,6 +6357,11 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   transform: translateX(-50%);
 }
 
+.sow-hud__ring-readout:has(.sow-hud__ring-target-summary:not([hidden])) {
+  box-sizing: border-box;
+  max-width: min(360px, calc(100vw - 16px));
+}
+
 .sow-hud__map-menu[data-readout="below"] .sow-hud__ring-readout {
   top: calc(100% + 8px);
   bottom: auto;
@@ -6254,6 +6391,45 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 
 .sow-hud__ring-readout small[hidden] {
   display: none;
+}
+
+.sow-hud__ring-target-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.sow-hud__ring-target-summary[hidden] {
+  display: none;
+}
+
+.sow-hud__ring-target-summary > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: 1px solid var(--sow-tactical-surface-border);
+  border-radius: var(--sow-tactical-track-radius-compact);
+  background: var(--sow-tactical-surface-subcard-bg);
+  color: #f5f1e8;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sow-hud__ring-target-icon {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.sow-hud__ring-target-summary b {
+  font-variant-numeric: tabular-nums;
 }
 
 .sow-hud__ring-readout[data-state="action"] small {
@@ -6303,6 +6479,32 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 @media (pointer: coarse) {
   .sow-hud__map-menu:not(.is-building-card) {
     --ring-size: clamp(240px, 66vmin, 288px);
+  }
+  .sow-hud__map-radial {
+    box-shadow: 0 12px 22px rgb(0 0 0 / 55%);
+  }
+  .sow-hud__ring-art {
+    filter: none;
+  }
+  .sow-hud__ring-wedge {
+    opacity: 0.82;
+    transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sow-hud__ring-sector.is-hot .sow-hud__ring-wedge {
+    opacity: 1;
+  }
+  .sow-hud__ring-rim {
+    transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sow-hud__ring-sector.is-hot .sow-hud__ring-rim {
+    filter: none;
+    stroke-width: 2.7;
+  }
+  .sow-hud__ring-slot {
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sow-hud__ring-slot.is-hot:not(:disabled) {
+    filter: none;
   }
   .sow-hud__ring-icon {
     width: 32px;
@@ -7762,9 +7964,9 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 8px 4px;
+  padding: 8px 3px;
 }
 
 .sow-hud__endgame-stat + .sow-hud__endgame-stat::before {
@@ -7780,41 +7982,43 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 
 .sow-hud__endgame-stat-icon {
   display: grid;
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
   place-items: center;
   color: var(--sow-gold);
 }
 
 .sow-hud__endgame-stat-icon svg {
   display: block;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
 }
 
 .sow-hud__endgame-stat-icon img {
   display: block;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   object-fit: contain;
 }
 
 .sow-hud__endgame-stat-icon .sow-hud__inline-icon {
   display: block;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
 }
 
 .sow-hud__endgame-stat b {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
+  flex: 0 1 auto;
+  max-width: 100%;
+  overflow: visible;
   color: #f5f1e8;
-  font-size: 18px;
+  font-size: clamp(13px, 3.8vw, 18px);
   line-height: 1;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   font-weight: 1000;
   font-variant-numeric: tabular-nums;
 }
@@ -10202,14 +10406,14 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 /* En vertical, 3 estadísticas arriba y 2 abajo para evitar una fila aislada. */
 @media (max-width: 599px) and (orientation: portrait) {
   .sow-hud__endgame-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 0;
     margin: 16px 0 10px;
   }
 
   .sow-hud__endgame-stat {
-    gap: 8px;
-    padding: 10px 6px;
+    gap: 4px;
+    padding: 8px 3px;
   }
 
   .sow-hud__endgame-stat + .sow-hud__endgame-stat::before {
@@ -10217,19 +10421,24 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   }
 
   .sow-hud__endgame-stat:nth-child(-n + 3) {
+    grid-column: span 2;
     border-bottom: 1px solid
       color-mix(in srgb, var(--sow-gold) 18%, var(--sow-line));
   }
 
+  .sow-hud__endgame-stat:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+
   .sow-hud__endgame-stat-icon,
   .sow-hud__endgame-stat-icon :is(svg, img, .sow-hud__inline-icon) {
-    flex-basis: 32px;
-    width: 32px;
-    height: 32px;
+    flex-basis: 20px;
+    width: 20px;
+    height: 20px;
   }
 
   .sow-hud__endgame-stat b {
-    font-size: 22px;
+    font-size: clamp(13px, 3.8vw, 18px);
   }
 }
 
@@ -10244,7 +10453,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   font-variant-numeric: tabular-nums;
 }
 
-.sow-hud__territory-score,
 .sow-hud__match-clock {
   color: #f7f3e8;
   background: var(--sow-tactical-surface-compact-bg);
@@ -10282,61 +10490,8 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   display: none;
 }
 
-.sow-hud__territory-score {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 4px 8px 6px;
-}
-
-.sow-hud__territory-score[hidden],
 .sow-hud__match-clock[hidden] {
   display: none;
-}
-
-.sow-hud__territory-side {
-  --side-color: #c9ced8;
-  width: clamp(36px, 10vw, 66px);
-  text-align: center;
-  font-size: 13px;
-  color: var(--side-color);
-}
-
-.sow-hud__territory-side[data-side="Red"] { --side-color: #ff3333; }
-.sow-hud__territory-side[data-side="Blue"] { --side-color: #3380ff; }
-
-.sow-hud__territory-side b {
-  position: relative;
-}
-
-.sow-hud__territory-side.is-own b::after {
-  content: "";
-  position: absolute;
-  inset-inline-start: calc(100% + 3px);
-  top: 50%;
-  width: 4px;
-  height: 4px;
-  background: currentColor;
-  transform: translateY(-50%) rotate(45deg);
-}
-
-.sow-hud__territory-side i {
-  display: block;
-  height: 4px;
-  position: relative;
-  margin-top: 3px;
-  background: linear-gradient(to right, currentColor var(--territory-share), #fff2 var(--territory-share));
-  border-radius: 2px;
-}
-
-.sow-hud__territory-side i::after {
-  content: "";
-  position: absolute;
-  top: -1px;
-  bottom: -1px;
-  left: var(--territory-goal);
-  width: 1px;
-  background: #fff9;
 }
 
 .sow-hud__match-clock {
@@ -10358,14 +10513,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
     top: calc(var(--sow-player-panel-height) + 8px);
   }
 
-  .sow-hud__territory-score {
-    gap: 5px;
-    padding: 3px 5px 4px;
-  }
-
-  .sow-hud__territory-side {
-    font-size: 11px;
-  }
 }
 
 /* Portrait: the match clock rides the top row in the gap between the
@@ -11567,37 +11714,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   font-size: 11px;
   font-weight: 800;
   line-height: 1.3;
-}
-
-.sow-council__pause-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--sow-era-accent) 36%, var(--sow-tactical-surface-border));
-  border-radius: 999px;
-  background: rgb(8 10 14 / 78%);
-  color: #f4efe2;
-  font: 900 11px/1.1 inherit;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
-}
-
-.sow-council__pause-btn:hover {
-  border-color: var(--sow-era-accent);
-}
-
-.sow-council__pause-btn[aria-pressed="true"] {
-  border-color: var(--sow-era-accent);
-  background: color-mix(in srgb, var(--sow-era-accent) 22%, rgb(10 13 18 / 94%));
-  color: var(--sow-era-accent);
-}
-
-.sow-council__pause-btn[hidden] {
-  display: none;
 }
 
 .sow-council__presets {

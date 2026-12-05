@@ -461,6 +461,8 @@ enum WebMenuCommand {
     SetEmoteTexts {
         texts: [String; 4],
         #[serde(default)]
+        hero_texts: HashMap<String, HashMap<String, [String; 3]>>,
+        #[serde(default)]
         safe_area: [f32; 4],
     },
     FocusPlayer {
@@ -612,7 +614,6 @@ type DiagnosticsKey = (bool, Option<u32>, Option<u32>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HudEraKey {
     points: u8,
-    paused: bool,
     mask: u8,
     paid: u32,
     slots: [Option<sow_core::era::Card>; 8],
@@ -667,6 +668,7 @@ struct HudScalarKey {
     inbox_signature: u64,
     alliance_inbox_count: usize,
     help_cooldown_seconds: u32,
+    emote_cooldown_seconds: u32,
     era: Option<HudEraKey>,
     notification_revision: u64,
     launch_notice_tick: u64,
@@ -729,6 +731,7 @@ struct MyPlayerSummary {
     boat_capacity: u32,
     emote_active: bool,
     emote_pinned: bool,
+    emote_cooldown_seconds: u32,
 }
 
 fn hash_alliance_requests(
@@ -796,6 +799,11 @@ fn my_player_summary(app: &SowApp, snapshot_tick: u64, my_pid: u16) -> Option<My
                 } else {
                     0
                 };
+                let emote_cooldown_seconds = if player.emote_cooldown_ticks > 0 {
+                    (f64::from(player.emote_cooldown_ticks) * tick_ms / 1000.0).ceil() as u32
+                } else {
+                    0
+                };
                 MyPlayerSummary {
                     gold: player.gold,
                     troops: player.troops,
@@ -816,6 +824,7 @@ fn my_player_summary(app: &SowApp, snapshot_tick: u64, my_pid: u16) -> Option<My
                     boat_capacity: player.boat_capacity,
                     emote_active: player.active_emote.is_some(),
                     emote_pinned: player.active_emote.is_some_and(|event| event.pinned),
+                    emote_cooldown_seconds,
                     help_cooldown_seconds,
                 }
             });
@@ -2393,8 +2402,14 @@ impl SowApp {
                 WebMenuCommand::SetEmotePinned { pinned } => {
                     self.send_intent(sow_core::protocol::GameplayIntent::SetEmotePinned { pinned });
                 }
-                WebMenuCommand::SetEmoteTexts { texts, safe_area } => {
-                    self.ui.nameplates.set_emote_texts(texts, safe_area);
+                WebMenuCommand::SetEmoteTexts {
+                    texts,
+                    hero_texts,
+                    safe_area,
+                } => {
+                    self.ui
+                        .nameplates
+                        .set_emote_texts(texts, hero_texts, safe_area);
                 }
                 WebMenuCommand::FocusPlayer { player_id } => {
                     let has_land = self.sim.current_snapshot.as_ref().is_some_and(|snapshot| {
@@ -2684,7 +2699,6 @@ fn hud_era_key(app: &SowApp, my_pid: u16) -> Option<HudEraKey> {
     let mine = engine.eras.player(my_pid).unwrap_or(&default);
     Some(HudEraKey {
         points: mine.points,
-        paused: mine.paused,
         mask: mine.council_mask(),
         paid: mine.paid,
         slots: mine.slots,
@@ -2735,7 +2749,6 @@ fn era_payload(app: &SowApp, my_pid: u16) -> serde_json::Value {
     let default = sow_core::era::PlayerEraCards::default();
     let mine = engine.eras.player(my_pid).unwrap_or(&default);
     let current = mine.era();
-    let paused = mine.paused;
     let mask = mine.council_mask();
     let tick_ms = f64::from(app.sim.config.tick_rate_ms.max(1.0));
     // One-time payouts already collected this match; mirrors Card::bit() on the
@@ -2772,7 +2785,6 @@ fn era_payload(app: &SowApp, my_pid: u16) -> serde_json::Value {
         "era": current.key(),
         "index": current as u8,
         "cards": held,
-        "paused": paused,
         "has_automation": mask & 0b1111 != 0,
         "council_mask": mask,
         "council_unlock_eras": unlock_eras,
@@ -2894,6 +2906,20 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         || tutorial_active
         || map_menu.is_some()
         || has_active_celebrations;
+    let map_menu_only_open = map_menu.is_some()
+        && hud.building_placement.is_none()
+        && !hud.show_alliance_inbox
+        && hud.show_ask_panel.is_none()
+        && hud.show_betrayal_warning.is_none()
+        && hud.sync_state.is_none()
+        && !tutorial_active
+        && !has_active_celebrations;
+    // Keep the open radial's tick-driven timers fresh without rebuilding its
+    // route and action payload on every simulation tick. Scalar/camera changes
+    // remain independent key fields and still publish immediately.
+    let map_menu_refresh_ticks =
+        ((100.0 / app.sim.config.tick_rate_ms.max(1.0)).ceil() as u64).max(1);
+    let map_menu_snapshot_tick = snapshot_tick / map_menu_refresh_ticks.max(1);
     let endgame_active = endgame_active_for_player(app, snapshot, me);
     let can_continue_observing = can_player_continue_observing(app, snapshot, me, endgame_active);
     let player_endgame_stats = if endgame_active {
@@ -2913,6 +2939,9 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         })
         .unwrap_or(0);
     let help_cooldown_seconds = me.map(|player| player.help_cooldown_seconds).unwrap_or(0);
+    let emote_cooldown_seconds = me
+        .map(|player| player.emote_cooldown_seconds)
+        .unwrap_or(0);
     let zoom_floor = app.zoom_floor();
     let zoom_ceiling =
         crate::camera_zoom_upper_bound(app.input.screen_w, app.input.screen_h).max(zoom_floor);
@@ -2973,6 +3002,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         inbox_signature,
         alliance_inbox_count,
         help_cooldown_seconds,
+        emote_cooldown_seconds,
         era: hud_era_key(app, my_pid),
         notification_revision: hud.notification_revision,
         launch_notice_tick: if hud.hud_notifications.iter().any(|notice| {
@@ -3056,7 +3086,15 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         )),
         dev_sidebar_open,
         dev_preview,
-        snapshot_tick: if cold_open { snapshot_tick } else { 0 },
+        snapshot_tick: if cold_open {
+            if map_menu_only_open {
+                map_menu_snapshot_tick
+            } else {
+                snapshot_tick
+            }
+        } else {
+            0
+        },
         combat_operations_tick,
         map_menu_view: map_menu.map(|menu| menu.view),
         map_menu_session: map_menu.map(|menu| menu.session).unwrap_or(0),
@@ -4072,7 +4110,6 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         "expand_target": expand_target,
         "assault": guide_screen(assault_tile),
         "target_action": guide_screen(target_tile),
-        "target_action_precise": target_action_screen,
         "target_action_mode": target_action_mode,
         "build_site": build_site_screen,
         "upgrade_structure": app
@@ -4169,6 +4206,8 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         },
         "players": players,
     });
+    // Append separately to keep the large HUD macro below its recursion limit.
+    payload["target_action_precise"] = target_action_screen.unwrap_or(serde_json::Value::Null);
     if let Some(facts) = payload.get_mut("facts").and_then(|v| v.as_object_mut()) {
         facts.insert(
             "warship_queues".to_string(),
@@ -4315,46 +4354,43 @@ fn build_hover_payload(
         return serde_json::Value::Null;
     };
     let me = snapshot.players.iter().find(|player| player.id == my_pid);
-    let mut cities = 0u32;
-    let mut trading_posts = 0u32;
-    let mut ports = 0u32;
-    let mut towers = 0u32;
-    let mut military_camps = 0u32;
-    let mut farms = 0u32;
-    let mut factories = 0u32;
-    let mut sams = 0u32;
-    let mut missile_silos = 0u32;
-    let mut max_city_level = 0u8;
+    let mut city_levels = 0u32;
+    let mut trading_post_levels = 0u32;
+    let mut port_levels = 0u32;
+    let mut tower_levels = 0u32;
+    let mut military_camp_levels = 0u32;
+    let mut farm_levels = 0u32;
+    let mut factory_levels = 0u32;
+    let mut sam_levels = 0u32;
+    let mut missile_silo_levels = 0u32;
     for building in &snapshot.buildings {
         if building.owner_id != owner_id {
             continue;
         }
         let active_level = building.active_level();
+        let levels = u32::from(active_level.max(1));
         match building.kind {
-            sow_core::game::BuildingKind::City => {
-                cities += 1;
-                max_city_level = max_city_level.max(active_level.max(1));
-            }
-            sow_core::game::BuildingKind::TradingPost => trading_posts += 1,
-            sow_core::game::BuildingKind::Port => ports += 1,
+            sow_core::game::BuildingKind::City => city_levels += levels,
+            sow_core::game::BuildingKind::TradingPost => trading_post_levels += levels,
+            sow_core::game::BuildingKind::Port => port_levels += levels,
             sow_core::game::BuildingKind::Tower => {
                 if active_level >= sow_core::game::BuildingKind::STRATEGIC_LEVEL {
-                    sams += 1;
+                    sam_levels += levels;
                 } else {
-                    towers += 1;
+                    tower_levels += levels;
                 }
             }
             sow_core::game::BuildingKind::MilitaryCamp => {
                 if active_level >= sow_core::game::BuildingKind::STRATEGIC_LEVEL {
-                    missile_silos += 1;
+                    missile_silo_levels += levels;
                 } else {
-                    military_camps += 1;
+                    military_camp_levels += levels;
                 }
             }
-            sow_core::game::BuildingKind::Farm => farms += 1,
-            sow_core::game::BuildingKind::Factory => factories += 1,
-            sow_core::game::BuildingKind::SAM => sams += 1,
-            sow_core::game::BuildingKind::MissileSilo => missile_silos += 1,
+            sow_core::game::BuildingKind::Farm => farm_levels += levels,
+            sow_core::game::BuildingKind::Factory => factory_levels += levels,
+            sow_core::game::BuildingKind::SAM => sam_levels += levels,
+            sow_core::game::BuildingKind::MissileSilo => missile_silo_levels += levels,
         }
     }
     let mut payload = player_json(player, my_pid, snapshot.total_land_tiles, None);
@@ -4368,16 +4404,15 @@ fn build_hover_payload(
         owner_id != my_pid
             && (me.alliances.contains(&owner_id) || (me.team.is_some() && me.team == player.team))
     }));
-    payload["cities"] = serde_json::json!(cities);
-    payload["farms"] = serde_json::json!(farms);
-    payload["factories"] = serde_json::json!(factories);
-    payload["trading_posts"] = serde_json::json!(trading_posts);
-    payload["ports"] = serde_json::json!(ports);
-    payload["towers"] = serde_json::json!(towers);
-    payload["sams"] = serde_json::json!(sams);
-    payload["military_camps"] = serde_json::json!(military_camps);
-    payload["missile_silos"] = serde_json::json!(missile_silos);
-    payload["max_city_level"] = serde_json::json!(max_city_level);
+    payload["city_levels"] = serde_json::json!(city_levels);
+    payload["farm_levels"] = serde_json::json!(farm_levels);
+    payload["factory_levels"] = serde_json::json!(factory_levels);
+    payload["trading_post_levels"] = serde_json::json!(trading_post_levels);
+    payload["port_levels"] = serde_json::json!(port_levels);
+    payload["tower_levels"] = serde_json::json!(tower_levels);
+    payload["sam_levels"] = serde_json::json!(sam_levels);
+    payload["military_camp_levels"] = serde_json::json!(military_camp_levels);
+    payload["missile_silo_levels"] = serde_json::json!(missile_silo_levels);
     if let Some((era_index, era_key)) = era {
         payload["era_index"] = serde_json::json!(era_index);
         payload["era_key"] = serde_json::json!(era_key);
@@ -4945,7 +4980,7 @@ fn building_detail_payload(
                     "unlocked": unlocked,
                     "coast_required": kind == BuildingKind::Port && !has_coastal_site,
                     "enabled": app.ui.app.hud_state.automatic_district_order.is_none()
-                        && !under_construction && city_level >= 1 && !at_limit && unlocked && coastal_ok && affordable,
+                        && city_level >= 1 && !at_limit && unlocked && coastal_ok && affordable,
                 })
             })
             .collect();
@@ -5068,7 +5103,9 @@ fn building_detail_payload(
         "visual_level": visual_level,
         "max_level": building.kind.max_level(),
         "under_construction": under_construction,
-        "city_foundation": building.under_construction && building.kind == BuildingKind::City,
+        "city_foundation": building.under_construction
+            && building.kind == BuildingKind::City
+            && building.active_level() == 0,
         "coastal": coastal,
         "railway_connected": railway_connected,
         "sam_active": sam_active,
@@ -5382,22 +5419,45 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                     .as_ref()
                     .and_then(|renderer| renderer.owners.get(menu.tile_idx as usize).copied())
                     .unwrap_or(0);
-                let (target_name, target_avatar) =
-                    app.sim
-                        .current_snapshot
-                        .as_ref()
-                        .and_then(|snapshot| {
-                            snapshot.players.iter().find(|player| {
-                                target_player_id != 0 && player.id == target_player_id
-                            })
+                let snapshot = app.sim.current_snapshot.as_ref();
+                let target_player = snapshot.and_then(|snapshot| {
+                    snapshot
+                        .players
+                        .iter()
+                        .find(|player| target_player_id != 0 && player.id == target_player_id)
+                });
+                let (target_name, target_avatar) = target_player
+                    .map(|player| {
+                        (
+                            player.name.clone(),
+                            sow_core::player::avatar_identity(player),
+                        )
+                    })
+                    .unzip();
+                let target_info = if menu.view == MapContextMenuView::Radial {
+                    target_player.map(|player| {
+                        let era = app
+                            .sim
+                            .engine
+                            .as_ref()
+                            .filter(|engine| engine.eras_enabled())
+                            .map(|engine| {
+                                let era = engine.eras.era_of(target_player_id);
+                                (era as u8, era.key())
+                            });
+                        serde_json::json!({
+                            "territory_pct": (player.tile_count as f32
+                                / snapshot.map_or(1, |snapshot| snapshot.total_land_tiles.max(1)) as f32)
+                                .clamp(0.0, 1.0),
+                            "troops": player.troops,
+                            "gold": player.gold,
+                            "era_index": era.map(|(index, _)| index),
+                            "era_key": era.map(|(_, key)| key),
                         })
-                        .map(|player| {
-                            (
-                                player.name.clone(),
-                                sow_core::player::avatar_identity(player),
-                            )
-                        })
-                        .unzip();
+                    })
+                } else {
+                    None
+                };
                 let alliance_state = app
                     .map_menu_alliance_state(menu.tile_idx)
                     .map(sow_core::diplomacy::AllianceActionState::as_str);
@@ -5486,6 +5546,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
                     "relation": relation,
                     "target_name": target_name,
                     "target_avatar": target_avatar,
+                    "target_info": target_info,
                     "building": building,
                 })
             })
@@ -5839,8 +5900,12 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "factory": costs[8],
         },
         "emotes": sow_core::emote::EMOTES,
+        "emote_hero_ids": sow_core::player::Leader::all_known()
+            .map(|leader| leader.id())
+            .collect::<Vec<_>>(),
         "emote_active": me.is_some_and(|player| player.emote_active),
         "emote_pinned": me.is_some_and(|player| player.emote_pinned),
+        "emote_cooldown_seconds": me.map(|player| player.emote_cooldown_seconds).unwrap_or(0),
         "help_cooldown_seconds": me.map(|player| player.help_cooldown_seconds).unwrap_or(0),
         "era": era_payload(app, my_pid),
         "fps": (app.time.current_fps > 0).then_some(app.time.current_fps),
