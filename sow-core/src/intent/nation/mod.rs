@@ -107,6 +107,33 @@ impl SowEngine {
         self.bot_work = Default::default();
         self.bot_route_cache.clear();
         self.bot_crown_leader = None;
+
+        // Council actions are deterministic tick gates. Most human-only ticks do not schedule
+        // an action, so avoid rebuilding attack indexes and allocating the AI schedule then.
+        let has_scheduled_ai = self.state.players.iter().any(|p| {
+            if !p.alive || self.campaign_halted_ids.contains(&p.id) {
+                return false;
+            }
+            if ai_tier(p.player_type, p.is_ai_controlled).is_some() {
+                return true;
+            }
+            if !self.eras.council_active(p.id) {
+                return false;
+            }
+            let Some(cards) = self.eras.player(p.id) else {
+                return false;
+            };
+            (crate::era::council_attack_turn(tick, p.id) && self.eras.council_acts(p.id))
+                || (crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
+                    && self.state.config.buildings_enabled
+                    && self.eras_enabled()
+                    && self.eras.council_builds(p.id)
+                    && p.gold > 0.0)
+        });
+        if !has_scheduled_ai {
+            self.ai_attack_index.clear();
+            return;
+        }
         self.rebuild_ai_attack_index();
 
         // ── Build unified schedule ──────────────────────────────────────────
@@ -129,8 +156,8 @@ impl SowEngine {
                 let Some(cards) = self.eras.player(p.id) else {
                     continue;
                 };
-                let do_attack = crate::era::council_attack_turn(tick, p.id)
-                    && self.eras.council_acts(p.id);
+                let do_attack =
+                    crate::era::council_attack_turn(tick, p.id) && self.eras.council_acts(p.id);
                 let do_structures =
                     crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
                         && self.state.config.buildings_enabled
