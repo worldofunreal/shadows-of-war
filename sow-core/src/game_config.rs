@@ -810,7 +810,7 @@ pub struct GameConfig {
     pub ranked_bot_iq: Option<u32>,
     /// Server-assigned public onboarding experiment: `Some(true)` rolls public ghosts at IQ 60–100,
     /// `Some(false)` is the control arm, and `None` is outside the experiment.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub public_ghost_iq_test: Option<bool>,
     /// Bot timing and posture; the server config file may tune it.
     #[serde(default)]
