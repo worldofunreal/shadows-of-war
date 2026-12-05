@@ -167,6 +167,9 @@ function setHeroesCardAvatar(card: HTMLElement, expression: HeroesAvatarExpressi
     if (eager) {
         setHeroesAvatar(image, slug, expression);
     } else {
+        heroesAvatarSources.delete(image);
+        heroesAvatarRevisions.set(image, (heroesAvatarRevisions.get(image) || 0) + 1);
+        heroesAvatarAnimations.get(image)?.cancel();
         deferAvatarImage(image, heroesAvatarUrl(slug, expression));
     }
 }
@@ -991,24 +994,27 @@ export function updateHeroesPreview() {
     if (lastRenderedAvailableKey !== null && lastRenderedAvailableKey !== currentAvailableKey) {
         refreshHeroesRoster(false);
     }
-    const cards = panel.querySelectorAll<HTMLElement>("[data-command='preview_leader']");
-    for (let i = 0; i < cards.length; i++) {
-        const cardLeaderId = cards[i].dataset.leaderId;
-        const cardLeader = cardLeaderId ? leaderById(cardLeaderId) : null;
-        const selected = cardLeaderId === activeLeader.id;
-        cards[i].classList.toggle("is-selected", selected);
-        if (cardLeader) {
-            cards[i].classList.toggle("is-locked", cardLeader.available === false);
+    const previousCard = panel.querySelector<HTMLElement>("[data-command='preview_leader'].is-selected");
+    const selectedCard = randomSelected ? null : panel.querySelector<HTMLElement>(
+        `[data-command='preview_leader'][data-leader-id="${CSS.escape(activeLeader.id)}"]`,
+    );
+    if (previousCard !== selectedCard) {
+        if (previousCard) {
+            previousCard.classList.remove("is-selected");
+            previousCard.setAttribute("aria-pressed", "false");
+            const hovered = previousCard.matches(":hover");
+            setHeroesCardAvatar(previousCard, hovered ? "happy" : "calm", hovered);
         }
-        cards[i].setAttribute("aria-pressed", selected ? "true" : "false");
-        const isHovered = typeof cards[i].matches === "function" && cards[i].matches(":hover");
-        setHeroesCardAvatar(cards[i], selected ? "angry" : isHovered ? "happy" : "calm", selected || isHovered);
+        if (selectedCard) {
+            selectedCard.classList.add("is-selected");
+            selectedCard.setAttribute("aria-pressed", "true");
+            setHeroesCardAvatar(selectedCard, "angry");
+        }
     }
     const randomCard = panel.querySelector("[data-command='preview_random_leader']");
-    if (randomCard) {
-        const selected = randomSelected;
-        randomCard.classList.toggle("is-selected", selected);
-        randomCard.setAttribute("aria-pressed", selected ? "true" : "false");
+    if (randomCard && randomCard.classList.contains("is-selected") !== randomSelected) {
+        randomCard.classList.toggle("is-selected", randomSelected);
+        randomCard.setAttribute("aria-pressed", String(randomSelected));
     }
     const info = featured.querySelector<HTMLElement>(".sow-heroes__info[data-command='open_hero_info']");
     if (info) {
@@ -1482,6 +1488,7 @@ export function selectDropdown(key: string, value: string) {
         return;
     }
     syncDropdowns();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 

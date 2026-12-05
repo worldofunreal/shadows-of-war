@@ -509,13 +509,14 @@ export function syncProfilePreload(nextState: MenuState) {
         menuUi.rankedLadder = null;
     }
     menuUi.profileLastPhase = nextState.phase;
-    if (!nextId) return;
-    const entry = cacheProfileSeed(nextId, profileSeedFromState(nextId));
+    if (!nextId || nextState.phase === "Playing") return;
+    const entry = profileCacheEntry(nextId);
     if (returnedToMenu) {
         invalidateProfileCache(nextId);
         if (gameLbController) gameLbController.refresh();
     }
     if (entry && !entry.complete) {
+        cacheProfileSeed(nextId, profileSeedFromState(nextId));
         if (menuUi.profileAccountId === nextId) activateProfileEntry(nextId);
     }
     if (

@@ -62,6 +62,7 @@ export interface PendingCreatePreview {
     nation_count: number;
     team_count: number;
     bot_difficulty: string;
+    global_speed_multiplier: number;
     has_password: boolean;
 }
 
@@ -599,6 +600,8 @@ export function renderMainNavMarkup(active: string | null | undefined, items: st
     return (
         "<nav class='sow-menu__main-nav' aria-label='" +
         esc(SOW_t("menu.main_menu_navigation")) +
+        "' data-active-nav='" +
+        esc(active || "") +
         "' style='--sow-nav-count:" +
         indices.count +
         ";--sow-nav-row-index:" +
@@ -1254,6 +1257,7 @@ export function screenRenderKey(screen: string): string {
                       activeLobby.bot_count,
                       activeLobby.bot_difficulty,
                       activeLobby.nation_count,
+                      activeLobby.global_speed_multiplier,
                       activeLobby.has_password,
                   ]
                 : null;

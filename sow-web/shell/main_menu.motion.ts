@@ -259,8 +259,6 @@ export const sowScreenMotion = (function () {
     interface StageMotionState {
         seq: number;
         active: boolean;
-        pendingRaf?: number;
-        pendingTimer?: number;
         onSettled?: () => void;
     }
 
@@ -275,17 +273,6 @@ export const sowScreenMotion = (function () {
             stageStates.set(stage, state);
         }
         return state;
-    }
-
-    function clearPendingStageLaunch(state: StageMotionState) {
-        if (state.pendingRaf !== undefined && typeof window.cancelAnimationFrame === "function") {
-            window.cancelAnimationFrame(state.pendingRaf);
-            state.pendingRaf = undefined;
-        }
-        if (state.pendingTimer !== undefined) {
-            window.clearTimeout(state.pendingTimer);
-            state.pendingTimer = undefined;
-        }
     }
 
     function settleStage(stage: HTMLElement) {
@@ -333,7 +320,7 @@ export const sowScreenMotion = (function () {
     function setInactive(panel: Element) {
         const active = typeof document !== "undefined" ? document.activeElement : null;
         if (active instanceof HTMLElement && panel.contains(active)) active.blur();
-        panel.classList.remove("is-active", "sow-screen-panel--entering", "sow-screen-panel--staying", "sow-screen-panel--pre-enter");
+        panel.classList.remove("is-active", "sow-screen-panel--entering");
         panel.classList.add("sow-screen-panel--leaving");
         panel.setAttribute("aria-hidden", "true");
         if ("inert" in panel) panel.inert = true;
@@ -341,37 +328,22 @@ export const sowScreenMotion = (function () {
 
     function setActive(panel: Element) {
         panel.classList.add("is-active");
-        panel.classList.remove("sow-screen-panel--leaving", "sow-screen-panel--staying");
         panel.removeAttribute("aria-hidden");
         if ("inert" in panel) panel.inert = false;
     }
 
     function finish(event: AnimationEvent) {
-        if (
-            event.target === event.currentTarget &&
-            event.animationName.startsWith("sow-stage-light-sweep")
-        ) {
-            const stage = event.currentTarget as HTMLElement;
-            clearStageSweepTimer(stage);
-            stage.classList.remove("sow-screen-stage--sweeping");
-            return;
-        }
         const panel = event.target as Element | null;
         if (!panel || panel.parentNode !== event.currentTarget || !panel.matches("[data-screen-panel]"))
             return;
-        if (event.animationName.startsWith("sow-screen-panel-leave")) {
+        if (event.animationName.startsWith("sow-screen-panel-leave") && panel.classList.contains("sow-screen-panel--leaving")) {
             clearPanelTimer(panel);
             panel.remove();
         }
-        if (event.animationName.startsWith("sow-screen-panel-enter")) {
+        if (event.animationName === "sow-screen-panel-enter" && panel.classList.contains("sow-screen-panel--entering")) {
             clearPanelTimer(panel);
             panel.classList.remove("sow-screen-panel--entering");
-            const stage = event.currentTarget as HTMLElement;
-            clearStageSweepTimer(stage);
-            stage.classList.remove("sow-screen-stage--sweeping");
-            if (event.type === "animationend" && panel.classList.contains("is-active")) {
-                settleStage(stage);
-            }
+            settleStage(event.currentTarget as HTMLElement);
         }
     }
 
@@ -408,20 +380,28 @@ export const sowScreenMotion = (function () {
         bind(stage);
         const state = getStageState(stage);
         const token = ++state.seq;
-        clearPendingStageLaunch(state);
 
         const current =
-            stage.querySelector("[data-screen-panel].is-active:not(.sow-screen-panel--pre-enter)") ||
-            stage.querySelector("[data-screen-panel].sow-screen-panel--staying") ||
             stage.querySelector("[data-screen-panel].is-active") ||
             stage.lastElementChild;
-        const panels = stage.querySelectorAll("[data-screen-panel]");
-        for (let i = 0; i < panels.length; i++) {
-            if (panels[i] !== current) {
-                clearPanelTimer(panels[i]);
-                panels[i].remove();
+        for (const panel of stage.querySelectorAll(":scope > [data-screen-panel]")) {
+            if (panel !== current) {
+                clearPanelTimer(panel);
+                panel.remove();
             }
         }
+        if (current) clearPanelTimer(current);
+        if (disableMotion || reducedMotion() || document.hidden) {
+            current?.remove();
+            setActive(next);
+            stage.appendChild(next);
+            clearStageSweepTimer(stage);
+            stage.classList.remove("sow-screen-stage--sweeping");
+            state.onSettled = onSettled;
+            settleStage(stage);
+            return;
+        }
+
         const fromPanel = current ? current.getAttribute("data-screen-panel") : null;
         const toPanel = next.getAttribute("data-screen-panel");
         stage.dataset.fromScreen = fromPanel || "";
@@ -433,132 +413,31 @@ export const sowScreenMotion = (function () {
             isRtlDocument(),
         );
         applyVector(stage, vector);
-        clearStageSweepTimer(stage);
-        stage.classList.remove("sow-screen-stage--sweeping");
-        if (typeof stage.getAnimations === "function") {
-            stage.getAnimations().forEach(function (anim) {
-                const animName = (anim as CSSAnimation).animationName || "";
-                if (animName.startsWith("sow-stage-light-sweep")) {
-                    try {
-                        anim.cancel();
-                    } catch {}
-                }
-            });
-        }
-
-        if (disableMotion || reducedMotion() || (typeof document !== "undefined" && document.hidden)) {
-            if (current) {
-                clearPanelTimer(current);
-                current.remove();
-            }
-            next.classList.remove("sow-screen-panel--pre-enter", "sow-screen-panel--entering", "sow-screen-panel--leaving");
-            setActive(next);
-            stage.appendChild(next);
-            state.active = false;
-            state.onSettled = undefined;
-            if (onSettled) onSettled();
-            return;
-        }
-
         state.active = true;
         state.onSettled = onSettled;
-
-        // Keep outgoing panel opaque and laid out in place while the incoming panel finishes mounting & pre-decoding.
         if (current) {
-            clearPanelTimer(current);
-            current.classList.remove("is-active", "sow-screen-panel--entering", "sow-screen-panel--pre-enter");
-            current.classList.add("sow-screen-panel--staying");
-            const activeEl = typeof document !== "undefined" ? document.activeElement : null;
-            if (activeEl instanceof HTMLElement && current.contains(activeEl)) activeEl.blur();
-            current.setAttribute("aria-hidden", "true");
-            if ("inert" in current) current.inert = true;
+            setInactive(current);
+            panelCleanupTimers.set(current, window.setTimeout(function () {
+                panelCleanupTimers.delete(current);
+                current.remove();
+            }, 320));
         }
         setActive(next);
-        next.classList.add("sow-screen-panel--pre-enter");
+        // The incoming panel can paint and accept input while its artwork loads.
+        next.classList.add("sow-screen-panel--entering");
         stage.appendChild(next);
-
-        const primaryImg = next.querySelector<HTMLImageElement>(
-            "[data-hero-featured-art], [data-campaign-hero-art], .sow-create__map-art, img[fetchpriority='high']",
-        );
-        const primaryUrl =
-            primaryImg && !primaryImg.complete
-                ? primaryImg.currentSrc || primaryImg.src || primaryImg.getAttribute("src") || ""
-                : "";
-
-        const launch = function () {
-            if (token !== state.seq || !next.isConnected) return;
-            if (current && current.isConnected) {
-                setInactive(current);
-                clearPanelTimer(current);
-                panelCleanupTimers.set(
-                    current,
-                    window.setTimeout(function () {
-                        panelCleanupTimers.delete(current);
-                        if (current.isConnected && current.classList.contains("sow-screen-panel--leaving")) {
-                            current.remove();
-                        }
-                    }, 320),
-                );
-            }
-            next.classList.remove("sow-screen-panel--pre-enter");
-            next.classList.add("sow-screen-panel--entering");
-            clearPanelTimer(next);
-            panelCleanupTimers.set(
-                next,
-                window.setTimeout(function () {
-                    panelCleanupTimers.delete(next);
-                    next.classList.remove("sow-screen-panel--entering");
-                    settleStage(stage);
-                }, 400),
-            );
-            if (!isLowEndGpuTier()) {
-                stage.classList.add("sow-screen-stage--sweeping");
-                stageSweepTimers.set(
-                    stage,
-                    window.setTimeout(function () {
-                        stageSweepTimers.delete(stage);
-                        stage.classList.remove("sow-screen-stage--sweeping");
-                    }, 380),
-                );
-            }
-        };
-
-        const scheduleRafLaunch = function () {
-            if (token !== state.seq || !next.isConnected) return;
-            if (typeof window.requestAnimationFrame === "function") {
-                state.pendingRaf = window.requestAnimationFrame(function () {
-                    state.pendingRaf = undefined;
-                    launch();
-                });
-            } else {
-                launch();
-            }
-        };
-
-        if (primaryUrl) {
-            const minFrame = new Promise<void>((res) => {
-                if (typeof window.requestAnimationFrame === "function") {
-                    state.pendingRaf = window.requestAnimationFrame(() => {
-                        state.pendingRaf = undefined;
-                        res();
-                    });
-                } else {
-                    res();
-                }
-            });
-            Promise.all([minFrame, predecodeImageUrl(primaryUrl, 64)]).then(function () {
-                if (token !== state.seq || !next.isConnected) return;
-                scheduleRafLaunch();
-            });
-        } else if (typeof window.requestAnimationFrame === "function") {
-            // Yield 1 frame so synchronous post-mount setup (profile/leaderboard/dropdowns) lays out before clocks start.
-            state.pendingRaf = window.requestAnimationFrame(function () {
-                state.pendingRaf = undefined;
-                if (token !== state.seq || !next.isConnected) return;
-                launch();
-            });
-        } else {
-            launch();
+        panelCleanupTimers.set(next, window.setTimeout(function () {
+            panelCleanupTimers.delete(next);
+            next.classList.remove("sow-screen-panel--entering");
+            if (token === state.seq) settleStage(stage);
+        }, 400));
+        // Rapid changes can share the sweep already in flight.
+        if (!isLowEndGpuTier() && !stageSweepTimers.has(stage)) {
+            stage.classList.add("sow-screen-stage--sweeping");
+            stageSweepTimers.set(stage, window.setTimeout(function () {
+                stageSweepTimers.delete(stage);
+                stage.classList.remove("sow-screen-stage--sweeping");
+            }, 380));
         }
     }
 

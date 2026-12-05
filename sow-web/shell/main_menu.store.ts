@@ -28,6 +28,7 @@ import {
     reducedRewardMotion,
     render,
     rewardAnimationToken,
+    syncMenuStateView,
     writeProgression,
 } from "./main_menu.shell.ts";
 import { planStoreBurstStagger } from "./main_menu.motion.ts";
@@ -1608,9 +1609,10 @@ export function beginStoreRestore() {
 
 export function loadStoreCatalog() {
     const state = menuUi.state;
-    if (!state) return;
+    const now = Date.now();
+    if (!state || menuUi.storeCatalogLoading || now < menuUi.storeCatalogRetryAt) return;
     const expectedPeriod = Number(state.store && state.store.rotation_period) || 0;
-    const nowSecs = Date.now() / 1000;
+    const nowSecs = now / 1000;
     const offersExpired = (Array.isArray(state.store && state.store.offers) ? state.store.offers! : []).some(
         function (offer) {
             return Number(offer.ends_at) <= nowSecs;
@@ -1622,12 +1624,7 @@ export function loadStoreCatalog() {
         },
     );
     if (
-        menuUi.storeCatalogLoading ||
-        (menuUi.storeCatalogLoaded &&
-            loadedRotationPeriod >= expectedPeriod &&
-            !offersExpired &&
-            !bundlesExpired) ||
-        Date.now() < menuUi.storeCatalogRetryAt
+        menuUi.storeCatalogLoaded && loadedRotationPeriod >= expectedPeriod && !offersExpired && !bundlesExpired
     )
         return;
     menuUi.storeCatalogLoading = true;
@@ -1704,6 +1701,9 @@ export function loadStoreCatalog() {
         })
         .finally(function () {
             menuUi.storeCatalogLoading = false;
-            render();
+            if (menuUi.storeCatalogLoaded && (menuUi.storeOpen || menuUi.heroesOpen)) {
+                menuUi.lastRenderKey = "";
+                syncMenuStateView();
+            }
         });
 }
