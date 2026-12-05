@@ -1,4 +1,7 @@
 use bytemuck::{Pod, Zeroable};
+use sow_core::map_bake::TerrainBake;
+
+pub(crate) use sow_core::map_bake::{FRONTIER_WATER_NEIGHBOR, get_neighbors_8, playable_land};
 
 /// The map stores player owners in 12 bits, so valid IDs are 0 through 4095.
 pub const PLAYER_COLOR_SLOTS: usize = 4096;
@@ -77,39 +80,6 @@ pub struct PlayerColors {
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct PlayerSkinStyles {
     pub styles: [[f32; 4]; 256],
-}
-
-/// 8-connected neighbors. Borders are a continuous distance field, so a
-/// diagonal contact (staircase step) must still flag and repack the tile.
-pub(crate) fn get_neighbors_8(idx: u32, width: u32, height: u32) -> [Option<u32>; 8] {
-    let x = idx % width;
-    let y = idx / width;
-    let deltas = [
-        (1, 0),
-        (-1, 0),
-        (0, -1),
-        (0, 1),
-        (1, -1),
-        (-1, -1),
-        (1, 1),
-        (-1, 1),
-    ];
-    let mut neighbors = [None; 8];
-    for (i, &(dx, dy)) in deltas.iter().enumerate() {
-        let nx = x as i32 + dx;
-        let ny = y as i32 + dy;
-        if nx >= 0 && nx < width as i32 && ny >= 0 && ny < height as i32 {
-            neighbors[i] = Some((ny as u32) * width + (nx as u32));
-        }
-    }
-    neighbors
-}
-
-pub(crate) const FRONTIER_WATER_NEIGHBOR: u8 = 0x80;
-
-#[inline]
-pub(crate) fn playable_land(tile: u8) -> bool {
-    tile & 0x80 != 0 && tile & 0x1f != 31
 }
 
 /// Owner texture bits 16..23 hold the support of a territory sample. The
@@ -198,11 +168,43 @@ pub(crate) fn frontier_flags<F: Fn(u32) -> u16>(
     (support << 16) | (1 << 24)
 }
 
+/// Copy a tight, precomputed terrain bake into the row-aligned GPU upload buffer.
+pub(crate) fn write_terrain_bake(
+    bake: &TerrainBake,
+    width: u32,
+    height: u32,
+    terrain_bytes_per_row: u32,
+    terrain_slice: &mut [u8],
+    material_rows: &mut [u8],
+    material_stride: usize,
+) {
+    let (w, h) = (width as usize, height as usize);
+    debug_assert_eq!(bake.rgba.len(), w * h * 4);
+    debug_assert_eq!(bake.frontier_guide.len(), w * h);
+    debug_assert_eq!(bake.material_height.len(), w.div_ceil(2) * h.div_ceil(2));
+    terrain_slice.fill(0);
+    material_rows.fill(0);
+    for y in 0..h {
+        let src = y * w * 4;
+        let dst = y * terrain_bytes_per_row as usize;
+        terrain_slice[dst..dst + w * 4].copy_from_slice(&bake.rgba[src..src + w * 4]);
+    }
+    let material_width = w.div_ceil(2);
+    for y in 0..h.div_ceil(2) {
+        let src = y * material_width;
+        let dst = y * material_stride;
+        material_rows[dst..dst + material_width]
+            .copy_from_slice(&bake.material_height[src..src + material_width]);
+    }
+}
+
 /// Packed gradient range: ±2 elevation steps per two tiles (times 0.1) over
 /// 255 levels. Shaders decode with `v * 4 - 2`.
+#[cfg(test)]
 const GRADIENT_RANGE: f32 = 2.0;
 
 /// Separable 3x3 clamped box sum in place. Running twice keeps sums in `u16` (`max <= 81 * 31`).
+#[cfg(test)]
 fn box_sum3_u16_in_place<'a>(
     buf: &mut [u16],
     w: usize,
@@ -243,6 +245,7 @@ fn box_sum3_u16_in_place<'a>(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn fill_terrain_buffer(
     terrain: &[u8],
     width: u32,
@@ -257,13 +260,33 @@ pub(crate) fn fill_terrain_buffer(
     let (w, h) = (width as usize, height as usize);
     let mut smooth81: Vec<u16> = terrain
         .iter()
-        .map(|&t| if t & 0x80 != 0 { u16::from(t & 0x1F) } else { 0 })
+        .map(|&t| {
+            if t & 0x80 != 0 {
+                u16::from(t & 0x1F)
+            } else {
+                0
+            }
+        })
         .collect();
     let mut row_scratch = vec![0u16; w];
     let mut prev_row = vec![0u16; w];
     let mut curr_row = vec![0u16; w];
-    box_sum3_u16_in_place(&mut smooth81, w, h, &mut row_scratch, &mut prev_row, &mut curr_row);
-    box_sum3_u16_in_place(&mut smooth81, w, h, &mut row_scratch, &mut prev_row, &mut curr_row);
+    box_sum3_u16_in_place(
+        &mut smooth81,
+        w,
+        h,
+        &mut row_scratch,
+        &mut prev_row,
+        &mut curr_row,
+    );
+    box_sum3_u16_in_place(
+        &mut smooth81,
+        w,
+        h,
+        &mut row_scratch,
+        &mut prev_row,
+        &mut curr_row,
+    );
     let at = |x: i64, y: i64| {
         if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
             0.0
@@ -360,6 +383,59 @@ pub(crate) fn fill_terrain_buffer(
     frontier_guide
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sow_core::map_bake::bake_terrain;
+
+    #[test]
+    fn baked_terrain_matches_the_previous_renderer_prep() {
+        for (width, height) in [(1, 1), (7, 5), (16, 9)] {
+            let terrain: Vec<u8> = (0..width * height)
+                .map(|index| match index % 5 {
+                    0 => 0,
+                    1 => 0x20 | 31,
+                    2 => 0x80 | ((index % 30) as u8),
+                    3 => 0xc0 | ((index % 30) as u8),
+                    _ => 0xa0 | ((index % 30) as u8),
+                })
+                .collect();
+            let row_bytes = (width * 4 + 255) & !255;
+            let material_width = width.div_ceil(2);
+            let material_height = height.div_ceil(2);
+            let material_stride = (material_width + 255) & !255;
+            let mut old_terrain = vec![0; (row_bytes * height) as usize];
+            let mut old_material = vec![0; (material_stride * material_height) as usize];
+            let old_guide = fill_terrain_buffer(
+                &terrain,
+                width,
+                height,
+                row_bytes,
+                &mut old_terrain,
+                &mut old_material,
+                material_stride as usize,
+            );
+
+            let bake = bake_terrain(width, height, &terrain);
+            let mut new_terrain = vec![0; old_terrain.len()];
+            let mut new_material = vec![0; old_material.len()];
+            write_terrain_bake(
+                &bake,
+                width,
+                height,
+                row_bytes,
+                &mut new_terrain,
+                &mut new_material,
+                material_stride as usize,
+            );
+            assert_eq!(new_terrain, old_terrain);
+            assert_eq!(new_material, old_material);
+            assert_eq!(bake.frontier_guide, old_guide);
+        }
+    }
+}
+
+#[cfg(test)]
 fn fill_shore_distance(width: usize, height: usize, stride: usize, pixels: &mut [u8]) {
     // Two chamfer passes in eighths of a tile. Across a class change the shore
     // is halfway between the two texel centers. Only alpha carries this field.

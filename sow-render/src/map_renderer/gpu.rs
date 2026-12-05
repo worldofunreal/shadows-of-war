@@ -1,6 +1,6 @@
 use super::cpu_prep::{
-    FRONTIER_WATER_NEIGHBOR, MapGlobals, PlayerColors, PlayerSkinStyles, fill_terrain_buffer,
-    frontier_flags, get_neighbors_8, playable_land,
+    FRONTIER_WATER_NEIGHBOR, MapGlobals, PlayerColors, PlayerSkinStyles, frontier_flags,
+    get_neighbors_8, playable_land, write_terrain_bake,
 };
 use super::crater::CraterRevealQueue;
 use super::surface_detail::SurfaceDetail;
@@ -94,6 +94,7 @@ pub struct MapRenderer {
     /// 0..15 = owner before the change, 16..31 = when it changed in `CAPTURE_UNITS_PER_TICK`
     /// units (wrapping). 0 = settled. The shader blends the old owner into the contour
     /// over one sim tick, so a front slides continuously between ticks.
+    capture_ramp_enabled: bool,
     capture_texture: gpu::Texture,
     capture_view: gpu::TextureView,
     capture_buffer: gpu::Buffer,
@@ -150,8 +151,10 @@ impl MapRenderer {
         height: u32,
         surface_format: gpu::TextureFormat,
         initial_terrain: &[u8],
+        terrain_bake: sow_core::map_bake::TerrainBake,
         enable_surface_detail: bool,
         lower_midlands: bool,
+        enable_capture_ramp: bool,
     ) -> Self {
         // Rgba8Unorm: 4 bytes per texel, row alignment to 256 bytes
         let terrain_bytes_per_row = (width * 4 + 255) & !255;
@@ -216,12 +219,11 @@ impl MapRenderer {
 
         // Terrain bytes, normal components, and signed shore distance share one RGBA8 texture.
         let terrain_ptr = terrain_buffer.data();
-        let terrain_bytes = unsafe {
-            std::slice::from_raw_parts_mut(terrain_ptr, terrain_total + material_total)
-        };
+        let terrain_bytes =
+            unsafe { std::slice::from_raw_parts_mut(terrain_ptr, terrain_total + material_total) };
         let (terrain_slice, material_rows) = terrain_bytes.split_at_mut(terrain_total);
-        let frontier_guide = fill_terrain_buffer(
-            initial_terrain,
+        write_terrain_bake(
+            &terrain_bake,
             width,
             height,
             terrain_bytes_per_row,
@@ -371,14 +373,28 @@ impl MapRenderer {
         };
         context.sync_buffer(clock_buffer, 0, clock_buffer.size());
 
-        let capture_texture = context.create_texture(gpu::TextureDesc {
-            name: "tile_captures",
-            format: gpu::TextureFormat::R32Uint,
-            size: gpu::Extent {
+        let capture_extent = if enable_capture_ramp {
+            gpu::Extent {
                 width,
                 height,
                 depth: 1,
-            },
+            }
+        } else {
+            gpu::Extent {
+                width: 1,
+                height: 1,
+                depth: 1,
+            }
+        };
+        let capture_buffer_size = if enable_capture_ramp {
+            owner_bytes_per_row * height
+        } else {
+            4
+        };
+        let capture_texture = context.create_texture(gpu::TextureDesc {
+            name: "tile_captures",
+            format: gpu::TextureFormat::R32Uint,
+            size: capture_extent,
             dimension: gpu::TextureDimension::D2,
             array_layer_count: 1,
             mip_level_count: 1,
@@ -397,16 +413,10 @@ impl MapRenderer {
         );
         let capture_buffer = context.create_buffer(gpu::BufferDesc {
             name: "tile_captures_raw",
-            size: u64::from(owner_bytes_per_row * height),
+            size: u64::from(capture_buffer_size),
             memory: gpu::Memory::Upload,
         });
-        unsafe {
-            std::ptr::write_bytes(
-                capture_buffer.data(),
-                0,
-                (owner_bytes_per_row * height) as usize,
-            )
-        };
+        unsafe { std::ptr::write_bytes(capture_buffer.data(), 0, capture_buffer_size as usize) };
         context.sync_buffer(capture_buffer, 0, capture_buffer.size());
 
         Self {
@@ -436,10 +446,15 @@ impl MapRenderer {
             lower_midlands,
             terrain: initial_terrain.to_vec(),
             owners: vec![0; total],
+            capture_ramp_enabled: enable_capture_ramp,
             capture_texture,
             capture_view,
             capture_buffer,
-            dirty_capture_chunks: vec![false; num_chunks as usize],
+            dirty_capture_chunks: if enable_capture_ramp {
+                vec![false; num_chunks as usize]
+            } else {
+                Vec::new()
+            },
             captures: Vec::new(),
             capture_head: 0,
             expired_scratch: Vec::new(),
@@ -458,7 +473,7 @@ impl MapRenderer {
             chunk_h,
             dirty_chunks: vec![false; num_chunks as usize],
             last_update: None,
-            frontier_guide,
+            frontier_guide: terrain_bake.frontier_guide,
             crater_reveals: CraterRevealQueue::new(),
             revealed_scratch: Vec::new(),
             pack_stamp: vec![0; total],
@@ -701,16 +716,53 @@ impl MapRenderer {
                 depth: 1,
             },
         );
-        transfer.copy_buffer_to_texture(
-            self.capture_buffer.into(),
-            self.owner_bytes_per_row,
-            self.capture_texture.into(),
-            gpu::Extent {
-                width: self.width,
-                height: self.height,
-                depth: 1,
-            },
-        );
+        if self.capture_ramp_enabled {
+            transfer.copy_buffer_to_texture(
+                self.capture_buffer.into(),
+                self.owner_bytes_per_row,
+                self.capture_texture.into(),
+                gpu::Extent {
+                    width: self.width,
+                    height: self.height,
+                    depth: 1,
+                },
+            );
+        }
+    }
+
+    /// Repack the resident terrain upload bytes when a lost GPU surface is recreated.
+    pub fn terrain_bake_copy(&self) -> sow_core::map_bake::TerrainBake {
+        let (material_extent, material_stride) = material_height_layout(self.width, self.height);
+        let terrain_total = (self.terrain_bytes_per_row * self.height) as usize;
+        let material_total = (material_stride * material_extent.height) as usize;
+        let bytes = unsafe {
+            std::slice::from_raw_parts(self.terrain_buffer.data(), terrain_total + material_total)
+        };
+        let (terrain_rows, material_rows) = bytes.split_at(terrain_total);
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut rgba = vec![0; w * h * 4];
+        for y in 0..h {
+            let src = y * self.terrain_bytes_per_row as usize;
+            let dst = y * w * 4;
+            rgba[dst..dst + w * 4].copy_from_slice(&terrain_rows[src..src + w * 4]);
+        }
+        let material_width = w.div_ceil(2);
+        let mut material_height = vec![0; material_width * h.div_ceil(2)];
+        for y in 0..h.div_ceil(2) {
+            let src = y * material_stride as usize;
+            let dst = y * material_width;
+            material_height[dst..dst + material_width]
+                .copy_from_slice(&material_rows[src..src + material_width]);
+        }
+        sow_core::map_bake::TerrainBake {
+            rgba,
+            material_height,
+            frontier_guide: self.frontier_guide.clone(),
+        }
+    }
+
+    pub fn capture_ramp_enabled(&self) -> bool {
+        self.capture_ramp_enabled
     }
 
     /// Upload the baked terrain art once per map key.
@@ -801,7 +853,7 @@ impl MapRenderer {
     ) {
         let now = web_time::Instant::now();
         // The first update loads the whole map: show it as it is, without ramps.
-        let ramp = self.last_update.replace(now).is_some();
+        let ramp = self.capture_ramp_enabled && self.last_update.replace(now).is_some();
         let now_tick = self.tick_at(now);
         let capture_units = now.duration_since(self.flash_epoch).as_secs_f64()
             / f64::from(tick_secs.max(0.001))
@@ -819,6 +871,7 @@ impl MapRenderer {
         let width = self.width;
         let height = self.height;
         let chunk_h = self.chunk_h;
+        let capture_ramp_enabled = self.capture_ramp_enabled;
 
         let dst_ptr = self.owner_buffer.data();
         let slice = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u32, total_u32) };
@@ -831,8 +884,13 @@ impl MapRenderer {
         };
 
         // Host-mapped capture buffer, one u32 per tile in the owner buffer's row layout.
+        let capture_len = if self.capture_ramp_enabled {
+            total_u32
+        } else {
+            1
+        };
         let capture = unsafe {
-            std::slice::from_raw_parts_mut(self.capture_buffer.data() as *mut u32, total_u32)
+            std::slice::from_raw_parts_mut(self.capture_buffer.data() as *mut u32, capture_len)
         };
 
         // Settle ramps that finished: the shader already shows them whole, so clearing
@@ -888,12 +946,14 @@ impl MapRenderer {
             val |= u32::from(guide & FRONTIER_WATER_NEIGHBOR != 0) << 25;
             let (x0, x1) = (x.saturating_sub(1), (x + 1).min(width - 1));
             let (y0, y1) = (y.saturating_sub(1), (y + 1).min(height - 1));
-            if (y0..=y1).any(|ny| {
-                let row = (ny * u32_per_row) as usize;
-                capture[row + x0 as usize..=row + x1 as usize]
-                    .iter()
-                    .any(|&c| c != 0)
-            }) {
+            if capture_ramp_enabled
+                && (y0..=y1).any(|ny| {
+                    let row = (ny * u32_per_row) as usize;
+                    capture[row + x0 as usize..=row + x1 as usize]
+                        .iter()
+                        .any(|&c| c != 0)
+                })
+            {
                 val |= CAPTURE_NEAR_BIT;
             }
             slice[dst] = val;
@@ -1033,19 +1093,21 @@ impl MapRenderer {
                 8,
                 "clock_upload",
             );
-            upload_rows(
-                context,
-                encoder,
-                &mut self.dirty_capture_chunks,
-                self.capture_buffer,
-                self.capture_texture,
-                width,
-                height,
-                chunk_h,
-                self.owner_bytes_per_row,
-                4,
-                "capture_upload",
-            );
+            if self.capture_ramp_enabled {
+                upload_rows(
+                    context,
+                    encoder,
+                    &mut self.dirty_capture_chunks,
+                    self.capture_buffer,
+                    self.capture_texture,
+                    width,
+                    height,
+                    chunk_h,
+                    self.owner_bytes_per_row,
+                    4,
+                    "capture_upload",
+                );
+            }
             return;
         }
 
@@ -1128,19 +1190,21 @@ impl MapRenderer {
             8,
             "clock_upload",
         );
-        upload_rows(
-            context,
-            encoder,
-            &mut self.dirty_capture_chunks,
-            self.capture_buffer,
-            self.capture_texture,
-            width,
-            height,
-            chunk_h,
-            self.owner_bytes_per_row,
-            4,
-            "capture_upload",
-        );
+        if self.capture_ramp_enabled {
+            upload_rows(
+                context,
+                encoder,
+                &mut self.dirty_capture_chunks,
+                self.capture_buffer,
+                self.capture_texture,
+                width,
+                height,
+                chunk_h,
+                self.owner_bytes_per_row,
+                4,
+                "capture_upload",
+            );
+        }
     }
 
     /// Monotonic 64 Hz tick shared with the fragment shader's decay. Full u32 so a
@@ -1277,8 +1341,12 @@ impl MapRenderer {
         }
         render_ctx.context.destroy_texture_view(self.terrain_view);
         render_ctx.context.destroy_texture(self.terrain_texture);
-        render_ctx.context.destroy_texture_view(self.material_height_view);
-        render_ctx.context.destroy_texture(self.material_height_texture);
+        render_ctx
+            .context
+            .destroy_texture_view(self.material_height_view);
+        render_ctx
+            .context
+            .destroy_texture(self.material_height_texture);
         self.surface_detail.destroy(&render_ctx.context);
         render_ctx.context.destroy_buffer(self.terrain_buffer);
         render_ctx.context.destroy_texture_view(self.owner_view);
@@ -1466,7 +1534,11 @@ mod binding_tests {
             }
         }
         let layout = <MapShaderData as gpu::ShaderData>::layout();
-        let bound: Vec<String> = layout.bindings.iter().map(|&(n, _)| n.to_string()).collect();
+        let bound: Vec<String> = layout
+            .bindings
+            .iter()
+            .map(|&(n, _)| n.to_string())
+            .collect();
         assert_eq!(names, bound);
     }
 }

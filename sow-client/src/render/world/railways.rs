@@ -700,6 +700,7 @@ pub(crate) fn render(
         % 600.0;
     let base_vehicle_size =
         dev.train_size.clamp(3.0, 24.0) * sf.max(0.01) * (zoom_scaled * 0.16).clamp(0.9, 1.45);
+    let cart_light = CartLight::from_dev(dev);
     if zoom_scaled >= min_zoom {
         for y in bound(1, true, sim.map_h)..=bound(1, false, sim.map_h) {
             for x in bound(0, true, sim.map_w)..=bound(0, false, sim.map_w) {
@@ -985,15 +986,31 @@ pub(crate) fn render(
                 } else {
                     let (position, dir, loaded) =
                         train_position(&route.points, route.length, phase, 0.0);
+                    let center = input.world_to_screen(position);
+                    // Follow the projected lane so the cart aligns with the elevated road.
+                    let ahead = input
+                        .world_to_screen([position[0] + dir[0] * 0.5, position[1] + dir[1] * 0.5]);
+                    let delta = [ahead[0] - center[0], ahead[1] - center[1]];
+                    let len = delta[0].hypot(delta[1]);
+                    let dir = if len > 1e-4 {
+                        [delta[0] / len, delta[1] / len]
+                    } else {
+                        dir
+                    };
+                    let light = input
+                        .tabletop
+                        .as_deref()
+                        .map_or(1.0, |table| cart_light.mul(table, position));
                     draw_trade_cart(
                         text,
-                        input.world_to_screen(position),
+                        center,
                         dir,
                         base_vehicle_size,
                         level,
                         loaded,
                         color,
                         sf,
+                        light,
                     );
                 }
                 vehicles += 1;
@@ -1470,6 +1487,55 @@ fn draw_cart_wheels(
     }
 }
 
+/// CPU mirror of the road's relief light (relief_lighting.wgsl + route_terrain_mul
+/// tint), evaluated once per cart from the baked relief grid so carts sit on the
+/// lit road without a per-fragment terrain fetch. Skips the fine per-tile detail
+/// term, which is subtle at cart size.
+struct CartLight {
+    enabled: bool,
+    amount: f32,
+    ambient: f32,
+    highlights: f32,
+    shaded: f32,
+    occlusion: f32,
+    cast_shadows: f32,
+    territory: f32,
+    base: f32,
+    gain: f32,
+}
+
+impl CartLight {
+    fn from_dev(dev: &DevConfig) -> Self {
+        let v = |id: &str| sow_render::shader_params::number_value(&dev.shader_params, id);
+        Self {
+            enabled: v("lighting.relief.enabled") > 0.5,
+            amount: v("relief.light.amount"),
+            ambient: v("relief.light.ambient"),
+            highlights: v("relief.light.highlights"),
+            shaded: v("relief.light.shaded_slopes"),
+            occlusion: v("relief.light.occlusion"),
+            cast_shadows: v("relief.light.cast_shadows"),
+            territory: v("relief.light.territory"),
+            base: v("land.relief_base"),
+            gain: v("land.relief_gain"),
+        }
+    }
+
+    fn mul(&self, tabletop: &sow_render::map_renderer::Tabletop, world: [f32; 2]) -> f32 {
+        if !self.enabled {
+            return 1.0;
+        }
+        let f = tabletop.relief_factors_at(world);
+        let highlight = (f[0].max(0.0) * self.highlights).min(0.48);
+        let shade = ((-f[0]).max(0.0) * self.shaded).min(0.30);
+        let light =
+            self.ambient + highlight - shade - f[1] * self.occlusion - f[2] * self.cast_shadows;
+        let light = 1.0 + (light - 1.0) * self.amount;
+        let gain = (1.0 + (light - 1.0) * self.territory).clamp(0.55, 1.65);
+        (self.base + self.gain * f[3]) * gain
+    }
+}
+
 fn draw_trade_cart(
     text: &mut TextRenderer,
     center: [f32; 2],
@@ -1479,7 +1545,9 @@ fn draw_trade_cart(
     loaded: bool,
     color: [f32; 4],
     sf: f32,
+    light: f32,
 ) {
+    let lit = |c: [f32; 4]| [c[0] * light, c[1] * light, c[2] * light, c[3]];
     let scale = 1.0 + 0.06 * f32::from(level.saturating_sub(1).min(4));
     let length = base_size * 1.46 * scale;
     let breadth = base_size * 0.84 * scale;
@@ -1497,8 +1565,8 @@ fn draw_trade_cart(
         offset_along_dir(center, dir, length * 0.54, 0.0),
         oriented_size(length * 0.24, breadth * 0.22, dir),
         0.3,
-        [0.36, 0.24, 0.14, 0.95],
-        [0.08, 0.06, 0.04, 0.9],
+        lit([0.36, 0.24, 0.14, 0.95]),
+        lit([0.08, 0.06, 0.04, 0.9]),
         (sf * 0.5).max(0.5),
     );
     let wheel_r = if level <= 1 {
@@ -1508,12 +1576,12 @@ fn draw_trade_cart(
     };
     draw_cart_wheels(text, center, dir, length, breadth, wheel_r, level <= 1);
 
-    let frame_border = [0.12, 0.09, 0.06, 0.96];
+    let frame_border = lit([0.12, 0.09, 0.06, 0.96]);
     let frame_fill = match level {
-        0 | 1 => [0.54, 0.35, 0.17, 1.0],
-        2 | 3 => [0.60, 0.40, 0.21, 1.0],
-        4 => [0.50, 0.34, 0.19, 1.0],
-        _ => [0.24, 0.21, 0.19, 1.0],
+        0 | 1 => lit([0.54, 0.35, 0.17, 1.0]),
+        2 | 3 => lit([0.60, 0.40, 0.21, 1.0]),
+        4 => lit([0.50, 0.34, 0.19, 1.0]),
+        _ => lit([0.24, 0.21, 0.19, 1.0]),
     };
     text.push_rounded_rect(
         center,
@@ -1527,7 +1595,7 @@ fn draw_trade_cart(
         center,
         oriented_size(length * 0.82, breadth * 0.72, dir),
         0.18,
-        [color[0], color[1], color[2], 0.96],
+        lit([color[0], color[1], color[2], 0.96]),
         frame_border,
         (sf * 0.5).max(0.45),
     );
@@ -1539,8 +1607,8 @@ fn draw_trade_cart(
                     offset_along_dir(center, dir, -length * 0.05, 0.0),
                     oriented_size(length * 0.48, breadth * 0.48, dir),
                     0.24,
-                    [0.98, 0.80, 0.22, 1.0],
-                    [0.45, 0.30, 0.05, 0.92],
+                    lit([0.98, 0.80, 0.22, 1.0]),
+                    lit([0.45, 0.30, 0.05, 0.92]),
                     (sf * 0.45).max(0.4),
                 );
             } else {
@@ -1548,8 +1616,8 @@ fn draw_trade_cart(
                     offset_along_dir(center, dir, -length * 0.05, 0.0),
                     oriented_size(length * 0.44, breadth * 0.44, dir),
                     0.20,
-                    [0.42, 0.28, 0.16, 0.9],
-                    [0.18, 0.12, 0.07, 0.85],
+                    lit([0.42, 0.28, 0.16, 0.9]),
+                    lit([0.18, 0.12, 0.07, 0.85]),
                     (sf * 0.35).max(0.35),
                 );
             }
@@ -1559,11 +1627,11 @@ fn draw_trade_cart(
                 offset_along_dir(center, dir, -length * 0.05, 0.0),
                 oriented_size(length * 0.56, breadth * 0.52, dir),
                 0.28,
-                if loaded {
+                lit(if loaded {
                     [0.98, 0.82, 0.26, 1.0]
                 } else {
                     [0.85, 0.80, 0.70, 0.94]
-                },
+                }),
                 frame_border,
                 (sf * 0.4).max(0.35),
             );
@@ -1573,8 +1641,8 @@ fn draw_trade_cart(
                 offset_along_dir(center, dir, -length * 0.06, 0.0),
                 oriented_size(length * 0.64, breadth * 0.66, dir),
                 0.38,
-                [0.94, 0.90, 0.80, 0.98],
-                [0.34, 0.28, 0.20, 0.85],
+                lit([0.94, 0.90, 0.80, 0.98]),
+                lit([0.34, 0.28, 0.20, 0.85]),
                 (sf * 0.45).max(0.4),
             );
             if loaded {
@@ -1582,8 +1650,8 @@ fn draw_trade_cart(
                     offset_along_dir(center, dir, length * 0.20, 0.0),
                     oriented_size(length * 0.20, breadth * 0.52, dir),
                     0.25,
-                    [0.98, 0.80, 0.22, 1.0],
-                    [0.42, 0.28, 0.05, 0.85],
+                    lit([0.98, 0.80, 0.22, 1.0]),
+                    lit([0.42, 0.28, 0.05, 0.85]),
                     (sf * 0.4).max(0.35),
                 );
             }
@@ -1593,22 +1661,22 @@ fn draw_trade_cart(
                 offset_along_dir(center, dir, -length * 0.04, 0.0),
                 oriented_size(length * 0.58, breadth * 0.58, dir),
                 0.24,
-                [0.24, 0.21, 0.20, 0.98],
+                lit([0.24, 0.21, 0.20, 0.98]),
                 frame_border,
                 (sf * 0.4).max(0.35),
             );
             text.push_disc(
                 offset_along_dir(center, dir, length * 0.36, 0.0),
                 (breadth * 0.18).max(1.3),
-                [0.99, 0.88, 0.36, 0.98],
+                lit([0.99, 0.88, 0.36, 0.98]),
             );
             if loaded {
                 text.push_rounded_rect(
                     offset_along_dir(center, dir, -length * 0.08, 0.0),
                     oriented_size(length * 0.34, breadth * 0.38, dir),
                     0.22,
-                    [0.98, 0.80, 0.22, 1.0],
-                    [0.42, 0.28, 0.05, 0.85],
+                    lit([0.98, 0.80, 0.22, 1.0]),
+                    lit([0.42, 0.28, 0.05, 0.85]),
                     (sf * 0.35).max(0.35),
                 );
             }

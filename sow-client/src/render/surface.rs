@@ -39,6 +39,8 @@ impl SowApp {
                     }
                     if let Some(mut old_mr) = self.gfx.map_renderer.take() {
                         let old_terrain = old_mr.terrain.clone();
+                        let terrain_bake = old_mr.terrain_bake_copy();
+                        let enable_capture_ramp = old_mr.capture_ramp_enabled();
                         old_mr.destroy(&render_ctx);
                         let enable_surface_detail = {
                             #[cfg(target_arch = "wasm32")]
@@ -56,8 +58,10 @@ impl SowApp {
                             self.sim.map_h,
                             format,
                             &old_terrain,
+                            terrain_bake,
                             enable_surface_detail,
                             old_mr.lower_midlands,
+                            enable_capture_ramp,
                         ));
                         self.gfx.needs_first_upload = true;
                     }

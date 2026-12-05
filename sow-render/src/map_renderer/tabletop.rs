@@ -154,6 +154,38 @@ impl Tabletop {
         [x, y * TABLETOP_Y_SCALE - h * HEIGHT_SCALE]
     }
 
+    /// Bilinear sample of the baked relief factors at a world point, decoded to
+    /// (signed slope, occlusion, cast shadow, elevation) in the same units the
+    /// relief shader uses. Lets CPU-drawn ground props match the road's light
+    /// without a per-fragment terrain fetch.
+    pub fn relief_factors_at(&self, [x, y]: [f32; 2]) -> [f32; 4] {
+        let gx = (x / self.step_x).clamp(0.0, self.cells_x as f32);
+        let gy = (y / self.step_y).clamp(0.0, self.cells_y as f32);
+        let x0 = (gx as usize).min(self.cells_x - 1);
+        let y0 = (gy as usize).min(self.cells_y - 1);
+        let x1 = (x0 + 1).min(self.cells_x);
+        let y1 = (y0 + 1).min(self.cells_y);
+        let fx = gx - x0 as f32;
+        let fy = gy - y0 as f32;
+        let stride = self.cells_x + 1;
+        let c00 = self.relief_factors[y0 * stride + x0];
+        let c10 = self.relief_factors[y0 * stride + x1];
+        let c01 = self.relief_factors[y1 * stride + x0];
+        let c11 = self.relief_factors[y1 * stride + x1];
+        let mut out = [0.0; 4];
+        for k in 0..4 {
+            let top = f32::from(c00[k]) * (1.0 - fx) + f32::from(c10[k]) * fx;
+            let bot = f32::from(c01[k]) * (1.0 - fx) + f32::from(c11[k]) * fx;
+            out[k] = top * (1.0 - fy) + bot * fy;
+        }
+        [
+            (out[0] - 128.0) / 127.0,
+            out[1] / 255.0,
+            out[2] / 255.0,
+            out[3] / 255.0,
+        ]
+    }
+
     pub fn unproject(&self, [x, board_y]: [f32; 2]) -> [f32; 2] {
         // The maximum rise projects to less than one row, and projected Y
         // increases along every triangle. Keep picking on the visible surface.
