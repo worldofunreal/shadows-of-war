@@ -84,18 +84,16 @@ impl SowEngine {
                 state.arsenal_build = None;
                 state.warship_queue.clear();
             }
-            if self.state.config.tutorial {
-                self.state
-                    .events
-                    .push(crate::game::GameEvent::StructureCaptured {
-                        building_id: building.id,
-                        kind: building.kind,
-                        level: building.level,
-                        new_owner: building.owner_id,
-                        old_owner,
-                        tile_idx: building.tile_idx,
-                    });
-            }
+            self.state
+                .events
+                .push(crate::game::GameEvent::StructureCaptured {
+                    building_id: building.id,
+                    kind: building.kind,
+                    level: building.level,
+                    new_owner: building.owner_id,
+                    old_owner,
+                    tile_idx: building.tile_idx,
+                });
             if self.state.config.tutorial
                 && !building.under_construction
                 && self.state.player(building.owner_id).is_some_and(|p| {
@@ -722,6 +720,42 @@ mod tests {
     use crate::player::{Player, PlayerType};
     use crate::protocol::{GameplayIntent, StampedIntent, Team};
     use crate::water_components::WaterComponents;
+
+    #[test]
+    fn structure_capture_event_is_emitted_in_regular_matches() {
+        let config = GameConfig::default();
+        let mut state = GameState::new(1, 5, 5, config.clone());
+        state.phase = GamePhase::Playing;
+        state.register_player(Player::new_human(1, "Local".into(), [1.0; 3], &config));
+        state.register_player(Player::new_human(2, "Enemy".into(), [0.0; 3], &config));
+        state.map.set_owner_id(2, 2, 2);
+
+        let mut engine = SowEngine::new(state, WaterComponents::default());
+        engine.buildings.push(crate::building::Building {
+            id: 100,
+            owner_id: 1,
+            tile_idx: 12,
+            kind: crate::game::BuildingKind::Farm,
+            level: 1,
+            under_construction: false,
+            ticks_until_complete: 0,
+            base_level: 1,
+        });
+
+        engine.sync_building_ownership();
+
+        assert!(engine.state.events.iter().any(|event| matches!(
+            event,
+            GameEvent::StructureCaptured {
+                building_id: 100,
+                new_owner: 2,
+                old_owner: 1,
+                kind: crate::game::BuildingKind::Farm,
+                tile_idx: 12,
+                ..
+            }
+        )));
+    }
 
     #[test]
     fn campaign_support_waits_for_defeat_and_contact_then_sends_half_each_interval() {
