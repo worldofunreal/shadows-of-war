@@ -838,6 +838,30 @@ async fn init_ranked_bot_pool() -> Result<(), String> {
                     .and_then(serde_json::Value::as_array)
                     .map_or(0, Vec::len);
                 if count == 56 {
+                    let shared_ranked = body
+                        .get("accounts")
+                        .and_then(serde_json::Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|account| {
+                            let profile = account.get("profile")?.get("ranked_bot")?;
+                            let iq = profile.get("iq")?.as_u64()?;
+                            if iq > 100 {
+                                return None;
+                            }
+                            Some(bot_fill::BotPoolEntry {
+                                account_id: account.get("account_id")?.as_str()?.to_string(),
+                                display_name: account.get("display_name")?.as_str()?.to_string(),
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    if let Some(pool) = bot_fill::BotPool::get() {
+                        pool.set_ranked_public_entries(shared_ranked.clone());
+                        log::info!(
+                            "[RANKED_BOTS] shared {} low-IQ profiles with public queues",
+                            shared_ranked.len()
+                        );
+                    }
                     log::info!("[RANKED_BOTS] initialized {count} persistent ranked accounts");
                     return Ok(());
                 }

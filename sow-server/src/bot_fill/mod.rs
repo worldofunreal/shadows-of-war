@@ -73,6 +73,7 @@ pub struct BotPoolEntry {
 /// from every subsequent `inject_internal_bots` call through the `OnceLock`.
 pub struct BotPool {
     entries: Vec<BotPoolEntry>,
+    ranked_public_entries: RwLock<Vec<BotPoolEntry>>,
     free_hero_rotation: RwLock<(u64, Vec<Leader>)>,
 }
 
@@ -141,8 +142,19 @@ impl BotPool {
     pub fn new(entries: Vec<BotPoolEntry>) -> Self {
         Self {
             entries,
+            ranked_public_entries: RwLock::new(Vec::new()),
             free_hero_rotation: RwLock::new((0, Vec::new())),
         }
+    }
+
+    pub fn set_ranked_public_entries(&self, entries: Vec<BotPoolEntry>) {
+        if entries.is_empty() {
+            return;
+        }
+        *self
+            .ranked_public_entries
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = entries;
     }
 
     pub fn set_free_hero_rotation(&self, period: u64, leaders: Vec<Leader>) -> bool {
@@ -210,27 +222,56 @@ impl BotPool {
         if self.entries.is_empty() || count == 0 {
             return Vec::new();
         }
-        let mut idx: Vec<usize> = (0..self.entries.len()).collect();
-        let swaps = count.min(idx.len());
-        for i in 0..swaps {
-            let j = rng.gen_range(i..idx.len());
-            idx.swap(i, j);
+        let mut indices: Vec<usize> = (0..self.entries.len()).collect();
+        let swaps = count.min(indices.len());
+        for index in 0..swaps {
+            let swap = rng.gen_range(index..indices.len());
+            indices.swap(index, swap);
         }
-        let mut seen_names: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        let mut out: Vec<BotPoolEntry> = Vec::with_capacity(count);
-        for &i in &idx {
-            let e = &self.entries[i];
-            // The persistent account pool can be larger than the curated name
-            // list and therefore reuse names. Keep each lobby visually unique.
-            if !seen_names.insert(e.display_name.as_str()) {
-                continue;
-            }
-            out.push(e.clone());
-            if out.len() >= count {
-                break;
+        let mut seen_names = std::collections::HashSet::new();
+        let mut selected = Vec::with_capacity(count);
+        for index in indices {
+            let entry = &self.entries[index];
+            if seen_names.insert(entry.display_name.as_str()) {
+                selected.push(entry.clone());
+                if selected.len() == count {
+                    break;
+                }
             }
         }
-        out
+        selected
+    }
+
+    /// Public lobbies reuse the existing low-IQ Ranked identities first so
+    /// their normal and Ranked match histories share one persistent profile.
+    pub fn take_public(&self, count: usize, rng: &mut impl Rng) -> Vec<BotPoolEntry> {
+        let ranked_entries = self
+            .ranked_public_entries
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let mut selected = take_entries_excluding(
+            &ranked_entries,
+            count,
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+            rng,
+        );
+        let used_ids = selected
+            .iter()
+            .map(|entry| entry.account_id.clone())
+            .collect();
+        let used_names = selected
+            .iter()
+            .map(|entry| entry.display_name.clone())
+            .collect();
+        selected.extend(self.take_excluding(
+            count.saturating_sub(selected.len()),
+            &used_ids,
+            &used_names,
+            rng,
+        ));
+        selected
     }
 
     /// Select fresh persistent identities, excluding accounts and display
@@ -243,32 +284,45 @@ impl BotPool {
         used_names: &std::collections::HashSet<String>,
         rng: &mut impl Rng,
     ) -> Vec<BotPoolEntry> {
-        if count == 0 || self.entries.is_empty() {
-            return Vec::new();
-        }
-        let mut indices: Vec<usize> = (0..self.entries.len()).collect();
-        for i in 0..indices.len() {
-            let j = rng.gen_range(i..indices.len());
-            indices.swap(i, j);
-        }
-
-        let mut selected = Vec::with_capacity(count);
-        let mut ids = used_ids.clone();
-        let mut names = used_names.clone();
-        for index in indices {
-            let entry = &self.entries[index];
-            if ids.contains(&entry.account_id) || names.contains(&entry.display_name) {
-                continue;
-            }
-            ids.insert(entry.account_id.clone());
-            names.insert(entry.display_name.clone());
-            selected.push(entry.clone());
-            if selected.len() == count {
-                break;
-            }
-        }
-        selected
+        take_entries_excluding(&self.entries, count, used_ids, used_names, rng)
     }
+}
+
+fn take_entries_excluding(
+    entries: &[BotPoolEntry],
+    count: usize,
+    used_ids: &std::collections::HashSet<String>,
+    used_names: &std::collections::HashSet<String>,
+    rng: &mut impl Rng,
+) -> Vec<BotPoolEntry> {
+    if count == 0 || entries.is_empty() {
+        return Vec::new();
+    }
+    let mut indices: Vec<usize> = (0..entries.len()).collect();
+    for i in 0..indices.len() {
+        let j = rng.gen_range(i..indices.len());
+        indices.swap(i, j);
+    }
+    let mut selected = Vec::with_capacity(count);
+    let mut ids = used_ids.clone();
+    let mut names = used_names.clone();
+    for index in indices {
+        let entry = &entries[index];
+        if ids.contains(&entry.account_id) || names.contains(&entry.display_name) {
+            continue;
+        }
+        ids.insert(entry.account_id.clone());
+        names.insert(entry.display_name.clone());
+        selected.push(entry.clone());
+        if selected.len() == count {
+            break;
+        }
+    }
+    selected
+}
+
+fn is_public_onboarding_lobby(kind: LobbyKind, is_private: bool) -> bool {
+    !is_private && matches!(kind, LobbyKind::Matchmaking | LobbyKind::Custom)
 }
 
 // ── Independent-moment placement ──────────────────────────────────────────
@@ -332,6 +386,11 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
             LOBBY_COUNTDOWN_SECS
         };
 
+        let public_onboarding = is_public_onboarding_lobby(g.kind, g.is_private);
+        if public_onboarding && g.config.public_ghost_iq_test.is_none() {
+            g.config.public_ghost_iq_test = Some(rand::thread_rng().gen_bool(0.5));
+        }
+
         let max = g.config.max_players as usize;
         let external_players = g.players.iter().filter(|p| !p.is_internal_bot).count();
         let bots = g.players.iter().filter(|p| p.is_internal_bot).count();
@@ -356,7 +415,13 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
                     .min(max.saturating_sub(1));
             }
             let identities: Vec<BotPoolEntry> = match BotPool::get() {
-                Some(pool) if !pool.is_empty() => pool.take(target, &mut rng),
+                Some(pool) if !pool.is_empty() => {
+                    if public_onboarding {
+                        pool.take_public(target, &mut rng)
+                    } else {
+                        pool.take(target, &mut rng)
+                    }
+                }
                 _ => {
                     log::warn!(
                         "[BOT_FILL] Lobby {}: bot pool unavailable — skipping fill",
@@ -632,6 +697,59 @@ mod tests {
         assert!(!names.contains("Ghost 1"));
     }
 
+    #[test]
+    fn public_pool_prefers_ranked_profiles_and_keeps_lobby_names_unique() {
+        let pool = BotPool::new(
+            (0..4)
+                .map(|index| BotPoolEntry {
+                    account_id: format!("pool-{index}"),
+                    display_name: format!("Shared Name {index}"),
+                })
+                .collect(),
+        );
+        pool.set_ranked_public_entries(vec![
+            BotPoolEntry {
+                account_id: "ranked-60".into(),
+                display_name: "Ranked Ghost A".into(),
+            },
+            BotPoolEntry {
+                account_id: "ranked-100".into(),
+                display_name: "Ranked Ghost B".into(),
+            },
+        ]);
+        let mut rng = StdRng::seed_from_u64(17);
+        let selected = pool.take_public(4, &mut rng);
+        let ids: HashSet<_> = selected
+            .iter()
+            .map(|entry| entry.account_id.as_str())
+            .collect();
+        let names: HashSet<_> = selected
+            .iter()
+            .map(|entry| entry.display_name.as_str())
+            .collect();
+
+        assert_eq!(selected.len(), 4);
+        assert!(ids.contains("ranked-60"));
+        assert!(ids.contains("ranked-100"));
+        assert_eq!(ids.len(), selected.len());
+        assert_eq!(names.len(), selected.len());
+    }
+
+    #[test]
+    fn only_public_matchmaking_and_custom_lobbies_join_the_iq_trial() {
+        use sow_core::protocol::LobbyKind;
+        assert!(super::is_public_onboarding_lobby(
+            LobbyKind::Matchmaking,
+            false
+        ));
+        assert!(super::is_public_onboarding_lobby(LobbyKind::Custom, false));
+        assert!(!super::is_public_onboarding_lobby(LobbyKind::Custom, true));
+        assert!(!super::is_public_onboarding_lobby(
+            LobbyKind::RankedFFA,
+            false
+        ));
+    }
+
     fn public_custom_lobby(id: u64, is_private: bool) -> crate::lobby::ServerLobby {
         use sow_core::game_config::GameConfig;
         use sow_core::protocol::LobbyKind;
@@ -678,5 +796,7 @@ mod tests {
         }
         assert_eq!(games[0].players.len(), 8);
         assert!(games[1].players.is_empty());
+        assert!(games[0].config.public_ghost_iq_test.is_some());
+        assert_eq!(games[1].config.public_ghost_iq_test, None);
     }
 }

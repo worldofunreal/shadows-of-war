@@ -521,6 +521,7 @@ const MATCH_OWNED_KEYS: &[&str] = &[
     "ranked_1v1",
     "ranked_ffa",
     "ranked_bot_iq",
+    "public_ghost_iq_test",
 ];
 
 /// Replace `base` values with `patch` values, recursing into objects. Every
@@ -807,6 +808,10 @@ pub struct GameConfig {
     /// Fixed IQ of the server-assigned ranked opponent, if the rival is a bot.
     #[serde(default)]
     pub ranked_bot_iq: Option<u32>,
+    /// Server-assigned public onboarding experiment: `Some(true)` rolls public ghosts at IQ 60–100,
+    /// `Some(false)` is the control arm, and `None` is outside the experiment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_ghost_iq_test: Option<bool>,
     /// Bot timing and posture; the server config file may tune it.
     #[serde(default)]
     pub ai: AiTuning,
@@ -976,6 +981,7 @@ impl Default for GameConfig {
             ranked_1v1: false,
             ranked_ffa: false,
             ranked_bot_iq: None,
+            public_ghost_iq_test: None,
             ai: AiTuning::default(),
         }
     }
@@ -1068,6 +1074,7 @@ mod tests {
             r#"{"ai": {"nation": {"trigger": 2.0, "reserve": 0.2, "expand": 0.1, "refuse_human_chance": 0}}}"#,
             r#"{"global_speed_multiplier": "fast"}"#,
             r#"{"ranked_ffa": true}"#,
+            r#"{"public_ghost_iq_test": true}"#,
             "[]",
         ] {
             assert!(GameConfig::with_overrides(bad).is_err(), "{bad}");

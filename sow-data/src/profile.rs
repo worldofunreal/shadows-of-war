@@ -6,6 +6,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// A player is in the onboarding cohort for their first ten completed public matches.
+pub const PUBLIC_NEWCOMER_MATCH_LIMIT: u32 = 10;
+
 pub const CURRENT_SEASON_ID: u32 = 1;
 pub const CURRENT_SEASON_NAME: &str = "Season 1";
 

@@ -142,6 +142,24 @@ pub(crate) fn roll_ai_iq(config: &crate::game_config::GameConfig, rng: &mut wyra
     120
 }
 
+/// IQ roll for human-like ghosts. The public trial is per match, so each ghost
+/// still gets a deterministic, independent IQ draw on every lockstep client.
+pub(crate) fn roll_ghost_iq(
+    config: &crate::game_config::GameConfig,
+    rng: &mut wyrand::WyRand,
+) -> u32 {
+    use crate::rng::NextIntExt;
+    if config.public_ghost_iq_test == Some(true)
+        && !config.ranked_1v1
+        && !config.ranked_ffa
+        && config.ranked_bot_iq.is_none()
+        && !config.tutorial
+    {
+        return rng.next_int(60, 101) as u32;
+    }
+    roll_ai_iq(config, rng)
+}
+
 /// `Ghost` (human-like top tier), `Nation` (Bot Hero), and `Tribe` (standard bot).
 /// Adjusting one field here lets Bot Heroes and Ghosts diverge cleanly without
 /// affecting Tribes or leaking side effects across shared IQ gates.
@@ -301,7 +319,7 @@ impl GhostRetaliation {
 
 #[cfg(test)]
 mod tests {
-    use super::roll_ai_iq;
+    use super::{roll_ai_iq, roll_ghost_iq};
     use crate::game_config::GameConfig;
 
     #[test]
@@ -329,5 +347,40 @@ mod tests {
             ..ranked_ffa
         };
         assert!(rolls(&ranked_1v1).iter().all(|&iq| iq == 170));
+    }
+
+    #[test]
+    fn public_ghost_trial_is_low_and_ranked_rolls_stay_unchanged() {
+        let trial = GameConfig {
+            public_ghost_iq_test: Some(true),
+            ..GameConfig::default()
+        };
+        let rolls = (0..500u64)
+            .map(|seed| roll_ghost_iq(&trial, &mut wyrand::WyRand::new(seed)))
+            .collect::<Vec<_>>();
+        assert!(rolls.iter().all(|iq| (60..=100).contains(iq)));
+        assert!(rolls.iter().any(|iq| *iq == 100));
+        assert!(rolls.iter().any(|iq| *iq < 100));
+
+        let ranked_1v1 = GameConfig {
+            public_ghost_iq_test: Some(true),
+            ranked_1v1: true,
+            ranked_bot_iq: Some(170),
+            ..GameConfig::default()
+        };
+        assert!(
+            (0..64)
+                .all(|seed| { roll_ghost_iq(&ranked_1v1, &mut wyrand::WyRand::new(seed)) == 170 })
+        );
+
+        let ranked_ffa = GameConfig {
+            public_ghost_iq_test: Some(true),
+            ranked_ffa: true,
+            ranked_bot_iq: Some(170),
+            ..GameConfig::default()
+        };
+        assert!((0..64).all(|seed| {
+            (150..=180).contains(&roll_ghost_iq(&ranked_ffa, &mut wyrand::WyRand::new(seed)))
+        }));
     }
 }

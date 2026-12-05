@@ -324,7 +324,7 @@ impl SowEngine {
                     .wrapping_add(player_id as u64)
                     .wrapping_add(0xA11CE),
             );
-            crate::intent::nation::profile::roll_ai_iq(&config, &mut iq_rng)
+            crate::intent::nation::profile::roll_ghost_iq(&config, &mut iq_rng)
         });
 
         // Campaign: place the human at a fixed homeland tile (auto-spawn, no picker).

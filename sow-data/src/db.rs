@@ -1681,6 +1681,67 @@ impl PlayerDb {
         Ok(records)
     }
 
+    /// Count completed public matches for the onboarding cohort without exposing
+    /// account-linked history to analytics. Private Custom matches are excluded.
+    pub fn public_completed_match_count(
+        &self,
+        account_id: &str,
+    ) -> Result<u32, Box<dyn std::error::Error + Send + Sync>> {
+        let Some(db) = &self.redb_db else {
+            return Ok(0);
+        };
+        let prefix = format!("player:{account_id}:");
+        let upper = format!("{prefix}\u{10ffff}");
+        let read_txn = db.begin_read()?;
+        let index = read_txn.open_table(PLAYER_MATCH_INDEX_TABLE)?;
+        let matches = read_txn.open_table(MATCHES_TABLE)?;
+        let starts = read_txn.open_table(MATCH_STARTS_TABLE)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut count = 0_u32;
+        for item in index.range(prefix.as_str()..upper.as_str())?.rev() {
+            let (key, value) = item?;
+            if !key.value().starts_with(&prefix) {
+                break;
+            }
+            let Ok(match_id) = std::str::from_utf8(value.value()) else {
+                continue;
+            };
+            if !seen.insert(match_id.to_string()) {
+                continue;
+            }
+            let Some(value) = matches.get(match_id)? else {
+                continue;
+            };
+            let record: MatchRecord = serde_json::from_slice(value.value())?;
+            if !record.verified || record.provisional {
+                continue;
+            }
+            let is_public = match record.queue.as_str() {
+                "Matchmaking" => true,
+                "Custom" => starts
+                    .get(match_id)?
+                    .map(|value| serde_json::from_slice::<MatchStartRecord>(value.value()))
+                    .transpose()?
+                    .is_some_and(|start| {
+                        start
+                            .metadata
+                            .get("config")
+                            .and_then(|config| config.get("public_ghost_iq_test"))
+                            .and_then(serde_json::Value::as_bool)
+                            .is_some()
+                    }),
+                _ => false,
+            };
+            if is_public {
+                count = count.saturating_add(1);
+                if count >= crate::profile::PUBLIC_NEWCOMER_MATCH_LIMIT {
+                    break;
+                }
+            }
+        }
+        Ok(count)
+    }
+
     fn public_match_summary(account_id: &str, record: &MatchRecord) -> Option<PublicMatchSummary> {
         let participant = record
             .participants
@@ -6848,21 +6909,22 @@ impl PlayerDb {
                             include.push(false);
                             continue;
                         }
-                        apply_match_participation_to_account(
-                            account,
-                            participant.leader.as_deref(),
-                            &match_id,
-                            now,
-                        );
+                        if account.kind == AccountKind::Bot {
+                            apply_bot_match_stats_to_account(account, participant, now);
+                        } else {
+                            apply_match_participation_to_account(
+                                account,
+                                participant.leader.as_deref(),
+                                &match_id,
+                                now,
+                            );
+                        }
                         update_match_record_participant(
                             &mut record,
                             account,
                             participant,
                             None,
                         );
-                        if matches!(record.queue.as_str(), "Ranked1v1" | "RankedFFA") {
-                            apply_ranked_bot_stats_to_account(account, participant, now);
-                        }
                         include.push(
                             apply_verified_participant_reward_to_account(
                                 account,
@@ -7780,7 +7842,7 @@ fn apply_match_participation_to_account(
     account.updated_at = now;
 }
 
-fn apply_ranked_bot_stats_to_account(
+fn apply_bot_match_stats_to_account(
     account: &mut PlayerAccount,
     participant: &crate::profile::VerifiedMatchParticipant,
     now: u64,
@@ -9483,6 +9545,93 @@ mod tests {
             "guest_0123456789abcdef0123456789abcdef"
         ));
         assert!(!is_valid_account_id("not-an-account"));
+    }
+
+    #[test]
+    fn public_match_count_includes_public_queues_but_excludes_private_custom_and_ranked() {
+        use crate::profile::{MatchParticipantRecord, MatchStartRecord};
+
+        let temp = tempfile::tempdir().unwrap();
+        let metadata = std::sync::Arc::new(
+            crate::redb_store::init_database(temp.path().join("public-count.redb")).unwrap(),
+        );
+        let db = PlayerDb::new("redis://127.0.0.1/", None, Some(metadata.clone()));
+        let account_id = "0123456789abcdef0123456789abcdef";
+        let make_record = |match_id: &str, queue: &str| MatchRecord {
+            match_id: match_id.to_string(),
+            queue: queue.to_string(),
+            mode: "FFA".to_string(),
+            verified: true,
+            provisional: false,
+            participants: vec![MatchParticipantRecord {
+                account_id: account_id.to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let save_start = |match_id: &str, public_marker: Option<bool>| {
+            let config = public_marker.map_or_else(
+                || serde_json::json!({}),
+                |marker| serde_json::json!({"public_ghost_iq_test": marker}),
+            );
+            let start = MatchStartRecord {
+                match_id: match_id.to_string(),
+                player_ids: vec![account_id.to_string()],
+                metadata: serde_json::json!({"config": config}),
+                ..Default::default()
+            };
+            let write_txn = metadata.begin_write().unwrap();
+            let mut starts = write_txn
+                .open_table(crate::redb_store::MATCH_STARTS_TABLE)
+                .unwrap();
+            let json = serde_json::to_vec(&start).unwrap();
+            starts.insert(match_id, json.as_slice()).unwrap();
+            drop(starts);
+            write_txn.commit().unwrap();
+        };
+
+        db.save_match_record(&make_record("810001", "Matchmaking"))
+            .unwrap();
+        db.save_match_record(&make_record("810002", "Custom"))
+            .unwrap();
+        save_start("810002", Some(false));
+        db.save_match_record(&make_record("810003", "Custom"))
+            .unwrap();
+        save_start("810003", None);
+        db.save_match_record(&make_record("810004", "Ranked1v1"))
+            .unwrap();
+
+        assert_eq!(db.public_completed_match_count(account_id).unwrap(), 2);
+    }
+
+    #[test]
+    fn public_match_count_caps_at_newcomer_window() {
+        use crate::profile::MatchParticipantRecord;
+
+        let temp = tempfile::tempdir().unwrap();
+        let metadata = std::sync::Arc::new(
+            crate::redb_store::init_database(temp.path().join("public-count-cap.redb")).unwrap(),
+        );
+        let db = PlayerDb::new("redis://127.0.0.1/", None, Some(metadata));
+        let account_id = "0123456789abcdef0123456789abcdef";
+        for index in 0..12 {
+            db.save_match_record(&MatchRecord {
+                match_id: (820000 + index).to_string(),
+                queue: "Matchmaking".to_string(),
+                verified: true,
+                participants: vec![MatchParticipantRecord {
+                    account_id: account_id.to_string(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+            .unwrap();
+        }
+
+        assert_eq!(
+            db.public_completed_match_count(account_id).unwrap(),
+            crate::profile::PUBLIC_NEWCOMER_MATCH_LIMIT
+        );
     }
 
     #[test]

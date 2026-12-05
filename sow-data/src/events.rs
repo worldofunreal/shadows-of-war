@@ -6,6 +6,7 @@
 
 use crate::profile::is_valid_account_id;
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
@@ -14,6 +15,30 @@ pub const LEGACY_CONSENT_POLICY_VERSION: &str = "2026-11-10";
 pub const CONSENT_POLICY_VERSION: &str = "2026-11-13";
 pub const RETENTION_DAYS: u64 = 90;
 pub const MAX_PROPS_BYTES: usize = 2048;
+
+/// Account-free result aggregate for the public ghost IQ trial.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PublicMatchOutcomeEvent {
+    pub event_id: String,
+    pub completed_at: u64,
+    pub queue: String,
+    pub mode: String,
+    pub low_iq_treatment: bool,
+    pub ghost_count: u16,
+    pub human_entrants: u16,
+    pub human_wins: u16,
+    pub newcomer_entrants: u16,
+    pub newcomer_wins: u16,
+    pub ffa_human_entrants: u16,
+    pub ffa_human_top_quartile: u16,
+    pub newcomer_ffa_entrants: u16,
+    pub newcomer_ffa_top_quartile: u16,
+}
+
+pub fn match_outcome_event_id(match_id: &str) -> String {
+    hex::encode(sha2::Sha256::digest(match_id.as_bytes()))
+}
 
 /// Closed taxonomy. Unknown names are rejected at ingest — adding an event
 /// means adding it here first.
@@ -467,6 +492,38 @@ impl EventSink {
         file.sync_data()
     }
 
+    /// Persist a trusted, account-free result aggregate in its own daily archive.
+    pub fn append_match_outcome(
+        &mut self,
+        outcome: &PublicMatchOutcomeEvent,
+    ) -> std::io::Result<()> {
+        if !matches!(outcome.queue.as_str(), "Matchmaking" | "Custom")
+            || outcome.human_entrants == 0
+            || outcome.event_id.len() != 64
+            || !outcome
+                .event_id
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid public match outcome aggregate",
+            ));
+        }
+        let path = self
+            .dir
+            .join(format!("match-outcomes-{}.jsonl", utc_date_string()));
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        serde_json::to_writer(&mut file, outcome)
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        file.write_all(b"\n")?;
+        file.flush()?;
+        file.sync_data()
+    }
+
     fn rotate(&mut self, today: String) -> std::io::Result<()> {
         self.file = None;
         self.day = today.clone();
@@ -490,6 +547,7 @@ impl EventSink {
             let Some(name) = name.to_str() else { continue };
             let Some(date) = name
                 .strip_prefix("events-")
+                .or_else(|| name.strip_prefix("match-outcomes-"))
                 .and_then(|rest| rest.strip_suffix(".jsonl"))
             else {
                 continue;
@@ -892,6 +950,38 @@ mod tests {
     }
 
     #[test]
+    fn sink_writes_account_free_match_outcome_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sink = EventSink::new(dir.path()).unwrap();
+        let outcome = PublicMatchOutcomeEvent {
+            event_id: match_outcome_event_id("match-123"),
+            completed_at: 1_800_000_060,
+            queue: "Matchmaking".to_string(),
+            mode: "FFA".to_string(),
+            low_iq_treatment: true,
+            ghost_count: 5,
+            human_entrants: 2,
+            human_wins: 1,
+            newcomer_entrants: 1,
+            newcomer_wins: 1,
+            ffa_human_entrants: 2,
+            ffa_human_top_quartile: 1,
+            newcomer_ffa_entrants: 1,
+            newcomer_ffa_top_quartile: 1,
+        };
+
+        sink.append_match_outcome(&outcome).unwrap();
+
+        let today = utc_date_string();
+        let path = dir.path().join(format!("match-outcomes-{today}.jsonl"));
+        let contents = std::fs::read_to_string(path).unwrap();
+        let saved: PublicMatchOutcomeEvent = serde_json::from_str(contents.trim()).unwrap();
+        assert_eq!(saved, outcome);
+        assert!(!contents.contains("account_id"));
+        assert!(!contents.contains("match_id"));
+    }
+
+    #[test]
     fn sink_erases_events_for_uuid_account_ids() {
         let dir = tempfile::tempdir().unwrap();
         let account_id = "52948534-1c9f-4def-bc8e-80390d3287a6";
@@ -913,12 +1003,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let floor = EventSink::retention_floor_date();
         let ancient = "events-2000-01-01.jsonl".to_string();
+        let ancient_outcomes = "match-outcomes-2000-01-01.jsonl".to_string();
         std::fs::write(dir.path().join(&ancient), "{}\n").unwrap();
+        std::fs::write(dir.path().join(&ancient_outcomes), "{}\n").unwrap();
         std::fs::write(dir.path().join(format!("events-{floor}.jsonl")), "{}\n").unwrap();
+        std::fs::write(
+            dir.path().join(format!("match-outcomes-{floor}.jsonl")),
+            "{}\n",
+        )
+        .unwrap();
         let mut sink = EventSink::new(dir.path()).unwrap();
         sink.append_line("{}").unwrap();
         assert!(!dir.path().join(&ancient).exists());
+        assert!(!dir.path().join(&ancient_outcomes).exists());
         assert!(dir.path().join(format!("events-{floor}.jsonl")).exists());
+        assert!(
+            dir.path()
+                .join(format!("match-outcomes-{floor}.jsonl"))
+                .exists()
+        );
     }
 
     #[test]

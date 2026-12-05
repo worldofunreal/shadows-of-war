@@ -25,7 +25,8 @@ pub const GAMEPLAY_FORMAT_VERSION: u64 = 10;
 // 18: Ranked FFA join payload and lobby kind.
 // 19: Factory building and its GameConfig rate and price; Farm gold rate removed.
 // 20: `UpgradeAll` intent (a City's range or the whole metropolis, in one intent).
-pub const LIVE_PROTOCOL_VERSION: u64 = 20;
+// 21: GameConfig carries the server-assigned public ghost IQ experiment arm.
+pub const LIVE_PROTOCOL_VERSION: u64 = 21;
 
 /// What two builds must share to play together. The public version is left out on
 /// purpose: a server, price or menu release must not lock out store and portal clients.

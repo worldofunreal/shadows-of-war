@@ -2,7 +2,8 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use sow_data::profile::{
-    MatchExitState, MatchWork, MatchWorkRecord, ReplayVerificationStatus, RewardSettlementStatus,
+    MatchExitState, MatchStartRecord, MatchWork, MatchWorkRecord, ReplayVerificationStatus,
+    RewardSettlementStatus, VerifiedMatchResult,
 };
 use std::path::PathBuf;
 
@@ -108,6 +109,126 @@ fn verifier_url(start: &sow_data::profile::MatchStartRecord) -> String {
             std::env::var("SOW_SERVER_HTTP_URL")
                 .unwrap_or_else(|_| "http://127.0.0.1:25566".into())
         })
+}
+
+fn public_match_outcome(
+    db: &sow_data::PlayerDb,
+    start: &MatchStartRecord,
+    result: &VerifiedMatchResult,
+) -> WorkResult<Option<sow_data::events::PublicMatchOutcomeEvent>> {
+    let queue = start
+        .metadata
+        .get("kind")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let config = start.metadata.get("config");
+    let Some(low_iq_treatment) = config
+        .and_then(|value| value.get("public_ghost_iq_test"))
+        .and_then(serde_json::Value::as_bool)
+    else {
+        return Ok(None);
+    };
+    if !matches!(queue, "Matchmaking" | "Custom") {
+        return Ok(None);
+    }
+    let Some(relay_players) = start
+        .metadata
+        .get("relay_players")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(None);
+    };
+    let human_accounts = relay_players
+        .iter()
+        .filter(|player| {
+            player
+                .get("is_internal")
+                .and_then(serde_json::Value::as_bool)
+                == Some(false)
+        })
+        .filter_map(|player| {
+            player
+                .get("database_account_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect::<std::collections::HashSet<_>>();
+    if human_accounts.is_empty() {
+        return Ok(None);
+    }
+
+    let mode = config
+        .and_then(|value| value.get("game_mode"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("FFA");
+    let top_quartile = result.total_contenders.saturating_add(3) / 4;
+    let mut event = sow_data::events::PublicMatchOutcomeEvent {
+        event_id: sow_data::events::match_outcome_event_id(&result.match_id),
+        completed_at: start
+            .metadata
+            .get("started_at")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or_else(now)
+            .saturating_add(u64::from(result.duration_seconds)),
+        queue: queue.to_string(),
+        mode: mode.to_string(),
+        low_iq_treatment,
+        ghost_count: relay_players
+            .iter()
+            .filter(|player| {
+                player
+                    .get("is_internal")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true)
+            })
+            .count()
+            .min(usize::from(u16::MAX)) as u16,
+        human_entrants: 0,
+        human_wins: 0,
+        newcomer_entrants: 0,
+        newcomer_wins: 0,
+        ffa_human_entrants: 0,
+        ffa_human_top_quartile: 0,
+        newcomer_ffa_entrants: 0,
+        newcomer_ffa_top_quartile: 0,
+    };
+    for participant in result
+        .participants
+        .iter()
+        .filter(|participant| human_accounts.contains(&participant.account_id))
+    {
+        event.human_entrants = event.human_entrants.saturating_add(1);
+        if participant.won {
+            event.human_wins = event.human_wins.saturating_add(1);
+        }
+        let newcomer = db.public_completed_match_count(&participant.account_id)?
+            < sow_data::profile::PUBLIC_NEWCOMER_MATCH_LIMIT;
+        if newcomer {
+            event.newcomer_entrants = event.newcomer_entrants.saturating_add(1);
+            if participant.won {
+                event.newcomer_wins = event.newcomer_wins.saturating_add(1);
+            }
+        }
+        if mode == "FFA" {
+            event.ffa_human_entrants = event.ffa_human_entrants.saturating_add(1);
+            let top_finish = participant.placement > 0 && participant.placement <= top_quartile;
+            if top_finish {
+                event.ffa_human_top_quartile = event.ffa_human_top_quartile.saturating_add(1);
+            }
+            if newcomer {
+                event.newcomer_ffa_entrants = event.newcomer_ffa_entrants.saturating_add(1);
+                if top_finish {
+                    event.newcomer_ffa_top_quartile =
+                        event.newcomer_ffa_top_quartile.saturating_add(1);
+                }
+            }
+        }
+    }
+    if event.human_entrants == 0 {
+        Ok(None)
+    } else {
+        Ok(Some(event))
+    }
 }
 
 fn progress_path(match_id: &str, sequence: u64) -> PathBuf {
@@ -910,6 +1031,15 @@ async fn verify_progress(state: &AppState, job: &mut MatchWorkRecord) -> WorkRes
         )
         .await?;
     }
+    let public_outcome = checked.result.as_ref().and_then(|result| {
+        match public_match_outcome(&state.db, &start, result) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                warn!("[match-analytics] outcome aggregation failed for {match_id}: {error}");
+                None
+            }
+        }
+    });
     if let Some(result) = &checked.result {
         let result_apply_started = Instant::now();
         if let Err(error) = state
@@ -942,6 +1072,20 @@ async fn verify_progress(state: &AppState, job: &mut MatchWorkRecord) -> WorkRes
             .db
             .finish_match_verification(&match_id, ReplayVerificationStatus::Verified)?;
         durable_marker(&match_result_path(&match_id), &match_id).await?;
+    }
+    if let Some(outcome) = public_outcome {
+        match state.legacy_events.lock() {
+            Ok(mut events) => {
+                if let Err(error) = events.append_match_outcome(&outcome) {
+                    error!(
+                        "[match-analytics] outcome archive write failed for {match_id}: {error}"
+                    );
+                }
+            }
+            Err(error) => {
+                error!("[match-analytics] outcome archive lock failed for {match_id}: {error}")
+            }
+        }
     }
     let _ = state.match_results.send(match_id.clone());
     if checked.complete {
