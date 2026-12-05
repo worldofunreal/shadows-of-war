@@ -2324,8 +2324,8 @@ export function selectCreateMap(mapKey: string) {
     applyCreateMapSelection(mapKey, dir);
 }
 
-// 32 teams of two seats each.
-const CUSTOM_MAX_PLAYERS = 64;
+// Custom matches support up to 1024 human seats; teams remain capped at 32.
+const CUSTOM_MAX_PLAYERS = 1024;
 const MAX_TEAMS = 32;
 
 /** Most teams a custom match can hold: every team keeps at least one seat. */
@@ -2388,7 +2388,7 @@ export function syncCreateDraft(form: HTMLFormElement) {
     const draft = menuUi.createDraft;
     const prevMap = draft.map_name || "world";
     Array.prototype.forEach.call(form.elements, function (field: Element) {
-        if (!(field instanceof HTMLInputElement) || !field.name || field.closest("[data-create-map-drawer]")) return;
+        if (!(field instanceof HTMLInputElement) || !field.name) return;
         if (field.name === "session_mode") {
             menuUi.createOffline = field.value === "offline";
         } else if (field.name === "visibility") {
@@ -3174,17 +3174,17 @@ export function renderCreate() {
         botCountVal +
         "</b></div>" +
         "<div class='sow-create__slider-control'>" +
-        "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='bot_count' data-step='-8' aria-label='-'>" +
+        "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='bot_count' data-step='-1' aria-label='-'>" +
         createTacticalIcon("minus") +
         "</button>" +
         "<input class='sow-menu__range' name='bot_count' type='range' min='0' max='" +
         maxTribesLimit +
-        "' step='8' value='" +
+        "' step='1' value='" +
         botCountVal +
         "' style='--sow-slider-fill:" +
         botCountPct +
         "%'>" +
-        "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='bot_count' data-step='8' aria-label='+'>" +
+        "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='bot_count' data-step='1' aria-label='+'>" +
         createTacticalIcon("plus") +
         "</button>" +
         "</div>" +
@@ -3461,7 +3461,7 @@ function renderQueuePlayerRow(player: MenuLobbyPlayer, lobby: MenuLobby | null, 
     const controls = canModerate
         ? "<div class='sow-menu__player-mod-actions'>" +
           (lobby.game_mode === "Teams"
-              ? "<button type='button' class='sow-menu__mod-btn' data-command='move_player_team' data-lobby-id='" +
+              ? "<button type='button' class='sow-menu__ghost-mini' data-command='move_player_team' data-lobby-id='" +
                 lobby.id +
                 "' data-player-id='" +
                 player.player_id +
@@ -3469,14 +3469,14 @@ function renderQueuePlayerRow(player: MenuLobbyPlayer, lobby: MenuLobby | null, 
                 esc(SOW_t("lobbies.move_team")) +
                 "</button>"
               : "") +
-          "<button type='button' class='sow-menu__mod-btn' data-command='kick_player' data-lobby-id='" +
+          "<button type='button' class='sow-menu__ghost-mini' data-command='kick_player' data-lobby-id='" +
           lobby.id +
           "' data-player-id='" +
           player.player_id +
           "'>" +
           esc(SOW_t("lobbies.kick")) +
           "</button>" +
-          "<button type='button' class='sow-menu__mod-btn danger' data-command='ban_player' data-lobby-id='" +
+          "<button type='button' class='sow-menu__ghost-mini danger' data-command='ban_player' data-lobby-id='" +
           lobby.id +
           "' data-player-id='" +
           player.player_id +

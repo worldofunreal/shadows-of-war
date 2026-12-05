@@ -756,36 +756,22 @@
   gap: 6px;
 }
 
-.sow-menu__mod-btn {
-  padding: 4px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--sow-button-dark-border);
-  background: var(--sow-button-dark-bg);
-  box-shadow: var(--sow-button-dark-shadow);
-  color: var(--sow-button-dark-text);
+/* Roster mod actions reuse the themed compact button (sow-menu__ghost-mini);
+   only the dense-row metrics and the shared danger palette are layered here. */
+.sow-menu__player-mod-actions .sow-menu__ghost-mini {
   font-size: 10px;
-  font-weight: var(--sow-button-weight);
   letter-spacing: var(--sow-button-tracking);
-  cursor: pointer;
-  transition:
-    background-color 0.1s ease,
-    border-color 0.1s ease,
-    color 0.1s ease;
+  text-transform: uppercase;
 }
 
-.sow-menu__mod-btn:hover {
-  border-color: var(--sow-gold);
-  background: rgba(255, 255, 255, 0.15);
+.sow-menu__player-mod-actions .sow-menu__ghost-mini.danger,
+.sow-menu__player-mod-actions .sow-menu__ghost-mini.danger:hover {
+  border-color: rgba(236, 104, 78, 0.5);
+  color: #ffb1a2;
 }
 
-.sow-menu__mod-btn.danger {
-  border-color: rgba(239, 68, 68, 0.4);
-  color: #fca5a5;
-}
-
-.sow-menu__mod-btn.danger:hover {
-  background: rgba(239, 68, 68, 0.2);
-  border-color: #ef4444;
+.sow-menu__player-mod-actions .sow-menu__ghost-mini.danger:hover {
+  filter: brightness(1.08);
 }
 
 .sow-menu__teams-roster--dense .sow-menu__team-col {
