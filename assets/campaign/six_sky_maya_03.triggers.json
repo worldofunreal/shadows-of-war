@@ -32,7 +32,7 @@
       "speaker": "six_sky",
       "pause_game": true,
       "title_key": "tutorial.campaign_six_sky_maya_03_open_title",
-      "body_key": "tutorial.campaign_six_sky_maya_03_open_body",
+      "body_key": "tutorial.campaign_six_sky_maya_03_economy_open_body",
       "host": {
         "sprite": "six_sky_pose",
         "enter": "slide_left",
@@ -57,7 +57,7 @@
       "dim_outside": true,
       "unlocks": {
         "buildings": {
-          "City": 2
+          "City": 1
         }
       },
       "host": {
@@ -106,6 +106,137 @@
       "pause_game": true,
       "paused_action": "build_until_started",
       "dim_outside": true,
+      "next": "six_sky_maya_03_city_ready"
+    },
+    {
+      "id": "six_sky_maya_03_city_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_03_city_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_03_city_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "kind": "City",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_03_open_city"
+    },
+    {
+      "id": "six_sky_maya_03_open_city",
+      "type": "guide",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_03_open_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_03_open_city_hint",
+      "trigger": {
+        "type": "building_selected",
+        "kind": "City",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_03_pick_farm",
+      "pause_game": true,
+      "unlocks": {
+        "buildings": {
+          "Farm": 1
+        }
+      }
+    },
+    {
+      "id": "six_sky_maya_03_pick_farm",
+      "type": "guide",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_03_pick_farm_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_03_pick_farm_hint",
+      "trigger": {
+        "type": "ui",
+        "action": "district_farm",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "district_farm",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_03_place_farm",
+      "pause_game": true,
+      "dim_outside": true
+    },
+    {
+      "id": "six_sky_maya_03_place_farm",
+      "type": "objective",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_03_place_farm_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_03_place_farm_hint",
+      "trigger": {
+        "type": "farm",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_03_farm_ready",
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "marker": {
+        "target": "player"
+      },
+      "dim_outside": true
+    },
+    {
+      "id": "six_sky_maya_03_farm_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_03_farm_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_03_farm_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "kind": "Farm",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
       "next": "six_sky_maya_03_attack"
     },
     {

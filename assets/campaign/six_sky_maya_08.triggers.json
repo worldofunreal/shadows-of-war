@@ -31,95 +31,21 @@
       "show_title": true,
       "speaker": "six_sky",
       "pause_game": true,
-      "title_key": "tutorial.campaign_six_sky_maya_08_open_title",
-      "body_key": "tutorial.campaign_six_sky_maya_08_open_body",
+      "title_key": "tutorial.campaign_six_sky_maya_08_capital_open_title",
+      "body_key": "tutorial.campaign_six_sky_maya_08_capital_open_body",
       "host": {
         "sprite": "six_sky_pose",
         "enter": "slide_left",
         "idle": "breathe",
-        "side": "left",
-        "interactive": true,
-        "poke_keys": [
-          "tutorial.campaign_six_sky_maya_08_poke_1",
-          "tutorial.campaign_six_sky_maya_08_poke_2"
-        ]
+        "side": "left"
       },
-      "next": "six_sky_maya_08_pick_silo"
-    },
-    {
-      "id": "six_sky_maya_08_pick_silo",
-      "type": "guide",
-      "title_key": "tutorial.campaign_six_sky_maya_08_silo_pick_title",
-      "body_key": "tutorial.campaign_six_sky_maya_08_silo_pick_body",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_silo_pick_hint",
-      "speaker": "six_sky",
-      "pause_game": true,
-      "dim_outside": true,
-      "unlocks": {
-        "buildings": {
-          "SAM": 2,
-          "TradingPost": 4,
-          "Tower": 4,
-          "City": 4,
-          "Port": 2,
-          "MissileSilo": 1
-        },
-        "actions": [
-          "nuke"
-        ]
-      },
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "right"
-      },
-      "trigger": {
-        "type": "ui",
-        "action": "dock_missile_silo",
-        "scope": "step"
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "dock_missile_silo",
-        "gesture": "tap"
-      },
-      "next": "six_sky_maya_08_build_silo"
-    },
-    {
-      "id": "six_sky_maya_08_build_silo",
-      "type": "objective",
-      "title_key": "tutorial.campaign_six_sky_maya_08_silo_build_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_silo_build_hint",
-      "trigger": {
-        "type": "structure_level",
-        "kind": "MissileSilo",
-        "value": 1,
-        "scope": "total"
-      },
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto",
-        "flip_to_target": true
-      },
-      "next": "six_sky_maya_08_pick_city",
-      "marker": {
-        "target": "player"
-      },
-      "guide": {
-        "kind": "world",
-        "target": "build_site",
-        "gesture": "tap"
-      }
+      "next": "six_sky_maya_08_pick_city"
     },
     {
       "id": "six_sky_maya_08_pick_city",
       "type": "guide",
-      "title_key": "tutorial.campaign_six_sky_maya_08_city_pick_title",
-      "body_key": "tutorial.campaign_six_sky_maya_08_city_pick_body",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_city_pick_hint",
+      "title_key": "tutorial.campaign_six_sky_maya_08_capital_pick_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_08_capital_pick_hint",
       "speaker": "six_sky",
       "pause_game": true,
       "dim_outside": true,
@@ -139,7 +65,12 @@
         "target": "dock_city",
         "gesture": "tap"
       },
-      "next": "six_sky_maya_08_build_city"
+      "next": "six_sky_maya_08_build_city",
+      "unlocks": {
+        "buildings": {
+          "City": 2
+        }
+      }
     },
     {
       "id": "six_sky_maya_08_build_city",
@@ -174,8 +105,8 @@
     {
       "id": "six_sky_maya_08_wait_city",
       "type": "objective",
-      "title_key": "tutorial.campaign_six_sky_maya_08_city_wait_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_city_wait_hint",
+      "title_key": "tutorial.campaign_six_sky_maya_08_capital_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_08_capital_ready_hint",
       "trigger": {
         "type": "structure_level",
         "kind": "City",
@@ -196,9 +127,8 @@
     {
       "id": "six_sky_maya_08_select_city",
       "type": "guide",
-      "title_key": "tutorial.campaign_six_sky_maya_08_city_upgrade_title",
-      "body_key": "tutorial.campaign_six_sky_maya_08_city_upgrade_body",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_city_upgrade_hint",
+      "title_key": "tutorial.campaign_six_sky_maya_08_capital_select_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_08_capital_select_hint",
       "speaker": "six_sky",
       "pause_game": true,
       "dim_outside": true,
@@ -223,8 +153,8 @@
     {
       "id": "six_sky_maya_08_upgrade_city",
       "type": "objective",
-      "title_key": "tutorial.campaign_six_sky_maya_08_city_upgrade_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_city_upgrade_hint",
+      "title_key": "tutorial.campaign_six_sky_maya_08_capital_upgrade_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_08_capital_upgrade_hint",
       "trigger": {
         "type": "structure_upgrade",
         "kind": "City",
@@ -237,7 +167,7 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "next": "six_sky_maya_08_city_level_four",
+      "next": "six_sky_maya_08_level_two",
       "marker": {
         "target": "player"
       },
@@ -246,19 +176,17 @@
         "target": "upgrade_structure",
         "gesture": "tap"
       },
-      "pause_game": true,
-      "paused_action": "upgrade_until_started",
       "dim_outside": true
     },
     {
-      "id": "six_sky_maya_08_city_level_four",
+      "id": "six_sky_maya_08_level_two",
       "type": "objective",
-      "title_key": "tutorial.campaign_six_sky_maya_08_city_wait_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_city_level_four_hint",
+      "title_key": "tutorial.campaign_six_sky_maya_08_capital_level_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_08_capital_level_hint",
       "trigger": {
         "type": "structure_level",
         "kind": "City",
-        "value": 4,
+        "value": 2,
         "scope": "total"
       },
       "host": {
@@ -267,93 +195,31 @@
         "idle": "cheer",
         "side": "left"
       },
-      "next": "six_sky_maya_08_open_target",
+      "next": "six_sky_maya_08_defeat_tikal",
       "marker": {
         "target": "player"
       }
-    },
-    {
-      "id": "six_sky_maya_08_open_target",
-      "type": "guide",
-      "title_key": "tutorial.campaign_six_sky_maya_08_target_title",
-      "body_key": "tutorial.campaign_six_sky_maya_08_target_body",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_target_hint",
-      "speaker": "six_sky",
-      "pause_game": true,
-      "dim_outside": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto",
-        "flip_to_target": true
-      },
-      "marker": {
-        "target": "tikal"
-      },
-      "trigger": {
-        "type": "ui",
-        "action": "map_menu_open",
-        "scope": "step"
-      },
-      "guide": {
-        "kind": "world",
-        "target": "nameplate",
-        "gesture": "tap"
-      },
-      "next": "six_sky_maya_08_launch_nuke"
-    },
-    {
-      "id": "six_sky_maya_08_launch_nuke",
-      "type": "objective",
-      "title_key": "tutorial.campaign_six_sky_maya_08_nuke_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_nuke_hint",
-      "trigger": {
-        "type": "nuke",
-        "value": 1,
-        "scope": "step"
-      },
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "cheer",
-        "side": "right"
-      },
-      "next": "six_sky_maya_08_defeat_tikal",
-      "marker": {
-        "target": "tikal"
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "map_nuke",
-        "gesture": "tap"
-      },
-      "pause_game": true,
-      "paused_action": "launch_nuke_until_fired",
-      "dim_outside": true
     },
     {
       "id": "six_sky_maya_08_defeat_tikal",
       "type": "objective",
       "pause_game": false,
       "attack_ratio_on_enter": 0.75,
-      "title_key": "tutorial.campaign_six_sky_maya_08_defeat_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_08_defeat_hint",
+      "title_key": "tutorial.campaign_six_sky_maya_08_capital_fight_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_08_capital_fight_hint",
       "trigger": {
         "type": "defeated",
         "target": "tikal",
         "scope": "episode"
       },
       "next": "six_sky_maya_08_victory",
-      "body_key": "tutorial.campaign_six_sky_maya_08_defeat_body",
+      "body_key": "tutorial.campaign_six_sky_maya_08_capital_fight_body",
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "cheer",
         "side": "auto",
-        "flip_to_target": true,
-        "nudge_key": "tutorial.campaign_six_sky_maya_08_defeat_nudge",
-        "nudge_after_ms": 2500
+        "flip_to_target": true
       },
       "marker": {
         "target": "tikal"
@@ -367,19 +233,7 @@
         "shot": "approach",
         "to": "tikal",
         "seconds": 1
-      },
-      "exchange": [
-        {
-          "speaker": "tikal",
-          "emote": "help",
-          "emote_text_key": "tutorial.campaign_six_sky_maya_08_tikal_shock"
-        },
-        {
-          "speaker": "six_sky",
-          "emote": "celebrate",
-          "emote_text_key": "tutorial.campaign_six_sky_maya_08_celebrate"
-        }
-      ]
+      }
     },
     {
       "id": "six_sky_maya_08_victory",
@@ -391,15 +245,10 @@
         "enter": "pop_up",
         "idle": "cheer",
         "side": "left",
-        "interactive": true,
-        "confetti": true,
-        "poke_keys": [
-          "tutorial.campaign_six_sky_maya_08_poke_1",
-          "tutorial.campaign_six_sky_maya_08_poke_2"
-        ]
+        "confetti": true
       },
-      "title_key": "tutorial.campaign_six_sky_maya_08_end_title",
-      "body_key": "tutorial.campaign_six_sky_maya_08_end_body"
+      "title_key": "tutorial.campaign_six_sky_maya_08_capital_win_title",
+      "body_key": "tutorial.campaign_six_sky_maya_08_capital_win_body"
     }
   ]
 }

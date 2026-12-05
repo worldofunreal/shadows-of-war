@@ -5,6 +5,7 @@ import { browserZoomInputMode } from "./main_menu.core.ts";
 import { createMenuGuide } from "./main_menu.menu-guide.ts";
 import {
     createTutorialGuides,
+    usesPreciseAttackGuide,
     TUTORIAL_HOVER_RADIUS as HOVER_TARGET_RADIUS,
 } from "./campaign/tutorial-guides.ts";
 import type { TutorialAnchor } from "./campaign/tutorial-guides.ts";
@@ -55,6 +56,7 @@ interface TutorialRuntime {
     mapUiStepRecorded: boolean;
     cameraTargetKey: string | null;
     cameraShotStepId: string | null;
+    actionFocusKey: string | null;
     cameraFocusTimer: number | null;
     cameraFocusToken: number;
     cameraFocusKey: string | null;
@@ -132,6 +134,7 @@ interface TutorialRuntime {
         mapUiStepRecorded: false,
         cameraTargetKey: null,
         cameraShotStepId: null,
+        actionFocusKey: null,
         cameraFocusTimer: null,
         cameraFocusToken: 0,
         cameraFocusKey: null,
@@ -887,7 +890,7 @@ interface TutorialRuntime {
         )
             return model;
         const step = Object.assign({}, model.step, {
-            guide: { kind: "world", target: "confirm_building_placement", gesture: "tap" },
+            guide: { ...model.step.guide, kind: "world", target: "confirm_building_placement", gesture: "tap" },
         });
         return Object.assign({}, model, { step: step });
     }
@@ -1016,6 +1019,42 @@ interface TutorialRuntime {
             currentMarker &&
             Number(currentMarker.id) === markerId,
         );
+        if (
+            usesPreciseAttackGuide(targetStep) &&
+            window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches
+        ) {
+            // Wait for the current marker's actual legal tile, not an edge-clamped portrait.
+            const action = markerIsCurrent ? tutorial.target_action_precise : null;
+            if (action && ["attack", "expand"].includes(tutorial.target_action_mode)) {
+                const key = "action:" + session + ":" + stepId + ":" + action.tile_idx;
+                if (!action.offscreen) {
+                    runtime.actionFocusKey = null;
+                    clearTutorialCameraMove("action:");
+                } else if (!inputBusy && !moving && runtime.actionFocusKey !== key) {
+                    const x = Number(action.world_x);
+                    const y = Number(action.world_y);
+                    if (Number.isFinite(x) && Number.isFinite(y))
+                        scheduleTutorialCameraMove(
+                            key,
+                            stepId,
+                            { x, y, shot: { kind: "tutorial_action", from_x: x, from_y: y, seconds: 1 } },
+                            function () {
+                                const latest = runtime.latestHud;
+                                const current = latest?.tutorial?.target_action_precise;
+                                if (!latest || cameraInputActive(latest) || latest.tutorial?.camera?.motion_active ||
+                                    Number(latest.tutorial?.marker_player_id) !== markerId ||
+                                    current?.tile_idx !== action.tile_idx || current?.offscreen !== true)
+                                    return false;
+                                runtime.actionFocusKey = key;
+                                return true;
+                            },
+                        );
+                }
+            }
+            return;
+        }
+        runtime.actionFocusKey = null;
+        clearTutorialCameraMove("action:");
         const expansionAction = Boolean(
             targetStep.guide?.kind === "world" && targetStep.guide.target === "expand" ||
             (markerIsCurrent && markerAction === "expand" && tutorial.target_action_mode === "expand"),

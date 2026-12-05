@@ -44,6 +44,91 @@
           "tutorial.campaign_six_sky_maya_02_poke_2"
         ]
       },
+      "next": "six_sky_maya_02_pick_city"
+    },
+    {
+      "id": "six_sky_maya_02_pick_city",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_six_sky_maya_02_pick_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_pick_city_hint",
+      "trigger": {
+        "type": "ui",
+        "action": "dock_city",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_city",
+        "gesture": "tap",
+        "show_label": false
+      },
+      "pause_game": true,
+      "dim_outside": true,
+      "unlocks": {
+        "buildings": {
+          "City": 1
+        }
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "next": "six_sky_maya_02_place_city"
+    },
+    {
+      "id": "six_sky_maya_02_place_city",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_six_sky_maya_02_place_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_place_city_hint",
+      "trigger": {
+        "type": "city",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap",
+        "show_label": false
+      },
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
+      "marker": {
+        "target": "player"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "next": "six_sky_maya_02_city_ready"
+    },
+    {
+      "id": "six_sky_maya_02_city_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_six_sky_maya_02_city_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_city_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "kind": "City",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_gold_rate",
+        "gesture": "tap"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
       "next": "six_sky_maya_02_expand"
     },
     {
@@ -85,7 +170,7 @@
         "type": "attack",
         "target": "bital",
         "value": 1,
-        "scope": "step"
+        "scope": "episode"
       },
       "host": {
         "sprite": "six_sky_pointing",
@@ -105,7 +190,7 @@
         "gesture": "tap"
       },
       "camera": {
-        "shot": "approach",
+        "shot": "reveal",
         "to": "bital",
         "seconds": 1
       },

@@ -44,24 +44,128 @@
           "tutorial.campaign_six_sky_maya_06_poke_2"
         ]
       },
-      "next": "six_sky_maya_06_pick_tower"
+      "next": "six_sky_maya_06_pick_city"
     },
     {
-      "id": "six_sky_maya_06_pick_tower",
+      "id": "six_sky_maya_06_pick_city",
       "type": "guide",
-      "title_key": "tutorial.campaign_six_sky_maya_06_tower_pick_title",
-      "body_key": "tutorial.campaign_six_sky_maya_06_tower_pick_body",
-      "hint_key": "tutorial.campaign_six_sky_maya_06_tower_pick_hint",
       "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_06_pick_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_06_pick_city_hint",
+      "trigger": {
+        "type": "ui",
+        "action": "dock_city",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_city",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_06_place_city",
       "pause_game": true,
       "dim_outside": true,
       "unlocks": {
         "buildings": {
-          "Tower": 4,
-          "TradingPost": 4,
-          "City": 2
+          "City": 1
         }
+      }
+    },
+    {
+      "id": "six_sky_maya_06_place_city",
+      "type": "objective",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
       },
+      "title_key": "tutorial.campaign_six_sky_maya_06_place_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_06_place_city_hint",
+      "trigger": {
+        "type": "city",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_06_city_ready",
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
+      "marker": {
+        "target": "player"
+      }
+    },
+    {
+      "id": "six_sky_maya_06_city_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_06_city_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_06_city_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "kind": "City",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_06_open_city"
+    },
+    {
+      "id": "six_sky_maya_06_open_city",
+      "type": "guide",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_06_open_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_06_open_city_hint",
+      "trigger": {
+        "type": "building_selected",
+        "kind": "City",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_06_pick_tower",
+      "pause_game": true,
+      "unlocks": {
+        "buildings": {
+          "Tower": 1
+        }
+      }
+    },
+    {
+      "id": "six_sky_maya_06_pick_tower",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_maya_06_district_pick_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_06_district_pick_hint",
+      "speaker": "six_sky",
+      "pause_game": true,
+      "dim_outside": true,
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
@@ -84,7 +188,7 @@
       "id": "six_sky_maya_06_build_tower",
       "type": "objective",
       "title_key": "tutorial.campaign_six_sky_maya_06_tower_build_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_06_tower_build_hint",
+      "hint_key": "tutorial.campaign_six_sky_maya_06_district_place_hint",
       "trigger": {
         "type": "tower",
         "value": 1,
@@ -108,6 +212,30 @@
       "pause_game": true,
       "paused_action": "build_until_started",
       "dim_outside": true,
+      "next": "six_sky_maya_06_tower_ready"
+    },
+    {
+      "id": "six_sky_maya_06_tower_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_06_tower_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_06_tower_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "kind": "Tower",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
       "next": "six_sky_maya_06_attack"
     },
     {

@@ -214,7 +214,7 @@ pub const CAMPAIGN_EPISODES: &[CampaignEpisode] = &[
         map_id: "peten_tikal",
         map_width: 224,
         map_height: 156,
-        title: "Tikal: The Nuclear Footnote",
+        title: "Tikal: The Last Stand",
         subtitle: "Alternate history · 744 CE",
         title_key: "lobbies.campaign_six_sky_maya_08_title",
         subtitle_key: "lobbies.campaign_six_sky_maya_08_subtitle",

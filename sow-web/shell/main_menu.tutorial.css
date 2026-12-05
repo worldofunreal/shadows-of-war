@@ -1510,6 +1510,16 @@
     scale: 1.08;
   }
 }
+/* Keep the story art on touch devices without filtering the moving map beneath it. */
+.sow-story.is-touch-lite .sow-story__dialog,
+.sow-story.is-touch-lite .sow-story__nearmiss-backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.sow-story.is-touch-lite .sow-story__host-shadow,
+.sow-story.is-touch-lite .sow-story__host-sprite {
+  filter: none;
+}
 .sow-story.is-reduced .sow-story__dialog.is-nudged .sow-story__choice,
 .sow-story.is-reduced .sow-story__dialog.is-waiting .sow-story__choice {
   border-color: color-mix(in srgb, var(--story-accent) 80%, transparent);

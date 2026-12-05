@@ -32,7 +32,7 @@
       "speaker": "six_sky",
       "pause_game": true,
       "title_key": "tutorial.campaign_six_sky_maya_04_open_title",
-      "body_key": "tutorial.campaign_six_sky_maya_04_open_body",
+      "body_key": "tutorial.campaign_six_sky_maya_04_district_open_body",
       "host": {
         "sprite": "six_sky_pose",
         "enter": "slide_left",
@@ -44,23 +44,128 @@
           "tutorial.campaign_six_sky_maya_04_poke_2"
         ]
       },
-      "next": "six_sky_maya_04_pick_trading_post"
+      "next": "six_sky_maya_04_pick_city"
     },
     {
-      "id": "six_sky_maya_04_pick_trading_post",
+      "id": "six_sky_maya_04_pick_city",
       "type": "guide",
-      "title_key": "tutorial.campaign_six_sky_maya_04_trading_post_pick_title",
-      "body_key": "tutorial.campaign_six_sky_maya_04_trading_post_pick_body",
-      "hint_key": "tutorial.campaign_six_sky_maya_04_trading_post_pick_hint",
       "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_04_pick_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_04_pick_city_hint",
+      "trigger": {
+        "type": "ui",
+        "action": "dock_city",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_city",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_04_place_city",
       "pause_game": true,
       "dim_outside": true,
       "unlocks": {
         "buildings": {
-          "TradingPost": 4,
           "City": 1
         }
+      }
+    },
+    {
+      "id": "six_sky_maya_04_place_city",
+      "type": "objective",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
       },
+      "title_key": "tutorial.campaign_six_sky_maya_04_place_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_04_place_city_hint",
+      "trigger": {
+        "type": "city",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_04_city_ready",
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
+      "marker": {
+        "target": "player"
+      }
+    },
+    {
+      "id": "six_sky_maya_04_city_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_04_city_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_04_city_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "kind": "City",
+        "value": 1,
+        "scope": "total"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_04_open_city"
+    },
+    {
+      "id": "six_sky_maya_04_open_city",
+      "type": "guide",
+      "speaker": "six_sky",
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "title_key": "tutorial.campaign_six_sky_maya_04_open_city_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_04_open_city_hint",
+      "trigger": {
+        "type": "building_selected",
+        "kind": "City",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "next": "six_sky_maya_04_pick_trading_post",
+      "pause_game": true,
+      "unlocks": {
+        "buildings": {
+          "TradingPost": 1
+        }
+      }
+    },
+    {
+      "id": "six_sky_maya_04_pick_trading_post",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_maya_04_district_pick_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_04_district_pick_hint",
+      "speaker": "six_sky",
+      "pause_game": true,
+      "dim_outside": true,
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
@@ -82,8 +187,8 @@
     {
       "id": "six_sky_maya_04_build_trading_post",
       "type": "objective",
-      "title_key": "tutorial.campaign_six_sky_maya_04_trading_post_build_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_04_trading_post_build_hint",
+      "title_key": "tutorial.campaign_six_sky_maya_04_district_place_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_04_district_place_hint",
       "trigger": {
         "type": "trading_post",
         "value": 1,
@@ -112,8 +217,8 @@
     {
       "id": "six_sky_maya_04_wait_trading_post",
       "type": "objective",
-      "title_key": "tutorial.campaign_six_sky_maya_04_trading_post_wait_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_04_trading_post_wait_hint",
+      "title_key": "tutorial.campaign_six_sky_maya_04_district_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_04_district_ready_hint",
       "trigger": {
         "type": "structure_level",
         "kind": "TradingPost",
@@ -126,67 +231,10 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "six_sky_maya_04_select_trading_post",
-      "marker": {
-        "target": "player"
-      }
-    },
-    {
-      "id": "six_sky_maya_04_select_trading_post",
-      "type": "guide",
-      "title_key": "tutorial.campaign_six_sky_maya_04_trading_post_upgrade_title",
-      "body_key": "tutorial.campaign_six_sky_maya_04_trading_post_upgrade_body",
-      "hint_key": "tutorial.campaign_six_sky_maya_04_trading_post_upgrade_hint",
-      "speaker": "six_sky",
-      "pause_game": true,
-      "dim_outside": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "trigger": {
-        "type": "building_selected",
-        "kind": "TradingPost",
-        "scope": "step"
-      },
-      "guide": {
-        "kind": "world",
-        "target": "upgrade_building",
-        "gesture": "tap"
-      },
-      "next": "six_sky_maya_04_upgrade_trading_post"
-    },
-    {
-      "id": "six_sky_maya_04_upgrade_trading_post",
-      "type": "objective",
-      "title_key": "tutorial.campaign_six_sky_maya_04_trading_post_upgrade_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_04_trading_post_upgrade_hint",
-      "trigger": {
-        "type": "structure_upgrade",
-        "kind": "TradingPost",
-        "value": 1,
-        "scope": "step"
-      },
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
       "next": "six_sky_maya_04_attack",
       "marker": {
         "target": "player"
-      },
-      "guide": {
-        "kind": "world",
-        "target": "upgrade_structure",
-        "gesture": "tap"
-      },
-      "pause_game": true,
-      "paused_action": "upgrade_until_started",
-      "dim_outside": true
+      }
     },
     {
       "id": "six_sky_maya_04_attack",
@@ -194,7 +242,7 @@
       "attack_ratio_on_enter": 0.75,
       "title_key": "tutorial.campaign_six_sky_maya_04_attack_title",
       "hint_key": "tutorial.campaign_six_sky_maya_04_attack_hint",
-      "body_key": "tutorial.campaign_six_sky_maya_04_attack_body",
+      "body_key": "tutorial.campaign_six_sky_maya_04_district_attack_body",
       "trigger": {
         "type": "defeated",
         "target": "komkom",

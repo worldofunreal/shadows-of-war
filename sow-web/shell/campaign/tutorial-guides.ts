@@ -7,6 +7,13 @@ import type {
 
 export const TUTORIAL_HOVER_RADIUS = 72;
 
+export function usesPreciseAttackGuide(step: CampaignStep) {
+    return step.guide?.kind === "world" &&
+        step.guide.target === "target_action" &&
+        step.trigger?.type === "defeated";
+}
+
+
 export type TutorialAnchor = CampaignRecord & {
     x: number;
     y: number;
@@ -375,6 +382,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             ["attack", "contact", "defeated", "eliminated"].includes(triggerType);
         if (dynamicFactionAction) {
             const mode = tutorial.target_action_mode;
+            if (usesPreciseAttackGuide(step) && window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches) {
+                const action = tutorial.target_action_precise;
+                if (!action || action.offscreen || !["attack", "expand"].includes(mode)) return null;
+                return { x: action.x, y: action.y, cameraTracked: true };
+            }
             const targetEntity = mode === "attack" ? targetNameplate(tutorial) : null;
             if (targetEntity) return targetEntity;
             const targetAction = tutorial.target_action || (mode === "expand" ? tutorial.expand : null);

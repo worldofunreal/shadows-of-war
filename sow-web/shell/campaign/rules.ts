@@ -38,6 +38,7 @@ export const METRICS: Record<string, string> = {
     troops: "troops",
     building: "buildings",
     city: "cities",
+    farm: "farms",
     military_camp: "military_camps",
     trading_post: "trading_posts",
     port: "ports",
@@ -82,6 +83,7 @@ export const WORLD_TARGETS = [
 ];
 export const STRUCTURE_LEVEL_LIMITS: Record<string, number> = {
     City: 8,
+    Farm: 8,
     MilitaryCamp: 8,
     TradingPost: 8,
     Tower: 8,
@@ -99,6 +101,7 @@ export const CAMPAIGN_ACTION_BUILDING_REQUIREMENTS: Record<string, { kind: strin
     });
 export const BUILDING_METRIC_KINDS: Record<string, string> = {
     city: "City",
+    farm: "Farm",
     city_level: "City",
     city_upgrade: "City",
     military_camp: "MilitaryCamp",
@@ -315,6 +318,7 @@ export function stepCampaignRequirements(step: CampaignStep): CampaignRecord[] {
     );
     uiTargets.forEach((target) => {
         if (target === "dock_city") addBuilding("City", 1);
+        if (target === "district_farm") addBuilding("Farm", 1);
         if (target === "dock_military_camp") addBuilding("MilitaryCamp", 1);
         if (target === "dock_trading_post") addBuilding("TradingPost", 1);
         if (target === "dock_port") addBuilding("Port", 1);
@@ -359,9 +363,10 @@ export const UI_TARGETS: Record<string, string> = {
     hud_center_camera: '#sow-hud [data-command="center_camera"]',
     hud_inbox: '#sow-hud [data-command="toggle_inbox"]',
     dock_city: '#sow-hud [data-command="select_building"][data-kind="City"]',
-    dock_trading_post: '#sow-hud [data-command="select_building"][data-kind="TradingPost"]',
+    district_farm: '#sow-hud [data-select-district="Farm"]',
+    dock_trading_post: '#sow-hud [data-select-district="TradingPost"], #sow-hud [data-command="select_building"][data-kind="TradingPost"]',
     dock_port: '#sow-hud [data-command="select_building"][data-kind="Port"]',
-    dock_tower: '#sow-hud [data-command="select_building"][data-kind="Tower"]',
+    dock_tower: '#sow-hud [data-select-district="Tower"], #sow-hud [data-command="select_building"][data-kind="Tower"]',
     dock_military_camp: '#sow-hud [data-command="select_building"][data-kind="MilitaryCamp"]',
     dock_missile_silo: '#sow-hud [data-command="select_building"][data-kind="MissileSilo"]',
     dock_sam: '#sow-hud [data-command="select_building"][data-kind="SAM"]',
@@ -458,7 +463,7 @@ export function guideAction(step: CampaignStep): string | null {
         return trigger.type === "territory" ? "expand" : "attack";
     }
     if (["contact", "alliance"].includes(trigger.type)) return target === "expand" ? "expand" : "contact";
-    if (["city", "military_camp", "trading_post", "port", "tower"].includes(trigger.type)) return "build";
+    if (["city", "farm", "military_camp", "trading_post", "port", "tower"].includes(trigger.type)) return "build";
     if (trigger.type === "ui") {
         if (
             trigger.action === "map_transfer" ||

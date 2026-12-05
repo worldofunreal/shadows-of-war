@@ -82,6 +82,9 @@ export function compactStatusLabel(
 export function mount(root: HTMLElement, options: CampaignViewOptions): CampaignView {
     const doc = root.ownerDocument;
     const uid = "sow-story-" + ++instance;
+    const touchEffects = root.id === "sow-story"
+        ? doc.defaultView?.matchMedia?.("(hover: none) and (pointer: coarse)")
+        : undefined;
     let model: CampaignMachineView | null = null,
         renderKey = "",
         lastBeatKey = "",
@@ -244,20 +247,22 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         stage.hidden = true;
         root.classList.remove("has-host");
     }
-    function spawnHostConfetti() {
+    function spawnHostConfetti(count: number) {
         hostConfetti.replaceChildren();
         const colors = ["#f5c249", "#48c78e", "#ff6b6b", "#7ce8ff", "#fff1bd"];
-        for (let i = 0; i < 18; i++) {
+        const sparks = doc.createDocumentFragment();
+        for (let i = 0; i < count; i++) {
             const spark = doc.createElement("i");
-            const angle = (-115 + (i / 17) * 140 + ((i % 3) - 1) * 8) * (Math.PI / 180);
+            const angle = (-115 + (i / (count - 1)) * 140 + ((i % 3) - 1) * 8) * (Math.PI / 180);
             const dist = 110 + (i % 4) * 48;
             spark.style.setProperty("--cx", Math.round(Math.cos(angle) * dist) + "px");
             spark.style.setProperty("--cy", Math.round(Math.sin(angle) * dist - 40) + "px");
             spark.style.setProperty("--cr", ((i % 2 === 0 ? 1 : -1) * (140 + i * 24)) + "deg");
             spark.style.setProperty("--cd", (i * 22) + "ms");
             spark.style.setProperty("--cc", colors[i % colors.length]);
-            hostConfetti.appendChild(spark);
+            sparks.appendChild(spark);
         }
+        hostConfetti.appendChild(sparks);
     }
     function triggerHostPoke(hostConfig: CampaignRecord) {
         if (!model || !hostConfig || hostConfig.interactive !== true) return;
@@ -328,7 +333,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         hostBox.dataset.hostSide = side;
         hostBox.dataset.hostModal = modal ? "true" : "false";
-        hostBox.dataset.hostIdle = reducedMotion ? "none" : String(hostConfig.idle || "breathe");
+        const liteEffects = touchEffects?.matches === true;
+        hostBox.dataset.hostIdle = reducedMotion || liteEffects ? "none" : String(hostConfig.idle || "breathe");
         hostBox.dataset.hostInteractive = modal && hostConfig.interactive === true ? "true" : "false";
         hostBox.dataset.hostFlip = flipToTarget ? "true" : "false";
 
@@ -373,7 +379,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                         hostCallout.hidden = false;
                         hostCallout.classList.add("is-nudged");
                     }
-                    if (!reducedMotion && typeof hostFigure.animate === "function") {
+                    if (!reducedMotion && !liteEffects && typeof hostFigure.animate === "function") {
                         hostFigure.animate(
                             [
                                 { transform: "translateY(0)" },
@@ -432,7 +438,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
 
         if (hostConfig.confetti === true && lastHostConfettiStepId !== step.id) {
             lastHostConfettiStepId = step.id;
-            if (!reducedMotion) spawnHostConfetti();
+            if (!reducedMotion) spawnHostConfetti(liteEffects ? 6 : 18);
             options.onHostCue?.("celebrate");
         }
         return true;
@@ -523,7 +529,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         preparedDefinitions.add(definition);
         (definition.steps || []).forEach((item) => {
             const sprite = item && item.host && typeof item.host.sprite === "string" ? item.host.sprite : "";
-            if (sprite)
+            // Touch devices decode the current host on demand instead of competing
+            // with the playfield for every later pose during the first scene.
+            if (sprite && !touchEffects?.matches)
                 portraitImage(
                     options.asset("campaign/sprites/" + sprite + ".webp"),
                     item.speaker || "host",
@@ -997,6 +1005,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         root.classList.toggle("is-modal", modal);
         root.classList.toggle("is-celebration", step.presentation === "celebration");
         root.classList.toggle("is-reduced", reducedMotion);
+        root.classList.toggle("is-touch-lite", touchEffects?.matches === true);
         root.dataset.stepId = step.id;
         root.dataset.stepType = step.type;
         const cameraCue = isCameraCue(step);
@@ -1566,7 +1575,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 root.removeEventListener(type, stop),
             );
             root.replaceChildren();
-            root.classList.remove("sow-story", "is-modal");
+            root.classList.remove("sow-story", "is-modal", "is-touch-lite");
             root.hidden = true;
         },
     };

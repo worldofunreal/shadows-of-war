@@ -41,7 +41,7 @@
         "interactive": true,
         "poke_keys": [
           "tutorial.campaign_six_sky_maya_07_poke_1",
-          "tutorial.campaign_six_sky_maya_07_poke_2"
+          "tutorial.campaign_six_sky_maya_07_capital_tease"
         ]
       },
       "next": "six_sky_maya_07_transfer_target"
@@ -172,7 +172,7 @@
         "confetti": true,
         "poke_keys": [
           "tutorial.campaign_six_sky_maya_07_poke_1",
-          "tutorial.campaign_six_sky_maya_07_poke_2"
+          "tutorial.campaign_six_sky_maya_07_capital_tease"
         ]
       },
       "title_key": "tutorial.campaign_six_sky_maya_07_end_title",
