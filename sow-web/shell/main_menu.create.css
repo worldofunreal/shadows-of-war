@@ -495,6 +495,7 @@
 .sow-menu__map-preview-meta {
   position: relative;
   z-index: 3;
+  pointer-events: none;
   width: 100%;
   padding: 0 12px 10px;
   background: transparent;
@@ -553,113 +554,6 @@
   white-space: nowrap;
 }
 
-/* Map picker: a head bar that slides a drawer down under the stage */
-.sow-create__map-picker {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 auto;
-  min-width: 0;
-}
-
-.sow-create__map-picker-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  align-items: end;
-}
-
-.sow-create__map-picker-head.has-roster {
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-}
-
-.sow-create__map-picker-toggle {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.sow-create__map-picker-toggle:focus-visible {
-  outline: var(--sow-tactical-focus-outline);
-  outline-offset: var(--sow-tactical-focus-offset);
-}
-
-.sow-create__map-picker-value {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--sow-tactical-track-border);
-  border-radius: var(--sow-tactical-track-radius);
-  background: var(--sow-tactical-track-bg);
-  box-shadow: var(--sow-tactical-track-shadow);
-  color: #f5f1e8;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.sow-create__map-picker-toggle:hover .sow-create__map-picker-value {
-  border-color: var(--sow-tactical-track-accent-border);
-}
-
-.sow-create__map-picker.is-open .sow-create__map-picker-value {
-  border-color: var(--sow-gold);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sow-gold) 28%, transparent);
-}
-
-.sow-create__map-picker-value strong {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sow-create__map-picker-chevron {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--sow-muted);
-  transition: transform 220ms ease;
-}
-
-.sow-create__map-picker.is-open .sow-create__map-picker-chevron {
-  transform: rotate(180deg);
-}
-
-/* Drawer: grid rows animate 0fr to 1fr, so the slide needs no height measurement */
-.sow-create__map-drawer {
-  display: grid;
-  grid-template-rows: 0fr;
-  visibility: hidden;
-  transition:
-    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 280ms;
-}
-
-.sow-create__map-picker.is-open .sow-create__map-drawer {
-  grid-template-rows: 1fr;
-  visibility: visible;
-  transition:
-    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s;
-}
-
-.sow-create__map-drawer-inner {
-  min-height: 0;
-  overflow: hidden;
-}
-
 .sow-create__map-filters {
   display: flex;
   align-items: center;
@@ -675,13 +569,32 @@
   height: 40px;
 }
 
+/* The whole map opens the map panel; the nav buttons and HUD sit above or outside it */
+.sow-create__map-open {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.sow-create__map-open:focus-visible {
+  outline: var(--sow-tactical-focus-outline);
+  outline-offset: var(--sow-tactical-focus-offset);
+}
+
+/* Same width as the skin picker, the newest picker panel */
+.sow-menu__modal.sow-create__map-modal {
+  width: min(100%, 960px);
+}
+
 .sow-create__map-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
   gap: 10px;
-  max-height: min(40vh, 340px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding: 10px 6px 6px;
   scrollbar-width: thin;
 }
@@ -1446,11 +1359,6 @@
     min-height: 150px;
   }
 
-  .sow-create__map-picker-head.has-roster {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
   .sow-create__mode-card {
     min-height: 54px;
     padding: 8px 6px;
@@ -1628,7 +1536,6 @@
   .sow-menu__map-preview-wrap::after,
   .sow-menu__map-preview-meta small.is-copy-entering,
   .sow-create__map-nav,
-  .sow-create__map-drawer,
   .sow-create__map-card {
     animation: none !important;
     transition: none !important;

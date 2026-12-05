@@ -2671,35 +2671,20 @@ function createMapCardsHtml(maps: ReturnType<typeof availableMapCatalog>, active
         .join("");
 }
 
-function renderCreateMapPicker(selectedMap: ReturnType<typeof mapInfo>, rosterControl: string): string {
-    const open = menuUi.createMapPickerOpen;
+/** The map chooser: a panel opened from the map stage, with the drawer's search, filter and cards. */
+export function renderCreateMapPanel(): string {
+    if (!menuUi.createMapPickerOpen) return "";
+    const selectedKey = (menuUi.createDraft && menuUi.createDraft.map_name) || "world";
+    const title = esc(SOW_t("lobbies.select_map"));
     return (
-        "<div class='sow-create__map-picker" +
-        (open ? " is-open" : "") +
-        "' data-create-map-picker>" +
-        "<div class='sow-create__map-picker-head" +
-        (rosterControl ? " has-roster" : "") +
-        "'>" +
-        "<button type='button' class='sow-create__map-picker-toggle' data-command='toggle_create_map_picker' aria-expanded='" +
-        String(open) +
-        "' aria-controls='sow-create-map-drawer'>" +
-        "<span class='sow-create__field-chip'>" +
-        createTacticalIcon("map") +
-        "<span>" +
-        esc(SOW_t("lobbies.select_map")) +
-        "</span></span>" +
-        "<span class='sow-create__map-picker-value'>" +
-        "<strong data-create-map-picker-name>" +
-        esc(formatMapName(selectedMap)) +
-        "</strong>" +
-        "<span class='sow-create__map-picker-chevron' aria-hidden='true'>" +
-        createTacticalIcon("down") +
-        "</span></span>" +
-        "</button>" +
-        rosterControl +
-        "</div>" +
-        "<div class='sow-create__map-drawer' id='sow-create-map-drawer' data-create-map-drawer>" +
-        "<div class='sow-create__map-drawer-inner'>" +
+        "<div class='sow-menu__overlay' data-menu-overlay='create-map'>" +
+        "<section class='sow-menu__modal sow-create__map-modal' role='dialog' aria-modal='true' aria-label='" +
+        title +
+        "'><div class='sow-menu__modal-head'><h2>" +
+        title +
+        "</h2><button class='sow-menu__icon-button' type='button' data-command='close_create_map' aria-label='" +
+        esc(SOW_t("menu.close")) +
+        "'>×</button></div>" +
         "<div class='sow-create__map-filters'>" +
         "<label class='sow-control-search sow-create__map-search'>" +
         "<span class='sow-control-search__icon' aria-hidden='true'>" +
@@ -2720,10 +2705,9 @@ function renderCreateMapPicker(selectedMap: ReturnType<typeof mapInfo>, rosterCo
         }) +
         "</div>" +
         "<div class='sow-create__map-grid' data-create-map-grid>" +
-        createMapCardsHtml(filteredCreateMaps(), selectedMap.key) +
+        createMapCardsHtml(filteredCreateMaps(), selectedKey) +
         "</div>" +
-        "</div></div>" +
-        "</div>"
+        "</section></div>"
     );
 }
 
@@ -2733,17 +2717,6 @@ export function refreshCreateMapGrid() {
     if (!grid) return;
     const selectedKey = (menuUi.createDraft && menuUi.createDraft.map_name) || "world";
     grid.innerHTML = createMapCardsHtml(filteredCreateMaps(), selectedKey);
-}
-
-/** Opens or closes the drawer in place, so the slide animates without re-rendering the screen. */
-export function toggleCreateMapPicker() {
-    const open = !menuUi.createMapPickerOpen;
-    menuUi.createMapPickerOpen = open;
-    const picker = root.querySelector<HTMLElement>("[data-create-map-picker]");
-    if (!picker) return;
-    picker.classList.toggle("is-open", open);
-    const toggle = picker.querySelector<HTMLElement>(".sow-create__map-picker-toggle");
-    if (toggle) toggle.setAttribute("aria-expanded", String(open));
 }
 
 export function renderCreate() {
@@ -3083,6 +3056,9 @@ export function renderCreate() {
         "' alt='" +
         esc(formatMapName(selectedMap)) +
         "' loading='eager' decoding='async'>" +
+        "<button type='button' class='sow-create__map-open' data-command='open_create_map' aria-haspopup='dialog' aria-label='" +
+        esc(SOW_t("lobbies.select_map")) +
+        "'></button>" +
         "<div class='sow-create__map-vignette' aria-hidden='true'></div>" +
         "<div class='sow-create__map-hud-top'>" +
         "<span class='sow-create__hud-chip sow-create__hud-chip--mode' data-mode-tone='" +
@@ -3120,7 +3096,7 @@ export function renderCreate() {
         "</small>" +
         "</div>" +
         "</div>" +
-        renderCreateMapPicker(selectedMap, rosterControl) +
+        rosterControl +
         "</section>" +
         "</div>" +
         "<div class='sow-create__column sow-create__column--controls'>" +

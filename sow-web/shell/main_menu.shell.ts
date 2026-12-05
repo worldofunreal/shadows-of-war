@@ -81,6 +81,7 @@ import {
     renderBrowser,
     renderCampaign,
     renderCreate,
+    renderCreateMapPanel,
     renderHome,
     renderPasswordModal,
     renderQueue,
@@ -89,7 +90,6 @@ import {
     syncCreateDraft,
     syncCreateMapStage,
     syncLobbyCardLiveTelemetry,
-    toggleCreateMapPicker,
     updateCampaignSelection,
     updateLobbyViews,
     updateQueueDownloadProgress,
@@ -1526,6 +1526,7 @@ function syncAllOverlays() {
         typeof renderPurchaseModal === "function" ? renderPurchaseModal() : "",
     );
     syncOverlay("missions", menuUi.missionsModalOpen ? renderMissionsModal() : "");
+    syncOverlay("create-map", menuUi.createMapPickerOpen ? renderCreateMapPanel() : "");
     syncOverlay("system-notice", renderSystemNotice());
 }
 
@@ -4319,6 +4320,13 @@ root.addEventListener("click", function (event) {
         syncOverlaysOnly();
         return;
     }
+    const createMapOverlay = clickedElement.closest("[data-menu-overlay='create-map']");
+    if (createMapOverlay && clickedElement === createMapOverlay) {
+        playUiCue(AudioCue.UiModalClose);
+        menuUi.createMapPickerOpen = false;
+        syncOverlaysOnly();
+        return;
+    }
     const profileDetailOverlay = clickedElement.closest("[data-menu-overlay='profile-detail']");
     if (profileDetailOverlay && clickedElement === profileDetailOverlay) {
         MenuSfx.modalClose();
@@ -5312,9 +5320,16 @@ root.addEventListener("click", function (event) {
         }
         return;
     }
-    if (command === "toggle_create_map_picker") {
-        MenuSfx.tactileStep();
-        toggleCreateMapPicker();
+    if (command === "open_create_map") {
+        playUiCue(AudioCue.UiModalOpen);
+        menuUi.createMapPickerOpen = true;
+        syncOverlaysOnly();
+        return;
+    }
+    if (command === "close_create_map") {
+        playUiCue(AudioCue.UiModalClose);
+        menuUi.createMapPickerOpen = false;
+        syncOverlaysOnly();
         return;
     }
     if (command === "step_create_slider") {
@@ -6184,6 +6199,13 @@ root.addEventListener("keydown", function (event) {
         syncOverlaysOnly();
         return;
     }
+    if (event.key === "Escape" && menuUi.createMapPickerOpen) {
+        event.preventDefault();
+        MenuSfx.modalClose();
+        menuUi.createMapPickerOpen = false;
+        syncOverlaysOnly();
+        return;
+    }
     if (event.key === "Escape" && menuUi.settingsOpen) {
         event.preventDefault();
         MenuSfx.modalClose();
@@ -6477,9 +6499,13 @@ root.addEventListener("change", function (event) {
         refreshProfileAchievements();
         return;
     }
+    if (input.name === "map_region" && input.closest("[data-menu-overlay='create-map']")) {
+        menuUi.createMapRegionFilter = input.value || "all";
+        refreshCreateMapGrid();
+        return;
+    }
     const createForm = input.closest("form[data-form='create']");
     if (createForm instanceof HTMLFormElement) {
-        if (input.name === "map_region") menuUi.createMapRegionFilter = input.value || "all";
         syncCreateDraft(createForm);
         render();
         return;
@@ -6709,6 +6735,7 @@ function handleMenuStateUpdate(raw: string, parsed: MenuState) {
         if (
             menuUi.settingsOpen ||
             menuUi.missionsModalOpen ||
+            menuUi.createMapPickerOpen ||
             menuUi.authModalOpen ||
             menuUi.purchaseModal ||
             menuUi.skinPickerOpen ||
