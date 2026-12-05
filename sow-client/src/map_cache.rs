@@ -4,6 +4,8 @@ use sow_core::maps::{self, MapCatalogEntry};
 
 #[cfg(target_arch = "wasm32")]
 const STORAGE_KEY_PREFIX: &str = "sow_map_br_v2:";
+#[cfg(target_arch = "wasm32")]
+const MAX_LOCAL_STORAGE_MAP_BYTES: usize = 1_500_000;
 
 #[cfg(target_arch = "wasm32")]
 fn storage_key(map_key: &str) -> String {
@@ -82,15 +84,41 @@ pub fn persist(map_key: &str, bytes: &[u8]) -> bool {
         let Ok(Some(storage)) = window.local_storage() else {
             return true;
         };
+        if bytes.len() > MAX_LOCAL_STORAGE_MAP_BYTES {
+            log::debug!(
+                "map_cache: skip localStorage persistence for large map {key} ({} bytes); keeping it in memory",
+                bytes.len()
+            );
+            return true;
+        }
         let Some(encoded) = base64_encode(bytes) else {
             log::warn!("map_cache: base64 encode failed for {key}");
             return true;
         };
         if let Err(e) = storage.set_item(&storage_key(&key), &encoded) {
-            log::warn!("map_cache: localStorage set failed for {key}: {e:?}");
+            if format!("{e:?}").contains("QuotaExceededError") {
+                clear_cached_maps(&storage);
+                if let Err(retry_error) = storage.set_item(&storage_key(&key), &encoded) {
+                    log::debug!("map_cache: localStorage cache skipped for {key}: {retry_error:?}");
+                }
+            } else {
+                log::debug!("map_cache: localStorage cache unavailable for {key}: {e:?}");
+            }
         }
     }
     true
+}
+
+#[cfg(target_arch = "wasm32")]
+fn clear_cached_maps(storage: &web_sys::Storage) {
+    let len = storage.length().unwrap_or(0);
+    let keys = (0..len)
+        .filter_map(|index| storage.key(index).ok().flatten())
+        .filter(|key| key.starts_with(STORAGE_KEY_PREFIX))
+        .collect::<Vec<_>>();
+    for key in keys {
+        let _ = storage.remove_item(&key);
+    }
 }
 
 /// Map keys with a valid cached payload.
