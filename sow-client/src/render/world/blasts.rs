@@ -40,9 +40,7 @@ fn building_demolition_tier_and_radius(kind: BuildingKind, level: u8) -> (f32, f
         BuildingKind::Port
         | BuildingKind::SAM
         | BuildingKind::TradingPost
-        | BuildingKind::Factory => {
-            (1.0, (5.6 + lvl * 0.65).min(8.5))
-        }
+        | BuildingKind::Factory => (1.0, (5.6 + lvl * 0.65).min(8.5)),
         BuildingKind::Tower | BuildingKind::MilitaryCamp | BuildingKind::Farm => {
             (0.0, (4.6 + lvl * 0.50).min(6.8))
         }

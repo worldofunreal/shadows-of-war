@@ -512,7 +512,11 @@ mod tests {
             ] {
                 let click = xy_idx(x, y, w);
                 let expected = if kind == BuildingKind::City {
-                    matches!((x, y), (2, 2) | (18, 8) | (19, 8) | (20, 10) | (30, 30) | (39, 39)).then_some(())
+                    matches!(
+                        (x, y),
+                        (2, 2) | (18, 8) | (19, 8) | (20, 10) | (30, 30) | (39, 39)
+                    )
+                    .then_some(())
                 } else if kind == BuildingKind::Port {
                     None
                 } else if kind == BuildingKind::TradingPost {
@@ -583,9 +587,7 @@ mod tests {
         let east = 17;
         for (x, y) in [(14, 16), (18, 16), (16, 14), (16, 18), (14, 14), (18, 18)] {
             assert_eq!(
-                validate_structure_site(
-                    &map, 1, BuildingKind::City, xy_idx(x, y, 40), &grid,
-                ),
+                validate_structure_site(&map, 1, BuildingKind::City, xy_idx(x, y, 40), &grid,),
                 Ok(()),
                 "City footprint touching at {x},{y}"
             );
@@ -789,7 +791,11 @@ mod tests {
         for kind in BuildingKind::ALL {
             let first = structure_build_cost_gold(kind, 0, &cfg);
             for built in [1, 3, 7, 15, 100] {
-                assert_eq!(structure_build_cost_gold(kind, built, &cfg), first, "{kind:?}");
+                assert_eq!(
+                    structure_build_cost_gold(kind, built, &cfg),
+                    first,
+                    "{kind:?}"
+                );
             }
         }
     }

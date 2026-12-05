@@ -83,11 +83,13 @@ pub struct PackBuildingAtlasArgs {
 
 fn art_source(dir: &Path, stem: &str) -> Result<PathBuf, Box<dyn Error + Send + Sync>> {
     let path = dir.join(format!("{stem}.webp"));
-    path.is_file()
-        .then_some(path)
-        .ok_or_else(|| {
-            format!("missing art: {}", dir.join(format!("{stem}.webp")).display()).into()
-        })
+    path.is_file().then_some(path).ok_or_else(|| {
+        format!(
+            "missing art: {}",
+            dir.join(format!("{stem}.webp")).display()
+        )
+        .into()
+    })
 }
 
 fn building_art_source(dir: &Path, stem: &str) -> Option<PathBuf> {
@@ -121,8 +123,8 @@ fn building_sheet_cells(
             let right = edge(width, column + 1, columns);
             let top = edge(height, row, rows);
             let bottom = edge(height, row + 1, rows);
-            let frame = image::imageops::crop_imm(sheet, left, top, right - left, bottom - top)
-                .to_image();
+            let frame =
+                image::imageops::crop_imm(sheet, left, top, right - left, bottom - top).to_image();
             pixel_cell(&frame, BUILDING_CELL_PX)
         })
         .collect()

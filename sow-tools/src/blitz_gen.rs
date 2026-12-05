@@ -77,7 +77,11 @@ fn extract_terrain(raw: &[u8], map: &MapFile) -> Option<Vec<u8>> {
     raw.get(off..off + len).map(|s| s.to_vec())
 }
 
-fn pick_connected_cluster(map: &MapFile, terrain: &[u8], seed_offset: usize) -> Option<Vec<(u32, u32)>> {
+fn pick_connected_cluster(
+    map: &MapFile,
+    terrain: &[u8],
+    seed_offset: usize,
+) -> Option<Vec<(u32, u32)>> {
     let w = map.width;
     let h = map.height;
     let land = |x: u32, y: u32| -> bool {
@@ -123,11 +127,16 @@ fn pick_connected_cluster(map: &MapFile, terrain: &[u8], seed_offset: usize) -> 
             if (14..=24).contains(&cd) && cx % 4 == 0 && cy % 4 == 0 {
                 if ring1.is_empty() {
                     ring1.push((cx, cy));
-                } else if ally_ring.is_empty() && cx.abs_diff(ring1[0].0) + cy.abs_diff(ring1[0].1) >= 16 {
+                } else if ally_ring.is_empty()
+                    && cx.abs_diff(ring1[0].0) + cy.abs_diff(ring1[0].1) >= 16
+                {
                     ally_ring.push((cx, cy));
                 }
             } else if (26..=38).contains(&cd) && cx % 4 == 0 && cy % 4 == 0 && ring2.is_empty() {
-                if ring1.first().is_none_or(|r| cx.abs_diff(r.0) + cy.abs_diff(r.1) >= 12) {
+                if ring1
+                    .first()
+                    .is_none_or(|r| cx.abs_diff(r.0) + cy.abs_diff(r.1) >= 12)
+                {
                     ring2.push((cx, cy));
                 }
             } else if (40..=55).contains(&cd) && cx % 4 == 0 && cy % 4 == 0 && ring3.is_empty() {
@@ -620,7 +629,9 @@ pub fn run(args: GenerateBlitzArgs) -> Result<(), Box<dyn Error>> {
         );
         if !args.dry_run {
             let roster_out = args.campaign_root.join(format!("{episode_id}.json"));
-            let trig_out = args.campaign_root.join(format!("{episode_id}.triggers.json"));
+            let trig_out = args
+                .campaign_root
+                .join(format!("{episode_id}.triggers.json"));
             fs::write(roster_out, serde_json::to_string_pretty(&roster_json)?)?;
             fs::write(trig_out, serde_json::to_string_pretty(&triggers_json)?)?;
         }

@@ -1431,14 +1431,8 @@ impl SowApp {
         // credited here: balances change only when the server's profile arrives,
         // so a rejected claim leaves no reward behind.
         let has_extra = sow_data::rewards::achievement_rewards(achievement_id).is_some();
-        let unlocked = self
-            .progress
-            .unlocked_achievements
-            .contains(achievement_id);
-        let claimed = self
-            .progress
-            .claimed_achievements
-            .contains(achievement_id);
+        let unlocked = self.progress.unlocked_achievements.contains(achievement_id);
+        let claimed = self.progress.claimed_achievements.contains(achievement_id);
         if !has_extra || !unlocked || claimed {
             return;
         }

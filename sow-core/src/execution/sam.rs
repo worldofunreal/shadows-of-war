@@ -289,8 +289,7 @@ impl SowEngine {
                         .step_by(target.stride)
                         .take(horizon + 1);
                     if let Some((time, &tile)) = future.enumerate().find(|&(time, &tile)| {
-                        let distance =
-                            (tile % width).abs_diff(bx).max((tile / width).abs_diff(by));
+                        let distance = (tile % width).abs_diff(bx).max((tile / width).abs_diff(by));
                         distance <= range
                             && distance.div_ceil(u32::from(SAM_STEPS_PER_TICK)) as usize == time
                     }) {

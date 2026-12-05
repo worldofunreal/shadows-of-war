@@ -253,8 +253,12 @@ pub fn city_construction_radius(city_level: u8, cfg: &GameConfig) -> u32 {
 #[inline]
 pub fn city_blocks_foundation(city: CityAnchor, owner_id: u16, x: u32, y: u32) -> bool {
     city.owner_id == owner_id
-        && euclid_sq(i64::from(x), i64::from(y), i64::from(city.x), i64::from(city.y))
-            < i64::from(CITY_MIN_SPACING).pow(2)
+        && euclid_sq(
+            i64::from(x),
+            i64::from(y),
+            i64::from(city.x),
+            i64::from(city.y),
+        ) < i64::from(CITY_MIN_SPACING).pow(2)
 }
 
 #[inline]
@@ -330,7 +334,12 @@ pub fn owning_city_for_coord(
         if city.owner_id != owner_id || !city_covers_coord(city, x, y, cfg) {
             continue;
         }
-        let dist_sq = euclid_sq(i64::from(x), i64::from(y), i64::from(city.x), i64::from(city.y));
+        let dist_sq = euclid_sq(
+            i64::from(x),
+            i64::from(y),
+            i64::from(city.x),
+            i64::from(city.y),
+        );
         let key = (dist_sq, std::cmp::Reverse(city.active_level), city.id);
         if best.is_none_or(|(bd, bl, bid, _)| key < (bd, bl, bid)) {
             best = Some((dist_sq, std::cmp::Reverse(city.active_level), city.id, city));

@@ -736,9 +736,8 @@ impl BuildingAggregate {
             }
             BuildingKind::Farm => {
                 self.farm_troop_level_weight += gain(&farm_troop_level_weight);
-                self.farm_capacity_level_weight += gain(&|level| {
-                    city_capacity_level_weight(level) * FARM_CITY_CAPACITY_SHARE
-                });
+                self.farm_capacity_level_weight +=
+                    gain(&|level| city_capacity_level_weight(level) * FARM_CITY_CAPACITY_SHARE);
             }
             BuildingKind::Factory => {
                 self.factory_gold_level_weight += gain(&gold_building_level_weight);
@@ -1097,7 +1096,7 @@ impl DefenseGrid {
                         .get(usize::from(target_owner))
                         .copied()
                         .unwrap_or(1.0))
-                    .clamp(0.0, 0.50),
+                .clamp(0.0, 0.50),
         }
     }
 }
@@ -1602,7 +1601,10 @@ mod trading_post_route_tests {
             let trip_gold = cart_stop_gold(BuildingKind::TradingPost, link, &state.config)
                 + cart_stop_gold(BuildingKind::City, link, &state.config);
             let rate = trip_gold / f64::from(link.period_ticks);
-            assert!(rate > prev_rate, "level {level} must pay more gold per second");
+            assert!(
+                rate > prev_rate,
+                "level {level} must pay more gold per second"
+            );
             prev_rate = rate;
         }
         assert!(prev_period >= 60);

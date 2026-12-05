@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use sow_core::map_bake::TerrainBake;
 
-pub(crate) use sow_core::map_bake::{FRONTIER_WATER_NEIGHBOR, get_neighbors_8, playable_land};
+pub(crate) use sow_core::map_bake::{get_neighbors_8, playable_land, FRONTIER_WATER_NEIGHBOR};
 
 /// The map stores player owners in 12 bits, so valid IDs are 0 through 4095.
 pub const PLAYER_COLOR_SLOTS: usize = 4096;
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn baked_terrain_matches_the_previous_renderer_prep() {
-        for (width, height) in [(1, 1), (7, 5), (16, 9)] {
+        for (width, height) in [(1u32, 1u32), (7, 5), (16, 9)] {
             let terrain: Vec<u8> = (0..width * height)
                 .map(|index| match index % 5 {
                     0 => 0,

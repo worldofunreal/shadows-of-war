@@ -368,8 +368,8 @@ pub(crate) fn trade_popup_motion(
         return None;
     }
     let fade_out_secs = 0.45_f32.min(duration * 0.4);
-    let fade_out = 1.0
-        - smoothstep(((elapsed - (duration - fade_out_secs)) / fade_out_secs).clamp(0.0, 1.0));
+    let fade_out =
+        1.0 - smoothstep(((elapsed - (duration - fade_out_secs)) / fade_out_secs).clamp(0.0, 1.0));
     let alpha = smoothstep((elapsed / 0.09).clamp(0.0, 1.0)) * fade_out;
     if reduced_motion {
         return Some(TradePopupMotion {

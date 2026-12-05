@@ -631,12 +631,9 @@ impl SfxDirector {
 
     // ── Composable Economy Channel ─────────────────────────────────────
 
-    pub(crate) fn play_gold_spend(
-        &mut self,
-        now: Instant,
-        spatial: Option<SpatialSoundParams>,
-    ) {
-        if !self.playing_allowed() || !Self::open_gap(&mut self.last_gold_spend, now, GOLD_SPEND_GAP)
+    pub(crate) fn play_gold_spend(&mut self, now: Instant, spatial: Option<SpatialSoundParams>) {
+        if !self.playing_allowed()
+            || !Self::open_gap(&mut self.last_gold_spend, now, GOLD_SPEND_GAP)
         {
             return;
         }
@@ -649,7 +646,12 @@ impl SfxDirector {
                 None,
             );
         } else {
-            self.push_ui(AudioCue::GoldFlow, GoldFlowSoundKind::Spend as u8, 0.7, None);
+            self.push_ui(
+                AudioCue::GoldFlow,
+                GoldFlowSoundKind::Spend as u8,
+                0.7,
+                None,
+            );
         }
     }
 

@@ -375,7 +375,11 @@ mod tests {
         let cfg = crate::game_config::GameConfig::default();
         let mut tutorial_cfg = cfg.clone();
         tutorial_cfg.tutorial = true;
-        for kind in [BuildingKind::City, BuildingKind::Factory, BuildingKind::Port] {
+        for kind in [
+            BuildingKind::City,
+            BuildingKind::Factory,
+            BuildingKind::Port,
+        ] {
             for target in [1u8, 2, 4, 8] {
                 let (_, quote_ticks) =
                     structure_foundation_quote(kind, target, 0, &cfg, &[0; 9]).unwrap();

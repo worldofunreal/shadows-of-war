@@ -96,4 +96,3 @@ fn parse_nation_spawns(
     }
     Some(spawns)
 }
-
