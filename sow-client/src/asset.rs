@@ -827,6 +827,22 @@ impl SowApp {
                         self.save_local_progress();
                         continue;
                     }
+                    if operation == "council preference" {
+                        self.council_mask_request_in_flight = false;
+                        if self.progress.council_mask == progress.council_mask {
+                            self.progress.council_mask_pending = false;
+                            self.profile_action_retry_at = None;
+                        } else {
+                            self.progress.council_mask_pending =
+                                self.progress.council_mask.is_some();
+                            self.profile_action_retry_at = Some(
+                                web_time::Instant::now() + web_time::Duration::from_secs(2),
+                            );
+                        }
+                        self.save_local_progress();
+                        log::info!("[profile] Council preference acknowledged by server");
+                        continue;
+                    }
                     let campaign_episode = operation
                         .strip_prefix("campaign completion:")
                         .map(str::to_string);
@@ -890,6 +906,16 @@ impl SowApp {
                         self.menu_guide_save_pending = false;
                         log::warn!(
                             "[menu-guide] progress save failed status={status:?}; retry remains pending"
+                        );
+                        continue;
+                    }
+                    if operation == "council preference" {
+                        self.council_mask_request_in_flight = false;
+                        self.profile_action_retry_at = Some(
+                            web_time::Instant::now() + web_time::Duration::from_secs(2),
+                        );
+                        log::warn!(
+                            "[profile] Council preference save failed status={status:?}; local preference retained for retry"
                         );
                         continue;
                     }

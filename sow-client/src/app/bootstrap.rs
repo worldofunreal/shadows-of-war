@@ -357,6 +357,7 @@ impl SowApp {
             display_name_save_request_id: None,
             quick_match_revision: 0,
             menu_guide_save_pending: false,
+            council_mask_request_in_flight: false,
             profile_request_in_flight: false,
             profile_refresh_pending: false,
             identity_profile_verified: false,

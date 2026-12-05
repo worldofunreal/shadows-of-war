@@ -39,6 +39,12 @@ impl SowApp {
             num_land_tiles,
             precomputed_water,
         );
+        let council_mask = (new_engine.eras_enabled()
+            && !self.ui.observing
+            && !self.ui.is_spectating)
+        .then(|| self.progress.council_mask)
+        .flatten()
+        .filter(|mask| mask >> 6 == 0);
         if self.net.is_offline && new_engine.state.config.tutorial {
             self.sim.tutorial_observation.reset();
             self.sim
@@ -56,6 +62,14 @@ impl SowApp {
         self.ui.app.hud_state.automatic_district_order = None;
         self.input.building_drag = None;
         self.sim.engine = Some(new_engine);
+        if let Some(mask) = council_mask {
+            let intent = sow_core::protocol::GameplayIntent::SetCouncilMask { mask };
+            if self.net.is_offline {
+                self.sim.offline_intents.push(intent);
+            } else {
+                self.send_intent(intent);
+            }
+        }
         self.time
             .interp
             .set_tick_dur_ms(self.sim.config.tick_rate_ms);

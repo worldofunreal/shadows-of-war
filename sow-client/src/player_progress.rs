@@ -27,6 +27,12 @@ pub struct PlayerProgress {
     pub prefer_random_leader: bool,
     #[serde(default)]
     pub leader_selection_pending: bool,
+    /// Last Council settings selected for regular matches.
+    #[serde(default)]
+    pub council_mask: Option<u8>,
+    /// Local preference still waiting for the account profile to acknowledge it.
+    #[serde(default)]
+    pub council_mask_pending: bool,
     pub intro_completed: Option<bool>,
     #[serde(default)]
     pub kills: u32,
@@ -323,6 +329,7 @@ impl PlayerProgress {
             || self.crowns > 0
             || self.laurels > 0
             || self.gems > 0
+            || self.council_mask.is_some()
             || !self.owned_leaders.is_empty()
             || !self.owned_skins.is_empty()
             || !self.leader_xp.is_empty()
@@ -342,10 +349,12 @@ impl PlayerProgress {
             self.prefer_random_leader,
             self.leader_selection_pending,
         );
+        let local_council = (self.council_mask, self.council_mask_pending);
         let local_receipts = std::mem::take(&mut self.reward_receipts);
         let local_achievements = std::mem::take(&mut self.unlocked_achievements);
         let local_guides = std::mem::take(&mut self.menu_guides);
         let local_missions = std::mem::take(&mut self.missions_progress);
+        let cloud_council_mask = cloud.council_mask;
         let server_episodes = cloud.completed_episodes.clone();
         let server_claimed_achievements = cloud.claimed_achievements.clone();
         if cloud.has_history() || !self.has_history() {
@@ -369,6 +378,13 @@ impl PlayerProgress {
             self.preferred_leader = local_selection.0;
             self.prefer_random_leader = local_selection.1;
             self.leader_selection_pending = true;
+        }
+        if let Some(mask) = local_council.0
+            && (local_council.1 || cloud_council_mask.is_none())
+        {
+            self.council_mask = Some(mask);
+            self.council_mask_pending =
+                local_council.1 || cloud_council_mask != Some(mask);
         }
         for (id, receipt) in local_receipts {
             self.reward_receipts.entry(id).or_insert(receipt);

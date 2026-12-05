@@ -965,6 +965,7 @@ impl SowApp {
             self.menu_return = None;
             self.quick_match_revision = 0;
             self.menu_guide_save_pending = false;
+            self.council_mask_request_in_flight = false;
         }
         #[cfg(target_arch = "wasm32")]
         if self.menu_return.is_none() {
@@ -1182,6 +1183,28 @@ impl SowApp {
         }
     }
 
+    pub(crate) fn persist_council_mask(&mut self) {
+        let Some(mask) = self.progress.council_mask.filter(|mask| mask >> 6 == 0) else {
+            return;
+        };
+        if self.council_mask_request_in_flight
+            || self.progress_account_id.is_none()
+            || (self.progress_provider == "anonymous"
+                && crate::anonymous_identity::load_account_secret().is_none())
+        {
+            return;
+        }
+        self.profile_action_retry_at = Some(Instant::now() + Duration::from_secs(2));
+        let fields = serde_json::json!({ "council_mask": mask });
+        if let Some(fields) = fields.as_object() {
+            self.post_profile_action(
+                "council preference",
+                "/profile/council-preference",
+                fields.clone(),
+            );
+        }
+    }
+
     pub(crate) fn poll_profile_actions(&mut self, now: Instant) {
         if self.ui.app.main_menu_state.store_busy
             || self
@@ -1213,6 +1236,8 @@ impl SowApp {
         }
         if self.progress.leader_selection_pending {
             self.persist_leader_selection();
+        } else if self.progress.council_mask_pending {
+            self.persist_council_mask();
         } else {
             self.profile_action_retry_at = None;
         }
@@ -1225,8 +1250,10 @@ impl SowApp {
         mut fields: serde_json::Map<String, serde_json::Value>,
     ) {
         let guide_operation = operation == "menu guide progress";
+        let council_operation = operation == "council preference";
         if (guide_operation && self.menu_guide_save_pending)
-            || (!guide_operation && self.ui.app.main_menu_state.store_busy)
+            || (!guide_operation && !council_operation && self.ui.app.main_menu_state.store_busy)
+            || (council_operation && self.council_mask_request_in_flight)
         {
             return;
         }
@@ -1254,6 +1281,8 @@ impl SowApp {
         };
         if guide_operation {
             self.menu_guide_save_pending = true;
+        } else if council_operation {
+            self.council_mask_request_in_flight = true;
         } else {
             self.ui.app.main_menu_state.store_busy = true;
             self.ui.app.main_menu_state.error_message = None;

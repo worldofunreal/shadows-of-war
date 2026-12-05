@@ -1668,7 +1668,19 @@ impl SowApp {
                     }
                 }
                 WebMenuCommand::SetCouncilMask { mask } => {
-                    if !self.ui.observing && !self.ui.is_spectating {
+                    if mask >> 6 == 0
+                        && !self.ui.observing
+                        && !self.ui.is_spectating
+                        && self
+                            .sim
+                            .engine
+                            .as_ref()
+                            .is_some_and(sow_core::engine::SowEngine::eras_enabled)
+                    {
+                        self.progress.council_mask = Some(mask);
+                        self.progress.council_mask_pending = true;
+                        self.save_local_progress();
+                        self.persist_council_mask();
                         self.send_intent(sow_core::protocol::GameplayIntent::SetCouncilMask {
                             mask,
                         });

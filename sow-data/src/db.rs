@@ -377,6 +377,9 @@ pub struct PlayerProfile {
     pub preferred_leader: Option<String>,
     #[serde(default)]
     pub prefer_random_leader: bool,
+    /// Saved Council economy, attack, and gold-rhythm settings.
+    #[serde(default)]
+    pub council_mask: Option<u8>,
     #[serde(default)]
     pub completed_episodes: std::collections::BTreeSet<String>,
     #[serde(default)]
@@ -533,6 +536,7 @@ impl Default for PlayerProfile {
             tribes_defeated: 0,
             preferred_leader: None,
             prefer_random_leader: false,
+            council_mask: None,
             completed_episodes: std::collections::BTreeSet::new(),
             advanced_tactics_hero_claimed: None,
             kills: 0,
@@ -3923,6 +3927,27 @@ impl PlayerDb {
                     }
                     account.profile.prefer_random_leader = true;
                 }
+                account.updated_at = now;
+            })
+            .await?;
+        Ok(account)
+    }
+
+    pub async fn update_council_mask(
+        &self,
+        account_id: &str,
+        council_mask: u8,
+    ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
+        if council_mask >> 6 != 0 {
+            return Err("invalid Council settings".into());
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let account = self
+            .update_account_atomic(account_id, &[], |account| {
+                account.profile.council_mask = Some(council_mask);
                 account.updated_at = now;
             })
             .await?;

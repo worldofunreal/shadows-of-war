@@ -168,6 +168,14 @@ struct LeaderSelectionRequest {
 }
 
 #[derive(Deserialize)]
+struct CouncilPreferenceRequest {
+    account_id: String,
+    #[serde(default)]
+    auth_secret: Option<String>,
+    council_mask: u8,
+}
+
+#[derive(Deserialize)]
 struct MenuGuideProgressRequest {
     account_id: String,
     #[serde(default)]
@@ -2046,6 +2054,10 @@ async fn main() {
         )
         .route("/profile/leader-selection", post(handle_leader_selection))
         .route(
+            "/profile/council-preference",
+            post(handle_council_preference),
+        )
+        .route(
             "/profile/menu-guide-progress",
             post(handle_menu_guide_progress),
         )
@@ -3587,6 +3599,43 @@ async fn handle_leader_selection(
                 StatusCode::NOT_FOUND
             } else {
                 error!("leader selection save failed: {message}");
+                StatusCode::SERVICE_UNAVAILABLE
+            };
+            (status, Json(ErrorResponse { error: message })).into_response()
+        }
+    }
+}
+
+async fn handle_council_preference(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<CouncilPreferenceRequest>,
+) -> impl IntoResponse {
+    let account_id = match store_account_for_request(
+        &state,
+        &headers,
+        &payload.account_id,
+        payload.auth_secret.as_deref(),
+    )
+    .await
+    {
+        Ok(account_id) => account_id,
+        Err(response) => return response.into_response(),
+    };
+    match state
+        .db
+        .update_council_mask(&account_id, payload.council_mask)
+        .await
+    {
+        Ok(account) => (StatusCode::OK, Json(account.without_auth_secret())).into_response(),
+        Err(error) => {
+            let message = error.to_string();
+            let status = if message.starts_with("invalid") {
+                StatusCode::BAD_REQUEST
+            } else if message.contains("Account not found") {
+                StatusCode::NOT_FOUND
+            } else {
+                error!("Council preference save failed: {message}");
                 StatusCode::SERVICE_UNAVAILABLE
             };
             (status, Json(ErrorResponse { error: message })).into_response()

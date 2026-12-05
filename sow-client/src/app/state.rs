@@ -1987,6 +1987,7 @@ pub struct SowApp {
     pub display_name_save_request_id: Option<u64>,
     pub(crate) quick_match_revision: u64,
     pub(crate) menu_guide_save_pending: bool,
+    pub(crate) council_mask_request_in_flight: bool,
     /// Prevents a profile refresh from racing an in-flight rename.
     pub profile_request_in_flight: bool,
     pub profile_refresh_pending: bool,
