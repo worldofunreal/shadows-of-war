@@ -1,6 +1,6 @@
 use super::profile::{AiStrategyWeights, BotDecision, BotDecisionKind};
 use super::structures::{
-    BotCityExpansion, PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_count,
+    BotCityExpansion, PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_counts,
     find_city_site_from_candidates, find_district_site_in_owned_cities,
     has_district_capacity_in_owned_cities,
 };
@@ -27,6 +27,7 @@ enum CandidateAction {
     UpgradeTo { building_id: u64, target_level: u8 },
 }
 
+#[derive(Clone)]
 struct EvaluatedCandidate {
     action: CandidateAction,
     cost: f64,
@@ -433,11 +434,6 @@ impl SowEngine {
         let has_rail_partner = all_structures > 0;
         let prefer_first_district =
             city_expansion.is_some_and(|policy| policy.prefer_first_district);
-
-        let mut best_affordable: Option<EvaluatedCandidate> = None;
-        let mut best_overall: Option<EvaluatedCandidate> = None;
-
-        // 2. Evaluate upgrades first using the preindexed owner list.
         let pid = usize::from(bot_id);
         let owner_indices = shared
             .buildings_by_owner
@@ -449,6 +445,46 @@ impl SowEngine {
             .get(pid)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
+        let structure_targets = bot_structure_target_counts(city_equivalent, bot_iq, owned_cities);
+        let district_counts = shared
+            .city_district_counts_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let mut missing_district_capacity = [false; crate::game::BUILDING_KIND_COUNT];
+        for kind in BuildingKind::ACTIVE_DISTRICTS {
+            if !focus.builds(kind)
+                || agg.total_structures_of_kind(kind) >= structure_targets[kind as usize]
+            {
+                continue;
+            }
+            missing_district_capacity[kind as usize] = if kind == BuildingKind::Port {
+                owned_cities.iter().enumerate().any(|(city_index, city)| {
+                    city.active_level > 0
+                        && district_counts.get(city_index).is_none_or(|counts| {
+                            u32::from(counts[kind as usize])
+                                < city_district_kind_limit(city.active_level)
+                        })
+                        && self.city_has_coastal_access(
+                            city.y * self.state.map.width + city.x,
+                            crate::building::city_construction_radius(
+                                city.active_level,
+                                &self.state.config,
+                            ),
+                        )
+                })
+            } else {
+                has_district_capacity_in_owned_cities(shared, bot_id, kind)
+            };
+        }
+        let district_capacity_gap = missing_district_capacity.iter().any(|&missing| missing);
+
+        let mut best_affordable: Option<EvaluatedCandidate> = None;
+        let mut best_overall: Option<EvaluatedCandidate> = None;
+        let mut best_affordable_district: Option<EvaluatedCandidate> = None;
+        let mut best_affordable_missing_district: Option<EvaluatedCandidate> = None;
+
+        // 2. Evaluate upgrades first using the preindexed owner list.
         let city_levels = count_city_levels(owned_cities.iter().map(|city| city.active_level));
 
         for (local_i, &idx) in owner_indices.iter().enumerate() {
@@ -531,6 +567,18 @@ impl SowEngine {
                         roi_score,
                     });
                 }
+                if b.kind.is_non_city()
+                    && single_cost <= player_gold
+                    && best_affordable_district
+                        .as_ref()
+                        .is_none_or(|best| roi_score > best.roi_score)
+                {
+                    best_affordable_district = Some(EvaluatedCandidate {
+                        action: CandidateAction::UpgradeSingle { building_id: b.id },
+                        cost: single_cost,
+                        roi_score,
+                    });
+                }
             }
 
             // Evaluate atomic multi-level jump via UpgradeStructureTo when gold covers 2+ levels.
@@ -572,11 +620,25 @@ impl SowEngine {
                         roi_score,
                     });
                 }
+                if b.kind.is_non_city()
+                    && best_affordable_district
+                        .as_ref()
+                        .is_none_or(|best| roi_score > best.roi_score)
+                {
+                    best_affordable_district = Some(EvaluatedCandidate {
+                        action: CandidateAction::UpgradeTo {
+                            building_id: b.id,
+                            target_level: target_lvl,
+                        },
+                        cost: multi_cost,
+                        roi_score,
+                    });
+                }
             }
         }
 
-        // 3. Score founding new structures by ROI FIRST, then run terrain placement lazily
-        //    from highest ROI downward only while a candidate can beat best_overall / best_affordable.
+        // 3. Score foundations by ROI, but try open district slots before City foundations.
+        //    Placement stays lazy and only runs for candidates that can be selected.
         let mut foundation_ranked = [(0usize, BuildingKind::City, 0.0f64, 0.0f64); 7];
         let mut ranked_len = 0usize;
         for (order_idx, kind) in [
@@ -604,7 +666,7 @@ impl SowEngine {
             if cost > lookahead_budget || !cost.is_finite() {
                 continue;
             }
-            let target_count = bot_structure_target_count(kind, city_equivalent, bot_iq).max(1);
+            let target_count = structure_targets[kind as usize].max(1);
             let owned = agg.total_structures_of_kind(kind);
             if kind == BuildingKind::Tower && !is_under_attack && owned >= target_count {
                 continue;
@@ -628,22 +690,29 @@ impl SowEngine {
             foundation_ranked[ranked_len] = (order_idx, kind, cost, roi_score);
             ranked_len += 1;
         }
+        let prioritize_district_foundations = prefer_first_district || district_capacity_gap;
         foundation_ranked[..ranked_len].sort_unstable_by(|a, b| {
-            (prefer_first_district && a.1 == BuildingKind::City)
-                .cmp(&(prefer_first_district && b.1 == BuildingKind::City))
+            (prioritize_district_foundations && a.1 == BuildingKind::City)
+                .cmp(&(prioritize_district_foundations && b.1 == BuildingKind::City))
                 .then_with(|| b.3.total_cmp(&a.3))
                 .then_with(|| a.0.cmp(&b.0))
         });
 
         for &(_, kind, cost, roi_score) in &foundation_ranked[..ranked_len] {
-            if prefer_first_district && kind == BuildingKind::City && best_affordable.is_some() {
+            let missing_district = missing_district_capacity[kind as usize]
+                && agg.total_structures_of_kind(kind) < structure_targets[kind as usize];
+            if prioritize_district_foundations
+                && kind == BuildingKind::City
+                && best_affordable.is_some()
+            {
                 continue;
             }
             let affordable = cost <= player_gold;
             let beats_affordable = affordable
-                && best_affordable
-                    .as_ref()
-                    .is_none_or(|best| roi_score > best.roi_score);
+                && (missing_district
+                    || best_affordable
+                        .as_ref()
+                        .is_none_or(|best| roi_score > best.roi_score));
             let beats_overall = best_overall
                 .as_ref()
                 .is_none_or(|best| roi_score > best.roi_score);
@@ -698,27 +767,45 @@ impl SowEngine {
                 });
             }
             if beats_affordable {
-                best_affordable = Some(EvaluatedCandidate {
+                let candidate = EvaluatedCandidate {
                     action: CandidateAction::Build { kind, site },
                     cost,
                     roi_score,
-                });
-                // Sorted descending by ROI: once an affordable foundation succeeds, no lower-ROI
-                // foundation can beat either best_affordable or best_overall.
+                };
+                if kind.is_non_city()
+                    && best_affordable_district
+                        .as_ref()
+                        .is_none_or(|best| roi_score > best.roi_score)
+                {
+                    best_affordable_district = Some(candidate.clone());
+                }
+                if missing_district {
+                    best_affordable_missing_district = Some(candidate.clone());
+                }
+                best_affordable = Some(candidate);
+                // Open district slots are deliberately allowed to beat City ROI while affordable.
                 break;
             }
         }
 
         // Lookahead discipline: if saving ~8s unlocks a >25% higher-ROI play, wait instead of wasting gold.
+        let prioritized_district_action = best_affordable_missing_district
+            .as_ref()
+            .or(best_affordable_district.as_ref());
         if let (Some(overall), Some(aff)) = (&best_overall, &best_affordable)
             && overall.cost > player_gold
             && overall.roi_score > aff.roi_score * 1.25
             && !is_under_attack
+            && !(district_capacity_gap && prioritized_district_action.is_some())
         {
             return None;
         }
 
-        let chosen = best_affordable?;
+        let chosen = if district_capacity_gap {
+            prioritized_district_action.or(best_affordable.as_ref())
+        } else {
+            best_affordable.as_ref()
+        }?;
         let intent = match chosen.action {
             CandidateAction::Build { kind, site } => GameplayIntent::BuildStructure {
                 kind,

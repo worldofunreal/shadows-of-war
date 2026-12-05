@@ -56,6 +56,24 @@ pub(super) fn bot_structure_target_count(
     }
 }
 
+pub(super) fn bot_structure_target_counts(
+    city_equivalent: u32,
+    bot_iq: u32,
+    cities: &[CityAnchor],
+) -> [u32; crate::game::BUILDING_KIND_COUNT] {
+    let mut targets = std::array::from_fn(|index| {
+        bot_structure_target_count(BuildingKind::ALL[index], city_equivalent, bot_iq)
+    });
+    let city_capacity = cities
+        .iter()
+        .map(|city| city_district_kind_limit(city.active_level))
+        .sum();
+    for kind in BuildingKind::ACTIVE_DISTRICTS {
+        targets[kind as usize] = targets[kind as usize].max(city_capacity);
+    }
+    targets
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct BotCityExpansion {
     pub(super) can_found: bool,
@@ -322,7 +340,8 @@ pub(super) fn find_district_site_in_owned_cities(
                 dx * dx + dy * dy <= i64::from(radius) * i64::from(radius)
             })
             .unwrap_or((city.x as i32, city.y as i32));
-        if let Some(site) = find_site_for_district(engine, bot_id, kind, city, owned_cities, ax, ay) {
+        if let Some(site) = find_site_for_district(engine, bot_id, kind, city, owned_cities, ax, ay)
+        {
             return Some(site);
         }
     }
