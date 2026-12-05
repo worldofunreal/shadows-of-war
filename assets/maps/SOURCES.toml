@@ -53,8 +53,8 @@ downscale_policy = "water-wins"
 source_land_rects = [
   { name = "Mayotte", rect = [1755, 1409, 6, 5], rgba = [190, 220, 140, 255] },
 ]
-map_bin_sha256 = "66dcc2945acd5b5c3ad89b18564d931109f399c630e39efaa008b8538fbaef2d"
-map_bin_br_sha256 = "96e24a8297456cfdb1c4f9e6c411443129d1deae099e06af114cde6500d9020e"
+map_bin_sha256 = "5dda453ccb44e16fc1cef8dc05a6de94e4e6194a655ddd3d1245ca5cf8c2f66f"
+map_bin_br_sha256 = "ee1609a5362703833d136c42169d79692fe8317863c308070eb8d459b1e5b0f3"
 thumbnail_sha256 = "4e9de2c6be125d72a3a5ccc3503fcbe4653708d5d25d139e80e192a570dcf160"
 
 [recipes.asia]
@@ -76,8 +76,8 @@ spawn_source_overrides = [
   { name = "Philippines", x = 1239, y = 914 },
   { name = "Somalia", x = 243, y = 1066 },
 ]
-map_bin_sha256 = "4edc343e6874514a5caa20128512b0e35623529c825bea858a983f1fe968b64c"
-map_bin_br_sha256 = "f0d1821319061af9644e2b26ee869ba858399cd62c61cc5246c60414591dec87"
+map_bin_sha256 = "058e64d37d99e4ca644a72a8243764aaf1b6290cada07a0f911a5f25568de479"
+map_bin_br_sha256 = "0a77ae0cd630dee37db42608b4d2a2ca0b646702b3f753f5cb3f84e3a19c8c42"
 thumbnail_sha256 = "fb6576ee72652247915ec874bb35f39373e6695cfcf47b1e21ec14a98da06dbd"
 
 [recipes.bajacalifornia]
@@ -95,8 +95,8 @@ small_island_policy = "remove-under-30-source-tiles"
 small_lake_policy = "remove-under-13-tiles"
 final_island_policy = "remove-under-9-tiles"
 downscale_policy = "water-wins"
-map_bin_sha256 = "61ffc6bdf2ecf8c18af87d7fa845165e71e8f4a58f511d21d0281934acc6fe6f"
-map_bin_br_sha256 = "a894503f19afca52d38211b68ca468142005bda116da41b2a11cbcf8e541adad"
+map_bin_sha256 = "8a2d7c328135fb377945ee20faf801731338647f782115379d18a6684644fb41"
+map_bin_br_sha256 = "0f200c24f0120aa7da99436f84ca5137e10f917c4d816e6a8d62b25e542e63b1"
 thumbnail_sha256 = "044cdc8daa9d2a8c7da8083a46ca6250497bcbfa71ff7f91da776a9311aca511"
 
 [recipes.eastanglia]
@@ -133,8 +133,8 @@ source_spawns = [
   { name = "Londinium", x = 576, y = 300 },
   { name = "Verulamium", x = 536, y = 270 },
 ]
-map_bin_sha256 = "d58ccc2af741505b6c41ad669a134c2466e19c72ce73c11b3a316bb87e650dbc"
-map_bin_br_sha256 = "246033254cfead110990a0f873007fd1cb02407eccf1e3f1b5ce3cf16bae0b5a"
+map_bin_sha256 = "ce3b38fe3ef807f1ada7fa717071857ade46ed3f671831c566892dbcec890e41"
+map_bin_br_sha256 = "8bd040f9ba4f21c47c7aec597d2bb45935836d1fffed6a31cf29d97d9bf32449"
 thumbnail_sha256 = "2cda02d707ebcebb06ba53156c834690ec4ffffb859c7eef69d50f90d4a42ac0"
 
 [recipes.eastasia]
@@ -152,8 +152,8 @@ small_island_policy = "remove-under-30-source-tiles"
 small_lake_policy = "remove-under-13-tiles"
 final_island_policy = "remove-under-9-tiles"
 downscale_policy = "water-wins"
-map_bin_sha256 = "9cd97fac78db01f19c7f1a4deb0e03b0f012720df43bae6d040776ffeea75197"
-map_bin_br_sha256 = "0f887f4220b61561541568b393164693d4029a938c5e8fecd2d36d8d07cbb712"
+map_bin_sha256 = "881ba6369453cad2f9970f17a69240d2d3ba26cf531ef1f5b46a0f68eb0d2d05"
+map_bin_br_sha256 = "7e0f8ddbb4efe77997f5d0d09b5fb47aa9e3f3257043869c8317e5aaaa165775"
 thumbnail_sha256 = "e4150af309140e1af7ef76e9ad7fea502918d22f46703a6c45a5211ac465e692"
 
 [recipes.europe]
@@ -171,8 +171,8 @@ small_island_policy = "remove-under-30-source-tiles"
 small_lake_policy = "remove-under-13-tiles"
 final_island_policy = "remove-under-9-tiles"
 downscale_policy = "water-wins"
-map_bin_sha256 = "b337301e0b18fb7e5ddfe7b6710eb2f250ae004cf16ebf081e98fe17fa8829f2"
-map_bin_br_sha256 = "cde74cdd1038eb081acac4f95e73e66b51b030cbb0f7ada341c1714b4b9357ea"
+map_bin_sha256 = "0483aeba1a9b48b5413de21e82a6d10b396eaee4d0471549ce4f3222f525b99e"
+map_bin_br_sha256 = "c291efe745c2d96f043995aaf8c8a83f47cbade62b4e597fc90827cf84114b79"
 thumbnail_sha256 = "d1f7d5461b66592b404c21159ee658fee6e28a8e48d0f37b9b2e04f0e8ea76dd"
 
 [recipes.indiansubcontinent]
@@ -193,8 +193,8 @@ downscale_policy = "water-wins"
 source_land_rects = [
   { name = "Lakshadweep", rect = [629, 1565, 6, 5], rgba = [190, 216, 144, 255] },
 ]
-map_bin_sha256 = "1dc67273e52d5ba801b010d6bb6d10da25c17781783197b15f69844c9ba94e73"
-map_bin_br_sha256 = "372a2e93191bceef2034c060e6cdf89195379f722f854b5a75bb576fb92861cc"
+map_bin_sha256 = "34a62e6b037766f0e15fa262ff98acca060d9f27e404045044a7c656edc1f7f1"
+map_bin_br_sha256 = "874c0226fecda80442f7ab3d1353e32cc0f4c6a8e3ed6f718e2a6b08750b798b"
 thumbnail_sha256 = "eab3fa47b7125108172c036be3efe8f2691745784ca9f2d5a3925936764e1857"
 
 [recipes.mena]
@@ -215,8 +215,8 @@ downscale_policy = "water-wins"
 spawn_source_overrides = [
   { name = "Mauritania", x = 45, y = 675 },
 ]
-map_bin_sha256 = "300445c1c87c566367cc1df03f2be47bb87072eb608591989104340370ce7b27"
-map_bin_br_sha256 = "9bbf66b52ce7ad6da0160706cebcab5acdb354ccce9719e971021e0f83b45dc6"
+map_bin_sha256 = "d153e2422a724575d94d06d594a3e166a5f226598c1546699b5f30fa97fe9b82"
+map_bin_br_sha256 = "e6ffed29fb329786d3857c96351c40e7c63ac7c4fab42bcee60efcc763a15433"
 thumbnail_sha256 = "bda8795322f7f172fb6565f43ef78c3f820d28168112b66aede08b0a5c3789e7"
 
 [recipes.middleeast]
@@ -234,8 +234,8 @@ small_island_policy = "remove-under-30-source-tiles"
 small_lake_policy = "remove-under-13-tiles"
 final_island_policy = "remove-under-9-tiles"
 downscale_policy = "water-wins"
-map_bin_sha256 = "cf5b25bc768273d16713a8471438197dd2d18ca6f65e4c61b207fc486401ec67"
-map_bin_br_sha256 = "814848f91cfac2ee3be62308d80dc299f1a1fc98ca55c01df506bbcdb7cb1a73"
+map_bin_sha256 = "5134b30738a38cb1597dd0e65df0985de48cb82e26cc7b7a4a3db9a6ce199783"
+map_bin_br_sha256 = "bd441a029c3d1e624caa31fd201ce17d18a8f7b562dab4fe9d1aa1e304fc18f0"
 thumbnail_sha256 = "166198dde0d6ae49505b59a84a1d902245ff52b9d197dc24e9c2659217b27f90"
 
 [recipes.northamerica]
@@ -257,8 +257,8 @@ source_land_rects = [
   { name = "Cabo Verde", rect = [2717, 1261, 6, 6], rgba = [190, 204, 156, 255] },
   { name = "Azores", rect = [2635, 838, 6, 6], rgba = [245, 245, 200, 255] },
 ]
-map_bin_sha256 = "d4d98e8f4728aab42156276f445d62574b328d12764c9dc4e702df6d31ec7346"
-map_bin_br_sha256 = "304723a8d7ba09cdd508c419a1323fbc78434a3cd12f06d54c3fc726b32ed421"
+map_bin_sha256 = "c209015ae3514005306e9a65c166ae12f921d6866fdfea1af789872cf77cbbb6"
+map_bin_br_sha256 = "4375332696f21955a9a2d9b4ba6ee81c7762b164538cb0a60f6925bc6e5a294c"
 thumbnail_sha256 = "6660746a28bd48254a53cb55e91fa2cf9abae2c27099d3a15af6bec5c47d7d47"
 
 [recipes.oceania]
@@ -281,8 +281,8 @@ spawn_source_overrides = [
   { name = "Samoa", x = 1202, y = 474 },
   { name = "Cook Islands", x = 1489, y = 524 },
 ]
-map_bin_sha256 = "89eb490058f54a7ea4b0152ae1baf33f40cdcab0e4e824eadf0cb5c755f7e16b"
-map_bin_br_sha256 = "d019084b801ea3ed4a020aadeb1e758f2a24da504d75ddfb6497a07ebcf5a7bc"
+map_bin_sha256 = "5b7f5d32f675a2f15be13ea93cb47a601e59dfeec848d97c4ee50d87ef5352e2"
+map_bin_br_sha256 = "b024e239acd461fbfac45a7af0d50fc9ac66c914df0834c1e475c62406d1c571"
 thumbnail_sha256 = "a1da8800ad0b52f9784233c9a653af72b51da39c561dfc0fd14535776300f259"
 
 [recipes.pangaea]
@@ -299,8 +299,8 @@ water_connectivity = "cardinal-4"
 small_island_policy = "remove-under-30-source-tiles"
 small_lake_policy = "remove-under-16-tiles"
 downscale_policy = "water-wins"
-map_bin_sha256 = "dba7019ecf5ec537bd24700de1c5dd371f0d12752aab7864384e159b5a417434"
-map_bin_br_sha256 = "ec700dc82bab05506e53ecc581ca5bd059a9dbf40fe24628e0fe671464c4b12d"
+map_bin_sha256 = "6f023cc05750431d8aeaff2596f85186b7e0867d0b48fb56d23d599fe9b39016"
+map_bin_br_sha256 = "7daae67d7dcb00ffded20706ed6a572777abfbd4778f8704f567d6ba56c507f7"
 thumbnail_sha256 = "c856e88fdb1114d4ffbe750425865716a091fe775f88b08faf0f3cdcf679329a"
 
 [recipes.southamerica]
@@ -321,8 +321,8 @@ downscale_policy = "water-wins"
 spawn_source_overrides = [
   { name = "Venezuela", x = 770, y = 464 },
 ]
-map_bin_sha256 = "15d1a3bdd19d5fac2940b5150e633b9919a026e56d07d859fcda3543ca6a39c9"
-map_bin_br_sha256 = "932619fb9345f665ce37582db4c1a03b4a28c68c201f392e0b718e0112843990"
+map_bin_sha256 = "6b9a836f5e2ab109495671ce7013950f84bb7fd1d5eac79ca944dfbb1f47fb36"
+map_bin_br_sha256 = "433a6b9e42a610991c1351e45b9c559d73a3a0b638b3088bb02aabd5c1bd8be7"
 thumbnail_sha256 = "4c5d300df9b255732e8dd72e1c1b132350a9ca43b6a93ac5d43443640300e8fc"
 
 [recipes.southeastasia]
@@ -347,8 +347,8 @@ source_land_rects = [
 spawn_source_overrides = [
   { name = "Palau", x = 1956, y = 820 },
 ]
-map_bin_sha256 = "25215eff95b4fc726f35c7ea1a595db37c408c650ab3076ba13d366367b5f7be"
-map_bin_br_sha256 = "45804790e683c483e704747cb699bf6ba5f6282b8872d34a56f4b471f1f03bd0"
+map_bin_sha256 = "de9441ca57e8eae859b5d167a720a5d7c4b9e90473b41f422bb8d66952ccd71e"
+map_bin_br_sha256 = "ec77167c13b6e59cae61c653793f66407ab177d8c174f80075fc6f9f5e7b7561"
 thumbnail_sha256 = "a65b45cc3b1e6004d03721c989b97e2f96555ccff06b46a9b376f6b52661ca7b"
 
 [recipes.world]
@@ -386,8 +386,8 @@ land_point_corrections = [
   { id = "frisii", lat = 53.2, lon = 5.8 },
   { id = "chauci", lat = 54.465840355712885, lon = 9.00368466377435 },
 ]
-map_bin_sha256 = "7d9dbfbf574290e15e1e74349feeed97f43d173d4a95dabc2729cc533c05e2fe"
-map_bin_br_sha256 = "68119ddf7fac87fa62b7e0998a8cd053b750200d3d8ee577d2798274d8198512"
+map_bin_sha256 = "8be5c2548193142ab615b737c0ce43fc65ed27f67b6cca94903809cdd4b8a23e"
+map_bin_br_sha256 = "b413c08662597f1871632f19d2059320f15435bb0dd417461e28976f8f002026"
 thumbnail_sha256 = "32b7157610c622f6cb47c55ac3c0fb5a815e8b350a27027a6314ad7854dbb8b1"
 
 [recipes.yucatan_peninsula]
@@ -397,8 +397,8 @@ target_width = 1040
 target_height = 1600
 bbox = [-92.49, 13.53, -87.11, 21.81]
 size = "small"
-map_bin_sha256 = "6807376770aad315fe4e33cb7a76d594b556f83ad35872fb5c95eb6e8b15f915"
-map_bin_br_sha256 = "9b99aadedc2eaf66d51d54da11318e7840d34dac559246e30e4b328a944ade5c"
+map_bin_sha256 = "899a9c8d78102101eadc9d72643bc6b8aefb59adc9b1047f73d46e4fc4ba755b"
+map_bin_br_sha256 = "e26b9f782cfffbafa131d696495f0172dfebca8964be96ed2e7322430f6ca31c"
 thumbnail_sha256 = "94d9eb5d1838e65b5ac5c750bd719698a701128c8d17de37d05f78ab719e9da5"
 
 [recipes.peten_clearing]
@@ -412,8 +412,8 @@ pipeline = "sow-tools import-map-source --input assets/maps/_sources/peten_clear
 terrain_art = "bun scripts/campaign-terrain/bake.ts peten_clearing"
 terrain_tiles = "assets/maps/peten_clearing/terrain_tiles/01_nw.jpg..04_se.jpg"
 terrain_tiles_layout = "row-major 2x2 [NW, NE, SW, SE]; each covers 88x50 map tiles at 24 pixels per tile"
-map_bin_sha256 = "ed0dd07e196195fd28188c4c0254b640f6ba0150424eb9fdc2a59c421fed471c"
-map_bin_br_sha256 = "b9c9a99c63e6419255ac277ee7da3101633805793cd499ab5d335409683cb5d2"
+map_bin_sha256 = "e1859ab7e92c9841bb558d2dbad2718369831806a7a147a46a7b2009e4f3f563"
+map_bin_br_sha256 = "0f1854b8b70796ce9afd79f99beca04633dc0b10c9e3b90ca3d6c7e909e0da57"
 thumbnail_sha256 = "c29c1d7bd90dc29f8215036be125dca9d97559a77b3dd9fd80b4ea2743693519"
 
 [recipes.bital_pass]
@@ -427,8 +427,8 @@ pipeline = "sow-tools import-map-source --input assets/maps/_sources/bital_pass"
 terrain_art = "bun scripts/campaign-terrain/bake.ts bital_pass"
 terrain_tiles = "assets/maps/bital_pass/terrain_tiles/01_nw.jpg..04_se.jpg"
 terrain_tiles_layout = "row-major 2x2 [NW, NE, SW, SE]; each covers 112x78 map tiles at 16 pixels per tile"
-map_bin_sha256 = "ba80006fa65cbb3799d39d506b8672d98283f549b70599a638f1075b1a789ce7"
-map_bin_br_sha256 = "4b50cb2cc46050e8cf19af88e9977b0f6481f24a3912f5ebbc0a4a602a4483c0"
+map_bin_sha256 = "0c2c9e2984c69cf60af371b5e6bc2115927b7df8f2d28d4f79a8ec3e32010370"
+map_bin_br_sha256 = "c13d49ae4602023dec16de420dbad4880af0c10472b770e8f2d95bc804f1d2b5"
 thumbnail_sha256 = "6bbbb34ef0f5127142aaedc03d6f24acdeb5d178ae163494d035ea2e160f6a9c"
 
 [recipes.peten_yellow_rabbit]
@@ -442,8 +442,8 @@ target_height = 156
 pipeline = "sow-tools import-map-source --input assets/maps/_sources/peten_yellow_rabbit --min-lake-tiles 0 --min-island-pixels 0"
 terrain_art = "bun scripts/campaign-terrain/bake.ts peten_yellow_rabbit"
 source_sha256 = "bc9e1d58b6426f613b20b07be6a37a6370c867b16d89af495eabc0dc1d3e093a"
-map_bin_sha256 = "ff1abee6dbbb8cf36250bf6eb1c9814e147840c2a02af2a955d02f688a2b1e35"
-map_bin_br_sha256 = "59e331e42374160e10b753225156c0b696fcd122b00ebd9c275ba7c5f02fd7be"
+map_bin_sha256 = "d852cebc06b8a121b31291925d5d01a45479a2701a1f9c16e2c47b32d4ba8d59"
+map_bin_br_sha256 = "e0dbbeb9b238955f822048f8aecdfbce90f34707ee0b5d01c97db24e7e26ccb3"
 thumbnail_sha256 = "8d29cba522f6e980595198a922ca2ff785ef9f38c694d15f4123c97edaf40cfb"
 
 [recipes.peten_komkom]
@@ -457,8 +457,8 @@ target_height = 156
 pipeline = "sow-tools import-map-source --input assets/maps/_sources/peten_komkom --min-lake-tiles 0 --min-island-pixels 0"
 terrain_art = "bun scripts/campaign-terrain/bake.ts peten_komkom"
 source_sha256 = "a140ed1d5c2129c76ba314fe573a9133b84f9f39789218c8ed4484535248944d"
-map_bin_sha256 = "c27ee64b8b805b752f5622a9303f0ff3f37982c9d301a059ecd3ad04dcd648ca"
-map_bin_br_sha256 = "bdc4f633eb691d07a3b0bc6b302531d139a4e8d6060f543c29563dc005827fcb"
+map_bin_sha256 = "19fcdd3135933441d97fd4ae348357bd06050b5e16448357101f1f6db7253394"
+map_bin_br_sha256 = "067a8c88c99b16904e17aa1506696a4b38977f3eabf2ee4c1d47e58cd1616655"
 thumbnail_sha256 = "1fdd224c6937cfa1c9c7a92af0213c38ab38e64b8a4178ca0f170f5384e2e750"
 
 [recipes.peten_bahlam_jol]
@@ -472,8 +472,8 @@ target_height = 156
 pipeline = "sow-tools import-map-source --input assets/maps/_sources/peten_bahlam_jol --min-lake-tiles 0 --min-island-pixels 0"
 terrain_art = "bun scripts/campaign-terrain/bake.ts peten_bahlam_jol"
 source_sha256 = "dc3ac10ef9a3b501d4e09e6bffb094147c610b86a340fbc3fe483cc81ad1eee1"
-map_bin_sha256 = "95f7fc5dcdafbe6e5a512c23c50382f93575f7cb8b65926eacd1bb3f90523034"
-map_bin_br_sha256 = "986479f4f30818e8702a6a272d3f7e54402cca1b8c8493e7dd4f9945b737b33e"
+map_bin_sha256 = "a70ef83fefc9e04c552601a61a4447d5da67f76d9c2b401e257f25973c097ad2"
+map_bin_br_sha256 = "a91837ad56440af5a9a7c75dd5111082dd8fe4804c086071325c88934029ecc7"
 thumbnail_sha256 = "003c45fe10617457eca7a8059e0571b7762d29b1e21aa070400c9065b4566cd5"
 
 [recipes.peten_ucanal]
@@ -487,8 +487,8 @@ target_height = 156
 pipeline = "sow-tools import-map-source --input assets/maps/_sources/peten_ucanal --min-lake-tiles 0 --min-island-pixels 0"
 terrain_art = "bun scripts/campaign-terrain/bake.ts peten_ucanal"
 source_sha256 = "2fa97b35b338b500995b856dab4ff488830232a29d879ac707c553aa91295cc9"
-map_bin_sha256 = "7fa50bc04f3f488f9789badba7aa5c461c9b5fadfeedf65f6599101e8beb4a60"
-map_bin_br_sha256 = "dd4f1de112667f49234aab638243cdf3ddf97371d201b0e07ed17fd043d7f4dc"
+map_bin_sha256 = "06dcdc9c32682dea951ffc4ceae8baab8486dee4279467ebe6d45e6132d897cf"
+map_bin_br_sha256 = "a48090ed897232e665309cea91a491b963f2d28023dcc907e69e003f97691b3b"
 thumbnail_sha256 = "f150739ad47d44ed735b0a5e9a82feddc4f8ae0f1ba1e114f0ddc316c2a45559"
 
 [recipes.peten_dos_pilas]
@@ -502,8 +502,8 @@ target_height = 156
 pipeline = "sow-tools import-map-source --input assets/maps/_sources/peten_dos_pilas --min-lake-tiles 0 --min-island-pixels 0"
 terrain_art = "bun scripts/campaign-terrain/bake.ts peten_dos_pilas"
 source_sha256 = "b28b0680ecff5946a4fe67ce5db54db1d84b63ed71ea9683f216a65d3d634fb3"
-map_bin_sha256 = "cb0dad6223a9fd9d03d3da17dc8a1b8619431ca2d56f65b7aa12f2aad46a9e51"
-map_bin_br_sha256 = "d0c4331d9ff9a902f7c9cd66859f7cf6b85179b481fd96b38884b24217aed82a"
+map_bin_sha256 = "d69b4bf67dad9611e0a490624e993221e83f8f33551860e6ee346e2dfd1b9966"
+map_bin_br_sha256 = "ded095484de01341c9fb7bfe0063091b7253512757673b50ef31aea4fc9b703e"
 thumbnail_sha256 = "4ffce0dd35fe0b0fd48923adf3daa1c892b89cbfe215adcf463e0a9d34bd292d"
 
 [recipes.peten_tikal]
@@ -517,6 +517,6 @@ target_height = 156
 pipeline = "sow-tools import-map-source --input assets/maps/_sources/peten_tikal --min-lake-tiles 0 --min-island-pixels 0"
 terrain_art = "bun scripts/campaign-terrain/bake.ts peten_tikal"
 source_sha256 = "a099b3c704a0f703fe7b78c2c10003b31e71955ce15eecccc9509fa47da37e6d"
-map_bin_sha256 = "f40be36fab60233378dd8fa0de2090127fc4935b983fd6b25b0c7b17f5439bf5"
-map_bin_br_sha256 = "08a0d45b124e6617a1e6d9334d7159121f9a8d1af0c3d8ede6698ae721cf6e1a"
+map_bin_sha256 = "3e6fdf0bec03353fd7174ba361b8746a30b424b15534112185f45f189fad147c"
+map_bin_br_sha256 = "a2b6aa854f939576a6484f4be8d0abeda0368e75afd1b4578d947f2cf43aac28"
 thumbnail_sha256 = "1044d6d09ca4cdc88a6f6d1c69a8815c183bae185b4d6efb7e8ccae7bff0e647"

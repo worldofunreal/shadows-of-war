@@ -4,8 +4,9 @@ use crate::map_bake::MapBake;
 use crate::water_components::WaterComponents;
 
 pub const MAP_MAGIC: &[u8; 4] = b"SOWM";
-pub const MAP_VERSION: u16 = 2;
+pub const MAP_VERSION: u16 = 3;
 const LEGACY_MAP_VERSION: u16 = 1;
+const TRANSITIONAL_MAP_VERSION: u16 = 2;
 
 /// Geo record tags: byte introducing the record.
 const GEO_TAG_NONE: u8 = 0;
@@ -411,8 +412,12 @@ fn parse_map_tail(
     MapFileError,
 > {
     let mut geo_bounds = None;
-    if off < data.len() && matches!(data[off], GEO_TAG_NONE | GEO_TAG_EQUIRECT) {
-        geo_bounds = read_geo_record(data, &mut off)?;
+    if off < data.len() {
+        match data[off] {
+            GEO_TAG_NONE | GEO_TAG_EQUIRECT => geo_bounds = read_geo_record(data, &mut off)?,
+            MAP_ROSTER_TAG | MAP_BAKE_TAG => {}
+            other => return Err(MapFileError::BadGeoTag(other)),
+        }
     }
     let mut default_roster = None;
     let mut rosters = Vec::new();
@@ -467,7 +472,16 @@ fn parse_spawns(
         spawns.push(MapSpawn { name, flag, x, y });
     }
     if off != expected_header_bytes {
-        return Err(MapFileError::TooShort);
+        if off > expected_header_bytes {
+            return Err(MapFileError::TooShort);
+        }
+        // Transitional v2 placed its geo record between the spawn table and
+        // terrain. `header_bytes` points to the terrain, so consume that known
+        // record before validating the end of the spawn header.
+        let _inline_geo = read_geo_record(data, &mut off)?;
+        if off != expected_header_bytes {
+            return Err(MapFileError::TooShort);
+        }
     }
     Ok(spawns)
 }
@@ -526,6 +540,11 @@ fn parse_bake(
             "water labels have the wrong size",
         ));
     }
+    if water_count as usize > tile_count {
+        return Err(MapFileError::InvalidBake(
+            "water component count exceeds map size",
+        ));
+    }
     let mut components = Vec::with_capacity(components_len);
     for _ in 0..components_len {
         let id = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
@@ -536,7 +555,10 @@ fn parse_bake(
     }
 
     let group_count = read_u32(data, &mut off).ok_or(MapFileError::TooShort)? as usize;
-    if group_count != water_count as usize + 1 {
+    let expected_group_count = (water_count as usize)
+        .checked_add(1)
+        .ok_or(MapFileError::TooShort)?;
+    if group_count != expected_group_count {
         return Err(MapFileError::InvalidBake(
             "shore group count does not match water labels",
         ));
@@ -742,7 +764,10 @@ pub fn parse_header(data: &[u8]) -> Result<MapHeader, MapFileError> {
     }
     let mut off = 4usize;
     let version = read_u16(data, &mut off).ok_or(MapFileError::TooShort)?;
-    if version != MAP_VERSION && version != LEGACY_MAP_VERSION {
+    if version != MAP_VERSION
+        && version != LEGACY_MAP_VERSION
+        && version != TRANSITIONAL_MAP_VERSION
+    {
         return Err(MapFileError::UnsupportedVersion(version));
     }
     off += 2; // reserved
@@ -757,28 +782,80 @@ pub fn parse_header(data: &[u8]) -> Result<MapHeader, MapFileError> {
         let _ = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
         let _ = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
     }
-    let mut geo_bounds = None;
-    let header_bytes = off;
-    let mut default_roster = None;
-    let mut roster_presets = Vec::new();
-    let mut bake_record = None;
-    let terrain_end = (width as usize)
+    let after_spawns = off;
+    let tile_count = (width as usize)
         .checked_mul(height as usize)
-        .and_then(|len| header_bytes.checked_add(len));
-    if let Some(terrain_end) = terrain_end.filter(|end| data.len() >= *end) {
-        let (parsed_geo, default, rosters, bake) =
-            parse_map_tail(data, terrain_end, width, height, spawn_count)?;
-        geo_bounds = parsed_geo;
-        default_roster = default;
-        roster_presets = rosters
-            .into_iter()
-            .map(|preset| MapRosterMeta {
-                id: preset.id,
-                name: preset.name,
+        .ok_or(MapFileError::TooShort)?;
+
+    // Version 2 briefly used an inline geo tag before terrain. During the
+    // bake migration, files also carried a version-2 header with trailing bake
+    // data. Prefer that recognizable baked layout; otherwise parse the inline
+    // geo variant so the importer can rewrite it to the current format.
+    let transitional_baked_tail = if version == TRANSITIONAL_MAP_VERSION {
+        after_spawns
+            .checked_add(tile_count)
+            .filter(|&end| data.len() >= end)
+            .and_then(|terrain_end| {
+                parse_map_tail(data, terrain_end, width, height, spawn_count)
+                    .ok()
+                    .filter(|tail| tail.3.is_some())
+                    .map(|tail| (after_spawns, tail))
             })
-            .collect();
-        bake_record = bake;
-    }
+    } else {
+        None
+    };
+
+    let (header_bytes, geo_bounds, default_roster, roster_presets, bake_record) =
+        if let Some((header_bytes, (geo, default, rosters, bake))) = transitional_baked_tail {
+            (
+                header_bytes,
+                geo,
+                default,
+                rosters
+                    .into_iter()
+                    .map(|preset| MapRosterMeta {
+                        id: preset.id,
+                        name: preset.name,
+                    })
+                    .collect(),
+                bake,
+            )
+        } else {
+            let inline_geo = if version == TRANSITIONAL_MAP_VERSION {
+                read_geo_record(data, &mut off)?
+            } else {
+                None
+            };
+            let header_bytes = off;
+            let mut geo_bounds = inline_geo;
+            let mut default_roster = None;
+            let mut roster_presets = Vec::new();
+            let mut bake_record = None;
+            if let Some(terrain_end) = header_bytes
+                .checked_add(tile_count)
+                .filter(|&end| data.len() >= end)
+            {
+                let (tail_geo, default, rosters, bake) =
+                    parse_map_tail(data, terrain_end, width, height, spawn_count)?;
+                geo_bounds = tail_geo.or(geo_bounds);
+                default_roster = default;
+                roster_presets = rosters
+                    .into_iter()
+                    .map(|preset| MapRosterMeta {
+                        id: preset.id,
+                        name: preset.name,
+                    })
+                    .collect();
+                bake_record = bake;
+            }
+            (
+                header_bytes,
+                geo_bounds,
+                default_roster,
+                roster_presets,
+                bake_record,
+            )
+        };
     Ok(MapHeader {
         version,
         display_name,
@@ -815,13 +892,14 @@ pub fn parse(data: &[u8]) -> Result<MapFile, MapFileError> {
     }
 
     let terrain_end = header.header_bytes + terrain_len;
-    let (geo_bounds, default_roster, rosters, bake_record) = parse_map_tail(
+    let (tail_geo_bounds, default_roster, rosters, bake_record) = parse_map_tail(
         data,
         terrain_end,
         header.width,
         header.height,
         header.spawn_count,
     )?;
+    let geo_bounds = tail_geo_bounds.or(header.geo_bounds);
     let bake = match bake_record {
         Some(range) => Some(parse_bake(
             &data[range],
@@ -1097,6 +1175,41 @@ mod tests {
         assert_eq!(parsed.spawns.len(), 1);
         assert_eq!(parsed.terrain.len(), 16);
         assert_eq!(parsed.geo_bounds, None);
+        assert!(parsed.bake.is_some());
+    }
+
+    #[test]
+    fn legacy_maps_parse_for_migration_but_runtime_load_requires_bake() {
+        let map = sample_map(None);
+        let mut bytes = encode(&map);
+        let header = parse_header(&bytes).unwrap();
+        bytes.truncate(header.header_bytes + map.terrain.len());
+        bytes[4..6].copy_from_slice(&LEGACY_MAP_VERSION.to_le_bytes());
+
+        let parsed = parse(&bytes).unwrap();
+        assert!(parsed.bake.is_none());
+        assert!(matches!(
+            crate::maps::load_map_from_payload(&bytes),
+            Err(MapFileError::MissingBake)
+        ));
+    }
+
+    #[test]
+    fn transitional_inline_geo_v2_layout_still_parses_for_migration() {
+        let map = sample_map(Some(GeoBounds::from_degrees(-20.0, -10.0, 30.0, 40.0)));
+        let mut bytes = encode(&map);
+        let header = parse_header(&bytes).unwrap();
+        let terrain_end = header.header_bytes + map.terrain.len();
+        let geo_record = bytes[terrain_end..terrain_end + 17].to_vec();
+        bytes.drain(terrain_end..terrain_end + 17);
+        bytes.splice(header.header_bytes..header.header_bytes, geo_record);
+        bytes.truncate(header.header_bytes + 17 + map.terrain.len());
+        bytes[4..6].copy_from_slice(&TRANSITIONAL_MAP_VERSION.to_le_bytes());
+
+        let parsed = parse(&bytes).unwrap();
+        assert_eq!(parsed.geo_bounds, map.geo_bounds);
+        assert_eq!(parsed.terrain, map.terrain);
+        assert!(parsed.bake.is_none());
     }
 
     #[test]
@@ -1167,18 +1280,19 @@ mod tests {
     }
 
     #[test]
-    fn no_roster_map_still_ends_after_terrain_and_keeps_legacy_anchors() {
+    fn no_roster_map_keeps_legacy_anchors_and_bakes_after_terrain() {
         let map = sample_map(None);
         let bytes = encode(&map);
         let header = parse_header(&bytes).unwrap();
-        assert_eq!(bytes.len(), header.header_bytes + map.terrain.len());
+        assert!(bytes.len() > header.header_bytes + map.terrain.len());
         assert_eq!(parse(&bytes).unwrap().spawns, map.spawns);
+        assert!(parse(&bytes).unwrap().bake.is_some());
     }
 
     #[test]
-    fn no_bounds_encodes_as_v1() {
+    fn no_bounds_encodes_current_version_with_bake() {
         let bytes = encode(&sample_map(None));
-        assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 1);
+        assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), MAP_VERSION);
     }
 
     #[test]
@@ -1186,8 +1300,7 @@ mod tests {
         let bounds = GeoBounds::from_degrees(-30.5, 10.25, 60.0, 72.125);
         let map = sample_map(Some(bounds));
         let bytes = encode(&map);
-        // The reader accepts only version 1.
-        assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 1);
+        assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), MAP_VERSION);
         let parsed = parse(&bytes).unwrap();
         assert_eq!(parsed.geo_bounds, Some(bounds));
         assert_eq!(parsed.terrain.len(), 16);
@@ -1197,7 +1310,9 @@ mod tests {
         // Terrain sits at header_bytes; the geo record trails it.
         let terrain_end = header.header_bytes + map.terrain.len();
         assert_eq!(&bytes[header.header_bytes..terrain_end], &map.terrain[..]);
-        assert_eq!(bytes.len(), terrain_end + 17);
+        assert_eq!(bytes[terrain_end], GEO_TAG_EQUIRECT);
+        assert!(bytes.len() > terrain_end + 17);
+        assert!(header.bake_record.is_some());
     }
 
     #[test]
@@ -1212,10 +1327,10 @@ mod tests {
     #[test]
     fn future_version_rejected() {
         let mut bytes = encode(&sample_map(None));
-        bytes[4..6].copy_from_slice(&3u16.to_le_bytes());
+        bytes[4..6].copy_from_slice(&4u16.to_le_bytes());
         assert!(matches!(
             parse(&bytes),
-            Err(MapFileError::UnsupportedVersion(3))
+            Err(MapFileError::UnsupportedVersion(4))
         ));
     }
 
@@ -1224,7 +1339,8 @@ mod tests {
         let bounds = GeoBounds::from_degrees(0.0, 0.0, 10.0, 10.0);
         let map = sample_map(Some(bounds));
         let mut bytes = encode(&map);
-        let tag_off = bytes.len() - 17;
+        let header = parse_header(&bytes).unwrap();
+        let tag_off = header.header_bytes + map.terrain.len();
         assert_eq!(bytes[tag_off], 1);
         bytes[tag_off] = 7;
         assert!(matches!(parse(&bytes), Err(MapFileError::BadGeoTag(7))));

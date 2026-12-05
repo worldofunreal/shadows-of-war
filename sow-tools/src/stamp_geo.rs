@@ -1,4 +1,4 @@
-//! Stamp geographic bounds (SOWM v2 geo record) into existing map.bin files.
+//! Stamp geographic bounds into existing map.bin files.
 //!
 //! Bbox resolution order: explicit `--bbox` (single map) → curated
 //! [`KNOWN_MAP_BBOXES`] → `--calibrate` least-squares fit from the map's spawn
@@ -169,13 +169,12 @@ pub fn run(args: StampGeoArgs) -> Result<(), Box<dyn Error>> {
 
         let bounds = resolve_bounds(&args, key, &map);
         let Some(bounds) = bounds else {
-            println!("{key}: no bbox available (fictional or uncalibrated), stays v1");
+            println!("{key}: no bbox available (fictional or uncalibrated)");
             continue;
         };
 
         // Files in the transitional inline-geo layout (version 2) must be
-        // rewritten even when the bounds match: the current trailing-record
-        // layout keeps version 1 so pre-geo parsers accept stamped maps.
+        // rewritten so geo records and the CPU bake share the current format.
         let outdated_layout = u16::from_le_bytes([payload[4], payload[5]]) != map_file::MAP_VERSION;
         let bounds_changed = map.geo_bounds != Some(bounds) || outdated_layout;
         if bounds_changed {
@@ -184,7 +183,7 @@ pub fn run(args: StampGeoArgs) -> Result<(), Box<dyn Error>> {
                 if map.geo_bounds.is_some() {
                     "restamp"
                 } else {
-                    "stamp v2"
+                    "stamp current format"
                 },
                 bounds.min_lon(),
                 bounds.min_lat(),

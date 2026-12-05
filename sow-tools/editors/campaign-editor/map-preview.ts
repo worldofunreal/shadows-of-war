@@ -87,7 +87,7 @@ const mapPreview = (function (host: typeof globalThis) {
     }
     const version = view.getUint16(offset, true);
     offset += 4; // version and reserved
-    if (version !== 1 && version !== 2) throw new Error("Unsupported SOW map version: " + version);
+    if (version !== 1 && version !== 2 && version !== 3) throw new Error("Unsupported SOW map version: " + version);
     const width = view.getUint32(offset, true);
     offset += 4;
     const height = view.getUint32(offset, true);
@@ -144,86 +144,98 @@ const mapPreview = (function (host: typeof globalThis) {
     let tail = offset + tileCount;
     let defaultRoster: string | null = null;
     const rosters: MapRoster[] = [];
-    if (tail < buffer.byteLength) {
-      if (version === 1) {
-        const tag = view.getUint8(tail++);
-        if (tag === 1) {
-          if (tail + 16 > buffer.byteLength) throw new Error("Invalid SOW map geographic bounds.");
-          geoBounds = {
-            minLon: view.getInt32(tail, true) / 1e6,
-            minLat: view.getInt32(tail + 4, true) / 1e6,
-            maxLon: view.getInt32(tail + 8, true) / 1e6,
-            maxLat: view.getInt32(tail + 12, true) / 1e6,
-          };
-          if (geoBounds.maxLon <= geoBounds.minLon || geoBounds.maxLat <= geoBounds.minLat) {
-            throw new Error("Invalid SOW map geographic bounds.");
-          }
-          tail += 16;
-        } else if (tag !== 0) {
-          throw new Error("Invalid SOW map geographic bounds tag: " + tag);
+    if (
+      tail < buffer.byteLength &&
+      version !== 2 &&
+      (view.getUint8(tail) === 0 || view.getUint8(tail) === 1)
+    ) {
+      const tag = view.getUint8(tail++);
+      if (tag === 1) {
+        if (tail + 16 > buffer.byteLength) throw new Error("Invalid SOW map geographic bounds.");
+        geoBounds = {
+          minLon: view.getInt32(tail, true) / 1e6,
+          minLat: view.getInt32(tail + 4, true) / 1e6,
+          maxLon: view.getInt32(tail + 8, true) / 1e6,
+          maxLat: view.getInt32(tail + 12, true) / 1e6,
+        };
+        if (geoBounds.maxLon <= geoBounds.minLon || geoBounds.maxLat <= geoBounds.minLat) {
+          throw new Error("Invalid SOW map geographic bounds.");
         }
-      }
-      if (tail < buffer.byteLength) {
-        if (view.getUint8(tail++) !== 2 || tail + 4 > buffer.byteLength)
-          throw new Error("Invalid SOW map roster tag.");
-        const rosterLength = view.getUint32(tail, true);
-        tail += 4;
-        const rosterEnd = tail + rosterLength;
-        let cursor = tail;
-        if (!Number.isSafeInteger(rosterEnd) || rosterEnd > buffer.byteLength || rosterEnd - cursor < 4)
-          throw new Error("Invalid SOW map roster length.");
-        function rosterU16(): number {
-          if (cursor + 2 > rosterEnd) throw new Error("Truncated SOW map roster.");
-          const n = view.getUint16(cursor, true);
-          cursor += 2;
-          return n;
-        }
-        function rosterU32(): number {
-          if (cursor + 4 > rosterEnd) throw new Error("Truncated SOW map roster.");
-          const n = view.getUint32(cursor, true);
-          cursor += 4;
-          return n;
-        }
-        function rosterString(): string {
-          const length = rosterU16();
-          if (cursor + length > rosterEnd) throw new Error("Truncated SOW map roster string.");
-          const s = new TextDecoder().decode(new Uint8Array(buffer, cursor, length));
-          cursor += length;
-          return s;
-        }
-        if (rosterU16() !== 1) throw new Error("Unsupported SOW map roster version.");
-        defaultRoster = rosterString();
-        const presetCount = rosterU16();
-        for (let p = 0; p < presetCount; p++) {
-          const preset: MapRoster = { id: rosterString(), name: rosterString(), entries: [] };
-          const entryCount = rosterU16();
-          for (let e = 0; e < entryCount; e++) {
-            const entityId = rosterString();
-            const role = cursor < rosterEnd ? view.getUint8(cursor++) : -1;
-            if (role !== 0 && role !== 1) throw new Error("Invalid SOW map roster role.");
-            const entryX = rosterU32(),
-              entryY = rosterU32(),
-              anchor = rosterU16();
-            preset.entries.push({
-              entity_id: entityId,
-              role: role === 0 ? "nation" : "tribe",
-              x: entryX,
-              y: entryY,
-              legacy_anchor: anchor === 65535 ? null : anchor,
-            });
-          }
-          rosters.push(preset);
-        }
-        if (
-          cursor !== rosterEnd ||
-          rosterEnd !== buffer.byteLength ||
-          !rosters.some(function (preset) {
-            return preset.id === defaultRoster;
-          })
-        )
-          throw new Error("Invalid SOW map roster data.");
+        tail += 16;
       }
     }
+    if (tail < buffer.byteLength && view.getUint8(tail) === 2) {
+      tail++;
+      if (tail + 4 > buffer.byteLength) throw new Error("Invalid SOW map roster tag.");
+      const rosterLength = view.getUint32(tail, true);
+      tail += 4;
+      const rosterEnd = tail + rosterLength;
+      let cursor = tail;
+      if (!Number.isSafeInteger(rosterEnd) || rosterEnd > buffer.byteLength || rosterEnd - cursor < 4)
+        throw new Error("Invalid SOW map roster length.");
+      function rosterU16(): number {
+        if (cursor + 2 > rosterEnd) throw new Error("Truncated SOW map roster.");
+        const n = view.getUint16(cursor, true);
+        cursor += 2;
+        return n;
+      }
+      function rosterU32(): number {
+        if (cursor + 4 > rosterEnd) throw new Error("Truncated SOW map roster.");
+        const n = view.getUint32(cursor, true);
+        cursor += 4;
+        return n;
+      }
+      function rosterString(): string {
+        const length = rosterU16();
+        if (cursor + length > rosterEnd) throw new Error("Truncated SOW map roster string.");
+        const s = new TextDecoder().decode(new Uint8Array(buffer, cursor, length));
+        cursor += length;
+        return s;
+      }
+      if (rosterU16() !== 1) throw new Error("Unsupported SOW map roster version.");
+      defaultRoster = rosterString();
+      const presetCount = rosterU16();
+      for (let p = 0; p < presetCount; p++) {
+        const preset: MapRoster = { id: rosterString(), name: rosterString(), entries: [] };
+        const entryCount = rosterU16();
+        for (let e = 0; e < entryCount; e++) {
+          const entityId = rosterString();
+          const role = cursor < rosterEnd ? view.getUint8(cursor++) : -1;
+          if (role !== 0 && role !== 1) throw new Error("Invalid SOW map roster role.");
+          const entryX = rosterU32(),
+            entryY = rosterU32(),
+            anchor = rosterU16();
+          preset.entries.push({
+            entity_id: entityId,
+            role: role === 0 ? "nation" : "tribe",
+            x: entryX,
+            y: entryY,
+            legacy_anchor: anchor === 65535 ? null : anchor,
+          });
+        }
+        rosters.push(preset);
+      }
+      if (
+        cursor !== rosterEnd ||
+        !rosters.some(function (preset) {
+          return preset.id === defaultRoster;
+        })
+      )
+        throw new Error("Invalid SOW map roster data.");
+      tail = rosterEnd;
+    }
+    if (tail < buffer.byteLength) {
+      if (view.getUint8(tail++) !== 3 || tail + 4 > buffer.byteLength) {
+        throw new Error("Invalid SOW map bake tag.");
+      }
+      const bakeLength = view.getUint32(tail, true);
+      tail += 4;
+      if (!Number.isSafeInteger(tail + bakeLength) || tail + bakeLength !== buffer.byteLength) {
+        throw new Error("Invalid SOW map bake length.");
+      }
+      tail += bakeLength;
+    }
+    if (tail !== buffer.byteLength) throw new Error("Unexpected SOW map trailing data.");
     return {
       displayName: displayName,
       width: width,

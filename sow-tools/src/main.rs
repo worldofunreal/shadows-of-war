@@ -57,7 +57,7 @@ enum Commands {
     /// Pack supplied building art into the pixelated WebP atlas used by Rust and the HUD.
     #[command(name = "pack-building-atlas")]
     PackBuildingAtlas(PackBuildingAtlasArgs),
-    /// Stamp geographic bounds (SOWM v2) into existing map.bin files.
+    /// Stamp geographic bounds into existing map.bin files.
     #[command(name = "stamp-geo")]
     StampGeo(StampGeoArgs),
     /// Generate & headless-validate Conquest Blitz Sawtooth campaign nodes.
