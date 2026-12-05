@@ -301,9 +301,34 @@ fn draw_feedback_card(
 
 fn cascade_callout_style(
     kind: CascadeCalloutKind,
+    streak_category: Option<crate::app::StreakCategory>,
     chain_step: u8,
     naval_order: bool,
 ) -> ([f32; 4], TextGradient) {
+    if let Some(category) = streak_category {
+        return match category {
+            crate::app::StreakCategory::HumanElimination => {
+                ([1.0, 0.14, 0.02, 1.0], TextGradient::Streak)
+            }
+            crate::app::StreakCategory::TribeElimination => {
+                ([0.12, 0.88, 0.34, 1.0], TextGradient::AutoFromColor)
+            }
+            crate::app::StreakCategory::NationElimination => {
+                ([0.68, 0.34, 1.0, 1.0], TextGradient::AutoFromColor)
+            }
+            crate::app::StreakCategory::NavalSink
+            | crate::app::StreakCategory::TransportLanding => {
+                ([0.02, 0.78, 0.96, 1.0], TextGradient::AutoFromColor)
+            }
+            crate::app::StreakCategory::NuclearDetonation => {
+                ([1.0, 0.64, 0.08, 1.0], TextGradient::Gold)
+            }
+            crate::app::StreakCategory::BuildingUpgrade => {
+                ([0.24, 0.92, 0.48, 1.0], TextGradient::AutoFromColor)
+            }
+            crate::app::StreakCategory::BuildingCapture => (GOLD_COLOR, TextGradient::Gold),
+        };
+    }
     match kind {
         CascadeCalloutKind::Advance if chain_step < 3 => {
             ([0.01, 0.58, 1.0, 1.0], TextGradient::Advance)
@@ -311,7 +336,12 @@ fn cascade_callout_style(
         CascadeCalloutKind::Advance | CascadeCalloutKind::Surge => {
             ([0.015, 0.86, 0.25, 1.0], TextGradient::AutoFromColor)
         }
-        CascadeCalloutKind::Capture => (GOLD_COLOR, TextGradient::Gold),
+        CascadeCalloutKind::Capture
+        | CascadeCalloutKind::UpgradeStreak
+        | CascadeCalloutKind::StructureCaptureStreak => (GOLD_COLOR, TextGradient::Gold),
+        CascadeCalloutKind::NavalStreak => ([0.12, 0.78, 1.0, 1.0], TextGradient::AutoFromColor),
+        CascadeCalloutKind::NuclearStreak => ([0.92, 0.12, 0.82, 1.0], TextGradient::AutoFromColor),
+        CascadeCalloutKind::LandingStreak => ([0.08, 0.9, 0.68, 1.0], TextGradient::AutoFromColor),
         CascadeCalloutKind::AttackStalled => ([0.96, 0.19, 0.02, 1.0], TextGradient::AutoFromColor),
         CascadeCalloutKind::AttackOrder if naval_order => {
             ([0.45, 0.92, 1.0, 1.0], TextGradient::AutoFromColor)
@@ -426,8 +456,12 @@ fn render_cascade_callout(
     ) else {
         return;
     };
-    let (color, gradient) =
-        cascade_callout_style(callout.kind, callout.chain_step, callout.naval_order);
+    let (color, gradient) = cascade_callout_style(
+        callout.kind,
+        callout.streak_category,
+        callout.chain_step,
+        callout.naval_order,
+    );
     let confirm_flash = if is_order && !layout.reduced_motion {
         (1.0 - (elapsed / 0.18).clamp(0.0, 1.0)).powi(2)
     } else {

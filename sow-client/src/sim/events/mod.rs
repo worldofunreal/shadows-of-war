@@ -18,13 +18,46 @@ fn naval_color(snap: &SimSnapshot, owner_id: u16) -> Option<[f32; 3]> {
 const NAVAL_FX_COLOR: [f32; 3] = [0.13, 0.83, 0.94];
 
 use crate::app::{
-    DeathNameplateAnimation, DeathNameplateReward, RoutineFeedback, SowApp, WorldFeedback,
-    WorldImpact,
+    CascadeIcon, DeathNameplateAnimation, DeathNameplateReward, RoutineFeedback, SowApp,
+    StreakCategory, WorldFeedback, WorldImpact,
 };
 use sow_core::game::UnitType;
 use sow_core::protocol::SimSnapshot;
 use sow_render::text::NameplateStatusSprite;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+
+#[derive(Default)]
+struct StreakBatch {
+    count: u32,
+    world: [f32; 2],
+    icon: Option<CascadeIcon>,
+}
+
+impl StreakBatch {
+    fn record(&mut self, world: [f32; 2], icon: CascadeIcon) {
+        self.count = self.count.saturating_add(1);
+        self.world = world;
+        self.icon = Some(icon);
+    }
+}
+
+fn stage_activity_streak(
+    ui: &mut crate::app::UiState,
+    category: StreakCategory,
+    batch: &StreakBatch,
+    now: web_time::Instant,
+) {
+    let Some(icon) = batch.icon else {
+        return;
+    };
+    let Some((title, step)) = ui
+        .combat_streaks
+        .record_activity(category, batch.count, now)
+    else {
+        return;
+    };
+    ui.push_streak_callout(category, title, step, batch.world, icon, now);
+}
 
 impl SowApp {
     pub(crate) fn process_tick_events(
@@ -35,9 +68,31 @@ impl SowApp {
     ) -> crate::player_progress::SessionDefeats {
         let mut turn_defeats = crate::player_progress::SessionDefeats::default();
         let mut captured_tiles: BTreeMap<u16, (u32, f32, f32)> = BTreeMap::new();
+        let mut naval_sinks = StreakBatch::default();
+        let mut nuclear_detonations = StreakBatch::default();
+        let mut building_upgrades = StreakBatch::default();
+        let mut building_captures = StreakBatch::default();
+        let mut transport_landings = StreakBatch::default();
+        let mut best_captured: Option<(sow_core::game::BuildingKind, u8, u32)> = None;
         let mut best_tutorial_capture: Option<(sow_core::game::BuildingKind, u8, u32)> = None;
         let now_instant = web_time::Instant::now();
         let map_w = self.sim.map_w.max(1);
+        let owned_building_ids: HashSet<u64> = if events
+            .iter()
+            .any(|event| matches!(event, sow_core::game::GameEvent::StructureUpgraded { .. }))
+        {
+            self.sim
+                .current_snapshot
+                .as_ref()
+                .unwrap_or(snap)
+                .buildings
+                .iter()
+                .filter(|building| building.owner_id == my_id)
+                .map(|building| building.id)
+                .collect()
+        } else {
+            HashSet::new()
+        };
         let vfx_blasts = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
         self.sfx.sync_server_phase(&snap.phase);
         self.sfx.begin_tick();
@@ -100,6 +155,12 @@ impl SowApp {
                 }
                 sow_core::game::GameEvent::TransportShipLanded { owner_id, x, y } => {
                     self.show_ambient_naval_impact(snap, owner_id, x, y, now_instant);
+                    if my_id != 0 && owner_id == my_id {
+                        transport_landings.record(
+                            [x as f32 + 0.5, y as f32 + 0.5],
+                            CascadeIcon::Status(NameplateStatusSprite::Boat),
+                        );
+                    }
                     let tile_idx = (y * map_w + x) as usize;
                     let landed_on_me = my_id != 0
                         && self
@@ -262,6 +323,13 @@ impl SowApp {
                     let world = [x as f32 + 0.5, y as f32 + 0.5];
                     let won = my_id != 0 && owner_id == my_id;
                     let involved = won || (my_id != 0 && target_owner == my_id);
+                    if won
+                        && target_owner != my_id
+                        && sunk
+                        && matches!(target_type, UnitType::Warship | UnitType::TransportShip)
+                    {
+                        naval_sinks.record(world, CascadeIcon::Status(NameplateStatusSprite::Boat));
+                    }
                     let ambient = (!involved || !(sunk || captured))
                         && self.show_ambient_naval_impact(snap, owner_id, x, y, now_instant);
                     if sunk && vfx_blasts && (involved || ambient) {
@@ -292,20 +360,6 @@ impl SowApp {
                     } else {
                         false
                     };
-                    if won && sunk && target_type == UnitType::TransportShip {
-                        let leader_gender = snap
-                            .players
-                            .iter()
-                            .find(|player| player.id == my_id)
-                            .and_then(|player| player.leader.character().gender);
-                        self.record_combat_kill_feedback(
-                            world[0],
-                            world[1],
-                            leader_gender,
-                            true,
-                            now_instant,
-                        );
-                    }
                     if involved {
                         let spatial = self.spatial_sound_params(world[0], world[1]);
                         if captured {
@@ -466,9 +520,11 @@ impl SowApp {
                     ..
                 } => {
                     if my_id != 0 && new_owner == my_id && previous_owner != my_id {
-                        let capture = captured_tiles
-                            .entry(previous_owner)
-                            .or_insert((0, x as f32 + 0.5, y as f32 + 0.5));
+                        let capture = captured_tiles.entry(previous_owner).or_insert((
+                            0,
+                            x as f32 + 0.5,
+                            y as f32 + 0.5,
+                        ));
                         capture.0 = capture.0.saturating_add(1);
                         capture.1 = x as f32 + 0.5;
                         capture.2 = y as f32 + 0.5;
@@ -514,10 +570,28 @@ impl SowApp {
                 sow_core::game::GameEvent::StructureCaptured {
                     kind,
                     new_owner,
+                    old_owner,
                     tile_idx,
                     level,
                     ..
                 } => {
+                    if my_id != 0 && new_owner == my_id && old_owner != 0 && old_owner != my_id {
+                        building_captures.record(
+                            [
+                                (tile_idx % map_w) as f32 + 0.5,
+                                (tile_idx / map_w) as f32 + 0.5,
+                            ],
+                            CascadeIcon::Building(kind),
+                        );
+                        let candidate = (kind, level, tile_idx);
+                        let replace = best_captured.is_none_or(|(best_kind, _, _)| {
+                            crate::app::structure_capture_priority(kind)
+                                > crate::app::structure_capture_priority(best_kind)
+                        });
+                        if replace {
+                            best_captured = Some(candidate);
+                        }
+                    }
                     if new_owner == my_id && my_id != 0 && self.sim.config.tutorial {
                         let candidate = (kind, level, tile_idx);
                         let replace = best_tutorial_capture.is_none_or(|(best_kind, _, _)| {
@@ -529,6 +603,17 @@ impl SowApp {
                         }
                     }
                 }
+                sow_core::game::GameEvent::StructureUpgraded { id, tile_idx, .. } => {
+                    if my_id != 0 && owned_building_ids.contains(&id) {
+                        building_upgrades.record(
+                            [
+                                (tile_idx % map_w) as f32 + 0.5,
+                                (tile_idx / map_w) as f32 + 0.5,
+                            ],
+                            CascadeIcon::Status(NameplateStatusSprite::UpgradeSparkle),
+                        );
+                    }
+                }
                 sow_core::game::GameEvent::NukeDetonated {
                     tile_x,
                     tile_y,
@@ -536,6 +621,12 @@ impl SowApp {
                     outer_radius,
                     owner_id,
                 } => {
+                    if my_id != 0 && owner_id == my_id {
+                        nuclear_detonations.record(
+                            [tile_x as f32 + 0.5, tile_y as f32 + 0.5],
+                            CascadeIcon::Status(NameplateStatusSprite::Radiation),
+                        );
+                    }
                     let reduced_motion = self.ui.app.settings_state.reduced_motion;
                     let expand_dur = sow_render::crater_expand_duration(
                         inner_radius,
@@ -574,9 +665,25 @@ impl SowApp {
                         );
                     }
                 }
-                sow_core::game::GameEvent::FleetNuked { fleet_id, .. } => {
+                sow_core::game::GameEvent::FleetNuked {
+                    fleet_id,
+                    owner_id,
+                    target_owner,
+                    unit_type,
+                    tile,
+                    ..
+                } => {
                     if vfx_blasts {
                         self.ui.blast_scene.push_pending_nuked_fleet(fleet_id);
+                    }
+                    if my_id != 0
+                        && owner_id == my_id
+                        && target_owner != my_id
+                        && matches!(unit_type, UnitType::Warship | UnitType::TransportShip)
+                    {
+                        let (wx, wy) = crate::render::world::movers::tile_to_world(tile, map_w);
+                        naval_sinks
+                            .record([wx, wy], CascadeIcon::Status(NameplateStatusSprite::Boat));
                     }
                 }
                 sow_core::game::GameEvent::TacticalSurge {
@@ -612,13 +719,113 @@ impl SowApp {
                 _ => {}
             }
         }
-        if let Some((kind, level, tile_idx)) = best_tutorial_capture {
-            let map_w = self.sim.map_w.max(1);
-            let wx = (tile_idx % map_w) as f32 + 0.5;
-            let wy = (tile_idx / map_w) as f32 + 0.5;
+        stage_activity_streak(
+            &mut self.ui,
+            StreakCategory::NavalSink,
+            &naval_sinks,
+            now_instant,
+        );
+        stage_activity_streak(
+            &mut self.ui,
+            StreakCategory::NuclearDetonation,
+            &nuclear_detonations,
+            now_instant,
+        );
+        stage_activity_streak(
+            &mut self.ui,
+            StreakCategory::BuildingUpgrade,
+            &building_upgrades,
+            now_instant,
+        );
+        stage_activity_streak(
+            &mut self.ui,
+            StreakCategory::TransportLanding,
+            &transport_landings,
+            now_instant,
+        );
+
+        if building_captures.count > 0 {
+            let capture_milestone = self.ui.combat_streaks.record_activity(
+                StreakCategory::BuildingCapture,
+                building_captures.count,
+                now_instant,
+            );
+            if let Some((title, step)) = capture_milestone {
+                let (world, icon) = best_captured.map_or(
+                    (building_captures.world, building_captures.icon.unwrap()),
+                    |(kind, _, tile_idx)| {
+                        (
+                            [
+                                (tile_idx % map_w) as f32 + 0.5,
+                                (tile_idx / map_w) as f32 + 0.5,
+                            ],
+                            CascadeIcon::Building(kind),
+                        )
+                    },
+                );
+                let label = if self.sim.config.tutorial {
+                    best_captured.map_or_else(
+                        || title.to_string(),
+                        |(_, level, _)| {
+                            let bonus = u32::from(level.max(1)) * 120;
+                            format!("{title} +{}", crate::utils::format_number(bonus as f64))
+                        },
+                    )
+                } else {
+                    title.to_string()
+                };
+                self.ui.push_streak_callout(
+                    StreakCategory::BuildingCapture,
+                    label,
+                    step,
+                    world,
+                    icon,
+                    now_instant,
+                );
+            } else if let Some((kind, level, tile_idx)) = best_tutorial_capture {
+                let bonus_troops = u32::from(level.max(1)) * 120;
+                self.ui.push_cascade_callout(
+                    [
+                        (tile_idx % map_w) as f32 + 0.5,
+                        (tile_idx / map_w) as f32 + 0.5,
+                    ],
+                    || format!("+{}", crate::utils::format_number(bonus_troops as f64)),
+                    None,
+                    crate::app::CascadeCalloutKind::Capture,
+                    Some(CascadeIcon::Building(kind)),
+                    18.0,
+                    now_instant,
+                );
+            } else {
+                let (world, icon) = best_captured.map_or(
+                    (building_captures.world, building_captures.icon),
+                    |(kind, _, tile_idx)| {
+                        (
+                            [
+                                (tile_idx % map_w) as f32 + 0.5,
+                                (tile_idx / map_w) as f32 + 0.5,
+                            ],
+                            Some(CascadeIcon::Building(kind)),
+                        )
+                    },
+                );
+                self.ui.push_cascade_callout(
+                    world,
+                    || "CAPTURED".to_string(),
+                    None,
+                    crate::app::CascadeCalloutKind::Capture,
+                    icon,
+                    18.0,
+                    now_instant,
+                );
+            }
+        } else if let Some((kind, level, tile_idx)) = best_tutorial_capture {
             let bonus_troops = u32::from(level.max(1)) * 120;
             self.ui.push_cascade_callout(
-                [wx, wy],
+                [
+                    (tile_idx % map_w) as f32 + 0.5,
+                    (tile_idx / map_w) as f32 + 0.5,
+                ],
                 || format!("+{}", crate::utils::format_number(bonus_troops as f64)),
                 None,
                 crate::app::CascadeCalloutKind::Capture,
@@ -628,6 +835,9 @@ impl SowApp {
             );
         }
         for (target_owner, (tiles, wx, wy)) in captured_tiles {
+            self.ui
+                .nameplates
+                .trigger_attack_damage(target_owner, now_instant);
             self.ui
                 .record_territory_advance(target_owner, tiles, wx, wy, now_instant);
         }

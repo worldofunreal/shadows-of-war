@@ -723,18 +723,42 @@ pub enum CascadeCalloutKind {
     Surge,
     KillStreak,
     MultiKill,
+    NavalStreak,
+    NuclearStreak,
+    UpgradeStreak,
+    StructureCaptureStreak,
+    LandingStreak,
     AttackStalled,
     AttackOrder,
 }
 
 impl CascadeCalloutKind {
     pub(crate) fn is_streak(self) -> bool {
+        matches!(
+            self,
+            Self::KillStreak
+                | Self::MultiKill
+                | Self::NavalStreak
+                | Self::NuclearStreak
+                | Self::UpgradeStreak
+                | Self::StructureCaptureStreak
+                | Self::LandingStreak
+        )
+    }
+
+    pub(crate) fn is_kill_streak(self) -> bool {
         matches!(self, Self::KillStreak | Self::MultiKill)
     }
 
     fn cascade_priority(self) -> u8 {
         match self {
-            Self::KillStreak | Self::MultiKill => 4,
+            Self::KillStreak
+            | Self::MultiKill
+            | Self::NavalStreak
+            | Self::NuclearStreak
+            | Self::UpgradeStreak
+            | Self::StructureCaptureStreak
+            | Self::LandingStreak => 4,
             Self::Surge => 3,
             Self::Capture => 2,
             Self::Advance => 1,
@@ -751,6 +775,86 @@ impl CascadeCalloutKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StreakCategory {
+    HumanElimination,
+    TribeElimination,
+    NationElimination,
+    NavalSink,
+    NuclearDetonation,
+    BuildingUpgrade,
+    BuildingCapture,
+    TransportLanding,
+}
+
+impl StreakCategory {
+    pub(crate) fn for_victim_type(player_type: sow_core::player::PlayerType) -> Self {
+        match player_type {
+            sow_core::player::PlayerType::Human => Self::HumanElimination,
+            sow_core::player::PlayerType::Bot => Self::TribeElimination,
+            sow_core::player::PlayerType::Nation => Self::NationElimination,
+        }
+    }
+
+    fn kill_index(self) -> Option<usize> {
+        match self {
+            Self::HumanElimination => Some(0),
+            Self::TribeElimination => Some(1),
+            Self::NationElimination => Some(2),
+            _ => None,
+        }
+    }
+
+    fn activity_milestones(self) -> &'static [u32] {
+        match self {
+            Self::NavalSink | Self::BuildingCapture | Self::TransportLanding => &[1, 2, 3, 5, 8],
+            Self::NuclearDetonation => &[1, 2, 3],
+            Self::BuildingUpgrade => &[1, 5, 10, 20, 50],
+            _ => &[],
+        }
+    }
+
+    fn activity_title(self, milestone: u32) -> &'static str {
+        match (self, milestone) {
+            (Self::NavalSink, 1) => "FLEET HUNTER!",
+            (Self::NavalSink, 2) => "DOUBLE SINK!",
+            (Self::NavalSink, 3) => "TRIPLE SINK!",
+            (Self::NavalSink, 5) => "FLEET WRECKER!",
+            (Self::NavalSink, _) => "ADMIRAL!",
+            (Self::NuclearDetonation, 1) => "NUCLEAR STRIKE!",
+            (Self::NuclearDetonation, 2) => "DOUBLE DETONATION!",
+            (Self::NuclearDetonation, _) => "ARMAGEDDON!",
+            (Self::BuildingUpgrade, 1) => "BUILDER!",
+            (Self::BuildingUpgrade, 5) => "INDUSTRIAL RUSH!",
+            (Self::BuildingUpgrade, 10) => "MASTER BUILDER!",
+            (Self::BuildingUpgrade, 20) => "INDUSTRIAL TYCOON!",
+            (Self::BuildingUpgrade, _) => "MEGAPROJECT!",
+            (Self::BuildingCapture, 1) => "CONQUEROR!",
+            (Self::BuildingCapture, 2) => "DOUBLE CAPTURE!",
+            (Self::BuildingCapture, 3) => "TRIPLE CAPTURE!",
+            (Self::BuildingCapture, 5) => "DOMINATOR!",
+            (Self::BuildingCapture, _) => "EMPIRE BREAKER!",
+            (Self::TransportLanding, 1) => "BEACHHEAD!",
+            (Self::TransportLanding, 2) => "TWO-FRONT INVASION!",
+            (Self::TransportLanding, 3) => "INVASION FORCE!",
+            (Self::TransportLanding, 5) => "AMPHIBIOUS DOMINANCE!",
+            (Self::TransportLanding, _) => "LANDING LEGEND!",
+            _ => "",
+        }
+    }
+
+    fn activity_callout_kind(self) -> Option<CascadeCalloutKind> {
+        match self {
+            Self::NavalSink => Some(CascadeCalloutKind::NavalStreak),
+            Self::NuclearDetonation => Some(CascadeCalloutKind::NuclearStreak),
+            Self::BuildingUpgrade => Some(CascadeCalloutKind::UpgradeStreak),
+            Self::BuildingCapture => Some(CascadeCalloutKind::StructureCaptureStreak),
+            Self::TransportLanding => Some(CascadeCalloutKind::LandingStreak),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CascadeIcon {
     Status(sow_render::text::NameplateStatusSprite),
@@ -763,6 +867,7 @@ pub struct CascadeCallout {
     pub label: String,
     pub chain_step: u8,
     pub kind: CascadeCalloutKind,
+    pub streak_category: Option<StreakCategory>,
     pub icon: Option<CascadeIcon>,
     pub ring_radius: f32,
     pub screen_offset_y: f32,
@@ -787,6 +892,7 @@ impl CascadeCallout {
             world,
             label,
             kind,
+            streak_category: None,
             icon,
             start_time,
             chain_step: 1,
@@ -925,12 +1031,24 @@ impl WorldFeedback {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct KillStreakState {
+    count: u16,
+    multi_kill_count: u8,
+    last_kill_at: Option<web_time::Instant>,
+    rampage_announced: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct TimedActivityStreak {
+    count: u32,
+    last_at: Option<web_time::Instant>,
+}
+
 #[derive(Clone, Debug)]
 pub struct CombatStreakTracker {
-    pub kill_streak: u16,
-    pub multi_kill_count: u8,
-    pub last_kill_at: Option<web_time::Instant>,
-    rampage_announced: bool,
+    kills_by_class: [KillStreakState; 3],
+    activities: HashMap<StreakCategory, TimedActivityStreak>,
     advance_by_owner: HashMap<u16, TileAdvanceStreak>,
 }
 
@@ -942,16 +1060,16 @@ struct TileAdvanceStreak {
 }
 
 const MULTI_KILL_WINDOW_SECS: f32 = 6.5;
+const KILL_STREAK_WINDOW_SECS: f32 = 30.0;
+const ACTIVITY_STREAK_WINDOW_SECS: f32 = 30.0;
 const ADVANCE_STREAK_WINDOW_SECS: f32 = 4.5;
 const INITIAL_ADVANCE_MILESTONE: u32 = 50;
 
 impl Default for CombatStreakTracker {
     fn default() -> Self {
         Self {
-            kill_streak: 0,
-            multi_kill_count: 0,
-            last_kill_at: None,
-            rampage_announced: false,
+            kills_by_class: std::array::from_fn(|_| KillStreakState::default()),
+            activities: HashMap::new(),
             advance_by_owner: HashMap::new(),
         }
     }
@@ -1035,37 +1153,84 @@ impl CombatStreakTracker {
     }
 
     pub fn reset_kills(&mut self) {
-        self.kill_streak = 0;
-        self.multi_kill_count = 0;
-        self.last_kill_at = None;
-        self.rampage_announced = false;
+        self.kills_by_class = std::array::from_fn(|_| KillStreakState::default());
+    }
+
+    pub fn kill_streak(&self, player_type: sow_core::player::PlayerType) -> u16 {
+        let category = StreakCategory::for_victim_type(player_type);
+        self.kills_by_class[category.kill_index().expect("elimination category")].count
+    }
+
+    pub fn multi_kill_count(&self, player_type: sow_core::player::PlayerType) -> u8 {
+        let category = StreakCategory::for_victim_type(player_type);
+        self.kills_by_class[category.kill_index().expect("elimination category")].multi_kill_count
     }
 
     pub fn record_kill(
         &mut self,
+        victim_type: sow_core::player::PlayerType,
         gender: Option<sow_data::geo_entities::Gender>,
         now: web_time::Instant,
-    ) -> Option<(&'static str, u8, CascadeCalloutKind)> {
-        self.kill_streak = self.kill_streak.saturating_add(1);
-        let within_multi = self
+    ) -> Option<(&'static str, u8, CascadeCalloutKind, StreakCategory)> {
+        let category = StreakCategory::for_victim_type(victim_type);
+        let streak = &mut self.kills_by_class[category.kill_index()?];
+        if streak.last_kill_at.is_some_and(|last| {
+            now.saturating_duration_since(last).as_secs_f32() >= KILL_STREAK_WINDOW_SECS
+        }) {
+            *streak = KillStreakState::default();
+        }
+        streak.count = streak.count.saturating_add(1);
+        let within_multi = streak
             .last_kill_at
             .is_some_and(|last| now.duration_since(last).as_secs_f32() <= MULTI_KILL_WINDOW_SECS);
-        self.multi_kill_count = if within_multi {
-            self.multi_kill_count.saturating_add(1)
+        streak.multi_kill_count = if within_multi {
+            streak.multi_kill_count.saturating_add(1)
         } else {
             1
         };
-        self.last_kill_at = Some(now);
+        streak.last_kill_at = Some(now);
 
-        if let Some((label, min_step)) = multi_conquest_callout(self.multi_kill_count)
-            && (label != "RAMPAGE!" || !self.rampage_announced)
+        if let Some((label, min_step)) = multi_conquest_callout(streak.multi_kill_count)
+            && (label != "RAMPAGE!" || !streak.rampage_announced)
         {
-            self.rampage_announced |= label == "RAMPAGE!";
-            return Some((label, min_step, CascadeCalloutKind::MultiKill));
+            streak.rampage_announced |= label == "RAMPAGE!";
+            return Some((label, min_step, CascadeCalloutKind::MultiKill, category));
         }
-        let (label, min_step) = conquest_streak_callout(self.kill_streak, gender)?;
-        self.rampage_announced |= label == "RAMPAGE!";
-        Some((label, min_step, CascadeCalloutKind::KillStreak))
+        let (label, min_step) = conquest_streak_callout(streak.count, gender)?;
+        streak.rampage_announced |= label == "RAMPAGE!";
+        Some((label, min_step, CascadeCalloutKind::KillStreak, category))
+    }
+
+    pub fn record_activity(
+        &mut self,
+        category: StreakCategory,
+        amount: u32,
+        now: web_time::Instant,
+    ) -> Option<(&'static str, u8)> {
+        let milestones = category.activity_milestones();
+        if amount == 0 || milestones.is_empty() {
+            return None;
+        }
+        let streak = self.activities.entry(category).or_default();
+        if streak.last_at.is_some_and(|last| {
+            now.saturating_duration_since(last).as_secs_f32() >= ACTIVITY_STREAK_WINDOW_SECS
+        }) {
+            *streak = TimedActivityStreak::default();
+        }
+        let previous = streak.count;
+        streak.count = streak.count.saturating_add(amount);
+        streak.last_at = Some(now);
+
+        let crossed = milestones
+            .iter()
+            .enumerate()
+            .filter(|(_, milestone)| previous < **milestone && **milestone <= streak.count)
+            .map(|(index, milestone)| (index, *milestone))
+            .last()?;
+        Some((
+            category.activity_title(crossed.1),
+            (crossed.0 + 1).min(u8::MAX as usize) as u8,
+        ))
     }
 
     pub fn record_advance(
@@ -1493,6 +1658,21 @@ impl UiState {
             if current_is_side {
                 continue;
             }
+            if next.kind.is_streak() && current.kind.is_streak() {
+                if next.streak_category == current.streak_category {
+                    // Keep one callout per category and replace its text with the newest tier.
+                    waiting = Some(index);
+                    next.chain_step = next.chain_step.max(current.chain_step);
+                    next.start_time = current.start_time;
+                    next.world = current.world;
+                    next.screen_offset_y = current.screen_offset_y;
+                } else {
+                    // Independent streak categories wait their turn instead of hiding one another.
+                    free_at = free_at
+                        .max(current.start_time + Duration::from_secs_f32(current.kind.duration()));
+                }
+                continue;
+            }
             if !current.sound_pending {
                 free_at = free_at
                     .max(current.start_time + Duration::from_secs_f32(current.kind.duration()));
@@ -1520,7 +1700,7 @@ impl UiState {
         if let Some(index) = waiting {
             self.world_feedback.remove(index);
         }
-        if !next.kind.is_streak() {
+        if !next.kind.is_streak() || waiting.is_none() {
             next.start_time = next.start_time.max(free_at);
         }
         next.label = label();
@@ -1546,27 +1726,59 @@ impl UiState {
         &mut self,
         wx: f32,
         wy: f32,
+        victim_type: sow_core::player::PlayerType,
         gender: Option<sow_data::geo_entities::Gender>,
         has_gold_reward: bool,
         now: web_time::Instant,
-    ) -> Option<(&'static str, bool)> {
-        let (label, min_step, kind) = self.combat_streaks.record_kill(gender, now)?;
+    ) -> Option<(&'static str, bool, u16, u8)> {
+        let (label, min_step, kind, category) =
+            self.combat_streaks.record_kill(victim_type, gender, now)?;
+        let streak = self.combat_streaks.kill_streak(victim_type);
+        let multi_kill = self.combat_streaks.multi_kill_count(victim_type);
         let delay = Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(
             has_gold_reward,
         ));
+        let icon = match category {
+            StreakCategory::HumanElimination => NameplateStatusSprite::Death,
+            StreakCategory::TribeElimination => NameplateStatusSprite::Wilderness,
+            StreakCategory::NationElimination => NameplateStatusSprite::Rank1,
+            _ => NameplateStatusSprite::Death,
+        };
         let mut callout = CascadeCallout::new(
             [wx, wy],
             String::new(),
             kind,
-            Some(CascadeIcon::Status(NameplateStatusSprite::Death)),
+            Some(CascadeIcon::Status(icon)),
             now + delay,
         );
+        callout.streak_category = Some(category);
         self.advance_cascade(Some(min_step), now);
         callout.chain_step = min_step;
         callout.ring_radius = 27.0 + 4.0 * f32::from(min_step.min(5));
         callout.screen_offset_y = if has_gold_reward { 62.0 } else { 25.0 };
         let staged = self.stage_cascade_callout(callout, now, || label.to_string());
-        Some((label, staged))
+        Some((label, staged, streak, multi_kill))
+    }
+
+    pub(crate) fn push_streak_callout(
+        &mut self,
+        category: StreakCategory,
+        label: impl Into<String>,
+        chain_step: u8,
+        world: [f32; 2],
+        icon: CascadeIcon,
+        now: web_time::Instant,
+    ) -> bool {
+        let Some(kind) = category.activity_callout_kind() else {
+            return false;
+        };
+        let mut callout = CascadeCallout::new(world, String::new(), kind, Some(icon), now);
+        callout.streak_category = Some(category);
+        callout.chain_step = chain_step;
+        callout.ring_radius = 27.0 + 4.0 * f32::from(chain_step.min(5));
+        self.advance_cascade(Some(chain_step), now);
+        let label = label.into();
+        self.stage_cascade_callout(callout, now, move || label)
     }
 
     pub(crate) fn record_territory_advance(
@@ -1816,30 +2028,72 @@ mod cascade_tests {
 
     #[test]
     fn kill_streak_and_multikill_escalate_cleanly() {
+        use sow_core::player::PlayerType;
         use sow_data::geo_entities::Gender;
         let mut tracker = CombatStreakTracker::default();
         let t0 = web_time::Instant::now();
 
         // Every kill celebrates: streak 1 already shows a title.
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0),
-            Some(("KILL!", 1, CascadeCalloutKind::KillStreak))
+            tracker.record_kill(PlayerType::Human, Some(Gender::Female), t0),
+            Some((
+                "KILL!",
+                1,
+                CascadeCalloutKind::KillStreak,
+                StreakCategory::HumanElimination
+            ))
         );
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(2)),
-            Some(("DOUBLE KILL!", 2, CascadeCalloutKind::MultiKill))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Female),
+                t0 + Duration::from_secs(2)
+            ),
+            Some((
+                "DOUBLE KILL!",
+                2,
+                CascadeCalloutKind::MultiKill,
+                StreakCategory::HumanElimination
+            ))
         );
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(4)),
-            Some(("TRIPLE KILL!", 4, CascadeCalloutKind::MultiKill))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Female),
+                t0 + Duration::from_secs(4)
+            ),
+            Some((
+                "TRIPLE KILL!",
+                4,
+                CascadeCalloutKind::MultiKill,
+                StreakCategory::HumanElimination
+            ))
         );
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(5)),
-            Some(("QUADRA KILL!", 6, CascadeCalloutKind::MultiKill))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Female),
+                t0 + Duration::from_secs(5)
+            ),
+            Some((
+                "QUADRA KILL!",
+                6,
+                CascadeCalloutKind::MultiKill,
+                StreakCategory::HumanElimination
+            ))
         );
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(6)),
-            Some(("PENTA KILL!", 8, CascadeCalloutKind::MultiKill))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Female),
+                t0 + Duration::from_secs(6)
+            ),
+            Some((
+                "PENTA KILL!",
+                8,
+                CascadeCalloutKind::MultiKill,
+                StreakCategory::HumanElimination
+            ))
         );
 
         // Spaced kills beyond multi-conquest window fall back to streak ladder.
@@ -1855,28 +2109,149 @@ mod cascade_tests {
         assert_eq!(conquest_streak_callout(5, None), Some(("MONSTER KILL!", 5)));
 
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(20)),
-            Some(("GODLIKE!", 6, CascadeCalloutKind::KillStreak))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Female),
+                t0 + Duration::from_secs(20)
+            ),
+            Some((
+                "GODLIKE!",
+                6,
+                CascadeCalloutKind::KillStreak,
+                StreakCategory::HumanElimination
+            ))
         );
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(35)),
-            Some(("LEGENDARY!", 7, CascadeCalloutKind::KillStreak))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Female),
+                t0 + Duration::from_secs(35)
+            ),
+            Some((
+                "LEGENDARY!",
+                7,
+                CascadeCalloutKind::KillStreak,
+                StreakCategory::HumanElimination
+            ))
         );
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(50)),
-            Some(("BEYOND GODLIKE!", 8, CascadeCalloutKind::KillStreak))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Female),
+                t0 + Duration::from_secs(50)
+            ),
+            Some((
+                "BEYOND GODLIKE!",
+                8,
+                CascadeCalloutKind::KillStreak,
+                StreakCategory::HumanElimination
+            ))
         );
         assert_eq!(
-            tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(65)),
-            Some(("BEYOND GODLIKE!", 8, CascadeCalloutKind::KillStreak))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Female),
+                t0 + Duration::from_secs(65)
+            ),
+            Some((
+                "BEYOND GODLIKE!",
+                8,
+                CascadeCalloutKind::KillStreak,
+                StreakCategory::HumanElimination
+            ))
         );
 
         tracker.reset();
-        assert_eq!(tracker.kill_streak, 0);
-        assert_eq!(tracker.multi_kill_count, 0);
         assert_eq!(
-            tracker.record_kill(Some(Gender::Male), t0 + Duration::from_secs(90)),
-            Some(("KILL!", 1, CascadeCalloutKind::KillStreak))
+            tracker.record_kill(
+                PlayerType::Human,
+                Some(Gender::Male),
+                t0 + Duration::from_secs(90)
+            ),
+            Some((
+                "KILL!",
+                1,
+                CascadeCalloutKind::KillStreak,
+                StreakCategory::HumanElimination
+            ))
+        );
+    }
+
+    #[test]
+    fn elimination_categories_keep_independent_30_second_streaks() {
+        use sow_core::player::PlayerType;
+        let mut tracker = CombatStreakTracker::default();
+        let t0 = web_time::Instant::now();
+
+        tracker.record_kill(PlayerType::Human, None, t0);
+        tracker.record_kill(PlayerType::Bot, None, t0 + Duration::from_secs(2));
+        tracker.record_kill(PlayerType::Nation, None, t0 + Duration::from_secs(3));
+        assert_eq!(tracker.kill_streak(PlayerType::Human), 1);
+        assert_eq!(tracker.kill_streak(PlayerType::Bot), 1);
+        assert_eq!(tracker.kill_streak(PlayerType::Nation), 1);
+
+        assert_eq!(
+            tracker.record_kill(PlayerType::Human, None, t0 + Duration::from_secs(4)),
+            Some((
+                "DOUBLE KILL!",
+                2,
+                CascadeCalloutKind::MultiKill,
+                StreakCategory::HumanElimination
+            ))
+        );
+        assert_eq!(tracker.multi_kill_count(PlayerType::Human), 2);
+        assert_eq!(tracker.multi_kill_count(PlayerType::Bot), 1);
+
+        assert_eq!(
+            tracker.record_kill(PlayerType::Human, None, t0 + Duration::from_secs(34)),
+            Some((
+                "KILL!",
+                1,
+                CascadeCalloutKind::KillStreak,
+                StreakCategory::HumanElimination
+            ))
+        );
+        assert_eq!(tracker.kill_streak(PlayerType::Human), 1);
+        assert_eq!(tracker.kill_streak(PlayerType::Bot), 1);
+        assert_eq!(tracker.multi_kill_count(PlayerType::Human), 1);
+    }
+
+    #[test]
+    fn activity_streaks_use_their_own_milestones_and_idle_windows() {
+        let mut tracker = CombatStreakTracker::default();
+        let t0 = web_time::Instant::now();
+
+        assert_eq!(
+            tracker.record_activity(StreakCategory::NavalSink, 1, t0),
+            Some(("FLEET HUNTER!", 1))
+        );
+        assert_eq!(
+            tracker.record_activity(
+                StreakCategory::BuildingUpgrade,
+                12,
+                t0 + Duration::from_secs(1)
+            ),
+            Some(("MASTER BUILDER!", 3))
+        );
+        assert_eq!(
+            tracker.record_activity(StreakCategory::NavalSink, 2, t0 + Duration::from_secs(20)),
+            Some(("TRIPLE SINK!", 3))
+        );
+        assert_eq!(
+            tracker.record_activity(
+                StreakCategory::BuildingUpgrade,
+                1,
+                t0 + Duration::from_secs(31)
+            ),
+            Some(("BUILDER!", 1))
+        );
+        assert_eq!(
+            tracker.record_activity(StreakCategory::NavalSink, 1, t0 + Duration::from_secs(50)),
+            Some(("FLEET HUNTER!", 1))
+        );
+        assert_eq!(
+            tracker.record_activity(StreakCategory::NuclearDetonation, 3, t0),
+            Some(("ARMAGEDDON!", 3))
         );
     }
 
@@ -1911,8 +2286,7 @@ mod cascade_tests {
         );
 
         tracker.reset_kills();
-        assert_eq!(tracker.kill_streak, 0);
-        assert!(tracker.last_kill_at.is_none());
+        assert_eq!(tracker.kill_streak(sow_core::player::PlayerType::Human), 0);
     }
 
     #[test]

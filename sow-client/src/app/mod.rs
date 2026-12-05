@@ -93,7 +93,7 @@ impl SowApp {
             let kind = callout.kind;
             let milestone = callout.milestone;
             let spatial = self.spatial_sound_params(wx, wy);
-            if kind.is_streak() {
+            if kind.is_kill_streak() {
                 self.sfx.play_kill_streak(now, step, spatial);
             } else if kind == CascadeCalloutKind::Advance {
                 self.sfx.play_land_expand(now, milestone, spatial);
