@@ -1056,6 +1056,10 @@ impl SowApp {
                 action,
                 MapMenuAction::UpgradeStructure | MapMenuAction::UpgradeStructureMax
             );
+        let keep_city_panel_open = is_upgrade_from_panel
+            && self
+                .owned_building_on_tile(tile_idx)
+                .is_some_and(|building| building.kind == sow_core::game::BuildingKind::City);
         if is_upgrade_from_panel {
             let Some(offer) = self.building_panel().and_then(|panel| panel.upgrade) else {
                 return;
@@ -1072,7 +1076,9 @@ impl SowApp {
         }
         if action == MapMenuAction::UpgradeStructureMax {
             self.upgrade_structure_max(tile_idx);
-            self.close_map_context_menu();
+            if !keep_city_panel_open {
+                self.close_map_context_menu();
+            }
             return;
         }
         if !self.map_menu_actions(tile_idx).contains(&action) {
@@ -1193,7 +1199,9 @@ impl SowApp {
                 self.launch_nuke_at(sow_core::game::NukeKind::AtomBomb, tile_idx);
             }
         }
-        self.close_map_context_menu();
+        if !keep_city_panel_open {
+            self.close_map_context_menu();
+        }
     }
 
     fn start_building_from_map_menu(&mut self, kind: sow_core::game::BuildingKind, tile_idx: u32) {
@@ -2597,11 +2605,9 @@ impl SowApp {
             .sum();
         if kind == sow_core::game::CityArsenalKind::Warship
             && player.boats_in_use.saturating_add(queued_warships)
-                >= player
-                    .boat_capacity
-                    .saturating_sub(sow_core::warp_fleet::transport_slot_reserve(
-                        player.boat_capacity,
-                    ))
+                >= player.boat_capacity.saturating_sub(
+                    sow_core::warp_fleet::transport_slot_reserve(player.boat_capacity),
+                )
         {
             self.add_map_feedback(crate::ui::UiText::new("hud.fleet_capacity_full"));
             return;
@@ -2799,12 +2805,9 @@ impl SowApp {
         }
         let gold = self.current_player_gold();
         let campaign_max = self.campaign_building_max_level(b.kind);
-        let Some((target_level, cost, _)) = self
-            .sim
-            .engine
-            .as_ref()
-            .and_then(|engine| engine.max_affordable_upgrade_level(building_id, gold, campaign_max))
-        else {
+        let Some((target_level, cost, _)) = self.sim.engine.as_ref().and_then(|engine| {
+            engine.max_affordable_upgrade_level(building_id, gold, campaign_max)
+        }) else {
             return self.upgrade_building_by_id(building_id);
         };
         if !cost.is_finite() || gold + 1e-6 < cost {
