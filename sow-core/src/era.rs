@@ -11,8 +11,9 @@
 //!   turn every 10 s. It never answers alliances or sends resources; only an Aggressive Council
 //!   from the Atomic era launches nukes.
 //!
-//! The economy raises its Cities first, adds districts for its focus, upgrades existing
-//! districts, then founds more Cities with the remaining gold.
+//! The economy advances its leading City one level, builds its focus districts, catches other
+//! Cities up to within one level, then repeats. Once City progression is capped, it builds and
+//! upgrades the remaining districts before founding more Cities with the remaining gold.
 
 use crate::engine::SowEngine;
 use crate::game::{BuildingKind, GamePhase, NukeKind};
@@ -545,9 +546,12 @@ impl CouncilEconomy {
         }
     }
 
-    /// A Ghost's build focus, fixed by its id so a lobby mixes all three.
-    pub const fn for_ghost(player_id: u16) -> Self {
-        Self::ALL[1 + player_id as usize % 3]
+    /// A Ghost's build focus, chosen reproducibly from the match seed and id.
+    pub fn for_ghost(seed: u64, player_id: u16) -> Self {
+        use crate::rng::NextIntExt;
+        let player_key = u64::from(player_id).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut rng = wyrand::WyRand::new(seed ^ player_key ^ 0x4748_4F53_545F_4543);
+        Self::ALL[rng.next_int(1, 4) as usize]
     }
 
     /// Every economy option is available from the start.
@@ -564,7 +568,7 @@ pub enum CouncilAttack {
     Off,
     /// Tribes only, plus towers and counterattacks.
     Passive,
-    /// Also weak neighbors, and warships.
+    /// Also weak neighbors, recent nuclear aggressors, and warships.
     Balanced,
     /// The Ghost brain unfiltered: any neighbor, landings, and nukes from [`COUNCIL_NUKE_ERA`].
     Aggressive,
@@ -577,6 +581,14 @@ impl CouncilAttack {
         CouncilAttack::Balanced,
         CouncilAttack::Aggressive,
     ];
+
+    /// A Ghost's combat posture, chosen reproducibly per match and never Off.
+    pub fn for_ghost(seed: u64, player_id: u16) -> Self {
+        use crate::rng::NextIntExt;
+        let player_key = u64::from(player_id).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut rng = wyrand::WyRand::new(seed ^ player_key ^ 0x4748_4F53_545F_4154);
+        Self::ALL[rng.next_int(1, 4) as usize]
+    }
 
     /// Every attack option is available from the start.
     pub const fn unlock_era(self) -> Era {
@@ -593,9 +605,10 @@ pub const COUNCIL_NUKE_ERA: Era = Era::Atomic;
 /// Values 0–2 retain their original meanings for saved turns; value 3 adds the 5 s rhythm.
 const COUNCIL_GOLD_TICKS: [u64; 4] = [300, 150, 600, 50];
 
-/// Council settings a new player starts with: Balanced economy, attack off, 15 s gold rhythm.
+/// Council settings a new player starts with: Balanced economy, Aggressive attack, 15 s gold rhythm.
 /// Every option is available from Ancient, so the Council works from the first City.
-pub const DEFAULT_COUNCIL_MASK: u8 = (CouncilEconomy::Balanced as u8) | (1 << 4);
+pub const DEFAULT_COUNCIL_MASK: u8 =
+    (CouncilEconomy::Balanced as u8) | ((CouncilAttack::Aggressive as u8) << 2) | (1 << 4);
 
 /// One player's policies, Council settings and the open offer waiting for their answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1093,9 +1106,10 @@ impl SowEngine {
             GameplayIntent::Attack(attack) => {
                 let target = attack.target_owner;
                 let attacking_me = || {
-                    self.attacks.iter().any(|a| {
-                        a.owner_id == target && a.target_owner == player_id && !a.retreating
-                    })
+                    self.recent_nuke_attacker_for(player_id) == Some(target)
+                        || self.attacks.iter().any(|a| {
+                            a.owner_id == target && a.target_owner == player_id && !a.retreating
+                        })
                 };
                 let tribe = target == 0
                     || self

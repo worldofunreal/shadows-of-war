@@ -168,9 +168,10 @@ impl SowEngine {
                     continue;
                 }
                 let is_under_attack = do_attack && self.ai_is_under_attack(p.id).0;
-                // Aggressive is the Ghost brain whole, its delayed counterattacks included.
+                // Every active attack posture may answer an incoming troop attack after the
+                // Ghost brain's deterministic retaliation delay.
                 let ghost_retaliation = (do_attack
-                    && cards.council_attack() == crate::era::CouncilAttack::Aggressive)
+                    && cards.council_attack() != crate::era::CouncilAttack::Off)
                     .then(|| self.ghost_retaliation_for(p.id, tick).0)
                     .flatten();
                 let mut profile = ai_profile_for(
@@ -464,7 +465,20 @@ impl SowEngine {
                 self.state.config.bot_difficulty,
                 self.state.config.ranked_1v1,
             );
-            if slot.do_attack && is_pro {
+            let ghost_warships_allowed = if slot.tier == profile::AiTier::Ghost
+                && !self.state.config.ranked_1v1
+                && self
+                    .state
+                    .player(bot_id)
+                    .is_some_and(|player| player.is_ai_controlled)
+                && self.campaign_relations.get(&bot_id).is_none()
+            {
+                crate::era::CouncilAttack::for_ghost(self.state.seed, bot_id)
+                    != crate::era::CouncilAttack::Passive
+            } else {
+                true
+            };
+            if slot.do_attack && is_pro && ghost_warships_allowed {
                 let pid = usize::from(bot_id);
                 let owned_warships = owned_warships_by_player.get(pid).copied().unwrap_or(0);
                 let queued_warships = queued_warships_by_player.get(pid).copied().unwrap_or(0);
@@ -478,6 +492,7 @@ impl SowEngine {
                     &mut decisions,
                 );
             } else if slot.do_attack
+                && ghost_warships_allowed
                 && (self.legacy_building_rules
                     || !structures::has_pending_build(&decisions, bot_id))
                 && !alive_warships_by_player

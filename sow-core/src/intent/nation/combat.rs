@@ -705,6 +705,25 @@ impl SowEngine {
             .campaign_assault
             .as_ref()
             .is_some_and(|assault| assault.attacker_ids.contains(&bot_id));
+        let ghost_attack_style = self.state.player(bot_id).and_then(|player| {
+            (slot.tier == AiTier::Ghost
+                && player.player_type == crate::player::PlayerType::Human
+                && player.is_ai_controlled
+                && !self.state.config.ranked_1v1
+                && campaign_relation.is_none())
+            .then(|| crate::era::CouncilAttack::for_ghost(self.state.seed, bot_id))
+        });
+        let council_nuke_retaliation = self.state.player(bot_id).is_some_and(|player| {
+            slot.tier == AiTier::Ghost
+                && player.player_type == crate::player::PlayerType::Human
+                && (player.is_ai_controlled
+                    || self.eras.player(bot_id).is_some_and(|cards| {
+                        cards.council_attack() != crate::era::CouncilAttack::Off
+                    }))
+        });
+        let nuke_retaliation_target = council_nuke_retaliation
+            .then(|| self.recent_nuke_attacker_for(bot_id))
+            .flatten();
         // ── Attack logic (both Bots and Nations) ────────────────────
         if slot.do_attack {
             let campaign_target = if assault_controls_attacks {
@@ -779,7 +798,10 @@ impl SowEngine {
             // defense never freeze for lack of budget.
             {
                 let mut betray_then_attack: Option<u16> = None;
-                if !assault_controls_attacks {
+                if !assault_controls_attacks
+                    && ghost_attack_style
+                        .is_none_or(|style| style == crate::era::CouncilAttack::Aggressive)
+                {
                     let tick = self.current_tick_u32();
                     let betray_cd = self.alliance_betray_cooldown_until.get(&bot_id).copied();
                     let bordering_count = neighbor_players.len();
@@ -925,11 +947,16 @@ impl SowEngine {
                             let human_target_allowed =
                                 self.state.player(id).is_some_and(is_real_human)
                                     && (defensive_player_attackers.contains(&id)
+                                        || nuke_retaliation_target == Some(id)
                                         || ready_retaliation.is_some_and(|retaliation| {
                                             retaliation.attacker_id == id
                                                 && retaliation.is_ready_at(self.state.tick)
                                         })
                                         || self.ai_target_allowed(bot_id, id, None));
+                            let is_tribe_target = id == 0
+                                || self.state.player(id).is_some_and(|target| {
+                                    target.player_type == crate::player::PlayerType::Bot
+                                });
                             if self.state.player(id).is_some_and(is_real_human)
                                 && !human_target_allowed
                             {
@@ -943,6 +970,34 @@ impl SowEngine {
                                 let is_teammate = p_me.team.is_some()
                                     && p_me.team == self.state.player(id).and_then(|t| t.team);
                                 if is_ally || is_teammate {
+                                    return false;
+                                }
+                                let is_defensive_target = defensive_player_attackers.contains(&id)
+                                    || nuke_retaliation_target == Some(id)
+                                    || ready_retaliation.is_some_and(|retaliation| {
+                                        retaliation.attacker_id == id
+                                            && retaliation.is_ready_at(self.state.tick)
+                                    });
+                                let ghost_style_allows = match ghost_attack_style {
+                                    Some(crate::era::CouncilAttack::Passive) => {
+                                        is_tribe_target || is_defensive_target
+                                    }
+                                    Some(crate::era::CouncilAttack::Balanced) => {
+                                        is_tribe_target
+                                            || is_defensive_target
+                                            || self
+                                                .state
+                                                .player(bot_id)
+                                                .zip(self.state.player(id))
+                                                .is_some_and(|(me, them)| {
+                                                    them.troops < me.troops * 0.75
+                                                        && them.tile_count < me.tile_count
+                                                })
+                                    }
+                                    Some(crate::era::CouncilAttack::Aggressive) | None => true,
+                                    Some(crate::era::CouncilAttack::Off) => false,
+                                };
+                                if !ghost_style_allows {
                                     return false;
                                 }
                                 if !attacks_players
@@ -979,7 +1034,12 @@ impl SowEngine {
                 }
 
                 let can_fleet = !assault_controls_attacks
+                    && ghost_attack_style
+                        .is_none_or(|style| style == crate::era::CouncilAttack::Aggressive)
                     && self.campaign_allows_action(crate::campaign::CampaignAction::TransportFleet);
+                let can_launch_nukes = policy.launches_nukes
+                    && ghost_attack_style
+                        .is_none_or(|style| style == crate::era::CouncilAttack::Aggressive);
                 let has_tribe_target = policy.uses_regional_nation_planning
                     && targets.iter().any(|&target_id| {
                         self.state
@@ -987,9 +1047,17 @@ impl SowEngine {
                             .is_some_and(|p| p.player_type == crate::player::PlayerType::Bot)
                     });
 
-                let mut defender_target = ready_retaliation
-                    .filter(|retaliation| targets.contains(&retaliation.attacker_id))
-                    .map(|retaliation| retaliation.attacker_id);
+                let mut defender_target = nuke_retaliation_target
+                    .filter(|target_id| {
+                        self.state
+                            .player(*target_id)
+                            .is_some_and(|target| target.alive)
+                    })
+                    .or_else(|| {
+                        ready_retaliation
+                            .filter(|retaliation| targets.contains(&retaliation.attacker_id))
+                            .map(|retaliation| retaliation.attacker_id)
+                    });
                 if !policy.uses_retaliation_ai
                     && (bot_iq >= 100 || !defensive_player_attackers.is_empty())
                 {
@@ -1019,7 +1087,8 @@ impl SowEngine {
                     }
                 }
                 if let Some(defender_id) = defender_target
-                    && defensive_player_attackers.contains(&defender_id)
+                    && (defensive_player_attackers.contains(&defender_id)
+                        || nuke_retaliation_target == Some(defender_id))
                     && !targets.contains(&defender_id)
                 {
                     targets.push(defender_id);
@@ -1034,6 +1103,7 @@ impl SowEngine {
                         self.state.player(target_id).is_some_and(|target| {
                             if is_real_human(target) {
                                 defensive_player_attackers.contains(&target_id)
+                                    || nuke_retaliation_target == Some(target_id)
                                     || self.ai_target_allowed(bot_id, target_id, defender_target)
                             } else {
                                 attacks_players
@@ -1426,7 +1496,7 @@ impl SowEngine {
                 } else if has_neutral {
                     (0, true)
                 } else if targets.is_empty() {
-                    if policy.launches_nukes {
+                    if can_launch_nukes {
                         self.maybe_launch_nuke_with_shared(
                             bot_id,
                             decisions,
@@ -1619,7 +1689,7 @@ impl SowEngine {
                         });
                     }
                 }
-                if policy.launches_nukes && !assault_controls_attacks {
+                if can_launch_nukes && !assault_controls_attacks {
                     self.maybe_launch_nuke_with_shared(
                         bot_id,
                         decisions,
@@ -2420,8 +2490,6 @@ impl SowEngine {
                 && p.owner_id == bot_id
                 && matches!(p.kind, crate::game::ProjectileKind::Nuke { level: 3 | 4 })
         });
-        let atom_price = self.nuclear_price(bot_id, NukeKind::AtomBomb);
-        let hydro_price = self.nuclear_price(bot_id, NukeKind::HydrogenBomb);
         let mirv_price = self.nuclear_price(bot_id, NukeKind::MIRV);
         let can_mirv = self.legacy_building_rules
             || max_camp_level >= NukeKind::MIRV.required_military_camp_level();
@@ -2521,7 +2589,7 @@ impl SowEngine {
 
             let mut kind = NukeKind::AtomBomb;
             let mut shots = covering + 1;
-            let mut price = atom_price;
+            let mut salvo_cost = self.nuclear_salvo_price(bot_id, NukeKind::AtomBomb, shots);
             if can_mirv
                 && !mirv_in_flight
                 && covering >= 2
@@ -2530,12 +2598,15 @@ impl SowEngine {
             {
                 kind = NukeKind::MIRV;
                 shots = 1;
-                price = mirv_price;
-            } else if can_hydro && nearby >= 3 && gold >= hydro_price * shots as f64 {
-                kind = NukeKind::HydrogenBomb;
-                price = hydro_price;
+                salvo_cost = mirv_price;
+            } else if can_hydro && nearby >= 3 {
+                let hydro_cost = self.nuclear_salvo_price(bot_id, NukeKind::HydrogenBomb, shots);
+                if gold >= hydro_cost {
+                    kind = NukeKind::HydrogenBomb;
+                    salvo_cost = hydro_cost;
+                }
             }
-            if gold < price * shots as f64 {
+            if gold < salvo_cost {
                 continue;
             }
             let min_lvl = kind.required_military_camp_level();

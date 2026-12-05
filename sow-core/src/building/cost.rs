@@ -19,8 +19,8 @@ pub fn structure_build_cost_gold(kind: BuildingKind, _built: u32, cfg: &GameConf
     }
 }
 
-/// Tier upgrade price for one structure; Cities adjust it in
-/// [`structure_upgrade_cost_gold_owned`].
+/// Tier upgrade price for one structure. Cities double through Lv4, then grow by 2.5x
+/// per tier; ownership discounts are applied in [`structure_upgrade_cost_gold_owned`].
 #[inline]
 pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 {
     if !(2..=kind.max_level()).contains(&target_level) {
@@ -37,7 +37,11 @@ pub fn structure_upgrade_cost_gold(kind: BuildingKind, target_level: u8) -> f64 
         BuildingKind::SAM => 1_050.0,
         BuildingKind::MissileSilo => 1_125.0,
     };
-    first_upgrade_cost * 2.0_f64.powi(i32::from(target_level - 2))
+    if kind == BuildingKind::City && target_level >= 5 {
+        first_upgrade_cost * 4.0 * 2.5_f64.powi(i32::from(target_level - 4))
+    } else {
+        first_upgrade_cost * 2.0_f64.powi(i32::from(target_level - 2))
+    }
 }
 
 /// How many of a player's Cities stand at each level or higher (`[level]`), captured ones
@@ -477,7 +481,7 @@ mod tests {
         for (kind, expected) in [
             (
                 BuildingKind::City,
-                vec![165.0, 330.0, 660.0, 1_320.0, 2_640.0, 5_280.0, 10_560.0],
+                vec![165.0, 330.0, 660.0, 1_650.0, 4_125.0, 10_312.5, 25_781.25],
             ),
             (
                 BuildingKind::MilitaryCamp,
