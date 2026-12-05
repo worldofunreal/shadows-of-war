@@ -669,6 +669,7 @@ struct HudScalarKey {
     alliance_inbox_count: usize,
     help_cooldown_seconds: u32,
     emote_cooldown_seconds: u32,
+    emote_locked: bool,
     era: Option<HudEraKey>,
     notification_revision: u64,
     launch_notice_tick: u64,
@@ -732,6 +733,7 @@ struct MyPlayerSummary {
     emote_active: bool,
     emote_pinned: bool,
     emote_cooldown_seconds: u32,
+    emote_locked: bool,
 }
 
 fn hash_alliance_requests(
@@ -825,6 +827,7 @@ fn my_player_summary(app: &SowApp, snapshot_tick: u64, my_pid: u16) -> Option<My
                     emote_active: player.active_emote.is_some(),
                     emote_pinned: player.active_emote.is_some_and(|event| event.pinned),
                     emote_cooldown_seconds,
+                    emote_locked: player.emote_locked,
                     help_cooldown_seconds,
                 }
             });
@@ -2393,7 +2396,6 @@ impl SowApp {
                             kind,
                             pinned: false,
                         });
-                        self.close_map_context_menu();
                     }
                 }
                 WebMenuCommand::ClearEmote => {
@@ -3003,6 +3005,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         alliance_inbox_count,
         help_cooldown_seconds,
         emote_cooldown_seconds,
+        emote_locked: me.is_some_and(|player| player.emote_locked),
         era: hud_era_key(app, my_pid),
         notification_revision: hud.notification_revision,
         launch_notice_tick: if hud.hud_notifications.iter().any(|notice| {
@@ -5900,12 +5903,18 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             "factory": costs[8],
         },
         "emotes": sow_core::emote::EMOTES,
-        "emote_hero_ids": sow_core::player::Leader::all_known()
-            .map(|leader| leader.id())
-            .collect::<Vec<_>>(),
+        "emote_hero_voices": sow_core::player::Leader::all_known()
+            .filter_map(|leader| {
+                sow_i18n::hero_emote_profiles()
+                    .get(leader.id())
+                    .map(|voice| (leader.id(), voice.as_str()))
+            })
+            .collect::<BTreeMap<_, _>>(),
+        "emote_hero_custom_ids": sow_i18n::hero_emote_custom_ids(),
         "emote_active": me.is_some_and(|player| player.emote_active),
         "emote_pinned": me.is_some_and(|player| player.emote_pinned),
         "emote_cooldown_seconds": me.map(|player| player.emote_cooldown_seconds).unwrap_or(0),
+        "emote_locked": me.is_some_and(|player| player.emote_locked),
         "help_cooldown_seconds": me.map(|player| player.help_cooldown_seconds).unwrap_or(0),
         "era": era_payload(app, my_pid),
         "fps": (app.time.current_fps > 0).then_some(app.time.current_fps),

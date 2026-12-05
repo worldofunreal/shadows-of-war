@@ -898,6 +898,10 @@ export interface MenuHudPayload {
     emote_active: boolean;
     emote_pinned: boolean;
     help_cooldown_seconds?: number;
+    emote_cooldown_seconds?: number;
+    emote_locked?: boolean;
+    emote_hero_voices?: Record<string, string>;
+    emote_hero_custom_ids?: string[];
     era?: HudEra | null;
     fps: number | null;
     ping: number | null;

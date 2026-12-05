@@ -193,6 +193,8 @@ impl SowEngine {
                     emote_cooldown_ticks: p
                         .emote_state
                         .cooldown_ticks_remaining(self.state.tick),
+                    emote_locked: p.emote_state.sends_in_cycle >= crate::emote::EMOTE_CYCLE_SIZE
+                        && p.emote_state.cooldown_ticks_remaining(self.state.tick) > 0,
                     can_express_emote: crate::emote::can_express(p, &emote_phase),
                     can_retaliate: crate::diplomacy::can_retaliate_against(p),
                     traitor: p.traitor,

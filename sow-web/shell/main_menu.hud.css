@@ -6172,6 +6172,11 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   opacity: 0.6;
 }
 
+.sow-hud__ring-slot .sow-hud__map-action-title {
+  position: relative;
+  z-index: 2;
+}
+
 .sow-hud__ring-slot[aria-pressed="true"] {
   color: var(--sow-gold-bright);
 }
@@ -6283,6 +6288,117 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 }
 .sow-hud__ring-hub[data-relation="enemy"] {
   --ring-relation: var(--sow-red);
+}
+
+.sow-hud__ring-hub.has-emote-cooldown > .sow-hud__ring-icon,
+.sow-hud__ring-hub.has-emote-cooldown > .sow-hud__ring-back {
+  opacity: 0;
+}
+
+.sow-hud__ring-slot-emote-refill,
+.sow-hud__ring-emote-refill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0;
+  pointer-events: none;
+  transform: rotate(-90deg);
+}
+
+.sow-hud__ring-slot-emote-refill {
+  z-index: 1;
+}
+
+.sow-hud__ring-emote-refill {
+  z-index: 1;
+}
+
+.sow-hud__ring-slot.has-emote-cooldown .sow-hud__ring-slot-emote-refill,
+.sow-hud__ring-hub.has-emote-cooldown .sow-hud__ring-emote-refill {
+  opacity: 1;
+}
+
+.sow-hud__emote-refill-track,
+.sow-hud__emote-refill-progress {
+  fill: none;
+  stroke-width: 5;
+}
+
+.sow-hud__emote-refill-track {
+  stroke: rgb(255 255 255 / 18%);
+}
+
+.sow-hud__emote-refill-progress {
+  stroke: var(--sow-gold-bright);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--sow-gold-bright) 72%, transparent));
+}
+
+.sow-hud__ring-slot.has-emote-cooldown .sow-hud__emote-refill-progress,
+.sow-hud__ring-hub.has-emote-cooldown .sow-hud__emote-refill-progress {
+  animation: sow-hud-emote-refill var(--emote-recharge-duration, 1s) linear forwards;
+}
+
+@keyframes sow-hud-emote-refill {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.sow-hud__ring-emote-eta {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0;
+  color: #fff8e8;
+  pointer-events: none;
+}
+
+.sow-hud__ring-emote-eta[hidden] {
+  display: none;
+}
+
+.sow-hud__ring-emote-clock {
+  width: 13px;
+  height: 13px;
+  color: var(--sow-gold-bright);
+}
+
+.sow-hud__ring-emote-seconds {
+  font-size: clamp(18px, 5.2vmin, 25px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 950;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  text-shadow: 0 2px 6px rgb(0 0 0 / 95%);
+}
+
+.sow-hud__ring-emote-charges {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.sow-hud__ring-emote-charge {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 22%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+}
+
+.sow-hud__ring-emote-charge.is-spent {
+  background: var(--sow-gold-bright);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--sow-gold-bright) 72%, transparent);
 }
 
 .sow-hud__ring-portrait {

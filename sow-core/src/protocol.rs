@@ -812,6 +812,8 @@ pub struct PlayerSnapshot {
     pub active_emote: Option<crate::emote::ActiveEmote>,
     #[serde(default)]
     pub emote_cooldown_ticks: u32,
+    #[serde(default)]
+    pub emote_locked: bool,
     pub can_express_emote: bool,
     pub can_retaliate: bool,
     #[serde(default)]

@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 pub const EMOTE_DURATION_SECS: f32 = 3.0;
-pub const EMOTE_SEND_COOLDOWN_SECS: f32 = 3.0;
+pub const EMOTE_SEND_COOLDOWN_SECS: f32 = 1.0;
 pub const EMOTE_CYCLE_TIMEOUT_SECS: f32 = 10.0;
-pub const EMOTE_CYCLE_SIZE: u8 = 3;
+pub const EMOTE_CYCLE_SIZE: u8 = 6;
 pub const EMOTE_VARIANT_COUNT: usize = 3;
 
 /// Order matches the four cells of every hero sheet, read left-to-right.
@@ -266,7 +266,8 @@ pub fn express_human(
     if player.emote_state.sends_in_cycle >= EMOTE_CYCLE_SIZE {
         player.emote_state.sends_in_cycle = 0;
     }
-    express_with_seed(player, Some(kind), pinned, false, tick, seed);
+    let variant_seed = seed ^ u64::from(player.id).rotate_left(32) ^ tick ^ player.emote_event_id;
+    express_with_seed(player, Some(kind), pinned, false, tick, variant_seed);
     player.emote_state.sends_in_cycle += 1;
     let seconds = if player.emote_state.sends_in_cycle >= EMOTE_CYCLE_SIZE {
         EMOTE_CYCLE_TIMEOUT_SECS

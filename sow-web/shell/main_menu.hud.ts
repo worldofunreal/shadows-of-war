@@ -249,6 +249,10 @@ type HudRingState = Partial<
     | "emote_active"
     | "emote_pinned"
     | "help_cooldown_seconds"
+    | "emote_cooldown_seconds"
+    | "emote_locked"
+    | "emote_hero_voices"
+    | "emote_hero_custom_ids"
     | "player_leader"
     | "gold"
   >
@@ -443,6 +447,16 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let betrayalOpen = false;
   let emoteTextKey = "";
   let emoteTextTarget: Window["SOW_menu_command"] | null = null;
+  let heroEmoteTextsKey = "";
+  let heroEmoteTextsCache: Record<
+    string,
+    Record<string, [string, string, string]>
+  > = {};
+  let localEmoteCooldownUntil = 0;
+  let localEmoteSendsInCycle = 0;
+  let localEmoteLocked = false;
+  let emoteAnnoyanceLevel = 0;
+  const LOCAL_EMOTE_CYCLE_SIZE = 6;
   let hudSafeArea = [0, 0, 0, 0];
   let surrenderModalOpen = false;
   let eraView: ReturnType<typeof createEraView> | null = null;
@@ -647,20 +661,79 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   function syncEmoteTexts(hud: MenuHudPayload | null | undefined) {
     if (!hud || !Array.isArray(hud.emotes) || hud.emotes.length !== 4) return;
     const tutorialActive = hud.tutorial && hud.tutorial.active;
+    const locale = String(tutorialActive ? "en" : window.SOW_LOCALE || "en");
     const texts = hud.emotes.map(function (definition) {
       return tutorialActive && typeof definition.fallback === "string"
         ? definition.fallback
         : SOW_t(definition.bubble_key);
     });
+    const voices = hud.emote_hero_voices || {};
+    const customIds = new Set(hud.emote_hero_custom_ids || []);
+    const nextHeroEmoteTextsKey =
+      locale +
+      ":" +
+      JSON.stringify(voices) +
+      ":" +
+      JSON.stringify([...customIds]) +
+      (tutorialActive ? ":tutorial" : "");
+    if (nextHeroEmoteTextsKey !== heroEmoteTextsKey) {
+      const localized: Record<
+        string,
+        Record<string, [string, string, string]>
+      > = {};
+      if (!tutorialActive) {
+        Object.keys(voices).forEach(function (heroId) {
+          const voice = voices[heroId];
+          if (
+            !/^(strategic|diplomatic|resolute|reflective)$/.test(voice)
+          )
+            return;
+          const cultureKey = "heroes.leader_" + heroId + "_civilization";
+          const localizedCulture = SOW_t(cultureKey);
+          const culture = localizedCulture.startsWith("[")
+            ? SOW_t("hero_emotes.our_people")
+            : localizedCulture;
+          const localizedAbility = SOW_t("site.leader_" + heroId + "_ability");
+          const ability = localizedAbility.startsWith("[")
+            ? culture
+            : localizedAbility;
+          const kinds: Record<string, [string, string, string]> = {};
+          ["greet", "help", "threat", "celebrate", "annoyed"].forEach(
+            function (kind) {
+              const custom = customIds.has(heroId);
+              const variants = SOW_t(
+                "hero_emotes." + (custom ? heroId : voice) + "_" + kind,
+                custom ? {} : { culture: culture, ability: ability },
+              )
+                .split("\n")
+                .slice(0, 3);
+              while (variants.length < 3) variants.push("");
+              kinds[kind] = [variants[0], variants[1], variants[2]];
+            },
+          );
+          localized[heroId] = kinds;
+        });
+      }
+      heroEmoteTextsCache = localized;
+      heroEmoteTextsKey = nextHeroEmoteTextsKey;
+    }
     const key =
-      String(tutorialActive ? "en" : window.SOW_LOCALE || "en") +
+      locale +
       ":" +
       JSON.stringify(texts) +
+      ":" +
+      heroEmoteTextsKey +
       ":" +
       hudSafeArea.join(",");
     if (key === emoteTextKey && emoteTextTarget === window.SOW_menu_command)
       return;
-    if (send("set_emote_texts", { texts: texts, safe_area: hudSafeArea })) {
+    if (
+      send("set_emote_texts", {
+        texts: texts,
+        hero_texts: heroEmoteTextsCache,
+        safe_area: hudSafeArea,
+      })
+    ) {
       emoteTextKey = key;
       emoteTextTarget = window.SOW_menu_command;
     }
@@ -4908,16 +4981,63 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return SOW_t(slot.type === "clear" ? "hud.emote_clear" : "hud.emote_pin");
   }
 
-  function helpEmoteCooldownSeconds(): number {
-    const secs = Number(hudState?.hud?.help_cooldown_seconds || 0);
-    return Number.isFinite(secs) && secs > 0 ? Math.ceil(secs) : 0;
+  function emoteCooldownSeconds(): number {
+    const server = Number(hudState?.hud?.emote_cooldown_seconds || 0);
+    const local = Math.max(
+      0,
+      Math.ceil((localEmoteCooldownUntil - performance.now()) / 1000),
+    );
+    const seconds = Math.max(Number.isFinite(server) ? server : 0, local);
+    if (!seconds && localEmoteLocked) {
+      localEmoteSendsInCycle = 0;
+      localEmoteLocked = false;
+      emoteAnnoyanceLevel = 0;
+    }
+    return seconds;
+  }
+
+  function emoteCooldownFillDurationMs(): number {
+    const local = Math.max(
+      0,
+      localEmoteCooldownUntil - performance.now(),
+    );
+    if (local > 0) return local;
+    const server = Number(hudState?.hud?.emote_cooldown_seconds || 0);
+    return Math.max(1, Number.isFinite(server) ? server * 1000 : 1);
+  }
+
+  function emoteCycleLocked(): boolean {
+    return Boolean(hudState?.hud?.emote_locked) || localEmoteLocked;
+  }
+
+  function emoteCooldownLabel(seconds = emoteCooldownSeconds()): string {
+    return SOW_t("hero_emotes.cooldown_eta", { seconds: String(seconds) });
+  }
+
+  function localAnnoyedLine(level = emoteAnnoyanceLevel - 1): string {
+    const hud = hudState?.hud;
+    const leader = hud?.player_leader;
+    const voice = leader ? hud?.emote_hero_voices?.[leader] : "";
+    if (!voice || !leader) return "";
+    const custom = hud?.emote_hero_custom_ids?.includes(leader) || false;
+    const localizedCulture = SOW_t("heroes.leader_" + leader + "_civilization");
+    const culture = localizedCulture.startsWith("[")
+      ? SOW_t("hero_emotes.our_people")
+      : localizedCulture;
+    const localizedAbility = SOW_t("site.leader_" + leader + "_ability");
+    const ability = localizedAbility.startsWith("[")
+      ? culture
+      : localizedAbility;
+    const lines = SOW_t(
+      "hero_emotes." + (custom ? leader : voice) + "_annoyed",
+      custom ? {} : { culture: culture, ability: ability },
+    ).split("\n");
+    return lines[Math.max(0, Math.min(2, level))] || "";
   }
 
   function ringSlotDisabled(slot: RingSlot): boolean {
     if (slot.type === "pin") return !slot.enabled;
-    if (slot.type === "emote" && slot.definition.kind === "help") {
-      return helpEmoteCooldownSeconds() > 0;
-    }
+    if (slot.type === "emote") return emoteCooldownSeconds() > 0;
     return Boolean(
       slot.type === "action" &&
       (slot.item.disabled || (slot.presentation && slot.presentation.disabled)),
@@ -4929,14 +5049,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     availableGold: number | undefined,
   ): string {
     if (slot.type === "action") return mapActionReason(slot.item, availableGold);
-    if (slot.type === "emote" && slot.definition.kind === "help") {
-      const cooldown = helpEmoteCooldownSeconds();
+    if (slot.type === "emote") {
+      const cooldown = emoteCooldownSeconds();
       if (cooldown > 0) {
-        return tWithFallback(
-          "hud.emote_help_cooldown",
-          { seconds: String(cooldown) },
-          cooldown + "s",
-        );
+        if (emoteCycleLocked() && emoteAnnoyanceLevel > 0)
+          return localAnnoyedLine();
+        return emoteCooldownLabel(cooldown);
       }
     }
     return "";
@@ -5083,6 +5201,32 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return title;
   }
 
+  function emoteRefillIndicator(className: string): SVGSVGElement {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.classList.add(className);
+    svg.setAttribute("viewBox", "0 0 100 100");
+    svg.setAttribute("aria-hidden", "true");
+    for (const [name, pathLength] of [
+      ["track", false],
+      ["progress", true],
+    ] as const) {
+      const circle = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "circle",
+      );
+      circle.setAttribute(
+        "class",
+        "sow-hud__emote-refill-" + name,
+      );
+      circle.setAttribute("cx", "50");
+      circle.setAttribute("cy", "50");
+      circle.setAttribute("r", "46");
+      if (pathLength) circle.setAttribute("pathLength", "1");
+      svg.appendChild(circle);
+    }
+    return svg;
+  }
+
   function ringSlotButton(
     slot: RingSlot,
     index: number,
@@ -5119,6 +5263,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const icon = ringSlotIcon(slot, mapMenu);
     icon.classList.add("sow-hud__map-action-title");
     button.appendChild(icon);
+    if (slot.type === "emote")
+      button.appendChild(
+        emoteRefillIndicator("sow-hud__ring-slot-emote-refill"),
+      );
     if (slot.type === "action" && slot.item.action === "alliance") {
       const eta = document.createElement("span");
       eta.className = "sow-hud__ring-slot-eta";
@@ -5157,6 +5305,27 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           mapMenuView === "emote" ? "ring_emote" : "ring_build",
           "sow-hud__ring-icon",
         ) + '<span class="sow-hud__ring-back" aria-hidden="true"></span>';
+      if (mapMenuView === "emote") {
+        const eta = document.createElement("span");
+        eta.className = "sow-hud__ring-emote-eta";
+        eta.setAttribute("aria-hidden", "true");
+        eta.hidden = true;
+        eta.innerHTML =
+          hudIcon("clock", "sow-hud__ring-emote-clock") +
+          '<b class="sow-hud__ring-emote-seconds"></b>';
+        const charges = document.createElement("span");
+        charges.className = "sow-hud__ring-emote-charges";
+        for (let index = 0; index < LOCAL_EMOTE_CYCLE_SIZE; index++) {
+          const charge = document.createElement("i");
+          charge.className = "sow-hud__ring-emote-charge";
+          charges.appendChild(charge);
+        }
+        eta.appendChild(charges);
+        hub.appendChild(
+          emoteRefillIndicator("sow-hud__ring-emote-refill"),
+        );
+        hub.appendChild(eta);
+      }
     }
     hub.className = "sow-hud__ring-hub";
     hub.dataset.relation = mapMenu.relation || "neutral";
@@ -5238,13 +5407,21 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (slot) {
       title = ringSlotLabel(slot);
       detail = ringSlotDetail(slot, hud.gold);
+      if (slot.type === "emote" && emoteCooldownSeconds() > 0) {
+        detail = emoteCycleLocked() && emoteAnnoyanceLevel > 0
+          ? escapeHudText(localAnnoyedLine())
+          : escapeHudText(emoteCooldownLabel());
+      }
     } else if (mapMenuView !== "root") {
       title = SOW_t(
         mapMenuView === "emote"
           ? "hud.map_action_emote"
           : "hud.map_action_build",
       );
-      detail = "";
+      detail =
+        mapMenuView === "emote" && emoteCooldownSeconds() > 0
+          ? escapeHudText(emoteCooldownLabel())
+          : "";
     } else {
       const relation =
         mapMenu.relation === "teammate"
@@ -5390,6 +5567,44 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const relation = mapMenu.relation || "neutral";
       if (ring.hub.dataset.relation !== relation)
         ring.hub.dataset.relation = relation;
+      if (mapMenuView === "emote") {
+        const cooldown = emoteCooldownSeconds();
+        const wasCooling = ring.hub.classList.contains(
+          "has-emote-cooldown",
+        );
+        if (cooldown > 0 && !wasCooling)
+          ring.hub.style.setProperty(
+            "--emote-recharge-duration",
+            emoteCooldownFillDurationMs() + "ms",
+          );
+        const eta = ring.hub.querySelector<HTMLElement>(
+          ".sow-hud__ring-emote-eta",
+        );
+        if (eta) {
+          eta.hidden = cooldown <= 0;
+          const seconds = eta.querySelector<HTMLElement>(
+            ".sow-hud__ring-emote-seconds",
+          );
+          if (seconds && seconds.textContent !== String(cooldown))
+            seconds.textContent = String(cooldown);
+          const usedCharges = emoteCycleLocked()
+            ? LOCAL_EMOTE_CYCLE_SIZE
+            : localEmoteSendsInCycle;
+          eta
+            .querySelectorAll<HTMLElement>(".sow-hud__ring-emote-charge")
+            .forEach(function (charge, index) {
+              charge.classList.toggle("is-spent", index < usedCharges);
+            });
+        }
+        ring.hub.classList.toggle("has-emote-cooldown", cooldown > 0);
+        if (ring.hub instanceof HTMLButtonElement) {
+          const label = cooldown > 0
+            ? emoteCooldownLabel(cooldown) + ". " + SOW_t("hud.map_action_back")
+            : SOW_t("hud.map_action_back");
+          if (ring.hub.getAttribute("aria-label") !== label)
+            ring.hub.setAttribute("aria-label", label);
+        }
+      }
     }
     const seconds = Number(mapMenu.alliance_remaining_seconds);
     const pendingRequest =
@@ -5412,10 +5627,22 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         }
       }
       const disabled = ringSlotDisabled(slot);
+      if (slot.type === "emote") {
+        const wasCooling = button.classList.contains(
+          "has-emote-cooldown",
+        );
+        if (disabled && !wasCooling)
+          button.style.setProperty(
+            "--emote-recharge-duration",
+            emoteCooldownFillDurationMs() + "ms",
+          );
+        button.classList.toggle("has-emote-cooldown", disabled);
+      }
       const name = ringSlotLabel(slot);
       const reason = ringSlotReason(slot, availableGold);
       const accessibleLabel = reason ? name + ". " + reason : name;
-      if (button.disabled !== disabled) button.disabled = disabled;
+      const nativelyDisabled = disabled && slot.type !== "emote";
+      if (button.disabled !== nativelyDisabled) button.disabled = nativelyDisabled;
       const ariaDisabled = String(disabled);
       if (button.getAttribute("aria-disabled") !== ariaDisabled)
         button.setAttribute("aria-disabled", ariaDisabled);
@@ -11033,20 +11260,37 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const emoteChoice = target.closest<HTMLElement>("[data-emote-kind]");
       if (emoteChoice) {
         const emoteKind = emoteChoice.dataset.emoteKind;
-        if (
-          !emoteKind ||
-          (emoteChoice as HTMLButtonElement).disabled ||
-          emoteChoice.getAttribute("aria-disabled") === "true"
-        ) {
-          return;
-        }
+        if (!emoteKind || (emoteChoice as HTMLButtonElement).disabled) return;
         event.preventDefault();
         event.stopPropagation();
-        send("express_emote", {
-          session: Number(hudRefs!.mapMenu!.dataset.session),
-          tile_idx: Number(hudRefs!.mapMenu!.dataset.tileIdx),
-          kind: emoteKind,
-        });
+        const cooldown = emoteCooldownSeconds();
+        if (cooldown > 0 || emoteChoice.getAttribute("aria-disabled") === "true") {
+          if (emoteCycleLocked()) {
+            emoteAnnoyanceLevel = Math.min(3, emoteAnnoyanceLevel + 1);
+            if (hudRefs?.mapMenu && ring.slots.length)
+              patchRing(hudRefs.mapMenu, ring.slots, hudState?.hud?.gold);
+          }
+          return;
+        }
+        if (
+          send("express_emote", {
+            session: Number(hudRefs!.mapMenu!.dataset.session),
+            tile_idx: Number(hudRefs!.mapMenu!.dataset.tileIdx),
+            kind: emoteKind,
+          })
+        ) {
+          emoteAnnoyanceLevel = 0;
+          localEmoteSendsInCycle = Math.min(
+            LOCAL_EMOTE_CYCLE_SIZE,
+            localEmoteSendsInCycle + 1,
+          );
+          localEmoteLocked =
+            localEmoteSendsInCycle >= LOCAL_EMOTE_CYCLE_SIZE;
+          localEmoteCooldownUntil =
+            performance.now() + (localEmoteLocked ? 10_000 : 1_000);
+          if (hudRefs?.mapMenu && ring.slots.length)
+            patchRing(hudRefs.mapMenu, ring.slots, hudState?.hud?.gold);
+        }
         return;
       }
       const pinButton = target.closest<HTMLElement>("[data-emote-pin-toggle]");

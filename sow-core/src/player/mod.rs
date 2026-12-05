@@ -513,6 +513,7 @@ mod avatar_identity_tests {
             disconnected: false,
             active_emote: None,
             emote_cooldown_ticks: 0,
+            emote_locked: false,
             can_express_emote: false,
             can_retaliate: false,
             traitor: false,

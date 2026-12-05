@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-pub const WEB_CATALOG_VERSION: u32 = 25;
+pub const WEB_CATALOG_VERSION: u32 = 26;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Language {
@@ -67,6 +67,8 @@ pub struct WebStrings {
     pub auth: WebDomain,
     pub lobbies: WebDomain,
     pub heroes: WebDomain,
+    #[serde(default)]
+    pub hero_emotes: WebDomain,
     pub profile: WebDomain,
     pub store: WebDomain,
     pub hud: WebDomain,
@@ -100,6 +102,55 @@ static VI_WEB: OnceLock<WebStrings> = OnceLock::new();
 static ID_WEB: OnceLock<WebStrings> = OnceLock::new();
 static FIL_WEB: OnceLock<WebStrings> = OnceLock::new();
 static PT_BR_WEB: OnceLock<WebStrings> = OnceLock::new();
+struct HeroEmoteCatalog {
+    voices: BTreeMap<String, String>,
+    customized: Vec<String>,
+}
+
+static HERO_EMOTE_PROFILES: OnceLock<HeroEmoteCatalog> = OnceLock::new();
+
+fn hero_emote_catalog() -> &'static HeroEmoteCatalog {
+    HERO_EMOTE_PROFILES.get_or_init(|| {
+        let catalog: toml::Value = toml::from_str(include_str!(
+            "../strings/hero_emote_profiles.toml"
+        ))
+        .expect("failed to parse hero emote profiles");
+        let voices = catalog["voices"]
+            .as_table()
+            .expect("hero emote profiles need a [voices] table")
+            .iter()
+            .map(|(hero, voice)| {
+                (
+                    hero.clone(),
+                    voice
+                        .as_str()
+                        .expect("hero emote voice must be a string")
+                        .to_owned(),
+                )
+            })
+            .collect();
+        let customized = catalog["customized"]
+            .as_table()
+            .expect("hero emote profiles need a [customized] table")
+            .iter()
+            .filter_map(|(hero, enabled)| {
+                enabled
+                    .as_bool()
+                    .filter(|enabled| *enabled)
+                    .map(|_| hero.clone())
+            })
+            .collect();
+        HeroEmoteCatalog { voices, customized }
+    })
+}
+
+pub fn hero_emote_profiles() -> &'static BTreeMap<String, String> {
+    &hero_emote_catalog().voices
+}
+
+pub fn hero_emote_custom_ids() -> &'static [String] {
+    &hero_emote_catalog().customized
+}
 
 pub fn web(language: Language) -> &'static WebStrings {
     match language {

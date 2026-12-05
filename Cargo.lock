@@ -3396,6 +3396,7 @@ dependencies = [
  "serde_json",
  "sow-core",
  "sow-data",
+ "sow-i18n",
  "sow-net",
  "sow-render",
  "url",
@@ -3480,6 +3481,7 @@ name = "sow-i18n"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "toml",
 ]
 
