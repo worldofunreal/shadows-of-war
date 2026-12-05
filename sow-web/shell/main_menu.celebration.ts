@@ -394,17 +394,29 @@ export function buildCelebrationCardMarkup(spec: CelebrationSpec): string {
         !isLeague && spec.total > 1
             ? "<span class='sow-celebration__queue'>" + esc(spec.index + " / " + spec.total) + "</span>"
             : "";
+    const swordsIcon =
+        "<svg viewBox='0 0 36 36' fill='none' aria-hidden='true'>" +
+        "<path d='M6 30L13 23M7 25L11 29M29 7L25 7L11 21L15 25L29 11L29 7Z' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/>" +
+        "<path d='M30 30L23 23M29 25L25 29M7 7L11 7L25 21L21 25L7 11L7 7Z' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/>" +
+        "</svg>";
+    const chevronIcon =
+        "<svg viewBox='0 0 24 24' fill='none' aria-hidden='true'>" +
+        "<path d='M9 5l7 7-7 7' stroke='currentColor' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/>" +
+        "</svg>";
     const actions = isLeague
         ? "<button type='button' class='sow-menu__primary' data-celebration-again>" +
-          esc(tSafe("ranked.play_again", "Play again")) +
+          swordsIcon +
+          "<span>" + esc(tSafe("ranked.play_again", "Play again")) + "</span>" +
           "</button><button type='button' class='sow-menu__secondary' data-celebration-continue>" +
-          esc(tSafe("lobbies.rank_continue", "CONTINUE")) + "</button>"
+          "<span>" + esc(tSafe("lobbies.rank_continue", "CONTINUE")) + "</span>" + chevronIcon + "</button>"
         : "<button type='button' class='sow-menu__primary' data-celebration-continue>" +
+          "<span>" +
           esc(
               spec.total > 1
                   ? tSafe("endgame.celebration_next", "NEXT")
                   : tSafe("endgame.reward_continue", "CONTINUE"),
-          ) + "</button>";
+          ) +
+          "</span>" + chevronIcon + "</button>";
     return (
         "<div class='sow-celebration__card" + (isLeague ? " sow-celebration__card--league" : "") + "'" + tierAttr + ">" +
         "<div class='sow-celebration__fx' aria-hidden='true'>" +
@@ -430,7 +442,7 @@ export function buildCelebrationCardMarkup(spec: CelebrationSpec): string {
         (description ? "<p class='sow-celebration__desc'>" + esc(description) + "</p>" : "") +
         info +
         "<div class='sow-celebration__actions'>" + actions + "</div>" +
-        "<span class='sow-celebration__hint'>" + esc(tSafe("endgame.celebration_hint", "Tap anywhere to speed up")) + "</span>" +
+        "<span class='sow-celebration__hint'>" + esc(tSafe("endgame.celebration_hint", "Tap anywhere to SKIP")) + "</span>" +
         "</div></div>"
     );
 }
