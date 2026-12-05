@@ -11373,6 +11373,11 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   color: rgba(244, 239, 226, 0.85);
 }
 
+.sow-era__gold-preview {
+  color: var(--sow-era-accent);
+  font-weight: 900;
+}
+
 .sow-era__footer {
   flex: none;
   display: grid;
@@ -11715,11 +11720,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   opacity: 0.6;
   cursor: default;
 }
-.sow-policy[data-picked="true"] {
-  border-color: var(--sow-era-accent);
-  box-shadow: 0 0 0 2px var(--sow-era-accent), 0 8px 18px rgb(0 0 0 / 50%);
-}
-
 /* Responsive Form Factors: Desktop / iPad / Compact Horizontal Mobile / Vertical Mobile */
 @media (min-width: 900px) and (min-height: 601px) {
   .sow-era,

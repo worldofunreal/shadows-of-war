@@ -2684,10 +2684,8 @@ fn era_signature(app: &SowApp, my_pid: u16) -> u64 {
     for era in Era::ALL {
         let deal = engine.era_deal(my_pid, era);
         let kept = mine.and_then(|m| m.slots[era as usize]);
-        let cost = engine.era_swap_cost(my_pid, era);
         signature = signature.rotate_left(7)
             ^ kept.map_or(0, |card| card as u64 + 1)
-            ^ (cost as u64) << 20
             ^ deal.iter().fold(0, |acc, card| acc * 31 + *card as u64);
     }
     signature ^= u64::from(mask) << 12;
@@ -2698,11 +2696,23 @@ fn era_signature(app: &SowApp, my_pid: u16) -> u64 {
     if let Some((offer, _)) = pending {
         signature ^= offer.opened_tick.rotate_left(32) | 1 << 63;
     }
+    if let Some((_, offered)) = pending {
+        let gold_per_tick = engine.state.player(my_pid).map_or(0.0, |player| player.gold_per_tick);
+        let tick_rate_ms = f64::from(engine.state.config.tick_rate_ms.max(1.0));
+        for card in offered {
+            let amount = card
+                .payout()
+                .and_then(|payout| payout.gold_amount(gold_per_tick, tick_rate_ms))
+                .unwrap_or(0.0);
+            let cents = (amount.max(0.0) * 100.0).round() as i64;
+            signature = signature.rotate_left(7) ^ cents as u64;
+        }
+    }
     signature
 }
 
 /// Builds the full Era summary + per-era policy pool for the HUD drawer, plus a
-/// scalar signature that misses only when a player choice, offer, or swap cost
+/// scalar signature that misses only when a player choice, offer, or gold preview
 /// either changes (the HUD keeps its own countdown clock between publishes).
 fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
     use sow_core::era::{
@@ -2739,6 +2749,12 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
     let claimed = |card: Card| mine.paid & (1u32 << (card as u8)) != 0;
     let offer = pending.map(|(offer, offered)| {
         let remaining_ticks = offer.deadline_tick.saturating_sub(engine.state.tick);
+        let gold_per_tick = engine.state.player(my_pid).map_or(0.0, |player| player.gold_per_tick);
+        let payout_tick_rate_ms = f64::from(engine.state.config.tick_rate_ms.max(1.0));
+        let gold_amounts = offered.map(|card| {
+            card.payout()
+                .and_then(|payout| payout.gold_amount(gold_per_tick, payout_tick_rate_ms))
+        });
         serde_json::json!({
             "id": offer.opened_tick,
             "era": offer.era.key(),
@@ -2747,18 +2763,18 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "cards": offered.map(|card| card.key()),
             "once": offered.map(|card| card.payout().is_some()),
             "claimed": offered.map(|card| claimed(card)),
+            "gold_amounts": gold_amounts,
             "safe_slot": SAFE_SLOT,
             "remaining_ms": remaining_ticks as f64 * tick_ms,
             "total_ms": OFFER_SECONDS as f64 * 1000.0,
         })
     });
-    // Every era: its deal, whether it is reached, the kept policy and the swap price.
+    // Every era: its deal, whether it is reached, and the kept policy.
     let policies: Vec<serde_json::Value> = Era::ALL
         .into_iter()
         .map(|era| {
             let deal = engine.era_deal(my_pid, era);
             let kept = mine.slots[era as usize];
-            let cost = engine.era_swap_cost(my_pid, era);
             serde_json::json!({
                 "era": era.key(),
                 "index": era as u8,
@@ -2770,7 +2786,6 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
                 // A kept policy can fall outside the deal (landlocked kept, then a
                 // Port built); expose it so the shell still renders it as active.
                 "kept_extra": kept.filter(|card| !deal.contains(card)).map(|card| card.key()),
-                "swap_cost": cost,
             })
         })
         .collect();

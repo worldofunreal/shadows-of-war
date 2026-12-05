@@ -758,6 +758,8 @@ export interface HudEraOffer {
   once: boolean[];
   /** Whether each offered card's one-time payout was already collected this match. */
   claimed?: boolean[];
+  /** Exact gold each offered card will advance at the current income rate. */
+  gold_amounts?: Array<number | null>;
   safe_slot: number;
   remaining_ms: number;
   total_ms: number;
@@ -775,8 +777,6 @@ export interface HudEraPolicies {
   kept: string | null;
   /** Kept policy that no longer matches the deal (e.g. landlocked kept, then a Port built). */
   kept_extra?: string | null;
-  /** Gold to swap the kept policy for another of this era. */
-  swap_cost: number;
 }
 
 export interface HudEra {

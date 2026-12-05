@@ -277,7 +277,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   hudRoot.append(overlay, tree, herald, deliveryLayer);
 
   let tab: "policies" | "skills" = "skills";
-  let picked = "";
   let treeHeadKey = "";
   let treeBodyKey = "";
 
@@ -776,6 +775,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         const safe = slot === offer.safe_slot;
         const isOnce = Boolean(offer.once[slot]);
         const isClaimed = isOnce && Boolean(offer.claimed?.[slot]);
+        const goldAdvance = offer.gold_amounts?.[slot];
+        const goldPreview =
+          typeof goldAdvance === "number" && Number.isFinite(goldAdvance)
+            ? SOW_t("hud.era_gold_advance_now", { gold: goldAmount(goldAdvance) })
+            : "";
         return (
           '<button type="button" class="sow-era__card' +
           (safe ? " is-safe" : "") +
@@ -808,6 +812,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
           "</span>" +
           '<span class="sow-era__card-body">' +
           esc(SOW_t("hud.era_card_" + card + "_body")) +
+          (goldPreview
+            ? '<br><strong class="sow-era__gold-preview">' + esc(goldPreview) + "</strong>"
+            : "") +
           "</span>" +
           "</span>" +
           "</button>"
@@ -857,8 +864,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       "</div>";
   }
 
-  function gold(cost: number): string {
-    return Math.round(cost).toLocaleString(locale());
+  function goldAmount(amount: number): string {
+    return amount.toLocaleString(locale(), { maximumFractionDigits: 2 });
   }
 
   /** Policies tab: compact era sections matching the Era card styling. */
@@ -881,9 +888,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
               const kept = row.kept === card;
               const isOnce = Boolean(row.once[slot]);
               const isClaimed = isOnce && Boolean(row.claimed?.[slot]);
-              // Swapping back to an already-paid bundle costs gold and pays nothing
-              // (set_policy only pays the first time), so it is never offered.
-              const state = !row.reached || !row.kept ? "locked" : kept ? "active" : isClaimed ? "claimed" : "open";
+              const state = !row.reached || !row.kept ? "locked" : kept ? "active" : isClaimed ? "claimed" : "not-chosen";
               const label =
                 state === "locked"
                   ? row.reached
@@ -893,9 +898,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
                     ? SOW_t("hud.era_active")
                     : isClaimed
                       ? SOW_t("hud.era_claimed")
-                      : picked === id
-                        ? SOW_t("hud.era_swap_confirm", { cost: gold(row.swap_cost) })
-                        : SOW_t("hud.era_swap", { cost: gold(row.swap_cost) });
+                      : SOW_t("hud.era_not_chosen");
               return (
                 '<button type="button" class="sow-era__card sow-policy" data-era="' +
                 row.era +
@@ -904,8 +907,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
                 '" data-state="' +
                 state +
                 '"' +
-                (picked === id ? ' data-picked="true"' : "") +
-                (state === "open" ? "" : " disabled") +
+                " disabled" +
                 '>' +
                 '<span class="sow-era__card-art" aria-hidden="true">' +
                 cardIcon(card, "sow-era__card-glyph") +
@@ -1133,7 +1135,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const bodyKey =
       tab === "skills"
         ? ["skills", eraIndex, JSON.stringify(era.council_unlock_eras || null), locale()].join("|")
-        : ["policies", JSON.stringify(era.policies), picked, locale()].join("|");
+        : ["policies", JSON.stringify(era.policies), locale()].join("|");
 
     if (bodyKey !== treeBodyKey) {
       treeBodyKey = bodyKey;
@@ -1163,7 +1165,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     tree.hidden = !open;
     tree.classList.toggle("hidden", !open);
     if (which) tab = which;
-    picked = "";
     if (open) {
       treeHeadKey = "";
       treeBodyKey = "";
@@ -1226,24 +1227,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       return;
     }
 
-    const policy = target.closest<HTMLButtonElement>(".sow-policy");
-    if (!policy || policy.dataset.state !== "open") return;
-    const policyEra = policy.dataset.era || "";
-    const policySlot = Number(policy.dataset.slot);
-    const id = policyEra + ":" + policy.dataset.slot;
-    if (picked === id) {
-      const swappedCard =
-        current?.policies.find((p) => p.era === policyEra)?.cards[policySlot] || "";
-      const originArt = policy.querySelector<HTMLElement>(".sow-era__card-art");
-      playUiCue(AudioCue.UiClick);
-      if (swappedCard && originArt) {
-        launchPerkDelivery({ era: policyEra, card: swappedCard, originEl: originArt });
-      }
-      send("swap_era_policy", { era: policyEra, slot: policySlot });
-      picked = "";
-    } else picked = id;
-    treeBodyKey = "";
-    renderTree();
   });
 
   function render(era: HudEra | null | undefined): void {
@@ -1357,11 +1340,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     "keydown",
     (event) => {
       if (!tree.hidden && event.key === "Escape") {
-        if (picked) {
-          picked = "";
-          treeBodyKey = "";
-          renderTree();
-        } else openTree(false);
+        openTree(false);
         event.preventDefault();
         event.stopPropagation();
         return;
