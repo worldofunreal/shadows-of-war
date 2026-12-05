@@ -532,7 +532,7 @@ impl SowApp {
         if let Some(started_at) = submit_started_at {
             crate::diag::record_startup_perf(crate::diag::StartupMetric::GpuSubmit, started_at);
         }
-        self.net.load_telemetry.mark_gpu_upload_complete();
+        self.net.load_telemetry.mark_gpu_upload_submitted();
         self.gfx.prev_sync_point = Some(sync_point);
         self.gfx.render_ctx = Some(render_ctx);
 

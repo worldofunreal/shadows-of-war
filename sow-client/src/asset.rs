@@ -239,8 +239,8 @@ impl SowApp {
     }
 
     pub fn update_assets(&mut self) {
-        // Portraits start loading in the match loader, as soon as its snapshot names the roster,
-        // so the loader can wait for them instead of the deployment phase paying for them.
+        // Portraits start loading as soon as the match snapshot names the roster; pending faces
+        // use the atlas fallback and finish loading in the background after the match starts.
         let match_loader = self.ui.app.phase == ClientPhase::Splash
             && self.ui.app.splash_state.job == crate::ui::loading_screen::SplashJob::EnterGame;
         if self.ui.app.phase == ClientPhase::Playing || match_loader {

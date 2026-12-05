@@ -208,17 +208,6 @@ impl AvatarSlots {
         }
     }
 
-    /// Whether every player's first face has loaded or failed once (a failure retries in the
-    /// background and shows the fallback). The match loader releases only after this.
-    pub(crate) fn first_faces_settled(&self) -> bool {
-        self.in_match
-            && self
-                .slots
-                .iter()
-                .filter(|slot| slot.portrait.is_first_face())
-                .all(|slot| slot.load == Load::Loaded || slot.failures > 0)
-    }
-
     /// Release every slot when the match ends; the atlas empties on the next frame.
     pub(crate) fn end_match(&mut self) {
         if !self.in_match {

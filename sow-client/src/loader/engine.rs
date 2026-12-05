@@ -4,13 +4,12 @@ use crate::EngineInitEvent;
 use crate::app::SowApp;
 use sow_core::protocol::SimCommand;
 
-/// Frames spent waiting on the first portraits before the loader reports a stall. A normal wait stays silent.
+/// Frames spent waiting for match readiness before the loader reports a stall.
 const ENTER_GAME_STALL_FRAMES: u32 = 600;
 
 fn enter_game_ready_to_release(
     snapshot_ready: bool,
     land_cache_ready: bool,
-    avatars_ready: bool,
     offline: bool,
     connected: bool,
     has_client: bool,
@@ -19,7 +18,6 @@ fn enter_game_ready_to_release(
 ) -> bool {
     snapshot_ready
         && land_cache_ready
-        && avatars_ready
         && (offline || (connected && has_client && on_relay && turn_queue_empty))
 }
 
@@ -214,17 +212,11 @@ impl SowApp {
                         sow_core::map_bake::MapBake::compute(w, h, &terrain)
                     });
 
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        let tx_complete = tx.clone();
-                        wasm_bindgen_futures::spawn_local(async move {
-                            let _ = tx_complete.send(EngineInitEvent::Complete(
-                                Box::new(state),
-                                bake,
-                                Box::new(start_msg_clone),
-                            ));
-                        });
-                    }
+                    let _ = tx.send(EngineInitEvent::Complete(
+                        Box::new(state),
+                        bake,
+                        Box::new(start_msg_clone),
+                    ));
                 };
 
                 init_logic();
@@ -292,9 +284,6 @@ impl SowApp {
                 crate::ui::loading_screen::SplashJob::EnterGame => {
                     while let Ok(event) = self.tasks.engine_init_rx.try_recv() {
                         match event {
-                            EngineInitEvent::Progress(prog) => {
-                                self.ui.app.splash_state.progress = 0.05 + (prog * 0.45);
-                            }
                             EngineInitEvent::Complete(state, bake, start_msg) => {
                                 if self.ui.app.splash_state.job
                                     != crate::ui::loading_screen::SplashJob::EnterGame
@@ -474,12 +463,9 @@ impl SowApp {
                             }
                             _ => false,
                         };
-                    // Every player's first face, so the deployment phase starts with the portraits in place.
-                    let avatars_ready = self.gfx.avatars.first_faces_settled();
                     let ready_to_release = enter_game_ready_to_release(
                         true,
                         land_cache_ready,
-                        avatars_ready,
                         self.net.is_offline,
                         self.ui.app.main_menu_state.is_connected,
                         self.net.client.is_some(),
@@ -516,12 +502,11 @@ impl SowApp {
                             let inc = ((0.95 - p) * 0.03).clamp(0.001, 0.02);
                             splash_show_loading_progress(&mut self.ui.app.splash_state, p + inc);
                         }
-                        // A normal wait for the first portraits stays silent; one warning marks a stall.
+                        // Keep one warning for a true startup stall; portrait downloads continue in the background.
                         if self.ui.app.splash_state.frames_drawn == ENTER_GAME_STALL_FRAMES {
                             log::warn!(
-                                "[LOADER] Enter-game readiness still pending after {ENTER_GAME_STALL_FRAMES} frames: land_cache_ready={}, avatars_ready={}, is_connected={}, has_client={}, on_relay={}, queued_turns={}, my_lobby_id={:?}, my_player_id={:?}, phase={:?}",
+                                "[LOADER] Enter-game readiness still pending after {ENTER_GAME_STALL_FRAMES} frames: land_cache_ready={}, is_connected={}, has_client={}, on_relay={}, queued_turns={}, my_lobby_id={:?}, my_player_id={:?}, phase={:?}",
                                 land_cache_ready,
-                                avatars_ready,
                                 self.ui.app.main_menu_state.is_connected,
                                 self.net.client.is_some(),
                                 self.ws_on_relay(),
