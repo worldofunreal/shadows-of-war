@@ -6794,6 +6794,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const name = document.createElement("b");
     const territory = document.createElement("span");
     card.className = "sow-hud__player-card sow-hud__team-summary";
+    // Click or Enter sends locate_team: the Rust side moves the camera to this team's spawn zone.
+    card.dataset.command = "locate_team";
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
     rank.className = "sow-hud__player-rank";
     name.className = "sow-hud__player-name";
     territory.className = "sow-hud__player-land";

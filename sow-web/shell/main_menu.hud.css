@@ -2788,11 +2788,14 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   font-size: 14px;
 }
 
-/* Rankings rows */
+/* Rankings rows: team cards tile a 2-column board, player rows span both columns */
 .sow-hud__leaderboard-rows {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+.sow-hud__leaderboard-rows > .sow-hud__player-card:not(.sow-hud__team-summary) {
+  grid-column: 1 / -1;
 }
 .sow-hud__player-card {
   display: flex;
@@ -2923,38 +2926,116 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   filter: grayscale(1);
 }
 
-/* Leaderboard Team Accents */
-.sow-hud__team-summary {
-  font-weight: 700;
+/* Leaderboard team cards: one neon card per team, tiled on the 2x2 board */
+.sow-hud__player-card.sow-hud__team-summary {
+  --sow-team-rgb: 148, 163, 184;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "rank name"
+    "land land";
+  align-items: center;
+  align-content: space-between;
+  gap: 6px 10px;
+  min-height: 104px;
+  padding: 10px 12px 12px;
+  border: 1px solid rgba(var(--sow-team-rgb), 0.6);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(var(--sow-team-rgb), 0.24), transparent 70%),
+    linear-gradient(180deg, rgba(var(--sow-team-rgb), 0.08), rgba(0, 0, 0, 0.38));
+  box-shadow:
+    0 0 18px rgba(var(--sow-team-rgb), 0.3),
+    inset 0 0 22px rgba(var(--sow-team-rgb), 0.12);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
 }
-.sow-hud__team-summary.has-team-rgb {
-  border-left: 4px solid rgb(var(--sow-team-rgb));
-  background: linear-gradient(
-    90deg,
-    rgba(var(--sow-team-rgb), 0.16) 0%,
-    rgba(var(--sow-team-rgb), 0.03) 100%
-  );
+.sow-hud__player-card.sow-hud__team-summary.is-team-red {
+  --sow-team-rgb: 255, 71, 87;
+}
+.sow-hud__player-card.sow-hud__team-summary.is-team-blue {
+  --sow-team-rgb: 30, 144, 255;
+}
+.sow-hud__player-card.sow-hud__team-summary:hover {
+  border-color: rgba(var(--sow-team-rgb), 0.95);
+  box-shadow:
+    0 0 24px rgba(var(--sow-team-rgb), 0.45),
+    inset 0 0 22px rgba(var(--sow-team-rgb), 0.18);
+}
+.sow-hud__player-card.sow-hud__team-summary:focus-visible {
+  outline: 2px solid rgba(var(--sow-team-rgb), 0.9);
+  outline-offset: 2px;
+}
+.sow-hud__player-card.sow-hud__team-summary[hidden] {
+  display: none;
+}
+.sow-hud__team-summary .sow-hud__player-rank {
+  grid-area: rank;
+  justify-self: start;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  min-width: 0;
+  padding-top: 3px;
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+  background: linear-gradient(180deg, #ffe08a, #c99a2e);
+  color: #1d1505;
+  font: 800 15px/1 var(--sow-ui-font);
+}
+.sow-hud__team-summary .sow-hud__player-name {
+  grid-area: name;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.05em;
+}
+.sow-hud__team-summary .sow-hud__player-land {
+  grid-area: land;
+  justify-self: start;
+  color: rgb(var(--sow-team-rgb));
+  font: 800 42px/0.95 var(--sow-ui-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  text-shadow: 0 0 14px rgba(var(--sow-team-rgb), 0.55);
+}
+@media (max-width: 599px) {
+  .sow-hud__player-card.sow-hud__team-summary {
+    min-height: 92px;
+    padding: 8px 10px 10px;
+  }
+  .sow-hud__team-summary .sow-hud__player-rank {
+    width: 30px;
+    height: 34px;
+    font-size: 13px;
+  }
+  .sow-hud__team-summary .sow-hud__player-name {
+    font-size: 12px;
+  }
+  .sow-hud__team-summary .sow-hud__player-land {
+    font-size: 32px;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .sow-hud__player-card.sow-hud__team-summary {
+    min-height: 72px;
+    padding: 6px 10px;
+  }
+  .sow-hud__team-summary .sow-hud__player-land {
+    font-size: 26px;
+  }
 }
 .sow-hud__player-card.has-team-rgb:not(.sow-hud__team-summary) {
   border-left: 3px solid rgb(var(--sow-team-rgb));
-}
-.sow-hud__team-summary.is-team-red {
-  border-left: 4px solid #ff4757;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 71, 87, 0.16) 0%,
-    rgba(255, 71, 87, 0.03) 100%
-  );
-}
-.sow-hud__team-summary.is-team-blue {
-  border-left: 4px solid #1e90ff;
-  background: linear-gradient(
-    90deg,
-    rgba(30, 144, 255, 0.16) 0%,
-    rgba(30, 144, 255, 0.03) 100%
-  );
 }
 .sow-hud__player-card.is-team-red:not(.sow-hud__team-summary) {
   border-left: 3px solid #ff4757;
