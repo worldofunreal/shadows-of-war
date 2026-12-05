@@ -105,8 +105,9 @@ fn run(cmd: &str, args: &[&str], cwd: Option<&Path>) -> Result<()> {
     if let Some(d) = cwd {
         c.current_dir(d);
     }
-    if !c.spawn()?.wait()?.success() {
-        bail!("{cmd} failed");
+    let status = c.spawn()?.wait()?;
+    if !status.success() {
+        bail!("{cmd} failed ({status})");
     }
     Ok(())
 }

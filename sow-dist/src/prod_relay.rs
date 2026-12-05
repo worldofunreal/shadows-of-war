@@ -453,13 +453,28 @@ server=__SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env
 dedicated=$(awk -F= '$1=="SOW_RELAY_SETTLEMENT_SECRET" {print substr($0,index($0,"=")+1)}' "$relay")
 general=$(awk -F= '$1=="SOW_DB_SECRET" {print substr($0,index($0,"=")+1)}' "$server")
 fail() { echo "relay settlement check failed: $1" >&2; exit 1; }
+read_process_env() {
+    pid=$1
+    process=$2
+    attempt=0
+    while [ "$attempt" -lt 5 ]; do
+        attempt=$((attempt + 1))
+        if process_env=$(procstat -e "$pid" 2>&1) && [ -n "$process_env" ] \
+            && ! printf '%s\n' "$process_env" | grep -q '^procstat:'; then
+            printf '%s\n' "$process_env"
+            return 0
+        fi
+        [ "$attempt" -ge 5 ] || sleep 2
+    done
+    fail "could not read $process pid $pid environment after $attempt attempts"
+}
 test -n "$dedicated" || fail "dedicated secret missing from relay.env"
 test -n "$general" || fail "general DB secret missing from sow.env"
 test "$dedicated" != "$general" || fail "dedicated and general secrets are equal"
 relay_pid=$(cat __SITE_SERVER_ROOT__/var/run/sow_relay.child.pid)
 server_pid=$(jexec __SITE_SERVER_JAIL__ pgrep -xo sow-server)
-relay_env=$(procstat -e "$relay_pid")
-server_env=$(procstat -e "$server_pid")
+relay_env=$(read_process_env "$relay_pid" relay)
+server_env=$(read_process_env "$server_pid" server)
 test "$(printf '%s\n' "$relay_env" | tr ' ' '\n' | sed -n 's/^SOW_RELAY_SETTLEMENT_SECRET=//p')" = "$dedicated" || fail "relay pid $relay_pid does not run the dedicated secret from relay.env"
 if printf '%s\n' "$relay_env" | tr ' ' '\n' | grep -q '^SOW_DB_SECRET='; then fail "relay process holds the general DB secret"; fi
 if printf '%s\n' "$server_env" | tr ' ' '\n' | grep -q '^SOW_RELAY_SETTLEMENT_SECRET='; then fail "server process holds the relay settlement secret"; fi

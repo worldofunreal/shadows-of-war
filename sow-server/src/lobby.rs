@@ -479,7 +479,7 @@ fn ensure_queue_depth(games: &mut Vec<ServerLobby>, next_id: &mut u64) {
     );
 }
 
-fn promote_countdown(games: &mut [ServerLobby]) {
+fn promote_countdown(games: &mut [ServerLobby], draining: bool) {
     // Custom lobbies are NEVER auto-promoted — they start only when the host calls force_start().
     // Matchmaking and Ranked FFA each keep one empty-lobby beacon so players join a live queue.
 
@@ -497,23 +497,25 @@ fn promote_countdown(games: &mut [ServerLobby]) {
 
     // Pass 2: promote each queue's single empty waiting lobby to a beacon
     // so clients see a live timer. With one-lobby rotation there's at most one.
-    for kind in [LobbyKind::Matchmaking, LobbyKind::RankedFFA] {
-        let has_beacon = games.iter().any(|g| {
-            matches!(g.phase, LobbyPhase::CountingDown) && g.kind == kind && g.players.is_empty()
-        });
-        if !has_beacon
-            && let Some(lobby) = games
-                .iter_mut()
-                .find(|g| matches!(g.phase, LobbyPhase::Waiting) && g.kind == kind)
-        {
-            lobby.phase = LobbyPhase::CountingDown;
-            lobby.countdown_secs = LOBBY_COUNTDOWN_SECS;
-            log::info!(
-                "[LOBBY] {} {:?}→CountingDown ({} beacon)",
-                lobby.id,
-                kind,
-                lobby.game_mode
-            );
+    if !draining {
+        for kind in [LobbyKind::Matchmaking, LobbyKind::RankedFFA] {
+            let has_beacon = games.iter().any(|g| {
+                matches!(g.phase, LobbyPhase::CountingDown) && g.kind == kind && g.players.is_empty()
+            });
+            if !has_beacon
+                && let Some(lobby) = games
+                    .iter_mut()
+                    .find(|g| matches!(g.phase, LobbyPhase::Waiting) && g.kind == kind)
+            {
+                lobby.phase = LobbyPhase::CountingDown;
+                lobby.countdown_secs = LOBBY_COUNTDOWN_SECS;
+                log::info!(
+                    "[LOBBY] {} {:?}→CountingDown ({} beacon)",
+                    lobby.id,
+                    kind,
+                    lobby.game_mode
+                );
+            }
         }
     }
 
@@ -1217,12 +1219,18 @@ pub fn master_tick(
     games: &mut Vec<ServerLobby>,
     next_id: &mut u64,
     retired_matchmaking_ids: &mut HashSet<u64>,
+    draining: bool,
 ) {
-    ensure_queue_depth(games, next_id);
-    if let Err(error) = resolve_or_spawn_ranked_ffa_lobby(games, next_id) {
-        log::error!("[RANKED_FFA] queue lobby unavailable: {error}");
+    if draining {
+        // Retired generations keep only human lobbies after the route map flips.
+        games.retain(|lobby| lobby.players.iter().any(|player| !player.is_internal_bot));
+    } else {
+        ensure_queue_depth(games, next_id);
+        if let Err(error) = resolve_or_spawn_ranked_ffa_lobby(games, next_id) {
+            log::error!("[RANKED_FFA] queue lobby unavailable: {error}");
+        }
     }
-    promote_countdown(games);
+    promote_countdown(games, draining);
 
     for lobby in games.iter() {
         sync_host_lobby_to_members(lobby);
@@ -1340,7 +1348,9 @@ pub fn master_tick(
 
         if remove {
             games.remove(i);
-            ensure_queue_depth(games, next_id);
+            if !draining {
+                ensure_queue_depth(games, next_id);
+            }
             continue;
         }
         i += 1;
@@ -1612,7 +1622,7 @@ mod name_tests {
         let mut games = vec![lobby];
         let mut next_id = 46;
 
-        master_tick(&mut games, &mut next_id, &mut HashSet::new());
+        master_tick(&mut games, &mut next_id, &mut HashSet::new(), false);
 
         let lobby = games.iter().find(|lobby| lobby.id == 45).unwrap();
         assert_eq!(lobby.phase, LobbyPhase::CountingDown);
@@ -2002,12 +2012,12 @@ mod name_tests {
             .collect();
         let mut games = vec![full];
 
-        master_tick(&mut games, &mut 20, &mut HashSet::new());
+        master_tick(&mut games, &mut 20, &mut HashSet::new(), false);
 
         assert_eq!(games[0].phase, LobbyPhase::CountingDown);
         assert!(games[0].countdown_secs > 0.0);
 
-        master_tick(&mut games, &mut 20, &mut HashSet::new());
+        master_tick(&mut games, &mut 20, &mut HashSet::new(), false);
 
         assert_eq!(games[0].phase, LobbyPhase::Loading);
     }
@@ -2021,7 +2031,7 @@ mod name_tests {
         lobby.players.push(lobby_player(1, client_tx, None));
         let mut games = vec![lobby];
 
-        master_tick(&mut games, &mut 20, &mut HashSet::new());
+        master_tick(&mut games, &mut 20, &mut HashSet::new(), false);
 
         assert_eq!(games[0].phase, LobbyPhase::ReadyForRelay);
         assert_eq!(games[0].players.len(), 1);
@@ -2086,7 +2096,7 @@ mod name_tests {
         let mut games = vec![stale];
         let mut retired_ids = HashSet::new();
 
-        master_tick(&mut games, &mut 20, &mut retired_ids);
+        master_tick(&mut games, &mut 20, &mut retired_ids, false);
         assert!(retired_ids.contains(&10));
 
         games.retain(|lobby| lobby.id != 10);

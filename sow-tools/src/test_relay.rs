@@ -445,9 +445,13 @@ async fn smoke(url: &Url, base: &Url, accounts_file: &std::path::Path) {
         }
     };
     let started = std::time::Instant::now();
-    let (socket, _) = tokio_tungstenite::connect_async(url.as_str())
-        .await
-        .unwrap_or_else(|error| fail(&format!("connect {url}: {error}")));
+    let connection = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        tokio_tungstenite::connect_async(url.as_str()),
+    )
+    .await
+    .unwrap_or_else(|_| fail(&format!("connect {url} timed out after 20s")));
+    let (socket, _) = connection.unwrap_or_else(|error| fail(&format!("connect {url}: {error}")));
     let (mut write, mut read) = socket.split();
     let config = sow_core::game_config::GameConfig { map_name: "world".into(), bot_count: 0, ..Default::default() };
     ws_send(&mut write, &ClientMessage::JoinWithAuth {
@@ -471,15 +475,28 @@ async fn smoke(url: &Url, base: &Url, accounts_file: &std::path::Path) {
         },
     })
     .await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut ignored_messages = 0usize;
     loop {
-        match recv(&mut read, 15).await {
-            ServerMessage::JoinAck(ack) => {
-                let _ = write.send(Message::Binary(bincode::serialize(&ClientMessage::Leave {}).unwrap())).await;
-                pass(&format!("joined private lobby {} in {:?}", ack.lobby_id, started.elapsed()));
-                return;
-            }
-            ServerMessage::JoinFailed(failure) => fail(&format!("join rejected: {}", failure.reason)),
-            _ => {}
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            fail(&format!("timed out after 30s waiting for JoinAck ({ignored_messages} other messages)"));
+        }
+        match tokio::time::timeout(remaining, read.next()).await {
+            Ok(Some(Ok(Message::Binary(data)))) => match bincode::deserialize::<ServerMessage>(&data) {
+                Ok(ServerMessage::JoinAck(ack)) => {
+                    let _ = write.send(Message::Binary(bincode::serialize(&ClientMessage::Leave {}).unwrap())).await;
+                    pass(&format!("joined private lobby {} in {:?}", ack.lobby_id, started.elapsed()));
+                    return;
+                }
+                Ok(ServerMessage::JoinFailed(failure)) => fail(&format!("join rejected: {}", failure.reason)),
+                Ok(_) => ignored_messages += 1,
+                Err(_) => ignored_messages += 1,
+            },
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(error))) => fail(&format!("websocket read failed before JoinAck: {error}")),
+            Ok(None) => fail("websocket closed before JoinAck"),
+            Err(_) => fail(&format!("timed out after 30s waiting for JoinAck ({ignored_messages} other messages)")),
         }
     }
 }

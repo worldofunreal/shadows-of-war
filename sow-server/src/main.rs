@@ -1857,7 +1857,7 @@ async fn main() {
     map_catalog::init(&maps_root);
 
     let mut retired_matchmaking_ids = HashSet::new();
-    master_tick(&mut games, &mut next_lobby_id, &mut retired_matchmaking_ids);
+    master_tick(&mut games, &mut next_lobby_id, &mut retired_matchmaking_ids, false);
 
     let games_state = Arc::new(Mutex::new(games));
     let accepting_new_lobbies = Arc::new(AtomicBool::new(true));
@@ -2101,6 +2101,7 @@ async fn main() {
         }
     });
 
+    let accepting_new_lobbies_master = Arc::clone(&accepting_new_lobbies);
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_millis(100));
         let mut tick_count: u64 = 0;
@@ -2116,7 +2117,8 @@ async fn main() {
                         let mut nid = next_id_clone.lock().await;
                         let mut retired_matchmaking_ids =
                             retired_matchmaking_ids_for_tick.lock().await;
-                        master_tick(&mut games, &mut nid, &mut retired_matchmaking_ids);
+                        let draining = !accepting_new_lobbies_master.load(Ordering::Relaxed);
+                        master_tick(&mut games, &mut nid, &mut retired_matchmaking_ids, draining);
 
                         // Extract lobbies that completed Loading and are ready for relay
                         let mut ready_candidates = Vec::new();
@@ -2665,15 +2667,19 @@ async fn main() {
                                 if msg.is_binary() {
                                     let data = msg.into_data();
 
-                                    if let Ok(msg) = bincode::deserialize::<sow_core::protocol::ClientMessage>(&data) {
-                                        if !matches!(&msg, sow_core::protocol::ClientMessage::RequestServerOwner)
-                                            && !initial_snapshot_sent.swap(true, Ordering::Relaxed)
-                                        {
-                                            let games = games_state_conn.lock().await;
-                                            if let Some(bytes) = initial_lobbies_snapshot(&games) {
-                                                let _ = direct_tx.try_send(bytes);
-                                            }
+                                    let decoded = bincode::deserialize::<sow_core::protocol::ClientMessage>(&data);
+                                    if let Err(error) = &decoded {
+                                        log::warn!("[SERVER] Unrecognized message ({} bytes): {error}", data.len());
+                                    }
+                                    if let Ok(msg) = decoded {
+                                    if !matches!(&msg, sow_core::protocol::ClientMessage::RequestServerOwner)
+                                        && !initial_snapshot_sent.swap(true, Ordering::Relaxed)
+                                    {
+                                        let games = games_state_conn.lock().await;
+                                        if let Some(bytes) = initial_lobbies_snapshot(&games) {
+                                            let _ = direct_tx.try_send(bytes);
                                         }
+                                    }
                                         match msg {
                                             sow_core::protocol::ClientMessage::RequestServerOwner => {
                                                 let owner = sow_core::protocol::ServerMessage::ServerOwner {
@@ -2980,8 +2986,6 @@ async fn main() {
                                         }
                                         continue;
                                     }
-
-                                    log::warn!("[SERVER] Unrecognized message");
                                 }
                             }
                             _ => break,
@@ -3070,22 +3074,11 @@ async fn generation_status_handler(
     let games = state.games.lock().await;
     let occupied_lobbies = games
         .iter()
-        .filter(|lobby| {
-            lobby
-                .players
-                .iter()
-                .any(|player| player.session_id.is_some() && !player.is_internal_bot)
-        })
+        .filter(|lobby| lobby.players.iter().any(|player| !player.is_internal_bot))
         .count();
     let occupied_players = games
         .iter()
-        .map(|lobby| {
-            lobby
-                .players
-                .iter()
-                .filter(|player| player.session_id.is_some() && !player.is_internal_bot)
-                .count()
-        })
+        .map(|lobby| lobby.players.iter().filter(|player| !player.is_internal_bot).count())
         .sum::<usize>();
     let accepting_new_lobbies = state.accepting_new_lobbies.load(Ordering::Relaxed);
     axum::response::Json(serde_json::json!({

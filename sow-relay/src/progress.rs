@@ -5,6 +5,8 @@ use sow_data::profile::{ProgressClosure, RelayMatchProgress};
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex, atomic::AtomicBool};
 
+const DELIVERY_RETRY_SECONDS: [u64; 4] = [1, 2, 4, 8];
+
 enum Command {
     Append(Turn),
     Flush {
@@ -327,7 +329,10 @@ async fn deliver_until_accepted(batch: &RelayMatchProgress) -> Result<Value, Str
                 }
             }
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        let retry_index = attempt
+            .saturating_sub(1)
+            .min((DELIVERY_RETRY_SECONDS.len() - 1) as u64) as usize;
+        tokio::time::sleep(Duration::from_secs(DELIVERY_RETRY_SECONDS[retry_index])).await;
     }
 }
 
