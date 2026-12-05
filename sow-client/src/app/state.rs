@@ -1,7 +1,7 @@
 pub use crate::death_nameplate::{DeathNameplateAnimation, DeathNameplateReward};
 pub(crate) use crate::death_nameplate::{elimination_visible_to_viewer, local_gold_reward};
 use sow_render::text::{NameplateStatusSprite, PreparedText};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use web_time::{Duration, Instant};
 
 /// Subset of [`sow_core::protocol::ProjectileSnapshot`] for detonation / launch detection.
@@ -764,6 +764,7 @@ pub struct CascadeCallout {
     pub start_time: Instant,
     pub sound_pending: bool,
     pub milestone: bool,
+    pub advance_target_owner: Option<u16>,
     pub accumulated_amount: Option<f64>,
     pub naval_order: bool,
     pub prepared_label: Option<(u32, PreparedText)>,
@@ -788,6 +789,7 @@ impl CascadeCallout {
             screen_offset_y: -22.0,
             sound_pending: kind.cascade_priority() != 0,
             milestone: false,
+            advance_target_owner: None,
             accumulated_amount: None,
             naval_order: false,
             prepared_label: None,
@@ -923,9 +925,15 @@ pub struct CombatStreakTracker {
     pub kill_streak: u16,
     pub multi_kill_count: u8,
     pub last_kill_at: Option<web_time::Instant>,
-    pub advance_tile_streak: u32,
-    pub advance_next_milestone: u32,
-    pub advance_last_at: Option<web_time::Instant>,
+    rampage_announced: bool,
+    advance_by_owner: HashMap<u16, TileAdvanceStreak>,
+}
+
+#[derive(Clone, Debug)]
+struct TileAdvanceStreak {
+    tiles: u32,
+    next_milestone: u32,
+    last_at: Option<web_time::Instant>,
 }
 
 const MULTI_KILL_WINDOW_SECS: f32 = 6.5;
@@ -938,9 +946,18 @@ impl Default for CombatStreakTracker {
             kill_streak: 0,
             multi_kill_count: 0,
             last_kill_at: None,
-            advance_tile_streak: 0,
-            advance_next_milestone: INITIAL_ADVANCE_MILESTONE,
-            advance_last_at: None,
+            rampage_announced: false,
+            advance_by_owner: HashMap::new(),
+        }
+    }
+}
+
+impl Default for TileAdvanceStreak {
+    fn default() -> Self {
+        Self {
+            tiles: 0,
+            next_milestone: INITIAL_ADVANCE_MILESTONE,
+            last_at: None,
         }
     }
 }
@@ -1018,6 +1035,7 @@ impl CombatStreakTracker {
         self.kill_streak = 0;
         self.multi_kill_count = 0;
         self.last_kill_at = None;
+        self.rampage_announced = false;
     }
 
     pub fn record_kill(
@@ -1036,36 +1054,55 @@ impl CombatStreakTracker {
         };
         self.last_kill_at = Some(now);
 
-        if let Some((label, min_step)) = multi_conquest_callout(self.multi_kill_count) {
+        if let Some((label, min_step)) = multi_conquest_callout(self.multi_kill_count)
+            && (label != "RAMPAGE!" || !self.rampage_announced)
+        {
+            self.rampage_announced |= label == "RAMPAGE!";
             return Some((label, min_step, CascadeCalloutKind::MultiKill));
         }
-        conquest_streak_callout(self.kill_streak, gender)
-            .map(|(label, min_step)| (label, min_step, CascadeCalloutKind::KillStreak))
+        let (label, min_step) = conquest_streak_callout(self.kill_streak, gender)?;
+        self.rampage_announced |= label == "RAMPAGE!";
+        Some((label, min_step, CascadeCalloutKind::KillStreak))
     }
 
-    pub fn record_advance(&mut self, tiles_gained: u32, now: web_time::Instant) -> Option<u32> {
+    pub fn record_advance(
+        &mut self,
+        target_owner: u16,
+        tiles_gained: u32,
+        now: web_time::Instant,
+    ) -> Option<u32> {
         if tiles_gained == 0 {
             return None;
         }
-        let expired = self
-            .advance_last_at
+        let streak = self.advance_by_owner.entry(target_owner).or_default();
+        let expired = streak
+            .last_at
             .is_none_or(|last| now.duration_since(last).as_secs_f32() > ADVANCE_STREAK_WINDOW_SECS);
         if expired {
-            self.advance_tile_streak = 0;
-            self.advance_next_milestone = INITIAL_ADVANCE_MILESTONE;
+            *streak = TileAdvanceStreak::default();
         }
-        self.advance_tile_streak = self.advance_tile_streak.saturating_add(tiles_gained);
-        self.advance_last_at = Some(now);
+        streak.tiles = streak.tiles.saturating_add(tiles_gained);
+        streak.last_at = Some(now);
 
-        if self.advance_next_milestone == 0 {
-            self.advance_next_milestone = INITIAL_ADVANCE_MILESTONE;
+        if streak.next_milestone == 0 {
+            streak.next_milestone = INITIAL_ADVANCE_MILESTONE;
         }
         let mut crossed: Option<u32> = None;
-        while self.advance_tile_streak >= self.advance_next_milestone {
-            crossed = Some(self.advance_next_milestone);
-            self.advance_next_milestone = next_advance_milestone(self.advance_next_milestone);
+        while streak.tiles >= streak.next_milestone {
+            crossed = Some(streak.next_milestone);
+            streak.next_milestone = next_advance_milestone(streak.next_milestone);
         }
         crossed
+    }
+
+    pub fn advance_tile_streak_for(&self, target_owner: u16) -> u32 {
+        self.advance_by_owner
+            .get(&target_owner)
+            .map_or(0, |streak| streak.tiles)
+    }
+
+    pub fn reset_advance_for(&mut self, target_owner: u16) {
+        self.advance_by_owner.remove(&target_owner);
     }
 }
 
@@ -1444,7 +1481,9 @@ impl UiState {
             // Side popups (captures, tile counter) coexist with the streak cascade and with
             // each other; they only coalesce with their own kind so a burst never hides them.
             if next_is_side {
-                if current.kind == next.kind {
+                let same_advance_owner = next.kind != CascadeCalloutKind::Advance
+                    || current.advance_target_owner == next.advance_target_owner;
+                if current.kind == next.kind && same_advance_owner {
                     waiting = Some(index);
                     // In-place refreshes of the tile counter stay silent; only the first
                     // advance of a burst and milestones earn a cue.
@@ -1535,6 +1574,7 @@ impl UiState {
 
     pub(crate) fn record_territory_advance(
         &mut self,
+        target_owner: u16,
         tiles_gained: u32,
         wx: f32,
         wy: f32,
@@ -1543,8 +1583,10 @@ impl UiState {
         if tiles_gained == 0 {
             return;
         }
-        let milestone = self.combat_streaks.record_advance(tiles_gained, now);
-        let streak = self.combat_streaks.advance_tile_streak;
+        let milestone = self
+            .combat_streaks
+            .record_advance(target_owner, tiles_gained, now);
+        let streak = self.combat_streaks.advance_tile_streak_for(target_owner);
         // Always show a running tile counter so gradual advances still celebrate; crossing a
         // milestone swaps in the emphatic label. Same-kind callouts coalesce in place.
         let (label, ring_radius) = match milestone {
@@ -1560,6 +1602,7 @@ impl UiState {
             )),
             now,
         );
+        callout.advance_target_owner = Some(target_owner);
         callout.chain_step = self.advance_cascade(None, now);
         callout.ring_radius = ring_radius;
         callout.milestone = milestone.is_some();
@@ -1852,28 +1895,28 @@ mod cascade_tests {
         let mut tracker = CombatStreakTracker::default();
         let t0 = web_time::Instant::now();
 
-        assert_eq!(tracker.record_advance(4, t0), None);
+        assert_eq!(tracker.record_advance(1, 4, t0), None);
         assert_eq!(
-            tracker.record_advance(6, t0 + Duration::from_secs(1)),
+            tracker.record_advance(1, 6, t0 + Duration::from_secs(1)),
             Some(10)
         );
         // Crossing multiple thresholds in a single tick emits only the highest crossed milestone.
         assert_eq!(
-            tracker.record_advance(90, t0 + Duration::from_secs(2)),
+            tracker.record_advance(1, 90, t0 + Duration::from_secs(2)),
             Some(100)
         );
         assert_eq!(
-            tracker.record_advance(150, t0 + Duration::from_secs(3)),
+            tracker.record_advance(1, 150, t0 + Duration::from_secs(3)),
             Some(250)
         );
 
         // Idle gap beyond the 6 s window resets the push back to the first milestone.
         assert_eq!(
-            tracker.record_advance(9, t0 + Duration::from_secs(10)),
+            tracker.record_advance(1, 9, t0 + Duration::from_secs(10)),
             None
         );
         assert_eq!(
-            tracker.record_advance(1, t0 + Duration::from_secs(11)),
+            tracker.record_advance(1, 1, t0 + Duration::from_secs(11)),
             Some(10)
         );
 

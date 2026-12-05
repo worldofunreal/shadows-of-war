@@ -24,6 +24,7 @@ use crate::app::{
 use sow_core::game::UnitType;
 use sow_core::protocol::SimSnapshot;
 use sow_render::text::NameplateStatusSprite;
+use std::collections::BTreeMap;
 
 impl SowApp {
     pub(crate) fn process_tick_events(
@@ -33,8 +34,7 @@ impl SowApp {
         my_id: u16,
     ) -> crate::player_progress::SessionDefeats {
         let mut turn_defeats = crate::player_progress::SessionDefeats::default();
-        let mut captured_tiles: u32 = 0;
-        let mut last_capture_pos: Option<(f32, f32)> = None;
+        let mut captured_tiles: BTreeMap<u16, (u32, f32, f32)> = BTreeMap::new();
         let mut best_tutorial_capture: Option<(sow_core::game::BuildingKind, u8, u32)> = None;
         let now_instant = web_time::Instant::now();
         let map_w = self.sim.map_w.max(1);
@@ -466,8 +466,12 @@ impl SowApp {
                     ..
                 } => {
                     if my_id != 0 && new_owner == my_id && previous_owner != my_id {
-                        captured_tiles = captured_tiles.saturating_add(1);
-                        last_capture_pos = Some((x as f32 + 0.5, y as f32 + 0.5));
+                        let capture = captured_tiles
+                            .entry(previous_owner)
+                            .or_insert((0, x as f32 + 0.5, y as f32 + 0.5));
+                        capture.0 = capture.0.saturating_add(1);
+                        capture.1 = x as f32 + 0.5;
+                        capture.2 = y as f32 + 0.5;
                     }
                 }
                 sow_core::game::GameEvent::AllianceRequestLifecycle {
@@ -623,9 +627,9 @@ impl SowApp {
                 now_instant,
             );
         }
-        if let Some((wx, wy)) = last_capture_pos {
+        for (target_owner, (tiles, wx, wy)) in captured_tiles {
             self.ui
-                .record_territory_advance(captured_tiles, wx, wy, now_instant);
+                .record_territory_advance(target_owner, tiles, wx, wy, now_instant);
         }
         self.sfx.flush_tick(now_instant);
         turn_defeats
