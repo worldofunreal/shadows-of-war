@@ -52,9 +52,13 @@ impl SowEngine {
         let mut best_affordable: Option<(u8, f64, u32)> = None;
         let mut lowest_quote: Option<(u8, f64, u32)> = None;
         for &city_level in &city_levels {
-            let Some(quote) =
-                self.foundation_quote_with_limits(owner_id, kind, city_level, gold, kind.max_level())
-            else {
+            let Some(quote) = self.foundation_quote_with_limits(
+                owner_id,
+                kind,
+                city_level,
+                gold,
+                kind.max_level(),
+            ) else {
                 continue;
             };
             if lowest_quote.is_none() {
@@ -308,14 +312,9 @@ impl SowEngine {
         let bx = building.tile_idx % w;
         let by = building.tile_idx / w;
         let cities = city_anchors_from_buildings(&self.buildings, w);
-        let covering = owning_city_for_coord(
-            building.owner_id,
-            bx,
-            by,
-            &cities,
-            &self.state.config,
-        )
-        .map_or(0, |city| city.active_level);
+        let covering =
+            owning_city_for_coord(building.owner_id, bx, by, &cities, &self.state.config)
+                .map_or(0, |city| city.active_level);
         kind_cap.min(covering)
     }
 
@@ -809,8 +808,8 @@ impl SowEngine {
         let warship_cap =
             capacity.saturating_sub(crate::warp_fleet::transport_slot_reserve(capacity));
         let queued_total = self.queued_warships_for_player(player_id);
-        let cap_room =
-            warship_cap.saturating_sub(self.boat_slots_used(player_id).saturating_add(queued_total));
+        let cap_room = warship_cap
+            .saturating_sub(self.boat_slots_used(player_id).saturating_add(queued_total));
         let max_count = queue_room.min(cap_room as usize);
         if max_count == 0 {
             return None;
@@ -1184,7 +1183,10 @@ mod tests {
         assert_eq!(built_tower.kind, BuildingKind::Tower);
         assert_eq!(built_tower.tile_idx, tower_tile);
         assert_eq!(built_tower.level, 1);
-        assert_eq!(engine.upgrade_targets.get(&built_tower.id).copied(), Some(8));
+        assert_eq!(
+            engine.upgrade_targets.get(&built_tower.id).copied(),
+            Some(8)
+        );
 
         let city_tile = 10 * 32 + 25;
         engine.state.player_mut(1).unwrap().gold = 1_000_000.0;
@@ -2134,7 +2136,10 @@ mod tests {
         while engine.buildings[2].under_construction {
             engine.execute_construction();
         }
-        assert_eq!(engine.buildings[2].active_level(), BuildingKind::STRATEGIC_LEVEL);
+        assert_eq!(
+            engine.buildings[2].active_level(),
+            BuildingKind::STRATEGIC_LEVEL
+        );
         engine.refresh_building_aggregates();
         assert!(engine.building_aggregates[1].count_sam >= 1);
         assert_eq!(
