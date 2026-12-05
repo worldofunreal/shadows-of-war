@@ -763,7 +763,7 @@ pub struct GameConfig {
     /// Legacy upgrade-price field retained for saved configs.
     #[serde(default = "default_structure_upgrade_scale")]
     pub structure_upgrade_scale: f64,
-    /// Gold cost to launch a nuke.
+    /// Base gold cost to launch an Atom Bomb.
     pub nuke_cost: f64,
 
     #[serde(default)]

@@ -222,7 +222,7 @@ mod tests {
             vec![60, 61, 62],
         ));
         original.silo_cooldowns.insert(1001, 53);
-        original.mirv_launches.insert(1, 3);
+        original.nuke_launches.insert(1, 3);
         original
             .recent_nuke_targets
             .insert((2, 31), original.state.tick);

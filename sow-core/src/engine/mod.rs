@@ -687,7 +687,11 @@ pub struct SowEngine {
     /// Queued multi-level upgrade destination per `building_id` (already paid upfront).
     #[serde(default)]
     pub upgrade_targets: std::collections::BTreeMap<u64, u8>,
-    pub mirv_launches: std::collections::HashMap<u16, u32>,
+    #[serde(default, alias = "mirv_launches")]
+    pub nuke_launches: std::collections::HashMap<u16, u32>,
+    /// Latest attacker that launched a nuclear strike at each player, with launch tick.
+    #[serde(default)]
+    pub recent_nuke_attacks: std::collections::HashMap<u16, (u16, u64)>,
     /// Match era, era offers and every player's era cards.
     #[serde(default)]
     pub eras: crate::era::EraState,
@@ -1516,7 +1520,8 @@ impl SowEngine {
             silo_cooldowns: std::collections::HashMap::new(),
             building_productions: std::collections::BTreeMap::new(),
             upgrade_targets: std::collections::BTreeMap::new(),
-            mirv_launches: std::collections::HashMap::new(),
+            nuke_launches: std::collections::HashMap::new(),
+            recent_nuke_attacks: std::collections::HashMap::new(),
             eras: Default::default(),
             recent_nuke_targets: std::collections::HashMap::new(),
             mirv_cooldown_targets: std::collections::HashMap::new(),

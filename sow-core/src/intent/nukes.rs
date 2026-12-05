@@ -2,18 +2,49 @@ use crate::engine::SowEngine;
 use crate::game::{BuildingKind, GamePhase, NuclearActionFailure, NukeKind, ProjectileKind};
 
 impl SowEngine {
+    /// A recent nuclear aggressor that the Council may target conventionally.
+    pub(crate) fn recent_nuke_attacker_for(&self, defender_id: u16) -> Option<u16> {
+        let &(attacker_id, launch_tick) = self.recent_nuke_attacks.get(&defender_id)?;
+        let window_ticks = (60_000.0 / self.state.config.tick_rate_ms.max(1.0)).ceil() as u64;
+        if self.state.tick.saturating_sub(launch_tick) > window_ticks {
+            return None;
+        }
+        let (Some(defender), Some(attacker)) = (
+            self.state.player(defender_id),
+            self.state.player(attacker_id),
+        ) else {
+            return None;
+        };
+        (defender.alive && attacker.alive && !self.players_friendly(defender_id, attacker_id))
+            .then_some(attacker_id)
+    }
+
     /// Launch price of `kind` for `player_id`, after their era-card discount.
     pub fn nuclear_price(&self, player_id: u16, kind: NukeKind) -> f64 {
-        let launched = self
-            .mirv_launches
-            .values()
-            .copied()
-            .fold(0, u32::saturating_add);
+        self.nuclear_salvo_price(player_id, kind, 1)
+    }
+
+    /// Total price for a salvo, including the escalating cost of each launch.
+    pub(crate) fn nuclear_salvo_price(
+        &self,
+        player_id: u16,
+        kind: NukeKind,
+        launches: usize,
+    ) -> f64 {
+        if launches == 0 {
+            return 0.0;
+        }
+        let previous_launches = self.nuke_launches.get(&player_id).copied().unwrap_or(0);
         let card = self
             .state
             .player(player_id)
             .map_or(1.0, |player| player.era_bonus.nuke_price_multiplier(kind));
-        kind.gold_cost(launched)
+        let count = launches as f64;
+        let base = kind.gold_cost(0);
+        let increment = kind.gold_cost(1) - base;
+        let previous_cost_steps =
+            count * f64::from(previous_launches) + count * (count - 1.0) / 2.0;
+        (base * count + increment * previous_cost_steps)
             * (self.state.config.nuke_cost / NukeKind::DEFAULT_ATOM_BOMB_COST)
             * card
     }
@@ -177,9 +208,22 @@ impl SowEngine {
         };
         self.state.player_mut(player_id).unwrap().gold -= cost;
         self.spend_nuclear_charge(silo_id);
-        if kind == NukeKind::MIRV {
-            let count = self.mirv_launches.entry(player_id).or_default();
-            *count = count.saturating_add(1);
+        let count = self.nuke_launches.entry(player_id).or_default();
+        *count = count.saturating_add(1);
+
+        let target_owner = self
+            .state
+            .map
+            .owner_states()
+            .get(target_tile as usize)
+            .map(|owner| *owner & crate::map::GameMap::PLAYER_ID_MASK)
+            .unwrap_or(0);
+        if target_owner != 0
+            && target_owner != player_id
+            && !self.players_friendly(player_id, target_owner)
+        {
+            self.recent_nuke_attacks
+                .insert(target_owner, (player_id, self.state.tick));
         }
 
         // Spawn projectile
