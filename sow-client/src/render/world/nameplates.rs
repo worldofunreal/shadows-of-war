@@ -90,7 +90,8 @@ impl NameplateVisualState {
             return None;
         }
         let age = now.duration_since(self.troop_change_at?).as_secs_f32();
-        let duration = crate::render::troop_transfer_duration(self.prepared_troops.instance_count());
+        let duration =
+            crate::render::troop_transfer_duration(self.prepared_troops.instance_count());
         (age < duration).then_some(age)
     }
 }
@@ -1857,7 +1858,10 @@ pub(super) fn render_nameplates(
     if in_macro_lod && macro_top_n > 0 {
         for &player_index in system.order.iter() {
             let p = &snapshot.players[player_index];
-            if !p.alive || p.id == my_id || !matches!(p.player_type, PlayerType::Human | PlayerType::Nation) {
+            if !p.alive
+                || p.id == my_id
+                || !matches!(p.player_type, PlayerType::Human | PlayerType::Nation)
+            {
                 continue;
             }
             let key = (p.tile_count, p.id);
@@ -1996,12 +2000,12 @@ pub(super) fn render_nameplates(
             continue;
         }
 
-        if in_macro_lod
-            && has_human_priority
-            && !system.campaign_emotes.contains_key(&player.id)
-        {
+        if in_macro_lod && has_human_priority && !system.campaign_emotes.contains_key(&player.id) {
             let keep_full = macro_top_n > 0
-                && (is_me || macro_top_ids[..macro_top_len].iter().any(|&(_, id)| id == player.id));
+                && (is_me
+                    || macro_top_ids[..macro_top_len]
+                        .iter()
+                        .any(|&(_, id)| id == player.id));
             if !keep_full {
                 frame_plans.push(PreparedNameplate {
                     player_index,
@@ -2310,6 +2314,14 @@ pub(super) fn render_emote_bubbles(
         if !sow_core::emote::is_visible(&snapshot.players, player, my_id) {
             continue;
         }
+        // Directed AI emotes are private notices (HUD toast for the target only),
+        // never public nameplate bubbles. Only AI emotes carry `directed_to`.
+        if player
+            .active_emote
+            .is_some_and(|e| e.directed_to.is_some() && !e.public && !e.scripted)
+        {
+            continue;
+        }
         let Some(full) = plan.full else {
             continue;
         };
@@ -2588,9 +2600,11 @@ fn refresh_local_spawn_nameplate(
     let Some(player_index) = system.local_player_index else {
         return false;
     };
-    let Some(player) = snapshot.players.get(player_index).filter(|player| {
-        player.id == my_id && player.alive && player.tile_count > 0
-    }) else {
+    let Some(player) = snapshot
+        .players
+        .get(player_index)
+        .filter(|player| player.id == my_id && player.alive && player.tile_count > 0)
+    else {
         return false;
     };
     if !system.active_ids.contains(&my_id) {
@@ -2599,9 +2613,10 @@ fn refresh_local_spawn_nameplate(
     let Some(engine) = sim.engine.as_ref() else {
         return false;
     };
-    let Some(land_rect) = system
-        .land_cache
-        .update_spawn_anchor(&engine.state.map, my_id, spawn.1, spawn.2)
+    let Some(land_rect) =
+        system
+            .land_cache
+            .update_spawn_anchor(&engine.state.map, my_id, spawn.1, spawn.2)
     else {
         return false;
     };

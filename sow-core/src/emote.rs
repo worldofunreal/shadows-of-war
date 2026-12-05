@@ -109,9 +109,12 @@ pub struct ActiveEmote {
     /// Campaign lines speak to the player even when the speaker is an enemy.
     #[serde(default)]
     pub scripted: bool,
-    /// Autonomous AI personality emotes are public: every viewer of the nameplate sees them.
+    /// Broadcast AI personality emotes: every viewer of the nameplate sees them.
     #[serde(default)]
     pub public: bool,
+    /// Directed AI emotes are private notices for one live human (`None` = broadcast).
+    #[serde(default)]
+    pub directed_to: Option<u16>,
     pub started_tick: u64,
     pub event_id: u64,
 }
@@ -142,6 +145,7 @@ pub fn express(
                 pinned,
                 scripted,
                 public: false,
+                directed_to: None,
                 started_tick: tick,
                 event_id: player.emote_event_id,
             })
@@ -184,9 +188,30 @@ pub fn express_ai(
     }
 }
 
+/// Starts a directed personality emote for an AI-controlled player: a private notice
+/// for `target` instead of a public bubble. The caller must verify `target` is a live
+/// human (this function only sees the sender); interpersonal AI emotes never target bots.
+pub fn express_ai_directed(
+    player: &mut crate::player::Player,
+    kind: EmoteKind,
+    target: u16,
+    phase: &crate::game::GamePhase,
+    tick: u64,
+) {
+    if !can_ai_express(player, phase) {
+        return;
+    }
+    express(player, Some(kind), false, false, tick);
+    if let Some(emote) = player.active_emote.as_mut() {
+        emote.public = false;
+        emote.directed_to = Some(target);
+    }
+}
+
 /// The same audience is used by map bubbles and HUD notices; camera visibility is separate.
-/// Whether `viewer` sees `sender`'s bubble: scripted campaign lines and public AI emotes are for
-/// everyone, human player emotes for allies and team.
+/// Whether `viewer` sees `sender`'s emote: scripted campaign lines and broadcast AI emotes
+/// are for everyone, directed AI emotes for their target and sender, human player emotes
+/// for allies and team.
 pub fn is_visible(
     players: &[crate::protocol::PlayerSnapshot],
     sender: &crate::protocol::PlayerSnapshot,
@@ -194,7 +219,7 @@ pub fn is_visible(
 ) -> bool {
     sender
         .active_emote
-        .is_some_and(|emote| emote.scripted || emote.public)
+        .is_some_and(|emote| emote.scripted || emote.public || emote.directed_to == Some(viewer))
         || is_recipient(players, sender.id, viewer)
 }
 
@@ -325,6 +350,7 @@ mod tests {
                 pinned: false,
                 scripted: false,
                 public: false,
+                directed_to: None,
                 started_tick: 5,
                 event_id: 1,
             };

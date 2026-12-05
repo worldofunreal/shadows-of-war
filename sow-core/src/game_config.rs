@@ -85,7 +85,6 @@ fn default_military_camp_gold_income() -> f64 {
     0.0
 }
 
-
 fn default_city_base_radius() -> u32 {
     4
 }
@@ -290,13 +289,21 @@ pub struct AiEmoteTuning {
     pub early_greet_ticks: u32,
     /// A human emote is answered only while this fresh (ticks, ~2 s).
     pub reciprocate_fresh_ticks: u32,
+    /// Percent chance to mock (directed Threat) a rejected human alliance proposal.
+    pub alliance_mock_pct: u32,
+    /// Percent chance to cry Help when accepting a threatening human's alliance.
+    pub alliance_fear_pct: u32,
+    /// Percent chance to thank (directed Greet/Celebrate) a human donation or assist.
+    pub aid_thanks_pct: u32,
+    /// Percent chance to mock (directed Threat) a laughably small human donation.
+    pub aid_mock_pct: u32,
 }
 
 impl Default for AiEmoteTuning {
     fn default() -> Self {
         Self {
             enabled: true,
-            check_window: [30, 100], // 3–10 s
+            check_window: [30, 100],  // 3–10 s
             soft_cooldown_ticks: 150, // 15 s
             hard_window_ticks: 50,    // 5 s
             brag_chance: 40,
@@ -307,8 +314,12 @@ impl Default for AiEmoteTuning {
             threat_attack_pct: 10,
             threat_retaliation_pct: 8,
             victory_celebrate_pct: 50,
-            early_greet_ticks: 600, // 60 s
+            early_greet_ticks: 600,      // 60 s
             reciprocate_fresh_ticks: 20, // 2 s
+            alliance_mock_pct: 15,
+            alliance_fear_pct: 20,
+            aid_thanks_pct: 20,
+            aid_mock_pct: 10,
         }
     }
 }
@@ -469,6 +480,10 @@ impl AiTuning {
             ("threat_attack_pct", emote.threat_attack_pct),
             ("threat_retaliation_pct", emote.threat_retaliation_pct),
             ("victory_celebrate_pct", emote.victory_celebrate_pct),
+            ("alliance_mock_pct", emote.alliance_mock_pct),
+            ("alliance_fear_pct", emote.alliance_fear_pct),
+            ("aid_thanks_pct", emote.aid_thanks_pct),
+            ("aid_mock_pct", emote.aid_mock_pct),
         ] {
             if pct > 100 {
                 return Err(format!("ai.emote.{name} must be 0..=100"));

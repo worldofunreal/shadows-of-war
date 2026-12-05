@@ -211,10 +211,16 @@ impl SowApp {
                     || !sow_core::emote::is_visible(&snap.players, player, my_id)
                     || (event.kind == sow_core::emote::EmoteKind::Help
                         && !event.scripted
-                        && player.id != my_id)
-                    // Autonomous AI personality emotes live on the nameplate bubble only;
+                        && player.id != my_id
+                        && event.directed_to != Some(my_id))
+                    // Broadcast AI personality emotes live on the nameplate bubble only;
                     // a HUD toast per ghost per event saturates the notice deck.
                     || event.public
+                    // Directed AI emotes are private: toast only for their target
+                    // (or the sender). Only AI emotes carry `directed_to`.
+                    || (event.directed_to.is_some()
+                        && event.directed_to != Some(my_id)
+                        && player.id != my_id)
                     || existing
                         .players
                         .iter()

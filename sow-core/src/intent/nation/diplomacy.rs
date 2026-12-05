@@ -75,6 +75,9 @@ impl SowEngine {
         });
         // ── Alliance Proposal Evaluation ───────────────────────────────
         let mut proposals_to_accept = Vec::new();
+        // (proposer, accepted) pairs for the private personality reaction, fired after
+        // the loop because the reaction needs `&mut self` while the loop borrows proposals.
+        let mut alliance_reactions: Vec<(u16, bool)> = Vec::new();
         for prop in &self.alliances_proposed {
             let proposer = prop.proposer;
             let target = prop.target;
@@ -150,6 +153,7 @@ impl SowEngine {
                                 p_me.iq_points -= alliance_cost;
                             }
                         }
+                        alliance_reactions.push((proposer, accept));
                     }
                 }
             }
@@ -162,6 +166,9 @@ impl SowEngine {
                     target_player: proposer,
                 },
             });
+        }
+        for (proposer, accepted) in alliance_reactions {
+            self.ai_emote_alliance_request_response(bot_id, proposer, accepted);
         }
 
         // ── Respond to Emote Help Calls ──────────────────────────

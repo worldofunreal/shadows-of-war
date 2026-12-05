@@ -1007,6 +1007,8 @@ impl SowEngine {
                             Some(sender),
                             crate::diplomacy::AI_POST_AID_COOLDOWN_TICKS,
                         );
+                        // Private personality thank-you (or mockery) to the human giver.
+                        self.ai_emote_on_human_aid(target, sender, actual_g, actual_t);
                     }
                     if actual_g <= 0.0
                         && actual_t <= 0.0
@@ -1086,8 +1088,11 @@ impl SowEngine {
                         return;
                     }
                     // The acceptor pays only what fits; the rest stays with the acceptor.
-                    self.transfer_resources_clamped(acceptor, target, req.gold, req.troops);
+                    let (actual_g, actual_t) =
+                        self.transfer_resources_clamped(acceptor, target, req.gold, req.troops);
                     self.on_human_resolved_ai_aid(acceptor, target, true);
+                    // Private personality thank-you to the human responder.
+                    self.ai_emote_on_human_aid(target, acceptor, actual_g, actual_t);
                 }
             }
             GameplayIntent::RejectResourceRequest { target_player } => {
@@ -1142,6 +1147,8 @@ impl SowEngine {
                 let (actual_g, actual_t) =
                     self.transfer_resources_clamped(responder, caller, gold, troops);
                 self.on_human_resolved_ai_aid(responder, caller, actual_g > 0.0 || actual_t > 0.0);
+                // Private personality thank-you to the human responder.
+                self.ai_emote_on_human_aid(caller, responder, actual_g, actual_t);
                 if actual_g <= 0.0
                     && actual_t <= 0.0
                     && self.state.player(responder).is_some_and(|p| {
