@@ -3086,8 +3086,8 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
 .sow-lb__podium-card {
   position: relative;
   display: grid;
-  gap: 8px;
-  padding: 16px 14px;
+  gap: 5px;
+  padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--rank-light) 44%, rgba(255, 255, 255, 0.14));
   background:
@@ -3101,7 +3101,7 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
 
 .sow-lb__podium-card--1 {
   order: 2;
-  padding-top: 22px;
+  padding-top: 16px;
   border-color: rgba(255, 201, 60, 0.65);
 }
 
@@ -3135,15 +3135,15 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
 }
 
 .sow-lb__podium-avatar {
-  width: 48px;
-  height: 48px;
+  width: 60px;
+  height: 60px;
   border-radius: 12px;
   object-fit: cover;
   border: 2px solid color-mix(in srgb, var(--rank-light) 65%, rgba(255, 255, 255, 0.2));
 }
 
 .sow-lb__podium-visual .sow-ranked__emblem {
-  width: 48px;
+  width: 54px;
 }
 
 .sow-lb__podium-visual .sow-ranked__emblem b {
@@ -3153,7 +3153,7 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
 
 .sow-lb__podium-name {
   margin: 0;
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 900;
   color: #fff6e3;
   overflow: hidden;
@@ -3162,22 +3162,52 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
 }
 
 .sow-lb__podium-sub {
-  font-size: 11px;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  font-size: 13px;
   color: #9fb0c7;
 }
 
+.sow-lb__podium-league {
+  color: var(--rank-light);
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.sow-lb__podium-leader {
+  font-size: 10px;
+  font-weight: 500;
+}
+
 .sow-lb__podium-score {
-  font-size: 18px;
-  font-weight: 900;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1;
+}
+
+.sow-lb__podium-score strong {
+  font-size: 27px;
+  font-weight: 950;
   color: var(--rank-light);
   font-variant-numeric: tabular-nums;
+}
+
+.sow-lb__podium-score small {
+  color: #9fb0c7;
+  font-size: 9px;
+  font-weight: 700;
 }
 
 .sow-lb__podium-stats {
   display: flex;
   justify-content: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 10px;
   color: #cbd5e1;
   font-variant-numeric: tabular-nums;
 }
@@ -3730,17 +3760,17 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
   .sow-lb__podium-card--1 {
     grid-column: 1 / -1;
     order: 1;
-    padding: 14px;
+    padding: 12px;
   }
 
   .sow-lb__podium-card--2 {
     order: 2;
-    padding: 12px 10px;
+    padding: 10px 8px;
   }
 
   .sow-lb__podium-card--3 {
     order: 3;
-    padding: 12px 10px;
+    padding: 10px 8px;
   }
 
   .sow-player-lookup__champions {

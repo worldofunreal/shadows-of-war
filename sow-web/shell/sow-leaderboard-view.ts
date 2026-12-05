@@ -341,29 +341,32 @@ export function createLeaderboardController(
             topThree
                 .map((entry, idx) => {
                     const place = idx + 1;
-                    const tier = isRankedEntry(entry, filters.board) ? rankTier(entry.tier) : "deity";
-                    const badge = isRankedEntry(entry, filters.board)
+                    const ranked = isRankedEntry(entry, filters.board);
+                    const tier = ranked ? rankTier(entry.tier) : "deity";
+                    const badge = ranked
                         ? rankEmblem(entry.tier, entry.division)
-                        : "<img class='sow-lb__avatar-fallback' " +
-                          avatarImageAttribute(leaderAvatarUrl(entry.preferred_leader || "Caesar")) +
-                          " alt='' width='52' height='52' loading='lazy'>";
-                    const avatar = entry.preferred_leader
-                        ? "<img class='sow-lb__podium-avatar' " +
-                          avatarImageAttribute(leaderAvatarUrl(entry.preferred_leader)) +
-                          " alt='' width='54' height='54' loading='lazy'>"
                         : "";
-                    const games = isRankedEntry(entry, filters.board)
-                        ? entry.games_played
-                        : entry.matches_played;
+                    const avatar =
+                        "<img class='sow-lb__podium-avatar' " +
+                        avatarImageAttribute(leaderAvatarUrl(entry.preferred_leader || "Caesar")) +
+                        " alt='' width='64' height='64' loading='lazy'>";
+                    const games = ranked ? entry.games_played : entry.matches_played;
                     const wins = entry.wins || 0;
                     const wr = playerWinRatePct(wins, games, entry.win_rate);
-                    const scoreLine = isRankedEntry(entry, filters.board)
-                        ? tSafe("lobbies.rank_score", "{score} pts", { score: entry.score })
-                        : wins + " " + tSafe("profile.wins", "Wins");
-                    const subLine = isRankedEntry(entry, filters.board)
+                    const score = ranked ? entry.score : wins;
+                    const scoreLabel = ranked
+                        ? tSafe("ranked.points", "League points")
+                        : tSafe("profile.wins", "Wins");
+                    const subLine = ranked
                         ? rankName(entry.tier, entry.division)
                         : tSafe("profile.level", "Level {level}", { level: entry.level || 1 });
-                    const leaderName = entry.preferred_leader
+                    const statsLine =
+                        filters.board === "RankedFFA"
+                            ? wins + " #1 / " + games + "G"
+                            : filters.board === "victories"
+                              ? games + "G"
+                              : wins + "W / " + games + "G";
+                    const leaderName = ranked && entry.preferred_leader
                         ? " · " + leaderDisplayName(leaderById(entry.preferred_leader))
                         : "";
                     const selfClass =
@@ -382,15 +385,18 @@ export function createLeaderboardController(
                             "</div><h3 class='sow-lb__podium-name'>" +
                             esc(entry.handle || entry.account_id) +
                             "</h3><span class='sow-lb__podium-sub'>" +
-                            esc(subLine + leaderName) +
-                            "</span><strong class='sow-lb__podium-score'>" +
-                            esc(scoreLine) +
-                            "</strong><div class='sow-lb__podium-stats'><span>" +
-                            esc(
-                                filters.board === "RankedFFA"
-                                    ? wins + " #1 / " + games + "G"
-                                    : wins + "W / " + games + "G",
-                            ) +
+                            "<strong class='sow-lb__podium-league'>" +
+                            esc(subLine) +
+                            "</strong>" +
+                            (leaderName
+                                ? "<span class='sow-lb__podium-leader'>" + esc(leaderName) + "</span>"
+                                : "") +
+                            "</span><span class='sow-lb__podium-score'><strong>" +
+                            esc(score) +
+                            "</strong><small>" +
+                            esc(scoreLabel) +
+                            "</small></span><div class='sow-lb__podium-stats'><span>" +
+                            esc(statsLine) +
                             "</span>" +
                             (filters.board === "RankedFFA"
                                 ? ""
