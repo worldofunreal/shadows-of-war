@@ -988,7 +988,8 @@
   /* The live countdown rides on the map hero (see the portrait rule above);
      only the secondary info rows leave to save height. */
   #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="bots"],
-  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="nations"] {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="nations"],
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="game-speed"] {
     display: none;
   }
 

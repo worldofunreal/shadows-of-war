@@ -442,10 +442,16 @@ pub struct LobbyInfo {
     pub bot_count: u32,
     #[serde(default)]
     pub nation_count: u32,
+    #[serde(default = "default_lobby_game_speed")]
+    pub global_speed_multiplier: f64,
     #[serde(default)]
     pub bot_difficulty: crate::game_config::BotDifficulty,
     #[serde(default)]
     pub kind: LobbyKind,
+}
+
+fn default_lobby_game_speed() -> f64 {
+    crate::game_config::NORMAL_GAME_SPEED
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

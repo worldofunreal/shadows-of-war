@@ -376,7 +376,7 @@ fn spawn_waiting_lobby(
 
     config.game_mode = game_mode.to_string();
     config.ranked_ffa = kind == LobbyKind::RankedFFA;
-    if !sow_core::game_config::is_coop_game_mode(&config.game_mode) {
+    if kind != LobbyKind::Custom && !sow_core::game_config::is_coop_game_mode(&config.game_mode) {
         config.nation_count = 0;
     }
 
@@ -1377,6 +1377,7 @@ pub fn lobby_to_info(g: &ServerLobby) -> LobbyInfo {
         host_name: g.host_name.clone(),
         bot_count: g.config.bot_count,
         nation_count: g.config.nation_count,
+        global_speed_multiplier: g.config.global_speed_multiplier,
         bot_difficulty: g.config.bot_difficulty,
     }
 }
@@ -1880,11 +1881,27 @@ mod name_tests {
 
         assert_eq!(games[0].config.max_players, 37);
         assert_eq!(games[0].config.bot_count, 11);
-        assert_eq!(games[0].config.nation_count, 0);
+        assert_eq!(games[0].config.nation_count, 19);
+        assert_eq!(super::lobby_to_info(&games[0]).global_speed_multiplier, 0.288);
 
         spawn_waiting_lobby(
             &mut games,
             &mut 2,
+            SpawnLobbyOpts {
+                game_mode: "Teams".to_string(),
+                kind: LobbyKind::Custom,
+                is_private: false,
+                config_override: Some(config.clone()),
+                password: None,
+                host_name: "Host".to_string(),
+            },
+        )
+        .expect("reserved lobby ID");
+        assert_eq!(games[1].config.nation_count, 19);
+
+        spawn_waiting_lobby(
+            &mut games,
+            &mut 3,
             SpawnLobbyOpts {
                 game_mode: "Coop".to_string(),
                 kind: LobbyKind::Custom,
@@ -1895,7 +1912,7 @@ mod name_tests {
             },
         )
         .expect("reserved lobby ID");
-        assert_eq!(games[1].config.nation_count, 19);
+        assert_eq!(games[2].config.nation_count, 19);
         let rules = GameConfig::default();
         assert!(!games[0].config.tutorial);
         assert_eq!(games[0].config.tick_rate_ms, rules.tick_rate_ms);

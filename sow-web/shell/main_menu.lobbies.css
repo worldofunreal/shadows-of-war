@@ -119,6 +119,32 @@
   white-space: nowrap;
 }
 
+.sow-custom-hub__live-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55em;
+}
+
+.sow-custom-hub__live-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #ff4a57;
+  box-shadow: 0 0 0 3px rgba(255, 74, 87, 0.14), 0 0 10px rgba(255, 74, 87, 0.56);
+  animation: sow-custom-hub-live-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes sow-custom-hub-live-pulse {
+  50% {
+    box-shadow: 0 0 0 5px rgba(255, 74, 87, 0), 0 0 12px rgba(255, 74, 87, 0.78);
+  }
+}
+
+#sow-menu[data-reduced-motion="true"] .sow-custom-hub__live-dot {
+  animation: none;
+}
+
 /* ─────────────────────────────────────────────────────────────
    UNIFIED CUSTOM GAMES HUB — SHARED TABS & EMPTY STATE
    ───────────────────────────────────────────────────────────── */
@@ -429,6 +455,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sow-custom-hub__live-dot {
+    animation: none;
+  }
+
   .sow-menu__lobby.is-entering,
   .sow-menu__lobby.is-leaving,
   .sow-browser__empty.is-entering,

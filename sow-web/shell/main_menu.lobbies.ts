@@ -61,10 +61,6 @@ function publicLobbies(includeMatchmaking: boolean) {
     });
 }
 
-export function lobbyPlayerCount(lobby: MenuLobby) {
-    return Math.max(0, Number(lobby.num_players) || 0) + "/" + Math.max(0, Number(lobby.max_players) || 0);
-}
-
 export function lobbyStatusText(lobby: MenuLobby) {
     return lobby.is_counting_down
         ? SOW_t("lobbies.starting_in", { seconds: Math.ceil(lobby.timer_secs || 0) })
@@ -120,10 +116,8 @@ function preloadLobbyThumbnail(lobby: MenuLobby) {
     return preload;
 }
 
-export function lobbyLabel(lobby: MenuLobby) {
-    return (
-        gameModeLabel(lobby.game_mode || "FFA") + " " + formatMapName(lobby) + " " + lobbyPlayerCount(lobby)
-    );
+function lobbyLabel(snapshot: LobbyCardSnapshot) {
+    return `${snapshot.modeLabel} ${snapshot.mapLabel} ${snapshot.numPlayers}/${snapshot.maxPlayers}`;
 }
 
 const THUMB_SYNC_TIMEOUT_MS = 240;
@@ -299,8 +293,7 @@ function renderEtaInnerMarkup(statusText: string): string {
     );
 }
 
-function renderLobbyCard(lobby: MenuLobby) {
-    const snap = buildLobbySnapshot(lobby);
+function renderLobbyCard(lobby: MenuLobby, snap: LobbyCardSnapshot) {
     const etaUrgent = snap.isCountingDown && snap.timerSecs > 0 && snap.timerSecs <= 5;
     const nearFull = snap.maxPlayers > 0 && snap.numPlayers / snap.maxPlayers >= 0.8;
     const lock = lobby.has_password
@@ -310,12 +303,10 @@ function renderLobbyCard(lobby: MenuLobby) {
           menuIcon("lock") +
           "</span>"
         : "";
-    const label = lobbyLabel(lobby);
-    preloadLobbyThumbnail(lobby).catch(function () {});
     return (
         "" +
         "<article class='sow-menu__lobby' role='button' tabindex='0' aria-label='" +
-        esc(label) +
+        esc(lobbyLabel(snap)) +
         "' data-lobby-card data-command='join_lobby' data-lobby-id='" +
         snap.id +
         "' data-lobby-kind='" +
@@ -328,7 +319,7 @@ function renderLobbyCard(lobby: MenuLobby) {
         "<div class='sow-menu__lobby-media' aria-hidden='true'>" +
         "<img class='sow-menu__lobby-art sow-menu__lobby-art--current' src='" +
         esc(lobbyThumb(lobby)) +
-        "' alt='' loading='eager' decoding='async'>" +
+        "' alt='' loading='lazy' decoding='async'>" +
         "<img class='sow-menu__lobby-art sow-menu__lobby-art--incoming' alt='' decoding='async' hidden>" +
         "<span class='sow-menu__lobby-vfx-blade'></span>" +
         "<span class='sow-menu__lobby-vfx-flash'></span>" +
@@ -855,56 +846,26 @@ function syncLockIcon(card: HTMLElement, hasPassword: boolean, animate: boolean)
     }
 }
 
-export function syncLobbyCardLiveTelemetry(card: HTMLElement, lobby: MenuLobby | null): void {
-    if (!lobby || card.dataset.lobbyLeaving === "1" || card.dataset.lobbyVacancy === "1") return;
-    const state = ensureLobbyCardState(card);
-    const prev = state.snapshot;
-    const next = buildLobbySnapshot(lobby);
-    card.setAttribute("aria-label", lobbyLabel(lobby));
-    const plan = planLobbyCardTransition(prev, next);
-    if (plan.isRotation || plan.mapChanged || plan.modeChanged) {
-        updateLobbyCard(card, lobby);
-        return;
-    }
-
-    const prevUrgent = prev.isCountingDown && prev.timerSecs > 0 && prev.timerSecs <= 5;
-    if (
-        !plan.statusChanged &&
-        plan.playersDelta === 0 &&
-        !plan.maxPlayersChanged &&
-        plan.etaUrgent === prevUrgent
-    ) {
-        return;
-    }
-
-    state.snapshot = next;
-    const animate = shouldAnimateCard();
-    const gen = state.transitionGen;
-    if (plan.statusChanged || plan.etaUrgent !== prevUrgent) {
-        runEtaTransition(card, state, prev, next, plan, gen, animate);
-    }
-    if (plan.playersDelta !== 0 || plan.maxPlayersChanged) {
-        runPlayerCountTransition(card, state, prev, next, plan, gen, animate);
-    }
-}
-
 function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
     const state = ensureLobbyCardState(card);
     const prev = state.snapshot;
     const next = buildLobbySnapshot(lobby);
 
-    card.dataset.lobbyId = String(next.id);
-    card.dataset.lobbyKind = next.kind;
-    card.dataset.mapName = next.mapName;
-    card.setAttribute("aria-label", lobbyLabel(lobby));
-    const statusEl = card.querySelector<HTMLElement>("[data-lobby-status-for]");
-    if (statusEl) statusEl.dataset.lobbyStatusFor = String(next.id);
-
-    const animate = shouldAnimateCard();
-    syncLockIcon(card, next.hasPassword, animate && prev.hasPassword !== next.hasPassword);
+    if (prev.id !== next.id) {
+        card.dataset.lobbyId = String(next.id);
+        const statusEl = card.querySelector<HTMLElement>("[data-lobby-status-for]");
+        if (statusEl) statusEl.dataset.lobbyStatusFor = String(next.id);
+    }
+    if (prev.kind !== next.kind) card.dataset.lobbyKind = next.kind;
+    if (prev.mapName !== next.mapName) card.dataset.mapName = next.mapName;
 
     const plan = planLobbyCardTransition(prev, next);
     const prevUrgent = prev.isCountingDown && prev.timerSecs > 0 && prev.timerSecs <= 5;
+    if (prev.modeLabel !== next.modeLabel || plan.mapLabelChanged || plan.playersDelta !== 0 || plan.maxPlayersChanged) {
+        card.setAttribute("aria-label", lobbyLabel(next));
+    }
+    state.snapshot = next;
+    if (prev.hasPassword !== next.hasPassword) syncLockIcon(card, next.hasPassword, shouldAnimateCard());
     if (
         !plan.isRotation &&
         !plan.mapChanged &&
@@ -918,8 +879,7 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
         return;
     }
 
-    state.snapshot = next;
-
+    const animate = shouldAnimateCard();
     if (!plan.isRotation && !plan.mapChanged && !plan.modeChanged) {
         const gen = state.transitionGen;
         if (plan.mapLabelChanged) {
@@ -1010,12 +970,9 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
 
 function makeLobbyCard(lobby: MenuLobby) {
     const template = document.createElement("template");
-    template.innerHTML = renderLobbyCard(lobby).trim();
-    const card = template.content.querySelector<HTMLElement>("[data-lobby-card]")!;
     const snapshot = buildLobbySnapshot(lobby);
-    card.dataset.mapName = snapshot.mapName;
-    card.dataset.lobbyKind = snapshot.kind;
-    card.dataset.lobbyModeTone = snapshot.modeTone;
+    template.innerHTML = renderLobbyCard(lobby, snapshot).trim();
+    const card = template.content.querySelector<HTMLElement>("[data-lobby-card]")!;
     lobbyCardStates.set(card, {
         snapshot,
         transitionGen: 0,
@@ -1282,8 +1239,8 @@ function syncLobbyList(
         } else {
             clearLeavingCardState(card);
             clearVacancyTimer(card);
+            updateLobbyCard(card, lobby);
         }
-        updateLobbyCard(card, lobby);
         if (card !== cursor) {
             container.insertBefore(card, cursor);
         } else if (cursor) {
@@ -1306,8 +1263,8 @@ function syncLobbyList(
 }
 
 export function updateLobbyViews() {
-    const panel = activeScreenPanel() || root;
-    const openRooms = openCustomRoomsCount();
+    const panel = activeScreenPanel();
+    if (!panel) return;
     panel.querySelectorAll<HTMLElement>("[data-lobby-list]").forEach(function (container) {
         const browser = container.dataset.lobbyList === "browser";
         const hasSearch = browser && Boolean(menuUi.browserSearchQuery && menuUi.browserSearchQuery.trim());
@@ -1322,11 +1279,15 @@ export function updateLobbyViews() {
             browser && !hasSearch,
         );
     });
-    panel.querySelectorAll<HTMLElement>("[data-custom-hub-count]").forEach(function (badge) {
-        badge.textContent = String(openRooms);
+    const badges = panel.querySelectorAll<HTMLElement>("[data-custom-hub-count]");
+    const browserBtn = panel.querySelector<HTMLElement>(".sow-menu__browser-btn");
+    if (!badges.length && !browserBtn) return;
+    const openRooms = openCustomRoomsCount();
+    const count = String(openRooms);
+    badges.forEach(function (badge) {
+        if (badge.textContent !== count) badge.textContent = count;
         badge.hidden = openRooms <= 0;
     });
-    const browserBtn = panel.querySelector<HTMLElement>(".sow-menu__browser-btn");
     if (browserBtn) {
         let badge = browserBtn.querySelector<HTMLElement>("[data-custom-rooms-badge]");
         if (openRooms > 0) {
@@ -1336,8 +1297,9 @@ export function updateLobbyViews() {
                 badge.setAttribute("data-custom-rooms-badge", "");
                 browserBtn.appendChild(badge);
             }
-            badge.textContent = String(openRooms);
-            badge.title = SOW_t("menu.open_rooms_count", { count: openRooms });
+            const label = SOW_t("menu.open_rooms_count", { count: openRooms });
+            if (badge.textContent !== count) badge.textContent = count;
+            if (badge.title !== label) badge.title = label;
         } else if (badge) {
             badge.remove();
         }
@@ -2145,6 +2107,16 @@ export function renderCampaign() {
     );
 }
 
+function renderCustomHubLiveLabel(): string {
+    return (
+        "<span class='sow-custom-hub__live-label'>" +
+        "<span class='sow-custom-hub__live-dot' aria-hidden='true'></span>" +
+        "<span>" +
+        esc(SOW_t("lobbies.active_matches")).replace("\n", " ") +
+        "</span></span>"
+    );
+}
+
 function renderCustomHubTabs(activeTab: "browser" | "create"): string {
     const openRooms = openCustomRoomsCount();
     const isBrowser = activeTab === "browser";
@@ -2158,10 +2130,7 @@ function renderCustomHubTabs(activeTab: "browser" | "create"): string {
         "' class='sow-custom-hub__tab" +
         (isBrowser ? " is-active" : "") +
         "' data-command='open_browser'>" +
-        createTacticalIcon("roster") +
-        "<span>" +
-        esc(SOW_t("lobbies.active_matches")).replace("\n", " ") +
-        "</span>" +
+        renderCustomHubLiveLabel() +
         "<span class='sow-custom-hub__count' data-custom-hub-count" +
         (openRooms > 0 ? "" : " hidden") +
         ">" +
@@ -2195,7 +2164,7 @@ export function renderBrowser() {
         esc(SOW_t("lobbies.custom_game")) +
         "</p>" +
         "<h1>" +
-        esc(SOW_t("lobbies.active_matches")).replace("\n", " ") +
+        renderCustomHubLiveLabel() +
         "</h1>" +
         "</div>" +
         "</div>" +
@@ -2355,7 +2324,7 @@ export function stepCreateSlider(field: string, delta: number) {
     } else if (field === "nation_count") {
         const maxNations = botLimit("nations", 129);
         const cur = draft.nation_count != null ? Number(draft.nation_count) : 0;
-        draft.nation_count = draft.game_mode === "Coop" ? Math.max(0, Math.min(maxNations, cur + delta)) : 0;
+        draft.nation_count = Math.max(0, Math.min(maxNations, cur + delta));
     } else if (field === "seed") {
         const cur = Number(draft.seed) || 42;
         draft.seed = Math.max(1, Math.min(9999, cur + delta));
@@ -2430,9 +2399,6 @@ export function syncCreateDraft(form: HTMLFormElement) {
     ) {
         draft.map_roster_preset = selected.default_roster || null;
     }
-    if (draft.game_mode !== "Coop") {
-        draft.nation_count = 0;
-    }
     clampTeamCount(draft);
     const teamRange = form.querySelector<HTMLInputElement>("input[name='team_count']");
     if (teamRange) {
@@ -2504,8 +2470,7 @@ export function syncCreateMapStage() {
     const currentMode = config.game_mode || "FFA";
     const maxPlayersVal = Number(config.max_players) || 8;
     const botCountVal = config.bot_count != null ? Number(config.bot_count) : 128;
-    const nationCountVal =
-        currentMode === "Coop" && config.nation_count != null ? Number(config.nation_count) : 0;
+    const nationCountVal = config.nation_count != null ? Number(config.nation_count) : 0;
     const totalEntities = maxPlayersVal + botCountVal + nationCountVal;
     const reduced = campaignMotionReduced();
     const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
@@ -2740,7 +2705,6 @@ export function renderCreate() {
     };
 
     const currentMode = config.game_mode || "FFA";
-    const isCoopMode = currentMode === "Coop";
     const modeOptionsHtml = ["FFA", "Teams", "Coop"]
         .map(function (mode) {
             const meta = modeMeta[mode] || { label: mode, icon: "" };
@@ -2982,11 +2946,7 @@ export function renderCreate() {
     const botCountPct = sliderFillPercent(botCountVal, 0, maxTribesLimit);
 
     const maxNationsLimit = botLimit("nations", 129);
-    const nationCountVal = isCoopMode
-        ? config.nation_count != null
-            ? Number(config.nation_count)
-            : 0
-        : 0;
+    const nationCountVal = config.nation_count != null ? Number(config.nation_count) : 0;
     const nationCountPct = sliderFillPercent(nationCountVal, 0, maxNationsLimit);
 
     const totalEntities = maxPlayersVal + botCountVal + nationCountVal;
@@ -3189,36 +3149,34 @@ export function renderCreate() {
         "</button>" +
         "</div>" +
         "</div>" +
-        (isCoopMode
-            ? "<div class='sow-menu__slider-field sow-create__force-row'>" +
-              "<div class='sow-menu__slider-label sow-create__force-header'>" +
-              "<span class='sow-create__force-title'>" +
-              "<i class='sow-create__force-badge sow-create__force-badge--nations'>" +
-              createTacticalIcon("nations") +
-              "</i>" +
-              "<span>" +
-              esc(SOW_t("lobbies.complex_ai")) +
-              "</span></span>" +
-              "<b class='sow-create__force-val' data-val-for='nation_count'>" +
-              nationCountVal +
-              "</b></div>" +
-              "<div class='sow-create__slider-control'>" +
-              "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='nation_count' data-step='-1' aria-label='-'>" +
-              createTacticalIcon("minus") +
-              "</button>" +
-              "<input class='sow-menu__range' name='nation_count' type='range' min='0' max='" +
-              maxNationsLimit +
-              "' step='1' value='" +
-              nationCountVal +
-              "' style='--sow-slider-fill:" +
-              nationCountPct +
-              "%'>" +
-              "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='nation_count' data-step='1' aria-label='+'>" +
-              createTacticalIcon("plus") +
-              "</button>" +
-              "</div>" +
-              "</div>"
-            : "") +
+        "<div class='sow-menu__slider-field sow-create__force-row'>" +
+        "<div class='sow-menu__slider-label sow-create__force-header'>" +
+        "<span class='sow-create__force-title'>" +
+        "<i class='sow-create__force-badge sow-create__force-badge--nations'>" +
+        createTacticalIcon("nations") +
+        "</i>" +
+        "<span>" +
+        esc(SOW_t("lobbies.complex_ai")) +
+        "</span></span>" +
+        "<b class='sow-create__force-val' data-val-for='nation_count'>" +
+        nationCountVal +
+        "</b></div>" +
+        "<div class='sow-create__slider-control'>" +
+        "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='nation_count' data-step='-1' aria-label='-'>" +
+        createTacticalIcon("minus") +
+        "</button>" +
+        "<input class='sow-menu__range' name='nation_count' type='range' min='0' max='" +
+        maxNationsLimit +
+        "' step='1' value='" +
+        nationCountVal +
+        "' style='--sow-slider-fill:" +
+        nationCountPct +
+        "%'>" +
+        "<button type='button' class='sow-create__step-btn' data-command='step_create_slider' data-field='nation_count' data-step='1' aria-label='+'>" +
+        createTacticalIcon("plus") +
+        "</button>" +
+        "</div>" +
+        "</div>" +
         "</section>" +
         renderFeedback() +
         "</div>" +
@@ -3545,6 +3503,14 @@ function queueRosterKey(lobby: MenuLobby | null) {
     });
 }
 
+function gameSpeedLabel(multiplier: number | undefined): string {
+    const speed = Number(multiplier);
+    const preset = menuUi.state?.game_speed_presets?.find(
+        (candidate) => Math.abs(Number(candidate.value) - speed) < 1e-9,
+    );
+    return SOW_t("lobbies.speed_" + (preset?.key || "normal"));
+}
+
 function renderQueueRoster(lobby: MenuLobby | null, previewTeamCount = 0) {
     const players = (lobby && lobby.players) || [];
     const isTeams = Boolean((lobby && lobby.game_mode === "Teams") || previewTeamCount > 0);
@@ -3828,9 +3794,7 @@ function tryReconcileQueueRoster(roster: HTMLElement, nextHtml: string, isTeams:
     return true;
 }
 
-export function updateQueueRoster(lobby: MenuLobby | null) {
-    const panel = activeScreenPanel();
-    if (!(panel instanceof HTMLElement) || panel.dataset.screenPanel !== "queue") return;
+export function updateQueueRoster(panel: HTMLElement, lobby: MenuLobby | null) {
     if (!lobby && menuUi.pendingCreatePreview) return;
 
     const reduced = campaignMotionReduced();
@@ -3893,10 +3857,9 @@ export function updateQueueRoster(lobby: MenuLobby | null) {
     }
 }
 
-export function updateQueueDownloadProgress() {
-    const panel = activeScreenPanel();
+export function updateQueueDownloadProgress(panel: HTMLElement, lobby: MenuLobby | null) {
     const state = menuUi.state;
-    if (!panel || panel.dataset.screenPanel !== "queue" || !state) return;
+    if (!state) return;
     const wrap = panel.querySelector<HTMLElement>(".sow-menu__map-download-wrap");
     if (!wrap) return;
     const text = wrap.querySelector<HTMLElement>(".sow-menu__map-download-text");
@@ -3909,7 +3872,6 @@ export function updateQueueDownloadProgress() {
     wrap.classList.add("is-active");
     wrap.setAttribute("aria-hidden", "false");
 
-    const lobby = joinedLobby();
     const source = lobby || menuUi.pendingCreatePreview;
     const progress = Math.max(0, Math.min(100, Number(state.map_download_progress) || 0));
     const label = SOW_t("lobbies.downloading_map", {
@@ -3923,10 +3885,9 @@ export function updateQueueDownloadProgress() {
     }
 }
 
-export function updateRankedQueue() {
-    const panel = activeScreenPanel();
+export function updateRankedQueue(panel: HTMLElement) {
     const state = menuUi.state;
-    if (!panel || !state) return;
+    if (!state) return;
     const reduced = campaignMotionReduced();
     const timer = panel.querySelector<HTMLElement>("[data-ranked-elapsed]");
     if (timer) {
@@ -4051,6 +4012,7 @@ export function renderQueue() {
     const isHost = Boolean(menuUi.state && menuUi.state.is_lobby_host && isCustom);
 
     const modeClass = "sow-menu__mode-chip--" + activeMode.toLowerCase();
+    const customSettings = isCustom || Boolean(preview);
     const modeLabel = lobby
         ? lobby.kind === "RankedFFA"
             ? SOW_t("lobbies.ranked_ffa")
@@ -4139,7 +4101,7 @@ export function renderQueue() {
                 "</strong></div>",
         );
     }
-    if (source && source.bot_count > 0) {
+    if (source && (customSettings || source.bot_count > 0)) {
         infoRows.push(
             "<div class='sow-menu__info-row' data-info='bots'><span>" +
                 esc(SOW_t("lobbies.tribes")) +
@@ -4150,12 +4112,21 @@ export function renderQueue() {
                 ")</strong></div>",
         );
     }
-    if (source && source.nation_count > 0) {
+    if (source && (customSettings || source.nation_count > 0)) {
         infoRows.push(
             "<div class='sow-menu__info-row' data-info='nations'><span>" +
                 esc(SOW_t("lobbies.nations")) +
                 "</span><strong>" +
                 source.nation_count +
+                "</strong></div>",
+        );
+    }
+    if (source && customSettings) {
+        infoRows.push(
+            "<div class='sow-menu__info-row' data-info='game-speed'><span>" +
+                esc(SOW_t("lobbies.game_speed")) +
+                "</span><strong>" +
+                esc(gameSpeedLabel(source.global_speed_multiplier)) +
                 "</strong></div>",
         );
     }

@@ -2431,6 +2431,7 @@ fn lobby_info(state: &Arc<LobbyState>) -> LobbyInfo {
         host_name: String::new(),
         bot_count: 0,
         nation_count: 0,
+        global_speed_multiplier: sow_core::game_config::NORMAL_GAME_SPEED,
         bot_difficulty: BotDifficulty::Vanilla,
         kind: LobbyKind::Matchmaking,
     }

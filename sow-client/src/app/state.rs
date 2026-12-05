@@ -1864,10 +1864,7 @@ mod cascade_tests {
             conquest_streak_callout(5, Some(Gender::Female)),
             Some(("MONSTER QUEEN!", 5))
         );
-        assert_eq!(
-            conquest_streak_callout(5, None),
-            Some(("MONSTER KILL!", 5))
-        );
+        assert_eq!(conquest_streak_callout(5, None), Some(("MONSTER KILL!", 5)));
 
         assert_eq!(
             tracker.record_kill(Some(Gender::Female), t0 + Duration::from_secs(20)),
