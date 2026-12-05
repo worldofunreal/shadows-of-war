@@ -845,6 +845,30 @@ export interface HudTutorial {
     pointer?: { x: number; y: number; [key: string]: number | boolean | undefined } | null;
 }
 
+export type HudBuildingLodKey =
+  | "city"
+  | "farm"
+  | "factory"
+  | "trading_post"
+  | "port"
+  | "tower"
+  | "sam"
+  | "military_camp"
+  | "missile_silo";
+
+export type HudBuildingLodMarker = {
+  shape:
+    | "circle"
+    | "triangle"
+    | "square"
+    | "pentagon"
+    | "hexagon"
+    | "octagon"
+    | "diamond";
+  clip_path: string;
+  icon: string;
+};
+
 export interface MenuHudPayload {
   nuclear_unlocked?: boolean[];
   nuclear_prices?: number[];
@@ -987,6 +1011,7 @@ export interface MenuHudPayload {
               sam_levels?: number;
               military_camp_levels?: number;
               missile_silo_levels?: number;
+              building_markers?: Partial<Record<HudBuildingLodKey, HudBuildingLodMarker>>;
               cities?: number;
               farms?: number;
               factories?: number;

@@ -1,5 +1,6 @@
 use blade_graphics as gpu;
 use bytemuck::{Pod, Zeroable};
+use std::fmt::Write as _;
 
 const DEFAULT_EMOJI_REFERENCE_DIAMETER: f32 = 32.0;
 
@@ -281,6 +282,117 @@ pub enum BuildingMarkerShape {
     Hexagon = 4,
     Octagon = 5,
     Diamond = 6,
+}
+
+impl BuildingMarkerShape {
+    const ALL: [Self; 7] = [
+        Self::Circle,
+        Self::Triangle,
+        Self::Square,
+        Self::Pentagon,
+        Self::Hexagon,
+        Self::Octagon,
+        Self::Diamond,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Circle => "circle",
+            Self::Triangle => "triangle",
+            Self::Square => "square",
+            Self::Pentagon => "pentagon",
+            Self::Hexagon => "hexagon",
+            Self::Octagon => "octagon",
+            Self::Diamond => "diamond",
+        }
+    }
+
+    const fn lod_geometry(self) -> (u8, f32, f32, f32) {
+        match self {
+            Self::Circle => (0, 1.0, 0.0, 0.058),
+            Self::Triangle => (3, 1.28, 1.5707963, 0.044),
+            Self::Square => (4, 1.12, 0.0, 0.056),
+            Self::Pentagon => (5, 1.08, 1.5707963, 0.060),
+            Self::Hexagon => (6, 1.08, 1.5707963, 0.060),
+            Self::Octagon => (8, 1.04, 0.0, 0.064),
+            Self::Diamond => (4, 1.22, 0.7853982, 0.050),
+        }
+    }
+
+    /// Polygon path from the same side count and rotation used by the map LOD SDF.
+    pub fn css_clip_path(self) -> String {
+        let (sides, _, rotation, _) = self.lod_geometry();
+        if sides == 0 {
+            return "circle(50%)".into();
+        }
+
+        let sides = usize::from(sides);
+        let first_vertex = rotation + std::f32::consts::PI / sides as f32;
+        let step = std::f32::consts::TAU / sides as f32;
+        let points: Vec<_> = (0..sides)
+            .map(|index| {
+                let angle = first_vertex + step * index as f32;
+                [angle.cos(), angle.sin()]
+            })
+            .collect();
+        let max_axis = points
+            .iter()
+            .flat_map(|point| point.iter())
+            .map(|component| component.abs())
+            .fold(0.0_f32, f32::max);
+        let mut clip = String::from("polygon(");
+        for (index, [x, y]) in points.iter().enumerate() {
+            if index > 0 {
+                clip.push_str(", ");
+            }
+            let x = 50.0 + 47.0 * x / max_axis;
+            let y = 50.0 + 47.0 * y / max_axis;
+            let _ = write!(clip, "{x:.2}% {y:.2}%");
+        }
+        clip.push(')');
+        clip
+    }
+
+    /// WGSL generated from the same geometry table used for the HUD's SVG/CSS badges.
+    pub fn lod_shader_functions() -> String {
+        let mut source = String::from(
+            "fn building_shape_sdf(p: vec2<f32>, radius: f32, shape_id: f32) -> f32 {\n",
+        );
+        for (index, shape) in Self::ALL.into_iter().enumerate() {
+            let (_, radius_scale, rotation, _) = shape.lod_geometry();
+            let threshold = index as f32 + 0.5;
+            if shape == Self::Circle {
+                let _ = writeln!(source, "    if (shape_id < {threshold:.1}) {{ return length(p) - radius; }}");
+            } else if index + 1 < Self::ALL.len() {
+                let (sides, _, _, _) = shape.lod_geometry();
+                let _ = writeln!(
+                    source,
+                    "    if (shape_id < {threshold:.1}) {{ return sd_polygon(p, radius * {radius_scale:.2}, {sides}.0, {rotation:.7}); }}"
+                );
+            } else {
+                let (sides, _, _, _) = shape.lod_geometry();
+                let _ = writeln!(
+                    source,
+                    "    return sd_polygon(p, radius * {radius_scale:.2}, {sides}.0, {rotation:.7});"
+                );
+            }
+        }
+        source.push_str("}\n\nfn building_shape_border_w(shape_id: f32) -> f32 {\n");
+        for (index, shape) in Self::ALL.into_iter().enumerate() {
+            let (_, _, _, border_width) = shape.lod_geometry();
+            let threshold = index as f32 + 0.5;
+            if index + 1 < Self::ALL.len() {
+                let _ = writeln!(
+                    source,
+                    "    if (shape_id < {threshold:.1}) {{ return {border_width:.3}; }}"
+                );
+            } else {
+                let _ = writeln!(source, "    return {border_width:.3};");
+            }
+        }
+        source.push_str("}\n");
+        source
+    }
 }
 
 /// Parameters for one GPU-rendered OpenFront-style building LOD marker.

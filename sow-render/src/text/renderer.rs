@@ -2,7 +2,7 @@ use crate::context::RenderContext;
 use crate::text::msdf::{FontAtlas, MsdfChar};
 use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages};
 use crate::text::types::{
-    BuildingMarkerInstance, KIND_ARC, KIND_BUILDING_MARKER, KIND_BUILDING_OUTLINE,
+    BuildingMarkerInstance, BuildingMarkerShape, KIND_ARC, KIND_BUILDING_MARKER, KIND_BUILDING_OUTLINE,
     KIND_BUILDING_SPRITE, KIND_CROSS, KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON,
     KIND_ORDER_LINE, KIND_ORDER_PING, KIND_RANGE_FIELD, KIND_RECT, KIND_RING, KIND_ROUNDED_RECT,
     KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING, KIND_SPRITE, KIND_STATUS_SPRITE,
@@ -675,10 +675,11 @@ impl TextRenderer {
             )
         };
         let avatar_atlas = AvatarAtlasTexture::new(context);
-        let shader_source = crate::shader_params::prepare_shader(
-            "TEXT_",
-            include_str!("../shaders/text_glow.wgsl"),
+        let shader_template = include_str!("../shaders/text_glow.wgsl").replace(
+            "__BUILDING_MARKER_LOD_FUNCTIONS__",
+            &BuildingMarkerShape::lod_shader_functions(),
         );
+        let shader_source = crate::shader_params::prepare_shader("TEXT_", &shader_template);
         let shader = context.create_shader(gpu::ShaderDesc {
             source: &shader_source,
             naga_module: None,

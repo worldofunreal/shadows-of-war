@@ -185,7 +185,7 @@ fn smoothstep_lod(edge0: f32, edge1: f32, x: f32) -> f32 {
 }
 
 #[inline]
-fn building_lod_icon(kind: BuildingKind, level: u8) -> NameplateStatusSprite {
+pub(crate) fn building_lod_icon(kind: BuildingKind, level: u8) -> NameplateStatusSprite {
     match kind {
         BuildingKind::City => NameplateStatusSprite::LodCity,
         BuildingKind::Tower if level >= BuildingKind::STRATEGIC_LEVEL => {
@@ -206,7 +206,7 @@ fn building_lod_icon(kind: BuildingKind, level: u8) -> NameplateStatusSprite {
 }
 
 #[inline]
-fn building_marker_shape(kind: BuildingKind) -> BuildingMarkerShape {
+pub(crate) fn building_marker_shape(kind: BuildingKind) -> BuildingMarkerShape {
     match kind {
         BuildingKind::City => BuildingMarkerShape::Circle,
         BuildingKind::MissileSilo | BuildingKind::Farm => BuildingMarkerShape::Triangle,

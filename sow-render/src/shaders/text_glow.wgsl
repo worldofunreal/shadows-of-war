@@ -516,38 +516,8 @@ fn sd_polygon(p: vec2<f32>, radius: f32, sides: f32, rot: f32) -> f32 {
     return length(p) * cos(a) - radius * cos(an);
 }
 
-// Per-BuildingKind SDF shape (0=City, 1=MissileSilo, 2=SAM, 3=Port, 4=TradingPost, 5=Tower, 6=MilitaryCamp).
-fn building_shape_sdf(p: vec2<f32>, radius: f32, shape_id: f32) -> f32 {
-    if (shape_id < 0.5) {
-        return length(p) - radius;                                  // City -> circle
-    }
-    if (shape_id < 1.5) {
-        return sd_polygon(p, radius * 1.28, 3.0, 1.5707963);        // MissileSilo -> triangle (vertex up)
-    }
-    if (shape_id < 2.5) {
-        return sd_polygon(p, radius * 1.12, 4.0, 0.0);              // SAM -> square (flat sides)
-    }
-    if (shape_id < 3.5) {
-        return sd_polygon(p, radius * 1.08, 5.0, 1.5707963);        // Port -> pentagon (vertex up)
-    }
-    if (shape_id < 4.5) {
-        return sd_polygon(p, radius * 1.08, 6.0, 1.5707963);        // TradingPost -> hexagon (flat top)
-    }
-    if (shape_id < 5.5) {
-        return sd_polygon(p, radius * 1.04, 8.0, 0.0);              // Tower -> octagon (flat sides)
-    }
-    return sd_polygon(p, radius * 1.22, 4.0, 0.7853982);            // MilitaryCamp -> diamond
-}
-
-fn building_shape_border_w(shape_id: f32) -> f32 {
-    if (shape_id < 0.5) { return 0.058; } // Circle
-    if (shape_id < 1.5) { return 0.044; } // Triangle
-    if (shape_id < 2.5) { return 0.056; } // Square
-    if (shape_id < 3.5) { return 0.060; } // Pentagon
-    if (shape_id < 4.5) { return 0.060; } // Hexagon
-    if (shape_id < 5.5) { return 0.064; } // Octagon
-    return 0.050;                         // Diamond
-}
+// Generated from BuildingMarkerShape so the map LOD and HUD badges share geometry.
+__BUILDING_MARKER_LOD_FUNCTIONS__
 
 // Procedural SDF building LOD marker (KIND_BUILDING_MARKER = 15.0).
 // Draws an OpenFront-style player-colored polygon with crisp contrast border, optional

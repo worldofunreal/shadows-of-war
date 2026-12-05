@@ -718,7 +718,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   border-radius: var(--sow-tactical-surface-radius-compact);
   padding: 8px 10px;
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.6fr);
+  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr) minmax(0, 2.2fr);
   align-items: center;
   gap: 8px;
   box-shadow:
@@ -843,7 +843,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
   min-width: 0;
   align-items: center;
   gap: 5px;
@@ -873,7 +873,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-buildings {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   min-width: 0;
   align-items: center;
   gap: 4px;
@@ -884,9 +884,11 @@ html[dir="rtl"] #sow-hud-dev-layer {
   align-items: center;
   justify-content: center;
   min-width: 0;
-  min-height: 40px;
-  gap: 4px;
-  padding: 3px 4px;
+  height: 38px;
+  box-sizing: border-box;
+  gap: 3px;
+  padding: 3px 2px;
+  overflow: hidden;
   border-radius: var(--sow-tactical-track-radius-compact);
   border: 1px solid var(--sow-tactical-surface-accent-border-soft);
   background: var(--sow-tactical-track-bg);
@@ -901,23 +903,50 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__hover-bld b {
   font-weight: 900;
   color: #f5f1e8;
+  font-size: 12px;
 }
 
 .sow-hud__hover-card .sow-hud__inline-icon,
 .sow-hud__hover-card .sow-hud__currency-icon {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
-  margin-inline: 5px;
-  transform: scale(1.65);
-  transform-origin: center;
+  margin-inline: 2px;
+  transform: none;
 }
 
-.sow-hud__hover-bld .sow-hud__inline-icon {
-  width: 24px;
-  height: 24px;
-  margin-inline: 2px;
-  transform: scale(1.65);
+.sow-hud__hover-marker {
+  position: relative;
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+}
+
+.sow-hud__hover-marker-edge,
+.sow-hud__hover-marker-fill {
+  position: absolute;
+  inset: 0;
+  clip-path: var(--hover-marker-clip-path);
+}
+
+.sow-hud__hover-marker-edge {
+  background: color-mix(in srgb, var(--hover-nation-color, var(--sow-gold)) 55%, #091018);
+}
+
+.sow-hud__hover-marker-fill {
+  inset: 1.5px;
+  background: color-mix(in srgb, var(--hover-nation-color, var(--sow-gold)) 82%, #091018);
+}
+
+.sow-hud__hover-marker-icon {
+  position: relative;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  background-repeat: no-repeat;
 }
 
 /* Landscape compact keeps the same three groups together without stacking the building grid below them. */
@@ -925,7 +954,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   (orientation: landscape) and (max-width: 899px) {
   .sow-hud__hover-card {
     grid-template-columns:
-      minmax(128px, 0.85fr) minmax(168px, 1.1fr) minmax(164px, 1.1fr);
+      minmax(128px, 0.85fr) minmax(168px, 1.1fr) minmax(240px, 2.5fr);
     gap: 5px;
     padding: 5px 7px;
   }
@@ -961,26 +990,42 @@ html[dir="rtl"] #sow-hud-dev-layer {
   }
 
   .sow-hud__hover-buildings {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
     gap: 3px;
   }
 
   .sow-hud__hover-bld {
-    min-height: 34px;
-    flex-direction: column;
-    gap: 0;
-    padding: 1px;
-    font-size: 10px;
+    height: 28px;
+    gap: 1px;
+    padding: 1px 0;
+    font-size: 8px;
     line-height: 1;
   }
 
-  .sow-hud__hover-card .sow-hud__inline-icon,
-  .sow-hud__hover-card .sow-hud__currency-icon,
-  .sow-hud__hover-bld .sow-hud__inline-icon {
+  .sow-hud__hover-marker {
     width: 20px;
     height: 20px;
+    flex-basis: 20px;
+  }
+
+  .sow-hud__hover-marker-icon {
+    width: 14px;
+    height: 14px;
+    flex-basis: 14px;
+  }
+
+  .sow-hud__hover-card .sow-hud__inline-icon,
+  .sow-hud__hover-card .sow-hud__currency-icon {
+    width: 16px;
+    height: 16px;
     margin-inline: 0;
     transform: none;
+  }
+}
+
+@media (orientation: landscape) and (max-width: 720px) {
+  .sow-hud__hover-buildings {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 

@@ -4436,6 +4436,31 @@ fn build_hover_payload(
     payload["sam_levels"] = serde_json::json!(sam_levels);
     payload["military_camp_levels"] = serde_json::json!(military_camp_levels);
     payload["missile_silo_levels"] = serde_json::json!(missile_silo_levels);
+    let lod_marker = |kind: sow_core::game::BuildingKind, level: u8| {
+        let shape = crate::render::world::overlays::building_marker_shape(kind);
+        serde_json::json!({
+            "shape": shape.as_str(),
+            "clip_path": shape.css_clip_path(),
+            "icon": crate::render::world::overlays::building_lod_icon(kind, level).art_name(),
+        })
+    };
+    payload["building_markers"] = serde_json::json!({
+        "city": lod_marker(sow_core::game::BuildingKind::City, 1),
+        "farm": lod_marker(sow_core::game::BuildingKind::Farm, 1),
+        "factory": lod_marker(sow_core::game::BuildingKind::Factory, 1),
+        "trading_post": lod_marker(sow_core::game::BuildingKind::TradingPost, 1),
+        "port": lod_marker(sow_core::game::BuildingKind::Port, 1),
+        "tower": lod_marker(sow_core::game::BuildingKind::Tower, 1),
+        "sam": lod_marker(
+            sow_core::game::BuildingKind::Tower,
+            sow_core::game::BuildingKind::STRATEGIC_LEVEL,
+        ),
+        "military_camp": lod_marker(sow_core::game::BuildingKind::MilitaryCamp, 1),
+        "missile_silo": lod_marker(
+            sow_core::game::BuildingKind::MilitaryCamp,
+            sow_core::game::BuildingKind::STRATEGIC_LEVEL,
+        ),
+    });
     if let Some((era_index, era_key)) = era {
         payload["era_index"] = serde_json::json!(era_index);
         payload["era_key"] = serde_json::json!(era_key);

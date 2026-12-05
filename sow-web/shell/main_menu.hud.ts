@@ -69,6 +69,7 @@ import { applyEraScene, createEraView, ERA_IDS } from "./main_menu.era.ts";
 import type {
   HudAvatarIdentity,
   HudAvatarTransition,
+  HudBuildingLodKey,
   HudBuildingPlacement,
   HudBuildingCelebrationItem,
   HudBuildingProduction,
@@ -97,7 +98,14 @@ type HudPanel =
   | "fleet"
   | null;
 const DEFAULT_ATTACK_RATIO = 0.25;
-type HudCommandValue = string | number | boolean | null | number[] | string[];
+type HudCommandValue =
+  | string
+  | number
+  | boolean
+  | null
+  | number[]
+  | string[]
+  | Record<string, unknown>;
 type HudCommandPayload = Record<string, HudCommandValue>;
 type HudScreenSize = { width: number; height: number };
 type HudEndgameStats = NonNullable<MenuHudPayload["player_endgame_stats"]>;
@@ -9797,61 +9805,68 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
 
     if (hudRefs.hoverBlds) {
-      const buildingLevels: Array<[number, string, string]> = [
+      const buildingLevels: Array<[number, HudBuildingLodKey, string]> = [
         [
           hov.city_levels ?? hov.cities ?? 0,
-          statusIcon("lod-city", "sow-hud__inline-icon"),
+          "city",
           buildingTierTitle("City", 1),
         ],
         [
           hov.farm_levels ?? hov.farms ?? 0,
-          hudIcon("farm", "sow-hud__inline-icon"),
+          "farm",
           buildingTierTitle("Farm", 1),
         ],
         [
           hov.factory_levels ?? hov.factories ?? 0,
-          hudIcon("factory", "sow-hud__inline-icon"),
+          "factory",
           buildingTierTitle("Factory", 1),
         ],
         [
           hov.trading_post_levels ?? hov.trading_posts ?? 0,
-          statusIcon("lod-trading-post", "sow-hud__inline-icon"),
+          "trading_post",
           buildingTierTitle("TradingPost", 1),
         ],
         [
           hov.port_levels ?? hov.ports ?? 0,
-          statusIcon("lod-port", "sow-hud__inline-icon"),
+          "port",
           buildingTierTitle("Port", 1),
         ],
         [
           hov.tower_levels ?? hov.towers ?? 0,
-          statusIcon("lod-tower", "sow-hud__inline-icon"),
+          "tower",
           buildingTierTitle("Tower", 1),
         ],
         [
           hov.sam_levels ?? hov.sams ?? 0,
-          statusIcon("lod-sam", "sow-hud__inline-icon"),
+          "sam",
           buildingTierTitle("Tower", 6),
         ],
         [
           hov.military_camp_levels ?? hov.military_camps ?? 0,
-          statusIcon("lod-military-camp", "sow-hud__inline-icon"),
+          "military_camp",
           buildingTierTitle("MilitaryCamp", 1),
         ],
         [
           hov.missile_silo_levels ?? hov.missile_silos ?? 0,
-          statusIcon("lod-silo", "sow-hud__inline-icon"),
+          "missile_silo",
           buildingTierTitle("MilitaryCamp", 6),
         ],
       ];
       const pills: string[] = [];
-      for (const [levels, icon, title] of buildingLevels) {
-        if (levels <= 0) continue;
+      for (const [levels, building, title] of buildingLevels) {
+        const marker = hov.building_markers?.[building];
+        if (levels <= 0 || !marker) continue;
         pills.push(
           '<span class="sow-hud__hover-bld" title="' +
             esc(title) +
             '">' +
-            icon +
+            '<span class="sow-hud__hover-marker" data-shape="' +
+            esc(marker.shape) +
+            '" style="--hover-marker-clip-path:' +
+            esc(marker.clip_path) +
+            '"><span class="sow-hud__hover-marker-edge"></span><span class="sow-hud__hover-marker-fill"></span>' +
+            statusIcon(marker.icon, "sow-hud__hover-marker-icon") +
+            "</span>" +
             "<b>×" +
             levels +
             "</b></span>",
