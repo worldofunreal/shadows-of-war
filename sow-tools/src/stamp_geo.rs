@@ -517,6 +517,7 @@ mod tests {
             default_roster: None,
             rosters: Vec::new(),
             terrain: vec![OCEAN_BIT | 31; 500_000],
+            bake: None,
         };
         let points = vec![
             LandPoint {

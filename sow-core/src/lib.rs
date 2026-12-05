@@ -26,6 +26,7 @@ pub mod game_config;
 pub mod geo_entities;
 pub mod intent;
 pub mod map;
+pub mod map_bake;
 pub mod map_file;
 pub mod pathfinding;
 pub mod player;

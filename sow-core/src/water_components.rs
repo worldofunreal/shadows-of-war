@@ -33,7 +33,7 @@ fn for_each_cardinal_neighbor(
 ///   water tile belongs to (deterministic tie-break). This lets callers ask
 ///   "does my shore and the target's shore touch the same water body?" in O(1).
 /// - Any other tile → `0` (no water component, not launchable, not landable).
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WaterComponents {
     pub components: Vec<u32>,
     pub count: u32,
@@ -309,6 +309,28 @@ impl WaterComponents {
         }
     }
 
+    pub(crate) fn from_baked_components(
+        components: Vec<u32>,
+        count: u32,
+        shoreline_tiles: Vec<Vec<u32>>,
+    ) -> Self {
+        Self {
+            components,
+            count,
+            shoreline_tiles,
+        }
+    }
+
+    pub(crate) fn compute_from_terrain(width: u32, height: u32, terrain: &[MapTile]) -> Self {
+        let mut builder = WaterComponentsBuilder::from_terrain(width, height, terrain.to_vec());
+        loop {
+            let (_, result) = builder.step(usize::MAX);
+            if let Some(components) = result {
+                return components;
+            }
+        }
+    }
+
     /// One-shot flood-fill (4-connectivity) over water tiles, followed by shore
     /// inheritance. `O(width * height)` time, `O(width * height)` memory.
     pub fn compute<F: FnMut(f32)>(map: &GameMap, mut on_progress: F) -> Self {
@@ -409,11 +431,15 @@ enum BuildPhase {
 
 impl WaterComponentsBuilder {
     pub fn new(map: &GameMap) -> Self {
-        let n = (map.width as usize) * (map.height as usize);
+        Self::from_terrain(map.width, map.height, map.terrain.clone())
+    }
+
+    fn from_terrain(width: u32, height: u32, terrain: Vec<crate::map::MapTile>) -> Self {
+        let n = (width as usize) * (height as usize);
         Self {
-            width: map.width,
-            height: map.height,
-            terrain: map.terrain.clone(),
+            width,
+            height,
+            terrain,
             components: vec![0; n],
             count: 0,
             queue: VecDeque::new(),

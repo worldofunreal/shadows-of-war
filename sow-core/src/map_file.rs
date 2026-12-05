@@ -1,13 +1,19 @@
 //! Versioned `map.bin` and `catalog.bin` formats (no JSON).
 
+use crate::map_bake::MapBake;
+use crate::water_components::WaterComponents;
+
 pub const MAP_MAGIC: &[u8; 4] = b"SOWM";
-pub const MAP_VERSION: u16 = 1;
+pub const MAP_VERSION: u16 = 2;
+const LEGACY_MAP_VERSION: u16 = 1;
 
 /// Geo record tags: byte introducing the record.
 const GEO_TAG_NONE: u8 = 0;
 const GEO_TAG_EQUIRECT: u8 = 1;
 const MAP_ROSTER_TAG: u8 = 2;
 const MAP_ROSTER_VERSION: u16 = 1;
+const MAP_BAKE_TAG: u8 = 3;
+const MAP_BAKE_VERSION: u16 = 1;
 
 pub const CATALOG_MAGIC: &[u8; 4] = b"SOWC";
 /// Roster summaries use a tagged trailing extension.
@@ -136,6 +142,7 @@ impl GeoBounds {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapHeader {
+    pub version: u16,
     pub display_name: String,
     pub width: u32,
     pub height: u32,
@@ -145,6 +152,7 @@ pub struct MapHeader {
     pub default_roster: Option<String>,
     pub roster_presets: Vec<MapRosterMeta>,
     pub header_bytes: usize,
+    pub bake_record: Option<std::ops::Range<usize>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +166,8 @@ pub struct MapFile {
     pub default_roster: Option<String>,
     pub rosters: Vec<MapRosterPreset>,
     pub terrain: Vec<u8>,
+    /// Absent only while importing maps from the previous map format.
+    pub bake: Option<MapBake>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,6 +199,8 @@ pub enum MapFileError {
     BadCatalogTag(u8),
     InvalidCatalog(&'static str),
     InvalidRoster(&'static str),
+    InvalidBake(&'static str),
+    MissingBake,
     InvalidUtf8,
     TerrainLengthMismatch { expected: usize, got: usize },
 }
@@ -204,6 +216,8 @@ impl std::fmt::Display for MapFileError {
             Self::BadCatalogTag(t) => write!(f, "unsupported catalog metadata tag {t}"),
             Self::InvalidCatalog(message) => write!(f, "invalid map catalog: {message}"),
             Self::InvalidRoster(message) => write!(f, "invalid map roster: {message}"),
+            Self::InvalidBake(message) => write!(f, "invalid map bake: {message}"),
+            Self::MissingBake => write!(f, "map is missing its precomputed terrain and water data"),
             Self::InvalidUtf8 => write!(f, "invalid utf-8 in map file"),
             Self::TerrainLengthMismatch { expected, got } => {
                 write!(f, "terrain length mismatch: expected {expected}, got {got}")
@@ -387,20 +401,216 @@ fn parse_map_tail(
     width: u32,
     height: u32,
     spawn_count: usize,
-) -> Result<(Option<GeoBounds>, Option<String>, Vec<MapRosterPreset>), MapFileError> {
+) -> Result<
+    (
+        Option<GeoBounds>,
+        Option<String>,
+        Vec<MapRosterPreset>,
+        Option<std::ops::Range<usize>>,
+    ),
+    MapFileError,
+> {
     let mut geo_bounds = None;
-    if off < data.len() {
+    if off < data.len() && matches!(data[off], GEO_TAG_NONE | GEO_TAG_EQUIRECT) {
         geo_bounds = read_geo_record(data, &mut off)?;
     }
-    let (default_roster, rosters) = if off < data.len() {
-        read_roster_record(data, &mut off, width, height, spawn_count)?
-    } else {
-        (None, Vec::new())
-    };
-    if off != data.len() {
-        return Err(MapFileError::BadMapTag(data[off]));
+    let mut default_roster = None;
+    let mut rosters = Vec::new();
+    let mut saw_roster = false;
+    let mut bake_record = None;
+    while off < data.len() {
+        match data[off] {
+            MAP_ROSTER_TAG => {
+                if saw_roster {
+                    return Err(MapFileError::InvalidRoster("duplicate roster record"));
+                }
+                saw_roster = true;
+                (default_roster, rosters) =
+                    read_roster_record(data, &mut off, width, height, spawn_count)?;
+            }
+            MAP_BAKE_TAG => {
+                if bake_record.is_some() {
+                    return Err(MapFileError::InvalidBake("duplicate bake record"));
+                }
+                off += 1;
+                let length = read_u32(data, &mut off).ok_or(MapFileError::TooShort)? as usize;
+                let end = off.checked_add(length).ok_or(MapFileError::TooShort)?;
+                if end > data.len() {
+                    return Err(MapFileError::TooShort);
+                }
+                bake_record = Some(off..end);
+                off = end;
+            }
+            other => return Err(MapFileError::BadMapTag(other)),
+        }
     }
-    Ok((geo_bounds, default_roster, rosters))
+    Ok((geo_bounds, default_roster, rosters, bake_record))
+}
+
+fn parse_spawns(
+    data: &[u8],
+    expected_header_bytes: usize,
+    expected_count: usize,
+) -> Result<Vec<MapSpawn>, MapFileError> {
+    let mut off = 20;
+    let _display_name = read_string(data, &mut off)?;
+    let spawn_count = read_u16(data, &mut off).ok_or(MapFileError::TooShort)? as usize;
+    if off > expected_header_bytes || spawn_count != expected_count {
+        return Err(MapFileError::TooShort);
+    }
+    let mut spawns = Vec::with_capacity(spawn_count);
+    for _ in 0..spawn_count {
+        let name = read_string(data, &mut off)?;
+        let flag = read_string(data, &mut off)?;
+        let x = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
+        let y = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
+        spawns.push(MapSpawn { name, flag, x, y });
+    }
+    if off != expected_header_bytes {
+        return Err(MapFileError::TooShort);
+    }
+    Ok(spawns)
+}
+
+fn read_bake_bytes(
+    data: &[u8],
+    off: &mut usize,
+    expected_len: usize,
+) -> Result<Vec<u8>, MapFileError> {
+    let len = read_u32(data, off).ok_or(MapFileError::TooShort)? as usize;
+    if len != expected_len {
+        return Err(MapFileError::InvalidBake(
+            "derived array has the wrong size",
+        ));
+    }
+    let end = off.checked_add(len).ok_or(MapFileError::TooShort)?;
+    let bytes = data.get(*off..end).ok_or(MapFileError::TooShort)?;
+    *off = end;
+    Ok(bytes.to_vec())
+}
+
+fn parse_bake(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    terrain: &[u8],
+) -> Result<MapBake, MapFileError> {
+    let tile_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or(MapFileError::TooShort)?;
+    let mut off = 0;
+    let version = read_u16(data, &mut off).ok_or(MapFileError::TooShort)?;
+    if version != MAP_BAKE_VERSION {
+        return Err(MapFileError::InvalidBake("unsupported bake version"));
+    }
+    let terrain_rgba = read_bake_bytes(
+        data,
+        &mut off,
+        tile_count.checked_mul(4).ok_or(MapFileError::TooShort)?,
+    )?;
+    let material_width = (width as usize).div_ceil(2);
+    let material_height = (height as usize).div_ceil(2);
+    let material_height_bytes = read_bake_bytes(
+        data,
+        &mut off,
+        material_width
+            .checked_mul(material_height)
+            .ok_or(MapFileError::TooShort)?,
+    )?;
+    let frontier_guide = read_bake_bytes(data, &mut off, tile_count)?;
+
+    let water_count = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
+    let components_len = read_u32(data, &mut off).ok_or(MapFileError::TooShort)? as usize;
+    if components_len != tile_count {
+        return Err(MapFileError::InvalidBake(
+            "water labels have the wrong size",
+        ));
+    }
+    let mut components = Vec::with_capacity(components_len);
+    for _ in 0..components_len {
+        let id = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
+        if id > water_count {
+            return Err(MapFileError::InvalidBake("water label is out of range"));
+        }
+        components.push(id);
+    }
+
+    let group_count = read_u32(data, &mut off).ok_or(MapFileError::TooShort)? as usize;
+    if group_count != water_count as usize + 1 {
+        return Err(MapFileError::InvalidBake(
+            "shore group count does not match water labels",
+        ));
+    }
+    let mut shoreline_tiles = Vec::with_capacity(group_count);
+    let mut shore_total = 0usize;
+    for group in 0..group_count {
+        let len = read_u32(data, &mut off).ok_or(MapFileError::TooShort)? as usize;
+        shore_total = shore_total.checked_add(len).ok_or(MapFileError::TooShort)?;
+        if shore_total > tile_count {
+            return Err(MapFileError::InvalidBake("shore groups exceed map size"));
+        }
+        let mut tiles = Vec::with_capacity(len);
+        for _ in 0..len {
+            let tile = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
+            if tile as usize >= tile_count || components[tile as usize] != group as u32 {
+                return Err(MapFileError::InvalidBake(
+                    "shore tile does not match its water group",
+                ));
+            }
+            if tiles.last().is_some_and(|&previous| previous >= tile) {
+                return Err(MapFileError::InvalidBake("shore tiles are not sorted"));
+            }
+            tiles.push(tile);
+        }
+        shoreline_tiles.push(tiles);
+    }
+    if off != data.len() {
+        return Err(MapFileError::InvalidBake("unexpected bytes in bake record"));
+    }
+
+    let terrain_bake = crate::map_bake::TerrainBake {
+        rgba: terrain_rgba,
+        material_height: material_height_bytes,
+        frontier_guide,
+    };
+    let water = WaterComponents::from_baked_components(components, water_count, shoreline_tiles);
+    let bake = MapBake {
+        terrain: terrain_bake,
+        water,
+    };
+    if terrain.len() != tile_count {
+        return Err(MapFileError::TerrainLengthMismatch {
+            expected: tile_count,
+            got: terrain.len(),
+        });
+    }
+    Ok(bake)
+}
+
+fn write_bake_record(bake: &MapBake, out: &mut Vec<u8>) {
+    let mut payload = Vec::new();
+    write_u16(&mut payload, MAP_BAKE_VERSION);
+    write_u32(&mut payload, bake.terrain.rgba.len() as u32);
+    payload.extend_from_slice(&bake.terrain.rgba);
+    write_u32(&mut payload, bake.terrain.material_height.len() as u32);
+    payload.extend_from_slice(&bake.terrain.material_height);
+    write_u32(&mut payload, bake.terrain.frontier_guide.len() as u32);
+    payload.extend_from_slice(&bake.terrain.frontier_guide);
+    write_u32(&mut payload, bake.water.count);
+    write_u32(&mut payload, bake.water.components.len() as u32);
+    for &component in &bake.water.components {
+        write_u32(&mut payload, component);
+    }
+    write_u32(&mut payload, bake.water.shoreline_tiles.len() as u32);
+    for group in &bake.water.shoreline_tiles {
+        write_u32(&mut payload, group.len() as u32);
+        for &tile in group {
+            write_u32(&mut payload, tile);
+        }
+    }
+    out.push(MAP_BAKE_TAG);
+    write_u32(out, payload.len() as u32);
+    out.extend_from_slice(&payload);
 }
 
 fn write_roster_record(map: &MapFile, out: &mut Vec<u8>) {
@@ -532,7 +742,7 @@ pub fn parse_header(data: &[u8]) -> Result<MapHeader, MapFileError> {
     }
     let mut off = 4usize;
     let version = read_u16(data, &mut off).ok_or(MapFileError::TooShort)?;
-    if version != MAP_VERSION {
+    if version != MAP_VERSION && version != LEGACY_MAP_VERSION {
         return Err(MapFileError::UnsupportedVersion(version));
     }
     off += 2; // reserved
@@ -551,11 +761,12 @@ pub fn parse_header(data: &[u8]) -> Result<MapHeader, MapFileError> {
     let header_bytes = off;
     let mut default_roster = None;
     let mut roster_presets = Vec::new();
+    let mut bake_record = None;
     let terrain_end = (width as usize)
         .checked_mul(height as usize)
         .and_then(|len| header_bytes.checked_add(len));
     if let Some(terrain_end) = terrain_end.filter(|end| data.len() >= *end) {
-        let (parsed_geo, default, rosters) =
+        let (parsed_geo, default, rosters, bake) =
             parse_map_tail(data, terrain_end, width, height, spawn_count)?;
         geo_bounds = parsed_geo;
         default_roster = default;
@@ -566,8 +777,10 @@ pub fn parse_header(data: &[u8]) -> Result<MapHeader, MapFileError> {
                 name: preset.name,
             })
             .collect();
+        bake_record = bake;
     }
     Ok(MapHeader {
+        version,
         display_name,
         width,
         height,
@@ -577,6 +790,7 @@ pub fn parse_header(data: &[u8]) -> Result<MapHeader, MapFileError> {
         default_roster,
         roster_presets,
         header_bytes,
+        bake_record,
     })
 }
 
@@ -600,54 +814,45 @@ pub fn parse(data: &[u8]) -> Result<MapFile, MapFileError> {
         });
     }
 
-    let mut off = 4usize;
-    let _version = read_u16(data, &mut off).ok_or(MapFileError::TooShort)?;
-    off += 2;
-    let _width = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
-    let _height = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
-    let num_land_tiles = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
-    let display_name = read_string(data, &mut off)?;
-    let spawn_count = read_u16(data, &mut off).ok_or(MapFileError::TooShort)? as usize;
-    let mut spawns = Vec::with_capacity(spawn_count);
-    for _ in 0..spawn_count {
-        let name = read_string(data, &mut off)?;
-        let flag = read_string(data, &mut off)?;
-        let x = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
-        let y = read_u32(data, &mut off).ok_or(MapFileError::TooShort)?;
-        spawns.push(MapSpawn { name, flag, x, y });
-    }
-
+    let terrain_end = header.header_bytes + terrain_len;
+    let (geo_bounds, default_roster, rosters, bake_record) = parse_map_tail(
+        data,
+        terrain_end,
+        header.width,
+        header.height,
+        header.spawn_count,
+    )?;
+    let bake = match bake_record {
+        Some(range) => Some(parse_bake(
+            &data[range],
+            header.width,
+            header.height,
+            &terrain,
+        )?),
+        None if header.version == MAP_VERSION => return Err(MapFileError::MissingBake),
+        None => None,
+    };
     Ok(MapFile {
-        display_name,
+        display_name: header.display_name,
         width: header.width,
         height: header.height,
-        num_land_tiles,
-        spawns,
-        geo_bounds: header.geo_bounds,
-        default_roster: header.default_roster,
-        rosters: if header.roster_presets.is_empty() {
-            Vec::new()
-        } else {
-            let terrain_end = header.header_bytes + terrain_len;
-            let (_, _, rosters) = parse_map_tail(
-                data,
-                terrain_end,
-                header.width,
-                header.height,
-                header.spawn_count,
-            )?;
-            rosters
-        },
+        num_land_tiles: header.num_land_tiles,
+        spawns: parse_spawns(data, header.header_bytes, header.spawn_count)?,
+        geo_bounds,
+        default_roster,
+        rosters,
         terrain,
+        bake,
     })
 }
 
 pub fn encode(map: &MapFile) -> Vec<u8> {
     let terrain_len = (map.width as usize) * (map.height as usize);
     debug_assert_eq!(map.terrain.len(), terrain_len);
+    let bake = MapBake::compute(map.width, map.height, &map.terrain);
 
-    // The optional geo record and roster trail the terrain.
-    let mut out = Vec::with_capacity(32 + map.terrain.len());
+    // Geo, roster and deterministic CPU-derived data trail the terrain.
+    let mut out = Vec::with_capacity(32 + map.terrain.len() * 15);
     out.extend_from_slice(MAP_MAGIC);
     write_u16(&mut out, MAP_VERSION);
     write_u16(&mut out, 0);
@@ -677,6 +882,7 @@ pub fn encode(map: &MapFile) -> Vec<u8> {
         }
     }
     write_roster_record(map, &mut out);
+    write_bake_record(&bake, &mut out);
     out
 }
 
@@ -878,6 +1084,7 @@ mod tests {
             default_roster: None,
             rosters: Vec::new(),
             terrain: vec![0u8; 16],
+            bake: None,
         }
     }
 

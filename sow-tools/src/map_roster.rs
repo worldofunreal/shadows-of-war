@@ -112,6 +112,7 @@ mod tests {
             default_roster: None,
             rosters: Vec::new(),
             terrain: vec![0x80; 8],
+            bake: None,
         };
         let anchors = map.spawns.clone();
         let original = map_file::encode(&map);

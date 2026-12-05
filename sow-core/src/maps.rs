@@ -164,7 +164,11 @@ pub fn apply_catalog_dimensions(
 #[inline]
 pub fn load_map_from_payload(bytes: &[u8]) -> Result<MapFile, crate::map_file::MapFileError> {
     let raw = crate::map_file::decompress_map_payload(bytes)?;
-    crate::map_file::parse(&raw)
+    let map = crate::map_file::parse(&raw)?;
+    if map.bake.is_none() {
+        return Err(crate::map_file::MapFileError::MissingBake);
+    }
+    Ok(map)
 }
 
 /// Embedded brotli-compressed map for offline play (WASM / release builds).

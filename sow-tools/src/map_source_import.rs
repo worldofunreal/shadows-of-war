@@ -244,6 +244,7 @@ fn import_from_png(
         default_roster: None,
         rosters: Vec::new(),
         terrain: result.map_data,
+        bake: None,
     };
     Ok((map_file, image::DynamicImage::ImageRgba8(thumbnail)))
 }

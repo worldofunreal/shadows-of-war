@@ -651,6 +651,7 @@ mod tests {
             terrain: (0..3200)
                 .map(|i| if (35..45).contains(&(i % 80)) { 0 } else { 128 })
                 .collect(),
+            bake: None,
         };
         std::fs::create_dir_all(root.join("verifier_arena")).unwrap();
         std::fs::write(
@@ -1084,6 +1085,7 @@ mod tests {
             default_roster: None,
             rosters: Vec::new(),
             terrain: vec![128; 256 * 128],
+            bake: None,
         };
         std::fs::create_dir_all(root.join("128_human_arena")).unwrap();
         std::fs::write(

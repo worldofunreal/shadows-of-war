@@ -238,6 +238,7 @@ pub fn initialize_match_engine_with_water(
         .filter(|preset| selected_roster.as_deref() == Some(preset.id.as_str()))
         .collect();
     state.total_land_tiles = fallback_land_tiles;
+    let mut precomputed_water = precomputed_water;
 
     if let Ok(map_file) = crate::maps::load_map_from_payload(map_bytes) {
         state.total_land_tiles = map_file.num_land_tiles;
@@ -257,6 +258,9 @@ pub fn initialize_match_engine_with_water(
             {
                 *tile = crate::map::MapTile::from_byte(byte);
             }
+        }
+        if precomputed_water.is_none() {
+            precomputed_water = map_file.bake.map(|bake| bake.water);
         }
     } else if map_bytes.len() == state.map.terrain.len() {
         for (tile, byte) in state.map.terrain.iter_mut().zip(map_bytes.iter().copied()) {
@@ -3882,6 +3886,7 @@ mod tests {
                 default_roster: Some("historical".into()),
                 rosters: vec![preset.clone()],
                 terrain: vec![0x80; (width * height) as usize],
+                bake: None,
             };
             let map_bytes = crate::map_file::encode(&map);
             let engine = initialize_match_engine(
