@@ -219,6 +219,14 @@ impl<'a> RelayAdmissionPause<'a> {
             if legacy_server {
                 pause.legacy_ws_port = Some(pause_legacy_websockets(config)?);
             }
+            // Owner policy: force-drain live lobbies now rather than waiting up to
+            // 15 min for idle/AFK matches to finish on their own.
+            for lobby in route.lobbies(config)? {
+                if let Some(id) = lobby["lobby_id"].as_u64() {
+                    println!("  force-drain: closing live lobby {id}");
+                    route.close_lobby(config, id)?;
+                }
+            }
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(900);
             loop {
                 let active = route.lobbies(config)?.len();

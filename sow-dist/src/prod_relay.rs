@@ -108,6 +108,18 @@ impl Control {
         Ok(lobbies)
     }
 
+    /// Owner policy: a deployment force-closes live lobbies instead of waiting for
+    /// idle/AFK matches to end on their own ("drain automatically, without mercy").
+    pub fn close_lobby(&self, config: &Config, lobby_id: u64) -> Result<()> {
+        self.request(
+            config,
+            "POST",
+            "/internal/lobby/close",
+            &json!({"lobby_id": lobby_id}).to_string(),
+        )?;
+        Ok(())
+    }
+
     pub fn metrics(&self, config: &Config) -> Result<serde_json::Value> {
         let replies = self.request(config, "GET", "/internal/metrics", "")?;
         ensure!(
