@@ -31,6 +31,8 @@ import {
   abilityIconMarkup,
   browserZoomInputMode,
   esc,
+  profileHeroImage,
+  profileHeroPortraitImage,
   teamDisplayName,
 } from "./main_menu.core.ts";
 import { computeEndgameStatRollups } from "./main_menu.motion.ts";
@@ -960,12 +962,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return renderStatusIcon(kind, cls, asset);
   }
 
-  function formatEndgameExact(
-    value: number | string | null | undefined,
-  ): string {
-    return String(Math.max(0, Math.trunc(Number(value) || 0)));
-  }
-
   function endgameStatsMarkup(prefix: string): string {
     let html =
       '<div class="sow-hud__endgame-stats" id="sow-hud-' + prefix + '-stats">';
@@ -1051,9 +1047,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     stats: HudEndgameStats | null | undefined,
   ): void {
     stats = stats || {};
-    if (refs.kills) refs.kills.textContent = formatEndgameExact(stats.kills);
+    if (refs.kills) refs.kills.textContent = formatEndgameCompact(stats.kills);
     if (refs.assists)
-      refs.assists.textContent = formatEndgameExact(stats.assists);
+      refs.assists.textContent = formatEndgameCompact(stats.assists);
     if (refs.maxTerritory)
       refs.maxTerritory.textContent = formatEndgameCompact(stats.max_territory);
     if (refs.goldReceived)
@@ -1091,8 +1087,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     endgameRollupActive = true;
 
     const writeValues = function (vals: number[]) {
-      if (refs.kills) refs.kills.textContent = formatEndgameExact(vals[0]);
-      if (refs.assists) refs.assists.textContent = formatEndgameExact(vals[1]);
+      if (refs.kills) refs.kills.textContent = formatEndgameCompact(vals[0]);
+      if (refs.assists) refs.assists.textContent = formatEndgameCompact(vals[1]);
       if (refs.maxTerritory) refs.maxTerritory.textContent = formatEndgameCompact(vals[2]);
       if (refs.goldReceived) refs.goldReceived.textContent = formatEndgameCompact(vals[3]);
       if (refs.troopsReceived) refs.troopsReceived.textContent = formatEndgameCompact(vals[4]);
@@ -2073,19 +2069,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '  <output class="sow-hud__allocation-detail" id="sow-hud-army-allocation" for="sow-hud-slider" aria-hidden="true"></output>' +
       "</aside>" +
       '<aside class="sow-hud__right-rail" id="sow-hud-right-rail">' +
-      '  <button type="button" class="sow-hud__icon-btn sow-hud__era-entry" data-tab="skills" aria-label="' +
-      esc(SOW_t("hud.era_skills")) +
+      '  <button type="button" class="sow-hud__icon-btn sow-hud__era-entry" aria-label="' +
+      esc(SOW_t("hud.era_automation")) +
       '" data-sow-tooltip="' +
-      esc(SOW_t("hud.era_skills")) +
+      esc(SOW_t("hud.era_automation")) +
       '" data-sow-tooltip-placement="start">' +
       hudIcon("tools") +
-      "</button>" +
-      '  <button type="button" class="sow-hud__icon-btn sow-hud__era-entry" data-tab="policies" aria-label="' +
-      esc(SOW_t("hud.era_policies")) +
-      '" data-sow-tooltip="' +
-      esc(SOW_t("hud.era_policies")) +
-      '" data-sow-tooltip-placement="start">' +
-      hudIcon("ring_upgrade") +
       "</button>" +
       '  <button type="button" class="sow-hud__icon-btn" data-command="center_camera" aria-label="' +
       esc(SOW_t("hud.center_camera")) +
@@ -10661,6 +10650,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const activeLeaderId =
           (hud && hud.player_leader) || (hudState && hudState.selected_leader);
         const activeLeader = leaderById(activeLeaderId);
+        const heroArtKey = String(activeLeaderId || "Caesar");
+        if (hudRefs!.endgameCard.dataset.heroArt !== heroArtKey) {
+          hudRefs!.endgameCard.dataset.heroArt = heroArtKey;
+          hudRefs!.endgameCard.style.setProperty(
+            "--sow-endgame-hero-landscape",
+            'url("' + profileHeroImage(heroArtKey) + '")',
+          );
+          hudRefs!.endgameCard.style.setProperty(
+            "--sow-endgame-hero-portrait",
+            'url("' + profileHeroPortraitImage(heroArtKey) + '")',
+          );
+        }
         if (hudRefs!.endgamePortrait) {
           setAvatarImage(
             hudRefs!.endgamePortrait,

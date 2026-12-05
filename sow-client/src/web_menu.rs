@@ -501,6 +501,8 @@ enum CameraShotKind {
     /// Glide onto the target, easing in a little.
     #[serde(alias = "threat")]
     Approach,
+    /// Restore a readable tutorial framing after a close-up.
+    TutorialAction,
     /// Glide onto the target at the current zoom.
     Link,
 }
@@ -603,12 +605,19 @@ thread_local! {
 
 }
 
-type HudTickSummaryKey = (
-    (u64, u16, bool, usize, usize),
-    (u64, u32, u32, u32),
-);
+type HudTickSummaryKey = ((u64, u16, bool, usize, usize), (u64, u32, u32, u32));
 type HoverInputKey = Option<(u64, u16, u16, u64, Option<u8>)>;
 type DiagnosticsKey = (bool, Option<u32>, Option<u32>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HudEraKey {
+    points: u8,
+    paused: bool,
+    mask: u8,
+    paid: u32,
+    slots: [Option<sow_core::era::Card>; 8],
+    offer: Option<(u64, [Option<i64>; 3])>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HudScalarKey {
@@ -658,7 +667,7 @@ struct HudScalarKey {
     inbox_signature: u64,
     alliance_inbox_count: usize,
     help_cooldown_seconds: u32,
-    era_signature: u64,
+    era: Option<HudEraKey>,
     notification_revision: u64,
     launch_notice_tick: u64,
     is_spectating: bool,
@@ -1640,9 +1649,9 @@ impl SowApp {
                 }
                 WebMenuCommand::SetCouncilMask { mask } => {
                     if !self.ui.observing && !self.ui.is_spectating {
-                        self.send_intent(
-                            sow_core::protocol::GameplayIntent::SetCouncilMask { mask },
-                        );
+                        self.send_intent(sow_core::protocol::GameplayIntent::SetCouncilMask {
+                            mask,
+                        });
                     }
                 }
                 WebMenuCommand::ConfirmBuildingPlacement => {
@@ -2486,6 +2495,16 @@ impl SowApp {
                                 1.0,
                                 1.1,
                             ),
+                            CameraShotKind::TutorialAction => {
+                                let (_, opening_zoom) = crate::campaign::tutorial_camera_frame(
+                                    self.ui.tutorial_campaign,
+                                    &self.sim.config,
+                                    screen.0,
+                                    screen.1,
+                                )
+                                .unwrap_or((to, zoom));
+                                (to, zoom.min(opening_zoom).max(self.zoom_floor()))
+                            }
                             CameraShotKind::Link => (to, zoom),
                         };
                         self.start_camera_shot(
@@ -2654,107 +2673,76 @@ fn quantize_tenths_i64(value: f64) -> (i64, i8) {
     (tenths, sign)
 }
 
-/// Era badge and open offer for the local player, with a signature that changes only when
-fn era_signature(app: &SowApp, my_pid: u16) -> u64 {
-    use sow_core::era::{Era, Skill};
-    let Some(engine) = app
+/// The local player's visible Era state. The HUD runs the countdown between publishes.
+fn hud_era_key(app: &SowApp, my_pid: u16) -> Option<HudEraKey> {
+    let engine = app
         .sim
         .engine
         .as_ref()
-        .filter(|engine| engine.eras_enabled())
-    else {
-        return 0;
-    };
-    let eras = &engine.eras;
-    let mine = eras.player(my_pid);
-    let current = eras.era_of(my_pid);
-    let paused = mine.is_some_and(|m| m.paused);
-    let mask = mine.map_or(0, |m| m.council_mask());
-    let council_step = (eras.council_rank(my_pid, Skill::Cities) > 0)
-        .then(|| engine.council_step(my_pid))
-        .flatten();
-    let alive = engine
-        .state
-        .player(my_pid)
-        .is_some_and(|player| player.alive)
-        && !app.ui.observing
-        && !app.ui.is_spectating;
-    let pending = mine.and_then(|m| m.offer.zip(m.offered)).filter(|_| alive);
-    let mut signature = u64::from(current as u8) | (u64::from(paused) << 8);
-    for era in Era::ALL {
-        let deal = engine.era_deal(my_pid, era);
-        let kept = mine.and_then(|m| m.slots[era as usize]);
-        signature = signature.rotate_left(7)
-            ^ kept.map_or(0, |card| card as u64 + 1)
-            ^ deal.iter().fold(0, |acc, card| acc * 31 + *card as u64);
-    }
-    signature ^= u64::from(mask) << 12;
-    signature ^= u64::from(mine.map_or(0, |m| m.paid)) << 32;
-    if let Some(step) = council_step {
-        signature ^= step.building_id.rotate_left(17) ^ u64::from(step.target_level) << 40;
-    }
-    if let Some((offer, _)) = pending {
-        signature ^= offer.opened_tick.rotate_left(32) | 1 << 63;
-    }
-    if let Some((_, offered)) = pending {
-        let gold_per_tick = engine.state.player(my_pid).map_or(0.0, |player| player.gold_per_tick);
-        let tick_rate_ms = f64::from(engine.state.config.tick_rate_ms.max(1.0));
-        for card in offered {
-            let amount = card
-                .payout()
-                .and_then(|payout| payout.gold_amount(gold_per_tick, tick_rate_ms))
-                .unwrap_or(0.0);
-            let cents = (amount.max(0.0) * 100.0).round() as i64;
-            signature = signature.rotate_left(7) ^ cents as u64;
-        }
-    }
-    signature
+        .filter(|engine| engine.eras_enabled())?;
+    let default = sow_core::era::PlayerEraCards::default();
+    let mine = engine.eras.player(my_pid).unwrap_or(&default);
+    Some(HudEraKey {
+        points: mine.points,
+        paused: mine.paused,
+        mask: mine.council_mask(),
+        paid: mine.paid,
+        slots: mine.slots,
+        offer: hud_era_offer(app, engine, my_pid, mine).map(|(offer, _, gold)| {
+            (
+                offer.opened_tick,
+                gold.map(|amount| amount.map(|amount| (amount * 100.0).round() as i64)),
+            )
+        }),
+    })
 }
 
-/// Builds the full Era summary + per-era policy pool for the HUD drawer, plus a
-/// scalar signature that misses only when a player choice, offer, or gold preview
-/// either changes (the HUD keeps its own countdown clock between publishes).
-fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
-    use sow_core::era::{
-        Card, CouncilAttack, CouncilEconomy, Era, OFFER_SECONDS, SAFE_SLOT, Skill,
-    };
+fn hud_era_offer(
+    app: &SowApp,
+    engine: &sow_core::engine::SowEngine,
+    my_pid: u16,
+    mine: &sow_core::era::PlayerEraCards,
+) -> Option<(
+    sow_core::era::EraOffer,
+    [sow_core::era::Card; 3],
+    [Option<f64>; 3],
+)> {
+    let (offer, offered) = mine.offer.zip(mine.offered)?;
+    let player = engine.state.player(my_pid)?;
+    // Spectators and eliminated players keep the badge but never see the cards.
+    if !player.alive || app.ui.observing || app.ui.is_spectating {
+        return None;
+    }
+    let tick_rate_ms = f64::from(engine.state.config.tick_rate_ms.max(1.0));
+    let gold = offered.map(|card| {
+        card.payout()
+            .and_then(|payout| payout.gold_amount(player.gold_per_tick, tick_rate_ms))
+    });
+    Some((offer, offered, gold))
+}
+
+/// Builds the Era badge, open offer, and Council automation settings for the HUD.
+fn era_payload(app: &SowApp, my_pid: u16) -> serde_json::Value {
+    use sow_core::era::{Card, CouncilAttack, CouncilEconomy, Era, OFFER_SECONDS, SAFE_SLOT};
     let Some(engine) = app
         .sim
         .engine
         .as_ref()
         .filter(|engine| engine.eras_enabled())
     else {
-        return (0, serde_json::Value::Null);
+        return serde_json::Value::Null;
     };
-    let signature = era_signature(app, my_pid);
-    let eras = &engine.eras;
-    let mine = eras.player(my_pid).cloned().unwrap_or_default();
-    let current = eras.era_of(my_pid);
+    let default = sow_core::era::PlayerEraCards::default();
+    let mine = engine.eras.player(my_pid).unwrap_or(&default);
+    let current = mine.era();
     let paused = mine.paused;
     let mask = mine.council_mask();
-    let council_step = (eras.council_rank(my_pid, Skill::Cities) > 0)
-        .then(|| engine.council_step(my_pid))
-        .flatten();
-    // Spectators and eliminated players keep the badge but never see the cards.
-    let alive = engine
-        .state
-        .player(my_pid)
-        .is_some_and(|player| player.alive)
-        && !app.ui.observing
-        && !app.ui.is_spectating;
-    let pending = mine.offer.zip(mine.offered).filter(|_| alive);
     let tick_ms = f64::from(app.sim.config.tick_rate_ms.max(1.0));
     // One-time payouts already collected this match; mirrors Card::bit() on the
     // PlayerEraCards::paid bitmask so the shell can mark bundles as claimed.
     let claimed = |card: Card| mine.paid & (1u32 << (card as u8)) != 0;
-    let offer = pending.map(|(offer, offered)| {
+    let offer = hud_era_offer(app, engine, my_pid, mine).map(|(offer, offered, gold_amounts)| {
         let remaining_ticks = offer.deadline_tick.saturating_sub(engine.state.tick);
-        let gold_per_tick = engine.state.player(my_pid).map_or(0.0, |player| player.gold_per_tick);
-        let payout_tick_rate_ms = f64::from(engine.state.config.tick_rate_ms.max(1.0));
-        let gold_amounts = offered.map(|card| {
-            card.payout()
-                .and_then(|payout| payout.gold_amount(gold_per_tick, payout_tick_rate_ms))
-        });
         serde_json::json!({
             "id": offer.opened_tick,
             "era": offer.era.key(),
@@ -2769,26 +2757,6 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
             "total_ms": OFFER_SECONDS as f64 * 1000.0,
         })
     });
-    // Every era: its deal, whether it is reached, and the kept policy.
-    let policies: Vec<serde_json::Value> = Era::ALL
-        .into_iter()
-        .map(|era| {
-            let deal = engine.era_deal(my_pid, era);
-            let kept = mine.slots[era as usize];
-            serde_json::json!({
-                "era": era.key(),
-                "index": era as u8,
-                "cards": deal.map(|card| card.key()),
-                "once": deal.map(|card| card.payout().is_some()),
-                "claimed": deal.map(|card| claimed(card)),
-                "reached": (era as u8) < mine.points,
-                "kept": kept.map(|card| card.key()),
-                // A kept policy can fall outside the deal (landlocked kept, then a
-                // Port built); expose it so the shell still renders it as active.
-                "kept_extra": kept.filter(|card| !deal.contains(card)).map(|card| card.key()),
-            })
-        })
-        .collect();
     let unlock_eras = serde_json::json!({
         "economy": CouncilEconomy::ALL.map(|option| option.unlock_era() as u8),
         "attack": CouncilAttack::ALL.map(|option| option.unlock_era() as u8),
@@ -2796,28 +2764,21 @@ fn era_payload(app: &SowApp, my_pid: u16) -> (u64, serde_json::Value) {
     let held: Vec<serde_json::Value> = Era::ALL
         .into_iter()
         .zip(mine.slots)
-        .filter_map(|(era, card)| Some(serde_json::json!({ "era": era.key(), "card": card?.key() })))
+        .filter_map(|(era, card)| {
+            Some(serde_json::json!({ "era": era.key(), "card": card?.key() }))
+        })
         .collect();
-    (
-        signature,
-        serde_json::json!({
-            "era": current.key(),
-            "index": current as u8,
-            "cards": held,
-            "paused": paused,
-            "has_automation": mask & 0b1111 != 0,
-            "council_mask": mask,
-            "council_unlock_eras": unlock_eras,
-            "points": mine.points,
-            "policies": policies,
-            "council": council_step.map(|step| serde_json::json!({
-                "kind": step.kind.as_str(),
-                "level": step.target_level,
-                "cost": step.cost.round(),
-            })),
-            "offer": offer,
-        }),
-    )
+    serde_json::json!({
+        "era": current.key(),
+        "index": current as u8,
+        "cards": held,
+        "paused": paused,
+        "has_automation": mask & 0b1111 != 0,
+        "council_mask": mask,
+        "council_unlock_eras": unlock_eras,
+        "points": mine.points,
+        "offer": offer,
+    })
 }
 
 fn hud_ffa_placement(
@@ -2922,12 +2883,8 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
     let snapshot_tick = snapshot.map(|snapshot| snapshot.tick).unwrap_or(0);
     let my_pid = app.sim.my_player_id.unwrap_or(hud.my_player_id);
     let me = my_player_summary(app, snapshot_tick, my_pid);
-    let (
-        combat_operations_tick,
-        warship_count,
-        trade_ship_count,
-        transport_ship_count,
-    ) = hud_tick_summary(snapshot, my_pid, app.sim.engine.as_ref());
+    let (combat_operations_tick, warship_count, trade_ship_count, transport_ship_count) =
+        hud_tick_summary(snapshot, my_pid, app.sim.engine.as_ref());
     let has_active_celebrations = !app.ui.building_celebrations.is_empty();
     let cold_open = hud.building_placement.is_some()
         || hud.show_alliance_inbox
@@ -3016,7 +2973,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         inbox_signature,
         alliance_inbox_count,
         help_cooldown_seconds,
-        era_signature: era_signature(app, my_pid),
+        era: hud_era_key(app, my_pid),
         notification_revision: hud.notification_revision,
         launch_notice_tick: if hud.hud_notifications.iter().any(|notice| {
             notice.fleet_id.is_some() && notice.spawned_at.elapsed().as_secs_f32() < 3.6
@@ -3966,6 +3923,22 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
             })
             .unwrap_or(serde_json::Value::Null)
     };
+    let target_action_screen =
+        tutorial_tile_world(target_tile, map_w, map_h).and_then(|[world_x, world_y]| {
+            let [x, y] =
+                crate::render::world::overlays::world_to_screen(world_x, world_y, &app.input, sf);
+            if !x.is_finite() || !y.is_finite() {
+                return None;
+            }
+            Some(serde_json::json!({
+                "x": x,
+                "y": y,
+                "tile_idx": target_tile,
+                "world_x": world_x,
+                "world_y": world_y,
+                "offscreen": x < 48.0 || y < 48.0 || x > viewport_w - 48.0 || y > viewport_h - 48.0,
+            }))
+        });
     let expand_target = tutorial_tile_world(expand_tile, map_w, map_h)
         .map(|[x, y]| serde_json::json!({ "x": x, "y": y }))
         .unwrap_or(serde_json::Value::Null);
@@ -4099,6 +4072,7 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         "expand_target": expand_target,
         "assault": guide_screen(assault_tile),
         "target_action": guide_screen(target_tile),
+        "target_action_precise": target_action_screen,
         "target_action_mode": target_action_mode,
         "build_site": build_site_screen,
         "upgrade_structure": app
@@ -4164,6 +4138,7 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
             "attacks_by_faction_id": attacks_by_faction_id,
             "buildings": observation.seen_structures.len(),
             "cities": observation.seen_cities.len(),
+            "farms": observation.seen_buildings_by_kind.get("farms").map_or(0, |ids| ids.len()),
             "military_camps": observation.seen_buildings_by_kind.get("military_camps").map_or(0, |ids| ids.len()),
             "trading_posts": observation.seen_buildings_by_kind.get("trading_posts").map_or(0, |ids| ids.len()),
             "ports": observation.seen_buildings_by_kind.get("ports").map_or(0, |ids| ids.len()),
@@ -4391,8 +4366,7 @@ fn build_hover_payload(
     ));
     payload["is_allied"] = serde_json::json!(me.is_some_and(|me| {
         owner_id != my_pid
-            && (me.alliances.contains(&owner_id)
-                || (me.team.is_some() && me.team == player.team))
+            && (me.alliances.contains(&owner_id) || (me.team.is_some() && me.team == player.team))
     }));
     payload["cities"] = serde_json::json!(cities);
     payload["farms"] = serde_json::json!(farms);
@@ -4701,7 +4675,8 @@ fn building_detail_payload(
     let gold = player.map_or(0.0, |p| p.gold);
     let leader = player.map_or_default(|p| p.leader);
     let construction = if building.under_construction {
-        let is_city_foundation = building.kind == BuildingKind::City && building.active_level() == 0;
+        let is_city_foundation =
+            building.kind == BuildingKind::City && building.active_level() == 0;
         let rem_secs = (f64::from(building.ticks_until_complete) * tick_ms / 1000.0).max(0.0);
         let prog = crate::render::world::overlays::construction_progress(
             building.kind,
@@ -4801,7 +4776,9 @@ fn building_detail_payload(
             let capacity_ok = player.is_some_and(|p| {
                 p.boats_in_use.saturating_add(queued_warships)
                     < p.boat_capacity
-                        .saturating_sub(sow_core::warp_fleet::transport_slot_reserve(p.boat_capacity))
+                        .saturating_sub(sow_core::warp_fleet::transport_slot_reserve(
+                            p.boat_capacity,
+                        ))
             });
             let queue_items: Vec<serde_json::Value> = if !building.warship_queue.is_empty() {
                 building
@@ -4869,7 +4846,9 @@ fn building_detail_payload(
         _ => None,
     };
 
-    let (city_radius, district_options, districts, upgrade_all_max) = if building.kind == BuildingKind::City {
+    let (city_radius, district_options, districts, upgrade_all_max) = if building.kind
+        == BuildingKind::City
+    {
         let map_w = app.sim.map_w.max(1);
         let city_level = building.active_level();
         let radius = if city_level > 0 {
@@ -4915,7 +4894,11 @@ fn building_detail_payload(
         };
         let kind_limit = sow_core::building::city_district_kind_limit(city_level);
         // Unlimited per-kind caps are reported as limit 0 so the shell hides the counter.
-        let limit = if kind_limit == u32::MAX { 0 } else { kind_limit };
+        let limit = if kind_limit == u32::MAX {
+            0
+        } else {
+            kind_limit
+        };
         let options: Vec<serde_json::Value> = BuildingKind::ACTIVE_DISTRICTS
             .iter()
             .map(|&kind| {
@@ -5013,30 +4996,27 @@ fn building_detail_payload(
                         && next_level <= cap
                         && app.campaign_building_max_level(d.kind) >= next_level
                     {
-                        app.sim
-                            .engine
-                            .as_ref()
-                            .and_then(|engine| {
-                                let (cost, _) = engine.structure_upgrade_quote(d.id)?;
-                                let max_offer = engine
-                                    .max_affordable_upgrade_level(d.id, gold, cap)
-                                    .filter(|(target, _, _)| *target > next_level)
-                                    .map(|(target, total_cost, max_ticks)| {
-                                        serde_json::json!({
-                                            "target_level": target,
-                                            "cost": total_cost,
-                                            "seconds": (f64::from(max_ticks) * tick_ms / 1000.0).ceil(),
-                                            "is_cap_max": target >= cap,
-                                        })
-                                    });
-                                Some(serde_json::json!({
-                                    "next_level": next_level,
-                                    "cost": cost,
-                                    "seconds": (f64::from(upgrade_ticks) * tick_ms / 1000.0).ceil(),
-                                    "enabled": cost.is_finite() && gold >= cost,
-                                    "max": max_offer,
-                                }))
-                            })
+                        app.sim.engine.as_ref().and_then(|engine| {
+                            let (cost, _) = engine.structure_upgrade_quote(d.id)?;
+                            let max_offer = engine
+                                .max_affordable_upgrade_level(d.id, gold, cap)
+                                .filter(|(target, _, _)| *target > next_level)
+                                .map(|(target, total_cost, max_ticks)| {
+                                    serde_json::json!({
+                                        "target_level": target,
+                                        "cost": total_cost,
+                                        "seconds": (f64::from(max_ticks) * tick_ms / 1000.0).ceil(),
+                                        "is_cap_max": target >= cap,
+                                    })
+                                });
+                            Some(serde_json::json!({
+                                "next_level": next_level,
+                                "cost": cost,
+                                "seconds": (f64::from(upgrade_ticks) * tick_ms / 1000.0).ceil(),
+                                "enabled": cost.is_finite() && gold >= cost,
+                                "max": max_offer,
+                            }))
+                        })
                     } else {
                         None
                     };
@@ -5862,7 +5842,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
         "emote_active": me.is_some_and(|player| player.emote_active),
         "emote_pinned": me.is_some_and(|player| player.emote_pinned),
         "help_cooldown_seconds": me.map(|player| player.help_cooldown_seconds).unwrap_or(0),
-        "era": era_payload(app, my_pid).1,
+        "era": era_payload(app, my_pid),
         "fps": (app.time.current_fps > 0).then_some(app.time.current_fps),
         "ping": app.net.current_ping_ms,
         "inbox_count": me.map(|player| player.inbox_count).unwrap_or(0),
