@@ -192,10 +192,9 @@ pub enum MapDownloadEvent {
 }
 
 pub enum EngineInitEvent {
-    Progress(f32),
     Complete(
         Box<sow_core::game::GameState>,
-        sow_core::water_components::WaterComponents,
+        sow_core::map_bake::MapBake,
         Box<sow_core::protocol::ServerStartMessage>,
     ),
 }
