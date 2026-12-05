@@ -79,6 +79,7 @@ var material_height_texture: texture_2d<f32>;
 var surface_grass: texture_2d<f32>;
 var surface_earth: texture_2d<f32>;
 var surface_rock: texture_2d<f32>;
+var surface_forest_floor: texture_2d<f32>;
 var surface_sampler: sampler;
 var owner_texture: texture_2d<u32>;
 var skin_texture: texture_2d<f32>;
@@ -1011,6 +1012,17 @@ fn terrain_band(world: vec2<f32>, frequency: f32, pixel_world: f32) -> f32 {
     return (mix(a, b, t.y) - 0.5) * fade;
 }
 
+// Warped multi-scale value noise makes continuous, irregular material patches.
+fn terrain_organic(world: vec2<f32>, frequency: f32, pixel_world: f32) -> f32 {
+    let warp_x = terrain_band(world + vec2<f32>(31.0, 19.0), frequency * 0.43, pixel_world);
+    let warp_y = terrain_band(vec2<f32>(world.y, -world.x) + vec2<f32>(73.0, 41.0), frequency * 0.37, pixel_world);
+    let warped = world + vec2<f32>(warp_x, warp_y) * (2.8 / frequency);
+    let broad = terrain_band(warped, frequency * 0.72, pixel_world);
+    let medium = terrain_band(warped + vec2<f32>(17.0, 53.0), frequency * 1.55, pixel_world);
+    let fine = terrain_band(warped + vec2<f32>(89.0, 11.0), frequency * 3.1, pixel_world);
+    return broad * 0.55 + medium * 0.30 + fine * 0.15;
+}
+
 fn plains_color(height: f32, noise: f32, openfrust: bool) -> vec3<f32> {
     let plains = select(globals.shader_params[__MAP_LAND_PLAINS__].rgb, vec3<f32>(149, 170, 89) / 255.0, openfrust);
     let green = max(0.0, plains.g - height * globals.shader_params[__MAP_LAND_PLAINS_SLOPE__].x);
@@ -1078,10 +1090,11 @@ fn sample_surface(layer: i32, uv: vec2<f32>, mip: f32) -> vec3<f32> {
     switch layer {
         case 0: { return textureSampleLevel(surface_grass, surface_sampler, uv, mip).rgb; }
         case 1: { return textureSampleLevel(surface_earth, surface_sampler, uv, mip).rgb; }
-        default: {
+        case 2: {
             let rock_uv = uv * vec2<f32>(0.65, 0.78);
             return textureSampleLevel(surface_rock, surface_sampler, rock_uv, mip).rgb;
         }
+        default: { return textureSampleLevel(surface_forest_floor, surface_sampler, uv, mip).rgb; }
     }
 }
 
@@ -1105,9 +1118,9 @@ fn close_texture_style(style: i32, uv: vec2<f32>, footprint: f32) -> f32 {
             return (chip * 255.0 - 128.0) / 127.0 * 0.72;
         }
         case 3: {
-            // The rock texture's alpha holds the baked crown and contact shadow.
-            let crown = textureSampleLevel(surface_rock, surface_sampler, fine * 0.45, detail_mip(pixels * 0.45)).a;
-            return (crown * 255.0 - 128.0) / 127.0 - 0.045;
+            // The rock texture's alpha carries the baked, irregular canopy relief.
+            let canopy = textureSampleLevel(surface_rock, surface_sampler, fine * 0.45, detail_mip(pixels * 0.45)).a;
+            return (canopy * 255.0 - 128.0) / 127.0 - 0.045;
         }
         case 4: {
             let strata = sample_surface(2, fine * 0.45, detail_mip(pixels * 0.45));
@@ -1115,9 +1128,8 @@ fn close_texture_style(style: i32, uv: vec2<f32>, footprint: f32) -> f32 {
             return dot(bumps, vec3<f32>(-0.24, -0.24, 0.72));
         }
         case 5: {
-            let leaves = textureSampleLevel(surface_grass, surface_sampler, fine, mip).a;
-            let islands = smoothstep(-0.22, 0.24, terrain_band(fine, 2.6, pixels / 256.0));
-            return (islands - 0.5) * 0.22 + (leaves * 255.0 - 128.0) / 127.0 * islands * 0.72;
+            let moss = textureSampleLevel(surface_forest_floor, surface_sampler, fine * 0.8, detail_mip(pixels * 0.8)).a;
+            return (moss * 255.0 - 128.0) / 127.0 * 0.88;
         }
         case 6: {
             let offset = terrain_band(fine, 1.4, pixels / 256.0);
@@ -1127,9 +1139,18 @@ fn close_texture_style(style: i32, uv: vec2<f32>, footprint: f32) -> f32 {
         }
         case 7: {
             let shale_uv = vec2<f32>(fine.x + fine.y * 0.25, fine.y * 0.62);
-            let shard = textureSampleLevel(surface_earth, surface_sampler, shale_uv * 0.62, detail_mip(pixels * 0.62)).a;
-            let shale = (shard * 255.0 - 128.0) / 127.0;
-            return sign(shale) * sqrt(abs(shale)) * 0.43;
+            let footprint = pixels / 256.0;
+            let breakup = terrain_organic(shale_uv, 3.4, footprint);
+            let shards = sample_surface(2, (shale_uv + vec2<f32>(breakup, -0.55 * breakup)) * vec2<f32>(0.72, 0.88), detail_mip(pixels * 0.62));
+            let relief = dot((shards * 255.0 - 128.0) / 127.0, vec3<f32>(-0.24, -0.16, 0.78));
+            let fissures = 1.0 - smoothstep(0.025, 0.12, abs(breakup + 0.06));
+            let loose = relief + breakup * 0.32;
+            return sign(loose) * sqrt(abs(loose)) * 0.52 - fissures * 0.12;
+        }
+        case 8: {
+            let litter = sample_surface(3, fine * vec2<f32>(0.72, 0.58), detail_mip(pixels * 0.65));
+            let relief = (litter * 255.0 - 128.0) / 127.0;
+            return dot(relief, vec3<f32>(-0.24, -0.16, 0.78));
         }
         default: { return 0.0; }
     }
@@ -1141,20 +1162,27 @@ fn close_surface_contrast(uv: vec2<f32>, footprint: f32, material: f32, zone: f3
     let forest_line = 0.28 - 0.49 * forest;
     let canopy = smoothstep(forest_line, forest_line + 0.18, zone) * smoothstep(0.0, 0.1, forest)
         * (1.0 - smoothstep(0.08, 0.25, material));
+    let bare_field = terrain_band(uv, 1.35, footprint / 256.0);
+    let bare_patches = smoothstep(-0.12, 0.18, bare_field);
+    let bare = mix(0.12 + 0.22 * bare_patches, 0.92, dry);
+    let open_ground = 1.0 - canopy;
     var detail = 0.0;
-    if dry < 1.0 && canopy < 1.0 {
-        detail += close_texture_style(1, uv, footprint) * (1.0 - dry) * (1.0 - canopy);
-    }
-    if dry > 0.0 {
-        detail += close_texture_style(2, uv, footprint) * dry;
-    }
+    detail += close_texture_style(1, uv, footprint) * open_ground * (1.0 - bare);
+    detail += close_texture_style(2, uv, footprint) * open_ground * bare;
     if canopy > 0.0 {
-        detail += close_texture_style(3, uv, footprint) * canopy;
+        let moss_weight = mix(0.18, 0.40, smoothstep(-0.20, 0.20, zone));
+        let litter_weight = 0.26;
+        let canopy_weight = 1.0 - moss_weight - litter_weight;
+        detail += canopy * (
+            close_texture_style(3, uv, footprint) * canopy_weight
+                + close_texture_style(5, uv, footprint) * moss_weight
+                + close_texture_style(8, uv, footprint) * litter_weight
+        );
     }
     return clamp(detail, -0.30, 0.32);
 }
 
-fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, material: f32, snow: f32, amount: f32) -> f32 {
+fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, material: f32, snow: f32, shoreline: f32, amount: f32) -> f32 {
     let patch_fade = 1.0 - smoothstep(0.32, 0.85, pixel_world);
     if patch_fade <= 0.0 {
         return 1.0;
@@ -1204,11 +1232,35 @@ fn surface_detail_gain(world: vec2<f32>, pixel_world: f32, gradient: vec2<f32>, 
                 }
             }
         }
-        let auto_weight = (1.0 - close_weight) * (1.0 - smoothstep(1.0, 1.65, layer));
+        let remaining = 1.0 - close_weight;
+        let sand_weight = remaining * clamp(shoreline, 0.0, 1.0) * 0.72;
+        let terrain_weight = remaining - sand_weight;
+        let rock_mix = smoothstep(1.0, 1.65, layer);
+        let auto_weight = terrain_weight * (1.0 - rock_mix);
+        let rock_weight = terrain_weight * rock_mix;
         if auto_weight > 0.0 {
             close_detail += close_surface_contrast(uv, footprint, layer, zone) * auto_weight;
         }
-        close_weight = (close_weight + auto_weight) * close_fade;
+        if rock_weight > 0.0 {
+            let strata_mix = smoothstep(1.10, 1.90, material);
+            var rock_detail = 0.0;
+            if strata_mix > 0.95 {
+                rock_detail = close_texture_style(4, uv, footprint);
+            } else if strata_mix < 0.05 {
+                rock_detail = close_texture_style(7, uv, footprint);
+            } else {
+                rock_detail = mix(
+                    close_texture_style(7, uv, footprint),
+                    close_texture_style(4, uv, footprint),
+                    strata_mix
+                );
+            }
+            close_detail += rock_detail * rock_weight;
+        }
+        if sand_weight > 0.0 {
+            close_detail += close_texture_style(6, uv, footprint) * sand_weight;
+        }
+        close_weight = (close_weight + auto_weight + rock_weight + sand_weight) * close_fade;
         close_detail *= close_fade;
     }
     if close_weight >= 1.0 {
@@ -1391,6 +1443,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
 
     var surface_layer = 1.0;
     var snow_cover = 0.0;
+    var shoreline_mix = 0.0;
     if paint_land {
         var land_noise: f32;
         if generated_relief {
@@ -1405,6 +1458,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         if generated_relief {
             // Use the same distance for the dry bank, coverage and shallows.
             bank = 1.0 - smoothstep(0.08, 1.25, shore_distance);
+            shoreline_mix = bank;
         }
         if bank < 1.0 {
             let land = land_material(in.world, pixel_world, mag_center, noise_offset, generated_relief, openfrust);
@@ -1517,7 +1571,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         }
         let detail_amount = globals.shader_params[__MAP_RELIEF_SURFACE_DETAIL__].x;
         if generated_relief && detail_amount > 0.0 {
-            let gain = surface_detail_gain(in.world, pixel_world, gradient, surface_layer, snow_cover, detail_amount);
+            let gain = surface_detail_gain(in.world, pixel_world, gradient, surface_layer, snow_cover, shoreline_mix, detail_amount);
             base_color = relief_lit_color(base_color, gain);
         }
     }

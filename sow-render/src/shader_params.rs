@@ -48,7 +48,8 @@ const TERRAIN_TEXTURES: &[ParamOption] = &[
     ParamOption { label: "Rock strata", value: 4.0 },
     ParamOption { label: "Moss patches", value: 5.0 },
     ParamOption { label: "Sand ripples", value: 6.0 },
-    ParamOption { label: "Scree", value: 7.0 },
+    ParamOption { label: "Loose scree", value: 7.0 },
+    ParamOption { label: "Leaf litter", value: 8.0 },
 ];
 const BLEND_OPTIONS: &[ParamOption] = &[
     ParamOption {
@@ -694,7 +695,7 @@ pub static PARAMS: &[ParamDef] = &[
         "MAP_RELIEF_CLOSE_MATERIALS"
     ),
     selection!(
-        "relief.texture.preview", "Preview over map", "Texture preview", 0.0,
+        "relief.texture.preview", "Preview texture", "Texture preview", 0.0,
         TERRAIN_TEXTURES, Some("MAP_TEXTURE_PREVIEW")
     ),
     selection!(

@@ -3,13 +3,13 @@ use std::sync::OnceLock;
 
 const SIZE: u32 = 256;
 const MIPS: u32 = SIZE.ilog2() + 1;
-const MATERIALS: [&str; 3] = ["grass", "earth", "rock"];
+const MATERIALS: [&str; 4] = ["grass", "earth", "rock", "forest_floor"];
 
 /// Repeating, palette-neutral albedo and normals shared by all maps.
 pub(super) struct SurfaceDetail {
     enabled: bool,
-    textures: [gpu::Texture; 3],
-    pub views: [gpu::TextureView; 3],
+    textures: [gpu::Texture; 4],
+    pub views: [gpu::TextureView; 4],
     pub sampler: gpu::Sampler,
     buffer: gpu::Buffer,
 }
@@ -169,6 +169,56 @@ fn noise([x, y]: [f32; 2], cells: i32, seed: u32) -> f32 {
     mix(mix(at(0, 0), at(1, 0), u), mix(at(0, 1), at(1, 1), u), v)
 }
 
+fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
+    let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn organic_field(uv: [f32; 2], seed: u32) -> f32 {
+    let warp_x = noise(uv, 4, seed + 1) - 0.5;
+    let warp_y = noise([uv[1] + 0.19, uv[0] - 0.31], 5, seed + 2) - 0.5;
+    let warped = [uv[0] + warp_x * 0.075, uv[1] + warp_y * 0.075];
+    0.55 * noise(warped, 5, seed + 11)
+        + 0.30 * noise(warped, 11, seed + 13)
+        + 0.15 * noise(warped, 23, seed + 17)
+}
+
+fn leaf_litter(uv: [f32; 2]) -> (f32, f32) {
+    const CELLS: i32 = 14;
+    let warp_x = noise(uv, 4, 431) - 0.5;
+    let warp_y = noise([uv[1] + 0.19, uv[0] - 0.31], 5, 433) - 0.5;
+    let px = (uv[0] + warp_x * 0.045) * CELLS as f32;
+    let py = (uv[1] + warp_y * 0.045) * CELLS as f32;
+    let (ix, iy) = (px.floor(), py.floor());
+    let (gx, gy) = ((ix as i32).rem_euclid(CELLS), (iy as i32).rem_euclid(CELLS));
+    let jitter = |seed| hash(gx, gy, seed);
+    let (x, y) = (
+        px - ix - (0.24 + 0.52 * jitter(445)),
+        py - iy - (0.24 + 0.52 * jitter(447)),
+    );
+    let angle = (jitter(439) - 0.5) * 3.0;
+    let (sin, cos) = angle.sin_cos();
+    let (x, y) = (cos * x - sin * y, sin * x + cos * y);
+    let length = 0.22 + 0.12 * jitter(443);
+    let width = 0.045 + 0.025 * jitter(449);
+    let ellipse = (1.0 - ((x / width).powi(2) + (y / length).powi(2)).sqrt()).max(0.0);
+    let density = organic_field(uv, 457);
+    let active = if jitter(461) < 0.48 + 0.42 * density {
+        1.0
+    } else {
+        0.0
+    };
+    let leaf = ellipse * active;
+    let vein = (1.0 - smoothstep(0.0, width * 0.20, x.abs()))
+        * (1.0 - smoothstep(length * 0.45, length, y.abs()))
+        * leaf;
+    let grain = noise(uv, 37, 467) - 0.5;
+    (
+        0.34 * leaf - 0.10 * vein + 0.14 * (density - 0.5) + 0.08 * grain,
+        0.36 * leaf + 0.12 * vein + 0.30 * (density - 0.5) + 0.10 * grain,
+    )
+}
+
 fn surface(material: usize, uv: [f32; 2]) -> (f32, f32) {
     let [x, y] = uv;
     let broad = noise(uv, 6, 31);
@@ -191,21 +241,18 @@ fn surface(material: usize, uv: [f32; 2]) -> (f32, f32) {
             )
         }
         1 => {
-            // Jitter the stones within their cells. Each fades to zero before the cell edge.
-            const GRAVEL_CELLS: i32 = 31;
-            let px = warped[0] * GRAVEL_CELLS as f32;
-            let py = warped[1] * GRAVEL_CELLS as f32;
-            let gx = (px.floor() as i32).rem_euclid(GRAVEL_CELLS);
-            let gy = (py.floor() as i32).rem_euclid(GRAVEL_CELLS);
-            let dx = px - px.floor() - (0.32 + 0.36 * hash(gx, gy, 151));
-            let dy = py - py.floor() - (0.32 + 0.36 * hash(gx, gy, 153));
-            let radius = 0.10 + 0.19 * hash(gx, gy, 157);
-            let pebble = (1.0 - (dx * dx + 1.35 * dy * dy) / (radius * radius)).max(0.0);
+            // Layered soil and branching cracks replace the repeated pebble dots.
+            let field = organic_field(warped, 151);
+            let fine = noise(warped, 37, 157) - 0.5;
+            let distance = (field - 0.49).abs();
+            let crack = 1.0 - smoothstep(0.018, 0.072, distance);
+            let lip = 1.0 - smoothstep(0.065, 0.19, distance);
             (
-                0.40 * pebble + 0.16 * clumps + 0.12 * grain,
-                0.52 * pebble + 0.22 * clumps + 0.20 * grain - 0.05,
+                0.42 * (field - 0.5) + 0.12 * fine + 0.08 * lip - 0.20 * crack,
+                0.46 * (field - 0.5) + 0.17 * fine + 0.10 * lip - 0.25 * crack,
             )
         }
+        3 => leaf_litter(warped),
         _ => {
             let strata = (x + 6.0 * y + 0.9 * broad + 0.2 * clumps).rem_euclid(1.0);
             let split = strata.min(1.0 - strata);
@@ -219,13 +266,43 @@ fn surface(material: usize, uv: [f32; 2]) -> (f32, f32) {
     }
 }
 
-// The spare alpha channels carry three baked close-up patterns: blades, chips and crowns.
+// The spare alpha channels carry baked close-up patterns for grass, soil and canopy.
 fn close_surface(material: usize, [u, v]: [f32; 2]) -> f32 {
-    let cells = [31, 43, 13][material];
-    let (px, py) = (u * cells as f32, v * cells as f32);
+    if material == 1 {
+        let field = organic_field([u, v], 281);
+        let fine = noise([u, v], 31, 293) - 0.5;
+        let distance = (field - 0.49).abs();
+        let crack = 1.0 - smoothstep(0.015, 0.060, distance);
+        let lip = 1.0 - smoothstep(0.055, 0.16, distance);
+        return 0.46 * (field - 0.5) + 0.12 * fine + 0.14 * lip - 0.32 * crack;
+    }
+    if material == 2 {
+        // Broad, warped canopy masses with smaller mottled leaf clusters; no round crowns.
+        let mass = organic_field([u, v], 311);
+        let leaves = organic_field([u + 0.17, v - 0.29], 367);
+        let detail = noise([u, v], 37, 401) - 0.5;
+        let canopy = smoothstep(0.41, 0.60, mass);
+        let rim = 1.0 - smoothstep(0.012, 0.085, (mass - 0.41).abs());
+        return 0.36 * canopy + 0.22 * (leaves - 0.5) * canopy + 0.12 * detail * canopy
+            - 0.10 * rim;
+    }
+    if material == 3 {
+        let field = organic_field([u, v], 521);
+        let grain = organic_field([u + 0.13, v - 0.27], 523);
+        let moss = smoothstep(0.39, 0.60, field);
+        let rim = 1.0 - smoothstep(0.015, 0.10, (field - 0.39).abs());
+        let pores = noise([u, v], 35, 541) - 0.5;
+        return 0.42 * moss + 0.25 * (grain - 0.5) * moss + 0.10 * pores - 0.14 * rim;
+    }
+
+    const GRASS_CELLS: i32 = 14;
+    let warp_x = noise([u, v], 4, 239) - 0.5;
+    let warp_y = noise([v + 0.19, u - 0.31], 5, 241) - 0.5;
+    let px = (u + warp_x * 0.045) * GRASS_CELLS as f32;
+    let py = (v + warp_y * 0.045) * GRASS_CELLS as f32;
     let (ix, iy) = (px.floor(), py.floor());
-    let gx = (ix as i32).rem_euclid(cells);
-    let gy = (iy as i32).rem_euclid(cells);
+    let gx = (ix as i32).rem_euclid(GRASS_CELLS);
+    let gy = (iy as i32).rem_euclid(GRASS_CELLS);
     let jitter = |seed| hash(gx, gy, seed);
     let x = px - ix - (0.41 + 0.18 * jitter(211));
     let y = py - iy - (0.41 + 0.18 * jitter(223));
@@ -233,43 +310,24 @@ fn close_surface(material: usize, [u, v]: [f32; 2]) -> f32 {
         (1.0 - (dx * dx + dy * dy) / (radius * radius)).max(0.0)
     };
     let size = jitter(229);
-    match material {
-        0 => {
-            let cover = noise([u, v], 8, 239);
-            if size > 0.15 + 0.8 * cover {
-                return 0.0;
-            }
-            let taper = (1.0 - (y / (0.22 + 0.08 * size)).abs()).max(0.0);
-            let bend = (jitter(233) - 0.5) * y;
-            let blade = |fan: f32| {
-                let d = (x - bend - fan * (y + 0.30)).abs();
-                taper * (1.0 - d / (0.023 + 0.024 * taper)).max(0.0)
-            };
-            let blades = blade(-0.45).max(blade(0.03)).max(blade(0.48));
-            0.56 * blades - 0.14 * disk(x - 0.04, y - 0.06, 0.22)
-        }
-        1 => {
-            // Sparse angular chips on matte soil, with a small lit face and a contact shadow.
-            if size < 0.35 {
-                return 0.0;
-            }
-            let radius = 0.08 + 0.15 * size;
-            let chip = (1.0 - (x.abs() + 0.72 * (y + 0.35 * x).abs()) / radius).max(0.0);
-            0.38 * chip - 0.21 * disk(x - 0.035, y - 0.035, radius)
-        }
-        _ => {
-            let radius = 0.16 + 0.075 * size;
-            let crown = |dx, dy| {
-                disk(dx, dy, radius)
-                    .max(disk(dx + 0.10, dy - 0.06, radius * 0.66))
-                    .max(disk(dx - 0.075, dy + 0.12, radius * 0.70))
-            };
-            let silhouette = (crown(x, y) * 3.2).min(1.0);
-            let light = crown(x + 0.04, y + 0.05) * silhouette;
-            let shadow = (crown(x - 0.05, y - 0.06) * 2.5).min(1.0);
-            0.44 * light - 0.30 * shadow - 0.08 * silhouette
-        }
+    let cover = organic_field([u, v], 239);
+    if size > 0.20 + 0.68 * cover {
+        return 0.0;
     }
+    // Each clump is a handful of curved blades, large enough to read as grass at close zoom.
+    let angle = (jitter(233) - 0.5) * 0.9;
+    let (sin, cos) = angle.sin_cos();
+    let (x, y) = (cos * x - sin * y, sin * x + cos * y);
+    let length = 0.28 + 0.15 * size;
+    let taper = (1.0 - (y / length).abs()).max(0.0);
+    let bend = (jitter(251) - 0.5) * y * y * 1.5;
+    let blade = |fan: f32| {
+        let center = bend + fan * (0.045 + 0.055 * taper);
+        let width = 0.018 + 0.018 * taper;
+        taper * (1.0 - (x - center).abs() / width).max(0.0)
+    };
+    let blades = blade(-1.0).max(blade(0.0)).max(blade(1.0));
+    0.62 * blades - 0.07 * disk(x - bend, y + 0.12, 0.20)
 }
 
 fn bake() -> Vec<u8> {
