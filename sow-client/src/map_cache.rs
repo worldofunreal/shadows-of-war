@@ -3,7 +3,7 @@
 use sow_core::maps::{self, MapCatalogEntry};
 
 #[cfg(target_arch = "wasm32")]
-const STORAGE_KEY_PREFIX: &str = "sow_map_br_v1:";
+const STORAGE_KEY_PREFIX: &str = "sow_map_br_v2:";
 
 #[cfg(target_arch = "wasm32")]
 fn storage_key(map_key: &str) -> String {

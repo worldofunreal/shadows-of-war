@@ -23,25 +23,6 @@ fn enter_game_ready_to_release(
         && (offline || (connected && has_client && on_relay && turn_queue_empty))
 }
 
-#[cfg(target_arch = "wasm32")]
-async fn yield_to_browser() {
-    use wasm_bindgen::{JsCast, JsValue, closure::Closure};
-
-    let promise = js_sys::Promise::new(&mut |resolve, _reject| {
-        let resolve_for_callback = resolve.clone();
-        let callback = Closure::once_into_js(move || {
-            let _ = resolve_for_callback.call0(&JsValue::UNDEFINED);
-        });
-        if let Some(window) = web_sys::window() {
-            let _ = window
-                .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), 0);
-        } else {
-            let _ = resolve.call0(&JsValue::UNDEFINED);
-        }
-    });
-    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
-}
-
 impl SowApp {
     pub(crate) fn abort_engine_init(&mut self) {
         while self.tasks.engine_init_rx.try_recv().is_ok() {}
@@ -193,6 +174,7 @@ impl SowApp {
                         start_msg_clone.config.clone(),
                     );
 
+                    let mut bake = None;
                     if let Some(map_file) = parsed_map {
                         state.total_land_tiles = map_file.num_land_tiles;
                         state.map_spawns = map_file.spawns;
@@ -219,28 +201,28 @@ impl SowApp {
                                 map_file.terrain.len()
                             );
                         }
+                        bake = map_file.bake;
                     }
+
+                    let bake = bake.unwrap_or_else(|| {
+                        let terrain = state
+                            .map
+                            .terrain
+                            .iter()
+                            .map(|tile| tile.as_byte())
+                            .collect::<Vec<_>>();
+                        sow_core::map_bake::MapBake::compute(w, h, &terrain)
+                    });
 
                     #[cfg(target_arch = "wasm32")]
                     {
                         let tx_complete = tx.clone();
-                        let tx_progress = tx.clone();
                         wasm_bindgen_futures::spawn_local(async move {
-                            let mut builder =
-                                sow_core::water_components::WaterComponentsBuilder::new(&state.map);
-                            loop {
-                                let (progress, result) = builder.step(16_384);
-                                let _ = tx_progress.send(EngineInitEvent::Progress(progress));
-                                if let Some(water) = result {
-                                    let _ = tx_complete.send(EngineInitEvent::Complete(
-                                        Box::new(state),
-                                        water,
-                                        Box::new(start_msg_clone),
-                                    ));
-                                    break;
-                                }
-                                yield_to_browser().await;
-                            }
+                            let _ = tx_complete.send(EngineInitEvent::Complete(
+                                Box::new(state),
+                                bake,
+                                Box::new(start_msg_clone),
+                            ));
                         });
                     }
                 };
@@ -313,7 +295,7 @@ impl SowApp {
                             EngineInitEvent::Progress(prog) => {
                                 self.ui.app.splash_state.progress = 0.05 + (prog * 0.45);
                             }
-                            EngineInitEvent::Complete(state, water, start_msg) => {
+                            EngineInitEvent::Complete(state, bake, start_msg) => {
                                 if self.ui.app.splash_state.job
                                     != crate::ui::loading_screen::SplashJob::EnterGame
                                 {
@@ -325,7 +307,7 @@ impl SowApp {
                                 self.ui.app.splash_state.frames_drawn = 0;
                                 self.ui.app.splash_state.gpu_load_step = 1;
                                 self.tasks.pending_engine_init_data =
-                                    Some((*state, Some(water), *start_msg));
+                                    Some((*state, Some(bake), *start_msg));
                             }
                         }
                     }
@@ -346,9 +328,11 @@ impl SowApp {
                 };
                 if step == 1 && self.ui.app.splash_state.frames_drawn > 1 {
                     // Step 1: Allocate GPU Memory & Send Init Command
-                    if let Some((state, water, start_msg)) =
+                    if let Some((state, bake, start_msg)) =
                         self.tasks.pending_engine_init_data.take()
                     {
+                        let bake = bake.expect("map bake must survive until GPU initialization");
+                        let sow_core::map_bake::MapBake { terrain, water } = bake;
                         let map_bytes: Vec<u8> =
                             state.map.terrain.iter().map(|t| t.as_byte()).collect();
 
@@ -366,7 +350,7 @@ impl SowApp {
                             geo_bounds: state.geo_bounds,
                             map_rosters: state.map_rosters.clone(),
                             num_land_tiles: state.total_land_tiles,
-                            precomputed_water: water,
+                            precomputed_water: Some(water),
                         });
 
                         // POKA-YOKE — the single match-init chokepoint that EVERY match (offline,
@@ -406,6 +390,16 @@ impl SowApp {
                                     true
                                 }
                             };
+                            let enable_capture_ramp = {
+                                #[cfg(target_arch = "wasm32")]
+                                {
+                                    !crate::web_canvas::is_low_end_mobile()
+                                }
+                                #[cfg(not(target_arch = "wasm32"))]
+                                {
+                                    true
+                                }
+                            };
                             let mut map_renderer =
                                 crate::render::gpu::map_renderer::MapRenderer::new(
                                     &render_ctx.context,
@@ -413,10 +407,12 @@ impl SowApp {
                                     self.sim.map_h,
                                     format,
                                     &map_bytes,
+                                    terrain,
                                     enable_surface_detail,
                                     crate::ui::theme::dev_config::DevConfig::with(|dev| {
                                         dev.value("relief.terrain.lower_midlands")[0] > 0.5
                                     }),
+                                    enable_capture_ramp,
                                 );
                             if self.ui.app.settings_state.terrain_relief {
                                 map_renderer.tabletop_projection(&render_ctx.context);
@@ -492,6 +488,7 @@ impl SowApp {
                     );
 
                     if ready_to_release {
+                        self.net.load_telemetry.mark_loader_ready();
                         self.ui.app.splash_state.gpu_load_step = 4;
                         self.ui.app.splash_state.progress = 1.0;
                         self.ui.app.splash_state.done = true;

@@ -51,7 +51,7 @@ impl SowApp {
         let db_tx = WakeSender::new(db_tx_raw);
         type EngineInitData = (
             sow_core::game::GameState,
-            Option<sow_core::water_components::WaterComponents>,
+            Option<sow_core::map_bake::MapBake>,
             sow_core::protocol::ServerStartMessage,
         );
         let (engine_init_tx_raw, engine_init_rx) =

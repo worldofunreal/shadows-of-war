@@ -86,9 +86,10 @@ pub struct LoadTelemetry {
     pub started_at: Option<web_time::Instant>,
     pub relay_connected_at: Option<web_time::Instant>,
     pub engine_init_complete_at: Option<web_time::Instant>,
-    pub gpu_upload_complete_at: Option<web_time::Instant>,
+    pub gpu_upload_submitted_at: Option<web_time::Instant>,
     pub snapshot_available_at: Option<web_time::Instant>,
     pub ready_sent_at: Option<web_time::Instant>,
+    pub loader_ready_at: Option<web_time::Instant>,
 }
 
 #[derive(Default)]
@@ -208,8 +209,8 @@ impl LoadTelemetry {
         self.mark_once("engine_init_complete", |s| &mut s.engine_init_complete_at);
     }
 
-    pub fn mark_gpu_upload_complete(&mut self) {
-        self.mark_once("gpu_upload_complete", |s| &mut s.gpu_upload_complete_at);
+    pub fn mark_gpu_upload_submitted(&mut self) {
+        self.mark_once("gpu_upload_submitted", |s| &mut s.gpu_upload_submitted_at);
     }
 
     pub fn mark_snapshot_available(&mut self) {
@@ -218,6 +219,10 @@ impl LoadTelemetry {
 
     pub fn mark_ready_sent(&mut self) {
         self.mark_once("ready_sent", |s| &mut s.ready_sent_at);
+    }
+
+    pub fn mark_loader_ready(&mut self) {
+        self.mark_once("loader_ready", |s| &mut s.loader_ready_at);
     }
 
     fn mark_once<F>(&mut self, phase: &'static str, slot: F)
@@ -1710,7 +1715,7 @@ pub struct TaskState {
     pub db_rx: crossbeam_channel::Receiver<crate::player_progress::DbEvent>,
     pub pending_engine_init_data: Option<(
         sow_core::game::GameState,
-        Option<sow_core::water_components::WaterComponents>,
+        Option<sow_core::map_bake::MapBake>,
         sow_core::protocol::ServerStartMessage,
     )>,
     pub engine_init_queued_msg: Option<sow_core::protocol::ServerStartMessage>,
