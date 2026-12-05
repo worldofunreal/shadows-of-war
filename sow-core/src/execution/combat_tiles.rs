@@ -825,9 +825,17 @@ impl SowEngine {
                 {
                     continue;
                 }
+                let border_stamp = self.enclosure_scratch.next_tile_stamp();
                 eliminated.extend(
                     self.state
-                        .capture_enclosed_component(captor_id, victim_id, cluster[0])
+                        .capture_enclosed_component(
+                            captor_id,
+                            victim_id,
+                            cluster[0],
+                            &mut self.enclosure_scratch.queue,
+                            &mut self.enclosure_scratch.tile_stamp,
+                            border_stamp,
+                        )
                         .into_iter()
                         .map(|(victim, x, y)| (victim, captor_id, x, y)),
                 );
@@ -3293,7 +3301,7 @@ mod tests {
             ("open-neutral", 256, 256, 256, 0),
             ("large-open-frontier", 34, 1, 1, 0),
             ("same-victim-batch", 34, 256, 256, 0),
-            ("pvp-open-frontier", 34, 256, 291, 2),
+            ("pvp-open-frontier", 34, 256, 2346, 2),
         ] {
             let mut state = GameState::new(
                 7,

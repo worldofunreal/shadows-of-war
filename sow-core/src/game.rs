@@ -904,7 +904,7 @@ impl GameState {
         }
     }
     pub fn set_tile_owner(&mut self, x: u32, y: u32, new_owner: u16) {
-        self.set_tile_owner_inner(x, y, new_owner, None);
+        self.set_tile_owner_inner(x, y, new_owner, None, true);
     }
 
     /// Hands every tile owned by `pid` back to nobody.
@@ -971,7 +971,7 @@ impl GameState {
             return (Vec::new(), None);
         }
         let mut eliminated = Vec::new();
-        self.set_tile_owner_inner(x, y, new_owner, Some(&mut eliminated));
+        self.set_tile_owner_inner(x, y, new_owner, Some(&mut eliminated), true);
         (
             eliminated,
             Some(TerritoryChange {
@@ -988,6 +988,9 @@ impl GameState {
         captor_id: u16,
         victim_id: u16,
         start: u32,
+        component: &mut Vec<u32>,
+        border_stamps: &mut [u32],
+        border_stamp: u32,
     ) -> Vec<(u16, u32, u32)> {
         if self.map.width == 0
             || start as usize >= self.map.terrain.len()
@@ -1011,24 +1014,94 @@ impl GameState {
         }
 
         let width = self.map.width;
-        let mut component = vec![start];
-        let mut seen = std::collections::HashSet::from([start]);
+        let mut eliminated = Vec::new();
+        // Keep BFS event order, then update border bitsets against the final ownership map.
+        component.clear();
+        component.push(start);
+        if !self.capture_tile_for_execution(
+            victim_id,
+            start,
+            captor_id,
+            0.0,
+            Some(&mut eliminated),
+            false,
+        ) {
+            return Vec::new();
+        }
         let mut cursor = 0;
         while cursor < component.len() {
             let tile = component[cursor];
             cursor += 1;
+            let mut neighbors = [(0, 0); 4];
+            let mut neighbor_count = 0;
             self.map
                 .for_each_neighbor4(tile % width, tile / width, |nx, ny| {
-                    let neighbor = ny * width + nx;
-                    if self.map.owner_id(nx, ny) == victim_id && seen.insert(neighbor) {
-                        component.push(neighbor);
-                    }
+                    neighbors[neighbor_count] = (nx, ny);
+                    neighbor_count += 1;
                 });
+            for &(nx, ny) in neighbors.iter().take(neighbor_count) {
+                if self.map.owner_id(nx, ny) != victim_id {
+                    continue;
+                }
+                let neighbor = ny * width + nx;
+                if self.capture_tile_for_execution(
+                    victim_id,
+                    neighbor,
+                    captor_id,
+                    0.0,
+                    Some(&mut eliminated),
+                    false,
+                ) {
+                    component.push(neighbor);
+                }
+            }
         }
 
-        let mut eliminated = Vec::new();
-        for tile in component {
-            self.capture_tile_for_execution(victim_id, tile, captor_id, 0.0, Some(&mut eliminated));
+        // The stamp avoids recalculating an existing captor neighbor reached by many captured tiles.
+        for &tile in component.iter() {
+            let x = tile % width;
+            let y = tile / width;
+            self.player_mut(victim_id).unwrap().border_remove(tile);
+            let captor_is_border = self.map.is_border_tile(x, y, captor_id);
+            let captor = self.player_mut(captor_id).unwrap();
+            if captor_is_border {
+                captor.border_insert(tile);
+            } else {
+                captor.border_remove(tile);
+            }
+            border_stamps[tile as usize] = border_stamp;
+        }
+        for &tile in component.iter() {
+            let x = tile % width;
+            let y = tile / width;
+            let mut neighbors = [(0, 0); 8];
+            let mut neighbor_count = 0;
+            self.map.for_each_neighbor(x, y, |nx, ny| {
+                neighbors[neighbor_count] = (nx, ny);
+                neighbor_count += 1;
+            });
+            for &(nx, ny) in neighbors.iter().take(neighbor_count) {
+                let neighbor = ny * width + nx;
+                match self.map.owner_id(nx, ny) {
+                    owner if owner == victim_id => {
+                        self.player_mut(victim_id).unwrap().border_insert(neighbor);
+                    }
+                    owner
+                        if owner == captor_id
+                            && border_stamps[neighbor as usize] != border_stamp =>
+                    {
+                        border_stamps[neighbor as usize] = border_stamp;
+                        let is_border = self.map.is_border_tile(nx, ny, captor_id);
+                        let captor = self.player_mut(captor_id).unwrap();
+                        if is_border {
+                            captor.border_insert(neighbor);
+                        } else {
+                            captor.border_remove(neighbor);
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
         eliminated
     }
@@ -1058,7 +1131,7 @@ impl GameState {
             }
         }
         for &(tile, new_owner) in transfers {
-            self.capture_tile_for_execution(previous_owner, tile, new_owner, 0.0, None);
+            self.capture_tile_for_execution(previous_owner, tile, new_owner, 0.0, None, true);
         }
         true
     }
@@ -1070,6 +1143,7 @@ impl GameState {
         new_owner: u16,
         troops: f64,
         mut eliminated: Option<&mut Vec<(u16, u32, u32)>>,
+        update_borders: bool,
     ) -> bool {
         if self.map.width == 0
             || tile as usize >= self.map.terrain.len()
@@ -1089,7 +1163,7 @@ impl GameState {
             previous_owner,
             troops,
         });
-        self.set_tile_owner_inner(x, y, new_owner, eliminated.as_deref_mut());
+        self.set_tile_owner_inner(x, y, new_owner, eliminated.as_deref_mut(), update_borders);
         true
     }
 
@@ -1099,6 +1173,7 @@ impl GameState {
         y: u32,
         new_owner: u16,
         mut eliminated: Option<&mut Vec<(u16, u32, u32)>>,
+        update_borders: bool,
     ) {
         let old_owner = self.map.owner_id(x, y);
         if old_owner == new_owner {
@@ -1116,7 +1191,9 @@ impl GameState {
             p.sum_x = p.sum_x.saturating_sub(x as u64);
             p.sum_y = p.sum_y.saturating_sub(y as u64);
             p.tile_count = p.tile_count.saturating_sub(1);
-            p.border_remove(linear_idx);
+            if update_borders {
+                p.border_remove(linear_idx);
+            }
         }
         if new_owner != 0
             && let Some(p) = self.player_mut(new_owner)
@@ -1132,6 +1209,9 @@ impl GameState {
         self.map.set_owner_id(x, y, new_owner);
         if eliminates_old_owner && let Some(eliminated) = eliminated.as_deref_mut() {
             eliminated.push((old_owner, x, y));
+        }
+        if !update_borders {
+            return;
         }
         if new_owner != 0 {
             let is_border = self.map.is_border_tile(x, y, new_owner);
@@ -1300,5 +1380,276 @@ mod match_summary_stats_tests {
             ffa_exit_placement_iter(Some(1), true, 410, after_one_left.iter().copied(), 1),
             Some((1, 1, 8))
         );
+    }
+}
+
+#[cfg(test)]
+mod enclosed_component_benchmarks {
+    use super::{GamePhase, GameState};
+    use crate::engine::SowEngine;
+    use crate::game_config::GameConfig;
+    use crate::map::MapTile;
+    use crate::player::Player;
+    use crate::water_components::WaterComponents;
+    use std::collections::HashSet;
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    const CAPTOR: u16 = 1;
+    const VICTIM: u16 = 2;
+
+    fn enclosure_fixture(side: u32, leave_gap: bool) -> (GameState, u32, (u32, u32)) {
+        let width = side + 4;
+        let config = GameConfig::default();
+        let mut state = GameState::new(7, width, width, config.clone());
+        state.phase = GamePhase::Playing;
+        state.map.terrain.fill(MapTile::from_byte(0x80));
+        state.register_player(Player::new_human(
+            CAPTOR,
+            "Captor".into(),
+            [1.0; 3],
+            &config,
+        ));
+        state.register_player(Player::new_human(
+            VICTIM,
+            "Victim".into(),
+            [0.5; 3],
+            &config,
+        ));
+
+        for y in 1..=side + 2 {
+            for x in 1..=side + 2 {
+                let is_victim = (2..side + 2).contains(&x) && (2..side + 2).contains(&y);
+                if is_victim {
+                    state.set_tile_owner(x, y, VICTIM);
+                } else if !leave_gap || (x, y) != (2, 1) {
+                    state.set_tile_owner(x, y, CAPTOR);
+                }
+            }
+        }
+        state.map.dirty_tiles.clear();
+        (state, 2 * width + 2, (2, 1))
+    }
+
+    fn legacy_capture_enclosed_component(
+        state: &mut GameState,
+        captor_id: u16,
+        victim_id: u16,
+        start: u32,
+    ) -> Vec<(u16, u32, u32)> {
+        let width = state.map.width;
+        if width == 0
+            || start as usize >= state.map.terrain.len()
+            || captor_id == victim_id
+            || !state.player(captor_id).is_some_and(|player| player.alive)
+            || !state.player(victim_id).is_some_and(|player| player.alive)
+        {
+            return Vec::new();
+        }
+        let captor = state.player(captor_id).unwrap();
+        let victim = state.player(victim_id).unwrap();
+        if captor.alliances.contains(&victim_id)
+            || victim.alliances.contains(&captor_id)
+            || (captor.team.is_some() && captor.team == victim.team)
+            || state.map.owner_id(start % width, start / width) != victim_id
+        {
+            return Vec::new();
+        }
+
+        let mut component = vec![start];
+        let mut seen = HashSet::from([start]);
+        let mut cursor = 0;
+        while cursor < component.len() {
+            let tile = component[cursor];
+            cursor += 1;
+            state
+                .map
+                .for_each_neighbor4(tile % width, tile / width, |nx, ny| {
+                    let neighbor = ny * width + nx;
+                    if state.map.owner_id(nx, ny) == victim_id && seen.insert(neighbor) {
+                        component.push(neighbor);
+                    }
+                });
+        }
+
+        let mut eliminated = Vec::new();
+        for tile in component {
+            state.capture_tile_for_execution(
+                victim_id,
+                tile,
+                captor_id,
+                0.0,
+                Some(&mut eliminated),
+                true,
+            );
+        }
+        eliminated
+    }
+
+    fn assert_capture_results_match(
+        old: &GameState,
+        new: &GameState,
+        old_eliminated: &[(u16, u32, u32)],
+        new_eliminated: &[(u16, u32, u32)],
+    ) {
+        assert_eq!(old_eliminated, new_eliminated);
+        assert_eq!(old.events, new.events);
+        assert_eq!(old.map.owner_states(), new.map.owner_states());
+        assert_eq!(old.map.dirty_tiles, new.map.dirty_tiles);
+        for player_id in [CAPTOR, VICTIM] {
+            let old_player = old.player(player_id).unwrap();
+            let new_player = new.player(player_id).unwrap();
+            assert_eq!(old_player.tile_count, new_player.tile_count);
+            assert_eq!(old_player.sum_x, new_player.sum_x);
+            assert_eq!(old_player.sum_y, new_player.sum_y);
+            assert_eq!(old_player.border_tiles, new_player.border_tiles);
+            assert_eq!(old_player.tile_conquests, new_player.tile_conquests);
+        }
+    }
+
+    fn median_and_p95(values: &mut [u128]) -> (u128, u128) {
+        values.sort_unstable();
+        let p95 = (values.len() * 95).div_ceil(100).saturating_sub(1);
+        (values[values.len() / 2], values[p95])
+    }
+
+    #[test]
+    #[ignore = "release wall-clock benchmark; run with cargo test --release -p sow-core --lib enclosed_component_capture_benchmark -- --ignored --nocapture --test-threads=1"]
+    fn enclosed_component_capture_benchmark() {
+        const WARMUP: usize = 5;
+        const SAMPLES: usize = 41;
+
+        for side in [32, 128, 256, 448] {
+            let (template, start, _) = enclosure_fixture(side, false);
+            let tile_count = side as usize * side as usize;
+
+            let mut old = template.clone();
+            let mut new = template.clone();
+            old.events.reserve(tile_count);
+            old.map.dirty_tiles.reserve(tile_count);
+            new.events.reserve(tile_count);
+            new.map.dirty_tiles.reserve(tile_count);
+            let mut scratch = Vec::with_capacity(tile_count);
+            let mut border_stamps = vec![0; template.map.terrain.len()];
+            let old_eliminated = legacy_capture_enclosed_component(&mut old, CAPTOR, VICTIM, start);
+            let new_eliminated = new.capture_enclosed_component(
+                CAPTOR,
+                VICTIM,
+                start,
+                &mut scratch,
+                &mut border_stamps,
+                1,
+            );
+            assert_capture_results_match(&old, &new, &old_eliminated, &new_eliminated);
+
+            let mut old_samples = Vec::with_capacity(SAMPLES);
+            let mut new_samples = Vec::with_capacity(SAMPLES);
+            for sample in 0..WARMUP + SAMPLES {
+                let mut old_state = template.clone();
+                let mut new_state = template.clone();
+                old_state.events.reserve(tile_count);
+                old_state.map.dirty_tiles.reserve(tile_count);
+                new_state.events.reserve(tile_count);
+                new_state.map.dirty_tiles.reserve(tile_count);
+                let mut queue = Vec::with_capacity(tile_count);
+                let mut border_stamps = vec![0; template.map.terrain.len()];
+
+                let (old_elapsed, new_elapsed) = if sample % 2 == 0 {
+                    let started = Instant::now();
+                    let eliminated =
+                        legacy_capture_enclosed_component(&mut old_state, CAPTOR, VICTIM, start);
+                    let old_elapsed = started.elapsed().as_nanos();
+                    black_box((&old_state, eliminated));
+
+                    let started = Instant::now();
+                    let eliminated = new_state.capture_enclosed_component(
+                        CAPTOR,
+                        VICTIM,
+                        start,
+                        &mut queue,
+                        &mut border_stamps,
+                        1,
+                    );
+                    let new_elapsed = started.elapsed().as_nanos();
+                    black_box((&new_state, eliminated));
+                    (old_elapsed, new_elapsed)
+                } else {
+                    let started = Instant::now();
+                    let eliminated = new_state.capture_enclosed_component(
+                        CAPTOR,
+                        VICTIM,
+                        start,
+                        &mut queue,
+                        &mut border_stamps,
+                        1,
+                    );
+                    let new_elapsed = started.elapsed().as_nanos();
+                    black_box((&new_state, eliminated));
+
+                    let started = Instant::now();
+                    let eliminated =
+                        legacy_capture_enclosed_component(&mut old_state, CAPTOR, VICTIM, start);
+                    let old_elapsed = started.elapsed().as_nanos();
+                    black_box((&old_state, eliminated));
+                    (old_elapsed, new_elapsed)
+                };
+
+                assert_eq!(old_state.player(VICTIM).unwrap().tile_count, 0);
+                assert_eq!(new_state.player(VICTIM).unwrap().tile_count, 0);
+                if sample >= WARMUP {
+                    old_samples.push(old_elapsed);
+                    new_samples.push(new_elapsed);
+                }
+            }
+
+            let (old_median, old_p95) = median_and_p95(&mut old_samples);
+            let (new_median, new_p95) = median_and_p95(&mut new_samples);
+            println!(
+                "enclosed capture side={side} tiles={tile_count}: legacy median={}ns p95={}ns; reused-scratch median={}ns p95={}ns",
+                old_median, old_p95, new_median, new_p95
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "release wall-clock benchmark; run with cargo test --release -p sow-core --lib surrounded_annexation_end_to_end_benchmark -- --ignored --nocapture --test-threads=1"]
+    fn surrounded_annexation_end_to_end_benchmark() {
+        const WARMUP: usize = 5;
+        const SAMPLES: usize = 41;
+
+        for side in [32, 128, 256, 448] {
+            let (mut state, _, gap) = enclosure_fixture(side, true);
+            let (_, change) = state.set_tile_owner_for_execution(gap.0, gap.1, CAPTOR);
+            let change = change.unwrap();
+            let mut template = SowEngine::new(state, WaterComponents::default());
+            template.state.tick = 8;
+            template.state.map.dirty_tiles.clear();
+            let map_len = template.state.map.terrain.len();
+            let tile_count = side as usize * side as usize;
+            template.enclosure_scratch.ensure_len(map_len);
+            template.enclosure_scratch.queue.reserve(tile_count);
+
+            let mut samples = Vec::with_capacity(SAMPLES);
+            for sample in 0..WARMUP + SAMPLES {
+                let mut engine = template.clone();
+                engine.enclosure_scratch.ensure_len(map_len);
+                engine.enclosure_scratch.queue.reserve(tile_count);
+                engine.state.map.dirty_tiles.reserve(tile_count);
+                let started = Instant::now();
+                let eliminated = engine.annex_enclosed_components(vec![change]);
+                let elapsed = started.elapsed().as_nanos();
+                assert_eq!(eliminated.len(), 1);
+                black_box((&engine, eliminated));
+                assert_eq!(engine.state.player(VICTIM).unwrap().tile_count, 0);
+                assert_eq!(engine.state.events.len(), tile_count);
+                if sample >= WARMUP {
+                    samples.push(elapsed);
+                }
+            }
+            let (median, p95) = median_and_p95(&mut samples);
+            println!(
+                "surrounded annex side={side} tiles={tile_count}: median={median}ns p95={p95}ns"
+            );
+        }
     }
 }
