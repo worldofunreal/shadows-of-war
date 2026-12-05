@@ -6362,6 +6362,7 @@ root.addEventListener("submit", function (event) {
                 config: config,
                 is_private: menuUi.createPrivate,
                 password: menuUi.createPassword || null,
+                auto_start_when_full: config.auto_start_when_full !== false,
             });
         }
     }

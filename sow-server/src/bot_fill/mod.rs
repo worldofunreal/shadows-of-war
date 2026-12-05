@@ -1,4 +1,4 @@
-//! Fictional humans — internal bot fill for Matchmaking and Ranked FFA lobbies.
+//! Fictional humans — internal bot fill for Matchmaking, Ranked FFA, and public Custom lobbies.
 //!
 //! ══════════════════════════════════════════════════════════════════════
 //! MENTAL MODEL — read this before touching ANYTHING in this module.
@@ -350,10 +350,9 @@ fn is_public_onboarding_lobby(kind: LobbyKind, is_private: bool) -> bool {
 ///  5. When the reserved batch runs out, the lobby stops filling. A lobby can
 ///     legitimately sit half-full forever. That is correct for Matchmaking
 ///     and Ranked. Public Custom refills until full (see CUSTOM_FILL_WINDOW_SECS).
-/// Public Custom lobbies have no countdown. Ghosts arrive at random moments
-/// inside this window, and more are rolled whenever the lobby still needs
-/// them, so public Custom keeps filling until full. Private Custom lobbies get
-/// no ghosts.
+/// Public Custom lobbies have no countdown. Once a real player joins, Ghosts
+/// arrive at random moments inside this window and refill until full. Empty
+/// rotation presets and private Custom lobbies get no ghosts.
 const CUSTOM_FILL_WINDOW_SECS: f32 = 45.0;
 
 pub fn inject_internal_bots(games: &mut [ServerLobby]) {
@@ -369,9 +368,13 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         .unwrap_or(0.92);
 
     for g in games.iter_mut() {
-        // Public Custom lobbies fill while they wait for the host to start.
+        let has_external_players = g.players.iter().any(|player| !player.is_internal_bot);
+        // Public Custom rooms fill only after a real player arrives; some presets
+        // (human-only duels) opt out of internal Ghost seats entirely.
         let public_custom = g.kind == LobbyKind::Custom
             && !g.is_private
+            && g.fill_internal_bots
+            && has_external_players
             && matches!(g.phase, LobbyPhase::Waiting | LobbyPhase::CountingDown);
         if public_custom {
             g.fill_elapsed_secs += TICK_SECS;
@@ -756,6 +759,11 @@ mod tests {
         crate::lobby::ServerLobby {
             id,
             kind: LobbyKind::Custom,
+            rotation_preset_index: None,
+            title: None,
+            auto_start_when_full: false,
+            fill_internal_bots: true,
+            min_real_players: 1,
             is_private,
             phase: crate::lobby::LobbyPhase::Waiting,
             countdown_secs: 0.0,
@@ -779,7 +787,7 @@ mod tests {
     }
 
     #[test]
-    fn public_custom_ghosts_keep_arriving_until_full_and_private_gets_none() {
+    fn public_custom_ghosts_wait_for_a_human_and_then_fill_until_full() {
         BotPool::new(
             (0..12)
                 .map(|index| BotPoolEntry {
@@ -789,14 +797,39 @@ mod tests {
                 .collect(),
         )
         .install();
-        let mut games = vec![public_custom_lobby(1, false), public_custom_lobby(2, true)];
+        let mut games = vec![
+            public_custom_lobby(1, false),
+            public_custom_lobby(2, true),
+            public_custom_lobby(3, false),
+        ];
+        let (tx, _rx) = tokio::sync::mpsc::channel(1);
+        games[0].players.push(crate::lobby::PlayerConnection {
+            name: "Host".into(),
+            clan_tag: String::new(),
+            player_id: 1,
+            tx,
+            download_progress: 0,
+            leader: sow_core::player::Leader::default(),
+            random_leader: false,
+            skin_style: 0,
+            database_account_id: Some("host".into()),
+            team: None,
+            ip: "127.0.0.1".into(),
+            session_id: Some(1),
+            is_internal_bot: false,
+            ranked_rating: None,
+            ranked_search_started_at: None,
+            league_score: None,
+        });
         // 90 s of 0.1 s ticks: well past the 45 s fill window.
         for _ in 0..900 {
             super::inject_internal_bots(&mut games);
         }
         assert_eq!(games[0].players.len(), 8);
         assert!(games[1].players.is_empty());
+        assert!(games[2].players.is_empty());
         assert!(games[0].config.public_ghost_iq_test.is_some());
         assert_eq!(games[1].config.public_ghost_iq_test, None);
+        assert_eq!(games[2].config.public_ghost_iq_test, None);
     }
 }

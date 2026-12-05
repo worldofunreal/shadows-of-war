@@ -1228,6 +1228,24 @@
   flex: 0 0 auto;
 }
 
+.sow-create__auto-start {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--sow-text-secondary, #c8c3b8);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sow-create__auto-start input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--sow-gold);
+}
+
 .sow-create__actions button {
   width: 100%;
   min-height: 48px;

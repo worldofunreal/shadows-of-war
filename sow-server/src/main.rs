@@ -1744,6 +1744,11 @@ enum ServerEvent {
         lobby_id: u64,
         player_id: u16,
     },
+    SetCustomLobbyAutoStartWhenFull {
+        lobby_id: u64,
+        player_id: u16,
+        enabled: bool,
+    },
     Kick {
         lobby_id: u64,
         requester_id: u16,
@@ -2438,6 +2443,14 @@ async fn main() {
                             log::info!("[EVENT] ForceStart received lobby={} player={}", lobby_id, player_id);
                             force_start(&mut games, lobby_id, player_id);
                         }
+                        ServerEvent::SetCustomLobbyAutoStartWhenFull { lobby_id, player_id, enabled } => {
+                            lobby::set_custom_lobby_auto_start_when_full(
+                                &mut games,
+                                lobby_id,
+                                player_id,
+                                enabled,
+                            );
+                        }
                     }
                 }
             }
@@ -2935,6 +2948,18 @@ async fn main() {
                                                     let _ = ev_tx.send(ServerEvent::ForceStart {
                                                         lobby_id: l_id,
                                                         player_id: p_id,
+                                                    }).await;
+                                                }
+                                            }
+                                            sow_core::protocol::ClientMessage::SetCustomLobbyAutoStartWhenFull { lobby_id, player_id, enabled } => {
+                                                if let (Some(l_id), Some(p_id)) = (my_lobby_id, my_player_id)
+                                                    && lobby_id == l_id
+                                                    && player_id == p_id
+                                                {
+                                                    let _ = ev_tx.send(ServerEvent::SetCustomLobbyAutoStartWhenFull {
+                                                        lobby_id: l_id,
+                                                        player_id: p_id,
+                                                        enabled,
                                                     }).await;
                                                 }
                                             }
@@ -3816,6 +3841,11 @@ mod relay_worker_tests {
         ServerLobby {
             id,
             kind: sow_core::protocol::LobbyKind::Ranked1v1,
+            rotation_preset_index: None,
+            title: None,
+            auto_start_when_full: false,
+            fill_internal_bots: true,
+            min_real_players: 1,
             is_private: true,
             phase: LobbyPhase::Loading,
             countdown_secs: 0.0,

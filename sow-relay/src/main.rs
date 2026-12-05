@@ -1963,6 +1963,9 @@ async fn ws_task(
                                             }
                                         }
                                     }
+                                    ClientMessage::SetCustomLobbyAutoStartWhenFull { .. } => {
+                                        warn!("[relay] rejected lobby configuration command on relay fd={fd}");
+                                    }
                                     ClientMessage::GameLoading {} => {
                                         if let (Some(lobby), Some(pid)) = (&my_lobby, my_player_id) {
                                             let _ = lobby.ev_tx.send(RelayEvent::GameLoading { player_id: pid, generation }).await;
@@ -2434,6 +2437,7 @@ fn lobby_info(state: &Arc<LobbyState>) -> LobbyInfo {
         global_speed_multiplier: sow_core::game_config::NORMAL_GAME_SPEED,
         bot_difficulty: BotDifficulty::Vanilla,
         kind: LobbyKind::Matchmaking,
+        title: None,
     }
 }
 

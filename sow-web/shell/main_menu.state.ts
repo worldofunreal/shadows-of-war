@@ -79,6 +79,7 @@ export interface MenuLobby {
     kind?: string;
     is_private?: boolean;
     bot_difficulty?: string;
+    title?: string | null;
 }
 
 export interface MenuLobbyPlayer {
@@ -134,6 +135,7 @@ export interface MenuCustomGameConfig {
     map_height: number;
     random_spawn: boolean;
     global_speed_multiplier: number;
+    auto_start_when_full?: boolean;
 }
 
 export interface MenuGameSpeedPreset {

@@ -27,7 +27,8 @@ pub const GAMEPLAY_FORMAT_VERSION: u64 = 10;
 // 20: `UpgradeAll` intent (a City's range or the whole metropolis, in one intent).
 // 21: GameConfig carries the server-assigned public ghost IQ experiment arm.
 // 22: Keep the `public_ghost_iq_test` Option slot in binary GameConfig serialization when None.
-pub const LIVE_PROTOCOL_VERSION: u64 = 22;
+// 23: Custom lobby hosts can toggle launch-on-full; lobby snapshots include a title.
+pub const LIVE_PROTOCOL_VERSION: u64 = 23;
 
 /// What two builds must share to play together. The public version is left out on
 /// purpose: a server, price or menu release must not lock out store and portal clients.
@@ -311,6 +312,12 @@ pub enum ClientMessage {
     GameLoading {},
     /// Reports that the game engine and initial world are ready to play.
     GameReady {},
+    /// Host preference for a player-created Custom lobby; sent after its JoinAck.
+    SetCustomLobbyAutoStartWhenFull {
+        lobby_id: u64,
+        player_id: u16,
+        enabled: bool,
+    },
 }
 
 /// Fields of an authenticated join.
@@ -417,7 +424,7 @@ pub enum LobbyKind {
     /// Server-spawned rolling queue — auto-countdown, auto-start, main menu.
     #[default]
     Matchmaking,
-    /// Player-created lobby — host decides when to start, shown in the Game Browser.
+    /// Public/private Custom room or server-rotated preset, shown in the Game Browser.
     Custom,
     /// Private server-assigned ranked duel.
     Ranked1v1,
@@ -449,6 +456,8 @@ pub struct LobbyInfo {
     pub bot_difficulty: crate::game_config::BotDifficulty,
     #[serde(default)]
     pub kind: LobbyKind,
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 fn default_lobby_game_speed() -> f64 {

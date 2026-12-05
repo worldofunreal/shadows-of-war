@@ -195,7 +195,8 @@ function buildLobbySnapshot(lobby: MenuLobby): LobbyCardSnapshot {
         id: Number(lobby.id) || 0,
         kind: String(lobby.kind || "Custom"),
         mapName: String(lobby.map_name || "world"),
-        mapLabel: formatMapName(lobby),
+        mapLabel: String(lobby.title || formatMapName(lobby)),
+        mapDetail: formatMapName(lobby),
         gameMode,
         modeTone: normalizeLobbyModeTone(gameMode),
         modeLabel: gameModeLabel(gameMode),
@@ -212,6 +213,7 @@ function buildLobbySnapshot(lobby: MenuLobby): LobbyCardSnapshot {
 function readSnapshotFromDom(card: HTMLElement): LobbyCardSnapshot {
     const modeText = card.querySelector("[data-lobby-mode]")?.textContent?.trim() || "";
     const mapLabel = card.querySelector("[data-lobby-map]")?.textContent?.trim() || "";
+    const mapDetail = card.querySelector("[data-lobby-map-detail]")?.textContent?.trim() || mapLabel;
     const statusEl = card.querySelector<HTMLElement>("[data-lobby-status-for]");
     const statusText = statusEl?.textContent?.trim() || "";
     const statusParts = splitStatusCountdownParts(statusText);
@@ -233,6 +235,7 @@ function readSnapshotFromDom(card: HTMLElement): LobbyCardSnapshot {
         kind: String(card.dataset.lobbyKind || "Custom"),
         mapName: String(card.dataset.mapName || "world"),
         mapLabel,
+        mapDetail,
         gameMode: modeText,
         modeTone: normalizeLobbyModeTone(card.dataset.lobbyModeTone || modeText),
         modeLabel: modeText,
@@ -340,7 +343,9 @@ function renderLobbyCard(lobby: MenuLobby, snap: LobbyCardSnapshot) {
         "</div>" +
         "<div class='sow-menu__lobby-bottom'><div class='sow-lobby-map-stage'><h3 data-lobby-map>" +
         esc(snap.mapLabel) +
-        "</h3><span class='sow-lobby-map__rule' aria-hidden='true'></span></div><span class='sow-menu__lobby-count" +
+        "</h3><small class='sow-lobby-map__detail' data-lobby-map-detail>" +
+        esc(snap.mapDetail || snap.mapLabel) +
+        "</small><span class='sow-lobby-map__rule' aria-hidden='true'></span></div><span class='sow-menu__lobby-count" +
         (nearFull ? " is-near-full" : "") +
         "' data-lobby-count><span class='sow-lobby-slot sow-lobby-count__slot' data-count-cur><span class='sow-lobby-slot__val'>" +
         snap.numPlayers +
@@ -373,7 +378,8 @@ function filteredBrowserLobbies() {
         return (
             (lobby.map_name && lobby.map_name.toLowerCase().indexOf(q) !== -1) ||
             (lobby.host_name && lobby.host_name.toLowerCase().indexOf(q) !== -1) ||
-            (lobby.game_mode && lobby.game_mode.toLowerCase().indexOf(q) !== -1)
+            (lobby.game_mode && lobby.game_mode.toLowerCase().indexOf(q) !== -1) ||
+            (lobby.title && lobby.title.toLowerCase().indexOf(q) !== -1)
         );
     });
 }
@@ -858,6 +864,10 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
     }
     if (prev.kind !== next.kind) card.dataset.lobbyKind = next.kind;
     if (prev.mapName !== next.mapName) card.dataset.mapName = next.mapName;
+    const mapDetail = card.querySelector<HTMLElement>("[data-lobby-map-detail]");
+    if (mapDetail && mapDetail.textContent !== next.mapDetail) {
+        mapDetail.textContent = next.mapDetail || next.mapLabel;
+    }
 
     const plan = planLobbyCardTransition(prev, next);
     const prevUrgent = prev.isCountingDown && prev.timerSecs > 0 && prev.timerSecs <= 5;
@@ -2344,6 +2354,7 @@ function botLimit(role: keyof MenuState["bot_limits"], fallback: number) {
 
 export function cloneConfig(): MenuCustomGameConfig {
     const config = JSON.parse(JSON.stringify(menuUi.state!.custom_game_config || {}));
+    config.auto_start_when_full = config.auto_start_when_full !== false;
     if (["coop", "co-op", "pve", "humansvsnations", "humans vs nations", "hvn", "hnv"].includes(
         String(config.game_mode || "").toLowerCase(),
     )) {
@@ -2364,6 +2375,8 @@ export function syncCreateDraft(form: HTMLFormElement) {
             menuUi.createPrivate = field.value === "private";
         } else if (field.name === "password") {
             menuUi.createPassword = field.value;
+        } else if (field.name === "auto_start_when_full") {
+            draft.auto_start_when_full = field.checked;
         } else if (
             field.name === "bot_count" ||
             field.name === "nation_count" ||
@@ -2468,6 +2481,14 @@ export function syncCreateMapStage() {
         catalog.findIndex((m) => m.key === selectedMap.key),
     );
     const currentMode = config.game_mode || "FFA";
+    const autoStartWhenFull = config.auto_start_when_full !== false;
+    const autoStartControl = isSp
+        ? ""
+        : "<label class='sow-create__auto-start'><input type='checkbox' name='auto_start_when_full'" +
+          (autoStartWhenFull ? " checked" : "") +
+          "><span>" +
+          esc(SOW_t("lobbies.auto_start_when_full")) +
+          "</span></label>";
     const maxPlayersVal = Number(config.max_players) || 8;
     const botCountVal = config.bot_count != null ? Number(config.bot_count) : 128;
     const nationCountVal = config.nation_count != null ? Number(config.nation_count) : 0;
@@ -3171,6 +3192,7 @@ export function renderCreate() {
         "</div>" +
         "</div>" +
         "<div class='sow-create__actions'>" +
+        autoStartControl +
         "<button class='sow-menu__primary sow-menu__custom-launch-btn' type='submit'>" +
         "<span>" +
         esc(SOW_t(isSp ? "lobbies.start_simulation" : "lobbies.create_lobby")) +
@@ -3990,8 +4012,9 @@ export function renderQueue() {
     const source = lobby || preview;
     const isConnecting = !source && !rankedSearch && !rankedFfaSearch;
     const activeMode = source ? source.game_mode || "FFA" : "FFA";
+    const sourceTitle = source && "title" in source ? source.title : null;
     const title = source
-        ? formatMapName(source).toUpperCase()
+        ? String(sourceTitle || formatMapName(source)).toUpperCase()
         : rankedFfaSearch
           ? SOW_t("lobbies.ranked_ffa")
           : SOW_t("lobbies.matchmaking");

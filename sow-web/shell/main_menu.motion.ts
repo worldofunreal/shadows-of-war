@@ -940,6 +940,7 @@ export interface LobbyCardSnapshot {
     kind: string;
     mapName: string;
     mapLabel: string;
+    mapDetail?: string;
     gameMode: string;
     modeTone: LobbyModeTone;
     modeLabel: string;

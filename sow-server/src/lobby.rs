@@ -9,6 +9,37 @@ use tokio::sync::mpsc;
 
 pub const LOBBY_COUNTDOWN_SECS: f32 = 15.0;
 pub const TICK_SECS: f32 = 0.1;
+const ROTATING_LOBBY_COUNT: usize = 18;
+const ROTATING_MAP_THEMES: [&str; 16] = [
+    "world",
+    "pangaea",
+    "northamerica",
+    "southamerica",
+    "africa",
+    "europe",
+    "asia",
+    "eastasia",
+    "southeastasia",
+    "indiansubcontinent",
+    "middleeast",
+    "mena",
+    "pacific_northwest",
+    "bajacalifornia",
+    "iberia",
+    "maya",
+];
+const ROTATING_DUEL_MAPS: [&str; 4] = [
+    "peten_tikal",
+    "peten_dos_pilas",
+    "peten_bahlam_jol",
+    "baja",
+];
+const ROTATING_PRESET_COUNT: usize = ROTATING_MAP_THEMES.len() * 8;
+// Visit the 128 presets in a full-cycle permutation so the initial 18 rooms
+// spread across maps and scenario types instead of clustering on two maps.
+const ROTATING_PRESET_STRIDE: usize = 73;
+static ROTATING_PRESET_CURSOR: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 
 static MATCH_ID_RANGE_END: AtomicU64 = AtomicU64::new(u64::MAX);
 
@@ -56,8 +87,14 @@ pub struct PlayerConnection {
 
 pub struct ServerLobby {
     pub id: u64,
-    /// Matchmaking = server-spawned auto-queue; Custom = player-created, host-started.
+    /// Matchmaking = server-spawned auto-queue; Custom = public/private host rooms or rotation presets.
     pub kind: LobbyKind,
+    /// Server-owned rotating preset; player-created Custom lobbies do not have one.
+    pub rotation_preset_index: Option<usize>,
+    pub title: Option<String>,
+    pub auto_start_when_full: bool,
+    pub fill_internal_bots: bool,
+    pub min_real_players: usize,
     pub is_private: bool,
     pub phase: LobbyPhase,
     /// Remaining seconds while CountingDown.
@@ -131,6 +168,182 @@ pub struct SpawnLobbyOpts {
     pub host_name: String,
 }
 
+struct RotatingPreset {
+    title: String,
+    config: GameConfig,
+    fill_internal_bots: bool,
+    min_real_players: usize,
+}
+
+fn rotating_preset(index: usize) -> Option<RotatingPreset> {
+    if index >= ROTATING_PRESET_COUNT {
+        return None;
+    }
+    let theme_index = index / 8;
+    let scenario_index = index % 8;
+    let (
+        map_key,
+        title,
+        game_mode,
+        max_players,
+        bot_count,
+        nation_count,
+        bot_difficulty,
+        team_count,
+        fill_internal_bots,
+        min_real_players,
+        random_spawn,
+    ) = if scenario_index < 7 {
+        let map_key = ROTATING_MAP_THEMES[theme_index];
+        let map = crate::map_catalog::lookup(map_key)?;
+        let tribes = map.num_land_tiles.div_ceil(1_500).max(24);
+        let scenario = match scenario_index {
+            0 => (
+                "Open Frontier",
+                "FFA",
+                1_024,
+                0,
+                0,
+                sow_core::game_config::BotDifficulty::Vanilla,
+                2,
+                true,
+                1,
+                true,
+            ),
+            1 => (
+                "Tribal Uprising",
+                "FFA",
+                128,
+                tribes,
+                0,
+                sow_core::game_config::BotDifficulty::Vanilla,
+                2,
+                true,
+                1,
+                true,
+            ),
+            2 => (
+                "Four Fronts",
+                "Teams",
+                64,
+                0,
+                0,
+                sow_core::game_config::BotDifficulty::Vanilla,
+                4,
+                true,
+                1,
+                true,
+            ),
+            3 => (
+                "Hero Hunt",
+                "Coop",
+                8,
+                0,
+                8,
+                sow_core::game_config::BotDifficulty::Vanilla,
+                2,
+                true,
+                1,
+                true,
+            ),
+            4 => (
+                "Hero Siege",
+                "Coop",
+                8,
+                0,
+                16,
+                sow_core::game_config::BotDifficulty::Terminator,
+                2,
+                true,
+                1,
+                true,
+            ),
+            5 => (
+                "Tribal Defense",
+                "Coop",
+                12,
+                tribes,
+                12,
+                sow_core::game_config::BotDifficulty::Vanilla,
+                2,
+                true,
+                1,
+                true,
+            ),
+            _ => (
+                "No Way Out — Impossible Co-op",
+                "Coop",
+                4,
+                GameConfig::max_tribe_bots(),
+                GameConfig::max_nation_bots(),
+                sow_core::game_config::BotDifficulty::Terminator,
+                2,
+                true,
+                1,
+                true,
+            ),
+        };
+        (
+            map_key,
+            format!("{} — {}", scenario.0, map.display_name),
+            scenario.1,
+            scenario.2,
+            scenario.3,
+            scenario.4,
+            scenario.5,
+            scenario.6,
+            scenario.7,
+            scenario.8,
+            scenario.9,
+        )
+    } else {
+        let duel_map_index = theme_index % ROTATING_DUEL_MAPS.len();
+        let map_key = ROTATING_DUEL_MAPS[duel_map_index];
+        let map = crate::map_catalog::lookup(map_key)?;
+        let style = theme_index / ROTATING_DUEL_MAPS.len();
+        let (title, game_mode, random_spawn) = match style {
+            0 => ("Twin Crowns", "FFA", true),
+            1 => ("Last Province", "FFA", false),
+            2 => ("Rival Kings", "Teams", true),
+            _ => ("Final Province", "Teams", false),
+        };
+        (
+            map_key,
+            format!("{title} — {}", map.display_name),
+            game_mode,
+            2,
+            0,
+            0,
+            sow_core::game_config::BotDifficulty::Vanilla,
+            2,
+            false,
+            2,
+            random_spawn,
+        )
+    };
+
+    let map = crate::map_catalog::lookup(map_key)?;
+    let mut config = server_rules();
+    config.map_name = map.key.clone();
+    config.map_width = map.width;
+    config.map_height = map.height;
+    config.map_roster_preset = map.default_roster.clone();
+    config.game_mode = game_mode.to_string();
+    config.max_players = max_players;
+    config.bot_count = bot_count;
+    config.nation_count = nation_count;
+    config.bot_difficulty = bot_difficulty;
+    config.team_count = team_count;
+    config.random_spawn = random_spawn;
+    config.clamp_bot_counts();
+    Some(RotatingPreset {
+        title,
+        config,
+        fill_internal_bots,
+        min_real_players,
+    })
+}
+
 /// Build the server-owned ranked configuration without consuming a public playlist.
 pub fn ranked_game_config(
     catalog: &[sow_core::map_file::MapCatalogEntry],
@@ -186,6 +399,11 @@ pub fn spawn_ranked_lobby(
     let mut lobby = ServerLobby {
         id,
         kind: LobbyKind::Ranked1v1,
+        rotation_preset_index: None,
+        title: None,
+        auto_start_when_full: false,
+        fill_internal_bots: true,
+        min_real_players: 1,
         is_private: true,
         phase: LobbyPhase::Waiting,
         countdown_secs: 0.0,
@@ -403,9 +621,27 @@ fn spawn_waiting_lobby(
         is_private
     );
 
+    let title = (kind == LobbyKind::Custom).then(|| {
+        let map_title = map_entry
+            .as_ref()
+            .map(|entry| entry.display_name.as_str())
+            .unwrap_or(config.map_name.as_str());
+        let mode_title = match game_mode.as_str() {
+            "FFA" => "Free for All",
+            "Teams" => "Teams",
+            "Coop" => "Co-op",
+            _ => game_mode.as_str(),
+        };
+        format!("{mode_title} — {map_title}")
+    });
     games.push(ServerLobby {
         id,
         kind,
+        rotation_preset_index: None,
+        title,
+        auto_start_when_full: false,
+        fill_internal_bots: true,
+        min_real_players: 1,
         is_private,
         phase: LobbyPhase::Waiting,
         countdown_secs: 0.0,
@@ -423,6 +659,59 @@ fn spawn_waiting_lobby(
         fill_elapsed_secs: 0.0,
     });
     Ok(id)
+}
+
+fn ensure_rotating_lobby_depth(games: &mut Vec<ServerLobby>, next_id: &mut u64) {
+    let mut open = games
+        .iter()
+        .filter(|lobby| {
+            lobby.rotation_preset_index.is_some()
+                && lobby.joinable()
+                && lobby.players.len() < lobby.config.max_players as usize
+        })
+        .count();
+    if open >= ROTATING_LOBBY_COUNT {
+        return;
+    }
+
+    let mut attempts = 0;
+    while open < ROTATING_LOBBY_COUNT && attempts < ROTATING_PRESET_COUNT {
+        let sequence = ROTATING_PRESET_CURSOR.fetch_add(1, Ordering::SeqCst);
+        let index = (sequence % ROTATING_PRESET_COUNT * ROTATING_PRESET_STRIDE)
+            % ROTATING_PRESET_COUNT;
+        attempts += 1;
+        if games.iter().any(|lobby| {
+            lobby.rotation_preset_index == Some(index) && lobby.phase != LobbyPhase::ReadyForRelay
+        }) {
+            continue;
+        }
+        let Some(preset) = rotating_preset(index) else {
+            continue;
+        };
+        let mode = preset.config.game_mode.clone();
+        let Ok(lobby_id) = spawn_waiting_lobby(
+            games,
+            next_id,
+            SpawnLobbyOpts {
+                game_mode: mode,
+                kind: LobbyKind::Custom,
+                is_private: false,
+                config_override: Some(preset.config),
+                password: None,
+                host_name: String::new(),
+            },
+        ) else {
+            continue;
+        };
+        if let Some(lobby) = games.iter_mut().find(|lobby| lobby.id == lobby_id) {
+            lobby.rotation_preset_index = Some(index);
+            lobby.title = Some(preset.title);
+            lobby.auto_start_when_full = true;
+            lobby.fill_internal_bots = preset.fill_internal_bots;
+            lobby.min_real_players = preset.min_real_players;
+            open += 1;
+        }
+    }
 }
 
 fn normalize_map_roster(
@@ -449,39 +738,35 @@ fn normalize_map_roster(
     }
 }
 
-/// Matchmaking queue depth: exactly ONE joinable lobby at a time. When it
-/// launches (or dies), the next one spawns and rotates to the next game mode,
-/// so over time a single slot cycles through FFA / Teams / Coop with a fresh map and
-/// fresh randomized capacity and map-scaled neutral population each cycle.
+/// Keep one quick-join beacon and eighteen open server-owned Custom presets.
 fn ensure_queue_depth(games: &mut Vec<ServerLobby>, next_id: &mut u64) {
     let has_joinable = games.iter().any(|g| {
         g.joinable()
             && g.kind == LobbyKind::Matchmaking
             && g.players.len() < g.config.max_players as usize
     });
-    if has_joinable {
-        return;
+    if !has_joinable {
+        static ROTATION: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        const MODES: &[&str] = &["FFA", "Teams", "Coop"];
+        let idx = ROTATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % MODES.len();
+        let _ = spawn_waiting_lobby(
+            games,
+            next_id,
+            SpawnLobbyOpts {
+                game_mode: MODES[idx].to_string(),
+                kind: LobbyKind::Matchmaking,
+                is_private: false,
+                config_override: None,
+                password: None,
+                host_name: String::new(),
+            },
+        );
     }
-    static ROTATION: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    const MODES: &[&str] = &["FFA", "Teams", "Coop"];
-    let idx = ROTATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % MODES.len();
-    let _ = spawn_waiting_lobby(
-        games,
-        next_id,
-        SpawnLobbyOpts {
-            game_mode: MODES[idx].to_string(),
-            kind: LobbyKind::Matchmaking,
-            is_private: false,
-            config_override: None,
-            password: None,
-            host_name: String::new(),
-        },
-    );
+    ensure_rotating_lobby_depth(games, next_id);
 }
 
 fn promote_countdown(games: &mut [ServerLobby], draining: bool) {
-    // Custom lobbies are NEVER auto-promoted — they start only when the host calls force_start().
-    // Matchmaking and Ranked FFA each keep one empty-lobby beacon so players join a live queue.
+    // Custom lobbies remain host-started unless launch-on-full is enabled.
 
     // Pass 1: non-empty Matchmaking and Ranked FFA lobbies start their countdown.
     for g in games.iter_mut() {
@@ -495,8 +780,7 @@ fn promote_countdown(games: &mut [ServerLobby], draining: bool) {
         }
     }
 
-    // Pass 2: promote each queue's single empty waiting lobby to a beacon
-    // so clients see a live timer. With one-lobby rotation there's at most one.
+    // Pass 2: promote each queue's empty waiting lobby to a beacon.
     if !draining {
         for kind in [LobbyKind::Matchmaking, LobbyKind::RankedFFA] {
             let has_beacon = games.iter().any(|g| {
@@ -523,6 +807,31 @@ fn promote_countdown(games: &mut [ServerLobby], draining: bool) {
     // Ghost players (is_internal_bot=true) — each client's engine auto-plays them
     // via execute_ai_think. Zero sockets, zero relay overhead.
     crate::bot_fill::inject_internal_bots(games);
+    for lobby in games
+        .iter_mut()
+        .filter(|lobby| {
+            lobby.kind == LobbyKind::Custom
+                && lobby.auto_start_when_full
+                && matches!(lobby.phase, LobbyPhase::Waiting | LobbyPhase::CountingDown)
+        })
+    {
+        let real_players = lobby
+            .players
+            .iter()
+            .filter(|player| !player.is_internal_bot)
+            .count();
+        let is_full = lobby.players.len() >= lobby.config.max_players as usize;
+        if real_players >= lobby.min_real_players && is_full {
+            lobby.phase = LobbyPhase::CountingDown;
+            lobby.countdown_secs = 0.0;
+        } else if lobby.rotation_preset_index.is_some()
+            && lobby.phase == LobbyPhase::CountingDown
+            && real_players < lobby.min_real_players
+        {
+            lobby.phase = LobbyPhase::Waiting;
+            lobby.countdown_secs = 0.0;
+        }
+    }
     for lobby in games.iter_mut().filter(|lobby| {
         lobby.kind == LobbyKind::RankedFFA
             && lobby.phase == LobbyPhase::CountingDown
@@ -1215,6 +1524,25 @@ pub fn force_start(games: &mut [ServerLobby], lobby_id: u64, player_id: u16) {
     }
 }
 
+pub fn set_custom_lobby_auto_start_when_full(
+    games: &mut [ServerLobby],
+    lobby_id: u64,
+    player_id: u16,
+    enabled: bool,
+) {
+    let Some(lobby) = games.iter_mut().find(|lobby| lobby.id == lobby_id) else {
+        return;
+    };
+    if lobby.kind != LobbyKind::Custom || lobby.host_player_id != Some(player_id) {
+        log::warn!(
+            "[AUTO_START] Player {player_id} is not host of Custom lobby {lobby_id} — ignored"
+        );
+        return;
+    }
+    lobby.auto_start_when_full = enabled;
+    log::info!("[AUTO_START] Custom lobby {lobby_id} launch-on-full={enabled}");
+}
+
 pub fn master_tick(
     games: &mut Vec<ServerLobby>,
     next_id: &mut u64,
@@ -1389,6 +1717,7 @@ pub fn lobby_to_info(g: &ServerLobby) -> LobbyInfo {
         nation_count: g.config.nation_count,
         global_speed_multiplier: g.config.global_speed_multiplier,
         bot_difficulty: g.config.bot_difficulty,
+        title: g.title.clone(),
     }
 }
 
@@ -1453,7 +1782,9 @@ pub fn build_lobby_broadcast(games: &[ServerLobby]) -> Vec<LobbyInfo> {
             g.joinable()
                 && match g.kind {
                     LobbyKind::Matchmaking => g.players.len() < g.config.max_players as usize,
-                    LobbyKind::Custom => !g.is_private,
+                    LobbyKind::Custom => {
+                        !g.is_private && g.players.len() < g.config.max_players as usize
+                    }
                     LobbyKind::Ranked1v1 | LobbyKind::RankedFFA => false,
                 }
         })
@@ -1720,6 +2051,11 @@ mod name_tests {
         ServerLobby {
             id,
             kind,
+            rotation_preset_index: None,
+            title: None,
+            auto_start_when_full: false,
+            fill_internal_bots: true,
+            min_real_players: 1,
             is_private: false,
             phase: LobbyPhase::Waiting,
             countdown_secs: 0.0,

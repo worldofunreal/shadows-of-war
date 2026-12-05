@@ -38,6 +38,7 @@ pub enum UiAction {
     CreateGame {
         config: Box<sow_core::game_config::GameConfig>,
         is_private: bool,
+        auto_start_when_full: bool,
         password: Option<String>,
     },
     OpenJoinBrowser,

@@ -1248,6 +1248,10 @@ html[dir="rtl"] .sow-menu__lobby[data-lobby-fx="blade"].is-fx-active .sow-menu__
 .sow-lobby-map-stage {
   position: relative;
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
   min-width: 0;
   overflow: hidden;
   padding-block: 3px;
@@ -1269,6 +1273,18 @@ html[dir="rtl"] .sow-menu__lobby[data-lobby-fx="blade"].is-fx-active .sow-menu__
   text-transform: uppercase;
   white-space: nowrap;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.sow-lobby-map-stage .sow-lobby-map__detail {
+  overflow: hidden;
+  color: rgba(239, 232, 216, 0.78);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .sow-lobby-map__ghost {

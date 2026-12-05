@@ -563,6 +563,22 @@ impl SowApp {
                             ack.player_id,
                             ack.map_name
                         );
+                        if self.ui.app.main_menu_state.is_lobby_host
+                            && ack.lobby_info.kind == sow_core::protocol::LobbyKind::Custom
+                        {
+                            let auto_start = sow_core::protocol::ClientMessage::SetCustomLobbyAutoStartWhenFull {
+                                lobby_id: ack.lobby_id,
+                                player_id: ack.player_id,
+                                enabled: self
+                                    .ui
+                                    .app
+                                    .main_menu_state
+                                    .custom_game_auto_start_when_full,
+                            };
+                            if let Ok(bytes) = bincode::serialize(&auto_start) {
+                                c.send(bytes);
+                            }
+                        }
                         self.sim.my_lobby_id = Some(ack.lobby_id);
                         self.sim.my_player_id = Some(ack.player_id);
                         self.ui.app.main_menu_state.my_player_id = Some(ack.player_id);

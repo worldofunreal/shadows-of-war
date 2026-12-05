@@ -20,6 +20,10 @@ use crate::campaign::CampaignId;
 
 const TUTORIAL_MAX_ZOOM: f32 = 10.0;
 
+fn default_auto_start_when_full() -> bool {
+    true
+}
+
 #[derive(Debug, Deserialize)]
 struct CampaignAssaultReinforcement {
     capacity_ratio: f64,
@@ -125,6 +129,8 @@ enum WebMenuCommand {
         config: serde_json::Value,
         #[serde(default)]
         is_private: bool,
+        #[serde(default = "default_auto_start_when_full")]
+        auto_start_when_full: bool,
         #[serde(default)]
         password: Option<String>,
     },
@@ -978,6 +984,7 @@ impl SowApp {
                 WebMenuCommand::CreateGame {
                     config,
                     is_private,
+                    auto_start_when_full,
                     password,
                 } => match serde_json::from_value::<sow_core::game_config::GameConfig>(config) {
                     Ok(config) => {
@@ -985,6 +992,7 @@ impl SowApp {
                         self.process_ui_actions(Some(UiAction::CreateGame {
                             config: Box::new(config),
                             is_private,
+                            auto_start_when_full,
                             password,
                         }))
                     }

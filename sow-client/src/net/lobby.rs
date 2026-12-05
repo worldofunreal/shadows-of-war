@@ -60,6 +60,7 @@ pub(crate) fn apply_lobby_sync_state(
         nation_count: 0,
         global_speed_multiplier: sow_core::game_config::NORMAL_GAME_SPEED,
         bot_difficulty: Default::default(),
+        title: None,
     });
 }
 
