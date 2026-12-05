@@ -61,6 +61,10 @@ const AVATAR_TRANSITION_CELEBRATE_SECS: f32 = 0.65;
 const INCOMING_FORCE_LOSS_ENTER_RATIO: f64 = 0.50;
 const INCOMING_FORCE_LOSS_EXIT_RATIO: f64 = 0.35;
 const ANGRY_EVENT_COOLDOWN: Duration = Duration::from_secs(3);
+const ATTACK_CONFIRMATION_DURATION_SECS: f32 = 0.42;
+const AVATAR_DAMAGE_ANIMATION_DURATION_SECS: f32 = 0.32;
+const AVATAR_DAMAGE_FLASH_DURATION_SECS: f32 = 0.16;
+const AVATAR_DAMAGE_COOLDOWN: Duration = Duration::from_millis(450);
 
 #[derive(Clone, Debug)]
 pub(crate) struct NameplateVisualState {
@@ -167,6 +171,9 @@ pub(crate) struct NameplateSystem {
     last_attack_troops: HashMap<u64, f64>,
     angry_until: HashMap<u16, Instant>,
     pending_local_attack_pulse: Option<(u16, Instant)>,
+    attack_confirmation_at: HashMap<u16, Instant>,
+    damage_animation_at: HashMap<u16, Instant>,
+    last_damage_animation_at: HashMap<u16, Instant>,
     angry_pulse_dirty: bool,
     incoming_force_at_start: HashMap<u16, f64>,
     fear_under_attack_players: HashSet<u16>,
@@ -187,7 +194,10 @@ pub(crate) struct NameplateSystem {
     scratch_presentations: HashMap<u16, AvatarPresentation>,
     emote_texts: [String; 4],
     prepared_emotes: [sow_render::text::PreparedText; 4],
+    hero_emote_texts: HashMap<String, HashMap<String, [String; 3]>>,
+    prepared_hero_emotes: HashMap<(String, String, u8, u32), sow_render::text::PreparedText>,
     emote_text_style_key: Option<u32>,
+    emote_char_spacing: f32,
     campaign_emotes: HashMap<u16, CampaignEmoteCue>,
     safe_area: [f32; 4],
 }
@@ -272,6 +282,7 @@ pub(crate) struct AvatarPlan {
     content: AvatarContent,
     scale: [f32; 2],
     alpha: f32,
+    flash_alpha: f32,
     blend: Option<([f32; 4], f32)>,
 }
 
@@ -357,7 +368,8 @@ impl AvatarPlan {
     }
 
     fn base_instance_count(self) -> usize {
-        usize::from(matches!(self.content, AvatarContent::Sprite(_)))
+        let is_sprite = matches!(self.content, AvatarContent::Sprite(_));
+        usize::from(is_sprite) + usize::from(self.flash_alpha > 0.001)
     }
 
     fn transition_instance_count(self) -> usize {
@@ -1063,6 +1075,25 @@ impl NameplateSystem {
         self.trigger_angry_pulse(player_id, now, reduced_motion);
     }
 
+    pub(crate) fn trigger_attack_confirmation(&mut self, target_id: u16, now: Instant) {
+        if target_id != 0 {
+            self.attack_confirmation_at.insert(target_id, now);
+        }
+    }
+
+    pub(crate) fn trigger_attack_damage(&mut self, target_id: u16, now: Instant) {
+        if target_id == 0
+            || self
+                .last_damage_animation_at
+                .get(&target_id)
+                .is_some_and(|last| now.saturating_duration_since(*last) < AVATAR_DAMAGE_COOLDOWN)
+        {
+            return;
+        }
+        self.last_damage_animation_at.insert(target_id, now);
+        self.damage_animation_at.insert(target_id, now);
+    }
+
     fn trigger_angry_pulse(&mut self, player_id: u16, now: Instant, reduced_motion: bool) {
         if player_id == 0 {
             return;
@@ -1123,6 +1154,9 @@ impl NameplateSystem {
             self.last_attack_troops.clear();
             self.angry_until.clear();
             self.pending_local_attack_pulse = None;
+            self.attack_confirmation_at.clear();
+            self.damage_animation_at.clear();
+            self.last_damage_animation_at.clear();
             self.incoming_force_at_start.clear();
             self.fear_under_attack_players.clear();
         }
@@ -1511,13 +1545,20 @@ impl NameplateSystem {
 
     pub(crate) fn reset(&mut self) {
         let texts = std::mem::take(&mut self.emote_texts);
+        let hero_texts = std::mem::take(&mut self.hero_emote_texts);
         let safe_area = self.safe_area;
         *self = Self::default();
         self.emote_texts = texts;
+        self.hero_emote_texts = hero_texts;
         self.safe_area = safe_area;
     }
 
-    pub(crate) fn set_emote_texts(&mut self, texts: [String; 4], safe_area: [f32; 4]) {
+    pub(crate) fn set_emote_texts(
+        &mut self,
+        texts: [String; 4],
+        hero_texts: HashMap<String, HashMap<String, [String; 3]>>,
+        safe_area: [f32; 4],
+    ) {
         for (index, value) in texts.into_iter().enumerate() {
             let value = value.trim();
             self.emote_texts[index] = if value.is_empty()
@@ -1529,6 +1570,41 @@ impl NameplateSystem {
                 value.to_owned()
             };
         }
+        self.hero_emote_texts = hero_texts
+            .into_iter()
+            .filter_map(|(hero_id, kinds)| {
+                if !sow_core::player::Leader::all_known()
+                    .any(|leader| leader.id() == hero_id.as_str())
+                {
+                    return None;
+                }
+                let kinds = kinds
+                    .into_iter()
+                    .filter(|(kind, _)| {
+                        matches!(
+                            kind.as_str(),
+                            "greet" | "help" | "threat" | "celebrate" | "annoyed"
+                        )
+                    })
+                    .map(|(kind, lines)| {
+                        let lines = lines.map(|line| {
+                            let value = line.trim();
+                            if value.is_empty()
+                                || value.chars().count() > 160
+                                || value.chars().any(char::is_control)
+                            {
+                                String::new()
+                            } else {
+                                value.to_owned()
+                            }
+                        });
+                        (kind, lines)
+                    })
+                    .collect::<HashMap<_, _>>();
+                Some((hero_id, kinds))
+            })
+            .collect();
+        self.prepared_hero_emotes.clear();
         self.safe_area = safe_area.map(|v| {
             if v.is_finite() {
                 v.clamp(0.0, 300.0)
@@ -1740,6 +1816,7 @@ impl NameplateSystem {
 
     fn prepare_emote_texts(&mut self, text: &TextRenderer, dev: &DevConfig) {
         let style_key = nameplate_metrics_style_key(dev);
+        self.emote_char_spacing = nameplate_char_spacing(dev);
         if self.emote_text_style_key != Some(style_key) {
             for (index, definition) in EMOTES.iter().enumerate() {
                 let source = if self.emote_texts[index].is_empty() {
@@ -1750,6 +1827,7 @@ impl NameplateSystem {
                 self.prepared_emotes[index] =
                     text.prepare_string(source, nameplate_char_spacing(dev), 0.5);
             }
+            self.prepared_hero_emotes.clear();
             self.emote_text_style_key = Some(style_key);
         }
     }
@@ -1881,13 +1959,24 @@ pub(super) fn render_nameplates(
     let alpha = nameplate_sample_alpha(system.sample_at, now, nameplate_sample_duration(sim));
     let inverse_alpha = 1.0 - alpha;
 
-    let (order, visuals, frame_plans, badge_animations, rank_animations, avatar_entries) = (
+    let (
+        order,
+        visuals,
+        frame_plans,
+        badge_animations,
+        rank_animations,
+        avatar_entries,
+        attack_confirmation_at,
+        damage_animation_at,
+    ) = (
         &system.order,
         &mut system.visuals,
         &mut system.frame_plans,
         &mut system.badge_animations,
         &system.rank_animations,
         &mut system.avatar_entries,
+        &system.attack_confirmation_at,
+        &system.damage_animation_at,
     );
     frame_plans.clear();
     for &player_index in order.iter() {
@@ -2141,6 +2230,13 @@ pub(super) fn render_nameplates(
             now,
             reduced_motion,
         );
+        let damage_age = avatar_feedback_age(
+            damage_animation_at,
+            player.id,
+            now,
+            AVATAR_DAMAGE_ANIMATION_DURATION_SECS,
+        );
+        let damage_flash_alpha = avatar_damage_flash_alpha(damage_age, reduced_motion);
         let full = prepare_full_nameplate(
             text,
             player,
@@ -2159,6 +2255,7 @@ pub(super) fn render_nameplates(
             reduced_motion,
             base_expression,
             avatar_entry_age,
+            damage_flash_alpha,
         );
         let tutorial_hit_bounds = (tutorial_target_player == Some(player.id)).then(|| {
             let [half_width, half_height] = layout_bounds.extents_about(center);
@@ -2266,6 +2363,24 @@ pub(super) fn render_nameplates(
                 }
                 if let Some(avatar) = &mut full.avatar {
                     *avatar = apply_avatar_entry(*avatar, full.avatar_entry_age, reduced_motion);
+                    let attack_age = avatar_feedback_age(
+                        attack_confirmation_at,
+                        player.id,
+                        now,
+                        ATTACK_CONFIRMATION_DURATION_SECS,
+                    );
+                    if let Some(age) = attack_age {
+                        *avatar = apply_attack_confirmation_motion(*avatar, age, reduced_motion);
+                    }
+                    let damage_age = avatar_feedback_age(
+                        damage_animation_at,
+                        player.id,
+                        now,
+                        AVATAR_DAMAGE_ANIMATION_DURATION_SECS,
+                    );
+                    if let Some(age) = damage_age {
+                        *avatar = apply_avatar_damage_motion(*avatar, age, reduced_motion);
+                    }
                 }
                 paint_prepared_nameplate(
                     text,
@@ -2339,9 +2454,39 @@ pub(super) fn render_emote_bubbles(
             .campaign_emotes
             .get(&player.id)
             .filter(|cue| cue.event_id == emote.event.event_id && emote.event.scripted);
-        let prepared = campaign_cue
-            .and_then(|cue| cue.prepared.as_ref().map(|(_, prepared)| prepared))
-            .unwrap_or(&system.prepared_emotes[emote.event.kind as usize]);
+        let campaign_prepared = campaign_cue
+            .and_then(|cue| cue.prepared.as_ref().map(|(_, prepared)| prepared));
+        let hero_line = (!emote.event.scripted)
+            .then(|| {
+                system
+                    .hero_emote_texts
+                    .get(player.leader.id())
+                    .and_then(|kinds| kinds.get(emote.event.kind.id()))
+                    .and_then(|lines| lines.get(usize::from(emote.event.variant.min(2))))
+                    .filter(|line| !line.is_empty())
+                    .cloned()
+                    .map(|line| {
+                        (
+                            player.leader.id().to_owned(),
+                            emote.event.kind.id().to_owned(),
+                            emote.event.variant.min(2),
+                            line,
+                        )
+                    })
+            })
+            .flatten();
+        let prepared = if let Some(prepared) = campaign_prepared {
+            prepared
+        } else if let Some((hero_id, kind, variant, line)) = hero_line {
+            let style_key = system.emote_text_style_key.unwrap_or_default();
+            let char_spacing = system.emote_char_spacing;
+            system
+                .prepared_hero_emotes
+                .entry((hero_id, kind, variant, style_key))
+                .or_insert_with(|| text.prepare_string(&line, char_spacing, 0.5))
+        } else {
+            &system.prepared_emotes[emote.event.kind as usize]
+        };
         let needed = prepared.instance_count().saturating_add(5);
         if motion.bubble_alpha <= 0.0 || needed > text.remaining_instance_capacity() {
             continue;
@@ -2572,8 +2717,12 @@ fn sample_nameplates(
             state.land_bounds = land_bounds;
             refresh_nameplate_text_cache(text, state, player, style_key, dev, sf);
         } else {
-            let mut state =
-                new_nameplate_visual_state(player, target_center, target_size, land_bounds);
+            let mut state = new_nameplate_visual_state(
+                player,
+                target_center,
+                target_size,
+                land_bounds,
+            );
             refresh_nameplate_text_cache(text, &mut state, player, style_key, dev, sf);
             system.visuals.insert(player.id, state);
         }
@@ -2910,6 +3059,7 @@ fn prepare_full_nameplate(
     reduced_motion: bool,
     base_expression: AvatarExpression,
     avatar_entry_age: Option<f32>,
+    avatar_flash_alpha: f32,
 ) -> FullNameplate {
     let layout = layout.scaled_about(center, fit_scale);
     let font_scale = font_size_scale(dev.font_size_scale);
@@ -2925,8 +3075,11 @@ fn prepare_full_nameplate(
         fit_scale,
     );
     let text_style = crate::render::dev_text_style(dev, sf, [0.0, 0.0, 0.0, 0.9]).scaled(fit_scale);
-    let avatar = (layout.avatar_radius() > 0.0)
-        .then(|| prepare_avatar(text, avatars, player, layout, sf, base_expression));
+    let avatar = (layout.avatar_radius() > 0.0).then(|| {
+        let mut avatar = prepare_avatar(text, avatars, player, layout, sf, base_expression);
+        avatar.flash_alpha = avatar_flash_alpha;
+        avatar
+    });
     let (badges, badge_count, rank_vfx, rank_vfx_count) = prepare_badges(
         layout,
         sf,
@@ -3096,6 +3249,7 @@ fn avatar_plan(center: [f32; 2], radius: f32, content: AvatarContent) -> AvatarP
         content,
         scale: [1.0; 2],
         alpha: 1.0,
+        flash_alpha: 0.0,
         blend: None,
     }
 }
@@ -3120,6 +3274,54 @@ fn apply_avatar_entry(avatar: AvatarPlan, age: Option<f32>, reduced_motion: bool
     age.map_or(avatar, |age| {
         apply_emote_avatar_motion(avatar, avatar_entry_motion(age, reduced_motion))
     })
+}
+
+fn avatar_feedback_age(
+    started_at: &HashMap<u16, Instant>,
+    player_id: u16,
+    now: Instant,
+    duration: f32,
+) -> Option<f32> {
+    let age = now
+        .saturating_duration_since(*started_at.get(&player_id)?)
+        .as_secs_f32();
+    (age < duration).then_some(age)
+}
+
+fn avatar_damage_flash_alpha(age: Option<f32>, reduced_motion: bool) -> f32 {
+    let Some(age) = age.filter(|age| *age < AVATAR_DAMAGE_FLASH_DURATION_SECS) else {
+        return 0.0;
+    };
+    let strength = if reduced_motion { 0.32 } else { 0.72 };
+    strength * (1.0 - smoothstep(age / AVATAR_DAMAGE_FLASH_DURATION_SECS))
+}
+
+fn apply_attack_confirmation_motion(
+    avatar: AvatarPlan,
+    age: f32,
+    reduced_motion: bool,
+) -> AvatarPlan {
+    apply_emote_avatar_motion(
+        avatar,
+        emote_motion(EmoteKind::Threat, age, reduced_motion, true),
+    )
+}
+
+fn apply_avatar_damage_motion(
+    mut avatar: AvatarPlan,
+    age: f32,
+    reduced_motion: bool,
+) -> AvatarPlan {
+    if reduced_motion {
+        return avatar;
+    }
+    let progress = (age / AVATAR_DAMAGE_ANIMATION_DURATION_SECS).clamp(0.0, 1.0);
+    let recovery = 1.0 - smoothstep(progress);
+    let recoil = (progress * std::f32::consts::TAU * 2.4).sin() * (1.0 - progress);
+    avatar.center[0] += avatar.radius * 0.14 * recoil;
+    avatar.scale[0] *= 1.0 + 0.07 * recovery;
+    avatar.scale[1] *= 1.0 - 0.12 * recovery;
+    avatar
 }
 
 fn apply_base_avatar_transition(
@@ -3569,6 +3771,14 @@ pub(crate) fn paint_prepared_avatar(text: &mut TextRenderer, avatar: AvatarPlan,
                 text.push_sprite(avatar.center, size, uv, [1.0, 1.0, 1.0, alpha * mix]);
             } else {
                 text.push_sprite(avatar.center, size, uv, tint);
+            }
+            if avatar.flash_alpha > 0.001 {
+                text.push_sprite(
+                    avatar.center,
+                    size,
+                    uv,
+                    [1.0, 0.66, 0.58, alpha * avatar.flash_alpha],
+                );
             }
         }
         AvatarContent::None => {}

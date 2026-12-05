@@ -449,6 +449,9 @@ impl SowApp {
                     now,
                     self.ui.app.settings_state.reduced_motion,
                 );
+                self.ui
+                    .nameplates
+                    .trigger_attack_confirmation(attack.target_owner, now);
             }
             sow_core::protocol::GameplayIntent::UpgradeStructure { building_id }
             | sow_core::protocol::GameplayIntent::UpgradeStructureTo { building_id, .. } => {
