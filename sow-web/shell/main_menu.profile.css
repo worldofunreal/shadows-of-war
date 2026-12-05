@@ -2244,7 +2244,7 @@ button.sow-heroes__rarity-tag:focus-visible {
 #sow-menu [data-screen-panel="heroes"] .sow-heroes__section-head {
   position: sticky;
   z-index: 2;
-  top: 0;
+  top: 4px;
   margin-bottom: 10px;
   padding: 0 0 8px;
   border-bottom: 1px solid var(--sow-tactical-surface-border);
@@ -2262,10 +2262,6 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 @media (max-width: 680px), (orientation: portrait) {
-  .sow-heroes__roster {
-    padding-block-start: 4px;
-  }
-
   .sow-heroes__filters {
     gap: 0;
     border: 1px solid var(--sow-tactical-track-border);
