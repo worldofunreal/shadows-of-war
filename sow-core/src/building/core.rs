@@ -348,8 +348,12 @@ pub fn city_upgrade_reinforcements(level: u8, base_capacity: f64) -> f64 {
 }
 
 pub fn tower_capture_weight(level: u8) -> f64 {
-    [0.0, 1.0, 1.70, 2.55, 3.75, 5.0, 7.0, 10.0, 14.0][usize::from(level.min(8))]
+    [0.0, 0.5, 0.8, 1.1, 1.5, 2.0, 2.6, 3.3, 4.0][usize::from(level.min(8))]
 }
+
+/// Cap on tower priority deferral in priority points (~40 ticks of +4 aging,
+/// ≈4 s at the default 100 ms tick): diversion delays seconds, not minutes.
+const TOWER_PRIORITY_DEFERRAL_CAP: f64 = 160.0;
 
 pub const NUCLEAR_CITY_LEVEL: u8 = 6;
 
@@ -1055,7 +1059,7 @@ impl DefenseGrid {
 
         let tile_idx = u64::from(tile_y) * u64::from(map_width) + u64::from(tile_x);
         let sample = defense_sample(match_seed, attacker_id, target_owner, tile_idx);
-        cfg.tower_priority * weighted_levels * (0.5 + sample)
+        (cfg.tower_priority * weighted_levels * (0.5 + sample)).min(TOWER_PRIORITY_DEFERRAL_CAP)
     }
 
     /// Calculate one deterministic, distance-weighted defense sample for a tile.
@@ -1081,8 +1085,9 @@ impl DefenseGrid {
         let sample = defense_sample(match_seed, attacker_id, target_owner, tile_idx);
 
         DefenseInfluence {
-            capture_multiplier: 1.0 + 3.0 * strongest_coverage * sample,
-            priority_bonus: cfg.tower_priority * weighted_levels * (0.5 + sample),
+            capture_multiplier: 1.0 + strongest_coverage * sample,
+            priority_bonus: (cfg.tower_priority * weighted_levels * (0.5 + sample))
+                .min(TOWER_PRIORITY_DEFERRAL_CAP),
             attacker_loss_multiplier: 1.0
                 + (cfg.tower_strength
                     * weighted_levels
@@ -1367,10 +1372,10 @@ mod defense_influence_tests {
         let center = grid.influence(32, 32, width, 2, 1, seed, &cfg);
         assert_eq!(center, grid.influence(32, 32, width, 2, 1, seed, &cfg));
         let center_sample = defense_sample(seed, 1, 2, 32 * width as u64 + 32);
-        assert_eq!(center.capture_multiplier, 1.0 + 3.0 * 1.70 * center_sample);
+        assert_eq!(center.capture_multiplier, 1.0 + 0.8 * center_sample);
         assert_eq!(
             center.priority_bonus,
-            cfg.tower_priority * 2.5 * (0.5 + center_sample)
+            (cfg.tower_priority * 2.5 * (0.5 + center_sample)).min(160.0)
         );
         assert_eq!(
             center.priority_bonus,
@@ -1380,21 +1385,18 @@ mod defense_influence_tests {
             center.attacker_loss_multiplier,
             1.0 + (cfg.tower_strength * 2.5 * (0.5 + center_sample)).clamp(0.0, 0.50)
         );
-        assert!((1.0..=6.1).contains(&center.capture_multiplier));
+        assert!((1.0..=1.8).contains(&center.capture_multiplier));
 
         let at_three_quarters = grid.influence(38, 32, width, 2, 1, seed, &cfg);
         let sample = defense_sample(seed, 1, 2, 32 * width as u64 + 38);
-        assert_eq!(
-            at_three_quarters.capture_multiplier,
-            1.0 + 3.0 * 1.70 * sample
-        );
+        assert_eq!(at_three_quarters.capture_multiplier, 1.0 + 0.8 * sample);
 
         let fading = grid.influence(39, 32, width, 2, 1, seed, &cfg);
         let sample = defense_sample(seed, 1, 2, 32 * width as u64 + 39);
-        assert_eq!(fading.capture_multiplier, 1.0 + 3.0 * (0.5 * 1.70) * sample);
+        assert_eq!(fading.capture_multiplier, 1.0 + (0.5 * 0.8) * sample);
         assert_eq!(
             fading.priority_bonus,
-            cfg.tower_priority * 1.25 * (0.5 + sample)
+            (cfg.tower_priority * 1.25 * (0.5 + sample)).min(160.0)
         );
         assert_eq!(
             fading.attacker_loss_multiplier,

@@ -1949,6 +1949,7 @@ impl SowEngine {
 
             let mut stale_pops = 0u32;
             let max_stale_pops = 256;
+            let mut deferred_tiles: Vec<PrioritizedTile> = Vec::new();
 
             loop {
                 if held_target == Some(execution.target_owner)
@@ -2166,13 +2167,14 @@ impl SowEngine {
                         if roll < fraction {
                             budget = 0.0; // Round up: successfully conquer, consume remaining budget
                         } else {
-                            // Round down: terminate loop and push tile back to the queue
-                            push_pending_tile(
-                                &mut pending_frontier,
-                                &mut execution.to_conquer,
-                                target_tile,
-                            );
-                            break;
+                            // Round down: keep the tile for next tick but let cheaper
+                            // tiles behind it advance now. Re-pushing into the heap here
+                            // would pop the same head again this tick, so defer the push.
+                            pending_frontier
+                                .entry((target_tile.x, target_tile.y))
+                                .or_insert(target_tile);
+                            deferred_tiles.push(target_tile);
+                            continue;
                         }
                     } else {
                         budget -= tile_cost;
@@ -2588,8 +2590,9 @@ impl SowEngine {
                     }
                 } else {
                     // Preserve an exhausted force until the next tick when this tick's
-                    // budget was fully spent. The next pass performs the ordinary refund.
-                    if budget <= 0.0 {
+                    // budget was fully spent, or when tiles were deferred: the next pass
+                    // performs the ordinary refund or retries the deferred head.
+                    if budget <= 0.0 || !deferred_tiles.is_empty() {
                         break;
                     }
                     let refund = execution.troops.max(0.0);
@@ -2604,6 +2607,9 @@ impl SowEngine {
                 }
             }
             compact_pending_frontier(&mut execution.to_conquer, &pending_frontier);
+            for tile in deferred_tiles {
+                execution.to_conquer.push(tile);
+            }
         }
 
         // Remove dead attacks in O(1) and re-sort to preserve deterministic order
@@ -4459,6 +4465,85 @@ mod tests {
             next_tile.priority,
             base_priority + next_influence.priority_bonus as i64
         );
+    }
+
+    #[test]
+    fn unaffordable_head_tile_does_not_freeze_cheaper_frontier_tiles() {
+        let width = 8;
+        let make_engine = |attack_seed: u64, speed: f64| {
+            let mut config = GameConfig::default();
+            config.tick_rate_ms = 100.0;
+            config.global_speed_multiplier = speed;
+            let mut state = GameState::new(77, width, width, config);
+            state.phase = GamePhase::Playing;
+            state.map.terrain.fill(MapTile::from_byte(0x80));
+            state.map.terrain[(3 * width + 3) as usize] = MapTile::from_byte(0x80 | 20);
+            for id in [1, 2] {
+                state.register_player(Player::new_human(
+                    id,
+                    format!("P{id}"),
+                    [0.5; 3],
+                    &state.config,
+                ));
+            }
+            for (x, y, owner) in [(2, 3, 1), (3, 4, 1), (3, 3, 2), (4, 4, 2)] {
+                state.set_tile_owner(x, y, owner);
+            }
+            // Enough defender tiles that taking one does not cross the finish threshold.
+            for x in 0..width {
+                for y in 5..width {
+                    state.set_tile_owner(x, y, 2);
+                }
+            }
+            state.player_mut(1).unwrap().troops = 10_000.0;
+            state.player_mut(2).unwrap().troops = 1_000.0;
+            let mut engine = crate::engine::SowEngine::new(state, WaterComponents::default());
+            engine.add_attack(AttackExecution {
+                landed: false,
+                id: 1,
+                owner_id: 1,
+                target_owner: 2,
+                created_tick: 0,
+                troops: 10_000.0,
+                to_conquer: BinaryHeap::from([
+                    PrioritizedTile {
+                        priority: 0,
+                        insert_seq: 0,
+                        x: 3,
+                        y: 3,
+                    },
+                    PrioritizedTile {
+                        priority: 10,
+                        insert_seq: 1,
+                        x: 4,
+                        y: 4,
+                    },
+                ]),
+                insert_seq_counter: 2,
+                rng: WyRand::new(attack_seed),
+                retreating: false,
+                focus: None,
+            });
+            engine
+        };
+        // The mountain head costs ~25 vs ~16.5 for the land tile behind it: find a
+        // budget window where the head fails its roll but the land tile is affordable.
+        let mut found = None;
+        'outer: for attack_seed in 1..40u64 {
+            for speed in [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.2, 0.5] {
+                let mut engine = make_engine(attack_seed, speed);
+                engine.execute_combat();
+                if engine.state.map.owner_id(4, 4) == 1 && engine.state.map.owner_id(3, 3) == 2 {
+                    found = Some(engine);
+                    break 'outer;
+                }
+            }
+        }
+        let engine = found.expect("a budget window must exist where the head fails its roll");
+        assert!(engine.attacks[0]
+            .to_conquer
+            .iter()
+            .any(|tile| (tile.x, tile.y) == (3, 3)));
     }
 
     #[test]
