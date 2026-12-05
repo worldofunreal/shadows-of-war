@@ -1,4 +1,5 @@
 use crate::building::BuildingAggregate;
+use crate::era::EraBonus;
 use crate::game_config::GameConfig;
 use crate::player::Leader;
 
@@ -23,6 +24,16 @@ pub fn troop_income_per_second(
     leader: Leader,
     cfg: &GameConfig,
 ) -> f64 {
+    troop_income_per_second_with_era_bonus(tiles_owned, agg, leader, cfg, &EraBonus::default())
+}
+
+pub fn troop_income_per_second_with_era_bonus(
+    tiles_owned: u32,
+    agg: BuildingAggregate,
+    leader: Leader,
+    cfg: &GameConfig,
+    era_bonus: &EraBonus,
+) -> f64 {
     use crate::geo_entities::{District, Resource, Source};
     cfg.troop_base_income
         + cfg.city_troop_income
@@ -30,12 +41,14 @@ pub fn troop_income_per_second(
             * leader.resource_bonus_multiplier(Source::District(District::City), Resource::Troops)
         + cfg.military_camp_troop_income
             * agg.military_camp_troop_level_weight
+            * era_bonus.military_camp_troop_multiplier
             * leader.resource_bonus_multiplier(
                 Source::District(District::MilitaryCamp),
                 Resource::Troops,
             )
         + cfg.farm_troop_income
             * agg.farm_troop_level_weight
+            * era_bonus.farm_troop_multiplier
             * leader.resource_bonus_multiplier(Source::District(District::Farm), Resource::Troops)
         + cfg.port_troop_income
             * agg.port_income_level_weight
@@ -170,6 +183,7 @@ pub fn elimination_troop_bounty(leader: Leader, cfg: &GameConfig) -> f64 {
 mod tests {
     use super::*;
     use crate::building::BuildingAggregate;
+    use crate::era::Card;
 
     fn default_cfg() -> GameConfig {
         GameConfig::default()
@@ -344,6 +358,36 @@ mod tests {
                 .abs()
                 < 1e-12
         );
+    }
+
+    #[test]
+    fn feudal_obligations_doubles_only_farm_and_camp_troop_income() {
+        let cfg = default_cfg();
+        let agg = BuildingAggregate {
+            city_income_level_weight: 2.0,
+            military_camp_troop_level_weight: 3.0,
+            farm_troop_level_weight: 4.0,
+            port_income_level_weight: 5.0,
+            ..Default::default()
+        };
+        let leader = Leader::of("caesar");
+        let bonus = EraBonus::from_cards([Card::FeudalObligations].into_iter(), false);
+        let base = troop_income_per_second(1024, agg, leader, &cfg);
+        let feudal = troop_income_per_second_with_era_bonus(1024, agg, leader, &cfg, &bonus);
+        let farm = cfg.farm_troop_income
+            * agg.farm_troop_level_weight
+            * leader.resource_bonus_multiplier(
+                crate::geo_entities::Source::District(crate::geo_entities::District::Farm),
+                crate::geo_entities::Resource::Troops,
+            );
+        let camp = cfg.military_camp_troop_income
+            * agg.military_camp_troop_level_weight
+            * leader.resource_bonus_multiplier(
+                crate::geo_entities::Source::District(crate::geo_entities::District::MilitaryCamp),
+                crate::geo_entities::Resource::Troops,
+            );
+
+        assert!((feudal - base - farm - camp).abs() < 1e-12);
     }
 
     #[test]

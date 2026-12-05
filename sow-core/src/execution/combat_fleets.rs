@@ -701,13 +701,12 @@ impl SowEngine {
                     && !self
                         .trade_ship_destination_is_friendly(source.owner_id, target.target_owner)
                     && !self.trade_ship_is_protected_by_port(target_index, ports, ports_by_owner)
-                    && ports_by_owner
-                        .get(&source.owner_id)
-                        .is_some_and(|indices| {
-                            indices.iter().map(|&pi| &ports[pi]).any(|port| {
-                                port.id == home_port && port.water_components.contains(&source_component)
-                            })
+                    && ports_by_owner.get(&source.owner_id).is_some_and(|indices| {
+                        indices.iter().map(|&pi| &ports[pi]).any(|port| {
+                            port.id == home_port
+                                && port.water_components.contains(&source_component)
                         })
+                    })
             }
         }
     }
@@ -837,9 +836,9 @@ impl SowEngine {
                 .as_ref()
                 .and_then(|state| state.target_fleet);
             let mut target_index = current_target_id.and_then(|id| fleet_indices.get(&id).copied());
-            if target_index
-                .is_some_and(|target| !self.warship_target_is_valid(index, target, &ports, &ports_by_owner))
-            {
+            if target_index.is_some_and(|target| {
+                !self.warship_target_is_valid(index, target, &ports, &ports_by_owner)
+            }) {
                 target_index = None;
                 if let Some(state) = self.fleets[index].warship.as_mut() {
                     state.target_fleet = None;
@@ -928,17 +927,15 @@ impl SowEngine {
         let width = self.state.map.width;
         let (x, y) = (fleet.current_tile % width, fleet.current_tile / width);
         let component = self.water.component_of(fleet.current_tile);
-        ports_by_owner
-            .get(&fleet.owner_id)
-            .is_some_and(|indices| {
-                indices.iter().map(|&pi| &ports[pi]).any(|port| {
-                    port.water_components.contains(&component)
-                        && (port.tile_idx % width)
-                            .abs_diff(x)
-                            .max((port.tile_idx / width).abs_diff(y))
-                            <= WARSHIP_DOCKING_RANGE
-                })
+        ports_by_owner.get(&fleet.owner_id).is_some_and(|indices| {
+            indices.iter().map(|&pi| &ports[pi]).any(|port| {
+                port.water_components.contains(&component)
+                    && (port.tile_idx % width)
+                        .abs_diff(x)
+                        .max((port.tile_idx / width).abs_diff(y))
+                        <= WARSHIP_DOCKING_RANGE
             })
+        })
     }
 
     fn apply_warship_repairs(
@@ -2625,6 +2622,32 @@ mod tests {
         assert_eq!(engine.state.player(2).unwrap().tile_count, 1);
         assert!(engine.state.player(2).unwrap().alive);
         assert_eq!(engine.state.player(1).unwrap().kills, 0);
+    }
+
+    #[test]
+    fn divine_right_blocks_enclave_annex_but_not_direct_tile_capture() {
+        let (mut engine, gap, core) = enclosure_fixture("vanilla");
+        engine.state.player_mut(2).unwrap().era_bonus =
+            crate::era::EraBonus::from_cards([crate::era::Card::DivineRight].into_iter(), false);
+
+        let (_, close_gap) = engine.state.set_tile_owner_for_execution(gap.0, gap.1, 1);
+        assert!(
+            engine
+                .annex_enclosed_components(close_gap.into_iter().collect())
+                .is_empty()
+        );
+        assert_eq!(engine.state.map.owner_id(core.0, core.1), 2);
+        assert!(engine.state.player(2).unwrap().alive);
+
+        let (_, direct_capture) = engine.state.set_tile_owner_for_execution(core.0, core.1, 1);
+        assert_eq!(engine.state.map.owner_id(core.0, core.1), 1);
+        assert!(
+            engine
+                .annex_enclosed_components(direct_capture.into_iter().collect())
+                .is_empty()
+        );
+        assert!(engine.state.player(2).unwrap().alive);
+        assert!(engine.state.player(2).unwrap().tile_count > 0);
     }
 
     #[test]

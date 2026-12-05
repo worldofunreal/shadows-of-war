@@ -3,7 +3,7 @@ use crate::engine::SowEngine;
 use crate::execution::income_rates::{
     alliance_gold_per_second, alliance_troops_per_second, gold_income_per_second,
     imperial_standard_income, tafaifa_council_multiplier, trade_income_per_second,
-    trade_troops_per_second, troop_income_per_second,
+    trade_troops_per_second, troop_income_per_second_with_era_bonus,
 };
 use crate::game::{GameEvent, GamePhase};
 
@@ -327,17 +327,18 @@ impl SowEngine {
             let bot_income_multiplier = if is_standard_bot { 0.75 } else { 1.0 };
             let era = self.state.players[idx].era_bonus;
             let (era_gold, era_troops) = (era.gold, era.troops);
-            let troop_ps = (troop_income_per_second(tiles_owned, agg, leader, &config)
-                * council_multiplier
-                + alliance_troops_per_second(
-                    self.state.players[idx].alliances.len(),
-                    leader,
-                    &config,
-                )
-                + standards_troops)
-                * bot_income_multiplier
-                * era_troops
-                + trade_troops_per_second(trade_ships, leader, &config);
+            let troop_ps =
+                (troop_income_per_second_with_era_bonus(tiles_owned, agg, leader, &config, &era)
+                    * council_multiplier
+                    + alliance_troops_per_second(
+                        self.state.players[idx].alliances.len(),
+                        leader,
+                        &config,
+                    )
+                    + standards_troops)
+                    * bot_income_multiplier
+                    * era_troops
+                    + trade_troops_per_second(trade_ships, leader, &config);
             let troop_income = config.per_tick(troop_ps);
             let player = &mut self.state.players[idx];
             player.troops = safe_troops;
@@ -652,16 +653,23 @@ mod zero_troop_bot_income_tests {
         let other_post_tile = 8 * 24 + 8;
         let farm_tile = 8 * 24 + 12;
         let trade_config = engine.state.config.clone();
-        let pay = |kind, route: &crate::building::RailwayLink| {
-            cart_stop_gold(kind, route, &trade_config)
-        };
+        let pay =
+            |kind, route: &crate::building::RailwayLink| cart_stop_gold(kind, route, &trade_config);
         let expected = [
             (1, post_tile, pay(BuildingKind::TradingPost, &first_route)),
-            (2, other_post_tile, pay(BuildingKind::TradingPost, &first_route)),
+            (
+                2,
+                other_post_tile,
+                pay(BuildingKind::TradingPost, &first_route),
+            ),
             (2, city_tile, pay(BuildingKind::City, &first_route)),
             (1, farm_tile, pay(BuildingKind::Farm, &first_route)),
             (3, port_tile, pay(BuildingKind::Port, &first_route)),
-            (2, other_post_tile, pay(BuildingKind::TradingPost, &second_route)),
+            (
+                2,
+                other_post_tile,
+                pay(BuildingKind::TradingPost, &second_route),
+            ),
             (2, city_tile, pay(BuildingKind::City, &second_route)),
             (1, farm_tile, pay(BuildingKind::Farm, &second_route)),
             (3, port_tile, pay(BuildingKind::Port, &second_route)),

@@ -716,7 +716,7 @@ impl SowEngine {
                 self.pending_enclosure_victims.remove(u32::from(victim_id));
                 continue;
             };
-            if !player.alive || player.tile_count == 0 {
+            if !player.alive || player.tile_count == 0 || player.era_bonus.encirclement_immunity {
                 self.pending_enclosure_victims.remove(u32::from(victim_id));
                 continue;
             }
@@ -734,7 +734,7 @@ impl SowEngine {
                 self.pending_enclosure_victims.remove(u32::from(victim_id));
                 continue;
             };
-            if !player.alive || player.tile_count == 0 {
+            if !player.alive || player.tile_count == 0 || player.era_bonus.encirclement_immunity {
                 self.pending_enclosure_victims.remove(u32::from(victim_id));
                 continue;
             }
@@ -4540,10 +4540,12 @@ mod tests {
             }
         }
         let engine = found.expect("a budget window must exist where the head fails its roll");
-        assert!(engine.attacks[0]
-            .to_conquer
-            .iter()
-            .any(|tile| (tile.x, tile.y) == (3, 3)));
+        assert!(
+            engine.attacks[0]
+                .to_conquer
+                .iter()
+                .any(|tile| (tile.x, tile.y) == (3, 3))
+        );
     }
 
     #[test]

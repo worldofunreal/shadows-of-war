@@ -2218,7 +2218,7 @@ impl SowEngine {
     /// Extra gold in game seconds. Both the income tick and the HUD call this.
     /// Patronage excludes other hero income, so two patrons cannot compound it.
     pub fn hero_gold_per_second(&self, owner: u16) -> f64 {
-        use super::income_rates::{gold_income_per_second, troop_income_per_second};
+        use super::income_rates::{gold_income_per_second, troop_income_per_second_with_era_bonus};
         let Some(player) = self
             .state
             .player(owner)
@@ -2274,8 +2274,13 @@ impl SowEngine {
                     1.0
                 };
                 let generated = cfg.per_tick(
-                    troop_income_per_second(player.tile_count, agg, player.leader, cfg)
-                        * bot_multiplier,
+                    troop_income_per_second_with_era_bonus(
+                        player.tile_count,
+                        agg,
+                        player.leader,
+                        cfg,
+                        &player.era_bonus,
+                    ) * bot_multiplier,
                 );
                 let wasted = (generated - (player.max_troops - player.troops).max(0.0)).max(0.0);
                 wasted / cfg.per_tick(1.0).max(f64::EPSILON) / f64::from(troops_per_gold)

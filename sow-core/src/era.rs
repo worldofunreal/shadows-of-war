@@ -101,7 +101,7 @@ impl Era {
     }
 
     /// The three policies of this era; the safe one sits at [`SAFE_SLOT`]. A player without
-    /// a Port is dealt Proudly Landlocked in place of a naval one ([`SowEngine::era_deal`]).
+    /// a Port is dealt Proudly Landlocked in place of a naval one.
     pub const fn cards(self) -> [Card; 3] {
         use Card::*;
         match self {
@@ -115,7 +115,6 @@ impl Era {
             Era::Future => [EndOfHistory, MissionAccomplished, GunboatDiplomacy],
         }
     }
-
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -260,11 +259,6 @@ impl Card {
     pub const fn payout(self) -> Option<Payout> {
         match self {
             Card::SpoilsOfWar => Some(Payout::RefillTroops),
-            Card::FeudalObligations => Some(Payout::ResourceBundle {
-                troops: 10_000,
-                gold_seconds: 0,
-                flat_gold: 0,
-            }),
             Card::JointStock => Some(Payout::ResourceBundle {
                 troops: 0,
                 gold_seconds: 90,
@@ -301,7 +295,11 @@ impl Card {
                 bonus.gold += 0.35;
                 bonus.troops -= 0.15;
             }
-            Card::DivineRight => bonus.attack += 0.15,
+            Card::DivineRight => bonus.encirclement_immunity = true,
+            Card::FeudalObligations => {
+                bonus.farm_troop_multiplier *= 2.0;
+                bonus.military_camp_troop_multiplier *= 2.0;
+            }
             Card::NavalBlockade => bonus.warship_cost -= 0.35,
             Card::PrintingPress => bonus.trade_upgrade_pct += 25,
             Card::ProudlyLandlocked => bonus.troops += 0.10,
@@ -315,7 +313,6 @@ impl Card {
             Card::MissionAccomplished => bonus.nuke_speed_multiplier *= 1.50,
             Card::GunboatDiplomacy => bonus.conquest_speed_multiplier *= 1.25,
             Card::SpoilsOfWar
-            | Card::FeudalObligations
             | Card::JointStock
             | Card::InvisibleHand
             | Card::PeaceThroughStrength
@@ -333,6 +330,9 @@ pub struct EraBonus {
     /// Gold and troop income multipliers.
     pub gold: f64,
     pub troops: f64,
+    /// Per-source troop income multipliers from Farms and Military Camps.
+    pub farm_troop_multiplier: f64,
+    pub military_camp_troop_multiplier: f64,
     pub max_troops: f64,
     /// Attack and defense multipliers against other players.
     pub attack: f64,
@@ -341,6 +341,8 @@ pub struct EraBonus {
     pub tower_defense_multiplier: f64,
     /// Cities contribute tower defense with the same range and strength as towers.
     pub city_tower_defense: bool,
+    /// Prevents the automatic annexation of enclosed territory.
+    pub encirclement_immunity: bool,
     pub warship_cost: f64,
     /// Atom and Hydrogen bomb price multiplier.
     pub nuke_cost: f64,
@@ -373,11 +375,14 @@ impl Default for EraBonus {
         Self {
             gold: 1.0,
             troops: 1.0,
+            farm_troop_multiplier: 1.0,
+            military_camp_troop_multiplier: 1.0,
             max_troops: 1.0,
             attack: 1.0,
             defense: 1.0,
             tower_defense_multiplier: 1.0,
             city_tower_defense: false,
+            encirclement_immunity: false,
             warship_cost: 1.0,
             nuke_cost: 1.0,
             mirv_cost: 1.0,
@@ -779,17 +784,7 @@ impl SowEngine {
         if tick % ERA_SCAN_TICKS != 0 {
             return;
         }
-        let mut best_city: BTreeMap<u16, u8> = BTreeMap::new();
-        for building in &self.buildings {
-            if building.kind == BuildingKind::City
-                && building.owner_id != 0
-                && !building.under_construction
-            {
-                let level = best_city.entry(building.owner_id).or_default();
-                *level = (*level).max(building.active_level());
-            }
-        }
-        let mut entering = Vec::new();
+        let mut eligible = Vec::new();
         for player in &self.state.players {
             if !player.alive || !player.has_spawned || player.tile_count == 0 {
                 continue;
@@ -798,45 +793,58 @@ impl SowEngine {
             if cards.is_some_and(|cards| cards.offer.is_some()) {
                 continue;
             }
-            let Some(next) = Era::from_index(cards.map_or(0, |cards| cards.points)) else {
-                continue;
-            };
-            // Every era opens at its City level, so Ancient opens with the first City.
-            let level = best_city.get(&player.id).copied().unwrap_or(0);
-            if level >= next.level() {
-                entering.push((player.id, next, level));
+            if let Some(next) = Era::from_index(cards.map_or(0, |cards| cards.points)) {
+                eligible.push((player.id, next));
             }
         }
-        for (pid, era, level) in entering {
-            self.open_era(pid, era, level);
+        if eligible.is_empty() {
+            return;
         }
-    }
-
-    /// `era`'s three policies as dealt to `pid`: a naval one becomes Proudly Landlocked
-    /// while they own no Port.
-    pub fn era_deal(&self, pid: u16, era: Era) -> [Card; 3] {
-        let has_port = self
-            .buildings
-            .iter()
-            .any(|b| b.owner_id == pid && b.kind == BuildingKind::Port);
-        era.cards().map(|card| {
-            if card.naval() && !has_port {
-                Card::ProudlyLandlocked
-            } else {
-                card
+        // City eligibility and naval policies share this scan. A Port counts from its
+        // foundation, while a City must finish construction or its current upgrade.
+        let mut structures = vec![(0u8, false); self.state.player_lookup.len()];
+        for building in &self.buildings {
+            let owner = usize::from(building.owner_id);
+            match building.kind {
+                BuildingKind::City if owner != 0 && !building.under_construction => {
+                    if let Some((level, _)) = structures.get_mut(owner) {
+                        *level = (*level).max(building.active_level());
+                    }
+                }
+                BuildingKind::Port => {
+                    if let Some((_, has_port)) = structures.get_mut(owner) {
+                        *has_port = true;
+                    }
+                }
+                _ => {}
             }
-        })
+        }
+        for (pid, era) in eligible {
+            let (level, has_port) = structures
+                .get(usize::from(pid))
+                .copied()
+                .unwrap_or_default();
+            if level >= era.level() {
+                self.open_era(pid, era, level, has_port);
+            }
+        }
     }
 
     /// Moves `pid` into `era` (one more policy): bots take a dealt policy at once, humans get
     /// the three with a timer.
-    fn open_era(&mut self, pid: u16, era: Era, level: u8) {
+    fn open_era(&mut self, pid: u16, era: Era, level: u8, has_port: bool) {
         let Some(player) = self.state.player(pid) else {
             return;
         };
         let tier =
             crate::intent::nation::profile::ai_tier(player.player_type, player.is_ai_controlled);
-        let offered = self.era_deal(pid, era);
+        let offered = era.cards().map(|card| {
+            if card.naval() && !has_port {
+                Card::ProudlyLandlocked
+            } else {
+                card
+            }
+        });
         let tick = self.state.tick;
         let tick_ms = f64::from(self.state.config.tick_rate_ms.max(1.0));
         let offer_ticks = (OFFER_SECONDS as f64 * 1000.0 / tick_ms).ceil() as u64;
@@ -893,8 +901,7 @@ impl SowEngine {
     }
 
     /// Retained as a no-op for older clients; era choices are final.
-    pub(crate) fn apply_swap_era_policy(&mut self, _player_id: u16, _era: Era, _slot: u8) {
-    }
+    pub(crate) fn apply_swap_era_policy(&mut self, _player_id: u16, _era: Era, _slot: u8) {}
 
     /// The only place a policy turns on: fills `era`'s slot, pays a one-time policy the first
     /// time only, refreshes the bonus.
@@ -1173,7 +1180,7 @@ mod tests {
         let mut engine = SowEngine::new(state, WaterComponents::default());
 
         engine.eras.players.entry(1).or_default();
-        engine.open_era(1, Era::Classical, 2);
+        engine.open_era(1, Era::Classical, 2, false);
         let offer = engine
             .eras
             .player(1)
@@ -1189,5 +1196,17 @@ mod tests {
             cards.slots[Era::Classical as usize],
             Some(Card::SpoilsOfWar)
         );
+    }
+
+    #[test]
+    fn medieval_cards_grant_permanent_source_and_encirclement_bonuses() {
+        let feudal = EraBonus::from_cards([Card::FeudalObligations].into_iter(), false);
+        assert_eq!(Card::FeudalObligations.payout(), None);
+        assert_eq!(feudal.farm_troop_multiplier, 2.0);
+        assert_eq!(feudal.military_camp_troop_multiplier, 2.0);
+
+        let divine = EraBonus::from_cards([Card::DivineRight].into_iter(), false);
+        assert!(divine.encirclement_immunity);
+        assert_eq!(divine.attack, 1.0);
     }
 }
