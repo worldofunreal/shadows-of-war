@@ -190,6 +190,9 @@ impl SowEngine {
                     resource_requests,
                     disconnected: p.disconnected,
                     active_emote: p.active_emote,
+                    emote_cooldown_ticks: p
+                        .emote_state
+                        .cooldown_ticks_remaining(self.state.tick),
                     can_express_emote: crate::emote::can_express(p, &emote_phase),
                     can_retaliate: crate::diplomacy::can_retaliate_against(p),
                     traitor: p.traitor,
@@ -328,8 +331,7 @@ impl SowEngine {
                     crate::game::BuildingKind::SAM | crate::game::BuildingKind::MissileSilo => {
                         self.nuclear_wait_ticks(b.id)
                     }
-                    crate::game::BuildingKind::Tower
-                    | crate::game::BuildingKind::MilitaryCamp
+                    crate::game::BuildingKind::Tower | crate::game::BuildingKind::MilitaryCamp
                         if b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL =>
                     {
                         self.nuclear_wait_ticks(b.id)

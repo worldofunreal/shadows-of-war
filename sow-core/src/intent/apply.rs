@@ -866,15 +866,23 @@ impl SowEngine {
             }
             GameplayIntent::ExpressEmote { kind, pinned } => {
                 let tick = self.state.tick;
+                let tick_rate_ms = self.state.config.tick_rate_ms;
+                let seed = self.state.seed;
                 let phase = self.state.phase.clone();
-                let trigger_help = if let Some(player) = self.state.player_mut(stamped.player_id)
-                    && crate::emote::can_express(player, &phase)
-                {
-                    crate::emote::express(player, Some(*kind), *pinned, false, tick);
-                    *kind == crate::emote::EmoteKind::Help
-                } else {
-                    false
-                };
+                let trigger_help = self
+                    .state
+                    .player_mut(stamped.player_id)
+                    .is_some_and(|player| {
+                        crate::emote::express_human(
+                            player,
+                            *kind,
+                            *pinned,
+                            &phase,
+                            tick,
+                            tick_rate_ms,
+                            seed,
+                        )
+                    }) && *kind == crate::emote::EmoteKind::Help;
                 if trigger_help {
                     self.trigger_help_call(stamped.player_id);
                 }

@@ -810,6 +810,8 @@ pub struct PlayerSnapshot {
     pub resource_requests: Vec<ResourceRequest>,
     pub disconnected: bool,
     pub active_emote: Option<crate::emote::ActiveEmote>,
+    #[serde(default)]
+    pub emote_cooldown_ticks: u32,
     pub can_express_emote: bool,
     pub can_retaliate: bool,
     #[serde(default)]

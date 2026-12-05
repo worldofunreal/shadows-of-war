@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 pub const EMOTE_DURATION_SECS: f32 = 3.0;
+pub const EMOTE_SEND_COOLDOWN_SECS: f32 = 3.0;
+pub const EMOTE_CYCLE_TIMEOUT_SECS: f32 = 10.0;
+pub const EMOTE_CYCLE_SIZE: u8 = 3;
+pub const EMOTE_VARIANT_COUNT: usize = 3;
 
 /// Order matches the four cells of every hero sheet, read left-to-right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -41,7 +45,7 @@ pub fn hero_portrait_path(art_slug: &str, expression: AvatarExpression) -> Strin
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[repr(usize)]
 pub enum EmoteKind {
@@ -100,11 +104,83 @@ impl EmoteKind {
     pub const fn definition(self) -> &'static EmoteDefinition {
         &EMOTES[self as usize]
     }
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Greet => "greet",
+            Self::Help => "help",
+            Self::Threat => "threat",
+            Self::Celebrate => "celebrate",
+        }
+    }
+}
+
+/// Per-player, serialized emote cooldown and independent shuffled line cycles.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EmotePlayerState {
+    pub cooldown_until_tick: u64,
+    pub sends_in_cycle: u8,
+    variant_order: [[u8; EMOTE_VARIANT_COUNT]; 4],
+    variant_cursor: [u8; 4],
+    variant_cycle: [u32; 4],
+}
+
+impl Default for EmotePlayerState {
+    fn default() -> Self {
+        Self {
+            cooldown_until_tick: 0,
+            sends_in_cycle: 0,
+            variant_order: [[0, 1, 2]; 4],
+            variant_cursor: [EMOTE_VARIANT_COUNT as u8; 4],
+            variant_cycle: [0; 4],
+        }
+    }
+}
+
+impl EmotePlayerState {
+    fn next_variant(&mut self, kind: EmoteKind, seed: u64) -> u8 {
+        let index = kind as usize;
+        if self.variant_cursor[index] as usize >= EMOTE_VARIANT_COUNT {
+            let mut order = [0, 1, 2];
+            let mut random = seed
+                ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                ^ u64::from(self.variant_cycle[index]).rotate_left(29);
+            for position in (1..EMOTE_VARIANT_COUNT).rev() {
+                let value = splitmix64(&mut random);
+                let other = (value % (position as u64 + 1)) as usize;
+                order.swap(position, other);
+            }
+            self.variant_order[index] = order;
+            self.variant_cursor[index] = 0;
+            self.variant_cycle[index] = self.variant_cycle[index].wrapping_add(1);
+        }
+        let cursor = self.variant_cursor[index] as usize;
+        self.variant_cursor[index] += 1;
+        self.variant_order[index][cursor]
+    }
+
+    pub fn cooldown_ticks_remaining(&self, tick: u64) -> u32 {
+        self.cooldown_until_tick
+            .saturating_sub(tick)
+            .min(u64::from(u32::MAX)) as u32
+    }
+}
+
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut value = *state;
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ (value >> 31)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActiveEmote {
     pub kind: EmoteKind,
+    /// The next line in this speaker's shuffled cycle for this emote kind.
+    #[serde(default)]
+    pub variant: u8,
     pub pinned: bool,
     /// Campaign lines speak to the player even when the speaker is an enemy.
     #[serde(default)]
@@ -137,11 +213,31 @@ pub fn express(
     scripted: bool,
     tick: u64,
 ) {
+    let seed = u64::from(player.id).rotate_left(32) ^ tick ^ player.emote_event_id;
+    express_with_seed(player, kind, pinned, scripted, tick, seed);
+}
+
+fn express_with_seed(
+    player: &mut crate::player::Player,
+    kind: Option<EmoteKind>,
+    pinned: bool,
+    scripted: bool,
+    tick: u64,
+    seed: u64,
+) {
     player.active_emote = match kind {
         Some(kind) => {
             player.emote_event_id = player.emote_event_id.wrapping_add(1);
+            let variant = if scripted {
+                0
+            } else {
+                player
+                    .emote_state
+                    .next_variant(kind, seed ^ u64::from(player.id))
+            };
             Some(ActiveEmote {
                 kind,
+                variant,
                 pinned,
                 scripted,
                 public: false,
@@ -152,6 +248,41 @@ pub fn express(
         }
         None => None,
     };
+}
+
+/// Applies the server-authoritative cadence for a human emote and starts it if available.
+pub fn express_human(
+    player: &mut crate::player::Player,
+    kind: EmoteKind,
+    pinned: bool,
+    phase: &crate::game::GamePhase,
+    tick: u64,
+    tick_rate_ms: f32,
+    seed: u64,
+) -> bool {
+    if !can_express(player, phase) || tick < player.emote_state.cooldown_until_tick {
+        return false;
+    }
+    if player.emote_state.sends_in_cycle >= EMOTE_CYCLE_SIZE {
+        player.emote_state.sends_in_cycle = 0;
+    }
+    express_with_seed(player, Some(kind), pinned, false, tick, seed);
+    player.emote_state.sends_in_cycle += 1;
+    let seconds = if player.emote_state.sends_in_cycle >= EMOTE_CYCLE_SIZE {
+        EMOTE_CYCLE_TIMEOUT_SECS
+    } else {
+        EMOTE_SEND_COOLDOWN_SECS
+    };
+    let tick_rate_ms = if tick_rate_ms.is_finite() && tick_rate_ms > 0.0 {
+        f64::from(tick_rate_ms)
+    } else {
+        100.0
+    };
+    let cooldown_ticks = (f64::from(seconds) * 1000.0 / tick_rate_ms)
+        .ceil()
+        .max(1.0) as u64;
+    player.emote_state.cooldown_until_tick = tick.saturating_add(cooldown_ticks);
+    true
 }
 
 pub fn can_express(player: &crate::player::Player, phase: &crate::game::GamePhase) -> bool {
@@ -178,11 +309,12 @@ pub fn express_ai(
     kind: EmoteKind,
     phase: &crate::game::GamePhase,
     tick: u64,
+    seed: u64,
 ) {
     if !can_ai_express(player, phase) {
         return;
     }
-    express(player, Some(kind), false, false, tick);
+    express_with_seed(player, Some(kind), false, false, tick, seed);
     if let Some(emote) = player.active_emote.as_mut() {
         emote.public = true;
     }
@@ -197,11 +329,12 @@ pub fn express_ai_directed(
     target: u16,
     phase: &crate::game::GamePhase,
     tick: u64,
+    seed: u64,
 ) {
     if !can_ai_express(player, phase) {
         return;
     }
-    express(player, Some(kind), false, false, tick);
+    express_with_seed(player, Some(kind), false, false, tick, seed);
     if let Some(emote) = player.active_emote.as_mut() {
         emote.public = false;
         emote.directed_to = Some(target);
@@ -347,6 +480,7 @@ mod tests {
             );
             let mut event = ActiveEmote {
                 kind: definition.kind,
+                variant: 0,
                 pinned: false,
                 scripted: false,
                 public: false,

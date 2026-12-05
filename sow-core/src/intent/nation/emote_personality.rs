@@ -96,6 +96,7 @@ impl SowEngine {
         }
         let cfg = self.state.config.ai.emote;
         let tick = self.state.tick;
+        let seed = self.state.seed;
         let tick_u32 = self.current_tick_u32();
         let phase = self.state.phase.clone();
         let Some(player) = self.state.player_mut(bot_id) else {
@@ -105,8 +106,10 @@ impl SowEngine {
             return false;
         }
         match directed_to {
-            Some(target) => crate::emote::express_ai_directed(player, kind, target, &phase, tick),
-            None => crate::emote::express_ai(player, kind, &phase, tick),
+            Some(target) => {
+                crate::emote::express_ai_directed(player, kind, target, &phase, tick, seed)
+            }
+            None => crate::emote::express_ai(player, kind, &phase, tick, seed),
         }
         self.ai_emote_window_until
             .insert(bot_id, tick_u32.saturating_add(cfg.hard_window_ticks));

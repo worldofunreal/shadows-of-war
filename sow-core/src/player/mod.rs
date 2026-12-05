@@ -155,6 +155,8 @@ pub struct Player {
     #[serde(default)]
     pub emote_event_id: u64,
     #[serde(default)]
+    pub emote_state: crate::emote::EmotePlayerState,
+    #[serde(default)]
     pub betrayal_retaliation_ticks: u32,
     /// Enemy that took one of this player's cities (0 = none). Only set while the leader has a recapture discount.
     #[serde(default)]
@@ -248,6 +250,7 @@ impl Player {
             is_ai_controlled: false,
             active_emote: None,
             emote_event_id: 0,
+            emote_state: crate::emote::EmotePlayerState::default(),
             betrayal_retaliation_ticks: 0,
             recapture_target: 0,
             recapture_ticks: 0,
@@ -316,6 +319,7 @@ impl Player {
             is_ai_controlled: false,
             active_emote: None,
             emote_event_id: 0,
+            emote_state: crate::emote::EmotePlayerState::default(),
             betrayal_retaliation_ticks: 0,
             recapture_target: 0,
             recapture_ticks: 0,
@@ -381,6 +385,7 @@ impl Player {
             is_ai_controlled: false,
             active_emote: None,
             emote_event_id: 0,
+            emote_state: crate::emote::EmotePlayerState::default(),
             betrayal_retaliation_ticks: 0,
             recapture_target: 0,
             recapture_ticks: 0,
@@ -507,6 +512,7 @@ mod avatar_identity_tests {
             resource_requests: Vec::new(),
             disconnected: false,
             active_emote: None,
+            emote_cooldown_ticks: 0,
             can_express_emote: false,
             can_retaliate: false,
             traitor: false,
