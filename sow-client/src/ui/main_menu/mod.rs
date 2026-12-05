@@ -58,6 +58,7 @@ pub struct MainMenuState {
     pub is_lobby_host: bool,
     pub custom_game_is_private: bool,
     pub custom_game_is_sp: bool,
+    pub custom_game_auto_start_when_full: bool,
     pub custom_game_config: Box<sow_core::game_config::GameConfig>,
     pub custom_game_password: String,
     pub join_lobby_code: String,
@@ -118,6 +119,7 @@ impl Default for MainMenuState {
             is_lobby_host: false,
             custom_game_is_private: false,
             custom_game_is_sp: true,
+            custom_game_auto_start_when_full: true,
             custom_game_config: Box::new(sow_core::game_config::GameConfig {
                 seed: ms as u64,
                 player_leader: leader,
