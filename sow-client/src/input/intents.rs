@@ -344,6 +344,23 @@ impl SowApp {
             }
             sow_core::protocol::GameplayIntent::Attack(attack) => {
                 let now = web_time::Instant::now();
+                let my_id = self
+                    .sim
+                    .my_player_id
+                    .unwrap_or(self.ui.app.hud_state.my_player_id);
+                let attack_already_active =
+                    self.sim.current_snapshot.as_ref().is_some_and(|snap| {
+                        snap.attacks.iter().any(|active| {
+                            active.owner_id == my_id
+                                && active.target_owner == attack.target_owner
+                                && !active.retreating
+                        })
+                    });
+                if !attack_already_active {
+                    self.ui
+                        .combat_streaks
+                        .reset_advance_for(attack.target_owner);
+                }
                 let cursor_world = self.input.screen_to_world([
                     self.input.last_mouse_x as f32,
                     self.input.last_mouse_y as f32,
@@ -400,7 +417,8 @@ impl SowApp {
                     self.spatial_sound_params(wx, wy),
                 );
                 if let Some(troops) = attack.troops {
-                    self.ui.push_order_confirmation([wx, wy], troops, false, now);
+                    self.ui
+                        .push_order_confirmation([wx, wy], troops, false, now);
                 }
                 let my_id = self
                     .sim
