@@ -48,12 +48,6 @@ const ERA_SCAN_TICKS: u64 = 10;
 /// it runs the pro Ghost brain while the player's settings choose what it may do.
 pub const COUNCIL_IQ: u32 = 180;
 
-/// Swapping a policy costs this many seconds of gold income per era of the policy
-/// (Ancient ×1 … Future ×8)…
-const SWAP_INCOME_SECONDS: f64 = 60.0;
-/// …and never less than this much gold.
-const SWAP_MIN_GOLD: f64 = 100.0;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Era {
@@ -122,10 +116,6 @@ impl Era {
         }
     }
 
-    /// Seconds of gold income it costs to swap this era's policy.
-    fn swap_seconds(self) -> f64 {
-        SWAP_INCOME_SECONDS * f64::from(self.level())
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -161,7 +151,7 @@ pub enum Card {
 /// What a one-time card grants the moment it is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Payout {
-    /// Troops and gold granted immediately. Troops are capped by the player's troop capacity.
+    /// Troops and/or advance gold granted immediately. Troops are capped by capacity.
     ResourceBundle {
         troops: u32,
         gold_seconds: u16,
@@ -169,6 +159,29 @@ pub enum Payout {
     },
     /// Refill the player's troops to capacity immediately.
     RefillTroops,
+}
+
+impl Payout {
+    /// Gold granted immediately, using the same current income rate as the card payout.
+    /// Gold advances are rounded to the cent displayed in the choice UI.
+    pub fn gold_amount(self, gold_per_tick: f64, tick_rate_ms: f64) -> Option<f64> {
+        match self {
+            Self::ResourceBundle {
+                gold_seconds,
+                flat_gold,
+                ..
+            } if gold_seconds > 0 || flat_gold > 0 => Some(
+                ((f64::from(flat_gold)
+                    + gold_per_tick.max(0.0)
+                        * (1000.0 / tick_rate_ms.max(1.0))
+                        * f64::from(gold_seconds))
+                    * 100.0)
+                    .round()
+                    / 100.0,
+            ),
+            Self::ResourceBundle { .. } | Self::RefillTroops => None,
+        }
+    }
 }
 
 impl Card {
@@ -250,25 +263,25 @@ impl Card {
             Card::FeudalObligations => Some(Payout::ResourceBundle {
                 troops: 10_000,
                 gold_seconds: 0,
-                flat_gold: 100,
+                flat_gold: 0,
             }),
             Card::JointStock => Some(Payout::ResourceBundle {
-                troops: 40_000,
+                troops: 0,
                 gold_seconds: 90,
                 flat_gold: 0,
             }),
             Card::InvisibleHand => Some(Payout::ResourceBundle {
-                troops: 80_000,
+                troops: 0,
                 gold_seconds: 120,
                 flat_gold: 0,
             }),
             Card::PeaceThroughStrength => Some(Payout::ResourceBundle {
-                troops: 160_000,
+                troops: 0,
                 gold_seconds: 180,
                 flat_gold: 0,
             }),
             Card::TooBigToFail => Some(Payout::ResourceBundle {
-                troops: 320_000,
+                troops: 0,
                 gold_seconds: 300,
                 flat_gold: 0,
             }),
@@ -280,16 +293,16 @@ impl Card {
     fn add_to(self, bonus: &mut EraBonus, launched_nuke: bool) {
         match self {
             Card::TerraNullius => bonus.tribe_attack += 0.25,
-            Card::SquattersRights => bonus.gold += 0.10,
+            Card::SquattersRights => bonus.gold += 0.50,
             Card::GoodFences => bonus.tower_defense_multiplier *= 1.25,
             Card::HoldTheLine => bonus.city_tower_defense = true,
             Card::CivilizingMission => bonus.tribe_bounty *= 2.0,
             Card::BreadAndCircuses => {
-                bonus.gold += 0.15;
-                bonus.troops -= 0.05;
+                bonus.gold += 0.35;
+                bonus.troops -= 0.15;
             }
             Card::DivineRight => bonus.attack += 0.15,
-            Card::NavalBlockade => bonus.warship_cost -= 0.30,
+            Card::NavalBlockade => bonus.warship_cost -= 0.35,
             Card::PrintingPress => bonus.trade_upgrade_pct += 25,
             Card::ProudlyLandlocked => bonus.troops += 0.10,
             Card::VoluntaryConscription => bonus.max_troops += 0.15,
@@ -500,11 +513,11 @@ impl Skill {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CouncilEconomy {
     Off,
-    /// Cities plus districts that produce gold or troops.
+    /// Cities and every district.
     Balanced,
-    /// Cities first, then their Factories, Trading Posts and Ports.
+    /// Every district but Farms.
     Gold,
-    /// Cities, Farms, Military Camps and Ports.
+    /// Every district but Trading Posts.
     Troops,
 }
 
@@ -515,6 +528,22 @@ impl CouncilEconomy {
         CouncilEconomy::Gold,
         CouncilEconomy::Troops,
     ];
+
+    /// Whether this focus founds and upgrades `kind`. Every focus keeps Cities, Ports,
+    /// Towers (up to SAM) and Military Camps (the silo); each drops its weakest district.
+    pub const fn builds(self, kind: BuildingKind) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Balanced => true,
+            Self::Gold => !matches!(kind, BuildingKind::Farm),
+            Self::Troops => !matches!(kind, BuildingKind::TradingPost),
+        }
+    }
+
+    /// A Ghost's build focus, fixed by its id so a lobby mixes all three.
+    pub const fn for_ghost(player_id: u16) -> Self {
+        Self::ALL[1 + player_id as usize % 3]
+    }
 
     /// Every economy option is available from the start.
     pub const fn unlock_era(self) -> Era {
@@ -638,14 +667,15 @@ impl PlayerEraCards {
         let (economy, attack) = (self.council_economy(), self.council_attack());
         let on = match skill {
             Skill::Cities => economy != E::Off,
-            Skill::Factories | Skill::TradingPosts => {
-                matches!(economy, E::Balanced | E::Gold)
-            }
-            Skill::Farms | Skill::Camps => matches!(economy, E::Balanced | E::Troops),
-            Skill::Ports => economy != E::Off,
-            Skill::Towers | Skill::Sam | Skill::HuntTribes | Skill::Retaliation => attack != A::Off,
+            Skill::HuntTribes | Skill::Retaliation => attack != A::Off,
+            Skill::Towers | Skill::Sam => economy.builds(BuildingKind::Tower) || attack != A::Off,
             Skill::Warships | Skill::Offensive => attack >= A::Balanced,
             Skill::Landings => attack == A::Aggressive,
+            Skill::Farms | Skill::Factories | Skill::TradingPosts | Skill::Camps | Skill::Ports => {
+                skill
+                    .building()
+                    .is_some_and(|(kind, _)| economy.builds(kind))
+            }
         };
         if on { skill.max_rank() } else { 0 }
     }
@@ -698,9 +728,9 @@ impl EraState {
     /// Whether the Council has Cities or districts it may build or upgrade.
     pub fn council_builds(&self, player_id: u16) -> bool {
         self.council_rank(player_id, Skill::Cities) > 0
-            || Skill::ALL.into_iter().any(|skill| {
-                skill.building().is_some() && self.council_rank(player_id, skill) > 0
-            })
+            || Skill::ALL
+                .into_iter()
+                .any(|skill| skill.building().is_some() && self.council_rank(player_id, skill) > 0)
     }
 
     /// Whether the planner attacks or sails for this player.
@@ -862,38 +892,8 @@ impl SowEngine {
         }
     }
 
-    /// Gold `player_id` pays to swap a policy of `era`.
-    pub fn era_swap_cost(&self, player_id: u16, era: Era) -> f64 {
-        let ticks_per_second = 1000.0 / f64::from(self.state.config.tick_rate_ms.max(1.0));
-        self.state.player(player_id).map_or(SWAP_MIN_GOLD, |player| {
-            (player.gold_per_tick.max(0.0) * ticks_per_second * era.swap_seconds())
-                .max(SWAP_MIN_GOLD)
-                .round()
-        })
-    }
-
-    /// Takes `cost` gold from `player_id`, or nothing and `false` if they lack it.
-    fn pay_era_gold(&mut self, player_id: u16, cost: f64) -> bool {
-        let Some(player) = self.state.player_mut(player_id).filter(|p| p.gold >= cost) else {
-            return false;
-        };
-        player.gold -= cost;
-        true
-    }
-
-    /// Replaces the policy kept for `era` with card `slot` of that era's deal, for gold.
-    pub(crate) fn apply_swap_era_policy(&mut self, player_id: u16, era: Era, slot: u8) {
-        let Some(cards) = self.eras.player(player_id) else {
-            return;
-        };
-        let card = self.era_deal(player_id, era)[usize::from(slot.min(2))];
-        let current = cards.slots[era as usize];
-        if slot > 2 || current.is_none() || current == Some(card) || cards.offer.is_some() {
-            return;
-        }
-        if self.pay_era_gold(player_id, self.era_swap_cost(player_id, era)) {
-            self.set_policy(player_id, era, card);
-        }
+    /// Retained as a no-op for older clients; era choices are final.
+    pub(crate) fn apply_swap_era_policy(&mut self, _player_id: u16, _era: Era, _slot: u8) {
     }
 
     /// The only place a policy turns on: fills `era`'s slot, pays a one-time policy the first
@@ -906,21 +906,17 @@ impl SowEngine {
         cards.slots[era as usize] = Some(card);
         let first_time = cards.paid & card.bit() == 0;
         cards.paid |= card.bit();
-        let ticks_per_second = 1000.0 / f64::from(self.state.config.tick_rate_ms.max(1.0));
+        let tick_rate_ms = f64::from(self.state.config.tick_rate_ms.max(1.0));
         if first_time && let Some(player) = self.state.player_mut(player_id) {
+            let gold = card
+                .payout()
+                .and_then(|payout| payout.gold_amount(player.gold_per_tick, tick_rate_ms))
+                .unwrap_or(0.0);
             match card.payout() {
                 Some(Payout::RefillTroops) => player.troops = player.max_troops.max(0.0),
-                Some(Payout::ResourceBundle {
-                    troops,
-                    gold_seconds,
-                    flat_gold,
-                }) => {
+                Some(Payout::ResourceBundle { troops, .. }) => {
                     let troop_cap = player.max_troops;
                     player.credit_troops_capped(f64::from(troops), troop_cap);
-                    let gold = f64::from(flat_gold)
-                        + player.gold_per_tick.max(0.0)
-                            * ticks_per_second
-                            * f64::from(gold_seconds);
                     player.credit_gold(gold);
                 }
                 None => {}
@@ -980,28 +976,31 @@ impl SowEngine {
         }
     }
 
-    /// The next capital upgrade shown in the HUD. A paid level already in progress
-    /// counts as handled until the capital is ready to take its next step.
+    /// The Council's next first-claim step shown in the HUD. A paid level already in
+    /// progress counts as handled until its building is ready to take the next step.
     pub fn council_step(&self, player_id: u16) -> Option<CouncilStep> {
-        let capital = self
+        let (capital_index, _) = self
             .buildings
             .iter()
-            .copied()
-            .filter(|b| b.owner_id == player_id && b.kind == BuildingKind::City)
-            .max_by_key(|b| (self.building_reserved_level(*b), std::cmp::Reverse(b.id)))?;
-        if capital.under_construction || capital.level >= BuildingKind::City.max_level() {
-            return None;
-        }
+            .enumerate()
+            .filter(|(_, b)| b.owner_id == player_id && b.kind == BuildingKind::City)
+            .max_by_key(|(_, b)| (self.building_reserved_level(**b), std::cmp::Reverse(b.id)))?;
         let counts = self.city_level_counts(player_id);
-        self.council_capital_step(capital, &counts)
-            .map(|(step, _)| step)
+        self.council_next_step(capital_index, &counts)
+            .map(|(_, step, _)| step)
     }
 
-    pub(crate) fn council_capital_step(
+    /// The step with first claim on the Council's gold, with its building's index: the
+    /// silo while one is missing, else the capital's next level.
+    pub(crate) fn council_next_step(
         &self,
-        capital: crate::building::Building,
+        capital_index: usize,
         counts: &crate::building::cost::CityLevelCounts,
-    ) -> Option<(CouncilStep, bool)> {
+    ) -> Option<(usize, CouncilStep, bool)> {
+        let capital = self.buildings[capital_index];
+        if let Some(step) = self.council_silo_step(capital, counts) {
+            return Some(step);
+        }
         if capital.under_construction
             || capital.level == 0
             || capital.level >= BuildingKind::City.max_level()
@@ -1016,9 +1015,63 @@ impl SowEngine {
             self.upgrade_discount_pct(capital),
         );
         Some((
+            capital_index,
             CouncilStep {
                 building_id: capital.id,
                 kind: BuildingKind::City,
+                target_level,
+                cost,
+            },
+            discounted,
+        ))
+    }
+
+    /// Once the capital reaches Strategic level, the owner's most advanced Military Camp
+    /// whose City lets it get there climbs to Strategic level (the silo) before the
+    /// capital's next level, so the player and an Aggressive Council can launch nukes.
+    fn council_silo_step(
+        &self,
+        capital: crate::building::Building,
+        counts: &crate::building::cost::CityLevelCounts,
+    ) -> Option<(usize, CouncilStep, bool)> {
+        let silo = BuildingKind::STRATEGIC_LEVEL;
+        let owner = capital.owner_id;
+        if capital.active_level() < silo || self.eras.council_rank(owner, Skill::Camps) == 0 {
+            return None;
+        }
+        let mut best: Option<(u8, usize)> = None;
+        for (index, b) in self.buildings.iter().enumerate() {
+            if b.owner_id != owner || b.kind != BuildingKind::MilitaryCamp {
+                continue;
+            }
+            let level = self.building_reserved_level(*b);
+            if level >= silo {
+                return None;
+            }
+            if b.active_level() > 0
+                && best.is_none_or(|(top, _)| level > top)
+                && self.building_upgrade_level_cap(*b) >= silo
+            {
+                best = Some((level, index));
+            }
+        }
+        let (_, index) = best?;
+        let camp = self.buildings[index];
+        if camp.under_construction {
+            return None;
+        }
+        let target_level = camp.level + 1;
+        let (cost, discounted) = crate::building::cost::paid_structure_upgrade_cost(
+            BuildingKind::MilitaryCamp,
+            target_level,
+            counts,
+            self.upgrade_discount_pct(camp),
+        );
+        Some((
+            index,
+            CouncilStep {
+                building_id: camp.id,
+                kind: BuildingKind::MilitaryCamp,
                 target_level,
                 cost,
             },
@@ -1132,6 +1185,9 @@ mod tests {
         engine.execute_eras();
         let cards = engine.eras.player(1).unwrap();
         assert!(cards.offer.is_none());
-        assert_eq!(cards.slots[Era::Classical as usize], Some(Card::SpoilsOfWar));
+        assert_eq!(
+            cards.slots[Era::Classical as usize],
+            Some(Card::SpoilsOfWar)
+        );
     }
 }

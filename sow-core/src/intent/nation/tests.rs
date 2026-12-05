@@ -4312,12 +4312,7 @@ mod council_policy_tests {
     fn council_engine(economy: CouncilEconomy, size: u32) -> SowEngine {
         let mut game = GameState::new(7, size, size, crate::game_config::GameConfig::default());
         game.phase = GamePhase::Playing;
-        let mut player = Player::new_bot(
-            OWNER,
-            "You".into(),
-            [1.0, 0.0, 0.0],
-            &game.config,
-        );
+        let mut player = Player::new_bot(OWNER, "You".into(), [1.0, 0.0, 0.0], &game.config);
         player.player_type = PlayerType::Human;
         player.is_ai_controlled = false;
         player.gold = 0.0;
@@ -4369,7 +4364,9 @@ mod council_policy_tests {
         let mut engine = council_engine(CouncilEconomy::Troops, 48);
         region(&mut engine, 20, 20, 10, OWNER);
         place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 1);
-        let step = engine.council_step(OWNER).expect("capital has a next level");
+        let step = engine
+            .council_step(OWNER)
+            .expect("capital has a next level");
         gold(&mut engine, step.cost);
         engine.execute_ai_think();
         assert_eq!(
@@ -4381,7 +4378,7 @@ mod council_policy_tests {
     }
 
     #[test]
-    fn gold_mode_founds_gold_districts_not_troop_districts() {
+    fn gold_mode_builds_everything_but_farms() {
         let mut engine = council_engine(CouncilEconomy::Gold, 48);
         region(&mut engine, 20, 20, 12, OWNER);
         place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 4);
@@ -4389,19 +4386,17 @@ mod council_policy_tests {
         engine.execute_ai_think();
         let kinds = owned_kinds(&engine);
         assert!(
-            kinds.contains(&BuildingKind::Factory)
-                || kinds.contains(&BuildingKind::TradingPost)
-                || kinds.contains(&BuildingKind::Port),
-            "Gold mode must add gold districts, got {kinds:?}"
+            kinds.contains(&BuildingKind::Factory) && kinds.contains(&BuildingKind::MilitaryCamp),
+            "Gold mode adds gold districts and the silo's camp, got {kinds:?}"
         );
         assert!(
-            !kinds.contains(&BuildingKind::Farm) && !kinds.contains(&BuildingKind::MilitaryCamp),
-            "Gold mode must not build troop districts, got {kinds:?}"
+            !kinds.contains(&BuildingKind::Farm),
+            "Gold mode must not build Farms, got {kinds:?}"
         );
     }
 
     #[test]
-    fn troops_mode_founds_troop_districts_not_gold_districts() {
+    fn troops_mode_builds_everything_but_trading_posts() {
         let mut engine = council_engine(CouncilEconomy::Troops, 48);
         region(&mut engine, 20, 20, 12, OWNER);
         place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 4);
@@ -4409,12 +4404,12 @@ mod council_policy_tests {
         engine.execute_ai_think();
         let kinds = owned_kinds(&engine);
         assert!(
-            kinds.contains(&BuildingKind::Farm) || kinds.contains(&BuildingKind::MilitaryCamp),
+            kinds.contains(&BuildingKind::Farm) && kinds.contains(&BuildingKind::MilitaryCamp),
             "Troops mode must add troop districts, got {kinds:?}"
         );
         assert!(
-            !kinds.contains(&BuildingKind::Factory) && !kinds.contains(&BuildingKind::TradingPost),
-            "Troops mode must not build gold districts, got {kinds:?}"
+            !kinds.contains(&BuildingKind::TradingPost),
+            "Troops mode must not build Trading Posts, got {kinds:?}"
         );
     }
 
@@ -4430,14 +4425,71 @@ mod council_policy_tests {
         place(&mut engine, 202, BuildingKind::TradingPost, 19, 20, 2);
         place(&mut engine, 203, BuildingKind::MilitaryCamp, 20, 19, 2);
         place(&mut engine, 204, BuildingKind::Port, 21, 21, 2);
+        place(&mut engine, 205, BuildingKind::Tower, 19, 19, 2);
         let capital_step = engine.council_step(OWNER).unwrap().cost;
         let counts = engine.city_level_counts(OWNER);
         let factory_step = paid_structure_upgrade_cost(BuildingKind::Factory, 2, &counts, 0).0;
         gold(&mut engine, capital_step + factory_step + 1.0);
         engine.execute_ai_think();
         assert_eq!(reserved(&engine, CAPITAL), 3, "capital climbs first");
-        assert_eq!(reserved(&engine, 200), 2, "the leftover raises the district");
+        assert_eq!(
+            reserved(&engine, 200),
+            2,
+            "the leftover raises the district"
+        );
         assert_eq!(city_count(&engine), 1, "no new City while upkeep is unpaid");
+    }
+
+    /// The capital cannot pay its next level yet: a share of this turn's income still founds
+    /// or raises districts, and the rest stays saved for the capital.
+    #[test]
+    fn districts_grow_while_the_capital_saves() {
+        let mut engine = council_engine(CouncilEconomy::Balanced, 48);
+        region(&mut engine, 20, 20, 12, OWNER);
+        place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 4);
+        place(&mut engine, 200, BuildingKind::Factory, 21, 20, 1);
+        let capital_step = engine.council_step(OWNER).unwrap().cost;
+        let counts = engine.city_level_counts(OWNER);
+        let factory_step = paid_structure_upgrade_cost(BuildingKind::Factory, 2, &counts, 0).0;
+        assert!(factory_step < capital_step);
+        let income_per_turn = factory_step * 6.0;
+        let per_tick =
+            income_per_turn / engine.eras.player(OWNER).unwrap().council_gold_ticks() as f64;
+        engine.state.player_mut(OWNER).unwrap().gold_per_tick = per_tick;
+        let saved = capital_step - 1.0;
+        gold(&mut engine, saved);
+        engine.execute_ai_think();
+        assert_eq!(
+            reserved(&engine, CAPITAL),
+            4,
+            "the capital still waits for its full price"
+        );
+        let spent = saved - engine.state.player(OWNER).unwrap().gold;
+        assert!(spent > 0.0, "districts grow while the capital saves");
+        assert!(
+            spent <= 0.65 * income_per_turn + 1e-6,
+            "only the income share is spent, got {spent}"
+        );
+    }
+
+    /// With the capital at Strategic level, a Military Camp climbs to the silo before the
+    /// capital's next level, in the Gold focus too.
+    #[test]
+    fn the_silo_comes_before_the_capitals_next_level() {
+        let mut engine = council_engine(CouncilEconomy::Gold, 48);
+        region(&mut engine, 20, 20, 12, OWNER);
+        place(&mut engine, CAPITAL, BuildingKind::City, 20, 20, 6);
+        place(&mut engine, 200, BuildingKind::MilitaryCamp, 21, 20, 5);
+        let step = engine.council_step(OWNER).expect("the silo is next");
+        assert_eq!((step.building_id, step.target_level), (200, 6));
+        gold(&mut engine, step.cost);
+        engine.execute_ai_think();
+        assert_eq!(reserved(&engine, 200), 6, "the camp becomes a silo");
+        assert_eq!(
+            reserved(&engine, CAPITAL),
+            6,
+            "the capital waits for the silo"
+        );
     }
 
     #[test]
@@ -4450,6 +4502,7 @@ mod council_policy_tests {
         place(&mut engine, 202, BuildingKind::TradingPost, 19, 20, 2);
         place(&mut engine, 203, BuildingKind::MilitaryCamp, 20, 19, 2);
         place(&mut engine, 204, BuildingKind::Port, 21, 21, 2);
+        place(&mut engine, 205, BuildingKind::Tower, 19, 19, 2);
         gold(&mut engine, 1e9);
         engine.execute_ai_think();
         assert_eq!(

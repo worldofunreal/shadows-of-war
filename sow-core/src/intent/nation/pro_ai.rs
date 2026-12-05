@@ -387,6 +387,7 @@ impl SowEngine {
         &mut self,
         bot_id: u16,
         bot_iq: u32,
+        focus: crate::era::CouncilEconomy,
         player_gold: f64,
         player_tile_count: u32,
         agg: BuildingAggregate,
@@ -455,6 +456,7 @@ impl SowEngine {
                 continue;
             };
             if b.under_construction
+                || !focus.builds(b.kind)
                 || b.level >= b.kind.max_level()
                 || self
                     .building_productions
@@ -589,7 +591,7 @@ impl SowEngine {
         .into_iter()
         .enumerate()
         {
-            if kind == BuildingKind::TradingPost && !has_rail_partner {
+            if !focus.builds(kind) || kind == BuildingKind::TradingPost && !has_rail_partner {
                 continue;
             }
             if kind == BuildingKind::City && city_expansion.is_some_and(|policy| !policy.can_found)
