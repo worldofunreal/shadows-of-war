@@ -39,11 +39,12 @@ pub(crate) fn player_income_rates(
         1.0
     };
     let (era_gold, era_troops) = (player.era_bonus.gold, player.era_bonus.troops);
-    let troop_rate = (sow_core::execution::income_rates::troop_income_per_second(
+    let troop_rate = (sow_core::execution::income_rates::troop_income_per_second_with_era_bonus(
         player.tile_count,
         aggregate,
         player.leader,
         config,
+        &player.era_bonus,
     ) * council_multiplier
         + sow_core::execution::income_rates::alliance_troops_per_second(
             player.alliances.len(),
