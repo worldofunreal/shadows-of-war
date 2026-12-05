@@ -44,6 +44,9 @@ pub fn building_sprite_uv(kind: sow_core::game::BuildingKind, level: u8) -> Opti
 }
 
 pub const MAX_TEXT_GLYPHS: usize = 32_768;
+// Instances held back from every layer except world feedback (payout and death popups).
+// Feedback is drawn last in the frame, so without this tail a busy frame drops it silently.
+const WORLD_FEEDBACK_RESERVED_INSTANCES: usize = 1024;
 const RING_AA_MARGIN: f32 = 1.5;
 const CROSS_AA_MARGIN: f32 = 1.0;
 const BUILDING_MARKER_ART_RATIO: f32 = 0.68;
@@ -531,8 +534,9 @@ fn emit_prepared_text_if_fits(
     color: [f32; 4],
     settings: TextPaintStyle,
     visual_bounds: Option<[f32; 4]>,
+    instance_limit: usize,
 ) -> bool {
-    if instances.len().saturating_add(items.len()) > MAX_TEXT_GLYPHS {
+    if instances.len().saturating_add(items.len()) > instance_limit {
         return false;
     }
     emit_prepared_text(
@@ -612,6 +616,7 @@ pub struct TextRenderer {
     terrain_enabled: bool,
     time_secs: f32,
     upload_instances: Vec<TextInstanceGpu>,
+    feedback_pass: bool,
     building_outlines: Vec<BuildingOutline>,
     max_building_outline_half_width: f32,
 }
@@ -803,6 +808,7 @@ impl TextRenderer {
             terrain_enabled: false,
             time_secs: 0.0,
             upload_instances: Vec::with_capacity(4096),
+            feedback_pass: false,
             building_outlines: Vec::new(),
             max_building_outline_half_width: 0.0,
         }
@@ -867,11 +873,12 @@ impl TextRenderer {
         self.upload_instances.clear();
         self.building_outlines.clear();
         self.max_building_outline_half_width = 0.0;
+        self.feedback_pass = false;
     }
 
     /// Internal: push an instance, respecting buffer limits.
     fn push_inst(&mut self, inst: TextInstanceGpu) {
-        if self.upload_instances.len() < MAX_TEXT_GLYPHS {
+        if self.upload_instances.len() < self.instance_limit() {
             self.upload_instances.push(inst);
         }
     }
@@ -910,6 +917,7 @@ impl TextRenderer {
         if !prepared.complete || !final_font_size.is_finite() || final_font_size <= 0.0 {
             return false;
         }
+        let limit = self.instance_limit();
         emit_prepared_text_if_fits(
             &mut self.upload_instances,
             &prepared.items,
@@ -921,6 +929,7 @@ impl TextRenderer {
             color,
             settings,
             prepared.visual_bounds,
+            limit,
         )
     }
 
@@ -967,8 +976,22 @@ impl TextRenderer {
         true
     }
 
+    /// Feedback draws (payout and death popups) may use the reserved tail of the instance buffer.
+    /// `feedback::render` brackets its draws with this; every other layer stops short of the tail.
+    pub fn set_feedback_pass(&mut self, active: bool) {
+        self.feedback_pass = active;
+    }
+
+    fn instance_limit(&self) -> usize {
+        if self.feedback_pass {
+            MAX_TEXT_GLYPHS
+        } else {
+            MAX_TEXT_GLYPHS - WORLD_FEEDBACK_RESERVED_INSTANCES
+        }
+    }
+
     pub fn remaining_instance_capacity(&self) -> usize {
-        MAX_TEXT_GLYPHS.saturating_sub(self.upload_instances.len())
+        self.instance_limit().saturating_sub(self.upload_instances.len())
     }
 
     pub fn instance_count(&self) -> usize {
@@ -986,6 +1009,7 @@ impl TextRenderer {
     ) {
         let (align_x, char_spacing) = layout;
         let font_unit = self.font_atlas_desc.atlas.info.size.max(1) as f32;
+        let limit = self.instance_limit();
         let TextRenderer {
             font_atlas_desc,
             prepared_text_scratch,
@@ -1013,6 +1037,7 @@ impl TextRenderer {
             color,
             settings,
             visual_bounds,
+            limit,
         );
     }
 

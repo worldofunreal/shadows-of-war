@@ -942,8 +942,8 @@ struct TileAdvanceStreak {
 }
 
 const MULTI_KILL_WINDOW_SECS: f32 = 6.5;
-const ADVANCE_STREAK_WINDOW_SECS: f32 = 6.0;
-const INITIAL_ADVANCE_MILESTONE: u32 = 10;
+const ADVANCE_STREAK_WINDOW_SECS: f32 = 4.5;
+const INITIAL_ADVANCE_MILESTONE: u32 = 50;
 
 impl Default for CombatStreakTracker {
     fn default() -> Self {
@@ -1017,9 +1017,7 @@ fn conquest_streak_callout(
 
 fn next_advance_milestone(current: u32) -> u32 {
     match current {
-        0..10 => 10,
-        10..25 => 25,
-        25..50 => 50,
+        0..50 => 50,
         50..100 => 100,
         100..250 => 250,
         250..500 => 500,
@@ -1098,12 +1096,6 @@ impl CombatStreakTracker {
             streak.next_milestone = next_advance_milestone(streak.next_milestone);
         }
         crossed
-    }
-
-    pub fn advance_tile_streak_for(&self, target_owner: u16) -> u32 {
-        self.advance_by_owner
-            .get(&target_owner)
-            .map_or(0, |streak| streak.tiles)
     }
 
     pub fn reset_advance_for(&mut self, target_owner: u16) {
@@ -1588,15 +1580,11 @@ impl UiState {
         if tiles_gained == 0 {
             return;
         }
-        let milestone = self
+        let Some(milestone) = self
             .combat_streaks
-            .record_advance(target_owner, tiles_gained, now);
-        let streak = self.combat_streaks.advance_tile_streak_for(target_owner);
-        // Always show a running tile counter so gradual advances still celebrate; crossing a
-        // milestone swaps in the emphatic label. Same-kind callouts coalesce in place.
-        let (label, ring_radius) = match milestone {
-            Some(m) => (format!("+{m} TILES!"), 26.0),
-            None => (format!("+{streak} TILES"), 18.0),
+            .record_advance(target_owner, tiles_gained, now)
+        else {
+            return;
         };
         let mut callout = CascadeCallout::new(
             [wx, wy],
@@ -1609,9 +1597,9 @@ impl UiState {
         );
         callout.advance_target_owner = Some(target_owner);
         callout.chain_step = self.advance_cascade(None, now);
-        callout.ring_radius = ring_radius;
-        callout.milestone = milestone.is_some();
-        self.stage_cascade_callout(callout, now, || label);
+        callout.ring_radius = 26.0;
+        callout.milestone = true;
+        self.stage_cascade_callout(callout, now, || format!("+{milestone} TILES"));
     }
 
     pub(crate) fn trigger_viewport_alert(&mut self, kind: ViewportAlertKind) {
@@ -1899,8 +1887,8 @@ mod cascade_tests {
 
         assert_eq!(tracker.record_advance(1, 4, t0), None);
         assert_eq!(
-            tracker.record_advance(1, 6, t0 + Duration::from_secs(1)),
-            Some(10)
+            tracker.record_advance(1, 46, t0 + Duration::from_secs(1)),
+            Some(50)
         );
         // Crossing multiple thresholds in a single tick emits only the highest crossed milestone.
         assert_eq!(
@@ -1912,14 +1900,14 @@ mod cascade_tests {
             Some(250)
         );
 
-        // Idle gap beyond the 6 s window resets the push back to the first milestone.
+        // Idle gap beyond the 4.5 s window resets the push back to the first milestone.
         assert_eq!(
-            tracker.record_advance(1, 9, t0 + Duration::from_secs(10)),
+            tracker.record_advance(1, 49, t0 + Duration::from_secs(10)),
             None
         );
         assert_eq!(
             tracker.record_advance(1, 1, t0 + Duration::from_secs(11)),
-            Some(10)
+            Some(50)
         );
 
         tracker.reset_kills();

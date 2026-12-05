@@ -848,15 +848,15 @@ fn capture_sample(cell: vec2<i32>) -> u32 {
 // The ramp is linear, so a front that advances every tick moves at constant speed.
 fn capture_growth(captures: vec4<u32>) -> vec4<f32> {
     var age = vec4<f32>(globals.capture_now) - vec4<f32>(captures >> vec4<u32>(16u));
-    age = select(age, age + 65536.0, age < vec4<f32>(0.0));
+    age = age + 65536.0 * vec4<f32>(age < vec4<f32>(0.0));
     let grown = clamp(age / CAPTURE_RAMP_UNITS, vec4<f32>(0.0), vec4<f32>(1.0));
-    return select(grown, vec4<f32>(1.0), captures == vec4<u32>(0u));
+    return mix(grown, vec4<f32>(1.0), vec4<f32>(captures == vec4<u32>(0u)));
 }
 
 // Coverage of `candidate` at each sample: the new owner grows in as the old one fades.
 fn capture_mask(owners: vec4<u32>, before: vec4<u32>, grown: vec4<f32>, candidate: u32) -> vec4<f32> {
-    let now_mask = select(vec4<f32>(0.0), vec4<f32>(1.0), owners == vec4<u32>(candidate));
-    let before_mask = select(vec4<f32>(0.0), vec4<f32>(1.0), before == vec4<u32>(candidate));
+    let now_mask = vec4<f32>(owners == vec4<u32>(candidate));
+    let before_mask = vec4<f32>(before == vec4<u32>(candidate));
     return grown * now_mask + (vec4<f32>(1.0) - grown) * before_mask;
 }
 
@@ -880,7 +880,13 @@ fn territory_contour(cell: vec2<i32>, local_pos: vec2<f32>, center: u32) -> Terr
             capture_sample(cell + side_y), capture_sample(cell + side_x + side_y));
     }
     let grown = capture_growth(captures);
-    let before = select(owners, captures & vec4<u32>(0xFFFFu), captures != vec4<u32>(0u));
+    // Per-lane selects: GLSL ES 3.00 has no mix() for integer vectors.
+    let before = vec4<u32>(
+        select(owners.x, captures.x & 0xFFFFu, captures.x != 0u),
+        select(owners.y, captures.y & 0xFFFFu, captures.y != 0u),
+        select(owners.z, captures.z & 0xFFFFu, captures.z != 0u),
+        select(owners.w, captures.w & 0xFFFFu, captures.w != 0u),
+    );
     if all(owners == vec4<u32>(center_owner)) && all(grown >= vec4<f32>(1.0)) {
         return TerritoryContour(select(center_owner, 0u, center_owner == NO_LAND_OWNER), NO_LAND_OWNER, 99.0);
     }

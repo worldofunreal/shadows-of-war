@@ -84,6 +84,7 @@ pub(crate) fn render(
     now: Instant,
 ) {
     let mut layout = FeedbackLayout::new(input, sf.max(0.01), ui.app.settings_state.reduced_motion);
+    text.set_feedback_pass(true);
     if dev.vfx_world_buildings {
         ui.upgrade_feedback
             .render_toasts(text, input, dev, &layout, now);
@@ -92,13 +93,23 @@ pub(crate) fn render(
     render_transport_targets(text, snapshot, sim, ui, input, dev, sf, now);
     render_world_feedback(text, ui, input, dev, avatars, &mut layout, now);
     render_attack_badges(
-        text, snapshot, sim, ui, input, dev, avatars, &mut layout, sf, now,
+        text,
+        snapshot,
+        sim,
+        ui,
+        input,
+        dev,
+        avatars,
+        &mut layout,
+        sf,
+        now,
     );
     if dev.vfx_world_buildings {
         upgrades::render(text, snapshot, sim, ui, input, dev, &mut layout, now);
     } else {
         ui.upgrade_feedback.clear();
     }
+    text.set_feedback_pass(false);
 }
 
 fn compact_feedback(input: &InputState, sf: f32) -> bool {
@@ -301,9 +312,7 @@ fn cascade_callout_style(
             ([0.015, 0.86, 0.25, 1.0], TextGradient::AutoFromColor)
         }
         CascadeCalloutKind::Capture => (GOLD_COLOR, TextGradient::Gold),
-        CascadeCalloutKind::AttackStalled => {
-            ([0.96, 0.19, 0.02, 1.0], TextGradient::AutoFromColor)
-        }
+        CascadeCalloutKind::AttackStalled => ([0.96, 0.19, 0.02, 1.0], TextGradient::AutoFromColor),
         CascadeCalloutKind::AttackOrder if naval_order => {
             ([0.45, 0.92, 1.0, 1.0], TextGradient::AutoFromColor)
         }
@@ -391,9 +400,9 @@ fn render_cascade_callout(
     } else {
         [width + 16.0 * sf, icon_h.max(measure.height) + 10.0 * sf]
     };
-    let required = prepared
-        .instance_count()
-        .saturating_add(usize::from(show_cards) * (1 + usize::from(is_order)) + usize::from(callout.icon.is_some()));
+    let required = prepared.instance_count().saturating_add(
+        usize::from(show_cards) * (1 + usize::from(is_order)) + usize::from(callout.icon.is_some()),
+    );
     if text.remaining_instance_capacity() < required {
         return;
     }
@@ -417,7 +426,8 @@ fn render_cascade_callout(
     ) else {
         return;
     };
-    let (color, gradient) = cascade_callout_style(callout.kind, callout.chain_step, callout.naval_order);
+    let (color, gradient) =
+        cascade_callout_style(callout.kind, callout.chain_step, callout.naval_order);
     let confirm_flash = if is_order && !layout.reduced_motion {
         (1.0 - (elapsed / 0.18).clamp(0.0, 1.0)).powi(2)
     } else {
@@ -459,8 +469,7 @@ fn render_cascade_callout(
                 TROOP_ORDER_MARKER_DURATION
             };
             if elapsed < ping_dur {
-                let stem_alpha =
-                    motion.alpha * (1.0 - (elapsed / ping_dur).clamp(0.0, 1.0)) * 0.82;
+                let stem_alpha = motion.alpha * (1.0 - (elapsed / ping_dur).clamp(0.0, 1.0)) * 0.82;
                 text.push_rect(
                     [center[0] - 1.0 * sf, center[1] + size[1] * 0.5],
                     [2.0 * sf, 7.0 * sf],
@@ -475,12 +484,7 @@ fn render_cascade_callout(
     let left = center[0] - width * 0.5;
     if let Some(icon) = callout.icon {
         let icon_center = [left + icon_w * 0.5, center[1]];
-        let tint = [
-            1.0,
-            1.0 - 0.04 * flash,
-            1.0 - 0.16 * flash,
-            motion.alpha,
-        ];
+        let tint = [1.0, 1.0 - 0.04 * flash, 1.0 - 0.16 * flash, motion.alpha];
         let outline = dev_feedback_emoji_outline(dev, sf, [0.0, 0.0, 0.0, motion.alpha]);
         match icon {
             CascadeIcon::Status(NameplateStatusSprite::Troops) => {
@@ -1017,7 +1021,12 @@ fn render_reward_row_always(
         if icon == NameplateStatusSprite::Gold
             && let Some(coin_uv) = text.avatar_uv(AVATAR_GOLD_SLOT)
         {
-            text.push_sprite(icon_center, [entry_icon_size; 2], coin_uv, [1.0, 1.0, 1.0, alpha]);
+            text.push_sprite(
+                icon_center,
+                [entry_icon_size; 2],
+                coin_uv,
+                [1.0, 1.0, 1.0, alpha],
+            );
         } else {
             text.push_status_sprite(icon, icon_center, entry_icon_size, [1.0, 1.0, 1.0, alpha]);
         }
@@ -1208,10 +1217,7 @@ fn render_attack_badges(
 
     let fb_scale = dev.feedback_text_scale.clamp(0.25, 3.0);
     let combined_scale = dev.font_size_scale.max(0.1) * fb_scale;
-    let style_key = [
-        combined_scale.to_bits(),
-        dev.font_char_spacing.to_bits(),
-    ];
+    let style_key = [combined_scale.to_bits(), dev.font_char_spacing.to_bits()];
     if ui.attack_badge_style_key != Some(style_key) {
         ui.attack_badge_labels.clear();
         ui.attack_badge_style_key = Some(style_key);

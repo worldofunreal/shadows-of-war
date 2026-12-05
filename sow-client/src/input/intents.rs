@@ -252,7 +252,26 @@ impl SowApp {
                 self.sfx
                     .play_transport_launch(now, self.spatial_sound_params(wx, wy));
             }
-            sow_core::protocol::GameplayIntent::CancelAttack { .. } => {
+            sow_core::protocol::GameplayIntent::CancelAttack { attack_id } => {
+                let my_id = self
+                    .sim
+                    .my_player_id
+                    .unwrap_or(self.ui.app.hud_state.my_player_id);
+                if let Some(snapshot) = self.sim.current_snapshot.as_ref()
+                    && let Some(target_owner) = snapshot
+                        .attacks
+                        .iter()
+                        .find(|active| active.id == *attack_id && active.owner_id == my_id)
+                        .map(|active| active.target_owner)
+                    && !snapshot.attacks.iter().any(|active| {
+                        active.id != *attack_id
+                            && active.owner_id == my_id
+                            && active.target_owner == target_owner
+                            && !active.retreating
+                    })
+                {
+                    self.ui.combat_streaks.reset_advance_for(target_owner);
+                }
                 self.sfx.play_attack_cancelled();
             }
             sow_core::protocol::GameplayIntent::RecallFleet { .. } => {
