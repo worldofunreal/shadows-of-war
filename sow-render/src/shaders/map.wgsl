@@ -44,7 +44,8 @@ struct Globals {
     fog_of_war: f32,
     tutorial_target_player: f32,
     flash_duration_ticks: f32,
-    _pad_alert_color: f32,
+    // Now in conquest-ramp units (256 per sim tick) modulo 2^16.
+    capture_now: f32,
     relief_water_time: f32,
     alert_color: vec4<f32>,
     // Entity requesting terms in the open tutorial dialog: [player_id, age_secs, 0, 0].
@@ -92,6 +93,9 @@ var skin_sampler: sampler;
 // a tile just to darken it. x = flash start tick (bit 31 = ability), y = fog
 // hidden tick (0 = visible, 0xFFFFFFFF = dark from the first frame).
 var clock_texture: texture_2d<u32>;
+// Per-tile conquest ramp (R32Uint): bits 0..15 = owner before the change, 16..31 =
+// when it changed in ramp units (256 per sim tick, wrapping). 0 = settled.
+var capture_texture: texture_2d<u32>;
 
 __RELIEF_LIGHTING_FUNCTIONS__
 
@@ -829,6 +833,33 @@ fn frontier_owner(packed: u32) -> u32 {
     return select(NO_LAND_OWNER, packed & 0xFFFFu, (packed & (1u << 26u)) != 0u);
 }
 
+// Owner texture bit 27: a tile in this 3x3 neighborhood is still ramping in.
+const CAPTURE_NEAR_BIT: u32 = 1u << 27u;
+const CAPTURE_RAMP_UNITS: f32 = 256.0;
+
+fn capture_sample(cell: vec2<i32>) -> u32 {
+    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(globals.map_size)) {
+        return 0u;
+    }
+    return textureLoad(capture_texture, cell, 0).x;
+}
+
+// Share of each sample's conquest already shown: 0 on its tick, 1 one tick later.
+// The ramp is linear, so a front that advances every tick moves at constant speed.
+fn capture_growth(captures: vec4<u32>) -> vec4<f32> {
+    var age = vec4<f32>(globals.capture_now) - vec4<f32>(captures >> vec4<u32>(16u));
+    age = select(age, age + 65536.0, age < vec4<f32>(0.0));
+    let grown = clamp(age / CAPTURE_RAMP_UNITS, vec4<f32>(0.0), vec4<f32>(1.0));
+    return select(grown, vec4<f32>(1.0), captures == vec4<u32>(0u));
+}
+
+// Coverage of `candidate` at each sample: the new owner grows in as the old one fades.
+fn capture_mask(owners: vec4<u32>, before: vec4<u32>, grown: vec4<f32>, candidate: u32) -> vec4<f32> {
+    let now_mask = select(vec4<f32>(0.0), vec4<f32>(1.0), owners == vec4<u32>(candidate));
+    let before_mask = select(vec4<f32>(0.0), vec4<f32>(1.0), before == vec4<u32>(candidate));
+    return grown * now_mask + (vec4<f32>(1.0) - grown) * before_mask;
+}
+
 struct TerritoryContour {
     owner: u32,
     other: u32,
@@ -842,7 +873,15 @@ fn territory_contour(cell: vec2<i32>, local_pos: vec2<f32>, center: u32) -> Terr
         frontier_sample(cell + side_y), frontier_sample(cell + side_x + side_y));
     let center_owner = frontier_owner(center);
     let owners = vec4<u32>(center_owner, frontier_owner(samples.y), frontier_owner(samples.z), frontier_owner(samples.w));
-    if all(owners == vec4<u32>(center_owner)) {
+    // Ramp data is read only where the CPU flagged a ramping neighborhood.
+    var captures = vec4<u32>(0u);
+    if (center & CAPTURE_NEAR_BIT) != 0u {
+        captures = vec4<u32>(capture_sample(cell), capture_sample(cell + side_x),
+            capture_sample(cell + side_y), capture_sample(cell + side_x + side_y));
+    }
+    let grown = capture_growth(captures);
+    let before = select(owners, captures & vec4<u32>(0xFFFFu), captures != vec4<u32>(0u));
+    if all(owners == vec4<u32>(center_owner)) && all(grown >= vec4<f32>(1.0)) {
         return TerritoryContour(select(center_owner, 0u, center_owner == NO_LAND_OWNER), NO_LAND_OWNER, 99.0);
     }
 
@@ -857,14 +896,15 @@ fn territory_contour(cell: vec2<i32>, local_pos: vec2<f32>, center: u32) -> Terr
     var other = NO_LAND_OWNER;
     var best = -1.0;
     var next = -1.0;
-    // Interpolate coverage of each distinct land owner. Water is clipped by
-    // the existing shore field, so the land color carries across its soft edge.
-    for (var i = 0; i < 4; i += 1) {
-        let candidate = owners[i];
+    // Interpolate coverage of each distinct land owner, including owners a ramping
+    // sample is still fading out. Water is clipped by the existing shore field, so
+    // the land color carries across its soft edge.
+    for (var i = 0; i < 8; i += 1) {
+        let candidate = select(before[i & 3], owners[i & 3], i < 4);
         if candidate == NO_LAND_OWNER || candidate == owner || candidate == other {
             continue;
         }
-        let mask = select(vec4<f32>(0.0), vec4<f32>(1.0), owners == vec4<u32>(candidate));
+        let mask = capture_mask(owners, before, grown, candidate);
         let score = dot(weights, mask);
         if score > best || (score == best && candidate < owner) {
             other = owner;
@@ -882,8 +922,7 @@ fn territory_contour(cell: vec2<i32>, local_pos: vec2<f32>, center: u32) -> Terr
 
     // The shared contour is where the two coverages are equal. Convert the
     // difference to a tile distance so the fill and stroke use the same edge.
-    let delta = select(vec4<f32>(0.0), vec4<f32>(1.0), owners == vec4<u32>(owner))
-        - select(vec4<f32>(0.0), vec4<f32>(1.0), owners == vec4<u32>(other));
+    let delta = capture_mask(owners, before, grown, owner) - capture_mask(owners, before, grown, other);
     let slope = 6.0 * offset * (1.0 - offset);
     let dx = dot(delta * support, vec4<f32>(-q.y, q.y, -p.y, p.y)) * slope.x;
     let dy = dot(delta * support, vec4<f32>(-q.x, -p.x, q.x, p.x)) * slope.y;
@@ -1333,7 +1372,8 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     let has_border = ((owner_packed >> 24u) & 1u) != 0u;
     let has_water_neighbor = ((owner_packed >> 25u) & 1u) != 0u;
     var contour = TerritoryContour(select(0u, tile_owner, is_land), NO_LAND_OWNER, 99.0);
-    if relief && paint_land && (has_border || !is_land) {
+    let capture_near = (owner_packed & CAPTURE_NEAR_BIT) != 0u;
+    if relief && paint_land && (has_border || capture_near || !is_land) {
         contour = territory_contour(pixel_coords, local_pos, owner_packed);
     }
     let owner_id = contour.owner;

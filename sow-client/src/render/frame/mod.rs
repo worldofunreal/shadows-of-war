@@ -830,12 +830,18 @@ impl SowApp {
                             .map(|(_, tiles)| tiles);
                         // Visual clocks the fragment shader uses to fade conquest flashes
                         // and the fog of war without a per-frame CPU pass over tiles.
-                        let (flash_now_tick, flash_duration_ticks) = self
+                        let (flash_now_tick, flash_duration_ticks, capture_now) = self
                             .gfx
                             .map_renderer
                             .as_ref()
-                            .map(|mr| (mr.flash_now_tick as f32, mr.flash_duration_ticks))
-                            .unwrap_or((0.0, 1.0));
+                            .map(|mr| {
+                                (
+                                    mr.flash_now_tick as f32,
+                                    mr.flash_duration_ticks,
+                                    mr.capture_now,
+                                )
+                            })
+                            .unwrap_or((0.0, 1.0, 0.0));
                         let globals = MapGlobals {
                             camera_pos: [self.input.camera_x, self.input.camera_y],
                             zoom: self.input.camera_zoom,
@@ -882,7 +888,7 @@ impl SowApp {
                                 0.0
                             },
                             flash_duration_ticks,
-                            _pad_alert_color: 0.0,
+                            capture_now,
                             relief_water_time: if self.ui.app.settings_state.reduced_motion {
                                 0.0
                             } else {

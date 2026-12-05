@@ -46,7 +46,8 @@ pub struct MapGlobals {
     /// Conquest flash length in 64 Hz ticks; the fragment shader fades over it.
     pub flash_duration_ticks: f32,
     /// Align the following host array to WGSL's 16-byte `vec4` boundary.
-    pub _pad_alert_color: f32,
+    /// Now in conquest-ramp units (256 per sim tick) modulo 2^16.
+    pub capture_now: f32,
     pub relief_water_time: f32,
     /// Viewport alert vignette color: [r, g, b, a].
     pub alert_color: [f32; 4],
