@@ -26,15 +26,15 @@ impl SowApp {
         &mut self,
         wx: f32,
         wy: f32,
+        victim_type: sow_core::player::PlayerType,
         gender: Option<sow_data::geo_entities::Gender>,
         has_gold_reward: bool,
         now_instant: web_time::Instant,
     ) {
-        if let Some((title, staged)) =
+        if let Some((title, staged, streak, multi)) =
             self.ui
-                .record_kill_callout(wx, wy, gender, has_gold_reward, now_instant)
+                .record_kill_callout(wx, wy, victim_type, gender, has_gold_reward, now_instant)
         {
-            let streak = self.ui.combat_streaks.kill_streak;
             if streak > self.progress.best_match_conquest_streak {
                 self.progress.best_match_conquest_streak = streak;
             }
@@ -47,7 +47,12 @@ impl SowApp {
                     &serde_json::json!({
                         "title": title,
                         "streak": streak,
-                        "multi": self.ui.combat_streaks.multi_kill_count,
+                        "multi": multi,
+                        "victim_type": match victim_type {
+                            sow_core::player::PlayerType::Human => "human",
+                            sow_core::player::PlayerType::Bot => "tribe",
+                            sow_core::player::PlayerType::Nation => "nation",
+                        },
                     }),
                 );
             }
@@ -168,13 +173,16 @@ impl SowApp {
                     .iter()
                     .find(|p| p.id == my_id)
                     .and_then(|me| me.leader.character().gender);
-                self.record_combat_kill_feedback(
-                    anim_x,
-                    anim_y,
-                    leader_gender,
-                    reward_data.is_some(),
-                    now_instant,
-                );
+                if victim.is_some() {
+                    self.record_combat_kill_feedback(
+                        anim_x,
+                        anim_y,
+                        victim_type,
+                        leader_gender,
+                        reward_data.is_some(),
+                        now_instant,
+                    );
+                }
             }
             if player_id == my_id {
                 self.ui.reset_kill_streaks();

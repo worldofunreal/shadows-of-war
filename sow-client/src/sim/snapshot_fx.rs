@@ -359,8 +359,8 @@ impl SowApp {
                 }
             }
 
-            // Play completion feedback for local structures and detect captured enemy structures in regular games.
-            let mut best_captured: Option<(BuildingKind, u32)> = None;
+            // Play completion feedback for local structures; capture feedback is driven by the
+            // authoritative StructureCaptured event so streaks count every captured building.
             let mut completion = None;
             let mut upgrade_burst = None;
             let map_w = self.sim.map_w.max(1);
@@ -420,34 +420,9 @@ impl SowApp {
                             .play_building_demolished(now, self.spatial_sound_params(wx, wy));
                     }
                 }
-                if !self.sim.config.tutorial
-                    && my_id != 0
-                    && old_owner != 0
-                    && old_owner != my_id
-                    && b_new.owner_id == my_id
-                    && best_captured.is_none_or(|(best_kind, _)| {
-                        crate::app::structure_capture_priority(b_new.kind)
-                            > crate::app::structure_capture_priority(best_kind)
-                    })
-                {
-                    best_captured = Some((b_new.kind, b_new.tile_idx));
-                }
             }
             if let Some(completion) = completion {
                 self.ui.routine_feedback.submit(completion, now);
-            }
-            if let Some((kind, tile_idx)) = best_captured {
-                let wx = (tile_idx % map_w) as f32 + 0.5;
-                let wy = (tile_idx / map_w) as f32 + 0.5;
-                self.ui.push_cascade_callout(
-                    [wx, wy],
-                    || "CAPTURED".to_string(),
-                    None,
-                    crate::app::CascadeCalloutKind::Capture,
-                    Some(crate::app::CascadeIcon::Building(kind)),
-                    18.0,
-                    now,
-                );
             }
 
             if self.ui.blast_scene.has_pending_nuked_fleets() {
