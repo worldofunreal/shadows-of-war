@@ -6,9 +6,29 @@ pub fn format_number(num: f64) -> String {
     out
 }
 
-pub(crate) fn format_trade_gold(gold: f64) -> String {
+fn format_gold_decimal(gold: f64) -> String {
     let mut amount = format!("{gold:.2}");
     amount.truncate(amount.trim_end_matches('0').trim_end_matches('.').len());
+    amount
+}
+
+pub(crate) fn format_payout_gold(gold: f64) -> String {
+    if !gold.is_finite() {
+        return "0".to_string();
+    }
+    let gold = gold.max(0.0);
+    let (scale, suffix) = if gold >= 1_000_000_000.0 {
+        (1_000_000_000.0, "B")
+    } else if gold >= 1_000_000.0 {
+        (1_000_000.0, "M")
+    } else if gold >= 1_000.0 {
+        (1_000.0, "K")
+    } else {
+        return format_gold_decimal(gold);
+    };
+    let mut amount = format!("{:.1}", (gold / scale * 10.0).floor() / 10.0);
+    amount.truncate(amount.trim_end_matches('0').trim_end_matches('.').len());
+    amount.push_str(suffix);
     amount
 }
 

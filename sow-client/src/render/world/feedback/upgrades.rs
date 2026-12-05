@@ -21,6 +21,7 @@ const HOLD_SECS: f32 = 1.1;
 const EXIT_SECS: f32 = 0.18;
 const TOAST_SECS: f32 = ENTER_SECS + HOLD_SECS + EXIT_SECS;
 const GOLD: [f32; 4] = [1.0, 0.73, 0.30, 1.0];
+const PROGRESS_TOAST_SIZE: [f32; 2] = [124.0, 34.0];
 
 #[derive(Default)]
 pub(crate) struct UpgradeFeedback {
@@ -366,6 +367,7 @@ fn progress_at(
     tile: u32,
     owner: u16,
     sim: &SimState,
+    linear_alpha: f32,
 ) -> Option<Progress> {
     let id = cache.progress_building(tile)?;
     let building = &snapshot.buildings[snapshot
@@ -376,16 +378,25 @@ fn progress_at(
         return None;
     }
     let (icon, ticks, ratio, in_port_panel) = if building.under_construction {
+        let ratio = construction_progress(
+            building.kind,
+            building.active_level(),
+            building.reserved_level(),
+            building.ticks_until_complete,
+            sim.config.tutorial,
+        )?;
+        let next_ratio = construction_progress(
+            building.kind,
+            building.active_level(),
+            building.reserved_level(),
+            building.ticks_until_complete.saturating_sub(1),
+            sim.config.tutorial,
+        )
+        .unwrap_or(1.0);
         (
             Icon::building(building.kind, building_visual_level(building)),
             building.ticks_until_complete,
-            construction_progress(
-                building.kind,
-                building.active_level(),
-                building.reserved_level(),
-                building.ticks_until_complete,
-                sim.config.tutorial,
-            )?,
+            ratio + (next_ratio - ratio) * linear_alpha.clamp(0.0, 1.0),
             false,
         )
     } else {
@@ -399,10 +410,12 @@ fn progress_at(
             CityArsenalKind::Nuke => NameplateStatusSprite::Radiation,
             CityArsenalKind::AntiNuke => NameplateStatusSprite::Shield,
         };
+        let remaining = (job.ticks_until_complete as f32 - linear_alpha.clamp(0.0, 1.0))
+            .max(0.0);
         (
             Icon::Status(sprite),
             job.ticks_until_complete,
-            (1.0 - job.ticks_until_complete as f32 / job.total_ticks.max(1) as f32).clamp(0.0, 1.0),
+            (1.0 - remaining / job.total_ticks.max(1) as f32).clamp(0.0, 1.0),
             job.kind == CityArsenalKind::Warship
                 && building.kind == BuildingKind::Port
                 && building.active_level() > 0
@@ -414,7 +427,8 @@ fn progress_at(
         .map_or((building.kind, building_visual_level(building)), |level| {
             (BuildingKind::City, level)
         });
-    let seconds = (f64::from(ticks) * f64::from(sim.config.tick_rate_ms) / 1000.0)
+    let remaining_ticks = (ticks as f32 - linear_alpha.clamp(0.0, 1.0)).max(0.0);
+    let seconds = (f64::from(remaining_ticks) * f64::from(sim.config.tick_rate_ms) / 1000.0)
         .ceil()
         .max(1.0) as u32;
     Some(Progress {
@@ -441,7 +455,7 @@ fn render_focus(
     target: Option<Progress>,
     text: &mut TextRenderer,
     input: &InputState,
-    layout: &FeedbackLayout,
+    layout: &mut FeedbackLayout,
     mut style: TextPaintStyle,
     map_w: u32,
     now: Instant,
@@ -481,44 +495,61 @@ fn render_focus(
     let sf = layout.sf;
     let [bx, by] = building_world_center(p.anchor_kind, p.tile, map_w);
     let [x, y] = building_screen_anchor_bottom(bx, by, p.anchor_kind, p.anchor_level, input, sf);
-    if !layout.near_screen([x * sf, y * sf]) {
-        return;
-    }
-    let center = [
-        x * sf,
-        (y + 11.0
-            + if layout.reduced_motion {
-                0.0
-            } else {
-                4.0 * (1.0 - alpha)
-            })
-            * sf,
+    let size = PROGRESS_TOAST_SIZE.map(|axis| axis * sf);
+    let anchor = [x * sf, (y + PROGRESS_TOAST_SIZE[1] * 0.5 + 1.0) * sf];
+    let side_offset = size[0] * 0.5 + 6.0 * sf;
+    let candidates = [
+        anchor,
+        [anchor[0], anchor[1] - size[1] - 6.0 * sf],
+        [anchor[0] + side_offset, anchor[1]],
+        [anchor[0] - side_offset, anchor[1]],
     ];
-    let track = [center[0] + 10.0 * sf, center[1]];
-    draw_feedback_card(text, center, [108.0 * sf, 25.0 * sf], GOLD, alpha, sf);
-    p.icon
-        .draw(text, [center[0] - 40.0 * sf, center[1]], 18.0 * sf, alpha);
+    let center = candidates
+        .into_iter()
+        .find_map(|candidate| layout.place(candidate, size))
+        .or_else(|| layout.clamp_to_screen(anchor, size));
+    let Some(mut center) = center else { return };
+    if !layout.reduced_motion {
+        center[1] += 4.0 * sf * (1.0 - alpha);
+    }
+    draw_feedback_card(text, center, size, GOLD, alpha, sf);
+    p.icon.draw(
+        text,
+        [center[0] - 48.0 * sf, center[1] - 7.0 * sf],
+        16.0 * sf,
+        alpha,
+    );
+    let track = [center[0] + 7.0 * sf, center[1] + 8.0 * sf];
     text.push_rounded_rect(
         track,
-        [72.0 * sf, 15.0 * sf],
+        [84.0 * sf, 6.0 * sf],
         0.24,
         [0.08, 0.06, 0.035, alpha],
         [0.58, 0.38, 0.16, alpha],
-        sf,
+        (0.8 * sf).max(0.5),
     );
-    let fill = 70.0 * sf * p.ratio;
+    let fill = 80.0 * sf * p.ratio.clamp(0.0, 1.0);
     if fill > 0.0 {
         text.push_rect(
-            [track[0] - 35.0 * sf + fill * 0.5, track[1]],
-            [fill, 13.0 * sf],
+            [track[0] - 40.0 * sf + fill * 0.5, track[1]],
+            [fill, 3.5 * sf],
             [0.92, 0.54, 0.10, alpha],
         );
     }
     style.outline.color[3] *= alpha;
+    let label = format!("{}s", p.seconds);
     let _ = text.push_prepared_text(
         &bar.label,
-        track,
-        11.0 * sf,
+        [
+            center[0] + 7.0 * sf,
+            super::transport_eta_baseline_y(
+                &text.font_atlas_desc,
+                &label,
+                center[1] - 7.0 * sf,
+                12.0 * sf,
+            ),
+        ],
+        12.0 * sf,
         [1.0, 0.97, 0.88, alpha],
         style,
     );
@@ -533,28 +564,53 @@ pub(super) fn render(
     dev: &DevConfig,
     layout: &mut FeedbackLayout,
     now: Instant,
+    linear_alpha: f32,
 ) {
     let selected = input
         .map_context_menu
         .filter(|m| m.view == MapContextMenuView::BuildingDetails);
     let hovered = ui.hovered_building.map(|(tile, _)| tile);
     let feedback = &mut ui.upgrade_feedback;
-    if selected.is_none()
-        && hovered.is_none()
-        && feedback.focus.is_none()
-        && feedback.waiting.is_empty()
-        && feedback.showing.is_empty()
-    {
-        return;
-    }
     let owner = sim.my_player_id.unwrap_or(ui.app.hud_state.my_player_id);
     let cache = &ui.building_render_cache;
-    let selected_progress =
-        selected.and_then(|menu| progress_at(snapshot, cache, menu.tile_idx, owner, sim));
+    let selected_progress = selected.and_then(|menu| {
+        progress_at(snapshot, cache, menu.tile_idx, owner, sim, linear_alpha)
+    });
     let target = match selected_progress {
         Some(p) if p.in_port_panel => None,
         Some(p) => Some(p),
-        None => hovered.and_then(|tile| progress_at(snapshot, cache, tile, owner, sim)),
+        None => hovered
+            .and_then(|tile| progress_at(snapshot, cache, tile, owner, sim, linear_alpha))
+            .or_else(|| {
+                cache
+                    .progress_tiles()
+                    .filter_map(|tile| progress_at(snapshot, cache, tile, owner, sim, linear_alpha))
+                    .filter(|progress| {
+                        if progress.in_port_panel {
+                            return false;
+                        }
+                        let [bx, by] =
+                            building_world_center(progress.anchor_kind, progress.tile, sim.map_w);
+                        let [x, y] = building_screen_anchor_bottom(
+                            bx,
+                            by,
+                            progress.anchor_kind,
+                            progress.anchor_level,
+                            input,
+                            layout.sf,
+                        );
+                        layout
+                            .clamp_to_screen(
+                                [
+                                    x * layout.sf,
+                                    (y + PROGRESS_TOAST_SIZE[1] * 0.5 + 1.0) * layout.sf,
+                                ],
+                                PROGRESS_TOAST_SIZE.map(|axis| axis * layout.sf),
+                            )
+                            .is_some()
+                    })
+                    .min_by_key(|progress| progress.id)
+            }),
     };
     render_focus(
         &mut feedback.focus,

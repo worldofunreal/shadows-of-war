@@ -44,7 +44,7 @@ fn attack_badge_instance_requirement(prepared: &sow_render::text::PreparedText) 
     prepared.instance_count().saturating_add(3)
 }
 
-fn transport_eta_baseline_y(
+pub(super) fn transport_eta_baseline_y(
     font_atlas: &FontAtlas,
     eta_text: &str,
     center_y: f32,
@@ -82,6 +82,7 @@ pub(crate) fn render(
     avatars: &AvatarSlots,
     sf: f32,
     now: Instant,
+    linear_alpha: f32,
 ) {
     let mut layout = FeedbackLayout::new(input, sf.max(0.01), ui.app.settings_state.reduced_motion);
     text.set_feedback_pass(true);
@@ -105,7 +106,17 @@ pub(crate) fn render(
         now,
     );
     if dev.vfx_world_buildings {
-        upgrades::render(text, snapshot, sim, ui, input, dev, &mut layout, now);
+        upgrades::render(
+            text,
+            snapshot,
+            sim,
+            ui,
+            input,
+            dev,
+            &mut layout,
+            now,
+            linear_alpha,
+        );
     } else {
         ui.upgrade_feedback.clear();
     }
@@ -253,7 +264,7 @@ fn render_world_feedback(
                 let prepared = match &mut popup.prepared_amount {
                     Some((cached, prepared)) if *cached == key => prepared,
                     slot => {
-                        let amount = format!("+{}", crate::utils::format_trade_gold(popup.amount));
+                        let amount = format!("+{}", crate::utils::format_payout_gold(popup.amount));
                         &slot
                             .insert((key, text.prepare_string(&amount, spacing, 0.0)))
                             .1
@@ -269,11 +280,6 @@ fn render_world_feedback(
                     motion.alpha,
                     0.82 * motion.scale,
                     true,
-                    RewardGoldStyle {
-                        color: [1.0; 4],
-                        gradient: TextGradient::None,
-                        icon_size: 24.0 * motion.scale,
-                    },
                 );
             }
             WorldFeedback::Impact(impact) => render_world_impact(text, impact, anchor, layout, now),
@@ -909,14 +915,6 @@ fn feedback_baseline(prepared: &sow_render::text::PreparedText, size: f32, cente
         .map_or(center_y, |bounds| center_y - (bounds[1] + bounds[3]) * 0.5)
 }
 
-#[derive(Clone, Copy)]
-struct RewardGoldStyle {
-    color: [f32; 4],
-    gradient: TextGradient,
-    /// Logical px, scaled by feedback_text_scale and sf at draw time.
-    icon_size: f32,
-}
-
 #[allow(clippy::too_many_arguments)]
 fn render_reward_row(
     text: &mut TextRenderer,
@@ -929,20 +927,7 @@ fn render_reward_row(
     scale: f32,
 ) {
     render_reward_row_always(
-        text,
-        layout,
-        dev,
-        anchor,
-        gold,
-        casualties,
-        alpha,
-        scale,
-        false,
-        RewardGoldStyle {
-            color: GOLD_COLOR,
-            gradient: TextGradient::Gold,
-            icon_size: 16.0 * scale,
-        },
+        text, layout, dev, anchor, gold, casualties, alpha, scale, false,
     );
 }
 
@@ -957,7 +942,6 @@ fn render_reward_row_always(
     alpha: f32,
     scale: f32,
     always_visible: bool,
-    gold_style: RewardGoldStyle,
 ) {
     if alpha <= 0.02 || (gold.is_none() && casualties.is_none()) {
         return;
@@ -967,11 +951,11 @@ fn render_reward_row_always(
     let show_cards = dev.vfx_feedback_cards;
     let font_size = 16.0 * dev.font_size_scale.max(0.1) * scale * fb_scale * sf;
     let icon_size = 16.0 * scale * fb_scale * sf;
-    let gold_icon_size = gold_style.icon_size * fb_scale * sf;
-    let gap = 4.0 * fb_scale * sf;
+    let gold_icon_size = font_size * 1.2;
+    let gap = 2.5 * fb_scale * sf;
     let assist = gold.is_some_and(|(_, is_assist)| is_assist);
     let loss_gap = if gold.is_some() && casualties.is_some() {
-        9.0 * fb_scale * sf
+        5.0 * fb_scale * sf
     } else {
         0.0
     };
@@ -982,8 +966,8 @@ fn render_reward_row_always(
         (
             gold.map(|(amount, _)| amount),
             NameplateStatusSprite::Gold,
-            gold_style.color,
-            gold_style.gradient,
+            [1.0; 4],
+            TextGradient::None,
             gold_icon_size,
         ),
         (
@@ -1047,11 +1031,7 @@ fn render_reward_row_always(
             continue;
         };
         let icon_center = [left + entry_icon_size * 0.5, center[1]];
-        let tint = if gradient == TextGradient::Gold {
-            [1.0, 1.0, 1.0, alpha]
-        } else {
-            [color[0], color[1], color[2], alpha]
-        };
+        let tint = [color[0], color[1], color[2], alpha];
         if icon == NameplateStatusSprite::Gold
             && let Some(coin_uv) = text.avatar_uv(AVATAR_GOLD_SLOT)
         {
@@ -1095,7 +1075,7 @@ fn prepare_death_nameplate_text(
     if animation.prepared_reward.is_none()
         && let Some(reward) = &animation.reward
     {
-        let amount = format!("+{}", crate::utils::format_number(reward.amount));
+        let amount = format!("+{}", crate::utils::format_payout_gold(reward.amount));
         animation.prepared_reward = Some(text.prepare_string(&amount, char_spacing, 0.0));
     }
 }

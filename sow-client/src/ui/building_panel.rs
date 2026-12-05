@@ -40,7 +40,7 @@ impl BuildingMetric {
     pub(crate) fn label(&self) -> String {
         self.value.map_or_else(String::new, |value| {
             let number = if self.icon == Icon::Gold && self.unit == " / trip" {
-                crate::utils::format_trade_gold(value)
+                crate::utils::format_payout_gold(value)
             } else if (self.icon == Icon::Gold && self.unit == "/s")
                 || (self.icon == Icon::Shield && self.unit.is_empty() && value.fract() != 0.0)
             {
@@ -228,9 +228,7 @@ pub(crate) fn building_metrics(
             let mut stats = vec![
                 BuildingMetric::new(
                     Icon::Shield,
-                    (defense_weight
-                        * config.tower_strength
-                        * era_bonus.tower_defense_multiplier)
+                    (defense_weight * config.tower_strength * era_bonus.tower_defense_multiplier)
                         .clamp(0.0, 0.50)
                         * 100.0
                         * leader.tower_loss_multiplier(sow_core::geo_entities::Side::Defender),
@@ -521,14 +519,8 @@ impl crate::app::SowApp {
         } else {
             aggregate.base_falloff(building.kind, building.base_level.clamp(1, level))
         };
-        let mut current = building_metrics(
-            building.kind,
-            level,
-            falloff,
-            leader,
-            era_bonus,
-            config,
-        );
+        let mut current =
+            building_metrics(building.kind, level, falloff, leader, era_bonus, config);
         let seconds = |ticks: u32| f64::from(ticks) * config.tick_rate_ms as f64 / 1000.0;
         let reserved_level = building.level.max(building.upgrade_target_level);
         let next_level = reserved_level.saturating_add(1);
@@ -590,8 +582,11 @@ impl crate::app::SowApp {
             if next_level <= building.kind.max_level() {
                 let mut upgraded = route.clone();
                 upgraded.level = next_level;
-                upgraded.period_ticks =
-                    sow_core::building::trading_post_period_ticks(route.distance, next_level, config);
+                upgraded.period_ticks = sow_core::building::trading_post_period_ticks(
+                    route.distance,
+                    next_level,
+                    config,
+                );
                 next.push(return_gold(&upgraded));
             }
         }

@@ -656,6 +656,7 @@ pub(crate) fn render(
     dev: &DevConfig,
     sf: f32,
     zoom_scaled: f32,
+    linear_alpha: f32,
     now: Instant,
 ) {
     let animate = !ui.app.settings_state.reduced_motion;
@@ -939,7 +940,8 @@ pub(crate) fn render(
                 }
                 let elapsed =
                     snapshot.tick.saturating_sub(route.opened_at) % u64::from(route.period_ticks);
-                let phase = (elapsed as f32 / route.period_ticks as f32) * route.length * 2.0;
+                let elapsed = elapsed as f32 + linear_alpha.clamp(0.0, 1.0);
+                let phase = (elapsed / route.period_ticks as f32) * route.length * 2.0;
                 let color = state
                     .player_colors
                     .get(&route.owner_id)

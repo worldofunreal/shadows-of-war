@@ -421,6 +421,7 @@ impl SowApp {
                     &self.input,
                     sf,
                     now,
+                    self.time.interp.linear_alpha(now),
                     placement_can_confirm,
                 );
                 if let Some(started_at) = overlays_started_at {

@@ -46,6 +46,7 @@ pub(crate) fn render_overlays(
     input: &InputState,
     sf: f32,
     now: Instant,
+    linear_alpha: f32,
     placement_can_confirm: bool,
 ) -> Option<usize> {
     let Some(snapshot) = sim.current_snapshot.as_ref() else {
@@ -58,7 +59,18 @@ pub(crate) fn render_overlays(
     let mut foreground_start = None;
 
     DevConfig::with(|dev| {
-        super::railways::render(text, snapshot, sim, ui, input, dev, sf, zoom_scaled, now);
+        super::railways::render(
+            text,
+            snapshot,
+            sim,
+            ui,
+            input,
+            dev,
+            sf,
+            zoom_scaled,
+            linear_alpha,
+            now,
+        );
         render_building_selection_focus(
             text,
             sim,
@@ -104,7 +116,18 @@ pub(crate) fn render_overlays(
                 started_at,
             );
         }
-        feedback::render(text, snapshot, sim, ui, input, dev, avatars, sf, now);
+        feedback::render(
+            text,
+            snapshot,
+            sim,
+            ui,
+            input,
+            dev,
+            avatars,
+            sf,
+            now,
+            linear_alpha,
+        );
     });
     super::nameplates::render_emote_bubbles(
         text,
@@ -403,6 +426,8 @@ pub(crate) struct BuildingRenderCache {
     owner_colors: HashMap<u16, [f32; 3]>,
     city_levels: HashMap<u32, u8>,
     work_by_tile: HashMap<u32, (u8, u64)>,
+    work_tick: Option<u64>,
+    work_owner: Option<u16>,
     flash_tick: Option<u64>,
     flash_tile_totals: HashMap<u32, (u8, u16, BuildingKind, u8)>,
 }
@@ -434,6 +459,52 @@ fn buildings_render_fingerprint(snapshot: &SimSnapshot) -> u64 {
 impl BuildingRenderCache {
     pub(super) fn progress_building(&self, tile: u32) -> Option<u64> {
         self.work_by_tile.get(&tile).map(|&(_, id)| id)
+    }
+
+    pub(super) fn progress_tiles(&self) -> impl Iterator<Item = u32> + '_ {
+        self.work_by_tile.keys().copied()
+    }
+
+    fn sync_building_index(&mut self, snapshot: &SimSnapshot, my_id: u16) {
+        if self.work_tick == Some(snapshot.tick) && self.work_owner == Some(my_id) {
+            return;
+        }
+        self.rebuild_building_index(snapshot, my_id);
+    }
+
+    fn rebuild_building_index(&mut self, snapshot: &SimSnapshot, my_id: u16) {
+        self.work_by_tile.clear();
+        self.city_levels.clear();
+        for building in &snapshot.buildings {
+            if building.kind == BuildingKind::City {
+                let level = building_visual_level(building);
+                let entry = self.city_levels.entry(building.tile_idx).or_insert(level);
+                *entry = (*entry).max(level);
+            }
+            if building.owner_id != my_id {
+                continue;
+            }
+            let priority = if building.under_construction {
+                if building.kind == BuildingKind::City {
+                    3
+                } else {
+                    2
+                }
+            } else if building.arsenal_build.is_some() || !building.warship_queue.is_empty() {
+                1
+            } else {
+                continue;
+            };
+            let item = self
+                .work_by_tile
+                .entry(building.tile_idx)
+                .or_insert((priority, building.id));
+            if priority > item.0 {
+                *item = (priority, building.id);
+            }
+        }
+        self.work_tick = Some(snapshot.tick);
+        self.work_owner = Some(my_id);
     }
 
     pub(super) fn city_level(&self, tile: u32) -> Option<u8> {
@@ -475,11 +546,7 @@ pub(crate) fn construction_progress(
     // A foundation placed above level 1 counts down foundation + bundled upgrades, so the
     // denominator must include them or the bar stays empty until the very last ticks.
     let total_ticks = if active_level == 0 {
-        sow_core::building::structure_foundation_duration_ticks(
-            kind,
-            target_level.max(1),
-            tutorial,
-        )
+        sow_core::building::structure_foundation_duration_ticks(kind, target_level.max(1), tutorial)
     } else {
         let duration_current =
             sow_core::building::core::upgrade_duration_ticks(kind, active_level.saturating_add(1));
@@ -513,7 +580,11 @@ fn render_buildings(
     zoom_scaled: f32,
     now: Instant,
 ) {
+    let my_id = sim
+        .my_player_id
+        .unwrap_or(ui.app.hud_state.my_player_id);
     if zoom_scaled < BUILDING_CULL_FLOOR {
+        ui.building_render_cache.sync_building_index(snapshot, my_id);
         ui.hovered_building = None;
         ui.prev_hovered_building = None;
         return;
@@ -523,7 +594,6 @@ fn render_buildings(
         sow_render::shader_params::number_value(&dev.shader_params, "building_icon.size_scale");
     let screen_w = input.screen_w / sf;
     let screen_h = input.screen_h / sf;
-    let my_id = sim.my_player_id.unwrap_or(0);
     if ui.building_render_cache.flash_tick != Some(snapshot.tick) {
         let tile_totals = &mut ui.building_render_cache.flash_tile_totals;
         tile_totals.clear();
@@ -861,9 +931,7 @@ fn render_buildings(
                         };
                         let label_pos = [
                             animated_center[0],
-                            animated_center[1]
-                                - animated_size[1] * top_factor
-                                - font_size * 0.58,
+                            animated_center[1] - animated_size[1] * top_factor - font_size * 0.58,
                         ];
                         text.push_string(
                             label,
@@ -1835,11 +1903,10 @@ fn render_building_selection_focus(
         .find(|building| building.tile_idx == menu.tile_idx && building.kind == BuildingKind::SAM)
         .map_or(0, |building| building.active_level());
     if sam_level > 0 {
-        let sam_radius = sow_core::execution::sam::sam_range_with_multiplier(
-            sam_level,
-            sam_range_multiplier,
-        ) as f32
-            * zoom;
+        let sam_radius =
+            sow_core::execution::sam::sam_range_with_multiplier(sam_level, sam_range_multiplier)
+                as f32
+                * zoom;
         push_range_field(
             text,
             anchor_center,
@@ -2232,7 +2299,8 @@ fn render_building_placement_preview(
     }
     if kind == BuildingKind::City {
         let initial_radius = sow_core::building::city_construction_radius(level, &sim.config)
-            as f32 * input.camera_zoom;
+            as f32
+            * input.camera_zoom;
         push_range_field(
             text,
             center_px,
@@ -2338,7 +2406,15 @@ fn cached_buildings<'a>(
     let buildings_fp = buildings_render_fingerprint(snapshot);
     let fog_tick = fog_of_war.then_some(snapshot.tick);
     let cache = &mut ui.building_render_cache;
-    if !cache.matches(fog_tick, buildings_fp, map_w, lod, my_id, fog_of_war, selected_tile) {
+    if !cache.matches(
+        fog_tick,
+        buildings_fp,
+        map_w,
+        lod,
+        my_id,
+        fog_of_war,
+        selected_tile,
+    ) {
         collect_buildings(
             snapshot,
             map_w,
@@ -2392,42 +2468,12 @@ fn collect_buildings(
     let map_w = map_w.max(1);
     cache.buildings.clear();
     cache.scratch_candidates.clear();
-    cache.city_levels.clear();
-    cache.work_by_tile.clear();
     cache.owner_colors.clear();
+    cache.rebuild_building_index(snapshot, my_id);
 
     for player in &snapshot.players {
         let c = super::nameplates::player_color(player);
         cache.owner_colors.insert(player.id, [c[0], c[1], c[2]]);
-    }
-
-    for building in &snapshot.buildings {
-        if building.kind == BuildingKind::City {
-            let level = building_visual_level(building);
-            let entry = cache.city_levels.entry(building.tile_idx).or_insert(level);
-            *entry = (*entry).max(level);
-        }
-        if building.owner_id != my_id {
-            continue;
-        }
-        let priority = if building.under_construction {
-            if building.kind == BuildingKind::City {
-                3
-            } else {
-                2
-            }
-        } else if building.arsenal_build.is_some() || !building.warship_queue.is_empty() {
-            1
-        } else {
-            continue;
-        };
-        let item = cache
-            .work_by_tile
-            .entry(building.tile_idx)
-            .or_insert((priority, building.id));
-        if priority > item.0 {
-            *item = (priority, building.id);
-        }
     }
 
     for building in &snapshot.buildings {

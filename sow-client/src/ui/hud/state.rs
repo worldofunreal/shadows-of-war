@@ -143,7 +143,10 @@ impl HudState {
     pub(crate) fn pending_building_confirmation(&self) -> Option<BuildingPlacement> {
         self.automatic_district_order
             .map(|(placement, _)| placement)
-            .or_else(|| self.building_placement.filter(|placement| placement.pending))
+            .or_else(|| {
+                self.building_placement
+                    .filter(|placement| placement.pending)
+            })
     }
 
     pub fn push_map_feedback(&mut self, text: UiText, position: [f32; 2]) {
