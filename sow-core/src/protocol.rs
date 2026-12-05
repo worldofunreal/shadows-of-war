@@ -200,7 +200,7 @@ pub enum GameplayIntent {
         era: crate::era::Era,
         slot: u8,
     },
-    /// Stop or resume the Council.
+    /// Legacy no-op retained for protocol compatibility; Council modules use `SetCouncilMask`.
     SetEraAutomationPaused {
         paused: bool,
     },

@@ -791,9 +791,8 @@ impl SowEngine {
             GameplayIntent::SwapEraPolicy { era, slot } => {
                 self.apply_swap_era_policy(stamped.player_id, *era, *slot);
             }
-            GameplayIntent::SetEraAutomationPaused { paused } => {
-                self.apply_era_automation_paused(stamped.player_id, *paused);
-            }
+            // Retained as a wire-compatibility no-op. Council modules are switched off individually.
+            GameplayIntent::SetEraAutomationPaused { .. } => {}
             GameplayIntent::SetCouncilMask { mask } => {
                 self.apply_set_council_mask(stamped.player_id, *mask);
             }

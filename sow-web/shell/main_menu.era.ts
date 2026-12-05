@@ -62,8 +62,8 @@ interface CouncilSelectorSpec {
 
 const ECONOMY_KEYS = ["off", "balanced", "gold", "troops"] as const;
 const ATTACK_KEYS = ["off", "passive", "balanced", "aggressive"] as const;
-/** Seconds between the Council's gold turns, by rhythm value (0 = the 30 s default). */
-const RHYTHM_SECONDS = [30, 15, 60] as const;
+/** Seconds by encoded rhythm value. Value 2 remains readable for saved 60 s settings. */
+const RHYTHM_SECONDS = [30, 15, 60, 5] as const;
 
 const COUNCIL_SELECTORS: CouncilSelectorSpec[] = [
   {
@@ -86,7 +86,7 @@ const COUNCIL_SELECTORS: CouncilSelectorSpec[] = [
     key: "rhythm",
     shift: 4,
     icon: "upgrade",
-    values: [1, 0, 2],
+    values: [3, 1, 0],
     label: (v) => String(RHYTHM_SECONDS[v] ?? 30) + " s",
     body: () => SOW_t("hud.council_rhythm_body"),
   },
@@ -289,7 +289,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   let treeControlsKey = -1;
 
   let optimisticMask: number | null = null;
-  let optimisticPaused: boolean | null = null;
   let optimisticTimer = 0;
 
   let offerKey = "";
@@ -338,17 +337,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     return optimisticMask !== null ? optimisticMask : Number(era.council_mask || 0);
   }
 
-  function effectivePaused(era: HudEra | null): boolean {
-    if (!era) return false;
-    return optimisticPaused !== null ? optimisticPaused : Boolean(era.paused);
-  }
-
   function clearOptimisticSoon(): void {
     window.clearTimeout(optimisticTimer);
     optimisticTimer = window.setTimeout(() => {
       optimisticTimer = 0;
       optimisticMask = null;
-      optimisticPaused = null;
       treeHeadKey = "";
       treeBodyKey = "";
       renderTree();
@@ -899,25 +892,24 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
    * player's era stay locked and name the era that opens them. */
   function renderCouncilPanel(era: HudEra): string {
     const mask = effectiveMask(era);
-    const paused = effectivePaused(era);
     const on = councilOn(mask);
     const eraIndex = ERA_INDEX[era.era] ?? era.index;
-    const statusText = paused
-      ? SOW_t("hud.era_paused")
-      : on
-        ? SOW_t("hud.era_active")
-        : SOW_t("hud.council_off");
+    const statusText = on ? SOW_t("hud.era_active") : SOW_t("hud.council_off");
     const rows = COUNCIL_SELECTORS.map((sel) => {
       const value = councilField(mask, sel.shift);
       const unlockEras =
         sel.key === "rhythm" ? null : era.council_unlock_eras?.[sel.key] || null;
-      const buttons = sel.values
+      const rhythmValues = sel.key === "rhythm" && value === 2 ? [2, ...sel.values] : sel.values;
+      const buttons = rhythmValues
         .map((v) => {
           const needs = unlockEras ? (unlockEras[v] ?? 0) : 0;
-          const locked = needs > eraIndex;
-          const tip = locked
-            ? SOW_t("hud.council_unlocks_in", { era: eraName(needs, locale()) })
-            : sel.body(v);
+          const legacyRhythm = sel.key === "rhythm" && v === 2;
+          const locked = legacyRhythm || needs > eraIndex;
+          const tip = legacyRhythm
+            ? sel.body(v)
+            : locked
+              ? SOW_t("hud.council_unlocks_in", { era: eraName(needs, locale()) })
+              : sel.body(v);
           return (
             '<button type="button" class="sow-council__preset' +
             (v === value ? " is-active" : "") +
@@ -964,14 +956,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       '<div class="sow-council">' +
       '<div class="sow-council__status"><span data-council-status aria-live="polite">' +
       esc(statusText) +
-      '</span><button type="button" class="sow-council__pause-btn" aria-pressed="' +
-      String(paused) +
-      '"' +
-      (on ? "" : " hidden") +
-      ">" +
-      (paused ? "▶ " : "❚❚ ") +
-      esc(SOW_t(paused ? "hud.era_resume" : "hud.era_pause")) +
-      "</button></div>" +
+      "</span></div>" +
       '<div class="sow-council__grid">' +
       rows +
       "</div></div>"
@@ -995,21 +980,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     return { banner, body };
   }
 
-  function syncCouncilInPlace(body: HTMLElement, mask: number, paused: boolean): void {
+  function syncCouncilInPlace(body: HTMLElement, mask: number): void {
     const on = councilOn(mask);
     const status = body.querySelector<HTMLElement>("[data-council-status]");
-    const statusText = paused
-      ? SOW_t("hud.era_paused")
-      : on
-        ? SOW_t("hud.era_active")
-        : SOW_t("hud.council_off");
+    const statusText = on ? SOW_t("hud.era_active") : SOW_t("hud.council_off");
     if (status && status.textContent !== statusText) status.textContent = statusText;
-    const pauseButton = body.querySelector<HTMLButtonElement>(".sow-council__pause-btn");
-    if (pauseButton) {
-      pauseButton.hidden = !on;
-      pauseButton.setAttribute("aria-pressed", String(paused));
-      pauseButton.textContent = (paused ? "▶ " : "❚❚ ") + SOW_t(paused ? "hud.era_resume" : "hud.era_pause");
-    }
     for (const sel of COUNCIL_SELECTORS) {
       const row = body.querySelector<HTMLElement>('[data-council-row="' + sel.key + '"]');
       if (!row) continue;
@@ -1020,6 +995,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         btn.classList.toggle("is-active", active);
         btn.setAttribute("aria-pressed", String(active));
       });
+      if (sel.key === "rhythm" && value !== 2) {
+        row.querySelector('[data-council-value="2"]')?.remove();
+      }
       const bodyEl = row.querySelector<HTMLElement>("[data-council-body]");
       const text = sel.body(value);
       if (bodyEl && bodyEl.textContent !== text) bodyEl.textContent = text;
@@ -1061,11 +1039,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       body.scrollTop = scrollTop;
       treeControlsKey = -1;
     }
-    const paused = effectivePaused(era);
-    const controlsKey = mask | (paused ? 256 : 0);
+    const controlsKey = mask;
     if (controlsKey !== treeControlsKey) {
       treeControlsKey = controlsKey;
-      syncCouncilInPlace(body, mask, paused);
+      syncCouncilInPlace(body, mask);
     }
   }
 
@@ -1107,9 +1084,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
 
   function commitCouncilMask(nextMask: number): void {
     const cleanMask = nextMask & 0b11_1111;
-    const prevMask = effectiveMask(current);
     optimisticMask = cleanMask;
-    if (councilOn(cleanMask) && !councilOn(prevMask)) optimisticPaused = false;
     treeHeadKey = "";
     playUiCue(AudioCue.UiClick);
     renderTree();
@@ -1123,18 +1098,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       event.stopPropagation();
       return openTree(false);
     }
-    const pauseBtn = target.closest<HTMLButtonElement>(".sow-council__pause-btn");
-    if (pauseBtn && current) {
-      const nextPaused = !effectivePaused(current);
-      optimisticPaused = nextPaused;
-      treeHeadKey = "";
-      playUiCue(AudioCue.UiClick);
-      renderTree();
-      clearOptimisticSoon();
-      send("set_era_automation_paused", { paused: nextPaused });
-      return;
-    }
-
     const choice = target.closest<HTMLButtonElement>(".sow-council__preset");
     if (choice && choice.dataset.councilShift != null && choice.dataset.locked !== "true") {
       const shift = Number(choice.dataset.councilShift);
@@ -1153,16 +1116,12 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       if (optimisticMask !== null && Number(current.council_mask || 0) === optimisticMask) {
         optimisticMask = null;
       }
-      if (optimisticPaused !== null && Boolean(current.paused) === optimisticPaused) {
-        optimisticPaused = null;
-      }
-      if (optimisticTimer && optimisticMask === null && optimisticPaused === null) {
+      if (optimisticTimer && optimisticMask === null) {
         window.clearTimeout(optimisticTimer);
         optimisticTimer = 0;
       }
     } else {
       optimisticMask = null;
-      optimisticPaused = null;
       window.clearTimeout(optimisticTimer);
       window.clearTimeout(offerShowTimer);
       optimisticTimer = 0;

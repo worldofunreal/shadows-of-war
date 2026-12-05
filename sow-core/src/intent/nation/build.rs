@@ -14,8 +14,8 @@ use crate::rng::NextIntExt;
 use super::profile::{AiSlot, AiTier, BotDecision, BotDecisionKind};
 use super::structures::{
     BotCityExpansion, PLACEMENT_ATTEMPTS, StructureCandidates, bot_structure_target_count,
-    cheapest_gold_cost, city_within_radius, find_city_site_from_candidates,
-    find_district_site_in_owned_cities, find_site_for_district,
+    bot_structure_target_counts, cheapest_gold_cost, city_within_radius,
+    find_city_site_from_candidates, find_district_site_in_owned_cities, find_site_for_district,
     resolve_military_camp_from_candidates, resolve_structure_from_candidates, stack_build_decision,
 };
 
@@ -33,7 +33,7 @@ impl SowEngine {
     }
 
     fn council_run_structure_build(&mut self, owner: u16, shared: &super::AiTickShared) {
-        let Some(cards) = self.eras.player(owner).filter(|cards| !cards.paused) else {
+        let Some(cards) = self.eras.player(owner) else {
             return;
         };
         let mut caps = [0; crate::game::BUILDING_KIND_COUNT];
@@ -53,6 +53,68 @@ impl SowEngine {
         let counts = &shared.city_district_counts_by_owner[pid];
         let covering = &shared.building_covering_level_by_owner[pid];
         let mut gold = self.upgrade_all_gold(owner);
+        let district_kinds = [
+            BuildingKind::Factory,
+            BuildingKind::Farm,
+            BuildingKind::TradingPost,
+            BuildingKind::MilitaryCamp,
+            BuildingKind::Port,
+            BuildingKind::Tower,
+        ];
+        let mut district_work_pending = false;
+        let mut cheapest_open_foundation = f64::INFINITY;
+        for &kind in &district_kinds {
+            if caps[kind as usize] == 0 {
+                continue;
+            }
+            let kind_index = kind as usize;
+            let has_open_slot = cities.iter().enumerate().any(|(city_index, city)| {
+                city.active_level > 0
+                    && counts.get(city_index).is_some_and(|counts| {
+                        u32::from(counts[kind_index]) < city_district_kind_limit(city.active_level)
+                    })
+                    && (kind != BuildingKind::Port
+                        || self.city_has_coastal_access(
+                            city.y * self.state.map.width + city.x,
+                            city_construction_radius(city.active_level, &self.state.config),
+                        ))
+            });
+            let has_upgrade = indices.iter().enumerate().any(|(local_index, &index)| {
+                let building = self.buildings[index];
+                building.kind == kind
+                    && self.building_reserved_level(building)
+                        < caps[kind_index].min(covering[local_index])
+            });
+            district_work_pending |= has_open_slot || has_upgrade;
+            if has_open_slot {
+                cheapest_open_foundation = cheapest_open_foundation.min(structure_build_cost_gold(
+                    kind,
+                    0,
+                    &self.state.config,
+                ));
+            }
+        }
+        let income_per_turn = self
+            .state
+            .player(owner)
+            .map_or(0.0, |player| player.gold_per_tick)
+            * gold_ticks as f64;
+        let district_budget = |available_gold: f64, target_cost: f64, share: f64| {
+            let income_share = if target_cost.is_finite() && target_cost > 0.0 {
+                let (low, high) = COUNCIL_DISTRICT_INCOME_SHARE;
+                high - (high - low) * (available_gold / target_cost).clamp(0.0, 1.0)
+            } else {
+                share
+            };
+            let floor = if cheapest_open_foundation.is_finite() {
+                cheapest_open_foundation
+            } else {
+                0.0
+            };
+            (income_share * income_per_turn)
+                .max(floor)
+                .min(available_gold.max(0.0))
+        };
         let capital = indices
             .iter()
             .copied()
@@ -72,7 +134,19 @@ impl SowEngine {
             if let Some((step_index, step, discounted)) =
                 self.council_next_step(index, &city_counts)
             {
-                if self.commit_structure_upgrade(owner, step_index, step.target_level, step.cost) {
+                let reserve = if district_work_pending {
+                    district_budget(gold, step.cost, COUNCIL_DISTRICT_INCOME_SHARE.1)
+                } else {
+                    0.0
+                };
+                if gold >= step.cost + reserve
+                    && self.commit_structure_upgrade(
+                        owner,
+                        step_index,
+                        step.target_level,
+                        step.cost,
+                    )
+                {
                     gold -= step.cost;
                     if discounted {
                         let w = self.state.map.width;
@@ -82,22 +156,30 @@ impl SowEngine {
                     }
                 } else {
                     saving_for_capital = true;
-                    let (low, high) = COUNCIL_DISTRICT_INCOME_SHARE;
-                    let share = high - (high - low) * (gold / step.cost).clamp(0.0, 1.0);
-                    let income = self.state.player(owner).map_or(0.0, |p| p.gold_per_tick);
-                    gold = gold.min(share * income * gold_ticks as f64);
+                    gold = if district_work_pending {
+                        district_budget(gold, step.cost, COUNCIL_DISTRICT_INCOME_SHARE.1)
+                    } else {
+                        0.0
+                    };
                 }
             }
         }
+        let mut city_catch_up_pending = false;
         if !saving_for_capital
             && can_build_cities
             && let Some((index, _)) = capital
         {
             let city_counts = count_city_levels(cities.iter().map(|c| c.active_level));
             let cap = self.buildings[index].active_level();
+            let has_cities_to_catch_up = cities.iter().any(|city| city.active_level < cap);
+            let city_reserve = if district_work_pending && has_cities_to_catch_up {
+                district_budget(gold, 0.0, COUNCIL_DISTRICT_INCOME_SHARE.1)
+            } else {
+                0.0
+            };
             let city_plan = self.plan_upgrade_candidates(
                 owner,
-                gold,
+                (gold - city_reserve).max(0.0),
                 |kind| if kind == BuildingKind::City { cap } else { 0 },
                 &city_counts,
                 indices
@@ -108,29 +190,19 @@ impl SowEngine {
             );
             let full_cost = city_plan.full_cost;
             let spent = self.commit_upgrade_plan(owner, city_plan);
-            if spent + 1e-6 < full_cost {
-                return;
-            }
+            city_catch_up_pending = spent + 1e-6 < full_cost;
             gold = self.upgrade_all_gold(owner);
         }
 
         // 2. One foundation per kind the focus builds (`caps`). Use the paid turn number so
         // the local search rotates even when the rhythm divides the number of Cities.
         let mut founded_district = false;
-        let kinds = [
-            BuildingKind::Factory,
-            BuildingKind::Farm,
-            BuildingKind::TradingPost,
-            BuildingKind::MilitaryCamp,
-            BuildingKind::Port,
-            BuildingKind::Tower,
-        ];
         if !cities.is_empty() {
-            for kind in kinds
+            for kind in district_kinds
                 .into_iter()
                 .cycle()
                 .skip((turn % 2) as usize)
-                .take(kinds.len())
+                .take(district_kinds.len())
             {
                 let kind_index = kind as usize;
                 let cap = caps[kind_index];
@@ -210,7 +282,12 @@ impl SowEngine {
 
         // 4. Found at most one City per gold turn. Wait for the first foundation to
         // finish before expanding from it. An existing City need not finish paid upgrades.
-        if saving_for_capital || !can_build_cities || founded_district || spent + 1e-6 < full_cost {
+        if saving_for_capital
+            || city_catch_up_pending
+            || !can_build_cities
+            || founded_district
+            || spent + 1e-6 < full_cost
+        {
             return;
         }
         let highest_active = cities
@@ -339,6 +416,17 @@ impl SowEngine {
                         .get(pid)
                         .map(Vec::as_slice)
                         .unwrap_or(&[]);
+                    let structure_targets = if self.legacy_building_rules {
+                        std::array::from_fn(|index| {
+                            bot_structure_target_count(
+                                BuildingKind::ALL[index],
+                                city_equivalent,
+                                bot_iq,
+                            )
+                        })
+                    } else {
+                        bot_structure_target_counts(city_equivalent, bot_iq, owned_cities)
+                    };
                     let mut all_owned_buildings_covered = false;
                     if sam_defense_enabled && !self.legacy_building_rules {
                         let width = self.state.map.width.max(1);
@@ -588,7 +676,7 @@ impl SowEngine {
                                 && (kind != BuildingKind::City || can_found_city)
                                 && (kind != BuildingKind::TradingPost || all_structures > 0)
                                 && agg.total_structures_of_kind(kind)
-                                    < bot_structure_target_count(kind, city_equivalent, bot_iq)
+                                    < structure_targets[kind as usize]
                         });
                     let mut build_order = [
                         BuildingKind::City,
@@ -599,8 +687,7 @@ impl SowEngine {
                         BuildingKind::MilitaryCamp,
                         BuildingKind::Tower,
                     ];
-                    let port_target_count =
-                        bot_structure_target_count(BuildingKind::Port, city_equivalent, bot_iq);
+                    let port_target_count = structure_targets[BuildingKind::Port as usize];
                     let prioritize_ports =
                         city_equivalent >= 3 && agg.count_port < port_target_count;
                     let mut sort_costs = [f64::INFINITY; crate::game::BUILDING_KIND_COUNT];
@@ -669,7 +756,7 @@ impl SowEngine {
                                     && (k != BuildingKind::TradingPost || all_structures > 0)
                                     && (k != BuildingKind::Port || all_structures >= 2)
                                     && agg.total_structures_of_kind(k)
-                                        < bot_structure_target_count(k, city_equivalent, bot_iq)
+                                        < structure_targets[k as usize]
                             };
                             let a_unmet_economy = is_unmet_econ(a);
                             let b_unmet_economy = is_unmet_econ(b);
@@ -718,8 +805,7 @@ impl SowEngine {
                             continue;
                         };
                         let owned = agg.total_structures_of_kind(kind);
-                        let mut target_count =
-                            bot_structure_target_count(kind, city_equivalent, bot_iq);
+                        let mut target_count = structure_targets[kind as usize];
                         if kind == BuildingKind::Tower && bot_iq >= 110 {
                             let under_attack = self
                                 .ai_attack_index

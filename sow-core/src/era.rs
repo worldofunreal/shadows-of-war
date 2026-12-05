@@ -6,8 +6,8 @@
 //!   it runs out). The kept one is a permanent bonus or a one-time effect (applied the first
 //!   time only). A player can swap an era's policy for another of that era's three for gold.
 //! - **Council**: the bot planner plays for a human through two selectors the era opens step by
-//!   step. Economy (off, balanced, gold, troops) spends gold on the player's rhythm (every 15, 30
-//!   or 60 s, the gold theirs in between); attack (off, passive, balanced, aggressive) takes a
+//!   step. Economy (off, balanced, gold, troops) spends gold on the player's rhythm (every 5, 15
+//!   or 30 s; the gold is theirs in between); attack (off, passive, balanced, aggressive) takes a
 //!   turn every 10 s. It never answers alliances or sends resources; only an Aggressive Council
 //!   from the Atomic era launches nukes.
 //!
@@ -589,9 +589,9 @@ impl CouncilAttack {
 /// Era from which an Aggressive Council launches nukes.
 pub const COUNCIL_NUKE_ERA: Era = Era::Atomic;
 
-/// Ticks between two Council gold turns by the rhythm bits (4–5 of [`PlayerEraCards::mask`]):
-/// 30 s, 15 s (the default) or 60 s at the default tick.
-const COUNCIL_GOLD_TICKS: [u64; 3] = [300, 150, 600];
+/// Ticks between two Council gold turns by the rhythm bits (4–5 of [`PlayerEraCards::mask`]).
+/// Values 0–2 retain their original meanings for saved turns; value 3 adds the 5 s rhythm.
+const COUNCIL_GOLD_TICKS: [u64; 4] = [300, 150, 600, 50];
 
 /// Council settings a new player starts with: Balanced economy, attack off, 15 s gold rhythm.
 /// Every option is available from Ancient, so the Council works from the first City.
@@ -614,7 +614,8 @@ pub struct PlayerEraCards {
     pub offered: Option<[Card; 3]>,
     /// The open offer's era and timer.
     pub offer: Option<EraOffer>,
-    /// The player paused the Council; policy bonuses still apply.
+    /// Legacy Council pause bit retained for serialized-match compatibility.
+    /// It no longer affects automation.
     pub paused: bool,
     /// The player has launched a nuke (ends the Peace Dividend).
     pub launched_nuke: bool,
@@ -716,18 +717,16 @@ impl EraState {
         self.players.get(&player_id)
     }
 
-    /// `skill`'s rank for the Council, 0 while it is paused.
+    /// `skill`'s rank for the Council, determined by its economy or attack setting.
     pub fn council_rank(&self, player_id: u16, skill: Skill) -> u8 {
         self.player(player_id)
-            .filter(|cards| !cards.paused)
             .map_or(0, |cards| cards.rank(skill))
     }
 
-    /// Whether the Council works for this player: economy or attack is on and they have not
-    /// paused it.
+    /// Whether the Council works for this player: an economy or attack setting is on.
     pub fn council_active(&self, player_id: u16) -> bool {
         self.player(player_id)
-            .is_some_and(|cards| !cards.paused && cards.mask & 0b1111 != 0)
+            .is_some_and(|cards| cards.mask & 0b1111 != 0)
     }
 
     /// Whether the Council has Cities or districts it may build or upgrade.
@@ -956,21 +955,14 @@ impl SowEngine {
         }
     }
 
-    /// Sets the Council settings byte. Only an unknown rhythm rejects the whole change;
-    /// every economy and attack option is available from the start.
+    /// Sets the Council settings byte. Bits above the defined fields reject the whole change;
+    /// every economy, attack, and gold-rhythm option is available from the start.
     pub(crate) fn apply_set_council_mask(&mut self, player_id: u16, mask: u8) {
         let cards = self.eras.players.entry(player_id).or_default();
-        if mask >> 6 != 0 || (mask >> 4) & 3 == 3 {
+        if mask >> 6 != 0 {
             return;
         }
-        if mask & 0b1111 != 0 && cards.mask & 0b1111 == 0 {
-            cards.paused = false;
-        }
         cards.mask = mask;
-    }
-
-    pub(crate) fn apply_era_automation_paused(&mut self, player_id: u16, paused: bool) {
-        self.eras.players.entry(player_id).or_default().paused = paused;
     }
 
     /// `attacker` launched a nuke: ends their Peace Dividend.
@@ -1091,7 +1083,7 @@ impl SowEngine {
     /// [`COUNCIL_NUKE_ERA`]. Construction runs separately in the Council gold turn.
     pub(crate) fn council_allows_intent(&self, player_id: u16, intent: &GameplayIntent) -> bool {
         use crate::game::CityArsenalKind;
-        let Some(cards) = self.eras.player(player_id).filter(|cards| !cards.paused) else {
+        let Some(cards) = self.eras.player(player_id) else {
             return false;
         };
         let rank = |skill| cards.rank(skill);
