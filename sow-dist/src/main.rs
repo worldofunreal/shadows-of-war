@@ -1383,6 +1383,7 @@ fn site_media_ready(out: &Path) -> bool {
 fn validate_runtime_source_rasters(root: &Path) -> Result<()> {
     let building_sources = root.join("assets/art/buildings");
     let ranked_sources = root.join("assets/art/ranked");
+    let unit_sources = root.join("assets/art/units");
     let map_assets = root.join("assets/maps");
     let map_sources = root.join("assets/maps/_sources");
     for entry in walkdir::WalkDir::new(root.join("assets")) {
@@ -1425,12 +1426,17 @@ fn validate_runtime_source_rasters(root: &Path) -> Result<()> {
                 .and_then(Path::parent)
                 .and_then(Path::parent)
                 == Some(map_assets.as_path());
+        // Unit sources are optimized and published as WebP by stage_runtime_assets.
+        let unit_source_raster = entry.file_type().is_file()
+            && ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str())
+            && entry.path().parent() == Some(unit_sources.as_path());
         if entry.file_type().is_file()
             && ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str())
             && !packed_building_png
             && !packed_ranked_png
             && !map_source_png
             && !map_terrain_tile
+            && !unit_source_raster
         {
             bail!("source raster must be WebP: {}", entry.path().display());
         }
