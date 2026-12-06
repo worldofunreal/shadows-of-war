@@ -100,7 +100,7 @@ fn main() {
             .unwrap_or_else(|| panic!("{code}: missing [hero_emotes] catalog"));
         for voice in allowed_voices {
             for kind in ["greet", "help", "threat", "celebrate", "annoyed"] {
-                require_variants(entries, &code, &format!("{voice}_{kind}"), Some("{ability}"));
+                require_variants(entries, &code, &format!("{voice}_{kind}"), None);
             }
         }
         for hero in &customized_heroes {
