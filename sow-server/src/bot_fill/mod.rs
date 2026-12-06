@@ -289,9 +289,8 @@ fn is_public_onboarding_lobby(kind: LobbyKind, is_private: bool) -> bool {
 ///  5. When the reserved batch runs out, the lobby stops filling. A lobby can
 ///     legitimately sit half-full forever. That is correct for Matchmaking
 ///     and Ranked. Public Custom refills until full (see CUSTOM_FILL_WINDOW_SECS).
-/// Public Custom lobbies have no countdown. Player-created rooms start filling
-/// after a real player joins; rotating presets are prefilled while preserving
-/// one human seat. Ghosts arrive at random moments inside this window.
+/// Player-created Custom rooms fill after a real player joins. Rotating presets
+/// use the public queue's countdown window and can fill without a human.
 const CUSTOM_FILL_WINDOW_SECS: f32 = 45.0;
 
 pub fn inject_internal_bots(games: &mut [ServerLobby]) {
@@ -327,7 +326,9 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         {
             continue;
         }
-        let window = if public_custom {
+        let window = if rotating_custom {
+            crate::lobby::LOBBY_COUNTDOWN_SECS
+        } else if public_custom {
             CUSTOM_FILL_WINDOW_SECS
         } else {
             LOBBY_COUNTDOWN_SECS
@@ -347,17 +348,13 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         if g.bot_fill_target.is_none() {
             let mut rng = rand::thread_rng();
             // Player-created Custom ghosts fill to capacity once their host joins.
-            // Rotating presets use matchmaking's population range while empty,
-            // capped one seat short so a human can still join.
-            let pct = if public_custom && !rotating_custom {
+            // Rotating presets fill completely so they cycle like the public queue.
+            let pct = if public_custom {
                 1.0
             } else {
                 rng.gen_range(min_pct..=max_pct)
             };
             let mut target = ((max as f32) * pct).round() as usize;
-            if rotating_custom && external_players == 0 {
-                target = target.min(max.saturating_sub(1));
-            }
             if g.kind == LobbyKind::RankedFFA {
                 // Ranked FFA must start with at least sixteen entrants, while
                 // keeping bot fill below lobby capacity so human arrivals
@@ -434,7 +431,7 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         // Refill end: Ranked FFA stays inside its countdown; public Custom refills
         // inside a fresh window from now, so it keeps filling until full.
         let refill_end = if public_custom {
-            elapsed + CUSTOM_FILL_WINDOW_SECS
+            elapsed + window
         } else {
             LOBBY_COUNTDOWN_SECS
         };

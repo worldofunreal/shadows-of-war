@@ -124,8 +124,8 @@ pub struct ServerLobby {
     /// `join_at_elapsed` (seconds into the countdown when this ghost shows up).
     pub bot_fill_target: Option<usize>,
     pub pending_bots: Vec<(String, String, f32)>,
-    /// Seconds a public Custom lobby has waited for its host. Public Custom
-    /// lobbies have no countdown, so ghost arrival times count on this clock.
+    /// Seconds elapsed for public Custom ghost fill. These lobbies have no
+    /// lobby countdown, so ghost arrival times use this clock.
     pub fill_elapsed_secs: f32,
 }
 
@@ -825,8 +825,11 @@ fn promote_countdown(games: &mut [ServerLobby], draining: bool) {
             .iter()
             .filter(|player| !player.is_internal_bot)
             .count();
+        let rotating_preset = lobby.rotation_preset_index.is_some();
         let is_full = lobby.players.len() >= lobby.config.max_players as usize;
-        if real_players >= lobby.min_real_players && is_full {
+        // Server-owned rotations cycle full Ghost rosters without waiting for
+        // a human; Loading drops them before relay creation if none joined.
+        if (real_players >= lobby.min_real_players || rotating_preset) && is_full {
             if lobby.phase == LobbyPhase::Waiting {
                 lobby.phase = LobbyPhase::CountingDown;
                 lobby.countdown_secs = CUSTOM_START_COUNTDOWN_SECS;
@@ -1278,8 +1281,8 @@ fn join_player_inner(
         league_score,
     });
 
-    // Rotating Custom presets are prefilled one seat short while idle. Once a
-    // human arrives, let the shared Ghost pool fill the remaining capacity.
+    // Rotating presets keep a full Ghost target; humans take seats from that
+    // target, and the roster returns to full if they leave.
     if lobby.rotation_preset_index.is_some() && lobby.fill_internal_bots {
         lobby.bot_fill_target = Some(lobby.config.max_players as usize);
     }
@@ -1308,8 +1311,7 @@ pub fn leave_player(games: &mut [ServerLobby], lobby_id: u64, player_id: u16) {
                 && lobby.fill_internal_bots
                 && !lobby.players.iter().any(|player| !player.is_internal_bot)
             {
-                lobby.bot_fill_target =
-                    Some((lobby.config.max_players as usize).saturating_sub(1));
+                lobby.bot_fill_target = Some(lobby.config.max_players as usize);
             }
             if lobby.kind == LobbyKind::RankedFFA
                 && lobby.phase == LobbyPhase::Loading
@@ -1810,7 +1812,9 @@ pub fn build_lobby_broadcast(games: &[ServerLobby]) -> Vec<LobbyInfo> {
                 && match g.kind {
                     LobbyKind::Matchmaking => g.players.len() < g.config.max_players as usize,
                     LobbyKind::Custom => {
-                        !g.is_private && g.players.len() < g.config.max_players as usize
+                        !g.is_private
+                            && (g.players.len() < g.config.max_players as usize
+                                || g.phase == LobbyPhase::CountingDown)
                     }
                     LobbyKind::Ranked1v1 | LobbyKind::RankedFFA => false,
                 }
