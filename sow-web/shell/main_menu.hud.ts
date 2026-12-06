@@ -9237,11 +9237,16 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
     });
     hudRefs.requestToastCards = nextCards;
-    if (view.overflowCount > 0) {
+    const serverAllianceCount = Number(hudState?.hud?.alliance_inbox_count || 0);
+    const overflowCount = Math.max(
+      view.overflowCount,
+      Math.max(0, serverAllianceCount - view.visible.length),
+    );
+    if (overflowCount > 0) {
       hudRefs.requestToastMore.textContent = tWithFallback(
         "hud.request_stack_more",
-        { count: String(view.overflowCount) },
-        "+" + view.overflowCount,
+        { count: String(overflowCount) },
+        "+" + overflowCount,
       );
       hudRefs.requestToastMore.hidden = false;
     } else {
@@ -9275,14 +9280,22 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return accept ? "accept_help_call" : "reject_help_call";
   }
 
+  const MAX_INBOX_DOM_ROWS = 48;
+
   function renderInbox(requests: HudInboxRequest[]): void {
     if (!hudRefs || !hudRefs.inboxRows || !Array.isArray(requests)) return;
+    const serverTotalCount = Number(hudState?.hud?.inbox_count || 0);
+    const serverAllianceCount = Number(hudState?.hud?.alliance_inbox_count || 0);
     const renderKey =
       String(window.SOW_LOCALE || "en") +
       ":" +
       inboxFilter +
       ":" +
-      inboxDataVersion;
+      inboxDataVersion +
+      ":" +
+      serverTotalCount +
+      ":" +
+      serverAllianceCount;
     if (renderKey === hudRefs.inboxRenderKey) return;
     const nowMs = Date.now();
     const reducedMotion = isRequestToastReducedMotion();
@@ -9298,10 +9311,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     let allianceCount = 0;
     let aidCount = 0;
     const numbers = getInboxNumberFormat();
-    requests.forEach(function (request) {
-      if (!isValidInboxRequest(request)) return;
+    for (let i = 0; i < requests.length; i++) {
+      const request = requests[i];
+      if (!isValidInboxRequest(request)) continue;
       const key = requestKey(request);
-      if (seenKeys.has(key)) return;
+      if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       totalCount += 1;
       if (request.kind === "alliance") {
@@ -9309,12 +9323,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       } else {
         aidCount += 1;
       }
-      if (!matchesInboxFilter(request, inboxFilter)) return;
+      if (!matchesInboxFilter(request, inboxFilter)) continue;
+      if (keys.length >= MAX_INBOX_DOM_ROWS) continue;
       const row = previous[key] || createInboxRequest(request, "inbox");
       patchInboxRequestCard(row, request, numbers, nowMs, reducedMotion);
       next[key] = row;
       keys.push(key);
-    });
+    }
     previousKeys.forEach(function (key) {
       if (!next[key]) previous[key].element.remove();
     });
@@ -9326,10 +9341,16 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     hudRefs.inboxRequests = next;
     hudRefs.inboxRequestKeys = keys;
     hudRefs.inboxRenderKey = renderKey;
+    const displayTotalCount = Math.max(totalCount, serverTotalCount);
+    const displayAllianceCount = Math.max(allianceCount, serverAllianceCount);
+    const displayAidCount = Math.max(
+      aidCount,
+      Math.max(0, displayTotalCount - displayAllianceCount),
+    );
     const filterCounts: Record<InboxCategoryFilter, number> = {
-      all: totalCount,
-      alliance: allianceCount,
-      aid: aidCount,
+      all: displayTotalCount,
+      alliance: displayAllianceCount,
+      aid: displayAidCount,
     };
     hudRefs.inboxFilterButtons.forEach(function (tab) {
       const tabFilter = tab.dataset.inboxFilter as
@@ -9354,7 +9375,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (hudRefs.inboxEmpty) {
       hudRefs.inboxEmpty.hidden = keys.length !== 0;
       hudRefs.inboxEmpty.textContent =
-        totalCount === 0
+        displayTotalCount === 0
           ? SOW_t("hud.no_pending_requests")
           : tWithFallback(
               "hud.no_filtered_requests",
@@ -9362,7 +9383,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               "No requests in this category.",
             );
     }
-    hudRefs.inboxTotal!.textContent = numbers.format(totalCount);
+    hudRefs.inboxTotal!.textContent = numbers.format(displayTotalCount);
     ensureRequestCountdownLoop();
     if (focusedKey && !next[focusedKey]) {
       const nextRow =

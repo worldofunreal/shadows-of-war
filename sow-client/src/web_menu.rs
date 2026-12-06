@@ -771,8 +771,9 @@ fn player_inbox_signature(player: &sow_core::protocol::PlayerSnapshot) -> u64 {
     for call in &player.help_calls {
         call.caller.hash(&mut hasher);
         call.call_id.hash(&mut hasher);
-        call.suggested_gold.to_bits().hash(&mut hasher);
-        call.suggested_troops.to_bits().hash(&mut hasher);
+        // Quantize live suggested amounts so ticking gold/troops don't force 10Hz inbox JSON rebuilds.
+        ((call.suggested_gold.max(0.0) / 250.0).floor() as u64).hash(&mut hasher);
+        ((call.suggested_troops.max(0.0) / 100.0).floor() as u64).hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -4540,6 +4541,9 @@ fn build_inbox(
     tick_rate_ms: f64,
     alliance_only: bool,
 ) -> serde_json::Value {
+    const MAX_CLOSED_INBOX_PAYLOAD: usize = 8;
+    const MAX_OPEN_INBOX_PAYLOAD: usize = 48;
+
     let Some(me) = snapshot.players.iter().find(|player| player.id == my_pid) else {
         return serde_json::Value::Array(Vec::new());
     };
@@ -4559,6 +4563,11 @@ fn build_inbox(
     if total_items == 0 {
         return serde_json::Value::Array(Vec::new());
     }
+    let payload_cap = if alliance_only {
+        MAX_CLOSED_INBOX_PAYLOAD
+    } else {
+        MAX_OPEN_INBOX_PAYLOAD
+    };
     let players_by_id: Option<HashMap<u16, &sow_core::protocol::PlayerSnapshot>> =
         (total_items > 4).then(|| {
             snapshot
@@ -4575,7 +4584,8 @@ fn build_inbox(
         }
     };
 
-    let mut requests = Vec::with_capacity(total_items);
+    let mut alliance_entries: Vec<(&sow_core::protocol::PlayerSnapshot, u32)> =
+        Vec::with_capacity(me.alliance_requests.len());
     for requester_id in &me.alliance_requests {
         if let Some(requester) = find_player(*requester_id) {
             let remaining_ticks = me
@@ -4583,48 +4593,85 @@ fn build_inbox(
                 .get(requester_id)
                 .copied()
                 .unwrap_or(sow_core::diplomacy::ALLIANCE_REQUEST_TTL_TICKS);
-            let remaining_seconds = f64::from(remaining_ticks) * tick_ms / 1000.0;
-            let mut row = serde_json::json!({
-                "kind": "alliance",
-                "requester_id": requester.id,
-                "name": &requester.name,
-                "avatar": sow_core::player::avatar_identity(requester),
-                "active": requester.alive,
-                "is_renewal": me.alliances.contains(requester_id),
-                "remaining_seconds": remaining_seconds,
-                "ttl_seconds": alliance_ttl_seconds,
-            });
-            decorate_player_avatar(&mut row, requester, app);
-            requests.push(row);
+            alliance_entries.push((requester, remaining_ticks));
         }
     }
-    if !alliance_only {
+    if alliance_entries.len() > payload_cap {
+        alliance_entries.sort_by(|a, b| {
+            b.0.can_express_emote
+                .cmp(&a.0.can_express_emote)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.0.id.cmp(&b.0.id))
+        });
+    }
+
+    let mut requests = Vec::with_capacity(total_items.min(payload_cap));
+    let alliance_limit = if alliance_only {
+        payload_cap
+    } else if me.resource_requests.is_empty() && me.help_calls.is_empty() {
+        payload_cap
+    } else {
+        // Reserve room for aid requests when the drawer is open and both categories are present.
+        payload_cap / 2
+    };
+    for (requester, remaining_ticks) in alliance_entries.iter().take(alliance_limit.max(1)) {
+        let remaining_seconds = f64::from(*remaining_ticks) * tick_ms / 1000.0;
+        let mut row = serde_json::json!({
+            "kind": "alliance",
+            "requester_id": requester.id,
+            "name": &requester.name,
+            "avatar": sow_core::player::avatar_identity(requester),
+            "active": requester.alive,
+            "is_renewal": me.alliances.contains(&requester.id),
+            "remaining_seconds": remaining_seconds,
+            "ttl_seconds": alliance_ttl_seconds,
+        });
+        decorate_player_avatar(&mut row, requester, app);
+        requests.push(row);
+    }
+    if !alliance_only && requests.len() < payload_cap {
         let resource_ttl_seconds =
             f64::from(sow_core::diplomacy::RESOURCE_REQUEST_TTL_TICKS) * tick_ms / 1000.0;
         let help_ttl_seconds =
             f64::from(sow_core::diplomacy::HELP_CALL_TTL_TICKS) * tick_ms / 1000.0;
-        for request in &me.resource_requests {
+        let mut aid_items: Vec<(bool, u32, u16, bool, usize)> =
+            Vec::with_capacity(me.resource_requests.len() + me.help_calls.len());
+        for (index, request) in me.resource_requests.iter().enumerate() {
             if let Some(requester) = find_player(request.requester) {
-                let remaining_seconds = f64::from(request.remaining_ticks) * tick_ms / 1000.0;
-                let mut row = serde_json::json!({
-                    "kind": "resources",
-                    "requester_id": requester.id,
-                    "name": &requester.name,
-                    "avatar": sow_core::player::avatar_identity(requester),
-                    "active": requester.alive,
-                    "remaining_seconds": remaining_seconds,
-                    "ttl_seconds": resource_ttl_seconds,
-                    "gold": request.gold,
-                    "troops": request.troops,
-                    "pay_gold": request.pay_gold,
-                    "pay_troops": request.pay_troops,
-                });
-                decorate_player_avatar(&mut row, requester, app);
-                requests.push(row);
+                aid_items.push((
+                    requester.can_express_emote,
+                    request.remaining_ticks,
+                    requester.id,
+                    false,
+                    index,
+                ));
             }
         }
-        for call in &me.help_calls {
+        for (index, call) in me.help_calls.iter().enumerate() {
             if let Some(caller) = find_player(call.caller) {
+                aid_items.push((
+                    caller.can_express_emote,
+                    call.remaining_ticks,
+                    caller.id,
+                    true,
+                    index,
+                ));
+            }
+        }
+        let aid_remaining = payload_cap - requests.len();
+        if aid_items.len() > aid_remaining {
+            aid_items.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| b.1.cmp(&a.1))
+                    .then_with(|| a.2.cmp(&b.2))
+            });
+        }
+        for (_, _, _, is_help, index) in aid_items.into_iter().take(aid_remaining) {
+            if is_help {
+                let call = &me.help_calls[index];
+                let Some(caller) = find_player(call.caller) else {
+                    continue;
+                };
                 let remaining_seconds = f64::from(call.remaining_ticks) * tick_ms / 1000.0;
                 let mut avatar = serde_json::to_value(sow_core::player::avatar_identity(caller))
                     .unwrap_or_else(|_| serde_json::json!({ "kind": "fallback" }));
@@ -4649,6 +4696,48 @@ fn build_inbox(
                     "pay_troops": 0.0,
                 });
                 decorate_player_avatar(&mut row, caller, app);
+                requests.push(row);
+            } else {
+                let request = &me.resource_requests[index];
+                let Some(requester) = find_player(request.requester) else {
+                    continue;
+                };
+                let remaining_seconds = f64::from(request.remaining_ticks) * tick_ms / 1000.0;
+                let mut row = serde_json::json!({
+                    "kind": "resources",
+                    "requester_id": requester.id,
+                    "name": &requester.name,
+                    "avatar": sow_core::player::avatar_identity(requester),
+                    "active": requester.alive,
+                    "remaining_seconds": remaining_seconds,
+                    "ttl_seconds": resource_ttl_seconds,
+                    "gold": request.gold,
+                    "troops": request.troops,
+                    "pay_gold": request.pay_gold,
+                    "pay_troops": request.pay_troops,
+                });
+                decorate_player_avatar(&mut row, requester, app);
+                requests.push(row);
+            }
+        }
+        // If aid didn't fill the remaining budget, top up with any extra alliance rows.
+        if requests.len() < payload_cap && alliance_entries.len() > alliance_limit {
+            let extra = payload_cap - requests.len();
+            for (requester, remaining_ticks) in
+                alliance_entries.iter().skip(alliance_limit).take(extra)
+            {
+                let remaining_seconds = f64::from(*remaining_ticks) * tick_ms / 1000.0;
+                let mut row = serde_json::json!({
+                    "kind": "alliance",
+                    "requester_id": requester.id,
+                    "name": &requester.name,
+                    "avatar": sow_core::player::avatar_identity(requester),
+                    "active": requester.alive,
+                    "is_renewal": me.alliances.contains(&requester.id),
+                    "remaining_seconds": remaining_seconds,
+                    "ttl_seconds": alliance_ttl_seconds,
+                });
+                decorate_player_avatar(&mut row, requester, app);
                 requests.push(row);
             }
         }
