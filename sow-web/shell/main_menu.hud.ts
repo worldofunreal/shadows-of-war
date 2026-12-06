@@ -3203,7 +3203,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (!(input instanceof HTMLInputElement)) return;
         const val = parseFloat(input.value);
         const ratio = val / 100.0;
-        const bucket = Math.round(val / 5);
+        const bucket = Math.round(val);
         if (input.dataset.lastTickBucket !== String(bucket)) {
           input.dataset.lastTickBucket = String(bucket);
           playUiCue(AudioCue.UiSliderTick, 0, ratio);
