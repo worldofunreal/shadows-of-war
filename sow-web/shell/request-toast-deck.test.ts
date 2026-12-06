@@ -296,7 +296,7 @@ describe("request-toast-deck", () => {
         expect(afterNewCall.visible.length).toBe(1);
     });
 
-    test("evicted buried alliance toasts do not resurrect once pushed past maxVisible (once and bye)", () => {
+    test("silences incoming alliance toasts when all k slots are occupied without resurrecting them", () => {
         const state = createRequestToastDeckState();
         const countdowns = new Map<string, RequestCountdownRecord>();
 
@@ -307,22 +307,22 @@ describe("request-toast-deck", () => {
         });
         expect(v1.visible.map((e) => e.request.requester_id)).toEqual([1, 2, 3]);
 
-        // A 4th arrival pushes tail requester 3 past desktop limit (3): evicted permanently from toasts.
+        // A 4th arrival while all 3 slots are full is silenced into Inbox rather than thrashing visible cards.
         const withFourth = [...initial, allianceReq(4)];
         syncRequestCountdowns(withFourth, countdowns, 1500);
         const v2 = reconcileRequestToastDeck(state, withFourth, countdowns, 1500, {
             maxVisible: DESKTOP_MAX_REQUEST_TOASTS,
         });
-        expect(v2.visible.map((e) => e.request.requester_id)).toEqual([4, 1, 2]);
+        expect(v2.visible.map((e) => e.request.requester_id)).toEqual([1, 2, 3]);
         expect(v2.overflowCount).toBe(1);
         expect(v2.totalPending).toBe(4);
 
-        // Dismissing front card (4) leaves [1, 2] without resurrecting buried card (3).
+        // Dismissing front card (1) leaves [2, 3] without resurrecting silenced card (4).
         expect(dismissFrontRequestToast(state)).toBe(true);
         const v3 = reconcileRequestToastDeck(state, withFourth, countdowns, 2000, {
             maxVisible: DESKTOP_MAX_REQUEST_TOASTS,
         });
-        expect(v3.visible.map((e) => e.request.requester_id)).toEqual([1, 2]);
+        expect(v3.visible.map((e) => e.request.requester_id)).toEqual([2, 3]);
         expect(v3.overflowCount).toBe(2);
     });
 });

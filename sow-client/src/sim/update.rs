@@ -324,18 +324,50 @@ impl SowApp {
         }
         self.ui.last_resource_notice_tick = Some(snapshot.tick);
 
+        if snapshot.resource_transfers.is_empty()
+            && snapshot.resource_rejections.is_empty()
+            && snapshot.help_call_rejections.is_empty()
+            && snapshot.resource_transfer_rejections.is_empty()
+        {
+            return;
+        }
+
         let my_id = self.sim.my_player_id.unwrap_or(1);
-        let mut notifications = Vec::new();
+        let event_count = snapshot.resource_transfers.len()
+            + snapshot.resource_rejections.len()
+            + snapshot.help_call_rejections.len()
+            + snapshot.resource_transfer_rejections.len();
+        let names_by_id: Option<std::collections::HashMap<u16, &str>> =
+            (event_count > 4).then(|| {
+                snapshot
+                    .players
+                    .iter()
+                    .map(|player| (player.id, player.name.as_str()))
+                    .collect()
+            });
+        let player_name = |id: u16| -> &str {
+            if let Some(map) = &names_by_id {
+                map.get(&id).copied().unwrap_or("Ally")
+            } else {
+                snapshot
+                    .players
+                    .iter()
+                    .find(|player| player.id == id)
+                    .map(|player| player.name.as_str())
+                    .unwrap_or("Ally")
+            }
+        };
+
+        let mut notifications: Vec<(crate::ui::UiText, [Option<u16>; 2], u8, String, bool)> =
+            Vec::new();
+        let mut received_gold = 0.0;
+        let mut received_troops = 0.0;
+        let mut received_senders = std::collections::HashMap::<u16, f64>::new();
 
         for transfer in &snapshot.resource_transfers {
             if transfer.sender_id == my_id {
                 let other_id = transfer.receiver_id;
-                let name = snapshot
-                    .players
-                    .iter()
-                    .find(|player| player.id == other_id)
-                    .map(|player| player.name.as_str())
-                    .unwrap_or("Ally");
+                let name = player_name(other_id);
                 let text = match (transfer.gold > 0.0, transfer.troops > 0.0) {
                     (true, true) => crate::ui::UiText::new("hud.resource_sent_both")
                         .with("gold", crate::utils::format_number(transfer.gold))
@@ -354,96 +386,121 @@ impl SowApp {
                     [Some(my_id), Some(other_id)],
                     3,
                     format!("resource:sent:{other_id}"),
+                    true,
                 ));
             }
-            if transfer.receiver_id != my_id {
+            if transfer.receiver_id != my_id || (transfer.gold <= 0.0 && transfer.troops <= 0.0) {
                 continue;
             }
-            let other_id = transfer.sender_id;
-            let players = [Some(transfer.sender_id), Some(my_id)];
-            let name = snapshot
-                .players
-                .iter()
-                .find(|player| player.id == other_id)
-                .map(|player| player.name.as_str())
-                .unwrap_or("Ally");
-            let text = match (transfer.gold > 0.0, transfer.troops > 0.0) {
-                (true, true) => crate::ui::UiText::new("hud.resource_received_both")
-                    .with("gold", crate::utils::format_number(transfer.gold))
-                    .with("troops", crate::utils::format_number(transfer.troops))
-                    .with("name", name),
-                (true, false) => crate::ui::UiText::new("hud.resource_received_gold")
-                    .with("gold", crate::utils::format_number(transfer.gold))
-                    .with("name", name),
-                (false, true) => crate::ui::UiText::new("hud.resource_received_troops")
-                    .with("troops", crate::utils::format_number(transfer.troops))
-                    .with("name", name),
-                _ => continue,
+            received_gold += transfer.gold.max(0.0);
+            received_troops += transfer.troops.max(0.0);
+            let score = transfer.gold.max(0.0) + transfer.troops.max(0.0) * 5.0;
+            *received_senders.entry(transfer.sender_id).or_default() += score;
+        }
+
+        if let Some((&top_sender_id, _)) = received_senders
+            .iter()
+            .max_by(|a, b| a.1.total_cmp(b.1).then_with(|| b.0.cmp(a.0)))
+        {
+            let top_name = player_name(top_sender_id);
+            let label = if received_senders.len() > 1 {
+                format!("{} (+{})", top_name, received_senders.len() - 1)
+            } else {
+                top_name.to_string()
             };
-            notifications.push((text, players, 3, format!("resource:received:{other_id}")));
+            let group = if received_senders.len() > 1 {
+                "resource:received:bulk".to_string()
+            } else {
+                format!("resource:received:{top_sender_id}")
+            };
+            let text = match (received_gold > 0.0, received_troops > 0.0) {
+                (true, true) => crate::ui::UiText::new("hud.resource_received_both")
+                    .with("gold", crate::utils::format_number(received_gold))
+                    .with("troops", crate::utils::format_number(received_troops))
+                    .with("name", label),
+                (true, false) => crate::ui::UiText::new("hud.resource_received_gold")
+                    .with("gold", crate::utils::format_number(received_gold))
+                    .with("name", label),
+                (false, true) => crate::ui::UiText::new("hud.resource_received_troops")
+                    .with("troops", crate::utils::format_number(received_troops))
+                    .with("name", label),
+                _ => unreachable!(),
+            };
+            notifications.push((text, [Some(top_sender_id), Some(my_id)], 3, group, true));
         }
 
-        for rejection in &snapshot.resource_rejections {
-            if rejection.requester_id != my_id {
-                continue;
+        // Silence rejections when aid already arrived this tick, and collapse any batch into one low-priority card.
+        if received_senders.is_empty() {
+            let mut first_rejector: Option<u16> = None;
+            let mut reject_count: usize = 0;
+            for rejection in &snapshot.resource_rejections {
+                if rejection.requester_id == my_id {
+                    first_rejector.get_or_insert(rejection.rejector_id);
+                    reject_count += 1;
+                }
             }
-            let name = snapshot
-                .players
-                .iter()
-                .find(|player| player.id == rejection.rejector_id)
-                .map(|player| player.name.as_str())
-                .unwrap_or("Ally");
-            notifications.push((
-                crate::ui::UiText::new("hud.resource_request_declined").with("name", name),
-                [Some(rejection.rejector_id), Some(my_id)],
-                2,
-                format!("resource-rejected:{}", rejection.rejector_id),
-            ));
-        }
+            if let Some(rejector_id) = first_rejector {
+                let first_name = player_name(rejector_id);
+                let name = if reject_count > 1 {
+                    format!("{} (+{})", first_name, reject_count - 1)
+                } else {
+                    first_name.to_string()
+                };
+                notifications.push((
+                    crate::ui::UiText::new("hud.resource_request_declined").with("name", name),
+                    [Some(rejector_id), Some(my_id)],
+                    1,
+                    "resource-rejected:batch".to_string(),
+                    false,
+                ));
+            }
 
-        for rejection in &snapshot.help_call_rejections {
-            if rejection.requester_id != my_id {
-                continue;
+            let mut first_help_rejector: Option<u16> = None;
+            let mut help_reject_count: usize = 0;
+            for rejection in &snapshot.help_call_rejections {
+                if rejection.requester_id == my_id {
+                    first_help_rejector.get_or_insert(rejection.rejector_id);
+                    help_reject_count += 1;
+                }
             }
-            let name = snapshot
-                .players
-                .iter()
-                .find(|player| player.id == rejection.rejector_id)
-                .map(|player| player.name.as_str())
-                .unwrap_or("Ally");
-            notifications.push((
-                crate::ui::UiText::new("hud.help_call_declined").with("name", name),
-                [Some(rejection.rejector_id), Some(my_id)],
-                2,
-                format!("help-declined:{}", rejection.rejector_id),
-            ));
+            if let Some(rejector_id) = first_help_rejector {
+                let first_name = player_name(rejector_id);
+                let name = if help_reject_count > 1 {
+                    format!("{} (+{})", first_name, help_reject_count - 1)
+                } else {
+                    first_name.to_string()
+                };
+                notifications.push((
+                    crate::ui::UiText::new("hud.help_call_declined").with("name", name),
+                    [Some(rejector_id), Some(my_id)],
+                    1,
+                    "help-declined:batch".to_string(),
+                    false,
+                ));
+            }
         }
 
         for rejection in &snapshot.resource_transfer_rejections {
             if rejection.sender_id != my_id {
                 continue;
             }
-            let name = snapshot
-                .players
-                .iter()
-                .find(|player| player.id == rejection.receiver_id)
-                .map(|player| player.name.as_str())
-                .unwrap_or("Ally");
+            let name = player_name(rejection.receiver_id);
             notifications.push((
                 crate::ui::UiText::new("hud.resource_send_failed").with("name", name),
                 [Some(my_id), Some(rejection.receiver_id)],
                 2,
                 format!("resource:send-failed:{}", rejection.receiver_id),
+                true,
             ));
         }
 
-        for (text, players, priority, group) in notifications {
+        for (text, players, priority, group, sum_values) in notifications {
             self.ui.app.hud_state.push_notification_for_players(
                 text,
                 players,
                 priority,
                 Some(group),
-                true,
+                sum_values,
             );
         }
     }

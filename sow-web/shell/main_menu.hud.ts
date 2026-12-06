@@ -9073,7 +9073,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     finalizeLeavingToastCard(card.requestKey);
     const el = card.element;
     el.classList.remove("is-entering", "is-front", "is-stacked");
-    if (activeHudPanel === "inbox" || isRequestToastReducedMotion()) {
+    if (
+      activeHudPanel === "inbox" ||
+      isRequestToastReducedMotion() ||
+      leavingToastCards.size >= 3
+    ) {
       el.remove();
       return;
     }
@@ -9566,7 +9570,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     finalizeLeavingNotificationCard(key);
     const el = parts.card;
     clearNotificationEnterAnimation(el);
-    if (isRequestToastReducedMotion()) {
+    if (isRequestToastReducedMotion() || leavingNotificationCards.size >= 3) {
       clearNotificationCard(parts);
       el.remove();
       syncNotificationsVisibleDataset();
@@ -9619,7 +9623,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       activeNotifications.length = limit;
       changed = true;
     }
-    let hadNewNotification = false;
+    let admittedAudioPriority: number | null = null;
     entries.forEach(function (entry) {
       const id = Number(entry && entry.id);
       if (!Number.isSafeInteger(id)) return;
@@ -9637,12 +9641,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       notificationCursor = id;
       const age = Math.max(0, Number(entry.age_ms) || 0);
       if (age >= 3600) return;
-      hadNewNotification = true;
       const createdAt = Date.now();
       const prio = Math.max(0, Number(entry.priority) || 0);
-      if (entry.key !== "hud.ability_notice" && entry.key !== "hud.elimination" && entry.key !== "hud.attack_incoming") {
-        playUiCue(AudioCue.UiToast, prio);
-      }
+      const shouldCue =
+        entry.key !== "hud.ability_notice" &&
+        entry.key !== "hud.elimination" &&
+        entry.key !== "hud.attack_incoming";
       const item = {
         entry: entry,
         priority: prio,
@@ -9659,6 +9663,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (item.sumValues) {
           const merged = Object.assign({}, existing.entry.values || {});
           const totals = existing.totals || Object.create(null);
+          const numberFmt = getInboxNumberFormat();
           ["gold", "troops", "count", "attackers"].forEach(function (key) {
             const addedRaw = (entry.values || {})[key];
             if (totals[key] == null && merged[key] != null) {
@@ -9670,9 +9675,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                 totals[key] = (totals[key] || 0) + added;
             }
             if (totals[key] != null) {
-              merged[key] = new Intl.NumberFormat(window.SOW_LOCALE || "en", {
-                maximumFractionDigits: 0,
-              }).format(totals[key]);
+              merged[key] = numberFmt.format(totals[key]);
             }
           });
           let mergedKey = entry.key;
@@ -9698,11 +9701,19 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         existing.group = item.group;
         existing.totals = item.totals;
         repeatedGroups.add(item.group);
+        if (shouldCue) {
+          admittedAudioPriority =
+            admittedAudioPriority === null ? prio : Math.max(admittedAudioPriority, prio);
+        }
         changed = true;
         return;
       }
       if (activeNotifications.length < limit) {
         activeNotifications.push(item);
+        if (shouldCue) {
+          admittedAudioPriority =
+            admittedAudioPriority === null ? prio : Math.max(admittedAudioPriority, prio);
+        }
         changed = true;
         return;
       }
@@ -9717,13 +9728,17 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         )
           replaceIndex = i;
       }
-      if (item.priority >= activeNotifications[replaceIndex].priority) {
+      if (item.priority > activeNotifications[replaceIndex].priority) {
         activeNotifications[replaceIndex] = item;
+        if (shouldCue) {
+          admittedAudioPriority =
+            admittedAudioPriority === null ? prio : Math.max(admittedAudioPriority, prio);
+        }
         changed = true;
       }
     });
-    if (hadNewNotification && typeof triggerBellAnimation === "function") {
-      triggerBellAnimation();
+    if (admittedAudioPriority !== null) {
+      playUiCue(AudioCue.UiToast, admittedAudioPriority);
     }
     if (!changed) {
       syncNotificationsVisibleDataset();

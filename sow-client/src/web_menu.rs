@@ -5901,6 +5901,9 @@ fn build_hud_payload(
     let notifications = hud
         .hud_notifications
         .iter()
+        .filter(|notification| {
+            notification.spawned_at.elapsed() < crate::ui::hud::state::HUD_NOTIFICATION_TTL
+        })
         .map(|notification| {
             let text = localized_text_payload(&notification.text);
             let players = snapshot

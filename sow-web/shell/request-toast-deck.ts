@@ -252,6 +252,11 @@ export function reconcileRequestToastDeck(
         }
     }
 
+    const rawLimit = Number(options.maxVisible);
+    const maxVisible = Number.isFinite(rawLimit)
+        ? Math.max(1, Math.min(MAX_REQUEST_TOAST_CARDS, Math.floor(rawLimit)))
+        : MAX_REQUEST_TOAST_CARDS;
+
     const retained: RequestToastEntry[] = [];
     for (let i = 0; i < state.entries.length; i++) {
         const entry = state.entries[i];
@@ -263,12 +268,17 @@ export function reconcileRequestToastDeck(
             state.dismissedSignatures.add(entry.signature);
             continue;
         }
+        if (retained.length >= maxVisible) {
+            state.dismissedSignatures.add(entry.signature);
+            continue;
+        }
         retained.push({
             ...entry,
             request: live.request,
         });
     }
 
+    const openSlots = Math.max(0, maxVisible - retained.length);
     const incoming: RequestToastEntry[] = [];
     scratchIncomingKeys.clear();
     for (const [key, live] of scratchCurrentByKey.entries()) {
@@ -276,7 +286,8 @@ export function reconcileRequestToastDeck(
         const isNewOrUpdated = !prevSig || prevSig !== live.signature;
         if (!isNewOrUpdated) continue;
         if (state.dismissedSignatures.has(live.signature)) continue;
-        if (options.inboxOpen) {
+        if (options.inboxOpen || incoming.length >= openSlots) {
+            // Smart k-queue: when all visible toast slots are occupied, silence excess spam into Inbox.
             state.dismissedSignatures.add(live.signature);
             continue;
         }
@@ -296,13 +307,15 @@ export function reconcileRequestToastDeck(
         });
     }
 
-    const combined: RequestToastEntry[] =
-        incoming.length > 0 ? incoming.slice() : [];
+    const combined: RequestToastEntry[] = [];
     for (let i = 0; i < retained.length; i++) {
         const entry = retained[i];
         if (!scratchIncomingKeys.has(entry.key)) {
             combined.push(entry);
         }
+    }
+    for (let i = 0; i < incoming.length; i++) {
+        combined.push(incoming[i]);
     }
     scratchIncomingKeys.clear();
 
@@ -314,13 +327,8 @@ export function reconcileRequestToastDeck(
     scratchCurrentByKey.clear();
     scratchActiveSignatures.clear();
 
-    const rawLimit = Number(options.maxVisible);
-    const maxVisible = Number.isFinite(rawLimit)
-        ? Math.max(1, Math.min(MAX_REQUEST_TOAST_CARDS, Math.floor(rawLimit)))
-        : MAX_REQUEST_TOAST_CARDS;
     if (combined.length > maxVisible) {
         for (let i = maxVisible; i < combined.length; i++) {
-            // Evicted overflow cards disappear from floating toasts ("once and bye") and stay in Inbox.
             state.dismissedSignatures.add(combined[i].signature);
         }
         combined.length = maxVisible;
