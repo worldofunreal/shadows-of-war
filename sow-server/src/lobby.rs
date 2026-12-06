@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::mpsc;
 
 pub const LOBBY_COUNTDOWN_SECS: f32 = 15.0;
+const CUSTOM_START_COUNTDOWN_SECS: f32 = 3.0;
 pub const TICK_SECS: f32 = 0.1;
 const ROTATING_LOBBY_COUNT: usize = 18;
 const ROTATING_MAP_THEMES: [&str; 16] = [
@@ -93,6 +94,8 @@ pub struct ServerLobby {
     pub rotation_preset_index: Option<usize>,
     pub title: Option<String>,
     pub auto_start_when_full: bool,
+    /// Marks the short countdown started automatically when a Custom room fills.
+    pub auto_start_countdown: bool,
     pub fill_internal_bots: bool,
     pub min_real_players: usize,
     pub is_private: bool,
@@ -316,8 +319,8 @@ fn rotating_preset(index: usize) -> Option<RotatingPreset> {
             0,
             sow_core::game_config::BotDifficulty::Vanilla,
             2,
-            false,
-            2,
+            true,
+            1,
             random_spawn,
         )
     };
@@ -402,6 +405,7 @@ pub fn spawn_ranked_lobby(
         rotation_preset_index: None,
         title: None,
         auto_start_when_full: false,
+        auto_start_countdown: false,
         fill_internal_bots: true,
         min_real_players: 1,
         is_private: true,
@@ -640,6 +644,7 @@ fn spawn_waiting_lobby(
         rotation_preset_index: None,
         title,
         auto_start_when_full: false,
+        auto_start_countdown: false,
         fill_internal_bots: true,
         min_real_players: 1,
         is_private,
@@ -822,14 +827,15 @@ fn promote_countdown(games: &mut [ServerLobby], draining: bool) {
             .count();
         let is_full = lobby.players.len() >= lobby.config.max_players as usize;
         if real_players >= lobby.min_real_players && is_full {
-            lobby.phase = LobbyPhase::CountingDown;
-            lobby.countdown_secs = 0.0;
-        } else if lobby.rotation_preset_index.is_some()
-            && lobby.phase == LobbyPhase::CountingDown
-            && real_players < lobby.min_real_players
-        {
+            if lobby.phase == LobbyPhase::Waiting {
+                lobby.phase = LobbyPhase::CountingDown;
+                lobby.countdown_secs = CUSTOM_START_COUNTDOWN_SECS;
+                lobby.auto_start_countdown = true;
+            }
+        } else if lobby.phase == LobbyPhase::CountingDown && lobby.auto_start_countdown {
             lobby.phase = LobbyPhase::Waiting;
             lobby.countdown_secs = 0.0;
+            lobby.auto_start_countdown = false;
         }
     }
     for lobby in games.iter_mut().filter(|lobby| {
@@ -1272,6 +1278,12 @@ fn join_player_inner(
         league_score,
     });
 
+    // Rotating Custom presets are prefilled one seat short while idle. Once a
+    // human arrives, let the shared Ghost pool fill the remaining capacity.
+    if lobby.rotation_preset_index.is_some() && lobby.fill_internal_bots {
+        lobby.bot_fill_target = Some(lobby.config.max_players as usize);
+    }
+
     if is_new_host {
         lobby.host_player_id = Some(player_id);
     }
@@ -1292,6 +1304,13 @@ pub fn leave_player(games: &mut [ServerLobby], lobby_id: u64, player_id: u16) {
         lobby.ready_players.remove(&player_id);
         if before != lobby.players.len() {
             log::info!("Player {} left lobby {}", player_id, lobby_id);
+            if lobby.rotation_preset_index.is_some()
+                && lobby.fill_internal_bots
+                && !lobby.players.iter().any(|player| !player.is_internal_bot)
+            {
+                lobby.bot_fill_target =
+                    Some((lobby.config.max_players as usize).saturating_sub(1));
+            }
             if lobby.kind == LobbyKind::RankedFFA
                 && lobby.phase == LobbyPhase::Loading
                 && lobby.players.iter().any(|player| !player.is_internal_bot)
@@ -1449,6 +1468,7 @@ fn start_match(lobby: &mut ServerLobby) {
     // We no longer build map state or SowEngine here. That is handled by sow-relay.
 
     lobby.countdown_secs = 0.0;
+    lobby.auto_start_countdown = false;
     lobby.phase = LobbyPhase::Loading;
 
     log::info!(
@@ -1498,7 +1518,8 @@ pub fn force_start(games: &mut [ServerLobby], lobby_id: u64, player_id: u16) {
     match lobby.phase {
         LobbyPhase::Waiting => {
             lobby.phase = LobbyPhase::CountingDown;
-            lobby.countdown_secs = 3.0;
+            lobby.countdown_secs = CUSTOM_START_COUNTDOWN_SECS;
+            lobby.auto_start_countdown = false;
             log::info!(
                 "[FORCE_START] Lobby {} started by host {} ({} players)",
                 lobby_id,
@@ -1506,8 +1527,9 @@ pub fn force_start(games: &mut [ServerLobby], lobby_id: u64, player_id: u16) {
                 lobby.players.len()
             );
         }
-        LobbyPhase::CountingDown if lobby.countdown_secs > 3.0 => {
-            lobby.countdown_secs = 3.0;
+        LobbyPhase::CountingDown if lobby.countdown_secs > CUSTOM_START_COUNTDOWN_SECS => {
+            lobby.countdown_secs = CUSTOM_START_COUNTDOWN_SECS;
+            lobby.auto_start_countdown = false;
             log::info!(
                 "[FORCE_START] Lobby {} countdown snapped to 3s by host {}",
                 lobby_id,
@@ -1540,6 +1562,11 @@ pub fn set_custom_lobby_auto_start_when_full(
         return;
     }
     lobby.auto_start_when_full = enabled;
+    if !enabled && lobby.auto_start_countdown {
+        lobby.phase = LobbyPhase::Waiting;
+        lobby.countdown_secs = 0.0;
+        lobby.auto_start_countdown = false;
+    }
     log::info!("[AUTO_START] Custom lobby {lobby_id} launch-on-full={enabled}");
 }
 
@@ -2054,6 +2081,7 @@ mod name_tests {
             rotation_preset_index: None,
             title: None,
             auto_start_when_full: false,
+            auto_start_countdown: false,
             fill_internal_bots: true,
             min_real_players: 1,
             is_private: false,

@@ -51,7 +51,7 @@ use rand::Rng;
 use sow_core::player::Leader;
 use sow_core::protocol::{LobbyKind, Team};
 use std::env;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use tokio::sync::mpsc;
 
 // ── Persistent bot-account pool ───────────────────────────────────────────
@@ -73,7 +73,7 @@ pub struct BotPoolEntry {
 /// from every subsequent `inject_internal_bots` call through the `OnceLock`.
 pub struct BotPool {
     entries: Vec<BotPoolEntry>,
-    ranked_public_entries: RwLock<Vec<BotPoolEntry>>,
+    identity_rotation: Mutex<Vec<BotPoolEntry>>,
     free_hero_rotation: RwLock<(u64, Vec<Leader>)>,
 }
 
@@ -140,21 +140,18 @@ fn fresh_animal_name(taken: &dyn Fn(&str) -> bool, rng: &mut impl Rng) -> String
 
 impl BotPool {
     pub fn new(entries: Vec<BotPoolEntry>) -> Self {
+        let mut names = std::collections::HashSet::with_capacity(entries.len());
+        let entries = entries
+            .into_iter()
+            .filter(|entry| names.insert(entry.display_name.to_lowercase()))
+            .collect::<Vec<_>>();
+        let mut identity_rotation = entries.clone();
+        shuffle_entries(&mut identity_rotation, &mut rand::thread_rng());
         Self {
             entries,
-            ranked_public_entries: RwLock::new(Vec::new()),
+            identity_rotation: Mutex::new(identity_rotation),
             free_hero_rotation: RwLock::new((0, Vec::new())),
         }
-    }
-
-    pub fn set_ranked_public_entries(&self, entries: Vec<BotPoolEntry>) {
-        if entries.is_empty() {
-            return;
-        }
-        *self
-            .ranked_public_entries
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = entries;
     }
 
     pub fn set_free_hero_rotation(&self, period: u64, leaders: Vec<Leader>) -> bool {
@@ -209,116 +206,58 @@ impl BotPool {
         BOT_POOL.get()
     }
 
-    /// Pull up to `count` identities with **unique display names** within the
-    /// returned batch (so a single lobby never shows two bots with the same
-    /// name). Uses a partial Fisher–Yates shuffle over index space — O(count)
-    /// swaps, no full sort.
-    ///
-    /// NOTE: this shuffle is only about NAME UNIQUENESS inside one lobby. It
-    /// is NOT an entry order — the drip below consumes the batch in whatever
-    /// order it lands, and the TIMING is what the observer sees. Do not
-    /// "sort" or "pace" this batch. (MENTAL MODEL: organic.)
-    pub fn take(&self, count: usize, rng: &mut impl Rng) -> Vec<BotPoolEntry> {
-        if self.entries.is_empty() || count == 0 {
-            return Vec::new();
-        }
-        let mut indices: Vec<usize> = (0..self.entries.len()).collect();
-        let swaps = count.min(indices.len());
-        for index in 0..swaps {
-            let swap = rng.gen_range(index..indices.len());
-            indices.swap(index, swap);
-        }
-        let mut seen_names = std::collections::HashSet::new();
-        let mut selected = Vec::with_capacity(count);
-        for index in indices {
-            let entry = &self.entries[index];
-            if seen_names.insert(entry.display_name.as_str()) {
-                selected.push(entry.clone());
-                if selected.len() == count {
-                    break;
-                }
-            }
-        }
-        selected
-    }
-
-    /// Public lobbies reuse the existing low-IQ Ranked identities first so
-    /// their normal and Ranked match histories share one persistent profile.
-    pub fn take_public(&self, count: usize, rng: &mut impl Rng) -> Vec<BotPoolEntry> {
-        let ranked_entries = self
-            .ranked_public_entries
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let mut selected = take_entries_excluding(
-            &ranked_entries,
-            count,
-            &std::collections::HashSet::new(),
-            &std::collections::HashSet::new(),
-            rng,
-        );
-        let used_ids = selected
-            .iter()
-            .map(|entry| entry.account_id.clone())
-            .collect();
-        let used_names = selected
-            .iter()
-            .map(|entry| entry.display_name.clone())
-            .collect();
-        selected.extend(self.take_excluding(
-            count.saturating_sub(selected.len()),
-            &used_ids,
-            &used_names,
-            rng,
-        ));
-        selected
-    }
-
-    /// Select fresh persistent identities, excluding accounts and display
-    /// names already present in this lobby. Used when Ranked FFA needs to
-    /// replenish a seat after a player leaves during preparation.
-    fn take_excluding(
+    /// Draw a no-repeat random rotation of stable, stat-bearing identities.
+    /// Duplicate names were collapsed in `new`, so one visible name always
+    /// maps to one account profile.
+    fn take_rotating_excluding(
         &self,
         count: usize,
         used_ids: &std::collections::HashSet<String>,
         used_names: &std::collections::HashSet<String>,
-        rng: &mut impl Rng,
     ) -> Vec<BotPoolEntry> {
-        take_entries_excluding(&self.entries, count, used_ids, used_names, rng)
+        let wanted = count.min(self.entries.len());
+        if wanted == 0 {
+            return Vec::new();
+        }
+        let mut rotation = self
+            .identity_rotation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut ids = used_ids.clone();
+        let mut names: std::collections::HashSet<String> =
+            used_names.iter().map(|name| name.to_lowercase()).collect();
+        let mut selected = Vec::with_capacity(wanted);
+        let mut deferred = Vec::new();
+        while selected.len() < wanted {
+            if rotation.is_empty() {
+                if !deferred.is_empty() {
+                    break;
+                }
+                let mut next_cycle = self.entries.clone();
+                shuffle_entries(&mut next_cycle, &mut rand::thread_rng());
+                rotation.extend(next_cycle);
+            }
+            let Some(entry) = rotation.pop() else {
+                break;
+            };
+            let normalized_name = entry.display_name.to_lowercase();
+            if ids.contains(&entry.account_id) || names.contains(&normalized_name) {
+                deferred.push(entry);
+                continue;
+            }
+            ids.insert(entry.account_id.clone());
+            names.insert(normalized_name);
+            selected.push(entry);
+        }
+        rotation.extend(deferred);
+        selected
     }
 }
 
-fn take_entries_excluding(
-    entries: &[BotPoolEntry],
-    count: usize,
-    used_ids: &std::collections::HashSet<String>,
-    used_names: &std::collections::HashSet<String>,
-    rng: &mut impl Rng,
-) -> Vec<BotPoolEntry> {
-    if count == 0 || entries.is_empty() {
-        return Vec::new();
+fn shuffle_entries(entries: &mut [BotPoolEntry], rng: &mut impl Rng) {
+    for index in (1..entries.len()).rev() {
+        entries.swap(index, rng.gen_range(0..=index));
     }
-    let mut indices: Vec<usize> = (0..entries.len()).collect();
-    for i in 0..indices.len() {
-        let j = rng.gen_range(i..indices.len());
-        indices.swap(i, j);
-    }
-    let mut selected = Vec::with_capacity(count);
-    let mut ids = used_ids.clone();
-    let mut names = used_names.clone();
-    for index in indices {
-        let entry = &entries[index];
-        if ids.contains(&entry.account_id) || names.contains(&entry.display_name) {
-            continue;
-        }
-        ids.insert(entry.account_id.clone());
-        names.insert(entry.display_name.clone());
-        selected.push(entry.clone());
-        if selected.len() == count {
-            break;
-        }
-    }
-    selected
 }
 
 fn is_public_onboarding_lobby(kind: LobbyKind, is_private: bool) -> bool {
@@ -350,9 +289,9 @@ fn is_public_onboarding_lobby(kind: LobbyKind, is_private: bool) -> bool {
 ///  5. When the reserved batch runs out, the lobby stops filling. A lobby can
 ///     legitimately sit half-full forever. That is correct for Matchmaking
 ///     and Ranked. Public Custom refills until full (see CUSTOM_FILL_WINDOW_SECS).
-/// Public Custom lobbies have no countdown. Once a real player joins, Ghosts
-/// arrive at random moments inside this window and refill until full. Empty
-/// rotation presets and private Custom lobbies get no ghosts.
+/// Public Custom lobbies have no countdown. Player-created rooms start filling
+/// after a real player joins; rotating presets are prefilled while preserving
+/// one human seat. Ghosts arrive at random moments inside this window.
 const CUSTOM_FILL_WINDOW_SECS: f32 = 45.0;
 
 pub fn inject_internal_bots(games: &mut [ServerLobby]) {
@@ -369,12 +308,17 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
 
     for g in games.iter_mut() {
         let has_external_players = g.players.iter().any(|player| !player.is_internal_bot);
-        // Public Custom rooms fill only after a real player arrives; some presets
-        // (human-only duels) opt out of internal Ghost seats entirely.
+        let rotating_custom = g.kind == LobbyKind::Custom
+            && !g.is_private
+            && g.rotation_preset_index.is_some()
+            && g.fill_internal_bots
+            && matches!(g.phase, LobbyPhase::Waiting | LobbyPhase::CountingDown);
+        // Player-created Custom rooms fill only after a real player arrives.
+        // Server-rotated Custom presets seed Ghosts in advance, like Matchmaking.
         let public_custom = g.kind == LobbyKind::Custom
             && !g.is_private
             && g.fill_internal_bots
-            && has_external_players
+            && (has_external_players || rotating_custom)
             && matches!(g.phase, LobbyPhase::Waiting | LobbyPhase::CountingDown);
         if public_custom {
             g.fill_elapsed_secs += TICK_SECS;
@@ -402,13 +346,18 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         //    independently picks when (across the whole countdown) it shows. ─
         if g.bot_fill_target.is_none() {
             let mut rng = rand::thread_rng();
-            // Public Custom ghosts keep arriving until the lobby is full; other kinds roll a share.
-            let pct = if public_custom {
+            // Player-created Custom ghosts fill to capacity once their host joins.
+            // Rotating presets use matchmaking's population range while empty,
+            // capped one seat short so a human can still join.
+            let pct = if public_custom && !rotating_custom {
                 1.0
             } else {
                 rng.gen_range(min_pct..=max_pct)
             };
             let mut target = ((max as f32) * pct).round() as usize;
+            if rotating_custom && external_players == 0 {
+                target = target.min(max.saturating_sub(1));
+            }
             if g.kind == LobbyKind::RankedFFA {
                 // Ranked FFA must start with at least sixteen entrants, while
                 // keeping bot fill below lobby capacity so human arrivals
@@ -417,13 +366,15 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
                     .max(crate::matchmaking_population::MIN_RANKED_FFA_PARTICIPANTS as usize)
                     .min(max.saturating_sub(1));
             }
+            let used_ids = g
+                .players
+                .iter()
+                .filter_map(|player| player.database_account_id.clone())
+                .collect();
+            let used_names = g.players.iter().map(|player| player.name.clone()).collect();
             let identities: Vec<BotPoolEntry> = match BotPool::get() {
                 Some(pool) if !pool.is_empty() => {
-                    if public_onboarding {
-                        pool.take_public(target, &mut rng)
-                    } else {
-                        pool.take(target, &mut rng)
-                    }
+                    pool.take_rotating_excluding(target, &used_ids, &used_names)
                 }
                 _ => {
                     log::warn!(
@@ -505,7 +456,7 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
                     .collect();
                 let missing = bots_needed_now - g.pending_bots.len();
                 let mut rng = rand::thread_rng();
-                let refill = pool.take_excluding(missing, &used_ids, &used_names, &mut rng);
+                let refill = pool.take_rotating_excluding(missing, &used_ids, &used_names);
                 g.pending_bots.extend(refill.into_iter().map(|entry| {
                     (
                         entry.account_id,
@@ -681,9 +632,7 @@ mod tests {
         );
         let used_ids = ["bot-0".to_string()].into_iter().collect();
         let used_names = ["Ghost 1".to_string()].into_iter().collect();
-        let mut rng = StdRng::seed_from_u64(13);
-
-        let selected = pool.take_excluding(5, &used_ids, &used_names, &mut rng);
+        let selected = pool.take_rotating_excluding(5, &used_ids, &used_names);
         let ids: HashSet<_> = selected
             .iter()
             .map(|entry| entry.account_id.as_str())
@@ -701,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn public_pool_prefers_ranked_profiles_and_keeps_lobby_names_unique() {
+    fn ghost_pool_rotates_unique_persistent_profiles_across_batches() {
         let pool = BotPool::new(
             (0..4)
                 .map(|index| BotPoolEntry {
@@ -710,18 +659,12 @@ mod tests {
                 })
                 .collect(),
         );
-        pool.set_ranked_public_entries(vec![
-            BotPoolEntry {
-                account_id: "ranked-60".into(),
-                display_name: "Ranked Ghost A".into(),
-            },
-            BotPoolEntry {
-                account_id: "ranked-100".into(),
-                display_name: "Ranked Ghost B".into(),
-            },
-        ]);
-        let mut rng = StdRng::seed_from_u64(17);
-        let selected = pool.take_public(4, &mut rng);
+        let no_lobby_identities = HashSet::new();
+        let first_batch =
+            pool.take_rotating_excluding(2, &no_lobby_identities, &no_lobby_identities);
+        let second_batch =
+            pool.take_rotating_excluding(2, &no_lobby_identities, &no_lobby_identities);
+        let selected: Vec<_> = first_batch.into_iter().chain(second_batch).collect();
         let ids: HashSet<_> = selected
             .iter()
             .map(|entry| entry.account_id.as_str())
@@ -732,8 +675,6 @@ mod tests {
             .collect();
 
         assert_eq!(selected.len(), 4);
-        assert!(ids.contains("ranked-60"));
-        assert!(ids.contains("ranked-100"));
         assert_eq!(ids.len(), selected.len());
         assert_eq!(names.len(), selected.len());
     }
@@ -762,6 +703,7 @@ mod tests {
             rotation_preset_index: None,
             title: None,
             auto_start_when_full: false,
+            auto_start_countdown: false,
             fill_internal_bots: true,
             min_real_players: 1,
             is_private,
