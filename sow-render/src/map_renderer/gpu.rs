@@ -1006,6 +1006,10 @@ impl MapRenderer {
         //    upload runs, so an ability flash set between frames is not lost.
         self.dirty_chunks.fill(false);
 
+        // Near-full captures are cheaper to repack linearly than to inspect eight
+        // neighbors for every dirty tile and then upload almost every map chunk.
+        let dense_owner_upload = total != 0 && dirty_tiles.len() >= total - total / 10;
+
         // 2. Vision: only the fade clock changes, so the owner texture is untouched.
         let full_vis_upload =
             force_full_upload || self.last_visible_blocks.len() != visible.blocks.len();
@@ -1061,7 +1065,7 @@ impl MapRenderer {
             }
         }
 
-        if full_vis_upload {
+        if full_vis_upload || dense_owner_upload {
             for tile_idx in 0..total as u32 {
                 pack(slice, capture, &self.owners, &self.crater_reveals, tile_idx);
             }
