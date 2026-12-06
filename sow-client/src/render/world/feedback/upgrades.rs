@@ -401,7 +401,8 @@ fn progress_at(
         )
         .unwrap_or(1.0);
         (
-            Icon::building(building.kind, building_visual_level(building)),
+            // `level` is this in-flight step; `reserved_level()` may be a later queued target.
+            Icon::building(building.kind, building.level),
             building.ticks_until_complete,
             ratio + (next_ratio - ratio) * linear_alpha.clamp(0.0, 1.0),
             false,
