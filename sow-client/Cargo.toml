@@ -13,7 +13,10 @@ path = "src/lib.rs"
 default = []
 dev = []
 
-[dependencies]
+[dev-dependencies]
+sow-core = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 sow-core = { workspace = true }
 sow-data = { workspace = true }
 sow-render = { workspace = true }
@@ -30,8 +33,6 @@ web-time = { workspace = true }
 image = { workspace = true }
 url = { workspace = true }
 blade-graphics = { git = "https://github.com/ohsalmeron/blade", rev = "be2fc3130ce09212f41a31bbce629f0a1c14bc61" }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = { workspace = true }
 wasm-bindgen = { workspace = true }
 console_error_panic_hook = { workspace = true }

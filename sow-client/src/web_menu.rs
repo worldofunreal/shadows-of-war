@@ -6180,8 +6180,22 @@ fn build_hud_payload(
     });
     let (ffa_placement_mode, player_placement, exit_placement, total_contenders) =
         hud_ffa_placement(app, snapshot, my_pid);
+    #[cfg(target_arch = "wasm32")]
+    let match_analytics = {
+        let (collector, engine) = (&mut app.sim.match_analytics, &app.sim.engine);
+        match (collector.as_mut(), engine.as_ref()) {
+            (Some(collector), Some(engine)) => collector
+                .take_final_report(engine)
+                .and_then(|report| serde_json::to_value(report).ok())
+                .unwrap_or(serde_json::Value::Null),
+            _ => serde_json::Value::Null,
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let match_analytics = serde_json::Value::Null;
     let mut payload = serde_json::json!({
         "match_id": app.sim.my_lobby_id.map(|id| id.to_string()),
+        "match_analytics": match_analytics,
         "camera_zoom_state": {
             "current": app.input.camera_zoom,
             "floor": app.zoom_floor(),

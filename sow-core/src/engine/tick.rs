@@ -242,6 +242,7 @@ impl SowEngine {
             });
         }
         self.state.events.clear(); // Prevent unbounded memory leak (was growing infinitely on tile capture)
+        #[cfg(target_arch = "wasm32")]
         self.match_combat_by_pair.clear();
         self.state.tick();
 

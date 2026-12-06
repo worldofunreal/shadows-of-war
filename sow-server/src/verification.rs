@@ -640,16 +640,11 @@ impl Sessions {
                                     .into(),
                             ));
                         }
-                        let mut reply = saved.last_progress_reply.as_ref().ok_or_else(|| {
+                        let reply = saved.last_progress_reply.as_ref().ok_or_else(|| {
                             ReplayVerificationError::Unavailable(
                                 "completed progress reply missing from checkpoint".into(),
                             )
                         })?.clone();
-                        if let (Some(result), Some(analytics)) =
-                            (reply.result.as_ref(), saved.analytics.as_ref())
-                        {
-                            reply.analytics = Some(analytics.public_report(result.duration_seconds));
-                        }
                         return Ok(reply);
                     }
                     if batch.sequence < cursor.sequence {
@@ -745,14 +740,6 @@ impl Sessions {
             turn >= batch.first_turn
                 && turns.last().is_some_and(|last| turn <= last.turn_number)
         }) || (batch.finished && complete && progress.terminal_turn.is_none());
-        let analytics = if has_final_result {
-            progress.analytics.as_mut().map(|analytics| {
-                analytics.ensure_final_snapshot(&progress.engine);
-                analytics.public_report(result.duration_seconds)
-            })
-        } else {
-            None
-        };
         let reply = VerifiedProgress {
             match_id: batch.match_id.clone(),
             sequence: batch.sequence,
@@ -772,7 +759,7 @@ impl Sessions {
                 .cloned()
                 .collect(),
             result: has_final_result.then_some(result),
-            analytics,
+            analytics: None,
         };
         if complete {
             progress.progress_cursor = Some(ProgressCursor {

@@ -604,6 +604,10 @@ impl SowApp {
                 e.tick();
                 None
             };
+            #[cfg(target_arch = "wasm32")]
+            if let Some(analytics) = self.sim.match_analytics.as_mut() {
+                analytics.collect_turn(e, &turn);
+            }
             self.sim.config.buildings_enabled = e.state.config.buildings_enabled;
             if observe_tutorial {
                 self.sim.tutorial_observation.observe_events(e, my_id);

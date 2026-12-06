@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 const CAMPAIGN_ASSAULT_PHASES: u8 = 4;
 
+#[cfg(target_arch = "wasm32")]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CombatAnalyticsAccumulator {
     pub attack_multiplier_total: f64,
@@ -547,9 +548,11 @@ pub(crate) struct BotNavalComponentCursor {
 pub struct SowEngine {
     #[serde(with = "checkpoint::state")]
     pub state: GameState,
-    /// Server-only verified-match instrumentation; excluded from simulation checkpoints.
+    /// Browser-client match analytics; excluded from simulation checkpoints and server builds.
+    #[cfg(target_arch = "wasm32")]
     #[serde(skip)]
     pub match_analytics_enabled: bool,
+    #[cfg(target_arch = "wasm32")]
     #[serde(skip)]
     pub match_combat_by_pair: std::collections::BTreeMap<(u16, u16), CombatAnalyticsAccumulator>,
     pub attacks: Vec<AttackExecution>,
@@ -1499,7 +1502,9 @@ impl SowEngine {
 
         Self {
             state,
+            #[cfg(target_arch = "wasm32")]
             match_analytics_enabled: false,
+            #[cfg(target_arch = "wasm32")]
             match_combat_by_pair: std::collections::BTreeMap::new(),
             attacks: Vec::with_capacity(1024),
             fleets: Vec::with_capacity(256),

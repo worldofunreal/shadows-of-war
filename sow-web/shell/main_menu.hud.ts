@@ -498,11 +498,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   const hudRoot = document.getElementById("sow-hud");
   let hudDevLayer = document.getElementById("sow-hud-dev-layer");
   let hudState: HudStateEnvelope | null = null;
+  let activeHudAudioSlider: HTMLInputElement | null = null;
+  let activeHudAudioSliderPointerId: number | null = null;
   let lastHudRaw = "";
   let matchAnalyticsMatchId: string | null = null;
   let matchAnalyticsData: MatchAnalyticsPayload | null = null;
-  let matchAnalyticsPollTimer = 0;
-  let matchAnalyticsAttempts = 0;
   let hudScreenSize: HudScreenSize | null = null;
   let activeHudPanel: HudPanel = null;
   let betrayalOpen = false;
@@ -1510,78 +1510,48 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function requestMatchAnalytics(matchId: string | null | undefined): void {
-    const id = String(matchId || "").trim();
-    if (matchAnalyticsMatchId === id) return;
-    if (matchAnalyticsPollTimer) window.clearTimeout(matchAnalyticsPollTimer);
-    matchAnalyticsPollTimer = 0;
-    matchAnalyticsMatchId = id;
+  function hideMatchAnalytics(): void {
     matchAnalyticsData = null;
-    matchAnalyticsAttempts = 0;
     const button = document.getElementById(
       "sow-hud-match-analytics-toggle",
     ) as HTMLButtonElement | null;
     const panel = document.getElementById("sow-hud-match-analytics-panel");
+    if (button) button.hidden = true;
+    if (panel) panel.hidden = true;
+    button?.setAttribute("aria-expanded", "false");
     panel
       ?.closest(".sow-hud__endgame-card")
       ?.classList.remove("has-match-analytics");
-    if (!/^\d+$/.test(id) || id === "0") {
-      if (button) button.hidden = true;
-      if (panel) panel.hidden = true;
+  }
+
+  function showMatchAnalyticsFromHud(hud: MenuHudPayload): void {
+    const matchId = String(hud.match_id || "local");
+    if (matchAnalyticsMatchId !== matchId) {
+      matchAnalyticsMatchId = matchId;
+      hideMatchAnalytics();
+    }
+    const data = hud.match_analytics as MatchAnalyticsPayload | null | undefined;
+    if (
+      !data ||
+      data.match_id !== matchId ||
+      data.schema_version !== 1 ||
+      !Array.isArray(data.players) ||
+      !Array.isArray(data.combat) ||
+      matchAnalyticsData
+    ) {
       return;
     }
+    matchAnalyticsData = data;
+    renderMatchAnalytics(data);
+    const button = document.getElementById(
+      "sow-hud-match-analytics-toggle",
+    ) as HTMLButtonElement | null;
     if (button) {
       button.hidden = false;
-      button.disabled = true;
-      button.textContent = SOW_t("loading");
+      button.disabled = false;
+      button.textContent = SOW_t("endgame.match_analytics");
       button.setAttribute("aria-expanded", "false");
-      button.dataset.matchAnalyticsRetry = "false";
     }
-    if (panel) panel.hidden = true;
-    const load = async () => {
-      matchAnalyticsAttempts++;
-      try {
-        const base = String(window.SOW_DATABASE_URL || "/api").replace(/\/$/, "");
-        const response = await fetch(
-          base + "/matches/" + encodeURIComponent(id) + "/analytics",
-          { cache: "no-store" },
-        );
-        if (matchAnalyticsMatchId !== id) return;
-        if (response.ok) {
-          const data = (await response.json()) as MatchAnalyticsPayload;
-          if (
-            data.match_id === id &&
-            data.schema_version === 1 &&
-            Array.isArray(data.players) &&
-            Array.isArray(data.combat)
-          ) {
-            matchAnalyticsData = data;
-            renderMatchAnalytics(data);
-            if (button) {
-              button.disabled = false;
-              button.textContent = SOW_t("endgame.match_analytics");
-              button.dataset.matchAnalyticsRetry = "false";
-            }
-            return;
-          }
-        }
-      } catch (_error) {
-        // Verification may still be archiving the completed match.
-      }
-      if (matchAnalyticsMatchId !== id) return;
-      if (matchAnalyticsAttempts < 48) {
-        matchAnalyticsPollTimer = window.setTimeout(() => {
-          matchAnalyticsPollTimer = 0;
-          void load();
-        }, 2500);
-      } else if (button) {
-        button.hidden = false;
-        button.disabled = false;
-        button.textContent = SOW_t("endgame.analytics_retry");
-        button.dataset.matchAnalyticsRetry = "true";
-      }
-    };
-    void load();
   }
 
   function startEndgameStatRollup(
@@ -11576,6 +11546,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const isWinner = Boolean(hud.is_winner);
     if (hudRefs!.endgame) {
       const endgameJustOpened = isOver && !wasEndgameOpen;
+      if (endgameJustOpened) hideMatchAnalytics();
       if (isOver) {
         if (endgameCloseTimer) {
           window.clearTimeout(endgameCloseTimer);
@@ -11616,7 +11587,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
       wasEndgameOpen = isOver;
       if (isOver) {
-        requestMatchAnalytics(hud.match_id);
+        showMatchAnalyticsFromHud(hud);
         const ffaMode = Boolean(hud.ffa_placement_mode);
         const place = Number(hud.player_placement || 0);
         const total = Number(hud.total_contenders || 0);
@@ -11890,15 +11861,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (analyticsToggle) {
         event.preventDefault();
         event.stopPropagation();
-        if (
-          !matchAnalyticsData &&
-          analyticsToggle.dataset.matchAnalyticsRetry === "true"
-        ) {
-          const matchId = matchAnalyticsMatchId;
-          matchAnalyticsMatchId = null;
-          requestMatchAnalytics(matchId);
-          return;
-        }
         const panel = document.getElementById("sow-hud-match-analytics-panel");
         if (panel) {
           panel.hidden = !panel.hidden;

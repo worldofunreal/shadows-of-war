@@ -2032,10 +2032,6 @@ async fn main() {
             get(handle_public_profile_seasons),
         )
         .route("/matches/{match_id}", get(handle_public_match_detail))
-        .route(
-            "/matches/{match_id}/analytics",
-            get(handle_public_match_analytics),
-        )
         .route("/seasons/current", get(handle_current_season))
         .route(
             "/seasons/current/leaderboard",
@@ -2486,47 +2482,6 @@ async fn handle_public_match_detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(ErrorResponse {
                     error: "match unavailable".to_string(),
-                }),
-            )
-                .into_response()
-        }
-    }
-}
-
-async fn handle_public_match_analytics(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(match_id): Path<String>,
-) -> impl IntoResponse {
-    if let Err(resp) =
-        check_public_rate_limit(&state, &headers, "read", PUBLIC_READ_RATE_LIMIT_PER_MIN)
-    {
-        return resp;
-    }
-    let match_id = match_id.trim();
-    if !sow_data::profile::is_valid_match_id(match_id) {
-        return bad_public_request("invalid match id");
-    }
-    match match_exit::load_match_analytics(match_id).await {
-        Ok(Some(analytics)) => (
-            StatusCode::OK,
-            [(header::CACHE_CONTROL, "public, max-age=300, immutable")],
-            Json(analytics),
-        )
-            .into_response(),
-        Ok(None) => (
-            StatusCode::NOT_FOUND,
-            Json(ErrorResponse {
-                error: "match analytics unavailable".to_string(),
-            }),
-        )
-            .into_response(),
-        Err(error) => {
-            error!("public match analytics failed: {error}");
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(ErrorResponse {
-                    error: "match analytics unavailable".to_string(),
                 }),
             )
                 .into_response()

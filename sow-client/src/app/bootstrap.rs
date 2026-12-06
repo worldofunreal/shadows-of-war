@@ -192,6 +192,8 @@ impl SowApp {
             },
             sim: SimState {
                 engine,
+                #[cfg(target_arch = "wasm32")]
+                match_analytics: None,
                 current_snapshot,
                 turn_queue,
                 last_turn_number: None,

@@ -289,6 +289,8 @@ pub struct NetState {
 
 pub struct SimState {
     pub engine: Option<sow_core::engine::SowEngine>,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) match_analytics: Option<crate::sim::analytics::MatchAnalyticsCollector>,
     pub current_snapshot: Option<sow_core::protocol::SimSnapshot>,
     pub turn_queue: std::collections::VecDeque<sow_core::protocol::Turn>,
     /// Last relay turn applied to the engine. A reconnect replays the relay's recent

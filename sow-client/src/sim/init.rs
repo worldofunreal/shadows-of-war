@@ -39,6 +39,18 @@ impl SowApp {
             num_land_tiles,
             precomputed_water,
         );
+        #[cfg(target_arch = "wasm32")]
+        {
+            new_engine.match_analytics_enabled = true;
+            let match_id = self
+                .sim
+                .my_lobby_id
+                .map_or_else(|| "local".to_string(), |id| id.to_string());
+            self.sim.match_analytics = Some(crate::sim::analytics::MatchAnalyticsCollector::new(
+                match_id,
+                &new_engine,
+            ));
+        }
         let council_mask = (new_engine.eras_enabled()
             && !self.ui.observing
             && !self.ui.is_spectating)

@@ -2387,6 +2387,7 @@ impl SowEngine {
                                 );
                             }
                         }
+                        #[cfg(target_arch = "wasm32")]
                         if self.match_analytics_enabled {
                             let sample = self
                                 .match_combat_by_pair
