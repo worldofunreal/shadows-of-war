@@ -415,6 +415,7 @@ pub(crate) struct MaxUpgradeOffer {
 pub(crate) struct BuildingPanel {
     pub tile_idx: u32,
     pub kind: BuildingKind,
+    pub current_chips: Vec<BuildingMetric>,
     pub chips: Vec<BuildingMetric>,
     pub upgrade: Option<UpgradeOffer>,
     /// Seconds left while the building is being built or upgraded.
@@ -529,6 +530,18 @@ impl crate::app::SowApp {
             building_metrics(building.kind, level, falloff, leader, era_bonus, config);
         let seconds = |ticks: u32| f64::from(ticks) * config.tick_rate_ms as f64 / 1000.0;
         let reserved_level = building.level.max(building.upgrade_target_level);
+        let mut foundation_chips = if level == 0 {
+            building_metrics(
+                building.kind,
+                reserved_level.max(1),
+                falloff,
+                leader,
+                era_bonus,
+                config,
+            )
+        } else {
+            Vec::new()
+        };
         let next_level = reserved_level.saturating_add(1);
         let mut next = building_metrics(
             building.kind,
@@ -560,7 +573,11 @@ impl crate::app::SowApp {
             } else {
                 1.0
             };
-            for metric in current.iter_mut().chain(next.iter_mut()) {
+            for metric in current
+                .iter_mut()
+                .chain(next.iter_mut())
+                .chain(foundation_chips.iter_mut())
+            {
                 if metric.unit == "/s" && matches!(metric.icon, Icon::Gold | Icon::Troops) {
                     if let Some(value) = metric.value.as_mut() {
                         *value *= council * bot_multiplier;
@@ -585,6 +602,9 @@ impl crate::app::SowApp {
                 )
             };
             current.push(return_gold(route));
+            if level == 0 {
+                foundation_chips.push(return_gold(route));
+            }
             if next_level <= building.kind.max_level() {
                 let mut upgraded = route.clone();
                 upgraded.level = next_level;
@@ -634,10 +654,16 @@ impl crate::app::SowApp {
                     )
                 })
                 .flatten();
+            let live_chips = if level == 0 {
+                foundation_chips
+            } else {
+                current
+            };
             return Some(BuildingPanel {
                 tile_idx: building.tile_idx,
                 kind: building.kind,
-                chips: current,
+                current_chips: live_chips.clone(),
+                chips: live_chips,
                 upgrade: None,
                 remaining_seconds: busy_ticks.map(seconds),
                 progress,
@@ -664,6 +690,7 @@ impl crate::app::SowApp {
             return Some(BuildingPanel {
                 tile_idx: building.tile_idx,
                 kind: building.kind,
+                current_chips: current.clone(),
                 chips: current,
                 upgrade: None,
                 remaining_seconds: None,
@@ -688,6 +715,7 @@ impl crate::app::SowApp {
         Some(BuildingPanel {
             tile_idx: building.tile_idx,
             kind: building.kind,
+            current_chips: current,
             chips,
             upgrade: Some(UpgradeOffer {
                 next_level,

@@ -70,6 +70,7 @@ import { applyEraScene, createEraView, ERA_IDS } from "./main_menu.era.ts";
 import type {
   HudAvatarIdentity,
   HudAvatarTransition,
+  HudBuildingChip,
   HudBuildingLodKey,
   HudBuildingPlacement,
   HudBuildingCelebrationItem,
@@ -3914,6 +3915,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
   }
 
+  function resolveBuildingStatName(
+    chip: HudBuildingChip,
+    copy: ReturnType<typeof buildingPageText>,
+  ): string {
+    if (!chip.stat_key) return "";
+    if (chip.stat_key === "cart_stop_bonus") return copy.codex.cartStopBonus;
+    return copy.stats[chip.stat_key] || "";
+  }
+
   function patchBuildingDetailsCard(
     menu: HTMLElement,
     building: HudMapMenuBuilding,
@@ -3921,12 +3931,20 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   ): void {
     const chips = Array.isArray(building.chips) ? building.chips : [];
     for (let i = 0; i < chips.length; i++) {
-      const valueEl = menu.querySelector<HTMLElement>(
-        '[data-chip-index="' + i + '"] [data-chip-value]',
+      const chipEl = menu.querySelector<HTMLElement>(
+        '[data-chip-index="' + i + '"]',
       );
+      if (!chipEl) continue;
+      const valueEl = chipEl.querySelector<HTMLElement>("[data-chip-value]");
       const nextLabel = String(chips[i]?.label || "");
       if (valueEl && valueEl.textContent !== nextLabel) {
         valueEl.textContent = nextLabel;
+      }
+      const gainEl = chipEl.querySelector<HTMLElement>("[data-chip-gain]");
+      const nextGain = String(chips[i]?.gain || "");
+      if (gainEl) {
+        if (gainEl.textContent !== nextGain) gainEl.textContent = nextGain;
+        if (gainEl.hidden !== !nextGain) gainEl.hidden = !nextGain;
       }
     }
     const construction = building.construction;
@@ -4413,13 +4431,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       Math.floor(Number(building.max_level) || level),
     );
     const construction = building.construction || null;
-    const cityUpgradeInProgress =
-      kind === "City" && level > 0 && construction?.kind === "City";
     const underConstruction =
       Boolean(building.under_construction) ||
       Boolean(construction) ||
       building.remaining_seconds != null;
-    const isCityFoundation = Boolean(building.city_foundation);
     const production = building.production || null;
     const hasProductionPanel = Boolean(production);
     const chips = Array.isArray(building.chips) ? building.chips : [];
@@ -4507,7 +4522,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       level,
       visualLevel,
       maxLevel,
-      isCityFoundation ? "foundation" : hasProductionPanel ? "production" : "building",
+      hasProductionPanel ? "production" : "building",
       building.building_id ?? "",
       building.coastal ? 1 : 0,
       building.railway_connected ? 1 : 0,
@@ -4525,7 +4540,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       upgrade?.max ? "max" : "single",
       chips
         .map(function (chip) {
-          return chip.icon;
+          return (
+            chip.icon +
+            ":" +
+            (chip.stat_key || "") +
+            ":" +
+            (chip.label ? "1" : "0") +
+            ":" +
+            (chip.gain ? "1" : "0")
+          );
         })
         .join("|"),
       productionSig,
@@ -4542,26 +4565,48 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const titleHtml = '<div class="sow-hud__building-card-names">' +
         (tier ? '<span class="sow-era__kicker">' + escapeHudText(tier.era) + '</span>' : '') +
         '<strong class="sow-hud__building-card-title">' + escapeHudText(title) + '</strong></div>';
+      const statCopy = buildingPageText(locale);
       const chipsHtml = chips.length
         ? '<div class="sow-hud__building-card-stats">' +
           chips
             .map(function (chip, idx) {
-              const label = chip.label
+              const statName = resolveBuildingStatName(chip, statCopy);
+              const hasLabel = Boolean(chip.label);
+              const hasGain = Boolean(chip.gain);
+              const valueHtml = hasLabel
                 ? '<b class="sow-hud__building-stat-value" data-chip-value>' +
                   escapeHudText(chip.label) +
                   "</b>"
                 : "";
+              const gainHtml =
+                '<em class="sow-hud__building-stat-gain" data-chip-gain' +
+                (hasGain ? "" : " hidden") +
+                ">" +
+                (hasGain ? escapeHudText(chip.gain || "") : "") +
+                "</em>";
+              const nameHtml = statName
+                ? '<small class="sow-hud__building-stat-name">' +
+                  escapeHudText(statName) +
+                  "</small>"
+                : "";
               return (
                 '<span class="sow-hud__building-stat-pill' +
-                (upgrade ? " is-gain" : "") +
+                (!hasLabel && hasGain ? " is-gain" : "") +
                 '" data-stat-icon="' +
                 escapeHudText(chip.icon) +
                 '" data-chip-index="' +
                 idx +
-                '">' +
+                '"' +
+                (statName ? ' title="' + escapeHudText(statName) + '"' : "") +
+                ">" +
                 statusIcon(chip.icon, "sow-hud__building-stat-icon") +
-                label +
-                "</span>"
+                '<span class="sow-hud__building-stat-copy">' +
+                '<span class="sow-hud__building-stat-values">' +
+                valueHtml +
+                gainHtml +
+                "</span>" +
+                nameHtml +
+                "</span></span>"
               );
             })
             .join("") +
@@ -4646,21 +4691,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "</div>"
         : "";
 
-      if (
-        isCityFoundation ||
-        (!hasProductionPanel && underConstruction && !upgrade && !cityUpgradeInProgress)
-      ) {
-        // The selected building shows its countdown on the map.
-        menu.classList.add("hidden");
-        menu.classList.remove(
-          "is-building-card",
-          "sow-hud__sheet",
-          "has-tether",
-        );
-        if (menu.dataset.renderKey) menu.replaceChildren();
-        menu.dataset.renderKey = "";
-        return false;
-      } else if (hasProductionPanel) {
+      if (hasProductionPanel) {
         const traitsHtml =
           (building.coastal
             ? '<span class="sow-hud__city-trait is-coastal" title="Coastal">' +
@@ -4672,7 +4703,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               hudIcon("speed", "sow-hud__city-trait-icon") +
               "</span>"
             : "");
-        // The production queue shows its progress here. Building upgrades use the map bar.
+        // The production queue shows its progress here; upgrading production buildings also
+        // show their construction bar cleanly inside the sheet.
         const isArsenalBuild = Boolean(
           construction && (construction.kind === "Warship" || construction.kind === "Nuke"),
         );
@@ -4685,6 +4717,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             renderBuildingProgressBarMarkup(
               construction.kind,
               construction.target_level,
+            ) +
+            "</div>"
+          : underConstruction && construction
+          ? '<div class="sow-hud__building-progress">' +
+            renderBuildingProgressBarMarkup(
+              construction.kind,
+              Math.max(1, Number(construction.target_level) || visualLevel),
             ) +
             "</div>"
           : "";
@@ -4723,14 +4762,31 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           (production?.warship ? productionHtml + footerHtml : footerHtml + productionHtml) +
           "</div>";
       } else {
-        const isMax = !upgrade && maxLevel > 0 && level >= maxLevel;
+        const isMax = !upgrade && !underConstruction && maxLevel > 0 && level >= maxLevel;
         const levelBadgeHtml = upgrade
           ? "Lv." +
             level +
             ' <span class="sow-hud__building-card-level-arrow">→</span> <em data-card-upgrade-level>Lv.' +
             upgrade.next_level +
             "</em>"
-          : "Lv." + Math.max(1, level) + (isMax ? " · MAX" : "");
+          : underConstruction && construction && construction.target_level > level
+            ? level > 0
+              ? "Lv." +
+                level +
+                ' <span class="sow-hud__building-card-level-arrow">→</span> <em>Lv.' +
+                construction.target_level +
+                "</em>"
+              : "Lv." + construction.target_level
+            : "Lv." + Math.max(1, level) + (isMax ? " · MAX" : "");
+        const sheetConstructionHtml =
+          underConstruction && construction
+            ? '<div class="sow-hud__building-progress">' +
+              renderBuildingProgressBarMarkup(
+                construction.kind,
+                Math.max(1, Number(construction.target_level) || visualLevel),
+              ) +
+              "</div>"
+            : "";
         const isCityOverview = kind === "City" && building.building_id != null;
         const radiusPillHtml =
           isCityOverview && building.city_radius
@@ -4925,6 +4981,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           closeBtnHtml +
           "</div>" +
           '<div class="sow-hud__building-sheet-body">' +
+          sheetConstructionHtml +
           chipsHtml +
           (isCityOverview
             ? footerHtml + cityDistrictsHtml

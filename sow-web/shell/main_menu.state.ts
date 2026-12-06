@@ -520,6 +520,7 @@ export interface HudMapMenuItem {
 export interface HudBuildingChip {
     icon: string;
     label: string;
+    gain?: string;
     stat_key?: string;
 }
 

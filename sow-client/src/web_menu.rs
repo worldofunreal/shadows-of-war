@@ -4791,20 +4791,55 @@ fn building_metric_stat_key(
     }
 }
 
-fn metrics_json(
+fn merged_metrics_json(
     kind: sow_core::game::BuildingKind,
-    metrics: &[crate::ui::building_panel::BuildingMetric],
+    current: &[crate::ui::building_panel::BuildingMetric],
+    gains: Option<&[crate::ui::building_panel::BuildingMetric]>,
 ) -> Vec<serde_json::Value> {
-    metrics
-        .iter()
-        .map(|metric| {
-            serde_json::json!({
-                "icon": metric.icon_name(),
-                "label": metric.label(),
-                "stat_key": building_metric_stat_key(kind, metric),
+    let gains = gains.unwrap_or(&[]);
+    let mut used = vec![false; gains.len()];
+    let mut out = Vec::with_capacity(current.len() + gains.len());
+
+    for metric in current {
+        let matched_gain = gains
+            .iter()
+            .enumerate()
+            .find(|&(idx, candidate)| {
+                !used[idx] && candidate.icon == metric.icon && candidate.unit == metric.unit
             })
-        })
-        .collect()
+            .map(|(idx, candidate)| {
+                used[idx] = true;
+                candidate.label()
+            })
+            .filter(|label| !label.is_empty());
+        let mut item = serde_json::json!({
+            "icon": metric.icon_name(),
+            "label": metric.label(),
+            "stat_key": building_metric_stat_key(kind, metric),
+        });
+        if let Some(gain) = matched_gain {
+            item["gain"] = serde_json::Value::String(gain);
+        }
+        out.push(item);
+    }
+
+    for (idx, gain) in gains.iter().enumerate() {
+        if used[idx] {
+            continue;
+        }
+        let label = gain.label();
+        if label.is_empty() {
+            continue;
+        }
+        out.push(serde_json::json!({
+            "icon": gain.icon_name(),
+            "label": "",
+            "gain": label,
+            "stat_key": building_metric_stat_key(kind, gain),
+        }));
+    }
+
+    out
 }
 
 fn hovered_building_preview_payload(
@@ -4837,7 +4872,7 @@ fn hovered_building_preview_payload(
                 .find(|building| building.tile_idx == tile_idx && building.owner_id == my_pid)
         })?;
     let panel = app.building_panel_at_tile(tile_idx)?;
-    if panel.chips.is_empty() {
+    if panel.current_chips.is_empty() && panel.chips.is_empty() {
         return None;
     }
     let current_level = building.active_level();
@@ -4845,12 +4880,13 @@ fn hovered_building_preview_payload(
     let level = panel
         .upgrade
         .map_or(current_level, |offer| offer.next_level);
+    let gains = panel.upgrade.is_some().then_some(panel.chips.as_slice());
     Some(serde_json::json!({
         "kind": panel.kind.as_str(),
         "current_level": current_level,
         "level": level,
         "is_upgrade": is_upgrade,
-        "metrics": metrics_json(panel.kind, &panel.chips),
+        "metrics": merged_metrics_json(panel.kind, &panel.current_chips, gains),
     }))
 }
 
@@ -4891,7 +4927,10 @@ fn building_detail_payload(
         .filter(|panel| panel.tile_idx == building.tile_idx);
     let mut chips = panel
         .as_ref()
-        .map(|panel| metrics_json(panel.kind, &panel.chips))
+        .map(|panel| {
+            let gains = panel.upgrade.is_some().then_some(panel.chips.as_slice());
+            merged_metrics_json(panel.kind, &panel.current_chips, gains)
+        })
         .unwrap_or_default();
     let level = building.active_level();
     let sam_card_charges = app
@@ -4913,12 +4952,18 @@ fn building_detail_payload(
         && let Some(engine) = app.sim.engine.as_ref()
     {
         let charges = engine.nuclear_charges(building.id, charge_cap);
-        chips.push(
-            serde_json::json!({"icon": "radiation", "label": format!("{charges}/{charge_cap}")}),
-        );
+        chips.push(serde_json::json!({
+            "icon": "radiation",
+            "label": format!("{charges}/{charge_cap}"),
+            "stat_key": "charges",
+        }));
         let wait = engine.nuclear_wait_ticks(building.id);
         if wait > 0 {
-            chips.push(serde_json::json!({"icon": "clock", "label": format!("{:.1}s", f64::from(wait) * f64::from(app.sim.config.tick_rate_ms) / 1000.0)}));
+            chips.push(serde_json::json!({
+                "icon": "clock",
+                "label": format!("{:.1}s", f64::from(wait) * f64::from(app.sim.config.tick_rate_ms) / 1000.0),
+                "stat_key": "build_time",
+            }));
         }
     }
     let upgrade = panel.as_ref().and_then(|panel| panel.upgrade).map(|offer| {
