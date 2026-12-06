@@ -187,8 +187,8 @@ impl GameMap {
             debug_assert_eq!(old & Self::PLAYER_ID_MASK, old_owner);
             self.state[idx] = (old & !Self::PLAYER_ID_MASK) | (new_owner & Self::PLAYER_ID_MASK);
             self.dirty_tiles.push(idx);
-            self.ownership_revision = self.ownership_revision.wrapping_add(1);
         }
+        self.ownership_revision = self.ownership_revision.wrapping_add(tiles.len() as u64);
 
         if !self.neighbor_counts_valid {
             return;

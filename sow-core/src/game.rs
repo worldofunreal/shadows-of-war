@@ -1058,6 +1058,8 @@ impl GameState {
         let captor = self.player(captor_id).unwrap();
         let victim = self.player(victim_id).unwrap();
         let victim_tile_count = victim.tile_count as usize;
+        let victim_sum_x = victim.sum_x;
+        let victim_sum_y = victim.sum_y;
         if captor.alliances.contains(&victim_id)
             || victim.alliances.contains(&captor_id)
             || (captor.team.is_some() && captor.team == victim.team)
@@ -1078,9 +1080,16 @@ impl GameState {
         let mut captured_sum_y = 0u64;
         if component_is_precomputed {
             debug_assert_eq!(component.first().copied(), Some(start));
-            for &tile in component.iter() {
-                captured_sum_x += u64::from(tile % width);
-                captured_sum_y += u64::from(tile / width);
+            if component.len() == victim_tile_count {
+                // When the batch eliminates the whole player, its stored coordinate sums
+                // already describe this component; skip another full tile pass.
+                captured_sum_x = victim_sum_x;
+                captured_sum_y = victim_sum_y;
+            } else {
+                for &tile in component.iter() {
+                    captured_sum_x += u64::from(tile % width);
+                    captured_sum_y += u64::from(tile / width);
+                }
             }
         } else {
             // Discover first so ownership indexes and event storage can be updated in batches.
