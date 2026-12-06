@@ -1,6 +1,6 @@
 use super::cpu_prep::{
-    FRONTIER_WATER_NEIGHBOR, MapGlobals, PlayerColors, PlayerSkinStyles, frontier_flags,
-    get_neighbors_8, playable_land, write_terrain_bake,
+    frontier_flags, get_neighbors_8, playable_land, write_terrain_bake, MapGlobals, PlayerColors,
+    PlayerSkinStyles, FRONTIER_WATER_NEIGHBOR,
 };
 use super::crater::CraterRevealQueue;
 use super::surface_detail::SurfaceDetail;
@@ -55,6 +55,13 @@ struct ReliefGrid {
     dims: [u32; 2],
 }
 
+#[derive(Clone, Copy)]
+struct CaptureBatch {
+    start: u64,
+    tiles_start: usize,
+    tiles_end: usize,
+}
+
 pub struct MapRenderer {
     pub terrain_texture: gpu::Texture,
     pub terrain_view: gpu::TextureView,
@@ -100,10 +107,11 @@ pub struct MapRenderer {
     capture_view: gpu::TextureView,
     capture_buffer: gpu::Buffer,
     dirty_capture_chunks: Vec<bool>,
-    /// Ramping tiles with their full-precision start, oldest first; `captures[..capture_head]`
-    /// are already settled.
-    captures: Vec<(u32, u64)>,
-    capture_head: usize,
+    /// Ramping tiles grouped by update so each batch stores its full-precision start once.
+    /// Batches before `capture_batch_head` are already settled; tile IDs remain in order.
+    capture_batches: Vec<CaptureBatch>,
+    capture_batch_head: usize,
+    capture_tiles: Vec<u32>,
     expired_scratch: Vec<u32>,
     /// Current time in capture units modulo 2^16, mirrored into `MapGlobals`.
     pub capture_now: f32,
@@ -456,8 +464,9 @@ impl MapRenderer {
             } else {
                 Vec::new()
             },
-            captures: Vec::new(),
-            capture_head: 0,
+            capture_batches: Vec::new(),
+            capture_batch_head: 0,
+            capture_tiles: Vec::new(),
             expired_scratch: Vec::new(),
             capture_now: 0.0,
             clock_texture,
@@ -897,21 +906,34 @@ impl MapRenderer {
         // Settle ramps that finished: the shader already shows them whole, so clearing
         // only lets their neighborhood leave the contour path again.
         self.expired_scratch.clear();
-        while let Some(&(tile, start)) = self.captures.get(self.capture_head) {
-            if capture_unit < start + CAPTURE_UNITS_PER_TICK {
+        let expired_batches = self.capture_batches[self.capture_batch_head..]
+            .partition_point(|batch| capture_unit >= batch.start + CAPTURE_UNITS_PER_TICK);
+        let expired_count = self.capture_batches
+            [self.capture_batch_head..self.capture_batch_head + expired_batches]
+            .iter()
+            .fold(0usize, |count, batch| {
+                count.saturating_add(batch.tiles_end - batch.tiles_start)
+            });
+        self.expired_scratch.reserve(expired_count);
+        while let Some(batch) = self.capture_batches.get(self.capture_batch_head).copied() {
+            if capture_unit < batch.start + CAPTURE_UNITS_PER_TICK {
                 break;
             }
-            self.capture_head += 1;
-            let dst = ((tile / width) * u32_per_row + tile % width) as usize;
-            if capture[dst] >> 16 == capture_stamp(start) {
-                capture[dst] = 0;
-                self.dirty_capture_chunks[((tile / width) / chunk_h) as usize] = true;
-                self.expired_scratch.push(tile);
+            self.capture_batch_head += 1;
+            for tile_idx in batch.tiles_start..batch.tiles_end {
+                let tile = self.capture_tiles[tile_idx];
+                let dst = ((tile / width) * u32_per_row + tile % width) as usize;
+                if capture[dst] >> 16 == capture_stamp(batch.start) {
+                    capture[dst] = 0;
+                    self.dirty_capture_chunks[((tile / width) / chunk_h) as usize] = true;
+                    self.expired_scratch.push(tile);
+                }
             }
         }
-        if self.capture_head == self.captures.len() {
-            self.captures.clear();
-            self.capture_head = 0;
+        if self.capture_batch_head == self.capture_batches.len() {
+            self.capture_batches.clear();
+            self.capture_batch_head = 0;
+            self.capture_tiles.clear();
         }
 
         // Pack owner + border/water/land flags into the GPU buffer. Flash and fog fade
@@ -962,6 +984,11 @@ impl MapRenderer {
 
         // Pre-apply dirty tiles to self.owners, start their conquest ramp and flash at
         // the start so both the full upload path and decay updates use the correct owners.
+        let capture_tiles_start = self.capture_tiles.len();
+        if ramp {
+            self.capture_batches.reserve(1);
+            self.capture_tiles.reserve(dirty_tiles.len());
+        }
         for dt in dirty_tiles {
             let i = dt.index as usize;
             if i >= total {
@@ -979,7 +1006,7 @@ impl MapRenderer {
                     let dst = ((dt.index / width) * u32_per_row + dt.index % width) as usize;
                     capture[dst] = (capture_stamp(capture_unit) << 16) | u32::from(old_owner);
                     self.dirty_capture_chunks[((dt.index / width) / chunk_h) as usize] = true;
-                    self.captures.push((dt.index, capture_unit));
+                    self.capture_tiles.push(dt.index);
                 }
                 if !held_for_crater
                     && conquest_involves_player(old_owner, dt.new_owner, my_player_id)
@@ -998,6 +1025,13 @@ impl MapRenderer {
                 self.owners[i] = dt.new_owner;
             }
         }
+        if self.capture_tiles.len() > capture_tiles_start {
+            self.capture_batches.push(CaptureBatch {
+                start: capture_unit,
+                tiles_start: capture_tiles_start,
+                tiles_end: self.capture_tiles.len(),
+            });
+        }
         self.crater_reveals.finalize_pending();
         self.crater_reveals
             .advance(now, width, &mut self.revealed_scratch);
@@ -1006,9 +1040,13 @@ impl MapRenderer {
         //    upload runs, so an ability flash set between frames is not lost.
         self.dirty_chunks.fill(false);
 
-        // Near-full captures are cheaper to repack linearly than to inspect eight
-        // neighbors for every dirty tile and then upload almost every map chunk.
-        let dense_owner_upload = total != 0 && dirty_tiles.len() >= total - total / 10;
+        // At map scale, linearly repacking the owner texture is cheaper than expanding
+        // every changed, revealed, or settled tile to its 8-neighbor contour.
+        let update_tile_count = dirty_tiles
+            .len()
+            .saturating_add(self.revealed_scratch.len())
+            .saturating_add(self.expired_scratch.len());
+        let dense_owner_upload = total != 0 && update_tile_count >= total - total / 4;
 
         // 2. Vision: only the fade clock changes, so the owner texture is untouched.
         let full_vis_upload =
