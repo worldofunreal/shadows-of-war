@@ -1,4 +1,4 @@
-import { rankEmblem, rankLabel } from "./main_menu.ranked.ts";
+import { rankEmblem, rankName, rankScoreLabel, rankScoreNumber } from "./main_menu.ranked.ts";
 import { avatarImageAttribute } from "./avatar-presentation.ts";
 import { setLeaderCatalogProvider, setMapInfoProvider } from "./sow-profile-helpers.ts";
 import { zoomInputMode } from "./campaign/rules.ts";
@@ -322,14 +322,16 @@ export function renderQuickMatchButton(): string {
     const r1v1 = menuUi.rankedRating;
     const rFfa = menuUi.rankedFfaRating;
     const activeRating = queue === "RankedFFA" ? rFfa : r1v1;
-    const activeTitle = queue === "RankedFFA" ? SOW_t("lobbies.ranked_ffa") : SOW_t("lobbies.ranked_1v1");
-    const activeLabel = rankLabel(activeRating);
+    const shortQueueTitle = (q: "Ranked1v1" | "RankedFFA") => (q === "RankedFFA" ? "FFA" : "1v1");
+    const activeTitle = shortQueueTitle(queue);
+    const activeScore = rankScoreNumber(activeRating);
+    const activeLeague = rankName(activeRating?.tier || "Nomad", activeRating?.division || null);
     const pickerOpen = Boolean(menuUi.rankedQueuePickerOpen);
     const checkSvg =
         "<svg class='sow-menu__ranked-opt-check' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.75' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='20 6 9 17 4 12'/></svg>";
     const optionMarkup = (optQueue: "Ranked1v1" | "RankedFFA", rating: ProfileRating | null) => {
         const selected = queue === optQueue;
-        const title = optQueue === "RankedFFA" ? SOW_t("lobbies.ranked_ffa") : SOW_t("lobbies.ranked_1v1");
+        const title = shortQueueTitle(optQueue);
         return (
             "<button type='button' role='menuitemradio' aria-checked='" +
             selected +
@@ -348,7 +350,7 @@ export function renderQuickMatchButton(): string {
             "</strong><small data-ranked-opt-current='" +
             optQueue +
             "'>" +
-            esc(rankLabel(rating)) +
+            esc(rankScoreLabel(rating)) +
             "</small></span>" +
             (selected ? checkSvg : "") +
             "</button>"
@@ -367,24 +369,29 @@ export function renderQuickMatchButton(): string {
         optionMarkup("RankedFFA", rFfa) +
         "</div>" +
         "<div class='sow-menu__ranked-queue-pair'>" +
+        "<button class='sow-menu__primary sow-menu__quick-match' type='button' data-command='quick_match' data-use-selected-queue='1'>" +
+        "<span class='sow-menu__quick-match-sheen' aria-hidden='true'></span>" +
+        "<span class='sow-menu__quick-match-copy'>" +
+        "<span class='sow-menu__quick-match-mode' data-ranked-active-title>" +
+        esc(activeTitle) +
+        "</span>" +
+        "<strong class='sow-menu__quick-match-score' data-ranked-active-current>" +
+        esc(activeScore) +
+        "</strong>" +
+        "<span class='sow-menu__quick-match-league' data-ranked-active-league>" +
+        esc(activeLeague) +
+        "</span>" +
+        "</span>" +
+        "</button>" +
         "<button class='sow-menu__mode-selector' type='button' data-command='toggle_ranked_queue_picker' aria-haspopup='menu' aria-expanded='" +
         pickerOpen +
+        "' aria-label='" +
+        esc(activeTitle + " · " + rankScoreLabel(activeRating)) +
         "'>" +
         "<span class='sow-menu__quick-match-emblem' data-ranked-active-emblem>" +
         rankEmblem(activeRating?.tier || "Nomad", activeRating?.division || null) +
         "</span>" +
-        "<span class='sow-menu__mode-selector-copy'><strong data-ranked-active-title>" +
-        esc(activeTitle) +
-        "</strong><small data-ranked-active-current>" +
-        esc(activeLabel) +
-        "</small></span>" +
         "<svg class='sow-menu__mode-selector-chevron' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='18 15 12 9 6 15'/></svg>" +
-        "</button>" +
-        "<button class='sow-menu__primary sow-menu__quick-match' type='button' data-command='quick_match' data-use-selected-queue='1'>" +
-        "<span class='sow-menu__quick-match-sheen' aria-hidden='true'></span>" +
-        "<strong>" +
-        esc(SOW_t("lobbies.play")) +
-        "</strong>" +
         "</button>" +
         "</div>" +
         "</div>"

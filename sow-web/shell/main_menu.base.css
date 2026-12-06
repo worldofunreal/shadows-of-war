@@ -2213,7 +2213,9 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   justify-content: flex-end;
   width: auto;
   max-width: 100%;
-  padding-bottom: 2px;
+  padding: 16px 18px 18px;
+  box-sizing: border-box;
+  overflow: visible;
 }
 
 .sow-home__secondary-modes {
@@ -2325,77 +2327,81 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 }
 
 .sow-menu__ranked-queue-pair {
-  display: flex;
-  gap: 8px;
+  display: inline-flex;
+  gap: 0;
   align-items: stretch;
   max-width: 100%;
+  border-radius: 12px;
+  box-shadow:
+    0 0 16px rgba(245, 158, 11, 0.34),
+    0 8px 14px rgba(0, 0, 0, 0.46);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease;
+}
+
+.sow-menu__ranked-queue-pair:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 20px rgba(245, 158, 11, 0.42),
+    0 12px 20px rgba(0, 0, 0, 0.5);
 }
 
 .sow-menu__mode-selector {
   appearance: none;
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-width: 172px;
-  max-width: 244px;
-  min-height: 60px;
-  padding: 8px 12px;
-  border-radius: var(--sow-tactical-surface-radius-compact, 10px);
-  border: 1px solid rgba(245, 200, 112, 0.34);
-  border-top-color: rgba(254, 240, 138, 0.45);
-  background: linear-gradient(155deg, rgba(24, 30, 42, 0.94), rgba(11, 15, 23, 0.97));
+  justify-content: center;
+  width: 64px;
+  min-width: 64px;
+  max-width: 64px;
+  height: 64px;
+  min-height: 64px;
+  aspect-ratio: 1 / 1;
+  flex: 0 0 64px;
+  padding: 0;
+  border-radius: 0;
+  border-start-end-radius: 12px;
+  border-end-end-radius: 12px;
+  border: 1px solid rgba(254, 240, 138, 0.58);
+  border-inline-start: 1px solid rgba(254, 240, 138, 0.88);
+  background:
+    radial-gradient(circle at 50% 34%, rgba(255, 214, 120, 0.14), transparent 72%),
+    linear-gradient(160deg, rgba(24, 30, 42, 0.96), rgba(10, 13, 21, 0.99));
   box-shadow:
-    0 10px 26px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.45);
   color: #f7ebd2;
   cursor: pointer;
-  text-align: start;
-  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, background 160ms ease;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease,
+    filter 160ms ease,
+    transform 140ms ease;
 }
 
-.sow-menu__mode-selector:hover {
-  transform: translateY(-2px);
-  border-color: rgba(254, 240, 138, 0.72);
-  background: linear-gradient(155deg, rgba(32, 40, 56, 0.96), rgba(14, 18, 28, 0.98));
+.sow-menu__mode-selector:hover,
+.sow-menu__ranked-dock-shell.is-picker-open .sow-menu__mode-selector {
+  border-color: rgba(254, 240, 138, 0.88);
+  background:
+    radial-gradient(circle at 50% 34%, rgba(255, 214, 120, 0.24), transparent 72%),
+    linear-gradient(160deg, rgba(34, 41, 56, 0.98), rgba(14, 18, 28, 0.99));
 }
 
 .sow-menu__mode-selector:active {
-  transform: scale(0.985);
-}
-
-.sow-menu__mode-selector-copy {
-  min-width: 0;
-  flex: 1;
-  display: grid;
-  gap: 2px;
-}
-
-.sow-menu__mode-selector-copy strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11.5px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #ffeab8;
-}
-
-.sow-menu__mode-selector-copy small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: rgba(243, 223, 181, 0.78);
+  transform: scale(0.975);
 }
 
 .sow-menu__mode-selector-chevron {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
-  color: rgba(255, 214, 120, 0.85);
+  position: absolute;
+  bottom: 4px;
+  inset-inline-end: 4px;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  color: rgba(255, 214, 120, 0.92);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.9));
   transition: transform 160ms ease;
 }
 
@@ -2405,7 +2411,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 
 .sow-menu__ranked-popover {
   position: absolute;
-  inset-inline-start: 0;
+  inset-inline-end: 0;
   bottom: calc(100% + 8px);
   z-index: 30;
   min-width: min(260px, 88vw);
@@ -2447,14 +2453,14 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 }
 
 .sow-menu__ranked-popover:not([hidden]):not(.is-closing) {
-  transform-origin: bottom left;
+  transform-origin: bottom right;
   animation: sow-ranked-popover-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sow-menu__ranked-popover.is-closing {
   display: grid;
   pointer-events: none;
-  transform-origin: bottom left;
+  transform-origin: bottom right;
   will-change: transform, opacity;
   animation: sow-ranked-popover-out 120ms cubic-bezier(0.4, 0, 1, 1) both;
 }
@@ -2528,40 +2534,39 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   flex: 0 0 auto;
   justify-content: center;
   text-align: center;
-  min-width: clamp(114px, 10.5vw, 144px);
+  min-width: clamp(148px, 13.5vw, 192px);
   width: auto;
   max-width: 100%;
-  min-height: 60px;
-  padding: 10px 22px;
+  height: 64px;
+  min-height: 64px;
+  padding: 8px 22px;
   gap: 8px;
-  border-radius: var(--sow-tactical-surface-radius-compact, 10px);
+  border-radius: 0;
+  border-start-start-radius: 12px;
+  border-end-start-radius: 12px;
   border: 1px solid rgba(254, 240, 138, 0.86);
+  border-inline-end-width: 0;
   background:
     linear-gradient(135deg, rgba(255, 252, 230, 0.28) 0%, transparent 48%),
     var(--sow-button-primary-bg);
   box-shadow:
-    0 12px 30px rgba(245, 158, 11, 0.36),
-    0 4px 12px rgba(0, 0, 0, 0.5),
     inset 0 1px 0 rgba(255, 253, 240, 0.62),
     inset 0 -3px 0 rgba(120, 53, 15, 0.44);
   transition:
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     filter 160ms ease,
-    box-shadow 180ms ease;
+    box-shadow 180ms ease,
+    transform 140ms ease;
 }
 
 .sow-menu__primary.sow-menu__quick-match:hover:not(:disabled) {
-  transform: translateY(-2px);
-  filter: brightness(1.05);
+  filter: brightness(1.06);
   box-shadow:
-    0 16px 36px rgba(245, 158, 11, 0.46),
-    0 6px 16px rgba(0, 0, 0, 0.56),
     inset 0 1px 0 rgba(255, 253, 240, 0.78),
     inset 0 -3px 0 rgba(120, 53, 15, 0.44);
 }
 
 .sow-menu__primary.sow-menu__quick-match:active:not(:disabled) {
-  transform: translateY(0) scale(0.985);
+  transform: scale(0.985);
 }
 
 .sow-menu__quick-match-sheen {
@@ -2589,19 +2594,61 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  flex: 0 0 32px;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+}
+
+.sow-menu__quick-match-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(5px, 1vw, 9px);
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .sow-menu__quick-match strong {
   position: relative;
   z-index: 1;
-  font-size: 16px;
+  font-size: 22px;
   font-weight: 950;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
   color: #0b0c10;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.sow-menu__quick-match-score,
+.sow-menu__quick-match-mode {
+  flex: 0 0 auto;
+}
+
+.sow-menu__quick-match-mode,
+.sow-menu__quick-match-league {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #191205;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.sow-menu__quick-match-mode {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sow-menu__quick-match-league {
+  min-width: 0;
+  max-width: 12ch;
+  color: rgba(25, 18, 5, 0.88);
+  font-size: 10px;
 }
 
 .sow-menu__eyebrow,
@@ -3946,12 +3993,19 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   outline: var(--sow-tactical-focus-outline);
   outline-offset: 4px;
 }
-:is([data-ranked-emblem], [data-ranked-active-emblem], [data-ranked-opt-emblem]) .sow-ranked__emblem {
+:is([data-ranked-emblem], [data-ranked-opt-emblem]) .sow-ranked__emblem {
   width: 30px;
 }
-:is([data-ranked-emblem], [data-ranked-active-emblem], [data-ranked-opt-emblem]) .sow-ranked__emblem b {
+:is([data-ranked-emblem], [data-ranked-opt-emblem]) .sow-ranked__emblem b {
   font-size: 6px;
   padding: 1px 3px;
+}
+[data-ranked-active-emblem] .sow-ranked__emblem {
+  width: 44px;
+}
+[data-ranked-active-emblem] .sow-ranked__emblem b {
+  font-size: 7.5px;
+  padding: 1px 4px;
 }
 .sow-menu__ranked-result-stage {
   padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));

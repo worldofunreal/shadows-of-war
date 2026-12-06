@@ -178,6 +178,34 @@ export function rankLabel(
     return name + " · " + score;
 }
 
+/** Localized points count without the league name (used in the queue selector). */
+export function rankScoreLabel(
+    rating:
+        | (Partial<Pick<RankedModeRatingView, "score">>)
+        | null
+        | undefined,
+): string {
+    const score =
+        rating && typeof rating.score === "number" && Number.isFinite(rating.score)
+            ? rating.score
+            : 0;
+    return tSafe("lobbies.rank_score", "{score} pts", { score });
+}
+
+/** Localized numeric score without a points suffix (used in compact ranked UI). */
+export function rankScoreNumber(
+    rating:
+        | (Partial<Pick<RankedModeRatingView, "score">>)
+        | null
+        | undefined,
+): string {
+    const score =
+        rating && typeof rating.score === "number" && Number.isFinite(rating.score)
+            ? rating.score
+            : 0;
+    return new Intl.NumberFormat().format(score);
+}
+
 export function rankEmblem(tier?: string | null, division?: string | null): string {
     const key = rankTier(tier);
     const slot = rankBadgeSlot(key);

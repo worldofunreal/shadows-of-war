@@ -446,16 +446,21 @@ function renderHomePanelFixture(opts: {
             `<div class='sow-menu__ranked-dock-shell${opts.pickerOpen ? " is-picker-open" : ""}'>` +
             `<div class='sow-menu__ranked-popover' role='menu'${opts.pickerOpen ? "" : " hidden"}>` +
             `<button type='button' role='menuitemradio' aria-checked='${q1Sel}' class='sow-menu__ranked-option${q1Sel ? " is-selected" : ""}' data-command='select_ranked_queue' data-queue='Ranked1v1'>` +
-            `<span>Ranked 1v1</span>${q1Sel ? "<svg class='sow-menu__ranked-opt-check' viewBox='0 0 24 24'><polyline points='20 6 9 17 4 12'/></svg>" : ""}` +
+            `<span>1v1</span>${q1Sel ? "<svg class='sow-menu__ranked-opt-check' viewBox='0 0 24 24'><polyline points='20 6 9 17 4 12'/></svg>" : ""}` +
             `</button>` +
             `<button type='button' role='menuitemradio' aria-checked='${qFfaSel}' class='sow-menu__ranked-option${qFfaSel ? " is-selected" : ""}' data-command='select_ranked_queue' data-queue='RankedFFA'>` +
-            `<span>Ranked FFA</span>${qFfaSel ? "<svg class='sow-menu__ranked-opt-check' viewBox='0 0 24 24'><polyline points='20 6 9 17 4 12'/></svg>" : ""}` +
+            `<span>FFA</span>${qFfaSel ? "<svg class='sow-menu__ranked-opt-check' viewBox='0 0 24 24'><polyline points='20 6 9 17 4 12'/></svg>" : ""}` +
             `</button>` +
             `</div>` +
+            `<div class='sow-menu__ranked-queue-pair'>` +
+            `<button class='sow-menu__primary sow-menu__quick-match' type='button' data-command='quick_match'>` +
+            `<span class='sow-menu__quick-match-copy'><strong>Play</strong><span class='sow-menu__quick-match-meta'><b data-ranked-active-title>${opts.selectedQueue === "RankedFFA" ? "FFA" : "1v1"}</b></span></span>` +
+            `</button>` +
             `<button class='sow-menu__mode-selector' type='button' data-command='toggle_ranked_queue_picker' aria-expanded='${opts.pickerOpen}'>` +
-            `<strong data-ranked-active-title>${opts.selectedQueue === "RankedFFA" ? "Ranked FFA" : "Ranked 1v1"}</strong>` +
+            `<span class='sow-menu__quick-match-emblem' data-ranked-active-emblem></span>` +
             `<svg class='sow-menu__mode-selector-chevron' viewBox='0 0 24 24'><polyline points='18 15 12 9 6 15'/></svg>` +
             `</button>` +
+            `</div>` +
             `</div>` +
             `</div>` +
             `</main>`,
@@ -512,7 +517,7 @@ describe("dom-patch Poka-Yoke menu reconciliation", () => {
         expect(panel.querySelector("[data-lobby-card]")).toBe(cardBefore);
         expect(panel.querySelector(".sow-menu__lobby-art")).toBe(artBefore);
         expect(panel.querySelector(".sow-menu__mode-selector-chevron")).toBe(chevronBefore);
-        expect(panel.querySelector("[data-ranked-active-title]")!.textContent).toBe("Ranked FFA");
+        expect(panel.querySelector("[data-ranked-active-title]")!.textContent).toBe("FFA");
         expect(popoverBefore!.hasAttribute("hidden")).toBe(true);
         expect(panel.querySelector(".sow-menu__ranked-dock-shell")!.classList.contains("is-picker-open")).toBe(false);
         const ffaBtn = panel.querySelector("[data-queue='RankedFFA']")!;

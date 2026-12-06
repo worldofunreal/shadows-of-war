@@ -38,7 +38,9 @@ import {
 import { triggerTabBodyTransition } from "./main_menu.motion.ts";
 import {
     rankEmblem,
-    rankLabel as rankLabelText,
+    rankName,
+    rankScoreLabel,
+    rankScoreNumber,
     rankOverview,
 } from "./main_menu.ranked.ts";
 import {
@@ -311,7 +313,14 @@ function applyProfileSnapshot(id: string, data: ProfileData) {
         const activeQueue = menuUi.selectedRankedQueue === "RankedFFA" ? "RankedFFA" : "Ranked1v1";
         const activeRating = activeQueue === "RankedFFA" ? menuUi.rankedFfaRating : menuUi.rankedRating;
         const activeLabel = root.querySelector<HTMLElement>("[data-ranked-active-current]");
-        if (activeLabel) activeLabel.textContent = rankLabelText(activeRating);
+        if (activeLabel) activeLabel.textContent = rankScoreNumber(activeRating);
+        const activeLeague = root.querySelector<HTMLElement>("[data-ranked-active-league]");
+        if (activeLeague) {
+            activeLeague.textContent = rankName(
+                activeRating?.tier || "Nomad",
+                activeRating?.division || null,
+            );
+        }
         const activeEmblem = root.querySelector<HTMLElement>("[data-ranked-active-emblem]");
         if (activeEmblem) {
             activeEmblem.innerHTML = rankEmblem(
@@ -320,7 +329,7 @@ function applyProfileSnapshot(id: string, data: ProfileData) {
             );
         }
         const opt1Label = root.querySelector<HTMLElement>("[data-ranked-opt-current='Ranked1v1']");
-        if (opt1Label) opt1Label.textContent = rankLabelText(menuUi.rankedRating);
+        if (opt1Label) opt1Label.textContent = rankScoreLabel(menuUi.rankedRating);
         const opt1Emblem = root.querySelector<HTMLElement>("[data-ranked-opt-emblem='Ranked1v1']");
         if (opt1Emblem) {
             opt1Emblem.innerHTML = rankEmblem(
@@ -329,7 +338,7 @@ function applyProfileSnapshot(id: string, data: ProfileData) {
             );
         }
         const optFfaLabel = root.querySelector<HTMLElement>("[data-ranked-opt-current='RankedFFA']");
-        if (optFfaLabel) optFfaLabel.textContent = rankLabelText(menuUi.rankedFfaRating);
+        if (optFfaLabel) optFfaLabel.textContent = rankScoreLabel(menuUi.rankedFfaRating);
         const optFfaEmblem = root.querySelector<HTMLElement>("[data-ranked-opt-emblem='RankedFFA']");
         if (optFfaEmblem) {
             optFfaEmblem.innerHTML = rankEmblem(
