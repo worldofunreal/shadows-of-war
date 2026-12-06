@@ -10352,35 +10352,45 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           buildingTierTitle("MilitaryCamp", 6),
         ],
       ];
-      const pills: string[] = [];
-      for (const [levels, building, title] of buildingLevels) {
-        const marker = hov.building_markers?.[building];
-        if (levels <= 0 || !marker) continue;
-        pills.push(
-          '<span class="sow-hud__hover-bld" title="' +
-            esc(title) +
-            '">' +
-            '<span class="sow-hud__hover-marker" data-shape="' +
-            esc(marker.shape) +
-            '" style="--hover-marker-clip-path:' +
-            esc(marker.clip_path) +
-            ';--hover-marker-fill-clip-path:' +
-            esc(marker.fill_clip_path) +
-            ';--hover-marker-icon-size:' +
-            esc(marker.icon_size) +
-            ';--hover-marker-icon-offset-y:' +
-            esc(marker.icon_offset_y) +
-            '"><span class="sow-hud__hover-marker-edge"></span><span class="sow-hud__hover-marker-fill"></span><span class="sow-hud__hover-marker-glyph-clip">' +
-            statusMaskIcon(marker.icon, "sow-hud__hover-marker-icon") +
-            "</span>" +
-            "</span>" +
-            "<b>×" +
-            levels +
-            "</b></span>",
-        );
+      const bldsKey =
+        (window.SOW_LOCALE || "en") +
+        "|" +
+        buildingLevels
+          .filter(([levels, building]) => levels > 0 && Boolean(hov.building_markers?.[building]))
+          .map(([levels, building]) => String(building) + ":" + String(levels))
+          .join(",");
+      if (hudRefs.hoverBlds.dataset.bldsKey !== bldsKey) {
+        hudRefs.hoverBlds.dataset.bldsKey = bldsKey;
+        const pills: string[] = [];
+        for (const [levels, building, title] of buildingLevels) {
+          const marker = hov.building_markers?.[building];
+          if (levels <= 0 || !marker) continue;
+          pills.push(
+            '<span class="sow-hud__hover-bld" title="' +
+              esc(title) +
+              '">' +
+              '<span class="sow-hud__hover-marker" data-shape="' +
+              esc(marker.shape) +
+              '" style="--hover-marker-clip-path:' +
+              esc(marker.clip_path) +
+              ';--hover-marker-fill-clip-path:' +
+              esc(marker.fill_clip_path) +
+              ';--hover-marker-icon-size:' +
+              esc(marker.icon_size) +
+              ';--hover-marker-icon-offset-y:' +
+              esc(marker.icon_offset_y) +
+              '"><span class="sow-hud__hover-marker-edge"></span><span class="sow-hud__hover-marker-fill"></span><span class="sow-hud__hover-marker-glyph-clip">' +
+              statusMaskIcon(marker.icon, "sow-hud__hover-marker-icon") +
+              "</span>" +
+              "</span>" +
+              "<b>×" +
+              levels +
+              "</b></span>",
+          );
+        }
+        hudRefs.hoverBlds.hidden = pills.length === 0;
+        hudRefs.hoverBlds.innerHTML = pills.join("");
       }
-      hudRefs.hoverBlds.hidden = pills.length === 0;
-      hudRefs.hoverBlds.innerHTML = pills.join("");
     }
 
     if (hudRefs.hoverBuildingPreview) {
@@ -10396,49 +10406,73 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         ? buildingLine(preview.kind, locale)[targetLevel - 1]
         : null;
       const metrics = preview?.metrics || [];
-      hudRefs.hoverBuildingPreview.hidden =
-        !preview || !tier || metrics.length === 0;
-      if (!preview || !tier || metrics.length === 0) {
-        hudRefs.hoverBuildingPreview.innerHTML = "";
-      } else {
-        const heading = preview.is_upgrade
-          ? "N" + currentLevel + " → N" + targetLevel
-          : "N" + targetLevel;
-        const metricHtml = metrics
-          .map(function (metric) {
-            const name = metric.stat_key === "cart_stop_bonus"
-              ? copy.codex.cartStopBonus
-              : copy.stats[metric.stat_key || ""];
-            if (!name || !metric.label) return "";
-            return (
-              '<span class="sow-hud__hover-building-stat" aria-label="' +
-              esc(name + ": " + metric.label) +
-              '" title="' +
-              esc(name) +
-              '">' +
-              statusIcon(metric.icon, "sow-hud__hover-building-stat-icon") +
-              '<span><b>' +
-              esc(metric.label) +
-              '</b><small>' +
-              esc(name) +
-              "</small></span></span>"
-            );
-          })
-          .join("");
-        hudRefs.hoverBuildingPreview.innerHTML = metricHtml
-          ? '<div class="sow-hud__hover-building-heading">' +
-            '<b class="sow-hud__hover-building-level">' +
-            esc(heading) +
-            '</b><span><strong>' +
-            esc(tier.name) +
-            '</strong><small>' +
-            esc(tier.era) +
-            "</small></span></div>" +
-            '<div class="sow-hud__hover-building-stats">' +
-            metricHtml +
-            "</div>"
+      const previewKey =
+        preview && tier && metrics.length > 0
+          ? [
+              locale,
+              preview.kind,
+              currentLevel,
+              targetLevel,
+              preview.is_upgrade ? 1 : 0,
+              metrics
+                .map((m) =>
+                  [m.icon, m.stat_key || "", m.label || "", m.gain || ""].join(":"),
+                )
+                .join("|"),
+            ].join(";")
           : "";
-        hudRefs.hoverBuildingPreview.hidden = !metricHtml;
+      if (hudRefs.hoverBuildingPreview.dataset.previewKey !== previewKey) {
+        hudRefs.hoverBuildingPreview.dataset.previewKey = previewKey;
+        if (!previewKey || !preview || !tier) {
+          hudRefs.hoverBuildingPreview.hidden = true;
+          hudRefs.hoverBuildingPreview.innerHTML = "";
+        } else {
+          const heading = preview.is_upgrade
+            ? "N" + currentLevel + " → N" + targetLevel
+            : "N" + targetLevel;
+          const metricHtml = metrics
+            .map(function (metric) {
+              const name = resolveBuildingStatName(metric, copy);
+              if (!name || (!metric.label && !metric.gain)) return "";
+              const valueHtml = metric.label
+                ? "<b>" + esc(metric.label) + "</b>"
+                : "";
+              const gainHtml = metric.gain
+                ? '<em class="sow-hud__hover-building-stat-gain">' +
+                  esc(metric.gain) +
+                  "</em>"
+                : "";
+              return (
+                '<span class="sow-hud__hover-building-stat" aria-label="' +
+                esc(name + ": " + (metric.label || metric.gain || "")) +
+                '" title="' +
+                esc(name) +
+                '">' +
+                statusIcon(metric.icon, "sow-hud__hover-building-stat-icon") +
+                '<span><span class="sow-hud__hover-building-stat-values">' +
+                valueHtml +
+                gainHtml +
+                "</span><small>" +
+                esc(name) +
+                "</small></span></span>"
+              );
+            })
+            .join("");
+          hudRefs.hoverBuildingPreview.innerHTML = metricHtml
+            ? '<div class="sow-hud__hover-building-heading">' +
+              '<b class="sow-hud__hover-building-level">' +
+              esc(heading) +
+              '</b><span><strong>' +
+              esc(tier.name) +
+              '</strong><small>' +
+              esc(tier.era) +
+              "</small></span></div>" +
+              '<div class="sow-hud__hover-building-stats">' +
+              metricHtml +
+              "</div>"
+            : "";
+          hudRefs.hoverBuildingPreview.hidden = !metricHtml;
+        }
       }
     }
 

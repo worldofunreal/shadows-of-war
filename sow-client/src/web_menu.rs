@@ -602,6 +602,8 @@ thread_local! {
     static LAST_TUTORIAL_POINTER: RefCell<String> = RefCell::new(String::new());
     static LAST_WEB_INBOX_PAYLOAD:
         RefCell<Option<(u64, u16, bool, u64, serde_json::Value)>> = const { RefCell::new(None) };
+    static LAST_WEB_BUILDING_DETAIL:
+        RefCell<Option<(BuildingDetailCacheKey, serde_json::Value)>> = const { RefCell::new(None) };
     /// Tracks `(my_pid, inbox_open, active_signature, avatar_revision, had_rows)` so `publish_state`
     /// only emits `hud["inbox"]` on actual request deltas instead of every troop/gold frame.
     static LAST_PUBLISHED_INBOX: Cell<Option<(u16, bool, u64, u64, bool)>> =
@@ -609,9 +611,28 @@ thread_local! {
 
 }
 
+const HOVER_REFRESH_MS: f32 = 500.0;
+const BUILDING_DETAIL_REFRESH_MS: f32 = 400.0;
+
 type HudTickSummaryKey = ((u64, u16, bool, usize, usize), (Option<u64>, u32, u32, u32));
 type HoverInputKey = Option<(u64, u16, u16, u64, Option<u8>, Option<u32>)>;
 type DiagnosticsKey = (bool, Option<u32>, Option<u32>);
+#[derive(PartialEq, Eq)]
+struct BuildingDetailCacheKey {
+    refresh_bucket: u64,
+    session: u64,
+    tile_idx: u32,
+    my_pid: u16,
+    building_id: u64,
+    level: u8,
+    upgrade_target_level: u8,
+    under_construction: bool,
+    warship_queue_len: usize,
+    has_arsenal_build: bool,
+    snapshot_buildings_len: usize,
+    automatic_district_order: bool,
+    selected_nuke_kind: Option<u8>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HudEraKey {
@@ -2899,12 +2920,17 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         && hud.sync_state.is_none()
         && !tutorial_active
         && !has_active_celebrations;
-    // Keep the open radial's tick-driven timers fresh without rebuilding its
-    // route and action payload on every simulation tick. Scalar/camera changes
-    // remain independent key fields and still publish immediately.
+    // Keep open building/radial timers fresh at bounded cadence without rebuilding
+    // heavy payloads on every simulation tick or camera pan.
+    let refresh_ms = if map_menu.is_some_and(|menu| menu.view == MapContextMenuView::BuildingDetails)
+    {
+        BUILDING_DETAIL_REFRESH_MS
+    } else {
+        100.0
+    };
     let map_menu_refresh_ticks =
-        ((100.0 / app.sim.config.tick_rate_ms.max(1.0)).ceil() as u64).max(1);
-    let map_menu_snapshot_tick = snapshot_tick / map_menu_refresh_ticks.max(1);
+        ((refresh_ms / app.sim.config.tick_rate_ms.max(1.0)).ceil() as u64).max(1);
+    let map_menu_snapshot_tick = snapshot_tick / map_menu_refresh_ticks;
     let endgame_active = endgame_active_for_player(app, snapshot, me);
     let can_continue_observing = can_player_continue_observing(app, snapshot, me, endgame_active);
     let player_endgame_stats = if endgame_active {
@@ -3086,7 +3112,7 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         map_menu_session: map_menu.map(|menu| menu.session).unwrap_or(0),
         map_menu_tile: map_menu.map(|menu| menu.tile_idx).unwrap_or(u32::MAX),
         world_hud_camera: (hud.building_placement.is_some()
-            || map_menu.is_some()
+            || map_menu.is_some_and(|menu| menu.view == MapContextMenuView::Radial)
             || has_active_celebrations)
             .then(|| {
                 (
@@ -4387,31 +4413,68 @@ fn build_hover_payload(
         (player.color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
         (player.color[2].clamp(0.0, 1.0) * 255.0).round() as u8,
     ));
-    let shader_defaults = sow_render::shader_params::shader_defaults();
-    let lod_fill_darken = sow_render::shader_params::number_value(
-        &shader_defaults,
-        "lod.building.fill_darken",
-    );
-    let lod_border_darken = sow_render::shader_params::number_value(
-        &shader_defaults,
-        "lod.building.border_darken",
-    );
-    let lod_glyph_darken = sow_render::shader_params::number_value(
-        &shader_defaults,
-        "lod.building.glyph_darken",
-    );
+    static HOVER_STATIC_CONFIG: std::sync::OnceLock<(f32, f32, f32, serde_json::Value)> =
+        std::sync::OnceLock::new();
+    let (lod_fill_darken, lod_border_darken, lod_glyph_darken, building_markers) =
+        HOVER_STATIC_CONFIG.get_or_init(|| {
+            let shader_defaults = sow_render::shader_params::shader_defaults();
+            let fill = sow_render::shader_params::number_value(
+                &shader_defaults,
+                "lod.building.fill_darken",
+            );
+            let border = sow_render::shader_params::number_value(
+                &shader_defaults,
+                "lod.building.border_darken",
+            );
+            let glyph = sow_render::shader_params::number_value(
+                &shader_defaults,
+                "lod.building.glyph_darken",
+            );
+            let lod_marker = |kind: sow_core::game::BuildingKind, level: u8| {
+                let shape = crate::render::world::overlays::building_marker_shape(kind);
+                let icon_fill = sow_render::text::BuildingMarkerShape::LOD_GLYPH_SPAN
+                    * crate::render::world::overlays::building_icon_fill(kind);
+                serde_json::json!({
+                    "shape": shape.as_str(),
+                    "clip_path": shape.css_clip_path(),
+                    "fill_clip_path": shape.css_fill_clip_path(),
+                    "icon_size": format!("{:.2}%", icon_fill * 100.0),
+                    "icon_offset_y": if shape == sow_render::text::BuildingMarkerShape::Triangle {
+                        format!(
+                            "{:.2}%",
+                            sow_render::text::BuildingMarkerShape::LOD_TRIANGLE_GLYPH_OFFSET_Y * 100.0
+                        )
+                    } else {
+                        "0%".to_owned()
+                    },
+                    "icon": crate::render::world::overlays::building_lod_icon(kind, level).art_name(),
+                })
+            };
+            let markers = serde_json::json!({
+                "city": lod_marker(sow_core::game::BuildingKind::City, 1),
+                "farm": lod_marker(sow_core::game::BuildingKind::Farm, 1),
+                "factory": lod_marker(sow_core::game::BuildingKind::Factory, 1),
+                "trading_post": lod_marker(sow_core::game::BuildingKind::TradingPost, 1),
+                "port": lod_marker(sow_core::game::BuildingKind::Port, 1),
+                "tower": lod_marker(sow_core::game::BuildingKind::Tower, 1),
+                "sam": lod_marker(sow_core::game::BuildingKind::SAM, 1),
+                "military_camp": lod_marker(sow_core::game::BuildingKind::MilitaryCamp, 1),
+                "missile_silo": lod_marker(sow_core::game::BuildingKind::MissileSilo, 1),
+            });
+            (fill, border, glyph, markers)
+        });
     let lod_owner_color = crate::render::world::nameplates::player_color(player);
     let scaled_lod_color = |scale: f32| {
         [lod_owner_color[0], lod_owner_color[1], lod_owner_color[2]]
             .map(|channel| (channel * scale).clamp(0.0, 1.0))
     };
-    let fill_rgb = scaled_lod_color(lod_fill_darken);
-    let border_rgb = scaled_lod_color(lod_border_darken);
+    let fill_rgb = scaled_lod_color(*lod_fill_darken);
+    let border_rgb = scaled_lod_color(*lod_border_darken);
     let fill_lum = fill_rgb[0] * 0.299 + fill_rgb[1] * 0.587 + fill_rgb[2] * 0.114;
     let glyph_rgb = if fill_lum < 0.25 {
         [0.96, 0.97, 0.99]
     } else {
-        fill_rgb.map(|channel| (channel * lod_glyph_darken).clamp(0.0, 1.0))
+        fill_rgb.map(|channel| (channel * *lod_glyph_darken).clamp(0.0, 1.0))
     };
     let marker_color = |rgb: [f32; 3]| {
         format!(
@@ -4437,37 +4500,7 @@ fn build_hover_payload(
     payload["sam_levels"] = serde_json::json!(sam_levels);
     payload["military_camp_levels"] = serde_json::json!(military_camp_levels);
     payload["missile_silo_levels"] = serde_json::json!(missile_silo_levels);
-    let lod_marker = |kind: sow_core::game::BuildingKind, level: u8| {
-        let shape = crate::render::world::overlays::building_marker_shape(kind);
-        let icon_fill = sow_render::text::BuildingMarkerShape::LOD_GLYPH_SPAN
-            * crate::render::world::overlays::building_icon_fill(kind);
-        serde_json::json!({
-            "shape": shape.as_str(),
-            "clip_path": shape.css_clip_path(),
-            "fill_clip_path": shape.css_fill_clip_path(),
-            "icon_size": format!("{:.2}%", icon_fill * 100.0),
-            "icon_offset_y": if shape == sow_render::text::BuildingMarkerShape::Triangle {
-                format!(
-                    "{:.2}%",
-                    sow_render::text::BuildingMarkerShape::LOD_TRIANGLE_GLYPH_OFFSET_Y * 100.0
-                )
-            } else {
-                "0%".to_owned()
-            },
-            "icon": crate::render::world::overlays::building_lod_icon(kind, level).art_name(),
-        })
-    };
-    payload["building_markers"] = serde_json::json!({
-        "city": lod_marker(sow_core::game::BuildingKind::City, 1),
-        "farm": lod_marker(sow_core::game::BuildingKind::Farm, 1),
-        "factory": lod_marker(sow_core::game::BuildingKind::Factory, 1),
-        "trading_post": lod_marker(sow_core::game::BuildingKind::TradingPost, 1),
-        "port": lod_marker(sow_core::game::BuildingKind::Port, 1),
-        "tower": lod_marker(sow_core::game::BuildingKind::Tower, 1),
-        "sam": lod_marker(sow_core::game::BuildingKind::SAM, 1),
-        "military_camp": lod_marker(sow_core::game::BuildingKind::MilitaryCamp, 1),
-        "missile_silo": lod_marker(sow_core::game::BuildingKind::MissileSilo, 1),
-    });
+    payload["building_markers"] = building_markers.clone();
     if let Some((era_index, era_key)) = era {
         payload["era_index"] = serde_json::json!(era_index);
         payload["era_key"] = serde_json::json!(era_key);
@@ -4477,6 +4510,7 @@ fn build_hover_payload(
 
 fn cached_hover_payload(
     snapshot: &sow_core::protocol::SimSnapshot,
+    hover_bucket: u64,
     owner_id: u16,
     my_pid: u16,
     era: Option<(u8, &'static str)>,
@@ -4487,8 +4521,8 @@ fn cached_hover_payload(
     let era_idx = era.map(|(index, _)| index);
     LAST_WEB_HOVER_PAYLOAD.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some((tick, cached_owner, cached_pid, cached_era, payload)) = cache.as_ref() {
-            if *tick == snapshot.tick
+        if let Some((bucket, cached_owner, cached_pid, cached_era, payload)) = cache.as_ref() {
+            if *bucket == hover_bucket
                 && *cached_owner == owner_id
                 && *cached_pid == my_pid
                 && *cached_era == era_idx
@@ -4497,7 +4531,7 @@ fn cached_hover_payload(
             }
         }
         let payload = build_hover_payload(snapshot, owner_id, my_pid, era);
-        *cache = Some((snapshot.tick, owner_id, my_pid, era_idx, payload.clone()));
+        *cache = Some((hover_bucket, owner_id, my_pid, era_idx, payload.clone()));
         payload
     })
 }
@@ -5779,22 +5813,65 @@ fn build_hud_payload(
                     .iter()
                     .filter_map(|item| item.get("action").and_then(|action| action.as_str()))
                     .collect::<Vec<_>>();
-                let building = app.sim.current_snapshot.as_ref().and_then(|snapshot| {
-                    let b = snapshot
-                        .buildings
-                        .iter()
-                        .find(|building| {
-                            building.tile_idx == menu.tile_idx
-                                && building.kind == sow_core::game::BuildingKind::City
-                        })
-                        .or_else(|| {
-                            snapshot
-                                .buildings
-                                .iter()
-                                .find(|building| building.tile_idx == menu.tile_idx)
-                        })?;
-                    Some(building_detail_payload(app, snapshot, b, screen_scale))
-                });
+                let building = if menu.view == MapContextMenuView::BuildingDetails {
+                    app.sim.current_snapshot.as_ref().and_then(|snapshot| {
+                        let b = snapshot
+                            .buildings
+                            .iter()
+                            .find(|building| {
+                                building.tile_idx == menu.tile_idx
+                                    && building.kind == sow_core::game::BuildingKind::City
+                            })
+                            .or_else(|| {
+                                snapshot
+                                    .buildings
+                                    .iter()
+                                    .find(|building| building.tile_idx == menu.tile_idx)
+                            })?;
+                        let refresh_ticks = ((BUILDING_DETAIL_REFRESH_MS
+                            / app.sim.config.tick_rate_ms.max(1.0))
+                        .ceil() as u64)
+                            .max(1);
+                        let key = BuildingDetailCacheKey {
+                            refresh_bucket: snapshot.tick / refresh_ticks,
+                            session: menu.session,
+                            tile_idx: b.tile_idx,
+                            my_pid: tutorial_pid,
+                            building_id: b.id,
+                            level: b.level,
+                            upgrade_target_level: b.upgrade_target_level,
+                            under_construction: b.under_construction,
+                            warship_queue_len: b.warship_queue.len(),
+                            has_arsenal_build: b.arsenal_build.is_some(),
+                            snapshot_buildings_len: snapshot.buildings.len(),
+                            automatic_district_order: app
+                                .ui
+                                .app
+                                .hud_state
+                                .automatic_district_order
+                                .is_some(),
+                            selected_nuke_kind: app
+                                .ui
+                                .app
+                                .hud_state
+                                .selected_nuke_kind
+                                .map(|kind| kind as u8),
+                        };
+                        Some(LAST_WEB_BUILDING_DETAIL.with(|cache| {
+                            let mut cache = cache.borrow_mut();
+                            if let Some((cached_key, payload)) = cache.as_ref()
+                                && *cached_key == key
+                            {
+                                return payload.clone();
+                            }
+                            let payload = building_detail_payload(app, snapshot, b, screen_scale);
+                            *cache = Some((key, payload.clone()));
+                            payload
+                        }))
+                    })
+                } else {
+                    None
+                };
                 serde_json::json!({
                     "open": true,
                     "view": match menu.view {
@@ -6725,8 +6802,7 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
         .sim
         .my_player_id
         .unwrap_or(app.ui.app.hud_state.my_player_id);
-    let hovered_building_tile = if hovered_owner == my_pid && app.input.map_context_menu.is_none()
-    {
+    let hovered_building_tile = if hovered_owner == my_pid {
         app.ui.hovered_building.map(|(tile_idx, _)| tile_idx)
     } else {
         None
@@ -6745,9 +6821,14 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
         None
     };
     let era_idx = hovered_era.map(|(index, _)| index);
-    let hover_input = snapshot.filter(|_| hovered_owner != 0).map(|s| {
+    let hover_refresh_ticks =
+        ((HOVER_REFRESH_MS / app.sim.config.tick_rate_ms.max(1.0)).ceil() as u64).max(1);
+    let hover_bucket = snapshot
+        .filter(|_| hovered_owner != 0)
+        .map(|s| s.tick / hover_refresh_ticks);
+    let hover_input = hover_bucket.map(|bucket| {
         (
-            s.tick,
+            bucket,
             hovered_owner,
             my_pid,
             app.ui.nameplates.avatar_revision,
@@ -6766,9 +6847,9 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
     if unchanged_input {
         return;
     }
-    let mut hovered = match snapshot {
-        Some(snapshot) if hovered_owner != 0 => {
-            cached_hover_payload(snapshot, hovered_owner, my_pid, hovered_era)
+    let mut hovered = match (snapshot, hover_bucket) {
+        (Some(snapshot), Some(bucket)) if hovered_owner != 0 => {
+            cached_hover_payload(snapshot, bucket, hovered_owner, my_pid, hovered_era)
         }
         _ => serde_json::Value::Null,
     };
@@ -6889,6 +6970,7 @@ pub(crate) fn publish_state(app: &mut SowApp) {
         LAST_HUD_TICK_SUMMARY.with(|cache| cache.set(None));
         LAST_WEB_TOP_THREE_TICK.with(|tick| tick.set(None));
         LAST_WEB_HOVER_PAYLOAD.with(|cache| *cache.borrow_mut() = None);
+        LAST_WEB_BUILDING_DETAIL.with(|cache| *cache.borrow_mut() = None);
         LAST_HOVER_INPUT.with(|last| last.set(None));
         LAST_DIAGNOSTICS.with(|last| last.set(None));
         LAST_HOVER_CARD.with(|last| last.borrow_mut().clear());
