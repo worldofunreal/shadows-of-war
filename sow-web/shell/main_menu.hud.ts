@@ -696,22 +696,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             !/^(strategic|diplomatic|resolute|reflective)$/.test(voice)
           )
             return;
-          const cultureKey = "heroes.leader_" + heroId + "_civilization";
-          const localizedCulture = SOW_t(cultureKey);
-          const culture = localizedCulture.startsWith("[")
-            ? SOW_t("hero_emotes.our_people")
-            : localizedCulture;
-          const localizedAbility = SOW_t("site.leader_" + heroId + "_ability");
-          const ability = localizedAbility.startsWith("[")
-            ? culture
-            : localizedAbility;
           const kinds: Record<string, [string, string, string]> = {};
           ["greet", "help", "threat", "celebrate", "annoyed"].forEach(
             function (kind) {
               const custom = customIds.has(heroId);
               const variants = SOW_t(
                 "hero_emotes." + (custom ? heroId : voice) + "_" + kind,
-                custom ? {} : { culture: culture, ability: ability },
               )
                 .split("\n")
                 .slice(0, 3);
@@ -5028,17 +5018,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const voice = leader ? hud?.emote_hero_voices?.[leader] : "";
     if (!voice || !leader) return "";
     const custom = hud?.emote_hero_custom_ids?.includes(leader) || false;
-    const localizedCulture = SOW_t("heroes.leader_" + leader + "_civilization");
-    const culture = localizedCulture.startsWith("[")
-      ? SOW_t("hero_emotes.our_people")
-      : localizedCulture;
-    const localizedAbility = SOW_t("site.leader_" + leader + "_ability");
-    const ability = localizedAbility.startsWith("[")
-      ? culture
-      : localizedAbility;
     const lines = SOW_t(
       "hero_emotes." + (custom ? leader : voice) + "_annoyed",
-      custom ? {} : { culture: culture, ability: ability },
     ).split("\n");
     return lines[Math.max(0, Math.min(2, level))] || "";
   }
