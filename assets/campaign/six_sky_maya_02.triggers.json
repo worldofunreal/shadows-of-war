@@ -148,8 +148,9 @@
         "type": "attack",
         "target": "bital",
         "value": 1,
-        "scope": "episode"
+        "scope": "step"
       },
+      "pause_game": false,
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
@@ -184,6 +185,23 @@
           "emote_text_key": "tutorial.campaign_six_sky_maya_02_six_sky_reply"
         }
       ],
+      "next": "six_sky_maya_02_council_intro"
+    },
+    {
+      "id": "six_sky_maya_02_council_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_six_sky_maya_02_council_intro_title",
+      "body_key": "tutorial.campaign_six_sky_maya_02_council_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
       "next": "six_sky_maya_02_open_council"
     },
     {
@@ -271,6 +289,7 @@
         "target": "bital",
         "scope": "episode"
       },
+      "pause_game": false,
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",

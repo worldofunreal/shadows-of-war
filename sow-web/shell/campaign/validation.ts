@@ -137,7 +137,7 @@ export function validate(
             tactics_04_trading_post_gold: ["southeastasia", 1600, 952],
             boudica: ["eastanglia", 1600, 900],
             six_sky_maya_01: ["peten_clearing", 176, 100],
-            six_sky_maya_02: ["bital_pass", 224, 156],
+            six_sky_maya_02: ["yucatan_peninsula", 1040, 1600],
             six_sky_maya_03: ["peten_yellow_rabbit", 224, 156],
             six_sky_maya_04: ["peten_komkom", 224, 156],
             six_sky_maya_05: ["peten_bahlam_jol", 224, 156],

@@ -1,16 +1,16 @@
 {
-  "_comment": "Training FFA compresses Lady Six Sky’s 693 CE campaign against B’ital and the later 695 CE Yellow Rabbit campaign against Tikal, with Calakmul and Dos Pilas as Kaanul allies.",
-  "map": "bital_pass",
+  "_comment": "Training FFA compresses Lady Six Sky’s 693 CE campaign against B’ital and the later 695 CE Yellow Rabbit campaign against Tikal, with Calakmul and Dos Pilas as Kaanul allies. Spawns retain their B’ital Pass positions, offset by that map’s Yucatán crop origin [518, 828].",
+  "map": "yucatan_peninsula",
   "player_spawn": [
-    106,
-    76
+    624,
+    904
   ],
   "factions": [
     {
       "id": "dos_pilas",
       "name": "Dos Pilas",
-      "x": 68,
-      "y": 116,
+      "x": 586,
+      "y": 944,
       "starting_troops": 750,
       "relation": "allied",
       "color": "#a88c40",
@@ -23,8 +23,8 @@
     {
       "id": "calakmul",
       "name": "Calakmul / Kaanul",
-      "x": 84,
-      "y": 28,
+      "x": 602,
+      "y": 856,
       "starting_troops": 550,
       "relation": "allied",
       "color": "#4ca572",
@@ -37,8 +37,8 @@
     {
       "id": "bital",
       "name": "B’ital",
-      "x": 126,
-      "y": 82,
+      "x": 644,
+      "y": 910,
       "starting_troops": 550,
       "relation": "enemy",
       "can_request_alliance": true,
@@ -51,8 +51,8 @@
     {
       "id": "tikal_at_yellow_rabbit",
       "name": "Siyaj K’awiil (Yellow Rabbit)",
-      "x": 82,
-      "y": 70,
+      "x": 600,
+      "y": 898,
       "starting_troops": 1100,
       "relation": "enemy",
       "can_request_alliance": true,
