@@ -190,8 +190,8 @@
       "id": "six_sky_maya_02_open_council",
       "type": "guide",
       "speaker": "six_sky",
-      "title_key": "hud.era_automation",
-      "hint_key": "hud.council_economy_balanced_body",
+      "title_key": "tutorial.campaign_six_sky_maya_02_council_open_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_council_open_hint",
       "trigger": {
         "type": "ui",
         "action": "hud_council",
@@ -215,8 +215,8 @@
       "id": "six_sky_maya_02_set_council_attack",
       "type": "guide",
       "speaker": "six_sky",
-      "title_key": "hud.council_aggressive",
-      "hint_key": "hud.council_attack_aggressive_body",
+      "title_key": "tutorial.campaign_six_sky_maya_02_council_attack_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_council_attack_hint",
       "trigger": {
         "type": "ui",
         "action": "hud_council_attack_aggressive",
@@ -240,8 +240,8 @@
       "id": "six_sky_maya_02_close_council",
       "type": "guide",
       "speaker": "six_sky",
-      "title_key": "hud.era_close",
-      "hint_key": "hud.era_close",
+      "title_key": "tutorial.campaign_six_sky_maya_02_council_close_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_council_close_hint",
       "trigger": {
         "type": "ui",
         "action": "hud_council_close",
