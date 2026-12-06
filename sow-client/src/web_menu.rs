@@ -2552,7 +2552,11 @@ impl SowApp {
                     } else {
                         let tutorial_focus = self.ui.tutorial_active && self.net.is_offline;
                         self.input.has_snapped_camera_to_spawn = true;
-                        self.input.target_zoom = self.input.camera_zoom;
+                        self.input.target_zoom = if require_owned_fleet {
+                            self.input.camera_zoom.max(10.0)
+                        } else {
+                            self.input.camera_zoom
+                        };
                         self.input.camera_focus_target = Some((x, y));
                         self.input.tutorial_camera_focus = tutorial_focus;
                         self.input.camera_focus_waiting_for_input_release =
