@@ -414,7 +414,12 @@ impl AvatarEmote {
                 bubble_scale: self.from_motion.bubble_scale,
             };
         }
-        let mut motion = emote_motion(self.event.kind, age, reduced, self.event.pinned);
+        let kind = if self.event.annoyed_variant.is_some() {
+            EmoteKind::Threat
+        } else {
+            self.event.kind
+        };
+        let mut motion = emote_motion(kind, age, reduced, self.event.pinned);
         if !reduced {
             let continuity = 1.0 - smoothstep(age / 0.07);
             for axis in 0..2 {
@@ -436,7 +441,9 @@ impl AvatarEmote {
     ) -> (AvatarExpression, AvatarExpression, f32) {
         // An unscripted Help request should not itself make the avatar look defeated.
         // Fear comes from the current combat state; authored tutorial emotes keep their pose.
-        let expression = if self.event.kind == EmoteKind::Help && !self.event.scripted {
+        let expression = if self.event.annoyed_variant.is_some() {
+            AvatarExpression::Angry
+        } else if self.event.kind == EmoteKind::Help && !self.event.scripted {
             idle
         } else {
             self.event.kind.definition().expression
@@ -2434,21 +2441,20 @@ pub(super) fn render_emote_bubbles(
             .and_then(|cue| cue.prepared.as_ref().map(|(_, prepared)| prepared));
         let hero_line = (!emote.event.scripted)
             .then(|| {
+                let (kind, variant) = emote
+                    .event
+                    .annoyed_variant
+                    .map_or((emote.event.kind.id(), emote.event.variant.min(2)), |variant| {
+                        ("annoyed", variant.min(2))
+                    });
                 system
                     .hero_emote_texts
                     .get(player.leader.id())
-                    .and_then(|kinds| kinds.get(emote.event.kind.id()))
-                    .and_then(|lines| lines.get(usize::from(emote.event.variant.min(2))))
+                    .and_then(|kinds| kinds.get(kind))
+                    .and_then(|lines| lines.get(usize::from(variant)))
                     .filter(|line| !line.is_empty())
                     .cloned()
-                    .map(|line| {
-                        (
-                            player.leader.id().to_owned(),
-                            emote.event.kind.id().to_owned(),
-                            emote.event.variant.min(2),
-                            line,
-                        )
-                    })
+                    .map(|line| (player.leader.id().to_owned(), kind.to_owned(), variant, line))
             })
             .flatten();
         let prepared = if let Some(prepared) = campaign_prepared {

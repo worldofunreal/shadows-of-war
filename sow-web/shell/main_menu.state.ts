@@ -934,8 +934,6 @@ export interface MenuHudPayload {
         notice_key: string;
         fallback: string;
     }[];
-    emote_active: boolean;
-    emote_pinned: boolean;
     help_cooldown_seconds?: number;
     emote_cooldown_seconds?: number;
     emote_locked?: boolean;

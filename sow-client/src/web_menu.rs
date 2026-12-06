@@ -460,10 +460,6 @@ enum WebMenuCommand {
         faction_id: String,
         campaign_session_id: u32,
     },
-    ClearEmote,
-    SetEmotePinned {
-        pinned: bool,
-    },
     SetEmoteTexts {
         texts: [String; 4],
         #[serde(default)]
@@ -736,8 +732,6 @@ struct MyPlayerSummary {
     nuke_cooldown_ticks: u32,
     boats_in_use: u32,
     boat_capacity: u32,
-    emote_active: bool,
-    emote_pinned: bool,
     emote_cooldown_seconds: u32,
     emote_locked: bool,
 }
@@ -830,8 +824,6 @@ fn my_player_summary(app: &SowApp, snapshot_tick: u64, my_pid: u16) -> Option<My
                     nuke_cooldown_ticks: player.nuke_cooldown_ticks,
                     boats_in_use: player.boats_in_use,
                     boat_capacity: player.boat_capacity,
-                    emote_active: player.active_emote.is_some(),
-                    emote_pinned: player.active_emote.is_some_and(|event| event.pinned),
                     emote_cooldown_seconds,
                     emote_locked: player.emote_locked,
                     help_cooldown_seconds,
@@ -2417,12 +2409,6 @@ impl SowApp {
                             pinned: false,
                         });
                     }
-                }
-                WebMenuCommand::ClearEmote => {
-                    self.send_intent(sow_core::protocol::GameplayIntent::ClearEmote);
-                }
-                WebMenuCommand::SetEmotePinned { pinned } => {
-                    self.send_intent(sow_core::protocol::GameplayIntent::SetEmotePinned { pinned });
                 }
                 WebMenuCommand::SetEmoteTexts {
                     texts,
@@ -6092,8 +6078,6 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
             })
             .collect::<BTreeMap<_, _>>(),
         "emote_hero_custom_ids": sow_i18n::hero_emote_custom_ids(),
-        "emote_active": me.is_some_and(|player| player.emote_active),
-        "emote_pinned": me.is_some_and(|player| player.emote_pinned),
         "emote_cooldown_seconds": me.map(|player| player.emote_cooldown_seconds).unwrap_or(0),
         "emote_locked": me.is_some_and(|player| player.emote_locked),
         "help_cooldown_seconds": me.map(|player| player.help_cooldown_seconds).unwrap_or(0),

@@ -181,6 +181,9 @@ pub struct ActiveEmote {
     /// The next line in this speaker's shuffled cycle for this emote kind.
     #[serde(default)]
     pub variant: u8,
+    /// The player's escalating repeat-selection line, after three regular emotes.
+    #[serde(default)]
+    pub annoyed_variant: Option<u8>,
     pub pinned: bool,
     /// Campaign lines speak to the player even when the speaker is an enemy.
     #[serde(default)]
@@ -238,6 +241,7 @@ fn express_with_seed(
             Some(ActiveEmote {
                 kind,
                 variant,
+                annoyed_variant: None,
                 pinned,
                 scripted,
                 public: false,
@@ -266,8 +270,16 @@ pub fn express_human(
     if player.emote_state.sends_in_cycle >= EMOTE_CYCLE_SIZE {
         player.emote_state.sends_in_cycle = 0;
     }
+    let annoyed_variant = player
+        .emote_state
+        .sends_in_cycle
+        .checked_sub(EMOTE_VARIANT_COUNT as u8)
+        .filter(|variant| *variant < EMOTE_VARIANT_COUNT as u8);
     let variant_seed = seed ^ u64::from(player.id).rotate_left(32) ^ tick ^ player.emote_event_id;
     express_with_seed(player, Some(kind), pinned, false, tick, variant_seed);
+    if let Some(active) = player.active_emote.as_mut() {
+        active.annoyed_variant = annoyed_variant;
+    }
     player.emote_state.sends_in_cycle += 1;
     let seconds = if player.emote_state.sends_in_cycle >= EMOTE_CYCLE_SIZE {
         EMOTE_CYCLE_TIMEOUT_SECS
@@ -507,6 +519,7 @@ mod tests {
             let mut event = ActiveEmote {
                 kind: definition.kind,
                 variant: 0,
+                annoyed_variant: None,
                 pinned: false,
                 scripted: false,
                 public: false,

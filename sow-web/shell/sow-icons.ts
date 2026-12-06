@@ -221,10 +221,6 @@ export const HUD_GLYPHS: Record<string, string> = {
     RING_GLYPH_OPEN +
     '<path fill-rule="evenodd" d="M8 3.5h8a6 6 0 0 1 6 6v3a6 6 0 0 1-6 6h-5l-5 3v-3.35a6 6 0 0 1-4-5.65v-3a6 6 0 0 1 6-6ZM8.5 8.25a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm7 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm-8 4.25h9a4.75 4.75 0 0 1-9 0Z"/>' +
     "</svg>",
-  ring_pin:
-    RING_GLYPH_OPEN +
-    '<path transform="rotate(35 12 12)" d="M7 3h10v2.5h-1.5v5L18 13v2h-4.5v5L12 22l-1.5-2v-5H6v-2l2.5-2.5v-5H7V3Z"/>' +
-    "</svg>",
 };
 
 export interface BuildingAtlasManifest {

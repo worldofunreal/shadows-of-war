@@ -292,9 +292,7 @@ type HudActionReasonItem = Partial<HudMapMenuItem>;
 type RingSlot =
   | RingActionSlot
   | { type: "group"; group: "build" | "emote" }
-  | { type: "emote"; definition: RingEmote }
-  | { type: "pin"; enabled: boolean }
-  | { type: "clear" };
+  | { type: "emote"; definition: RingEmote };
 type RingPress = { id: number | null; fromOpen: boolean };
 type RingHold = { index: number; started: number };
 type CompleteHudDevTools = HudDevTools & {
@@ -305,13 +303,8 @@ type HudRingState = Partial<
   Pick<
     MenuHudPayload,
     | "emotes"
-    | "emote_active"
-    | "emote_pinned"
-    | "help_cooldown_seconds"
     | "emote_cooldown_seconds"
     | "emote_locked"
-    | "emote_hero_voices"
-    | "emote_hero_custom_ids"
     | "player_leader"
     | "gold"
   >
@@ -519,7 +512,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let localEmoteCooldownUntil = 0;
   let localEmoteSendsInCycle = 0;
   let localEmoteLocked = false;
-  let emoteAnnoyanceLevel = 0;
   const LOCAL_EMOTE_CYCLE_SIZE = 6;
   let hudSafeArea = [0, 0, 0, 0];
   let surrenderModalOpen = false;
@@ -5341,8 +5333,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (index != null)
           slots[index] = { type: "emote", definition: definition };
       });
-      if (hud.emote_active) slots[4] = { type: "clear" };
-      slots[5] = { type: "pin", enabled: Boolean(hud.emote_active) };
       return slots.filter(Boolean);
     }
     if (mapMenuView === "build") {
@@ -5375,8 +5365,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   function ringSlotIdentity(slot: RingSlot): string {
     if (slot.type === "action") return slot.item.action;
     if (slot.type === "group") return "group:" + slot.group;
-    if (slot.type === "emote") return "emote:" + slot.definition.kind;
-    return slot.type;
+    return "emote:" + slot.definition.kind;
   }
 
   function ringSlotAccent(slot: RingSlot): string {
@@ -5396,8 +5385,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           ? "hud.map_action_emote"
           : "hud.map_action_build",
       );
-    if (slot.type === "emote") return SOW_t(slot.definition.menu_key);
-    return SOW_t(slot.type === "clear" ? "hud.emote_clear" : "hud.emote_pin");
+    return SOW_t(slot.definition.menu_key);
   }
 
   function emoteCooldownSeconds(): number {
@@ -5410,7 +5398,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (!seconds && localEmoteLocked) {
       localEmoteSendsInCycle = 0;
       localEmoteLocked = false;
-      emoteAnnoyanceLevel = 0;
     }
     return seconds;
   }
@@ -5433,24 +5420,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return SOW_t("hero_emotes.cooldown_eta", { seconds: String(seconds) });
   }
 
-  function localAnnoyedLine(level = emoteAnnoyanceLevel - 1): string {
-    const hud = hudState?.hud;
-    const leader = hud?.player_leader;
-    const voice = leader ? hud?.emote_hero_voices?.[leader] : "";
-    if (!voice || !leader) return "";
-    const custom = hud?.emote_hero_custom_ids?.includes(leader) || false;
-    const lines = SOW_t(
-      "hero_emotes." + (custom ? leader : voice) + "_annoyed",
-    ).split("\n");
-    return lines[Math.max(0, Math.min(2, level))] || "";
-  }
-
   function ringSlotDisabled(slot: RingSlot): boolean {
-    if (slot.type === "pin") return !slot.enabled;
     if (slot.type === "emote") return emoteCooldownSeconds() > 0;
     return Boolean(
       slot.type === "action" &&
-      (slot.item.disabled || (slot.presentation && slot.presentation.disabled)),
+      (slot.item.disabled || slot.presentation?.disabled),
     );
   }
 
@@ -5461,11 +5435,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (slot.type === "action") return mapActionReason(slot.item, availableGold);
     if (slot.type === "emote") {
       const cooldown = emoteCooldownSeconds();
-      if (cooldown > 0) {
-        if (emoteCycleLocked() && emoteAnnoyanceLevel > 0)
-          return localAnnoyedLine();
-        return emoteCooldownLabel(cooldown);
-      }
+      if (cooldown > 0) return emoteCooldownLabel(cooldown);
     }
     return "";
   }
@@ -5575,11 +5545,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function ringSlotIcon(slot: RingSlot, mapMenu: HudMapMenu): HTMLElement {
     if (slot.type === "emote") return ringFace(slot.definition.expression);
-    if (slot.type === "clear") return ringFace("calm");
     const title = document.createElement("span");
-    if (slot.type === "pin")
-      title.innerHTML = hudIcon("ring_pin", "sow-hud__ring-icon");
-    else if (slot.type === "group")
+    if (slot.type === "group")
       title.innerHTML = hudIcon(
         slot.group === "emote" ? "ring_emote" : "ring_build",
         "sow-hud__ring-icon",
@@ -5642,7 +5609,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     index: number,
     span: number,
     mapMenu: HudMapMenu,
-    hud: HudRingState,
   ): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -5663,13 +5629,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (slot.presentation && slot.presentation.state)
         button.dataset.allianceState = slot.presentation.state;
     } else if (slot.type === "group") button.dataset.mapGroup = slot.group;
-    else if (slot.type === "emote")
-      button.dataset.emoteKind = slot.definition.kind;
-    else if (slot.type === "clear") button.dataset.command = "clear_emote";
-    else {
-      button.dataset.emotePinToggle = "true";
-      button.setAttribute("aria-pressed", String(Boolean(hud.emote_pinned)));
-    }
+    else button.dataset.emoteKind = slot.definition.kind;
     const icon = ringSlotIcon(slot, mapMenu);
     icon.classList.add("sow-hud__map-action-title");
     button.appendChild(icon);
@@ -5817,11 +5777,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (slot) {
       title = ringSlotLabel(slot);
       detail = ringSlotDetail(slot, hud.gold);
-      if (slot.type === "emote" && emoteCooldownSeconds() > 0) {
-        detail = emoteCycleLocked() && emoteAnnoyanceLevel > 0
-          ? escapeHudText(localAnnoyedLine())
-          : escapeHudText(emoteCooldownLabel());
-      }
+      if (slot.type === "emote" && emoteCooldownSeconds() > 0)
+        detail = escapeHudText(emoteCooldownLabel());
     } else if (mapMenuView !== "root") {
       title = SOW_t(
         mapMenuView === "emote"
@@ -5922,7 +5879,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       (RING_HUB_RADIUS - 1.6).toFixed(1) +
       '"/></svg>';
     slots.forEach(function (slot, index) {
-      radial.appendChild(ringSlotButton(slot, index, span, mapMenu, hud));
+      radial.appendChild(ringSlotButton(slot, index, span, mapMenu));
     });
     radial.appendChild(ringHub(mapMenu));
     const tether = document.createElement("span");
@@ -6343,8 +6300,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         mapMenu.alliance_state,
         mapMenu.relation,
         mapMenu.target_player_id,
-        hud.emote_active,
-        hud.emote_pinned,
         hud.player_leader,
         mapMenu.building && mapMenu.building.level,
       ].join(":") +
@@ -11809,11 +11764,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         event.stopPropagation();
         const cooldown = emoteCooldownSeconds();
         if (cooldown > 0 || emoteChoice.getAttribute("aria-disabled") === "true") {
-          if (emoteCycleLocked()) {
-            emoteAnnoyanceLevel = Math.min(3, emoteAnnoyanceLevel + 1);
-            if (hudRefs?.mapMenu && ring.slots.length)
-              patchRing(hudRefs.mapMenu, ring.slots, hudState?.hud?.gold);
-          }
+          send("close_map_context_menu");
           return;
         }
         if (
@@ -11823,7 +11774,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             kind: emoteKind,
           })
         ) {
-          emoteAnnoyanceLevel = 0;
           localEmoteSendsInCycle = Math.min(
             LOCAL_EMOTE_CYCLE_SIZE,
             localEmoteSendsInCycle + 1,
@@ -11832,19 +11782,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             localEmoteSendsInCycle >= LOCAL_EMOTE_CYCLE_SIZE;
           localEmoteCooldownUntil =
             performance.now() + (localEmoteLocked ? 10_000 : 1_000);
-          if (hudRefs?.mapMenu && ring.slots.length)
-            patchRing(hudRefs.mapMenu, ring.slots, hudState?.hud?.gold);
         }
-        return;
-      }
-      const pinButton = target.closest<HTMLElement>("[data-emote-pin-toggle]");
-      if (pinButton) {
-        event.preventDefault();
-        event.stopPropagation();
-        // The pressed state comes from the game, so the button always flips what the game shows.
-        send("set_emote_pinned", {
-          pinned: pinButton.getAttribute("aria-pressed") !== "true",
-        });
+        send("close_map_context_menu");
         return;
       }
       const placementBtn = target.closest<HTMLButtonElement>(
@@ -12141,8 +12080,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       } else if (cmd === "dev_vfx_all") {
         setDevMenu(false);
         send("dev_vfx_all", { on: btn.dataset.on === "1" });
-      } else if (cmd === "clear_emote") {
-        send("clear_emote");
       } else if (cmd === "open_transfer") {
         setHudPanel(null);
         send("open_transfer", {
