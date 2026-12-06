@@ -2169,6 +2169,7 @@ function cancelRewardAnimation() {
 
 interface CreateRewardStageOptions {
     useWaapiReveal?: boolean;
+    onClose?: () => void;
 }
 
 function createRewardStage(
@@ -2248,6 +2249,11 @@ function createRewardStage(
     close.type = "button";
     close.textContent = "×";
     close.setAttribute("aria-label", SOW_t("menu.close"));
+    close.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        (options?.onClose || skip)();
+    });
     layer.addEventListener("click", function (event) {
         event.preventDefault();
         event.stopPropagation();
@@ -2257,7 +2263,7 @@ function createRewardStage(
         if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
-            skip();
+            (options?.onClose || skip)();
             return;
         }
         if ((event.key === " " || event.key === "Enter") && event.target !== close) {
@@ -2543,6 +2549,7 @@ interface ChoreographedStageOptions {
     startValues: ProgressionValues;
     targetValues: ProgressionValues;
     stageClassName?: string;
+    closeImmediately?: boolean;
     impactPower?: number;
     hasBanner?: boolean;
     hasAudio?: boolean;
@@ -2801,6 +2808,7 @@ function runChoreographedStage(config: ChoreographedStageOptions) {
 
     const items = createRewardStage(stages, onSkip, {
         useWaapiReveal: typeof HTMLElement !== "undefined" && typeof HTMLElement.prototype.animate === "function",
+        onClose: config.closeImmediately ? finishImmediate : undefined,
     });
 
     if (activeRewardStage && config.stageClassName) {
@@ -5880,6 +5888,7 @@ export function runMissionRewardCelebration(options: MissionCelebrationOptions) 
         startValues: startingProg,
         targetValues: canonical,
         stageClassName: "sow-menu__reward-stage--mission",
+        closeImmediately: true,
         impactPower: 1.2,
         hasBanner: true,
         hasAudio: true,
