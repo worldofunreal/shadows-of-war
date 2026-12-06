@@ -343,11 +343,10 @@ impl SowApp {
 
     /// A press that only closes the radial menu is consumed by that close: it
     /// must not attack, and it must not reopen a menu on the tile it lands on.
-    fn press_dismisses_radial(&self, x: f64, y: f64) -> bool {
+    fn press_dismisses_radial(&self) -> bool {
         self.input
             .map_context_menu
             .is_some_and(|menu| menu.view == MapContextMenuView::Radial)
-            && !self.building_panel_button_at(x as f32, y as f32)
     }
 
     fn handle_pointer_button(
@@ -387,7 +386,7 @@ impl SowApp {
                         x,
                         y,
                         is_touch: true,
-                        action_sent: self.press_dismisses_radial(x, y),
+                        action_sent: self.press_dismisses_radial(),
                     });
                 } else {
                     self.finish_pointer_gesture();
@@ -417,17 +416,12 @@ impl SowApp {
                 // handler. Keep the original press so release still resolves
                 // the tile that was clicked instead of turning the gesture
                 // into a new click at every move.
-                // A press on the building panel's button keeps the panel open.
-                let panel_button = self.building_panel_button_at(x as f32, y as f32);
-                let dismisses_radial = self.press_dismisses_radial(x, y);
-                if !panel_button {
-                    self.close_screen_anchored_ui();
-                }
+                let dismisses_radial = self.press_dismisses_radial();
+                self.close_screen_anchored_ui();
                 if !is_touch && !pointer_was_down {
                     self.input.tutorial_camera_drag_recorded = false;
                 }
-                self.input.dragging = !panel_button
-                    && !self.machinima_camera_active()
+                self.input.dragging = !self.machinima_camera_active()
                     && (self.ui.tutorial_camera_only
                         || self.ui.app.hud_state.selected_nuke_kind.is_none());
                 if !is_touch {
@@ -435,7 +429,6 @@ impl SowApp {
                         || (!self.ui.tutorial_camera_only
                             && !build_tool_selected
                             && !self.input.shift_pressed
-                            && !panel_button
                             && self.try_attack_at(x, y));
                     self.input.map_pointer_start = Some(MapPointerStart {
                         started_at: web_time::Instant::now(),
@@ -483,10 +476,7 @@ impl SowApp {
                 if distance_sq > 400.0 || self.ui.app.phase != ClientPhase::Playing {
                     return;
                 }
-                // A tap on the map (not a pan) dismisses; the building panel's button keeps it.
-                if !self.building_panel_button_at(start.x as f32, start.y as f32) {
-                    self.close_map_context_menu();
-                }
+                self.close_map_context_menu();
                 if start.action_sent || was_building_drag {
                     return;
                 }

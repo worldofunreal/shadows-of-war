@@ -332,17 +332,6 @@ impl SowApp {
             self.clear_placement();
             return;
         }
-        // Buttons may hang past the map edge, so they resolve before the tile.
-        if self.building_panel_button_at(x as f32, y as f32)
-            && let Some(menu) = self.input.map_context_menu
-        {
-            self.handle_map_menu_action(
-                menu.session,
-                menu.tile_idx,
-                MapMenuAction::UpgradeStructure,
-            );
-            return;
-        }
         let Some((col, row)) = self.mouse_to_tile(x, y) else {
             return;
         };

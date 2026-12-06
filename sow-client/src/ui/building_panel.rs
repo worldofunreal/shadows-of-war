@@ -424,14 +424,10 @@ pub(crate) struct BuildingPanel {
     pub progress: Option<f32>,
 }
 
-/// Panel rows in physical px. Drawing and tapping read this one layout.
-#[allow(dead_code)]
+/// Upgrade button anchor in physical px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BuildingPanelLayout {
-    pub chips_center: [f32; 2],
-    pub chip_height: f32,
     pub button_center: [f32; 2],
-    pub button_size: [f32; 2],
 }
 
 // ponytail: fixed bottom inset for the building dock; read the dock's real height if it grows.
@@ -453,24 +449,15 @@ pub(crate) fn building_panel_layout(
     let center = [center[0] * sf, center[1] * sf];
     let half = radius_logical * sf;
     let gap = 8.0 * sf;
-    let chip_height = 28.0 * sf;
-    let button_size = [212.0 * sf, 52.0 * sf];
-    let chips_offset = half + gap + chip_height * 0.5;
-    let button_offset = chips_offset + chip_height * 0.5 + gap + button_size[1] * 0.5;
+    let button_offset = half + gap + 28.0 * sf + gap + 26.0 * sf;
     // No room above the dock: the panel opens above the building instead.
     let below =
-        center[1] + button_offset + button_size[1] * 0.5 <= screen_h - PANEL_BOTTOM_INSET * sf;
+        center[1] + button_offset + 26.0 * sf <= screen_h - PANEL_BOTTOM_INSET * sf;
     let side = if below { 1.0 } else { -1.0 };
     BuildingPanelLayout {
-        chips_center: [center[0], center[1] + side * chips_offset],
-        chip_height,
         button_center: [center[0], center[1] + side * button_offset],
-        button_size,
     }
 }
-
-#[allow(dead_code)]
-impl BuildingPanelLayout {}
 
 impl crate::app::SowApp {
     /// The open panel for your own tapped building, from the live snapshot.
@@ -764,11 +751,6 @@ impl crate::app::SowApp {
         );
         Some((panel, layout))
     }
-
-    /// True when (x, y) lands on the open panel's upgrade button.
-    pub(crate) fn building_panel_button_at(&self, _x: f32, _y: f32) -> bool {
-        false
-    }
 }
 
 #[inline]
@@ -872,12 +854,12 @@ mod tests {
         // Without an upper bound on radius, 2x2 footprint at zoom=200 gives half=200px;
         // clamped at 24% of viewport height (172.8px), keeping the panel anchored near the building.
         let expected_max_half = screen_h * 0.24;
-        let offset = (layout.chips_center[1] - screen_h * 0.5).abs();
+        let offset = (layout.button_center[1] - screen_h * 0.5).abs();
         assert!(
-            offset <= expected_max_half + 8.0 + 14.0 + 0.1,
-            "chips offset {offset} should stay bounded by capped anchor radius"
+            offset <= expected_max_half + 8.0 + 28.0 + 8.0 + 26.0 + 0.1,
+            "upgrade button offset {offset} should stay bounded by capped anchor radius"
         );
-        assert!((layout.chips_center[0] - screen_w * 0.5).abs() < 0.01);
+        assert!((layout.button_center[0] - screen_w * 0.5).abs() < 0.01);
     }
 
     #[test]

@@ -1368,7 +1368,7 @@ pub struct UiState {
     pub attack_badge_style_key: Option<[u32; 2]>,
     pub attack_badge_cache_tick: Option<u64>,
     pub attack_badge_active_ids: std::collections::HashSet<u64>,
-    pub attack_badge_motion:
+    pub(crate) attack_badge_motion:
         std::collections::HashMap<u64, crate::render::motion::AttackBadgeMotion>,
     pub(crate) nameplates: crate::render::world::nameplates::NameplateSystem,
     pub(crate) building_render_cache: crate::render::world::BuildingRenderCache,
@@ -2028,11 +2028,6 @@ pub struct SowApp {
     pub progress_account_id: Option<String>,
     pub profile_account_id: Option<String>,
     pub progress_provider: String,
-    /// Dedupe for the nftropoly collectibles sync (SOW identity): last
-    /// (account, desired card count). A larger owned count re-syncs within
-    /// the same session (purchases, unlocks).
-    #[allow(dead_code)]
-    pub(crate) identity_collectibles_synced: Option<(String, usize)>,
     /// Last requested name, kept until the canonical profile acknowledges it.
     pub pending_display_name: Option<String>,
     pub display_name_save_request_id: Option<u64>,

@@ -319,7 +319,6 @@ impl AvatarSlots {
         }
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     fn finish_load(&mut self, slot: usize, result: Result<(), String>, now: Instant) {
         let Some(entry) = self.slots.get_mut(slot) else {
             return;

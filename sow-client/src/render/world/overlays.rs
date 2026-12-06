@@ -618,11 +618,6 @@ impl BuildingRenderCache {
     }
 
     #[inline]
-    pub(super) fn city_level(&self, tile: u32) -> Option<u8> {
-        self.city_levels.get(&tile).copied()
-    }
-
-    #[inline]
     fn matches(
         &self,
         tick: Option<u64>,

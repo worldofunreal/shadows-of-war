@@ -659,7 +659,7 @@ impl SowEngine {
         bots
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) fn nation_run_combat_for_slot(
         &mut self,
         slot: &AiSlot,
@@ -2274,7 +2274,7 @@ impl SowEngine {
         true
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) fn maybe_launch_nuke(
         &mut self,
         bot_id: u16,

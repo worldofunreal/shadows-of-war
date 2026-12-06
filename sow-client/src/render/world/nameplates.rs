@@ -2091,11 +2091,11 @@ pub(super) fn render_nameplates(
             }
         }
 
-        let world_size = (if state.from_size == state.to_size {
+        let world_size = if state.from_size == state.to_size {
             state.to_size
         } else {
             lerp(state.from_size, state.to_size, inverse_alpha)
-        });
+        };
 
         let scaled_size = nameplate_font_px(world_size, zoom_scaled, style);
 
