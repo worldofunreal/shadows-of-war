@@ -58,8 +58,6 @@ const MAX_RANK_VFX: usize = 6;
 const AVATAR_TRANSITION_EXIT_SECS: f32 = 0.15;
 const AVATAR_TRANSITION_ENTER_SECS: f32 = 0.5;
 const AVATAR_TRANSITION_CELEBRATE_SECS: f32 = 0.65;
-const INCOMING_FORCE_LOSS_ENTER_RATIO: f64 = 0.50;
-const INCOMING_FORCE_LOSS_EXIT_RATIO: f64 = 0.35;
 const ANGRY_EVENT_COOLDOWN: Duration = Duration::from_secs(3);
 const ATTACK_CONFIRMATION_DURATION_SECS: f32 = 0.42;
 const AVATAR_DAMAGE_ANIMATION_DURATION_SECS: f32 = 0.32;
@@ -168,6 +166,7 @@ pub(crate) struct NameplateSystem {
     campaign_base_expressions: HashMap<u16, AvatarExpression>,
     campaign_base_expressions_dirty: bool,
     avatar_base_tick: Option<u64>,
+    avatar_transition_prune_tick: Option<u64>,
     last_attack_troops: HashMap<u64, f64>,
     angry_until: HashMap<u16, Instant>,
     pending_local_attack_pulse: Option<(u16, Instant)>,
@@ -175,7 +174,6 @@ pub(crate) struct NameplateSystem {
     damage_animation_at: HashMap<u16, Instant>,
     last_damage_animation_at: HashMap<u16, Instant>,
     angry_pulse_dirty: bool,
-    incoming_force_at_start: HashMap<u16, f64>,
     fear_under_attack_players: HashSet<u16>,
     avatar_bases: HashMap<u16, AvatarExpression>,
     avatar_transitions: HashMap<u16, AvatarTransition>,
@@ -185,9 +183,7 @@ pub(crate) struct NameplateSystem {
     scratch_attack_troops: HashMap<u64, f64>,
     scratch_angry_pulses: Vec<u16>,
     scratch_mood_players: Vec<(u16, bool, f64)>,
-    scratch_incoming_targets: HashSet<u16>,
-    scratch_committed_troops: HashMap<u16, f64>,
-    scratch_incoming_force_at_start: HashMap<u16, f64>,
+    scratch_incoming_troops: HashMap<u16, f64>,
     scratch_fear_under_attack_players: HashSet<u16>,
     scratch_avatar_bases: HashMap<u16, AvatarExpression>,
     scratch_alive_ids: HashSet<u16>,
@@ -438,7 +434,13 @@ impl AvatarEmote {
         now: Instant,
         idle: AvatarExpression,
     ) -> (AvatarExpression, AvatarExpression, f32) {
-        let expression = self.event.kind.definition().expression;
+        // An unscripted Help request should not itself make the avatar look defeated.
+        // Fear comes from the current combat state; authored tutorial emotes keep their pose.
+        let expression = if self.event.kind == EmoteKind::Help && !self.event.scripted {
+            idle
+        } else {
+            self.event.kind.definition().expression
+        };
         if let Some(released) = self.release_at {
             return (
                 self.previous,
@@ -1157,7 +1159,6 @@ impl NameplateSystem {
             self.attack_confirmation_at.clear();
             self.damage_animation_at.clear();
             self.last_damage_animation_at.clear();
-            self.incoming_force_at_start.clear();
             self.fear_under_attack_players.clear();
         }
         if self
@@ -1177,18 +1178,13 @@ impl NameplateSystem {
         }
         let mut next_attack_troops = std::mem::take(&mut self.scratch_attack_troops);
         let mut angry_pulses = std::mem::take(&mut self.scratch_angry_pulses);
-        let mut incoming_attack_targets = std::mem::take(&mut self.scratch_incoming_targets);
-        let mut committed_troops = std::mem::take(&mut self.scratch_committed_troops);
+        let mut incoming_troops = std::mem::take(&mut self.scratch_incoming_troops);
         next_attack_troops.clear();
         angry_pulses.clear();
-        incoming_attack_targets.clear();
-        committed_troops.clear();
+        incoming_troops.clear();
         let angry_deadline = now + ANGRY_EVENT_COOLDOWN;
         let mut consumed_local_pulse = false;
         for attack in attacks {
-            if attack.owner_id != 0 && attack.troops.is_finite() && attack.troops > 0.0 {
-                *committed_troops.entry(attack.owner_id).or_default() += attack.troops;
-            }
             if attack.owner_id != 0
                 && attack.target_owner != 0
                 && attack.owner_id != attack.target_owner
@@ -1196,6 +1192,7 @@ impl NameplateSystem {
                 && attack.troops > 0.0
                 && !attack.retreating
             {
+                *incoming_troops.entry(attack.target_owner).or_default() += attack.troops;
                 next_attack_troops.insert(attack.id, attack.troops);
                 let is_new_or_reinforced = self
                     .last_attack_troops
@@ -1215,49 +1212,27 @@ impl NameplateSystem {
                     }
                     angry_pulses.push(attack.target_owner);
                 }
-                incoming_attack_targets.insert(attack.target_owner);
             }
         }
         if consumed_local_pulse {
             self.pending_local_attack_pulse = None;
         }
         self.angry_until.retain(|_, until| *until > now);
-        let mut incoming_force_at_start = std::mem::take(&mut self.scratch_incoming_force_at_start);
         let mut fear_under_attack_players =
             std::mem::take(&mut self.scratch_fear_under_attack_players);
-        incoming_force_at_start.clear();
         fear_under_attack_players.clear();
         for &(player_id, alive, troops) in players {
             if !alive {
                 self.angry_until.remove(&player_id);
                 continue;
             }
-            if !incoming_attack_targets.contains(&player_id) {
-                continue;
-            }
-            // La fuerza enviada sigue siendo tuya; no debe parecer una baja al contraatacarte.
             let reserve = if troops.is_finite() {
                 troops.max(0.0)
             } else {
                 0.0
             };
-            let current_force = reserve + committed_troops.get(&player_id).copied().unwrap_or(0.0);
-            let start_force = self
-                .incoming_force_at_start
-                .get(&player_id)
-                .copied()
-                .unwrap_or(current_force);
-            incoming_force_at_start.insert(player_id, start_force);
-            if !start_force.is_finite() || start_force <= 0.0 || !current_force.is_finite() {
-                continue;
-            }
-            let loss_ratio = ((start_force - current_force).max(0.0)) / start_force;
-            let threshold = if self.fear_under_attack_players.contains(&player_id) {
-                INCOMING_FORCE_LOSS_EXIT_RATIO
-            } else {
-                INCOMING_FORCE_LOSS_ENTER_RATIO
-            };
-            if loss_ratio >= threshold {
+            let attacking_troops = incoming_troops.get(&player_id).copied().unwrap_or(0.0);
+            if attacking_troops > reserve {
                 fear_under_attack_players.insert(player_id);
             }
         }
@@ -1310,16 +1285,10 @@ impl NameplateSystem {
         }
         std::mem::swap(&mut self.avatar_bases, &mut avatar_bases);
         std::mem::swap(&mut self.last_attack_troops, &mut next_attack_troops);
-        std::mem::swap(
-            &mut self.incoming_force_at_start,
-            &mut incoming_force_at_start,
-        );
         self.scratch_attack_troops = next_attack_troops;
         angry_pulses.clear();
         self.scratch_angry_pulses = angry_pulses;
-        self.scratch_incoming_targets = incoming_attack_targets;
-        self.scratch_committed_troops = committed_troops;
-        self.scratch_incoming_force_at_start = incoming_force_at_start;
+        self.scratch_incoming_troops = incoming_troops;
         fear_under_attack_players.clear();
         self.scratch_fear_under_attack_players = fear_under_attack_players;
         self.scratch_avatar_bases = avatar_bases;
@@ -1406,35 +1375,44 @@ impl NameplateSystem {
             self.avatar_transitions.clear();
             return true;
         }
-        let mut alive = std::mem::take(&mut self.scratch_alive_ids);
-        alive.clear();
-        alive.extend(
-            snapshot
-                .players
-                .iter()
-                .filter(|player| player.alive)
-                .map(|player| player.id),
-        );
-        self.avatar_transitions.retain(|player_id, transition| {
-            if !alive.contains(player_id) {
-                return false;
-            }
+        let mut changed = false;
+        if self.avatar_transition_prune_tick != Some(snapshot.tick) {
+            let mut alive = std::mem::take(&mut self.scratch_alive_ids);
+            alive.clear();
+            alive.extend(
+                snapshot
+                    .players
+                    .iter()
+                    .filter(|player| player.alive)
+                    .map(|player| player.id),
+            );
+            let previous_len = self.avatar_transitions.len();
+            self.avatar_transitions
+                .retain(|player_id, _| alive.contains(player_id));
+            changed = self.avatar_transitions.len() != previous_len;
+            self.scratch_alive_ids = alive;
+            self.avatar_transition_prune_tick = Some(snapshot.tick);
+        }
+        self.avatar_transitions.retain(|_, transition| {
             if now.saturating_duration_since(transition.stage_started_at) < transition.duration() {
                 return true;
             }
             match transition.stage {
                 AvatarTransitionStage::Exit => {
                     transition.stage = AvatarTransitionStage::Enter;
+                    changed = true;
                     transition.stage_started_at = transition.stage_started_at
                         + Duration::from_secs_f32(AVATAR_TRANSITION_EXIT_SECS);
                     now.saturating_duration_since(transition.stage_started_at)
                         < transition.duration()
                 }
-                AvatarTransitionStage::Enter => false,
+                AvatarTransitionStage::Enter => {
+                    changed = true;
+                    false
+                }
             }
         });
-        self.scratch_alive_ids = alive;
-        true
+        changed
     }
 
     pub(crate) fn manual_emote_active(
@@ -1627,9 +1605,7 @@ impl NameplateSystem {
         if self.emote_tick == Some(snapshot.tick)
             && !bases_updated
             && !transitions_touched
-            && self.emote_visuals.is_empty()
-            && self.campaign_emotes.is_empty()
-            && !self.avatar_presentations.is_empty()
+            && self.avatar_presentations.len() == snapshot.players.len()
         {
             return;
         }
