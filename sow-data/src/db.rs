@@ -752,16 +752,15 @@ impl PlayerProfile {
         unlocked
     }
 
-    /// One-time backfill: achievements unlocked before manual claims existed
-    /// were already paid their extra reward at unlock time. Mark those claimed
-    /// so the new claim flow cannot pay skin_5/skin_9 a second time. Gated by a
-    /// persisted flag so unlocks earned after the migration stay claimable.
+    /// One-time backfill for `skin_5` and `skin_9`, whose bonus gems were paid
+    /// automatically before manual claims existed. Newly added extras must stay
+    /// claimable even when the achievement was unlocked before its reward.
     pub fn backfill_achievement_claims(&mut self) {
         if self.achievement_claims_backfilled {
             return;
         }
         for id in &self.unlocked_achievements {
-            if crate::rewards::achievement_rewards(id).is_some() {
+            if matches!(id.as_str(), "skin_5" | "skin_9") {
                 self.claimed_achievements.insert(id.clone());
             }
         }
@@ -806,7 +805,12 @@ impl PlayerProfile {
             .map(|achievement| {
                 let reward = crate::rewards::achievement_rewards(achievement.id);
                 let unlocked = self.unlocked_achievements.contains(achievement.id);
-                let claimed = self.claimed_achievements.contains(achievement.id);
+                let reward_skin = reward.and_then(|reward| reward.skin).map(str::to_string);
+                let claimed = self.claimed_achievements.contains(achievement.id)
+                    || (unlocked
+                        && reward_skin
+                            .as_ref()
+                            .is_some_and(|skin| self.owned_skins.contains(skin)));
                 crate::profile::AchievementView {
                     id: achievement.id.to_string(),
                     category: achievement.category.to_string(),
@@ -822,7 +826,7 @@ impl PlayerProfile {
                     reward_crowns: reward.map_or(0, |reward| reward.crowns),
                     reward_gems: reward.map_or(0, |reward| reward.gems),
                     reward_hero: reward.and_then(|reward| reward.hero).map(str::to_string),
-                    reward_skin: reward.and_then(|reward| reward.skin).map(str::to_string),
+                    reward_skin,
                 }
             })
             .collect()

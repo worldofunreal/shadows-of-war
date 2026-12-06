@@ -1431,7 +1431,7 @@ function achievementExtraRewardHtml(ach: EnrichedAchievement, isOwnProfile: bool
         pill += "<span>" + esc(leader ? leaderDisplayName(leader) : hero) + "</span>";
     }
     if (skin) {
-        pill += "<span>" + esc(skin) + "</span>";
+        pill += "<span>" + esc(tText("store.skin_" + skin, skin)) + "</span>";
     }
     pill += "</span>";
     let action = "";

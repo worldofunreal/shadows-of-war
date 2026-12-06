@@ -57,6 +57,10 @@ pub struct AchievementReward {
 /// the catalog so the ~1,600 literal definitions stay untouched.
 pub fn achievement_rewards(id: &str) -> Option<AchievementReward> {
     match id {
+        "battle_hardened" => Some(AchievementReward {
+            skin: Some("imperial_vanguard"),
+            ..Default::default()
+        }),
         "skin_5" => Some(AchievementReward {
             gems: 25,
             ..Default::default()

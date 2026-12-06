@@ -343,7 +343,10 @@ function achievementExtraMarkup(ach: EnrichedAchievement): string {
             esc(leader ? leaderDisplayName(leader) : hero) + "</span>";
     }
     if (skin) {
-        pills += "<span class='sow-celebration__reward'>" + esc(skin) + "</span>";
+        pills +=
+            "<span class='sow-celebration__reward'>" +
+            esc(tSafe("store.skin_" + skin, skin)) +
+            "</span>";
     }
     const label = ach.claimed
         ? tSafe("missions.claimed", "Claimed")

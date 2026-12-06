@@ -958,24 +958,38 @@ function renderStoreSkinPromo(skin: MenuSkinOffer) {
     let action = "";
     if (!skin.owned && skin.cost_gems <= 0 && skin.cost_crowns <= 0) {
         const introReward = skin.id === "moon_rabbit";
+        const achievementReward = skin.id === "imperial_vanguard";
         const introMission = introReward
             ? menuUi.state?.missions?.find((mission) => mission.id === "onboarding_0_moon_rabbit")
             : null;
         const missionReady = Boolean(introMission?.completed && !introMission.claimed);
+        const command = missionReady
+            ? "open_missions"
+            : achievementReward
+              ? "open_profile"
+              : "open_campaign";
+        const targetAttributes = missionReady
+            ? ""
+            : achievementReward
+              ? " data-profile-tab='achievements'"
+              : " data-saga-id='" +
+                (introReward ? "six_sky" : "advanced_tactics") +
+                "'" +
+                (introReward ? " data-episode-id='six_sky_maya_01'" : "");
         action =
             "<div class='sow-store__buy-row'>" +
-            "<button class='sow-store__buy' type='button' data-command='" +
-            (missionReady ? "open_missions" : "open_campaign") + "'" +
-            (missionReady
-                ? ""
-                : " data-saga-id='" +
-                  (introReward ? "six_sky" : "advanced_tactics") +
-                  "'" +
-                  (introReward ? " data-episode-id='six_sky_maya_01'" : "")) + ">" +
+            "<button class='sow-store__buy' type='button' data-command='" + command + "'" +
+            targetAttributes + ">" +
             esc(
                 missionReady
                     ? SOW_t("missions.directive_view_all")
-                    : SOW_t(introReward ? "lobbies.campaign_six_sky_maya_01_title" : "lobbies.campaign_advanced_tactics_title"),
+                    : achievementReward
+                      ? SOW_t("profile.achievements")
+                      : SOW_t(
+                          introReward
+                              ? "lobbies.campaign_six_sky_maya_01_title"
+                              : "lobbies.campaign_advanced_tactics_title",
+                      ),
             ) +
             "</button></div>";
     } else if (!skin.owned) {

@@ -4648,6 +4648,10 @@ root.addEventListener("click", function (event) {
         menuUi.heroesOpen = false;
         menuUi.campaignOpen = false;
         openProfile(target.dataset.accountId || null);
+        if (target.dataset.profileTab === "achievements") {
+            menuUi.profileTab = "achievements";
+            render();
+        }
         return;
     }
     if (command === "close_profile") {
