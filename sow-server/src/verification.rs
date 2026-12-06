@@ -13,7 +13,7 @@ use std::{
 };
 
 const SLICE: Duration = Duration::from_millis(100);
-const DEFAULT_RESIDENT_BYTES: u64 = 256 * 1024 * 1024;
+const DEFAULT_RESIDENT_BYTES: u64 = 512 * 1024 * 1024;
 const CHECKPOINT_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
 const DEFAULT_MAX_RESIDENT_ENGINES: usize = 2;
 const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(120);
@@ -415,23 +415,31 @@ impl Sessions {
         Ok(())
     }
 
+    #[cfg(test)]
     fn trim(&self) -> Result<(), ReplayVerificationError> {
-        let mut candidates = {
+        self.trim_except(None)
+    }
+
+    fn trim_except(&self, protect: Option<&str>) -> Result<(), ReplayVerificationError> {
+        let (mut active_count, mut candidates) = {
             let registry = self.resident.lock().map_err(|_| {
                 ReplayVerificationError::Unavailable("match registry lock failed".into())
             })?;
-            registry
-                .iter()
-                .filter_map(|(id, slot)| {
-                    let entry = slot.try_lock().ok()?;
-                    entry
-                        .progress
-                        .is_some()
-                        .then(|| (entry.used, id.clone(), slot.clone()))
-                })
-                .collect::<Vec<_>>()
+            let mut active = 0usize;
+            let mut evictable = Vec::new();
+            for (id, slot) in registry.iter() {
+                let Ok(entry) = slot.try_lock() else {
+                    continue;
+                };
+                if entry.progress.is_some() {
+                    active += 1;
+                    if protect != Some(id.as_str()) {
+                        evictable.push((entry.used, id.clone(), slot.clone()));
+                    }
+                }
+            }
+            (active, evictable)
         };
-        let mut active_count = candidates.len();
         if self.bytes.load(Ordering::Relaxed) > self.budget.load(Ordering::Relaxed)
             || active_count > self.max_resident
         {
@@ -791,7 +799,7 @@ impl Sessions {
         }
         drop(entry);
         drop(slot);
-        self.trim()?;
+        self.trim_except(Some(&batch.match_id))?;
         Ok(reply)
     }
 }
