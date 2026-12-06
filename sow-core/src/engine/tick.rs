@@ -79,6 +79,9 @@ impl SowEngine {
             }
         }
 
+        if !transfers.is_empty() {
+            self.ai_building_cache_dirty = true;
+        }
         for (building, old_owner) in transfers {
             if let Some(state) = self.building_productions.get_mut(&building.id) {
                 state.arsenal_build = None;

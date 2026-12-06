@@ -745,6 +745,8 @@ pub struct SowEngine {
     pub(crate) city_coastal_access_cache: std::collections::HashMap<(u32, u32), bool>,
     #[serde(skip)]
     pub(crate) ai_building_cache: crate::intent::nation::AiTickShared,
+    #[serde(skip)]
+    pub(crate) ai_building_cache_dirty: bool,
     #[serde(default)]
     pub(crate) bot_build_fail_until: std::collections::HashMap<(PlayerId, u8), (u64, u32, usize)>,
     #[serde(default)]
@@ -1600,6 +1602,7 @@ impl SowEngine {
             team_zone_cache: std::sync::OnceLock::new(),
             city_coastal_access_cache: std::collections::HashMap::new(),
             ai_building_cache: crate::intent::nation::AiTickShared::default(),
+            ai_building_cache_dirty: true,
             bot_build_fail_until: std::collections::HashMap::new(),
             bot_naval_empty_until: std::collections::HashMap::new(),
             ai_schedule_cursor: 0,
@@ -2517,6 +2520,7 @@ impl SowEngine {
             self.defense_grid_dirty = true;
             self.render_defense_dirty = true;
         }
+        self.record_building_inserted_in_ai_cache(pos, b);
     }
 
     /// Set a campaign target, optionally beginning a live-alliance assault with scheduled reinforcements.

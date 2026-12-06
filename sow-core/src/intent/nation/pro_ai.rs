@@ -53,6 +53,7 @@ impl SowEngine {
         bot_id: u16,
         kind: BuildingKind,
         shared: &super::AiTickShared,
+        hostile_cache: &mut Option<Vec<(u32, u32)>>,
     ) -> Option<u32> {
         let alive_homes = &shared.alive_homes;
         let pid = usize::from(bot_id);
@@ -82,47 +83,75 @@ impl SowEngine {
                 );
             }
 
-            let num_lookup = self.state.player_lookup.len();
-            let mut friendly_lut = vec![false; num_lookup];
-            if num_lookup > 0 {
-                friendly_lut[0] = true;
+            let owned_cities = shared
+                .cities_by_owner
+                .get(pid)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            if kind != BuildingKind::Tower && owned_cities.len() <= 1 {
+                let probe = owned_cities.first().map(|c| c.y * w + c.x);
+                return find_district_site_in_owned_cities(self, bot_id, kind, probe, shared);
             }
-            if pid < num_lookup {
-                friendly_lut[pid] = true;
-            }
-            for p in &self.state.players {
-                let opid = usize::from(p.id);
-                if p.alive
-                    && opid < num_lookup
-                    && p.id != bot_id
-                    && crate::execution::hero_effects::allied(&self.state, bot_id, p.id)
-                {
-                    friendly_lut[opid] = true;
+
+            let hostile_coords = hostile_cache.get_or_insert_with(|| {
+                let num_lookup = self.state.player_lookup.len();
+                let mut friendly_lut = vec![false; num_lookup];
+                if num_lookup > 0 {
+                    friendly_lut[0] = true;
                 }
-            }
-            let mut hostile_coords: Vec<(u32, u32)> =
-                Vec::with_capacity(shared.all_cities.len() + alive_homes.len());
-            for city in &shared.all_cities {
-                let opid = usize::from(city.owner_id);
-                if opid < num_lookup && !friendly_lut[opid] {
-                    hostile_coords.push((city.x, city.y));
+                if pid < num_lookup {
+                    friendly_lut[pid] = true;
                 }
-            }
-            for &(owner, ax, ay) in alive_homes {
-                let opid = usize::from(owner);
-                if opid < num_lookup && !friendly_lut[opid] {
-                    hostile_coords.push((ax, ay));
-                }
-            }
-            let safety_score = |tx: u32, ty: u32| -> u64 {
-                let mut min_dist_sq = u64::MAX;
-                for &(hx, hy) in &hostile_coords {
-                    let dx = u64::from(tx.abs_diff(hx));
-                    let dy = u64::from(ty.abs_diff(hy));
-                    let d = dx * dx + dy * dy;
-                    if d < min_dist_sq {
-                        min_dist_sq = d;
+                for p in &self.state.players {
+                    let opid = usize::from(p.id);
+                    if p.alive
+                        && opid < num_lookup
+                        && p.id != bot_id
+                        && crate::execution::hero_effects::allied(&self.state, bot_id, p.id)
+                    {
+                        friendly_lut[opid] = true;
                     }
+                }
+                let mut coords: Vec<(u32, u32)> =
+                    Vec::with_capacity(shared.all_cities.len() + alive_homes.len());
+                for city in &shared.all_cities {
+                    let opid = usize::from(city.owner_id);
+                    if opid < num_lookup && !friendly_lut[opid] {
+                        coords.push((city.x, city.y));
+                    }
+                }
+                for &(owner, ax, ay) in alive_homes {
+                    let opid = usize::from(owner);
+                    if opid < num_lookup && !friendly_lut[opid] {
+                        coords.push((ax, ay));
+                    }
+                }
+                coords.sort_unstable_by_key(|&(hx, _)| hx);
+                coords
+            });
+            let safety_score = |tx: u32, ty: u32| -> u64 {
+                if hostile_coords.is_empty() {
+                    return 1;
+                }
+                let mid = hostile_coords.partition_point(|&(hx, _)| hx < tx);
+                let mut min_dist_sq = u64::MAX;
+                for &(hx, hy) in &hostile_coords[mid..] {
+                    let dx = u64::from(hx - tx);
+                    let dx_sq = dx * dx;
+                    if dx_sq >= min_dist_sq {
+                        break;
+                    }
+                    let dy = u64::from(ty.abs_diff(hy));
+                    min_dist_sq = min_dist_sq.min(dx_sq + dy * dy);
+                }
+                for &(hx, hy) in hostile_coords[..mid].iter().rev() {
+                    let dx = u64::from(tx - hx);
+                    let dx_sq = dx * dx;
+                    if dx_sq >= min_dist_sq {
+                        break;
+                    }
+                    let dy = u64::from(ty.abs_diff(hy));
+                    min_dist_sq = min_dist_sq.min(dx_sq + dy * dy);
                 }
                 if min_dist_sq == u64::MAX {
                     1
@@ -159,11 +188,6 @@ impl SowEngine {
                 }
             }
 
-            let owned_cities = shared
-                .cities_by_owner
-                .get(pid)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
             let owned_counts = shared
                 .city_district_counts_by_owner
                 .get(pid)
@@ -406,12 +430,30 @@ impl SowEngine {
             + agg.count_military_camp
             + agg.count_farm;
 
+        let pid = usize::from(bot_id);
+        let owner_indices = shared
+            .buildings_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let owned_cities = shared
+            .cities_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+
         // 1. Always establish an opening City first.
         if agg.count_city == 0
-            && let Some((_, cost, _)) = self.foundation_quote(bot_id, BuildingKind::City)
+            && let Some((_, cost, _)) = self.foundation_quote_with_cities(
+                bot_id,
+                BuildingKind::City,
+                owned_cities,
+                Some(&[0; 9]),
+            )
         {
             if player_gold >= cost
-                && let Some(site) = self.pro_find_site_for_kind(bot_id, BuildingKind::City, shared)
+                && let Some(site) =
+                    self.pro_find_site_for_kind(bot_id, BuildingKind::City, shared, &mut None)
             {
                 return Some(BotDecision {
                     bot_id,
@@ -434,17 +476,6 @@ impl SowEngine {
         let has_rail_partner = all_structures > 0;
         let prefer_first_district =
             city_expansion.is_some_and(|policy| policy.prefer_first_district);
-        let pid = usize::from(bot_id);
-        let owner_indices = shared
-            .buildings_by_owner
-            .get(pid)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        let owned_cities = shared
-            .cities_by_owner
-            .get(pid)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
         let structure_targets = bot_structure_target_counts(city_equivalent, bot_iq, owned_cities);
         let district_counts = shared
             .city_district_counts_by_owner
@@ -486,6 +517,11 @@ impl SowEngine {
 
         // 2. Evaluate upgrades first using the preindexed owner list.
         let city_levels = count_city_levels(owned_cities.iter().map(|city| city.active_level));
+        let has_tp_discount = matches!(
+            leader.ability(),
+            crate::geo_entities::Ability::TradingPostCityUpgradeDiscount { .. }
+        );
+        let mut seen_non_tp = [[0u16; 9]; crate::game::BUILDING_KIND_COUNT];
 
         for (local_i, &idx) in owner_indices.iter().enumerate() {
             let Some(&b) = self.buildings.get(idx) else {
@@ -520,6 +556,14 @@ impl SowEngine {
                 .min(covering_cap);
             if b.level >= max_allowed {
                 continue;
+            }
+            if !has_tp_discount && b.kind != BuildingKind::TradingPost {
+                let mask = 1u16 << max_allowed.min(8);
+                let slot = &mut seen_non_tp[b.kind as usize][usize::from(b.level.min(8))];
+                if (*slot & mask) != 0 {
+                    continue;
+                }
+                *slot |= mask;
             }
             let trade_route = if b.kind == BuildingKind::TradingPost {
                 self.railway_links
@@ -639,6 +683,9 @@ impl SowEngine {
 
         // 3. Score foundations by ROI, but try open district slots before City foundations.
         //    Placement stays lazy and only runs for candidates that can be selected.
+        let can_found_city = city_expansion.is_none_or(|policy| policy.can_found);
+        let reserved_city_counts = (can_found_city || self.legacy_building_rules)
+            .then(|| self.city_level_counts_from_indices(owner_indices));
         let mut foundation_ranked = [(0usize, BuildingKind::City, 0.0f64, 0.0f64); 7];
         let mut ranked_len = 0usize;
         for (order_idx, kind) in [
@@ -656,11 +703,15 @@ impl SowEngine {
             if !focus.builds(kind) || kind == BuildingKind::TradingPost && !has_rail_partner {
                 continue;
             }
-            if kind == BuildingKind::City && city_expansion.is_some_and(|policy| !policy.can_found)
-            {
+            if kind == BuildingKind::City && !can_found_city {
                 continue;
             }
-            let Some((level, cost, _)) = self.foundation_quote(bot_id, kind) else {
+            let Some((level, cost, _)) = self.foundation_quote_with_cities(
+                bot_id,
+                kind,
+                owned_cities,
+                reserved_city_counts.as_ref(),
+            ) else {
                 continue;
             };
             if cost > lookahead_budget || !cost.is_finite() {
@@ -698,6 +749,7 @@ impl SowEngine {
                 .then_with(|| a.0.cmp(&b.0))
         });
 
+        let mut hostile_cache: Option<Vec<(u32, u32)>> = None;
         for &(_, kind, cost, roi_score) in &foundation_ranked[..ranked_len] {
             let missing_district = missing_district_capacity[kind as usize]
                 && agg.total_structures_of_kind(kind) < structure_targets[kind as usize];
@@ -751,7 +803,9 @@ impl SowEngine {
             {
                 continue;
             }
-            let Some(site) = self.pro_find_site_for_kind(bot_id, kind, shared) else {
+            let Some(site) =
+                self.pro_find_site_for_kind(bot_id, kind, shared, &mut hostile_cache)
+            else {
                 self.bot_build_fail_until.insert(
                     fail_key,
                     (self.state.tick.saturating_add(30), fail_sig.0, fail_sig.1),

@@ -149,11 +149,14 @@ impl SowEngine {
                 completed.push((*b, city_upgrade));
             }
         }
+        if !completed.is_empty() {
+            self.ai_building_cache_dirty = true;
+        }
         if completed
             .iter()
             .any(|(b, _)| b.kind == BuildingKind::City && b.level > 1)
         {
-            self.refresh_building_aggregates();
+            self.refresh_building_counts_only();
         }
         for (building, city_upgrade) in completed {
             if city_upgrade {

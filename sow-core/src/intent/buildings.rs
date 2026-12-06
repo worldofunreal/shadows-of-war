@@ -21,43 +21,104 @@ impl SowEngine {
             .map_or(0, |aggregate| aggregate.highest_city_level);
         let gold = self.state.player(owner_id)?.gold;
         if self.legacy_building_rules || !kind.is_non_city() {
-            return self.foundation_quote_with_limits(
+            return self.foundation_quote_with_limits_and_counts(
                 owner_id,
                 kind,
                 agg_city_level,
                 gold,
                 kind.max_level(),
+                None,
             );
         }
-        let mut city_levels: Vec<u8> = self
-            .buildings
-            .iter()
-            .filter(|b| b.owner_id == owner_id && b.kind == BuildingKind::City)
-            .filter_map(|b| {
+        let mut level_mask: u16 = 0;
+        for b in &self.buildings {
+            if b.owner_id == owner_id && b.kind == BuildingKind::City {
                 let level = b.active_level();
-                (level > 0).then_some(level)
-            })
-            .collect();
-        if city_levels.is_empty() {
-            return self.foundation_quote_with_limits(
+                if level > 0 {
+                    level_mask |= 1u16 << level.min(8);
+                }
+            }
+        }
+        self.foundation_quote_from_level_mask(
+            owner_id,
+            kind,
+            agg_city_level,
+            gold,
+            level_mask,
+            None,
+        )
+    }
+
+    pub(crate) fn foundation_quote_with_cities(
+        &self,
+        owner_id: u16,
+        kind: BuildingKind,
+        owned_cities: &[CityAnchor],
+        city_counts: Option<&crate::building::cost::CityLevelCounts>,
+    ) -> Option<(u8, f64, u32)> {
+        let agg_city_level = self
+            .building_aggregates
+            .get(usize::from(owner_id))
+            .map_or(0, |aggregate| aggregate.highest_city_level);
+        let gold = self.state.player(owner_id)?.gold;
+        if self.legacy_building_rules || !kind.is_non_city() {
+            return self.foundation_quote_with_limits_and_counts(
                 owner_id,
                 kind,
                 agg_city_level,
                 gold,
                 kind.max_level(),
+                city_counts,
             );
         }
-        city_levels.sort_unstable();
-        city_levels.dedup();
+        let mut level_mask: u16 = 0;
+        for city in owned_cities {
+            if city.active_level > 0 {
+                level_mask |= 1u16 << city.active_level.min(8);
+            }
+        }
+        self.foundation_quote_from_level_mask(
+            owner_id,
+            kind,
+            agg_city_level,
+            gold,
+            level_mask,
+            city_counts,
+        )
+    }
+
+    fn foundation_quote_from_level_mask(
+        &self,
+        owner_id: u16,
+        kind: BuildingKind,
+        agg_city_level: u8,
+        gold: f64,
+        level_mask: u16,
+        city_counts: Option<&crate::building::cost::CityLevelCounts>,
+    ) -> Option<(u8, f64, u32)> {
+        if level_mask == 0 {
+            return self.foundation_quote_with_limits_and_counts(
+                owner_id,
+                kind,
+                agg_city_level,
+                gold,
+                kind.max_level(),
+                city_counts,
+            );
+        }
         let mut best_affordable: Option<(u8, f64, u32)> = None;
         let mut lowest_quote: Option<(u8, f64, u32)> = None;
-        for &city_level in &city_levels {
-            let Some(quote) = self.foundation_quote_with_limits(
+        for city_level in 1u8..=8 {
+            if (level_mask & (1u16 << city_level)) == 0 {
+                continue;
+            }
+            let Some(quote) = self.foundation_quote_with_limits_and_counts(
                 owner_id,
                 kind,
                 city_level,
                 gold,
                 kind.max_level(),
+                city_counts,
             ) else {
                 continue;
             };
@@ -69,6 +130,19 @@ impl SowEngine {
             }
         }
         best_affordable.or(lowest_quote)
+    }
+
+    pub(crate) fn city_level_counts_from_indices(
+        &self,
+        indices: &[usize],
+    ) -> crate::building::cost::CityLevelCounts {
+        crate::building::cost::count_city_levels(
+            indices
+                .iter()
+                .filter_map(|&idx| self.buildings.get(idx))
+                .filter(|b| b.kind == BuildingKind::City)
+                .map(|b| self.building_reserved_level(*b)),
+        )
     }
 
     /// Foundation quote for a structure placed at a specific City site.
@@ -183,12 +257,37 @@ impl SowEngine {
         budget: f64,
         level_cap: u8,
     ) -> Option<(u8, f64, u32)> {
+        self.foundation_quote_with_limits_and_counts(
+            owner_id, kind, city_level, budget, level_cap, None,
+        )
+    }
+
+    pub(crate) fn foundation_quote_with_limits_and_counts(
+        &self,
+        owner_id: u16,
+        kind: BuildingKind,
+        city_level: u8,
+        budget: f64,
+        level_cap: u8,
+        city_counts: Option<&crate::building::cost::CityLevelCounts>,
+    ) -> Option<(u8, f64, u32)> {
         let level_cap = if self.campaign_unlocks.is_some() {
             level_cap.min(1)
         } else {
             level_cap
         };
-        let cities = self.player_city_level_counts(owner_id);
+        let owned_counts;
+        let cities = if kind == BuildingKind::City {
+            match city_counts {
+                Some(c) => c,
+                None => {
+                    owned_counts = self.player_city_level_counts(owner_id);
+                    &owned_counts
+                }
+            }
+        } else {
+            &[0; 9]
+        };
         let (level, cost, ticks) = crate::building::cost::structure_foundation_quote_for_budget(
             kind,
             if kind == BuildingKind::City
@@ -201,7 +300,7 @@ impl SowEngine {
             level_cap,
             self.structure_build_count(owner_id, kind),
             &self.state.config,
-            &cities,
+            cities,
             budget,
         )?;
         self.campaign_allows_building(kind, level)
@@ -486,13 +585,19 @@ impl SowEngine {
         // never absorbs a new foundation order.
         let spawn_idx = if !self.legacy_building_rules {
             self.refresh_ai_building_cache();
+            let owned_cities = self
+                .ai_building_cache
+                .cities_by_owner
+                .get(usize::from(player_id))
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             if validate_match_structure_site(
                 &self.state.map,
                 player_id,
                 kind,
                 target_tile,
                 &self.building_grid,
-                &self.ai_building_cache.all_cities,
+                owned_cities,
                 None,
                 &self.state.config,
             )
@@ -518,7 +623,52 @@ impl SowEngine {
             spawn_idx
         };
 
-        if let Some(quote) = self.foundation_quote_at(player_id, kind, spawn_idx) {
+        let quote = if !self.legacy_building_rules {
+            let pid = usize::from(player_id);
+            let owned_cities = self
+                .ai_building_cache
+                .cities_by_owner
+                .get(pid)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let city_level = if kind == BuildingKind::City {
+                if self.campaign_unlocks.is_some() {
+                    0
+                } else {
+                    owned_cities
+                        .iter()
+                        .map(|city| city.active_level)
+                        .max()
+                        .unwrap_or(0)
+                }
+            } else {
+                let x = spawn_idx % w;
+                let y = spawn_idx / w;
+                owning_city_for_coord(player_id, x, y, owned_cities, &self.state.config)
+                    .map_or(0, |city| city.active_level)
+            };
+            let gold = self.state.player(player_id).map_or(0.0, |p| p.gold);
+            let city_counts = (kind == BuildingKind::City).then(|| {
+                let owner_indices = self
+                    .ai_building_cache
+                    .buildings_by_owner
+                    .get(pid)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                self.city_level_counts_from_indices(owner_indices)
+            });
+            self.foundation_quote_with_limits_and_counts(
+                player_id,
+                kind,
+                city_level,
+                gold,
+                kind.max_level(),
+                city_counts.as_ref(),
+            )
+        } else {
+            self.foundation_quote_at(player_id, kind, spawn_idx)
+        };
+        if let Some(quote) = quote {
             self.commit_structure_foundation(player_id, kind, spawn_idx, quote);
         }
     }
@@ -619,7 +769,31 @@ impl SowEngine {
         let current_reserved = self.building_reserved_level(building);
         let target_level =
             requested_target_level.unwrap_or_else(|| current_reserved.saturating_add(1));
-        let level_cap = self.building_upgrade_level_cap(building);
+        let (level_cap, city_counts) = if building.kind == BuildingKind::City
+            || !self.legacy_building_rules
+        {
+            self.refresh_ai_building_cache();
+            let owned_cities = self
+                .ai_building_cache
+                .cities_by_owner
+                .get(usize::from(player_id))
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let cap = self.building_upgrade_level_cap_with_cities(building, owned_cities);
+            let counts = if building.kind == BuildingKind::City {
+                crate::building::cost::count_city_levels(
+                    owned_cities.iter().map(|city| city.active_level),
+                )
+            } else {
+                [0; 9]
+            };
+            (cap, counts)
+        } else {
+            (
+                self.building_upgrade_level_cap(building),
+                self.upgrade_city_level_counts(building),
+            )
+        };
         if target_level <= current_reserved
             || target_level > level_cap
             || !self.campaign_allows_building(building.kind, target_level)
@@ -627,9 +801,22 @@ impl SowEngine {
             return;
         }
 
-        let Some((cost, _total_ticks, discounted)) =
-            self.structure_upgrade_to_quote_with_cap(building, target_level, level_cap)
-        else {
+        if building.active_level() < 1 && building.under_construction {
+            return;
+        }
+        let free_lv2 = building.kind == BuildingKind::City
+            && current_reserved < 2
+            && self.tutorial_city_upgrade_free_available(building.owner_id);
+        let discount = self.upgrade_discount_pct(building);
+        let Some((cost, _total_ticks, discounted)) = structure_multi_upgrade_cost_and_ticks(
+            building.kind,
+            current_reserved,
+            target_level,
+            free_lv2,
+            discount,
+            self.state.config.tutorial,
+            &city_counts,
+        ) else {
             return;
         };
         if self.commit_structure_upgrade(player_id, idx, target_level, cost) && discounted {
@@ -688,6 +875,11 @@ impl SowEngine {
         }
         if b_kind == BuildingKind::Port {
             self.sea_lanes_dirty = true;
+        }
+        if (b_kind == BuildingKind::MilitaryCamp && b_level >= BuildingKind::STRATEGIC_LEVEL)
+            || b_kind == BuildingKind::MissileSilo
+        {
+            self.ai_building_cache_dirty = true;
         }
         self.state.events.push(GameEvent::StructureUpgraded {
             id: b_id,

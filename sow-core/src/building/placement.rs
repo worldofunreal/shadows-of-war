@@ -1005,6 +1005,27 @@ pub fn nearest_site_in_city_bounds(
     if city.active_level == 0 {
         return None;
     }
+    let (x_min, y_min, x_max, y_max) = clamped_search_box(map, x, y, radius, bounds)?;
+    let mut competing: Vec<CityAnchor> = Vec::new();
+    for &other in cities {
+        if other.id == city.id || other.owner_id != owner_id || other.active_level == 0 {
+            continue;
+        }
+        let other_r = i64::from(city_construction_radius(other.active_level, cfg));
+        if min_box_dist_sq(
+            i64::from(other.x),
+            i64::from(other.y),
+            x_min,
+            y_min,
+            x_max,
+            y_max,
+        ) <= other_r * other_r
+        {
+            competing.push(other);
+        }
+    }
+    let my_r_sq = i64::from(city_construction_radius(city.active_level, cfg)).pow(2);
+    let my_rev_lvl = std::cmp::Reverse(city.active_level);
     let w = map.width;
     let owners = map.owner_states();
     nearest_site_in_bounds_with(map, x, y, radius, bounds, |tile| {
@@ -1015,9 +1036,34 @@ pub fn nearest_site_in_city_bounds(
             return false;
         }
         let (tx, ty) = idx_xy(tile, w);
+        let my_dist_sq = euclid_sq(
+            i64::from(tx),
+            i64::from(ty),
+            i64::from(city.x),
+            i64::from(city.y),
+        );
+        if my_dist_sq > my_r_sq {
+            return false;
+        }
+        if !competing.is_empty() {
+            let my_key = (my_dist_sq, my_rev_lvl, city.id);
+            for &other in &competing {
+                let other_r_sq =
+                    i64::from(city_construction_radius(other.active_level, cfg)).pow(2);
+                let other_dist_sq = euclid_sq(
+                    i64::from(tx),
+                    i64::from(ty),
+                    i64::from(other.x),
+                    i64::from(other.y),
+                );
+                if other_dist_sq <= other_r_sq
+                    && (other_dist_sq, std::cmp::Reverse(other.active_level), other.id) < my_key
+                {
+                    return false;
+                }
+            }
+        }
         validate_structure_site(map, owner_id, kind, tile, existing).is_ok()
-            && owning_city_for_coord(owner_id, tx, ty, cities, cfg)
-                .is_some_and(|owner_city| owner_city.id == city.id)
     })
 }
 

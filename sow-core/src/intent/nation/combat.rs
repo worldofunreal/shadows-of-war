@@ -2308,11 +2308,19 @@ impl SowEngine {
         if bot_iq < 100 {
             return;
         }
-        if !crate::building::player_has_nuclear_launch_city(
-            &self.buildings,
-            bot_id,
-            self.campaign_unlocks.is_some(),
-        ) {
+        let has_launch_city = if shared.is_some_and(|s| s.populated) && !self.building_aggregates_dirty
+        {
+            self.building_aggregates
+                .get(usize::from(bot_id))
+                .is_some_and(|agg| agg.silo_levels > 0)
+        } else {
+            crate::building::player_has_nuclear_launch_city(
+                &self.buildings,
+                bot_id,
+                self.campaign_unlocks.is_some(),
+            )
+        };
+        if !has_launch_city {
             return;
         }
 

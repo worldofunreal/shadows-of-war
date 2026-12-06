@@ -445,6 +445,9 @@ impl SowEngine {
             keep
         });
 
+        if !destroyed_ids.is_empty() {
+            self.ai_building_cache_dirty = true;
+        }
         if !self.railway_cache.ready {
             self.railway_cache.hydrate(
                 &self.trade_stations,

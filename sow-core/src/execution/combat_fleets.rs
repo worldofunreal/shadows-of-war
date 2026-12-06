@@ -19,12 +19,12 @@ fn warship_base_steps_per_tick(fleet: &crate::warp_fleet::WarpFleet) -> f64 {
 impl SowEngine {
     /// Fleet movement, retreat, landing, and naval combat.
     pub fn execute_fleets(&mut self) {
-        if self.state.phase != GamePhase::Playing {
+        if self.state.phase != GamePhase::Playing || self.fleets.is_empty() {
             return;
         }
         let w = self.state.map.width;
         let finish_threshold = self.current_finish_threshold();
-        self.refresh_building_aggregates();
+        self.refresh_building_counts_only();
 
         let held_target = self
             .campaign_assault

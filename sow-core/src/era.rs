@@ -1016,8 +1016,27 @@ impl SowEngine {
         capital_index: usize,
         counts: &crate::building::cost::CityLevelCounts,
     ) -> Option<(usize, CouncilStep, bool)> {
+        self.council_next_step_inner(capital_index, counts, None)
+    }
+
+    pub(crate) fn council_next_step_with_shared(
+        &self,
+        capital_index: usize,
+        counts: &crate::building::cost::CityLevelCounts,
+        owner_indices: &[usize],
+        covering: &[u8],
+    ) -> Option<(usize, CouncilStep, bool)> {
+        self.council_next_step_inner(capital_index, counts, Some((owner_indices, covering)))
+    }
+
+    fn council_next_step_inner(
+        &self,
+        capital_index: usize,
+        counts: &crate::building::cost::CityLevelCounts,
+        shared_owner: Option<(&[usize], &[u8])>,
+    ) -> Option<(usize, CouncilStep, bool)> {
         let capital = self.buildings[capital_index];
-        if let Some(step) = self.council_silo_step(capital, counts) {
+        if let Some(step) = self.council_silo_step(capital, counts, shared_owner) {
             return Some(step);
         }
         if capital.under_construction
@@ -1052,6 +1071,7 @@ impl SowEngine {
         &self,
         capital: crate::building::Building,
         counts: &crate::building::cost::CityLevelCounts,
+        shared_owner: Option<(&[usize], &[u8])>,
     ) -> Option<(usize, CouncilStep, bool)> {
         let silo = BuildingKind::STRATEGIC_LEVEL;
         let owner = capital.owner_id;
@@ -1059,19 +1079,45 @@ impl SowEngine {
             return None;
         }
         let mut best: Option<(u8, usize)> = None;
-        for (index, b) in self.buildings.iter().enumerate() {
-            if b.owner_id != owner || b.kind != BuildingKind::MilitaryCamp {
-                continue;
+        if let Some((owner_indices, covering)) = shared_owner {
+            for (local_i, &index) in owner_indices.iter().enumerate() {
+                let b = &self.buildings[index];
+                if b.owner_id != owner || b.kind != BuildingKind::MilitaryCamp {
+                    continue;
+                }
+                let level = self.building_reserved_level(*b);
+                if level >= silo {
+                    return None;
+                }
+                if b.active_level() > 0 && best.is_none_or(|(top, _)| level > top) {
+                    let cap = if self.legacy_building_rules {
+                        b.kind.max_level()
+                    } else {
+                        covering
+                            .get(local_i)
+                            .copied()
+                            .map_or_else(|| self.building_upgrade_level_cap(*b), |c| b.kind.max_level().min(c))
+                    };
+                    if cap >= silo {
+                        best = Some((level, index));
+                    }
+                }
             }
-            let level = self.building_reserved_level(*b);
-            if level >= silo {
-                return None;
-            }
-            if b.active_level() > 0
-                && best.is_none_or(|(top, _)| level > top)
-                && self.building_upgrade_level_cap(*b) >= silo
-            {
-                best = Some((level, index));
+        } else {
+            for (index, b) in self.buildings.iter().enumerate() {
+                if b.owner_id != owner || b.kind != BuildingKind::MilitaryCamp {
+                    continue;
+                }
+                let level = self.building_reserved_level(*b);
+                if level >= silo {
+                    return None;
+                }
+                if b.active_level() > 0
+                    && best.is_none_or(|(top, _)| level > top)
+                    && self.building_upgrade_level_cap(*b) >= silo
+                {
+                    best = Some((level, index));
+                }
             }
         }
         let (_, index) = best?;

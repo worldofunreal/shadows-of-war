@@ -31,14 +31,14 @@ fn ai_cache_nonzero_fp(fp: u64) -> u64 {
 
 #[derive(Default, Clone)]
 pub(crate) struct AiTickShared {
-    pub(super) populated: bool,
+    pub(crate) populated: bool,
     pub(super) silo_owners: Vec<u16>,
     pub(super) city_owners: Vec<u16>,
     pub(super) alive_homes: Vec<(u16, u32, u32)>,
     pub(super) prey_by_comp: crate::fast_hash::FxHashMap<u32, Vec<(u64, u16, u32, bool)>>,
-    pub(super) buildings_by_owner: Vec<Vec<usize>>,
+    pub(crate) buildings_by_owner: Vec<Vec<usize>>,
     pub(crate) all_cities: Vec<crate::building::CityAnchor>,
-    pub(super) cities_by_owner: Vec<Vec<crate::building::CityAnchor>>,
+    pub(crate) cities_by_owner: Vec<Vec<crate::building::CityAnchor>>,
     pub(super) city_district_counts_by_owner: Vec<Vec<[u16; crate::game::BUILDING_KIND_COUNT]>>,
     pub(super) building_covering_level_by_owner: Vec<Vec<u8>>,
     pub(super) warships_by_owner: Vec<Vec<usize>>,
@@ -49,6 +49,7 @@ pub(crate) struct AiTickShared {
     pub(super) owner_fps: Vec<u64>,
     pub(super) owner_counts_fp: Vec<u64>,
     pub(super) next_owner_fps: Vec<u64>,
+    pub(super) building_count: usize,
 }
 
 impl SowEngine {
@@ -296,7 +297,7 @@ impl SowEngine {
             self.refresh_building_grid();
         }
         if any_structures || any_attacks {
-            self.refresh_building_aggregates();
+            self.refresh_building_counts_only();
             self.refresh_ai_building_cache();
         }
         let num_lookup = self.state.player_lookup.len();
@@ -339,17 +340,15 @@ impl SowEngine {
                 }
 
                 queued_warships_by_player.resize(num_lookup, 0);
-                if !self.building_productions.is_empty() {
-                    for b in &self.buildings {
-                        let pid = usize::from(b.owner_id);
-                        if pid < num_lookup
-                            && let Some(state) = self.building_productions.get(&b.id)
-                        {
-                            let queued = state.warship_queue_len() as u32;
-                            if queued > 0 {
-                                queued_warships_by_player[pid] =
-                                    queued_warships_by_player[pid].saturating_add(queued);
-                            }
+                for (&bid, state) in &self.building_productions {
+                    let queued = state.warship_queue_len() as u32;
+                    if queued > 0
+                        && let Ok(idx) = self.buildings.binary_search_by_key(&bid, |b| b.id)
+                    {
+                        let pid = usize::from(self.buildings[idx].owner_id);
+                        if pid < num_lookup {
+                            queued_warships_by_player[pid] =
+                                queued_warships_by_player[pid].saturating_add(queued);
                         }
                     }
                 }
@@ -530,7 +529,7 @@ impl SowEngine {
                 && self.campaign_allows_action(crate::campaign::CampaignAction::Warship)
             {
                 if !self.legacy_building_rules {
-                    if let Some(port_id) = self.ai_warship_port_id(bot_id) {
+                    if let Some(port_id) = self.ai_warship_port_id(bot_id, &shared) {
                         decisions.push(BotDecision {
                             bot_id,
                             kind: profile::BotDecisionKind::Build,
@@ -600,17 +599,26 @@ impl SowEngine {
         }
     }
 
-    fn ai_warship_port_id(&self, owner_id: u16) -> Option<u64> {
+    fn ai_warship_port_id(&self, owner_id: u16, shared: &AiTickShared) -> Option<u64> {
         let mut fallback: Option<u64> = None;
-        for port in self.buildings.iter().filter(|port| {
-            port.owner_id == owner_id
-                && port.kind == crate::game::BuildingKind::Port
-                && port.active_level() >= 1
-                && self
-                    .building_productions
-                    .get(&port.id)
-                    .is_none_or(|state| !state.is_building())
-        }) {
+        let owner_indices = shared
+            .buildings_by_owner
+            .get(usize::from(owner_id))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for port in owner_indices
+            .iter()
+            .filter_map(|&idx| self.buildings.get(idx))
+            .filter(|port| {
+                port.owner_id == owner_id
+                    && port.kind == crate::game::BuildingKind::Port
+                    && port.active_level() >= 1
+                    && self
+                        .building_productions
+                        .get(&port.id)
+                        .is_none_or(|state| !state.is_building())
+            })
+        {
             let Some(spawn_tile) = crate::warp_fleet::coastal_warship_spawn_tile(
                 &self.state.map,
                 &self.water,
@@ -733,6 +741,54 @@ impl SowEngine {
         schedule
     }
 
+    pub(crate) fn record_building_inserted_in_ai_cache(
+        &mut self,
+        pos: usize,
+        b: crate::building::Building,
+    ) {
+        if self.ai_building_cache_dirty {
+            return;
+        }
+        let num_lookup = self.state.player_lookup.len();
+        let map_w = self.state.map.width;
+        let pid = usize::from(b.owner_id);
+        let cache = &mut self.ai_building_cache;
+        if !cache.populated
+            || pos != self.buildings.len().saturating_sub(1)
+            || cache.building_count.saturating_add(1) != self.buildings.len()
+            || cache.map_w != map_w
+            || cache.legacy != self.legacy_building_rules
+            || cache.buildings_by_owner.len() != num_lookup
+            || cache.cities_by_owner.len() != num_lookup
+            || cache.owner_fps.len() != num_lookup
+            || cache.owner_counts_fp.len() != num_lookup
+            || pid >= num_lookup
+        {
+            self.ai_building_cache_dirty = true;
+            return;
+        }
+        cache.buildings_by_owner[pid].push(pos);
+        if let Some(anchor) = crate::building::CityAnchor::from_building(&b, map_w) {
+            cache.all_cities.push(anchor);
+            cache.cities_by_owner[pid].push(anchor);
+            if !cache.city_owners.contains(&b.owner_id) {
+                cache.city_owners.push(b.owner_id);
+            }
+        }
+        let is_nuke_ready = !b.under_construction
+            && ((b.kind == crate::game::BuildingKind::MilitaryCamp
+                && b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL)
+                || (cache.legacy
+                    && b.kind == crate::game::BuildingKind::MissileSilo
+                    && b.active_level() > 0));
+        if is_nuke_ready && !cache.silo_owners.contains(&b.owner_id) {
+            cache.silo_owners.push(b.owner_id);
+        }
+        cache.owner_fps[pid] = ai_cache_nonzero_fp(ai_cache_mix_fp(cache.owner_fps[pid], b.id));
+        cache.owner_counts_fp[pid] = 0;
+        cache.building_count = self.buildings.len();
+    }
+
     pub(crate) fn refresh_ai_building_cache(&mut self) {
         let num_lookup = self.state.player_lookup.len();
         let map_w = self.state.map.width;
@@ -742,9 +798,23 @@ impl SowEngine {
             u64::from(cfg.city_radius_per_level),
         );
         let legacy = self.legacy_building_rules;
+        let cache = &mut self.ai_building_cache;
+        let same_layout = cache.populated
+            && cache.map_w == map_w
+            && cache.cfg_fp == cfg_fp
+            && cache.legacy == legacy
+            && cache.buildings_by_owner.len() == num_lookup
+            && cache.cities_by_owner.len() == num_lookup
+            && cache.city_district_counts_by_owner.len() == num_lookup
+            && cache.building_covering_level_by_owner.len() == num_lookup
+            && cache.owner_fps.len() == num_lookup
+            && cache.owner_counts_fp.len() == num_lookup;
+        if same_layout && !self.ai_building_cache_dirty && cache.building_count == self.buildings.len()
+        {
+            return;
+        }
         let owners = self.state.map.owner_states();
         let buildings = &self.buildings;
-        let cache = &mut self.ai_building_cache;
 
         cache.next_owner_fps.resize(num_lookup, AI_CACHE_FP_INIT);
         cache.next_owner_fps.fill(AI_CACHE_FP_INIT);
@@ -776,17 +846,9 @@ impl SowEngine {
         }
         let global_fp = ai_cache_nonzero_fp(global_fp);
 
-        let same_layout = cache.populated
-            && cache.map_w == map_w
-            && cache.cfg_fp == cfg_fp
-            && cache.legacy == legacy
-            && cache.buildings_by_owner.len() == num_lookup
-            && cache.cities_by_owner.len() == num_lookup
-            && cache.city_district_counts_by_owner.len() == num_lookup
-            && cache.building_covering_level_by_owner.len() == num_lookup
-            && cache.owner_fps.len() == num_lookup
-            && cache.owner_counts_fp.len() == num_lookup;
         if same_layout && cache.global_fp == global_fp {
+            cache.building_count = buildings.len();
+            self.ai_building_cache_dirty = false;
             return;
         }
 
@@ -854,7 +916,9 @@ impl SowEngine {
         cache.map_w = map_w;
         cache.cfg_fp = cfg_fp;
         cache.legacy = legacy;
+        cache.building_count = buildings.len();
         cache.populated = true;
+        self.ai_building_cache_dirty = false;
     }
 
     pub(crate) fn ensure_owner_city_district_counts(&mut self, bot_id: u16, map_w: u32) {
@@ -937,8 +1001,9 @@ impl SowEngine {
             let by = b.tile_idx / map_w;
             let kind_idx = b.kind as usize;
             let x_limit = bx.saturating_add(max_r);
+            let start = active_cities.partition_point(|c| c.0 < bx.saturating_sub(max_r));
             let mut best_owner: Option<(u64, std::cmp::Reverse<u8>, u64, usize, u8)> = None;
-            for &(cx, cy, r, r_sq, active_level, orig_ci, city_id) in &active_cities {
+            for &(cx, cy, r, r_sq, active_level, orig_ci, city_id) in &active_cities[start..] {
                 if cx > x_limit {
                     break;
                 }

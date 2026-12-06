@@ -919,6 +919,7 @@ impl SowEngine {
                             .retain(|id, _| buildings.iter().any(|b| b.id == *id));
                         self.building_grid.mark_dirty();
                         self.building_aggregates_dirty = true;
+                        self.ai_building_cache_dirty = true;
                         if had_port {
                             self.sea_lanes_dirty = true;
                         }

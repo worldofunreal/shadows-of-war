@@ -222,7 +222,7 @@ impl SowEngine {
         {
             let city_counts = count_city_levels(cities.iter().map(|c| c.active_level));
             if let Some((step_index, step, discounted)) =
-                self.council_next_step(index, &city_counts)
+                self.council_next_step_with_shared(index, &city_counts, indices, covering)
             {
                 if gold + 1e-6 >= step.cost
                     && self.commit_structure_upgrade(
@@ -585,8 +585,12 @@ impl SowEngine {
                                         return;
                                     }
                                 }
-                            } else if let Some((_, cost, _)) =
-                                self.foundation_quote(bot_id, BuildingKind::Tower)
+                            } else if let Some((_, cost, _)) = self.foundation_quote_with_cities(
+                                bot_id,
+                                BuildingKind::Tower,
+                                owned_cities,
+                                None,
+                            )
                                 && player_gold >= cost
                                 && let Some(site) = find_district_site_in_owned_cities(
                                     self,
@@ -737,6 +741,9 @@ impl SowEngine {
                     let port_target_count = structure_targets[BuildingKind::Port as usize];
                     let prioritize_ports =
                         city_equivalent >= 3 && agg.count_port < port_target_count;
+                    let reserved_city_counts =
+                        (can_found_city || self.legacy_building_rules)
+                            .then(|| self.city_level_counts_from_indices(owner_indices));
                     let mut sort_costs = [f64::INFINITY; crate::game::BUILDING_KIND_COUNT];
                     for kind in build_order {
                         if kind == BuildingKind::City && !can_found_city {
@@ -754,12 +761,13 @@ impl SowEngine {
                             level_cap = kind.max_level();
                         }
                         sort_costs[kind as usize] = self
-                            .foundation_quote_with_limits(
+                            .foundation_quote_with_limits_and_counts(
                                 bot_id,
                                 kind,
                                 agg.highest_city_level,
                                 player_gold,
                                 level_cap,
+                                reserved_city_counts.as_ref(),
                             )
                             .map_or(f64::INFINITY, |(_, cost, _)| cost);
                     }
@@ -848,7 +856,12 @@ impl SowEngine {
                         {
                             continue;
                         }
-                        let Some((_, cost, _)) = self.foundation_quote(bot_id, kind) else {
+                        let Some((_, cost, _)) = self.foundation_quote_with_cities(
+                            bot_id,
+                            kind,
+                            owned_cities,
+                            reserved_city_counts.as_ref(),
+                        ) else {
                             continue;
                         };
                         let owned = agg.total_structures_of_kind(kind);

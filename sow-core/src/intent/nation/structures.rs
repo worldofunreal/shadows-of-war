@@ -264,23 +264,29 @@ pub(super) fn find_district_site_in_owned_cities(
         .unwrap_or(&[]);
     let player_gold = engine.state.player(bot_id).map_or(0.0, |p| p.gold);
     let kind_idx = kind as usize;
+    let mut affordable_by_city_level = [None::<bool>; 9];
     let mut eligible: Vec<CityAnchor> = Vec::new();
     for (ci, &city) in owned_cities.iter().enumerate() {
         if city.active_level < 1 {
             continue;
         }
-        if !engine.legacy_building_rules
-            && engine
-                .foundation_quote_with_limits(
-                    bot_id,
-                    kind,
-                    city.active_level,
-                    player_gold,
-                    kind.max_level(),
-                )
-                .is_none_or(|(_, cost, _)| !cost.is_finite() || player_gold + 1e-6 < cost)
-        {
-            continue;
+        if !engine.legacy_building_rules {
+            let slot = &mut affordable_by_city_level[usize::from(city.active_level.min(8))];
+            let affordable = *slot.get_or_insert_with(|| {
+                engine
+                    .foundation_quote_with_limits_and_counts(
+                        bot_id,
+                        kind,
+                        city.active_level,
+                        player_gold,
+                        kind.max_level(),
+                        None,
+                    )
+                    .is_some_and(|(_, cost, _)| cost.is_finite() && player_gold + 1e-6 >= cost)
+            });
+            if !affordable {
+                continue;
+            }
         }
         let count = owned_counts.get(ci).map_or_else(
             || {

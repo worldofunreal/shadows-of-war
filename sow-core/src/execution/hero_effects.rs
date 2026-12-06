@@ -1208,22 +1208,48 @@ impl SowEngine {
         else {
             return 0;
         };
-        if self.buildings.iter().any(|trading_post| {
+        let w = self.state.map.width;
+        if w > 0 && !self.building_grid.dirty && self.building_grid.grid_w > 0 {
+            let tx = target.tile_idx % w;
+            let ty = target.tile_idx / w;
+            let has_nearby_tp = self
+                .building_grid
+                .iter_non_city_in_range(tx, ty, 12)
+                .any(|entry| {
+                    if entry.kind != BuildingKind::TradingPost {
+                        return false;
+                    }
+                    let tile = entry.y * w + entry.x;
+                    tile != target.tile_idx
+                        && self.state.map.owner_id(entry.x, entry.y) == target.owner_id
+                        && nearby(target.tile_idx, tile, w, 12)
+                });
+            if !has_nearby_tp {
+                return 0;
+            }
+        }
+        let matches_tp = |trading_post: &Building| {
             trading_post.id != target.id
                 && trading_post.owner_id == target.owner_id
                 && trading_post.kind == BuildingKind::TradingPost
                 && trading_post.active_level() > 0
-                && nearby(
-                    target.tile_idx,
-                    trading_post.tile_idx,
-                    self.state.map.width,
-                    12,
-                )
-        }) {
-            percent.min(100)
+                && nearby(target.tile_idx, trading_post.tile_idx, w, 12)
+        };
+        let found = if !self.ai_building_cache_dirty
+            && self.ai_building_cache.populated
+            && let Some(owner_indices) = self
+                .ai_building_cache
+                .buildings_by_owner
+                .get(usize::from(target.owner_id))
+        {
+            owner_indices
+                .iter()
+                .filter_map(|&idx| self.buildings.get(idx))
+                .any(matches_tp)
         } else {
-            0
-        }
+            self.buildings.iter().any(matches_tp)
+        };
+        if found { percent.min(100) } else { 0 }
     }
 
     fn nearby_structure_upgrade(
@@ -1678,6 +1704,7 @@ impl SowEngine {
         self.buildings[index].level += 1;
         let building = self.buildings[index];
         self.building_aggregates_dirty = true;
+        self.ai_building_cache_dirty = true;
         if building.kind == BuildingKind::Tower {
             self.defense_grid_dirty = true;
             self.render_defense_dirty = true;
@@ -1940,6 +1967,7 @@ impl SowEngine {
                 self.hero_claims.insert((owner, building.id, 0));
                 self.building_grid.mark_dirty();
                 self.building_aggregates_dirty = true;
+                self.ai_building_cache_dirty = true;
                 self.bot_sam_tiles_cache = None;
                 self.defense_grid_dirty = true;
                 self.render_defense_dirty = true;
@@ -2020,6 +2048,7 @@ impl SowEngine {
             target.under_construction = false;
             target.ticks_until_complete = 0;
             self.building_aggregates_dirty = true;
+            self.ai_building_cache_dirty = true;
             self.state
                 .announce_leader_ability_to(previous_owner, &[building.owner_id], tile);
         }
