@@ -279,10 +279,35 @@ pub fn express_human(
     } else {
         100.0
     };
-    let cooldown_ticks = (f64::from(seconds) * 1000.0 / tick_rate_ms)
-        .ceil()
-        .max(1.0) as u64;
+    let cooldown_ticks = (f64::from(seconds) * 1000.0 / tick_rate_ms).ceil().max(1.0) as u64;
     player.emote_state.cooldown_until_tick = tick.saturating_add(cooldown_ticks);
+    true
+}
+
+/// Starts an event-driven human emote without consuming the player's manual-send cooldown.
+/// Automatic reactions use the same shuffled three-line cycle and stay visible to the
+/// recipient and the speaker's existing allies/team.
+pub fn express_automatic_human(
+    player: &mut crate::player::Player,
+    kind: EmoteKind,
+    directed_to: Option<u16>,
+    phase: &crate::game::GamePhase,
+    tick: u64,
+    tick_rate_ms: f32,
+    seed: u64,
+) -> bool {
+    if !can_express(player, phase)
+        || player
+            .active_emote
+            .is_some_and(|active| active.pinned || !active.expired(tick, tick_rate_ms))
+    {
+        return false;
+    }
+    let variant_seed = seed ^ u64::from(player.id).rotate_left(32) ^ tick ^ player.emote_event_id;
+    express_with_seed(player, Some(kind), false, false, tick, variant_seed);
+    if let Some(active) = player.active_emote.as_mut() {
+        active.directed_to = directed_to;
+    }
     true
 }
 

@@ -9,6 +9,45 @@ use crate::player::PlayerType;
 use crate::protocol::{GameplayIntent, StampedIntent};
 
 impl SowEngine {
+    pub(crate) fn automatic_human_emote(
+        &mut self,
+        player_id: u16,
+        kind: crate::emote::EmoteKind,
+        directed_to: Option<u16>,
+    ) -> bool {
+        if kind == crate::emote::EmoteKind::Help && !self.can_trigger_help_call(player_id) {
+            return false;
+        }
+        let phase = self.state.phase.clone();
+        let tick = self.state.tick;
+        let tick_rate_ms = self.state.config.tick_rate_ms;
+        let seed = self.state.seed;
+        let emitted = self.state.player_mut(player_id).is_some_and(|player| {
+            crate::emote::express_automatic_human(
+                player,
+                kind,
+                directed_to,
+                &phase,
+                tick,
+                tick_rate_ms,
+                seed,
+            )
+        });
+        if emitted && kind == crate::emote::EmoteKind::Help {
+            self.trigger_help_call(player_id);
+            // Rate-limit the automatic line even when nobody is currently eligible to answer.
+            if self.can_trigger_help_call(player_id) {
+                self.mark_help_call_cooldown(player_id);
+            }
+        }
+        emitted
+    }
+
+    fn celebrate_human_alliance(&mut self, a: u16, b: u16) {
+        self.automatic_human_emote(a, crate::emote::EmoteKind::Celebrate, Some(b));
+        self.automatic_human_emote(b, crate::emote::EmoteKind::Celebrate, Some(a));
+    }
+
     fn alliance_request_allowed(&self, proposer: u16, target: u16) -> bool {
         proposer != target
             && self
@@ -147,6 +186,7 @@ impl SowEngine {
         self.building_aggregates_dirty = true;
         if new_alliance {
             self.hero_alliance_formed(proposer, target);
+            self.celebrate_human_alliance(proposer, target);
             // Personality Greet for any Ghost/Nation party at the canonical formation point.
             self.ai_emote_alliance_formed(proposer, target);
         }
@@ -306,6 +346,7 @@ impl SowEngine {
         self.building_aggregates_dirty = true;
         if new_alliance {
             self.hero_alliance_formed(human_id, target_id);
+            self.celebrate_human_alliance(human_id, target_id);
         }
     }
 
@@ -882,7 +923,8 @@ impl SowEngine {
                             tick_rate_ms,
                             seed,
                         )
-                    }) && *kind == crate::emote::EmoteKind::Help;
+                    })
+                    && *kind == crate::emote::EmoteKind::Help;
                 if trigger_help {
                     self.trigger_help_call(stamped.player_id);
                 }

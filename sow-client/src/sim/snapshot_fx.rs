@@ -201,46 +201,6 @@ impl SowApp {
                     }
                 }
             }
-            for player in &snap.players {
-                let Some(event) = player.active_emote else {
-                    continue;
-                };
-                if !player.alive
-                    || event.age_seconds(snap.tick, self.sim.config.tick_rate_ms)
-                        >= sow_core::emote::EMOTE_DURATION_SECS
-                    || !sow_core::emote::is_visible(&snap.players, player, my_id)
-                    || (event.kind == sow_core::emote::EmoteKind::Help
-                        && !event.scripted
-                        && player.id != my_id
-                        && event.directed_to != Some(my_id))
-                    // Broadcast AI personality emotes live on the nameplate bubble only;
-                    // a HUD toast per ghost per event saturates the notice deck.
-                    || event.public
-                    // Directed AI emotes are private: toast only for their target
-                    // (or the sender). Only AI emotes carry `directed_to`.
-                    || (event.directed_to.is_some()
-                        && event.directed_to != Some(my_id)
-                        && player.id != my_id)
-                    || existing
-                        .players
-                        .iter()
-                        .find(|old| old.id == player.id)
-                        .and_then(|old| old.active_emote)
-                        .is_some_and(|old| old.event_id == event.event_id)
-                {
-                    continue;
-                }
-                notifications.push((
-                    crate::ui::UiText::emote_notice(event.kind).with(
-                        "name",
-                        sow_core::player::display_name(player.id, &player.name, player.player_type),
-                    ),
-                    [Some(player.id), None],
-                    1,
-                    format!("emote:{}", player.id),
-                    false,
-                ));
-            }
             for (text, players, priority, group, sum_values) in notifications {
                 self.ui.app.hud_state.push_notification_for_players(
                     text,
