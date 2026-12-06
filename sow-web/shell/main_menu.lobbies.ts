@@ -52,12 +52,8 @@ import { renderCommandPanel, renderFeedback } from "./main_menu.surfaces.ts";
 
 function publicLobbies(includeMatchmaking: boolean) {
     return (menuUi.state!.lobbies || []).filter(function (lobby) {
-        if (lobby.kind === "Matchmaking") {
-            if (!includeMatchmaking) return false;
-        } else if (lobby.kind !== "Custom" || lobby.is_private) {
-            return false;
-        }
-        return true;
+        if (includeMatchmaking) return lobby.kind === "Matchmaking";
+        return lobby.kind === "Custom" && !lobby.is_private;
     });
 }
 
@@ -84,36 +80,154 @@ function gameModeLabel(mode: string) {
 
 const lobbyThumbnailCache: Record<string, Promise<string> | undefined> = Object.create(null);
 
-function preloadLobbyThumbnail(lobby: MenuLobby) {
-    const url = lobbyThumb(lobby);
+interface LobbyThumbnailTask {
+    url: string;
+    image: HTMLImageElement;
+    resolve: (url: string) => void;
+    reject: (error: Event) => void;
+}
+
+const lobbyThumbnailQueue: LobbyThumbnailTask[] = [];
+let lobbyThumbnailLoading = false;
+const lobbyArtObserverByRoot = new WeakMap<Element, IntersectionObserver>();
+const lobbyArtObserverByImage = new WeakMap<HTMLImageElement, IntersectionObserver>();
+let lobbyViewportArtObserver: IntersectionObserver | null = null;
+
+function pumpLobbyThumbnailQueue() {
+    if (lobbyThumbnailLoading) return;
+    const task = lobbyThumbnailQueue.shift();
+    if (!task) return;
+    lobbyThumbnailLoading = true;
+    let settled = false;
+    const finish = (error?: Event) => {
+        if (settled) return;
+        settled = true;
+        let decoded = Promise.resolve();
+        if (!error && typeof task.image.decode === "function") {
+            try {
+                decoded = task.image.decode().catch(() => undefined);
+            } catch {
+                decoded = Promise.resolve();
+            }
+        }
+        decoded.then(() => {
+            task.image.onload = null;
+            task.image.onerror = null;
+            lobbyThumbnailLoading = false;
+            if (error) task.reject(error);
+            else task.resolve(task.url);
+            window.setTimeout(pumpLobbyThumbnailQueue, 16);
+        });
+    };
+    task.image.onload = () => finish();
+    task.image.onerror = () => finish(new Event("error"));
+    task.image.decoding = "async";
+    task.image.loading = "eager";
+    task.image.src = task.url;
+    if (task.image.complete && task.image.naturalWidth > 0) {
+        Promise.resolve().then(() => finish());
+    }
+}
+
+function preloadLobbyThumbnailUrl(url: string): Promise<string> {
     const cached = lobbyThumbnailCache[url];
     if (cached) return cached;
+    const image = new Image();
     const preload = new Promise<string>(function (resolve, reject) {
-        const image = new Image();
-        image.onload = function () {
-            if (typeof image.decode !== "function") return resolve(url);
-            try {
-                image.decode().then(
-                    function () {
-                        resolve(url);
-                    },
-                    function () {
-                        resolve(url);
-                    },
-                );
-            } catch {
-                resolve(url);
-            }
-        };
-        image.onerror = function (error) {
-            delete lobbyThumbnailCache[url];
-            reject(error);
-        };
-        image.decoding = "async";
-        image.src = url;
+        lobbyThumbnailQueue.push({ url, image, resolve, reject });
+        pumpLobbyThumbnailQueue();
     });
     lobbyThumbnailCache[url] = preload;
+    void preload.catch(() => {
+        if (lobbyThumbnailCache[url] === preload) delete lobbyThumbnailCache[url];
+    });
     return preload;
+}
+
+function preloadLobbyThumbnail(lobby: MenuLobby) {
+    return preloadLobbyThumbnailUrl(lobbyThumb(lobby));
+}
+
+function loadLobbyCardArt(image: HTMLImageElement) {
+    const url = image.dataset.thumbSrc;
+    if (!url || image.dataset.thumbState) return;
+    image.dataset.thumbState = "loading";
+    image.dataset.thumbLoadingUrl = url;
+    preloadLobbyThumbnailUrl(url)
+        .then(() => {
+            if (
+                !image.isConnected ||
+                image.dataset.thumbSrc !== url ||
+                image.dataset.thumbLoadingUrl !== url
+            ) return;
+            image.loading = "eager";
+            image.src = url;
+            image.dataset.thumbState = "loaded";
+            delete image.dataset.thumbLoadingUrl;
+        })
+        .catch(() => {
+            if (
+                !image.isConnected ||
+                image.dataset.thumbSrc !== url ||
+                image.dataset.thumbLoadingUrl !== url
+            ) return;
+            image.dataset.thumbState = "error";
+            delete image.dataset.thumbLoadingUrl;
+            image.classList.add("is-art-missing");
+        });
+}
+
+function observeLobbyCardArt(card: HTMLElement) {
+    const image = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current");
+    if (!image || image.dataset.thumbState || !image.dataset.thumbSrc) return;
+    if (typeof IntersectionObserver === "undefined") {
+        loadLobbyCardArt(image);
+        return;
+    }
+
+    const scrollRoot = image.closest<HTMLElement>(".sow-browser__public");
+    let observer: IntersectionObserver;
+    if (scrollRoot) {
+        observer = lobbyArtObserverByRoot.get(scrollRoot) || new IntersectionObserver(
+            (entries, currentObserver) => {
+                entries.forEach((entry) => {
+                    if (!entry.isIntersecting) return;
+                    const target = entry.target as HTMLImageElement;
+                    currentObserver.unobserve(target);
+                    lobbyArtObserverByImage.delete(target);
+                    loadLobbyCardArt(target);
+                });
+            },
+            { root: scrollRoot, rootMargin: "160px 0px", threshold: 0.01 },
+        );
+        lobbyArtObserverByRoot.set(scrollRoot, observer);
+    } else {
+        if (!lobbyViewportArtObserver) {
+            lobbyViewportArtObserver = new IntersectionObserver(
+                (entries, currentObserver) => {
+                    entries.forEach((entry) => {
+                        if (!entry.isIntersecting) return;
+                        const target = entry.target as HTMLImageElement;
+                        currentObserver.unobserve(target);
+                        lobbyArtObserverByImage.delete(target);
+                        loadLobbyCardArt(target);
+                    });
+                },
+                { rootMargin: "160px 0px", threshold: 0.01 },
+            );
+        }
+        observer = lobbyViewportArtObserver;
+    }
+    lobbyArtObserverByImage.set(image, observer);
+    observer.observe(image);
+}
+
+function unobserveLobbyCardArt(card: HTMLElement) {
+    const image = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current");
+    const observer = image ? lobbyArtObserverByImage.get(image) : undefined;
+    if (!image || !observer) return;
+    observer.unobserve(image);
+    lobbyArtObserverByImage.delete(image);
 }
 
 function lobbyLabel(snapshot: LobbyCardSnapshot) {
@@ -124,8 +238,8 @@ const THUMB_SYNC_TIMEOUT_MS = 240;
 const MATCHMAKING_VACANCY_GRACE_MS = 1800;
 const FX_SETTLE_MS = 520;
 const SLOT_CLEANUP_MS = 340;
-const LOBBY_ENTER_STAGGER_MS = 32;
-const LOBBY_ENTER_STAGGER_CAP = 6;
+const LOBBY_ENTER_STAGGER_MS = 64;
+const LOBBY_ENTER_STAGGER_CAP = 21;
 const LOBBY_EXIT_DURATION_MS = 210;
 
 interface LobbyCardState {
@@ -320,7 +434,7 @@ function renderLobbyCard(lobby: MenuLobby, snap: LobbyCardSnapshot) {
         esc(snap.mapName) +
         "'>" +
         "<div class='sow-menu__lobby-media' aria-hidden='true'>" +
-        "<img class='sow-menu__lobby-art sow-menu__lobby-art--current' src='" +
+        "<img class='sow-menu__lobby-art sow-menu__lobby-art--current' data-thumb-src='" +
         esc(lobbyThumb(lobby)) +
         "' alt='' loading='lazy' decoding='async'>" +
         "<img class='sow-menu__lobby-art sow-menu__lobby-art--incoming' alt='' decoding='async' hidden>" +
@@ -906,6 +1020,12 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
 
     const gen = ++state.transitionGen;
     const nextUrl = lobbyThumb(lobby);
+    const currentArt = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current");
+    if (plan.mapChanged && currentArt) {
+        currentArt.dataset.thumbSrc = nextUrl;
+        delete currentArt.dataset.thumbState;
+        delete currentArt.dataset.thumbLoadingUrl;
+    }
     const fx = pickLobbyTransitionFx(state.fxIndex++, plan.modeChanged, plan.mapChanged);
 
     const fireHudTransitions = function () {
@@ -942,7 +1062,15 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
 
     if (!animate) {
         fireHudTransitions();
-        runThumbnailCapCutTransition(card, state, nextUrl, fx, gen, false);
+        preloadLobbyThumbnail(lobby)
+            .then(function () {
+                if (state.transitionGen !== gen || !card.isConnected) return;
+                runThumbnailCapCutTransition(card, state, nextUrl, fx, gen, false);
+            })
+            .catch(function () {
+                if (state.transitionGen !== gen || !card.isConnected) return;
+                runThumbnailCapCutTransition(card, state, nextUrl, fx, gen, false);
+            });
         return;
     }
 
@@ -1079,6 +1207,7 @@ function animateLobbyCardEnter(card: HTMLElement, orderIndex: number): void {
 }
 
 function cleanupCardOnRemoval(card: HTMLElement): void {
+    unobserveLobbyCardArt(card);
     const state = lobbyCardStates.get(card);
     if (state) {
         clearCardTimers(state);
@@ -1256,6 +1385,7 @@ function syncLobbyList(
         } else if (cursor) {
             cursor = cursor.nextElementSibling;
         }
+        observeLobbyCardArt(card);
         if (isNew && !reducedMotion) {
             animateLobbyCardEnter(card, enterIndex);
             enterIndex += 1;
@@ -2169,14 +2299,6 @@ export function renderBrowser() {
         "<button class='sow-menu__secondary sow-browser__back-btn' type='button' data-command='close_overlay'>← <span>" +
         esc(SOW_t("lobbies.back")) +
         "</span></button>" +
-        "<div class='sow-browser__titles'>" +
-        "<p class='sow-menu__eyebrow'>" +
-        esc(SOW_t("lobbies.custom_game")) +
-        "</p>" +
-        "<h1>" +
-        renderCustomHubLiveLabel() +
-        "</h1>" +
-        "</div>" +
         "</div>" +
         renderCustomHubTabs("browser") +
         "<div class='sow-browser__toolbar'>" +
