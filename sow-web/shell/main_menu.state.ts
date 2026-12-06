@@ -867,24 +867,9 @@ export type HudBuildingLodKey =
   | "military_camp"
   | "missile_silo";
 
-export type HudBuildingLodMarker = {
-  shape:
-    | "circle"
-    | "triangle"
-    | "square"
-    | "pentagon"
-    | "hexagon"
-    | "octagon"
-    | "diamond";
-  clip_path: string;
-  fill_clip_path: string;
-  icon_size: string;
-  icon_offset_y: string;
-  icon: string;
-};
-
 export interface MenuHudPayload {
   match_id?: string | null;
+  match_analytics?: unknown;
   nuclear_unlocked?: boolean[];
   nuclear_prices?: number[];
     camera_zoom_state: { current: number; floor: number; ceiling: number };
@@ -1015,6 +1000,10 @@ export interface MenuHudPayload {
               is_allied?: boolean;
               era_index?: number | null;
               era_key?: string | null;
+              troops_per_second?: number;
+              gold_per_second?: number;
+              attack_multiplier?: number;
+              defense_multiplier?: number;
               city_levels?: number;
               farm_levels?: number;
               factory_levels?: number;
@@ -1024,10 +1013,7 @@ export interface MenuHudPayload {
               sam_levels?: number;
               military_camp_levels?: number;
               missile_silo_levels?: number;
-              building_markers?: Partial<Record<HudBuildingLodKey, HudBuildingLodMarker>>;
-              building_marker_glyph_color?: string;
-              building_marker_fill_color?: string;
-              building_marker_border_color?: string;
+              building_art_levels?: Partial<Record<HudBuildingLodKey, number>>;
               building_preview?: HudBuildingHoverPreview;
               cities?: number;
               farms?: number;

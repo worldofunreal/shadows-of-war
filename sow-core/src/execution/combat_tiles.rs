@@ -437,7 +437,7 @@ pub(crate) fn announce_attack_abilities(
 /// How much each of `attacker`'s troops counts against `target` (0 = neutral land)
 /// from hero abilities and, against players, era cards. The only owner: tile combat and
 /// attack clashes both use it.
-pub(crate) fn attack_strength(state: &GameState, attacker: u16, target: u16, army: f64) -> f64 {
+pub fn attack_strength(state: &GameState, attacker: u16, target: u16, army: f64) -> f64 {
     let Some(p) = state.player(attacker) else {
         return 1.0;
     };
@@ -472,7 +472,7 @@ fn return_campaign_multiplier(state: &GameState, attacker: u16, target: u16) -> 
 }
 
 /// How much harder a defender's land is to conquer because of its hero ability and era cards.
-pub(crate) fn defense_strength(state: &GameState, attacker: u16, defender: u16, army: f64) -> f64 {
+pub fn defense_strength(state: &GameState, attacker: u16, defender: u16, army: f64) -> f64 {
     let Some(player) = state.player(defender) else {
         return 1.0;
     };

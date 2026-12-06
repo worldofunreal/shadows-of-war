@@ -4357,8 +4357,41 @@ fn build_team_leaderboard(snapshot: &sow_core::protocol::SimSnapshot) -> serde_j
     )
 }
 
+fn hover_combat_multiplier(
+    engine: &sow_core::engine::SowEngine,
+    attacker_id: u16,
+    defender_id: u16,
+    fallback_army: f64,
+    calculate: fn(&sow_core::game::GameState, u16, u16, f64) -> f64,
+) -> f64 {
+    let (mut weighted_total, mut army_total) = (0.0, 0.0);
+    for attack in engine.attacks.iter().filter(|attack| {
+        attack.owner_id == attacker_id
+            && attack.target_owner == defender_id
+            && !attack.retreating
+    }) {
+        let army = attack.troops;
+        if !army.is_finite() || army <= 0.0 {
+            continue;
+        }
+        weighted_total += calculate(&engine.state, attacker_id, defender_id, army) * army;
+        army_total += army;
+    }
+    if army_total > 0.0 {
+        weighted_total / army_total
+    } else {
+        calculate(
+            &engine.state,
+            attacker_id,
+            defender_id,
+            fallback_army.max(0.0),
+        )
+    }
+}
+
 fn build_hover_payload(
     snapshot: &sow_core::protocol::SimSnapshot,
+    engine: &sow_core::engine::SowEngine,
     owner_id: u16,
     my_pid: u16,
     era: Option<(u8, &'static str)>,
@@ -4376,34 +4409,73 @@ fn build_hover_payload(
     let mut factory_levels = 0u32;
     let mut sam_levels = 0u32;
     let mut missile_silo_levels = 0u32;
+    let mut city_art_level = 1u8;
+    let mut trading_post_art_level = 1u8;
+    let mut port_art_level = 1u8;
+    let mut tower_art_level = 1u8;
+    let mut military_camp_art_level = 1u8;
+    let mut farm_art_level = 1u8;
+    let mut factory_art_level = 1u8;
+    let mut sam_art_level = 1u8;
+    let mut missile_silo_art_level = 1u8;
     for building in &snapshot.buildings {
         if building.owner_id != owner_id {
             continue;
         }
         let active_level = building.active_level();
         let levels = u32::from(active_level.max(1));
+        let art_level = active_level.max(1);
         match building.kind {
-            sow_core::game::BuildingKind::City => city_levels += levels,
-            sow_core::game::BuildingKind::TradingPost => trading_post_levels += levels,
-            sow_core::game::BuildingKind::Port => port_levels += levels,
+            sow_core::game::BuildingKind::City => {
+                city_levels += levels;
+                city_art_level = city_art_level.max(art_level);
+            }
+            sow_core::game::BuildingKind::TradingPost => {
+                trading_post_levels += levels;
+                trading_post_art_level = trading_post_art_level.max(art_level);
+            }
+            sow_core::game::BuildingKind::Port => {
+                port_levels += levels;
+                port_art_level = port_art_level.max(art_level);
+            }
             sow_core::game::BuildingKind::Tower => {
                 if active_level >= sow_core::game::BuildingKind::STRATEGIC_LEVEL {
                     sam_levels += levels;
+                    sam_art_level = sam_art_level.max(
+                        sow_core::game::BuildingKind::strategic_tier(art_level),
+                    );
                 } else {
                     tower_levels += levels;
+                    tower_art_level = tower_art_level.max(art_level);
                 }
             }
             sow_core::game::BuildingKind::MilitaryCamp => {
                 if active_level >= sow_core::game::BuildingKind::STRATEGIC_LEVEL {
                     missile_silo_levels += levels;
+                    missile_silo_art_level = missile_silo_art_level.max(
+                        sow_core::game::BuildingKind::strategic_tier(art_level),
+                    );
                 } else {
                     military_camp_levels += levels;
+                    military_camp_art_level = military_camp_art_level.max(art_level);
                 }
             }
-            sow_core::game::BuildingKind::Farm => farm_levels += levels,
-            sow_core::game::BuildingKind::Factory => factory_levels += levels,
-            sow_core::game::BuildingKind::SAM => sam_levels += levels,
-            sow_core::game::BuildingKind::MissileSilo => missile_silo_levels += levels,
+            sow_core::game::BuildingKind::Farm => {
+                farm_levels += levels;
+                farm_art_level = farm_art_level.max(art_level);
+            }
+            sow_core::game::BuildingKind::Factory => {
+                factory_levels += levels;
+                factory_art_level = factory_art_level.max(art_level);
+            }
+            sow_core::game::BuildingKind::SAM => {
+                sam_levels += levels;
+                sam_art_level = sam_art_level.max(art_level);
+            }
+            sow_core::game::BuildingKind::MissileSilo => {
+                missile_silo_levels += levels;
+                missile_silo_art_level = missile_silo_art_level.max(art_level);
+            }
         }
     }
     let mut payload = player_json(player, my_pid, snapshot.total_land_tiles, None);
@@ -4413,80 +4485,6 @@ fn build_hover_payload(
         (player.color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
         (player.color[2].clamp(0.0, 1.0) * 255.0).round() as u8,
     ));
-    static HOVER_STATIC_CONFIG: std::sync::OnceLock<(f32, f32, f32, serde_json::Value)> =
-        std::sync::OnceLock::new();
-    let (lod_fill_darken, lod_border_darken, lod_glyph_darken, building_markers) =
-        HOVER_STATIC_CONFIG.get_or_init(|| {
-            let shader_defaults = sow_render::shader_params::shader_defaults();
-            let fill = sow_render::shader_params::number_value(
-                &shader_defaults,
-                "lod.building.fill_darken",
-            );
-            let border = sow_render::shader_params::number_value(
-                &shader_defaults,
-                "lod.building.border_darken",
-            );
-            let glyph = sow_render::shader_params::number_value(
-                &shader_defaults,
-                "lod.building.glyph_darken",
-            );
-            let lod_marker = |kind: sow_core::game::BuildingKind, level: u8| {
-                let shape = crate::render::world::overlays::building_marker_shape(kind);
-                let icon_fill = sow_render::text::BuildingMarkerShape::LOD_GLYPH_SPAN
-                    * crate::render::world::overlays::building_icon_fill(kind);
-                serde_json::json!({
-                    "shape": shape.as_str(),
-                    "clip_path": shape.css_clip_path(),
-                    "fill_clip_path": shape.css_fill_clip_path(),
-                    "icon_size": format!("{:.2}%", icon_fill * 100.0),
-                    "icon_offset_y": if shape == sow_render::text::BuildingMarkerShape::Triangle {
-                        format!(
-                            "{:.2}%",
-                            sow_render::text::BuildingMarkerShape::LOD_TRIANGLE_GLYPH_OFFSET_Y * 100.0
-                        )
-                    } else {
-                        "0%".to_owned()
-                    },
-                    "icon": crate::render::world::overlays::building_lod_icon(kind, level).art_name(),
-                })
-            };
-            let markers = serde_json::json!({
-                "city": lod_marker(sow_core::game::BuildingKind::City, 1),
-                "farm": lod_marker(sow_core::game::BuildingKind::Farm, 1),
-                "factory": lod_marker(sow_core::game::BuildingKind::Factory, 1),
-                "trading_post": lod_marker(sow_core::game::BuildingKind::TradingPost, 1),
-                "port": lod_marker(sow_core::game::BuildingKind::Port, 1),
-                "tower": lod_marker(sow_core::game::BuildingKind::Tower, 1),
-                "sam": lod_marker(sow_core::game::BuildingKind::SAM, 1),
-                "military_camp": lod_marker(sow_core::game::BuildingKind::MilitaryCamp, 1),
-                "missile_silo": lod_marker(sow_core::game::BuildingKind::MissileSilo, 1),
-            });
-            (fill, border, glyph, markers)
-        });
-    let lod_owner_color = crate::render::world::nameplates::player_color(player);
-    let scaled_lod_color = |scale: f32| {
-        [lod_owner_color[0], lod_owner_color[1], lod_owner_color[2]]
-            .map(|channel| (channel * scale).clamp(0.0, 1.0))
-    };
-    let fill_rgb = scaled_lod_color(*lod_fill_darken);
-    let border_rgb = scaled_lod_color(*lod_border_darken);
-    let fill_lum = fill_rgb[0] * 0.299 + fill_rgb[1] * 0.587 + fill_rgb[2] * 0.114;
-    let glyph_rgb = if fill_lum < 0.25 {
-        [0.96, 0.97, 0.99]
-    } else {
-        fill_rgb.map(|channel| (channel * *lod_glyph_darken).clamp(0.0, 1.0))
-    };
-    let marker_color = |rgb: [f32; 3]| {
-        format!(
-            "rgb({}, {}, {})",
-            (rgb[0] * 255.0).round() as u8,
-            (rgb[1] * 255.0).round() as u8,
-            (rgb[2] * 255.0).round() as u8,
-        )
-    };
-    payload["building_marker_glyph_color"] = serde_json::json!(marker_color(glyph_rgb));
-    payload["building_marker_fill_color"] = serde_json::json!(marker_color(fill_rgb));
-    payload["building_marker_border_color"] = serde_json::json!(marker_color(border_rgb));
     payload["is_allied"] = serde_json::json!(me.is_some_and(|me| {
         owner_id != my_pid
             && (me.alliances.contains(&owner_id) || (me.team.is_some() && me.team == player.team))
@@ -4500,7 +4498,75 @@ fn build_hover_payload(
     payload["sam_levels"] = serde_json::json!(sam_levels);
     payload["military_camp_levels"] = serde_json::json!(military_camp_levels);
     payload["missile_silo_levels"] = serde_json::json!(missile_silo_levels);
-    payload["building_markers"] = building_markers.clone();
+    payload["building_art_levels"] = serde_json::json!({
+        "city": city_art_level,
+        "farm": farm_art_level,
+        "factory": factory_art_level,
+        "trading_post": trading_post_art_level,
+        "port": port_art_level,
+        "tower": tower_art_level,
+        "sam": sam_art_level,
+        "military_camp": military_camp_art_level,
+        "missile_silo": missile_silo_art_level,
+    });
+    let trade_ships = engine
+        .fleets
+        .iter()
+        .filter(|fleet| {
+            fleet.owner_id == owner_id
+                && fleet.unit_type == sow_core::game::UnitType::TradeShip
+                && fleet.captured_trade_return.is_none()
+        })
+        .count()
+        .min(u32::MAX as usize) as u32;
+    if let Some(rates) =
+        sow_core::execution::income_rates::player_income_rates(engine, owner_id, trade_ships)
+    {
+        payload["troops_per_second"] = serde_json::json!(rates.troops_per_second);
+        payload["gold_per_second"] = serde_json::json!(rates.gold_per_second);
+    }
+    if let Some(owner) = engine.state.player(owner_id) {
+        let is_enemy = |candidate: &sow_core::player::Player| {
+            candidate.id != owner_id
+                && candidate.alive
+                && candidate.tile_count > 0
+                && !(owner.team.is_some() && owner.team == candidate.team)
+                && !owner.alliances.contains(&candidate.id)
+                && !candidate.alliances.contains(&owner_id)
+        };
+        let matchup = engine
+            .state
+            .player(my_pid)
+            .filter(|candidate| is_enemy(candidate))
+            .or_else(|| {
+                engine
+                    .state
+                    .players
+                    .iter()
+                    .filter(|candidate| is_enemy(candidate))
+                    .max_by(|a, b| a.troops.total_cmp(&b.troops))
+            });
+        if let Some(matchup) = matchup {
+            payload["attack_multiplier"] = serde_json::json!(
+                hover_combat_multiplier(
+                    engine,
+                    owner_id,
+                    matchup.id,
+                    owner.troops,
+                    sow_core::execution::combat::attack_strength,
+                )
+            );
+            payload["defense_multiplier"] = serde_json::json!(
+                hover_combat_multiplier(
+                    engine,
+                    matchup.id,
+                    owner_id,
+                    matchup.troops,
+                    sow_core::execution::combat::defense_strength,
+                )
+            );
+        }
+    }
     if let Some((era_index, era_key)) = era {
         payload["era_index"] = serde_json::json!(era_index);
         payload["era_key"] = serde_json::json!(era_key);
@@ -4510,6 +4576,7 @@ fn build_hover_payload(
 
 fn cached_hover_payload(
     snapshot: &sow_core::protocol::SimSnapshot,
+    engine: &sow_core::engine::SowEngine,
     hover_bucket: u64,
     owner_id: u16,
     my_pid: u16,
@@ -4530,7 +4597,7 @@ fn cached_hover_payload(
                 return payload.clone();
             }
         }
-        let payload = build_hover_payload(snapshot, owner_id, my_pid, era);
+        let payload = build_hover_payload(snapshot, engine, owner_id, my_pid, era);
         *cache = Some((hover_bucket, owner_id, my_pid, era_idx, payload.clone()));
         payload
     })
@@ -6822,10 +6889,9 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
         None
     };
     let snapshot = app.sim.current_snapshot.as_ref();
+    let engine = app.sim.engine.as_ref();
     let hovered_era = if hovered_owner != 0 {
-        app.sim
-            .engine
-            .as_ref()
+        engine
             .filter(|engine| engine.eras_enabled())
             .map(|engine| {
                 let era = engine.eras.era_of(hovered_owner);
@@ -6861,9 +6927,16 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
     if unchanged_input {
         return;
     }
-    let mut hovered = match (snapshot, hover_bucket) {
-        (Some(snapshot), Some(bucket)) if hovered_owner != 0 => {
-            cached_hover_payload(snapshot, bucket, hovered_owner, my_pid, hovered_era)
+    let mut hovered = match (snapshot, engine, hover_bucket) {
+        (Some(snapshot), Some(engine), Some(bucket)) if hovered_owner != 0 => {
+            cached_hover_payload(
+                snapshot,
+                engine,
+                bucket,
+                hovered_owner,
+                my_pid,
+                hovered_era,
+            )
         }
         _ => serde_json::Value::Null,
     };

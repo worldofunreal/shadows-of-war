@@ -824,6 +824,11 @@ html[dir="rtl"] #sow-hud-dev-layer {
   display: none;
 }
 
+#sow-hud-hover-attack-wrap[hidden],
+#sow-hud-hover-defense-wrap[hidden] {
+  display: none;
+}
+
 .sow-hud__hover-building-preview {
   grid-column: 1 / -1;
   display: grid;
@@ -955,6 +960,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-stats > span {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   min-width: 0;
@@ -964,6 +970,15 @@ html[dir="rtl"] #sow-hud-dev-layer {
   border: 1px solid var(--sow-tactical-surface-border);
   background: var(--sow-tactical-surface-subcard-bg);
   font-weight: 900;
+}
+
+.sow-hud__hover-rate {
+  flex-basis: 100%;
+  color: var(--sow-muted);
+  font-size: 10px;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .sow-hud__hover-stats b {
@@ -1016,51 +1031,10 @@ html[dir="rtl"] #sow-hud-dev-layer {
   transform: none;
 }
 
-.sow-hud__hover-marker {
-  position: relative;
-  display: inline-grid;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  place-items: center;
-}
-
-.sow-hud__hover-marker-edge,
-.sow-hud__hover-marker-fill {
-  position: absolute;
-  inset: 0;
-}
-
-.sow-hud__hover-marker-edge {
-  clip-path: var(--hover-marker-clip-path);
-  background: var(
-    --hover-marker-border-color,
-    var(--hover-nation-color, var(--sow-gold))
-  );
-}
-
-.sow-hud__hover-marker-fill {
-  clip-path: var(--hover-marker-fill-clip-path);
-  background: var(
-    --hover-marker-fill-color,
-    var(--hover-nation-color, var(--sow-gold))
-  );
-}
-
-.sow-hud__hover-marker-glyph-clip {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  clip-path: var(--hover-marker-fill-clip-path);
-}
-
-.sow-hud__hover-marker-icon {
-  position: absolute;
-  top: calc(50% + var(--hover-marker-icon-offset-y, 0%));
-  left: 50%;
-  width: var(--hover-marker-icon-size, 68%);
-  height: var(--hover-marker-icon-size, 68%);
-  transform: translate(-50%, -50%);
+.sow-hud__hover-bld .sow-hud__hover-building-icon {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   background-repeat: no-repeat;
 }
 
@@ -1117,19 +1091,14 @@ html[dir="rtl"] #sow-hud-dev-layer {
     line-height: 1;
   }
 
-  .sow-hud__hover-marker {
-    width: 24px;
-    height: 24px;
-    flex-basis: 24px;
+  .sow-hud__hover-bld .sow-hud__hover-building-icon {
+    width: 19px;
+    height: 19px;
+    flex-basis: 19px;
   }
 
   .sow-hud__hover-bld b {
     font-size: 8px;
-  }
-
-  .sow-hud__hover-marker-icon {
-    width: var(--hover-marker-icon-size, 68%);
-    height: var(--hover-marker-icon-size, 68%);
   }
 
   .sow-hud__hover-card .sow-hud__inline-icon,
@@ -5330,8 +5299,9 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   z-index: 0;
   inset: 0;
   background:
-    linear-gradient(135deg, rgb(8 10 14 / 54%), rgb(8 10 14 / 72%)),
+    linear-gradient(135deg, rgb(8 10 14 / 66%), rgb(8 10 14 / 80%)),
     var(--sow-endgame-hero-landscape, none) center / cover no-repeat;
+  filter: grayscale(1) brightness(0.72) contrast(1.08);
   content: "";
   pointer-events: none;
 }
@@ -5339,7 +5309,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 @media (orientation: portrait) {
   #sow-hud-endgame-modal .sow-hud__endgame-card::before {
     background:
-      linear-gradient(135deg, rgb(8 10 14 / 54%), rgb(8 10 14 / 72%)),
+      linear-gradient(135deg, rgb(8 10 14 / 66%), rgb(8 10 14 / 80%)),
       var(
           --sow-endgame-hero-portrait,
           var(--sow-endgame-hero-landscape, none)

@@ -4,7 +4,6 @@ import {
   HUD_ICONS,
   renderHudIcon,
   renderStatusIcon,
-  renderStatusMaskIcon,
   renderUnitIcon,
 } from "./sow-icons.ts";
 import {
@@ -339,7 +338,13 @@ type HudRefs = {
   hoverEra: HTMLElement;
   hoverPct: HTMLElement;
   hoverTroops: HTMLElement;
+  hoverTroopRate: HTMLElement;
   hoverGold: HTMLElement;
+  hoverGoldRate: HTMLElement;
+  hoverAttack: HTMLElement;
+  hoverAttackWrap?: HTMLElement;
+  hoverDefense: HTMLElement;
+  hoverDefenseWrap?: HTMLElement;
   hoverKillsWrap: HTMLElement;
   hoverKills: HTMLElement;
   hoverBlds: HTMLElement;
@@ -1117,10 +1122,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function statusIcon(kind: string, cls?: string): string {
     return renderStatusIcon(kind, cls, asset);
-  }
-
-  function statusMaskIcon(kind: string, cls?: string): string {
-    return renderStatusMaskIcon(kind, cls, asset);
   }
 
   function territoryHudIcon(className = "sow-hud__inline-icon"): string {
@@ -2116,7 +2117,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hoverEra: requiredHudElement("sow-hud-hover-era"),
       hoverPct: requiredHudElement("sow-hud-hover-pct"),
       hoverTroops: requiredHudElement("sow-hud-hover-troops"),
+      hoverTroopRate: requiredHudElement("sow-hud-hover-troop-rate"),
       hoverGold: requiredHudElement("sow-hud-hover-gold"),
+      hoverGoldRate: requiredHudElement("sow-hud-hover-gold-rate"),
+      hoverAttack: requiredHudElement("sow-hud-hover-attack"),
+      hoverAttackWrap:
+        root.querySelector<HTMLElement>("#sow-hud-hover-attack-wrap") || undefined,
+      hoverDefense: requiredHudElement("sow-hud-hover-defense"),
+      hoverDefenseWrap:
+        root.querySelector<HTMLElement>("#sow-hud-hover-defense-wrap") || undefined,
       hoverKillsWrap: requiredHudElement("sow-hud-hover-kills-wrap"),
       hoverKills: requiredHudElement("sow-hud-hover-kills"),
       hoverBlds: requiredHudElement("sow-hud-hover-blds"),
@@ -2529,16 +2538,36 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '    <span>' + territoryHudIcon() + '<b id="sow-hud-hover-pct">0%</b></span>' +
       "    <span>" +
       hudIcon("troops", "sow-hud__inline-icon") +
-      '<b id="sow-hud-hover-troops">0</b></span>' +
+      '<b id="sow-hud-hover-troops">0</b>' +
+      '<small class="sow-hud__hover-rate" id="sow-hud-hover-troop-rate" hidden></small></span>' +
       '    <span><img class="sow-hud__currency-icon sow-hud__currency-icon--gold" src="' +
       currencyAsset("gold") +
-      '" alt="" aria-hidden="true"><b id="sow-hud-hover-gold">0</b></span>' +
+      '" alt="" aria-hidden="true"><b id="sow-hud-hover-gold">0</b>' +
+      '<small class="sow-hud__hover-rate" id="sow-hud-hover-gold-rate" hidden></small></span>' +
+      '    <span id="sow-hud-hover-attack-wrap" title="' +
+      esc(SOW_t("hud.attack")) +
+      '" aria-label="' +
+      esc(SOW_t("hud.attack")) +
+      '">' +
+      hudIcon("attack", "sow-hud__inline-icon") +
+      '<b id="sow-hud-hover-attack">×1.00</b></span>' +
+      '    <span id="sow-hud-hover-defense-wrap" title="' +
+      esc(SOW_t("endgame.analytics_defense")) +
+      '" aria-label="' +
+      esc(SOW_t("endgame.analytics_defense")) +
+      '">' +
+      hudIcon("shield", "sow-hud__inline-icon") +
+      '<b id="sow-hud-hover-defense">×1.00</b></span>' +
       '    <span id="sow-hud-hover-kills-wrap" hidden>' +
       statusIcon("death", "sow-hud__inline-icon") +
       '<b id="sow-hud-hover-kills">0</b></span>' +
       "  </div>" +
       '  <div class="sow-hud__hover-buildings" id="sow-hud-hover-blds" hidden></div>' +
       '  <div class="sow-hud__hover-building-preview" id="sow-hud-hover-building-preview" hidden></div>' +
+      '  <div class="sow-hud__mobile-hover-summary" aria-live="polite">' +
+      '    <strong id="sow-hud-hover-mobile-name"></strong>' +
+      '    <div class="sow-hud__ring-target-summary" id="sow-hud-hover-mobile-metrics"></div>' +
+      "  </div>" +
       "</div>" +
       '<aside class="sow-hud__left-rail" id="sow-hud-left-rail">' +
       '  <div class="sow-hud__rail-card">' +
@@ -10173,31 +10202,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     } else {
       card.style.removeProperty("--hover-nation-color");
     }
-    if (hov.building_marker_glyph_color) {
-      card.style.setProperty(
-        "--hover-marker-glyph-color",
-        hov.building_marker_glyph_color,
-      );
-    } else {
-      card.style.removeProperty("--hover-marker-glyph-color");
-    }
-    if (hov.building_marker_fill_color) {
-      card.style.setProperty(
-        "--hover-marker-fill-color",
-        hov.building_marker_fill_color,
-      );
-    } else {
-      card.style.removeProperty("--hover-marker-fill-color");
-    }
-    if (hov.building_marker_border_color) {
-      card.style.setProperty(
-        "--hover-marker-border-color",
-        hov.building_marker_border_color,
-      );
-    } else {
-      card.style.removeProperty("--hover-marker-border-color");
-    }
-
     renderAvatarIdentity(
       hudRefs.hoverAvatar,
       hudRefs.hoverEmblem,
@@ -10260,10 +10264,50 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         Math.floor(hov.troops || 0),
       );
     }
+    const troopRate = Number(hov.troops_per_second);
+    hudRefs.hoverTroopRate.hidden = !Number.isFinite(troopRate);
+    if (Number.isFinite(troopRate)) {
+      hudRefs.hoverTroopRate.textContent =
+        (troopRate > 0 ? "+" : "") +
+        formatCompactHudMetric(troopRate) +
+        "/s";
+    }
     if (hudRefs.hoverGold) {
       hudRefs.hoverGold.textContent = formatHudMetric(
         Math.floor(hov.gold || 0),
       );
+    }
+    const goldRate = Number(hov.gold_per_second);
+    hudRefs.hoverGoldRate.hidden = !Number.isFinite(goldRate);
+    if (Number.isFinite(goldRate)) {
+      hudRefs.hoverGoldRate.textContent =
+        (goldRate > 0 ? "+" : "") +
+        formatCompactHudMetric(goldRate) +
+        "/s";
+    }
+    const attackMultiplier = Number(hov.attack_multiplier);
+    (hudRefs.hoverAttackWrap || hudRefs.hoverAttack).hidden = !Number.isFinite(
+      attackMultiplier,
+    );
+    if (Number.isFinite(attackMultiplier)) {
+      hudRefs.hoverAttack.textContent =
+        "×" +
+        new Intl.NumberFormat(undefined, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(attackMultiplier);
+    }
+    const defenseMultiplier = Number(hov.defense_multiplier);
+    (hudRefs.hoverDefenseWrap || hudRefs.hoverDefense).hidden = !Number.isFinite(
+      defenseMultiplier,
+    );
+    if (Number.isFinite(defenseMultiplier)) {
+      hudRefs.hoverDefense.textContent =
+        "×" +
+        new Intl.NumberFormat(undefined, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(defenseMultiplier);
     }
 
     const kills = Math.floor(hov.kills || 0);
@@ -10275,84 +10319,91 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
 
     if (hudRefs.hoverBlds) {
-      const buildingLevels: Array<[number, HudBuildingLodKey, string]> = [
+      const buildingLevels: Array<[number, HudBuildingLodKey, string, string]> = [
         [
           hov.city_levels ?? hov.cities ?? 0,
           "city",
           buildingTierTitle("City", 1),
+          "City",
         ],
         [
           hov.farm_levels ?? hov.farms ?? 0,
           "farm",
           buildingTierTitle("Farm", 1),
+          "Farm",
         ],
         [
           hov.factory_levels ?? hov.factories ?? 0,
           "factory",
           buildingTierTitle("Factory", 1),
+          "Factory",
         ],
         [
           hov.trading_post_levels ?? hov.trading_posts ?? 0,
           "trading_post",
           buildingTierTitle("TradingPost", 1),
+          "TradingPost",
         ],
         [
           hov.port_levels ?? hov.ports ?? 0,
           "port",
           buildingTierTitle("Port", 1),
+          "Port",
         ],
         [
           hov.tower_levels ?? hov.towers ?? 0,
           "tower",
           buildingTierTitle("Tower", 1),
+          "Tower",
         ],
         [
           hov.sam_levels ?? hov.sams ?? 0,
           "sam",
           buildingTierTitle("Tower", 6),
+          "SAM",
         ],
         [
           hov.military_camp_levels ?? hov.military_camps ?? 0,
           "military_camp",
           buildingTierTitle("MilitaryCamp", 1),
+          "MilitaryCamp",
         ],
         [
           hov.missile_silo_levels ?? hov.missile_silos ?? 0,
           "missile_silo",
           buildingTierTitle("MilitaryCamp", 6),
+          "MissileSilo",
         ],
       ];
       const bldsKey =
         (window.SOW_LOCALE || "en") +
         "|" +
         buildingLevels
-          .filter(([levels, building]) => levels > 0 && Boolean(hov.building_markers?.[building]))
-          .map(([levels, building]) => String(building) + ":" + String(levels))
+          .filter(([levels]) => levels > 0)
+          .map(([levels, building]) =>
+            String(building) +
+            ":" + String(levels) +
+            ":" + String(hov.building_art_levels?.[building] || 1),
+          )
           .join(",");
       if (hudRefs.hoverBlds.dataset.bldsKey !== bldsKey) {
         hudRefs.hoverBlds.dataset.bldsKey = bldsKey;
         const pills: string[] = [];
-        for (const [levels, building, title] of buildingLevels) {
-          const marker = hov.building_markers?.[building];
-          if (levels <= 0 || !marker) continue;
+        for (const [levels, building, title, artKind] of buildingLevels) {
+          if (levels <= 0) continue;
+          const artLevel = Math.max(
+            1,
+            Math.floor(Number(hov.building_art_levels?.[building]) || 1),
+          );
           pills.push(
             '<span class="sow-hud__hover-bld" title="' +
               esc(title) +
               '">' +
-              '<span class="sow-hud__hover-marker" data-shape="' +
-              esc(marker.shape) +
-              '" style="--hover-marker-clip-path:' +
-              esc(marker.clip_path) +
-              ';--hover-marker-fill-clip-path:' +
-              esc(marker.fill_clip_path) +
-              ';--hover-marker-icon-size:' +
-              esc(marker.icon_size) +
-              ';--hover-marker-icon-offset-y:' +
-              esc(marker.icon_offset_y) +
-              '"><span class="sow-hud__hover-marker-edge"></span><span class="sow-hud__hover-marker-fill"></span><span class="sow-hud__hover-marker-glyph-clip">' +
-              statusMaskIcon(marker.icon, "sow-hud__hover-marker-icon") +
-              "</span>" +
-              "</span>" +
+              buildingIcon(
+                artKind,
+                artLevel,
+                "sow-hud__building-icon sow-hud__hover-building-icon",
+              ) +
               "<b>×" +
               levels +
               "</b></span>",
