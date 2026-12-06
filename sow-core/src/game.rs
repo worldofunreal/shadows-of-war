@@ -1,4 +1,5 @@
 use crate::config;
+use crate::geo_entities::Ability;
 use crate::map::GameMap;
 use crate::player::{Leader, Player, PlayerId};
 use serde::{Deserialize, Serialize};
@@ -364,6 +365,15 @@ pub enum GameEvent {
         #[serde(default)]
         troops: f64,
     },
+    TileCaptureBatch {
+        last_x: u32,
+        last_y: u32,
+        new_owner: u16,
+        previous_owner: u16,
+        tile_count: u32,
+        #[serde(default)]
+        coastal_tiles: Vec<u32>,
+    },
     PlayerEliminated {
         player_id: u16,
         conqueror_id: u16,
@@ -542,6 +552,50 @@ pub enum GameEvent {
         tile: u32,
         troops_lost: f64,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TileCaptureSummary {
+    pub new_owner: u16,
+    pub previous_owner: u16,
+    pub tile_count: u32,
+    pub last_x: u32,
+    pub last_y: u32,
+}
+
+impl GameEvent {
+    pub fn tile_capture_summary(&self) -> Option<TileCaptureSummary> {
+        match self {
+            Self::TileCaptured {
+                x,
+                y,
+                new_owner,
+                previous_owner,
+                ..
+            } => Some(TileCaptureSummary {
+                new_owner: *new_owner,
+                previous_owner: *previous_owner,
+                tile_count: 1,
+                last_x: *x,
+                last_y: *y,
+            }),
+            Self::TileCaptureBatch {
+                last_x,
+                last_y,
+                new_owner,
+                previous_owner,
+                tile_count,
+                ..
+            } => Some(TileCaptureSummary {
+                new_owner: *new_owner,
+                previous_owner: *previous_owner,
+                tile_count: *tile_count,
+                last_x: *last_x,
+                last_y: *last_y,
+            }),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -1002,6 +1056,7 @@ impl GameState {
         }
         let captor = self.player(captor_id).unwrap();
         let victim = self.player(victim_id).unwrap();
+        let victim_tile_count = victim.tile_count as usize;
         if captor.alliances.contains(&victim_id)
             || victim.alliances.contains(&captor_id)
             || (captor.team.is_some() && captor.team == victim.team)
@@ -1015,23 +1070,22 @@ impl GameState {
 
         let width = self.map.width;
         let mut eliminated = Vec::new();
-        // Keep BFS event order, then update border bitsets against the final ownership map.
+        let has_coastal_founding = self
+            .player(captor_id)
+            .is_some_and(|player| player.leader.ability() == Ability::CoastalFounding);
+        let mut captured_sum_x = 0u64;
+        let mut captured_sum_y = 0u64;
+        // Discover first so ownership indexes and event storage can be updated in batches.
         component.clear();
+        component.reserve(victim_tile_count);
+        border_stamps[start as usize] = border_stamp;
         component.push(start);
-        if !self.capture_tile_for_execution(
-            victim_id,
-            start,
-            captor_id,
-            0.0,
-            Some(&mut eliminated),
-            false,
-        ) {
-            return Vec::new();
-        }
         let mut cursor = 0;
         while cursor < component.len() {
             let tile = component[cursor];
             cursor += 1;
+            captured_sum_x += u64::from(tile % width);
+            captured_sum_y += u64::from(tile / width);
             let mut neighbors = [(0, 0); 4];
             let mut neighbor_count = 0;
             self.map
@@ -1040,40 +1094,85 @@ impl GameState {
                     neighbor_count += 1;
                 });
             for &(nx, ny) in neighbors.iter().take(neighbor_count) {
-                if self.map.owner_id(nx, ny) != victim_id {
+                let neighbor = ny * width + nx;
+                if self.map.owner_id(nx, ny) != victim_id
+                    || border_stamps[neighbor as usize] == border_stamp
+                {
                     continue;
                 }
-                let neighbor = ny * width + nx;
-                if self.capture_tile_for_execution(
-                    victim_id,
-                    neighbor,
-                    captor_id,
-                    0.0,
-                    Some(&mut eliminated),
-                    false,
-                ) {
-                    component.push(neighbor);
-                }
+                border_stamps[neighbor as usize] = border_stamp;
+                component.push(neighbor);
             }
         }
 
-        // The stamp avoids recalculating an existing captor neighbor reached by many captured tiles.
-        for &tile in component.iter() {
-            let x = tile % width;
-            let y = tile / width;
-            self.player_mut(victim_id).unwrap().border_remove(tile);
-            let captor_is_border = self.map.is_border_tile(x, y, captor_id);
-            let captor = self.player_mut(captor_id).unwrap();
-            if captor_is_border {
-                captor.border_insert(tile);
-            } else {
-                captor.border_remove(tile);
+        let captured_count = component.len() as u32;
+        self.map.dirty_tiles.reserve(component.len());
+        let eliminates_victim = self
+            .player(victim_id)
+            .is_some_and(|player| player.alive && player.tile_count == captured_count);
+        let mut coastal_tiles = Vec::new();
+        self.map
+            .set_owner_ids_batch(component, victim_id, captor_id, border_stamps, border_stamp);
+        if has_coastal_founding {
+            for &tile in component.iter() {
+                let terrain = self.map.terrain[tile as usize];
+                if terrain.is_land() && terrain.is_shoreline() {
+                    coastal_tiles.push(tile);
+                }
             }
-            border_stamps[tile as usize] = border_stamp;
         }
+        if component.len() == 1 {
+            let tile = component[0];
+            self.events.push(GameEvent::TileCaptured {
+                x: tile % width,
+                y: tile / width,
+                new_owner: captor_id,
+                previous_owner: victim_id,
+                troops: 0.0,
+            });
+        } else if let Some(&last_tile) = component.last() {
+            self.events.push(GameEvent::TileCaptureBatch {
+                last_x: last_tile % width,
+                last_y: last_tile / width,
+                new_owner: captor_id,
+                previous_owner: victim_id,
+                tile_count: captured_count,
+                coastal_tiles,
+            });
+        }
+        {
+            let victim = self.player_mut(victim_id).unwrap();
+            victim.sum_x = victim.sum_x.saturating_sub(captured_sum_x);
+            victim.sum_y = victim.sum_y.saturating_sub(captured_sum_y);
+            victim.tile_count = victim.tile_count.saturating_sub(captured_count);
+        }
+        {
+            let captor = self.player_mut(captor_id).unwrap();
+            captor.sum_x += captured_sum_x;
+            captor.sum_y += captured_sum_y;
+            captor.tile_count += captured_count;
+            captor.max_tile_count = captor.max_tile_count.max(captor.tile_count);
+            *captor.tile_conquests.entry(victim_id).or_insert(0) += captured_count;
+        }
+        if eliminates_victim && let Some(&last_tile) = component.last() {
+            eliminated.push((victim_id, last_tile % width, last_tile / width));
+        }
+
+        self.player_mut(victim_id)
+            .unwrap()
+            .border_tiles
+            .retain(|tile| {
+                border_stamps
+                    .get(tile as usize)
+                    .is_none_or(|&marked| marked != border_stamp)
+            });
+
+        // Update both sides of the border in one neighborhood walk per captured tile.
+        // The stamp avoids recalculating an existing captor neighbor reached many times.
         for &tile in component.iter() {
             let x = tile % width;
             let y = tile / width;
+            let mut captor_is_border = false;
             let mut neighbors = [(0, 0); 8];
             let mut neighbor_count = 0;
             self.map.for_each_neighbor(x, y, |nx, ny| {
@@ -1082,7 +1181,11 @@ impl GameState {
             });
             for &(nx, ny) in neighbors.iter().take(neighbor_count) {
                 let neighbor = ny * width + nx;
-                match self.map.owner_id(nx, ny) {
+                let neighbor_owner = self.map.owner_id(nx, ny);
+                if neighbor_owner != captor_id {
+                    captor_is_border = true;
+                }
+                match neighbor_owner {
                     owner if owner == victim_id => {
                         self.player_mut(victim_id).unwrap().border_insert(neighbor);
                     }
@@ -1101,6 +1204,12 @@ impl GameState {
                     }
                     _ => {}
                 }
+            }
+            let captor = self.player_mut(captor_id).unwrap();
+            if captor_is_border {
+                captor.border_insert(tile);
+            } else {
+                captor.border_remove(tile);
             }
         }
         eliminated
@@ -1385,7 +1494,7 @@ mod match_summary_stats_tests {
 
 #[cfg(test)]
 mod enclosed_component_benchmarks {
-    use super::{GamePhase, GameState};
+    use super::{GameEvent, GamePhase, GameState, Leader};
     use crate::engine::SowEngine;
     use crate::game_config::GameConfig;
     use crate::map::MapTile;
@@ -1429,6 +1538,33 @@ mod enclosed_component_benchmarks {
         }
         state.map.dirty_tiles.clear();
         (state, 2 * width + 2, (2, 1))
+    }
+
+    #[test]
+    fn enclosed_capture_batch_keeps_coastal_founding_tiles() {
+        let (mut state, start, _) = enclosure_fixture(4, false);
+        state.player_mut(CAPTOR).unwrap().leader = Leader::of("peter_the_great");
+        let water = state.map.ref_id(1, 1);
+        state.map.terrain[water] = MapTile::from_byte(0x20);
+        state.map.compute_shorelines();
+
+        let coastal_tile = state.map.ref_id(2, 2);
+        assert!(state.map.terrain[coastal_tile as usize].is_shoreline());
+        let mut component = Vec::new();
+        let mut stamps = vec![0; state.map.terrain.len()];
+        state.capture_enclosed_component(CAPTOR, VICTIM, start, &mut component, &mut stamps, 1);
+
+        let batch = state.events.iter().find_map(|event| match event {
+            GameEvent::TileCaptureBatch {
+                tile_count,
+                coastal_tiles,
+                ..
+            } => Some((*tile_count, coastal_tiles)),
+            _ => None,
+        });
+        let (tile_count, coastal_tiles) = batch.unwrap();
+        assert_eq!(tile_count, 16);
+        assert_eq!(coastal_tiles.as_slice(), &[coastal_tile as u32]);
     }
 
     fn legacy_capture_enclosed_component(
@@ -1487,16 +1623,42 @@ mod enclosed_component_benchmarks {
     }
 
     fn assert_capture_results_match(
-        old: &GameState,
-        new: &GameState,
+        old: &mut GameState,
+        new: &mut GameState,
         old_eliminated: &[(u16, u32, u32)],
         new_eliminated: &[(u16, u32, u32)],
     ) {
         assert_eq!(old_eliminated, new_eliminated);
-        assert_eq!(old.events, new.events);
+        let capture_summary = |events: &[GameEvent]| {
+            let mut tile_count = 0u32;
+            let mut last_capture = None;
+            let mut other_events = Vec::new();
+            for event in events {
+                if let Some(summary) = event.tile_capture_summary() {
+                    tile_count += summary.tile_count;
+                    last_capture = Some((
+                        summary.new_owner,
+                        summary.previous_owner,
+                        summary.last_x,
+                        summary.last_y,
+                    ));
+                } else {
+                    other_events.push(event.clone());
+                }
+            }
+            (tile_count, last_capture, other_events)
+        };
+        let old_capture = capture_summary(&old.events);
+        let new_capture = capture_summary(&new.events);
+        assert_eq!(old_capture.0, new_capture.0);
+        assert_eq!(old_capture.1, new_capture.1);
+        assert_eq!(old_capture.2, new_capture.2);
         assert_eq!(old.map.owner_states(), new.map.owner_states());
         assert_eq!(old.map.dirty_tiles, new.map.dirty_tiles);
         for player_id in [CAPTOR, VICTIM] {
+            let old_neighbors = old.map.neighbor_entries(player_id).to_vec();
+            let new_neighbors = new.map.neighbor_entries(player_id).to_vec();
+            assert_eq!(old_neighbors, new_neighbors);
             let old_player = old.player(player_id).unwrap();
             let new_player = new.player(player_id).unwrap();
             assert_eq!(old_player.tile_count, new_player.tile_count);
@@ -1511,6 +1673,14 @@ mod enclosed_component_benchmarks {
         values.sort_unstable();
         let p95 = (values.len() * 95).div_ceil(100).saturating_sub(1);
         (values[values.len() / 2], values[p95])
+    }
+
+    fn captured_tile_count(events: &[GameEvent]) -> u32 {
+        events
+            .iter()
+            .filter_map(GameEvent::tile_capture_summary)
+            .map(|summary| summary.tile_count)
+            .sum()
     }
 
     #[test]
@@ -1540,7 +1710,7 @@ mod enclosed_component_benchmarks {
                 &mut border_stamps,
                 1,
             );
-            assert_capture_results_match(&old, &new, &old_eliminated, &new_eliminated);
+            assert_capture_results_match(&mut old, &mut new, &old_eliminated, &new_eliminated);
 
             let mut old_samples = Vec::with_capacity(SAMPLES);
             let mut new_samples = Vec::with_capacity(SAMPLES);
@@ -1627,13 +1797,11 @@ mod enclosed_component_benchmarks {
             let map_len = template.state.map.terrain.len();
             let tile_count = side as usize * side as usize;
             template.enclosure_scratch.ensure_len(map_len);
-            template.enclosure_scratch.queue.reserve(tile_count);
 
             let mut samples = Vec::with_capacity(SAMPLES);
             for sample in 0..WARMUP + SAMPLES {
                 let mut engine = template.clone();
                 engine.enclosure_scratch.ensure_len(map_len);
-                engine.enclosure_scratch.queue.reserve(tile_count);
                 engine.state.map.dirty_tiles.reserve(tile_count);
                 let started = Instant::now();
                 let eliminated = engine.annex_enclosed_components(vec![change]);
@@ -1641,7 +1809,7 @@ mod enclosed_component_benchmarks {
                 assert_eq!(eliminated.len(), 1);
                 black_box((&engine, eliminated));
                 assert_eq!(engine.state.player(VICTIM).unwrap().tile_count, 0);
-                assert_eq!(engine.state.events.len(), tile_count);
+                assert_eq!(captured_tile_count(&engine.state.events), tile_count as u32);
                 if sample >= WARMUP {
                     samples.push(elapsed);
                 }

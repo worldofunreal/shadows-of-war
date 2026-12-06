@@ -2095,32 +2095,39 @@ impl SowEngine {
         {
             return;
         }
-        let coasts: Vec<_> =
-            self.state
-                .events
-                .iter()
-                .filter_map(|event| {
-                    if let GameEvent::TileCaptured {
-                        x,
-                        y,
-                        new_owner,
-                        previous_owner,
-                        ..
-                    } = *event
-                        && previous_owner != 0
-                        && previous_owner != new_owner
-                        && self.state.player(new_owner).is_some_and(|p| {
-                            p.alive && p.leader.ability() == Ability::CoastalFounding
-                        })
-                        && !self.hero_claims.contains(&(new_owner, 0, 0))
-                        && crate::building::placement::is_shore_land_tile(&self.state.map, x, y)
-                    {
-                        Some((new_owner, x, y))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
+        let map_width = self.state.map.width.max(1);
+        let mut coasts = Vec::new();
+        for event in &self.state.events {
+            let Some(capture) = event.tile_capture_summary() else {
+                continue;
+            };
+            let owner = capture.new_owner;
+            if capture.previous_owner == 0
+                || capture.previous_owner == owner
+                || !self
+                    .state
+                    .player(owner)
+                    .is_some_and(|p| p.alive && p.leader.ability() == Ability::CoastalFounding)
+                || self.hero_claims.contains(&(owner, 0, 0))
+            {
+                continue;
+            }
+            match event {
+                GameEvent::TileCaptured { x, y, .. }
+                    if crate::building::placement::is_shore_land_tile(&self.state.map, *x, *y) =>
+                {
+                    coasts.push((owner, *x, *y));
+                }
+                GameEvent::TileCaptureBatch { coastal_tiles, .. } => {
+                    coasts.extend(
+                        coastal_tiles
+                            .iter()
+                            .map(|&tile| (owner, tile % map_width, tile / map_width)),
+                    );
+                }
+                _ => {}
+            }
+        }
         for (owner, x, y) in coasts {
             if self.hero_claims.contains(&(owner, 0, 0)) {
                 continue;

@@ -800,8 +800,9 @@ mod tests {
                 .state
                 .events
                 .iter()
-                .filter(|event| matches!(event, GameEvent::TileCaptured { .. }))
-                .count(),
+                .filter_map(GameEvent::tile_capture_summary)
+                .map(|capture| capture.tile_count as usize)
+                .sum::<usize>(),
             4
         );
         assert_eq!(

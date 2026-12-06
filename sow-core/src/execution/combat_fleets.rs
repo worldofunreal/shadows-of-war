@@ -1932,17 +1932,25 @@ mod tests {
             .state
             .events
             .iter()
-            .filter_map(|event| match event {
-                GameEvent::TileCaptured {
-                    new_owner,
-                    previous_owner: 2,
-                    ..
-                } => Some(*new_owner),
-                _ => None,
-            })
+            .filter_map(GameEvent::tile_capture_summary)
+            .filter(|capture| capture.previous_owner == 2)
             .collect::<Vec<_>>();
-        assert_eq!(captures.iter().filter(|&&owner| owner == 1).count(), 10);
-        assert_eq!(captures.iter().filter(|&&owner| owner == 3).count(), 3);
+        assert_eq!(
+            captures
+                .iter()
+                .filter(|capture| capture.new_owner == 1)
+                .map(|capture| capture.tile_count)
+                .sum::<u32>(),
+            10
+        );
+        assert_eq!(
+            captures
+                .iter()
+                .filter(|capture| capture.new_owner == 3)
+                .map(|capture| capture.tile_count)
+                .sum::<u32>(),
+            3
+        );
         assert_eq!(
             engine
                 .state
@@ -2375,8 +2383,9 @@ mod tests {
                     .state
                     .events
                     .iter()
-                    .filter(|event| matches!(event, GameEvent::TileCaptured { .. }))
-                    .count(),
+                    .filter_map(GameEvent::tile_capture_summary)
+                    .map(|capture| capture.tile_count as usize)
+                    .sum::<usize>(),
                 5,
                 "the gap and four enclave tiles must each be credited once"
             );
@@ -2583,8 +2592,9 @@ mod tests {
                             .state
                             .events
                             .iter()
-                            .filter(|event| matches!(event, GameEvent::TileCaptured { .. }))
-                            .count(),
+                            .filter_map(GameEvent::tile_capture_summary)
+                            .map(|capture| capture.tile_count as usize)
+                            .sum::<usize>(),
                         5,
                     );
                     assert_eq!(
@@ -2854,8 +2864,9 @@ mod tests {
                 .state
                 .events
                 .iter()
-                .filter(|event| matches!(event, GameEvent::TileCaptured { .. }))
-                .count(),
+                .filter_map(GameEvent::tile_capture_summary)
+                .map(|capture| capture.tile_count as usize)
+                .sum::<usize>(),
             48
         );
     }

@@ -69,6 +69,36 @@ impl DenseBitSet {
         false
     }
 
+    /// Keeps set indices accepted by `keep` while visiting only set bits.
+    pub fn retain(&mut self, mut keep: impl FnMut(u32) -> bool) {
+        for directory_idx in 0..self.non_empty_blocks.len() {
+            let mut occupied_blocks = self.non_empty_blocks[directory_idx];
+            while occupied_blocks != 0 {
+                let block_offset = occupied_blocks.trailing_zeros() as usize;
+                occupied_blocks &= occupied_blocks - 1;
+                let block_idx = directory_idx * 64 + block_offset;
+                let Some(block) = self.blocks.get_mut(block_idx) else {
+                    continue;
+                };
+
+                let mut set_bits = *block;
+                let mut retained_bits = set_bits;
+                while set_bits != 0 {
+                    let bit = set_bits.trailing_zeros() as usize;
+                    let mask = 1u64 << bit;
+                    set_bits &= set_bits - 1;
+                    if !keep((block_idx * 64 + bit) as u32) {
+                        retained_bits &= !mask;
+                    }
+                }
+                *block = retained_bits;
+                if retained_bits == 0 {
+                    self.non_empty_blocks[directory_idx] &= !(1 << block_offset);
+                }
+            }
+        }
+    }
+
     /// Checks if the bit at `idx` is set.
     #[inline]
     pub fn contains(&self, idx: u32) -> bool {

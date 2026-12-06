@@ -167,6 +167,82 @@ impl GameMap {
         }
     }
 
+    /// Applies a contiguous ownership conversion while updating adjacency counts only
+    /// along its boundary. `stamps` identifies every tile in the converted component.
+    pub(crate) fn set_owner_ids_batch(
+        &mut self,
+        tiles: &[u32],
+        old_owner: u16,
+        new_owner: u16,
+        stamps: &[u32],
+        stamp: u32,
+    ) {
+        if tiles.is_empty() || old_owner == new_owner || self.width == 0 {
+            return;
+        }
+
+        for &tile in tiles {
+            let idx = tile as usize;
+            let old = self.state[idx];
+            debug_assert_eq!(old & Self::PLAYER_ID_MASK, old_owner);
+            self.state[idx] = (old & !Self::PLAYER_ID_MASK) | (new_owner & Self::PLAYER_ID_MASK);
+            self.dirty_tiles.push(idx);
+            self.ownership_revision = self.ownership_revision.wrapping_add(1);
+        }
+
+        if !self.neighbor_counts_valid {
+            return;
+        }
+
+        const DELTAS: [(i32, i32); 8] = [
+            (1, 0),
+            (-1, 0),
+            (0, -1),
+            (0, 1),
+            (1, -1),
+            (-1, -1),
+            (1, 1),
+            (-1, 1),
+        ];
+        let width = self.width as i32;
+        let height = self.height as i32;
+        for &tile in tiles {
+            let x = tile % self.width;
+            let y = tile / self.width;
+            let idx = tile as usize;
+            let tile_is_land = self.terrain[idx].is_land();
+            for &(dx, dy) in &DELTAS {
+                let nx = x as i32 + dx;
+                let ny = y as i32 + dy;
+                if nx < 0 || nx >= width || ny < 0 || ny >= height {
+                    continue;
+                }
+                let neighbor_idx = (ny as u32 * self.width + nx as u32) as usize;
+                if stamps[neighbor_idx] == stamp {
+                    continue;
+                }
+                let neighbor_owner = self.state[neighbor_idx] & Self::PLAYER_ID_MASK;
+                let neighbor_is_land = self.terrain[neighbor_idx].is_land();
+
+                if old_owner != neighbor_owner && (neighbor_owner != 0 || neighbor_is_land) {
+                    self.adjust_neighbor_edge(old_owner, neighbor_owner, -1);
+                }
+                if neighbor_owner != 0 && (old_owner != 0 || tile_is_land) {
+                    self.adjust_neighbor_edge(neighbor_owner, old_owner, -1);
+                }
+                if new_owner != neighbor_owner && (neighbor_owner != 0 || neighbor_is_land) {
+                    self.adjust_neighbor_edge(new_owner, neighbor_owner, 1);
+                }
+                if neighbor_owner != 0
+                    && neighbor_owner != new_owner
+                    && (new_owner != 0 || tile_is_land)
+                {
+                    self.adjust_neighbor_edge(neighbor_owner, new_owner, 1);
+                }
+            }
+        }
+    }
+
     pub fn ensure_neighbor_counts(&mut self) {
         if !self.neighbor_counts_valid {
             self.rebuild_neighbor_counts();

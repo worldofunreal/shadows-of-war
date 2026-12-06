@@ -2941,14 +2941,10 @@ mod tests {
                                 .state
                                 .events
                                 .iter()
-                                .filter(|event| matches!(
-                                    event,
-                                    GameEvent::TileCaptured {
-                                        previous_owner: 2,
-                                        ..
-                                    }
-                                ))
-                                .count(),
+                                .filter_map(GameEvent::tile_capture_summary)
+                                .filter(|capture| capture.previous_owner == 2)
+                                .map(|capture| capture.tile_count as usize)
+                                .sum::<usize>(),
                             tile_count as usize
                         );
                     } else {
@@ -3055,14 +3051,10 @@ mod tests {
                 .state
                 .events
                 .iter()
-                .filter(|event| matches!(
-                    event,
-                    GameEvent::TileCaptured {
-                        previous_owner: 2,
-                        ..
-                    }
-                ))
-                .count(),
+                .filter_map(GameEvent::tile_capture_summary)
+                .filter(|capture| capture.previous_owner == 2)
+                .map(|capture| capture.tile_count as usize)
+                .sum::<usize>(),
             9
         );
     }
@@ -3111,17 +3103,25 @@ mod tests {
             .state
             .events
             .iter()
-            .filter_map(|event| match event {
-                GameEvent::TileCaptured {
-                    new_owner,
-                    previous_owner: 3,
-                    ..
-                } => Some(*new_owner),
-                _ => None,
-            })
+            .filter_map(GameEvent::tile_capture_summary)
+            .filter(|capture| capture.previous_owner == 3)
             .collect::<Vec<_>>();
-        assert_eq!(captured.iter().filter(|&&owner| owner == 1).count(), 9);
-        assert_eq!(captured.iter().filter(|&&owner| owner == 2).count(), 3);
+        assert_eq!(
+            captured
+                .iter()
+                .filter(|capture| capture.new_owner == 1)
+                .map(|capture| capture.tile_count)
+                .sum::<u32>(),
+            9
+        );
+        assert_eq!(
+            captured
+                .iter()
+                .filter(|capture| capture.new_owner == 2)
+                .map(|capture| capture.tile_count)
+                .sum::<u32>(),
+            3
+        );
         assert_eq!(
             engine
                 .state
@@ -3369,8 +3369,9 @@ mod tests {
                         .state
                         .events
                         .iter()
-                        .filter(|event| matches!(event, GameEvent::TileCaptured { .. }))
-                        .count(),
+                        .filter_map(GameEvent::tile_capture_summary)
+                        .map(|capture| capture.tile_count as usize)
+                        .sum::<usize>(),
                     expected_captures as usize,
                     "{name}: benchmark workload changed"
                 );
@@ -3714,8 +3715,9 @@ mod tests {
                 .state
                 .events
                 .iter()
-                .filter(|event| matches!(event, crate::game::GameEvent::TileCaptured { .. }))
-                .count() as u64;
+                .filter_map(crate::game::GameEvent::tile_capture_summary)
+                .map(|capture| u64::from(capture.tile_count))
+                .sum::<u64>();
         }
         let duration_seconds = ticks as f64 * f64::from(engine.state.config.tick_rate_ms) / 1000.0;
         let final_tiles = engine
@@ -4078,8 +4080,9 @@ mod tests {
                 .state
                 .events
                 .iter()
-                .filter(|event| matches!(event, crate::game::GameEvent::TileCaptured { .. }))
-                .count() as u64;
+                .filter_map(crate::game::GameEvent::tile_capture_summary)
+                .map(|capture| u64::from(capture.tile_count))
+                .sum::<u64>();
         }
         result
     }
@@ -4685,8 +4688,9 @@ mod tests {
                         .state
                         .events
                         .iter()
-                        .filter(|e| matches!(e, GameEvent::TileCaptured { .. }))
-                        .count() as u64;
+                        .filter_map(GameEvent::tile_capture_summary)
+                        .map(|capture| u64::from(capture.tile_count))
+                        .sum::<u64>();
                 }
                 captures
             };
@@ -4730,8 +4734,9 @@ mod tests {
                     .state
                     .events
                     .iter()
-                    .filter(|e| matches!(e, GameEvent::TileCaptured { .. }))
-                    .count() as u64;
+                    .filter_map(GameEvent::tile_capture_summary)
+                    .map(|capture| u64::from(capture.tile_count))
+                    .sum::<u64>();
             }
             captures
         };

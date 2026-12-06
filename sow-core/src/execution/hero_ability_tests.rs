@@ -1070,6 +1070,14 @@ fn prepare_tafaifa_allies(engine: &mut SowEngine) {
     }
 }
 
+#[test]
+fn peter_founds_a_coastal_port_from_a_batched_tile_capture() {
+    let (buildings, marks) =
+        redesigned_effect(Leader::of("peter_the_great"), Ability::CoastalFounding);
+    assert_eq!(buildings, 1.0);
+    assert_eq!(marks, 1);
+}
+
 fn redesigned_effect(leader: Leader, situation: Ability) -> (f64, usize) {
     let mut e = arena(64, 32, leader, Some(Leader::of("cleopatra")));
     let make = |id, owner_id, kind, x: u32, y: u32, level, under| Building {
@@ -1092,12 +1100,13 @@ fn redesigned_effect(leader: Leader, situation: Ability) -> (f64, usize) {
             e.state.map.compute_shorelines();
             // An enemy-coast capture opens a valid port site on our bank.
             e.state.set_tile_owner(32, 4, 1);
-            e.state.events.push(GameEvent::TileCaptured {
-                x: 32,
-                y: 4,
+            e.state.events.push(GameEvent::TileCaptureBatch {
+                last_x: 32,
+                last_y: 4,
                 new_owner: 1,
                 previous_owner: 2,
-                troops: 100.0,
+                tile_count: 4,
+                coastal_tiles: vec![4 * 64 + 32],
             });
             e.hero_coastal_foundings();
             let count = e.buildings.len();

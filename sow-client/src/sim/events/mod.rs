@@ -97,6 +97,19 @@ impl SowApp {
         self.sfx.sync_server_phase(&snap.phase);
         self.sfx.begin_tick();
         for event in events {
+            if let Some(capture) = event.tile_capture_summary() {
+                if my_id != 0 && capture.new_owner == my_id && capture.previous_owner != my_id {
+                    let captured = captured_tiles.entry(capture.previous_owner).or_insert((
+                        0,
+                        capture.last_x as f32 + 0.5,
+                        capture.last_y as f32 + 0.5,
+                    ));
+                    captured.0 = captured.0.saturating_add(capture.tile_count);
+                    captured.1 = capture.last_x as f32 + 0.5;
+                    captured.2 = capture.last_y as f32 + 0.5;
+                }
+                continue;
+            }
             match event {
                 sow_core::game::GameEvent::ResourceTransferred {
                     sender_id,
@@ -510,24 +523,6 @@ impl SowApp {
                     if conqueror_id == my_id && my_id != 0 {
                         self.ui
                             .trigger_viewport_alert(crate::app::ViewportAlertKind::ConquerPlayer);
-                    }
-                }
-                sow_core::game::GameEvent::TileCaptured {
-                    x,
-                    y,
-                    new_owner,
-                    previous_owner,
-                    ..
-                } => {
-                    if my_id != 0 && new_owner == my_id && previous_owner != my_id {
-                        let capture = captured_tiles.entry(previous_owner).or_insert((
-                            0,
-                            x as f32 + 0.5,
-                            y as f32 + 0.5,
-                        ));
-                        capture.0 = capture.0.saturating_add(1);
-                        capture.1 = x as f32 + 0.5;
-                        capture.2 = y as f32 + 0.5;
                     }
                 }
                 sow_core::game::GameEvent::AllianceRequestLifecycle {
