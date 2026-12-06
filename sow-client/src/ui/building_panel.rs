@@ -474,23 +474,29 @@ impl BuildingPanelLayout {}
 impl crate::app::SowApp {
     /// The open panel for your own tapped building, from the live snapshot.
     pub(crate) fn building_panel(&self) -> Option<BuildingPanel> {
-        let menu = self
+        let tile_idx = self
             .input
             .map_context_menu
-            .filter(|menu| menu.view == crate::app::MapContextMenuView::BuildingDetails)?;
+            .filter(|menu| menu.view == crate::app::MapContextMenuView::BuildingDetails)?
+            .tile_idx;
+        self.building_panel_at_tile(tile_idx)
+    }
+
+    /// The live building panel data for an owned building tile.
+    pub(crate) fn building_panel_at_tile(&self, tile_idx: u32) -> Option<BuildingPanel> {
         let snapshot = self.sim.current_snapshot.as_ref()?;
         let my_id = self.sim.my_player_id?;
         let building = snapshot
             .buildings
             .iter()
             .find(|building| {
-                building.tile_idx == menu.tile_idx
+                building.tile_idx == tile_idx
                     && building.owner_id == my_id
                     && building.kind == sow_core::game::BuildingKind::City
             })
             .or_else(|| {
                 snapshot.buildings.iter().find(|building| {
-                    building.tile_idx == menu.tile_idx && building.owner_id == my_id
+                    building.tile_idx == tile_idx && building.owner_id == my_id
                 })
             })?;
         let leader = snapshot

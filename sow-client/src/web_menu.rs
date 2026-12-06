@@ -614,7 +614,7 @@ thread_local! {
 }
 
 type HudTickSummaryKey = ((u64, u16, bool, usize, usize), (u64, u32, u32, u32));
-type HoverInputKey = Option<(u64, u16, u16, u64, Option<u8>)>;
+type HoverInputKey = Option<(u64, u16, u16, u64, Option<u8>, Option<u32>)>;
 type DiagnosticsKey = (bool, Option<u32>, Option<u32>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4423,6 +4423,43 @@ fn build_hover_payload(
         (player.color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
         (player.color[2].clamp(0.0, 1.0) * 255.0).round() as u8,
     ));
+    let shader_defaults = sow_render::shader_params::shader_defaults();
+    let lod_fill_darken = sow_render::shader_params::number_value(
+        &shader_defaults,
+        "lod.building.fill_darken",
+    );
+    let lod_border_darken = sow_render::shader_params::number_value(
+        &shader_defaults,
+        "lod.building.border_darken",
+    );
+    let lod_glyph_darken = sow_render::shader_params::number_value(
+        &shader_defaults,
+        "lod.building.glyph_darken",
+    );
+    let lod_owner_color = crate::render::world::nameplates::player_color(player);
+    let scaled_lod_color = |scale: f32| {
+        [lod_owner_color[0], lod_owner_color[1], lod_owner_color[2]]
+            .map(|channel| (channel * scale).clamp(0.0, 1.0))
+    };
+    let fill_rgb = scaled_lod_color(lod_fill_darken);
+    let border_rgb = scaled_lod_color(lod_border_darken);
+    let fill_lum = fill_rgb[0] * 0.299 + fill_rgb[1] * 0.587 + fill_rgb[2] * 0.114;
+    let glyph_rgb = if fill_lum < 0.25 {
+        [0.96, 0.97, 0.99]
+    } else {
+        fill_rgb.map(|channel| (channel * lod_glyph_darken).clamp(0.0, 1.0))
+    };
+    let marker_color = |rgb: [f32; 3]| {
+        format!(
+            "rgb({}, {}, {})",
+            (rgb[0] * 255.0).round() as u8,
+            (rgb[1] * 255.0).round() as u8,
+            (rgb[2] * 255.0).round() as u8,
+        )
+    };
+    payload["building_marker_glyph_color"] = serde_json::json!(marker_color(glyph_rgb));
+    payload["building_marker_fill_color"] = serde_json::json!(marker_color(fill_rgb));
+    payload["building_marker_border_color"] = serde_json::json!(marker_color(border_rgb));
     payload["is_allied"] = serde_json::json!(me.is_some_and(|me| {
         owner_id != my_pid
             && (me.alliances.contains(&owner_id) || (me.team.is_some() && me.team == player.team))
@@ -4438,9 +4475,21 @@ fn build_hover_payload(
     payload["missile_silo_levels"] = serde_json::json!(missile_silo_levels);
     let lod_marker = |kind: sow_core::game::BuildingKind, level: u8| {
         let shape = crate::render::world::overlays::building_marker_shape(kind);
+        let icon_fill = sow_render::text::BuildingMarkerShape::LOD_GLYPH_SPAN
+            * crate::render::world::overlays::building_icon_fill(kind);
         serde_json::json!({
             "shape": shape.as_str(),
             "clip_path": shape.css_clip_path(),
+            "fill_clip_path": shape.css_fill_clip_path(),
+            "icon_size": format!("{:.2}%", icon_fill * 100.0),
+            "icon_offset_y": if shape == sow_render::text::BuildingMarkerShape::Triangle {
+                format!(
+                    "{:.2}%",
+                    sow_render::text::BuildingMarkerShape::LOD_TRIANGLE_GLYPH_OFFSET_Y * 100.0
+                )
+            } else {
+                "0%".to_owned()
+            },
             "icon": crate::render::world::overlays::building_lod_icon(kind, level).art_name(),
         })
     };
@@ -4451,15 +4500,9 @@ fn build_hover_payload(
         "trading_post": lod_marker(sow_core::game::BuildingKind::TradingPost, 1),
         "port": lod_marker(sow_core::game::BuildingKind::Port, 1),
         "tower": lod_marker(sow_core::game::BuildingKind::Tower, 1),
-        "sam": lod_marker(
-            sow_core::game::BuildingKind::Tower,
-            sow_core::game::BuildingKind::STRATEGIC_LEVEL,
-        ),
+        "sam": lod_marker(sow_core::game::BuildingKind::SAM, 1),
         "military_camp": lod_marker(sow_core::game::BuildingKind::MilitaryCamp, 1),
-        "missile_silo": lod_marker(
-            sow_core::game::BuildingKind::MilitaryCamp,
-            sow_core::game::BuildingKind::STRATEGIC_LEVEL,
-        ),
+        "missile_silo": lod_marker(sow_core::game::BuildingKind::MissileSilo, 1),
     });
     if let Some((era_index, era_key)) = era {
         payload["era_index"] = serde_json::json!(era_index);
@@ -4659,16 +4702,104 @@ fn arsenal_kind_str(kind: sow_core::game::CityArsenalKind) -> &'static str {
     }
 }
 
-fn metrics_json(metrics: &[crate::ui::building_panel::BuildingMetric]) -> Vec<serde_json::Value> {
+fn building_metric_stat_key(
+    kind: sow_core::game::BuildingKind,
+    metric: &crate::ui::building_panel::BuildingMetric,
+) -> &'static str {
+    use sow_core::game::BuildingKind;
+
+    let icon = metric.icon_name();
+    let unit = metric.unit;
+    match (icon, unit) {
+        ("gold", "/s") => "gold",
+        ("gold", " / trip") => "cart_stop_bonus",
+        ("troops", "/s") => "troops",
+        ("troops", " cap") => "reserve",
+        ("troops", "") if kind == BuildingKind::City => "reinforcements",
+        ("boat", " docks") => "docks",
+        ("boat", "") => "fleet",
+        ("speed", "%") => match kind {
+            BuildingKind::TradingPost => "travel",
+            BuildingKind::MilitaryCamp => "capture",
+            _ => "speed",
+        },
+        ("shield", " heal/s") => "repair",
+        ("shield", "/min") => "fire_rate",
+        ("shield", "% tower defense" | "%") => "defense",
+        ("shield", "")
+            if matches!(kind, BuildingKind::City | BuildingKind::Tower)
+                && metric.prefix == "×" =>
+        {
+            "resistance"
+        }
+        ("shield", "") => "charges",
+        ("range", _) => "range",
+        ("radiation", "") => "charges",
+        _ => "",
+    }
+}
+
+fn metrics_json(
+    kind: sow_core::game::BuildingKind,
+    metrics: &[crate::ui::building_panel::BuildingMetric],
+) -> Vec<serde_json::Value> {
     metrics
         .iter()
         .map(|metric| {
             serde_json::json!({
                 "icon": metric.icon_name(),
                 "label": metric.label(),
+                "stat_key": building_metric_stat_key(kind, metric),
             })
         })
         .collect()
+}
+
+fn hovered_building_preview_payload(
+    app: &SowApp,
+    snapshot: &sow_core::protocol::SimSnapshot,
+    tile_idx: u32,
+    my_pid: u16,
+) -> Option<serde_json::Value> {
+    let building_details_tile = app
+        .input
+        .map_context_menu
+        .filter(|menu| menu.view == MapContextMenuView::BuildingDetails)
+        .map(|menu| menu.tile_idx);
+    if building_details_tile == Some(tile_idx) {
+        return None;
+    }
+
+    let building = snapshot
+        .buildings
+        .iter()
+        .find(|building| {
+            building.tile_idx == tile_idx
+                && building.owner_id == my_pid
+                && building.kind == sow_core::game::BuildingKind::City
+        })
+        .or_else(|| {
+            snapshot
+                .buildings
+                .iter()
+                .find(|building| building.tile_idx == tile_idx && building.owner_id == my_pid)
+        })?;
+    let panel = app.building_panel_at_tile(tile_idx)?;
+    if panel.chips.is_empty() {
+        return None;
+    }
+    let current_level = building.active_level();
+    let is_upgrade = panel.upgrade.is_some();
+    let level = panel
+        .upgrade
+        .map_or(current_level, |offer| offer.next_level);
+    Some(serde_json::json!({
+        "kind": panel.kind.as_str(),
+        "current_level": current_level,
+        "level": level,
+        "is_upgrade": is_upgrade,
+        "metrics": metrics_json(panel.kind, &panel.chips),
+    }))
 }
 
 /// "Upgrade all" button state: buildings raised now, their price, and the price of taking
@@ -4708,7 +4839,7 @@ fn building_detail_payload(
         .filter(|panel| panel.tile_idx == building.tile_idx);
     let mut chips = panel
         .as_ref()
-        .map(|panel| metrics_json(&panel.chips))
+        .map(|panel| metrics_json(panel.kind, &panel.chips))
         .unwrap_or_default();
     let level = building.active_level();
     let sam_card_charges = app
@@ -6500,6 +6631,12 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
         .sim
         .my_player_id
         .unwrap_or(app.ui.app.hud_state.my_player_id);
+    let hovered_building_tile = if hovered_owner == my_pid && app.input.map_context_menu.is_none()
+    {
+        app.ui.hovered_building.map(|(tile_idx, _)| tile_idx)
+    } else {
+        None
+    };
     let snapshot = app.sim.current_snapshot.as_ref();
     let hovered_era = if hovered_owner != 0 {
         app.sim
@@ -6521,6 +6658,7 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
             my_pid,
             app.ui.nameplates.avatar_revision,
             era_idx,
+            hovered_building_tile,
         )
     });
     let unchanged_input = LAST_HOVER_INPUT.with(|last| {
@@ -6540,6 +6678,11 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
         }
         _ => serde_json::Value::Null,
     };
+    if let (Some(snapshot), Some(tile_idx)) = (snapshot, hovered_building_tile)
+        && let Some(preview) = hovered_building_preview_payload(app, snapshot, tile_idx, my_pid)
+    {
+        hovered["building_preview"] = preview;
+    }
     if let Some(player) = snapshot.and_then(|snapshot| {
         snapshot
             .players

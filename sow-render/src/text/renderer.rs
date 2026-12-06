@@ -2,12 +2,12 @@ use crate::context::RenderContext;
 use crate::text::msdf::{FontAtlas, MsdfChar};
 use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages};
 use crate::text::types::{
-    BuildingMarkerInstance, BuildingMarkerShape, KIND_ARC, KIND_BUILDING_MARKER, KIND_BUILDING_OUTLINE,
-    KIND_BUILDING_SPRITE, KIND_CROSS, KIND_DISC, KIND_GLYPH, KIND_ICON, KIND_LANDING_BEACON,
-    KIND_ORDER_LINE, KIND_ORDER_PING, KIND_RANGE_FIELD, KIND_RECT, KIND_RING, KIND_ROUNDED_RECT,
-    KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING, KIND_SPRITE, KIND_STATUS_SPRITE,
-    KIND_TRIANGLE, NameplateStatusSprite, OrderPingStyle, OutlineStyle, RangeField, TextGlobals,
-    TextGradient, TextInstanceGpu, TextPaintStyle, TextShaderData,
+    BuildingMarkerInstance, BuildingMarkerShape, KIND_ARC, KIND_BUILDING_MARKER,
+    KIND_BUILDING_OUTLINE, KIND_BUILDING_SPRITE, KIND_CROSS, KIND_DISC, KIND_GLYPH, KIND_ICON,
+    KIND_LANDING_BEACON, KIND_ORDER_LINE, KIND_ORDER_PING, KIND_RANGE_FIELD, KIND_RECT, KIND_RING,
+    KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING, KIND_SPRITE,
+    KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite, OrderPingStyle, OutlineStyle,
+    RangeField, TextGlobals, TextGradient, TextInstanceGpu, TextPaintStyle, TextShaderData,
 };
 use blade_graphics as gpu;
 
@@ -992,7 +992,8 @@ impl TextRenderer {
     }
 
     pub fn remaining_instance_capacity(&self) -> usize {
-        self.instance_limit().saturating_sub(self.upload_instances.len())
+        self.instance_limit()
+            .saturating_sub(self.upload_instances.len())
     }
 
     pub fn instance_count(&self) -> usize {
@@ -1302,7 +1303,12 @@ impl TextRenderer {
         self.push_inst(TextInstanceGpu {
             screen_pos: lo,
             size: [hi[0] - lo[0], hi[1] - lo[1]],
-            uv_rect: [from[0] - lo[0], from[1] - lo[1], to[0] - lo[0], to[1] - lo[1]],
+            uv_rect: [
+                from[0] - lo[0],
+                from[1] - lo[1],
+                to[0] - lo[0],
+                to[1] - lo[1],
+            ],
             content_rect: [
                 thickness.max(0.75),
                 dash_px.max(4.0),
@@ -1489,7 +1495,10 @@ impl TextRenderer {
             KIND_BUILDING_MARKER if sprite.content_rect[2] > 0.0 => {
                 let blend = sprite.content_rect[2];
                 let icon_fill = sprite.face_dilate;
-                (BUILDING_MARKER_ART_RATIO * (icon_fill * (1.0 - blend) + blend), blend)
+                (
+                    BUILDING_MARKER_ART_RATIO * (icon_fill * (1.0 - blend) + blend),
+                    blend,
+                )
             }
             _ => return,
         };
@@ -1497,7 +1506,8 @@ impl TextRenderer {
         if half_size[0] <= 0.0 || half_size[1] <= 0.0 {
             return;
         }
-        self.max_building_outline_half_width = self.max_building_outline_half_width.max(half_size[0]);
+        self.max_building_outline_half_width =
+            self.max_building_outline_half_width.max(half_size[0]);
         self.building_outlines.push(BuildingOutline {
             center: [
                 sprite.screen_pos[0] + sprite.size[0] * 0.5,
@@ -1532,7 +1542,9 @@ impl TextRenderer {
         let half_size = size.map(|px| px * 0.5);
         let min = [center[0] - half_size[0], center[1] - half_size[1]];
         let span = half_size[0] + self.max_building_outline_half_width;
-        let start = self.building_outlines.partition_point(|b| b.center[0] < center[0] - span);
+        let start = self
+            .building_outlines
+            .partition_point(|b| b.center[0] < center[0] - span);
         let mut count = 0;
         for building in &self.building_outlines[start..] {
             let dx = (building.center[0] - center[0]).abs();
@@ -1721,12 +1733,7 @@ impl TextRenderer {
         self.push_inst(TextInstanceGpu {
             screen_pos: lo,
             size,
-            uv_rect: [
-                center[0] - lo[0],
-                center[1] - lo[1],
-                radius,
-                half_width,
-            ],
+            uv_rect: [center[0] - lo[0], center[1] - lo[1], radius, half_width],
             content_rect: [d1[0], d1[1], d2[0], d2[1]],
             color: [world_center[0], world_center[1], 0.0, opacity],
             outline_color: [d3[0], d3[1], f32::from(level), seconds],

@@ -309,6 +309,36 @@ export function renderStatusIcon(
   );
 }
 
+export function renderStatusMaskIcon(
+  kind: string,
+  cls = "sow-hud__action-icon",
+  resolveAsset: AssetResolver = defaultAssetResolver,
+  badgeAtlasUrl?: string,
+): string {
+  const resolvedUrl = badgeAtlasUrl ?? resolveAsset("gameplay/icons/nameplate_status_atlas.webp");
+  const cell = kind === "alliance-pending" ? "request" : kind;
+  const idx = Math.max(0, STATUS_CELLS.indexOf(cell));
+  const pos = (idx * 100) / Math.max(1, STATUS_CELLS.length - 1);
+  const size = STATUS_CELLS.length * 100;
+  const style =
+    "background-color:var(--hover-marker-glyph-color,#f5f7fc);" +
+    "mask-image:url(&quot;" + escapeAttr(resolvedUrl) + "&quot;);" +
+    "-webkit-mask-image:url(&quot;" + escapeAttr(resolvedUrl) + "&quot;);" +
+    "mask-size:" + size + "% 100%;" +
+    "-webkit-mask-size:" + size + "% 100%;" +
+    "mask-position:" + pos + "% 0;" +
+    "-webkit-mask-position:" + pos + "% 0;" +
+    "mask-repeat:no-repeat;" +
+    "-webkit-mask-repeat:no-repeat;";
+  return (
+    '<span class="' +
+    cls +
+    ' sow-hud__status-icon" style="' +
+    style +
+    '" aria-hidden="true"></span>'
+  );
+}
+
 export function renderUnitIcon(
   name: string,
   cls = "sow-hud__building-icon",

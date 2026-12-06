@@ -819,8 +819,92 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__hover-badges[hidden],
 .sow-hud__hover-era[hidden],
 .sow-hud__hover-buildings[hidden],
+.sow-hud__hover-building-preview[hidden],
 #sow-hud-hover-kills-wrap[hidden] {
   display: none;
+}
+
+.sow-hud__hover-building-preview {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(150px, 0.65fr) minmax(0, 2.35fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--sow-tactical-surface-border);
+}
+
+.sow-hud__hover-building-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sow-hud__hover-building-level {
+  flex: 0 0 auto;
+  color: var(--sow-gold-bright);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sow-hud__hover-building-heading > span,
+.sow-hud__hover-building-stat > span {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.sow-hud__hover-building-heading strong {
+  overflow: hidden;
+  color: #f5f1e8;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sow-hud__hover-building-heading small,
+.sow-hud__hover-building-stat small {
+  overflow: hidden;
+  color: var(--sow-muted);
+  font-size: 10px;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sow-hud__hover-building-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 4px;
+  min-width: 0;
+}
+
+.sow-hud__hover-building-stat {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 3px 5px;
+  border: 1px solid var(--sow-tactical-surface-border);
+  border-radius: var(--sow-tactical-track-radius-compact);
+  background: var(--sow-tactical-surface-subcard-bg);
+}
+
+.sow-hud__hover-building-stat-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+.sow-hud__hover-building-stat b {
+  overflow: hidden;
+  color: #f5f1e8;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sow-hud__hover-team-pill,
@@ -918,9 +1002,9 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__hover-marker {
   position: relative;
   display: inline-grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
   place-items: center;
 }
 
@@ -928,24 +1012,38 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__hover-marker-fill {
   position: absolute;
   inset: 0;
-  clip-path: var(--hover-marker-clip-path);
 }
 
 .sow-hud__hover-marker-edge {
-  background: color-mix(in srgb, var(--hover-nation-color, var(--sow-gold)) 55%, #091018);
+  clip-path: var(--hover-marker-clip-path);
+  background: var(
+    --hover-marker-border-color,
+    var(--hover-nation-color, var(--sow-gold))
+  );
 }
 
 .sow-hud__hover-marker-fill {
-  inset: 1.5px;
-  background: color-mix(in srgb, var(--hover-nation-color, var(--sow-gold)) 82%, #091018);
+  clip-path: var(--hover-marker-fill-clip-path);
+  background: var(
+    --hover-marker-fill-color,
+    var(--hover-nation-color, var(--sow-gold))
+  );
+}
+
+.sow-hud__hover-marker-glyph-clip {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  clip-path: var(--hover-marker-fill-clip-path);
 }
 
 .sow-hud__hover-marker-icon {
-  position: relative;
-  z-index: 1;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 20px;
+  position: absolute;
+  top: calc(50% + var(--hover-marker-icon-offset-y, 0%));
+  left: 50%;
+  width: var(--hover-marker-icon-size, 68%);
+  height: var(--hover-marker-icon-size, 68%);
+  transform: translate(-50%, -50%);
   background-repeat: no-repeat;
 }
 
@@ -1003,15 +1101,18 @@ html[dir="rtl"] #sow-hud-dev-layer {
   }
 
   .sow-hud__hover-marker {
-    width: 20px;
-    height: 20px;
-    flex-basis: 20px;
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+  }
+
+  .sow-hud__hover-bld b {
+    font-size: 8px;
   }
 
   .sow-hud__hover-marker-icon {
-    width: 14px;
-    height: 14px;
-    flex-basis: 14px;
+    width: var(--hover-marker-icon-size, 68%);
+    height: var(--hover-marker-icon-size, 68%);
   }
 
   .sow-hud__hover-card .sow-hud__inline-icon,
@@ -1020,6 +1121,22 @@ html[dir="rtl"] #sow-hud-dev-layer {
     height: 16px;
     margin-inline: 0;
     transform: none;
+  }
+
+  .sow-hud__hover-building-preview {
+    grid-template-columns: minmax(120px, 0.75fr) minmax(0, 2.25fr);
+    gap: 5px;
+    padding-top: 4px;
+  }
+
+  .sow-hud__hover-building-stats {
+    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    gap: 3px;
+  }
+
+  .sow-hud__hover-building-stat {
+    gap: 3px;
+    padding: 2px 3px;
   }
 }
 

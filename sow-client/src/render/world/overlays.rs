@@ -233,7 +233,7 @@ fn building_shape_scale(kind: BuildingKind) -> f32 {
 /// Inner icon fill ratio inside the scaled polygon quad: dividing by `building_shape_scale`
 /// keeps every building's inner glyph crisp and uniform while pointy polygons expand around it.
 #[inline]
-fn building_icon_fill(kind: BuildingKind) -> f32 {
+pub(crate) fn building_icon_fill(kind: BuildingKind) -> f32 {
     let base_fill = match kind {
         BuildingKind::MissileSilo | BuildingKind::Farm => 0.72,
         BuildingKind::MilitaryCamp => 0.74,

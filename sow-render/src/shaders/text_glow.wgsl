@@ -525,7 +525,7 @@ __BUILDING_MARKER_LOD_FUNCTIONS__
 // highlight, and smooth cross-fade into the full building sprite.
 fn shade_building_marker(in: VertexOutput) -> vec4<f32> {
     let p = in.local_uv - vec2<f32>(0.5, 0.5);
-    let base_radius = 0.34;
+    let base_radius = building_marker_base_radius();
     let shape_id = in.content_rect.x;
     let glyph_alpha = clamp(in.content_rect.y, 0.0, 1.0);
     let sprite_blend = clamp(in.content_rect.z, 0.0, 1.0);
@@ -538,7 +538,8 @@ fn shade_building_marker(in: VertexOutput) -> vec4<f32> {
     let sdf = building_shape_sdf(p, base_radius, shape_id);
     let fw = max(fwidth(length(p)), 1e-4);
 
-    let uv_span_ratio = mix(0.68 * icon_fill, 0.68, sprite_blend);
+    let glyph_span = building_marker_glyph_span();
+    let uv_span_ratio = mix(glyph_span * icon_fill, glyph_span, sprite_blend);
     let art_local = p / uv_span_ratio + vec2<f32>(0.5, 0.5);
     let art_in_bounds = step(0.0, art_local.x) * step(art_local.x, 1.0)
         * step(0.0, art_local.y) * step(art_local.y, 1.0);
@@ -550,8 +551,11 @@ fn shade_building_marker(in: VertexOutput) -> vec4<f32> {
     let tex = textureSample(building_atlas, building_sampler, art_uv);
 
     let is_triangle = shape_id > 0.5 && shape_id < 1.5;
-    let icon_p = p - vec2<f32>(0.0, select(0.0, 0.036, is_triangle));
-    let icon_local = icon_p / (0.68 * icon_fill) + vec2<f32>(0.5, 0.5);
+    let icon_p = p - vec2<f32>(
+        0.0,
+        select(0.0, building_marker_triangle_glyph_offset_y(), is_triangle),
+    );
+    let icon_local = icon_p / (glyph_span * icon_fill) + vec2<f32>(0.5, 0.5);
     let icon_in_bounds = step(0.0, icon_local.x) * step(icon_local.x, 1.0)
         * step(0.0, icon_local.y) * step(icon_local.y, 1.0);
     let icon_uv = vec2<f32>(

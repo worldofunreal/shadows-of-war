@@ -1,9 +1,10 @@
-import { buildingLine, eraName } from "./building-lines.ts";
+import { buildingLine, buildingPageText, eraName } from "./building-lines.ts";
 import {
   BUILDING_GLYPHS,
   HUD_ICONS,
   renderHudIcon,
   renderStatusIcon,
+  renderStatusMaskIcon,
   renderUnitIcon,
 } from "./sow-icons.ts";
 import {
@@ -295,6 +296,7 @@ type HudRefs = {
   hoverKillsWrap: HTMLElement;
   hoverKills: HTMLElement;
   hoverBlds: HTMLElement;
+  hoverBuildingPreview: HTMLElement;
   leftRail: HTMLElement;
   slider: HTMLInputElement;
   armyAllocation: HTMLElement;
@@ -1067,6 +1069,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return renderStatusIcon(kind, cls, asset);
   }
 
+  function statusMaskIcon(kind: string, cls?: string): string {
+    return renderStatusMaskIcon(kind, cls, asset);
+  }
+
   function territoryHudIcon(className = "sow-hud__inline-icon"): string {
     return (
       '<svg class="' +
@@ -1743,6 +1749,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hoverKillsWrap: requiredHudElement("sow-hud-hover-kills-wrap"),
       hoverKills: requiredHudElement("sow-hud-hover-kills"),
       hoverBlds: requiredHudElement("sow-hud-hover-blds"),
+      hoverBuildingPreview: requiredHudElement("sow-hud-hover-building-preview"),
       leftRail: requiredHudElement("sow-hud-left-rail"),
       slider: requiredHudInput("sow-hud-slider"),
       armyAllocation: requiredHudElement("sow-hud-army-allocation"),
@@ -2160,6 +2167,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '<b id="sow-hud-hover-kills">0</b></span>' +
       "  </div>" +
       '  <div class="sow-hud__hover-buildings" id="sow-hud-hover-blds" hidden></div>' +
+      '  <div class="sow-hud__hover-building-preview" id="sow-hud-hover-building-preview" hidden></div>' +
       "</div>" +
       '<aside class="sow-hud__left-rail" id="sow-hud-left-rail">' +
       '  <div class="sow-hud__rail-card">' +
@@ -9708,6 +9716,30 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     } else {
       card.style.removeProperty("--hover-nation-color");
     }
+    if (hov.building_marker_glyph_color) {
+      card.style.setProperty(
+        "--hover-marker-glyph-color",
+        hov.building_marker_glyph_color,
+      );
+    } else {
+      card.style.removeProperty("--hover-marker-glyph-color");
+    }
+    if (hov.building_marker_fill_color) {
+      card.style.setProperty(
+        "--hover-marker-fill-color",
+        hov.building_marker_fill_color,
+      );
+    } else {
+      card.style.removeProperty("--hover-marker-fill-color");
+    }
+    if (hov.building_marker_border_color) {
+      card.style.setProperty(
+        "--hover-marker-border-color",
+        hov.building_marker_border_color,
+      );
+    } else {
+      card.style.removeProperty("--hover-marker-border-color");
+    }
 
     renderAvatarIdentity(
       hudRefs.hoverAvatar,
@@ -9845,8 +9877,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             esc(marker.shape) +
             '" style="--hover-marker-clip-path:' +
             esc(marker.clip_path) +
-            '"><span class="sow-hud__hover-marker-edge"></span><span class="sow-hud__hover-marker-fill"></span>' +
-            statusIcon(marker.icon, "sow-hud__hover-marker-icon") +
+            ';--hover-marker-fill-clip-path:' +
+            esc(marker.fill_clip_path) +
+            ';--hover-marker-icon-size:' +
+            esc(marker.icon_size) +
+            ';--hover-marker-icon-offset-y:' +
+            esc(marker.icon_offset_y) +
+            '"><span class="sow-hud__hover-marker-edge"></span><span class="sow-hud__hover-marker-fill"></span><span class="sow-hud__hover-marker-glyph-clip">' +
+            statusMaskIcon(marker.icon, "sow-hud__hover-marker-icon") +
+            "</span>" +
             "</span>" +
             "<b>×" +
             levels +
@@ -9855,6 +9894,65 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
       hudRefs.hoverBlds.hidden = pills.length === 0;
       hudRefs.hoverBlds.innerHTML = pills.join("");
+    }
+
+    if (hudRefs.hoverBuildingPreview) {
+      const preview = hov.building_preview;
+      const locale = window.SOW_LOCALE || "en";
+      const copy = buildingPageText(locale);
+      const targetLevel = Math.max(1, Math.floor(Number(preview?.level) || 1));
+      const currentLevel = Math.max(
+        0,
+        Math.floor(Number(preview?.current_level) || 0),
+      );
+      const tier = preview
+        ? buildingLine(preview.kind, locale)[targetLevel - 1]
+        : null;
+      const metrics = preview?.metrics || [];
+      hudRefs.hoverBuildingPreview.hidden =
+        !preview || !tier || metrics.length === 0;
+      if (!preview || !tier || metrics.length === 0) {
+        hudRefs.hoverBuildingPreview.innerHTML = "";
+      } else {
+        const heading = preview.is_upgrade
+          ? "N" + currentLevel + " → N" + targetLevel
+          : "N" + targetLevel;
+        const metricHtml = metrics
+          .map(function (metric) {
+            const name = metric.stat_key === "cart_stop_bonus"
+              ? copy.codex.cartStopBonus
+              : copy.stats[metric.stat_key || ""];
+            if (!name || !metric.label) return "";
+            return (
+              '<span class="sow-hud__hover-building-stat" aria-label="' +
+              esc(name + ": " + metric.label) +
+              '" title="' +
+              esc(name) +
+              '">' +
+              statusIcon(metric.icon, "sow-hud__hover-building-stat-icon") +
+              '<span><b>' +
+              esc(metric.label) +
+              '</b><small>' +
+              esc(name) +
+              "</small></span></span>"
+            );
+          })
+          .join("");
+        hudRefs.hoverBuildingPreview.innerHTML = metricHtml
+          ? '<div class="sow-hud__hover-building-heading">' +
+            '<b class="sow-hud__hover-building-level">' +
+            esc(heading) +
+            '</b><span><strong>' +
+            esc(tier.name) +
+            '</strong><small>' +
+            esc(tier.era) +
+            "</small></span></div>" +
+            '<div class="sow-hud__hover-building-stats">' +
+            metricHtml +
+            "</div>"
+          : "";
+        hudRefs.hoverBuildingPreview.hidden = !metricHtml;
+      }
     }
 
     positionHoverCard(card);

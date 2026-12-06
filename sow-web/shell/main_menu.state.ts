@@ -519,6 +519,15 @@ export interface HudMapMenuItem {
 export interface HudBuildingChip {
     icon: string;
     label: string;
+    stat_key?: string;
+}
+
+export interface HudBuildingHoverPreview {
+    kind: string;
+    current_level: number;
+    level: number;
+    is_upgrade: boolean;
+    metrics: HudBuildingChip[];
 }
 
 export interface HudBuildingUpgradeOffer {
@@ -866,10 +875,14 @@ export type HudBuildingLodMarker = {
     | "octagon"
     | "diamond";
   clip_path: string;
+  fill_clip_path: string;
+  icon_size: string;
+  icon_offset_y: string;
   icon: string;
 };
 
 export interface MenuHudPayload {
+  match_id?: string | null;
   nuclear_unlocked?: boolean[];
   nuclear_prices?: number[];
     camera_zoom_state: { current: number; floor: number; ceiling: number };
@@ -1012,6 +1025,10 @@ export interface MenuHudPayload {
               military_camp_levels?: number;
               missile_silo_levels?: number;
               building_markers?: Partial<Record<HudBuildingLodKey, HudBuildingLodMarker>>;
+              building_marker_glyph_color?: string;
+              building_marker_fill_color?: string;
+              building_marker_border_color?: string;
+              building_preview?: HudBuildingHoverPreview;
               cities?: number;
               farms?: number;
               factories?: number;
