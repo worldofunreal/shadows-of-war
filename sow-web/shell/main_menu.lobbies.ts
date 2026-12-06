@@ -2603,14 +2603,6 @@ export function syncCreateMapStage() {
         catalog.findIndex((m) => m.key === selectedMap.key),
     );
     const currentMode = config.game_mode || "FFA";
-    const autoStartWhenFull = config.auto_start_when_full !== false;
-    const autoStartControl = isSp
-        ? ""
-        : "<label class='sow-create__auto-start'><input type='checkbox' name='auto_start_when_full'" +
-          (autoStartWhenFull ? " checked" : "") +
-          "><span>" +
-          esc(SOW_t("lobbies.auto_start_when_full")) +
-          "</span></label>";
     const maxPlayersVal = Number(config.max_players) || 8;
     const botCountVal = config.bot_count != null ? Number(config.bot_count) : 128;
     const nationCountVal = config.nation_count != null ? Number(config.nation_count) : 0;
@@ -2831,6 +2823,14 @@ export function renderCreate() {
     const config = menuUi.createDraft || cloneConfig();
     menuUi.createDraft = config;
     const isSp = menuUi.createOffline;
+    const autoStartWhenFull = config.auto_start_when_full !== false;
+    const autoStartControl = isSp
+        ? ""
+        : "<label class='sow-create__auto-start'><input type='checkbox' name='auto_start_when_full'" +
+          (autoStartWhenFull ? " checked" : "") +
+          "><span>" +
+          esc(SOW_t("lobbies.auto_start_when_full")) +
+          "</span></label>";
     const selectedMap = mapInfo(config.map_name || "world");
     const mapThumbUrl = lobbyThumb({ map_name: selectedMap.key });
     const customPreviewUrl = lobbyThumb({ map_name: selectedMap.key }, "custom-preview.webp");
