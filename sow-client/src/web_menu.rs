@@ -646,7 +646,7 @@ struct HudEraKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HudScalarKey {
     gold: i64,
-    troops: i64,
+    troops: (i64, u16),
     max_troops: i64,
     troop_rate: i64,
     gold_rate: (i64, i8),
@@ -2959,10 +2959,25 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
     let zoom = app.input.camera_zoom;
     let (ffa_placement_mode, player_placement, exit_placement, total_contenders) =
         hud_ffa_placement(app, snapshot, my_pid);
+    let troops = quantize_floor_i64(hud.troops);
+    let max_troops = quantize_floor_i64(hud.max_troops);
+    // The idle plate shows compact counts and a 0.1% bar; open panels retain exact values for previews.
+    let troops_key = if cold_open {
+        (troops, 0)
+    } else {
+        (
+            crate::input::hud_rules::compact_troop_count_key(troops),
+            crate::input::hud_rules::troop_bar_tenths_key(troops, max_troops),
+        )
+    };
     let scalar = HudScalarKey {
         gold: quantize_floor_i64(hud.gold),
-        troops: quantize_floor_i64(hud.troops),
-        max_troops: quantize_floor_i64(hud.max_troops),
+        troops: troops_key,
+        max_troops: if cold_open {
+            max_troops
+        } else {
+            crate::input::hud_rules::compact_troop_count_key(max_troops)
+        },
         troop_rate: quantize_floor_i64(hud.troop_rate),
         gold_rate: quantize_tenths_i64(hud.gold_rate),
         hero_income_rate: quantize_tenths_i64(hud.hero_income_rate),

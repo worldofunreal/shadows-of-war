@@ -1,4 +1,3 @@
-#[allow(dead_code)]
 pub(crate) fn has_incoming_transport(
     my_player_id: u16,
     snapshot_transport_ids: impl IntoIterator<Item = u64>,
@@ -16,7 +15,28 @@ pub(crate) fn has_incoming_transport(
             .any(|id| incoming_ids.contains(&id))
 }
 
-#[allow(dead_code)]
+pub(crate) fn compact_troop_count_key(count: i64) -> i64 {
+    let count = count.max(0);
+    let step = match count {
+        10_000_000.. => 100_000,
+        1_000_000.. => 10_000,
+        100_000.. => 1_000,
+        10_000.. => 100,
+        1_000.. => 10,
+        _ => 1,
+    };
+    count / step
+}
+
+pub(crate) fn troop_bar_tenths_key(troops: i64, max_troops: i64) -> u16 {
+    if max_troops <= 0 {
+        return 0;
+    }
+    let troops = troops.clamp(0, max_troops);
+    let numerator = i128::from(troops) * 1000 + i128::from(max_troops) / 2;
+    (numerator / i128::from(max_troops)).min(1000) as u16
+}
+
 pub(crate) fn next_city_cycle_index(len: usize, current: Option<usize>, reverse: bool) -> usize {
     if len == 0 {
         return 0;
@@ -34,7 +54,6 @@ pub(crate) fn next_city_cycle_index(len: usize, current: Option<usize>, reverse:
     }
 }
 
-#[allow(dead_code)]
 pub(crate) fn nuclear_unlocked_for_buildings(
     campaign_nuke_unlocked: bool,
     legacy_building_rules: bool,
