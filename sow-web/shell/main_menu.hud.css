@@ -3246,7 +3246,9 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   padding-top: 3px;
   clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
   background: linear-gradient(180deg, #ffe08a, #c99a2e);
-  color: #1d1505;
+  color: #fff5cc;
+  -webkit-text-stroke: 0.5px #1d1505;
+  paint-order: stroke fill;
   font: 800 15px/1 var(--sow-ui-font);
 }
 .sow-hud__team-summary .sow-hud__player-name {
