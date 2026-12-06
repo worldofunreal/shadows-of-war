@@ -31,8 +31,7 @@ import {
   abilityIconMarkup,
   browserZoomInputMode,
   esc,
-  profileHeroImage,
-  profileHeroPortraitImage,
+  leaderArtUrl,
   teamDisplayName,
 } from "./main_menu.core.ts";
 import { computeEndgameStatRollups } from "./main_menu.motion.ts";
@@ -2418,7 +2417,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function ensureHudDom() {
     if (!hudRoot || hudInitialized) return;
-    hudInitialized = true;
     hudRoot.toggleAttribute("data-dock-hotkeys", browserZoomInputMode() !== "pinch");
     emoteTextKey = "";
     const initialMusicVol =
@@ -3336,8 +3334,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     ["pointerup", "pointercancel"].forEach(function (type) {
       window.addEventListener(
         type,
-        function () {
+        function (event) {
           window.clearTimeout(devStepTimer);
+          if (
+            event instanceof PointerEvent &&
+            activeHudAudioSliderPointerId === event.pointerId
+          ) {
+            activeHudAudioSlider = null;
+            activeHudAudioSliderPointerId = null;
+          }
         },
         { passive: true },
       );
@@ -3385,6 +3390,20 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         valEl.textContent = pct + "%";
       }
     };
+    hudRoot.addEventListener(
+      "pointerdown",
+      function (event: PointerEvent) {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const input = target.closest<HTMLInputElement>(
+          '[data-hud-setting="music_volume"], [data-hud-setting="sfx_volume"]',
+        );
+        if (!input) return;
+        activeHudAudioSlider = input;
+        activeHudAudioSliderPointerId = event.pointerId;
+      },
+      true,
+    );
     hudRoot.addEventListener("input", function (event) {
       const target = event.target;
       if (!(target instanceof Element)) return;
@@ -10668,6 +10687,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
     const needsScreenMeasure = !hudInitialized || hudRoot.hidden;
     ensureHudDom();
+    if (!hudInitialized || !hudRefs) return;
     hudRoot.hidden = false;
     const hudScreen = needsScreenMeasure
       ? measureHudScreen()
@@ -11241,7 +11261,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           [musicInput, settings.music_volume, "#sow-hud-music-value"],
           [sfxInput, settings.sfx_volume, "#sow-hud-sfx-value"],
         ] as const) {
-          if (sliderInput && document.activeElement !== sliderInput) {
+          if (
+            sliderInput &&
+            document.activeElement !== sliderInput &&
+            activeHudAudioSlider !== sliderInput &&
+            !sliderInput.matches(":active")
+          ) {
             const vol = rawVal == null ? 0.8 : rawVal;
             sliderInput.value = String(vol);
             const pct = Math.round(Math.max(0, Math.min(1, Number(vol))) * 100);
@@ -11717,19 +11742,26 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                 ? SOW_t("hud.ffa_place_banner", { place, total })
                 : SOW_t("endgame.match_result")
               : SOW_t("hud.defeat");
-        const activeLeaderId =
-          (hud && hud.player_leader) || (hudState && hudState.selected_leader);
-        const activeLeader = leaderById(activeLeaderId);
-        const heroArtKey = String(activeLeaderId || "Caesar");
+        const activeLeader = hud.player_leader
+          ? leaderById(hud.player_leader)
+          : null;
+        const heroArtSlug = String(hud.player_art_slug || "");
+        const heroArtKey = /^[a-z0-9_]+$/.test(heroArtSlug)
+          ? heroArtSlug
+          : "";
         if (hudRefs!.endgameCard.dataset.heroArt !== heroArtKey) {
           hudRefs!.endgameCard.dataset.heroArt = heroArtKey;
           hudRefs!.endgameCard.style.setProperty(
             "--sow-endgame-hero-landscape",
-            'url("' + profileHeroImage(heroArtKey) + '")',
+            heroArtKey
+              ? 'url("' + leaderArtUrl(heroArtKey, "desktop") + '")'
+              : "none",
           );
           hudRefs!.endgameCard.style.setProperty(
             "--sow-endgame-hero-portrait",
-            'url("' + profileHeroPortraitImage(heroArtKey) + '")',
+            heroArtKey
+              ? 'url("' + leaderArtUrl(heroArtKey, "mobile") + '")'
+              : "none",
           );
         }
         if (hudRefs!.endgamePortrait) {
@@ -11740,7 +11772,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             ),
           );
           hudRefs!.endgamePortrait.alt =
-            activeLeader.name || SOW_t("hud.leader_avatar");
+            activeLeader?.name || SOW_t("hud.leader_avatar");
         }
         const reason = document.getElementById("sow-hud-endgame-reason")!;
         const winner = hud.winning_team
@@ -12668,6 +12700,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     hudRoot.addEventListener("auxclick", handleHudAuxClick);
     hudDevLayer!.addEventListener("click", handleHudClick);
     bindRingInput();
+    hudInitialized = true;
   }
 
   function handleHudStateUpdate(raw: string, parsed: HudStateEnvelope): void {
