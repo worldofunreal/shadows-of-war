@@ -2474,6 +2474,38 @@ async fn main() {
         .expect("failed to create replay verifier HTTP client");
     tokio::spawn(async move {
         let root = maps_root.clone();
+        let verifier_concurrency = std::env::var("SOW_VERIFIER_CONCURRENCY")
+            .ok()
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .map(|n| n.max(1))
+            .unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map_or(1, |n| if n.get() <= 4 { 1 } else { (n.get() / 2).min(2) })
+            });
+        let verified_prefix = Arc::new(verification::Sessions::new());
+        let sweeper_sessions = Arc::clone(&verified_prefix);
+        tokio::spawn(async move {
+            let mut sweep_interval = tokio::time::interval(Duration::from_secs(60));
+            sweep_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            sweep_interval.tick().await;
+            loop {
+                sweep_interval.tick().await;
+                let sessions = Arc::clone(&sweeper_sessions);
+                match tokio::task::spawn_blocking(move || {
+                    sessions.evict_idle(verification::IDLE_EVICT_AFTER)
+                })
+                .await
+                {
+                    Ok(evicted) if evicted > 0 => {
+                        log::info!("[rewards] evicted {evicted} idle verifier session(s)");
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        log::warn!("[rewards] verifier idle sweep failed: {error}");
+                    }
+                }
+            }
+        });
         let state = AppState {
             games: games_for_axum,
             accepting_new_lobbies: accepting_new_lobbies_http,
@@ -2481,11 +2513,8 @@ async fn main() {
             maps_root: root.clone(),
             db_url: db_url_http,
             db_secret: db_secret_http,
-            replay_verification: Arc::new(Semaphore::new(
-                std::thread::available_parallelism()
-                    .map_or(1, |n| n.get().saturating_sub(1).max(1)),
-            )),
-            verified_prefix: Arc::new(verification::Sessions::new()),
+            replay_verification: Arc::new(Semaphore::new(verifier_concurrency)),
+            verified_prefix,
             replay_http,
         };
         let catalog_route = axum::Router::new()

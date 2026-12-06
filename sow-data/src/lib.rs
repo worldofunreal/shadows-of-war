@@ -4,7 +4,7 @@ pub const MAX_MATCH_PARTICIPANTS: usize = 1024;
 pub const MIN_RANKED_FFA_PARTICIPANTS: usize = 16;
 /// Shared relay/verifier limits, derived from the registered simulation clock.
 pub const MAX_MATCH_SECONDS: u64 = 4 * 60 * 60;
-pub const MATCH_PROGRESS_INTERVAL_SECONDS: u64 = 1;
+pub const MATCH_PROGRESS_INTERVAL_SECONDS: u64 = 5;
 pub const MAX_MATCH_CHUNK_BYTES: usize = 1024 * 1024;
 pub const MAX_MATCH_ARCHIVE_BYTES: usize = 256 * 1024 * 1024;
 

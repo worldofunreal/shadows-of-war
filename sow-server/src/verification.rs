@@ -13,8 +13,31 @@ use std::{
 };
 
 const SLICE: Duration = Duration::from_millis(100);
+const DEFAULT_RESIDENT_BYTES: u64 = 256 * 1024 * 1024;
+const CHECKPOINT_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
+const DEFAULT_MAX_RESIDENT_ENGINES: usize = 2;
+const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(120);
+pub(super) const IDLE_EVICT_AFTER: Duration = Duration::from_secs(120);
+const FINISHED_REPLY_TTL: Duration = Duration::from_secs(300);
+#[cfg(test)]
 const RESIDENT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const CHECKPOINT_FORMAT: u32 = 8;
+
+fn configured_resident_bytes() -> u64 {
+    env::var("SOW_VERIFIER_RESIDENT_MIB")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(|mib| mib.clamp(64, 2048) * 1024 * 1024)
+        .unwrap_or(DEFAULT_RESIDENT_BYTES)
+}
+
+fn configured_max_resident() -> usize {
+    env::var("SOW_VERIFIER_MAX_RESIDENT")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .map(|limit| limit.clamp(1, 16))
+        .unwrap_or(DEFAULT_MAX_RESIDENT_ENGINES)
+}
 
 fn allocated_bytes<T>(values: &Vec<T>) -> u64 {
     values.capacity().saturating_mul(std::mem::size_of::<T>()) as u64
@@ -116,6 +139,7 @@ pub(super) async fn register_map(config: &GameConfig) -> Result<String, String> 
 
 struct Resident {
     progress: Option<VerifiedPrefix>,
+    finished_reply: Option<(u64, String, VerifiedProgress)>,
     saved: Instant,
     used: Instant,
     bytes: u64,
@@ -132,24 +156,42 @@ pub(super) struct Sessions {
     budget: AtomicU64,
     bytes: AtomicU64,
     checkpoint_limit: u64,
+    max_resident: usize,
 }
 
 impl Sessions {
     pub(super) fn new() -> Self {
-        Self::at(storage_root(), RESIDENT_BYTES)
+        Self::at_with_limits(
+            storage_root(),
+            configured_resident_bytes(),
+            CHECKPOINT_LIMIT_BYTES,
+            configured_max_resident(),
+        )
     }
 
+    #[cfg(test)]
     fn at(root: PathBuf, budget: u64) -> Self {
-        Self::at_with_checkpoint_limit(root, budget, RESIDENT_BYTES)
+        Self::at_with_checkpoint_limit(root, budget, CHECKPOINT_LIMIT_BYTES)
     }
 
+    #[cfg(test)]
     fn at_with_checkpoint_limit(root: PathBuf, budget: u64, checkpoint_limit: u64) -> Self {
+        Self::at_with_limits(root, budget, checkpoint_limit, DEFAULT_MAX_RESIDENT_ENGINES)
+    }
+
+    fn at_with_limits(
+        root: PathBuf,
+        budget: u64,
+        checkpoint_limit: u64,
+        max_resident: usize,
+    ) -> Self {
         Self {
             resident: Mutex::new(HashMap::new()),
             root,
             budget: AtomicU64::new(budget),
             bytes: AtomicU64::new(0),
             checkpoint_limit,
+            max_resident: max_resident.max(1),
         }
     }
 
@@ -162,6 +204,7 @@ impl Sessions {
             .or_insert_with(|| {
                 Arc::new(Mutex::new(Resident {
                     progress: None,
+                    finished_reply: None,
                     saved: Instant::now(),
                     used: Instant::now(),
                     bytes: 0,
@@ -274,7 +317,17 @@ impl Sessions {
         }
     }
 
+    #[cfg(test)]
     fn save(&self, id: &str, entry: &Resident) -> Result<u64, ReplayVerificationError> {
+        self.save_with_sync(id, entry, true)
+    }
+
+    fn save_with_sync(
+        &self,
+        id: &str,
+        entry: &Resident,
+        durable: bool,
+    ) -> Result<u64, ReplayVerificationError> {
         let Some(progress) = &entry.progress else {
             return Ok(0);
         };
@@ -294,14 +347,18 @@ impl Sessions {
             let mut file = std::io::BufWriter::new(std::fs::File::create(&temporary)?);
             bincode::serialize_into(&mut file, &snapshot)?;
             file.flush()?;
-            file.get_ref().sync_all()?;
+            if durable {
+                file.get_ref().sync_all()?;
+            }
             let bytes = file.get_ref().metadata()?.len();
             drop(file);
             if path.is_file() && !entry.restored_previous {
                 std::fs::rename(&path, path.with_extension("checkpoint.previous"))?;
             }
             std::fs::rename(temporary, path)?;
-            std::fs::File::open(&self.root)?.sync_all()?;
+            if durable {
+                std::fs::File::open(&self.root)?.sync_all()?;
+            }
             Ok(bytes)
         };
         let started = Instant::now();
@@ -322,8 +379,8 @@ impl Sessions {
         confirm: bool,
     ) -> Result<(), ReplayVerificationError> {
         entry.checkpoint_required |= confirm;
-        if entry.checkpoint_required || entry.saved.elapsed() >= Duration::from_secs(30) {
-            entry.snapshot_bytes = self.save(id, entry)?;
+        if entry.checkpoint_required || entry.saved.elapsed() >= CHECKPOINT_INTERVAL {
+            entry.snapshot_bytes = self.save_with_sync(id, entry, entry.checkpoint_required)?;
             entry.saved = Instant::now();
             entry.checkpoint_required = false;
             entry.restored_previous = false;
@@ -331,7 +388,7 @@ impl Sessions {
             entry.snapshot_bytes = entry
                 .progress
                 .as_ref()
-                .map_or(0, |p| bincode::serialized_size(p).unwrap_or(RESIDENT_BYTES));
+                .map_or(0, |p| bincode::serialized_size(p).unwrap_or(self.checkpoint_limit));
         }
         // Account for growth without walking and serializing the entire world
         // on every delivery. The periodic snapshot refreshes the baseline.
@@ -340,7 +397,8 @@ impl Sessions {
             entry
                 .snapshot_bytes
                 .saturating_mul(2)
-                .saturating_add(engine.state.map.terrain.len() as u64 * 32)
+                .saturating_add(engine.state.map.terrain.len() as u64 * 96)
+                .saturating_add(allocated_bytes(&engine.state.map.dirty_tiles))
                 .saturating_add(allocated_bytes(&engine.attacks))
                 .saturating_add(allocated_bytes(&engine.fleets))
                 .saturating_add(allocated_bytes(&engine.buildings))
@@ -358,9 +416,6 @@ impl Sessions {
     }
 
     fn trim(&self) -> Result<(), ReplayVerificationError> {
-        if self.bytes.load(Ordering::Relaxed) <= self.budget.load(Ordering::Relaxed) {
-            return Ok(());
-        }
         let mut candidates = {
             let registry = self.resident.lock().map_err(|_| {
                 ReplayVerificationError::Unavailable("match registry lock failed".into())
@@ -369,39 +424,101 @@ impl Sessions {
                 .iter()
                 .filter_map(|(id, slot)| {
                     let entry = slot.try_lock().ok()?;
-                    (entry.bytes > 0).then(|| (entry.used, id.clone(), slot.clone()))
+                    entry
+                        .progress
+                        .is_some()
+                        .then(|| (entry.used, id.clone(), slot.clone()))
                 })
                 .collect::<Vec<_>>()
         };
-        candidates.sort_by_key(|(used, _, _)| *used);
-        for (_, id, slot) in &candidates {
-            if self.bytes.load(Ordering::Relaxed) <= self.budget.load(Ordering::Relaxed) {
-                break;
+        let mut active_count = candidates.len();
+        if self.bytes.load(Ordering::Relaxed) > self.budget.load(Ordering::Relaxed)
+            || active_count > self.max_resident
+        {
+            candidates.sort_by_key(|(used, _, _)| *used);
+            for (_, id, slot) in &candidates {
+                if self.bytes.load(Ordering::Relaxed) <= self.budget.load(Ordering::Relaxed)
+                    && active_count <= self.max_resident
+                {
+                    break;
+                }
+                let Ok(mut entry) = slot.try_lock() else {
+                    continue;
+                };
+                if entry.progress.is_none() {
+                    continue;
+                }
+                self.save_with_sync(id, &entry, true)?;
+                self.bytes.fetch_sub(entry.bytes, Ordering::Relaxed);
+                entry.bytes = 0;
+                entry.snapshot_bytes = 0;
+                entry.progress = None;
+                entry.restored_previous = false;
+                active_count = active_count.saturating_sub(1);
             }
-            let Ok(mut entry) = slot.try_lock() else {
-                continue;
-            };
-            if entry.progress.is_none() {
-                continue;
-            }
-            self.save(id, &entry)?;
-            self.bytes.fetch_sub(entry.bytes, Ordering::Relaxed);
-            entry.bytes = 0;
-            entry.snapshot_bytes = 0;
-            entry.progress = None;
-            entry.restored_previous = false;
         }
         drop(candidates);
         let mut registry = self.resident.lock().map_err(|_| {
             ReplayVerificationError::Unavailable("match registry lock failed".into())
         })?;
         registry.retain(|_, slot| {
-            Arc::strong_count(slot) > 1
-                || slot.try_lock().map_or(true, |entry| {
-                    entry.progress.is_some() || entry.checkpoint_recovery_required
-                })
+            if Arc::strong_count(slot) > 1 {
+                return true;
+            }
+            slot.try_lock().map_or(true, |mut entry| {
+                if entry.finished_reply.is_some() && entry.used.elapsed() >= FINISHED_REPLY_TTL {
+                    entry.finished_reply = None;
+                }
+                entry.progress.is_some()
+                    || entry.checkpoint_recovery_required
+                    || entry.finished_reply.is_some()
+            })
         });
         Ok(())
+    }
+
+    pub(super) fn evict_idle(&self, max_idle: Duration) -> usize {
+        let candidates = {
+            let Ok(registry) = self.resident.lock() else {
+                return 0;
+            };
+            registry
+                .iter()
+                .map(|(id, slot)| (id.clone(), slot.clone()))
+                .collect::<Vec<_>>()
+        };
+        let mut evicted = 0usize;
+        for (id, slot) in candidates {
+            let Ok(mut entry) = slot.try_lock() else {
+                continue;
+            };
+            if entry.progress.is_some() && entry.used.elapsed() >= max_idle {
+                if let Err(error) = self.save_with_sync(&id, &entry, true) {
+                    log::warn!("[rewards] idle checkpoint save failed match={id}: {error}");
+                } else {
+                    self.bytes.fetch_sub(entry.bytes, Ordering::Relaxed);
+                    entry.bytes = 0;
+                    entry.snapshot_bytes = 0;
+                    entry.progress = None;
+                    entry.restored_previous = false;
+                    evicted += 1;
+                }
+            }
+            if entry.finished_reply.is_some() && entry.used.elapsed() >= FINISHED_REPLY_TTL {
+                entry.finished_reply = None;
+            }
+        }
+        if let Ok(mut registry) = self.resident.lock() {
+            registry.retain(|_, slot| {
+                Arc::strong_count(slot) > 1
+                    || slot.try_lock().map_or(true, |entry| {
+                        entry.progress.is_some()
+                            || entry.checkpoint_recovery_required
+                            || entry.finished_reply.is_some()
+                    })
+            });
+        }
+        evicted
     }
 
     pub(super) fn advance(
@@ -453,6 +570,23 @@ impl Sessions {
         let mut entry = slot
             .lock()
             .map_err(|_| ReplayVerificationError::Unavailable("match state lock failed".into()))?;
+        if let Some((seq, sha, cached)) = &entry.finished_reply {
+            if batch.sequence == *seq && batch.sha256 == *sha {
+                let reply = cached.clone();
+                entry.used = Instant::now();
+                return Ok(reply);
+            }
+            if batch.sequence == *seq {
+                return Err(ReplayVerificationError::Invalid(
+                    "completed progress sequence conflicts with verified history".into(),
+                ));
+            }
+            if batch.sequence < *seq {
+                return Err(ReplayVerificationError::Invalid(
+                    "stale progress sequence".into(),
+                ));
+            }
+        }
         self.load(&batch.match_id, &mut entry)?;
         if entry.checkpoint_recovery_required && !entry.checkpoint_recovery_announced {
             entry.checkpoint_recovery_announced = true;
@@ -565,7 +699,6 @@ impl Sessions {
         }
         let previous_outcomes = entry.progress.as_ref().map_or(0, |p| p.outcomes.len());
         let previous_terminal = entry.progress.as_ref().and_then(|p| p.terminal_turn);
-        let previous_turns = entry.progress.as_ref().map_or(0, |p| p.turns);
         let advanced = advance_replay(
             &batch.match_id,
             &turns,
@@ -646,8 +779,16 @@ impl Sessions {
         }
         let confirm = progress.outcomes.len() != previous_outcomes
             || progress.terminal_turn != previous_terminal
-            || (batch.finished && complete && progress.turns != previous_turns);
+            || (batch.finished && complete);
         self.put(&batch.match_id, &mut entry, confirm)?;
+        if batch.finished && complete {
+            entry.finished_reply = Some((batch.sequence, batch.sha256.clone(), reply.clone()));
+            self.bytes.fetch_sub(entry.bytes, Ordering::Relaxed);
+            entry.bytes = 0;
+            entry.snapshot_bytes = 0;
+            entry.progress = None;
+            entry.restored_previous = false;
+        }
         drop(entry);
         drop(slot);
         self.trim()?;
