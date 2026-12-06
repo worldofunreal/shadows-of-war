@@ -231,7 +231,10 @@ function unobserveLobbyCardArt(card: HTMLElement) {
 }
 
 function lobbyLabel(snapshot: LobbyCardSnapshot) {
-    return `${snapshot.modeLabel} ${snapshot.mapLabel} ${snapshot.numPlayers}/${snapshot.maxPlayers}`;
+    return (
+        `${snapshot.modeLabel} ${snapshot.mapLabel} ${snapshot.numPlayers}/${snapshot.maxPlayers}` +
+        ` ${snapshot.statusText}`
+    );
 }
 
 const THUMB_SYNC_TIMEOUT_MS = 240;
@@ -413,6 +416,10 @@ function renderEtaInnerMarkup(statusText: string): string {
 function renderLobbyCard(lobby: MenuLobby, snap: LobbyCardSnapshot) {
     const etaUrgent = snap.isCountingDown && snap.timerSecs > 0 && snap.timerSecs <= 5;
     const nearFull = snap.maxPlayers > 0 && snap.numPlayers / snap.maxPlayers >= 0.8;
+    const isFull = snap.maxPlayers > 0 && snap.numPlayers >= snap.maxPlayers;
+    const interactionAttrs = isFull
+        ? "role='group' tabindex='-1' aria-disabled='true'"
+        : "role='button' tabindex='0' data-command='join_lobby'";
     const lock = lobby.has_password
         ? "<span class='sow-menu__lobby-lock' aria-label='" +
           esc(SOW_t("lobbies.password_protected")) +
@@ -422,9 +429,11 @@ function renderLobbyCard(lobby: MenuLobby, snap: LobbyCardSnapshot) {
         : "";
     return (
         "" +
-        "<article class='sow-menu__lobby' role='button' tabindex='0' aria-label='" +
+        "<article class='sow-menu__lobby' " +
+        interactionAttrs +
+        " aria-label='" +
         esc(lobbyLabel(snap)) +
-        "' data-lobby-card data-command='join_lobby' data-lobby-id='" +
+        "' data-lobby-card data-lobby-id='" +
         snap.id +
         "' data-lobby-kind='" +
         esc(snap.kind) +
@@ -970,6 +979,18 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
     const state = ensureLobbyCardState(card);
     const prev = state.snapshot;
     const next = buildLobbySnapshot(lobby);
+    const isFull = next.maxPlayers > 0 && next.numPlayers >= next.maxPlayers;
+    if (isFull) {
+        card.removeAttribute("data-command");
+        card.setAttribute("role", "group");
+        card.setAttribute("aria-disabled", "true");
+        card.tabIndex = -1;
+    } else {
+        card.dataset.command = "join_lobby";
+        card.setAttribute("role", "button");
+        card.removeAttribute("aria-disabled");
+        card.tabIndex = 0;
+    }
 
     if (prev.id !== next.id) {
         card.dataset.lobbyId = String(next.id);
@@ -985,7 +1006,13 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
 
     const plan = planLobbyCardTransition(prev, next);
     const prevUrgent = prev.isCountingDown && prev.timerSecs > 0 && prev.timerSecs <= 5;
-    if (prev.modeLabel !== next.modeLabel || plan.mapLabelChanged || plan.playersDelta !== 0 || plan.maxPlayersChanged) {
+    if (
+        prev.modeLabel !== next.modeLabel ||
+        plan.mapLabelChanged ||
+        plan.statusChanged ||
+        plan.playersDelta !== 0 ||
+        plan.maxPlayersChanged
+    ) {
         card.setAttribute("aria-label", lobbyLabel(next));
     }
     state.snapshot = next;

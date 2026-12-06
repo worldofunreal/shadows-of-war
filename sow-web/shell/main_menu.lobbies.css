@@ -885,6 +885,20 @@ html[dir="rtl"] .sow-menu__lobby[data-lobby-fx="blade"].is-fx-active .sow-menu__
     0 0 16px color-mix(in srgb, var(--sow-tactical-accent) 16%, transparent);
 }
 
+.sow-menu__lobby[aria-disabled="true"] {
+  cursor: default;
+}
+
+.sow-menu__lobby[aria-disabled="true"]:hover {
+  border-color: var(--sow-tactical-surface-border);
+  transform: none;
+  box-shadow: var(--sow-tactical-card-shadow);
+}
+
+.sow-menu__lobby[aria-disabled="true"]:hover .sow-menu__lobby-media {
+  transform: none;
+}
+
 .sow-browser__public .sow-menu__lobby:hover,
 .sow-browser__public .sow-menu__lobby:focus-visible {
   z-index: 2;
