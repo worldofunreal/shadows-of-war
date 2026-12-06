@@ -23,7 +23,30 @@ required_files="${proc} ${sow_server_env_file}"
 command="/usr/sbin/daemon"
 command_args="-f -P ${pidfile} -p ${child_pidfile} -r -R 2 -H -o /var/log/sow/server.log -T ${name} -u sowserver ${proc}"
 
-start_precmd="${name}_prestart"
+start_cmd="${name}_start"
+
+sow_server_start()
+{
+	active=$(cat /srv/sow/active-generation 2>/dev/null || true)
+	case "$active" in
+	''|*[!A-Za-z0-9._-]*) active="" ;;
+	esac
+	if [ -n "$active" ] \
+		&& [ -f "/usr/local/etc/sow/generations/${active}.env" ] \
+		&& [ -x "/srv/sow/releases/${active}/bin/sow-server" ]; then
+		parent="/var/run/sow_server_${active}.pid"
+		if [ -f "$parent" ] && kill -0 "$(cat "$parent")" 2>/dev/null; then
+			echo "server generation ${active} already running"
+			return 0
+		fi
+		sow_server_generation_start start_generation "$active" \
+			"/usr/local/etc/sow/generations/${active}.env" \
+			"/srv/sow/releases/${active}/bin/sow-server"
+		return $?
+	fi
+	sow_server_prestart || return $?
+	${command} ${command_args}
+}
 
 sow_server_prestart()
 {

@@ -452,7 +452,33 @@ if rewards.get("pending_calculations") != len(calculations):
 if rewards.get("pending_payments") != len(payments):
     raise RuntimeError("pending payment count did not match its match IDs")
 
-match_ids = set(calculations + payments)
+suspended = rewards.get("suspended_match_ids", [])
+if not isinstance(suspended, list):
+    raise RuntimeError("database returned invalid suspended match IDs")
+suspended = set(suspended)
+# A replay can remain pending in its checkpoint before reward counters list its result.
+listing = jail(server_jail, "/bin/sh", "-c", '''
+set -eu
+. /usr/local/etc/sow/sow.env
+root=${SOW_VERIFIER_DIR:-$(dirname "$SOW_MAPS_CATALOG_PATH")/verified}
+for file in "$root"/*.checkpoint "$root"/*.checkpoint.previous; do
+    [ ! -f "$file" ] || basename "$file"
+done
+''').splitlines()
+checkpoint_ids = set()
+for name in listing:
+    checkpoint = re.fullmatch(r"([0-9]+)\.checkpoint(?:\.previous)?", name)
+    if checkpoint:
+        checkpoint_ids.add(checkpoint.group(1))
+pending_checkpoints = set()
+for match_id in sorted(checkpoint_ids - suspended):
+    checkpoint = request(base + "/internal/stats?match_id=" + match_id).get("checkpoint", {})
+    if checkpoint.get("match_id") != match_id:
+        raise RuntimeError("database did not confirm saved match checkpoint " + match_id)
+    if checkpoint.get("rewards_terminal") is not True:
+        pending_checkpoints.add(match_id)
+
+match_ids = set(calculations + payments) | pending_checkpoints
 for match_id in match_ids:
     if not isinstance(match_id, str) or not re.fullmatch(r"[0-9]{1,20}", match_id):
         raise RuntimeError("database returned an invalid pending match ID")
@@ -464,6 +490,8 @@ for match_id in sorted(match_ids):
         raise RuntimeError("match registration did not match pending work " + match_id)
     status = record.get("replay_status")
     if status in ("verified", "rejected"):
+        if match_id in pending_checkpoints:
+            raise RuntimeError("nonterminal checkpoint has no pending verifier " + match_id)
         continue
     if status != "pending":
         raise RuntimeError("match has an unknown replay status " + match_id)
@@ -531,7 +559,7 @@ VERIFY_VERSIONED_MATCH_WORK
 "#;
     let result = output("ssh", &[&config.control_host, script])?;
     if result.trim() == "settled" {
-        verify_settled_verifier_checkpoints(config)
+        Ok(())
     } else if result.starts_with("verified retained verifiers for ") {
         Ok(())
     } else {
@@ -1540,8 +1568,19 @@ fn verify_control_runtime_secret(config: &Config) -> Result<()> {
     let secret = env::var("SOW_RELAY_CONTROL_SECRET")?;
     let expected = format!("{:x}", Sha256::digest(secret.as_bytes()));
     let command = r#"set -eu
-pid=$(sudo jexec __SITE_SERVER_JAIL__ pgrep -xo sow-server)
-value=$(sudo procstat -e "$pid" | tr ' ' '\n' | sed -n 's/^SOW_RELAY_CONTROL_SECRET=//p')
+active=$(sudo cat __SITE_RELEASE_ROOT__/active-generation 2>/dev/null || true)
+if [ -n "$active" ]; then
+    case "$active" in *[!A-Za-z0-9._-]*) exit 1 ;; esac
+    env_file="/usr/local/etc/sow/generations/$active.env"
+else
+    env_file=/usr/local/etc/sow/sow.env
+fi
+pid=$(sudo jexec __SITE_SERVER_JAIL__ pgrep -xo sow-server || true)
+if [ -n "$pid" ]; then
+    value=$(sudo procstat -e "$pid" | tr ' ' '\n' | sed -n 's/^SOW_RELAY_CONTROL_SECRET=//p')
+else
+    value=$(sudo jexec __SITE_SERVER_JAIL__ sh -c '. "$1"; printf %s "$SOW_RELAY_CONTROL_SECRET"' sh "$env_file")
+fi
 test -n "$value"
 printf %s "$value" | sha256 -q"#;
     let actual = output("ssh", &[&config.control_host, command])?;
