@@ -98,6 +98,71 @@ fn replay_dir() -> PathBuf {
     PathBuf::from(std::env::var("SOW_REPLAY_DIR").unwrap_or_else(|_| "replays".to_string()))
 }
 
+const MAX_MATCH_ANALYTICS_BYTES: u64 = 256 * 1024 * 1024;
+
+pub(crate) async fn load_match_analytics(
+    match_id: &str,
+) -> Result<Option<sow_data::profile::MatchAnalytics>, String> {
+    let path = replay_dir().join(format!("{match_id}.analytics.json"));
+    let metadata = match tokio::fs::metadata(&path).await {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    if metadata.len() > MAX_MATCH_ANALYTICS_BYTES {
+        return Err("match analytics exceeds its size limit".into());
+    }
+    let bytes = tokio::fs::read(path).await.map_err(|error| error.to_string())?;
+    let analytics: sow_data::profile::MatchAnalytics =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    if analytics.match_id != match_id || analytics.schema_version != 1 {
+        return Err("match analytics identity is invalid".into());
+    }
+    Ok(Some(analytics))
+}
+
+async fn archive_match_analytics(
+    analytics: &sow_data::profile::MatchAnalytics,
+) -> WorkResult<()> {
+    if !sow_data::profile::is_valid_match_id(&analytics.match_id)
+        || analytics.schema_version != 1
+        || analytics.players.iter().any(|player| {
+            player.snapshots.iter().any(|sample| {
+                !sample.troops.is_finite()
+                    || !sample.gold.is_finite()
+                    || !sample.territory_percent.is_finite()
+                    || !sample.troops_per_second.is_finite()
+                    || !sample.gold_per_second.is_finite()
+            })
+        })
+        || analytics.combat.iter().any(|sample| {
+            !sample.attack_multiplier.is_finite()
+                || !sample.defense_multiplier.is_finite()
+                || !sample.average_troops_committed.is_finite()
+                || !sample.attacker_troops_lost.is_finite()
+                || !sample.defender_troops_lost.is_finite()
+        })
+    {
+        return Err("verified match analytics contains invalid values".into());
+    }
+    let bytes = serde_json::to_vec(analytics)?;
+    if bytes.len() as u64 > MAX_MATCH_ANALYTICS_BYTES {
+        return Err("match analytics exceeds its size limit".into());
+    }
+    let directory = replay_dir();
+    tokio::fs::create_dir_all(&directory).await?;
+    let path = directory.join(format!("{}.analytics.json", analytics.match_id));
+    let temporary = path.with_extension(format!("analytics.{}.tmp", rand::random::<u64>()));
+    let mut file = tokio::fs::File::create(&temporary).await?;
+    use tokio::io::AsyncWriteExt;
+    file.write_all(&bytes).await?;
+    file.sync_all().await?;
+    drop(file);
+    tokio::fs::rename(temporary, &path).await?;
+    std::fs::File::open(&directory)?.sync_all()?;
+    Ok(())
+}
+
 fn verifier_url(start: &sow_data::profile::MatchStartRecord) -> String {
     start
         .metadata
@@ -970,6 +1035,25 @@ async fn verify_progress(state: &AppState, job: &mut MatchWorkRecord) -> WorkRes
             return reject_progress(state, &batch, &[], "verified closure turn missing").await;
         }
     }
+    if let Some(analytics) = &checked.analytics {
+        let mut player_ids = std::collections::BTreeSet::new();
+        if checked.result.is_none()
+            || analytics.match_id != match_id
+            || analytics.schema_version != 1
+            || analytics
+                .players
+                .iter()
+                .any(|player| !player_ids.insert(player.player_id))
+        {
+            return reject_progress(
+                state,
+                &batch,
+                &[],
+                "verifier returned invalid match analytics",
+            )
+            .await;
+        }
+    }
     if checked.verified_turns > job.last_verified_turn {
         job.last_verified_turn = checked.verified_turns;
         job.last_progress_at_ms = now_ms();
@@ -1066,6 +1150,9 @@ async fn verify_progress(state: &AppState, job: &mut MatchWorkRecord) -> WorkRes
             "[rewards-timing] match={match_id} sequence={sequence} stage=progress_result_apply elapsed_ms={}",
             result_apply_started.elapsed().as_millis()
         );
+    }
+    if let Some(analytics) = &checked.analytics {
+        archive_match_analytics(analytics).await?;
     }
     if checked.result.is_some() {
         state

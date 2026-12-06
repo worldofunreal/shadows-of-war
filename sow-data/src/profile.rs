@@ -671,6 +671,77 @@ pub struct MatchResultControl {
     pub participant_closures: Vec<ProgressClosure>,
 }
 
+/// Verified per-match game and combat samples. Older matches have no analytics record.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct MatchAnalytics {
+    pub schema_version: u16,
+    pub match_id: String,
+    pub sample_interval_seconds: u16,
+    pub duration_seconds: u32,
+    pub game_speed_multiplier: f32,
+    pub players: Vec<MatchAnalyticsPlayer>,
+    pub combat: Vec<MatchCombatSample>,
+    #[serde(default)]
+    pub combat_rows_truncated: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct MatchAnalyticsPlayer {
+    pub player_id: u16,
+    pub name: String,
+    pub player_type: String,
+    pub leader: String,
+    pub team: Option<String>,
+    pub era_choices: Vec<MatchEraChoice>,
+    pub council_modes: Vec<MatchCouncilMode>,
+    pub snapshots: Vec<MatchPlayerSnapshot>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct MatchEraChoice {
+    pub tick: u64,
+    pub era: String,
+    pub card: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct MatchCouncilMode {
+    pub tick: u64,
+    pub economy: String,
+    pub attack: String,
+    pub gold_interval_seconds: u16,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct MatchPlayerSnapshot {
+    pub tick: u64,
+    pub time_seconds: u32,
+    pub troops: f64,
+    pub gold: f64,
+    pub territory_tiles: u32,
+    pub territory_percent: f32,
+    pub troops_per_second: f64,
+    pub gold_per_second: f64,
+    pub era_points: u8,
+    pub era_cards_mask: u32,
+    pub council_economy: Option<String>,
+    pub council_attack: Option<String>,
+}
+
+/// Actual PvP tiles captured during one ten-second match window.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct MatchCombatSample {
+    pub time_seconds: u32,
+    pub attacker_id: u16,
+    pub defender_id: u16,
+    pub attack_multiplier: f64,
+    pub defense_multiplier: f64,
+    pub average_troops_committed: f64,
+    pub attacker_troops_lost: f64,
+    pub defender_troops_lost: f64,
+    pub tiles_captured: u32,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ProgressClosure {
     pub account_id: String,
@@ -688,6 +759,8 @@ pub struct VerifiedProgress {
     pub terminal_turn: Option<u64>,
     pub participants: Vec<VerifiedParticipantClosure>,
     pub result: Option<VerifiedMatchResult>,
+    #[serde(default)]
+    pub analytics: Option<MatchAnalytics>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

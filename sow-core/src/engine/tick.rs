@@ -239,6 +239,7 @@ impl SowEngine {
             });
         }
         self.state.events.clear(); // Prevent unbounded memory leak (was growing infinitely on tile capture)
+        self.match_combat_by_pair.clear();
         self.state.tick();
 
         macro_rules! measure_phase {

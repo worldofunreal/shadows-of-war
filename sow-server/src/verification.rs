@@ -14,7 +14,7 @@ use std::{
 
 const SLICE: Duration = Duration::from_millis(100);
 const RESIDENT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const CHECKPOINT_FORMAT: u32 = 7;
+const CHECKPOINT_FORMAT: u32 = 8;
 
 fn allocated_bytes<T>(values: &Vec<T>) -> u64 {
     values.capacity().saturating_mul(std::mem::size_of::<T>()) as u64
@@ -230,6 +230,12 @@ impl Sessions {
                     .with_fixint_encoding()
                     .with_limit(self.checkpoint_limit)
                     .deserialize_from::<_, VerifiedPrefix>(&mut reader)
+                    .map_err(|error| error.to_string()),
+                7 => bincode::DefaultOptions::new()
+                    .with_fixint_encoding()
+                    .with_limit(self.checkpoint_limit)
+                    .deserialize_from::<_, LegacyVerifiedPrefix>(&mut reader)
+                    .map(|progress| progress.into())
                     .map_err(|error| error.to_string()),
                 _ => {
                     errors.push(format!("unsupported checkpoint format {format}"));
@@ -492,12 +498,17 @@ impl Sessions {
                                     .into(),
                             ));
                         }
-                        let reply = saved.last_progress_reply.as_ref().ok_or_else(|| {
+                        let mut reply = saved.last_progress_reply.as_ref().ok_or_else(|| {
                             ReplayVerificationError::Unavailable(
                                 "completed progress reply missing from checkpoint".into(),
                             )
-                        })?;
-                        return Ok(reply.clone());
+                        })?.clone();
+                        if let (Some(result), Some(analytics)) =
+                            (reply.result.as_ref(), saved.analytics.as_ref())
+                        {
+                            reply.analytics = Some(analytics.public_report(result.duration_seconds));
+                        }
+                        return Ok(reply);
                     }
                     if batch.sequence < cursor.sequence {
                         return Err(ReplayVerificationError::Invalid(
@@ -589,6 +600,18 @@ impl Sessions {
                 outcome.reason = closure.reason.clone();
             }
         }
+        let has_final_result = progress.terminal_turn.is_some_and(|turn| {
+            turn >= batch.first_turn
+                && turns.last().is_some_and(|last| turn <= last.turn_number)
+        }) || (batch.finished && complete && progress.terminal_turn.is_none());
+        let analytics = if has_final_result {
+            progress.analytics.as_mut().map(|analytics| {
+                analytics.ensure_final_snapshot(&progress.engine);
+                analytics.public_report(result.duration_seconds)
+            })
+        } else {
+            None
+        };
         let reply = VerifiedProgress {
             match_id: batch.match_id.clone(),
             sequence: batch.sequence,
@@ -607,11 +630,8 @@ impl Sessions {
                 })
                 .cloned()
                 .collect(),
-            result: (progress.terminal_turn.is_some_and(|turn| {
-                turn >= batch.first_turn
-                    && turns.last().is_some_and(|last| turn <= last.turn_number)
-            }) || (batch.finished && complete && progress.terminal_turn.is_none()))
-            .then_some(result),
+            result: has_final_result.then_some(result),
+            analytics,
         };
         if complete {
             progress.progress_cursor = Some(ProgressCursor {
@@ -620,7 +640,9 @@ impl Sessions {
                 next_turn: end_turn,
             });
             progress.active_progress = None;
-            progress.last_progress_reply = Some(reply.clone());
+            let mut cached_reply = reply.clone();
+            cached_reply.analytics = None;
+            progress.last_progress_reply = Some(cached_reply);
         }
         let confirm = progress.outcomes.len() != previous_outcomes
             || progress.terminal_turn != previous_terminal
