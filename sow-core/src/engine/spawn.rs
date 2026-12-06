@@ -4,6 +4,22 @@ use crate::engine::SowEngine;
 const NATION_SPAWN_SPACING: i32 = 24;
 const TRIBE_SPAWN_SPACING: i32 = 15;
 
+fn roll_ghost_skin_style(iq: u32, rng: &mut wyrand::WyRand) -> u8 {
+    use crate::rng::NextIntExt;
+
+    let (min_chance, max_chance) = match iq {
+        60..=99 => (5, 10),
+        100..=129 => (10, 15),
+        130..=159 => (15, 25),
+        _ => (25, 35),
+    };
+    let chance = rng.next_int(min_chance, max_chance + 1);
+    if rng.next_int(0, 100) >= chance {
+        return 0;
+    }
+    rng.next_int(1, 26) as u8
+}
+
 fn sample_map_roster(
     preset: Option<&crate::map_file::MapRosterPreset>,
     role: crate::map_file::MapRosterRole,
@@ -326,6 +342,18 @@ impl SowEngine {
             );
             crate::intent::nation::profile::roll_ghost_iq(&config, &mut iq_rng)
         });
+        let ghost_skin_style = match (ghost_iq, skin_style) {
+            (Some(iq), 0) => {
+                let mut skin_rng = WyRand::new(
+                    self.state
+                        .seed
+                        .wrapping_add(player_id as u64)
+                        .wrapping_add(0x534B_494E),
+                );
+                roll_ghost_skin_style(iq, &mut skin_rng)
+            }
+            (_, style) => style,
+        };
 
         // Campaign: place the human at a fixed homeland tile (auto-spawn, no picker).
         if let Some((tx, ty)) = config.player_spawn {
@@ -333,7 +361,7 @@ impl SowEngine {
                 let mut player = Player::new_human(player_id, name, color, &config);
                 player.team = team;
                 player.leader = leader;
-                player.skin_style = skin_style;
+                player.skin_style = ghost_skin_style;
                 player.is_ai_controlled = is_ai_controlled;
                 if let Some(iq) = ghost_iq {
                     player.iq = iq;
@@ -387,7 +415,7 @@ impl SowEngine {
             let mut player = Player::new_human(player_id, name, color, &config);
             player.team = team;
             player.leader = leader;
-            player.skin_style = skin_style;
+            player.skin_style = ghost_skin_style;
             player.is_ai_controlled = is_ai_controlled;
             if let Some(iq) = ghost_iq {
                 player.iq = iq;
@@ -407,7 +435,7 @@ impl SowEngine {
             let mut player = Player::new_human(player_id, name, color, &config);
             player.team = team;
             player.leader = leader;
-            player.skin_style = skin_style;
+            player.skin_style = ghost_skin_style;
             player.is_ai_controlled = is_ai_controlled;
             if let Some(iq) = ghost_iq {
                 player.iq = iq;
