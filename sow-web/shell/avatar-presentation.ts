@@ -494,8 +494,8 @@ export function setAvatarPortrait(
     const view = image.ownerDocument && image.ownerDocument.defaultView;
     const computed = view ? view.getComputedStyle(image) : null;
     const currentFrame = {
-        opacity: computed ? computed.opacity : "1",
-        transform: computed ? computed.transform : "none",
+        opacity: computed?.opacity || "1",
+        transform: computed?.transform || "none",
     };
 
     if (transition.stage === "exit") {
