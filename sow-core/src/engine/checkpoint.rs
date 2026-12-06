@@ -83,6 +83,7 @@ mod tests {
             nation_count: 3,
             bot_count: 5,
             map_control_win_percentage: 0.99,
+            railways_enabled: true,
             ..Default::default()
         };
         let players = (1..=2)

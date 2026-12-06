@@ -778,6 +778,9 @@ pub struct GameConfig {
     pub player_team: Option<crate::protocol::Team>,
     #[serde(default = "default_true")]
     pub buildings_enabled: bool,
+    /// Enables railway tracks, train routes, and land trade cart payouts.
+    #[serde(default)]
+    pub railways_enabled: bool,
     /// Inert legacy wire slot. Campaign building access is controlled by step unlocks.
     #[serde(default)]
     pub buildings_unlock_after_defeated: Option<String>,
@@ -976,6 +979,7 @@ impl Default for GameConfig {
             player_spawn: None,
             player_team: None,
             buildings_enabled: true,
+            railways_enabled: false,
             buildings_unlock_after_defeated: None,
             campaign_support: None,
             campaign_player_color: None,

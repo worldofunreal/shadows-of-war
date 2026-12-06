@@ -830,6 +830,24 @@ impl SowEngine {
     }
 
     pub(crate) fn refresh_building_aggregates(&mut self) {
+        if !self.state.config.railways_enabled {
+            self.railway_sync_dirty = false;
+            self.railway_routes_dirty = false;
+            self.nuked_interrupted_posts.clear();
+            self.railway_dirty_posts.clear();
+            if self.building_aggregates_dirty || self.building_aggregates.is_empty() {
+                let max_pid = self
+                    .state
+                    .players
+                    .iter()
+                    .map(|player| player.id as usize)
+                    .max()
+                    .unwrap_or(0);
+                self.rebuild_building_aggregates(max_pid);
+                self.building_aggregates_dirty = false;
+            }
+            return;
+        }
         let needs_railway_sync = !self.railway_network_initialized
             || self.building_aggregates_dirty
             || self.railway_sync_dirty
@@ -861,6 +879,13 @@ impl SowEngine {
 
     /// Incrementally synchronizes railway tracks, trading post routes, and active cart schedules.
     fn sync_railway_network(&mut self) {
+        if !self.state.config.railways_enabled {
+            self.railway_sync_dirty = false;
+            self.railway_routes_dirty = false;
+            self.nuked_interrupted_posts.clear();
+            self.railway_dirty_posts.clear();
+            return;
+        }
         let mut stations: Vec<_> = self
             .buildings
             .iter()

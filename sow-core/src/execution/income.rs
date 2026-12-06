@@ -9,6 +9,9 @@ use crate::game::{GameEvent, GamePhase};
 
 impl SowEngine {
     fn execute_land_trade_arrivals(&mut self) {
+        if !self.state.config.railways_enabled {
+            return;
+        }
         use std::cmp::Reverse;
         let tick = self.state.tick;
         let mut updated_links: Option<Vec<crate::building::RailwayLink>> = None;
@@ -513,6 +516,7 @@ mod zero_troop_bot_income_tests {
             territory_gold_amount: 0.0,
             city_gold_income: 0.0,
             port_gold_income: 0.0,
+            railways_enabled: true,
             ..GameConfig::default()
         };
         let mut state = GameState::new(9, 24, 24, config.clone());

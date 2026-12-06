@@ -2677,7 +2677,8 @@ mod incremental_tests {
 
         let w = 64u32;
         let h = 64u32;
-        let cfg = GameConfig::default();
+        let mut cfg = GameConfig::default();
+        cfg.railways_enabled = true;
         let mut state = GameState::new(1, w, h, cfg.clone());
         state.phase = GamePhase::Playing;
         for y in 0..h {
@@ -2794,7 +2795,8 @@ mod incremental_tests {
         use std::time::Instant;
 
         let (w, h) = (600u32, 600u32);
-        let cfg = GameConfig::default();
+        let mut cfg = GameConfig::default();
+        cfg.railways_enabled = true;
         let mut state = GameState::new(9, w, h, cfg.clone());
         state.phase = GamePhase::Playing;
         for y in 0..h {

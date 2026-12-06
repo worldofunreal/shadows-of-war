@@ -278,6 +278,14 @@ impl RailwayRenderState {
         self.snapshot_tick = Some(snapshot.tick);
 
         let fog_changed = self.fog_of_war != fog_of_war;
+        if snapshot.railway_tracks.is_empty()
+            && snapshot.railway_links.is_empty()
+            && self.railway_tracks.is_empty()
+            && self.railway_links.is_empty()
+        {
+            self.fog_of_war = fog_of_war;
+            return;
+        }
         let tracks_dirty =
             fog_changed || !std::sync::Arc::ptr_eq(&self.railway_tracks, &snapshot.railway_tracks);
         let links_dirty =
@@ -1206,6 +1214,9 @@ fn render_placement_rail_highlight(
     let Some(engine) = sim.engine.as_ref() else {
         return;
     };
+    if !engine.state.config.railways_enabled {
+        return;
+    }
     let tracks_ptr = std::sync::Arc::as_ptr(&snapshot.railway_tracks) as usize;
     let key = (kind, tile_idx, tracks_ptr, snapshot.buildings.len());
     if state.cached_preview_key != Some(key) {
