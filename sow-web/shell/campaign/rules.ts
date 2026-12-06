@@ -361,6 +361,10 @@ export const UI_TARGETS: Record<string, string> = {
     menu_create: '#sow-menu .sow-custom-hub__tab[data-command="open_create"]',
     attack_ratio: "#sow-hud-slider",
     hud_center_camera: '#sow-hud [data-command="center_camera"]',
+    hud_council: "#sow-hud .sow-hud__era-entry",
+    hud_council_attack_aggressive:
+        '#sow-hud .sow-council__row[data-council-row="attack"] [data-council-shift="2"][data-council-value="3"]',
+    hud_council_close: "#sow-hud .sow-policies__close",
     hud_inbox: '#sow-hud [data-command="toggle_inbox"]',
     dock_city: '#sow-hud [data-command="select_building"][data-kind="City"]',
     district_farm: '#sow-hud [data-select-district="Farm"]',

@@ -5,7 +5,8 @@
   "require_speaker_portraits": true,
   "settings": {
     "starting_troops": 1600,
-    "starting_gold": 2200
+    "starting_gold": 2200,
+    "council_enabled": true
   },
   "entry": "six_sky_maya_02_open",
   "speakers": {
@@ -44,59 +45,26 @@
           "tutorial.campaign_six_sky_maya_02_poke_2"
         ]
       },
-      "next": "six_sky_maya_02_pick_city"
+      "next": "six_sky_maya_02_zoom_out"
     },
     {
-      "id": "six_sky_maya_02_pick_city",
-      "type": "guide",
+      "id": "six_sky_maya_02_zoom_out",
+      "type": "objective",
       "speaker": "six_sky",
-      "title_key": "tutorial.campaign_six_sky_maya_02_pick_city_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_02_pick_city_hint",
+      "title_key": "tutorial.campaign_boudica_boudica_zoom_out_title",
+      "hint_key": "tutorial.campaign_boudica_boudica_zoom_out_hint",
       "trigger": {
-        "type": "ui",
-        "action": "dock_city",
+        "type": "zoom_out_complete",
+        "value": 0.95,
         "scope": "step"
       },
       "guide": {
-        "kind": "ui",
-        "target": "dock_city",
-        "gesture": "tap",
-        "show_label": false
-      },
-      "pause_game": true,
-      "dim_outside": true,
-      "unlocks": {
-        "buildings": {
-          "City": 1
-        }
-      },
-      "host": {
-        "sprite": "six_sky_pointing",
-        "idle": "none",
-        "side": "right"
-      },
-      "next": "six_sky_maya_02_place_city"
-    },
-    {
-      "id": "six_sky_maya_02_place_city",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_six_sky_maya_02_place_city_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_02_place_city_hint",
-      "trigger": {
-        "type": "city",
-        "value": 1,
-        "scope": "total"
-      },
-      "guide": {
         "kind": "world",
-        "target": "build_site",
-        "gesture": "tap",
-        "show_label": false
+        "target": "player",
+        "gesture": "zoom_out"
       },
       "pause_game": true,
-      "paused_action": "build_until_started",
-      "dim_outside": true,
+      "camera_only": true,
       "marker": {
         "target": "player"
       },
@@ -105,25 +73,35 @@
         "idle": "none",
         "side": "right"
       },
-      "next": "six_sky_maya_02_city_ready"
+      "unlocks": {
+        "buildings": {
+          "City": 1
+        }
+      },
+      "next": "six_sky_maya_02_hover_calakmul"
     },
     {
-      "id": "six_sky_maya_02_city_ready",
+      "id": "six_sky_maya_02_hover_calakmul",
       "type": "objective",
       "speaker": "six_sky",
-      "title_key": "tutorial.campaign_six_sky_maya_02_city_ready_title",
-      "hint_key": "tutorial.campaign_six_sky_maya_02_city_ready_hint",
+      "title_key": "tutorial.campaign_boudica_boudica_camera_hover_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_hover_calakmul_hint",
       "trigger": {
-        "type": "structure_level",
-        "kind": "City",
+        "type": "hover",
+        "target": "calakmul",
         "value": 1,
-        "scope": "total"
+        "scope": "step"
+      },
+      "marker": {
+        "target": "calakmul"
       },
       "guide": {
-        "kind": "ui",
-        "target": "hud_gold_rate",
-        "gesture": "tap"
+        "kind": "world",
+        "target": "player",
+        "gesture": "hover"
       },
+      "pause_game": true,
+      "camera_only": true,
       "host": {
         "sprite": "six_sky_pointing",
         "idle": "none",
@@ -206,6 +184,81 @@
           "emote_text_key": "tutorial.campaign_six_sky_maya_02_six_sky_reply"
         }
       ],
+      "next": "six_sky_maya_02_open_council"
+    },
+    {
+      "id": "six_sky_maya_02_open_council",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "hud.era_automation",
+      "hint_key": "hud.council_economy_balanced_body",
+      "trigger": {
+        "type": "ui",
+        "action": "hud_council",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council",
+        "gesture": "tap",
+        "show_label": false
+      },
+      "pause_game": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "next": "six_sky_maya_02_set_council_attack"
+    },
+    {
+      "id": "six_sky_maya_02_set_council_attack",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "hud.council_aggressive",
+      "hint_key": "hud.council_attack_aggressive_body",
+      "trigger": {
+        "type": "ui",
+        "action": "hud_council_attack_aggressive",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_attack_aggressive",
+        "gesture": "tap",
+        "show_label": false
+      },
+      "pause_game": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "next": "six_sky_maya_02_close_council"
+    },
+    {
+      "id": "six_sky_maya_02_close_council",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "hud.era_close",
+      "hint_key": "hud.era_close",
+      "trigger": {
+        "type": "ui",
+        "action": "hud_council_close",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_close",
+        "gesture": "tap",
+        "show_label": false
+      },
+      "pause_game": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
       "next": "six_sky_maya_02_defeat"
     },
     {

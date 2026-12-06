@@ -93,7 +93,13 @@ export function validate(
     if (object(settings)) {
         if (
             Object.keys(settings).some(
-                (key) => !["starting_troops", "starting_gold", "campaign_support"].includes(key),
+                (key) =>
+                    ![
+                        "starting_troops",
+                        "starting_gold",
+                        "campaign_support",
+                        "council_enabled",
+                    ].includes(key),
             )
         )
             issue(null, "settings", "Unknown match setting.");
@@ -116,6 +122,8 @@ export function validate(
             )
                 issue(null, "settings.campaign_support", "Choose a valid milestone and 1–100 percent share.");
         }
+        if (settings.council_enabled != null && typeof settings.council_enabled !== "boolean")
+            issue(null, "settings.council_enabled", "Choose whether the Council runs during this campaign.");
     }
     const factions = new Set<string>(["player"]),
         factionNames = new Set<string>(),

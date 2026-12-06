@@ -1,5 +1,5 @@
 {
-  "_comment": "Naranjo crowns five-year-old K’ahk’ Tiliw Chan Chaak in 693 CE while Lady Six Sky marches east through the pass toward B’ital.",
+  "_comment": "Training FFA compresses Lady Six Sky’s 693 CE campaign against B’ital and the later 695 CE Yellow Rabbit campaign against Tikal, with Calakmul and Dos Pilas as Kaanul allies.",
   "map": "bital_pass",
   "player_spawn": [
     106,
@@ -47,6 +47,20 @@
       "civ": "maya",
       "leader": "lady_six_sky",
       "avatar": "chontal"
+    },
+    {
+      "id": "tikal_at_yellow_rabbit",
+      "name": "Siyaj K’awiil (Yellow Rabbit)",
+      "x": 82,
+      "y": 70,
+      "starting_troops": 1100,
+      "relation": "enemy",
+      "can_request_alliance": true,
+      "color": "#8c59a8",
+      "iq": 75,
+      "civ": "maya",
+      "leader": "siyaj_kawiil",
+      "avatar": "siyaj_kawiil"
     }
   ],
   "player_color": "#f0902a"
