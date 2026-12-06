@@ -4,10 +4,11 @@ use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages
 use crate::text::types::{
     BuildingMarkerInstance, BuildingMarkerShape, KIND_ARC, KIND_BUILDING_MARKER,
     KIND_BUILDING_OUTLINE, KIND_BUILDING_SPRITE, KIND_CROSS, KIND_DISC, KIND_GLYPH, KIND_ICON,
-    KIND_LANDING_BEACON, KIND_ORDER_LINE, KIND_ORDER_PING, KIND_RANGE_FIELD, KIND_RECT, KIND_RING,
-    KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING, KIND_SPRITE,
-    KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite, OrderPingStyle, OutlineStyle,
-    RangeField, TextGlobals, TextGradient, TextInstanceGpu, TextPaintStyle, TextShaderData,
+    KIND_LANDING_BEACON, KIND_ORDER_LINE, KIND_ORDER_PING, KIND_PROGRESS_BAR, KIND_RANGE_FIELD,
+    KIND_RECT, KIND_RING, KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING,
+    KIND_SPRITE, KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite, OrderPingStyle,
+    OutlineStyle, RangeField, TextGlobals, TextGradient, TextInstanceGpu, TextPaintStyle,
+    TextShaderData,
 };
 use blade_graphics as gpu;
 
@@ -1774,6 +1775,48 @@ impl TextRenderer {
             underlay_offset_y: 0.0,
             underlay_softness: 0.0,
             kind: KIND_ROUNDED_RECT,
+        });
+    }
+
+    /// Push a single-quad tactical construction/upgrade progress bar card with recessed track
+    /// and golden clipped fill.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_progress_bar(
+        &mut self,
+        center: [f32; 2],
+        size: [f32; 2],
+        track_uv: [f32; 4],
+        progress: f32,
+        card_radius_px: f32,
+        track_radius_px: f32,
+        border_px: f32,
+        accent_color: [f32; 4],
+        sf: f32,
+        focused: bool,
+        reduced_motion: bool,
+    ) {
+        let size = [size[0].max(0.0), size[1].max(0.0)];
+        self.push_inst(TextInstanceGpu {
+            screen_pos: [center[0] - size[0] * 0.5, center[1] - size[1] * 0.5],
+            size,
+            uv_rect: [
+                if progress.is_finite() {
+                    progress.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                card_radius_px.max(0.0),
+                track_radius_px.max(0.0),
+                border_px.max(0.5),
+            ],
+            content_rect: track_uv,
+            color: accent_color,
+            outline_color: [0.0; 4],
+            face_dilate: sf.max(0.5),
+            outline_thickness: 0.0,
+            underlay_offset_y: if focused { 1.0 } else { 0.0 },
+            underlay_softness: if reduced_motion { 1.0 } else { 0.0 },
+            kind: KIND_PROGRESS_BAR,
         });
     }
 

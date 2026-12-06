@@ -72,9 +72,13 @@ fn validate(source: &str) {
 
 #[test]
 fn text_glow_shader_validates() {
+    let template = include_str!("../src/shaders/text_glow.wgsl").replace(
+        "__BUILDING_MARKER_LOD_FUNCTIONS__",
+        &sow_render::text::BuildingMarkerShape::lod_shader_functions(),
+    );
     validate(&with_bindings(&with_vertex_locations(&prepare_shader(
         "TEXT_",
-        include_str!("../src/shaders/text_glow.wgsl"),
+        &template,
     ))));
 }
 

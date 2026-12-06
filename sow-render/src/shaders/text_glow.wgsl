@@ -36,6 +36,7 @@ var relief_atlas: texture_2d<f32>;
 __RELIEF_LIGHTING_FUNCTIONS__
 
 const KIND_BUILDING_OUTLINE: f32 = 21.0;
+const KIND_PROGRESS_BAR: f32 = 22.0;
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
@@ -1287,6 +1288,120 @@ fn css_mix(a: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
     return m * m;
 }
 
+fn sd_rounded_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - b + vec2<f32>(r, r);
+    return length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+fn shade_progress_bar(in: VertexOutput) -> vec4<f32> {
+    let px = in.local_uv * in.quad_size;
+    let half = max(in.quad_size * 0.5, vec2<f32>(1.0, 1.0));
+    let sf = max(in.face_dilate, 0.5);
+    let border_px = max(in.uv_rect.w, 0.75);
+
+    let card_r = clamp(in.uv_rect.y, 0.0, min(half.x, half.y));
+    let d_card = sd_rounded_box(px - half, half, card_r);
+    let card_outer = 1.0 - smoothstep(-0.75, 0.75, d_card);
+    if (card_outer <= 0.001 || in.color.a <= 0.001) {
+        return vec4<f32>(0.0);
+    }
+    let card_inner = 1.0 - smoothstep(-0.75, 0.75, d_card + border_px);
+    let card_edge = max(card_outer - card_inner, 0.0);
+
+    // Dark tactical obsidian vertical gradient + top interior hairline.
+    var card_rgb = mix(
+        vec3<f32>(0.018, 0.022, 0.032),
+        vec3<f32>(0.007, 0.009, 0.014),
+        in.local_uv.y,
+    );
+    let hairline = (1.0 - smoothstep(0.0, 2.0 * sf, max(px.y - border_px, 0.0))) * step(border_px, px.y);
+    card_rgb += vec3<f32>(0.018, 0.020, 0.025) * hairline;
+
+    let focused = step(0.5, in.underlay_offset_y);
+    let top_accent = 1.0 - smoothstep(0.0, 0.52, in.local_uv.y);
+    let accent_rgb = in.color.rgb;
+    let border_rgb = mix(
+        vec3<f32>(0.14, 0.16, 0.21),
+        accent_rgb,
+        clamp(mix(0.45, 0.85, top_accent) + 0.12 * focused, 0.0, 1.0),
+    );
+    var out_rgb = mix(card_rgb, border_rgb, card_edge / max(card_outer, 1e-4));
+    var out_alpha = mix(0.93, 1.0, card_edge / max(card_outer, 1e-4));
+
+    // Inner recessed track SDF.
+    let t_min = in.content_rect.xy * in.quad_size;
+    let t_max = in.content_rect.zw * in.quad_size;
+    let t_half = max((t_max - t_min) * 0.5, vec2<f32>(1.0, 1.0));
+    let t_center = (t_min + t_max) * 0.5;
+    let t_r = clamp(in.uv_rect.z, 0.0, min(t_half.x, t_half.y));
+    let d_track = sd_rounded_box(px - t_center, t_half, t_r);
+    let track_outer = 1.0 - smoothstep(-0.75, 0.75, d_track);
+
+    if (track_outer > 0.001) {
+        let track_inner = 1.0 - smoothstep(-0.75, 0.75, d_track + border_px);
+        let track_edge = max(track_outer - track_inner, 0.0);
+        let track_v = clamp((px.y - t_min.y) / max(t_max.y - t_min.y, 1.0), 0.0, 1.0);
+
+        // Recessed dark track gradient + subtle top inner shadow.
+        var track_rgb = mix(
+            vec3<f32>(0.002, 0.0025, 0.004),
+            vec3<f32>(0.006, 0.008, 0.012),
+            track_v,
+        );
+        let top_shadow = smoothstep(0.0, 4.0 * sf, max(px.y - t_min.y, 0.0));
+        track_rgb *= mix(0.65, 1.0, top_shadow);
+
+        // Clipped golden construction fill matching CSS --sow-fill-construction-gradient.
+        let progress = clamp(in.uv_rect.x, 0.0, 1.0);
+        let inner_left = t_min.x + border_px;
+        let inner_w = max((t_max.x - t_min.x) - 2.0 * border_px, 1.0);
+        let fill_x = inner_left + inner_w * progress;
+        let fill_edge = (1.0 - smoothstep(fill_x - 0.75, fill_x + 0.75, px.x)) * step(0.001, progress);
+
+        if (fill_edge > 0.001) {
+            let track_u = clamp((px.x - inner_left) / inner_w, 0.0, 1.0);
+            let u_fill = clamp((px.x - inner_left) / max(inner_w * max(progress, 0.001), 1.0), 0.0, 1.0);
+            let grad_u = mix(track_u, u_fill, 0.45);
+            let c0 = vec3<f32>(0.694, 0.231, 0.0023);
+            let c1 = vec3<f32>(0.916, 0.416, 0.018);
+            let c2 = vec3<f32>(1.000, 0.632, 0.107);
+            let t_lo = clamp(grad_u / 0.58, 0.0, 1.0);
+            let t_hi = clamp((grad_u - 0.58) / 0.42, 0.0, 1.0);
+            var fill_rgb = css_mix(css_mix(c0, c1, t_lo), c2, t_hi);
+
+            let top_bevel = 1.0 - smoothstep(0.0, 1.8 * sf, max(px.y - (t_min.y + border_px), 0.0));
+            fill_rgb = css_mix(fill_rgb, vec3<f32>(1.0, 0.96, 0.85), top_bevel * 0.40);
+            fill_rgb *= mix(1.0, 0.84, smoothstep(0.65, 1.0, track_v));
+
+            let active_edge = step(0.02, progress) * (1.0 - step(0.99, progress));
+            let edge_glow = exp(-pow((px.x - fill_x) / (2.2 * sf), 2.0)) * active_edge;
+            fill_rgb += vec3<f32>(0.45, 0.34, 0.12) * edge_glow;
+
+            if (in.underlay_softness < 0.5) {
+                let cycle = fract(globals.terrain_flags.y * 0.38);
+                let sweep_pos = mix(-0.35, 1.35, smoothstep(0.0, 0.68, cycle));
+                let sheen_coord = track_u * 0.85 + track_v * 0.25;
+                let band = exp(-pow((sheen_coord - sweep_pos) / 0.13, 2.0));
+                let vis = smoothstep(0.0, 0.10, cycle) * (1.0 - smoothstep(0.55, 0.70, cycle));
+                fill_rgb += vec3<f32>(0.16, 0.14, 0.08) * (band * vis);
+            }
+
+            track_rgb = mix(track_rgb, fill_rgb, fill_edge);
+        }
+
+        let track_border_rgb = mix(vec3<f32>(0.24, 0.15, 0.05), accent_rgb, 0.28 + 0.12 * focused);
+        let track_comp_rgb = mix(track_rgb, track_border_rgb, track_edge / max(track_outer, 1e-4));
+        out_rgb = mix(out_rgb, track_comp_rgb, track_outer);
+        out_alpha = mix(out_alpha, 0.98, track_outer);
+    }
+
+    let final_a = card_outer * out_alpha * in.color.a * globals.shader_params[__TEXT_OPACITY__].x;
+    if (final_a <= 0.0005) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(out_rgb, final_a);
+}
+
 fn css_linear_gradient(
     word_uv: vec2<f32>,
     angle_deg: f32,
@@ -1382,6 +1497,9 @@ fn resolve_glyph_fill_rgb(in: VertexOutput) -> vec3<f32> {
 }
 
 fn shade_text(in: VertexOutput) -> vec4<f32> {
+    if (in.kind == KIND_PROGRESS_BAR) {
+        return shade_progress_bar(in);
+    }
     if (in.kind == KIND_BUILDING_OUTLINE) {
         return shade_building_outline(in);
     }

@@ -185,6 +185,9 @@ pub const KIND_ORDER_LINE: f32 = 20.0;
 /// Sprite alpha contour clipped to an overlapping world portrait.
 pub const KIND_BUILDING_OUTLINE: f32 = 21.0;
 
+/// Single-quad tactical construction/upgrade progress bar card + recessed track + clipped fill.
+pub const KIND_PROGRESS_BAR: f32 = 22.0;
+
 /// Visual archetype of a ground order confirmation ping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderPingStyle {
