@@ -805,7 +805,7 @@ impl StreakCategory {
         }
     }
 
-    fn activity_milestones(self) -> &'static [u32] {
+    fn initial_activity_milestones(self) -> &'static [u32] {
         match self {
             Self::NavalSink | Self::BuildingCapture | Self::TransportLanding => &[1, 2, 3, 5, 8],
             Self::NuclearDetonation => &[1, 2, 3],
@@ -814,7 +814,45 @@ impl StreakCategory {
         }
     }
 
+    fn first_repeating_activity_milestone(self) -> u32 {
+        let last = self
+            .initial_activity_milestones()
+            .last()
+            .copied()
+            .unwrap_or(0);
+        // Short ladders join the shared 8-count cadence; longer ones continue 8 past their cap.
+        if last < 8 { 8 } else { last.saturating_add(8) }
+    }
+
+    fn activity_step(self, milestone: u32) -> u8 {
+        let milestones = self.initial_activity_milestones();
+        let step = milestones
+            .iter()
+            .position(|&candidate| candidate == milestone)
+            .map_or_else(
+                || {
+                    milestones.len() as u32
+                        + (milestone - self.first_repeating_activity_milestone()) / 8
+                        + 1
+                },
+                |index| index as u32 + 1,
+            );
+        step.min(8) as u8
+    }
+
     fn activity_title(self, milestone: u32) -> &'static str {
+        const INDUSTRIAL_OVATIONS: [&str; 4] = [
+            "KAIZEN MACHINE!",
+            "GANTT CHART CHAMPION!",
+            "BOTTLENECK BUSTER!",
+            "LEAN SIX SIGMA LEGEND!",
+        ];
+        const AMPHIBIOUS_OVATIONS: [&str; 4] = [
+            "AMPHIBIOUS OVERLORD!",
+            "COASTLINE CONQUEROR!",
+            "WATERWAY TYRANT!",
+            "THE SEA IS YOURS!",
+        ];
         match (self, milestone) {
             (Self::NavalSink, 1) => "FLEET HUNTER!",
             (Self::NavalSink, 2) => "DOUBLE SINK!",
@@ -828,6 +866,9 @@ impl StreakCategory {
             (Self::BuildingUpgrade, 5) => "INDUSTRIAL RUSH!",
             (Self::BuildingUpgrade, 10) => "MASTER BUILDER!",
             (Self::BuildingUpgrade, 20) => "INDUSTRIAL TYCOON!",
+            (Self::BuildingUpgrade, milestone) if milestone >= 58 => {
+                INDUSTRIAL_OVATIONS[((milestone - 58) / 8) as usize % INDUSTRIAL_OVATIONS.len()]
+            }
             (Self::BuildingUpgrade, _) => "MEGAPROJECT!",
             (Self::BuildingCapture, 1) => "CONQUEROR!",
             (Self::BuildingCapture, 2) => "DOUBLE CAPTURE!",
@@ -838,7 +879,9 @@ impl StreakCategory {
             (Self::TransportLanding, 2) => "TWO-FRONT INVASION!",
             (Self::TransportLanding, 3) => "INVASION FORCE!",
             (Self::TransportLanding, 5) => "AMPHIBIOUS DOMINANCE!",
-            (Self::TransportLanding, _) => "LANDING LEGEND!",
+            (Self::TransportLanding, milestone) if milestone >= 8 => {
+                AMPHIBIOUS_OVATIONS[((milestone - 8) / 8) as usize % AMPHIBIOUS_OVATIONS.len()]
+            }
             _ => "",
         }
     }
@@ -1110,26 +1153,20 @@ fn multi_conquest_callout(count: u8) -> Option<(&'static str, u8)> {
 
 fn conquest_streak_callout(
     streak: u16,
-    gender: Option<sow_data::geo_entities::Gender>,
+    _gender: Option<sow_data::geo_entities::Gender>,
 ) -> Option<(&'static str, u8)> {
-    use sow_data::geo_entities::Gender;
     match streak {
         0 => None,
         1 => Some(("KILL!", 1)),
         2 => Some(("KILLING SPREE!", 2)),
         3 => Some(("RAMPAGE!", 3)),
         4 => Some(("UNSTOPPABLE!", 4)),
-        5 => Some((
-            match gender {
-                Some(Gender::Male) => "MONSTER KING!",
-                Some(Gender::Female) => "MONSTER QUEEN!",
-                None => "MONSTER KILL!",
-            },
-            5,
-        )),
+        5 => Some(("MONSTER KILL!", 5)),
         6 => Some(("GODLIKE!", 6)),
         7 => Some(("LEGENDARY!", 7)),
-        _ => Some(("BEYOND GODLIKE!", 8)),
+        8 => Some(("BEYOND GODLIKE!", 8)),
+        count if count > 8 && count % 8 == 0 => Some(("BEYOND GODLIKE!", 8)),
+        _ => None,
     }
 }
 
@@ -1140,10 +1177,8 @@ fn next_advance_milestone(current: u32) -> u32 {
         100..250 => 250,
         250..500 => 500,
         500..1000 => 1000,
-        1000..10000 => (current / 1000 + 1) * 1000,
-        10000..50000 => (current / 5000 + 1) * 5000,
-        50000..100000 => (current / 10000 + 1) * 10000,
-        m => m.saturating_add(25000),
+        // Keep large-map celebrations at a fixed, linear interval.
+        m => m.saturating_add(1000),
     }
 }
 
@@ -1207,7 +1242,7 @@ impl CombatStreakTracker {
         amount: u32,
         now: web_time::Instant,
     ) -> Option<(&'static str, u8)> {
-        let milestones = category.activity_milestones();
+        let milestones = category.initial_activity_milestones();
         if amount == 0 || milestones.is_empty() {
             return None;
         }
@@ -1225,12 +1260,26 @@ impl CombatStreakTracker {
             .iter()
             .enumerate()
             .filter(|(_, milestone)| previous < **milestone && **milestone <= streak.count)
-            .map(|(index, milestone)| (index, *milestone))
-            .last()?;
-        Some((
-            category.activity_title(crossed.1),
-            (crossed.0 + 1).min(u8::MAX as usize) as u8,
-        ))
+            .map(|(_, milestone)| *milestone)
+            .last()
+            .map(|milestone| (milestone, category.activity_step(milestone)));
+        let repeat_start = category.first_repeating_activity_milestone();
+        let repeated = (streak.count >= repeat_start)
+            .then(|| repeat_start + ((streak.count - repeat_start) / 8) * 8)
+            .filter(|&milestone| previous < milestone)
+            .map(|milestone| (milestone, category.activity_step(milestone)));
+        let (milestone, step) = match (crossed, repeated) {
+            (Some(first), Some(second)) => {
+                if first.0 >= second.0 {
+                    first
+                } else {
+                    second
+                }
+            }
+            (Some(crossed), None) | (None, Some(crossed)) => crossed,
+            (None, None) => return None,
+        };
+        Some((category.activity_title(milestone), step))
     }
 
     pub fn record_advance(
@@ -2034,7 +2083,7 @@ mod cascade_tests {
         let mut tracker = CombatStreakTracker::default();
         let t0 = web_time::Instant::now();
 
-        // Every kill celebrates: streak 1 already shows a title.
+        // Early kills celebrate individually; the top title repeats at eight-kill intervals.
         assert_eq!(
             tracker.record_kill(PlayerType::Human, Some(Gender::Female), t0),
             Some((
@@ -2098,14 +2147,14 @@ mod cascade_tests {
         );
 
         // Spaced kills beyond multi-conquest window fall back to streak ladder.
-        // Streak 5 on Male/Female/None resolves to MONSTER KING! / MONSTER QUEEN! / MONSTER KILL!.
+        // The monster title is the same regardless of leader gender.
         assert_eq!(
             conquest_streak_callout(5, Some(Gender::Male)),
-            Some(("MONSTER KING!", 5))
+            Some(("MONSTER KILL!", 5))
         );
         assert_eq!(
             conquest_streak_callout(5, Some(Gender::Female)),
-            Some(("MONSTER QUEEN!", 5))
+            Some(("MONSTER KILL!", 5))
         );
         assert_eq!(conquest_streak_callout(5, None), Some(("MONSTER KILL!", 5)));
 
@@ -2154,12 +2203,7 @@ mod cascade_tests {
                 Some(Gender::Female),
                 t0 + Duration::from_secs(65)
             ),
-            Some((
-                "BEYOND GODLIKE!",
-                8,
-                CascadeCalloutKind::KillStreak,
-                StreakCategory::HumanElimination
-            ))
+            None
         );
 
         tracker.reset();

@@ -31,13 +31,13 @@ impl SowApp {
         has_gold_reward: bool,
         now_instant: web_time::Instant,
     ) {
-        if let Some((title, staged, streak, multi)) =
+        let callout =
             self.ui
-                .record_kill_callout(wx, wy, victim_type, gender, has_gold_reward, now_instant)
-        {
-            if streak > self.progress.best_match_conquest_streak {
-                self.progress.best_match_conquest_streak = streak;
-            }
+                .record_kill_callout(wx, wy, victim_type, gender, has_gold_reward, now_instant);
+        let streak = self.ui.combat_streaks.kill_streak(victim_type);
+        self.progress.best_match_conquest_streak =
+            self.progress.best_match_conquest_streak.max(streak);
+        if let Some((title, staged, _, multi)) = callout {
             if title == "RAMPAGE!" {
                 self.progress.rampage_count = self.progress.rampage_count.saturating_add(1);
             }
