@@ -2716,7 +2716,7 @@ fn hud_era_key(app: &SowApp, my_pid: u16) -> Option<HudEraKey> {
         .sim
         .engine
         .as_ref()
-        .filter(|engine| engine.eras_enabled())?;
+        .filter(|engine| engine.council_enabled())?;
     let default = sow_core::era::PlayerEraCards::default();
     let mine = engine.eras.player(my_pid).unwrap_or(&default);
     Some(HudEraKey {
@@ -2764,7 +2764,7 @@ fn era_payload(app: &SowApp, my_pid: u16) -> serde_json::Value {
         .sim
         .engine
         .as_ref()
-        .filter(|engine| engine.eras_enabled())
+        .filter(|engine| engine.council_enabled())
     else {
         return serde_json::Value::Null;
     };

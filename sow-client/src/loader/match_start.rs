@@ -76,7 +76,11 @@ impl SowApp {
         for key in options.keys() {
             if !matches!(
                 key.as_str(),
-                "starting_troops" | "starting_gold" | "campaign_support" | "revive_boost"
+                "starting_troops"
+                    | "starting_gold"
+                    | "campaign_support"
+                    | "revive_boost"
+                    | "council_enabled"
             ) {
                 return Err(format!("Campaign setting is not allowed: {key}"));
             }
@@ -84,6 +88,15 @@ impl SowApp {
         let revive_boost = options
             .get("revive_boost")
             .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let campaign_council_enabled = options
+            .get("council_enabled")
+            .map(|value| {
+                value
+                    .as_bool()
+                    .ok_or_else(|| "Campaign council_enabled is invalid.".to_string())
+            })
+            .transpose()?
             .unwrap_or(false);
         let starting_troops = options
             .get("starting_troops")
@@ -174,6 +187,7 @@ impl SowApp {
                 campaign_support,
                 campaign_streak_tier: self.progress.supercharger_tier(),
                 campaign_revive_boost: revive_boost,
+                campaign_council_enabled,
                 ..Default::default()
             },
             true,

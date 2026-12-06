@@ -17,6 +17,8 @@ const BOT_NAVAL_CHANCE_SALT: u64 = 0x4E41_5641_4C00_0003;
 const BOT_NAVAL_SOURCE_SALT: u64 = 0x4E41_5653_5243_0001;
 const VANILLA_TRIBE_TARGET_SALT: u64 = 0x5452_4942_455F_0001;
 const HUMAN_ATTACK_GRACE_MS: f64 = 120_000.0;
+// Passive keeps 15% of its standing troops home while farming tribes.
+const PASSIVE_TRIBE_ATTACK_CAP: f64 = 0.85;
 
 struct NavalDecisionContext<'a> {
     attacks_players: bool,
@@ -705,13 +707,21 @@ impl SowEngine {
             .campaign_assault
             .as_ref()
             .is_some_and(|assault| assault.attacker_ids.contains(&bot_id));
-        let ghost_attack_style = self.state.player(bot_id).and_then(|player| {
+        let attack_style = self.state.player(bot_id).and_then(|player| {
             (slot.tier == AiTier::Ghost
                 && player.player_type == crate::player::PlayerType::Human
-                && player.is_ai_controlled
-                && !self.state.config.ranked_1v1
+                && (!player.is_ai_controlled || !self.state.config.ranked_1v1)
                 && campaign_relation.is_none())
-            .then(|| crate::era::CouncilAttack::for_ghost(self.state.seed, bot_id))
+            .then(|| {
+                if player.is_ai_controlled {
+                    crate::era::CouncilAttack::for_ghost(self.state.seed, bot_id)
+                } else {
+                    self.eras.player(bot_id).map_or(
+                        crate::era::CouncilAttack::Off,
+                        |cards| cards.council_attack(),
+                    )
+                }
+            })
         });
         let council_nuke_retaliation = self.state.player(bot_id).is_some_and(|player| {
             slot.tier == AiTier::Ghost
@@ -799,7 +809,7 @@ impl SowEngine {
             {
                 let mut betray_then_attack: Option<u16> = None;
                 if !assault_controls_attacks
-                    && ghost_attack_style
+                    && attack_style
                         .is_none_or(|style| style == crate::era::CouncilAttack::Aggressive)
                 {
                     let tick = self.current_tick_u32();
@@ -978,7 +988,7 @@ impl SowEngine {
                                         retaliation.attacker_id == id
                                             && retaliation.is_ready_at(self.state.tick)
                                     });
-                                let ghost_style_allows = match ghost_attack_style {
+                                let ghost_style_allows = match attack_style {
                                     Some(crate::era::CouncilAttack::Passive) => {
                                         is_tribe_target || is_defensive_target
                                     }
@@ -1034,12 +1044,11 @@ impl SowEngine {
                 }
 
                 let can_fleet = !assault_controls_attacks
-                    && ghost_attack_style
+                    && attack_style
                         .is_none_or(|style| style == crate::era::CouncilAttack::Aggressive)
                     && self.campaign_allows_action(crate::campaign::CampaignAction::TransportFleet);
                 let can_launch_nukes = policy.launches_nukes
-                    && ghost_attack_style
-                        .is_none_or(|style| style == crate::era::CouncilAttack::Aggressive);
+                    && attack_style.is_none_or(|style| style != crate::era::CouncilAttack::Off);
                 let has_tribe_target = policy.uses_regional_nation_planning
                     && targets.iter().any(|&target_id| {
                         self.state
@@ -1515,6 +1524,9 @@ impl SowEngine {
 
                 let is_defending =
                     land_defender_target.is_some() && (slot.tier != AiTier::Tribe || trigger_met);
+                let is_tribe_target = self.state.player(target_owner).is_some_and(|target| {
+                    target.player_type == crate::player::PlayerType::Bot
+                });
                 let target_is_real_human =
                     self.state.player(target_owner).is_some_and(is_real_human);
                 let can_initiate = !assault_controls_attacks
@@ -1525,10 +1537,8 @@ impl SowEngine {
 
                 // OF odds discipline (AiAttackBehavior parity) — initiation
                 // only; defense and retaliation stay exempt:
-                //   · vs tribes (`calculateBotAttackTroops`): strike with 4×
-                //     the tribe's troops; if we can't afford that, our
-                //     affordable wave must still be ≥2× or we bank —
-                //     half-hearted pokes at food are how tribes balloon.
+                //   · vs tribes: aim for 4× the tribe's troops; Passive keeps
+                //     at least 15% of its standing army home when farming.
                 //   · vs real players (`isAttackTooWeak`): never initiate with
                 //     less than 20% of the target's troops; bleeding into a
                 //     prepared defense (tile cost scales with the defender's
@@ -1647,6 +1657,9 @@ impl SowEngine {
                     if let Some(s) = odds_send {
                         p_send = s;
                     }
+                    let is_retaliating = ready_retaliation.is_some_and(|retaliation| {
+                        !is_neutral && target_owner == retaliation.attacker_id
+                    });
                     if let Some(retaliation) = ready_retaliation.filter(|retaliation| {
                         !is_neutral && target_owner == retaliation.attacker_id
                     }) {
@@ -1658,6 +1671,14 @@ impl SowEngine {
                             max_troops,
                             reserve_ratio,
                         );
+                    }
+                    if !is_neutral
+                        && !is_defending
+                        && !is_retaliating
+                        && is_tribe_target
+                        && attack_style == Some(crate::era::CouncilAttack::Passive)
+                    {
+                        p_send = p_send.min(troops * PASSIVE_TRIBE_ATTACK_CAP);
                     }
                     if p_send >= self.state.config.attack_cost_neutral {
                         // Neutral expansion is GROWTH, not war: it must stay

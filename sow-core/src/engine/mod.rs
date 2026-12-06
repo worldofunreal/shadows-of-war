@@ -1440,6 +1440,15 @@ impl SowEngine {
             .config
             .tutorial
             .then(crate::campaign::CampaignUnlocks::default);
+        let mut eras = crate::era::EraState::default();
+        if state.config.tutorial && state.config.campaign_council_enabled {
+            for player in state.players.iter().filter(|player| {
+                player.player_type == crate::player::PlayerType::Human && !player.is_ai_controlled
+            }) {
+                eras.players
+                    .insert(player.id, crate::era::PlayerEraCards::default());
+            }
+        }
         state.map.compute_shorelines();
         let w = state.map.width;
         let h = state.map.height;
@@ -1539,7 +1548,7 @@ impl SowEngine {
             upgrade_targets: std::collections::BTreeMap::new(),
             nuke_launches: std::collections::HashMap::new(),
             recent_nuke_attacks: std::collections::HashMap::new(),
-            eras: Default::default(),
+            eras,
             recent_nuke_targets: std::collections::HashMap::new(),
             mirv_cooldown_targets: std::collections::HashMap::new(),
             bot_route_cache: Vec::with_capacity(16),

@@ -517,6 +517,7 @@ const MATCH_OWNED_KEYS: &[&str] = &[
     "campaign_player_color",
     "campaign_streak_tier",
     "campaign_revive_boost",
+    "campaign_council_enabled",
     "tutorial",
     "ranked_1v1",
     "ranked_ffa",
@@ -793,6 +794,9 @@ pub struct GameConfig {
     /// multiplayer; set only at the match initialization boundary.
     #[serde(default)]
     pub tutorial: bool,
+    /// Enables the existing Council automation in a campaign that explicitly opts in.
+    #[serde(default)]
+    pub campaign_council_enabled: bool,
     /// Single-player Warlord Supercharger tier (`0..=3`), applied only when `tutorial` is true.
     #[serde(default)]
     pub campaign_streak_tier: u8,
@@ -976,6 +980,7 @@ impl Default for GameConfig {
             campaign_support: None,
             campaign_player_color: None,
             tutorial: false,
+            campaign_council_enabled: false,
             campaign_streak_tier: 0,
             campaign_revive_boost: false,
             ranked_1v1: false,

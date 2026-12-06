@@ -8,8 +8,8 @@
 //! - **Council**: the bot planner plays for a human through two selectors the era opens step by
 //!   step. Economy (off, balanced, gold, troops) spends gold on the player's rhythm (every 5, 15
 //!   or 30 s; the gold is theirs in between); attack (off, passive, balanced, aggressive) takes a
-//!   turn every 10 s. It never answers alliances or sends resources; only an Aggressive Council
-//!   from the Atomic era launches nukes.
+//!   turn every 10 s. It never answers alliances or sends resources; every active attack posture
+//!   can launch nukes from the Atomic era.
 //!
 //! The economy advances its leading City one level, builds its focus districts, catches other
 //! Cities up to within one level, then repeats. Once City progression is capped, it builds and
@@ -566,11 +566,11 @@ impl CouncilEconomy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CouncilAttack {
     Off,
-    /// Tribes only, plus towers and counterattacks.
+    /// Tribes with a modest troop reserve, plus towers, counterattacks, and nukes.
     Passive,
-    /// Also weak neighbors, recent nuclear aggressors, and warships.
+    /// Also farms tribes harder, attacks weak neighbors, uses warships, and launches nukes.
     Balanced,
-    /// The Ghost brain unfiltered: any neighbor, landings, and nukes from [`COUNCIL_NUKE_ERA`].
+    /// The Ghost brain unfiltered: any neighbor and landings.
     Aggressive,
 }
 
@@ -598,17 +598,17 @@ impl CouncilAttack {
     }
 }
 
-/// Era from which an Aggressive Council launches nukes.
+/// Era from which an active Council can launch nukes.
 pub const COUNCIL_NUKE_ERA: Era = Era::Atomic;
 
 /// Ticks between two Council gold turns by the rhythm bits (4–5 of [`PlayerEraCards::mask`]).
 /// Values 0–2 retain their original meanings for saved turns; value 3 adds the 5 s rhythm.
 const COUNCIL_GOLD_TICKS: [u64; 4] = [300, 150, 600, 50];
 
-/// Council settings a new player starts with: Balanced economy, Aggressive attack, 15 s gold rhythm.
+/// Council settings a new player starts with: Balanced economy, Passive attack, 15 s gold rhythm.
 /// Every option is available from Ancient, so the Council works from the first City.
 pub const DEFAULT_COUNCIL_MASK: u8 =
-    (CouncilEconomy::Balanced as u8) | ((CouncilAttack::Aggressive as u8) << 2) | (1 << 4);
+    (CouncilEconomy::Balanced as u8) | ((CouncilAttack::Passive as u8) << 2) | (1 << 4);
 
 /// One player's policies, Council settings and the open offer waiting for their answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -775,6 +775,13 @@ impl SowEngine {
         !self.state.config.tutorial
             && self.campaign_unlocks.is_none()
             && !self.legacy_building_rules
+    }
+
+    /// Council automation runs in regular matches and campaigns that opt in. Campaign opt-in does
+    /// not open era offers.
+    pub fn council_enabled(&self) -> bool {
+        self.eras_enabled()
+            || (self.state.config.tutorial && self.state.config.campaign_council_enabled)
     }
 
     /// Opens each player's next era when their best City reaches it and closes expired offers.
@@ -1040,7 +1047,7 @@ impl SowEngine {
 
     /// Once the capital reaches Strategic level, the owner's most advanced Military Camp
     /// whose City lets it get there climbs to Strategic level (the silo) before the
-    /// capital's next level, so the player and an Aggressive Council can launch nukes.
+    /// capital's next level, so the player and an active Council can launch nukes.
     fn council_silo_step(
         &self,
         capital: crate::building::Building,
@@ -1092,8 +1099,8 @@ impl SowEngine {
     }
 
     /// The planner's `intent` for `player_id`, or `None` when their settings do not cover it.
-    /// Alliances and resource transfers never pass; nukes only for an Aggressive Council from
-    /// [`COUNCIL_NUKE_ERA`]. Construction runs separately in the Council gold turn.
+    /// Alliances and resource transfers never pass; active Council attack postures may launch
+    /// nukes from [`COUNCIL_NUKE_ERA`]. Construction runs separately in the Council gold turn.
     pub(crate) fn council_allows_intent(&self, player_id: u16, intent: &GameplayIntent) -> bool {
         use crate::game::CityArsenalKind;
         let Some(cards) = self.eras.player(player_id) else {
@@ -1141,7 +1148,7 @@ impl SowEngine {
                     .owner_states()
                     .get(*target_tile as usize)
                     .map_or(0, |raw| raw & crate::map::GameMap::PLAYER_ID_MASK);
-                cards.council_attack() == CouncilAttack::Aggressive
+                cards.council_attack() != CouncilAttack::Off
                     && cards.era() >= COUNCIL_NUKE_ERA
                     && owner != 0
                     && owner != player_id

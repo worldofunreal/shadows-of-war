@@ -117,7 +117,7 @@ impl SowEngine {
             if ai_tier(p.player_type, p.is_ai_controlled).is_some() {
                 return true;
             }
-            if !self.eras.council_active(p.id) {
+            if !self.council_enabled() || !self.eras.council_active(p.id) {
                 return false;
             }
             let Some(cards) = self.eras.player(p.id) else {
@@ -126,7 +126,7 @@ impl SowEngine {
             (crate::era::council_attack_turn(tick, p.id) && self.eras.council_acts(p.id))
                 || (crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
                     && self.state.config.buildings_enabled
-                    && self.eras_enabled()
+                    && self.council_enabled()
                     && self.eras.council_builds(p.id)
                     && p.gold > 0.0)
         });
@@ -144,7 +144,9 @@ impl SowEngine {
             // only the decisions their economy and attack settings cover.
             let (tier, human) = match ai_tier(p.player_type, p.is_ai_controlled) {
                 Some(tier) => (tier, false),
-                None if self.eras.council_active(p.id) => (profile::AiTier::Ghost, true),
+                None if self.council_enabled() && self.eras.council_active(p.id) => {
+                    (profile::AiTier::Ghost, true)
+                }
                 None => continue,
             };
             if !p.alive || self.campaign_halted_ids.contains(&p.id) {
@@ -161,7 +163,7 @@ impl SowEngine {
                 let do_structures =
                     crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
                         && self.state.config.buildings_enabled
-                        && self.eras_enabled()
+                        && self.council_enabled()
                         && self.eras.council_builds(p.id)
                         && p.gold > 0.0;
                 if !do_attack && !do_structures {
