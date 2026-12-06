@@ -2387,6 +2387,18 @@ impl SowEngine {
                                 );
                             }
                         }
+                        if self.match_analytics_enabled {
+                            let sample = self
+                                .match_combat_by_pair
+                                .entry((execution.owner_id, execution.target_owner))
+                                .or_default();
+                            sample.attack_multiplier_total += troop_strength;
+                            sample.defense_multiplier_total += defense_strength;
+                            sample.troops_committed_total += execution.troops.max(0.0);
+                            sample.attacker_troops_lost += atk_loss.min(execution.troops.max(0.0));
+                            sample.defender_troops_lost += def_loss;
+                            sample.tiles_captured = sample.tiles_captured.saturating_add(1);
+                        }
                         execution.troops -= atk_loss;
 
                         // Deduct from defender

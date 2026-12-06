@@ -3,6 +3,73 @@ use crate::era::EraBonus;
 use crate::game_config::GameConfig;
 use crate::player::Leader;
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlayerIncomeRates {
+    pub troops_per_second: f64,
+    pub gold_per_second: f64,
+    pub hero_gold_per_second: f64,
+}
+
+/// Current per-second income for the same live engine state used by the HUD.
+pub fn player_income_rates(
+    engine: &crate::engine::SowEngine,
+    player_id: u16,
+    trade_ships: u32,
+) -> Option<PlayerIncomeRates> {
+    let player = engine.state.player(player_id)?;
+    if !player.alive || player.tile_count == 0 {
+        return Some(PlayerIncomeRates::default());
+    }
+
+    let config = &engine.state.config;
+    let aggregate = engine
+        .building_aggregates
+        .get(player_id as usize)
+        .copied()
+        .unwrap_or_default();
+    let (_, standards_troops) = imperial_standard_income(aggregate, player.leader, config);
+    let council_multiplier = tafaifa_council_multiplier(
+        player.leader,
+        crate::execution::hero_effects::living_allies(&engine.state, player_id),
+    );
+    let bot_income_multiplier = if player.player_type == crate::player::PlayerType::Bot {
+        0.75
+    } else {
+        1.0
+    };
+    let era = player.era_bonus;
+    let troop_rate = (troop_income_per_second_with_era_bonus(
+        player.tile_count,
+        aggregate,
+        player.leader,
+        config,
+        &era,
+    ) * council_multiplier
+        + alliance_troops_per_second(player.alliances.len(), player.leader, config)
+        + standards_troops)
+        * bot_income_multiplier
+        * era.troops
+        + trade_troops_per_second(trade_ships, player.leader, config);
+    let hero_gold_rate = engine.hero_gold_per_second(player_id);
+    let gold_rate = (gold_income_per_second(
+        player.tile_count,
+        aggregate,
+        player.leader,
+        config,
+    ) * council_multiplier
+        + alliance_gold_per_second(player.alliances.len(), player.leader, config))
+        * bot_income_multiplier
+        * era.gold
+        + trade_income_per_second(trade_ships, player.leader, config)
+        + hero_gold_rate;
+
+    Some(PlayerIncomeRates {
+        troops_per_second: troop_rate * config.global_speed_multiplier,
+        gold_per_second: gold_rate * config.global_speed_multiplier,
+        hero_gold_per_second: hero_gold_rate * config.global_speed_multiplier,
+    })
+}
+
 #[inline]
 fn territory_rate(tiles: u32, amount: f64, interval: u32) -> f64 {
     if interval == 0 {

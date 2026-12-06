@@ -13,79 +13,13 @@ pub(crate) fn player_income_rates(
     player_id: u16,
     trade_ships: u32,
 ) -> Option<PlayerIncomeRates> {
-    let player = engine.state.player(player_id)?;
-    if !player.alive || player.tile_count == 0 {
-        return Some(PlayerIncomeRates::default());
-    }
-
-    let config = &engine.state.config;
-    let aggregate = engine
-        .building_aggregates
-        .get(player_id as usize)
-        .copied()
-        .unwrap_or_default();
-    let (_, standards_troops) = sow_core::execution::income_rates::imperial_standard_income(
-        aggregate,
-        player.leader,
-        config,
-    );
-    let council_multiplier = sow_core::execution::income_rates::tafaifa_council_multiplier(
-        player.leader,
-        sow_core::execution::hero_effects::living_allies(&engine.state, player_id),
-    );
-    let bot_income_multiplier = if player.player_type == sow_core::player::PlayerType::Bot {
-        0.75
-    } else {
-        1.0
-    };
-    let (era_gold, era_troops) = (player.era_bonus.gold, player.era_bonus.troops);
-    let troop_rate = (sow_core::execution::income_rates::troop_income_per_second_with_era_bonus(
-        player.tile_count,
-        aggregate,
-        player.leader,
-        config,
-        &player.era_bonus,
-    ) * council_multiplier
-        + sow_core::execution::income_rates::alliance_troops_per_second(
-            player.alliances.len(),
-            player.leader,
-            config,
-        )
-        + standards_troops)
-        * bot_income_multiplier
-        * era_troops
-        + sow_core::execution::income_rates::trade_troops_per_second(
-            trade_ships,
-            player.leader,
-            config,
-        );
-    let troop_rate = troop_rate * config.global_speed_multiplier;
-
-    let hero_gold_rate = engine.hero_gold_per_second(player_id);
-    let gold_rate = (sow_core::execution::income_rates::gold_income_per_second(
-        player.tile_count,
-        aggregate,
-        player.leader,
-        config,
-    ) * council_multiplier
-        + sow_core::execution::income_rates::alliance_gold_per_second(
-            player.alliances.len(),
-            player.leader,
-            config,
-        ))
-        * bot_income_multiplier
-        * era_gold
-        + sow_core::execution::income_rates::trade_income_per_second(
-            trade_ships,
-            player.leader,
-            config,
-        )
-        + hero_gold_rate;
-    Some(PlayerIncomeRates {
-        troops_per_second: troop_rate,
-        gold_per_second: gold_rate * config.global_speed_multiplier,
-        hero_gold_per_second: hero_gold_rate * config.global_speed_multiplier,
-    })
+    sow_core::execution::income_rates::player_income_rates(engine, player_id, trade_ships).map(
+        |rates| PlayerIncomeRates {
+            troops_per_second: rates.troops_per_second,
+            gold_per_second: rates.gold_per_second,
+            hero_gold_per_second: rates.hero_gold_per_second,
+        },
+    )
 }
 
 impl SowApp {
