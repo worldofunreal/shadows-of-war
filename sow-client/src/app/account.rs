@@ -948,8 +948,9 @@ impl SowApp {
         let account_switch = account_changed && self.progress_account_id.is_some();
         let cloud_intro_completed = cloud.intro_completed.unwrap_or(false);
         let retry_tutorial = !account_switch
-            && self.progress.intro_completed.unwrap_or(false)
+            && (self.progress.intro_completed.unwrap_or(false) || self.progress.tutorial_skipped)
             && !cloud_intro_completed;
+        let retry_tutorial_skip = self.progress.tutorial_skipped;
         if account_changed {
             self.progress.reward_receipts.clear();
             self.progress.menu_guides.clear();
@@ -975,7 +976,7 @@ impl SowApp {
                     context
                 });
         }
-        if retry_tutorial && self.menu_return.is_none() {
+        if retry_tutorial && !retry_tutorial_skip && self.menu_return.is_none() {
             self.prepare_menu_return("tutorial", Some("tutorial".to_string()));
         }
         if let Some(context) = &mut self.menu_return {
@@ -1089,7 +1090,7 @@ impl SowApp {
             log::info!(
                 "[tutorial] cloud profile is missing completion; retrying one-time reward sync"
             );
-            self.persist_tutorial_completion();
+            self.persist_tutorial_completion(retry_tutorial_skip);
         }
         for receipt_id in &ready_receipts {
             self.pending_reward_receipt_ids.remove(receipt_id);
@@ -1790,10 +1791,12 @@ impl SowApp {
 
     /// Persist tutorial completion through the current platform proof. The
     /// server owns the one-time reward; local storage is only the retry signal.
-    pub(crate) fn persist_tutorial_completion(&mut self) {
+    pub(crate) fn persist_tutorial_completion(&mut self, skipped: bool) {
         // Remember the obligation before identity exists. A missing proof is
         // retryable work, never permission to release the return loader.
-        self.track_reward_receipt_sync("tutorial");
+        if !skipped {
+            self.track_reward_receipt_sync("tutorial");
+        }
         let Some(account_id) = self.progress_account_id.clone() else {
             return;
         };
@@ -1828,10 +1831,12 @@ impl SowApp {
         struct TutorialCompleteRequest {
             account_id: String,
             auth_secret: Option<String>,
+            skipped: bool,
         }
         let body = match serde_json::to_vec(&TutorialCompleteRequest {
             account_id,
             auth_secret,
+            skipped,
         }) {
             Ok(body) => body,
             Err(error) => {

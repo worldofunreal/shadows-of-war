@@ -254,10 +254,19 @@ impl SowApp {
             && self.ui.tutorial_active
             && self.ui.tutorial_campaign.is_server_owned_tutorial())
         .then(|| "tutorial".to_string());
+        let intro_tutorial_skipped = was_playing
+            && was_offline
+            && !was_spectating
+            && self.ui.tutorial_active
+            && self.ui.tutorial_campaign.is_intro_tutorial()
+            && !self.ui.tutorial_campaign.is_server_owned_tutorial()
+            && !crate::campaign::CampaignId::intro_completed(&self.progress);
         // Every active tutorial exit joins the same one-time server reward and
         // welcome handoff, including the HUD's Leave tutorial button.
         if tutorial_reward_id.is_some() {
             self.complete_boudica_tutorial();
+        } else if intro_tutorial_skipped {
+            self.skip_intro_tutorial();
         }
         let exit_leader = self.ui.app.splash_state.loader_leader;
         let exit_random_art = self.ui.app.splash_state.use_random_art;

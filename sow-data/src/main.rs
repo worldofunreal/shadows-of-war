@@ -146,6 +146,8 @@ struct TutorialCompleteRequest {
     account_id: String,
     #[serde(default)]
     auth_secret: Option<String>,
+    #[serde(default)]
+    skipped: bool,
 }
 
 #[derive(Deserialize)]
@@ -3459,7 +3461,7 @@ async fn handle_display_name(
 }
 
 /// POST /profile/tutorial-complete — authenticate the canonical account through
-/// its current identity and grant the onboarding reward exactly once.
+/// its current identity and record completion or an explicit skip.
 /// The old anonymous path is an alias to this same handler.
 async fn handle_tutorial_complete(
     State(state): State<Arc<AppState>>,
@@ -3485,7 +3487,12 @@ async fn handle_tutorial_complete(
         }
     };
 
-    match state.db.complete_tutorial(&account_id).await {
+    let result = if payload.skipped {
+        state.db.skip_tutorial(&account_id).await
+    } else {
+        state.db.complete_tutorial(&account_id).await
+    };
+    match result {
         Ok(account) => {
             let sync_state = Arc::clone(&state);
             let sync_account_id = account.id.clone();

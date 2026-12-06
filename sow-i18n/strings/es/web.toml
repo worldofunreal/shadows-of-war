@@ -2423,6 +2423,7 @@ tier_immortal = "Inmortal"
 tier_deity = "Deidad"
 
 [missions]
+onboarding_moon_rabbit_desc = "Completa o salta el tutorial para reclamar la skin Conejo Lunar."
 directive_title = "Siguiente objetivo"
 directive_ready = "¡Recompensa lista!"
 directive_view_all = "Misiones"

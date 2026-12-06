@@ -2364,6 +2364,7 @@ tier_immortal = "Ölümsüz"
 tier_deity = "İlah"
 
 [missions]
+onboarding_moon_rabbit_desc = "Ay Tavşanı kostümünü almak için öğreticiyi bitir veya atla."
 directive_title = "Sonraki Hedef"
 directive_ready = "Ödül hazır!"
 directive_view_all = "Görevler"

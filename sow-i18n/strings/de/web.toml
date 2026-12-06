@@ -2360,6 +2360,7 @@ tier_immortal = "Unsterblicher"
 tier_deity = "Gottheit"
 
 [missions]
+onboarding_moon_rabbit_desc = "Schließe das Tutorial ab oder überspringe es, um den Mondhasen-Skin zu beanspruchen."
 directive_title = "Nächstes Ziel"
 directive_ready = "Belohnung bereit!"
 directive_view_all = "Missionen"

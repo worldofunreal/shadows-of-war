@@ -2360,6 +2360,7 @@ tier_immortal = "Immortale"
 tier_deity = "Divinità"
 
 [missions]
+onboarding_moon_rabbit_desc = "Completa o salta il tutorial per riscattare la skin Coniglio lunare."
 directive_title = "Prossimo obiettivo"
 directive_ready = "Ricompensa pronta!"
 directive_view_all = "Missioni"

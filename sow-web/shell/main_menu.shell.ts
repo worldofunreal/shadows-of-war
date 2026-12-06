@@ -5720,6 +5720,7 @@ export interface MissionCelebrationOptions {
     icon: string;
     crowns: number;
     gems: number;
+    rewardSkinId?: string | null;
     doubledWithAd: boolean;
     /** Optional kicker override (e.g. the achievements codex label). */
     kickerLabel?: string;
@@ -5731,6 +5732,16 @@ function attachMissionBanner(stageEl: HTMLElement, options: MissionCelebrationOp
     const cards = stageEl.querySelector(".sow-menu__reward-cards");
     const banner = document.createElement("div");
     banner.className = "sow-menu__mission-banner";
+    const rewardSkin = options.rewardSkinId
+        ? menuUi.state?.store?.skins?.find((skin) => skin.id === options.rewardSkinId)
+        : null;
+    const rewardSkinMarkup = rewardSkin
+        ? "<div class='sow-menu__mission-reward-skin'><img " +
+          skinIconAttributes(rewardSkin.id, asset(rewardSkin.asset_path)) +
+          " alt='' width='28' height='28'>" +
+          esc(skinName(rewardSkin)) +
+          "</div>"
+        : "";
     const categoryLabel =
         options.kickerLabel ||
         (options.category === "onboarding"
@@ -5765,6 +5776,7 @@ function attachMissionBanner(stageEl: HTMLElement, options: MissionCelebrationOp
         (options.description
             ? "<p class='sow-menu__mission-desc'>" + esc(options.description) + "</p>"
             : "") +
+        rewardSkinMarkup +
         (options.doubledWithAd
             ? "<div class='sow-menu__mission-doubled-badge'>" +
               videoPlayIconSvg() +
@@ -5823,6 +5835,18 @@ export function runMissionRewardCelebration(options: MissionCelebrationOptions) 
         render();
     }
 
+    if (!stages.length && options.rewardSkinId) {
+        createRewardStage([], function () {
+            finish(true);
+        });
+        if (activeRewardStage) {
+            activeRewardStage.classList.add("sow-menu__reward-stage--mission");
+            attachMissionBanner(activeRewardStage, options);
+        }
+        playCelebrationSound("fanfare");
+        return;
+    }
+
     if (reducedRewardMotion()) {
         if (!stages.length) {
             finish(true);
@@ -5872,6 +5896,7 @@ setMissionClaimHandler(function (mission: MenuMission, doubled: boolean) {
         icon: mission.icon,
         crowns: mission.crowns_reward * multiplier,
         gems: mission.gems_reward * multiplier,
+        rewardSkinId: mission.reward_skin_id,
         doubledWithAd: doubled,
     });
 });

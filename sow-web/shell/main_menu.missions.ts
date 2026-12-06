@@ -1,4 +1,5 @@
-import { currencyAsset, esc, menuUi, send } from "./main_menu.core.ts";
+import { asset, currencyAsset, esc, menuUi, send } from "./main_menu.core.ts";
+import { skinIconAttributes, skinName } from "./main_menu.skins.ts";
 import { render } from "./main_menu.shell.ts";
 import type { MenuMission, MenuState } from "./main_menu.state.ts";
 
@@ -185,6 +186,8 @@ function renderRewardPills(
     baseClass: string,
     gemClass: string,
     iconPx: number,
+    rewardSkinId?: string | null,
+    state: MenuState | null = menuUi.state,
 ): string {
     let html = "";
     if (crowns > 0) {
@@ -215,6 +218,29 @@ function renderRewardPills(
             iconPx +
             "'>+" +
             gems +
+            "</span>";
+    }
+    if (rewardSkinId) {
+        const skin = state?.store?.skins?.find((item) => item.id === rewardSkinId);
+        const name = skin
+            ? skinName(skin)
+            : SOW_t("store.skin_" + rewardSkinId) || rewardSkinId;
+        const art = skin ? asset(skin.asset_path) : asset("gameplay/skins/" + rewardSkinId + ".svg");
+        html +=
+            "<span class='" +
+            baseClass +
+            " " +
+            baseClass +
+            "--skin' title='" +
+            esc(name) +
+            "'><img " +
+            skinIconAttributes(rewardSkinId, art) +
+            " alt='' width='" +
+            iconPx +
+            "' height='" +
+            iconPx +
+            "'>" +
+            esc(name) +
             "</span>";
     }
     return html;
@@ -265,7 +291,8 @@ export function renderDirectiveCard(): string {
 
     let actionMarkup = "";
     if (readyToClaim) {
-        const canDouble = isRewardedAdAvailable();
+        const canDouble =
+            isRewardedAdAvailable() && (directive.crowns_reward > 0 || directive.gems_reward > 0);
         actionMarkup =
             "<div class='sow-directive__actions'>" +
             (canDouble
@@ -299,6 +326,7 @@ export function renderDirectiveCard(): string {
         "sow-directive__reward-pill",
         "sow-directive__reward-pill--gem",
         20,
+        directive.reward_skin_id,
     );
 
     return (
@@ -473,7 +501,7 @@ export function renderMissionsModal(): string {
                   } else if (readyToClaim) {
                       actionHtml =
                           "<div class='sow-missions__item-actions'>" +
-                          (adAvailable
+                          (adAvailable && (m.crowns_reward > 0 || m.gems_reward > 0)
                               ? "<button class='sow-missions__btn-double' type='button' data-command='claim_mission_double' data-mission-id='" +
                                 esc(m.id) +
                                 "'>" +
@@ -545,6 +573,7 @@ export function renderMissionsModal(): string {
                       "sow-missions__reward",
                       "sow-missions__reward--gem",
                       22,
+                      m.reward_skin_id,
                   );
 
                   const swapConfirmHtml = isConfirmingSwap

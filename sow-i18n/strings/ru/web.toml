@@ -2360,6 +2360,7 @@ tier_immortal = "Бессмертный"
 tier_deity = "Божество"
 
 [missions]
+onboarding_moon_rabbit_desc = "Завершите обучение или пропустите его, чтобы получить облик «Лунный кролик»."
 directive_title = "Следующая цель"
 directive_ready = "Награда готова!"
 directive_view_all = "Миссии"

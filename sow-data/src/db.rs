@@ -583,34 +583,7 @@ impl Default for PlayerProfile {
     }
 }
 
-const INTRO_SKIN_RECEIPT: &str = "campaign:moon_rabbit";
-
 impl PlayerProfile {
-    fn needs_intro_skin(&self) -> bool {
-        self.completed_episodes
-            .contains(crate::campaign::INTRO_EPISODE_ID)
-            && !self.owned_skins.contains(crate::commerce::INTRO_SKIN_ID)
-    }
-
-    fn grant_intro_skin(&mut self, now: u64) {
-        if !self.needs_intro_skin() {
-            return;
-        }
-        let skin_id = crate::commerce::INTRO_SKIN_ID.to_string();
-        self.owned_skins.insert(skin_id.clone());
-        self.reward_receipts
-            .entry(INTRO_SKIN_RECEIPT.to_string())
-            .or_insert_with(|| crate::profile::RewardReceipt {
-                id: INTRO_SKIN_RECEIPT.to_string(),
-                match_id: INTRO_SKIN_RECEIPT.to_string(),
-                unlocked_skin: Some(skin_id),
-                level_before: Some(self.level),
-                level_after: Some(self.level),
-                created_at: now,
-                ..Default::default()
-            });
-    }
-
     pub fn sync_level(&mut self) {
         self.level = crate::rewards::level_from_xp(self.xp);
     }
@@ -1110,7 +1083,7 @@ impl PlayerDb {
         account_id: &str,
     ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
         let account = self.load_account(account_id).await?;
-        self.ensure_intro_skin(account).await
+        Ok(account)
     }
 
     /// Return the server-owned current-season 1v1 rating, including its
@@ -2332,25 +2305,7 @@ impl PlayerDb {
     ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
         let account = self.ensure_starting_leader(account).await?;
         let account = self.ensure_welcome_grant(account).await?;
-        let account = self.ensure_pending_tutorial_guide(account).await?;
-        self.ensure_intro_skin(account).await
-    }
-
-    async fn ensure_intro_skin(
-        &self,
-        account: PlayerAccount,
-    ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
-        if account.kind != AccountKind::Human || !account.profile.needs_intro_skin() {
-            return Ok(account);
-        }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        self.update_account_atomic(&account.id, &[INTRO_SKIN_RECEIPT], |account| {
-            account.profile.grant_intro_skin(now);
-        })
-        .await
+        self.ensure_pending_tutorial_guide(account).await
     }
 
     async fn ensure_pending_tutorial_guide(
@@ -3971,7 +3926,7 @@ impl PlayerDb {
         let account = self
             .update_account_atomic(
                 account_id,
-                &[&format!("campaign:{}", episode.id), INTRO_SKIN_RECEIPT],
+                &[&format!("campaign:{}", episode.id)],
                 |account| {
                     if account.kind != AccountKind::Human {
                         failure = Some("campaign progress requires a human account");
@@ -4012,7 +3967,6 @@ impl PlayerDb {
                     if episode.marks_intro_completed {
                         account.profile.intro_completed = true;
                     }
-                    account.profile.grant_intro_skin(now);
                     let bonus_gems = match episode.id {
                         "tactics_01_economy" | "tactics_02_defense" => 10,
                         "tactics_03_amphibious" => 25,
@@ -5323,6 +5277,41 @@ impl PlayerDb {
         Ok(account)
     }
 
+    /// Mark the first-run tutorial as skipped so its onboarding mission can be claimed.
+    pub async fn skip_tutorial(
+        &self,
+        account_id: &str,
+    ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        self.update_account_atomic(account_id, &["tutorial"], |account| {
+            if account.kind != AccountKind::Human {
+                return;
+            }
+            let mut changed = false;
+            if !account.profile.intro_completed {
+                account.profile.intro_completed = true;
+                changed = true;
+            }
+            if !account.profile.menu_guides.contains_key("welcome") {
+                account.profile.menu_guides.insert(
+                    "welcome".to_string(),
+                    crate::profile::normalize_welcome_guide_progress(
+                        &MenuGuideProgress::default(),
+                        account.profile.matches_played,
+                    ),
+                );
+                changed = true;
+            }
+            if changed {
+                account.updated_at = now;
+            }
+        })
+        .await
+    }
+
     pub async fn claim_mission_reward(
         &self,
         account_id: &str,
@@ -5507,6 +5496,11 @@ impl PlayerDb {
                     return;
                 }
 
+                if doubled_by_ad && def.crowns_reward == 0 && def.gems_reward == 0 {
+                    failure = Some("mission reward cannot be doubled".to_string());
+                    return;
+                }
+
                 let multiplier: u64 = if doubled_by_ad {
                     if let Err(message) = spend_ad_grant(
                         &mut account.profile.ad_double_day,
@@ -5525,6 +5519,9 @@ impl PlayerDb {
 
                 account.profile.crowns = account.profile.crowns.saturating_add(crowns);
                 account.profile.gems = account.profile.gems.saturating_add(gems);
+                if let Some(skin_id) = crate::missions::mission_skin_reward(mission_id) {
+                    account.profile.owned_skins.insert(skin_id.to_string());
+                }
 
                 record.id = mission_id.to_string();
                 record.progress = view.progress.max(def.target);

@@ -2360,6 +2360,7 @@ tier_immortal = "Imortal"
 tier_deity = "Divindade"
 
 [missions]
+onboarding_moon_rabbit_desc = "Conclua ou pule o tutorial para resgatar a skin Coelho Lunar."
 directive_title = "Próximo objetivo"
 directive_ready = "Recompensa pronta!"
 directive_view_all = "Missões"

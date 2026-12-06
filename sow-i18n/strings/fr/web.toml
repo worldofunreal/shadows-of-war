@@ -2360,6 +2360,7 @@ tier_immortal = "Immortel"
 tier_deity = "Divinité"
 
 [missions]
+onboarding_moon_rabbit_desc = "Terminez ou passez le tutoriel pour réclamer le skin Lapin lunaire."
 directive_title = "Prochain objectif"
 directive_ready = "Récompense prête !"
 directive_view_all = "Missions"

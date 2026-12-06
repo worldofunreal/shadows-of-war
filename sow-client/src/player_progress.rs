@@ -34,6 +34,9 @@ pub struct PlayerProgress {
     #[serde(default)]
     pub council_mask_pending: bool,
     pub intro_completed: Option<bool>,
+    /// Local retry marker for a tutorial skip that the server has not acknowledged yet.
+    #[serde(default)]
+    pub tutorial_skipped: bool,
     #[serde(default)]
     pub kills: u32,
     #[serde(default)]
@@ -265,7 +268,9 @@ pub enum DbEvent {
 
 impl PlayerProgress {
     pub fn is_first_game(&self) -> bool {
-        self.matches_played == 0 && !crate::campaign::CampaignId::intro_completed(self)
+        self.matches_played == 0
+            && !self.tutorial_skipped
+            && !crate::campaign::CampaignId::intro_completed(self)
     }
 
     pub fn complete_intro(&mut self) {
@@ -281,11 +286,16 @@ impl PlayerProgress {
     }
 
     pub fn mark_tutorial_completed(&mut self) -> bool {
-        if self.intro_completed.unwrap_or(false) {
-            return false;
-        }
+        let changed = !self.intro_completed.unwrap_or(false) || self.tutorial_skipped;
         self.complete_intro();
-        true
+        self.tutorial_skipped = false;
+        changed
+    }
+
+    pub fn mark_tutorial_skipped(&mut self) -> bool {
+        let changed = !self.tutorial_skipped;
+        self.tutorial_skipped = true;
+        changed
     }
 
     /// Keep a local completion pending until the server confirms its rewards.
@@ -342,6 +352,7 @@ impl PlayerProgress {
     /// episode and selection requests until the server confirms them.
     pub fn merge_boot_profile(&mut self, cloud: PlayerProgress) {
         let local_intro_completed = self.intro_completed.unwrap_or(false);
+        let local_tutorial_skipped = self.tutorial_skipped;
         let local_episodes = std::mem::take(&mut self.completed_episodes);
         let local_pending_episodes = std::mem::take(&mut self.pending_campaign_completions);
         let local_selection = (
@@ -363,6 +374,8 @@ impl PlayerProgress {
         if local_intro_completed || self.intro_completed.unwrap_or(false) {
             self.intro_completed = Some(true);
         }
+        self.tutorial_skipped = (self.tutorial_skipped || local_tutorial_skipped)
+            && !self.intro_completed.unwrap_or(false);
         self.pending_campaign_completions
             .extend(local_pending_episodes);
         self.pending_campaign_completions.extend(

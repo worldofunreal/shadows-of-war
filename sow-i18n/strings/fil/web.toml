@@ -2360,6 +2360,7 @@ tier_immortal = "Imortal"
 tier_deity = "Bathala"
 
 [missions]
+onboarding_moon_rabbit_desc = "Tapusin o laktawan ang tutorial para ma-claim ang Moon Rabbit skin."
 directive_title = "Susunod na Layunin"
 directive_ready = "Handa na ang gantimpala!"
 directive_view_all = "Mga Misyon"

@@ -958,12 +958,25 @@ function renderStoreSkinPromo(skin: MenuSkinOffer) {
     let action = "";
     if (!skin.owned && skin.cost_gems <= 0 && skin.cost_crowns <= 0) {
         const introReward = skin.id === "moon_rabbit";
+        const introMission = introReward
+            ? menuUi.state?.missions?.find((mission) => mission.id === "onboarding_0_moon_rabbit")
+            : null;
+        const missionReady = Boolean(introMission?.completed && !introMission.claimed);
         action =
             "<div class='sow-store__buy-row'>" +
-            "<button class='sow-store__buy' type='button' data-command='open_campaign' data-saga-id='" +
-            (introReward ? "six_sky" : "advanced_tactics") + "'" +
-            (introReward ? " data-episode-id='six_sky_maya_01'" : "") + ">" +
-            esc(SOW_t(introReward ? "lobbies.campaign_six_sky_maya_01_title" : "lobbies.campaign_advanced_tactics_title")) +
+            "<button class='sow-store__buy' type='button' data-command='" +
+            (missionReady ? "open_missions" : "open_campaign") + "'" +
+            (missionReady
+                ? ""
+                : " data-saga-id='" +
+                  (introReward ? "six_sky" : "advanced_tactics") +
+                  "'" +
+                  (introReward ? " data-episode-id='six_sky_maya_01'" : "")) + ">" +
+            esc(
+                missionReady
+                    ? SOW_t("missions.directive_view_all")
+                    : SOW_t(introReward ? "lobbies.campaign_six_sky_maya_01_title" : "lobbies.campaign_advanced_tactics_title"),
+            ) +
             "</button></div>";
     } else if (!skin.owned) {
         action =

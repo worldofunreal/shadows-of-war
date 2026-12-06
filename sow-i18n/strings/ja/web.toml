@@ -2360,6 +2360,7 @@ tier_immortal = "不滅"
 tier_deity = "神格"
 
 [missions]
+onboarding_moon_rabbit_desc = "チュートリアルを完了またはスキップして、ムーンラビットのスキンを受け取りましょう。"
 directive_title = "次の目標"
 directive_ready = "報酬を獲得できます！"
 directive_view_all = "ミッション"

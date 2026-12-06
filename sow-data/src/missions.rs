@@ -238,6 +238,8 @@ pub struct MissionView {
     pub claimed: bool,
     pub crowns_reward: u64,
     pub gems_reward: u64,
+    #[serde(default)]
+    pub reward_skin_id: Option<String>,
     pub icon: String,
     pub order: u32,
     #[serde(default)]
@@ -255,6 +257,22 @@ pub struct MissionView {
 }
 
 pub const ONBOARDING_MISSIONS: &[MissionDefinition] = &[
+    MissionDefinition {
+        id: "onboarding_0_moon_rabbit",
+        category: MissionCategory::Onboarding,
+        title_key: "store.skin_moon_rabbit",
+        description_key: "missions.onboarding_moon_rabbit_desc",
+        crowns_reward: 0,
+        gems_reward: 0,
+        target: 1,
+        requirement: MissionRequirement::CompleteTutorial,
+        icon: "shield",
+        order: 0,
+        lane: 0,
+        axis: PreferenceAxis::Onboarding,
+        tag: "moon_rabbit",
+        action_target: MissionActionTarget::CampaignTactics,
+    },
     MissionDefinition {
         id: "onboarding_1_tutorial",
         category: MissionCategory::Onboarding,
@@ -1196,6 +1214,13 @@ pub fn category_str(category: MissionCategory) -> &'static str {
     }
 }
 
+pub fn mission_skin_reward(mission_id: &str) -> Option<&'static str> {
+    match mission_id {
+        "onboarding_0_moon_rabbit" => Some(crate::commerce::INTRO_SKIN_ID),
+        _ => None,
+    }
+}
+
 fn locked_mission_view(def: &MissionDefinition) -> MissionView {
     MissionView {
         id: def.id.to_string(),
@@ -1208,6 +1233,7 @@ fn locked_mission_view(def: &MissionDefinition) -> MissionView {
         claimed: false,
         crowns_reward: def.crowns_reward,
         gems_reward: def.gems_reward,
+        reward_skin_id: mission_skin_reward(def.id).map(str::to_string),
         icon: def.icon.to_string(),
         order: def.order,
         locked: true,
@@ -1285,6 +1311,7 @@ pub fn evaluate_mission_progress(
         claimed,
         crowns_reward: def.crowns_reward,
         gems_reward: def.gems_reward,
+        reward_skin_id: mission_skin_reward(def.id).map(str::to_string),
         icon: def.icon.to_string(),
         order: def.order,
         locked: false,

@@ -2360,6 +2360,7 @@ tier_immortal = "不朽"
 tier_deity = "神祇"
 
 [missions]
+onboarding_moon_rabbit_desc = "完成或跳过教程即可领取月兔皮肤。"
 directive_title = "下一目标"
 directive_ready = "奖励已就绪！"
 directive_view_all = "任务"

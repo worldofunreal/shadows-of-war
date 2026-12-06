@@ -2360,6 +2360,7 @@ tier_immortal = "불멸"
 tier_deity = "신격"
 
 [missions]
+onboarding_moon_rabbit_desc = "튜토리얼을 완료하거나 건너뛰고 달토끼 스킨을 받으세요."
 directive_title = "다음 목표"
 directive_ready = "보상 준비 완료!"
 directive_view_all = "임무"

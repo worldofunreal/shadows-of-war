@@ -2360,6 +2360,7 @@ tier_immortal = "خالد"
 tier_deity = "إلهي"
 
 [missions]
+onboarding_moon_rabbit_desc = "أكمل البرنامج التعليمي أو تخطّه للمطالبة بجلد أرنب القمر."
 directive_title = "الهدف التالي"
 directive_ready = "المكافأة جاهزة!"
 directive_view_all = "المهام"

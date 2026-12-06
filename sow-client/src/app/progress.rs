@@ -7,8 +7,15 @@ impl SowApp {
         }
         // A local completion marker is not proof that the server paid the reward.
         if !self.progress.reward_receipts.contains_key("tutorial") {
-            self.persist_tutorial_completion();
+            self.persist_tutorial_completion(false);
         }
+    }
+
+    pub(crate) fn skip_intro_tutorial(&mut self) {
+        if self.progress.mark_tutorial_skipped() {
+            self.save_local_progress();
+        }
+        self.persist_tutorial_completion(true);
     }
 
     pub(crate) fn reset_progress_session(&mut self) {

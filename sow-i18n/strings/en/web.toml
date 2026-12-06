@@ -3346,6 +3346,7 @@ tier_immortal = "Immortal"
 tier_deity = "Deity"
 
 [missions]
+onboarding_moon_rabbit_desc = "Finish or skip the tutorial to claim the Moon Rabbit skin."
 directive_title = "Next Objective"
 directive_ready = "Reward Ready!"
 directive_view_all = "Missions"

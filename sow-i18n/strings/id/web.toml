@@ -2360,6 +2360,7 @@ tier_immortal = "Abadi"
 tier_deity = "Dewa"
 
 [missions]
+onboarding_moon_rabbit_desc = "Selesaikan atau lewati tutorial untuk mengklaim skin Kelinci Bulan."
 directive_title = "Target Berikutnya"
 directive_ready = "Hadiah siap!"
 directive_view_all = "Misi"

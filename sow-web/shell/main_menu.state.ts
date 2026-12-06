@@ -121,7 +121,7 @@ type MenuConfigValue =
     string | number | boolean | null | MenuConfigValue[] | { [key: string]: MenuConfigValue };
 
 export interface MenuCustomGameConfig {
-    [field: string]: MenuConfigValue;
+    [field: string]: MenuConfigValue | undefined;
     max_players: number;
     bot_count: number;
     nation_count: number;
@@ -331,6 +331,7 @@ export interface MenuMission {
     claimed: boolean;
     crowns_reward: number;
     gems_reward: number;
+    reward_skin_id?: string | null;
     icon: string;
     order: number;
     locked?: boolean;
