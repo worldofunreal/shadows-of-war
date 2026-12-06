@@ -6009,6 +6009,7 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
     let (ffa_placement_mode, player_placement, exit_placement, total_contenders) =
         hud_ffa_placement(app, snapshot, my_pid);
     let mut payload = serde_json::json!({
+        "match_id": app.sim.my_lobby_id.map(|id| id.to_string()),
         "camera_zoom_state": {
             "current": app.input.camera_zoom,
             "floor": app.zoom_floor(),

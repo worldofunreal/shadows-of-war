@@ -110,6 +110,56 @@ type HudCommandValue =
 type HudCommandPayload = Record<string, HudCommandValue>;
 type HudScreenSize = { width: number; height: number };
 type HudEndgameStats = NonNullable<MenuHudPayload["player_endgame_stats"]>;
+type MatchAnalyticsSnapshot = {
+  tick: number;
+  time_seconds: number;
+  troops: number;
+  gold: number;
+  territory_tiles: number;
+  territory_percent: number;
+  troops_per_second: number;
+  gold_per_second: number;
+  era_points: number;
+  era_cards_mask: number;
+  council_economy: string | null;
+  council_attack: string | null;
+};
+type MatchAnalyticsPlayer = {
+  player_id: number;
+  name: string;
+  player_type: string;
+  leader: string;
+  team: string | null;
+  era_choices: { tick: number; era: string; card: string }[];
+  council_modes: {
+    tick: number;
+    economy: string;
+    attack: string;
+    gold_interval_seconds: number;
+  }[];
+  snapshots: MatchAnalyticsSnapshot[];
+};
+type MatchAnalyticsCombat = {
+  time_seconds: number;
+  attacker_id: number;
+  defender_id: number;
+  attack_multiplier: number;
+  defense_multiplier: number;
+  average_troops_committed: number;
+  attacker_troops_lost: number;
+  defender_troops_lost: number;
+  tiles_captured: number;
+};
+type MatchAnalyticsPayload = {
+  schema_version: number;
+  match_id: string;
+  sample_interval_seconds: number;
+  duration_seconds: number;
+  game_speed_multiplier: number;
+  players: MatchAnalyticsPlayer[];
+  combat: MatchAnalyticsCombat[];
+  combat_rows_truncated: boolean;
+};
 type HudEndgameRefs = Record<
   "kills" | "assists" | "maxTerritory" | "goldReceived" | "troopsReceived",
   HTMLElement | null
@@ -452,6 +502,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let hudDevLayer = document.getElementById("sow-hud-dev-layer");
   let hudState: HudStateEnvelope | null = null;
   let lastHudRaw = "";
+  let matchAnalyticsMatchId: string | null = null;
+  let matchAnalyticsData: MatchAnalyticsPayload | null = null;
+  let matchAnalyticsPollTimer = 0;
+  let matchAnalyticsAttempts = 0;
   let hudScreenSize: HudScreenSize | null = null;
   let activeHudPanel: HudPanel = null;
   let betrayalOpen = false;
@@ -1181,6 +1235,357 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       refs.troopsReceived.textContent = formatEndgameCompact(
         stats.troops_received,
       );
+  }
+
+  function analyticsNumber(value: number): string {
+    return Number.isFinite(value)
+      ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)
+      : "0";
+  }
+
+  function analyticsKeyLabel(value: string): string {
+    return value
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (letter) => letter.toUpperCase());
+  }
+
+  function analyticsTime(seconds: number): string {
+    const safeSeconds = Math.max(0, Math.floor(seconds));
+    return (
+      Math.floor(safeSeconds / 60) +
+      ":" +
+      String(safeSeconds % 60).padStart(2, "0")
+    );
+  }
+
+  function renderMatchAnalytics(data: MatchAnalyticsPayload): void {
+    const content = document.getElementById("sow-hud-match-analytics-content");
+    if (!content) return;
+    const playerNames = new Map(
+      data.players.map((player) => [player.player_id, player.name]),
+    );
+    const playerRows = data.players
+      .map((player) => {
+        const latest = player.snapshots[player.snapshots.length - 1];
+        const choices = player.era_choices
+          .map(
+            (choice) =>
+              analyticsKeyLabel(choice.era) + ": " + analyticsKeyLabel(choice.card),
+          )
+          .join(" · ");
+        const council = player.council_modes[player.council_modes.length - 1];
+        return (
+          "<tr><th scope=\"row\">" +
+          esc(player.name) +
+          '<small class="sow-hud__analytics-subline">' +
+          esc(analyticsKeyLabel(player.leader)) +
+          "</small></th><td>" +
+          (latest ? analyticsNumber(latest.troops) : "—") +
+          (latest
+            ? '<small class="sow-hud__analytics-subline">+' +
+              analyticsNumber(latest.troops_per_second) +
+              "/s</small>"
+            : "") +
+          "</td><td>" +
+          (latest ? analyticsNumber(latest.gold) : "—") +
+          (latest
+            ? '<small class="sow-hud__analytics-subline">+' +
+              analyticsNumber(latest.gold_per_second) +
+              "/s</small>"
+            : "") +
+          "</td><td>" +
+          (latest ? analyticsNumber(latest.territory_percent) + "%" : "—") +
+          "</td><td>" +
+          esc(choices || "—") +
+          '</td><td class="sow-hud__analytics-council">' +
+          esc(council ? council.economy + " / " + council.attack : "—") +
+          "</td></tr>"
+        );
+      })
+      .join("");
+    const combatRows = data.combat
+      .slice(-100)
+      .map((sample) => {
+        const attacker = playerNames.get(sample.attacker_id) || String(sample.attacker_id);
+        const defender = playerNames.get(sample.defender_id) || String(sample.defender_id);
+        return (
+          "<tr><td>" +
+          analyticsTime(sample.time_seconds) +
+          "</td><th scope=\"row\">" +
+          esc(attacker + " → " + defender) +
+          "</th><td>×" +
+          analyticsNumber(sample.attack_multiplier) +
+          "</td><td>×" +
+          analyticsNumber(sample.defense_multiplier) +
+          "</td><td>" +
+          analyticsNumber(sample.tiles_captured) +
+          "</td><td>" +
+          analyticsNumber(sample.attacker_troops_lost + sample.defender_troops_lost) +
+          "</td></tr>"
+        );
+      })
+      .join("");
+    const moreCombat = data.combat.length > 100
+      ? '<p class="sow-hud__analytics-note">' +
+        esc(
+          SOW_t("endgame.analytics_more", {
+            shown: 100,
+            total: data.combat.length,
+          }),
+        ) +
+        "</p>"
+      : "";
+    const combatTruncated = data.combat_rows_truncated
+      ? '<p class="sow-hud__analytics-note">' +
+        esc(SOW_t("endgame.analytics_combat_truncated")) +
+        "</p>"
+      : "";
+    content.innerHTML =
+      '<div class="sow-hud__analytics-section"><h3>' +
+      esc(SOW_t("endgame.analytics_players")) +
+      '</h3><div class="sow-hud__analytics-table-wrap"><table><thead><tr><th>' +
+      esc(SOW_t("lobbies.players")) +
+      "</th><th>" +
+      esc(SOW_t("hud.troops")) +
+      "</th><th>" +
+      esc(SOW_t("hud.gold")) +
+      "</th><th>" +
+      esc(SOW_t("hud.territory")) +
+      "</th><th>" +
+      esc(SOW_t("endgame.analytics_era_cards")) +
+      "</th><th>" +
+      esc(SOW_t("endgame.analytics_council")) +
+      "</th></tr></thead><tbody>" +
+      playerRows +
+      '</tbody></table></div></div><div class="sow-hud__analytics-section"><h3>' +
+      esc(SOW_t("endgame.analytics_combat")) +
+      '</h3><div class="sow-hud__analytics-table-wrap"><table><thead><tr><th>' +
+      esc(SOW_t("endgame.analytics_time")) +
+      "</th><th>" +
+      esc(SOW_t("lobbies.players")) +
+      "</th><th>" +
+      esc(SOW_t("hud.attack")) +
+      "</th><th>" +
+      esc(SOW_t("endgame.analytics_defense")) +
+      "</th><th>" +
+      esc(SOW_t("endgame.analytics_tiles_captured")) +
+      "</th><th>" +
+      esc(SOW_t("endgame.analytics_troops_lost")) +
+      "</th></tr></thead><tbody>" +
+      combatRows +
+      "</tbody></table></div>" +
+      moreCombat +
+      combatTruncated +
+      "</div>";
+  }
+
+  function downloadMatchAnalytics(format: "json" | "csv"): void {
+    const data = matchAnalyticsData;
+    if (!data) return;
+    let contents: string;
+    let mime: string;
+    if (format === "json") {
+      contents = JSON.stringify(data, null, 2);
+      mime = "application/json;charset=utf-8";
+    } else {
+      const columns = [
+        "record_type", "match_id", "schema_version", "duration_seconds",
+        "sample_interval_seconds", "game_speed_multiplier", "combat_rows_truncated",
+        "player_id", "player_name", "player_type", "leader", "team", "tick",
+        "time_seconds", "troops", "gold", "territory_tiles", "territory_percent",
+        "troops_per_second", "gold_per_second", "era_points", "era_cards_mask",
+        "council_economy", "council_attack", "gold_interval_seconds", "era", "card",
+        "attacker_id", "attacker_name", "defender_id", "defender_name",
+        "attack_multiplier", "defense_multiplier", "average_troops_committed",
+        "attacker_troops_lost", "defender_troops_lost", "tiles_captured",
+      ] as const;
+      type Column = (typeof columns)[number];
+      const csv = (value: unknown) => {
+        let field = String(value ?? "");
+        if (typeof value === "string" && /^[\s]*[=+\-@]/.test(field))
+          field = "'" + field;
+        return '"' + field.replace(/"/g, '""') + '"';
+      };
+      const rows = [columns.map(csv).join(",")];
+      const appendRow = (
+        recordType: string,
+        values: Partial<Record<Column, unknown>>,
+      ) => {
+        rows.push(
+          columns
+            .map((column) => csv(column === "record_type" ? recordType : values[column]))
+            .join(","),
+        );
+      };
+      appendRow("match", {
+        match_id: data.match_id,
+        schema_version: data.schema_version,
+        duration_seconds: data.duration_seconds,
+        sample_interval_seconds: data.sample_interval_seconds,
+        game_speed_multiplier: data.game_speed_multiplier,
+        combat_rows_truncated: data.combat_rows_truncated,
+      });
+      const playerNames = new Map(
+        data.players.map((player) => [player.player_id, player.name]),
+      );
+      for (const player of data.players) {
+        appendRow("player", {
+          match_id: data.match_id,
+          player_id: player.player_id,
+          player_name: player.name,
+          player_type: player.player_type,
+          leader: player.leader,
+          team: player.team,
+        });
+        for (const choice of player.era_choices) {
+          appendRow("era_choice", {
+            match_id: data.match_id,
+            player_id: player.player_id,
+            player_name: player.name,
+            player_type: player.player_type,
+            leader: player.leader,
+            team: player.team,
+            tick: choice.tick,
+            era: choice.era,
+            card: choice.card,
+          });
+        }
+        for (const mode of player.council_modes) {
+          appendRow("council_mode", {
+            match_id: data.match_id,
+            player_id: player.player_id,
+            player_name: player.name,
+            player_type: player.player_type,
+            leader: player.leader,
+            team: player.team,
+            tick: mode.tick,
+            council_economy: mode.economy,
+            council_attack: mode.attack,
+            gold_interval_seconds: mode.gold_interval_seconds,
+          });
+        }
+        for (const sample of player.snapshots) {
+          appendRow("player_snapshot", {
+            match_id: data.match_id,
+            player_id: player.player_id,
+            player_name: player.name,
+            player_type: player.player_type,
+            leader: player.leader,
+            team: player.team,
+            tick: sample.tick,
+            time_seconds: sample.time_seconds,
+            troops: sample.troops,
+            gold: sample.gold,
+            territory_tiles: sample.territory_tiles,
+            territory_percent: sample.territory_percent,
+            troops_per_second: sample.troops_per_second,
+            gold_per_second: sample.gold_per_second,
+            era_points: sample.era_points,
+            era_cards_mask: sample.era_cards_mask,
+            council_economy: sample.council_economy,
+            council_attack: sample.council_attack,
+          });
+        }
+      }
+      for (const sample of data.combat) {
+        appendRow("combat", {
+          match_id: data.match_id,
+          time_seconds: sample.time_seconds,
+          attacker_id: sample.attacker_id,
+          attacker_name: playerNames.get(sample.attacker_id),
+          defender_id: sample.defender_id,
+          defender_name: playerNames.get(sample.defender_id),
+          attack_multiplier: sample.attack_multiplier,
+          defense_multiplier: sample.defense_multiplier,
+          average_troops_committed: sample.average_troops_committed,
+          attacker_troops_lost: sample.attacker_troops_lost,
+          defender_troops_lost: sample.defender_troops_lost,
+          tiles_captured: sample.tiles_captured,
+        });
+      }
+      contents = rows.join("\r\n");
+      mime = "text/csv;charset=utf-8";
+    }
+    const url = URL.createObjectURL(new Blob([contents], { type: mime }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "shadows-of-war-match-" + data.match_id + "." + format;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function requestMatchAnalytics(matchId: string | null | undefined): void {
+    const id = String(matchId || "").trim();
+    if (matchAnalyticsMatchId === id) return;
+    if (matchAnalyticsPollTimer) window.clearTimeout(matchAnalyticsPollTimer);
+    matchAnalyticsPollTimer = 0;
+    matchAnalyticsMatchId = id;
+    matchAnalyticsData = null;
+    matchAnalyticsAttempts = 0;
+    const button = document.getElementById(
+      "sow-hud-match-analytics-toggle",
+    ) as HTMLButtonElement | null;
+    const panel = document.getElementById("sow-hud-match-analytics-panel");
+    panel
+      ?.closest(".sow-hud__endgame-card")
+      ?.classList.remove("has-match-analytics");
+    if (!/^\d+$/.test(id) || id === "0") {
+      if (button) button.hidden = true;
+      if (panel) panel.hidden = true;
+      return;
+    }
+    if (button) {
+      button.hidden = false;
+      button.disabled = true;
+      button.textContent = SOW_t("loading");
+      button.setAttribute("aria-expanded", "false");
+      button.dataset.matchAnalyticsRetry = "false";
+    }
+    if (panel) panel.hidden = true;
+    const load = async () => {
+      matchAnalyticsAttempts++;
+      try {
+        const base = String(window.SOW_DATABASE_URL || "/api").replace(/\/$/, "");
+        const response = await fetch(
+          base + "/matches/" + encodeURIComponent(id) + "/analytics",
+          { cache: "no-store" },
+        );
+        if (matchAnalyticsMatchId !== id) return;
+        if (response.ok) {
+          const data = (await response.json()) as MatchAnalyticsPayload;
+          if (
+            data.match_id === id &&
+            data.schema_version === 1 &&
+            Array.isArray(data.players) &&
+            Array.isArray(data.combat)
+          ) {
+            matchAnalyticsData = data;
+            renderMatchAnalytics(data);
+            if (button) {
+              button.disabled = false;
+              button.textContent = SOW_t("endgame.match_analytics");
+              button.dataset.matchAnalyticsRetry = "false";
+            }
+            return;
+          }
+        }
+      } catch (_error) {
+        // Verification may still be archiving the completed match.
+      }
+      if (matchAnalyticsMatchId !== id) return;
+      if (matchAnalyticsAttempts < 48) {
+        matchAnalyticsPollTimer = window.setTimeout(() => {
+          matchAnalyticsPollTimer = 0;
+          void load();
+        }, 2500);
+      } else if (button) {
+        button.hidden = false;
+        button.disabled = false;
+        button.textContent = SOW_t("endgame.analytics_retry");
+        button.dataset.matchAnalyticsRetry = "true";
+      }
+    };
+    void load();
   }
 
   function startEndgameStatRollup(
@@ -2685,6 +3090,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "    </div>" +
       "    " +
       endgameStatsMarkup("endgame") +
+      '    <button class="sow-hud__endgame-analytics-toggle" type="button" id="sow-hud-match-analytics-toggle" aria-expanded="false" aria-controls="sow-hud-match-analytics-panel" hidden>' +
+      SOW_t("endgame.match_analytics") +
+      "</button>" +
+      '    <section class="sow-hud__endgame-analytics" id="sow-hud-match-analytics-panel" aria-label="' +
+      esc(SOW_t("endgame.match_analytics")) +
+      '" hidden><header><h2>' +
+      esc(SOW_t("endgame.match_analytics")) +
+      '</h2><div><button type="button" data-match-analytics-export="json">JSON</button><button type="button" data-match-analytics-export="csv">CSV</button></div></header><div id="sow-hud-match-analytics-content"></div></section>' +
       '    <div class="sow-hud__endgame-actions">' +
       '      <button class="sow-hud__endgame-secondary hidden" type="button" data-command="continue_observing" id="sow-hud-endgame-observe"><span aria-hidden="true">◉</span> ' +
       SOW_t("hud.continue_observing") +
@@ -11095,6 +11508,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
       wasEndgameOpen = isOver;
       if (isOver) {
+        requestMatchAnalytics(hud.match_id);
         const ffaMode = Boolean(hud.ffa_placement_mode);
         const place = Number(hud.player_placement || 0);
         const total = Number(hud.total_contenders || 0);
@@ -11351,6 +11765,42 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     function handleHudClick(event: MouseEvent): void {
       const target = event.target;
       if (!(target instanceof Element)) return;
+      const analyticsExport = target.closest<HTMLButtonElement>(
+        "[data-match-analytics-export]",
+      );
+      if (analyticsExport) {
+        event.preventDefault();
+        event.stopPropagation();
+        const format = analyticsExport.dataset.matchAnalyticsExport;
+        if (format === "json" || format === "csv")
+          downloadMatchAnalytics(format);
+        return;
+      }
+      const analyticsToggle = target.closest<HTMLButtonElement>(
+        "#sow-hud-match-analytics-toggle",
+      );
+      if (analyticsToggle) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (
+          !matchAnalyticsData &&
+          analyticsToggle.dataset.matchAnalyticsRetry === "true"
+        ) {
+          const matchId = matchAnalyticsMatchId;
+          matchAnalyticsMatchId = null;
+          requestMatchAnalytics(matchId);
+          return;
+        }
+        const panel = document.getElementById("sow-hud-match-analytics-panel");
+        if (panel) {
+          panel.hidden = !panel.hidden;
+          analyticsToggle.setAttribute("aria-expanded", String(!panel.hidden));
+          panel
+            .closest(".sow-hud__endgame-card")
+            ?.classList.toggle("has-match-analytics", !panel.hidden);
+        }
+        return;
+      }
       const emoteChoice = target.closest<HTMLElement>("[data-emote-kind]");
       if (emoteChoice) {
         const emoteKind = emoteChoice.dataset.emoteKind;

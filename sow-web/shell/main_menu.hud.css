@@ -5141,6 +5141,129 @@ html[dir="rtl"] .sow-hud__dev-play::before {
     color-mix(in srgb, var(--sow-gold) 18%, var(--sow-line));
 }
 
+.sow-hud__endgame-analytics-toggle {
+  display: block;
+  margin: 0 auto 12px;
+  padding: 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--sow-gold) 40%, var(--sow-line));
+  border-radius: 999px;
+  color: var(--sow-ink);
+  background: color-mix(in srgb, var(--sow-gold) 10%, var(--sow-panel-card));
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sow-hud__endgame-analytics-toggle[hidden],
+.sow-hud__endgame-analytics[hidden] {
+  display: none;
+}
+
+.sow-hud__endgame-card.has-match-analytics {
+  width: min(900px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+
+.sow-hud__endgame-analytics {
+  margin: 8px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--sow-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sow-panel-card) 82%, black);
+}
+
+.sow-hud__endgame-analytics > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.sow-hud__endgame-analytics > header h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.sow-hud__endgame-analytics > header div {
+  display: flex;
+  gap: 6px;
+}
+
+.sow-hud__endgame-analytics button {
+  border: 1px solid var(--sow-line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--sow-ink);
+  background: var(--sow-panel-card);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.sow-hud__analytics-section + .sow-hud__analytics-section {
+  margin-top: 14px;
+}
+
+.sow-hud__analytics-section h3 {
+  margin: 0 0 6px;
+  color: var(--sow-gold);
+  font-size: 0.78rem;
+}
+
+.sow-hud__analytics-table-wrap {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--sow-line);
+  border-radius: 8px;
+}
+
+.sow-hud__analytics-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.7rem;
+  text-align: start;
+}
+
+.sow-hud__analytics-table-wrap th,
+.sow-hud__analytics-table-wrap td {
+  padding: 6px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sow-line) 60%, transparent);
+  white-space: nowrap;
+}
+
+.sow-hud__analytics-table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--sow-muted);
+  background: var(--sow-panel-card);
+}
+
+.sow-hud__analytics-table-wrap tbody th {
+  font-weight: 700;
+  text-align: start;
+}
+
+.sow-hud__analytics-subline {
+  display: block;
+  color: var(--sow-muted);
+  font-size: 0.62rem;
+  font-weight: 500;
+}
+
+.sow-hud__analytics-council {
+  text-transform: capitalize;
+}
+
+.sow-hud__analytics-note {
+  margin: 6px 0 0;
+  color: var(--sow-muted);
+  font-size: 0.68rem;
+}
+
 .sow-hud__endgame-card {
   width: min(520px, calc(100vw - 32px));
   max-width: none;
