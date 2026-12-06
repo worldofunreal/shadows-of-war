@@ -1,7 +1,9 @@
 #[path = "../src/input/hud_rules.rs"]
 mod hud_rules;
 
-use hud_rules::{next_city_cycle_index, nuclear_unlocked_for_buildings};
+use hud_rules::{
+    has_incoming_transport, next_city_cycle_index, nuclear_unlocked_for_buildings,
+};
 use sow_core::game::BuildingKind;
 
 #[test]
@@ -104,4 +106,13 @@ fn next_city_cycle_index_wraps_forward_and_reverse() {
     assert_eq!(next_city_cycle_index(3, Some(2), false), 0);
     assert_eq!(next_city_cycle_index(3, Some(0), true), 2);
     assert_eq!(next_city_cycle_index(3, Some(2), true), 1);
+}
+
+#[test]
+fn incoming_transport_requires_a_matching_snapshot_id_and_enemy_targeting_us() {
+    assert!(has_incoming_transport(1, [7, 8], [(7, 2, 1)]));
+    assert!(!has_incoming_transport(1, [8], [(7, 2, 1)]));
+    assert!(!has_incoming_transport(1, [7], [(7, 1, 1)]));
+    assert!(!has_incoming_transport(1, [7], [(7, 2, 3)]));
+    assert!(!has_incoming_transport(1, [], [(7, 2, 1)]));
 }

@@ -609,7 +609,7 @@ thread_local! {
 
 }
 
-type HudTickSummaryKey = ((u64, u16, bool, usize, usize), (u64, u32, u32, u32));
+type HudTickSummaryKey = ((u64, u16, bool, usize, usize), (Option<u64>, u32, u32, u32));
 type HoverInputKey = Option<(u64, u16, u16, u64, Option<u8>, Option<u32>)>;
 type DiagnosticsKey = (bool, Option<u32>, Option<u32>);
 
@@ -689,7 +689,7 @@ struct HudScalarKey {
     manual_exit_second: u64,
     player_endgame_stats: Option<[u64; 5]>,
     snapshot_tick: u64,
-    combat_operations_tick: u64,
+    combat_operations_tick: Option<u64>,
     at_zoom_floor: bool,
     at_zoom_ceiling: bool,
     tutorial_camera_zoom_hundredths: i32,
@@ -2561,45 +2561,45 @@ fn combat_operations_snapshot_tick(
     snapshot: &sow_core::protocol::SimSnapshot,
     my_player_id: u16,
     engine: Option<&sow_core::engine::SowEngine>,
-) -> u64 {
+) -> Option<u64> {
     let has_attack = snapshot.attacks.iter().any(|attack| {
         attack.owner_id == my_player_id
             || (attack.owner_id != my_player_id && attack.target_owner == my_player_id)
     });
     if has_attack {
-        return snapshot.tick;
+        return Some(snapshot.tick);
     }
     let has_outgoing_transport = snapshot.fleets.iter().any(|fleet| {
         fleet.unit_type == sow_core::game::UnitType::TransportShip && fleet.owner_id == my_player_id
     });
     if has_outgoing_transport {
-        return snapshot.tick;
+        return Some(snapshot.tick);
     }
     let has_incoming_transport = engine.is_some_and(|engine| {
-        engine.fleets.iter().any(|fleet| {
-            fleet.unit_type == sow_core::game::UnitType::TransportShip
-                && fleet.owner_id != my_player_id
-                && fleet.target_owner == my_player_id
-                && snapshot.fleets.iter().any(|item| {
-                    item.id == fleet.id && item.unit_type == sow_core::game::UnitType::TransportShip
-                })
-        })
+        crate::input::hud_rules::has_incoming_transport(
+            my_player_id,
+            snapshot
+                .fleets
+                .iter()
+                .filter(|fleet| fleet.unit_type == sow_core::game::UnitType::TransportShip)
+                .map(|fleet| fleet.id),
+            engine
+                .fleets
+                .iter()
+                .filter(|fleet| fleet.unit_type == sow_core::game::UnitType::TransportShip)
+                .map(|fleet| (fleet.id, fleet.owner_id, fleet.target_owner)),
+        )
     });
-
-    if has_incoming_transport {
-        snapshot.tick
-    } else {
-        0
-    }
+    has_incoming_transport.then_some(snapshot.tick)
 }
 
 fn hud_tick_summary(
     snapshot: Option<&sow_core::protocol::SimSnapshot>,
     my_pid: u16,
     engine: Option<&sow_core::engine::SowEngine>,
-) -> (u64, u32, u32, u32) {
+) -> (Option<u64>, u32, u32, u32) {
     let Some(snapshot) = snapshot else {
-        return (0, 0, 0, 0);
+        return (None, 0, 0, 0);
     };
     let key = (
         snapshot.tick,
@@ -2861,7 +2861,7 @@ fn match_clock_seconds(app: &SowApp, snapshot: &sow_core::protocol::SimSnapshot)
     Some((playing_ticks as f64 * f64::from(config.tick_rate_ms) / 1000.0) as u64)
 }
 
-fn hud_changed_and_update(app: &SowApp) -> bool {
+fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
     let hud = &app.ui.app.hud_state;
     let tutorial_active = app.ui.tutorial_active && app.net.is_offline;
     let map_menu = app.input.map_context_menu;
@@ -3098,6 +3098,7 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
         building_celebration_count: app.ui.building_celebrations.len(),
     };
 
+    let has_combat_operations = combat_operations_tick.is_some();
     LAST_HUD_KEY.with(|last| {
         let mut last = last.borrow_mut();
         let entry = last.get_or_insert_with(LastHudKey::default);
@@ -3115,12 +3116,12 @@ fn hud_changed_and_update(app: &SowApp) -> bool {
             && entry.dev_config == new_dev_config
             && entry.tutorial_emote_tokens == new_emote_tokens
         {
-            return false;
+            return None;
         }
         entry.scalar = Some(scalar);
         entry.dev_config = new_dev_config;
         entry.tutorial_emote_tokens = new_emote_tokens;
-        true
+        Some(has_combat_operations)
     })
 }
 
@@ -5419,17 +5420,12 @@ fn build_combat_operations_payload(
         .iter()
         .map(|player| (player.id, player))
         .collect();
-    let local_attacks: HashMap<_, _> = engine
-        .into_iter()
-        .flat_map(|engine| engine.attacks.iter())
-        .map(|attack| (attack.id, attack))
-        .collect();
     let local_fleets: HashMap<_, _> = engine
         .into_iter()
         .flat_map(|engine| engine.fleets.iter())
+        .filter(|fleet| fleet.unit_type == sow_core::game::UnitType::TransportShip)
         .map(|fleet| (fleet.id, fleet))
         .collect();
-    let local_map = engine.map(|engine| &engine.state.map);
     let player_identity = |player_id: u16| {
         players.get(&player_id).map(|player| {
             (
@@ -5460,18 +5456,10 @@ fn build_combat_operations_payload(
                     .map(|(name, avatar)| (Some(name), avatar))
                     .unwrap_or((None, sow_core::player::AvatarIdentity::Fallback))
             };
-            let focus = local_attacks
-                .get(&attack.id)
-                .zip(local_map)
-                .and_then(|(local, map)| local.front_anchor(map))
-                .map(|(x, y)| (x + 0.5, y + 0.5))
-                .filter(|(x, y)| x.is_finite() && y.is_finite())
-                .or_else(|| {
-                    (attack.front_cx.is_finite()
-                        && attack.front_cy.is_finite()
-                        && (attack.front_cx != 0.0 || attack.front_cy != 0.0))
-                        .then_some((attack.front_cx + 0.5, attack.front_cy + 0.5))
-                });
+            let focus = (attack.front_cx.is_finite()
+                && attack.front_cy.is_finite()
+                && (attack.front_cx != 0.0 || attack.front_cy != 0.0))
+                .then_some((attack.front_cx + 0.5, attack.front_cy + 0.5));
             operations.push(serde_json::json!({
                 "kind": "attack",
                 "id": attack.id,
@@ -5540,7 +5528,11 @@ fn build_combat_operations_payload(
     operations
 }
 
-fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json::Value {
+fn build_hud_payload(
+    app: &mut SowApp,
+    include_leaderboard: bool,
+    has_combat_operations: bool,
+) -> serde_json::Value {
     if app.ui.app.phase != crate::ClientPhase::Playing {
         return serde_json::Value::Null;
     }
@@ -5786,18 +5778,22 @@ fn build_hud_payload(app: &mut SowApp, include_leaderboard: bool) -> serde_json:
     let snapshot = app.sim.current_snapshot.as_ref();
     let snapshot_tick = snapshot.map(|snapshot| snapshot.tick).unwrap_or(0);
     let me = my_player_summary(app, snapshot_tick, my_pid);
-    let operations = snapshot
-        .map(|snapshot| {
-            build_combat_operations_payload(
-                snapshot,
-                my_pid,
-                app.sim.engine.as_ref(),
-                app.sim.map_w,
-                crate::theme::dev_config::DevConfig::with(|dev| dev.fog_of_war),
-                &app.sim.fog_visible,
-            )
-        })
-        .unwrap_or_default();
+    let operations = if has_combat_operations {
+        snapshot
+            .map(|snapshot| {
+                build_combat_operations_payload(
+                    snapshot,
+                    my_pid,
+                    app.sim.engine.as_ref(),
+                    app.sim.map_w,
+                    crate::theme::dev_config::DevConfig::with(|dev| dev.fog_of_war),
+                    &app.sim.fog_visible,
+                )
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let match_over = endgame_active_for_player(app, snapshot, me);
     let is_winner = snapshot.is_some_and(|snapshot| {
         if let Some(team) = snapshot.winning_team {
@@ -6822,10 +6818,10 @@ pub(crate) fn publish_state(app: &mut SowApp) {
         } else {
             false
         };
-        if !hud_changed_and_update(app) {
+        let Some(has_combat_operations) = hud_changed_and_update(app) else {
             return;
-        }
-        let hud_payload = build_hud_payload(app, include_leaderboard);
+        };
+        let hud_payload = build_hud_payload(app, include_leaderboard, has_combat_operations);
         serde_json::json!({
             "phase": "Playing",
             "account_id": app.progress_account_id,

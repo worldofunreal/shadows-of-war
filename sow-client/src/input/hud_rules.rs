@@ -1,4 +1,22 @@
 #[allow(dead_code)]
+pub(crate) fn has_incoming_transport(
+    my_player_id: u16,
+    snapshot_transport_ids: impl IntoIterator<Item = u64>,
+    engine_transports: impl IntoIterator<Item = (u64, u16, u16)>,
+) -> bool {
+    let mut incoming_ids = std::collections::HashSet::new();
+    for (id, owner_id, target_owner) in engine_transports {
+        if owner_id != my_player_id && target_owner == my_player_id {
+            incoming_ids.insert(id);
+        }
+    }
+    !incoming_ids.is_empty()
+        && snapshot_transport_ids
+            .into_iter()
+            .any(|id| incoming_ids.contains(&id))
+}
+
+#[allow(dead_code)]
 pub(crate) fn next_city_cycle_index(len: usize, current: Option<usize>, reverse: bool) -> usize {
     if len == 0 {
         return 0;

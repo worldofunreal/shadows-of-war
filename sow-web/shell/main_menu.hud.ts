@@ -277,7 +277,10 @@ type CombatOperationRow = {
   detailsEta: HTMLElement;
   troops: HTMLElement;
   actions: HTMLElement;
+  focusButton: HTMLButtonElement | null;
+  counterButton: HTMLButtonElement | null;
   actionKey: string;
+  presentationKey: number;
 };
 type RingEmote = NonNullable<MenuHudPayload["emotes"]>[number];
 type RingActionSlot = {
@@ -9856,7 +9859,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       detailsEta: detailsEta,
       troops: troops,
       actions: actions,
+      focusButton: null,
+      counterButton: null,
       actionKey: "",
+      presentationKey: -1,
     };
   }
 
@@ -9963,10 +9969,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           });
         }
       }
-      row.element.classList.toggle("is-incoming", incoming);
-      row.element.classList.toggle("is-outgoing", outgoing);
-      row.element.classList.toggle("is-retreating", retreating);
-      row.element.classList.toggle("is-neutral", neutral);
+      const presentationKey =
+        (incoming ? 1 : 0) |
+        (outgoing ? 2 : 0) |
+        (retreating ? 4 : 0) |
+        (neutral ? 8 : 0);
+      if (row.presentationKey !== presentationKey) {
+        row.element.classList.toggle("is-incoming", incoming);
+        row.element.classList.toggle("is-outgoing", outgoing);
+        row.element.classList.toggle("is-retreating", retreating);
+        row.element.classList.toggle("is-neutral", neutral);
+        row.presentationKey = presentationKey;
+      }
       renderAvatarIdentity(
         row.portrait,
         row.emblem,
@@ -9980,10 +9994,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const detailsSeparatorText = detailsEta === "" ? "" : " · ";
       if (row.detailsSeparator.textContent !== detailsSeparatorText)
         row.detailsSeparator.textContent = detailsSeparatorText;
-      row.detailsSeparator.hidden = detailsEta === "";
+      const hideEta = detailsEta === "";
+      if (row.detailsSeparator.hidden !== hideEta)
+        row.detailsSeparator.hidden = hideEta;
       if (row.detailsEta.textContent !== detailsEta)
         row.detailsEta.textContent = detailsEta;
-      row.detailsEta.hidden = detailsEta === "";
+      if (row.detailsEta.hidden !== hideEta) row.detailsEta.hidden = hideEta;
       const troopText = formatNameplateTroops(troops);
       if (row.troops.textContent !== troopText)
         row.troops.textContent = troopText;
@@ -9998,6 +10014,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const canScuttle = outgoing && operation.kind === "fleet";
       const pending = canCounter && pendingCounterAttacks[playerId] != null;
       const actionKey = [
+        playerId,
         canFocus,
         canCancel,
         canCounter,
@@ -10007,15 +10024,17 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ].join(":");
       if (row.actionKey !== actionKey) {
         row.actions.replaceChildren();
-        if (canFocus)
-          row.actions.appendChild(
-            operationAction(
+        row.focusButton = null;
+        row.counterButton = null;
+        if (canFocus) {
+          row.focusButton = operationAction(
               "focus_world",
               "home",
               SOW_t("hud.center_camera"),
               operation,
-            ),
-          );
+            );
+          row.actions.appendChild(row.focusButton);
+        }
         if (canCounter) {
           const counterOperation = Object.assign({}, operation, {
             incoming_troops: incomingTotals[playerId],
@@ -10027,6 +10046,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             counterOperation,
           );
           counterButton.disabled = pending;
+          row.counterButton = counterButton;
           row.actions.appendChild(counterButton);
         }
         if (canCancel) {
@@ -10057,20 +10077,24 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         }
         row.actionKey = actionKey;
       }
-      row.actions
-        .querySelectorAll<HTMLButtonElement>('[data-command="focus_world"]')
-        .forEach(function (button) {
-          button.dataset.focusX = String(operation.focus_x);
-          button.dataset.focusY = String(operation.focus_y);
-          const fleetId = operation.focus_fleet_id ??
-            (operation.kind === "fleet" && outgoing ? operation.id : null);
-          button.dataset.fleetId = fleetId == null ? "" : String(fleetId);
-        });
-      row.actions
-        .querySelectorAll<HTMLButtonElement>('[data-command="counter_attack"]')
-        .forEach(function (button) {
-          button.dataset.incomingTroops = String(incomingTotals[playerId] || 0);
-        });
+      if (row.focusButton) {
+        const focusX = String(operation.focus_x);
+        const focusY = String(operation.focus_y);
+        const fleetId = operation.focus_fleet_id ??
+          (operation.kind === "fleet" && outgoing ? operation.id : null);
+        const fleetIdValue = fleetId == null ? "" : String(fleetId);
+        if (row.focusButton.dataset.focusX !== focusX)
+          row.focusButton.dataset.focusX = focusX;
+        if (row.focusButton.dataset.focusY !== focusY)
+          row.focusButton.dataset.focusY = focusY;
+        if (row.focusButton.dataset.fleetId !== fleetIdValue)
+          row.focusButton.dataset.fleetId = fleetIdValue;
+      }
+      if (row.counterButton) {
+        const incomingTroops = String(incomingTotals[playerId] || 0);
+        if (row.counterButton.dataset.incomingTroops !== incomingTroops)
+          row.counterButton.dataset.incomingTroops = incomingTroops;
+      }
       nextRows[key] = row;
     });
 
@@ -10084,7 +10108,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hudRefs.combatOperationsOrderKey = orderKey;
     }
     hudRefs.combatOperationRows = nextRows;
-    hudRefs.operations.hidden = nextKeys.length === 0;
+    const hideOperations = nextKeys.length === 0;
+    if (hudRefs.operations.hidden !== hideOperations)
+      hudRefs.operations.hidden = hideOperations;
   }
 
   function renderHoverCard(
