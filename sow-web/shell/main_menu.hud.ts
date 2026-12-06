@@ -320,6 +320,8 @@ type HudRefs = {
   diagnostics: HTMLElement;
   matchStatus: HTMLElement;
   nameplate: HTMLElement;
+  mobileHoverName: HTMLElement;
+  mobileHoverMetrics: HTMLElement;
   plateAvatar: HTMLImageElement;
   plateName: HTMLElement;
   plateFill: HTMLElement;
@@ -2097,6 +2099,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       diagnostics: requiredHudQuery(root, ".sow-hud__diagnostics"),
       matchStatus: requiredHudQuery(root, ".sow-hud__match-status"),
       nameplate: requiredHudElement("sow-hud-nameplate"),
+      mobileHoverName: requiredHudElement("sow-hud-hover-mobile-name"),
+      mobileHoverMetrics: requiredHudElement("sow-hud-hover-mobile-metrics"),
       plateAvatar: requiredHudImage("sow-hud-nameplate-avatar"),
       plateName: requiredHudElement("sow-hud-nameplate-name"),
       plateFill: requiredHudElement("sow-hud-nameplate-fill"),
@@ -2486,7 +2490,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "    </div>" +
       "  </div>" +
       "</header>" +
-      '<div class="sow-hud__nameplate" id="sow-hud-nameplate" data-command="center_camera" role="button" tabindex="0" aria-label="' +
+      '<div class="sow-hud__nameplate sow-hud__player-panel-surface" id="sow-hud-nameplate" data-command="center_camera" role="button" tabindex="0" aria-label="' +
       SOW_t("hud.center_camera") +
       '" hidden>' +
       '  <div class="sow-hud__nameplate-avatar-wrap"><img class="sow-hud__nameplate-avatar" id="sow-hud-nameplate-avatar" alt="" draggable="false"></div>' +
@@ -2518,7 +2522,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '<b id="sow-hud-nameplate-troop-rate">0/s</b></span>' +
       "  </div></div>" +
       "</div>" +
-      '<div class="sow-hud__hover-card hidden" id="sow-hud-hover-card" role="tooltip" aria-hidden="true">' +
+      '<div class="sow-hud__hover-card sow-hud__player-panel-surface hidden" id="sow-hud-hover-card" role="tooltip" aria-hidden="true">' +
       '  <div class="sow-hud__hover-plate">' +
       '    <span class="sow-hud__hover-avatar-wrap">' +
       '      <img class="sow-hud__hover-avatar" id="sow-hud-hover-avatar" alt="" draggable="false">' +
@@ -5802,6 +5806,40 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return metrics.join("");
   }
 
+  function renderMobileEntitySummary(mapMenu: HudMapMenu): boolean {
+    if (!hudRefs || !supportsTouchHud()) return false;
+    const info =
+      mapMenu.open &&
+      mapMenu.view === "radial" &&
+      Number(mapMenu.target_player_id) > 0
+        ? mapMenu.target_info
+        : null;
+    const card = hudRefs.hoverCard;
+    if (!info) {
+      card.classList.remove("is-mobile-summary");
+      card.classList.remove("is-space-constrained");
+      card.classList.add("hidden");
+      card.setAttribute("aria-hidden", "true");
+      hudRefs.mobileHoverMetrics.innerHTML = "";
+      return false;
+    }
+    card.classList.add("is-mobile-summary");
+    card.classList.remove("hidden");
+    const name = mapMenu.target_name || SOW_t("hud.territory");
+    const metrics = ringTargetSummaryMarkup(info);
+    const nameChanged = hudRefs.mobileHoverName.textContent !== name;
+    const metricsChanged = hudRefs.mobileHoverMetrics.innerHTML !== metrics;
+    if (nameChanged) {
+      hudRefs.mobileHoverName.textContent = name;
+    }
+    if (metricsChanged) {
+      hudRefs.mobileHoverMetrics.innerHTML = metrics;
+    }
+    const hasSpace = positionHoverCard(card);
+    card.setAttribute("aria-hidden", String(!hasSpace));
+    return hasSpace;
+  }
+
   function renderRingTargetSummary(mapMenu: HudMapMenu): boolean {
     const summary = ring.targetSummary;
     if (!summary) return false;
@@ -5811,8 +5849,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       Number(mapMenu.target_player_id) > 0
         ? mapMenu.target_info
         : null;
-    const hidden = !info;
-    const html = info ? ringTargetSummaryMarkup(info) : "";
+    const shownAtTop = supportsTouchHud() && renderMobileEntitySummary(mapMenu);
+    const hidden = !info || shownAtTop;
+    const html = info && !shownAtTop ? ringTargetSummaryMarkup(info) : "";
     let changed = false;
     if (summary.hidden !== hidden) {
       summary.hidden = hidden;
@@ -6457,11 +6496,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     );
   }
 
-  function positionHoverCard(card: HTMLElement): void {
-    if (!hudRefs || typeof window === "undefined") return;
+  function positionHoverCard(card: HTMLElement): boolean {
+    if (!hudRefs || typeof window === "undefined") return false;
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
-    if (vw <= 0 || vh <= 0) return;
+    if (vw <= 0 || vh <= 0) return false;
     const margin = 12;
     const topbar = hudRefs.topbar;
     const topbarRect = topbar?.getBoundingClientRect();
@@ -6488,12 +6527,20 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (menuRect.left < vw / 2) gapLeft = Math.ceil(menuRect.right) + margin;
       else gapRight = Math.floor(menuRect.left) - margin;
     }
-    const width = Math.max(0, Math.min(1200, gapRight - gapLeft));
+    const mobileSummary = card.classList.contains("is-mobile-summary");
+    const availableWidth = Math.max(0, gapRight - gapLeft);
+    const hasMobileSpace =
+      !mobileSummary || (hasNameplate && hasMenu && availableWidth >= 112);
+    card.classList.toggle("is-space-constrained", !hasMobileSpace);
+    if (mobileSummary) card.setAttribute("aria-hidden", String(!hasMobileSpace));
+    const maxWidth = mobileSummary ? 176 : 1200;
+    const width = Math.min(maxWidth, availableWidth);
     const left = gapLeft + Math.max(0, (gapRight - gapLeft - width) / 2);
     const top = Math.max(margin, Math.ceil(topbarRect?.top ?? margin));
     card.style.setProperty("--hover-x", Math.round(left) + "px");
     card.style.setProperty("--hover-width", Math.round(width) + "px");
     card.style.setProperty("--hover-y", Math.round(top) + "px");
+    return hasMobileSpace;
   }
 
   function bindRingInput() {
@@ -6503,8 +6550,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ring.radialRect = null;
       ring.positionViewportWidth = -1;
       ring.positionViewportHeight = -1;
-      if (hudRefs?.hoverCard && !hudRefs.hoverCard.classList.contains("hidden"))
+      if (supportsTouchHud() && ring.targetSummary) {
+        renderRingTargetSummary(hudState?.hud?.map_menu || {});
+      } else if (
+        hudRefs?.hoverCard &&
+        !hudRefs.hoverCard.classList.contains("hidden")
+      ) {
         positionHoverCard(hudRefs.hoverCard);
+      }
     };
     window.addEventListener("resize", invalidateRingGeometry, { passive: true });
     window.visualViewport?.addEventListener(
@@ -10189,7 +10242,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   ): void {
     if (!hudRefs || !hudRefs.hoverCard) return;
     const card = hudRefs.hoverCard;
-    if (!hov || !supportsDesktopHoverTooltip()) {
+    if (!supportsDesktopHoverTooltip()) {
+      renderMobileEntitySummary(hudState?.hud?.map_menu || {});
+      return;
+    }
+    card.classList.remove("is-mobile-summary");
+    if (!hov) {
       card.classList.add("hidden");
       card.setAttribute("aria-hidden", "true");
       return;
