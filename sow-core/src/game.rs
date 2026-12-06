@@ -1045,6 +1045,7 @@ impl GameState {
         component: &mut Vec<u32>,
         border_stamps: &mut [u32],
         border_stamp: u32,
+        component_is_precomputed: bool,
     ) -> Vec<(u16, u32, u32)> {
         if self.map.width == 0
             || start as usize >= self.map.terrain.len()
@@ -1075,33 +1076,41 @@ impl GameState {
             .is_some_and(|player| player.leader.ability() == Ability::CoastalFounding);
         let mut captured_sum_x = 0u64;
         let mut captured_sum_y = 0u64;
-        // Discover first so ownership indexes and event storage can be updated in batches.
-        component.clear();
-        component.reserve(victim_tile_count);
-        border_stamps[start as usize] = border_stamp;
-        component.push(start);
-        let mut cursor = 0;
-        while cursor < component.len() {
-            let tile = component[cursor];
-            cursor += 1;
-            captured_sum_x += u64::from(tile % width);
-            captured_sum_y += u64::from(tile / width);
-            let mut neighbors = [(0, 0); 4];
-            let mut neighbor_count = 0;
-            self.map
-                .for_each_neighbor4(tile % width, tile / width, |nx, ny| {
-                    neighbors[neighbor_count] = (nx, ny);
-                    neighbor_count += 1;
-                });
-            for &(nx, ny) in neighbors.iter().take(neighbor_count) {
-                let neighbor = ny * width + nx;
-                if self.map.owner_id(nx, ny) != victim_id
-                    || border_stamps[neighbor as usize] == border_stamp
-                {
-                    continue;
+        if component_is_precomputed {
+            debug_assert_eq!(component.first().copied(), Some(start));
+            for &tile in component.iter() {
+                captured_sum_x += u64::from(tile % width);
+                captured_sum_y += u64::from(tile / width);
+            }
+        } else {
+            // Discover first so ownership indexes and event storage can be updated in batches.
+            component.clear();
+            component.reserve(victim_tile_count);
+            border_stamps[start as usize] = border_stamp;
+            component.push(start);
+            let mut cursor = 0;
+            while cursor < component.len() {
+                let tile = component[cursor];
+                cursor += 1;
+                captured_sum_x += u64::from(tile % width);
+                captured_sum_y += u64::from(tile / width);
+                let mut neighbors = [(0, 0); 4];
+                let mut neighbor_count = 0;
+                self.map
+                    .for_each_neighbor4(tile % width, tile / width, |nx, ny| {
+                        neighbors[neighbor_count] = (nx, ny);
+                        neighbor_count += 1;
+                    });
+                for &(nx, ny) in neighbors.iter().take(neighbor_count) {
+                    let neighbor = ny * width + nx;
+                    if self.map.owner_id(nx, ny) != victim_id
+                        || border_stamps[neighbor as usize] == border_stamp
+                    {
+                        continue;
+                    }
+                    border_stamps[neighbor as usize] = border_stamp;
+                    component.push(neighbor);
                 }
-                border_stamps[neighbor as usize] = border_stamp;
-                component.push(neighbor);
             }
         }
 
@@ -1552,7 +1561,15 @@ mod enclosed_component_benchmarks {
         assert!(state.map.terrain[coastal_tile as usize].is_shoreline());
         let mut component = Vec::new();
         let mut stamps = vec![0; state.map.terrain.len()];
-        state.capture_enclosed_component(CAPTOR, VICTIM, start, &mut component, &mut stamps, 1);
+        state.capture_enclosed_component(
+            CAPTOR,
+            VICTIM,
+            start,
+            &mut component,
+            &mut stamps,
+            1,
+            false,
+        );
 
         let batch = state.events.iter().find_map(|event| match event {
             GameEvent::TileCaptureBatch {
@@ -1709,6 +1726,7 @@ mod enclosed_component_benchmarks {
                 &mut scratch,
                 &mut border_stamps,
                 1,
+                false,
             );
             assert_capture_results_match(&mut old, &mut new, &old_eliminated, &new_eliminated);
 
@@ -1739,6 +1757,7 @@ mod enclosed_component_benchmarks {
                         &mut queue,
                         &mut border_stamps,
                         1,
+                        false,
                     );
                     let new_elapsed = started.elapsed().as_nanos();
                     black_box((&new_state, eliminated));
@@ -1752,6 +1771,7 @@ mod enclosed_component_benchmarks {
                         &mut queue,
                         &mut border_stamps,
                         1,
+                        false,
                     );
                     let new_elapsed = started.elapsed().as_nanos();
                     black_box((&new_state, eliminated));

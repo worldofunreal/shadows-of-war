@@ -819,22 +819,32 @@ impl SowEngine {
                             .owner_id(tile % self.state.map.width, tile / self.state.map.width)
                             != victim_id
                     })
-                    || !cluster
-                        .first()
-                        .is_some_and(|&start| self.territory_is_enclosed(victim_id, start))
                 {
                     continue;
                 }
-                let border_stamp = self.enclosure_scratch.next_tile_stamp();
+                let Some(&start) = cluster.first() else {
+                    continue;
+                };
+                let Some((enclosure_stamp, component_is_precomputed)) =
+                    self.territory_is_enclosed(victim_id, start)
+                else {
+                    continue;
+                };
+                let border_stamp = if component_is_precomputed {
+                    enclosure_stamp
+                } else {
+                    self.enclosure_scratch.next_tile_stamp()
+                };
                 eliminated.extend(
                     self.state
                         .capture_enclosed_component(
                             captor_id,
                             victim_id,
-                            cluster[0],
+                            start,
                             &mut self.enclosure_scratch.queue,
                             &mut self.enclosure_scratch.tile_stamp,
                             border_stamp,
+                            component_is_precomputed,
                         )
                         .into_iter()
                         .map(|(victim, x, y)| (victim, captor_id, x, y)),
@@ -1445,12 +1455,12 @@ impl SowEngine {
             && max_enemy_y >= cluster.bounds[3]
     }
 
-    fn territory_is_enclosed(&mut self, victim_id: u16, start: u32) -> bool {
+    fn territory_is_enclosed(&mut self, victim_id: u16, start: u32) -> Option<(u32, bool)> {
         let width = self.state.map.width;
         let height = self.state.map.height;
         let map_len = self.state.map.terrain.len();
         if width == 0 || height == 0 || start as usize >= map_len {
-            return false;
+            return None;
         }
         self.enclosure_scratch.ensure_len(map_len);
         let stamp = self.enclosure_scratch.next_tile_stamp();
@@ -1458,12 +1468,16 @@ impl SowEngine {
         scratch.tile_stamp[start as usize] = stamp;
         scratch.queue.clear();
         scratch.queue.push(start);
+        let mut cursor = 0;
+        let mut component_is_precomputed = true;
         let map = &self.state.map;
-        while let Some(tile) = scratch.queue.pop() {
+        while cursor < scratch.queue.len() {
+            let tile = scratch.queue[cursor];
+            cursor += 1;
             let x = tile % width;
             let y = tile / width;
             if x == 0 || y == 0 || x + 1 == width || y + 1 == height {
-                return false;
+                return None;
             }
             let mut open = false;
             map.for_each_neighbor4(x, y, |nx, ny| {
@@ -1476,18 +1490,21 @@ impl SowEngine {
                 if owner != 0 && owner != victim_id {
                     return;
                 }
-                if owner == 0 && !map.terrain[map.ref_id(nx, ny)].is_land() {
-                    open = true;
-                    return;
+                if owner == 0 {
+                    component_is_precomputed = false;
+                    if !map.terrain[map.ref_id(nx, ny)].is_land() {
+                        open = true;
+                        return;
+                    }
                 }
                 scratch.tile_stamp[n_idx] = stamp;
                 scratch.queue.push(neighbor);
             });
             if open {
-                return false;
+                return None;
             }
         }
-        true
+        Some((stamp, component_is_precomputed))
     }
 
     fn capturing_player(&self, victim_id: u16, cluster: &BorderCluster) -> Option<u16> {
