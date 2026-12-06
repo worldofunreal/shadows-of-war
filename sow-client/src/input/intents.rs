@@ -104,7 +104,9 @@ fn paused_tutorial_progress(
                 .fold(0, |total, count| total.saturating_add(*count)),
         ),
         GameplayIntent::SendResources { .. } => Some(observation.resource_transfers),
-        GameplayIntent::RequestResources { .. } => Some(observation.resource_requests),
+        GameplayIntent::RequestResources { .. } | GameplayIntent::OfferToAllies { .. } => {
+            Some(observation.resource_requests)
+        }
         GameplayIntent::ProposeAlliance { .. } => Some(observation.alliance_requests_submitted),
         GameplayIntent::BuildStructure { kind, .. } => {
             let key = match *kind {

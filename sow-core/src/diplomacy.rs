@@ -12,6 +12,13 @@ pub const ALLIANCE_REQUEST_COOLDOWN_TICKS: u32 = 300;
 pub const RESOURCE_REQUEST_COOLDOWN_TICKS: u32 = 300;
 /// Maximum concurrent pending AI-originated help/resource asks targeting one human player.
 pub const AI_MAX_PENDING_REQUESTS_PER_HUMAN: usize = 3;
+/// Maximum concurrent pending AI-originated alliance proposals targeting one human player.
+pub const AI_MAX_PENDING_ALLIANCE_REQUESTS_PER_HUMAN: usize = 3;
+/// Spacing between incoming AI alliance proposals targeting the same live human (~4s at 100ms/tick).
+pub const AI_ALLIANCE_INTAKE_COOLDOWN_TICKS: u32 = 40;
+/// Maximum allies notified by a single Help Call or bulk resource/trade request.
+pub const MAX_HELP_CALL_TARGETS: usize = 16;
+pub const MAX_BULK_RESOURCE_TARGETS: usize = 16;
 /// Percentage chance an AI in an extreme emergency actually asks allies instead of staying silent.
 pub const AI_EMERGENCY_HELP_ASK_CHANCE_PCT: i32 = 30;
 /// Spacing between incoming AI aid asks targeting the same live human (~8s–16s at 100ms/tick).

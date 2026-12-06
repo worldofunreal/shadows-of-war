@@ -68,12 +68,16 @@ impl SowEngine {
             u16,
             Vec<crate::protocol::HelpCall>,
         > = std::collections::HashMap::new();
+        let mut caller_under_attack_cache: crate::fast_hash::FxHashMap<u16, bool> =
+            crate::fast_hash::FxHashMap::default();
         for h in proposed_help {
             if self.resources_can_move(h.target, h.caller)
                 && let Some(target_player) = self.state.player(h.target)
                 && let Some(caller) = self.state.player(h.caller)
             {
-                let caller_under_attack = self.is_player_under_attack(h.caller);
+                let caller_under_attack = *caller_under_attack_cache
+                    .entry(h.caller)
+                    .or_insert_with(|| self.is_player_under_attack(h.caller));
                 let (suggested_gold, suggested_troops) =
                     crate::diplomacy::compute_help_aid(target_player, caller, caller_under_attack);
                 help_calls_by_target

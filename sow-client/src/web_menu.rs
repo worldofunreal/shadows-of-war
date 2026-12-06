@@ -1813,40 +1813,12 @@ impl SowApp {
                     pay_gold,
                     pay_troops,
                 } => {
-                    let (gold, troops) = (gold.max(0.0), troops.max(0.0));
-                    let (pay_gold, pay_troops) = (pay_gold.max(0.0), pay_troops.max(0.0));
-                    let my_id = self.sim.my_player_id.unwrap_or_default();
-                    let partners: Vec<u16> = self
-                        .sim
-                        .current_snapshot
-                        .as_ref()
-                        .and_then(|snapshot| {
-                            let me = snapshot.players.iter().find(|player| player.id == my_id)?;
-                            Some(
-                                me.trade_partners(&snapshot.players)
-                                    .map(|player| player.id)
-                                    .collect(),
-                            )
-                        })
-                        .unwrap_or_default();
-                    // Each ally gets its own copy; the server sells a trade to the first who accepts.
-                    for target_player in partners {
-                        self.send_intent(if pay_gold > 0.0 || pay_troops > 0.0 {
-                            sow_core::protocol::GameplayIntent::OfferTrade {
-                                target_player,
-                                gold,
-                                troops,
-                                pay_gold,
-                                pay_troops,
-                            }
-                        } else {
-                            sow_core::protocol::GameplayIntent::RequestResources {
-                                target_player,
-                                gold,
-                                troops,
-                            }
-                        });
-                    }
+                    self.send_intent(sow_core::protocol::GameplayIntent::OfferToAllies {
+                        gold: gold.max(0.0),
+                        troops: troops.max(0.0),
+                        pay_gold: pay_gold.max(0.0),
+                        pay_troops: pay_troops.max(0.0),
+                    });
                     self.ui.app.hud_state.show_ask_panel = None;
                     self.ui.app.hud_state.transfer_confirm_pending = false;
                 }

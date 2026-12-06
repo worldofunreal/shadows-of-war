@@ -12,6 +12,79 @@ use super::profile::{AiBehaviorPolicy, AiTier, BotDecision, BotDecisionKind, ai_
 
 const GHOST_ALLIANCE_CHOICE_SALT: u64 = 0x4748_414c_0000_0001;
 
+/// Per-tick reverse index built once before the AI loop to avoid O(Bots * Proposals) scans.
+#[derive(Default)]
+pub(super) struct AiDiplomacyIndex {
+    alliances_by_target: crate::fast_hash::FxHashMap<u16, Vec<u16>>,
+    help_calls_by_target: crate::fast_hash::FxHashMap<u16, Vec<usize>>,
+    resource_reqs_by_target: crate::fast_hash::FxHashMap<u16, Vec<usize>>,
+    pending_ai_alliances_by_target: crate::fast_hash::FxHashMap<u16, usize>,
+    pending_ai_requests_by_target: crate::fast_hash::FxHashMap<u16, usize>,
+    active_help_callers: crate::fast_hash::FxHashSet<u16>,
+    active_resource_proposers: crate::fast_hash::FxHashSet<u16>,
+}
+
+impl SowEngine {
+    pub(super) fn build_ai_diplomacy_index(&self) -> AiDiplomacyIndex {
+        let mut index = AiDiplomacyIndex::default();
+        for prop in &self.alliances_proposed {
+            index
+                .alliances_by_target
+                .entry(prop.target)
+                .or_default()
+                .push(prop.proposer);
+            if self
+                .state
+                .player(prop.proposer)
+                .is_some_and(|player| !player.is_live_human())
+            {
+                *index
+                    .pending_ai_alliances_by_target
+                    .entry(prop.target)
+                    .or_default() += 1;
+            }
+        }
+        for (idx, h) in self.help_calls_proposed.iter().enumerate() {
+            index
+                .help_calls_by_target
+                .entry(h.target)
+                .or_default()
+                .push(idx);
+            index.active_help_callers.insert(h.caller);
+            if self
+                .state
+                .player(h.caller)
+                .is_some_and(|player| !player.is_live_human())
+            {
+                *index
+                    .pending_ai_requests_by_target
+                    .entry(h.target)
+                    .or_default() += 1;
+            }
+        }
+        for (idx, req) in self.resource_requests_proposed.iter().enumerate() {
+            index
+                .resource_reqs_by_target
+                .entry(req.target)
+                .or_default()
+                .push(idx);
+            index.active_resource_proposers.insert(req.proposer);
+            if !req.is_trade()
+                && self
+                    .state
+                    .player(req.proposer)
+                    .is_some_and(|player| !player.is_live_human())
+            {
+                *index
+                    .pending_ai_requests_by_target
+                    .entry(req.target)
+                    .or_default() += 1;
+            }
+        }
+        index
+    }
+}
+
 #[inline]
 fn ghost_alliance_rng(seed: u64, ghost_id: u16, other_id: u16, tick: u64) -> WyRand {
     WyRand::new(
@@ -58,6 +131,7 @@ impl SowEngine {
         (neighbor_players, has_neutral)
     }
 
+    #[cfg(test)]
     pub(super) fn nation_run_diplomacy_for_slot(
         &mut self,
         bot: (u16, u32),
@@ -65,6 +139,28 @@ impl SowEngine {
         neighbor_players: &[u16],
         has_neutral: bool,
         is_under_attack: bool,
+        decisions: &mut Vec<BotDecision>,
+    ) {
+        self.nation_run_diplomacy_for_slot_indexed(
+            bot,
+            costs,
+            neighbor_players,
+            has_neutral,
+            is_under_attack,
+            None,
+            decisions,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn nation_run_diplomacy_for_slot_indexed(
+        &mut self,
+        bot: (u16, u32),
+        costs: (f64, f64),
+        neighbor_players: &[u16],
+        has_neutral: bool,
+        is_under_attack: bool,
+        diplomacy_index: Option<&AiDiplomacyIndex>,
         decisions: &mut Vec<BotDecision>,
     ) {
         let (bot_id, bot_iq) = bot;
@@ -78,83 +174,91 @@ impl SowEngine {
         // (proposer, accepted) pairs for the private personality reaction, fired after
         // the loop because the reaction needs `&mut self` while the loop borrows proposals.
         let mut alliance_reactions: Vec<(u16, bool)> = Vec::new();
-        for prop in &self.alliances_proposed {
-            let proposer = prop.proposer;
-            let target = prop.target;
-            if target == bot_id {
-                let proposer_ok = self
-                    .state
-                    .player(proposer)
-                    .map(|p| p.alive)
-                    .unwrap_or(false);
-                if proposer_ok {
-                    let is_teammate = {
-                        let p_me = self.state.player(bot_id).unwrap();
-                        let p_prop = self.state.player(proposer).unwrap();
-                        p_me.team.is_some() && p_me.team == p_prop.team
+        let alliance_proposers: Vec<u16> = match diplomacy_index {
+            Some(idx) => idx
+                .alliances_by_target
+                .get(&bot_id)
+                .cloned()
+                .unwrap_or_default(),
+            None => self
+                .alliances_proposed
+                .iter()
+                .filter(|prop| prop.target == bot_id)
+                .map(|prop| prop.proposer)
+                .collect(),
+        };
+        for proposer in alliance_proposers {
+            let proposer_ok = self
+                .state
+                .player(proposer)
+                .map(|p| p.alive)
+                .unwrap_or(false);
+            if proposer_ok {
+                let is_teammate = {
+                    let p_me = self.state.player(bot_id).unwrap();
+                    let p_prop = self.state.player(proposer).unwrap();
+                    p_me.team.is_some() && p_me.team == p_prop.team
+                };
+                if is_teammate {
+                    continue;
+                }
+                if self
+                    .campaign_accepts_alliance_requests_ids
+                    .contains(&bot_id)
+                {
+                    proposals_to_accept.push(proposer);
+                    continue;
+                }
+                let current_points = self.state.player(bot_id).unwrap().iq_points;
+                if current_points >= alliance_cost {
+                    let tick = self.current_tick_u32();
+                    let mut rng = uses_probabilistic_diplomacy.then(|| {
+                        ghost_alliance_rng(self.state.seed, bot_id, proposer, u64::from(tick))
+                    });
+                    let traitor_roll = if let Some(rng) = rng.as_mut() {
+                        rng.next_int(0, 100)
+                    } else {
+                        self.state
+                            .player_mut(bot_id)
+                            .unwrap()
+                            .bot_rng
+                            .next_int(0, 100)
                     };
-                    if is_teammate {
-                        continue;
-                    }
-                    if self
-                        .campaign_accepts_alliance_requests_ids
-                        .contains(&bot_id)
-                    {
-                        proposals_to_accept.push(proposer);
-                        continue;
-                    }
-                    let current_points = self.state.player(bot_id).unwrap().iq_points;
-                    if current_points >= alliance_cost {
-                        let tick = self.current_tick_u32();
-                        let mut rng = uses_probabilistic_diplomacy.then(|| {
-                            ghost_alliance_rng(self.state.seed, bot_id, proposer, u64::from(tick))
-                        });
-                        let traitor_roll = if let Some(rng) = rng.as_mut() {
-                            rng.next_int(0, 100)
-                        } else {
-                            self.state
-                                .player_mut(bot_id)
-                                .unwrap()
-                                .bot_rng
-                                .next_int(0, 100)
-                        };
-                        let accept = match (self.state.player(bot_id), self.state.player(proposer))
+                    let accept = match (self.state.player(bot_id), self.state.player(proposer)) {
+                        (Some(p_me), Some(p_prop))
+                            if !should_reject_traitor_request(p_prop, tick, traitor_roll) =>
                         {
-                            (Some(p_me), Some(p_prop))
-                                if !should_reject_traitor_request(p_prop, tick, traitor_roll) =>
-                            {
-                                if uses_probabilistic_diplomacy {
-                                    let chance = ghost_alliance_probability(
-                                        p_me.troops,
-                                        p_me.tile_count,
-                                        p_prop.troops,
-                                        p_prop.tile_count,
-                                    );
-                                    rng.as_mut()
-                                        .is_some_and(|rng| rng.next_int(0, 100) < chance)
-                                } else if bot_iq >= 130 {
-                                    p_prop.troops >= p_me.troops.max(1.0) * 0.8
-                                        && p_prop.tile_count
-                                            >= (p_me.tile_count.max(1) as f64 * 0.8) as u32
-                                } else if bot_iq >= 100 {
-                                    p_prop.troops >= p_me.troops.max(1.0) * 0.5
-                                        && p_prop.tile_count
-                                            >= (p_me.tile_count.max(1) as f64 * 0.5) as u32
-                                } else {
-                                    true
-                                }
-                            }
-                            _ => false,
-                        };
-
-                        if accept {
-                            proposals_to_accept.push(proposer);
-                            if let Some(p_me) = self.state.player_mut(bot_id) {
-                                p_me.iq_points -= alliance_cost;
+                            if uses_probabilistic_diplomacy {
+                                let chance = ghost_alliance_probability(
+                                    p_me.troops,
+                                    p_me.tile_count,
+                                    p_prop.troops,
+                                    p_prop.tile_count,
+                                );
+                                rng.as_mut()
+                                    .is_some_and(|rng| rng.next_int(0, 100) < chance)
+                            } else if bot_iq >= 130 {
+                                p_prop.troops >= p_me.troops.max(1.0) * 0.8
+                                    && p_prop.tile_count
+                                        >= (p_me.tile_count.max(1) as f64 * 0.8) as u32
+                            } else if bot_iq >= 100 {
+                                p_prop.troops >= p_me.troops.max(1.0) * 0.5
+                                    && p_prop.tile_count
+                                        >= (p_me.tile_count.max(1) as f64 * 0.5) as u32
+                            } else {
+                                true
                             }
                         }
-                        alliance_reactions.push((proposer, accept));
+                        _ => false,
+                    };
+
+                    if accept {
+                        proposals_to_accept.push(proposer);
+                        if let Some(p_me) = self.state.player_mut(bot_id) {
+                            p_me.iq_points -= alliance_cost;
+                        }
                     }
+                    alliance_reactions.push((proposer, accept));
                 }
             }
         }
@@ -172,17 +276,31 @@ impl SowEngine {
         }
 
         // ── Respond to Emote Help Calls ──────────────────────────
-        for idx in 0..self.help_calls_proposed.len() {
-            let (caller, target, created_tick, call_id, ghost_decided) = {
-                let h = &self.help_calls_proposed[idx];
-                (
-                    h.caller,
-                    h.target,
-                    h.created_tick,
-                    h.call_id,
-                    h.ghost_decided,
-                )
+        let help_indices: std::borrow::Cow<'_, [usize]> = match diplomacy_index {
+            Some(idx) => idx
+                .help_calls_by_target
+                .get(&bot_id)
+                .map(|v| std::borrow::Cow::Borrowed(v.as_slice()))
+                .unwrap_or(std::borrow::Cow::Borrowed(&[])),
+            None => std::borrow::Cow::Owned(
+                self.help_calls_proposed
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, h)| (h.target == bot_id).then_some(i))
+                    .collect(),
+            ),
+        };
+        for &idx in help_indices.iter() {
+            let Some(h) = self.help_calls_proposed.get(idx) else {
+                continue;
             };
+            let (caller, target, created_tick, call_id, ghost_decided) = (
+                h.caller,
+                h.target,
+                h.created_tick,
+                h.call_id,
+                h.ghost_decided,
+            );
             if target != bot_id || !self.resources_can_move(bot_id, caller) {
                 continue;
             }
@@ -306,7 +424,24 @@ impl SowEngine {
         // Ghosts pause briefly like human players before deciding and may ignore;
         // regular Bots answer immediately on their turn.
         {
-            for req in &self.resource_requests_proposed {
+            let req_indices: std::borrow::Cow<'_, [usize]> = match diplomacy_index {
+                Some(idx) => idx
+                    .resource_reqs_by_target
+                    .get(&bot_id)
+                    .map(|v| std::borrow::Cow::Borrowed(v.as_slice()))
+                    .unwrap_or(std::borrow::Cow::Borrowed(&[])),
+                None => std::borrow::Cow::Owned(
+                    self.resource_requests_proposed
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, r)| (r.target == bot_id).then_some(i))
+                        .collect(),
+                ),
+            };
+            for &idx in req_indices.iter() {
+                let Some(req) = self.resource_requests_proposed.get(idx) else {
+                    continue;
+                };
                 if req.target != bot_id {
                     continue;
                 }
@@ -461,13 +596,20 @@ impl SowEngine {
         }
 
         // ── Proactive Emergency Aid (extreme emergencies only, strict 30s AI cooldown, 30% roll) ──
+        let has_active_help_call = diplomacy_index
+            .map(|idx| idx.active_help_callers.contains(&bot_id))
+            .unwrap_or_else(|| self.help_calls_proposed.iter().any(|h| h.caller == bot_id));
+        let has_active_resource_req = diplomacy_index
+            .map(|idx| idx.active_resource_proposers.contains(&bot_id))
+            .unwrap_or_else(|| {
+                self.resource_requests_proposed
+                    .iter()
+                    .any(|r| r.proposer == bot_id)
+            });
         if self.playing_ticks >= 450
             && self.can_ai_ask_for_help(bot_id)
-            && !self.help_calls_proposed.iter().any(|h| h.caller == bot_id)
-            && !self
-                .resource_requests_proposed
-                .iter()
-                .any(|r| r.proposer == bot_id)
+            && !has_active_help_call
+            && !has_active_resource_req
             && let Some(p_me) = self.state.player(bot_id)
             && p_me.alive
             && p_me.has_spawned
@@ -520,7 +662,16 @@ impl SowEngine {
                         other.is_live_human()
                             && other.alive
                             && self.resources_can_move(other.id, bot_id)
-                            && self.ai_human_recipient_ready(other.id)
+                            && self.ai_human_recipient_ready_with_pending_count(
+                                other.id,
+                                diplomacy_index.map(|index| {
+                                    index
+                                        .pending_ai_requests_by_target
+                                        .get(&other.id)
+                                        .copied()
+                                        .unwrap_or(0)
+                                }),
+                            )
                     });
 
                 let mut resource_request_target: Option<(u16, f64, f64)> = None;
@@ -532,7 +683,16 @@ impl SowEngine {
                             && p_ally.is_live_human()
                             && self.resources_can_move(bot_id, ally_id)
                             && self.can_send_resource_request(bot_id, ally_id)
-                            && self.ai_human_recipient_ready(ally_id)
+                            && self.ai_human_recipient_ready_with_pending_count(
+                                ally_id,
+                                diplomacy_index.map(|index| {
+                                    index
+                                        .pending_ai_requests_by_target
+                                        .get(&ally_id)
+                                        .copied()
+                                        .unwrap_or(0)
+                                }),
+                            )
                         {
                             let ask_gold = (p_ally.gold * 0.10).floor().max(0.0);
                             let ask_troops = (p_ally.troops * 0.10).floor().max(0.0);
@@ -738,7 +898,20 @@ impl SowEngine {
                         .map(|p| p.player_type)
                         .unwrap_or(PlayerType::Bot);
                     let valid_target = is_valid_alliance_target(bot_id, neighbor, neigh_type);
-                    let can_send = self.can_send_alliance_request(bot_id, neighbor);
+                    let can_send = self.can_send_alliance_request(bot_id, neighbor)
+                        && (!neigh_is_live_human
+                            || self.campaign_unlocks.is_some()
+                            || self.state.config.tutorial
+                            || self.ai_human_alliance_recipient_ready_with_pending_count(
+                                neighbor,
+                                diplomacy_index.map(|index| {
+                                    index
+                                        .pending_ai_alliances_by_target
+                                        .get(&neighbor)
+                                        .copied()
+                                        .unwrap_or(0)
+                                }),
+                            ));
 
                     let has_room = me_alliances.len() < max_alliances;
                     let should_propose = (has_room && !is_allied && !is_teammate) || can_renew;

@@ -453,6 +453,32 @@ impl SowEngine {
         (actual_g, actual_t)
     }
 
+    /// Prioritizes and bounds bulk ally targets (human first, safe, highest capacity, deterministic id).
+    fn cap_diplomacy_targets(&self, targets: &mut Vec<u16>, max_targets: usize) {
+        if targets.len() <= max_targets {
+            return;
+        }
+        let mut ranked: Vec<(bool, bool, f64, u16)> = targets
+            .iter()
+            .filter_map(|&id| {
+                let player = self.state.player(id)?;
+                let is_human = player.is_live_human();
+                let not_under_attack = !self.is_player_under_attack(id);
+                let score = player.gold.max(0.0) + player.troops.max(0.0) * 5.0;
+                Some((is_human, not_under_attack, score, id))
+            })
+            .collect();
+        ranked.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| b.2.total_cmp(&a.2))
+                .then_with(|| a.3.cmp(&b.3))
+        });
+        ranked.truncate(max_targets);
+        targets.clear();
+        targets.extend(ranked.into_iter().map(|entry| entry.3));
+    }
+
     pub(crate) fn trigger_help_call(&mut self, caller: u16) {
         if !self.can_trigger_help_call(caller) {
             return;
@@ -467,7 +493,7 @@ impl SowEngine {
         if caller_is_ai && !self.can_ai_ask_for_help(caller) {
             return;
         }
-        let targets: Vec<u16> = self
+        let mut targets: Vec<u16> = self
             .state
             .players
             .iter()
@@ -478,10 +504,13 @@ impl SowEngine {
             })
             .map(|p| p.id)
             .collect();
-        self.help_calls_proposed.retain(|h| h.caller != caller);
+        if self.help_calls_proposed.iter().any(|h| h.caller == caller) {
+            self.help_calls_proposed.retain(|h| h.caller != caller);
+        }
         if targets.is_empty() {
             return;
         }
+        self.cap_diplomacy_targets(&mut targets, crate::diplomacy::MAX_HELP_CALL_TARGETS);
         self.mark_help_call_cooldown(caller);
         if caller_is_ai {
             self.mark_ai_help_ask_cooldown(caller);
@@ -644,11 +673,17 @@ impl SowEngine {
                 created_tick: self.current_tick_u32(),
             }
         };
-        // One pending request per pair; a new one replaces it.
-        self.resource_requests_proposed
-            .retain(|r| !(r.proposer == proposer && r.target == target));
+        // One pending request per pair; replace in place to avoid shifting the vector.
         let is_trade = request.is_trade();
-        self.resource_requests_proposed.push(request);
+        if let Some(slot) = self
+            .resource_requests_proposed
+            .iter_mut()
+            .find(|r| r.proposer == proposer && r.target == target)
+        {
+            *slot = request;
+        } else {
+            self.resource_requests_proposed.push(request);
+        }
         self.mark_resource_request_cooldown(proposer, target);
         if !is_trade && proposer_is_ai {
             self.mark_ai_help_ask_cooldown(proposer);
@@ -1107,6 +1142,81 @@ impl SowEngine {
                 *pay_gold,
                 *pay_troops,
             ),
+            GameplayIntent::OfferToAllies {
+                gold,
+                troops,
+                pay_gold,
+                pay_troops,
+            } => {
+                let proposer = stamped.player_id;
+                let amounts = [*gold, *troops, *pay_gold, *pay_troops];
+                if amounts.iter().any(|v| !v.is_finite() || *v < 0.0)
+                    || (*gold <= 0.0 && *troops <= 0.0)
+                {
+                    return;
+                }
+                let is_trade = *pay_gold > 0.0 || *pay_troops > 0.0;
+                let ranked_1v1 = self.state.config.ranked_1v1;
+                let proposer_is_human = self.state.player(proposer).is_some_and(|p| p.is_human());
+                let Some(proposer_state) = self.state.player(proposer) else {
+                    return;
+                };
+                if !proposer_state.alive {
+                    return;
+                }
+                let mut candidate_ids: crate::fast_hash::FxHashSet<u16> =
+                    proposer_state.alliances.iter().copied().collect();
+                if let Some(team) = proposer_state.team {
+                    candidate_ids.extend(
+                        self.state
+                            .players
+                            .iter()
+                            .filter(|player| player.id != proposer && player.team == Some(team))
+                            .map(|player| player.id),
+                    );
+                }
+                let mut targets = Vec::with_capacity(
+                    candidate_ids
+                        .len()
+                        .min(crate::diplomacy::MAX_BULK_RESOURCE_TARGETS),
+                );
+                for player in &self.state.players {
+                    let id = player.id;
+                    if id == proposer || !candidate_ids.contains(&id) {
+                        continue;
+                    }
+                    if !player.alive
+                        || !self.can_send_resource_request(proposer, id)
+                        || (ranked_1v1 && proposer_is_human && player.is_human())
+                    {
+                        continue;
+                    }
+                    let can_receive = if is_trade {
+                        self.gold_transferable(id, *gold) >= *gold
+                            && self.troops_transferable(id, proposer, *troops) >= *troops
+                    } else {
+                        self.gold_transferable(id, *gold) > 0.0
+                            || self.troops_transferable(id, proposer, *troops) > 0.0
+                    };
+                    if can_receive {
+                        targets.push(id);
+                    }
+                }
+                self.cap_diplomacy_targets(
+                    &mut targets,
+                    crate::diplomacy::MAX_BULK_RESOURCE_TARGETS,
+                );
+                for target in targets {
+                    self.propose_resources(
+                        proposer,
+                        target,
+                        *gold,
+                        *troops,
+                        *pay_gold,
+                        *pay_troops,
+                    );
+                }
+            }
             GameplayIntent::AcceptResourceRequest { target_player } => {
                 let acceptor = stamped.player_id;
                 let target = *target_player; // target here is the proposer

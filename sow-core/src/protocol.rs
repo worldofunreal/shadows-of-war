@@ -28,7 +28,8 @@ pub const GAMEPLAY_FORMAT_VERSION: u64 = 10;
 // 21: GameConfig carries the server-assigned public ghost IQ experiment arm.
 // 22: Keep the `public_ghost_iq_test` Option slot in binary GameConfig serialization when None.
 // 23: Custom lobby hosts can toggle launch-on-full; lobby snapshots include a title.
-pub const LIVE_PROTOCOL_VERSION: u64 = 23;
+// 24: `OfferToAllies` intent (bulk ally resource request / trade in one intent).
+pub const LIVE_PROTOCOL_VERSION: u64 = 24;
 
 /// What two builds must share to play together. The public version is left out on
 /// purpose: a server, price or menu release must not lock out store and portal clients.
@@ -213,6 +214,13 @@ pub enum GameplayIntent {
     /// player owns (`None`), lowest level first, as far as the gold goes.
     UpgradeAll {
         city_id: Option<u64>,
+    },
+    /// Ask or offer a trade to eligible allies in a single intent (bounded server-side).
+    OfferToAllies {
+        gold: f64,
+        troops: f64,
+        pay_gold: f64,
+        pay_troops: f64,
     },
 }
 

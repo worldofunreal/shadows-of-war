@@ -395,6 +395,7 @@ impl SowEngine {
         let shared = std::mem::take(&mut self.ai_building_cache);
 
         // ── Process capped scheduled bots ───────────────────────────────────
+        let diplomacy_index = any_attacks.then(|| self.build_ai_diplomacy_index());
         let mut decisions: Vec<BotDecision> = Vec::new();
 
         for slot in &schedule {
@@ -422,12 +423,13 @@ impl SowEngine {
             if slot.do_attack {
                 let (neighbor_players, has_neutral) = self.nation_scan_neighbors(bot_id);
 
-                self.nation_run_diplomacy_for_slot(
+                self.nation_run_diplomacy_for_slot_indexed(
                     (bot_id, bot_iq),
                     (alliance_cost, send_cost),
                     &neighbor_players,
                     has_neutral,
                     slot.is_under_attack,
+                    diplomacy_index.as_ref(),
                     &mut decisions,
                 );
 

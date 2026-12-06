@@ -623,6 +623,12 @@ pub struct SowEngine {
     /// Live human id → tick when another AI-originated Help Call or plain Resource Request may arrive.
     #[serde(default)]
     pub ai_recipient_ask_cooldown_until: std::collections::HashMap<PlayerId, u32>,
+    /// Live human id → tick when another AI-originated alliance proposal may arrive.
+    #[serde(default)]
+    pub ai_human_alliance_cooldown_until: std::collections::HashMap<PlayerId, u32>,
+    /// Proposer id → max tick until its outgoing resource request cooldown expires (O(1) `can_ai_ask_for_help`).
+    #[serde(default)]
+    ai_resource_ask_cooldown_until: std::collections::HashMap<PlayerId, u32>,
     /// AI id → tick when another spontaneous/action personality emote is allowed (~30s soft).
     #[serde(default)]
     pub(crate) ai_emote_cooldown_until: std::collections::HashMap<PlayerId, u32>,
@@ -1533,6 +1539,8 @@ impl SowEngine {
             help_call_cooldown_until: std::collections::HashMap::new(),
             ai_help_ask_cooldown_until: std::collections::HashMap::new(),
             ai_recipient_ask_cooldown_until: std::collections::HashMap::new(),
+            ai_human_alliance_cooldown_until: std::collections::HashMap::new(),
+            ai_resource_ask_cooldown_until: std::collections::HashMap::new(),
             ai_emote_cooldown_until: std::collections::HashMap::new(),
             ai_emote_window_until: std::collections::HashMap::new(),
             next_help_call_id: 1,
@@ -1828,6 +1836,10 @@ impl SowEngine {
             .retain(|_, until| *until > tick);
         self.ai_recipient_ask_cooldown_until
             .retain(|_, until| *until > tick);
+        self.ai_human_alliance_cooldown_until
+            .retain(|_, until| *until > tick);
+        self.ai_resource_ask_cooldown_until
+            .retain(|_, until| *until > tick);
         self.ai_emote_cooldown_until
             .retain(|_, until| *until > tick);
         self.ai_emote_window_until
@@ -1844,15 +1856,17 @@ impl SowEngine {
             });
         }
         if !self.ghost_resource_request_ignored.is_empty() {
-            let live_requests = &self.resource_requests_proposed;
-            self.ghost_resource_request_ignored
-                .retain(|&(proposer, target, created_tick)| {
-                    live_requests.iter().any(|r| {
-                        r.proposer == proposer
-                            && r.target == target
-                            && r.created_tick == created_tick
-                    })
-                });
+            if self.resource_requests_proposed.is_empty() {
+                self.ghost_resource_request_ignored.clear();
+            } else {
+                let live_set: crate::fast_hash::FxHashSet<(PlayerId, PlayerId, u32)> = self
+                    .resource_requests_proposed
+                    .iter()
+                    .map(|r| (r.proposer, r.target, r.created_tick))
+                    .collect();
+                self.ghost_resource_request_ignored
+                    .retain(|entry| live_set.contains(entry));
+            }
         }
         for player in &mut self.state.players {
             if player.traitor && player.traitor_tick > 0 && tick >= player.traitor_tick {
@@ -1909,6 +1923,10 @@ impl SowEngine {
             .saturating_add(RESOURCE_REQUEST_COOLDOWN_TICKS);
         self.resource_request_cooldown_until
             .insert((proposer, target), until);
+        self.ai_resource_ask_cooldown_until
+            .entry(proposer)
+            .and_modify(|existing| *existing = (*existing).max(until))
+            .or_insert(until);
     }
 
     #[inline]
@@ -1946,10 +1964,10 @@ impl SowEngine {
                 .ai_help_ask_cooldown_until
                 .get(&ai_id)
                 .is_none_or(|until| *until <= tick)
-            && !self
-                .resource_request_cooldown_until
-                .iter()
-                .any(|(&(proposer, _), &until)| proposer == ai_id && until > tick)
+            && self
+                .ai_resource_ask_cooldown_until
+                .get(&ai_id)
+                .is_none_or(|until| *until <= tick)
     }
 
     pub fn mark_ai_help_ask_cooldown(&mut self, ai_id: PlayerId) {
@@ -1971,6 +1989,10 @@ impl SowEngine {
         if let Some(target_id) = target_human {
             self.resource_request_cooldown_until
                 .entry((ai_id, target_id))
+                .and_modify(|existing| *existing = (*existing).max(until))
+                .or_insert(until);
+            self.ai_resource_ask_cooldown_until
+                .entry(ai_id)
                 .and_modify(|existing| *existing = (*existing).max(until))
                 .or_insert(until);
         }
@@ -2015,12 +2037,21 @@ impl SowEngine {
 
     #[inline]
     pub fn ai_human_recipient_has_capacity(&self, target_id: PlayerId) -> bool {
+        self.ai_human_recipient_has_capacity_with_pending_count(target_id, None)
+    }
+
+    #[inline]
+    pub fn ai_human_recipient_has_capacity_with_pending_count(
+        &self,
+        target_id: PlayerId,
+        pending_ai_requests: Option<usize>,
+    ) -> bool {
         let is_live_human = self
             .state
             .player(target_id)
             .is_some_and(|p| p.is_live_human());
         !is_live_human
-            || self.ai_pending_requests_to_human(target_id)
+            || pending_ai_requests.unwrap_or_else(|| self.ai_pending_requests_to_human(target_id))
                 < crate::diplomacy::AI_MAX_PENDING_REQUESTS_PER_HUMAN
     }
 
@@ -2040,6 +2071,15 @@ impl SowEngine {
     /// intake/post-response pacing, and human troop affordability).
     #[inline]
     pub fn ai_human_recipient_ready(&self, target_id: PlayerId) -> bool {
+        self.ai_human_recipient_ready_with_pending_count(target_id, None)
+    }
+
+    #[inline]
+    pub fn ai_human_recipient_ready_with_pending_count(
+        &self,
+        target_id: PlayerId,
+        pending_ai_requests: Option<usize>,
+    ) -> bool {
         let is_live_human = self
             .state
             .player(target_id)
@@ -2048,7 +2088,7 @@ impl SowEngine {
             return true;
         }
         let tick = self.current_tick_u32();
-        self.ai_human_recipient_has_capacity(target_id)
+        self.ai_human_recipient_has_capacity_with_pending_count(target_id, pending_ai_requests)
             && self.human_can_spare_emergency_aid(target_id)
             && self
                 .ai_recipient_ask_cooldown_until
@@ -2056,20 +2096,80 @@ impl SowEngine {
                 .is_none_or(|until| *until <= tick)
     }
 
+    /// True when `target_id` is ready to receive a new AI alliance proposal (respects
+    /// concurrent pending cap and intake pacing so hundreds of bots don't flood a human).
+    #[inline]
+    pub fn ai_human_alliance_recipient_ready(&self, target_id: PlayerId) -> bool {
+        self.ai_human_alliance_recipient_ready_with_pending_count(target_id, None)
+    }
+
+    #[inline]
+    pub fn ai_human_alliance_recipient_ready_with_pending_count(
+        &self,
+        target_id: PlayerId,
+        pending_ai_proposals: Option<usize>,
+    ) -> bool {
+        let is_live_human = self
+            .state
+            .player(target_id)
+            .is_some_and(|p| p.is_live_human());
+        if !is_live_human {
+            return true;
+        }
+        let tick = self.current_tick_u32();
+        if self
+            .ai_human_alliance_cooldown_until
+            .get(&target_id)
+            .is_some_and(|until| *until > tick)
+        {
+            return false;
+        }
+        let pending_ai = pending_ai_proposals.unwrap_or_else(|| {
+            self.alliances_proposed
+                .iter()
+                .filter(|p| {
+                    p.target == target_id
+                        && self
+                            .state
+                            .player(p.proposer)
+                            .is_some_and(|proposer| !proposer.is_live_human())
+                })
+                .count()
+        });
+        pending_ai < crate::diplomacy::AI_MAX_PENDING_ALLIANCE_REQUESTS_PER_HUMAN
+    }
+
     #[inline]
     pub(crate) fn is_player_under_attack(&self, player_id: PlayerId) -> bool {
         let Some(player) = self.state.player(player_id) else {
             return false;
         };
-        self.attacks.iter().any(|attack| {
-            attack.target_owner == player_id
-                && attack.troops > 0.0
-                && !player.alliances.contains(&attack.owner_id)
-        }) || self.fleets.iter().any(|fleet| {
-            fleet.target_owner == player_id
-                && fleet.troops > 0.0
-                && !player.alliances.contains(&fleet.owner_id)
-        })
+        let under_land_attack = if !self.ai_attack_index_dirty
+            && self.ai_attack_index.len() == self.state.player_lookup.len()
+        {
+            self.ai_attack_index
+                .get(player_id as usize)
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
+                .iter()
+                .any(|&idx| {
+                    self.attacks.get(idx).is_some_and(|attack| {
+                        attack.troops > 0.0 && !player.alliances.contains(&attack.owner_id)
+                    })
+                })
+        } else {
+            self.attacks.iter().any(|attack| {
+                attack.target_owner == player_id
+                    && attack.troops > 0.0
+                    && !player.alliances.contains(&attack.owner_id)
+            })
+        };
+        under_land_attack
+            || self.fleets.iter().any(|fleet| {
+                fleet.target_owner == player_id
+                    && fleet.troops > 0.0
+                    && !player.alliances.contains(&fleet.owner_id)
+            })
     }
 
     pub(crate) fn record_alliance_request_lifecycle(
@@ -2097,11 +2197,27 @@ impl SowEngine {
         if self.has_alliance_proposal(proposer, target) {
             return;
         }
+        let tick = self.current_tick_u32();
         self.alliances_proposed.push(AllianceProposal {
             proposer,
             target,
-            created_tick: self.current_tick_u32(),
+            created_tick: tick,
         });
+        let ai_to_live_human = self
+            .state
+            .player(proposer)
+            .is_some_and(|p| !p.is_live_human())
+            && self
+                .state
+                .player(target)
+                .is_some_and(|p| p.is_live_human());
+        if ai_to_live_human {
+            let until = tick.saturating_add(crate::diplomacy::AI_ALLIANCE_INTAKE_COOLDOWN_TICKS);
+            self.ai_human_alliance_cooldown_until
+                .entry(target)
+                .and_modify(|existing| *existing = (*existing).max(until))
+                .or_insert(until);
+        }
         self.record_alliance_request_lifecycle(
             proposer,
             target,
@@ -2193,6 +2309,8 @@ impl SowEngine {
         self.help_call_cooldown_until.remove(&player_id);
         self.ai_help_ask_cooldown_until.remove(&player_id);
         self.ai_recipient_ask_cooldown_until.remove(&player_id);
+        self.ai_human_alliance_cooldown_until.remove(&player_id);
+        self.ai_resource_ask_cooldown_until.remove(&player_id);
         self.ai_emote_cooldown_until.remove(&player_id);
         self.ai_emote_window_until.remove(&player_id);
         self.clear_campaign_assaults_for(player_id);
