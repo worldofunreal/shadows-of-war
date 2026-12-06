@@ -6498,7 +6498,21 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 }
 
 .sow-hud__ring-face {
-  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--sow-gold) 45%, transparent);
+  border-radius: 50%;
+  background: rgb(11 12 16);
+}
+
+.sow-hud__ring-slot .sow-hud__ring-face {
+  position: absolute;
+  inset: 6%;
+  z-index: 2;
+}
+
+.sow-hud__ring-hub {
   display: grid;
   place-items: center;
   width: 40px;
@@ -6910,10 +6924,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   .sow-hud__ring-icon {
     width: 32px;
     height: 32px;
-  }
-  .sow-hud__ring-face {
-    width: 44px;
-    height: 44px;
   }
 }
 
