@@ -1,19 +1,19 @@
 use super::{
     FeedbackLayout, MAX_FEEDBACK_ROWS, compact_feedback, draw_feedback_card,
-    draw_feedback_card_with_outline,
+    transport_eta_baseline_offset_unit,
 };
 use crate::app::{InputState, MapContextMenuView, SimState, UiState};
 use crate::render::dev_feedback_text_style;
 use crate::render::gpu::{TextPaintStyle, TextRenderer, building_sprite_uv};
 use crate::render::world::overlays::{
-    BuildingRenderCache, building_screen_anchor_bottom, building_visual_level,
-    building_world_center, construction_progress,
+    ActiveWorkEntry, building_lod, building_screen_anchor_bottom_with_lod, construction_progress,
 };
 use crate::theme::dev_config::DevConfig;
 use sow_core::game::{BuildingKind, CityArsenalKind};
 use sow_core::protocol::{BuildingSnapshot, SimSnapshot};
 use sow_render::text::{NameplateStatusSprite, PreparedText};
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use web_time::Instant;
 
 const SPAM_THRESHOLD: usize = 5;
@@ -24,24 +24,32 @@ const HOLD_SECS: f32 = 1.1;
 const EXIT_SECS: f32 = 0.18;
 const TOAST_SECS: f32 = ENTER_SECS + HOLD_SECS + EXIT_SECS;
 const GOLD: [f32; 4] = [1.0, 0.73, 0.30, 1.0];
-const PROGRESS_TOAST_SIZE: [f32; 2] = [124.0, 40.0];
-const PROGRESS_ICON_SIZE: f32 = 24.0;
-const PROGRESS_TRACK_SIZE: [f32; 2] = [84.0, 12.0];
-const PROGRESS_FILL_INSET: f32 = 2.0;
-const PROGRESS_FILL_HEIGHT: f32 = 8.0;
+
+const MAX_PROGRESS_BARS_DESKTOP: usize = 8;
+const MAX_PROGRESS_BARS_COMPACT: usize = 4;
+const PROGRESS_BAR_SIZE: [f32; 2] = [132.0, 26.0];
+const PROGRESS_ICON_SIZE: f32 = 20.0;
+const PROGRESS_ICON_OFFSET_X: f32 = -51.0;
+const PROGRESS_TRACK_UV: [f32; 4] = [29.0 / 132.0, 4.0 / 26.0, 128.0 / 132.0, 22.0 / 26.0];
+const PROGRESS_CARD_RADIUS: f32 = 7.0;
+const PROGRESS_TRACK_RADIUS: f32 = 4.5;
+const PROGRESS_TEXT_OFFSET_X: f32 = 12.5;
+const PROGRESS_TEXT_FONT_SIZE: f32 = 10.5;
 
 #[derive(Default)]
 pub(crate) struct UpgradeFeedback {
     waiting: VecDeque<Notice>,
     showing: Vec<Toast>,
-    focus: Option<FocusBar>,
+    bars: Vec<ActiveBar>,
+    scratch_candidates: Vec<CandidateWork>,
 }
 
 impl UpgradeFeedback {
     pub(crate) fn clear(&mut self) {
         self.waiting.clear();
         self.showing.clear();
-        self.focus = None;
+        self.bars.clear();
+        self.scratch_candidates.clear();
     }
 
     fn enqueue(&mut self, item: Notice, limit: usize) {
@@ -150,7 +158,8 @@ impl UpgradeBurst {
         building: &BuildingSnapshot,
         input: &InputState,
     ) -> Option<([f32; 2], [f32; 2])> {
-        let world = building_world_center(building.kind, building.tile_idx, self.map_w);
+        let world =
+            crate::render::world::overlays::building_world_center(building.kind, building.tile_idx, self.map_w);
         let ([left, top], [right, bottom]) = self.bounds;
         if world[0] < left || world[0] > right || world[1] < top || world[1] > bottom {
             return None;
@@ -214,6 +223,7 @@ struct Toast {
     world: [f32; 2],
     icon: Icon,
     label: PreparedText,
+    baseline_offset_unit: f32,
     started: Instant,
     offset: f32,
     screen: Option<[f32; 2]>,
@@ -240,21 +250,37 @@ impl Icon {
     }
 }
 
+#[inline]
 fn age(now: Instant, then: Instant) -> f32 {
     now.saturating_duration_since(then).as_secs_f32()
 }
 
+#[inline]
 fn ease_out(t: f32) -> f32 {
     let remaining = 1.0 - t.clamp(0.0, 1.0);
     1.0 - remaining * remaining
 }
 
+#[inline]
 fn toast_size(sf: f32) -> [f32; 2] {
     [80.0 * sf, 24.0 * sf]
 }
 
 fn label_style(dev: &DevConfig, sf: f32) -> TextPaintStyle {
     dev_feedback_text_style(dev, sf, [0.05, 0.035, 0.02, 0.8])
+}
+
+fn bar_label_style(sf: f32, alpha: f32) -> TextPaintStyle {
+    TextPaintStyle {
+        face_dilate: 0.22,
+        outline: sow_render::text::OutlineStyle {
+            color: [0.03, 0.02, 0.01, 0.95 * alpha],
+            thickness: (2.0 * sf).max(1.2),
+            shadow_y: 0.9 * sf,
+            ..sow_render::text::OutlineStyle::default()
+        },
+        underlay_softness: 0.2,
+    }
 }
 
 fn draw_toast(
@@ -278,10 +304,14 @@ fn draw_toast(
         .icon
         .draw(text, [center[0] - 26.0 * sf, center[1]], 19.0 * sf, alpha);
     style.outline.color[3] *= alpha;
+    let font_size = 12.0 * sf;
     let _ = text.push_prepared_text(
         &toast.label,
-        [center[0] + 9.0 * sf, center[1]],
-        12.0 * sf,
+        [
+            center[0] + 9.0 * sf,
+            center[1] + toast.baseline_offset_unit * font_size,
+        ],
+        font_size,
         [1.0, 0.96, 0.85, alpha],
         style,
     );
@@ -309,7 +339,7 @@ fn admit_toasts(
     let mut idx = 0;
     while idx < feedback.waiting.len()
         && feedback.showing.len() < layout.row_limit
-        && layout.row_count < layout.row_limit
+        && layout.has_badge_room()
         && text.remaining_instance_capacity() >= 13
     {
         let notice = feedback.waiting[idx];
@@ -337,10 +367,12 @@ fn admit_toasts(
                 format!("×{}", notice.count),
             )
         };
+        let baseline_offset_unit = transport_eta_baseline_offset_unit(&text.font_atlas_desc, &label);
         feedback.showing.push(Toast {
             world: notice.world,
             icon,
             label: text.prepare_string(&label, 1.0, 0.5),
+            baseline_offset_unit,
             started: now,
             offset,
             screen: None,
@@ -359,32 +391,79 @@ fn admit_toasts(
 #[derive(Clone, Copy)]
 struct Progress {
     id: u64,
-    tile: u32,
-    anchor_kind: BuildingKind,
-    anchor_level: u8,
     icon: Icon,
+    label_level: Option<u8>,
     seconds: u32,
     ratio: f32,
-    in_port_panel: bool,
 }
 
-fn progress_at(
+#[derive(Clone, Copy)]
+struct CandidateWork {
+    priority: u8,
+    dist_sq: f32,
+    id: u64,
+    entry: ActiveWorkEntry,
+}
+
+impl CandidateWork {
+    #[inline]
+    fn cmp_rank(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .priority
+            .cmp(&self.priority)
+            .then_with(|| self.dist_sq.total_cmp(&other.dist_sq))
+            .then_with(|| self.id.cmp(&other.id))
+    }
+}
+
+struct ActiveBar {
+    progress: Progress,
+    center: [f32; 2],
+    focused: bool,
+    label: PreparedText,
+    baseline_offset_unit: f32,
+    visibility: f32,
+    updated: Instant,
+    active: bool,
+}
+
+fn prepare_bar_label(
+    text: &TextRenderer,
+    label_level: Option<u8>,
+    seconds: u32,
+) -> (PreparedText, f32) {
+    let mut buf = String::with_capacity(16);
+    if let Some(level) = label_level {
+        let _ = write!(&mut buf, "Lv.{level} | {seconds}s");
+    } else {
+        let _ = write!(&mut buf, "{seconds}s");
+    }
+    let prepared = text.prepare_string(&buf, 1.0, 0.5);
+    let baseline_offset_unit = transport_eta_baseline_offset_unit(&text.font_atlas_desc, &buf);
+    (prepared, baseline_offset_unit)
+}
+
+fn resolve_progress(
+    entry: ActiveWorkEntry,
     snapshot: &SimSnapshot,
-    cache: &BuildingRenderCache,
-    tile: u32,
     owner: u16,
     sim: &SimState,
-    linear_alpha: f32,
+    alpha_t: f32,
 ) -> Option<Progress> {
-    let id = cache.progress_building(tile)?;
-    let building = &snapshot.buildings[snapshot
-        .buildings
-        .binary_search_by_key(&id, |b| b.id)
-        .ok()?];
+    let building = match snapshot.buildings.get(entry.building_idx) {
+        Some(b) if b.id == entry.id => b,
+        _ => {
+            let idx = snapshot
+                .buildings
+                .binary_search_by_key(&entry.id, |b| b.id)
+                .ok()?;
+            &snapshot.buildings[idx]
+        }
+    };
     if building.owner_id != owner {
         return None;
     }
-    let (icon, ticks, ratio, in_port_panel) = if building.under_construction {
+    let (icon, label_level, ticks, ratio) = if building.under_construction {
         let ratio = construction_progress(
             building.kind,
             building.active_level(),
@@ -403,9 +482,9 @@ fn progress_at(
         (
             // `level` is this in-flight step; `reserved_level()` may be a later queued target.
             Icon::building(building.kind, building.level),
+            (building.level > 1).then_some(building.level),
             building.ticks_until_complete,
-            ratio + (next_ratio - ratio) * linear_alpha.clamp(0.0, 1.0),
-            false,
+            (ratio + (next_ratio - ratio) * alpha_t).clamp(0.0, 1.0),
         )
     } else {
         let job = building
@@ -418,94 +497,49 @@ fn progress_at(
             CityArsenalKind::Nuke => NameplateStatusSprite::Radiation,
             CityArsenalKind::AntiNuke => NameplateStatusSprite::Shield,
         };
-        let remaining = (job.ticks_until_complete as f32 - linear_alpha.clamp(0.0, 1.0))
-            .max(0.0);
+        let remaining = (job.ticks_until_complete as f32 - alpha_t).max(0.0);
         (
             Icon::Status(sprite),
+            None,
             job.ticks_until_complete,
             (1.0 - remaining / job.total_ticks.max(1) as f32).clamp(0.0, 1.0),
-            job.kind == CityArsenalKind::Warship
-                && building.kind == BuildingKind::Port
-                && building.active_level() > 0
-                && cache.city_level(tile).is_none(),
         )
     };
-    let (anchor_kind, anchor_level) = cache
-        .city_level(tile)
-        .map_or((building.kind, building_visual_level(building)), |level| {
-            (BuildingKind::City, level)
-        });
-    let remaining_ticks = (ticks as f32 - linear_alpha.clamp(0.0, 1.0)).max(0.0);
+    let remaining_ticks = (ticks as f32 - alpha_t).max(0.0);
     let seconds = (f64::from(remaining_ticks) * f64::from(sim.config.tick_rate_ms) / 1000.0)
         .ceil()
         .max(1.0) as u32;
     Some(Progress {
-        id,
-        tile,
-        anchor_kind,
-        anchor_level,
+        id: entry.id,
         icon,
+        label_level,
         seconds,
         ratio,
-        in_port_panel,
     })
 }
 
-struct FocusBar {
-    progress: Progress,
-    label: PreparedText,
-    visibility: f32,
-    updated: Instant,
-}
-
-fn render_focus(
-    state: &mut Option<FocusBar>,
-    target: Option<Progress>,
-    text: &mut TextRenderer,
+#[inline]
+fn try_place_bar(
+    entry: ActiveWorkEntry,
+    focused: bool,
+    lod: crate::render::world::overlays::BuildingLod,
+    zoom_scaled: f32,
     input: &InputState,
     layout: &mut FeedbackLayout,
-    mut style: TextPaintStyle,
-    accent: [f32; 4],
-    map_w: u32,
-    now: Instant,
-) {
-    if let Some(bar) = state {
-        let dt = age(now, bar.updated);
-        bar.updated = now;
-        if let Some(progress) = target.filter(|p| p.id == bar.progress.id) {
-            if progress.seconds != bar.progress.seconds {
-                bar.label = text.prepare_string(&format!("{}s", progress.seconds), 1.0, 0.5);
-            }
-            bar.progress = progress;
-            bar.visibility = (bar.visibility + dt / ENTER_SECS).min(1.0);
-        } else {
-            bar.visibility -= dt / EXIT_SECS;
-            if bar.visibility <= 0.0 {
-                *state = None;
-            }
-        }
-    }
-    if state.is_none()
-        && let Some(progress) = target
-    {
-        *state = Some(FocusBar {
-            progress,
-            label: text.prepare_string(&format!("{}s", progress.seconds), 1.0, 0.5),
-            visibility: 0.0,
-            updated: now,
-        });
-    }
-    let Some(bar) = state else { return };
-    let alpha = ease_out(bar.visibility);
-    if alpha <= 0.0 || text.remaining_instance_capacity() < bar.label.instance_count() + 4 {
-        return;
-    }
-    let p = bar.progress;
+    size: [f32; 2],
+) -> Option<[f32; 2]> {
     let sf = layout.sf;
-    let [bx, by] = building_world_center(p.anchor_kind, p.tile, map_w);
-    let [x, y] = building_screen_anchor_bottom(bx, by, p.anchor_kind, p.anchor_level, input, sf);
-    let size = PROGRESS_TOAST_SIZE.map(|axis| axis * sf);
-    let anchor = [x * sf, (y + PROGRESS_TOAST_SIZE[1] * 0.5 + 1.0) * sf];
+    let [x, y] = building_screen_anchor_bottom_with_lod(
+        entry.bx,
+        entry.by,
+        entry.anchor_kind,
+        entry.anchor_level,
+        lod,
+        zoom_scaled,
+        input,
+        sf,
+    );
+    let anchor = [x * sf, (y + PROGRESS_BAR_SIZE[1] * 0.5 + 1.0) * sf];
     let side_offset = size[0] * 0.5 + 6.0 * sf;
     let candidates = [
         anchor,
@@ -513,72 +547,104 @@ fn render_focus(
         [anchor[0] + side_offset, anchor[1]],
         [anchor[0] - side_offset, anchor[1]],
     ];
-    let center = candidates
+    let placed = candidates
         .into_iter()
-        .find_map(|candidate| layout.place(candidate, size))
-        .or_else(|| layout.clamp_to_screen(anchor, size));
-    let Some(mut center) = center else { return };
-    if !layout.reduced_motion {
-        center[1] += 4.0 * sf * (1.0 - alpha);
+        .find_map(|candidate| layout.place_progress_bar(candidate, size));
+    if focused {
+        placed.or_else(|| layout.clamp_to_screen(anchor, size))
+    } else {
+        placed
     }
-    draw_feedback_card_with_outline(
-        text,
+}
+
+fn upsert_bar(
+    bars: &mut Vec<ActiveBar>,
+    text: &TextRenderer,
+    progress: Progress,
+    center: [f32; 2],
+    focused: bool,
+    now: Instant,
+) {
+    if let Some(bar) = bars.iter_mut().find(|bar| bar.progress.id == progress.id) {
+        let dt = age(now, bar.updated);
+        bar.updated = now;
+        if progress.seconds != bar.progress.seconds
+            || progress.label_level != bar.progress.label_level
+        {
+            let (label, baseline_offset_unit) =
+                prepare_bar_label(text, progress.label_level, progress.seconds);
+            bar.label = label;
+            bar.baseline_offset_unit = baseline_offset_unit;
+        }
+        bar.progress = progress;
+        bar.center = center;
+        bar.focused = focused;
+        bar.active = true;
+        bar.visibility = (bar.visibility + dt / ENTER_SECS).min(1.0);
+    } else {
+        let (label, baseline_offset_unit) =
+            prepare_bar_label(text, progress.label_level, progress.seconds);
+        bars.push(ActiveBar {
+            progress,
+            center,
+            focused,
+            label,
+            baseline_offset_unit,
+            visibility: 0.0,
+            updated: now,
+            active: true,
+        });
+    }
+}
+
+fn draw_bar(
+    bar: &ActiveBar,
+    text: &mut TextRenderer,
+    sf: f32,
+    size: [f32; 2],
+    accent: [f32; 4],
+    reduced_motion: bool,
+) {
+    let alpha = ease_out(bar.visibility);
+    if alpha <= 0.001 || text.remaining_instance_capacity() < bar.label.instance_count() + 2 {
+        return;
+    }
+    let mut center = bar.center;
+    if !reduced_motion {
+        center[1] += 3.5 * sf * (1.0 - alpha);
+    }
+    let p = bar.progress;
+    let border_px = (1.0 * sf).max(0.8);
+    let accent_color = [accent[0], accent[1], accent[2], alpha];
+    text.push_progress_bar(
         center,
         size,
-        accent,
-        alpha,
-        (0.75 * sf).max(0.5),
+        PROGRESS_TRACK_UV,
+        p.ratio,
+        PROGRESS_CARD_RADIUS * sf,
+        PROGRESS_TRACK_RADIUS * sf,
+        border_px,
+        accent_color,
+        sf,
+        bar.focused,
+        reduced_motion,
     );
     p.icon.draw(
         text,
-        [center[0] - 45.0 * sf, center[1]],
+        [center[0] + PROGRESS_ICON_OFFSET_X * sf, center[1]],
         PROGRESS_ICON_SIZE * sf,
         alpha,
     );
-    let track_center = [center[0] + 15.0 * sf, center[1] + 8.0 * sf];
-    text.push_rounded_rect(
-        track_center,
-        PROGRESS_TRACK_SIZE.map(|axis| axis * sf),
-        0.24,
-        [0.08, 0.06, 0.035, alpha],
-        [0.58, 0.38, 0.16, alpha],
-        (0.8 * sf).max(0.5),
-    );
-    let fill_width = (PROGRESS_TRACK_SIZE[0] - 2.0 * PROGRESS_FILL_INSET)
-        * sf
-        * p.ratio.clamp(0.0, 1.0);
-    if fill_width > 0.0 {
-        let fill_height = PROGRESS_FILL_HEIGHT * sf;
-        let track_left = track_center[0] - PROGRESS_TRACK_SIZE[0] * sf * 0.5;
-        // push_rect takes a top-left; use center coordinates for both rounded shapes.
-        text.push_rounded_rect(
-            [
-                track_left + PROGRESS_FILL_INSET * sf + fill_width * 0.5,
-                track_center[1],
-            ],
-            [fill_width, fill_height],
-            0.5,
-            [0.92, 0.54, 0.10, alpha],
-            [0.0; 4],
-            0.0,
-        );
-    }
-    style.outline.color[3] *= alpha;
-    let label = format!("{}s", p.seconds);
+    let font_size = PROGRESS_TEXT_FONT_SIZE * sf;
     let _ = text.push_prepared_text(
         &bar.label,
         [
-            center[0] + 15.0 * sf,
-            super::transport_eta_baseline_y(
-                &text.font_atlas_desc,
-                &label,
-                center[1] - 7.0 * sf,
-                12.0 * sf,
-            ),
+            center[0] + PROGRESS_TEXT_OFFSET_X * sf,
+            center[1] + bar.baseline_offset_unit * font_size,
         ],
-        12.0 * sf,
-        [1.0, 0.97, 0.88, alpha],
-        style,
+        font_size,
+        [1.0, 0.94, 0.80, alpha],
+        bar_label_style(sf, alpha),
     );
 }
 
@@ -593,68 +659,160 @@ pub(super) fn render(
     now: Instant,
     linear_alpha: f32,
 ) {
-    let selected = input
-        .map_context_menu
-        .filter(|m| m.view == MapContextMenuView::BuildingDetails);
-    let hovered = ui.hovered_building.map(|(tile, _)| tile);
-    let feedback = &mut ui.upgrade_feedback;
+    let sf = layout.sf;
+    let zoom_scaled = input.camera_zoom / sf;
     let owner = sim.my_player_id.unwrap_or(ui.app.hud_state.my_player_id);
-    let cache = &ui.building_render_cache;
+    let selected_tile = input
+        .map_context_menu
+        .filter(|m| m.view == MapContextMenuView::BuildingDetails)
+        .map(|m| m.tile_idx);
+    let hovered_tile = ui.hovered_building.map(|(tile, _)| tile);
+    let alpha_t = linear_alpha.clamp(0.0, 1.0);
     let accent = snapshot
         .players
         .iter()
         .find(|player| player.id == owner)
         .map(crate::render::world::nameplates::player_color)
         .unwrap_or(GOLD);
-    let selected_progress = selected.and_then(|menu| {
-        progress_at(snapshot, cache, menu.tile_idx, owner, sim, linear_alpha)
-    });
-    let target = match selected_progress {
-        Some(p) if p.in_port_panel => None,
-        Some(p) => Some(p),
-        None => hovered
-            .and_then(|tile| progress_at(snapshot, cache, tile, owner, sim, linear_alpha))
-            .or_else(|| {
-                cache
-                    .progress_tiles()
-                    .filter_map(|tile| progress_at(snapshot, cache, tile, owner, sim, linear_alpha))
-                    .filter(|progress| {
-                        if progress.in_port_panel {
-                            return false;
-                        }
-                        let [bx, by] =
-                            building_world_center(progress.anchor_kind, progress.tile, sim.map_w);
-                        let [x, y] = building_screen_anchor_bottom(
-                            bx,
-                            by,
-                            progress.anchor_kind,
-                            progress.anchor_level,
-                            input,
-                            layout.sf,
-                        );
-                        layout
-                            .clamp_to_screen(
-                                [
-                                    x * layout.sf,
-                                    (y + PROGRESS_TOAST_SIZE[1] * 0.5 + 1.0) * layout.sf,
-                                ],
-                                PROGRESS_TOAST_SIZE.map(|axis| axis * layout.sf),
-                            )
-                            .is_some()
-                    })
-                    .min_by_key(|progress| progress.id)
-            }),
+    let lod = building_lod(zoom_scaled, input, sf, dev);
+    let size = PROGRESS_BAR_SIZE.map(|axis| axis * sf);
+    let max_bars = if compact_feedback(input, sf) {
+        MAX_PROGRESS_BARS_COMPACT
+    } else {
+        MAX_PROGRESS_BARS_DESKTOP
     };
-    render_focus(
-        &mut feedback.focus,
-        target,
-        text,
-        input,
-        layout,
-        label_style(dev, layout.sf),
-        accent,
-        sim.map_w.max(1),
-        now,
+
+    let (view_min, view_max) = input.world_bounds_for_screen(
+        [-140.0 * sf, -60.0 * sf],
+        [input.screen_w + 140.0 * sf, input.screen_h + 100.0 * sf],
     );
+    let center_wx = (view_min[0] + view_max[0]) * 0.5;
+    let center_wy = (view_min[1] + view_max[1]) * 0.5;
+
+    let cache = &ui.building_render_cache;
+    let selected_entry = selected_tile
+        .and_then(|tile| cache.work_entry_at_tile(tile))
+        .filter(|entry| !entry.in_port_panel);
+    let hovered_entry = hovered_tile
+        .filter(|&tile| Some(tile) != selected_tile)
+        .and_then(|tile| cache.work_entry_at_tile(tile))
+        .filter(|entry| !entry.in_port_panel);
+
+    let feedback = &mut ui.upgrade_feedback;
+    for bar in &mut feedback.bars {
+        bar.active = false;
+    }
+
+    let mut placed_count = 0usize;
+    let mut selected_id = None;
+    let mut hovered_id = None;
+
+    for (focused_opt, id_slot) in [
+        (selected_entry, &mut selected_id),
+        (hovered_entry, &mut hovered_id),
+    ] {
+        let Some(entry) = focused_opt else {
+            continue;
+        };
+        if placed_count >= max_bars {
+            break;
+        }
+        let Some(progress) = resolve_progress(entry, snapshot, owner, sim, alpha_t) else {
+            continue;
+        };
+        if let Some(center) = try_place_bar(entry, true, lod, zoom_scaled, input, layout, size) {
+            *id_slot = Some(entry.id);
+            upsert_bar(&mut feedback.bars, text, progress, center, true, now);
+            placed_count += 1;
+        }
+    }
+
+    let candidate_cap = (max_bars * 2).min(16);
+    feedback.scratch_candidates.clear();
+    if placed_count < max_bars {
+        let mut worst: Option<(usize, CandidateWork)> = None;
+        for &entry in cache.active_work() {
+            if entry.in_port_panel
+                || Some(entry.id) == selected_id
+                || Some(entry.id) == hovered_id
+                || entry.bx < view_min[0]
+                || entry.bx > view_max[0]
+                || entry.by < view_min[1]
+                || entry.by > view_max[1]
+            {
+                continue;
+            }
+            let dx = entry.bx - center_wx;
+            let dy = entry.by - center_wy;
+            let candidate = CandidateWork {
+                priority: entry.priority,
+                dist_sq: dx * dx + dy * dy,
+                id: entry.id,
+                entry,
+            };
+            if feedback.scratch_candidates.len() < candidate_cap {
+                feedback.scratch_candidates.push(candidate);
+                if feedback.scratch_candidates.len() == candidate_cap {
+                    worst = feedback
+                        .scratch_candidates
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .max_by(|(_, a), (_, b)| a.cmp_rank(b));
+                }
+            } else if let Some((worst_idx, worst_cand)) = worst
+                && candidate.cmp_rank(&worst_cand).is_lt()
+            {
+                feedback.scratch_candidates[worst_idx] = candidate;
+                worst = feedback
+                    .scratch_candidates
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| a.cmp_rank(b));
+            }
+        }
+        feedback
+            .scratch_candidates
+            .sort_unstable_by(CandidateWork::cmp_rank);
+        for candidate in &feedback.scratch_candidates {
+            if placed_count >= max_bars {
+                break;
+            }
+            let Some(progress) =
+                resolve_progress(candidate.entry, snapshot, owner, sim, alpha_t)
+            else {
+                continue;
+            };
+            if let Some(center) =
+                try_place_bar(candidate.entry, false, lod, zoom_scaled, input, layout, size)
+            {
+                upsert_bar(&mut feedback.bars, text, progress, center, false, now);
+                placed_count += 1;
+            }
+        }
+    }
+
+    for bar in &mut feedback.bars {
+        if !bar.active {
+            let dt = age(now, bar.updated);
+            bar.updated = now;
+            bar.visibility -= dt / EXIT_SECS;
+        }
+    }
+    feedback.bars.retain(|bar| bar.visibility > 0.0);
+
+    let reduced_motion = layout.reduced_motion;
+    for bar in &feedback.bars {
+        if !bar.focused {
+            draw_bar(bar, text, sf, size, accent, reduced_motion);
+        }
+    }
+    for bar in &feedback.bars {
+        if bar.focused {
+            draw_bar(bar, text, sf, size, accent, reduced_motion);
+        }
+    }
+
     admit_toasts(feedback, text, input, layout, now);
 }

@@ -149,7 +149,7 @@ pub(crate) fn render_overlays(
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct BuildingLod {
+pub(super) struct BuildingLod {
     band: i16,
     quantized_zoom: f32,
     sprite_zoom: f32,
@@ -410,10 +410,25 @@ struct RenderedBuilding {
     stack_hint: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct ActiveWorkEntry {
+    pub building_idx: usize,
+    pub id: u64,
+    pub tile_idx: u32,
+    pub bx: f32,
+    pub by: f32,
+    pub anchor_kind: BuildingKind,
+    pub anchor_level: u8,
+    pub priority: u8,
+    pub in_port_panel: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct BuildingRenderCache {
     tick: Option<u64>,
     buildings_fp: u64,
+    fp_key: Option<(u64, usize, usize)>,
+    fp_value: u64,
     map_w: u32,
     lod: Option<BuildingLod>,
     player_id: u16,
@@ -423,13 +438,17 @@ pub(crate) struct BuildingRenderCache {
     scratch_candidates: Vec<RenderedBuilding>,
     spatial_heads: HashMap<(i32, i32), usize>,
     spatial_next: Vec<usize>,
-    owner_colors: HashMap<u16, [f32; 3]>,
+    owner_colors: Vec<Option<[f32; 3]>>,
     city_levels: HashMap<u32, u8>,
-    work_by_tile: HashMap<u32, (u8, u64)>,
+    active_work: Vec<ActiveWorkEntry>,
+    work_by_tile: HashMap<u32, usize>,
     work_tick: Option<u64>,
     work_owner: Option<u16>,
+    work_map_w: u32,
+    work_fp: u64,
     flash_tick: Option<u64>,
     flash_tile_totals: HashMap<u32, (u8, u16, BuildingKind, u8)>,
+    level_labels: Option<[sow_render::text::PreparedText; 9]>,
 }
 
 fn buildings_render_fingerprint(snapshot: &SimSnapshot) -> u64 {
@@ -457,25 +476,67 @@ fn buildings_render_fingerprint(snapshot: &SimSnapshot) -> u64 {
 }
 
 impl BuildingRenderCache {
-    pub(super) fn progress_building(&self, tile: u32) -> Option<u64> {
-        self.work_by_tile.get(&tile).map(|&(_, id)| id)
+    #[inline]
+    pub(super) fn active_work(&self) -> &[ActiveWorkEntry] {
+        &self.active_work
     }
 
-    pub(super) fn progress_tiles(&self) -> impl Iterator<Item = u32> + '_ {
-        self.work_by_tile.keys().copied()
+    #[inline]
+    pub(super) fn work_entry_at_tile(&self, tile: u32) -> Option<ActiveWorkEntry> {
+        self.work_by_tile
+            .get(&tile)
+            .and_then(|&idx| self.active_work.get(idx).copied())
     }
 
-    fn sync_building_index(&mut self, snapshot: &SimSnapshot, my_id: u16) {
-        if self.work_tick == Some(snapshot.tick) && self.work_owner == Some(my_id) {
-            return;
+    fn ensure_level_labels(&mut self, text: &TextRenderer) {
+        if self.level_labels.is_none() {
+            self.level_labels = Some(std::array::from_fn(|i| {
+                text.prepare_string(BUILDING_LEVEL_LABELS[i], 1.0, 0.5)
+            }));
         }
-        self.rebuild_building_index(snapshot, my_id);
     }
 
-    fn rebuild_building_index(&mut self, snapshot: &SimSnapshot, my_id: u16) {
+    fn cached_buildings_fingerprint(&mut self, snapshot: &SimSnapshot) -> u64 {
+        let key = (
+            snapshot.tick,
+            snapshot.buildings.as_ptr() as usize,
+            snapshot.buildings.len(),
+        );
+        if self.fp_key == Some(key) {
+            return self.fp_value;
+        }
+        let fp = buildings_render_fingerprint(snapshot);
+        self.fp_key = Some(key);
+        self.fp_value = fp;
+        fp
+    }
+
+    fn sync_building_index(&mut self, snapshot: &SimSnapshot, map_w: u32, my_id: u16) -> u64 {
+        let map_w = map_w.max(1);
+        let buildings_fp = self.cached_buildings_fingerprint(snapshot);
+        if self.work_tick == Some(snapshot.tick)
+            && self.work_owner == Some(my_id)
+            && self.work_map_w == map_w
+            && self.work_fp == buildings_fp
+        {
+            return buildings_fp;
+        }
+        self.rebuild_building_index(snapshot, map_w, my_id, buildings_fp);
+        buildings_fp
+    }
+
+    fn rebuild_building_index(
+        &mut self,
+        snapshot: &SimSnapshot,
+        map_w: u32,
+        my_id: u16,
+        buildings_fp: u64,
+    ) {
+        let map_w = map_w.max(1);
+        self.active_work.clear();
         self.work_by_tile.clear();
         self.city_levels.clear();
-        for building in &snapshot.buildings {
+        for (building_idx, building) in snapshot.buildings.iter().enumerate() {
             if building.kind == BuildingKind::City {
                 let level = building_visual_level(building);
                 let entry = self.city_levels.entry(building.tile_idx).or_insert(level);
@@ -495,18 +556,68 @@ impl BuildingRenderCache {
             } else {
                 continue;
             };
-            let item = self
-                .work_by_tile
-                .entry(building.tile_idx)
-                .or_insert((priority, building.id));
-            if priority > item.0 {
-                *item = (priority, building.id);
+            match self.work_by_tile.entry(building.tile_idx) {
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    let entry_idx = self.active_work.len();
+                    slot.insert(entry_idx);
+                    self.active_work.push(ActiveWorkEntry {
+                        building_idx,
+                        id: building.id,
+                        tile_idx: building.tile_idx,
+                        bx: 0.0,
+                        by: 0.0,
+                        anchor_kind: building.kind,
+                        anchor_level: building_visual_level(building),
+                        priority,
+                        in_port_panel: false,
+                    });
+                }
+                std::collections::hash_map::Entry::Occupied(slot) => {
+                    let entry_idx = *slot.get();
+                    let existing = &mut self.active_work[entry_idx];
+                    if priority > existing.priority {
+                        existing.building_idx = building_idx;
+                        existing.id = building.id;
+                        existing.anchor_kind = building.kind;
+                        existing.anchor_level = building_visual_level(building);
+                        existing.priority = priority;
+                    }
+                }
             }
+        }
+        for entry in &mut self.active_work {
+            let building = &snapshot.buildings[entry.building_idx];
+            let city_level = self.city_levels.get(&entry.tile_idx).copied();
+            let (anchor_kind, anchor_level) = city_level
+                .map_or((building.kind, building_visual_level(building)), |level| {
+                    (BuildingKind::City, level)
+                });
+            let [bx, by] = building_world_center(anchor_kind, entry.tile_idx, map_w);
+            entry.bx = bx;
+            entry.by = by;
+            entry.anchor_kind = anchor_kind;
+            entry.anchor_level = anchor_level;
+            entry.in_port_panel = if building.under_construction {
+                false
+            } else {
+                building.kind == BuildingKind::Port
+                    && building.active_level() > 0
+                    && city_level.is_none()
+                    && building
+                        .warship_queue
+                        .first()
+                        .copied()
+                        .or(building.arsenal_build)
+                        .is_some_and(|job| job.kind == sow_core::game::CityArsenalKind::Warship)
+            };
         }
         self.work_tick = Some(snapshot.tick);
         self.work_owner = Some(my_id);
+        self.work_map_w = map_w;
+        self.work_fp = buildings_fp;
     }
 
+    #[inline]
     pub(super) fn city_level(&self, tile: u32) -> Option<u8> {
         self.city_levels.get(&tile).copied()
     }
@@ -584,7 +695,8 @@ fn render_buildings(
         .my_player_id
         .unwrap_or(ui.app.hud_state.my_player_id);
     if zoom_scaled < BUILDING_CULL_FLOOR {
-        ui.building_render_cache.sync_building_index(snapshot, my_id);
+        ui.building_render_cache
+            .sync_building_index(snapshot, sim.map_w, my_id);
         ui.hovered_building = None;
         ui.prev_hovered_building = None;
         return;
@@ -651,7 +763,19 @@ fn render_buildings(
         && input.last_mouse_x >= 0.0
         && input.last_mouse_y >= 0.0;
     let reduced_motion = ui.app.settings_state.reduced_motion;
-    let buildings = cached_buildings(ui, snapshot, sim, lod, my_id, dev.fog_of_war, selected_tile);
+    ui.building_render_cache.ensure_level_labels(text);
+    ensure_cached_buildings(
+        &mut ui.building_render_cache,
+        snapshot,
+        sim.map_w.max(1),
+        &sim.fog_visible,
+        lod,
+        my_id,
+        dev.fog_of_war,
+        selected_tile,
+    );
+    let buildings = ui.building_render_cache.buildings.as_slice();
+    let level_labels = ui.building_render_cache.level_labels.as_ref();
     let (next_hovered_building, next_exiting_hover) = if desktop_hover_enabled {
         let [wx, wy] =
             input.screen_to_world([input.last_mouse_x as f32, input.last_mouse_y as f32]);
@@ -753,7 +877,7 @@ fn render_buildings(
     let work_color = [0.91 * pulse, 0.66 * pulse, 0.29 * pulse];
     let (view_min, view_max) = input.world_bounds_for_screen(
         [-96.0 * sf, -96.0 * sf],
-        [screen_w + 96.0 * sf, screen_h + 96.0 * sf],
+        [input.screen_w + 96.0 * sf, input.screen_h + 96.0 * sf],
     );
 
     for building in buildings {
@@ -918,10 +1042,7 @@ fn render_buildings(
                 if building.level > 1 {
                     let level_alpha = metrics.glyph_alpha * (1.0 - metrics.sprite_blend) * alpha;
                     if level_alpha > 0.15 {
-                        let label = BUILDING_LEVEL_LABELS
-                            .get(usize::from(building.level))
-                            .copied()
-                            .unwrap_or("8");
+                        let lvl_idx = usize::from(building.level).min(8);
                         let base_badge_px =
                             (animated_size[1] / building_shape_scale(building.kind)).max(10.0 * sf);
                         let font_size = (base_badge_px * 0.56).clamp(9.0 * sf, 16.0 * sf);
@@ -933,23 +1054,35 @@ fn render_buildings(
                             animated_center[0],
                             animated_center[1] - animated_size[1] * top_factor - font_size * 0.58,
                         ];
-                        text.push_string(
-                            label,
-                            label_pos,
-                            font_size,
-                            [1.0, 1.0, 1.0, level_alpha],
-                            sow_render::text::TextPaintStyle {
-                                face_dilate: 0.04,
-                                outline: sow_render::text::OutlineStyle {
-                                    color: [0.04, 0.06, 0.10, 0.94 * level_alpha],
-                                    thickness: (2.0 * sf).max(1.2),
-                                    shadow_y: 0.7 * sf,
-                                    ..sow_render::text::OutlineStyle::default()
-                                },
-                                underlay_softness: 0.25,
+                        let style = sow_render::text::TextPaintStyle {
+                            face_dilate: 0.04,
+                            outline: sow_render::text::OutlineStyle {
+                                color: [0.04, 0.06, 0.10, 0.94 * level_alpha],
+                                thickness: (2.0 * sf).max(1.2),
+                                shadow_y: 0.7 * sf,
+                                ..sow_render::text::OutlineStyle::default()
                             },
-                            (0.5, 0.0),
-                        );
+                            underlay_softness: 0.25,
+                        };
+                        if let Some(labels) = level_labels {
+                            let _ = text.push_prepared_text(
+                                &labels[lvl_idx],
+                                label_pos,
+                                font_size,
+                                [1.0, 1.0, 1.0, level_alpha],
+                                style,
+                            );
+                        } else {
+                            let label = BUILDING_LEVEL_LABELS[lvl_idx];
+                            text.push_string(
+                                label,
+                                label_pos,
+                                font_size,
+                                [1.0, 1.0, 1.0, level_alpha],
+                                style,
+                                (0.5, 0.0),
+                            );
+                        }
                     }
                 }
             }
@@ -1348,9 +1481,16 @@ fn pick_owned_building_at_pointer(
         .map_context_menu
         .filter(|menu| menu.view == MapContextMenuView::BuildingDetails)
         .map(|menu| menu.tile_idx);
+    let world_margin_x = (48.0 / zoom_scaled.max(0.05)).max(6.0);
+    let world_margin_y = world_margin_x / input.board_y_scale().max(0.25);
     let mut badge_hit = None;
     for building in buildings.iter().rev() {
         if building.owner_id != my_id {
+            continue;
+        }
+        if (building.bx - pointer_world_x).abs() > world_margin_x
+            || (building.by - pointer_world_y).abs() > world_margin_y
+        {
             continue;
         }
         let metrics = lod.metrics(
@@ -1653,6 +1793,33 @@ pub(crate) fn building_screen_anchor_and_radius(
     ([center[0] / sf, center[1] / sf], radius)
 }
 
+#[inline]
+pub(super) fn building_lod(
+    zoom_scaled: f32,
+    input: &InputState,
+    sf: f32,
+    dev: &DevConfig,
+) -> BuildingLod {
+    BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params)
+}
+
+#[inline]
+pub(super) fn building_screen_anchor_bottom_with_lod(
+    bx: f32,
+    by: f32,
+    kind: BuildingKind,
+    level: u8,
+    lod: BuildingLod,
+    zoom_scaled: f32,
+    input: &InputState,
+    sf: f32,
+) -> [f32; 2] {
+    let center = world_to_screen(bx, by, input, sf);
+    let metrics = lod.metrics(kind, level.max(1), zoom_scaled, true);
+    let bottom_y = center[1] + metrics.size_css[1] * 0.5 + 6.0;
+    [center[0], bottom_y]
+}
+
 pub(crate) fn building_screen_anchor_bottom(
     bx: f32,
     by: f32,
@@ -1661,14 +1828,9 @@ pub(crate) fn building_screen_anchor_bottom(
     input: &InputState,
     sf: f32,
 ) -> [f32; 2] {
-    let center = world_to_screen(bx, by, input, sf);
-    let zoom_scaled = input.camera_zoom / sf;
-    let lod = DevConfig::with(|dev| {
-        BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params)
-    });
-    let metrics = lod.metrics(kind, level.max(1), zoom_scaled, true);
-    let bottom_y = center[1] + metrics.size_css[1] * 0.5 + 6.0;
-    [center[0], bottom_y]
+    let zoom_scaled = input.camera_zoom / sf.max(0.01);
+    let lod = DevConfig::with(|dev| building_lod(zoom_scaled, input, sf, dev));
+    building_screen_anchor_bottom_with_lod(bx, by, kind, level, lod, zoom_scaled, input, sf)
 }
 
 /// Ground-plane selection ring center and elliptical radii `[rx, ry]` in physical px.
@@ -2393,19 +2555,20 @@ fn render_building_placement_preview(
     }
 }
 
-fn cached_buildings<'a>(
-    ui: &'a mut UiState,
+#[allow(clippy::too_many_arguments)]
+fn ensure_cached_buildings(
+    cache: &mut BuildingRenderCache,
     snapshot: &SimSnapshot,
-    sim: &SimState,
+    map_w: u32,
+    fog_visible: &sow_core::bitset::DenseBitSet,
     lod: BuildingLod,
     my_id: u16,
     fog_of_war: bool,
     selected_tile: Option<u32>,
-) -> &'a [RenderedBuilding] {
-    let map_w = sim.map_w.max(1);
-    let buildings_fp = buildings_render_fingerprint(snapshot);
+) {
+    let map_w = map_w.max(1);
+    let buildings_fp = cache.cached_buildings_fingerprint(snapshot);
     let fog_tick = fog_of_war.then_some(snapshot.tick);
-    let cache = &mut ui.building_render_cache;
     if !cache.matches(
         fog_tick,
         buildings_fp,
@@ -2421,8 +2584,9 @@ fn cached_buildings<'a>(
             lod,
             my_id,
             fog_of_war,
-            &sim.fog_visible,
+            fog_visible,
             selected_tile,
+            buildings_fp,
             cache,
         );
         cache.tick = fog_tick;
@@ -2433,7 +2597,28 @@ fn cached_buildings<'a>(
         cache.fog_of_war = fog_of_war;
         cache.selected_tile = selected_tile;
     }
-    &cache.buildings
+}
+
+fn cached_buildings<'a>(
+    ui: &'a mut UiState,
+    snapshot: &SimSnapshot,
+    sim: &SimState,
+    lod: BuildingLod,
+    my_id: u16,
+    fog_of_war: bool,
+    selected_tile: Option<u32>,
+) -> &'a [RenderedBuilding] {
+    ensure_cached_buildings(
+        &mut ui.building_render_cache,
+        snapshot,
+        sim.map_w.max(1),
+        &sim.fog_visible,
+        lod,
+        my_id,
+        fog_of_war,
+        selected_tile,
+    );
+    &ui.building_render_cache.buildings
 }
 
 #[inline]
@@ -2461,6 +2646,7 @@ fn collect_buildings(
     fog_of_war: bool,
     fog_visible: &sow_core::bitset::DenseBitSet,
     selected_tile: Option<u32>,
+    buildings_fp: u64,
     cache: &mut BuildingRenderCache,
 ) {
     const FALLBACK_OWNER_RGB: [f32; 3] = [0.62, 0.64, 0.68];
@@ -2468,12 +2654,27 @@ fn collect_buildings(
     let map_w = map_w.max(1);
     cache.buildings.clear();
     cache.scratch_candidates.clear();
-    cache.owner_colors.clear();
-    cache.rebuild_building_index(snapshot, my_id);
+    if cache.work_tick != Some(snapshot.tick)
+        || cache.work_owner != Some(my_id)
+        || cache.work_map_w != map_w
+        || cache.work_fp != buildings_fp
+    {
+        cache.rebuild_building_index(snapshot, map_w, my_id, buildings_fp);
+    }
 
+    cache.owner_colors.fill(None);
+    let max_player_id = snapshot
+        .players
+        .iter()
+        .map(|p| usize::from(p.id))
+        .max()
+        .unwrap_or(0);
+    if cache.owner_colors.len() <= max_player_id {
+        cache.owner_colors.resize(max_player_id + 1, None);
+    }
     for player in &snapshot.players {
         let c = super::nameplates::player_color(player);
-        cache.owner_colors.insert(player.id, [c[0], c[1], c[2]]);
+        cache.owner_colors[usize::from(player.id)] = Some([c[0], c[1], c[2]]);
     }
 
     for building in &snapshot.buildings {
@@ -2486,15 +2687,17 @@ fn collect_buildings(
         if fog_of_war && building.owner_id != my_id && !fog_visible.contains(building.tile_idx) {
             continue;
         }
-        let local_job = cache
-            .work_by_tile
-            .get(&building.tile_idx)
-            .filter(|&&(_, id)| {
-                building.owner_id == my_id
-                    && (building.kind == BuildingKind::City || id == building.id)
-            });
+        let local_job = if building.owner_id == my_id {
+            cache
+                .work_by_tile
+                .get(&building.tile_idx)
+                .and_then(|&idx| cache.active_work.get(idx))
+                .filter(|entry| building.kind == BuildingKind::City || entry.id == building.id)
+        } else {
+            None
+        };
         let local_construction = (building.owner_id == my_id && building.under_construction)
-            || local_job.is_some_and(|&(priority, _)| priority > 1);
+            || local_job.is_some_and(|entry| entry.priority > 1);
         let local_work = local_construction || local_job.is_some();
         if !lod.show_districts
             && building.kind.is_non_city()
@@ -2506,8 +2709,9 @@ fn collect_buildings(
         let [bx, by] = building_world_center(building.kind, building.tile_idx, map_w);
         let owner_rgb = cache
             .owner_colors
-            .get(&building.owner_id)
+            .get(usize::from(building.owner_id))
             .copied()
+            .flatten()
             .unwrap_or(FALLBACK_OWNER_RGB);
         cache.scratch_candidates.push(RenderedBuilding {
             bx,
@@ -2524,14 +2728,8 @@ fn collect_buildings(
         });
     }
 
-    // Sort descending by strategic priority: highest-priority buildings claim spatial slots first
-    // and end up at the back of `cache.buildings` after reversal so they paint on top.
-    cache.scratch_candidates.sort_unstable_by(|a, b| {
-        building_sort_key(b, my_id, selected_tile).cmp(&building_sort_key(a, my_id, selected_tile))
-    });
-
     if !lod.needs_spatial_thinning() {
-        cache.buildings.extend(cache.scratch_candidates.drain(..));
+        std::mem::swap(&mut cache.buildings, &mut cache.scratch_candidates);
         // Close zoom: sort back-to-front by Y for natural isometric overlap, keeping selected last.
         cache.buildings.sort_unstable_by(|a, b| {
             (selected_tile == Some(a.tile_idx))
@@ -2542,6 +2740,12 @@ fn collect_buildings(
         });
         return;
     }
+
+    // Sort descending by strategic priority: highest-priority buildings claim spatial slots first
+    // and end up at the back of `cache.buildings` after reversal so they paint on top.
+    cache.scratch_candidates.sort_unstable_by(|a, b| {
+        building_sort_key(b, my_id, selected_tile).cmp(&building_sort_key(a, my_id, selected_tile))
+    });
 
     // World-anchored spatial-hash thinning (3×3 neighborhood Euclidean distance check).
     // Uses an intrusive linked list (`spatial_heads` + `spatial_next`) for zero per-bucket allocs.

@@ -37,6 +37,7 @@ const TROOP_GAIN_POP_SPACING_SECS: f32 = 1.0;
 const OUTGOING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0; 4];
 const INCOMING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0, 0.09, 0.09, 1.0];
 const MAX_FEEDBACK_ROWS: usize = 8;
+const MAX_LAYOUT_BOXES: usize = 24;
 const GOLD_COLOR: [f32; 4] = [1.0, 0.42, 0.02, 1.0];
 const LOSS_COLOR: [f32; 4] = [0.98, 0.08, 0.08, 1.0];
 
@@ -44,13 +45,7 @@ fn attack_badge_instance_requirement(prepared: &sow_render::text::PreparedText) 
     prepared.instance_count().saturating_add(3)
 }
 
-pub(super) fn transport_eta_baseline_y(
-    font_atlas: &FontAtlas,
-    eta_text: &str,
-    center_y: f32,
-    font_size: f32,
-) -> f32 {
-    let font_scale = font_size / 48.0;
+pub(super) fn transport_eta_baseline_offset_unit(font_atlas: &FontAtlas, eta_text: &str) -> f32 {
     let base = font_atlas.atlas.common.base as f32;
     let (min_y, max_y) = eta_text
         .chars()
@@ -66,10 +61,19 @@ pub(super) fn transport_eta_baseline_y(
         );
 
     if min_y.is_finite() && max_y.is_finite() {
-        center_y + (base - (min_y + max_y) * 0.5) * font_scale
+        (base - (min_y + max_y) * 0.5) / 48.0
     } else {
-        center_y
+        0.0
     }
+}
+
+pub(super) fn transport_eta_baseline_y(
+    font_atlas: &FontAtlas,
+    eta_text: &str,
+    center_y: f32,
+    font_size: f32,
+) -> f32 {
+    center_y + transport_eta_baseline_offset_unit(font_atlas, eta_text) * font_size
 }
 
 pub(crate) fn render(
@@ -131,8 +135,9 @@ struct FeedbackLayout {
     screen: [f32; 2],
     sf: f32,
     reduced_motion: bool,
-    rows: [[f32; 4]; MAX_FEEDBACK_ROWS],
+    rows: [[f32; 4]; MAX_LAYOUT_BOXES],
     row_count: usize,
+    badge_count: usize,
     row_limit: usize,
     effects_left: usize,
 }
@@ -144,8 +149,9 @@ impl FeedbackLayout {
             screen: [input.screen_w, input.screen_h],
             sf,
             reduced_motion,
-            rows: [[0.0; 4]; MAX_FEEDBACK_ROWS],
+            rows: [[0.0; 4]; MAX_LAYOUT_BOXES],
             row_count: 0,
+            badge_count: 0,
             row_limit: if compact { 4 } else { MAX_FEEDBACK_ROWS },
             effects_left: if reduced_motion {
                 0
@@ -155,6 +161,11 @@ impl FeedbackLayout {
                 12
             },
         }
+    }
+
+    #[inline]
+    pub(super) fn has_badge_room(&self) -> bool {
+        self.badge_count < self.row_limit && self.row_count < MAX_LAYOUT_BOXES
     }
 
     fn near_screen(&self, [x, y]: [f32; 2]) -> bool {
@@ -196,7 +207,28 @@ impl FeedbackLayout {
     }
 
     fn place(&mut self, center: [f32; 2], size: [f32; 2]) -> Option<[f32; 2]> {
-        if self.row_count == self.row_limit {
+        if !self.has_badge_room() {
+            return None;
+        }
+        let [x, y] = self.clamp_to_screen(center, size)?;
+        let [w, h] = size;
+        let [hw, hh] = [w * 0.5 + 2.5 * self.sf, h * 0.5 + 2.5 * self.sf];
+        let bounds = [x - hw, y - hh, x + hw, y + hh];
+        if self.overlaps(bounds) {
+            return None;
+        }
+        self.rows[self.row_count] = bounds;
+        self.row_count += 1;
+        self.badge_count += 1;
+        Some([x, y])
+    }
+
+    pub(super) fn place_progress_bar(
+        &mut self,
+        center: [f32; 2],
+        size: [f32; 2],
+    ) -> Option<[f32; 2]> {
+        if self.row_count >= MAX_LAYOUT_BOXES {
             return None;
         }
         let [x, y] = self.clamp_to_screen(center, size)?;
@@ -384,7 +416,7 @@ fn render_cascade_callout(
     now: Instant,
 ) {
     let emphatic = callout.kind.is_streak();
-    if now < callout.start_time || layout.row_count == layout.row_limit {
+    if now < callout.start_time || !layout.has_badge_room() {
         return;
     }
     let elapsed = now.duration_since(callout.start_time).as_secs_f32();
@@ -803,7 +835,7 @@ fn render_death_nameplate(
     avatars: &AvatarSlots,
     now: Instant,
 ) {
-    if layout.row_count == layout.row_limit {
+    if !layout.has_badge_room() {
         return;
     }
     let sf = layout.sf;
