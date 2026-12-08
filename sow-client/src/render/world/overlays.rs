@@ -999,7 +999,18 @@ fn render_buildings(
         {
             let building_instance = text.instance_count();
             if is_pure_sprite {
-                text.push_building_sprite(animated_center, animated_size, uv_rect, sprite_tint);
+                let outline_rgb = if building.local_construction {
+                    work_color
+                } else {
+                    building.owner_rgb
+                };
+                text.push_building_sprite_outlined(
+                    animated_center,
+                    animated_size,
+                    uv_rect,
+                    sprite_tint,
+                    outline_rgb,
+                );
             } else {
                 let (fill_rgb, border_rgb) = if building.local_construction {
                     (work_color, [0.85, 0.57, 0.23])

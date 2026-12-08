@@ -209,12 +209,41 @@ fn shade_sprite(in: VertexOutput) -> vec4<f32> {
 }
 
 fn shade_building_sprite(in: VertexOutput) -> vec4<f32> {
-    let tex = textureSample(
-        building_atlas,
-        building_sampler,
-        clamp(in.uv, in.uv_rect.xy, in.uv_rect.zw),
-    );
-    return vec4<f32>(tex.rgb * in.color.rgb * globals.shader_params[__TEXT_BUILDING_TINT__].rgb, tex.a * in.color.a * globals.shader_params[__TEXT_BUILDING_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x);
+    let opacity = in.color.a * globals.shader_params[__TEXT_BUILDING_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x;
+    let tint = in.color.rgb * globals.shader_params[__TEXT_BUILDING_TINT__].rgb;
+    let t = in.outline_thickness;
+    if t <= 0.0 {
+        let tex = textureSampleLevel(building_atlas, building_sampler, clamp(in.uv, in.uv_rect.xy, in.uv_rect.zw), 0.0);
+        return vec4<f32>(tex.rgb * tint, tex.a * opacity);
+    }
+    // Owner outline: the quad is padded by (t + 1) px so the contour fits outside the art.
+    // Interior texels cost one tap; only transparent texels near the art pay 8 more.
+    let pad = (t + 1.0) / in.quad_size;
+    let local = (in.local_uv - pad) / (vec2<f32>(1.0) - 2.0 * pad);
+    let tex = textureSampleLevel(building_atlas, building_sampler,
+        clamp(mix(in.uv_rect.xy, in.uv_rect.zw, local), in.uv_rect.xy, in.uv_rect.zw), 0.0);
+    let a = tex.a * building_alpha_at(local, in.uv_rect);
+    if a >= 0.99 {
+        return vec4<f32>(tex.rgb * tint, opacity);
+    }
+    let art = (vec2<f32>(1.0) - 2.0 * pad) * in.quad_size;
+    let r = vec2<f32>(t) / art;
+    let d = r * 0.7071;
+    var cov = building_alpha_at(local + vec2<f32>(r.x, 0.0), in.uv_rect);
+    cov = max(cov, building_alpha_at(local - vec2<f32>(r.x, 0.0), in.uv_rect));
+    cov = max(cov, building_alpha_at(local + vec2<f32>(0.0, r.y), in.uv_rect));
+    cov = max(cov, building_alpha_at(local - vec2<f32>(0.0, r.y), in.uv_rect));
+    cov = max(cov, building_alpha_at(local + d, in.uv_rect));
+    cov = max(cov, building_alpha_at(local - d, in.uv_rect));
+    cov = max(cov, building_alpha_at(local + vec2<f32>(d.x, -d.y), in.uv_rect));
+    cov = max(cov, building_alpha_at(local + vec2<f32>(-d.x, d.y), in.uv_rect));
+    let ring = cov * (1.0 - a);
+    let out_a = a + ring;
+    if out_a <= 0.001 {
+        return vec4<f32>(0.0);
+    }
+    let rgb = (tex.rgb * tint * a + in.outline_color.rgb * ring) / out_a;
+    return vec4<f32>(rgb, out_a * opacity);
 }
 
 fn building_alpha_at(local: vec2<f32>, uv_rect: vec4<f32>) -> f32 {

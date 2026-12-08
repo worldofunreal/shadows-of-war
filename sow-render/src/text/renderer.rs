@@ -1449,6 +1449,34 @@ impl TextRenderer {
         });
     }
 
+    /// Building sprite with a crisp owner-colored contour. The quad grows by `t + 1` px per side
+    /// (`t` = outline width); the art keeps `size`. One instance, no extra draw work.
+    pub fn push_building_sprite_outlined(
+        &mut self,
+        center: [f32; 2],
+        size: [f32; 2],
+        uv_rect: [f32; 4],
+        tint: [f32; 4],
+        outline_rgb: [f32; 3],
+    ) {
+        let size = [size[0].max(0.0), size[1].max(0.0)];
+        let t = (size[0].max(size[1]) * 0.03).clamp(1.0, 3.0);
+        let quad = size.map(|px| px + 2.0 * (t + 1.0));
+        self.push_inst(TextInstanceGpu {
+            screen_pos: [center[0] - quad[0] * 0.5, center[1] - quad[1] * 0.5],
+            size: quad,
+            uv_rect,
+            content_rect: [0.0, 0.0, 1.0, 1.0],
+            color: tint,
+            outline_color: [outline_rgb[0], outline_rgb[1], outline_rgb[2], 1.0],
+            face_dilate: 0.0,
+            outline_thickness: t,
+            underlay_offset_y: 0.0,
+            underlay_softness: 0.0,
+            kind: KIND_BUILDING_SPRITE,
+        });
+    }
+
     /// Push a procedural SDF building LOD marker (OpenFront-style geometric shape with optional
     /// silhouette glyph, density stack halo, highlight band, and smooth sprite cross-fade).
     pub fn push_building_marker(&mut self, marker: BuildingMarkerInstance) {
@@ -1503,7 +1531,13 @@ impl TextRenderer {
             }
             _ => return,
         };
-        let half_size = sprite.size.map(|px| px * scale * art_ratio * 0.5);
+        // Outlined sprites carry (t + 1) px of padding per side; the avatar contour tracks the art.
+        let pad = if sprite.kind == KIND_BUILDING_SPRITE && sprite.outline_thickness > 0.0 {
+            sprite.outline_thickness + 1.0
+        } else {
+            0.0
+        };
+        let half_size = sprite.size.map(|px| (px - 2.0 * pad) * scale * art_ratio * 0.5);
         if half_size[0] <= 0.0 || half_size[1] <= 0.0 {
             return;
         }
