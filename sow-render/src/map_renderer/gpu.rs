@@ -1,6 +1,6 @@
 use super::cpu_prep::{
-    frontier_flags, get_neighbors_8, playable_land, write_terrain_bake, MapGlobals, PlayerColors,
-    PlayerSkinStyles, FRONTIER_WATER_NEIGHBOR,
+    FRONTIER_WATER_NEIGHBOR, MapGlobals, PlayerColors, PlayerSkinStyles, frontier_flags,
+    get_neighbors_8, playable_land, write_terrain_bake,
 };
 use super::crater::CraterRevealQueue;
 use super::surface_detail::SurfaceDetail;
@@ -946,6 +946,7 @@ impl MapRenderer {
                     capture: &[u32],
                     owners: &[u16],
                     crater_reveals: &CraterRevealQueue,
+                    capture_ramps_active: bool,
                     tile_idx: u32| {
             let i = tile_idx as usize;
             let x = tile_idx % width;
@@ -970,6 +971,7 @@ impl MapRenderer {
             let (x0, x1) = (x.saturating_sub(1), (x + 1).min(width - 1));
             let (y0, y1) = (y.saturating_sub(1), (y + 1).min(height - 1));
             if capture_ramp_enabled
+                && capture_ramps_active
                 && (y0..=y1).any(|ny| {
                     let row = (ny * u32_per_row) as usize;
                     capture[row + x0 as usize..=row + x1 as usize]
@@ -1032,6 +1034,7 @@ impl MapRenderer {
                 tiles_end: self.capture_tiles.len(),
             });
         }
+        let capture_ramps_active = self.capture_batch_head < self.capture_batches.len();
         self.crater_reveals.finalize_pending();
         self.crater_reveals
             .advance(now, width, &mut self.revealed_scratch);
@@ -1105,7 +1108,14 @@ impl MapRenderer {
 
         if full_vis_upload || dense_owner_upload {
             for tile_idx in 0..total as u32 {
-                pack(slice, capture, &self.owners, &self.crater_reveals, tile_idx);
+                pack(
+                    slice,
+                    capture,
+                    &self.owners,
+                    &self.crater_reveals,
+                    capture_ramps_active,
+                    tile_idx,
+                );
             }
             context.sync_buffer(self.owner_buffer, 0, self.owner_buffer.size());
             let src_piece: gpu::BufferPiece = self.owner_buffer.into();
@@ -1175,7 +1185,14 @@ impl MapRenderer {
                 }
                 if pack_stamp[i] != stamp {
                     pack_stamp[i] = stamp;
-                    pack(slice, capture, &self.owners, &self.crater_reveals, tile_idx);
+                    pack(
+                        slice,
+                        capture,
+                        &self.owners,
+                        &self.crater_reveals,
+                        capture_ramps_active,
+                        tile_idx,
+                    );
                     let y = tile_idx / width;
                     dirty_chunks[(y / chunk_h) as usize] = true;
                 }
@@ -1186,7 +1203,14 @@ impl MapRenderer {
                         let ni = n_idx as usize;
                         if pack_stamp[ni] != stamp {
                             pack_stamp[ni] = stamp;
-                            pack(slice, capture, &self.owners, &self.crater_reveals, n_idx);
+                            pack(
+                                slice,
+                                capture,
+                                &self.owners,
+                                &self.crater_reveals,
+                                capture_ramps_active,
+                                n_idx,
+                            );
                             let n_y = n_idx / width;
                             dirty_chunks[(n_y / chunk_h) as usize] = true;
                         }
