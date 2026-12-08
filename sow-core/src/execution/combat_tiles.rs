@@ -844,6 +844,7 @@ impl SowEngine {
                             &mut self.enclosure_scratch.queue,
                             &mut self.enclosure_scratch.tile_stamp,
                             border_stamp,
+                            &mut self.enclosure_scratch.capture_boundary,
                             component_is_precomputed,
                         )
                         .into_iter()

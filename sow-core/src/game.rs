@@ -1045,6 +1045,7 @@ impl GameState {
         component: &mut Vec<u32>,
         border_stamps: &mut [u32],
         border_stamp: u32,
+        capture_boundary: &mut Vec<u32>,
         component_is_precomputed: bool,
     ) -> Vec<(u16, u32, u32)> {
         if self.map.width == 0
@@ -1128,9 +1129,34 @@ impl GameState {
         let eliminates_victim = self
             .player(victim_id)
             .is_some_and(|player| player.alive && player.tile_count == captured_count);
+        capture_boundary.clear();
+        let victim_borders = &self.player(victim_id).unwrap().border_tiles;
+        // Large enclosed components usually have a much smaller exposed perimeter.
+        if component.len() >= 128 && victim_borders.count_ones() < component.len() {
+            for tile in victim_borders.ones() {
+                if border_stamps
+                    .get(tile as usize)
+                    .is_some_and(|&marked| marked == border_stamp)
+                {
+                    capture_boundary.push(tile);
+                }
+            }
+        } else {
+            for &tile in component.iter() {
+                if victim_borders.contains(tile) {
+                    capture_boundary.push(tile);
+                }
+            }
+        }
         let mut coastal_tiles = Vec::new();
-        self.map
-            .set_owner_ids_batch(component, victim_id, captor_id, border_stamps, border_stamp);
+        self.map.set_owner_ids_batch(
+            component,
+            capture_boundary,
+            victim_id,
+            captor_id,
+            border_stamps,
+            border_stamp,
+        );
         if has_coastal_founding {
             for &tile in component.iter() {
                 let terrain = self.map.terrain[tile as usize];
@@ -1176,18 +1202,11 @@ impl GameState {
             eliminated.push((victim_id, last_tile % width, last_tile / width));
         }
 
-        self.player_mut(victim_id)
-            .unwrap()
-            .border_tiles
-            .retain(|tile| {
-                border_stamps
-                    .get(tile as usize)
-                    .is_none_or(|&marked| marked != border_stamp)
-            });
-
-        // Update both sides of the border in one neighborhood walk per captured tile.
-        // The stamp avoids recalculating an existing captor neighbor reached many times.
-        for &tile in component.iter() {
+        // Only captured tiles that bordered their old owner can become a border after
+        // annexation. Interior tiles had all eight neighbors in this four-connected
+        // component, so they remain interior for the captor too.
+        for &tile in capture_boundary.iter() {
+            self.player_mut(victim_id).unwrap().border_remove(tile);
             let x = tile % width;
             let y = tile / width;
             let mut captor_is_border = false;
@@ -1570,6 +1589,7 @@ mod enclosed_component_benchmarks {
         assert!(state.map.terrain[coastal_tile as usize].is_shoreline());
         let mut component = Vec::new();
         let mut stamps = vec![0; state.map.terrain.len()];
+        let mut capture_boundary = Vec::new();
         state.capture_enclosed_component(
             CAPTOR,
             VICTIM,
@@ -1577,6 +1597,7 @@ mod enclosed_component_benchmarks {
             &mut component,
             &mut stamps,
             1,
+            &mut capture_boundary,
             false,
         );
 
@@ -1727,6 +1748,7 @@ mod enclosed_component_benchmarks {
             new.map.dirty_tiles.reserve(tile_count);
             let mut scratch = Vec::with_capacity(tile_count);
             let mut border_stamps = vec![0; template.map.terrain.len()];
+            let mut capture_boundary = Vec::new();
             let old_eliminated = legacy_capture_enclosed_component(&mut old, CAPTOR, VICTIM, start);
             let new_eliminated = new.capture_enclosed_component(
                 CAPTOR,
@@ -1735,12 +1757,14 @@ mod enclosed_component_benchmarks {
                 &mut scratch,
                 &mut border_stamps,
                 1,
+                &mut capture_boundary,
                 false,
             );
             assert_capture_results_match(&mut old, &mut new, &old_eliminated, &new_eliminated);
 
             let mut old_samples = Vec::with_capacity(SAMPLES);
             let mut new_samples = Vec::with_capacity(SAMPLES);
+            let mut capture_boundary = Vec::new();
             for sample in 0..WARMUP + SAMPLES {
                 let mut old_state = template.clone();
                 let mut new_state = template.clone();
@@ -1766,6 +1790,7 @@ mod enclosed_component_benchmarks {
                         &mut queue,
                         &mut border_stamps,
                         1,
+                        &mut capture_boundary,
                         false,
                     );
                     let new_elapsed = started.elapsed().as_nanos();
@@ -1780,6 +1805,7 @@ mod enclosed_component_benchmarks {
                         &mut queue,
                         &mut border_stamps,
                         1,
+                        &mut capture_boundary,
                         false,
                     );
                     let new_elapsed = started.elapsed().as_nanos();

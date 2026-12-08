@@ -459,6 +459,7 @@ pub(crate) struct EnclosureScratch {
     pub comp_id: Vec<u32>,
     pub current_comp_stamp: u32,
     pub queue: Vec<u32>,
+    pub capture_boundary: Vec<u32>,
 }
 
 impl EnclosureScratch {

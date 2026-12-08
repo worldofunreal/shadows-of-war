@@ -168,10 +168,12 @@ impl GameMap {
     }
 
     /// Applies a contiguous ownership conversion while updating adjacency counts only
-    /// along its boundary. `stamps` identifies every tile in the converted component.
+    /// along its boundary. `boundary_tiles` contains converted tiles with an external
+    /// neighbor; `stamps` identifies every tile in the converted component.
     pub(crate) fn set_owner_ids_batch(
         &mut self,
         tiles: &[u32],
+        boundary_tiles: &[u32],
         old_owner: u16,
         new_owner: u16,
         stamps: &[u32],
@@ -206,7 +208,7 @@ impl GameMap {
         ];
         let width = self.width as i32;
         let height = self.height as i32;
-        for &tile in tiles {
+        for &tile in boundary_tiles {
             let x = tile % self.width;
             let y = tile / self.width;
             let idx = tile as usize;
