@@ -43,6 +43,7 @@ assets/maps/*
 !assets/maps/peten_dos_pilas/
 !assets/maps/peten_tikal/
 !assets/maps/bital_pass/
+!assets/maps/peten_relief/
 !assets/maps/catalog.bin
 !assets/maps/SOURCES.toml
 !assets/maps/NOTICE

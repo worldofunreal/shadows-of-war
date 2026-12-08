@@ -431,6 +431,18 @@ map_bin_sha256 = "0c2c9e2984c69cf60af371b5e6bc2115927b7df8f2d28d4f79a8ec3e320103
 map_bin_br_sha256 = "c13d49ae4602023dec16de420dbad4880af0c10472b770e8f2d95bc804f1d2b5"
 thumbnail_sha256 = "6bbbb34ef0f5127142aaedc03d6f24acdeb5d178ae163494d035ea2e160f6a9c"
 
+[recipes.peten_relief]
+origin_kind = "procedural_native_relief"
+source_path = "assets/maps/_sources/peten_relief/image.png"
+source_sha256 = "f41719c04b3dfd1cba4d1bcd86d3205d66df8f015d5c98ae9760795a67eca95d"
+reproducible = true
+target_width = 1600
+target_height = 900
+pipeline = "bun scripts/campaign-terrain/peten-relief.ts; cargo run --package sow-tools --bin sow-tools -- import-map-source --input assets/maps/_sources/peten_relief --size big --frequency 0 --min-lake-tiles 0 --min-island-pixels 0 --min-island-tiles 0"
+map_bin_sha256 = "620c7c39b10476988ea15db49833ca0faeebc2f70545d06c657f8cd9dde3a405"
+map_bin_br_sha256 = "e1b41e5937f503b9e3714d918235de821a14882a229130d41910af3a0563f835"
+thumbnail_sha256 = "6cf0fceb943080aa570f32ff1df33a55cac33336ca3ace569a49eb522f0acdaa"
+
 [recipes.peten_yellow_rabbit]
 origin_kind = "original"
 base_map = "yucatan_peninsula"
