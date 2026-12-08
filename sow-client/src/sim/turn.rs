@@ -618,6 +618,7 @@ impl SowApp {
                 let snap_start = web_time::Instant::now();
                 let snap = e.build_snapshot();
                 profile.snapshot_us = snap_start.elapsed().as_micros() as u64;
+                profile.dirty_tile_updates = snap.dirty_tiles.len().min(u32::MAX as usize) as u32;
                 crate::diag::record_tick_profile(*profile);
                 snap
             } else {

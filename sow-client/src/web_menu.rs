@@ -930,8 +930,8 @@ pub fn sow_wake_event_loop() {
     wake_event_loop();
 }
 
-/// Returns a rolling JSON snapshot of recent frame and simulation phase timings (p50/p95/max ms)
-/// plus live entity counts for diagnosing late-game performance without console spam.
+/// Returns rolling frame and simulation timings (p50/p95/max ms), entity counts, and recent dirty
+/// tile update counts for diagnosing late-game performance without console spam.
 #[wasm_bindgen(js_name = SOW_perf_report)]
 pub fn sow_perf_report() -> String {
     crate::diag::format_perf_report_json()

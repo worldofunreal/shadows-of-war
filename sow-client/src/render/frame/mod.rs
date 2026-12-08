@@ -417,10 +417,7 @@ impl SowApp {
                             );
                         }
                         if let Some(started_at) = map_update_started_at {
-                            crate::diag::record_startup_perf(
-                                crate::diag::StartupMetric::MapUpdate,
-                                started_at,
-                            );
+                            crate::diag::record_map_update_perf(started_at, dirty.len());
                         }
                         if let Some(snap) = &mut self.sim.current_snapshot {
                             snap.dirty_tiles.clear();

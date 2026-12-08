@@ -24,6 +24,8 @@ pub struct TickProfile {
     pub transports: u32,
     pub attacks: u32,
     pub total_border_tiles: u32,
+    /// Owner updates emitted in the snapshot produced immediately after this tick.
+    pub dirty_tile_updates: u32,
 }
 
 impl SowEngine {
@@ -369,6 +371,7 @@ impl SowEngine {
                 transports,
                 attacks: self.attacks.len() as u32,
                 total_border_tiles,
+                dirty_tile_updates: 0,
             }
         })
     }

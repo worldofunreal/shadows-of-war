@@ -124,8 +124,17 @@ impl MetricRing {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct MapUpdateSample {
+    elapsed_us: u64,
+    dirty_tile_updates: u32,
+}
+
 struct RollingPerfState {
     frame_rings: [MetricRing; METRIC_COUNT],
+    map_update_samples: [MapUpdateSample; ROLLING_FRAME_CAP],
+    map_update_len: usize,
+    map_update_cursor: usize,
     tick_profiles: [sow_core::engine::TickProfile; ROLLING_TICK_CAP],
     tick_len: usize,
     tick_cursor: usize,
@@ -136,6 +145,9 @@ impl Default for RollingPerfState {
     fn default() -> Self {
         Self {
             frame_rings: std::array::from_fn(|_| MetricRing::default()),
+            map_update_samples: [MapUpdateSample::default(); ROLLING_FRAME_CAP],
+            map_update_len: 0,
+            map_update_cursor: 0,
             tick_profiles: [sow_core::engine::TickProfile::default(); ROLLING_TICK_CAP],
             tick_len: 0,
             tick_cursor: 0,
@@ -204,8 +216,38 @@ pub fn format_perf_report_json() -> String {
         for (i, &name) in StartupMetric::ALL_NAMES.iter().enumerate() {
             frame.insert(name.to_string(), state.frame_rings[i].summary_ms());
         }
+        let map_update_sample_json = |sample: &MapUpdateSample| {
+            serde_json::json!({
+                "duration_ms": round2_ms(sample.elapsed_us),
+                "dirty_tile_updates": sample.dirty_tile_updates,
+            })
+        };
+        frame.insert(
+            "map_update_slowest_sample".into(),
+            state.map_update_samples[..state.map_update_len]
+                .iter()
+                .max_by_key(|sample| sample.elapsed_us)
+                .map_or(serde_json::Value::Null, map_update_sample_json),
+        );
+        frame.insert(
+            "map_update_largest_batch".into(),
+            state.map_update_samples[..state.map_update_len]
+                .iter()
+                .max_by_key(|sample| sample.dirty_tile_updates)
+                .map_or(serde_json::Value::Null, map_update_sample_json),
+        );
 
         let slice = &state.tick_profiles[..state.tick_len];
+        let dirty_tile_updates = if slice.is_empty() {
+            serde_json::json!({ "samples": 0, "p50": 0, "p95": 0, "max": 0 })
+        } else {
+            let mut counts: Vec<u64> = slice
+                .iter()
+                .map(|profile| u64::from(profile.dirty_tile_updates))
+                .collect();
+            let (p50, p95, max) = percentiles(&mut counts);
+            serde_json::json!({ "samples": slice.len(), "p50": p50, "p95": p95, "max": max })
+        };
         let phase_summary = |extract: fn(&sow_core::engine::TickProfile) -> u64| {
             if slice.is_empty() {
                 return serde_json::json!({ "samples": 0, "p50_ms": 0.0, "p95_ms": 0.0, "max_ms": 0.0 });
@@ -232,6 +274,7 @@ pub fn format_perf_report_json() -> String {
             "trade_ships": phase_summary(|p| p.trade_ships_us),
             "fleets": phase_summary(|p| p.fleets_us),
             "snapshot": phase_summary(|p| p.snapshot_us),
+            "dirty_tile_updates": dirty_tile_updates,
         });
 
         let counts = state.last_profile.map_or_else(
@@ -247,6 +290,7 @@ pub fn format_perf_report_json() -> String {
                     "transports": p.transports,
                     "attacks": p.attacks,
                     "total_border_tiles": p.total_border_tiles,
+                    "dirty_tile_updates": p.dirty_tile_updates,
                 })
             },
         );
@@ -301,11 +345,39 @@ pub(crate) fn startup_perf_timer() -> Option<web_time::Instant> {
 }
 
 pub(crate) fn record_startup_perf(metric: StartupMetric, started_at: web_time::Instant) {
+    record_startup_perf_inner(metric, started_at, None);
+}
+
+pub(crate) fn record_map_update_perf(started_at: web_time::Instant, dirty_tile_updates: usize) {
+    record_startup_perf_inner(
+        StartupMetric::MapUpdate,
+        started_at,
+        Some(dirty_tile_updates.min(u32::MAX as usize) as u32),
+    );
+}
+
+fn record_startup_perf_inner(
+    metric: StartupMetric,
+    started_at: web_time::Instant,
+    dirty_tile_updates: Option<u32>,
+) {
     let now = web_time::Instant::now();
     let elapsed_us = now.duration_since(started_at).as_micros() as u64;
     if perf_capture_enabled() {
         ROLLING_PERF.with(|state| {
-            state.borrow_mut().frame_rings[metric.index()].push(elapsed_us);
+            let mut state = state.borrow_mut();
+            state.frame_rings[metric.index()].push(elapsed_us);
+            if let Some(dirty_tile_updates) = dirty_tile_updates {
+                let idx = state.map_update_cursor;
+                state.map_update_samples[idx] = MapUpdateSample {
+                    elapsed_us,
+                    dirty_tile_updates,
+                };
+                state.map_update_cursor = (idx + 1) % ROLLING_FRAME_CAP;
+                if state.map_update_len < ROLLING_FRAME_CAP {
+                    state.map_update_len += 1;
+                }
+            }
         });
     }
     if !enabled() {
