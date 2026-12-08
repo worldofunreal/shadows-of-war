@@ -320,6 +320,7 @@ type HudRefs = {
   matchStatus: HTMLElement;
   nameplate: HTMLElement;
   mobileHoverName: HTMLElement;
+  mobileHoverEra: HTMLElement;
   mobileHoverMetrics: HTMLElement;
   plateAvatar: HTMLImageElement;
   plateName: HTMLElement;
@@ -2099,6 +2100,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       matchStatus: requiredHudQuery(root, ".sow-hud__match-status"),
       nameplate: requiredHudElement("sow-hud-nameplate"),
       mobileHoverName: requiredHudElement("sow-hud-hover-mobile-name"),
+      mobileHoverEra: requiredHudElement("sow-hud-hover-mobile-era"),
       mobileHoverMetrics: requiredHudElement("sow-hud-hover-mobile-metrics"),
       plateAvatar: requiredHudImage("sow-hud-nameplate-avatar"),
       plateName: requiredHudElement("sow-hud-nameplate-name"),
@@ -2416,7 +2418,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   }
 
   function ensureHudDom() {
-    if (!hudRoot || hudInitialized) return;
+    if (!hudRoot || (hudInitialized && hudRefs)) return;
+    hudInitialized = false;
     hudRoot.toggleAttribute("data-dock-hotkeys", browserZoomInputMode() !== "pinch");
     emoteTextKey = "";
     const initialMusicVol =
@@ -2567,7 +2570,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '  <div class="sow-hud__hover-buildings" id="sow-hud-hover-blds" hidden></div>' +
       '  <div class="sow-hud__hover-building-preview" id="sow-hud-hover-building-preview" hidden></div>' +
       '  <div class="sow-hud__mobile-hover-summary" aria-live="polite">' +
-      '    <strong id="sow-hud-hover-mobile-name"></strong>' +
+      '    <div class="sow-hud__mobile-hover-heading">' +
+      '      <strong id="sow-hud-hover-mobile-name"></strong>' +
+      '      <span class="sow-hud__hover-era-pill sow-hud__mobile-hover-era" id="sow-hud-hover-mobile-era" hidden></span>' +
+      "    </div>" +
       '    <div class="sow-hud__ring-target-summary" id="sow-hud-hover-mobile-metrics"></div>' +
       "  </div>" +
       "</div>" +
@@ -3563,6 +3569,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         send("set_show_dev_tools", { value: input.checked });
       }
     });
+    hudInitialized = true;
   }
 
   const mapActionLabels: Record<
@@ -5786,6 +5793,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function ringTargetSummaryMarkup(
     info: NonNullable<HudMapMenu["target_info"]>,
+    includeEra = true,
   ): string {
     const metric = (label: string, icon: string, value: string) =>
       '<span title="' +
@@ -5816,7 +5824,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         formatHudMetric(Math.floor(info.gold || 0)),
       ),
     ];
-    if (typeof info.era_index === "number" && info.era_index >= 0) {
+    if (
+      includeEra &&
+      typeof info.era_index === "number" &&
+      info.era_index >= 0
+    ) {
       const era = eraName(info.era_index, window.SOW_LOCALE || "en");
       metrics.push(
         metric(era, hudIcon("upgrade", "sow-hud__ring-target-icon"), era),
@@ -5845,7 +5857,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     card.classList.add("is-mobile-summary");
     card.classList.remove("hidden");
     const name = mapMenu.target_name || SOW_t("hud.territory");
-    const metrics = ringTargetSummaryMarkup(info);
+    const metrics = ringTargetSummaryMarkup(info, false);
+    const era =
+      typeof info.era_index === "number" && info.era_index >= 0
+        ? eraName(info.era_index, window.SOW_LOCALE || "en")
+        : "";
+    const eraKey = String(info.era_key || "");
+    const eraMarkup = era
+      ? hudIcon("upgrade", "sow-hud__inline-icon") +
+        "<b>" +
+        esc(era) +
+        "</b>"
+      : "";
     const nameChanged = hudRefs.mobileHoverName.textContent !== name;
     const metricsChanged = hudRefs.mobileHoverMetrics.innerHTML !== metrics;
     if (nameChanged) {
@@ -5854,6 +5877,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (metricsChanged) {
       hudRefs.mobileHoverMetrics.innerHTML = metrics;
     }
+    if (
+      hudRefs.mobileHoverEra.innerHTML !== eraMarkup ||
+      hudRefs.mobileHoverEra.dataset.era !== eraKey
+    ) {
+      hudRefs.mobileHoverEra.innerHTML = eraMarkup;
+      hudRefs.mobileHoverEra.dataset.era = eraKey;
+    }
+    hudRefs.mobileHoverEra.hidden = !era;
     const hasSpace = positionHoverCard(card);
     card.setAttribute("aria-hidden", String(!hasSpace));
     return hasSpace;

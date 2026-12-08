@@ -750,8 +750,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
     display: flex !important;
     flex-direction: column;
     align-items: stretch;
-    gap: 4px;
-    padding: 6px;
+    gap: 3px;
+    padding: 5px 6px;
   }
 
   .sow-hud__hover-card.is-mobile-summary.is-space-constrained {
@@ -766,27 +766,66 @@ html[dir="rtl"] #sow-hud-dev-layer {
     display: flex;
     min-width: 0;
     flex-direction: column;
+    gap: 2px;
+  }
+
+  .sow-hud__mobile-hover-heading {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
     gap: 4px;
   }
 
-  .sow-hud__mobile-hover-summary > strong {
+  .sow-hud__mobile-hover-heading > strong {
+    min-width: 0;
+    overflow: hidden;
     color: #fff8e8;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 800;
-    line-height: 1.2;
-    overflow-wrap: anywhere;
+    line-height: 1.1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sow-hud__mobile-hover-summary .sow-hud__mobile-hover-era {
+    flex-shrink: 0;
+    gap: 3px;
+    padding: 1px 5px;
+    font-size: 9px;
+  }
+
+  .sow-hud__hover-card .sow-hud__mobile-hover-era .sow-hud__inline-icon {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+  }
+
+  .sow-hud__mobile-hover-era[hidden] {
+    display: none;
   }
 
   .sow-hud__mobile-hover-summary .sow-hud__ring-target-summary {
     flex-direction: column;
     align-items: stretch;
-    gap: 3px;
+    gap: 2px;
     margin-top: 0;
   }
 
   .sow-hud__mobile-hover-summary .sow-hud__ring-target-summary > span {
     justify-content: space-between;
-    gap: 6px;
+    gap: 4px;
+    padding: 1px 4px;
+    font-size: 10px;
+  }
+
+  .sow-hud__mobile-hover-summary .sow-hud__ring-target-icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .sow-hud__mobile-hover-summary .sow-hud__ring-target-summary b {
+    font-size: 10px;
   }
 
 }
