@@ -172,7 +172,6 @@ struct Paths {
     map_sources: PathBuf,
     dist_web: PathBuf,
     dist_cg: PathBuf,
-    #[allow(dead_code)]
     dist_poki: PathBuf,
     dist_jest: PathBuf,
     native_web: PathBuf,
