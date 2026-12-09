@@ -2995,48 +2995,58 @@ sudo service cron onestatus >/dev/null
     run("ssh", &[&config.control_host, &checks], None).context("control-host healthcheck failed")
 }
 
-/// The live server must publish every map its release ships. A server that boots with an
-/// empty catalog still answers health checks but aborts every lobby, so the deploy fails here
-/// and the rollback restores the previous release.
-///
-/// The log belongs to the running generation, not to this release: a web- or relay-only
-/// deploy keeps the previous generation, so keying the path by `release.id` looks for a log
-/// that is never written.
+/// The live server must serve every map its release ships. Read its active HTTP endpoint:
+/// generation logs do not reliably retain the startup/catalog lines this check used to parse.
 fn verify_map_catalog(config: &Config, release: &Release, plan: &ComponentPlan) -> Result<()> {
     let expected = release_map_count(release)?;
-    let server_log = live_server_log(config, release, plan)?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
-    loop {
-        let lines = output(
-            "ssh",
-            &[
-                &config.control_host,
-                &format!(
-                    "sudo grep -E 'SERVER-BOOT|Map catalog: ' {server_log} | tail -n 200 || true"
-                ),
-            ],
-        )?;
-        match latest_map_catalog_entries(&lines) {
-            Some(count) if count >= expected => {
-                println!("  map catalog: {count} entries (release ships {expected})");
-                return Ok(());
-            }
-            Some(count) => bail!(
-                "server published {count} map catalog entries; release {} ships {expected}",
-                release.id
-            ),
-            None if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_secs(3));
-            }
-            None => bail!("server published no map catalog after its latest boot"),
-        }
+    let active = live_server_generation(config, release, plan)?;
+    let url_setup = if active.is_empty() {
+        let url = format!("{}/maps/catalog.bin", site::current().server_http_url());
+        format!("url={}", shell_quote(&url))
+    } else {
+        let http_map = format!(
+            "/usr/local/etc/nginx/{}sow-server-http.map",
+            site::current().map_prefix()
+        );
+        format!(
+            r#"port=$(sudo awk -F '"' -v id={id} '$2 == id {{ gsub(/[^0-9]/, "", $3); print $3; exit }}' {map})
+[ -n "$port" ] || {{ echo 'active generation HTTP route is missing' >&2; exit 1; }}
+url="http://{loopback}:$port/maps/catalog.bin""#,
+            id = shell_quote(&active),
+            map = shell_quote(&http_map),
+            loopback = site::current().loopback(),
+        )
+    };
+    let command = format!(
+        r#"set -eu
+{url_setup}
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0
+curl -fsS --max-time 5 "$url" -o "$tmp"
+bytes=$(wc -c < "$tmp" | tr -d ' ')
+[ "$bytes" -ge 12 ] || {{ echo 'live map catalog is truncated' >&2; exit 1; }}
+od -An -tx1 -N12 "$tmp"
+"#
+    );
+    let header = output("ssh", &[&config.control_host, &command])?;
+    let count = parse_map_catalog_header(&header)?;
+    if count < expected {
+        bail!(
+            "server serves {count} map catalog entries; release {} ships {expected}",
+            release.id
+        );
     }
+    println!("  map catalog: {count} entries served (release ships {expected})");
+    Ok(())
 }
 
-/// Log of the server generation that is running now. A deploy that restarts the server must
-/// have made this release the active generation; otherwise the previous generation keeps
-/// serving and its log still proves the live catalog.
-fn live_server_log(config: &Config, release: &Release, plan: &ComponentPlan) -> Result<String> {
+/// Generation of the server that is running now. A deploy that restarts it must have made
+/// this release active; otherwise the previous generation keeps serving.
+fn live_server_generation(
+    config: &Config,
+    release: &Release,
+    plan: &ComponentPlan,
+) -> Result<String> {
     let marker = format!("{}/active-generation", site::current().release_root());
     let active = output(
         "ssh",
@@ -3060,40 +3070,26 @@ fn live_server_log(config: &Config, release: &Release, plan: &ComponentPlan) -> 
             release.id
         );
     }
-    let log = if active.is_empty() {
-        format!("{}/server.log", site::current().log_dir())
-    } else {
-        format!("{}/server_{active}.log", site::current().log_dir())
-    };
-    let present = output(
-        "ssh",
-        &[
-            &config.control_host,
-            &format!("sudo test -f {} && echo yes || echo no", shell_quote(&log)),
-        ],
-    )?;
-    if present.trim() != "yes" {
-        bail!("no server log at {log} for the running server generation");
-    }
-    Ok(log)
+    Ok(active)
 }
 
-/// Entry count from the newest `Map catalog:` line since the latest `SERVER-BOOT`. `None` when
-/// the current boot has not published a catalog yet, or the publish failed.
-fn latest_map_catalog_entries(log: &str) -> Option<usize> {
-    let mut entries = None;
-    for line in log.lines() {
-        if line.contains("[SERVER-BOOT]") {
-            entries = None;
-        }
-        if let Some((_, report)) = line.split_once("Map catalog: ") {
-            entries = report
-                .split_whitespace()
-                .next()
-                .and_then(|count| count.parse().ok());
-        }
+/// Parse the fixed SOWC catalog header returned by the live server: magic, version,
+/// reserved bytes, then the little-endian entry count.
+fn parse_map_catalog_header(header: &str) -> Result<usize> {
+    let bytes = header
+        .split_whitespace()
+        .map(|byte| {
+            u8::from_str_radix(byte, 16).context("invalid map catalog header byte")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if bytes.len() != 12 || &bytes[..4] != b"SOWC" {
+        bail!("live server returned an invalid map catalog header");
     }
-    entries
+    let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+    if version != sow_core::map_file::CATALOG_VERSION {
+        bail!("live server returned unsupported map catalog version {version}");
+    }
+    Ok(u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize)
 }
 
 /// Number of maps the release ships: the `[recipes]` allowlist in its `maps/SOURCES.toml`.
@@ -3290,20 +3286,15 @@ fn verify_public(paths: &Paths, config: &Config, release: &Release) -> Result<()
 }
 
 #[cfg(test)]
-mod map_catalog_gate_tests {
-    use super::latest_map_catalog_entries;
+mod map_catalog_header_tests {
+    use super::parse_map_catalog_header;
 
     #[test]
-    fn catalog_gate_reads_only_the_current_boot() {
-        let empty = "[SERVER-BOOT] build=1\n[x INFO] Map catalog: 0 entries → /var/db/c\n";
-        assert_eq!(latest_map_catalog_entries(empty), Some(0));
-        let loaded = "[SERVER-BOOT] build=1\n[x INFO] Map catalog: 15 entries → /var/db/c\n";
-        assert_eq!(latest_map_catalog_entries(loaded), Some(15));
-        let rebooted =
-            "[SERVER-BOOT] build=1\n[x INFO] Map catalog: 15 entries → p\n[SERVER-BOOT] build=2\n";
-        assert_eq!(latest_map_catalog_entries(rebooted), None);
-        let failed = "[SERVER-BOOT] build=2\n[x ERROR] Map catalog: failed to write /var/db/c\n";
-        assert_eq!(latest_map_catalog_entries(failed), None);
+    fn validates_the_live_catalog_header_and_entry_count() {
+        let header = "53 4f 57 43 02 00 00 00 19 00 00 00";
+        assert_eq!(parse_map_catalog_header(header).unwrap(), 25);
+        assert!(parse_map_catalog_header("53 4f").is_err());
+        assert!(parse_map_catalog_header("00 00 00 00 02 00 00 00 19 00 00 00").is_err());
     }
 }
 
