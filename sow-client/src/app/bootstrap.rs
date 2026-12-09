@@ -84,6 +84,10 @@ impl SowApp {
 
         // Reconnect scheduling (idle drop / resume / failed handshake).
         let ws_connect_fail_backoff_ms: u64 = 400;
+        let ws_connect_failure_count = 0;
+        let ws_last_connect_error = None;
+        let ws_last_connect_log_at = None;
+        let ws_reconnect_stopped = false;
         let ws_connect_not_before: Instant = Instant::now();
         let ws_reconnect_after_resume: bool = false;
         #[cfg(target_arch = "wasm32")]
@@ -182,6 +186,10 @@ impl SowApp {
                 is_offline: false,
                 parked_client: None,
                 ws_connect_fail_backoff_ms,
+                ws_connect_failure_count,
+                ws_last_connect_error,
+                ws_last_connect_log_at,
+                ws_reconnect_stopped,
                 ws_connect_not_before,
                 ws_reconnect_after_resume,
                 current_ping_ms,

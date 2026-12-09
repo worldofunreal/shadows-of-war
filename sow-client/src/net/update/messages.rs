@@ -37,9 +37,7 @@ impl SowApp {
         }
 
         // Process network messages
-        if let Some(c) = self.net.client.as_ref()
-            && !ws_disconnected
-        {
+        if let Some(c) = self.net.client.as_ref() {
             loop {
                 let msg = match c.rx.try_recv() {
                     Ok(msg) => msg,
@@ -466,6 +464,10 @@ impl SowApp {
                             self.net.lobby_owner_ws_url = None;
                             self.net.lobby_owner_reconnect_failures = 0;
                             self.net.ws_connect_fail_backoff_ms = 400;
+                            self.net.ws_connect_failure_count = 0;
+                            self.net.ws_last_connect_error = None;
+                            self.net.ws_last_connect_log_at = None;
+                            self.net.ws_reconnect_stopped = false;
                             self.net.ws_connect_not_before =
                                 web_time::Instant::now() + web_time::Duration::from_millis(500);
                             self.join_waiting_for_identity = true;

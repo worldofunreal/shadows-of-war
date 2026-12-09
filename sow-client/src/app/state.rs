@@ -275,6 +275,13 @@ pub struct NetState {
     /// Idle orchestrator socket kept through an offline match; the menu return takes it back.
     pub parked_client: Option<sow_net::client::SowClient>,
     pub ws_connect_fail_backoff_ms: u64,
+    /// Consecutive socket loss / failed reconnect events in the current outage.
+    pub ws_connect_failure_count: u32,
+    /// Normalized cause last written to the console, to suppress repeated identical errors.
+    pub ws_last_connect_error: Option<String>,
+    pub ws_last_connect_log_at: Option<web_time::Instant>,
+    /// Stop retrying when the relay explicitly rejects this session as terminal.
+    pub ws_reconnect_stopped: bool,
     pub ws_connect_not_before: web_time::Instant,
     pub ws_reconnect_after_resume: bool,
     pub current_ping_ms: Option<u32>,

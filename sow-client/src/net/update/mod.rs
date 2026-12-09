@@ -56,12 +56,11 @@ impl SowApp {
                         self.ui.app.main_menu_state.is_connecting = false;
                         continue;
                     }
-                    log::info!(
-                        "[CLIENT NET] Received successfully connected WebSocket client from channel!"
-                    );
                     self.ui.app.main_menu_state.is_connected = true;
                     self.ui.app.main_menu_state.is_connecting = false;
-                    self.net.ws_connect_fail_backoff_ms = 400;
+                    if !self.ws_on_relay() {
+                        self.reset_ws_reconnect("orchestrator");
+                    }
                     if self.net.lobby_owner_ws_url.as_deref() == Some(url.as_str()) {
                         self.net.lobby_owner_reconnect_failures = 0;
                     }
@@ -71,10 +70,8 @@ impl SowApp {
                             (self.sim.my_lobby_id, self.sim.my_player_id)
                         {
                             let msg = if self.sim.relay_reconnect_ticket.is_some() {
-                                log::info!("Sending reconnect ticket to relay");
                                 self.make_reconnect_message(lid, pid)
                             } else {
-                                log::info!("Sending initial relay ticket");
                                 self.make_relay_ready_message(lid, pid)
                             };
                             if let Some(msg) = msg
@@ -168,15 +165,12 @@ impl SowApp {
                     self.net.client = Some(client);
                 }
                 Err(e) => {
-                    log::warn!("[CLIENT NET] Failed to connect: {}", e);
+                    let attempt_on_relay = self.ws_on_relay();
                     self.ui.app.main_menu_state.is_connected = false;
                     self.ui.app.main_menu_state.is_connecting = false;
-                    if self.ws_on_relay() && !self.net.is_offline {
+                    if attempt_on_relay && !self.net.is_offline {
                         // Transport retries cannot decide that a player abandoned.
                         self.observe_disconnected_match();
-                        self.net.ws_connect_fail_backoff_ms = 500;
-                        self.net.ws_connect_not_before = now + Duration::from_millis(500);
-                        crate::web_menu::wake_event_loop_after(500);
                     } else {
                         if self.net.lobby_owner_ws_url.as_deref() == Some(url.as_str())
                             && self.ui.app.main_menu_state.pending_join_lobby_id.is_some()
@@ -193,11 +187,21 @@ impl SowApp {
                                 self.net.lobby_owner_reconnect_failures = 0;
                             }
                         }
-                        self.net.ws_connect_fail_backoff_ms =
-                            (self.net.ws_connect_fail_backoff_ms.saturating_mul(2)).min(30_000);
-                        self.net.ws_connect_not_before =
-                            now + Duration::from_millis(self.net.ws_connect_fail_backoff_ms);
-                        crate::web_menu::wake_event_loop_after(self.net.ws_connect_fail_backoff_ms);
+                    }
+                    if attempt_on_relay && e.contains("code=1008") {
+                        self.net.ws_reconnect_stopped = true;
+                        log::warn!(
+                            "[CLIENT NET] relay rejected this session; automatic reconnect stopped endpoint={} lobby={:?} cause={:?}",
+                            url,
+                            self.sim.my_lobby_id,
+                            e
+                        );
+                    } else {
+                        self.schedule_ws_reconnect(
+                            now,
+                            &format!("connect failed: {e}"),
+                            &url,
+                        );
                     }
                 }
             }
@@ -218,6 +222,7 @@ impl SowApp {
         }
 
         if relay_session_resumed {
+            self.reset_ws_reconnect("relay ticket");
             self.clear_disconnect_observation();
         }
 
@@ -232,6 +237,7 @@ impl SowApp {
         if let Some((relay_port, relay_host)) = switch_to_relay {
             self.net.relay_handoff_done = true;
             self.net.load_telemetry.reset_for_relay_handoff();
+            self.reset_ws_reconnect("relay handoff");
             log::info!(
                 "[CLIENT NET] Handoff from Master Orchestrator -> Game Relay on port {} (host {:?})",
                 relay_port,
@@ -261,34 +267,36 @@ impl SowApp {
         }
 
         if ws_disconnected {
-            log::warn!(
-                "[CLIENT NET] WS disconnect observed: phase={:?}, waiting={}, splash_job={:?}, has_engine_init_queued={}, has_pending_init_data={}, on_relay={}, ws_url={}",
-                self.ui.app.phase,
-                self.ui.app.main_menu_state.is_waiting,
-                self.ui.app.splash_state.job,
-                self.tasks.engine_init_queued_msg.is_some(),
-                self.tasks.pending_engine_init_data.is_some(),
-                self.ws_on_relay(),
-                self.net.ws_url
-            );
+            let failed_endpoint = self.ui.app.main_menu_state.server_address.clone();
+            let closed_on_relay = self.ws_on_relay();
+            let close_info = self
+                .net
+                .client
+                .as_ref()
+                .and_then(|client| client.close_info());
+            let terminal_relay_close = closed_on_relay
+                && close_info.as_ref().is_some_and(|close| {
+                    close.code == 1008
+                        || matches!(
+                            close.reason.as_str(),
+                            "relay match finalized"
+                                | "lobby no longer registered"
+                                | "player removed from active relay"
+                        )
+                });
+            let cause = close_info
+                .as_ref()
+                .map(|close| format!("WebSocket closed: {}", close.describe()))
+                .unwrap_or_else(|| "WebSocket receive channel closed without CloseEvent".into());
             self.net.client = None;
             self.net.current_ping_ms = None;
             self.ui.app.main_menu_state.is_connected = false;
             self.ui.app.main_menu_state.is_connecting = false;
-            if self.ws_on_relay() {
-                self.net.ws_connect_not_before = now;
-            } else {
-                self.net.ws_connect_not_before = now + Duration::from_millis(2000);
-                crate::web_menu::wake_event_loop_after(2000);
-            }
 
             if self.net.is_offline {
                 log::debug!("[CLIENT NET] Offline match; ignoring disconnect recovery");
-            } else if self.ui.app.phase == ClientPhase::Playing {
+            } else if self.ui.app.phase == ClientPhase::Playing && !terminal_relay_close {
                 self.observe_disconnected_match();
-                log::info!(
-                    "[CLIENT NET] Temporary game disconnect; awaiting relay decision while reconnecting"
-                );
             } else if self.ui.app.main_menu_state.is_waiting
                 && let Some(lobby_id) = self.ui.app.main_menu_state.joined_lobby_id
                 && !self.net.relay_handoff_done
@@ -312,6 +320,17 @@ impl SowApp {
                 self.net.ws_url = self.net.orchestrator_url.clone();
                 self.ui.app.main_menu_state.server_address = self.net.ws_url.clone();
             }
+            if terminal_relay_close {
+                self.net.ws_reconnect_stopped = true;
+                log::warn!(
+                    "[CLIENT NET] relay ended or rejected this session; automatic reconnect stopped endpoint={} lobby={:?} cause={:?}",
+                    failed_endpoint,
+                    self.sim.my_lobby_id,
+                    cause
+                );
+            } else if !self.net.is_offline {
+                self.schedule_ws_reconnect(now, &cause, &failed_endpoint);
+            }
         }
 
         if self.ui.app.phase == crate::ClientPhase::Playing
@@ -334,16 +353,68 @@ impl SowApp {
             && !self.finished_relay_match()
             && self.net.client.is_none()
             && !self.ui.app.main_menu_state.is_connecting
+            && !self.net.ws_reconnect_stopped
             && now >= self.net.ws_connect_not_before
             && !self.net.is_offline
         {
             self.ui.app.main_menu_state.is_connecting = true;
             let url = self.ui.app.main_menu_state.server_address.clone();
-            log::info!(
-                "[CLIENT NET] Auto-reconnect triggered: Spawning WS connection task to {}",
-                url
-            );
             spawn_sow_client_connect(url, &self.net.connect_tx);
         }
+    }
+
+    fn schedule_ws_reconnect(&mut self, now: Instant, cause: &str, failed_endpoint: &str) {
+        let cap_ms = if self.ws_on_relay() { 5_000 } else { 30_000 };
+        let retry_in_ms = self.net.ws_connect_fail_backoff_ms.clamp(250, cap_ms);
+        self.net.ws_connect_fail_backoff_ms = retry_in_ms.saturating_mul(2).min(cap_ms);
+        self.net.ws_connect_failure_count = self.net.ws_connect_failure_count.saturating_add(1);
+
+        let reason_key = cause
+            .find("code=")
+            .map(|index| {
+                cause[index..]
+                    .split(" connection_ms=")
+                    .next()
+                    .unwrap_or(&cause[index..])
+            })
+            .unwrap_or(cause);
+        let reason_changed = self.net.ws_last_connect_error.as_deref() != Some(reason_key);
+        let log_due = self.net.ws_last_connect_log_at.map_or(true, |last| {
+            now.duration_since(last) >= Duration::from_secs(30)
+        });
+        if self.net.ws_connect_failure_count == 1 || reason_changed || log_due {
+            log::warn!(
+                "[CLIENT NET] reconnect pending from={} retry_endpoint={} phase={:?} lobby={:?} ping_ms={:?} attempt={} retry_in_ms={} cause={:?}",
+                failed_endpoint,
+                self.ui.app.main_menu_state.server_address,
+                self.ui.app.phase,
+                self.sim.my_lobby_id,
+                self.net.current_ping_ms,
+                self.net.ws_connect_failure_count,
+                retry_in_ms,
+                cause
+            );
+            self.net.ws_last_connect_error = Some(reason_key.to_owned());
+            self.net.ws_last_connect_log_at = Some(now);
+        }
+
+        self.net.ws_connect_not_before = now + Duration::from_millis(retry_in_ms);
+        crate::web_menu::wake_event_loop_after(retry_in_ms);
+    }
+
+    fn reset_ws_reconnect(&mut self, via: &str) {
+        if self.net.ws_connect_failure_count > 0 {
+            log::info!(
+                "[CLIENT NET] connection recovered via={} lobby={:?} after {} failed attempts",
+                via,
+                self.sim.my_lobby_id,
+                self.net.ws_connect_failure_count
+            );
+        }
+        self.net.ws_connect_fail_backoff_ms = 400;
+        self.net.ws_connect_failure_count = 0;
+        self.net.ws_last_connect_error = None;
+        self.net.ws_last_connect_log_at = None;
+        self.net.ws_reconnect_stopped = false;
     }
 }

@@ -132,6 +132,25 @@ fn spawn_sow_client_connect(
     let tx_for_timeout = (*connect_tx).clone();
     let finished = Arc::new(AtomicBool::new(false));
     let finished_clone = finished.clone();
+    let timeout_id = std::rc::Rc::new(std::cell::RefCell::new(None));
+
+    let closure = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        if !finished_clone.swap(true, Ordering::SeqCst) {
+            let _ = tx_for_timeout.send((
+                url.clone(),
+                Err("WebSocket connection timed out before opening (5s)".to_string()),
+            ));
+        }
+    });
+
+    if let Some(window) = web_sys::window() {
+        if let Ok(id) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+            closure.as_ref().unchecked_ref(),
+            5000,
+        ) {
+            *timeout_id.borrow_mut() = Some(id);
+        }
+    }
 
     wasm_bindgen_futures::spawn_local(async move {
         let res = SowClient::connect(&url_clone).await;
@@ -145,24 +164,13 @@ fn spawn_sow_client_connect(
                 }
             }
         }
-    });
-
-    let closure = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
-        if !finished_clone.swap(true, Ordering::SeqCst) {
-            let _ = tx_for_timeout.send((
-                url.clone(),
-                Err("Connection timed out after 5 seconds".to_string()),
-            ));
+        if let Some(id) = timeout_id.borrow_mut().take()
+            && let Some(window) = web_sys::window()
+        {
+            let _ = window.clear_timeout_with_handle(id);
         }
+        drop(closure);
     });
-
-    if let Some(window) = web_sys::window() {
-        let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-            closure.as_ref().unchecked_ref(),
-            5000,
-        );
-        closure.forget();
-    }
 }
 
 pub enum MapDownloadEvent {
