@@ -959,9 +959,12 @@ function renderStoreSkinPromo(skin: MenuSkinOffer) {
     if (!skin.owned && skin.cost_gems <= 0 && skin.cost_crowns <= 0) {
         const introReward = skin.id === "moon_rabbit";
         const achievementReward = skin.id === "imperial_vanguard";
-        const introMission = introReward
-            ? menuUi.state?.missions?.find((mission) => mission.id === "onboarding_0_moon_rabbit")
-            : null;
+        const introMission =
+            introReward && menuUi.state?.first_run_onboarding_enabled !== false
+                ? menuUi.state?.missions?.find(
+                      (mission) => mission.id === "onboarding_0_moon_rabbit",
+                  )
+                : null;
         const missionReady = Boolean(introMission?.completed && !introMission.claimed);
         const command = missionReady
             ? "open_missions"

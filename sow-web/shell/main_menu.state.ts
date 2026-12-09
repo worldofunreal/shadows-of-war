@@ -370,6 +370,7 @@ export interface MenuState {
     loader_progress: number;
     loader_done: boolean;
     boot_campaign: string | null;
+    first_run_onboarding_enabled?: boolean;
     connected: boolean;
     connecting: boolean;
     waiting: boolean;

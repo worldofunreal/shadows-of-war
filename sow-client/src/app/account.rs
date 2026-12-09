@@ -1130,6 +1130,9 @@ impl SowApp {
     pub(crate) fn should_portal_auto_intro(&self) -> bool {
         let mm = &self.ui.app.main_menu_state;
         if self.progress.is_first_game() {
+            if !crate::campaign::FIRST_RUN_ONBOARDING_ENABLED {
+                return false;
+            }
             // A real invite link should still bypass the intro, but instant-MP host intent should not.
             mm.pending_join_lobby_id.is_none()
         } else {

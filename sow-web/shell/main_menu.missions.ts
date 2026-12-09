@@ -6,7 +6,10 @@ import type { MenuMission, MenuState } from "./main_menu.state.ts";
 // Missions and Retention Funnel runtime logic and presentation.
 
 export function resolveActiveMissions(state: MenuState | null): MenuMission[] {
-    return state && Array.isArray(state.missions) ? state.missions : [];
+    if (!state || !Array.isArray(state.missions)) return [];
+    return state.first_run_onboarding_enabled === false
+        ? state.missions.filter((mission) => mission.category !== "onboarding")
+        : state.missions;
 }
 
 export function getActiveDirective(missions: MenuMission[]): MenuMission | null {
@@ -401,7 +404,12 @@ function formatWeeklyResetCountdown(): string {
 }
 
 export function renderMissionsModal(): string {
-    const activeTab = menuUi.activeMissionsTab || "onboarding";
+    const onboardingEnabled = menuUi.state?.first_run_onboarding_enabled !== false;
+    const activeTab = onboardingEnabled
+        ? menuUi.activeMissionsTab || "onboarding"
+        : menuUi.activeMissionsTab === "weekly"
+          ? "weekly"
+          : "daily";
     const missions = resolveActiveMissions(menuUi.state);
     const currentMissions = missions.filter((m) => m.category === activeTab);
     const onboardingTotal = missions.filter((m) => m.category === "onboarding");
@@ -647,6 +655,23 @@ export function renderMissionsModal(): string {
               })
               .join("");
 
+    const onboardingTabMarkup = onboardingEnabled
+        ? "<button type='button' role='tab' class='sow-missions__tab" +
+          (activeTab === "onboarding" ? " is-active" : "") +
+          "' data-command='switch_missions_tab' data-missions-tab='onboarding' aria-selected='" +
+          (activeTab === "onboarding" ? "true" : "false") +
+          "'>" +
+          "<span>" +
+          esc(SOW_t("missions.tab_onboarding")) +
+          "</span>" +
+          "<span class='sow-missions__tab-badge'>" +
+          onboardingCompleted +
+          "/" +
+          onboardingTotal.length +
+          "</span>" +
+          "</button>"
+        : "";
+
     const swapQuotaHtml =
         isPeriodTab && !periodLocked
             ? "<span class='sow-missions__swap-quota'>" +
@@ -677,20 +702,7 @@ export function renderMissionsModal(): string {
         "'>×</button>" +
         "</div>" +
         "<div class='sow-missions__tabs' role='tablist'>" +
-        "<button type='button' role='tab' class='sow-missions__tab" +
-        (activeTab === "onboarding" ? " is-active" : "") +
-        "' data-command='switch_missions_tab' data-missions-tab='onboarding' aria-selected='" +
-        (activeTab === "onboarding" ? "true" : "false") +
-        "'>" +
-        "<span>" +
-        esc(SOW_t("missions.tab_onboarding")) +
-        "</span>" +
-        "<span class='sow-missions__tab-badge'>" +
-        onboardingCompleted +
-        "/" +
-        onboardingTotal.length +
-        "</span>" +
-        "</button>" +
+        onboardingTabMarkup +
         "<button type='button' role='tab' class='sow-missions__tab" +
         (activeTab === "daily" ? " is-active" : "") +
         (dailyLocked ? " is-locked" : "") +

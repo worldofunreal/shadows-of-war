@@ -1174,6 +1174,7 @@ export function screenRenderKey(screen: string): string {
         account_id: state.account_id,
         connected: state.connected,
         menu_tips_disabled: Boolean(state.menu_tips_disabled),
+        first_run_onboarding_enabled: state.first_run_onboarding_enabled !== false,
         menu_guides: state.menu_guides,
     };
 

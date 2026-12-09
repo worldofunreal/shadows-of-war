@@ -404,7 +404,12 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
     function renderState() {
         const state = latestState;
         const facts = latestFacts;
-        if (!state || state.phase !== "MainMenu" || Boolean(state.menu_tips_disabled)) {
+        if (
+            !state ||
+            state.phase !== "MainMenu" ||
+            state.first_run_onboarding_enabled === false ||
+            Boolean(state.menu_tips_disabled)
+        ) {
             hideWhisper();
             return;
         }

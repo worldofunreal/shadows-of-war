@@ -5,6 +5,10 @@ use sow_core::game_config::ScriptedSpawn;
 use sow_core::player::Leader;
 use sow_core::protocol::{CampaignRelation, Team};
 
+/// Temporarily gate first-run auto-launch and onboarding presentation without changing progress.
+/// Campaign episodes remain available from the campaign screen.
+pub(crate) const FIRST_RUN_ONBOARDING_ENABLED: bool = false;
+
 /// Which scripted campaign the running tutorial match belongs to. Lady Six Sky
 /// is the first-run teaching and onboarding campaign; Boudica remains replayable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
