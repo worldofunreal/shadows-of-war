@@ -16,6 +16,10 @@ impl SowClient {
         false
     }
 
+    pub fn close_info(&self) -> Option<super::SocketCloseInfo> {
+        None
+    }
+
     pub async fn connect(url: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let (ws_stream, _) = connect_async(url).await?;
         let (mut write, mut read) = ws_stream.split();
