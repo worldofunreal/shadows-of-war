@@ -1285,15 +1285,45 @@ async fn finalize_lobby(
     closures: Vec<sow_data::profile::ProgressClosure>,
     closing: ServerMessage,
 ) {
-    {
+    let clients = {
         let clients = state.clients.lock().await;
         state.closing.store(true, Ordering::Release);
-        if let Ok(bytes) = bincode::serialize(&closing) {
+        clients
+            .iter()
+            .map(|(player_id, client)| (*player_id, client.sender.clone()))
+            .collect::<Vec<_>>()
+    };
+    match bincode::serialize(&closing) {
+        Ok(bytes) => {
             let frame = Arc::new(bytes);
-            for client in clients.values() {
-                let _ = client.sender.try_send(frame.clone());
+            for (player_id, sender) in clients {
+                match sender.try_send(frame.clone()) {
+                    Ok(()) => {}
+                    Err(TrySendError::Full(frame)) => {
+                        match tokio::time::timeout(Duration::from_secs(1), sender.send(frame)).await
+                        {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => warn!(
+                                "[relay] final message enqueue failed match={} player={} error={error}",
+                                state.id, player_id
+                            ),
+                            Err(_) => warn!(
+                                "[relay] final message queue stayed full match={} player={} timeout_ms=1000",
+                                state.id, player_id
+                            ),
+                        }
+                    }
+                    Err(TrySendError::Closed(_)) => warn!(
+                        "[relay] final message client channel closed match={} player={}",
+                        state.id, player_id
+                    ),
+                }
             }
         }
+        Err(error) => error!(
+            "[relay] final message serialization failed match={}: {error}",
+            state.id
+        ),
     }
     // The registry owns the closing match until the durable
     // recorder acknowledges its final block or rejection.
@@ -1692,6 +1722,31 @@ struct RelayRegistration {
     initial_frames: Vec<Vec<u8>>,
 }
 
+async fn close_ws_with_reason(
+    write: &mut futures_util::stream::SplitSink<
+        tokio_tungstenite::WebSocketStream<TcpStream>,
+        Message,
+    >,
+    read: &mut futures_util::stream::SplitStream<
+        tokio_tungstenite::WebSocketStream<TcpStream>,
+    >,
+    code: CloseCode,
+    reason: &str,
+) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+    write
+        .send(Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.to_owned().into(),
+        })))
+        .await?;
+    while let Some(message) = read.next().await {
+        if matches!(message?, Message::Close(_)) {
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn role_session_id(role: &Option<Role>) -> Option<u64> {
     match role {
         Some(Role::RelayPlayer { lobby, player_id }) => lobby.session_ids.get(player_id).copied(),
@@ -1879,7 +1934,19 @@ async fn ws_task(
     // relay endpoint carried by ServerStartMessage.
     if role.is_none() {
         warn!("[relay] rejecting unowned/invalid player connection fd={fd}");
-        let _ = write.send(Message::Close(None)).await;
+        let close = tokio::time::timeout(
+            Duration::from_millis(ws_write_timeout_ms()),
+            close_ws_with_reason(
+                &mut write,
+                &mut read,
+                CloseCode::Policy,
+                "relay admission rejected",
+            ),
+        )
+        .await;
+        if !matches!(&close, Ok(Ok(()))) {
+            warn!("[relay] admission close handshake failed fd={fd} result={close:?}");
+        }
         log_handshake_timing("invalid_first_frame", ws_us, first_frame_us);
         return;
     }
@@ -1944,12 +2011,42 @@ async fn ws_task(
                 match msg {
                     Some(Ok(msg)) => {
                         last_rx = std::time::Instant::now();
+                        if let Message::Close(frame) = &msg {
+                            info!(
+                                "[ws] peer closed fd={} lobby={:?} player={:?} frame={frame:?}",
+                                fd,
+                                my_lobby.as_ref().map(|lobby| lobby.id),
+                                my_player_id
+                            );
+                            break;
+                        }
                         if let Message::Ping(payload) = &msg {
-                            let _ = tokio::time::timeout(
+                            match tokio::time::timeout(
                                 Duration::from_millis(ws_write_timeout_ms()),
                                 write.send(Message::Pong(payload.clone())),
                             )
-                            .await;
+                            .await
+                            {
+                                Ok(Ok(())) => {}
+                                Ok(Err(error)) => {
+                                    warn!(
+                                        "[ws] pong write failed fd={} lobby={:?} player={:?} error={error}",
+                                        fd,
+                                        my_lobby.as_ref().map(|lobby| lobby.id),
+                                        my_player_id
+                                    );
+                                    break;
+                                }
+                                Err(_) => {
+                                    warn!(
+                                        "[ws] pong write timed out fd={} lobby={:?} player={:?}",
+                                        fd,
+                                        my_lobby.as_ref().map(|lobby| lobby.id),
+                                        my_player_id
+                                    );
+                                    break;
+                                }
+                            }
                             continue;
                         }
                         if msg.is_binary() {
@@ -2067,7 +2164,24 @@ async fn ws_task(
                             }
                         }
                     }
-                    _ => break,
+                    Some(Err(error)) => {
+                        warn!(
+                            "[ws] peer read failed fd={} lobby={:?} player={:?} error={error}",
+                            fd,
+                            my_lobby.as_ref().map(|lobby| lobby.id),
+                            my_player_id
+                        );
+                        break;
+                    }
+                    None => {
+                        info!(
+                            "[ws] peer closed without close frame fd={} lobby={:?} player={:?}",
+                            fd,
+                            my_lobby.as_ref().map(|lobby| lobby.id),
+                            my_player_id
+                        );
+                        break;
+                    }
                 }
             }
             Some(direct_data) = direct_rx.recv() => {
@@ -2123,11 +2237,64 @@ async fn ws_task(
                 if let (Some(lobby), Some(pid)) = (&my_lobby, &my_player_id) {
                     let still_registered = registry.read().await.contains_key(&lobby.id);
                     if !still_registered {
-                        info!("[ws] fd={} lobby {} no longer registered — closing connection", fd, lobby.id);
+                        let finalized = lobby.closing.load(Ordering::Acquire);
+                        let reason = if finalized {
+                            "relay match finalized"
+                        } else {
+                            "lobby no longer registered"
+                        };
+                        info!("[ws] fd={fd} lobby={} closing connection: {reason}", lobby.id);
+                        if finalized {
+                            let mut delivered = 0usize;
+                            while let Ok(frame) = direct_rx.try_recv() {
+                                match tokio::time::timeout(
+                                    Duration::from_millis(ws_write_timeout_ms()),
+                                    write.send(Message::Binary((*frame).clone())),
+                                )
+                                .await
+                                {
+                                    Ok(Ok(())) => delivered += 1,
+                                    result => {
+                                        warn!("[relay] final frame flush failed fd={fd} lobby={} delivered={} result={result:?}", lobby.id, delivered);
+                                        break;
+                                    }
+                                }
+                            }
+                            if delivered > 0 {
+                                info!("[relay] final frames flushed before close fd={fd} lobby={} count={delivered}", lobby.id);
+                            }
+                        }
+                        let close = tokio::time::timeout(
+                            Duration::from_millis(ws_write_timeout_ms()),
+                            close_ws_with_reason(
+                                &mut write,
+                                &mut read,
+                                CloseCode::Normal,
+                                reason,
+                            ),
+                        )
+                        .await;
+                        if !matches!(&close, Ok(Ok(()))) {
+                            warn!("[ws] fd={fd} lobby={} close handshake failed result={close:?}", lobby.id);
+                        }
                         break;
                     }
                     if !lobby.clients.lock().await.contains_key(pid) {
-                        info!("[ws] fd={} player {} dropped from lobby {} — closing connection", fd, pid, lobby.id);
+                        let reason = "player removed from active relay";
+                        info!("[ws] fd={fd} player={pid} lobby={} closing connection: {reason}", lobby.id);
+                        let close = tokio::time::timeout(
+                            Duration::from_millis(ws_write_timeout_ms()),
+                            close_ws_with_reason(
+                                &mut write,
+                                &mut read,
+                                CloseCode::Policy,
+                                reason,
+                            ),
+                        )
+                        .await;
+                        if !matches!(&close, Ok(Ok(()))) {
+                            warn!("[ws] fd={fd} lobby={} close handshake failed result={close:?}", lobby.id);
+                        }
                         break;
                     }
                 }
