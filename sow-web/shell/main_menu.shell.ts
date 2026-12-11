@@ -1694,13 +1694,13 @@ window.matchMedia?.("(orientation: portrait)").addEventListener("change", () => 
     if (menuUi.state?.phase === "MainMenu") updateHeroBackdrop(currentScreen());
 });
 
-function updateFrameChrome(screen: string, screenChanged = false) {
+function updateFrameChrome(screen: string, animateBackdrop = false) {
     const backdrop = root.querySelector<HTMLElement>("[data-menu-backdrop]");
     const backdropClass = screenBackdropClass(screen);
     const reducedMotion = Boolean(menuUi.state && menuUi.state.settings && menuUi.state.settings.reduced_motion);
     if (backdrop) {
         if (backdrop.className !== backdropClass) backdrop.className = backdropClass;
-        if (screenChanged && !reducedMotion && !isLowEndGpuTier()) {
+        if (animateBackdrop && !reducedMotion && !isLowEndGpuTier()) {
             restartTransientClass(backdrop, "sow-backdrop--shifting", 440);
         } else if (reducedMotion) {
             backdrop.classList.remove("sow-backdrop--shifting");
@@ -1764,7 +1764,8 @@ function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = 
         const next = panelFromMarkup(renderScreenPanel(screen));
         if (!next) return;
         const settings = menuUi.state.settings;
-        sowScreenMotion.show(stage, next, !!settings.reduced_motion, function () {
+        const browser = screen === "browser" || activeScreenPanel()?.dataset.screenPanel === "browser";
+        sowScreenMotion.show(stage, next, browser || !!settings.reduced_motion, function () {
             if (menuViewPending) syncMenuStateView();
         });
         return;
@@ -1887,7 +1888,8 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
         const initialPanel = activeScreenPanel();
         if (initialPanel) initialPanel.classList.add("is-active");
     } else {
-        updateFrameChrome(screen, screenChanged);
+        const animateBackdrop = screenChanged && screen !== "browser" && prevScreen !== "browser";
+        updateFrameChrome(screen, animateBackdrop);
         syncScreenPanel(screen, screenChanged, forceReplace);
     }
     if (screen === "heroes") settleHeroesFeaturedArt();
@@ -5700,18 +5702,8 @@ root.addEventListener("click", function (event) {
     if (target.dataset.playerId) payload.target_player_id = Number(target.dataset.playerId);
     if (command === "open_browser" || command === "open_create") {
         MenuSfx.battleSubmenu();
-        if (menuUi.state && menuUi.state.phase === "MainMenu" && !menuUi.state.waiting) {
-            menuUi.state.show_browser = command === "open_browser";
-            menuUi.state.show_create = command === "open_create";
-            render();
-        }
     } else if (command === "close_overlay") {
         MenuSfx.back();
-        if (menuUi.state && menuUi.state.phase === "MainMenu" && !menuUi.state.waiting) {
-            menuUi.state.show_browser = false;
-            menuUi.state.show_create = false;
-            render();
-        }
     } else if (
       command === "quick_match" ||
       command === "quick_match_ffa" ||

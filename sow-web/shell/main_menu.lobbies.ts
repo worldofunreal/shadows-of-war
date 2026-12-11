@@ -179,7 +179,7 @@ function loadLobbyCardArt(image: HTMLImageElement) {
 
 function observeLobbyCardArt(card: HTMLElement) {
     const image = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current");
-    if (!image || image.dataset.thumbState || !image.dataset.thumbSrc) return;
+    if (!image || image.dataset.thumbState || !image.dataset.thumbSrc || lobbyArtObserverByImage.has(image)) return;
     if (typeof IntersectionObserver === "undefined") {
         loadLobbyCardArt(image);
         return;
@@ -975,17 +975,17 @@ function syncLockIcon(card: HTMLElement, hasPassword: boolean, animate: boolean)
     }
 }
 
-function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
+function updateLobbyCard(card: HTMLElement, lobby: MenuLobby, browser: boolean) {
     const state = ensureLobbyCardState(card);
     const prev = state.snapshot;
     const next = buildLobbySnapshot(lobby);
     const isFull = next.maxPlayers > 0 && next.numPlayers >= next.maxPlayers;
-    if (isFull) {
+    if (isFull && card.dataset.command) {
         card.removeAttribute("data-command");
         card.setAttribute("role", "group");
         card.setAttribute("aria-disabled", "true");
         card.tabIndex = -1;
-    } else {
+    } else if (!isFull && !card.dataset.command) {
         card.dataset.command = "join_lobby";
         card.setAttribute("role", "button");
         card.removeAttribute("aria-disabled");
@@ -999,9 +999,9 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
     }
     if (prev.kind !== next.kind) card.dataset.lobbyKind = next.kind;
     if (prev.mapName !== next.mapName) card.dataset.mapName = next.mapName;
-    const mapDetail = card.querySelector<HTMLElement>("[data-lobby-map-detail]");
-    if (mapDetail && mapDetail.textContent !== next.mapDetail) {
-        mapDetail.textContent = next.mapDetail || next.mapLabel;
+    if (prev.mapDetail !== next.mapDetail) {
+        const mapDetail = card.querySelector<HTMLElement>("[data-lobby-map-detail]");
+        if (mapDetail) mapDetail.textContent = next.mapDetail || next.mapLabel;
     }
 
     const plan = planLobbyCardTransition(prev, next);
@@ -1016,7 +1016,8 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
         card.setAttribute("aria-label", lobbyLabel(next));
     }
     state.snapshot = next;
-    if (prev.hasPassword !== next.hasPassword) syncLockIcon(card, next.hasPassword, shouldAnimateCard());
+    const animate = !browser && shouldAnimateCard();
+    if (prev.hasPassword !== next.hasPassword) syncLockIcon(card, next.hasPassword, animate);
     if (
         !plan.isRotation &&
         !plan.mapChanged &&
@@ -1030,7 +1031,6 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
         return;
     }
 
-    const animate = shouldAnimateCard();
     if (!plan.isRotation && !plan.mapChanged && !plan.modeChanged) {
         const gen = state.transitionGen;
         if (plan.mapLabelChanged) {
@@ -1049,12 +1049,11 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
     const nextUrl = lobbyThumb(lobby);
     const currentArt = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current");
     if (plan.mapChanged && currentArt) {
+        if (browser) currentArt.removeAttribute("src");
         currentArt.dataset.thumbSrc = nextUrl;
         delete currentArt.dataset.thumbState;
         delete currentArt.dataset.thumbLoadingUrl;
     }
-    const fx = pickLobbyTransitionFx(state.fxIndex++, plan.modeChanged, plan.mapChanged);
-
     const fireHudTransitions = function () {
         if (!card.isConnected || state.transitionGen !== gen) return;
         if (plan.isRotation && animate) {
@@ -1082,11 +1081,12 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby) {
         }
     };
 
-    if (!plan.mapChanged) {
+    if (browser || !plan.mapChanged) {
         fireHudTransitions();
         return;
     }
 
+    const fx = pickLobbyTransitionFx(state.fxIndex++, plan.modeChanged, plan.mapChanged);
     if (!animate) {
         fireHudTransitions();
         preloadLobbyThumbnail(lobby)
@@ -1168,9 +1168,11 @@ function clearLeavingCardState(card: HTMLElement): void {
     if (card.dataset.lobbyLeaving === "1") {
         delete card.dataset.lobbyLeaving;
         card.classList.remove("is-leaving");
-        card.dataset.command = "join_lobby";
+        if (!card.hasAttribute("aria-disabled")) {
+            card.dataset.command = "join_lobby";
+            card.tabIndex = 0;
+        }
         card.removeAttribute("aria-hidden");
-        card.tabIndex = 0;
     }
 }
 
@@ -1309,19 +1311,20 @@ function syncLobbyList(
     emptyMessage: string,
     showCreateAction = false,
 ) {
-    const reducedMotion = isLobbyMotionReduced();
+    const browser = container.dataset.lobbyList === "browser";
+    const reducedMotion = browser || isLobbyMotionReduced();
     const isHomeList = container.dataset.lobbyList === "home";
-    const cards: Record<string, HTMLElement> = Object.create(null);
+    const cards = new Map<number, HTMLElement>();
     let existingMatchmakingCard: HTMLElement | null = null;
     container.querySelectorAll<HTMLElement>("[data-lobby-card]").forEach(function (card) {
-        const id = String(card.dataset.lobbyId);
-        if (cards[id]) {
+        const id = Number(card.dataset.lobbyId);
+        if (cards.has(id)) {
             cleanupCardOnRemoval(card);
             clearLeavingCardState(card);
             card.remove();
             return;
         }
-        cards[id] = card;
+        cards.set(id, card);
         if (isHomeList && !existingMatchmakingCard && card.dataset.lobbyKind === "Matchmaking") {
             existingMatchmakingCard = card;
         }
@@ -1330,22 +1333,17 @@ function syncLobbyList(
     if (!lobbies.length) {
         if (isHomeList && existingMatchmakingCard && !reducedMotion) {
             const mmCard: HTMLElement = existingMatchmakingCard;
-            const mmId = String(mmCard.dataset.lobbyId || "");
-            Object.keys(cards).forEach(function (id) {
-                if (id !== mmId) {
-                    dismissLobbyCard(cards[id], false);
+            cards.forEach(function (card) {
+                if (card !== mmCard) {
+                    dismissLobbyCard(card, false);
                 }
             });
             armMatchmakingVacancyGrace(container, mmCard, emptyMessage, showCreateAction);
             return;
         }
-        const expiring = Object.keys(cards);
+        const expiring = Array.from(cards.values());
         if (!expiring.length || reducedMotion) {
-            expiring.forEach(function (id) {
-                cleanupCardOnRemoval(cards[id]);
-                clearLeavingCardState(cards[id]);
-                cards[id].remove();
-            });
+            expiring.forEach((card) => dismissLobbyCard(card, true));
             renderEmptyState(container, emptyMessage, showCreateAction, !reducedMotion);
             return;
         }
@@ -1362,8 +1360,8 @@ function syncLobbyList(
             container,
             window.setTimeout(mountEmptyIfIdle, LOBBY_EXIT_DURATION_MS + 20),
         );
-        expiring.forEach(function (id) {
-            dismissLobbyCard(cards[id], false, () => {
+        expiring.forEach(function (card) {
+            dismissLobbyCard(card, false, () => {
                 remaining -= 1;
                 if (remaining <= 0) {
                     mountEmptyIfIdle();
@@ -1378,34 +1376,55 @@ function syncLobbyList(
     const empty = container.querySelector(".sow-menu__empty");
     if (empty) empty.remove();
 
-    const seen: Record<string, boolean> = Object.create(null);
+    if (browser) {
+        // Keep the grid in DOM order. A new room takes the vacated cell before
+        // we append anything, so a rotation doesn't move the surviving cards.
+        const incoming = new Map(lobbies.map((lobby) => [lobby.id, lobby]));
+        const replacements = lobbies.filter((lobby) => !cards.has(lobby.id)).values();
+        const ordered: MenuLobby[] = [];
+        for (const [id, card] of Array.from(cards)) {
+            const lobby = incoming.get(id) ?? replacements.next().value;
+            cards.delete(id);
+            if (!lobby) {
+                dismissLobbyCard(card, true);
+                continue;
+            }
+            if (id !== lobby.id && card === document.activeElement) card.blur();
+            cards.set(lobby.id, card);
+            incoming.delete(lobby.id);
+            ordered.push(lobby);
+        }
+        lobbies = ordered.concat(Array.from(incoming.values()));
+    }
+
+    const seen = new Set<number>();
     let enterIndex = 0;
     let cursor = container.firstElementChild;
     lobbies.forEach(function (lobby) {
-        const id = String(lobby.id);
-        if (seen[id]) return;
-        seen[id] = true;
+        const id = lobby.id;
+        if (seen.has(id)) return;
+        seen.add(id);
         while (cursor && cursor.classList.contains("is-leaving")) {
             cursor = cursor.nextElementSibling;
         }
-        let card = cards[id];
+        let card = cards.get(id);
         if (!card && isHomeList && lobby.kind === "Matchmaking" && existingMatchmakingCard) {
             const reusedCard: HTMLElement = existingMatchmakingCard;
-            const oldId = String(reusedCard.dataset.lobbyId || "");
+            const oldId = Number(reusedCard.dataset.lobbyId);
             card = reusedCard;
             existingMatchmakingCard = null;
-            delete cards[oldId];
+            cards.delete(oldId);
         } else if (card === existingMatchmakingCard) {
             existingMatchmakingCard = null;
         }
 
         const isNew = !card;
-        if (isNew) {
+        if (!card) {
             card = makeLobbyCard(lobby);
         } else {
             clearLeavingCardState(card);
             clearVacancyTimer(card);
-            updateLobbyCard(card, lobby);
+            updateLobbyCard(card, lobby, browser);
         }
         if (card !== cursor) {
             container.insertBefore(card, cursor);
@@ -1417,10 +1436,9 @@ function syncLobbyList(
             animateLobbyCardEnter(card, enterIndex);
             enterIndex += 1;
         }
-        delete cards[id];
+        cards.delete(id);
     });
-    Object.keys(cards).forEach(function (id) {
-        const leftover = cards[id];
+    cards.forEach(function (leftover) {
         if (isHomeList && leftover.dataset.lobbyKind === "Matchmaking" && !reducedMotion) {
             armMatchmakingVacancyGrace(container, leftover, emptyMessage, showCreateAction);
         } else {
