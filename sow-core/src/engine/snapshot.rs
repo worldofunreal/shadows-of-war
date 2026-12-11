@@ -95,30 +95,131 @@ impl SowEngine {
         }
         let mut nuke_available_by_player = vec![false; max_pid + 1];
         let mut nuke_cooldown_by_player = vec![0u32; max_pid + 1];
-        for building in &self.buildings {
-            let pid = usize::from(building.owner_id);
-            if pid > max_pid {
-                continue;
-            }
-            let charges_cap = match building.kind {
-                crate::game::BuildingKind::MilitaryCamp => {
-                    crate::game::BuildingKind::strategic_tier(building.active_level())
+        let mut defense_posts = Vec::new();
+        let defense_dirty = self.render_defense_dirty;
+        self.render_defense_dirty = false;
+        let reload_empty = self.nuclear_reload.is_empty();
+        let productions_empty = self.building_productions.is_empty();
+        let upgrades_empty = self.upgrade_targets.is_empty();
+
+        let buildings: Vec<crate::protocol::BuildingSnapshot> = self
+            .buildings
+            .iter()
+            .map(|b| {
+                let is_port = b.kind == crate::game::BuildingKind::Port;
+                if defense_dirty
+                    && b.kind == crate::game::BuildingKind::Tower
+                    && !b.under_construction
+                {
+                    defense_posts.push(b.tile_idx);
                 }
-                crate::game::BuildingKind::MissileSilo if self.legacy_building_rules => {
-                    building.active_level()
+                let has_anti_nuke = self.legacy_building_rules
+                    && b.kind == crate::game::BuildingKind::City
+                    && !productions_empty
+                    && self
+                        .building_productions
+                        .get(&b.id)
+                        .is_some_and(|p| p.has_anti_nuke);
+                let mut wait_cached = None;
+                let mut wait_ticks = |engine: &Self, id: u64| -> u32 {
+                    *wait_cached.get_or_insert_with(|| {
+                        if reload_empty {
+                            0
+                        } else {
+                            engine.nuclear_wait_ticks(id)
+                        }
+                    })
+                };
+                let (nuke_charges_cap, strategic_wait) = match b.kind {
+                    crate::game::BuildingKind::MilitaryCamp => (
+                        crate::game::BuildingKind::strategic_tier(b.active_level()),
+                        true,
+                    ),
+                    crate::game::BuildingKind::MissileSilo if self.legacy_building_rules => {
+                        (b.active_level(), true)
+                    }
+                    crate::game::BuildingKind::MissileSilo => (b.active_level(), false),
+                    _ => (0, false),
+                };
+                let nuke_ready = if nuke_charges_cap == 0 {
+                    false
+                } else if reload_empty {
+                    true
+                } else {
+                    self.nuclear_charges(b.id, nuke_charges_cap) > 0
+                };
+                if strategic_wait && nuke_charges_cap > 0 {
+                    let pid = usize::from(b.owner_id);
+                    if pid <= max_pid {
+                        nuke_available_by_player[pid] |= nuke_ready;
+                        let wait = wait_ticks(self, b.id);
+                        let current = &mut nuke_cooldown_by_player[pid];
+                        if wait > 0 && (*current == 0 || wait < *current) {
+                            *current = wait;
+                        }
+                    }
                 }
-                _ => 0,
-            };
-            if charges_cap == 0 {
-                continue;
-            }
-            nuke_available_by_player[pid] |= self.nuclear_charges(building.id, charges_cap) > 0;
-            let wait = self.nuclear_wait_ticks(building.id);
-            let current = &mut nuke_cooldown_by_player[pid];
-            if wait > 0 && (*current == 0 || wait < *current) {
-                *current = wait;
-            }
-        }
+                let (arsenal_build, warship_queue) = if is_port && !productions_empty {
+                    self.building_productions.get(&b.id).map_or_else(
+                        || (None, Vec::new()),
+                        |prod| {
+                            if let Some(build) = prod.arsenal_build
+                                && build.kind == crate::game::CityArsenalKind::Warship
+                            {
+                                let mut production = prod.clone();
+                                production.normalize_legacy_warship();
+                                (production.active_warship_build(), production.warship_queue)
+                            } else {
+                                (prod.active_warship_build(), prod.warship_queue.clone())
+                            }
+                        },
+                    )
+                } else {
+                    (None, Vec::new())
+                };
+                let sam_cooldown_ticks = if reload_empty {
+                    0
+                } else {
+                    match b.kind {
+                        crate::game::BuildingKind::SAM | crate::game::BuildingKind::MissileSilo => {
+                            wait_ticks(self, b.id)
+                        }
+                        crate::game::BuildingKind::Tower | crate::game::BuildingKind::MilitaryCamp
+                            if b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL =>
+                        {
+                            wait_ticks(self, b.id)
+                        }
+                        _ => 0,
+                    }
+                };
+                let upgrade_target_level = if upgrades_empty {
+                    0
+                } else {
+                    self.upgrade_targets
+                        .get(&b.id)
+                        .copied()
+                        .filter(|&target| target > b.level)
+                        .unwrap_or(0)
+                };
+                crate::protocol::BuildingSnapshot {
+                    id: b.id,
+                    tile_idx: b.tile_idx,
+                    owner_id: b.owner_id,
+                    kind: b.kind,
+                    level: b.level,
+                    under_construction: b.under_construction,
+                    ticks_until_complete: b.ticks_until_complete,
+                    has_anti_nuke,
+                    nuke_ready,
+                    arsenal_build,
+                    warship_queue,
+                    sam_cooldown_ticks,
+                    upgrade_target_level,
+                    base_level: b.base_level,
+                }
+            })
+            .collect();
+
         if self.legacy_building_rules {
             let nuclear_city_level =
                 crate::building::nuclear_city_level(self.campaign_unlocks.is_some());
@@ -279,17 +380,6 @@ impl SowEngine {
             })
             .collect();
 
-        let mut defense_posts = Vec::new();
-        if self.render_defense_dirty {
-            for b in &self.buildings {
-                if b.kind == crate::game::BuildingKind::Tower && !b.under_construction {
-                    defense_posts.push(b.tile_idx);
-                }
-            }
-        }
-        let defense_dirty = self.render_defense_dirty;
-        self.render_defense_dirty = false;
-
         let spawn_timer_secs =
             if let crate::game::GamePhase::Spawning { end_tick } = &self.state.phase {
                 Some(
@@ -299,99 +389,6 @@ impl SowEngine {
             } else {
                 None
             };
-
-        let buildings: Vec<crate::protocol::BuildingSnapshot> = self
-            .buildings
-            .iter()
-            .map(|b| {
-                let is_port = b.kind == crate::game::BuildingKind::Port;
-                let has_anti_nuke = self.legacy_building_rules
-                    && b.kind == crate::game::BuildingKind::City
-                    && self
-                        .building_productions
-                        .get(&b.id)
-                        .is_some_and(|p| p.has_anti_nuke);
-                let nuke_ready = if self.nuclear_reload.is_empty() {
-                    match b.kind {
-                        crate::game::BuildingKind::MilitaryCamp => {
-                            crate::game::BuildingKind::strategic_tier(b.active_level()) > 0
-                        }
-                        crate::game::BuildingKind::MissileSilo => b.active_level() > 0,
-                        _ => false,
-                    }
-                } else {
-                    match b.kind {
-                        crate::game::BuildingKind::MilitaryCamp => {
-                            let tier = crate::game::BuildingKind::strategic_tier(b.active_level());
-                            tier > 0 && self.nuclear_charges(b.id, tier) > 0
-                        }
-                        crate::game::BuildingKind::MissileSilo => {
-                            self.nuclear_charges(b.id, b.active_level()) > 0
-                        }
-                        _ => false,
-                    }
-                };
-                let (arsenal_build, warship_queue) = if is_port && !self.building_productions.is_empty()
-                {
-                    self.building_productions.get(&b.id).map_or_else(
-                        || (None, Vec::new()),
-                        |prod| {
-                            if let Some(build) = prod.arsenal_build
-                                && build.kind == crate::game::CityArsenalKind::Warship
-                            {
-                                let mut production = prod.clone();
-                                production.normalize_legacy_warship();
-                                (production.active_warship_build(), production.warship_queue)
-                            } else {
-                                (prod.active_warship_build(), prod.warship_queue.clone())
-                            }
-                        },
-                    )
-                } else {
-                    (None, Vec::new())
-                };
-                let sam_cooldown_ticks = if self.nuclear_reload.is_empty() {
-                    0
-                } else {
-                    match b.kind {
-                        crate::game::BuildingKind::SAM
-                        | crate::game::BuildingKind::MissileSilo => self.nuclear_wait_ticks(b.id),
-                        crate::game::BuildingKind::Tower
-                        | crate::game::BuildingKind::MilitaryCamp
-                            if b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL =>
-                        {
-                            self.nuclear_wait_ticks(b.id)
-                        }
-                        _ => 0,
-                    }
-                };
-                let upgrade_target_level = if self.upgrade_targets.is_empty() {
-                    0
-                } else {
-                    self.upgrade_targets
-                        .get(&b.id)
-                        .copied()
-                        .filter(|&target| target > b.level)
-                        .unwrap_or(0)
-                };
-                crate::protocol::BuildingSnapshot {
-                    id: b.id,
-                    tile_idx: b.tile_idx,
-                    owner_id: b.owner_id,
-                    kind: b.kind,
-                    level: b.level,
-                    under_construction: b.under_construction,
-                    ticks_until_complete: b.ticks_until_complete,
-                    has_anti_nuke,
-                    nuke_ready,
-                    arsenal_build,
-                    warship_queue,
-                    sam_cooldown_ticks,
-                    upgrade_target_level,
-                    base_level: b.base_level,
-                }
-            })
-            .collect();
 
         crate::protocol::SimSnapshot {
             tick: self.state.tick,
