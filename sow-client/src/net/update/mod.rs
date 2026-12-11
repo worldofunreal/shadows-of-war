@@ -176,7 +176,13 @@ impl SowApp {
             exit_to_menu_after_net,
             lobby_exit_to_menu,
             relay_session_resumed,
+            relay_history_gap,
         } = self.process_ws_messages();
+
+        if relay_history_gap {
+            self.return_from_relay_failure("menu.connection_lost");
+            return;
+        }
 
         if self.finished_relay_match() {
             ws_disconnected = false;
@@ -337,8 +343,10 @@ impl SowApp {
             return;
         }
 
-        if self.ui.app.phase == crate::ClientPhase::Playing
-            && now.duration_since(self.net.last_ping_time) >= Duration::from_secs(1)
+        if self.ui.app.main_menu_state.is_connected
+            && (relay_session_resumed
+                || (self.ui.app.phase == crate::ClientPhase::Playing
+                    && now.duration_since(self.net.last_ping_time) >= Duration::from_secs(1)))
         {
             if let Some(client) = self.net.client.as_ref() {
                 let ping = sow_core::protocol::ClientMessage::Ping {
@@ -361,8 +369,8 @@ impl SowApp {
             && !self.net.is_offline
         {
             let on_relay = self.ws_on_relay();
-            let admission_frames = if on_relay {
-                let Some(frames) = self.relay_admission_frames() else {
+            let admission = if on_relay {
+                let Some(admission) = self.relay_admission() else {
                     log::warn!(
                         "[CLIENT NET] missing relay ticket lobby={:?}",
                         self.sim.my_lobby_id
@@ -370,13 +378,13 @@ impl SowApp {
                     self.return_from_relay_failure("menu.connection_lost");
                     return;
                 };
-                Some(frames)
+                Some(admission)
             } else {
                 None
             };
             self.ui.app.main_menu_state.is_connecting = true;
             let url = self.ui.app.main_menu_state.server_address.clone();
-            let attempt = spawn_sow_client_connect(url, &self.net.connect_tx, admission_frames);
+            let attempt = spawn_sow_client_connect(url, &self.net.connect_tx, admission);
             self.net.pending_relay_connect = on_relay.then_some(attempt);
         }
     }

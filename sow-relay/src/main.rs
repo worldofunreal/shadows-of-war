@@ -426,10 +426,6 @@ fn base_mgmt_port() -> u16 {
 
 const ADMISSION_FRAME_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// Max consecutive missed ticks before dropping a slow client.
-/// At 10 ticks/s, 100 = 10 seconds of grace before dropping a slow client.
-const MAX_MISSED_TICKS: u32 = 100;
-
 /// Per-connection outbound channel capacity. Expanded to 128 to buffer transient network jitter.
 const PER_CLIENT_CHANNEL: usize = 128;
 
@@ -514,7 +510,6 @@ enum RelayEvent {
 
 struct ClientChannel {
     sender: mpsc::Sender<Arc<Vec<u8>>>,
-    missed_ticks: u32,
     generation: u64,
 }
 
@@ -747,9 +742,7 @@ struct LobbyState {
     valid_players: HashMap<u16, String>,
     session_ids: HashMap<u16, u64>,
     ticket_digests: HashMap<u16, [u8; 32]>,
-    /// Authentication state is separate from the player roster: the initial
-    /// relay ticket is one-shot, while the reconnect capability is rotated
-    /// after every accepted reconnect. Only SHA-256 digests are retained.
+    /// Reconnect tickets rotate at admission. Only SHA-256 digests are retained.
     auth: Arc<Mutex<RelayAuthState>>,
     clients: Arc<Mutex<HashMap<u16, ClientChannel>>>,
     progress: Arc<progress::Forwarder>,
@@ -759,8 +752,20 @@ struct LobbyState {
 
 #[derive(Default)]
 struct RelayAuthState {
-    initial_used: HashSet<u16>,
-    reconnect_digests: HashMap<u16, [u8; 32]>,
+    sessions: HashMap<u16, RelaySessionTicket>,
+}
+
+struct RelaySessionTicket {
+    digest: [u8; 32],
+    generation: u64,
+    /// The presented credential is retryable until this socket confirms receipt.
+    unconfirmed: Option<(AdmissionCredential, Instant)>,
+}
+
+#[derive(Clone, Copy)]
+enum AdmissionCredential {
+    Initial,
+    Reconnect([u8; 32]),
 }
 
 type Registry = Arc<RwLock<HashMap<u64, Arc<LobbyState>>>>;
@@ -1423,7 +1428,8 @@ async fn tick_task(
                         && all_players_connected_at
                             .is_some_and(|connected_at: Instant| connected_at.elapsed() >= LEGACY_CLIENT_PROBE);
                     let entry_expired = match_started.elapsed() >= MATCH_ENTRY_GRACE;
-                    if tracked && (end_requested || already_finalized
+                    // An admitted casual client can still leave explicitly before its first turn.
+                    if tracked && (end_requested || (ranked && already_finalized)
                         || (entry_expired && !all_ready && (ranked || ready == 0) && !legacy_fallback))
                     {
                         // Close admission under the same lock used by ticket validation.
@@ -1544,35 +1550,23 @@ async fn tick_task(
                 let mut dropped_players = Vec::new();
                 clients.retain(|player_id, client| {
                     match client.sender.try_send(json.clone()) {
-                        Ok(()) => {
-                            client.missed_ticks = 0;
-                            true
-                        }
+                        Ok(()) => true,
                         Err(TrySendError::Full(_)) => {
-                            client.missed_ticks += 1;
-                            if client.missed_ticks >= MAX_MISSED_TICKS {
-                                warn!("Player {player_id} dropped: {}/{} consecutive missed ticks",
-                                    client.missed_ticks, MAX_MISSED_TICKS);
-                                dropped_players.push((*player_id, client.generation));
-                                false
-                            } else {
-                                if client.missed_ticks == 1 || client.missed_ticks % 10 == 0 {
-                                    warn!("Player {player_id} slow: {} missed ticks",
-                                        client.missed_ticks);
-                                }
-                                true
-                            }
+                            // A later turn cannot be sent across this hole. Reconnect replays it.
+                            warn!("[relay] turn queue full lobby={} player={} turn={}; requiring reconnect", state.id, player_id, tick_number - 1);
+                            dropped_players.push(*player_id);
+                            false
                         }
                         Err(TrySendError::Closed(_)) => {
                             info!("Player {player_id} channel closed, removing");
-                            dropped_players.push((*player_id, client.generation));
+                            dropped_players.push(*player_id);
                             false
                         }
                     }
                 });
 
                 if !dropped_players.is_empty() {
-                    for (pid, _) in dropped_players {
+                    for pid in dropped_players {
                         state.tracker.lock().unwrap().disconnect(pid, Instant::now());
                         pending_intents.push(StampedIntent {
                             player_id: pid,
@@ -1784,10 +1778,28 @@ async fn close_ws_with_reason(
     Ok(())
 }
 
-fn role_session_id(role: &Option<Role>) -> Option<u64> {
-    match role {
-        Some(Role::RelayPlayer { lobby, player_id }) => lobby.session_ids.get(player_id).copied(),
-        None => None,
+fn parse_upgrade_credential(credential: &str) -> Option<ClientMessage> {
+    let mut parts = credential.splitn(4, '.');
+    let kind = parts.next()?;
+    let lobby_id = parts.next()?.parse().ok()?;
+    let player_id = parts.next()?.parse().ok()?;
+    let ticket = parts.next()?;
+    if ticket.len() != 64 || !ticket.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let ticket = ticket.to_owned();
+    match kind {
+        "ready" => Some(ClientMessage::ReadyWithTicket {
+            lobby_id,
+            player_id,
+            ticket,
+        }),
+        "resume" => Some(ClientMessage::ReconnectWithTicket {
+            lobby_id,
+            player_id,
+            ticket,
+        }),
+        _ => None,
     }
 }
 
@@ -1822,20 +1834,44 @@ async fn ws_task(
         );
     };
 
+    use tokio_tungstenite::tungstenite::{
+        handshake::server::{Request, Response},
+        http::header::{HeaderValue, SEC_WEBSOCKET_PROTOCOL},
+    };
+
     let ws_started = Instant::now();
+    let mut upgrade_admission = None;
     let ws = match tokio::time::timeout(
         Duration::from_secs(HANDSHAKE_TIMEOUT_SECS),
         tokio_tungstenite::accept_hdr_async(
             conn,
-            |request: &tokio_tungstenite::tungstenite::handshake::server::Request, response| {
-                if request.uri().path() == "/ws/" {
-                    Ok(response)
-                } else {
-                    Err(tokio_tungstenite::tungstenite::http::Response::builder()
+            |request: &Request, mut response: Response| {
+                if request.uri().path() != "/ws/" {
+                    return Err(tokio_tungstenite::tungstenite::http::Response::builder()
                         .status(404)
                         .body(None)
-                        .expect("valid WebSocket rejection response"))
+                        .expect("valid WebSocket rejection response"));
                 }
+                if let Some(offer) = request.headers().get(SEC_WEBSOCKET_PROTOCOL)
+                    .and_then(|value| value.to_str().ok())
+                {
+                    let mut protocols = offer.split(',').map(str::trim);
+                    if protocols.next() == Some(sow_data::RELAY_ADMISSION_PROTOCOL) {
+                        upgrade_admission = protocols.next().and_then(parse_upgrade_credential);
+                        if upgrade_admission.is_none() || protocols.next().is_some() {
+                            return Err(tokio_tungstenite::tungstenite::http::Response::builder()
+                                .status(400)
+                                .body(None)
+                                .expect("valid WebSocket rejection response"));
+                        }
+                        // Echo the protocol name only. The credential stays in the request.
+                        response.headers_mut().insert(
+                            SEC_WEBSOCKET_PROTOCOL,
+                            HeaderValue::from_static(sow_data::RELAY_ADMISSION_PROTOCOL),
+                        );
+                    }
+                }
+                Ok(response)
             },
         ),
     )
@@ -1860,109 +1896,63 @@ async fn ws_task(
     let (mut write, mut read) = ws.split();
     let (direct_tx, mut direct_rx) = mpsc::channel::<Arc<Vec<u8>>>(PER_CLIENT_CHANNEL);
 
-    // This listener belongs to a single match. Every player must present a ticket.
-    let first_frame_started = Instant::now();
-    let first_frame_us: u128;
-    let registration: Option<RelayRegistration>;
-    match tokio::time::timeout(ADMISSION_FRAME_TIMEOUT, read.next()).await {
-        Ok(Some(Ok(Message::Binary(b)))) => {
-            first_frame_us = first_frame_started.elapsed().as_micros();
-            match bincode::deserialize::<ClientMessage>(&b) {
-                Ok(ClientMessage::ReadyWithTicket {
-                    lobby_id,
-                    player_id,
-                    ticket,
-                }) => {
-                    registration = try_register_with_admission(
-                        &registry,
-                        lobby_id,
-                        player_id,
-                        RelayAdmission::Initial(&ticket),
-                        generation,
-                        &direct_tx,
-                    )
-                    .await;
-                    let role = registration.as_ref().map(|result| result.role.clone());
-                    let audit_session_id = role_session_id(&role);
-                    info!(
-                        "[relay] first-frame ticket Ready origin=external_network lobby={} player={} registered={} peer={} session_id={:?} fd={} generation={}",
-                        lobby_id,
-                        player_id,
-                        registration.is_some(),
-                        peer,
-                        audit_session_id,
-                        fd,
-                        generation
-                    );
-                }
-                Ok(ClientMessage::ReconnectWithTicket {
-                    lobby_id,
-                    player_id,
-                    ticket,
-                }) => {
-                    registration = try_register_with_admission(
-                        &registry,
-                        lobby_id,
-                        player_id,
-                        RelayAdmission::Reconnect(&ticket),
-                        generation,
-                        &direct_tx,
-                    )
-                    .await;
-                    let role = registration.as_ref().map(|result| result.role.clone());
-                    let audit_session_id = role_session_id(&role);
-                    info!(
-                        "[relay] first-frame reconnect origin=external_network lobby={} player={} registered={} peer={} session_id={:?} fd={} generation={}",
-                        lobby_id,
-                        player_id,
-                        registration.is_some(),
-                        peer,
-                        audit_session_id,
-                        fd,
-                        generation
-                    );
-                }
-                Ok(_) => {
-                    warn!("[relay] ignored first frame fd={}", fd);
-                    registration = None;
-                }
-                Err(e) => {
-                    warn!("[relay] deserialize err {} fd={}", e, fd);
-                    registration = None;
+    let used_upgrade_admission = upgrade_admission.is_some();
+    let (request, first_frame_us) = if used_upgrade_admission {
+        (upgrade_admission, 0)
+    } else {
+        let first_frame_started = Instant::now();
+        let incoming = tokio::time::timeout(ADMISSION_FRAME_TIMEOUT, read.next()).await;
+        let elapsed = first_frame_started.elapsed().as_micros();
+        let request = match incoming {
+            Ok(Some(Ok(Message::Binary(bytes)))) => {
+                match bincode::deserialize::<ClientMessage>(&bytes) {
+                    Ok(request) => Some(request),
+                    Err(error) => {
+                        warn!("[relay] first frame decode failed fd={fd} err={error}");
+                        None
+                    }
                 }
             }
+            Ok(Some(Ok(_))) => None,
+            Ok(Some(Err(error))) => {
+                warn!("[ws] recv err fd={fd} err={error}");
+                log_handshake_timing("first_frame_error", ws_us, elapsed);
+                return;
+            }
+            Ok(None) => {
+                log_handshake_timing("closed_before_first_frame", ws_us, elapsed);
+                return;
+            }
+            Err(_) => {
+                log_handshake_timing("admission_frame_timeout", ws_us, elapsed);
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(1),
+                    close_ws_with_reason(
+                        &mut write,
+                        &mut read,
+                        CloseCode::Again,
+                        "relay admission timed out",
+                    ),
+                )
+                .await;
+                return;
+            }
+        };
+        (request, elapsed)
+    };
+    let registration = match request.as_ref() {
+        Some(ClientMessage::ReadyWithTicket { lobby_id, player_id, ticket }) => {
+            try_register_with_admission(
+                &registry, *lobby_id, *player_id, RelayAdmission::Initial(ticket), generation, &direct_tx
+            ).await
         }
-        Ok(Some(Ok(_))) => {
-            first_frame_us = first_frame_started.elapsed().as_micros();
-            registration = None;
+        Some(ClientMessage::ReconnectWithTicket { lobby_id, player_id, ticket }) => {
+            try_register_with_admission(
+                &registry, *lobby_id, *player_id, RelayAdmission::Reconnect(ticket), generation, &direct_tx
+            ).await
         }
-        Ok(Some(Err(e))) => {
-            first_frame_us = first_frame_started.elapsed().as_micros();
-            warn!("[ws] recv err fd={} err={}", fd, e);
-            log_handshake_timing("first_frame_error", ws_us, first_frame_us);
-            return;
-        }
-        Ok(None) => {
-            first_frame_us = first_frame_started.elapsed().as_micros();
-            log_handshake_timing("closed_before_first_frame", ws_us, first_frame_us);
-            return;
-        }
-        Err(_) => {
-            first_frame_us = first_frame_started.elapsed().as_micros();
-            log_handshake_timing("admission_frame_timeout", ws_us, first_frame_us);
-            let _ = tokio::time::timeout(
-                Duration::from_secs(1),
-                close_ws_with_reason(
-                    &mut write,
-                    &mut read,
-                    CloseCode::Again,
-                    "relay admission timed out",
-                ),
-            )
-            .await;
-            return;
-        }
-    }
+        _ => None,
+    };
 
     let role = registration.as_ref().map(|result| result.role.clone());
     let initial_frames = registration
@@ -1998,6 +1988,17 @@ async fn ws_task(
         return;
     }
 
+    if used_upgrade_admission
+        && let Some(Role::RelayPlayer { lobby, player_id }) = &role
+    {
+        // This client uses GameReady. Don't let the legacy start probe race
+        // the browser's open callback or the first paint of the loading screen.
+        let _ = lobby.ev_tx.send(RelayEvent::GameLoading {
+            player_id: *player_id,
+            generation,
+        }).await;
+    }
+
     // The replay prefix is sent directly before this connection begins reading
     // its bounded live-turn queue. Admission captured the prefix before adding
     // the connection to that queue, so history and live turns have one clean
@@ -2020,7 +2021,13 @@ async fn ws_task(
         log_handshake_timing("admission_write_error", ws_us, first_frame_us);
         return;
     }
-    log_handshake_timing("success", ws_us, first_frame_us);
+    log_handshake_timing(
+        if used_upgrade_admission { "upgrade_admission" } else { "success" },
+        ws_us,
+        first_frame_us,
+    );
+    // The player registry now owns the only sender. Removal wakes this socket.
+    drop(direct_tx);
 
     // Relay player: the per-connection loop, routed to its lobby.
     let my_lobby: Option<Arc<LobbyState>> = match &role {
@@ -2201,9 +2208,20 @@ async fn ws_task(
                                         }
                                     }
                                     ClientMessage::Ping { client_time } => {
+                                        if let (Some(lobby), Some(pid)) = (&my_lobby, my_player_id)
+                                            && let Some(ticket) = lobby.auth.lock().await.sessions.get_mut(&pid)
+                                            && ticket.generation == generation
+                                        {
+                                            ticket.unconfirmed = None;
+                                        }
                                         let pong = ServerMessage::Pong { client_time };
                                         if let Ok(json) = bincode::serialize(&pong) {
-                                            let _ = direct_tx.try_send(Arc::new(json));
+                                            if !matches!(tokio::time::timeout(
+                                                Duration::from_millis(ws_write_timeout_ms()),
+                                                write.send(Message::Binary(json)),
+                                            ).await, Ok(Ok(()))) {
+                                                break;
+                                            }
                                         }
                                     }
                                     _ => {}
@@ -2231,7 +2249,21 @@ async fn ws_task(
                     }
                 }
             }
-            Some(direct_data) = direct_rx.recv() => {
+            direct_data = direct_rx.recv() => {
+                let Some(direct_data) = direct_data.filter(|_| !direct_rx.is_closed()) else {
+                    let retryable = match (&my_lobby, my_player_id) {
+                        (Some(lobby), Some(pid)) => lobby.tracker.lock().unwrap().can_reconnect(pid),
+                        _ => false,
+                    };
+                    let (code, reason) = if retryable {
+                        (CloseCode::Again, "relay connection needs resync")
+                    } else {
+                        (CloseCode::Policy, "relay participation closed")
+                    };
+                    let _ = tokio::time::timeout(Duration::from_secs(1),
+                        close_ws_with_reason(&mut write, &mut read, code, reason)).await;
+                    break;
+                };
                 // Hot path (ticks flowing). select! may starve the interval
                 // branch here, so ping + reap checks live on this branch too.
                 if last_ping.elapsed() >= Duration::from_secs(WS_PING_SECS) {
@@ -2281,7 +2313,7 @@ async fn ws_task(
                 // registry) or this client was dropped by the tick task, end
                 // this connection so the Arc<LobbyState> (and its live replay
                 // window) is released instead of being pinned alive forever.
-                if let (Some(lobby), Some(pid)) = (&my_lobby, &my_player_id) {
+                if let Some(lobby) = &my_lobby {
                     let still_registered = registry.read().await.contains_key(&lobby.id);
                     if !still_registered {
                         let finalized = lobby.closing.load(Ordering::Acquire);
@@ -2317,24 +2349,6 @@ async fn ws_task(
                                 &mut write,
                                 &mut read,
                                 CloseCode::Normal,
-                                reason,
-                            ),
-                        )
-                        .await;
-                        if !matches!(&close, Ok(Ok(()))) {
-                            warn!("[ws] fd={fd} lobby={} close handshake failed result={close:?}", lobby.id);
-                        }
-                        break;
-                    }
-                    if !lobby.clients.lock().await.contains_key(pid) {
-                        let reason = "player removed from active relay";
-                        info!("[ws] fd={fd} player={pid} lobby={} closing connection: {reason}", lobby.id);
-                        let close = tokio::time::timeout(
-                            Duration::from_millis(ws_write_timeout_ms()),
-                            close_ws_with_reason(
-                                &mut write,
-                                &mut read,
-                                CloseCode::Policy,
                                 reason,
                             ),
                         )
@@ -2442,70 +2456,36 @@ async fn try_register_with_admission(
         );
         return None;
     }
-    let reconnect_token = {
-        let mut auth = lobby.auth.lock().await;
-        match admission {
-            RelayAdmission::Initial(ticket) => {
-                if !ticket_is_current(lobby.ticket_expires_at) {
-                    warn!(
-                        "[relay] expired relay ticket lobby={} player={}",
-                        lobby_id, player_id
-                    );
-                    return None;
-                }
-                let valid = lobby
-                    .ticket_digests
-                    .get(&player_id)
-                    .is_some_and(|expected| ticket_matches(ticket, expected));
-                if !valid {
-                    warn!(
-                        "[relay] invalid relay ticket lobby={} player={}",
-                        lobby_id, player_id
-                    );
-                    return None;
-                }
-                if !auth.initial_used.insert(player_id) {
-                    warn!(
-                        "[relay] replayed initial relay ticket lobby={} player={}",
-                        lobby_id, player_id
-                    );
-                    return None;
-                }
-                let (token, digest) = new_reconnect_token();
-                auth.reconnect_digests.insert(player_id, digest);
-                Some(token)
-            }
-            RelayAdmission::Reconnect(ticket) => {
-                let valid = auth
-                    .reconnect_digests
-                    .get(&player_id)
-                    .is_some_and(|expected| ticket_matches(ticket, expected));
-                if !valid {
-                    warn!(
-                        "[relay] invalid or replayed reconnect ticket lobby={} player={}",
-                        lobby_id, player_id
-                    );
-                    return None;
-                }
-                let (token, digest) = new_reconnect_token();
-                auth.reconnect_digests.insert(player_id, digest);
-                Some(token)
+    let mut auth = lobby.auth.lock().await;
+    let now = Instant::now();
+    let session = auth.sessions.get(&player_id);
+    let credential = match admission {
+        RelayAdmission::Initial(ticket)
+            if ticket_is_current(lobby.ticket_expires_at)
+                && lobby.ticket_digests.get(&player_id).is_some_and(|digest| ticket_matches(ticket, digest)) =>
+        {
+            match session {
+                None => Some((AdmissionCredential::Initial, now + RECONNECT_GRACE)),
+                Some(session) => session.unconfirmed.filter(|(credential, until)| {
+                    matches!(credential, AdmissionCredential::Initial) && now < *until
+                }),
             }
         }
+        RelayAdmission::Reconnect(ticket) => session.and_then(|session| {
+            if ticket_matches(ticket, &session.digest) {
+                Some((AdmissionCredential::Reconnect(session.digest), now + RECONNECT_GRACE))
+            } else {
+                session.unconfirmed.filter(|(credential, until)| {
+                    now < *until && matches!(credential, AdmissionCredential::Reconnect(digest) if ticket_matches(ticket, digest))
+                })
+            }
+        }),
+        _ => None,
     };
-
-    if !lobby
-        .tracker
-        .lock()
-        .unwrap()
-        .reconnect(player_id, Instant::now())
-    {
-        warn!(
-            "[relay] reconnect grace expired lobby={} player={}",
-            lobby_id, player_id
-        );
+    let Some(credential) = credential else {
+        warn!("[relay] invalid, expired or consumed ticket lobby={lobby_id} player={player_id}");
         return None;
-    }
+    };
     // The tick owner uses this same clients lock while appending and
     // broadcasting each turn. Snapshot before subscribing so every turn is
     // either in this prefix or in the live queue, never both or neither.
@@ -2517,20 +2497,26 @@ async fn try_register_with_admission(
         }
     };
     let mut initial_frames = Vec::with_capacity(history.len() + 1);
-    if let Some(token) = reconnect_token {
-        let message = ServerMessage::RelayReconnectTicket {
-            lobby_id,
-            player_id,
-            ticket: token,
-        };
-        match bincode::serialize(&message) {
-            Ok(bytes) => initial_frames.push(bytes),
-            Err(e) => warn!(
-                "[relay] reconnect ticket serialization failed lobby={} player={} err={}",
-                lobby_id, player_id, e
-            ),
-        }
+    let (token, digest) = new_reconnect_token();
+    let acknowledgment = ServerMessage::RelayReconnectTicket {
+        lobby_id,
+        player_id,
+        ticket: token,
+    };
+    let acknowledgment = bincode::serialize(&acknowledgment).map_err(|error| {
+        warn!("[relay] could not serialize admission acknowledgment lobby={lobby_id}: {error}");
+    }).ok()?;
+    if !lobby.tracker.lock().unwrap().reconnect(player_id, now) {
+        warn!("[relay] reconnect grace expired lobby={lobby_id} player={player_id}");
+        return None;
     }
+    auth.sessions.insert(player_id, RelaySessionTicket {
+        digest,
+        generation,
+        unconfirmed: Some(credential),
+    });
+    drop(auth);
+    initial_frames.push(acknowledgment);
     for past_turn in history {
         let msg = ServerTurnMessage { turn: past_turn };
         if let Ok(json) = bincode::serialize(&ServerMessage::Turn(msg)) {
@@ -2542,7 +2528,6 @@ async fn try_register_with_admission(
         player_id,
         ClientChannel {
             sender: direct_tx.clone(),
-            missed_ticks: 0,
             generation,
         },
     );

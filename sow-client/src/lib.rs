@@ -119,10 +119,15 @@ pub(crate) fn camera_zoom_lower_bound(screen_w: f32, screen_h: f32, map_w: u32, 
     fit_w.max(fit_h).max(CAMERA_MIN_ZOOM)
 }
 
+struct RelayConnectAdmission {
+    credential_protocol: String,
+    legacy_frames: [Vec<u8>; 2],
+}
+
 fn spawn_sow_client_connect(
     url: String,
     connect_tx: &app::WakeSender<(String, Result<SowClient, String>)>,
-    admission_frames: Option<[Vec<u8>; 2]>,
+    admission: Option<RelayConnectAdmission>,
 ) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
     let tx = (*connect_tx).clone();
     let url_clone = url.clone();
@@ -155,12 +160,27 @@ fn spawn_sow_client_connect(
     }
 
     wasm_bindgen_futures::spawn_local(async move {
-        let res = SowClient::connect(&url_clone).await;
+        let mut legacy_frames = None;
+        let res = if let Some(admission) = admission {
+            let protocols = [
+                sow_data::RELAY_ADMISSION_PROTOCOL,
+                admission.credential_protocol.as_str(),
+            ];
+            match SowClient::connect(&url_clone, Some(protocols)).await {
+                Err(_) if !finished.load(Ordering::SeqCst) => {
+                    // In a mixed release the old relay will not negotiate the protocol.
+                    legacy_frames = Some(admission.legacy_frames);
+                    SowClient::connect(&url_clone, None).await
+                }
+                result => result,
+            }
+        } else {
+            SowClient::connect(&url_clone, None).await
+        };
         if !finished.swap(true, Ordering::SeqCst) {
             match res {
                 Ok(c) => {
-                    // Send admission as soon as the socket opens, before the next game frame.
-                    if let Some(frames) = admission_frames {
+                    if let Some(frames) = legacy_frames {
                         for frame in frames {
                             c.send(frame);
                         }

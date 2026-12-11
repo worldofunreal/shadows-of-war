@@ -9,32 +9,41 @@ fn should_use_exit_game_loader(phase: ClientPhase) -> bool {
 }
 
 impl SowApp {
-    pub(crate) fn relay_admission_frames(&self) -> Option<[Vec<u8>; 2]> {
+    pub(crate) fn relay_admission(&self) -> Option<crate::RelayConnectAdmission> {
         use sow_core::protocol::ClientMessage;
 
         let lobby_id = self.sim.my_lobby_id?;
         let player_id = self.sim.my_player_id?;
-        let admission = if let Some(ticket) = self.sim.relay_reconnect_ticket.clone() {
-            ClientMessage::ReconnectWithTicket {
-                lobby_id,
-                player_id,
-                ticket,
-            }
+        let (kind, ticket) = if let Some(ticket) = self.sim.relay_reconnect_ticket.as_ref() {
+            ("resume", ticket)
         } else {
             let (ticket_lobby, ticket_player, ticket) = self.sim.relay_ticket.as_ref()?;
             if (*ticket_lobby, *ticket_player) != (lobby_id, player_id) {
                 return None;
             }
+            ("ready", ticket)
+        };
+        let credential_protocol = format!("{kind}.{lobby_id}.{player_id}.{ticket}");
+        let admission = if kind == "resume" {
+            ClientMessage::ReconnectWithTicket {
+                lobby_id,
+                player_id,
+                ticket: ticket.clone(),
+            }
+        } else {
             ClientMessage::ReadyWithTicket {
                 lobby_id,
                 player_id,
                 ticket: ticket.clone(),
             }
         };
-        Some([
-            bincode::serialize(&admission).ok()?,
-            bincode::serialize(&ClientMessage::GameLoading {}).ok()?,
-        ])
+        Some(crate::RelayConnectAdmission {
+            credential_protocol,
+            legacy_frames: [
+                bincode::serialize(&admission).ok()?,
+                bincode::serialize(&ClientMessage::GameLoading {}).ok()?,
+            ],
+        })
     }
 
     pub(crate) fn make_join_message(

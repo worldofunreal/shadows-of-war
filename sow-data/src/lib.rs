@@ -6,6 +6,7 @@ pub const MIN_RANKED_FFA_PARTICIPANTS: usize = 16;
 pub const MAX_MATCH_SECONDS: u64 = 4 * 60 * 60;
 /// Time allowed for players to enter a newly registered match.
 pub const MATCH_ENTRY_GRACE_SECS: u64 = 30;
+pub const RELAY_ADMISSION_PROTOCOL: &str = "sow-match-v1";
 pub const MATCH_PROGRESS_INTERVAL_SECONDS: u64 = 5;
 pub const MAX_MATCH_CHUNK_BYTES: usize = 1024 * 1024;
 pub const MAX_MATCH_ARCHIVE_BYTES: usize = 256 * 1024 * 1024;

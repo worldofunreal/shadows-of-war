@@ -11,6 +11,7 @@ pub(super) struct ProcessWsResult {
     pub(super) exit_to_menu_after_net: bool,
     pub(super) lobby_exit_to_menu: bool,
     pub(super) relay_session_resumed: bool,
+    pub(super) relay_history_gap: bool,
 }
 
 impl SowApp {
@@ -27,6 +28,7 @@ impl SowApp {
         let mut exit_to_menu_after_net = false;
         let mut lobby_exit_to_menu = false;
         let mut relay_session_resumed = false;
+        let mut relay_history_gap = false;
         let mut natural_closure = None;
         let mut natural_finish = None;
         let mut map_download_to_start = None;
@@ -184,8 +186,26 @@ impl SowApp {
                         }
                     }
                     ServerMessage::Turn(turn_msg) => {
-                        if self.ws_on_relay() && !self.ui.app.main_menu_state.is_connected {
-                            continue;
+                        if self.ws_on_relay() {
+                            if !self.ui.app.main_menu_state.is_connected {
+                                continue;
+                            }
+                            let expected = self.sim.turn_queue.back()
+                                .map(|turn| turn.turn_number)
+                                .or(self.sim.last_turn_number)
+                                .map_or(0, |turn| turn + 1);
+                            let received = turn_msg.turn.turn_number;
+                            if received < expected {
+                                continue; // Reconnect can replay already queued or applied turns.
+                            }
+                            if received > expected {
+                                log::warn!(
+                                    "[CLIENT NET] relay history incomplete lobby={:?} expected_turn={expected} received_turn={received}",
+                                    self.sim.my_lobby_id,
+                                );
+                                relay_history_gap = true;
+                                break;
+                            }
                         }
                         // NOTE(2026-08-22): per-turn [DIAG NET] logging
                         // disabled — added to diagnose the F-Stack relay
@@ -648,6 +668,7 @@ impl SowApp {
             exit_to_menu_after_net,
             lobby_exit_to_menu,
             relay_session_resumed,
+            relay_history_gap,
         }
     }
 

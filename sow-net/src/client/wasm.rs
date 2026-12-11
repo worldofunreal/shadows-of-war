@@ -50,8 +50,20 @@ impl SowClient {
         self.close_info.lock().ok()?.as_ref().cloned()
     }
 
-    pub async fn connect(url: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let ws = WebSocket::new(url).map_err(|e| {
+    pub async fn connect(
+        url: &str,
+        protocols: Option<[&str; 2]>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let ws = if let Some(protocols) = protocols {
+            let offered = js_sys::Array::new();
+            for protocol in protocols {
+                offered.push(&JsValue::from_str(protocol));
+            }
+            WebSocket::new_with_str_sequence(url, &offered)
+        } else {
+            WebSocket::new(url)
+        }
+        .map_err(|e| {
             e.as_string()
                 .unwrap_or_else(|| "WebSocket creation failed".to_string())
         })?;
