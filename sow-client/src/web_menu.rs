@@ -2626,6 +2626,11 @@ impl SowApp {
                         self.input.camera_focus_waiting_for_input_release =
                             tutorial_focus && self.input.is_pointer_gesture_active();
                     }
+                    // Runs after the camera shot branch: `on_map` borrows `self.sim` until then.
+                    if require_owned_fleet && let Some(fleet_id) = fleet_id {
+                        // LOCATE also selects the ship, so its move and patrol controls open.
+                        self.select_warship_alone(fleet_id);
+                    }
                 }
             }
         }

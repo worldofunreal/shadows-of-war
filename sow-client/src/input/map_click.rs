@@ -428,20 +428,28 @@ impl SowApp {
         }) else {
             return false;
         };
-        self.close_map_context_menu();
-        self.ui.app.hud_state.warship_move_targeting = false;
         if self.input.shift_pressed {
+            self.close_map_context_menu();
+            self.ui.app.hud_state.warship_move_targeting = false;
             let ids = &mut self.ui.app.hud_state.selected_warship_ids;
             if let Some(pos) = ids.iter().position(|id| *id == fleet_id) {
                 ids.remove(pos);
             } else {
                 ids.push(fleet_id);
             }
+            self.ui.app.hud_state.warship_selected_at = web_time::Instant::now();
         } else {
-            self.ui.app.hud_state.selected_warship_ids = vec![fleet_id];
+            self.select_warship_alone(fleet_id);
         }
-        self.ui.app.hud_state.warship_selected_at = web_time::Instant::now();
         true
+    }
+
+    /// Selects one owned warship. A map tap and the warship LOCATE button both use this.
+    pub(crate) fn select_warship_alone(&mut self, fleet_id: u64) {
+        self.close_map_context_menu();
+        self.ui.app.hud_state.warship_move_targeting = false;
+        self.ui.app.hud_state.selected_warship_ids = vec![fleet_id];
+        self.ui.app.hud_state.warship_selected_at = web_time::Instant::now();
     }
 
     pub(crate) fn move_selected_warships_to_tile(&mut self, tile_idx: u32) -> bool {
