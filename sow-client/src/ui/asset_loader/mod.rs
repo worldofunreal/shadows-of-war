@@ -88,6 +88,8 @@ impl AssetLoader {
     ) -> Vec<String> {
         lobbies
             .iter()
+            // Custom maps are downloaded on JoinAck. Browsing only needs thumbnails.
+            .filter(|lobby| lobby.kind == sow_core::protocol::LobbyKind::Matchmaking)
             .filter_map(|lobby| {
                 let key = Self::map_key(&lobby.map_name);
                 (!self.restore_cached_map(&key) && self.maps_in_flight.insert(key.clone()))

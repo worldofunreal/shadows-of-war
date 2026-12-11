@@ -78,14 +78,18 @@ pub(crate) fn apply_lobbies_broadcast(
     state.lobbies = broadcast.lobbies.clone();
     normalize_lobby_list(&mut state.lobbies);
     if let Some(id) = joined_id {
-        if let Some(broadcast_lobby) = state.lobbies.iter_mut().find(|l| l.id == id) {
+        if let Some(broadcast_lobby) = state.lobbies.iter_mut().find(|l| l.id == id)
+            && let Some(snap) = joined_snapshot.as_ref()
+        {
             // If the joined lobby is in the broadcast, preserve live timer if countdown is active
-            if let Some(ref snap) = joined_snapshot
-                && snap.is_counting_down
-                && snap.timer_secs < broadcast_lobby.timer_secs
-            {
+            if snap.is_counting_down && snap.timer_secs < broadcast_lobby.timer_secs {
                 broadcast_lobby.timer_secs = snap.timer_secs;
                 broadcast_lobby.is_counting_down = snap.is_counting_down;
+            }
+            // Rotating rooms broadcast a count only. Keep the roster from JoinAck/SyncState.
+            if broadcast_lobby.players.is_empty() {
+                broadcast_lobby.players.clone_from(&snap.players);
+                broadcast_lobby.num_players = snap.num_players;
             }
         } else if let Some(snap) = joined_snapshot {
             // If the joined lobby is in Loading/ReadyForRelay phase and omitted from broadcast,

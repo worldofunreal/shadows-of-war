@@ -669,11 +669,7 @@ fn spawn_waiting_lobby(
 fn ensure_rotating_lobby_depth(games: &mut Vec<ServerLobby>, next_id: &mut u64) {
     let mut open = games
         .iter()
-        .filter(|lobby| {
-            lobby.rotation_preset_index.is_some()
-                && lobby.joinable()
-                && lobby.players.len() < lobby.config.max_players as usize
-        })
+        .filter(|lobby| lobby.rotation_preset_index.is_some() && lobby.joinable())
         .count();
     if open >= ROTATING_LOBBY_COUNT {
         return;
@@ -743,7 +739,7 @@ fn normalize_map_roster(
     }
 }
 
-/// Keep one quick-join beacon and eighteen open server-owned Custom presets.
+/// Keep one quick-join beacon.
 fn ensure_queue_depth(games: &mut Vec<ServerLobby>, next_id: &mut u64) {
     let has_joinable = games.iter().any(|g| {
         g.joinable()
@@ -767,7 +763,6 @@ fn ensure_queue_depth(games: &mut Vec<ServerLobby>, next_id: &mut u64) {
             },
         );
     }
-    ensure_rotating_lobby_depth(games, next_id);
 }
 
 fn promote_countdown(games: &mut [ServerLobby], draining: bool) {
@@ -1281,12 +1276,6 @@ fn join_player_inner(
         league_score,
     });
 
-    // Rotating presets keep a full Ghost target; humans take seats from that
-    // target, and the roster returns to full if they leave.
-    if lobby.rotation_preset_index.is_some() && lobby.fill_internal_bots {
-        lobby.bot_fill_target = Some(lobby.config.max_players as usize);
-    }
-
     if is_new_host {
         lobby.host_player_id = Some(player_id);
     }
@@ -1307,12 +1296,6 @@ pub fn leave_player(games: &mut [ServerLobby], lobby_id: u64, player_id: u16) {
         lobby.ready_players.remove(&player_id);
         if before != lobby.players.len() {
             log::info!("Player {} left lobby {}", player_id, lobby_id);
-            if lobby.rotation_preset_index.is_some()
-                && lobby.fill_internal_bots
-                && !lobby.players.iter().any(|player| !player.is_internal_bot)
-            {
-                lobby.bot_fill_target = Some(lobby.config.max_players as usize);
-            }
             if lobby.kind == LobbyKind::RankedFFA
                 && lobby.phase == LobbyPhase::Loading
                 && lobby.players.iter().any(|player| !player.is_internal_bot)
@@ -1601,7 +1584,15 @@ pub fn master_tick(
                 LobbyPhase::Waiting => false,
                 LobbyPhase::CountingDown => {
                     lobby.countdown_secs -= TICK_SECS;
-                    if lobby.countdown_secs <= 0.0 {
+                    if lobby.countdown_secs > 0.0 {
+                        false
+                    } else if lobby.rotation_preset_index.is_some()
+                        && lobby.players.iter().all(|p| p.is_internal_bot)
+                    {
+                        // The visible countdown ended without a network player.
+                        // Refill the slot below without preparing a match.
+                        true
+                    } else {
                         if lobby.kind == LobbyKind::RankedFFA
                             && lobby.players.len()
                                 < crate::matchmaking_population::MIN_RANKED_FFA_PARTICIPANTS
@@ -1623,35 +1614,22 @@ pub fn master_tick(
                                 retired_matchmaking_ids.insert(lobby.id);
                             }
                         }
+                        false
                     }
-                    false
                 }
                 LobbyPhase::Loading => {
                     lobby.countdown_secs -= TICK_SECS;
 
-                    let players: Vec<sow_core::protocol::LobbyPlayerSyncState> = lobby
-                        .players
-                        .iter()
-                        .map(|p| sow_core::protocol::LobbyPlayerSyncState {
-                            name: p.name.clone(),
-                            is_ready: lobby.ready_players.contains(&p.player_id),
-                            download_progress: p.download_progress,
-                            leader: (!p.random_leader).then_some(p.leader),
-                            player_id: p.player_id,
-                            team: p.team,
-                        })
-                        .collect();
-
                     let sync_msg = sow_core::protocol::ServerSyncStateMessage {
                         time_remaining: lobby.countdown_secs.max(0.0),
-                        players,
+                        players: lobby_roster(lobby),
                         is_starting: true,
                     };
                     match bincode::serialize(&sow_core::protocol::ServerMessage::SyncState(
                         sync_msg,
                     )) {
                         Ok(sync_json) => {
-                            for p in &lobby.players {
+                            for p in lobby.players.iter().filter(|p| !p.is_internal_bot) {
                                 if let Err(e) = p.tx.try_send(sync_json.clone()) {
                                     log::debug!(
                                         "[LOADING] SyncState send failed for player {} in lobby {}: {}",
@@ -1712,9 +1690,30 @@ pub fn master_tick(
         }
         i += 1;
     }
+    if !draining {
+        ensure_rotating_lobby_depth(games, next_id);
+    }
 }
 
 pub fn lobby_to_info(g: &ServerLobby) -> LobbyInfo {
+    lobby_info(g, lobby_roster(g))
+}
+
+fn lobby_roster(g: &ServerLobby) -> Vec<sow_core::protocol::LobbyPlayerSyncState> {
+    g.players
+        .iter()
+        .map(|p| sow_core::protocol::LobbyPlayerSyncState {
+            name: p.name.clone(),
+            is_ready: g.ready_players.contains(&p.player_id),
+            download_progress: p.download_progress,
+            leader: (!p.random_leader).then_some(p.leader),
+            player_id: p.player_id,
+            team: p.team,
+        })
+        .collect()
+}
+
+fn lobby_info(g: &ServerLobby, players: Vec<sow_core::protocol::LobbyPlayerSyncState>) -> LobbyInfo {
     LobbyInfo {
         id: g.id,
         kind: g.kind,
@@ -1728,18 +1727,7 @@ pub fn lobby_to_info(g: &ServerLobby) -> LobbyInfo {
         },
         map_name: g.config.map_name.clone(),
         game_mode: g.game_mode.clone(),
-        players: g
-            .players
-            .iter()
-            .map(|p| sow_core::protocol::LobbyPlayerSyncState {
-                name: p.name.clone(),
-                is_ready: g.ready_players.contains(&p.player_id),
-                download_progress: p.download_progress,
-                leader: (!p.random_leader).then_some(p.leader),
-                player_id: p.player_id,
-                team: p.team,
-            })
-            .collect(),
+        players,
         has_password: g.password.is_some(),
         host_name: g.host_name.clone(),
         bot_count: g.config.bot_count,
@@ -1753,21 +1741,9 @@ pub fn lobby_to_info(g: &ServerLobby) -> LobbyInfo {
 /// All joinable lobbies (Matchmaking or Custom) push roster/timer updates to all members.
 /// Called every tick so all players see joiners and countdown in real time.
 pub fn sync_host_lobby_to_members(lobby: &ServerLobby) {
-    if !lobby.joinable() {
+    if !lobby.joinable() || lobby.players.iter().all(|p| p.is_internal_bot) {
         return;
     }
-    let players: Vec<sow_core::protocol::LobbyPlayerSyncState> = lobby
-        .players
-        .iter()
-        .map(|p| sow_core::protocol::LobbyPlayerSyncState {
-            name: p.name.clone(),
-            is_ready: lobby.ready_players.contains(&p.player_id),
-            download_progress: p.download_progress,
-            leader: (!p.random_leader).then_some(p.leader),
-            player_id: p.player_id,
-            team: p.team,
-        })
-        .collect();
     let time_remaining = if matches!(lobby.phase, LobbyPhase::CountingDown) {
         lobby.countdown_secs.max(0.0)
     } else {
@@ -1775,12 +1751,12 @@ pub fn sync_host_lobby_to_members(lobby: &ServerLobby) {
     };
     let sync_msg = sow_core::protocol::ServerSyncStateMessage {
         time_remaining,
-        players,
+        players: lobby_roster(lobby),
         is_starting: false,
     };
     match bincode::serialize(&sow_core::protocol::ServerMessage::SyncState(sync_msg)) {
         Ok(sync_json) => {
-            for p in &lobby.players {
+            for p in lobby.players.iter().filter(|p| !p.is_internal_bot) {
                 if let Err(e) = p.tx.try_send(sync_json.clone()) {
                     log::debug!(
                         "[SYNC] Failed to send SyncState to player {} in lobby {}: {}",
@@ -1819,7 +1795,14 @@ pub fn build_lobby_broadcast(games: &[ServerLobby]) -> Vec<LobbyInfo> {
                     LobbyKind::Ranked1v1 | LobbyKind::RankedFFA => false,
                 }
         })
-        .map(lobby_to_info)
+        .map(|lobby| {
+            if lobby.rotation_preset_index.is_some() {
+                // Cards show the live count. Only lobby members need the full roster.
+                lobby_info(lobby, Vec::new())
+            } else {
+                lobby_to_info(lobby)
+            }
+        })
         .collect();
     infos.sort_by_key(|l| l.id);
     infos
