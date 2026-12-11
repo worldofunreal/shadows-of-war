@@ -171,10 +171,30 @@ impl SowEngine {
             return;
         }
         let tick = self.state.tick;
+        let tick_u32 = self.current_tick_u32();
+        let fresh = u64::from(cfg.reciprocate_fresh_ticks);
         let min = cfg.check_window[0].max(1);
         let max = cfg.check_window[1].max(min);
         let mut due: Vec<u16> = Vec::new();
+        let mut fresh_human_emotes: Vec<(u16, EmoteKind, Option<crate::protocol::Team>)> =
+            Vec::new();
+        let mut active_human_traitors: Vec<u16> = Vec::new();
         for p in &self.state.players {
+            if p.is_live_human() {
+                if p.alive && p.has_spawned {
+                    if fresh > 0
+                        && let Some(emote) = p.active_emote
+                        && !emote.scripted
+                        && tick.saturating_sub(emote.started_tick) <= fresh
+                    {
+                        fresh_human_emotes.push((p.id, emote.kind, p.team));
+                    }
+                    if crate::diplomacy::is_traitor_active(p, tick_u32) {
+                        active_human_traitors.push(p.id);
+                    }
+                }
+                continue;
+            }
             if !matches!(
                 ai_tier(p.player_type, p.is_ai_controlled),
                 Some(AiTier::Ghost | AiTier::Nation)
@@ -197,13 +217,24 @@ impl SowEngine {
             }
         }
         for bot_id in due {
-            self.ai_emote_personality_check(bot_id, cfg);
+            self.ai_emote_personality_check(
+                bot_id,
+                cfg,
+                &fresh_human_emotes,
+                &active_human_traitors,
+            );
         }
     }
 
     /// One bot's probabilistic situation check. First matching trigger wins (the hard
     /// window allows a single emote per check).
-    fn ai_emote_personality_check(&mut self, bot_id: u16, cfg: AiEmoteTuning) {
+    fn ai_emote_personality_check(
+        &mut self,
+        bot_id: u16,
+        cfg: AiEmoteTuning,
+        fresh_human_emotes: &[(u16, EmoteKind, Option<crate::protocol::Team>)],
+        active_human_traitors: &[u16],
+    ) {
         let tick = self.state.tick;
         let tick_u32 = self.current_tick_u32();
         if self
@@ -219,7 +250,9 @@ impl SowEngine {
             .is_none_or(|&until| until <= tick_u32);
 
         // Reciprocity answers fresh human emotes even inside the soft cooldown.
-        if let Some((kind, human_id)) = self.ai_emote_reciprocity(bot_id, cfg) {
+        if let Some((kind, human_id)) =
+            self.ai_emote_reciprocity(bot_id, fresh_human_emotes)
+        {
             self.ai_emote_emit_directed(bot_id, kind, human_id, false);
             return;
         }
@@ -236,13 +269,16 @@ impl SowEngine {
         }
 
         // Mock a human traitor — only the most hostile bot, no pile-on. Private notice.
-        if emote_roll_one_in(
-            self.state.seed,
-            bot_id,
-            tick,
-            SALT_MOCK,
-            cfg.traitor_mock_chance,
-        ) && let Some(traitor_id) = self.ai_emote_traitor_mock_target(bot_id)
+        if !active_human_traitors.is_empty()
+            && emote_roll_one_in(
+                self.state.seed,
+                bot_id,
+                tick,
+                SALT_MOCK,
+                cfg.traitor_mock_chance,
+            )
+            && let Some(traitor_id) =
+                self.ai_emote_traitor_mock_target(bot_id, active_human_traitors)
             && self.ai_emote_emit_directed(bot_id, EmoteKind::Threat, traitor_id, true)
         {
             return;
@@ -284,47 +320,37 @@ impl SowEngine {
     fn ai_emote_reciprocity(
         &mut self,
         bot_id: u16,
-        cfg: AiEmoteTuning,
+        fresh_human_emotes: &[(u16, EmoteKind, Option<crate::protocol::Team>)],
     ) -> Option<(EmoteKind, u16)> {
-        let fresh = u64::from(cfg.reciprocate_fresh_ticks);
-        if fresh == 0 {
+        if fresh_human_emotes.is_empty() {
             return None;
         }
-        let tick = self.state.tick;
-        let neighbors: Vec<u16> = self
-            .state
-            .map
-            .neighbor_entries(bot_id)
-            .iter()
-            .map(|&(id, _)| id)
-            .filter(|&id| id != 0)
-            .collect();
-        let me = self.state.player(bot_id)?;
-        for p in &self.state.players {
-            if !p.is_live_human() || !p.alive || !p.has_spawned {
-                continue;
-            }
-            let Some(emote) = p.active_emote else {
-                continue;
+        for &(human_id, kind, human_team) in fresh_human_emotes {
+            let allied_or_team = {
+                let Some(me) = self.state.player(bot_id) else {
+                    return None;
+                };
+                me.alliances.contains(&human_id)
+                    || (me.team.is_some() && me.team == human_team)
             };
-            // Scripted campaign lines are not player communication.
-            if emote.scripted || tick.saturating_sub(emote.started_tick) > fresh {
-                continue;
-            }
-            let related = me.alliances.contains(&p.id)
-                || (me.team.is_some() && me.team == p.team)
-                || neighbors.contains(&p.id);
-            if !related {
+            if !allied_or_team
+                && !self
+                    .state
+                    .map
+                    .neighbor_entries(bot_id)
+                    .iter()
+                    .any(|&(id, _)| id == human_id)
+            {
                 continue;
             }
             return Some((
-                match emote.kind {
+                match kind {
                     EmoteKind::Threat => EmoteKind::Threat,
                     EmoteKind::Greet => EmoteKind::Greet,
                     EmoteKind::Celebrate => EmoteKind::Celebrate,
                     EmoteKind::Help => EmoteKind::Greet,
                 },
-                p.id,
+                human_id,
             ));
         }
         None
@@ -346,16 +372,15 @@ impl SowEngine {
     /// Only the most hostile Ghost/Nation mocks each human traitor (openfrontio avoids
     /// pile-on). Hostility proxy without relation scores: bordering the traitor first,
     /// then largest territory, then lowest id. Returns the traitor this bot mocks.
-    fn ai_emote_traitor_mock_target(&mut self, bot_id: u16) -> Option<u16> {
-        let tick_u32 = self.current_tick_u32();
-        let traitors: Vec<u16> = self
-            .state
-            .players
-            .iter()
-            .filter(|p| p.is_live_human() && crate::diplomacy::is_traitor_active(p, tick_u32))
-            .map(|p| p.id)
-            .collect();
-        for traitor_id in traitors {
+    fn ai_emote_traitor_mock_target(
+        &mut self,
+        bot_id: u16,
+        traitors: &[u16],
+    ) -> Option<u16> {
+        if traitors.is_empty() {
+            return None;
+        }
+        for &traitor_id in traitors {
             let traitor_team = self.state.player(traitor_id).and_then(|p| p.team);
             let candidates: Vec<u16> = self
                 .state
