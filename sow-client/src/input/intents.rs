@@ -249,7 +249,7 @@ impl SowApp {
                     kind: crate::app::ClickMarkerKind::TransportOrder,
                 });
                 if let Some(sent) = troops.filter(|t| t.is_finite() && *t > 0.0) {
-                    self.ui.push_order_confirmation([wx, wy], sent, true, now);
+                    self.ui.push_order_confirmation([wx, wy], sent, None, now);
                 }
                 self.sfx
                     .play_transport_launch(now, self.spatial_sound_params(wx, wy));
@@ -394,26 +394,22 @@ impl SowApp {
                 } else {
                     (cursor_world[0], cursor_world[1])
                 };
-                if self.ui.click_markers.len() >= 24 {
-                    self.ui.click_markers.remove(0);
-                }
-                self.ui.click_markers.push(crate::app::ClickMarker {
-                    world_x: wx,
-                    world_y: wy,
-                    origin_world: None,
-                    start_time: now,
-                    kind: crate::app::ClickMarkerKind::TroopOrder {
-                        hostile: attack.target_owner != 0,
-                    },
-                });
-                // Flash enemy borders red
                 self.ui
-                    .border_flashes
-                    .push(crate::app::BorderFlashInstance {
+                    .show_troop_order(attack.target_owner, [wx, wy], None, now);
+                if attack.target_owner != 0 {
+                    let flash = crate::app::BorderFlashInstance {
                         player_id: attack.target_owner,
                         start_time: now,
                         attacker_count: 1,
-                    });
+                    };
+                    if let Some(active) = self.ui.border_flashes.iter_mut().find(|active| {
+                        active.player_id == attack.target_owner
+                    }) {
+                        *active = flash;
+                    } else {
+                        self.ui.border_flashes.push(flash);
+                    }
+                }
                 let commitment = self.ui.app.hud_state.attack_ratio.clamp(0.05, 1.0);
                 let target_archetype = if attack.target_owner == 0 {
                     0
@@ -437,10 +433,6 @@ impl SowApp {
                     attack.target_owner,
                     self.spatial_sound_params(wx, wy),
                 );
-                if let Some(troops) = attack.troops {
-                    self.ui
-                        .push_order_confirmation([wx, wy], troops, false, now);
-                }
                 let my_id = self
                     .sim
                     .my_player_id

@@ -391,6 +391,18 @@ fn cascade_callout_style(
         CascadeCalloutKind::NavalStreak => ([0.12, 0.78, 1.0, 1.0], TextGradient::AutoFromColor),
         CascadeCalloutKind::NuclearStreak => ([0.92, 0.12, 0.82, 1.0], TextGradient::AutoFromColor),
         CascadeCalloutKind::LandingStreak => ([0.08, 0.9, 0.68, 1.0], TextGradient::AutoFromColor),
+        CascadeCalloutKind::AttackCombo => {
+            let intensity = f32::from(chain_step.saturating_sub(1)) / 7.0;
+            (
+                [
+                    0.18 + 0.82 * intensity,
+                    0.92 - 0.24 * intensity,
+                    0.38 - 0.27 * intensity,
+                    1.0,
+                ],
+                TextGradient::AutoFromColor,
+            )
+        }
         CascadeCalloutKind::AttackStalled => ([0.96, 0.19, 0.02, 1.0], TextGradient::AutoFromColor),
         CascadeCalloutKind::AttackOrder if naval_order => {
             ([0.45, 0.92, 1.0, 1.0], TextGradient::AutoFromColor)
@@ -420,6 +432,11 @@ fn render_cascade_callout(
         return;
     }
     let elapsed = now.duration_since(callout.start_time).as_secs_f32();
+    let elapsed = callout.attack_combo.map_or(elapsed, |combo| {
+        // The milestone plays the entry once. Further orders only keep the label on screen.
+        elapsed.min(crate::app::ATTACK_COMBO_WINDOW.as_secs_f32())
+            .max(now.saturating_duration_since(combo.last_at).as_secs_f32())
+    });
     let Some(motion) = cascade_callout_motion(
         elapsed,
         callout.kind.duration(),
@@ -435,6 +452,7 @@ fn render_cascade_callout(
     let sf = layout.sf;
     let shield = callout.kind == CascadeCalloutKind::AttackStalled;
     let is_order = callout.kind == CascadeCalloutKind::AttackOrder;
+    let naval_order = is_order && callout.order_target.is_none();
     let show_cards = dev.vfx_feedback_cards;
     let fb_scale = dev.feedback_text_scale.clamp(0.25, 3.0);
     let streak_scale = if emphatic {
@@ -449,6 +467,16 @@ fn render_cascade_callout(
     let prepared = match &mut callout.prepared_label {
         Some((cached, prepared)) if *cached == key => prepared,
         slot => {
+            if let Some(amount) = callout.accumulated_amount {
+                crate::utils::format_number_into(&mut callout.label, amount);
+                callout.label.insert(0, '+');
+            } else if let Some(combo) = callout.attack_combo {
+                callout.label = format!(
+                    "COMBO ×{} · {}",
+                    combo.orders,
+                    crate::utils::format_number(combo.troops)
+                );
+            }
             &slot
                 .insert((key, text.prepare_string(&callout.label, spacing, 0.0)))
                 .1
@@ -509,7 +537,7 @@ fn render_cascade_callout(
         callout.kind,
         callout.streak_category,
         callout.chain_step,
-        callout.naval_order,
+        naval_order,
     );
     let confirm_flash = if is_order && !layout.reduced_motion {
         (1.0 - (elapsed / 0.18).clamp(0.0, 1.0)).powi(2)
@@ -546,7 +574,7 @@ fn render_cascade_callout(
                 ],
                 (1.25 + 0.45 * confirm_flash) * sf.max(1.0),
             );
-            let ping_dur = if callout.naval_order {
+            let ping_dur = if naval_order {
                 NAVAL_ORDER_MARKER_DURATION
             } else {
                 TROOP_ORDER_MARKER_DURATION
@@ -1178,11 +1206,16 @@ fn render_click_markers(
                     1.1 * sf,
                 );
             }
-            crate::app::ClickMarkerKind::TroopOrder { hostile } => {
-                let (radius, style) = if hostile {
-                    (24.0, OrderPingStyle::TroopAssault)
+            crate::app::ClickMarkerKind::TroopOrder { target_owner, strength } => {
+                let (radius, style, alpha, glow) = if target_owner != 0 {
+                    (
+                        21.0 + 5.0 * strength,
+                        OrderPingStyle::TroopAssault,
+                        0.58 + 0.4 * strength,
+                        0.48 + 0.5 * strength,
+                    )
                 } else {
-                    (22.0, OrderPingStyle::TroopExpand)
+                    (22.0, OrderPingStyle::TroopExpand, 0.98, 0.98)
                 };
                 let r = radius * zoom_factor * sf;
                 text.push_order_ping(
@@ -1192,8 +1225,8 @@ fn render_click_markers(
                     t,
                     style,
                     reduced_motion,
-                    [0.12, 0.88, 0.34, 0.98],
-                    [0.46, 0.98, 0.56, 0.98],
+                    [0.12, 0.88, 0.34, alpha],
+                    [0.46, 0.98, 0.56, glow],
                 );
             }
             crate::app::ClickMarkerKind::TransportOrder => {

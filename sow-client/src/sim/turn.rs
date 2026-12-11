@@ -1,7 +1,28 @@
-use crate::app::{SowApp, TutorialObservation};
+use crate::app::{InputState, SowApp, TutorialObservation, UiState};
 use sow_core::engine::SowEngine;
 use sow_core::game::GameEvent;
 use sow_core::protocol::Turn;
+
+fn apply_intents_with_local_feedback(
+    engine: &mut SowEngine,
+    ui: &mut UiState,
+    input: &InputState,
+    intents: &[sow_core::protocol::StampedIntent],
+    my_id: u16,
+) -> f64 {
+    let map_w = engine.state.map.width.max(1);
+    let sim_ms = engine.state.tick as f64 * f64::from(engine.state.config.tick_rate_ms);
+    let mut turn_time = None;
+    engine.apply_intents_with_troop_feedback(intents, Some(my_id), |attack| {
+        let world = if let Some(tile) = attack.target_tile {
+            [(tile % map_w) as f32 + 0.5, (tile / map_w) as f32 + 0.5]
+        } else {
+            input.screen_to_world([input.last_mouse_x as f32, input.last_mouse_y as f32])
+        };
+        let now = *turn_time.get_or_insert_with(web_time::Instant::now);
+        ui.confirm_troop_order(attack, world, now, sim_ms);
+    })
+}
 
 fn building_confirmation_result(
     placement: Option<crate::ui::hud::state::BuildingPlacement>,
@@ -510,7 +531,13 @@ impl SowApp {
                 }
                 _ => None,
             };
-            let troops_spent = engine.apply_intents_tracking_troop_spend(&intents, Some(my_id));
+            let troops_spent = apply_intents_with_local_feedback(
+                engine,
+                &mut self.ui,
+                &self.input,
+                &intents,
+                my_id,
+            );
             let placement_result =
                 building_confirmation_result(pending, my_id, &intents, &engine.state.events);
             if let Some(before) = neutral_attack_troops_before {
@@ -585,7 +612,13 @@ impl SowApp {
                             )
                     });
             let apply_intents_started_at = crate::diag::startup_perf_timer();
-            let troops_spent = e.apply_intents_tracking_troop_spend(&turn.intents, Some(my_id));
+            let troops_spent = apply_intents_with_local_feedback(
+                e,
+                &mut self.ui,
+                &self.input,
+                &turn.intents,
+                my_id,
+            );
             if let Some(started_at) = apply_intents_started_at {
                 crate::diag::record_startup_perf(
                     crate::diag::StartupMetric::SimApplyIntents,

@@ -560,10 +560,10 @@ pub struct ClickMarker {
     pub kind: ClickMarkerKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum ClickMarkerKind {
     Generic,
-    TroopOrder { hostile: bool },
+    TroopOrder { target_owner: u16, strength: f32 },
     TransportOrder,
     WarshipMove,
 }
@@ -790,6 +790,7 @@ pub enum CascadeCalloutKind {
     LandingStreak,
     AttackStalled,
     AttackOrder,
+    AttackCombo,
 }
 
 impl CascadeCalloutKind {
@@ -803,6 +804,7 @@ impl CascadeCalloutKind {
                 | Self::UpgradeStreak
                 | Self::StructureCaptureStreak
                 | Self::LandingStreak
+                | Self::AttackCombo
         )
     }
 
@@ -822,7 +824,7 @@ impl CascadeCalloutKind {
             Self::Surge => 3,
             Self::Capture => 2,
             Self::Advance => 1,
-            Self::AttackStalled | Self::AttackOrder => 0,
+            Self::AttackStalled | Self::AttackOrder | Self::AttackCombo => 0,
         }
     }
 
@@ -830,6 +832,7 @@ impl CascadeCalloutKind {
         match self {
             Self::AttackStalled => 0.95,
             Self::AttackOrder => 1.15,
+            Self::AttackCombo => 1.5,
             _ => 1.65,
         }
     }
@@ -964,6 +967,14 @@ pub enum CascadeIcon {
     Building(sow_core::game::BuildingKind),
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AttackComboFeedback {
+    pub target_owner: u16,
+    pub orders: u32,
+    pub troops: f64,
+    pub last_at: Instant,
+}
+
 #[derive(Clone, Debug)]
 pub struct CascadeCallout {
     pub world: [f32; 2],
@@ -979,7 +990,8 @@ pub struct CascadeCallout {
     pub milestone: bool,
     pub advance_target_owner: Option<u16>,
     pub accumulated_amount: Option<f64>,
-    pub naval_order: bool,
+    pub order_target: Option<u16>,
+    pub(crate) attack_combo: Option<AttackComboFeedback>,
     pub prepared_label: Option<(u32, PreparedText)>,
 }
 
@@ -1005,7 +1017,8 @@ impl CascadeCallout {
             milestone: false,
             advance_target_owner: None,
             accumulated_amount: None,
-            naval_order: false,
+            order_target: None,
+            attack_combo: None,
             prepared_label: None,
         }
     }
@@ -1108,6 +1121,7 @@ pub(crate) enum WorldFeedback {
 impl WorldFeedback {
     fn priority(&self) -> u8 {
         match self {
+            Self::Callout(c) if c.kind == CascadeCalloutKind::AttackCombo => 4,
             Self::Callout(c) if c.kind.is_streak() => 8,
             Self::Death(d) if d.reward.is_some() => 7,
             Self::Death(d) if d.involves_local_player => 6,
@@ -1126,7 +1140,10 @@ impl WorldFeedback {
     pub(crate) fn expired(&self, now: Instant) -> bool {
         let (start, duration) = match self {
             Self::Death(d) => (d.start_time, d.duration()),
-            Self::Callout(c) => (c.start_time, c.kind.duration()),
+            Self::Callout(c) => (
+                c.attack_combo.map_or(c.start_time, |combo| combo.last_at),
+                c.kind.duration(),
+            ),
             Self::Trade(t) => (t.start_time, TRADE_POPUP_DURATION),
             Self::Impact(i) => (i.start_time, WORLD_IMPACT_DURATION),
         };
@@ -1153,6 +1170,16 @@ pub struct CombatStreakTracker {
     kills_by_class: [KillStreakState; 3],
     activities: HashMap<StreakCategory, TimedActivityStreak>,
     advance_by_owner: HashMap<u16, TileAdvanceStreak>,
+    attack_by_owner: HashMap<u16, AttackOrderStreak>,
+}
+
+#[derive(Clone, Debug)]
+struct AttackOrderStreak {
+    initial_reserve: f64,
+    troops: f64,
+    orders: u32,
+    last_at: Instant,
+    last_sim_ms: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -1167,6 +1194,7 @@ const KILL_STREAK_WINDOW_SECS: f32 = 30.0;
 const ACTIVITY_STREAK_WINDOW_SECS: f32 = 30.0;
 const ADVANCE_STREAK_WINDOW_SECS: f32 = 4.5;
 const INITIAL_ADVANCE_MILESTONE: u32 = 50;
+pub(crate) const ATTACK_COMBO_WINDOW: Duration = Duration::from_millis(850);
 
 impl Default for CombatStreakTracker {
     fn default() -> Self {
@@ -1174,6 +1202,7 @@ impl Default for CombatStreakTracker {
             kills_by_class: std::array::from_fn(|_| KillStreakState::default()),
             activities: HashMap::new(),
             advance_by_owner: HashMap::new(),
+            attack_by_owner: HashMap::new(),
         }
     }
 }
@@ -1375,6 +1404,35 @@ impl CombatStreakTracker {
     pub fn reset_advance_for(&mut self, target_owner: u16) {
         self.advance_by_owner.remove(&target_owner);
     }
+
+    fn record_attack_order(
+        &mut self,
+        attack: &sow_core::intent::AttackCommitment,
+        now: Instant,
+        sim_ms: f64,
+    ) -> &AttackOrderStreak {
+        let fresh = || AttackOrderStreak {
+            initial_reserve: attack.reserve_before,
+            troops: 0.0,
+            orders: 0,
+            last_at: now,
+            last_sim_ms: sim_ms,
+        };
+        let streak = self
+            .attack_by_owner
+            .entry(attack.target_owner)
+            .or_insert_with(fresh);
+        if now.saturating_duration_since(streak.last_at) > ATTACK_COMBO_WINDOW
+            || sim_ms - streak.last_sim_ms > ATTACK_COMBO_WINDOW.as_millis() as f64
+        {
+            *streak = fresh();
+        }
+        streak.troops += attack.troops;
+        streak.orders = streak.orders.saturating_add(1);
+        streak.last_at = now;
+        streak.last_sim_ms = sim_ms;
+        streak
+    }
 }
 
 pub struct UiState {
@@ -1557,11 +1615,112 @@ impl UiState {
         true
     }
 
+    pub(crate) fn show_troop_order(
+        &mut self,
+        target_owner: u16,
+        world: [f32; 2],
+        confirmed_strength: Option<f32>,
+        now: Instant,
+    ) {
+        if let Some(marker) = self.click_markers.iter_mut().find(|marker| {
+            matches!(marker.kind, ClickMarkerKind::TroopOrder { target_owner: owner, .. } if owner == target_owner)
+        }) {
+            // Keep the latest tap's location while older orders from the same front resolve.
+            if confirmed_strength.is_none() {
+                marker.world_x = world[0];
+                marker.world_y = world[1];
+            }
+            const RESTART_GAP: Duration = Duration::from_millis(80);
+            let restart = now.saturating_duration_since(marker.start_time) >= RESTART_GAP;
+            if restart {
+                marker.start_time = now;
+            }
+            if let ClickMarkerKind::TroopOrder { strength, .. } = &mut marker.kind {
+                let next = confirmed_strength.unwrap_or(0.0);
+                *strength = if restart { next } else { (*strength).max(next) };
+            }
+            return;
+        }
+        if self.click_markers.len() >= 24 {
+            self.click_markers.remove(0);
+        }
+        self.click_markers.push(ClickMarker {
+            world_x: world[0],
+            world_y: world[1],
+            origin_world: None,
+            start_time: now,
+            kind: ClickMarkerKind::TroopOrder {
+                target_owner,
+                strength: confirmed_strength.unwrap_or(0.0),
+            },
+        });
+    }
+
+    pub(crate) fn confirm_troop_order(
+        &mut self,
+        attack: sow_core::intent::AttackCommitment,
+        world: [f32; 2],
+        now: Instant,
+        sim_ms: f64,
+    ) {
+        self.push_order_confirmation(world, attack.troops, Some(attack.target_owner), now);
+        if attack.target_owner == 0
+            || !attack.reserve_before.is_finite()
+            || attack.reserve_before <= 0.0
+        {
+            return;
+        }
+        let streak = self
+            .combat_streaks
+            .record_attack_order(&attack, now, sim_ms);
+        let orders = streak.orders;
+        let contribution = (attack.troops / streak.initial_reserve).clamp(0.0, 1.0) as f32;
+        let total = streak.troops;
+        let intensity = (total / streak.initial_reserve).clamp(0.0, 1.0) as f32;
+        self.show_troop_order(attack.target_owner, world, Some(contribution), now);
+        let combo = AttackComboFeedback {
+            target_owner: attack.target_owner,
+            orders,
+            troops: total,
+            last_at: now,
+        };
+        if !matches!(orders, 3 | 5 | 8) {
+            if let Some(index) = self.world_feedback.iter().position(|notice| {
+                matches!(notice, WorldFeedback::Callout(c) if c.attack_combo.is_some_and(|active| active.target_owner == combo.target_owner))
+            }) {
+                if orders < 3 {
+                    self.world_feedback.remove(index);
+                } else if let WorldFeedback::Callout(callout) = &mut self.world_feedback[index] {
+                    callout.attack_combo = Some(combo);
+                    callout.prepared_label = None;
+                }
+            }
+            return;
+        }
+
+        self.world_feedback.retain(|notice| {
+            !matches!(notice, WorldFeedback::Callout(c) if c.attack_combo.is_some_and(|active| active.target_owner == combo.target_owner))
+        });
+        let mut callout = CascadeCallout::new(
+            world,
+            String::new(),
+            CascadeCalloutKind::AttackCombo,
+            Some(CascadeIcon::Status(NameplateStatusSprite::Troops)),
+            now,
+        );
+        callout.chain_step = 1 + (intensity * 7.0).round() as u8;
+        callout.ring_radius = 20.0 + 22.0 * intensity;
+        callout.screen_offset_y = -68.0;
+        callout.sound_pending = true;
+        callout.attack_combo = Some(combo);
+        self.push_world_feedback(WorldFeedback::Callout(callout), now);
+    }
+
     pub(crate) fn push_order_confirmation(
         &mut self,
         world: [f32; 2],
         troops: f64,
-        naval: bool,
+        target_owner: Option<u16>,
         now: Instant,
     ) {
         if !troops.is_finite() || troops <= 0.0 {
@@ -1571,20 +1730,23 @@ impl UiState {
             let WorldFeedback::Callout(callout) = notice else {
                 return None;
             };
-            if callout.kind != CascadeCalloutKind::AttackOrder || callout.naval_order != naval {
+            if callout.kind != CascadeCalloutKind::AttackOrder
+                || callout.order_target != target_owner
+            {
                 return None;
             }
-            if now.saturating_duration_since(callout.start_time) > Duration::from_millis(850) {
+            if now.saturating_duration_since(callout.start_time) > ATTACK_COMBO_WINDOW {
                 return None;
+            }
+            if target_owner.is_some_and(|owner| owner != 0) {
+                return Some(callout);
             }
             let dx = callout.world[0] - world[0];
             let dy = callout.world[1] - world[1];
             (dx * dx + dy * dy <= 14.0 * 14.0).then_some(callout)
         }) {
-            let total = prev.accumulated_amount.unwrap_or(0.0) + troops;
-            prev.accumulated_amount = Some(total);
+            *prev.accumulated_amount.get_or_insert(0.0) += troops;
             prev.world = world;
-            prev.label = format!("+{}", crate::utils::format_number(total));
             prev.prepared_label = None;
             prev.chain_step = prev.chain_step.saturating_add(1);
             prev.start_time = now;
@@ -1592,7 +1754,7 @@ impl UiState {
         }
         let mut callout = CascadeCallout::new(
             world,
-            format!("+{}", crate::utils::format_number(troops)),
+            String::new(),
             CascadeCalloutKind::AttackOrder,
             Some(CascadeIcon::Status(
                 sow_render::text::NameplateStatusSprite::Troops,
@@ -1600,7 +1762,7 @@ impl UiState {
             now,
         );
         callout.accumulated_amount = Some(troops);
-        callout.naval_order = naval;
+        callout.order_target = target_owner;
         callout.screen_offset_y = -30.0;
         self.push_world_feedback(WorldFeedback::Callout(callout), now);
     }
