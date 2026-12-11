@@ -62,6 +62,30 @@ struct CaptureBatch {
     tiles_end: usize,
 }
 
+#[derive(Clone, Copy)]
+struct UploadSlot {
+    buffer: gpu::Buffer,
+    capacity: u64,
+}
+
+#[derive(Clone, Copy)]
+enum DirtyTex {
+    Owner,
+    Clock,
+    Capture,
+}
+
+#[derive(Clone, Copy)]
+struct UploadRun {
+    tex: DirtyTex,
+    x0: u32,
+    y0: u32,
+    w: u32,
+    h: u32,
+    bpr: u32,
+    staging_offset: u64,
+}
+
 pub struct MapRenderer {
     pub terrain_texture: gpu::Texture,
     pub terrain_view: gpu::TextureView,
@@ -71,7 +95,7 @@ pub struct MapRenderer {
     surface_detail: SurfaceDetail,
     pub owner_texture: gpu::Texture,
     pub owner_view: gpu::TextureView,
-    pub owner_buffer: gpu::Buffer,
+    owner_cpu: Vec<u32>,
     skin_texture: gpu::Texture,
     skin_view: gpu::TextureView,
     skin_buffer: gpu::Buffer,
@@ -86,26 +110,26 @@ pub struct MapRenderer {
     surface_format: gpu::TextureFormat,
     pub width: u32,
     pub height: u32,
+    blocks_x: u32,
+    blocks_y: u32,
     pub lower_midlands: bool,
     pub terrain: Vec<u8>,
     pub owners: Vec<u16>,
     /// Per-tile visual clocks (Rg32Uint): x = flash start tick (bit 31 = ability),
     /// y = tick the tile became hidden (0 = visible, `FADE_HIDDEN_SENTINEL` = dark
-    /// from the first frame). The buffer is host-mapped, so it is also the CPU's
-    /// record of the current state; no separate mirror vec is kept.
+    /// from the first frame). Stored tightly in CPU memory (`width * height * 2` u32s)
+    /// and copied into a 3-frame staging ring on dirty 2D blocks only.
     pub clock_texture: gpu::Texture,
     pub clock_view: gpu::TextureView,
-    pub clock_buffer: gpu::Buffer,
+    clock_cpu: Vec<u32>,
     pub clock_bytes_per_row: u32,
     pub dirty_clock_chunks: Vec<bool>,
-    /// Per-tile conquest ramp (R32Uint, same row layout as the owner buffer): bits
-    /// 0..15 = owner before the change, 16..31 = when it changed in `CAPTURE_UNITS_PER_TICK`
-    /// units (wrapping). 0 = settled. The shader blends the old owner into the contour
-    /// over one sim tick, so a front slides continuously between ticks.
+    /// Per-tile conquest ramp (R32Uint): bits 0..15 = owner before the change,
+    /// 16..31 = when it changed in `CAPTURE_UNITS_PER_TICK` units (wrapping). 0 = settled.
     capture_ramp_enabled: bool,
     capture_texture: gpu::Texture,
     capture_view: gpu::TextureView,
-    capture_buffer: gpu::Buffer,
+    capture_cpu: Vec<u32>,
     dirty_capture_chunks: Vec<bool>,
     /// Ramping tiles grouped by update so each batch stores its full-precision start once.
     /// Batches before `capture_batch_head` are already settled; tile IDs remain in order.
@@ -123,8 +147,10 @@ pub struct MapRenderer {
     last_visible_blocks: Vec<u64>,
     pub terrain_bytes_per_row: u32,
     pub owner_bytes_per_row: u32,
-    pub chunk_h: u32,
     pub dirty_chunks: Vec<bool>,
+    upload_ring: [UploadSlot; UPLOAD_RING_LEN],
+    upload_ring_cursor: usize,
+    upload_runs_scratch: Vec<UploadRun>,
     pub last_update: Option<web_time::Instant>,
     frontier_guide: Vec<u8>,
     crater_reveals: CraterRevealQueue,
@@ -147,6 +173,15 @@ pub struct MapUpdateStats {
 pub const FLASH_TICK_HZ: f64 = 64.0;
 /// Conquest ramp resolution: one sim tick in capture units (the shader's ramp length).
 const CAPTURE_UNITS_PER_TICK: u64 = 256;
+/// Wait to settle finished capture ramps until an active tick (or 3.2s idle) so idle frames stay zero-upload.
+const CAPTURE_EXPIRE_DELAY_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 8;
+const CAPTURE_FORCE_EXPIRE_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 32;
+/// 2D block size in texels: 64*4=256B (owner/capture) and 64*8=512B (clock) align rows to 256B
+/// without setting UNPACK_ROW_LENGTH on interior spans.
+const UPLOAD_BLOCK_W: u32 = 64;
+const UPLOAD_BLOCK_H: u32 = 32;
+const UPLOAD_RING_LEN: usize = 3;
+const UPLOAD_RING_DEFAULT_CAPACITY: u64 = 512 * 1024;
 /// Owner texture bit 27: this tile or one of its 8 neighbors is still ramping.
 const CAPTURE_NEAR_BIT: u32 = 1 << 27;
 /// High bit of the flash texel marks a hero-ability flash (localized shader pulse).
@@ -278,11 +313,6 @@ impl MapRenderer {
                 subresources: &gpu::TextureSubresources::default(),
             },
         );
-        let owner_buffer = context.create_buffer(gpu::BufferDesc {
-            name: "owner_raw",
-            size: (owner_bytes_per_row * height) as u64,
-            memory: gpu::Memory::Upload,
-        });
 
         let skin_texture = context.create_texture(gpu::TextureDesc {
             name: "territory_skins",
@@ -346,12 +376,13 @@ impl MapRenderer {
             "PlayerSkinStyles must match WGSL `struct PlayerSkinStyles` uniform layout"
         );
 
-        let chunk_h = 32;
-        let num_chunks = height.div_ceil(chunk_h);
+        let blocks_x = width.div_ceil(UPLOAD_BLOCK_W).max(1);
+        let blocks_y = height.div_ceil(UPLOAD_BLOCK_H).max(1);
+        let num_blocks = (blocks_x * blocks_y) as usize;
 
         // Per-tile visual clocks (Rg32Uint): x = flash start tick, y = fog hidden
-        // tick. 8 bytes per texel, rows aligned to 256 bytes. Ticks are full u32 so
-        // a tile that stays hidden for a whole match never wraps back to "visible".
+        // tick. 8 bytes per texel. Ticks are full u32 so a tile that stays hidden
+        // for a whole match never wraps back to "visible".
         let clock_bytes_per_row = (width * 8 + 255) & !255;
         let clock_texture = context.create_texture(gpu::TextureDesc {
             name: "tile_clocks",
@@ -377,20 +408,6 @@ impl MapRenderer {
                 subresources: &gpu::TextureSubresources::default(),
             },
         );
-        let clock_buffer = context.create_buffer(gpu::BufferDesc {
-            name: "tile_clocks_raw",
-            size: u64::from(clock_bytes_per_row * height),
-            memory: gpu::Memory::Upload,
-        });
-        // Zero means "no flash / fully visible", which is the idle state.
-        unsafe {
-            std::ptr::write_bytes(
-                clock_buffer.data(),
-                0,
-                (clock_bytes_per_row * height) as usize,
-            )
-        };
-        context.sync_buffer(clock_buffer, 0, clock_buffer.size());
 
         let capture_extent = if enable_capture_ramp {
             gpu::Extent {
@@ -404,11 +421,6 @@ impl MapRenderer {
                 height: 1,
                 depth: 1,
             }
-        };
-        let capture_buffer_size = if enable_capture_ramp {
-            owner_bytes_per_row * height
-        } else {
-            4
         };
         let capture_texture = context.create_texture(gpu::TextureDesc {
             name: "tile_captures",
@@ -430,13 +442,28 @@ impl MapRenderer {
                 subresources: &gpu::TextureSubresources::default(),
             },
         );
-        let capture_buffer = context.create_buffer(gpu::BufferDesc {
-            name: "tile_captures_raw",
-            size: u64::from(capture_buffer_size),
-            memory: gpu::Memory::Upload,
+
+        let init_strip_rows = UPLOAD_BLOCK_H.min(height.max(1));
+        let slot0_capacity = u64::from(clock_bytes_per_row.max(owner_bytes_per_row) * init_strip_rows)
+            .max(UPLOAD_RING_DEFAULT_CAPACITY);
+        let upload_ring = std::array::from_fn(|slot_idx| {
+            let capacity = if slot_idx == 0 {
+                slot0_capacity
+            } else {
+                UPLOAD_RING_DEFAULT_CAPACITY
+            };
+            let buffer = context.create_buffer(gpu::BufferDesc {
+                name: "map_upload_staging",
+                size: capacity,
+                memory: gpu::Memory::Upload,
+            });
+            if slot_idx == 0 {
+                // Zeroed once for `upload_terrain` strip copies into clock/capture textures.
+                unsafe { std::ptr::write_bytes(buffer.data(), 0, capacity as usize) };
+                context.sync_buffer(buffer, 0, capacity);
+            }
+            UploadSlot { buffer, capacity }
         });
-        unsafe { std::ptr::write_bytes(capture_buffer.data(), 0, capture_buffer_size as usize) };
-        context.sync_buffer(capture_buffer, 0, capture_buffer.size());
 
         Self {
             terrain_texture,
@@ -447,7 +474,7 @@ impl MapRenderer {
             surface_detail: SurfaceDetail::new(context, enable_surface_detail),
             owner_texture,
             owner_view,
-            owner_buffer,
+            owner_cpu: vec![0; total],
             skin_texture,
             skin_view,
             skin_buffer,
@@ -462,15 +489,21 @@ impl MapRenderer {
             surface_format,
             width,
             height,
+            blocks_x,
+            blocks_y,
             lower_midlands,
             terrain: initial_terrain.to_vec(),
             owners: vec![0; total],
             capture_ramp_enabled: enable_capture_ramp,
             capture_texture,
             capture_view,
-            capture_buffer,
+            capture_cpu: if enable_capture_ramp {
+                vec![0; total]
+            } else {
+                Vec::new()
+            },
             dirty_capture_chunks: if enable_capture_ramp {
-                vec![false; num_chunks as usize]
+                vec![false; num_blocks]
             } else {
                 Vec::new()
             },
@@ -481,17 +514,19 @@ impl MapRenderer {
             capture_now: 0.0,
             clock_texture,
             clock_view,
-            clock_buffer,
+            clock_cpu: vec![0; total * 2],
             clock_bytes_per_row,
-            dirty_clock_chunks: vec![false; num_chunks as usize],
+            dirty_clock_chunks: vec![false; num_blocks],
             flash_epoch: web_time::Instant::now(),
             flash_now_tick: 0,
             flash_duration_ticks: 1.0,
             last_visible_blocks: Vec::new(),
             terrain_bytes_per_row,
             owner_bytes_per_row,
-            chunk_h,
-            dirty_chunks: vec![false; num_chunks as usize],
+            dirty_chunks: vec![false; num_blocks],
+            upload_ring,
+            upload_ring_cursor: 1,
+            upload_runs_scratch: Vec::with_capacity(64),
             last_update: None,
             frontier_guide: terrain_bake.frontier_guide,
             crater_reveals: CraterRevealQueue::new(),
@@ -731,24 +766,44 @@ impl MapRenderer {
             self.skin_texture.into(),
             SKIN_ATLAS_SIZE,
         );
-        transfer.copy_buffer_to_texture(
-            self.clock_buffer.into(),
-            self.clock_bytes_per_row,
-            self.clock_texture.into(),
-            gpu::Extent {
-                width: self.width,
-                height: self.height,
-                depth: 1,
-            },
-        );
-        if self.capture_ramp_enabled {
+        let zero_src: gpu::BufferPiece = self.upload_ring[0].buffer.into();
+        for y in (0..self.height).step_by(UPLOAD_BLOCK_H as usize) {
+            let strip_h = UPLOAD_BLOCK_H.min(self.height - y);
+            let mut clock_dst: gpu::TexturePiece = self.clock_texture.into();
+            clock_dst.origin = [0, y, 0];
             transfer.copy_buffer_to_texture(
-                self.capture_buffer.into(),
-                self.owner_bytes_per_row,
-                self.capture_texture.into(),
+                zero_src,
+                self.clock_bytes_per_row,
+                clock_dst,
                 gpu::Extent {
                     width: self.width,
-                    height: self.height,
+                    height: strip_h,
+                    depth: 1,
+                },
+            );
+            if self.capture_ramp_enabled {
+                let mut capture_dst: gpu::TexturePiece = self.capture_texture.into();
+                capture_dst.origin = [0, y, 0];
+                transfer.copy_buffer_to_texture(
+                    zero_src,
+                    self.owner_bytes_per_row,
+                    capture_dst,
+                    gpu::Extent {
+                        width: self.width,
+                        height: strip_h,
+                        depth: 1,
+                    },
+                );
+            }
+        }
+        if !self.capture_ramp_enabled {
+            transfer.copy_buffer_to_texture(
+                zero_src,
+                4,
+                self.capture_texture.into(),
+                gpu::Extent {
+                    width: 1,
+                    height: 1,
                     depth: 1,
                 },
             );
@@ -891,67 +946,67 @@ impl MapRenderer {
             (conquest_duration.max(0.05) * FLASH_TICK_HZ as f32).clamp(1.0, 30_000.0);
 
         let total = (self.width * self.height) as usize;
-        let u32_per_row = self.owner_bytes_per_row / 4;
-        let total_u32 = (u32_per_row * self.height) as usize;
         let width = self.width;
         let height = self.height;
-        let chunk_h = self.chunk_h;
+        let blocks_x = self.blocks_x;
+        let blocks_y = self.blocks_y;
         let capture_ramp_enabled = self.capture_ramp_enabled;
 
-        let dst_ptr = self.owner_buffer.data();
-        let slice = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u32, total_u32) };
+        // Split borrows cleanly across CPU mirrors and scratch buffers.
+        let slice = &mut self.owner_cpu;
+        let clock = &mut self.clock_cpu;
+        let capture = &mut self.capture_cpu;
 
-        // Host-mapped visual-clock buffer: 2 u32 per tile (flash start, fog hidden).
-        let clock_u32_per_row = self.clock_bytes_per_row / 4;
-        let clock_total_u32 = (clock_u32_per_row * height) as usize;
-        let clock = unsafe {
-            std::slice::from_raw_parts_mut(self.clock_buffer.data() as *mut u32, clock_total_u32)
-        };
-
-        // Host-mapped capture buffer, one u32 per tile in the owner buffer's row layout.
-        let capture_len = if self.capture_ramp_enabled {
-            total_u32
-        } else {
-            1
-        };
-        let capture = unsafe {
-            std::slice::from_raw_parts_mut(self.capture_buffer.data() as *mut u32, capture_len)
-        };
-
-        // Settle ramps that finished: the shader already shows them whole, so clearing
-        // only lets their neighborhood leave the contour path again.
+        // Defer clearing finished capture ramps until an active tick (or idle timeout),
+        // keeping idle render frames free of chunk repacking and GPU uploads. The shader
+        // clamps age/256 to 1.0 for ~25s, so delaying settlement changes zero pixels.
         self.expired_scratch.clear();
-        let expired_batches = self.capture_batches[self.capture_batch_head..]
-            .partition_point(|batch| capture_unit >= batch.start + CAPTURE_UNITS_PER_TICK);
-        let expired_count = self.capture_batches
-            [self.capture_batch_head..self.capture_batch_head + expired_batches]
-            .iter()
-            .fold(0usize, |count, batch| {
-                count.saturating_add(batch.tiles_end - batch.tiles_start)
+        let expire_ready = self
+            .capture_batches
+            .get(self.capture_batch_head)
+            .is_some_and(|oldest| {
+                (!dirty_tiles.is_empty()
+                    && capture_unit >= oldest.start + CAPTURE_EXPIRE_DELAY_UNITS)
+                    || capture_unit >= oldest.start + CAPTURE_FORCE_EXPIRE_UNITS
             });
-        self.expired_scratch.reserve(expired_count);
-        while let Some(batch) = self.capture_batches.get(self.capture_batch_head).copied() {
-            if capture_unit < batch.start + CAPTURE_UNITS_PER_TICK {
-                break;
-            }
-            self.capture_batch_head += 1;
-            for tile_idx in batch.tiles_start..batch.tiles_end {
-                let tile = self.capture_tiles[tile_idx];
-                let dst = ((tile / width) * u32_per_row + tile % width) as usize;
-                if capture[dst] >> 16 == capture_stamp(batch.start) {
-                    capture[dst] = 0;
-                    self.dirty_capture_chunks[((tile / width) / chunk_h) as usize] = true;
-                    self.expired_scratch.push(tile);
+        if expire_ready {
+            let expire_cutoff = if !dirty_tiles.is_empty() {
+                CAPTURE_EXPIRE_DELAY_UNITS
+            } else {
+                CAPTURE_FORCE_EXPIRE_UNITS
+            };
+            let expired_batches = self.capture_batches[self.capture_batch_head..]
+                .partition_point(|batch| capture_unit >= batch.start + expire_cutoff);
+            let expired_count = self.capture_batches
+                [self.capture_batch_head..self.capture_batch_head + expired_batches]
+                .iter()
+                .fold(0usize, |count, batch| {
+                    count.saturating_add(batch.tiles_end - batch.tiles_start)
+                });
+            self.expired_scratch.reserve(expired_count);
+            while let Some(batch) = self.capture_batches.get(self.capture_batch_head).copied() {
+                if capture_unit < batch.start + expire_cutoff {
+                    break;
+                }
+                self.capture_batch_head += 1;
+                for tile_idx in batch.tiles_start..batch.tiles_end {
+                    let tile = self.capture_tiles[tile_idx];
+                    let dst = tile as usize;
+                    if capture[dst] >> 16 == capture_stamp(batch.start) {
+                        capture[dst] = 0;
+                        mark_dirty_block(&mut self.dirty_capture_chunks, tile, width, blocks_x);
+                        self.expired_scratch.push(tile);
+                    }
                 }
             }
-        }
-        if self.capture_batch_head == self.capture_batches.len() {
-            self.capture_batches.clear();
-            self.capture_batch_head = 0;
-            self.capture_tiles.clear();
+            if self.capture_batch_head == self.capture_batches.len() {
+                self.capture_batches.clear();
+                self.capture_batch_head = 0;
+                self.capture_tiles.clear();
+            }
         }
 
-        // Pack owner + border/water/land flags into the GPU buffer. Flash and fog fade
+        // Pack owner + border/water/land flags into `owner_cpu`. Flash and fog fade
         // live in their own textures, so a tile that is merely darkening is never
         // repacked or re-uploaded. Uses visual owners only while a nuke crater is
         // expanding (0 idle cost). Bit 27 sends a ramping neighborhood down the contour path.
@@ -966,7 +1021,6 @@ impl MapRenderer {
             let i = tile_idx as usize;
             let x = tile_idx % width;
             let y = tile_idx / width;
-            let dst = (y * u32_per_row + x) as usize;
             let reveal_active = crater_reveals.is_active();
             let owner_at = |n| {
                 if reveal_active {
@@ -988,7 +1042,7 @@ impl MapRenderer {
             if capture_ramp_enabled
                 && capture_ramps_active
                 && (y0..=y1).any(|ny| {
-                    let row = (ny * u32_per_row) as usize;
+                    let row = (ny * width) as usize;
                     capture[row + x0 as usize..=row + x1 as usize]
                         .iter()
                         .any(|&c| c != 0)
@@ -996,7 +1050,7 @@ impl MapRenderer {
             {
                 val |= CAPTURE_NEAR_BIT;
             }
-            slice[dst] = val;
+            slice[i] = val;
         };
 
         // Pre-apply dirty tiles to self.owners, start their conquest ramp and flash at
@@ -1020,9 +1074,8 @@ impl MapRenderer {
                     width,
                 );
                 if ramp && !held_for_crater {
-                    let dst = ((dt.index / width) * u32_per_row + dt.index % width) as usize;
-                    capture[dst] = (capture_stamp(capture_unit) << 16) | u32::from(old_owner);
-                    self.dirty_capture_chunks[((dt.index / width) / chunk_h) as usize] = true;
+                    capture[i] = (capture_stamp(capture_unit) << 16) | u32::from(old_owner);
+                    mark_dirty_block(&mut self.dirty_capture_chunks, dt.index, width, blocks_x);
                     self.capture_tiles.push(dt.index);
                 }
                 if !held_for_crater
@@ -1030,13 +1083,12 @@ impl MapRenderer {
                 {
                     start_flash_at(
                         clock,
-                        clock_u32_per_row,
                         &mut self.dirty_clock_chunks,
                         dt.index,
                         now_tick,
                         false,
-                        chunk_h,
                         width,
+                        blocks_x,
                     );
                 }
                 self.owners[i] = dt.new_owner;
@@ -1054,7 +1106,7 @@ impl MapRenderer {
         self.crater_reveals
             .advance(now, width, &mut self.revealed_scratch);
 
-        // 1. Reset owner chunk tracking. Flash/fade chunks stay dirty until their
+        // 1. Reset owner block tracking. Flash/fade/capture blocks stay dirty until their
         //    upload runs, so an ability flash set between frames is not lost.
         self.dirty_chunks.fill(false);
 
@@ -1074,14 +1126,13 @@ impl MapRenderer {
             for tile_idx in 0..total as u32 {
                 set_tile_visibility(
                     clock,
-                    clock_u32_per_row,
                     &mut self.dirty_clock_chunks,
                     tile_idx,
                     visible.contains(tile_idx),
                     now_tick,
                     initial_vis,
-                    chunk_h,
                     width,
+                    blocks_x,
                 );
             }
             self.last_visible_blocks.resize(visible.blocks.len(), 0);
@@ -1108,14 +1159,13 @@ impl MapRenderer {
                     }
                     set_tile_visibility(
                         clock,
-                        clock_u32_per_row,
                         &mut self.dirty_clock_chunks,
                         tile_idx,
                         ((new_word >> bit) & 1) != 0,
                         now_tick,
                         false,
-                        chunk_h,
                         width,
+                        blocks_x,
                     );
                 }
             }
@@ -1126,21 +1176,8 @@ impl MapRenderer {
             .fold(0usize, |acc, b| acc.saturating_add(b.tiles_end - b.tiles_start))
             .min(u32::MAX as usize) as u32;
 
-        if full_vis_upload || dense_owner_upload {
-            let owner_chunks = self.dirty_chunks.len() as u32;
-            let clock_chunks = self.dirty_clock_chunks.iter().filter(|&&d| d).count() as u32;
-            let capture_chunks = if self.capture_ramp_enabled {
-                self.dirty_capture_chunks.iter().filter(|&&d| d).count() as u32
-            } else {
-                0
-            };
-            self.last_update_stats = MapUpdateStats {
-                owner_chunks,
-                clock_chunks,
-                capture_chunks,
-                full_upload: true,
-                active_capture_ramps,
-            };
+        let full_owner = full_vis_upload || dense_owner_upload;
+        if full_owner {
             for tile_idx in 0..total as u32 {
                 pack(
                     slice,
@@ -1151,60 +1188,11 @@ impl MapRenderer {
                     tile_idx,
                 );
             }
-            context.sync_buffer(self.owner_buffer, 0, self.owner_buffer.size());
-            let src_piece: gpu::BufferPiece = self.owner_buffer.into();
-            let dst_piece: gpu::TexturePiece = self.owner_texture.into();
-            {
-                let mut transfer = encoder.transfer("owner_upload_full");
-                transfer.copy_buffer_to_texture(
-                    src_piece,
-                    self.owner_bytes_per_row,
-                    dst_piece,
-                    gpu::Extent {
-                        width: self.width,
-                        height: self.height,
-                        depth: 1,
-                    },
-                );
-            }
-            upload_rows(
-                context,
-                encoder,
-                &mut self.dirty_clock_chunks,
-                self.clock_buffer,
-                self.clock_texture,
-                width,
-                height,
-                chunk_h,
-                self.clock_bytes_per_row,
-                8,
-                "clock_upload",
-            );
-            if self.capture_ramp_enabled {
-                upload_rows(
-                    context,
-                    encoder,
-                    &mut self.dirty_capture_chunks,
-                    self.capture_buffer,
-                    self.capture_texture,
-                    width,
-                    height,
-                    chunk_h,
-                    self.owner_bytes_per_row,
-                    4,
-                    "capture_upload",
-                );
-            }
-            return;
-        }
-
-        // 3. Pack new dirty tiles (skipping crater tiles still waiting for the blast front)
-        //    plus crater tiles newly uncovered and ramps settled this frame, and their 8
-        //    neighbors. Stamp tiles so interior cells touched by multiple neighbors pack once.
-        if !dirty_tiles.is_empty()
+        } else if !dirty_tiles.is_empty()
             || !self.revealed_scratch.is_empty()
             || !self.expired_scratch.is_empty()
         {
+            // Pack newly dirty, revealed, or settled tiles and their 8 neighbors into `owner_cpu`.
             self.current_pack_stamp = self.current_pack_stamp.wrapping_add(1);
             if self.current_pack_stamp == 0 {
                 self.pack_stamp.fill(0);
@@ -1227,8 +1215,7 @@ impl MapRenderer {
                         capture_ramps_active,
                         tile_idx,
                     );
-                    let y = tile_idx / width;
-                    dirty_chunks[(y / chunk_h) as usize] = true;
+                    mark_dirty_block(dirty_chunks, tile_idx, width, blocks_x);
                 }
 
                 let neighbors = get_neighbors_8(tile_idx, width, height);
@@ -1245,8 +1232,7 @@ impl MapRenderer {
                                 capture_ramps_active,
                                 n_idx,
                             );
-                            let n_y = n_idx / width;
-                            dirty_chunks[(n_y / chunk_h) as usize] = true;
+                            mark_dirty_block(dirty_chunks, n_idx, width, blocks_x);
                         }
                     }
                 }
@@ -1263,7 +1249,11 @@ impl MapRenderer {
             }
         }
 
-        let owner_chunks = self.dirty_chunks.iter().filter(|&&d| d).count() as u32;
+        let owner_chunks = if full_owner {
+            self.dirty_chunks.len() as u32
+        } else {
+            self.dirty_chunks.iter().filter(|&&d| d).count() as u32
+        };
         let clock_chunks = self.dirty_clock_chunks.iter().filter(|&&d| d).count() as u32;
         let capture_chunks = if self.capture_ramp_enabled {
             self.dirty_capture_chunks.iter().filter(|&&d| d).count() as u32
@@ -1274,53 +1264,125 @@ impl MapRenderer {
             owner_chunks,
             clock_chunks,
             capture_chunks,
-            full_upload: false,
+            full_upload: full_owner,
             active_capture_ramps,
         };
 
-        // Upload the chunks each texture actually dirtied. A frame where only a
-        // flash is fading uploads 2 bytes per tile instead of a repacked owner row.
-        upload_rows(
-            context,
-            encoder,
-            &mut self.dirty_chunks,
-            self.owner_buffer,
-            self.owner_texture,
-            width,
-            height,
-            chunk_h,
-            self.owner_bytes_per_row,
-            4,
-            "owner_upload",
-        );
-        upload_rows(
-            context,
-            encoder,
-            &mut self.dirty_clock_chunks,
-            self.clock_buffer,
-            self.clock_texture,
-            width,
-            height,
-            chunk_h,
-            self.clock_bytes_per_row,
-            8,
-            "clock_upload",
-        );
-        if self.capture_ramp_enabled {
-            upload_rows(
-                context,
-                encoder,
-                &mut self.dirty_capture_chunks,
-                self.capture_buffer,
-                self.capture_texture,
+        self.upload_runs_scratch.clear();
+        let mut total_staged: u64 = 0;
+        if full_owner {
+            if width > 0 && height > 0 {
+                self.upload_runs_scratch.push(UploadRun {
+                    tex: DirtyTex::Owner,
+                    x0: 0,
+                    y0: 0,
+                    w: width,
+                    h: height,
+                    bpr: self.owner_bytes_per_row,
+                    staging_offset: 0,
+                });
+                total_staged = u64::from(self.owner_bytes_per_row) * u64::from(height);
+            }
+            self.dirty_chunks.fill(false);
+        } else if owner_chunks > 0 {
+            push_dirty_runs(
+                &mut self.upload_runs_scratch,
+                &mut total_staged,
+                DirtyTex::Owner,
+                &mut self.dirty_chunks,
+                blocks_x,
+                blocks_y,
                 width,
                 height,
-                chunk_h,
-                self.owner_bytes_per_row,
                 4,
-                "capture_upload",
             );
         }
+        if clock_chunks > 0 {
+            push_dirty_runs(
+                &mut self.upload_runs_scratch,
+                &mut total_staged,
+                DirtyTex::Clock,
+                &mut self.dirty_clock_chunks,
+                blocks_x,
+                blocks_y,
+                width,
+                height,
+                8,
+            );
+        }
+        if capture_chunks > 0 {
+            push_dirty_runs(
+                &mut self.upload_runs_scratch,
+                &mut total_staged,
+                DirtyTex::Capture,
+                &mut self.dirty_capture_chunks,
+                blocks_x,
+                blocks_y,
+                width,
+                height,
+                4,
+            );
+        }
+
+        if self.upload_runs_scratch.is_empty() || total_staged == 0 {
+            return;
+        }
+
+        let slot_idx = self.upload_ring_cursor;
+        if self.upload_ring[slot_idx].capacity < total_staged {
+            let new_capacity = total_staged.next_power_of_two().max(UPLOAD_RING_DEFAULT_CAPACITY);
+            context.destroy_buffer(self.upload_ring[slot_idx].buffer);
+            self.upload_ring[slot_idx] = UploadSlot {
+                buffer: context.create_buffer(gpu::BufferDesc {
+                    name: "map_upload_staging",
+                    size: new_capacity,
+                    memory: gpu::Memory::Upload,
+                }),
+                capacity: new_capacity,
+            };
+        }
+        let staging_buffer = self.upload_ring[slot_idx].buffer;
+        let staging_ptr = staging_buffer.data();
+        unsafe {
+            for run in &self.upload_runs_scratch {
+                match run.tex {
+                    DirtyTex::Owner => {
+                        copy_rect_to_staging(&self.owner_cpu, width, 1, staging_ptr, run);
+                    }
+                    DirtyTex::Clock => {
+                        copy_rect_to_staging(&self.clock_cpu, width, 2, staging_ptr, run);
+                    }
+                    DirtyTex::Capture => {
+                        copy_rect_to_staging(&self.capture_cpu, width, 1, staging_ptr, run);
+                    }
+                }
+            }
+        }
+        context.sync_buffer(staging_buffer, 0, total_staged);
+
+        {
+            let mut transfer = encoder.transfer("map_upload");
+            for run in &self.upload_runs_scratch {
+                let target_tex = match run.tex {
+                    DirtyTex::Owner => self.owner_texture,
+                    DirtyTex::Clock => self.clock_texture,
+                    DirtyTex::Capture => self.capture_texture,
+                };
+                let mut dst_piece: gpu::TexturePiece = target_tex.into();
+                dst_piece.origin = [run.x0, run.y0, 0];
+                transfer.copy_buffer_to_texture(
+                    staging_buffer.at(run.staging_offset),
+                    run.bpr,
+                    dst_piece,
+                    gpu::Extent {
+                        width: run.w,
+                        height: run.h,
+                        depth: 1,
+                    },
+                );
+            }
+        }
+        self.upload_ring_cursor = (slot_idx + 1) % UPLOAD_RING_LEN;
     }
 
     /// Monotonic 64 Hz tick shared with the fragment shader's decay. Full u32 so a
@@ -1338,20 +1400,14 @@ impl MapRenderer {
         let tile = y * self.width + x;
         let now_tick = self.tick_at(web_time::Instant::now());
         self.flash_now_tick = now_tick;
-        let clock_u32_per_row = self.clock_bytes_per_row / 4;
-        let clock_total_u32 = (clock_u32_per_row * self.height) as usize;
-        let clock = unsafe {
-            std::slice::from_raw_parts_mut(self.clock_buffer.data() as *mut u32, clock_total_u32)
-        };
         start_flash_at(
-            clock,
-            clock_u32_per_row,
+            &mut self.clock_cpu,
             &mut self.dirty_clock_chunks,
             tile,
             now_tick,
             true,
-            self.chunk_h,
             self.width,
+            self.blocks_x,
         );
     }
 
@@ -1468,13 +1524,13 @@ impl MapRenderer {
         render_ctx.context.destroy_buffer(self.terrain_buffer);
         render_ctx.context.destroy_texture_view(self.owner_view);
         render_ctx.context.destroy_texture(self.owner_texture);
-        render_ctx.context.destroy_buffer(self.owner_buffer);
         render_ctx.context.destroy_texture_view(self.clock_view);
         render_ctx.context.destroy_texture(self.clock_texture);
-        render_ctx.context.destroy_buffer(self.clock_buffer);
         render_ctx.context.destroy_texture_view(self.capture_view);
         render_ctx.context.destroy_texture(self.capture_texture);
-        render_ctx.context.destroy_buffer(self.capture_buffer);
+        for slot in self.upload_ring {
+            render_ctx.context.destroy_buffer(slot.buffer);
+        }
         render_ctx.context.destroy_texture_view(self.skin_view);
         render_ctx.context.destroy_texture(self.skin_texture);
         render_ctx.context.destroy_buffer(self.skin_buffer);
@@ -1513,23 +1569,31 @@ fn capture_stamp(unit: u64) -> u32 {
     ((unit & 0xFFFF) as u32).max(1)
 }
 
+#[inline]
+fn mark_dirty_block(dirty: &mut [bool], tile: u32, width: u32, blocks_x: u32) {
+    let bx = (tile % width) / UPLOAD_BLOCK_W;
+    let by = (tile / width) / UPLOAD_BLOCK_H;
+    let idx = (by * blocks_x + bx) as usize;
+    if let Some(slot) = dirty.get_mut(idx) {
+        *slot = true;
+    }
+}
+
 /// Records the 64 Hz tick a conquest or ability flash started on this tile.
 /// The fragment shader turns the age into intensity, so nothing has to revisit
 /// the tile again while the flash fades out. Writes the flash (x) channel.
-#[allow(clippy::too_many_arguments)]
 fn start_flash_at(
     clock: &mut [u32],
-    u32_per_row: u32,
-    dirty_chunks: &mut [bool],
+    dirty_blocks: &mut [bool],
     tile: u32,
     tick: u32,
     ability: bool,
-    chunk_h: u32,
     width: u32,
+    blocks_x: u32,
 ) {
-    let dst = ((tile / width) * u32_per_row + (tile % width) * 2) as usize;
+    let dst = (tile as usize) * 2;
     clock[dst] = tick.max(1) | if ability { FLASH_ABILITY_BIT } else { 0 };
-    dirty_chunks[((tile / width) / chunk_h) as usize] = true;
+    mark_dirty_block(dirty_blocks, tile, width, blocks_x);
 }
 
 /// Records when a tile became hidden so the shader can fade the fog of war.
@@ -1539,16 +1603,15 @@ fn start_flash_at(
 #[allow(clippy::too_many_arguments)]
 fn set_tile_visibility(
     clock: &mut [u32],
-    u32_per_row: u32,
-    dirty_chunks: &mut [bool],
+    dirty_blocks: &mut [bool],
     tile: u32,
     visible: bool,
     tick: u32,
     initial: bool,
-    chunk_h: u32,
     width: u32,
+    blocks_x: u32,
 ) {
-    let dst = ((tile / width) * u32_per_row + (tile % width) * 2 + 1) as usize;
+    let dst = (tile as usize) * 2 + 1;
     let prev = clock[dst];
     let new = if visible {
         0
@@ -1563,66 +1626,97 @@ fn set_tile_visibility(
         return;
     }
     clock[dst] = new;
-    dirty_chunks[((tile / width) / chunk_h) as usize] = true;
+    mark_dirty_block(dirty_blocks, tile, width, blocks_x);
 }
 
-/// Uploads only the row chunks marked dirty, then clears the marks.
 #[allow(clippy::too_many_arguments)]
-fn upload_rows(
-    context: &gpu::Context,
-    encoder: &mut gpu::CommandEncoder,
-    dirty_chunks: &mut [bool],
-    buffer: gpu::Buffer,
-    texture: gpu::Texture,
+fn push_dirty_runs(
+    runs: &mut Vec<UploadRun>,
+    total_staged: &mut u64,
+    tex: DirtyTex,
+    dirty_blocks: &mut [bool],
+    blocks_x: u32,
+    blocks_y: u32,
     width: u32,
     height: u32,
-    chunk_h: u32,
-    bytes_per_row: u32,
-    bytes_per_texel: u32,
-    label: &str,
+    bpp: u32,
 ) {
-    let num_chunks = dirty_chunks.len();
-    let mut start_chunk = None;
-    let mut upload_range = |start: usize, end: usize| {
-        let min_y = (start as u32) * chunk_h;
-        let max_y = (((end as u32) + 1) * chunk_h - 1).min(height - 1);
-        let offset_bytes = u64::from(min_y * bytes_per_row);
-        let size_bytes = u64::from((max_y - min_y) * bytes_per_row)
-            + u64::from(width) * u64::from(bytes_per_texel);
-
-        context.sync_buffer(buffer, offset_bytes, size_bytes);
-
-        let src_piece: gpu::BufferPiece = buffer.at(offset_bytes);
-        let mut dst_piece: gpu::TexturePiece = texture.into();
-        dst_piece.origin = [0, min_y, 0];
-
-        let mut transfer = encoder.transfer(label);
-        transfer.copy_buffer_to_texture(
-            src_piece,
-            bytes_per_row,
-            dst_piece,
-            gpu::Extent {
-                width,
-                height: max_y - min_y + 1,
-                depth: 1,
-            },
-        );
-    };
-
-    for i in 0..num_chunks {
-        if dirty_chunks[i] {
-            if start_chunk.is_none() {
-                start_chunk = Some(i);
+    for by in 0..blocks_y {
+        let y0 = by * UPLOAD_BLOCK_H;
+        let y1 = (y0 + UPLOAD_BLOCK_H).min(height);
+        let h = y1.saturating_sub(y0);
+        if h == 0 {
+            continue;
+        }
+        let row_base = (by * blocks_x) as usize;
+        let mut bx = 0u32;
+        while bx < blocks_x {
+            if !dirty_blocks[row_base + bx as usize] {
+                bx += 1;
+                continue;
             }
-        } else if let Some(start) = start_chunk {
-            upload_range(start, i - 1);
-            start_chunk = None;
+            let start_bx = bx;
+            bx += 1;
+            while bx < blocks_x && dirty_blocks[row_base + bx as usize] {
+                bx += 1;
+            }
+            let x0 = start_bx * UPLOAD_BLOCK_W;
+            let x1 = (bx * UPLOAD_BLOCK_W).min(width);
+            let w = x1.saturating_sub(x0);
+            if w == 0 {
+                continue;
+            }
+            let bpr = (w * bpp + 255) & !255;
+            let offset = (*total_staged + 255) & !255;
+            runs.push(UploadRun {
+                tex,
+                x0,
+                y0,
+                w,
+                h,
+                bpr,
+                staging_offset: offset,
+            });
+            *total_staged = offset + u64::from(bpr) * u64::from(h);
         }
     }
-    if let Some(start) = start_chunk {
-        upload_range(start, num_chunks - 1);
+    dirty_blocks.fill(false);
+}
+
+unsafe fn copy_rect_to_staging(
+    src: &[u32],
+    width: u32,
+    u32_per_texel: u32,
+    staging_ptr: *mut u8,
+    run: &UploadRun,
+) {
+    let row_copy_bytes = (run.w * u32_per_texel * 4) as usize;
+    let dst_bpr = run.bpr as usize;
+    let src_stride_u32 = (width * u32_per_texel) as usize;
+    let dst_base = unsafe { staging_ptr.add(run.staging_offset as usize) };
+    if run.x0 == 0 && run.w == width && row_copy_bytes == dst_bpr {
+        let src_off = (run.y0 as usize) * src_stride_u32;
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                src.as_ptr().add(src_off) as *const u8,
+                dst_base,
+                row_copy_bytes * (run.h as usize),
+            );
+        }
+        return;
     }
-    dirty_chunks.fill(false);
+    for row in 0..run.h {
+        let src_off =
+            ((run.y0 + row) as usize) * src_stride_u32 + (run.x0 * u32_per_texel) as usize;
+        let dst_off = (row as usize) * dst_bpr;
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                src.as_ptr().add(src_off) as *const u8,
+                dst_base.add(dst_off),
+                row_copy_bytes,
+            );
+        }
+    }
 }
 
 #[cfg(test)]
