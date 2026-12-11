@@ -102,6 +102,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "emote_text_key",
             "emote_pinned",
             "trigger",
+            "hold_after_complete_ms",
             "guide",
             "marker",
             "pause_game",
@@ -131,6 +132,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "emote_text_key",
             "emote_pinned",
             "trigger",
+            "hold_after_complete_ms",
             "guide",
             "marker",
             "pause_game",
@@ -218,6 +220,14 @@ export function validateSteps(context: CampaignValidationContext) {
             (typeof step.wait_before !== "boolean" || !["scene", "choice"].includes(step.type))
         )
             issue(step, "wait_before", "The 1.1-second reveal wait only applies to dialogue and decisions.");
+        if (
+            own(step, "hold_after_complete_ms") &&
+            (!Number.isSafeInteger(step.hold_after_complete_ms) ||
+                step.hold_after_complete_ms < 0 ||
+                step.hold_after_complete_ms > 10000 ||
+                !["objective", "guide"].includes(step.type))
+        )
+            issue(step, "hold_after_complete_ms", "Set an objective or guide hold after completion from 0 to 10000 ms.");
         if (own(step, "campaign_assault_on_enter")) {
             const assault = step.campaign_assault_on_enter;
             knownFields(

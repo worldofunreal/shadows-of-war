@@ -127,6 +127,8 @@
         "target": "kinichil_kab",
         "scope": "episode"
       },
+      "hold_after_complete_ms": 2500,
+      "pause_game": false,
       "next": "six_sky_maya_01_end",
       "host": {
         "sprite": "six_sky_pointing",

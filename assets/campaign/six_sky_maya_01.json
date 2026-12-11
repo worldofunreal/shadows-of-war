@@ -12,7 +12,7 @@
       "name": "K’inichil Kab",
       "x": 89,
       "y": 49,
-      "starting_troops": 120,
+      "starting_troops": 600,
       "relation": "enemy",
       "can_request_alliance": true,
       "color": "#bd6257",

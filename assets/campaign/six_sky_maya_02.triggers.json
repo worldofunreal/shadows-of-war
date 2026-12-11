@@ -135,7 +135,7 @@
         "target": "expand",
         "gesture": "tap"
       },
-      "next": "six_sky_maya_02_attack"
+      "next": "six_sky_maya_02_council_intro"
     },
     {
       "id": "six_sky_maya_02_attack",
@@ -185,7 +185,7 @@
           "emote_text_key": "tutorial.campaign_six_sky_maya_02_six_sky_reply"
         }
       ],
-      "next": "six_sky_maya_02_council_intro"
+      "next": "six_sky_maya_02_defeat"
     },
     {
       "id": "six_sky_maya_02_council_intro",
@@ -277,7 +277,7 @@
         "idle": "none",
         "side": "right"
       },
-      "next": "six_sky_maya_02_defeat"
+      "next": "six_sky_maya_02_attack"
     },
     {
       "id": "six_sky_maya_02_defeat",
@@ -289,6 +289,7 @@
         "target": "bital",
         "scope": "episode"
       },
+      "hold_after_complete_ms": 2500,
       "pause_game": false,
       "host": {
         "sprite": "six_sky_pointing",

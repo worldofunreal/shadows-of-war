@@ -1194,6 +1194,17 @@ export function create(
             }
             if (!objectiveStep) break;
             if (result!.current < result!.target && !unavailable) break;
+            if (
+                !unavailable &&
+                Number.isSafeInteger(step!.hold_after_complete_ms) &&
+                step!.hold_after_complete_ms > 0
+            ) {
+                if (waitUntilMs === null) {
+                    waitUntilMs = currentTimeMs + step!.hold_after_complete_ms;
+                    break;
+                }
+                if (currentTimeMs < waitUntilMs) break;
+            }
             if (!advance(null, step!.id, true)) break;
         }
         return view();
