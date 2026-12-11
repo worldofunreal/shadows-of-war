@@ -4188,7 +4188,7 @@ function updateSettingsControls(overlay: HTMLElement, state: MenuState) {
             ? settings.graphics_quality
             : settings.terrain_relief === false
               ? "low"
-              : "high";
+              : "medium";
     // The dropdown's hidden input holds the value; syncDropdownScope redraws its label.
     // Skip while the user works inside that dropdown.
     if (

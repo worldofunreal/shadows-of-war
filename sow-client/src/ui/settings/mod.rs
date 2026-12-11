@@ -23,22 +23,9 @@ impl GraphicsQuality {
         }
     }
 
-    /// Detects a safe baseline quality tier once at startup without probing WebGL context strings.
+    /// Uses `Medium` as the balanced universal baseline across all devices.
     pub fn default_for_device() -> Self {
-        #[cfg(target_arch = "wasm32")]
-        {
-            if crate::web_canvas::is_low_end_mobile() {
-                Self::Low
-            } else if crate::web_canvas::is_mobile_pointer() {
-                Self::Medium
-            } else {
-                Self::High
-            }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            Self::High
-        }
+        Self::Medium
     }
 
     #[inline]
@@ -359,7 +346,7 @@ impl Default for SettingsState {
             reduced_motion: false,
             reduced_motion_is_explicit: false,
             free_zoom_out: true,
-            graphics_quality: GraphicsQuality::High,
+            graphics_quality: GraphicsQuality::Medium,
             graphics_quality_is_explicit: false,
             terrain_relief: true,
             terrain_relief_is_explicit: false,

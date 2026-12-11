@@ -79,11 +79,11 @@ export function resolveGraphicsQuality(settings?: {
 } | null): "low" | "medium" | "high" {
     const raw = settings?.graphics_quality;
     if (raw === "low" || raw === "medium" || raw === "high") return raw;
-    return settings?.terrain_relief === false ? "low" : "high";
+    return settings?.terrain_relief === false ? "low" : "medium";
 }
 
 export function renderGraphicsQualitySettingRow(quality: string, texturesPending: boolean, dropdownKey: string) {
-    const normalized = quality === "low" || quality === "medium" ? quality : "high";
+    const normalized = quality === "low" || quality === "high" ? quality : "medium";
     const hint =
         "<div class='sow-menu__settings-hint' data-setting-hint='graphics_quality'" +
         (texturesPending ? "" : " hidden") +

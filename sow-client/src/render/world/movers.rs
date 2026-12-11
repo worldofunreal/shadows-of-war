@@ -1542,9 +1542,15 @@ impl MoverScene {
                     slot.sprite == MoverSpriteId::SamMissile && !slot.is_shell && !slot.is_fleet;
                 let skip_trail = match params.graphics_quality {
                     crate::ui::settings::GraphicsQuality::Low => {
-                        !interceptor && !(slot.sprite == MoverSpriteId::Warship && slot.is_owned_warship)
+                        !interceptor
+                            && !(slot.sprite == MoverSpriteId::Warship && slot.is_owned_warship)
                     }
-                    _ => false,
+                    _ => {
+                        params.zoom_scaled < 1.15
+                            && !interceptor
+                            && slot.sprite != MoverSpriteId::Warship
+                            && locate_strength <= 0.02
+                    }
                 };
                 let effective_points = if !skip_trail
                     && params.graphics_quality == crate::ui::settings::GraphicsQuality::Medium

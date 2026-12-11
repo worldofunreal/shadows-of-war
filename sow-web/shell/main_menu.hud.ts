@@ -685,7 +685,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     sfx_volume: 0.6,
     reduced_motion: false,
     free_zoom_out: false,
-    graphics_quality: "high",
+    graphics_quality: "medium",
     graphics_textures_pending: false,
     terrain_relief: true,
     auto_place_districts: true,
