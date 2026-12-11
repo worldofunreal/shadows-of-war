@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use sow_core::player::Leader;
+use web_time::Instant;
 
 pub const STORAGE_KEY: &str = "sow_player_progress";
 
@@ -180,6 +181,15 @@ where
 }
 
 #[derive(Clone, Debug)]
+pub struct PendingMissionClaim {
+    pub account_id: String,
+    pub mission_id: String,
+    pub doubled_by_ad: bool,
+    pub retries: u8,
+    pub retry_after: Option<Instant>,
+}
+
+#[derive(Clone, Debug)]
 pub enum DbEvent {
     MatchResultLoaded {
         account_id: String,
@@ -254,11 +264,15 @@ pub enum DbEvent {
         account_id: String,
         progress: PlayerProgress,
         operation: String,
+        request_id: Option<u64>,
+        mission_claim: Option<PendingMissionClaim>,
     },
     StoreActionFailed {
         account_id: String,
         operation: String,
         status: Option<u16>,
+        request_id: Option<u64>,
+        mission_claim: Option<PendingMissionClaim>,
     },
     RewardReceiptsAcked {
         account_id: String,

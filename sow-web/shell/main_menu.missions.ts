@@ -299,7 +299,9 @@ export function renderDirectiveCard(): string {
         actionMarkup =
             "<div class='sow-directive__actions'>" +
             (canDouble
-                ? "<button class='sow-directive__btn-double' type='button' data-command='claim_mission_double' data-mission-id='" +
+                ? "<button class='sow-directive__btn-double' type='button'" +
+                  missionClaimDisabled(directive.id) +
+                  " data-command='claim_mission_double' data-mission-id='" +
                   esc(directive.id) +
                   "'>" +
                   videoPlayIconSvg() +
@@ -307,7 +309,9 @@ export function renderDirectiveCard(): string {
                   esc(SOW_t("missions.claim_doubled")) +
                   "</button>"
                 : "") +
-            "<button class='sow-directive__btn-claim' type='button' data-command='claim_mission' data-mission-id='" +
+            "<button class='sow-directive__btn-claim' type='button'" +
+            missionClaimDisabled(directive.id) +
+            " data-command='claim_mission' data-mission-id='" +
             esc(directive.id) +
             "'>" +
             esc(SOW_t("missions.claim")) +
@@ -510,7 +514,9 @@ export function renderMissionsModal(): string {
                       actionHtml =
                           "<div class='sow-missions__item-actions'>" +
                           (adAvailable && (m.crowns_reward > 0 || m.gems_reward > 0)
-                              ? "<button class='sow-missions__btn-double' type='button' data-command='claim_mission_double' data-mission-id='" +
+                              ? "<button class='sow-missions__btn-double' type='button'" +
+                                missionClaimDisabled(m.id) +
+                                " data-command='claim_mission_double' data-mission-id='" +
                                 esc(m.id) +
                                 "'>" +
                                 videoPlayIconSvg() +
@@ -518,7 +524,9 @@ export function renderMissionsModal(): string {
                                 esc(SOW_t("missions.claim_doubled")) +
                                 "</button>"
                               : "") +
-                          "<button class='sow-missions__btn-claim' type='button' data-command='claim_mission' data-mission-id='" +
+                          "<button class='sow-missions__btn-claim' type='button'" +
+                          missionClaimDisabled(m.id) +
+                          " data-command='claim_mission' data-mission-id='" +
                           esc(m.id) +
                           "'>" +
                           esc(SOW_t("missions.claim")) +
@@ -801,62 +809,58 @@ export function renderMissionsModal(): string {
 export type MissionClaimHandler = (mission: MenuMission, doubled: boolean) => void;
 
 let missionClaimHandler: MissionClaimHandler | null = null;
+const pendingMissionClaims = new Set<string>();
+let lastMissionClaimResultId = 0;
+let missionClaimAccountId: string | null | undefined;
+
+function missionClaimDisabled(missionId: string): string {
+    return pendingMissionClaims.has(missionId) || Boolean(menuUi.state?.store_busy)
+        ? " disabled aria-disabled='true'"
+        : "";
+}
 
 export function setMissionClaimHandler(handler: MissionClaimHandler | null): void {
     missionClaimHandler = handler;
 }
 
+export function reconcileMissionClaimResult(state: MenuState | null): void {
+    const accountId = state?.account_id || null;
+    if (missionClaimAccountId !== accountId) {
+        missionClaimAccountId = accountId;
+        pendingMissionClaims.clear();
+        lastMissionClaimResultId = state?.mission_claim_result?.id || 0;
+        return;
+    }
+    const result = state?.mission_claim_result;
+    if (!result || result.id <= lastMissionClaimResultId) return;
+    lastMissionClaimResultId = result.id;
+    pendingMissionClaims.delete(result.mission_id);
+    if (!result.success) return;
+    const mission = resolveActiveMissions(state).find((item) => item.id === result.mission_id);
+    if (mission && mission.claimed && missionClaimHandler) {
+        missionClaimHandler(mission, result.doubled_by_ad);
+    }
+}
+
 export function claimMission(missionId: string, doubleWithAd: boolean): void {
     if (!missionId) return;
+    if (pendingMissionClaims.has(missionId)) return;
 
-    const missions = resolveActiveMissions(menuUi.state);
-    const mission = missions.find((m) => m.id === missionId);
-
-    const markClaimed = () => {
-        const state = menuUi.state;
-        if (state) {
-            if (Array.isArray(state.missions)) {
-                const m = state.missions.find((x) => x.id === missionId);
-                if (m) m.claimed = true;
-            }
-            if (!state.missions_progress) {
-                state.missions_progress = {};
-            }
-            if (!state.missions_progress[missionId]) {
-                state.missions_progress[missionId] = {
-                    id: missionId,
-                    progress: mission ? mission.target : 1,
-                    completed: true,
-                    claimed: true,
-                };
-            } else {
-                state.missions_progress[missionId].claimed = true;
-                state.missions_progress[missionId].completed = true;
-            }
-        }
-        if (mission) {
-            mission.claimed = true;
-        }
+    const sendClaim = (doubled: boolean) => {
+        pendingMissionClaims.add(missionId);
+        send("claim_mission_reward", { mission_id: missionId, doubled_by_ad: doubled });
     };
 
     if (doubleWithAd && isRewardedAdAvailable()) {
         window.SOW_portalRewardedBreak!().then(function (watched: boolean) {
             if (watched) {
-                markClaimed();
-                send("claim_mission_reward", { mission_id: missionId, doubled_by_ad: true });
-                if (mission && missionClaimHandler) {
-                    missionClaimHandler(mission, true);
-                }
+                sendClaim(true);
             }
         });
         return;
     }
 
-    markClaimed();
-    send("claim_mission_reward", { mission_id: missionId, doubled_by_ad: false });
-    if (mission && missionClaimHandler) {
-        missionClaimHandler(mission, false);
-    }
+    sendClaim(false);
 }
 
 function trackMissionSwap(mission: MenuMission | undefined, adFunded: boolean): void {

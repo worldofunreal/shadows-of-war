@@ -190,6 +190,7 @@ import {
     confirmSwapMission,
     isRewardedAdAvailable,
     renderMissionsModal,
+    reconcileMissionClaimResult,
     requestSwapMission,
     setMissionClaimHandler,
     missionIconSvg,
@@ -6743,6 +6744,7 @@ function handleMenuStateUpdate(raw: string, parsed: MenuState) {
     const hadRankedMatchup = Boolean(menuUi.state?.ranked_matchup);
     menuUi.lastRaw = raw;
     menuUi.state = parsed;
+    reconcileMissionClaimResult(menuUi.state);
     if (menuUi.state?.settings) {
         syncAudioSettings(menuUi.state.settings);
     }

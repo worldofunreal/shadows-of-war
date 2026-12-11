@@ -4,6 +4,7 @@ use web_time::{Duration, Instant};
 
 const REWARD_PROFILE_RETRY_INTERVAL: Duration = Duration::from_secs(30);
 const EXIT_REWARD_PROFILE_RETRY_INTERVAL: Duration = Duration::from_millis(250);
+const PROFILE_ACTION_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn account_hint(account_id: Option<&str>) -> String {
     account_id
@@ -1210,32 +1211,88 @@ impl SowApp {
     }
 
     pub(crate) fn poll_profile_actions(&mut self, now: Instant) {
-        if self.ui.app.main_menu_state.store_busy
-            || self
-                .profile_action_retry_at
-                .is_some_and(|retry_at| retry_at > now)
-        {
+        let timed_out = self
+            .profile_action_in_flight
+            .as_ref()
+            .is_some_and(|action| now.saturating_duration_since(action.started_at) >= PROFILE_ACTION_TIMEOUT);
+        if timed_out {
+            if let Some(action) = self.profile_action_in_flight.take() {
+                self.ui.app.main_menu_state.store_busy = false;
+                self.ui.app.main_menu_state.error_message =
+                    Some(crate::ui::UiText::new("store.action_unavailable"));
+                self.profile_action_retry_at = Some(now + Duration::from_secs(2));
+                log::warn!(
+                    "[store] {} request {} timed out after {}s",
+                    action.operation,
+                    action.request_id,
+                    PROFILE_ACTION_TIMEOUT.as_secs()
+                );
+                if let Some(mut claim) = action.mission_claim {
+                    if claim.retries == 0 {
+                        claim.retries = 1;
+                        claim.retry_after = Some(now + Duration::from_secs(2));
+                        self.pending_mission_claims.push_front(claim);
+                        self.ui.app.main_menu_state.error_message = None;
+                        log::warn!("[missions] claim timed out; queued one idempotent retry");
+                    } else {
+                        self.record_mission_claim_result(
+                            &claim.mission_id,
+                            claim.doubled_by_ad,
+                            false,
+                        );
+                    }
+                }
+            }
+        }
+
+        if self.ui.app.main_menu_state.store_busy {
             return;
         }
-        if let Some(episode_id) = self
+
+        let retry_waiting = self
+            .profile_action_retry_at
+            .is_some_and(|retry_at| retry_at > now);
+        if !retry_waiting
+            && let Some(episode_id) = self
             .progress
             .pending_campaign_completions
             .iter()
             .next()
             .cloned()
         {
-            if sow_data::campaign::episode(&episode_id).is_none() {
+            if sow_data::campaign::episode(&episode_id).is_some() {
+                self.profile_action_retry_at = Some(now + Duration::from_secs(2));
+                let fields = serde_json::json!({ "episode_id": episode_id });
+                if let Some(fields) = fields.as_object() {
+                    self.post_profile_action(
+                        &format!("campaign completion:{episode_id}"),
+                        "/profile/campaign-complete",
+                        fields.clone(),
+                    );
+                }
                 return;
             }
-            self.profile_action_retry_at = Some(now + Duration::from_secs(2));
-            let fields = serde_json::json!({ "episode_id": episode_id });
-            if let Some(fields) = fields.as_object() {
-                self.post_profile_action(
-                    &format!("campaign completion:{episode_id}"),
-                    "/profile/campaign-complete",
-                    fields.clone(),
-                );
+        }
+
+        while self
+            .pending_mission_claims
+            .front()
+            .is_some_and(|claim| self.progress_account_id.as_deref() != Some(claim.account_id.as_str()))
+        {
+            self.pending_mission_claims.pop_front();
+        }
+        if self
+            .pending_mission_claims
+            .front()
+            .is_some_and(|claim| claim.retry_after.map_or(true, |retry_at| retry_at <= now))
+        {
+            if let Some(claim) = self.pending_mission_claims.pop_front() {
+                self.post_mission_claim_reward(claim);
+                return;
             }
+        }
+
+        if retry_waiting || !self.progress.pending_campaign_completions.is_empty() {
             return;
         }
         if self.progress.leader_selection_pending {
@@ -1251,7 +1308,38 @@ impl SowApp {
         &mut self,
         operation: &str,
         path: &str,
+        fields: serde_json::Map<String, serde_json::Value>,
+    ) {
+        self.post_profile_action_inner(operation, path, fields, None);
+    }
+
+    fn post_mission_claim_reward(
+        &mut self,
+        claim: crate::player_progress::PendingMissionClaim,
+    ) {
+        let mut fields = serde_json::Map::new();
+        fields.insert(
+            "mission_id".into(),
+            serde_json::Value::String(claim.mission_id.clone()),
+        );
+        fields.insert(
+            "doubled_by_ad".into(),
+            serde_json::Value::Bool(claim.doubled_by_ad),
+        );
+        self.post_profile_action_inner(
+            "claim mission",
+            "/profile/missions/claim",
+            fields,
+            Some(claim),
+        );
+    }
+
+    fn post_profile_action_inner(
+        &mut self,
+        operation: &str,
+        path: &str,
         mut fields: serde_json::Map<String, serde_json::Value>,
+        mission_claim: Option<crate::player_progress::PendingMissionClaim>,
     ) {
         let guide_operation = operation == "menu guide progress";
         let council_operation = operation == "council preference";
@@ -1259,11 +1347,25 @@ impl SowApp {
             || (!guide_operation && !council_operation && self.ui.app.main_menu_state.store_busy)
             || (council_operation && self.council_mask_request_in_flight)
         {
+            if let Some(claim) = mission_claim {
+                if !self.pending_mission_claims.iter().any(|pending| {
+                    pending.account_id == claim.account_id && pending.mission_id == claim.mission_id
+                }) {
+                    self.pending_mission_claims.push_front(claim);
+                }
+            }
             return;
         }
         let Some(account_id) = self.progress_account_id.clone() else {
             self.ui.app.main_menu_state.error_message =
                 Some(crate::ui::UiText::new("profile.loading_profile"));
+            if let Some(claim) = mission_claim.as_ref() {
+                self.record_mission_claim_result(
+                    &claim.mission_id,
+                    claim.doubled_by_ad,
+                    false,
+                );
+            }
             return;
         };
         fields.insert(
@@ -1274,6 +1376,13 @@ impl SowApp {
             let Some(auth_secret) = crate::anonymous_identity::load_account_secret() else {
                 self.ui.app.main_menu_state.error_message =
                     Some(crate::ui::UiText::new("menu.account_setup_required"));
+                if let Some(claim) = mission_claim.as_ref() {
+                    self.record_mission_claim_result(
+                        &claim.mission_id,
+                        claim.doubled_by_ad,
+                        false,
+                    );
+                }
                 return;
             };
             fields.insert("auth_secret".into(), serde_json::Value::String(auth_secret));
@@ -1281,6 +1390,13 @@ impl SowApp {
         let Ok(body) = serde_json::to_vec(&serde_json::Value::Object(fields)) else {
             self.ui.app.main_menu_state.error_message =
                 Some(crate::ui::UiText::new("store.action_unavailable"));
+            if let Some(claim) = mission_claim.as_ref() {
+                self.record_mission_claim_result(
+                    &claim.mission_id,
+                    claim.doubled_by_ad,
+                    false,
+                );
+            }
             return;
         };
         if guide_operation {
@@ -1291,6 +1407,19 @@ impl SowApp {
             self.ui.app.main_menu_state.store_busy = true;
             self.ui.app.main_menu_state.error_message = None;
         }
+        let request_id = if guide_operation || council_operation {
+            None
+        } else {
+            self.profile_action_request_seq = self.profile_action_request_seq.wrapping_add(1).max(1);
+            let request_id = self.profile_action_request_seq;
+            self.profile_action_in_flight = Some(super::state::ProfileActionInFlight {
+                request_id,
+                started_at: Instant::now(),
+                operation: operation.to_string(),
+                mission_claim: mission_claim.clone(),
+            });
+            Some(request_id)
+        };
         let url = format!(
             "{}{}",
             self.asset_config.database_base.trim_end_matches('/'),
@@ -1314,6 +1443,8 @@ impl SowApp {
                             account_id: account.account_id,
                             progress: account.profile,
                             operation: operation.clone(),
+                            request_id,
+                            mission_claim,
                         });
                     }
                     Err(error) => {
@@ -1322,6 +1453,8 @@ impl SowApp {
                             account_id: account_id.clone(),
                             operation: operation.clone(),
                             status: Some(response.status),
+                            request_id,
+                            mission_claim,
                         });
                     }
                 }
@@ -1332,6 +1465,8 @@ impl SowApp {
                     account_id: account_id.clone(),
                     operation: operation.clone(),
                     status: Some(response.status),
+                    request_id,
+                    mission_claim,
                 });
             }
             Err(error) => {
@@ -1340,6 +1475,8 @@ impl SowApp {
                     account_id: account_id.clone(),
                     operation: operation.clone(),
                     status: None,
+                    request_id,
+                    mission_claim,
                 });
             }
         });
@@ -1431,9 +1568,6 @@ impl SowApp {
     }
 
     pub(crate) fn claim_mission_reward(&mut self, mission_id: &str, doubled_by_ad: bool) {
-        // The server owns crowns, gems and the claimed flag. Nothing is credited here:
-        // the balance changes only when the server's profile arrives, so a rejected
-        // claim leaves no reward behind.
         let known = sow_data::missions::ONBOARDING_MISSIONS
             .iter()
             .chain(sow_data::missions::DAILY_MISSION_POOL.iter())
@@ -1445,18 +1579,72 @@ impl SowApp {
             .get(mission_id)
             .is_some_and(|record| record.claimed);
         if !known || claimed {
+            self.record_mission_claim_result(mission_id, doubled_by_ad, false);
             return;
         }
-        let mut fields = serde_json::Map::new();
-        fields.insert(
-            "mission_id".into(),
-            serde_json::Value::String(mission_id.to_string()),
-        );
-        fields.insert(
-            "doubled_by_ad".into(),
-            serde_json::Value::Bool(doubled_by_ad),
-        );
-        self.post_profile_action("claim mission", "/profile/missions/claim", fields);
+        let Some(account_id) = self.progress_account_id.clone() else {
+            self.ui.app.main_menu_state.error_message =
+                Some(crate::ui::UiText::new("profile.loading_profile"));
+            self.record_mission_claim_result(mission_id, doubled_by_ad, false);
+            return;
+        };
+        let duplicate = self
+            .pending_mission_claims
+            .iter()
+            .any(|claim| claim.account_id == account_id && claim.mission_id == mission_id)
+            || self.profile_action_in_flight.as_ref().is_some_and(|action| {
+                action
+                    .mission_claim
+                    .as_ref()
+                    .is_some_and(|claim| claim.account_id == account_id && claim.mission_id == mission_id)
+            });
+        if duplicate {
+            return;
+        }
+        self.pending_mission_claims
+            .push_back(crate::player_progress::PendingMissionClaim {
+                account_id,
+                mission_id: mission_id.to_string(),
+                doubled_by_ad,
+                retries: 0,
+                retry_after: None,
+            });
+    }
+
+    pub(crate) fn record_mission_claim_result(
+        &mut self,
+        mission_id: &str,
+        doubled_by_ad: bool,
+        success: bool,
+    ) {
+        let state = &mut self.ui.app.main_menu_state;
+        state.mission_claim_result_id = state.mission_claim_result_id.wrapping_add(1).max(1);
+        state.mission_claim_result = Some(crate::ui::main_menu::MissionClaimResult {
+            id: state.mission_claim_result_id,
+            mission_id: mission_id.to_string(),
+            doubled_by_ad,
+            success,
+        });
+    }
+
+    pub(crate) fn retry_mission_claim_if_safe(
+        &mut self,
+        mut claim: crate::player_progress::PendingMissionClaim,
+        now: Instant,
+        status: Option<u16>,
+    ) -> bool {
+        let transient = status.is_none() || status.is_some_and(|code| code >= 500);
+        if claim.retries >= 1 || !transient {
+            return false;
+        }
+        claim.retries += 1;
+        claim.retry_after = Some(now + Duration::from_secs(2));
+        self.pending_mission_claims.push_front(claim);
+        self.ui.app.main_menu_state.store_busy = false;
+        self.profile_action_in_flight = None;
+        self.profile_action_retry_at = Some(now + Duration::from_secs(2));
+        log::warn!("[missions] claim request failed transiently; queued one idempotent retry");
+        true
     }
 
     pub(crate) fn claim_achievement_reward(&mut self, achievement_id: &str) {

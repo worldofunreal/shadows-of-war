@@ -2102,6 +2102,9 @@ pub struct SowApp {
     pub pending_reward_receipt_ids: std::collections::BTreeSet<String>,
     pub reward_profile_retry_at: Option<Instant>,
     pub profile_action_retry_at: Option<Instant>,
+    pub(crate) profile_action_request_seq: u64,
+    pub(crate) profile_action_in_flight: Option<ProfileActionInFlight>,
+    pub(crate) pending_mission_claims: VecDeque<crate::player_progress::PendingMissionClaim>,
     pub pending_campaign_exit: Option<String>,
     /// Monotonic identity request sequence; used to reject stale async responses.
     pub identity_request_seq: u64,
@@ -2124,6 +2127,13 @@ pub struct SowApp {
     #[cfg(target_arch = "wasm32")]
     pub boot_db_settled: bool,
     pub boot_campaign_pending: Option<String>,
+}
+
+pub(crate) struct ProfileActionInFlight {
+    pub request_id: u64,
+    pub started_at: Instant,
+    pub operation: String,
+    pub mission_claim: Option<crate::player_progress::PendingMissionClaim>,
 }
 
 #[cfg(test)]

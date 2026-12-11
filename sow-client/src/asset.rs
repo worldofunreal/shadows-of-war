@@ -823,11 +823,32 @@ impl SowApp {
                     account_id,
                     mut progress,
                     operation,
+                    request_id,
+                    mission_claim,
                 } => {
+                    if let Some(request_id) = request_id {
+                        if self
+                            .profile_action_in_flight
+                            .as_ref()
+                            .map(|action| action.request_id)
+                            != Some(request_id)
+                        {
+                            continue;
+                        }
+                        self.profile_action_in_flight = None;
+                    }
                     if self.progress_account_id.as_deref() != Some(account_id.as_str()) {
                         log::error!(
                             "[store] ignoring {operation} response for a different account"
                         );
+                        if let Some(claim) = mission_claim {
+                            self.record_mission_claim_result(
+                                &claim.mission_id,
+                                claim.doubled_by_ad,
+                                false,
+                            );
+                        }
+                        self.ui.app.main_menu_state.store_busy = false;
                         continue;
                     }
                     if operation == "menu guide progress" {
@@ -899,6 +920,22 @@ impl SowApp {
                     self.ui.app.main_menu_state.store_busy = false;
                     self.ui.app.main_menu_state.error_message = None;
                     self.profile_action_retry_at = None;
+                    if let Some(claim) = mission_claim {
+                        let success = self
+                            .progress
+                            .missions_progress
+                            .get(&claim.mission_id)
+                            .is_some_and(|record| record.claimed);
+                        self.record_mission_claim_result(
+                            &claim.mission_id,
+                            claim.doubled_by_ad,
+                            success,
+                        );
+                        if !success {
+                            self.ui.app.main_menu_state.error_message =
+                                Some(crate::ui::UiText::new("store.action_unavailable"));
+                        }
+                    }
                     log::info!("[store] {operation} acknowledged by server");
                     if finish_campaign_exit {
                         self.begin_exit_to_main_menu();
@@ -908,8 +945,29 @@ impl SowApp {
                     account_id,
                     operation,
                     status,
+                    request_id,
+                    mission_claim,
                 } => {
+                    if let Some(request_id) = request_id {
+                        if self
+                            .profile_action_in_flight
+                            .as_ref()
+                            .map(|action| action.request_id)
+                            != Some(request_id)
+                        {
+                            continue;
+                        }
+                        self.profile_action_in_flight = None;
+                    }
                     if self.progress_account_id.as_deref() != Some(account_id.as_str()) {
+                        if let Some(claim) = mission_claim {
+                            self.record_mission_claim_result(
+                                &claim.mission_id,
+                                claim.doubled_by_ad,
+                                false,
+                            );
+                        }
+                        self.ui.app.main_menu_state.store_busy = false;
                         continue;
                     }
                     if operation == "menu guide progress" {
@@ -940,13 +998,19 @@ impl SowApp {
                         continue;
                     }
                     if operation == "claim mission" && status == Some(409) {
-                        // The server already recorded this mission as claimed.
-                        // Sync authoritative profile from cloud immediately to clear "Reward Ready!" and update state.
+                        // A conflict may mean already claimed or still ineligible; sync the authoritative profile.
                         self.ui.app.main_menu_state.store_busy = false;
                         self.ui.app.main_menu_state.error_message = None;
                         self.profile_action_retry_at = None;
+                        if let Some(claim) = mission_claim {
+                            self.record_mission_claim_result(
+                                &claim.mission_id,
+                                claim.doubled_by_ad,
+                                false,
+                            );
+                        }
                         log::info!(
-                            "[missions] claim mission returned 409 conflict (already claimed); syncing cloud progress"
+                            "[missions] claim mission returned 409; syncing authoritative progress"
                         );
                         self.fetch_cloud_progress();
                         continue;
@@ -962,6 +1026,17 @@ impl SowApp {
                         );
                         self.fetch_cloud_progress();
                         continue;
+                    }
+                    if let Some(claim) = mission_claim {
+                        let now = web_time::Instant::now();
+                        if self.retry_mission_claim_if_safe(claim.clone(), now, status) {
+                            continue;
+                        }
+                        self.record_mission_claim_result(
+                            &claim.mission_id,
+                            claim.doubled_by_ad,
+                            false,
+                        );
                     }
                     if operation == "leader selection"
                         || operation.starts_with("campaign completion:")

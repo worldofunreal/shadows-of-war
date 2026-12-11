@@ -87,8 +87,18 @@ pub struct MainMenuState {
     pub store_catalog: sow_data::commerce::StoreCatalog,
     pub selected_skin: Option<String>,
     pub store_busy: bool,
+    pub mission_claim_result_id: u64,
+    pub mission_claim_result: Option<MissionClaimResult>,
     pub profile: profile::ProfileState,
     pub route: MainMenuRoute,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct MissionClaimResult {
+    pub id: u64,
+    pub mission_id: String,
+    pub doubled_by_ad: bool,
+    pub success: bool,
 }
 
 impl Default for MainMenuState {
@@ -159,6 +169,8 @@ impl Default for MainMenuState {
             ),
             selected_skin: None,
             store_busy: false,
+            mission_claim_result_id: 0,
+            mission_claim_result: None,
             profile: profile::ProfileState::default(),
             route: MainMenuRoute::Home,
         }
