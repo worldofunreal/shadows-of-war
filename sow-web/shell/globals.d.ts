@@ -69,7 +69,7 @@ declare global {
         SOW_ARABIC_FONT?: ArrayBuffer;
         SOW_TEXT_ATLASES?: { text: ImageBitmap; buildings: ImageBitmap; badges: ImageBitmap };
         SOW_leaderArtUrl: (slug: string, variant?: string) => string;
-        SOW_prepareLeaderArt: (slug: string, priority?: string) => Promise<boolean>;
+        SOW_prepareLeaderArt: (slug: string, priority?: string, menuBackdrop?: boolean) => Promise<boolean>;
         SOW_menu_flow: { canGuide(): boolean };
         SOW_menu_guide: {
             update(state: unknown, facts?: unknown): void;

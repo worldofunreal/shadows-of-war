@@ -5,8 +5,6 @@
     "use strict";
 
     type LeaderArt = {
-        slug: string;
-        variant: string;
         url: string;
         image: HTMLImageElement;
         ready: boolean;
@@ -30,7 +28,6 @@
     const BAR_ASPECT = 2064 / 512;
     const MOBILE_BAR_SCALE = 1.35;
     const MOBILE_BREAKPOINT = 600;
-    const BOOT_SPLASH_MEDIA = "(max-width: 599px)";
     const LEADER_ART_MEDIA = "(orientation: portrait)";
 
     const LAYOUT = {
@@ -116,55 +113,54 @@
               : "desktop";
     }
 
-    function prepareLeaderArt(slug: string, fetchPriority?: string) {
+    function prepareLeaderArt(slug: string, fetchPriority?: string, menuBackdrop = false) {
         slug = String(slug || "");
         if (!/^[a-z0-9_]+$/.test(slug)) return Promise.resolve(false);
 
-        const variant = leaderArtVariant();
-        const url = leaderArtUrl(slug, variant);
-        if (preparedLeaderArt && preparedLeaderArt.url === url) return preparedLeaderArt.promise;
-
-        const image = new Image();
-        image.decoding = "async";
-        // The boot loader paints its inline splash and never waits on this art,
-        // so at Boot it must not compete with the WASM download; match
-        // transitions do wait on it and keep the high priority.
-        image.fetchPriority = fetchPriority === "low" ? "low" : "high";
-        const promise = new Promise<boolean>((resolve) => {
-            let settled = false;
-            const finish = (ready: boolean) => {
-                if (settled) return;
-                settled = true;
+        const url = leaderArtUrl(slug);
+        let art = preparingMenuBackdrop?.url === url
+            ? preparingMenuBackdrop
+            : preparedLeaderArt?.url === url
+              ? preparedLeaderArt
+              : readyMenuBackdrop?.url === url
+                ? readyMenuBackdrop
+                : null;
+        if (!art) {
+            const image = new Image();
+            image.decoding = "async";
+            image.fetchPriority = fetchPriority === "low" ? "low" : "high";
+            const promise = new Promise<boolean>((resolve) => {
+                image.onload = () => resolve(true);
+                image.onerror = () => resolve(false);
+            }).then(async (loaded) => {
+                if (!loaded) return false;
+                try {
+                    await image.decode?.();
+                    return true;
+                } catch {
+                    return false;
+                }
+            });
+            const prepared: LeaderArt = { url, image, ready: false, promise };
+            preparedLeaderArt = prepared;
+            art = prepared;
+            void promise.then((ready) => {
+                prepared.ready = ready;
                 image.onload = null;
                 image.onerror = null;
-                if (preparedLeaderArt === prepared) {
-                    if (ready) prepared.ready = true;
-                    else preparedLeaderArt = null;
-                }
-                if (!ready && activeMatchArt === prepared) activeMatchArt = null;
-                resolve(ready);
-            };
-            image.onload = function () {
-                if (typeof image.decode !== "function") return finish(true);
-                try {
-                    image.decode().then(
-                        () => finish(true),
-                        () => finish(false),
-                    );
-                } catch {
-                    finish(false);
-                }
-            };
-            image.onerror = function () {
-                finish(false);
-            };
-            // Leader art is only displayed; no canvas read needs CORS. Keep the
-            // preload in normal image mode so the menu backdrop's cached URL is reusable.
+                if (!ready && preparedLeaderArt === prepared) preparedLeaderArt = null;
+            });
             image.src = url;
-        });
-        const prepared: LeaderArt = { slug, variant, url, image, ready: false, promise };
-        preparedLeaderArt = prepared;
-        return promise;
+        }
+
+        if (menuBackdrop && preparingMenuBackdrop !== art) {
+            const selected = art;
+            preparingMenuBackdrop = selected;
+            void selected.promise.then((ready) => {
+                if (ready && preparingMenuBackdrop === selected) readyMenuBackdrop = selected;
+            });
+        }
+        return art.promise;
     }
 
     function localizedLoaderText() {
@@ -227,62 +223,12 @@
         img.src = url;
     }
 
-    function replaceLoaderPicture(media: string, alternateUrl: string, preparedImage?: HTMLImageElement) {
-        const picture = document.createElement("picture");
-        picture.className = "splash-picture";
-        const source = document.createElement("source");
-        source.id = "splash-mobile";
-        source.media = media;
-        source.srcset = alternateUrl;
-        picture.appendChild(source);
-        const image = preparedImage ?? document.createElement("img");
-        image.id = "splash-bg";
-        image.className = "splash-bg";
-        image.alt = "";
-        image.decoding = "async";
-        image.fetchPriority = "high";
-        picture.appendChild(image);
-
-        const previous = document.querySelector("#web-loader .splash-picture");
-        if (previous && previous.parentNode) {
-            previous.replaceWith(picture);
-        } else if (root) {
-            root.insertBefore(picture, root.firstChild);
-        }
-        return { picture, image };
-    }
-
-    function clearLoaderPicture(key: string | null) {
-        const picture = document.querySelector("#web-loader .splash-picture");
-        if (picture) picture.remove();
-        loaderArtKey = key;
-    }
-
-    function showBootSplash(key: string) {
-        if (loaderReadyDispatched || !bootSplashPicture || !root) {
-            clearLoaderPicture(key);
-            return;
-        }
-        const current = document.querySelector("#web-loader .splash-picture");
-        if (current !== bootSplashPicture) {
-            if (current) current.remove();
-            root.insertBefore(bootSplashPicture, root.firstChild);
-        }
-        loaderArtKey = key;
-    }
-
-    function applySplashArt() {
-        if (loaderReadyDispatched) {
-            clearLoaderPicture(null);
-            return;
-        }
-        const desktopSplash = assetUrl(assetPathVariants("sow-splash-desktop.webp")[0]);
-        const mobileSplash = assetUrl(assetPathVariants("sow-splash-mobile.webp")[0]);
-        const { picture, image } = replaceLoaderPicture(BOOT_SPLASH_MEDIA, mobileSplash);
-        if (!bootSplashPicture) bootSplashPicture = picture;
-        wireAssetFallback(image, isMobile() ? "sow-splash-mobile.webp" : "sow-splash-desktop.webp");
-        setImgSrc(image, isMobile() ? mobileSplash : desktopSplash);
-        loaderArtKey = "boot";
+    function applySplashArt(image: HTMLImageElement) {
+        const source = root?.querySelector<HTMLSourceElement>(".splash-picture source");
+        if (source) source.srcset = assetUrl(assetPathVariants("sow-splash-mobile.webp")[0]);
+        const file = "sow-splash-desktop.webp";
+        wireAssetFallback(image, file);
+        setImgSrc(image, assetUrl(assetPathVariants(file)[0]));
     }
 
     function stateLeader(state: LoaderState | null | undefined) {
@@ -326,31 +272,6 @@
         return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
     }
 
-    function waitForLeaderArt(prepared: LeaderArt, slug: string, cycleId: number | null, job: string | undefined) {
-        if (pendingLeaderArt && pendingLeaderArt.prepared === prepared && pendingLeaderArt.cycleId === cycleId)
-            return;
-        pendingLeaderArt = { prepared, cycleId };
-        prepared.promise.then((ready) => {
-            if (!pendingLeaderArt || pendingLeaderArt.prepared !== prepared || pendingLeaderArt.cycleId !== cycleId)
-                return;
-            pendingLeaderArt = null;
-            if (activeLoaderCycleId !== cycleId || completedLoaderCycleId >= cycleId) return;
-            const current = latestLoaderState;
-            if (
-                !current ||
-                loaderCycleId(current) !== cycleId ||
-                current.loader_job !== job ||
-                leaderSlugForState(current) !== slug
-            )
-                return;
-            if (!ready && prepared.url === leaderArtUrl(slug)) {
-                showBootSplash(slug + ":failed");
-            }
-            const stillPending = syncLoaderArt(current);
-            if (current.loader_done === true && !stillPending && cycleId !== null) finish(cycleId);
-        });
-    }
-
     function setLoaderInfo(state: LoaderState | null | undefined) {
         const box = document.getElementById("loader-ability");
         if (!box) return;
@@ -387,84 +308,41 @@
         box.hidden = false;
     }
 
-    function syncLoaderArt(state: LoaderState): LeaderArt | null {
+    function syncLoaderArt(state: LoaderState) {
         setLoaderInfo(state);
-        if (loaderArtKey === "boot" && state && state.loader_job === "EnterGame") {
-            const slug = leaderSlugForState(state);
-            if (slug) {
-                prepareLeaderArt(slug, "low");
-                if (preparedLeaderArt && preparedLeaderArt.slug === slug) {
-                    activeMatchArt = preparedLeaderArt;
-                }
-            }
-            return null;
-        }
-
-        const transition = state && (state.loader_job === "EnterGame" || state.loader_job === "ExitGame");
-        const hasBootLeader = state && state.loader_job === "Boot" && state.loader_leader;
-        const slug = transition || hasBootLeader ? leaderSlugForState(state) : null;
-        if (!slug) {
-            if (transition) {
-                const key = state.loader_job + ":none";
-                if (loaderArtKey !== key) showBootSplash(key);
-            } else if (loaderArtKey !== "boot") {
-                applySplashArt();
-            }
-            return null;
-        }
-
-        const key = slug;
-        if (loaderArtKey === key || loaderArtKey === key + ":failed") return null;
-
-        const url = leaderArtUrl(slug);
-        const matchArt = activeMatchArt?.slug === slug ? activeMatchArt : null;
-        let prepared =
-            state.loader_job === "ExitGame" && matchArt?.url === url
-                ? matchArt
-                : preparedLeaderArt?.url === url
-                  ? preparedLeaderArt
-                  : null;
         if (
-            !prepared && transition &&
-            (matchArt || (state.loader_job === "EnterGame" && preparedLeaderArt))
+            !root ||
+            !loaderReadyDispatched ||
+            matchArtCycleId === activeLoaderCycleId ||
+            (state.loader_job !== "EnterGame" && state.loader_job !== "ExitGame")
         ) {
-            prepareLeaderArt(slug);
-            prepared = preparedLeaderArt;
-        }
-        if (state.loader_job === "EnterGame") activeMatchArt = prepared;
-        if (!prepared) {
-            if (loaderArtKey !== key + ":unready") {
-                showBootSplash(key + ":unready");
-            }
-            return null;
-        }
-        if (!prepared.ready) {
-            if (loaderArtKey !== key + ":unready") {
-                showBootSplash(key + ":unready");
-            }
-            if (!transition) return null;
-            waitForLeaderArt(prepared, slug, loaderCycleId(state), state.loader_job);
-            return prepared;
+            return;
         }
 
-        const image = prepared.image;
-        const alternate = prepared.variant === "mobile" ? "desktop" : "mobile";
-        const media = alternate === "mobile" ? LEADER_ART_MEDIA : "(orientation: landscape)";
-        const { picture } = replaceLoaderPicture(media, leaderArtUrl(slug, alternate), image);
-        loaderArtKey = key;
-        const cycleId = loaderCycleId(state);
-        image.onerror = function () {
-            if (cycleId === null || activeLoaderCycleId !== cycleId || completedLoaderCycleId >= cycleId)
-                return;
-            if (image.currentSrc === image.src) {
-                if (preparedLeaderArt?.image === image) preparedLeaderArt = null;
-                if (activeMatchArt?.image === image) activeMatchArt = null;
-            }
-            if (loaderArtKey === key && document.querySelector("#web-loader .splash-picture") === picture) {
-                showBootSplash(key + ":failed");
-            }
-        };
-        return null;
+        matchArtCycleId = activeLoaderCycleId;
+        if (state.loader_job === "EnterGame" || !activeMatchArt) {
+            const slug = leaderSlugForState(state);
+            const readyPreview =
+                slug && preparedLeaderArt?.ready && preparedLeaderArt.url === leaderArtUrl(slug)
+                    ? preparedLeaderArt
+                    : null;
+            activeMatchArt = readyMenuBackdrop ?? readyPreview;
+        }
+
+        // A match may only display art the menu has already decoded. Keep that
+        // exact image through exit. Adding srcset here could start a new request.
+        const previous = root.querySelector(".splash-picture");
+        const image = activeMatchArt?.image;
+        if (image && previous?.contains(image)) return;
+        previous?.remove();
+        if (!image) return;
+
+        const frame = document.createElement("div");
+        frame.className = "splash-picture";
+        image.className = "splash-bg";
+        image.alt = "";
+        frame.appendChild(image);
+        root.prepend(frame);
     }
 
     let root: HTMLElement | null = null;
@@ -480,16 +358,16 @@
     let mapRetryListenerBound = false;
     let loaderVisible = false;
     let loaderReadyDispatched = false;
-    let loaderArtKey: string | null = null;
     let loaderBriefingKey: string | null = null;
     let preparedLeaderArt: LeaderArt | null = null;
+    let preparingMenuBackdrop: LeaderArt | null = null;
+    let readyMenuBackdrop: LeaderArt | null = null;
     let activeMatchArt: LeaderArt | null = null;
+    let matchArtCycleId = -1;
     let activeLoaderCycleId = -1;
     let completedLoaderCycleId = -1;
     let finishingLoaderCycleId = -1;
-    let bootSplashPicture: HTMLElement | null = null;
     let latestLoaderState: LoaderState | null = null;
-    let pendingLeaderArt: { prepared: LeaderArt; cycleId: number | null } | null = null;
 
     function isMobile() {
         return window.innerWidth < MOBILE_BREAKPOINT;
@@ -565,9 +443,6 @@
         if (loaderText) {
             loaderText.style.fontSize = cfg.textSizePx + "px";
             loaderText.style.marginTop = cfg.textNudgePx + "px";
-        }
-        if (pendingLeaderArt && pendingLeaderArt.prepared.variant !== leaderArtVariant()) {
-            sync(latestLoaderState);
         }
     }
 
@@ -650,11 +525,8 @@
         }
 
         if (!initialized) {
-            const splashImage = document.getElementById("splash-bg");
-            if (!splashImage || !splashImage.getAttribute("src")) applySplashArt();
-            else loaderArtKey = "boot";
-            if (!bootSplashPicture)
-                bootSplashPicture = document.querySelector<HTMLElement>("#web-loader .splash-picture");
+            const splashImage = root.querySelector<HTMLImageElement>(".splash-bg");
+            if (splashImage && !splashImage.getAttribute("src")) applySplashArt(splashImage);
             // These bar sprites are DOM-only, so preserve the no-CORS preload request.
             setImgSrc(
                 document.getElementById("loader-bar-empty") as HTMLImageElement,
@@ -741,11 +613,9 @@
             finishing = false;
             finishingLoaderCycleId = -1;
             completedLoaderCycleId = cycleId;
-            clearLoaderPicture(null);
-            bootSplashPicture = null;
-            if (latestLoaderState && latestLoaderState.loader_job === "ExitGame") {
+            if (!loaderReadyDispatched || latestLoaderState?.loader_job !== "EnterGame") {
+                root.querySelector(".splash-picture")?.remove();
                 activeMatchArt = null;
-                pendingLeaderArt = null;
             }
             if (!loaderReadyDispatched) {
                 loaderReadyDispatched = true;
@@ -784,7 +654,6 @@
         if (cycleId === null || cycleId < activeLoaderCycleId || cycleId <= completedLoaderCycleId) return;
         if (cycleId > activeLoaderCycleId) {
             activeLoaderCycleId = cycleId;
-            pendingLeaderArt = null;
             if (finishing) {
                 cancelFinishTimers();
                 finishing = false;
@@ -818,7 +687,7 @@
             startProgress();
         }
         syncRankedMatchup(state);
-        const pendingArt = syncLoaderArt(state);
+        syncLoaderArt(state);
         setLoaderMapError(state);
         const progress = Number(state.loader_progress);
         if (Number.isFinite(progress)) {
@@ -831,10 +700,7 @@
             loaderText.textContent = localizedLoaderText();
         }
         if (root) root.setAttribute("aria-busy", "true");
-        if (state.loader_done === true) {
-            if (pendingArt) return;
-            finish(cycleId);
-        }
+        if (state.loader_done === true) finish(cycleId);
     }
 
     function initWebLoader() {

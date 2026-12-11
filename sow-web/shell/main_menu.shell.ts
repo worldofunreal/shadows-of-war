@@ -1689,6 +1689,10 @@ function updateHeroBackdrop(screen: string): void {
     });
 }
 
+window.matchMedia?.("(orientation: portrait)").addEventListener("change", () => {
+    if (menuUi.state?.phase === "MainMenu") updateHeroBackdrop(currentScreen());
+});
+
 function updateFrameChrome(screen: string, screenChanged = false) {
     const backdrop = root.querySelector<HTMLElement>("[data-menu-backdrop]");
     const backdropClass = screenBackdropClass(screen);

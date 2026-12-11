@@ -1109,7 +1109,7 @@ export function selectedHeroBackdrop() {
         menuUi.state.loader_job !== "ExitGame";
     const slug = inMenu && selection?.prefer_random_leader ? "random" : leaderArtSlug(leader);
     if (inMenu) {
-        window.SOW_prepareLeaderArt(slug, menuUi.state?.loader_job === "Boot" ? "low" : "high");
+        window.SOW_prepareLeaderArt(slug, menuUi.state?.loader_job === "Boot" ? "low" : "high", true);
     }
     return {
         desktop: leaderArtUrl(slug, "desktop"),
