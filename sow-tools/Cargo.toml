@@ -17,6 +17,10 @@ path = "src/bin/generate_font_atlas.rs"
 name = "sow-top"
 path = "src/bin/sow_top.rs"
 
+[[bin]]
+name = "sow-prof"
+path = "src/bin/sow_prof.rs"
+
 [dependencies]
 sow-core = { workspace = true }
 sow-i18n = { workspace = true }
