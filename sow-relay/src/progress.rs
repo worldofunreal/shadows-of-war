@@ -280,6 +280,28 @@ impl Stream {
     }
 }
 
+pub(super) async fn cancel_unstarted(match_id: u64) -> Result<(), String> {
+    let db_url = configured_db_url()?;
+    let secret = std::env::var("SOW_RELAY_SETTLEMENT_SECRET").map_err(|error| error.to_string())?;
+    let url = format!("{}/internal/match-start/{match_id}/cancel", db_url.trim_end_matches('/'));
+    let client = db_client(&db_url)?;
+    let mut last_error = String::new();
+    for delay in [0, 1, 2] {
+        if delay != 0 {
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+        }
+        match client.post(&url).bearer_auth(&secret).send().await {
+            Ok(response) if response.status().is_success() => return Ok(()),
+            Ok(response) if response.status().is_client_error() && response.status().as_u16() != 429 => {
+                return Err(format!("database rejected cancellation: {}", response.status()));
+            }
+            Ok(response) => last_error = format!("database returned {}", response.status()),
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    Err(last_error)
+}
+
 async fn deliver_until_accepted(batch: &RelayMatchProgress) -> Result<Value, String> {
     let db_url = configured_db_url()?;
     let secret = std::env::var("SOW_RELAY_SETTLEMENT_SECRET").map_err(|error| error.to_string())?;

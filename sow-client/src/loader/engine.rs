@@ -102,7 +102,11 @@ impl SowApp {
     }
 
     pub fn update_loader(&mut self) {
-        if let Some(start_msg) = self.tasks.engine_init_queued_msg.take() {
+        // Leave the browser event loop available for WebSocket admission before
+        // initializing a downloaded map. The map download may run in parallel.
+        if (self.net.is_offline || self.ui.app.main_menu_state.is_connected)
+            && let Some(start_msg) = self.tasks.engine_init_queued_msg.take()
+        {
             let map_name = start_msg.config.map_name.clone();
             let has_map = self.ui.app.asset_loader.restore_cached_map(&map_name)
                 || self.ui.app.main_menu_state.cached_map.is_some();

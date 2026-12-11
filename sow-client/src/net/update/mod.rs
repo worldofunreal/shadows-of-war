@@ -6,6 +6,7 @@ use web_time::{Duration, Instant};
 mod messages;
 
 const RELAY_RECOVERY_MS: u64 = 10_000;
+const RELAY_ENTRY_MS: u64 = sow_data::MATCH_ENTRY_GRACE_SECS * 1_000;
 const RELAY_ADMISSION_ACK_MS: u64 = 4_000;
 
 impl SowApp {
@@ -387,8 +388,13 @@ impl SowApp {
 
     fn start_relay_recovery_window(&mut self, now: Instant) {
         if self.net.relay_retry_until.is_none() {
-            self.net.relay_retry_until = Some(now + Duration::from_millis(RELAY_RECOVERY_MS));
-            crate::web_menu::wake_event_loop_after(RELAY_RECOVERY_MS);
+            let timeout_ms = if self.sim.relay_reconnect_ticket.is_some() {
+                RELAY_RECOVERY_MS
+            } else {
+                RELAY_ENTRY_MS
+            };
+            self.net.relay_retry_until = Some(now + Duration::from_millis(timeout_ms));
+            crate::web_menu::wake_event_loop_after(timeout_ms);
         }
     }
 

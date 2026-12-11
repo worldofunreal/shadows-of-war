@@ -129,7 +129,7 @@ impl SowApp {
             client.send(frame);
             self.net.game_ready_sent = true;
             if self.sim.last_turn_number.is_none() && self.sim.turn_queue.is_empty() {
-                self.wait_for_relay_response(10_000);
+                self.wait_for_relay_response((sow_data::MATCH_ENTRY_GRACE_SECS + 2) * 1_000);
             }
             log::info!(
                 "[CLIENT NET] Game load complete; waiting for relay turn lobby={lobby_id} player={player_id}"

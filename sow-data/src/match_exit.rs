@@ -290,14 +290,21 @@ pub(super) async fn handle_unstarted_match_cancel(
     State(state): State<Arc<AppState>>,
     Path(match_id): Path<String>,
     headers: HeaderMap,
-    Json(payload): Json<super::MatchStartRequest>,
+    payload: Option<Json<super::MatchStartRequest>>,
 ) -> axum::response::Response {
-    if !super::verify_internal_auth(&headers, &state.secret_token) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    if payload.match_id != match_id {
+    if match_id.parse::<u64>().is_err() {
         return StatusCode::BAD_REQUEST.into_response();
     }
+    let payload = match payload {
+        Some(Json(payload)) if verify_internal_auth(&headers, &state.secret_token) => {
+            if payload.match_id != match_id {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+            Some(payload)
+        }
+        None if verify_internal_auth(&headers, &state.relay_settlement_secret) => None,
+        _ => return StatusCode::UNAUTHORIZED.into_response(),
+    };
     let _guard = state.match_artifact_lock.lock().await;
     match has_match_artifacts(&match_id) {
         Ok(true) => {
@@ -315,12 +322,21 @@ pub(super) async fn handle_unstarted_match_cancel(
         }
         Ok(false) => {}
     }
-    match state
-        .db
-        .cancel_unstarted_match_start(&match_id, payload.player_ids, payload.metadata)
-    {
+    let (players, metadata) = match payload {
+        Some(payload) => (payload.player_ids, payload.metadata),
+        None => match state.db.match_start_record(&match_id) {
+            Ok(Some(start)) => (start.player_ids, start.metadata),
+            Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+            Err(error) => {
+                error!("[rewards] match {match_id} cancellation lookup failed: {error}");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        },
+    };
+    match state.db.cancel_unstarted_match_start(&match_id, players, metadata) {
         Ok(true) => {
             info!("[match-start] cancelled unstarted registration match={match_id}");
+            let _ = state.match_results.send(match_id);
             (
                 StatusCode::OK,
                 Json(serde_json::json!({"status":"cancelled"})),
@@ -1298,13 +1314,21 @@ pub(super) async fn handle_result(
     let mut changes = state.match_results.subscribe();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     let result = async {
-        let start = state.db.registered_human_participant(&request.match_id, &account_id)?;
+        let start = state.db.match_registration_for_human(&request.match_id, &account_id)?;
         let ranked = matches!(
             start.metadata.get("kind").and_then(serde_json::Value::as_str),
             Some("Ranked1v1" | "RankedFFA")
         );
         let verified_bonus_id = format!("verified_bonus:{}", request.match_id);
         loop {
+            if state.db.match_start_record(&request.match_id)?
+                .is_some_and(|record| record.registration_cancelled)
+            {
+                return Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+                    StatusCode::GONE,
+                    serde_json::json!({"status":"cancelled"}),
+                ));
+            }
             // Both phases form one match-progress summary. Request the bonus
             // explicitly so older pending event batches cannot omit it.
             let account = state

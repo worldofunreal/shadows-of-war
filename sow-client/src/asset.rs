@@ -461,12 +461,14 @@ impl SowApp {
                         context.ranked_result_presented = false;
                     }
                     let preparing = context.preparation_only;
+                    let current_match = self.sim.my_lobby_id.is_some_and(|id| match_id.parse() == Ok(id));
                     self.save_menu_return_context();
                     if closure_recorded && !preparing {
-                        if self.ui.app.phase == crate::ClientPhase::Playing
-                            || (self.ui.app.phase == crate::ClientPhase::Splash
-                                && self.ui.app.splash_state.job
-                                    == crate::ui::loading_screen::SplashJob::EnterGame)
+                        if current_match
+                            && (self.ui.app.phase == crate::ClientPhase::Playing
+                                || (self.ui.app.phase == crate::ClientPhase::Splash
+                                    && self.ui.app.splash_state.job
+                                        == crate::ui::loading_screen::SplashJob::EnterGame))
                         {
                             self.return_from_relay_failure("menu.match_ended");
                         } else if self.ui.app.phase == crate::ClientPhase::MainMenu
@@ -484,7 +486,7 @@ impl SowApp {
                             sow_data::profile::MatchExitState::Confirmed
                                 | sow_data::profile::MatchExitState::Rejected
                         ) {
-                            if !preparing
+                            if !preparing && current_match
                                 && (self.ui.app.phase == crate::ClientPhase::Playing
                                     || (self.ui.app.phase == crate::ClientPhase::Splash
                                         && self.ui.app.splash_state.job
@@ -520,6 +522,31 @@ impl SowApp {
                             .and_then(|context| context.result_request_id)
                             != Some(request_id)
                     {
+                        continue;
+                    }
+                    if status == Some(410) {
+                        if self.ws_on_relay()
+                            && self.sim.my_lobby_id.is_some_and(|id| match_id.parse() == Ok(id))
+                        {
+                            self.return_from_relay_failure("menu.join_failed");
+                        }
+                        if let Some(context) = self.menu_return.as_mut() {
+                            context.status = "not_applicable".to_string();
+                            context.result_request_id = None;
+                            context.receipt_ids.clear();
+                        }
+                        self.pending_reward_receipt_ids.remove(&match_id);
+                        crate::anonymous_identity::save_pending_reward_receipt_ids(
+                            &account_id,
+                            &self.pending_reward_receipt_ids,
+                        );
+                        self.save_menu_return_context();
+                        let menu = &mut self.ui.app.main_menu_state;
+                        if menu.error_message.as_ref().is_some_and(|notice| {
+                            matches!(notice.key, "menu.connection_lost" | "menu.match_ended")
+                        }) {
+                            menu.error_message = Some(crate::ui::UiText::new("menu.join_failed"));
+                        }
                         continue;
                     }
                     self.menu_return.as_mut().unwrap().result_request_id = None;

@@ -521,6 +521,7 @@ struct ClientChannel {
 // One participation owner; transport channels never decide final exit.
 #[derive(Clone, Debug)]
 enum Participation {
+    AwaitingAdmission { since: Instant },
     Active,
     Disconnected { since: Instant },
     Closing { turn: u64, reason: ExitReason },
@@ -528,6 +529,7 @@ enum Participation {
 }
 
 const RECONNECT_GRACE: Duration = Duration::from_secs(10);
+const MATCH_ENTRY_GRACE: Duration = Duration::from_secs(sow_data::MATCH_ENTRY_GRACE_SECS);
 
 struct MatchTracker {
     player_accounts: HashMap<u16, String>,
@@ -560,7 +562,8 @@ impl MatchTracker {
         matches!(
             self.participants.get(&player_id),
             Some(
-                Participation::Active
+                Participation::AwaitingAdmission { .. }
+                    | Participation::Active
                     | Participation::Disconnected { .. }
                     | Participation::Closed {
                         reason: ExitReason::Defeated,
@@ -592,6 +595,12 @@ impl MatchTracker {
                 *state = Participation::Active;
                 true
             }
+            Participation::AwaitingAdmission { since }
+                if now.duration_since(*since) < MATCH_ENTRY_GRACE =>
+            {
+                *state = Participation::Active;
+                true
+            }
             _ => false,
         }
     }
@@ -600,6 +609,11 @@ impl MatchTracker {
         self.participants
             .iter()
             .filter_map(|(id, state)| match state {
+                Participation::AwaitingAdmission { since }
+                    if now.duration_since(*since) >= MATCH_ENTRY_GRACE =>
+                {
+                    Some(*id)
+                }
                 Participation::Disconnected { since }
                     if now.duration_since(*since) >= RECONNECT_GRACE =>
                 {
@@ -1186,7 +1200,7 @@ async fn spawn_lobby(registry: &Registry, body: RegisterBody) -> tokio::task::Jo
             .map(|id| {
                 (
                     id,
-                    Participation::Disconnected {
+                    Participation::AwaitingAdmission {
                         since: Instant::now(),
                     },
                 )
@@ -1232,6 +1246,7 @@ async fn spawn_lobby(registry: &Registry, body: RegisterBody) -> tokio::task::Jo
         body.tick_rate_ms as u64,
         body.tick_number,
         spawn_phase_end_tick,
+        matches!(body.kind.as_str(), "Ranked1v1" | "RankedFFA"),
     ))
 }
 
@@ -1274,12 +1289,7 @@ fn acknowledge_exit(replies: &mut ExitReplies, account_id: &str, turn: u64) {
     }
 }
 
-async fn finalize_lobby(
-    state: &LobbyState,
-    registry: &Registry,
-    closures: Vec<sow_data::profile::ProgressClosure>,
-    closing: ServerMessage,
-) {
+async fn notify_lobby_closing(state: &LobbyState, closing: ServerMessage) {
     let clients = {
         let clients = state.clients.lock().await;
         state.closing.store(true, Ordering::Release);
@@ -1320,6 +1330,15 @@ async fn finalize_lobby(
             state.id
         ),
     }
+}
+
+async fn finalize_lobby(
+    state: &LobbyState,
+    registry: &Registry,
+    closures: Vec<sow_data::profile::ProgressClosure>,
+    closing: ServerMessage,
+) {
+    notify_lobby_closing(state, closing).await;
     // The registry owns the closing match until the durable
     // recorder acknowledges its final block or rejection.
     // Paused admission can then prove replacement is safe.
@@ -1349,6 +1368,7 @@ async fn tick_task(
     tick_rate_ms: u64,
     mut tick_number: u64,
     spawn_phase_end_tick: Option<u64>,
+    ranked: bool,
 ) {
     let mut ticker = interval(Duration::from_millis(tick_rate_ms));
     let mut last_status = std::time::Instant::now();
@@ -1386,8 +1406,12 @@ async fn tick_task(
                 let mut clients = state.clients.lock().await;
                 let already_finalized = state.tracker.lock().unwrap().finalized();
                 if !game_started {
-                    let expected_players = state.tracker.lock().unwrap().participants.len();
-                    let all_ready = game_ready_players.len() >= expected_players;
+                    let (expected_players, tracked) = {
+                        let tracker = state.tracker.lock().unwrap();
+                        (tracker.participants.len(), tracker.tracked)
+                    };
+                    let ready = clients.keys().filter(|id| game_ready_players.contains(*id)).count();
+                    let all_ready = ready >= expected_players;
                     if clients.len() >= expected_players {
                         all_players_connected_at.get_or_insert(now);
                     } else {
@@ -1395,12 +1419,29 @@ async fn tick_task(
                     }
                     let grace_elapsed = first_game_ready_at
                         .is_some_and(|ready_at: Instant| ready_at.elapsed() >= STARTUP_GRACE);
-                    let legacy_fallback = game_loading_players.is_empty()
-                        && (all_players_connected_at
-                            .is_some_and(|connected_at: Instant| connected_at.elapsed() >= LEGACY_CLIENT_PROBE)
-                            || match_started.elapsed() >= STARTUP_GRACE);
-                    let timeout_fallback = match_started.elapsed() >= RECONNECT_GRACE;
-                    if end_requested || natural_end.is_some() || already_finalized || all_ready || grace_elapsed || legacy_fallback || timeout_fallback {
+                    let legacy_fallback = !ranked && game_loading_players.is_empty()
+                        && all_players_connected_at
+                            .is_some_and(|connected_at: Instant| connected_at.elapsed() >= LEGACY_CLIENT_PROBE);
+                    let entry_expired = match_started.elapsed() >= MATCH_ENTRY_GRACE;
+                    if tracked && (end_requested || already_finalized
+                        || (entry_expired && !all_ready && (ranked || ready == 0) && !legacy_fallback))
+                    {
+                        // Close admission under the same lock used by ticket validation.
+                        state.closing.store(true, Ordering::Release);
+                        drop(clients);
+                        info!("[relay] cancelling unstarted lobby={} ready={} expected={}", state.id, ready, expected_players);
+                        notify_lobby_closing(&state, ServerMessage::LobbyClosed(ServerLobbyClosedMessage {
+                            lobby_id: state.id,
+                            reason: "Match cancelled before start".into(),
+                        })).await;
+                        if let Err(error) = progress::cancel_unstarted(state.id).await {
+                            error!("[relay] unstarted match {} tombstone failed: {error}", state.id);
+                        }
+                        registry.write().await.remove(&state.id);
+                        break;
+                    }
+                    let timeout_fallback = !ranked && entry_expired;
+                    if end_requested || natural_end.is_some() || already_finalized || all_ready || (!ranked && ready > 0 && grace_elapsed) || legacy_fallback || timeout_fallback {
                         game_started = true;
                         let reason = if end_requested || natural_end.is_some() || already_finalized {
                             "match closing"
@@ -1416,7 +1457,7 @@ async fn tick_task(
                         info!(
                             "[relay] startup wait released lobby={} ready={} expected={} reason={}",
                             state.id,
-                            game_ready_players.len(),
+                            ready,
                             expected_players,
                             reason
                         );
@@ -1690,6 +1731,7 @@ async fn tick_task(
                         let mut clients = state.clients.lock().await;
                         if clients.get(&player_id).is_some_and(|client| client.generation == generation) {
                             clients.remove(&player_id);
+                            game_ready_players.remove(&player_id);
                             state.tracker.lock().unwrap().disconnect(player_id, Instant::now());
                             info!("[relay] temporary disconnect lobby={} player={} peer={} generation={}", state.id, player_id, peer, generation);
                             pending_intents.push(StampedIntent { player_id, intent: GameplayIntent::MarkDisconnected { is_disconnected: true } });

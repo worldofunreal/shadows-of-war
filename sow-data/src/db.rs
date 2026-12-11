@@ -6107,12 +6107,21 @@ impl PlayerDb {
         match_id: &str,
         account_id: &str,
     ) -> Result<MatchStartRecord, Box<dyn std::error::Error + Send + Sync>> {
-        let start = self
-            .match_start_record(match_id)?
-            .ok_or("trusted match registration unavailable")?;
+        let start = self.match_registration_for_human(match_id, account_id)?;
         if start.registration_cancelled {
             return Err("match registration was cancelled before relay start".into());
         }
+        Ok(start)
+    }
+
+    pub fn match_registration_for_human(
+        &self,
+        match_id: &str,
+        account_id: &str,
+    ) -> Result<MatchStartRecord, Box<dyn std::error::Error + Send + Sync>> {
+        let start = self
+            .match_start_record(match_id)?
+            .ok_or("trusted match registration unavailable")?;
         let human = start.player_ids.iter().any(|id| id == account_id)
             && start
                 .metadata
