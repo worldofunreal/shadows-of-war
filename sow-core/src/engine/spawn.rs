@@ -393,6 +393,12 @@ impl SowEngine {
                     player.gold += bonus_gold;
                 }
                 self.state.spawn_player(player, sx, sy);
+                if config.tutorial && config.campaign_council_enabled && !is_ai_controlled {
+                    self.eras.players.insert(
+                        player_id,
+                        crate::era::PlayerEraCards::for_campaign_practice(),
+                    );
+                }
                 if config.tutorial && !is_ai_controlled && config.campaign_streak_tier >= 2 {
                     use crate::game::BuildingKind;
                     let mut prebuilt = vec![(BuildingKind::City, 1)];
@@ -1127,6 +1133,19 @@ impl SowEngine {
             (pick.sum_x / u64::from(pick.tile_count)) as u32,
             (pick.sum_y / u64::from(pick.tile_count)) as u32,
         ))
+    }
+
+    /// Seeds a local campaign lesson with completed buildings at the player's home.
+    pub fn seed_campaign_buildings(
+        &mut self,
+        owner_id: u16,
+        items: &[(crate::game::BuildingKind, u8)],
+    ) {
+        if self.state.config.tutorial
+            && let Some((x, y)) = self.state.player(owner_id).and_then(|player| player.home)
+        {
+            self.place_prebuilt_structures(owner_id, x, y, items);
+        }
     }
 
     pub(crate) fn place_prebuilt_structures(

@@ -1483,8 +1483,10 @@ impl SowEngine {
             for player in state.players.iter().filter(|player| {
                 player.player_type == crate::player::PlayerType::Human && !player.is_ai_controlled
             }) {
-                eras.players
-                    .insert(player.id, crate::era::PlayerEraCards::default());
+                eras.players.insert(
+                    player.id,
+                    crate::era::PlayerEraCards::for_campaign_practice(),
+                );
             }
         }
         state.map.compute_shorelines();

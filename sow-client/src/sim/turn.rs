@@ -94,6 +94,12 @@ impl TutorialObservation {
             self.pre_defeat_faction_ids.insert(faction_id.to_owned());
         }
         for attack in &engine.attacks {
+            if attack.target_owner == my_id
+                && let Some(faction_id) = engine.campaign_faction_ids.get(&attack.owner_id)
+                && !self.incoming_attack_faction_ids.contains(faction_id)
+            {
+                self.incoming_attack_faction_ids.insert(faction_id.clone());
+            }
             if attack.owner_id == my_id
                 && self.seen_attacks.insert(attack.id)
                 && let Some(target) = engine.state.player(attack.target_owner)
@@ -351,6 +357,9 @@ impl TutorialObservation {
 
     pub(crate) fn observe_events(&mut self, engine: &SowEngine, my_id: u16) {
         for event in &engine.state.events {
+            if matches!(event, GameEvent::TransportShipLanded { owner_id, .. } if *owner_id == my_id) {
+                self.transport_landings = self.transport_landings.saturating_add(1);
+            }
             if matches!(event, GameEvent::AllianceRequestLifecycle { proposer_id, status: sow_core::game::AllianceRequestStatus::Submitted, .. } if *proposer_id == my_id)
             {
                 self.alliance_requests_submitted =
@@ -657,8 +666,30 @@ impl SowApp {
             }
             self.sim.config.buildings_enabled = e.state.config.buildings_enabled;
             if observe_tutorial {
-                self.sim.tutorial_observation.observe_events(e, my_id);
-                self.sim.tutorial_observation.observe_sim(e, my_id);
+                let observation = &mut self.sim.tutorial_observation;
+                // Manual build intents were observed before tick(); these spawns are from the Council.
+                if e.council_enabled() {
+                    for event in &e.state.events {
+                        match event {
+                            GameEvent::StructureSpawned {
+                                id,
+                                owner_id,
+                                kind: sow_core::game::BuildingKind::City,
+                                ..
+                            } if *owner_id == my_id && !observation.seen_structures.contains(id) => {
+                                observation.council_cities_building.insert(*id);
+                            }
+                            GameEvent::StructureReady { id, .. }
+                                if observation.council_cities_building.remove(id) =>
+                            {
+                                observation.council_cities_ready += 1;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                observation.observe_events(e, my_id);
+                observation.observe_sim(e, my_id);
             }
             e.state.events.extend(transfer_events);
             let snap = if let Some(profile) = tick_profile.as_mut() {

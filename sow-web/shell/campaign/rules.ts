@@ -35,9 +35,11 @@ export const METRICS: Record<string, string> = {
     territory: "tiles_gained",
     kills: "kills",
     attack: "attacks",
+    incoming_attack: "incoming_attack_faction_ids",
     troops: "troops",
     building: "buildings",
     city: "cities",
+    council_city: "council_cities",
     farm: "farms",
     military_camp: "military_camps",
     trading_post: "trading_posts",
@@ -60,6 +62,7 @@ export const METRICS: Record<string, string> = {
     alliance_request: "alliance_requests_submitted",
     resources_available: "resources_available",
     fleet: "fleets",
+    landing: "landings",
     nuke: "nukes",
     elapsed: "elapsed_seconds",
     zoom_in: "zoom_in_events",
@@ -97,10 +100,11 @@ export const CAMPAIGN_ACTION_BUILDING_REQUIREMENTS: Record<string, { kind: strin
         transport_fleet: null,
         trade_ship: Object.freeze({ kind: "Port", level: 1 }),
         warship: Object.freeze({ kind: "Port", level: 1 }),
-        nuke: Object.freeze({ kind: "MissileSilo", level: 1 }),
+        nuke: Object.freeze({ kind: "MilitaryCamp", level: 6 }),
     });
 export const BUILDING_METRIC_KINDS: Record<string, string> = {
     city: "City",
+    council_city: "City",
     farm: "Farm",
     city_level: "City",
     city_upgrade: "City",
@@ -297,11 +301,7 @@ export function stepCampaignRequirements(step: CampaignStep): CampaignRecord[] {
             trigger.type.endsWith("_level") ? trigger.value : trigger.type.endsWith("_upgrade") ? 2 : 1,
         );
     if (trigger.type === "structure_level") addBuilding(trigger.kind, trigger.value);
-    if (trigger.type === "building_selected")
-        addBuilding(
-            trigger.kind,
-            step.guide && step.guide.target === "upgrade_building" && trigger.kind !== "City" ? 2 : 1,
-        );
+    if (trigger.type === "building_selected") addBuilding(trigger.kind, 1);
     if (trigger.type === "structure_upgrade") addBuilding(trigger.kind, 2);
     if (trigger.type === "nuke") addAction("nuke");
     if (trigger.type === "fleet") {
@@ -325,7 +325,13 @@ export function stepCampaignRequirements(step: CampaignStep): CampaignRecord[] {
         if (target === "dock_tower") addBuilding("Tower", 1);
         if (target === "dock_missile_silo") addBuilding("MissileSilo", 1);
         if (target === "dock_sam") addBuilding("SAM", 1);
-        if (target === "map_nuke" || target === "map_nuke_launch" || target === "trading_post_nuke") addAction("nuke");
+        if (
+            target === "map_nuke" ||
+            target === "map_nuke_launch" ||
+            target === "trading_post_nuke" ||
+            target === "hud_atom_bomb"
+        )
+            addAction("nuke");
         if (target === "map_fleet") addAction("transport_fleet");
         if (target === "port_warship") addAction("warship");
     });
@@ -362,6 +368,9 @@ export const UI_TARGETS: Record<string, string> = {
     attack_ratio: "#sow-hud-slider",
     hud_center_camera: '#sow-hud [data-command="center_camera"]',
     hud_council: "#sow-hud .sow-hud__era-entry",
+    hud_council_economy_balanced: '#sow-hud [data-council-row="economy"] [data-council-value="1"]',
+    hud_council_attack_passive: '#sow-hud [data-council-row="attack"] [data-council-value="1"]',
+    hud_council_attack_off: '#sow-hud [data-council-row="attack"] [data-council-value="0"]',
     hud_council_attack_aggressive:
         '#sow-hud .sow-council__row[data-council-row="attack"] [data-council-shift="2"][data-council-value="3"]',
     hud_council_close: "#sow-hud .sow-policies__close",
@@ -369,7 +378,7 @@ export const UI_TARGETS: Record<string, string> = {
     dock_city: '#sow-hud [data-command="select_building"][data-kind="City"]',
     district_farm: '#sow-hud [data-select-district="Farm"]',
     dock_trading_post: '#sow-hud [data-select-district="TradingPost"], #sow-hud [data-command="select_building"][data-kind="TradingPost"]',
-    dock_port: '#sow-hud [data-command="select_building"][data-kind="Port"]',
+    dock_port: '#sow-hud [data-select-district="Port"], #sow-hud [data-command="select_building"][data-kind="Port"]',
     dock_tower: '#sow-hud [data-select-district="Tower"], #sow-hud [data-command="select_building"][data-kind="Tower"]',
     dock_military_camp: '#sow-hud [data-command="select_building"][data-kind="MilitaryCamp"]',
     dock_missile_silo: '#sow-hud [data-command="select_building"][data-kind="MissileSilo"]',
@@ -397,9 +406,17 @@ export const UI_TARGETS: Record<string, string> = {
     map_nuke_launch: '#sow-hud [data-map-action="nuke"]',
     port_warship: '#sow-hud [data-production-kind="Warship"]',
     trading_post_nuke: '#sow-hud [data-production-kind="Nuke"], #sow-hud [data-command="select_nuke"]',
+    hud_atom_bomb: '#sow-hud-nuclear-strip [data-command="select_nuke"][data-kind="AtomBomb"]',
     map_back: "#sow-hud [data-map-back]",
     rankings: '#sow-hud [data-command="toggle_leaderboard"]',
     settings: '#sow-hud [data-command="toggle_settings"]',
+};
+// Mask and selected value for the guide controls, as encoded by the Core.
+export const COUNCIL_SELECTIONS: Record<string, [number, number]> = {
+    hud_council_economy_balanced: [3, 1],
+    hud_council_attack_passive: [12, 4],
+    hud_council_attack_off: [12, 0],
+    hud_council_attack_aggressive: [12, 12],
 };
 export const ROUTE_FACTS: readonly string[] = Object.freeze([
     ...Object.values(METRICS),

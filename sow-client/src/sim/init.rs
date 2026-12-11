@@ -39,6 +39,14 @@ impl SowApp {
             num_land_tiles,
             precomputed_water,
         );
+        if self.net.is_offline
+            && config.tutorial
+            && self.ui.tutorial_campaign.episode_id() == "six_sky_modern"
+            && let Some(player_id) = self.sim.my_player_id
+        {
+            use sow_core::game::BuildingKind::{City, MilitaryCamp, Tower};
+            new_engine.seed_campaign_buildings(player_id, &[(City, 6), (Tower, 5), (MilitaryCamp, 6)]);
+        }
         #[cfg(target_arch = "wasm32")]
         {
             new_engine.match_analytics_enabled = true;

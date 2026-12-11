@@ -653,6 +653,13 @@ impl Default for PlayerEraCards {
 }
 
 impl PlayerEraCards {
+    pub(crate) fn for_campaign_practice() -> Self {
+        Self {
+            mask: DEFAULT_COUNCIL_MASK & 0b11_0000,
+            ..Self::default()
+        }
+    }
+
     /// Kept policies, by era.
     pub fn held(&self) -> impl Iterator<Item = Card> + '_ {
         self.slots.iter().flatten().copied()

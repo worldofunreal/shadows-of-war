@@ -59,6 +59,7 @@ const {
     EXCHANGE_SEQUENCE_GAP_MS,
     EXCHANGE_EMOTE_ACK_TIMEOUT_MS,
     METRICS,
+    COUNCIL_SELECTIONS,
     emptyCampaignUnlocks,
     applyCampaignUnlocks,
     campaignUnlocksAtStep,
@@ -198,6 +199,9 @@ export function create(
                 target = 1;
             }
         } else if (trigger.type === "ui") {
+            const uiReference =
+                trigger.scope === "step" ? uiBaseline : trigger.scope === "episode" ? initialUi : {};
+            const inputCount = Number(ui[trigger.action] || 0) - Number(uiReference[trigger.action] || 0);
             const outcomes = Array.isArray(trigger.outcomes)
                 ? trigger.outcomes
                 : trigger.outcome
@@ -221,12 +225,16 @@ export function create(
                     target = 1;
                 }
             } else if (trigger.action === "attack_ratio") {
-                current = Number(facts.attack_ratio || 0);
-                target = Number(trigger.value || 1);
+                current = inputCount > 0 && Math.abs(Number(facts.attack_ratio) - target) < 0.005 ? 1 : 0;
+                target = 1;
+            } else if (Object.hasOwn(COUNCIL_SELECTIONS, trigger.action)) {
+                const [mask, selected] = COUNCIL_SELECTIONS[trigger.action];
+                current =
+                    inputCount > 0 && Number.isInteger(facts.council_mask) &&
+                    (facts.council_mask & mask) === selected ? 1 : 0;
+                target = 1;
             } else {
-                const uiReference =
-                    trigger.scope === "step" ? uiBaseline : trigger.scope === "episode" ? initialUi : {};
-                current = Number(ui[trigger.action] || 0) - Number(uiReference[trigger.action] || 0);
+                current = inputCount;
                 target = 1;
             }
         } else if (trigger.type === "building_selected") {
@@ -259,16 +267,18 @@ export function create(
                     ? facts.camera_target_radius
                     : trigger.distance;
             current =
-                typeof distance === "number" && Number.isFinite(distance) && distance <= cameraTargetRadius
+                typeof distance === "number" && Number.isFinite(distance) && distance <= cameraTargetRadius &&
+                    (!trigger.required ||
+                        Number(facts.camera_drag_events || 0) > Number(reference.camera_drag_events || 0) ||
+                        Number(facts.camera_key_pan_events || 0) > Number(reference.camera_key_pan_events || 0))
                     ? 1
                     : 0;
             target = 1;
         } else if (trigger.type === "alliance_request" && trigger.target) {
-            current =
-                (facts.alliance_request_faction_ids || []).includes(trigger.target) ||
-                (facts.alliance_faction_ids || []).includes(trigger.target)
-                    ? 1
-                    : 0;
+            const submitted = (facts.alliance_request_faction_ids || []).includes(trigger.target);
+            const formed = (facts.alliance_faction_ids || []).includes(trigger.target);
+            const alreadyAllied = (reference.alliance_faction_ids || []).includes(trigger.target);
+            current = submitted || (formed && (!trigger.required || !alreadyAllied)) ? 1 : 0;
             target = 1;
         } else if (trigger.type === "alliance" && trigger.target) {
             current =
@@ -283,6 +293,11 @@ export function create(
             current =
                 Number((facts.attacks_by_faction_id || {})[trigger.target] || 0) -
                 Number((reference.attacks_by_faction_id || {})[trigger.target] || 0);
+        } else if (trigger.type === "incoming_attack") {
+            current =
+                (facts.incoming_attack_faction_ids || []).includes(trigger.target) &&
+                !(reference.incoming_attack_faction_ids || []).includes(trigger.target) ? 1 : 0;
+            target = 1;
         } else if (trigger.type === "fleet" && trigger.target) {
             const byTarget =
                 Number((facts.transport_fleets_by_faction_id || {})[trigger.target] || 0) -
@@ -366,7 +381,7 @@ export function create(
         )
             return true;
         if (
-            trigger.type === "alliance" &&
+            (trigger.type === "alliance" || (trigger.required && trigger.type === "alliance_request")) &&
             (facts.alliance_faction_ids || []).includes(factionTargets[0]) &&
             result.current < result.target
         )
@@ -794,12 +809,15 @@ export function create(
         }
         const line = step!.lines ? step!.lines[state.line] : step;
         const waitRemainingMs = waitUntilMs === null ? 0 : Math.max(0, waitUntilMs - currentTimeMs);
-        const paused = stepPaused;
+        const result = progress();
+        const requiredTargetLost = step.trigger?.required === true && targetUnavailable(step, result);
+        const paused = stepPaused || requiredTargetLost;
         return {
             definition,
             step,
             line,
-            progress: progress(),
+            progress: result,
+            required_target_lost: requiredTargetLost,
             paused,
             paused_action: stepPausedAction,
             done: state.done,
@@ -1087,7 +1105,7 @@ export function create(
         }
         if (["objective", "guide"].includes(step!.type)) {
             const result = progress();
-            const unavailable = allowUnavailable && targetUnavailable(step, result);
+            const unavailable = allowUnavailable && !step.trigger?.required && targetUnavailable(step, result);
             if (result.current < result.target && !unavailable) return false;
         }
         if (step!.type === "end") {
@@ -1193,14 +1211,12 @@ export function create(
                 continue;
             }
             if (!objectiveStep) break;
+            if (unavailable && step.trigger?.required) break;
             if (result!.current < result!.target && !unavailable) break;
-            if (
-                !unavailable &&
-                Number.isSafeInteger(step!.hold_after_complete_ms) &&
-                step!.hold_after_complete_ms > 0
-            ) {
+            const holdMs = step.hold_after_complete_ms;
+            if (!unavailable && typeof holdMs === "number" && Number.isSafeInteger(holdMs) && holdMs > 0) {
                 if (waitUntilMs === null) {
-                    waitUntilMs = currentTimeMs + step!.hold_after_complete_ms;
+                    waitUntilMs = currentTimeMs + holdMs;
                     break;
                 }
                 if (currentTimeMs < waitUntilMs) break;

@@ -1767,12 +1767,14 @@ impl SowApp {
                             .sim
                             .engine
                             .as_ref()
-                            .is_some_and(sow_core::engine::SowEngine::eras_enabled)
+                            .is_some_and(sow_core::engine::SowEngine::council_enabled)
                     {
-                        self.progress.council_mask = Some(mask);
-                        self.progress.council_mask_pending = true;
-                        self.save_local_progress();
-                        self.persist_council_mask();
+                        if !self.ui.tutorial_active {
+                            self.progress.council_mask = Some(mask);
+                            self.progress.council_mask_pending = true;
+                            self.save_local_progress();
+                            self.persist_council_mask();
+                        }
                         self.send_intent(sow_core::protocol::GameplayIntent::SetCouncilMask {
                             mask,
                         });
@@ -4304,6 +4306,12 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
     // Append separately to keep the large HUD macro below its recursion limit.
     payload["target_action_precise"] = target_action_screen.unwrap_or(serde_json::Value::Null);
     if let Some(facts) = payload.get_mut("facts").and_then(|v| v.as_object_mut()) {
+        facts.insert(
+            "incoming_attack_faction_ids".to_string(),
+            serde_json::json!(observation.incoming_attack_faction_ids),
+        );
+        facts.insert("landings".to_string(), serde_json::json!(observation.transport_landings));
+        facts.insert("council_cities".to_string(), serde_json::json!(observation.council_cities_ready));
         facts.insert(
             "warship_queues".to_string(),
             serde_json::json!(observation.warship_queues_started),

@@ -615,6 +615,7 @@ interface TutorialRuntime {
         episodeId: string,
         retryAction?: () => void,
         dismissAction?: () => void,
+        messageKey = "tutorial.unavailable",
     ) {
         console.error("[SOW CAMPAIGN]", error);
         if (runtime.latestHud && runtime.latestHud.tutorial && runtime.latestHud.tutorial.active) {
@@ -634,7 +635,7 @@ interface TutorialRuntime {
         panel.className = "sow-campaign-error";
         panel.setAttribute("role", "alertdialog");
         const message = document.createElement("p");
-        message.textContent = tr("tutorial.unavailable");
+        message.textContent = tr(messageKey);
         const retry = document.createElement("button");
         retry.type = "button";
         retry.textContent = tr("tutorial.retry");
@@ -1243,6 +1244,7 @@ interface TutorialRuntime {
             touch_controls: browserZoomInputMode() === "pinch" ? 1 : 0,
             selected_building_kind: selectedBuildingKind,
             attack_ratio: Number(hud.attack_ratio),
+            council_mask: hud.era?.council_mask,
             target_action_mode: tutorial.target_action_mode,
         });
         facts.resources_available = availableGold(hud) >= 1 || Number(facts.troops || 0) >= 1 ? 1 : 0;
@@ -1276,6 +1278,18 @@ interface TutorialRuntime {
             if (Number.isFinite(targetDistance)) facts.camera_target_distance = targetDistance;
         }
         const machineView = runtime.machine.update(facts, runtime.uiCounts);
+        if (machineView.required_target_lost && !(facts.eliminated_faction_ids || []).includes("player")) {
+            if (!document.getElementById("sow-campaign-error")) {
+                showError(
+                    "Required campaign target is no longer available.",
+                    runtime.episodeId!,
+                    () => restartEpisodeInPlace(false),
+                    undefined,
+                    "tutorial.campaign_practice_retry",
+                );
+            }
+            return;
+        }
         const activeStepId = String(runtime.machine.state.id || machineView.step.id);
         if (runtime.cameraFocusTimer !== null && runtime.cameraFocusOwnerStepId !== activeStepId)
             clearTutorialCameraMove();
@@ -1817,7 +1831,8 @@ interface TutorialRuntime {
                 document,
                 runtime.episodeId || undefined,
             );
-            const actionEvent = control && control.matches("input") ? "change" : "click";
+            const actionEvent =
+                key === "attack_ratio" ? "input" : control?.matches("input") ? "change" : "click";
             if (
                 event.type === actionEvent &&
                 control &&
@@ -1826,14 +1841,6 @@ interface TutorialRuntime {
                 eventTarget instanceof Node &&
                 (control === eventTarget || control.contains(eventTarget))
             ) {
-                if (
-                    key === "attack_ratio" &&
-                    currentStep &&
-                    currentStep.trigger &&
-                    currentStep.trigger.type === "ui" &&
-                    currentStep.trigger.action === key
-                )
-                    return;
                 runtime.uiCounts[key] = (runtime.uiCounts[key] || 0) + 1;
                 changed = true;
             }

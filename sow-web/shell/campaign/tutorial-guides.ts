@@ -302,7 +302,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                             : tr(fallbackKey);
                 if (
                     step.guide.kind === "ui" &&
-                    step.guide.target.startsWith("hud_council") &&
+                    !hasText(actionKey) &&
                     hasText(step.title_key)
                 ) {
                     context.gestureLabel =
@@ -336,6 +336,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (anchor?.closePanel) {
             context.gestureLabel = tr("hud.close");
+            context.gestureOverride = "tap";
             context.forceGestureText = true;
         }
         return context;
@@ -347,7 +348,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         guideFacts?: CampaignRecord,
     ): TutorialAnchor | null {
         let anchor = resolveAnchorFor(step, hud, guideFacts);
-        if (anchor && step?.guide?.kind === "world" && document.elementFromPoint) {
+        if (
+            anchor &&
+            step?.guide?.kind === "world" &&
+            !["upgrade_structure", "confirm_building_placement"].includes(step.guide.target) &&
+            document.elementFromPoint
+        ) {
             const blocker = document.elementFromPoint(anchor.x, anchor.y);
             const panel = blocker?.closest<HTMLElement>(".sow-hud__sheet, .sow-policies");
             const closeButton = panel?.querySelector<HTMLElement>(

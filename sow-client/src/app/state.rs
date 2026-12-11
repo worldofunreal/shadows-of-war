@@ -96,7 +96,11 @@ pub struct LoadTelemetry {
 pub struct TutorialObservation {
     pub seen_attacks: std::collections::HashSet<u64>,
     pub attacks_by_faction_id: std::collections::BTreeMap<String, u64>,
+    pub incoming_attack_faction_ids: std::collections::BTreeSet<String>,
     pub seen_fleets: std::collections::HashSet<u64>,
+    pub transport_landings: u64,
+    pub council_cities_building: std::collections::HashSet<u64>,
+    pub council_cities_ready: u64,
     pub seen_fleets_by_type: std::collections::BTreeMap<String, u64>,
     pub seen_transport_fleets_by_faction_id: std::collections::BTreeMap<String, u64>,
     pub warship_queues_started: u64,

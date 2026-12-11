@@ -220,11 +220,13 @@ export function validateSteps(context: CampaignValidationContext) {
             (typeof step.wait_before !== "boolean" || !["scene", "choice"].includes(step.type))
         )
             issue(step, "wait_before", "The 1.1-second reveal wait only applies to dialogue and decisions.");
+        const holdMs = step.hold_after_complete_ms;
         if (
             own(step, "hold_after_complete_ms") &&
-            (!Number.isSafeInteger(step.hold_after_complete_ms) ||
-                step.hold_after_complete_ms < 0 ||
-                step.hold_after_complete_ms > 10000 ||
+            (typeof holdMs !== "number" ||
+                !Number.isSafeInteger(holdMs) ||
+                holdMs < 0 ||
+                holdMs > 10000 ||
                 !["objective", "guide"].includes(step.type))
         )
             issue(step, "hold_after_complete_ms", "Set an objective or guide hold after completion from 0 to 10000 ms.");
@@ -799,12 +801,16 @@ export function validateSteps(context: CampaignValidationContext) {
                         "kind",
                         "distance",
                         "faction",
+                        "required",
                     ],
                     step,
                     "trigger",
                 );
                 if (own(trigger, "faction") && trigger.type !== "structure_level")
                     issue(step, "trigger.faction", "Only building triggers can watch a campaign faction.");
+                if (own(trigger, "required") && (typeof trigger.required !== "boolean" ||
+                    (trigger.required && !(trigger.target || trigger.recipient))))
+                    issue(step, "trigger.required", "Required objectives need a target.");
                 if (!["step", "episode", "total"].includes(trigger.scope))
                     issue(step, "trigger.scope", "Choose when the objective starts counting.");
                 if (
@@ -1029,9 +1035,14 @@ export function validateSteps(context: CampaignValidationContext) {
                         step.guide &&
                         step.guide.kind === "world" &&
                         step.guide.target === "expand";
+                    const launchesFromMenu =
+                        trigger.type === "fleet" &&
+                        step.guide?.kind === "ui" &&
+                        step.guide.target === "map_fleet";
                     if (
                         ["attack", "contact", "alliance", "defeated", "fleet"].includes(trigger.type) &&
                         !expandsToContact &&
+                        !launchesFromMenu &&
                         !step.campaign_accept_alliance_on_enter &&
                         (!step.guide ||
                             step.guide.kind !== "world" ||

@@ -5,7 +5,9 @@ use sow_core::protocol::GameplayIntent;
 fn is_tutorial_control_intent(intent: &GameplayIntent) -> bool {
     matches!(
         intent,
-        GameplayIntent::Resign | GameplayIntent::ResolveCampaignDiplomacy { .. }
+        GameplayIntent::Resign
+            | GameplayIntent::ResolveCampaignDiplomacy { .. }
+            | GameplayIntent::SetCouncilMask { .. }
     )
 }
 
