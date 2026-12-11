@@ -471,7 +471,12 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             targetEl.classList.add("is-whisper-target");
             highlightedTarget = targetEl;
         }
-        positionSpotlight(menuEl, targetEl);
+        if (screen === "browser") {
+            // Keep the Create Game hint without dimming the live lobby list.
+            if (spotlightEl) spotlightEl.hidden = true;
+        } else {
+            positionSpotlight(menuEl, targetEl);
+        }
 
         const host = ensureWhisperHost(menuEl);
         const renderKey = [candidate.guideId, title, hint, skipLabel, hideAllLabel].join("\0");
