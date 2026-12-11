@@ -13,6 +13,14 @@ use wyrand::WyRand;
 const LOCAL_BORDER_RADIUS_SQ: i64 = 32 * 32;
 const MAX_COAST_BACKSTEP: i64 = 4;
 
+/// Local feedback for an applied attack order, before recruits or allied troops are added.
+pub struct AttackCommitment {
+    pub target_owner: u16,
+    pub target_tile: Option<u32>,
+    pub reserve_before: f64,
+    pub troops: f64,
+}
+
 fn normalize_dir_fixed(dx: i64, dy: i64) -> Option<(i32, i32)> {
     let sx = i128::from(dx) * ATTACK_DIR_SCALE as i128;
     let sy = i128::from(dy) * ATTACK_DIR_SCALE as i128;
@@ -326,8 +334,8 @@ impl SowEngine {
         player_id: u16,
         attack: &AttackIntent,
         intent_index: u32,
-    ) {
-        self.apply_attack_intent_inner(player_id, attack, intent_index, false);
+    ) -> f64 {
+        self.apply_attack_intent_inner(player_id, attack, intent_index, false)
     }
 
     pub(crate) fn apply_campaign_assault_attack(
@@ -339,26 +347,27 @@ impl SowEngine {
         self.apply_attack_intent_inner(player_id, attack, intent_index, true);
     }
 
+    /// Returns the player's committed troops, including clashes and excluding refunds.
     fn apply_attack_intent_inner(
         &mut self,
         player_id: u16,
         attack: &AttackIntent,
         intent_index: u32,
         allow_same_team: bool,
-    ) {
+    ) -> f64 {
         let target_owner = attack.target_owner;
 
         let Some(player) = self.state.player(player_id) else {
             log::debug!("apply_attack_intent: player {} not found", player_id);
-            return;
+            return 0.0;
         };
 
         if !player.alive {
-            return;
+            return 0.0;
         }
 
         if target_owner == player_id {
-            return;
+            return 0.0;
         }
 
         if !allow_same_team
@@ -373,18 +382,18 @@ impl SowEngine {
                 crate::diplomacy::can_retaliate_against(target),
             )
         {
-            return;
+            return 0.0;
         }
 
         let pool_cap = player.troops;
         let requested = attack.troops.unwrap_or(pool_cap).max(0.0).min(pool_cap);
 
         if requested < self.state.config.attack_cost_neutral {
-            return;
+            return 0.0;
         }
 
         let Some(p) = self.state.player_mut(player_id) else {
-            return;
+            return 0.0;
         };
         p.troops -= requested;
         p.troops = p.troops.max(0.0);
@@ -473,7 +482,7 @@ impl SowEngine {
             if let Some(p) = self.state.player_mut(player_id) {
                 p.credit_troops_capped(remaining, p.max_troops);
             }
-            return;
+            return requested - remaining;
         }
 
         crate::execution::combat::announce_attack_abilities(
@@ -511,7 +520,7 @@ impl SowEngine {
             if let Some(p) = self.state.player_mut(player_id) {
                 p.credit_troops_capped(remaining, p.max_troops);
             }
-            return;
+            return requested - remaining;
         }
 
         // Merge into existing outgoing attack to same target (lowest exec id wins).
@@ -531,7 +540,7 @@ impl SowEngine {
             ex.absorb_troops(remaining, false);
             let merged = merge_frontiers(std::mem::take(&mut ex.to_conquer), fresh);
             ex.to_conquer = merged;
-            return;
+            return requested;
         }
 
         if let Some(frontier) = fresh.peek() {
@@ -554,6 +563,7 @@ impl SowEngine {
             retreating: false,
             focus,
         });
+        requested
     }
 }
 

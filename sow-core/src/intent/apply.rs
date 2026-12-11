@@ -359,19 +359,46 @@ impl SowEngine {
         intents: &[StampedIntent],
         player_id: Option<u16>,
     ) -> f64 {
+        self.apply_intents_with_troop_feedback(intents, player_id, |_| {})
+    }
+
+    /// Report accepted orders for the tracked player as they apply in turn order.
+    pub fn apply_intents_with_troop_feedback(
+        &mut self,
+        intents: &[StampedIntent],
+        player_id: Option<u16>,
+        mut on_attack: impl FnMut(super::AttackCommitment),
+    ) -> f64 {
         let mut troops_spent = 0.0;
         for (i, stamped) in intents.iter().enumerate() {
             let troops_before = player_id
                 .filter(|id| *id == stamped.player_id)
                 .and_then(|id| self.state.player(id).map(|player| player.troops));
-            self.apply_stamped_intent(stamped, i as u32);
-            if let Some(before) = troops_before
-                && let Some(after) = self
+            let mut committed = 0.0;
+            self.apply_stamped_intent_tracking_attack(
+                stamped,
+                i as u32,
+                troops_before.is_some().then_some(&mut committed),
+            );
+            if let Some(before) = troops_before {
+                if let Some(after) = self
                     .state
                     .player(stamped.player_id)
                     .map(|player| player.troops)
-            {
-                troops_spent += (before - after).max(0.0);
+                {
+                    troops_spent += (before - after).max(0.0);
+                }
+                if committed.is_finite()
+                    && committed > 0.0
+                    && let GameplayIntent::Attack(attack) = &stamped.intent
+                {
+                    on_attack(super::AttackCommitment {
+                        target_owner: attack.target_owner,
+                        target_tile: attack.target_tile,
+                        reserve_before: before,
+                        troops: committed,
+                    });
+                }
             }
         }
         troops_spent
@@ -723,6 +750,15 @@ impl SowEngine {
     }
 
     pub fn apply_stamped_intent(&mut self, stamped: &StampedIntent, intent_index: u32) {
+        self.apply_stamped_intent_tracking_attack(stamped, intent_index, None);
+    }
+
+    fn apply_stamped_intent_tracking_attack(
+        &mut self,
+        stamped: &StampedIntent,
+        intent_index: u32,
+        committed_troops: Option<&mut f64>,
+    ) {
         if self.state.config.ranked_1v1 {
             let target = match &stamped.intent {
                 GameplayIntent::AcceptAlliance { target_player }
@@ -824,7 +860,11 @@ impl SowEngine {
                     .map(|p| p.alliances.contains(&owner))
                     .unwrap_or(false);
                 if !is_allied {
-                    self.apply_attack_intent(stamped.player_id, attack, intent_index);
+                    let committed =
+                        self.apply_attack_intent(stamped.player_id, attack, intent_index);
+                    if let Some(out) = committed_troops {
+                        *out = committed;
+                    }
                 }
             }
             GameplayIntent::BuildStructure { kind, target_tile } => {
