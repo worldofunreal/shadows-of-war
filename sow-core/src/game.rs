@@ -171,7 +171,7 @@ pub enum NukeKind {
 }
 
 impl NukeKind {
-    pub const DEFAULT_ATOM_BOMB_COST: f64 = 10_000_000.0;
+    pub const DEFAULT_ATOM_BOMB_COST: f64 = 50_000.0;
 
     pub const fn required_military_camp_level(self) -> u8 {
         match self {
@@ -184,8 +184,8 @@ impl NukeKind {
     pub fn gold_cost(self, previous_launches: u32) -> f64 {
         let base = match self {
             Self::AtomBomb => Self::DEFAULT_ATOM_BOMB_COST,
-            Self::HydrogenBomb => Self::DEFAULT_ATOM_BOMB_COST * 10.0,
-            Self::MIRV => Self::DEFAULT_ATOM_BOMB_COST * 100.0,
+            Self::HydrogenBomb => Self::DEFAULT_ATOM_BOMB_COST * 5.0,
+            Self::MIRV => Self::DEFAULT_ATOM_BOMB_COST * 20.0,
         };
         base * (1.0 + 0.5 * f64::from(previous_launches))
     }
