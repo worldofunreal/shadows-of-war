@@ -1,0 +1,658 @@
+{
+  "version": 2,
+  "episode_id": "six_sky_peten",
+  "text_namespace": "tutorial.campaign_",
+  "require_speaker_portraits": true,
+  "settings": {
+    "starting_troops": 2100,
+    "starting_gold": 4800
+  },
+  "entry": "six_sky_peten_open",
+  "speakers": {
+    "six_sky": {
+      "name": "Lady Six Sky",
+      "avatar": "six_sky"
+    },
+    "bital": {
+      "faction": "bital"
+    },
+    "dos_pilas": {
+      "faction": "dos_pilas"
+    },
+    "calakmul": {
+      "faction": "calakmul"
+    },
+    "yaxha": {
+      "faction": "yaxha"
+    }
+  },
+  "steps": [
+    {
+      "id": "six_sky_peten_open",
+      "type": "scene",
+      "title_key": "tutorial.campaign_six_sky_peten_open_title",
+      "presentation": "dialogue",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_peten_open_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "unlocks": {
+        "buildings": {
+          "City": 1,
+          "Farm": 1,
+          "TradingPost": 1
+        }
+      },
+      "next": "six_sky_maya_02_zoom_out"
+    },
+    {
+      "id": "six_sky_maya_02_zoom_out",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_boudica_boudica_zoom_out_title",
+      "hint_key": "tutorial.campaign_boudica_boudica_zoom_out_hint",
+      "trigger": {
+        "type": "zoom_out_complete",
+        "value": 0.66,
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "zoom_out"
+      },
+      "pause_game": true,
+      "camera_only": true,
+      "marker": {
+        "target": "player"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "unlocks": {
+        "buildings": {
+          "City": 1
+        }
+      },
+      "next": "six_sky_peten_pan"
+    },
+    {
+      "id": "six_sky_peten_pan",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_pan_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_pan_hint",
+      "speaker": "six_sky",
+      "trigger": {
+        "type": "camera_target",
+        "scope": "step",
+        "target": "calakmul",
+        "required": true,
+        "distance": 12,
+        "value": 1
+      },
+      "marker": {
+        "target": "calakmul"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "drag"
+      },
+      "pause_game": true,
+      "camera_only": true,
+      "next": "six_sky_maya_02_hover_calakmul"
+    },
+    {
+      "id": "six_sky_maya_02_hover_calakmul",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_boudica_boudica_camera_hover_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_hover_calakmul_hint",
+      "trigger": {
+        "type": "hover",
+        "target": "calakmul",
+        "value": 1,
+        "scope": "step"
+      },
+      "marker": {
+        "target": "calakmul"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "hover"
+      },
+      "pause_game": true,
+      "camera_only": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "idle": "none",
+        "side": "right"
+      },
+      "next": "six_sky_peten_home"
+    },
+    {
+      "id": "six_sky_peten_home",
+      "type": "guide",
+      "title_key": "tutorial.campaign_practice_home_title",
+      "pause_game": true,
+      "trigger": {
+        "type": "ui",
+        "action": "hud_center_camera",
+        "scope": "step"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_center_camera",
+        "gesture": "tap"
+      },
+      "next": "six_sky_peten_expand"
+    },
+    {
+      "id": "six_sky_peten_expand",
+      "type": "objective",
+      "title_key": "tutorial.campaign_practice_expand_title",
+      "hint_key": "tutorial.campaign_practice_expand_hint",
+      "pause_game": true,
+      "paused_action": "expand_once_then_resume",
+      "guide": {
+        "kind": "world",
+        "target": "expand",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "bital"
+      },
+      "trigger": {
+        "type": "territory",
+        "scope": "step",
+        "value": 65
+      },
+      "next": "six_sky_peten_city_pick"
+    },
+    {
+      "id": "six_sky_peten_city_pick",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_peten_city_pick_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_city_pick_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "dock_city"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_city",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_peten_city_place"
+    },
+    {
+      "id": "six_sky_peten_city_place",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_city_place_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_city_place_hint",
+      "trigger": {
+        "type": "city",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "next": "six_sky_peten_city_ready"
+    },
+    {
+      "id": "six_sky_peten_city_ready",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_city_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_city_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "City",
+        "value": 1
+      },
+      "next": "six_sky_peten_farm_open_city"
+    },
+    {
+      "id": "six_sky_peten_farm_open_city",
+      "type": "guide",
+      "title_key": "tutorial.campaign_practice_open_city_title",
+      "hint_key": "tutorial.campaign_practice_open_city_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "City"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "next": "six_sky_peten_farm_pick"
+    },
+    {
+      "id": "six_sky_peten_farm_pick",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_peten_farm_pick_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_farm_pick_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "district_farm"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "district_farm",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_peten_farm_place"
+    },
+    {
+      "id": "six_sky_peten_farm_place",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_farm_place_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_farm_place_hint",
+      "trigger": {
+        "type": "farm",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "next": "six_sky_peten_farm_ready"
+    },
+    {
+      "id": "six_sky_peten_farm_ready",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_farm_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_farm_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "Farm",
+        "value": 1
+      },
+      "next": "six_sky_peten_trade_open_city"
+    },
+    {
+      "id": "six_sky_peten_trade_open_city",
+      "type": "guide",
+      "title_key": "tutorial.campaign_practice_open_city_title",
+      "hint_key": "tutorial.campaign_practice_open_city_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "City"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "next": "six_sky_peten_trade_pick"
+    },
+    {
+      "id": "six_sky_peten_trade_pick",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_peten_trade_pick_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_trade_pick_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "dock_trading_post"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_trading_post",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_peten_trade_place"
+    },
+    {
+      "id": "six_sky_peten_trade_place",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_trade_place_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_trade_place_hint",
+      "trigger": {
+        "type": "trading_post",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "next": "six_sky_peten_trade_ready"
+    },
+    {
+      "id": "six_sky_peten_trade_ready",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_trade_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_trade_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "TradingPost",
+        "value": 1
+      },
+      "next": "six_sky_peten_attack_bital"
+    },
+    {
+      "id": "six_sky_peten_attack_bital",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_attack_bital_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_attack_bital_hint",
+      "trigger": {
+        "type": "attack",
+        "scope": "step",
+        "target": "bital",
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "target_action",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "bital"
+      },
+      "pause_game": false,
+      "camera": {
+        "shot": "approach",
+        "to": "bital",
+        "seconds": 1.1
+      },
+      "next": "six_sky_maya_02_defeat"
+    },
+    {
+      "id": "six_sky_maya_02_defeat",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_maya_02_defeat_title",
+      "hint_key": "tutorial.campaign_six_sky_maya_02_defeat_hint",
+      "trigger": {
+        "type": "defeated",
+        "target": "bital",
+        "scope": "episode",
+        "required": true,
+        "value": 1
+      },
+      "hold_after_complete_ms": 3500,
+      "pause_game": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "cheer",
+        "side": "auto",
+        "flip_to_target": true
+      },
+      "marker": {
+        "target": "bital"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "target_action",
+        "gesture": "tap"
+      },
+      "exchange": [
+        {
+          "speaker": "bital",
+          "emote": "help",
+          "emote_text_key": "tutorial.campaign_six_sky_maya_02_bital_fear"
+        },
+        {
+          "speaker": "six_sky",
+          "emote": "celebrate",
+          "emote_text_key": "tutorial.campaign_six_sky_maya_02_celebrate"
+        }
+      ],
+      "next": "six_sky_peten_turn"
+    },
+    {
+      "id": "six_sky_peten_turn",
+      "type": "scene",
+      "title_key": "tutorial.campaign_six_sky_peten_turn_title",
+      "presentation": "dialogue",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_peten_turn_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "camera": {
+        "shot": "approach",
+        "to": "yaxha",
+        "seconds": 1.1
+      },
+      "next": "six_sky_peten_diplomacy"
+    },
+    {
+      "id": "six_sky_peten_diplomacy",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_peten_diplomacy_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_diplomacy_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_menu_open"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "nameplate",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "marker": {
+        "target": "yaxha"
+      },
+      "next": "six_sky_peten_request"
+    },
+    {
+      "id": "six_sky_peten_request",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_request_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_request_hint",
+      "trigger": {
+        "type": "alliance_request",
+        "scope": "step",
+        "target": "yaxha",
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "map_alliance",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "yaxha"
+      },
+      "pause_game": true,
+      "paused_action": "request_alliance_stay_paused",
+      "next": "six_sky_peten_ally"
+    },
+    {
+      "id": "six_sky_peten_ally",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_ally_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_ally_hint",
+      "trigger": {
+        "type": "alliance",
+        "scope": "episode",
+        "target": "yaxha",
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "nameplate",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "yaxha"
+      },
+      "next": "six_sky_peten_select_ally"
+    },
+    {
+      "id": "six_sky_peten_select_ally",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_peten_select_ally_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_select_ally_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_menu_open"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "nameplate",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "marker": {
+        "target": "yaxha"
+      },
+      "next": "six_sky_peten_transfer"
+    },
+    {
+      "id": "six_sky_peten_transfer",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_peten_transfer_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_transfer_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_transfer"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "map_transfer",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "marker": {
+        "target": "yaxha"
+      },
+      "next": "six_sky_peten_send"
+    },
+    {
+      "id": "six_sky_peten_send",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_send_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_send_hint",
+      "trigger": {
+        "type": "resource_transfer",
+        "scope": "step",
+        "recipient": "yaxha",
+        "resources": [
+          "gold"
+        ],
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "transfer_send",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "yaxha"
+      },
+      "pause_game": true,
+      "paused_action": "send_resources_stay_paused",
+      "next": "six_sky_peten_pressure"
+    },
+    {
+      "id": "six_sky_peten_pressure",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_pressure_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_pressure_hint",
+      "trigger": {
+        "type": "incoming_attack",
+        "scope": "episode",
+        "target": "tikal_at_yellow_rabbit",
+        "required": true,
+        "value": 1
+      },
+      "marker": {
+        "target": "tikal_at_yellow_rabbit"
+      },
+      "campaign_assault_on_enter": {
+        "attacker_team": "Red",
+        "target": "player",
+        "preserve_relation": true
+      },
+      "next": "six_sky_peten_hold"
+    },
+    {
+      "id": "six_sky_peten_hold",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_peten_hold_title",
+      "hint_key": "tutorial.campaign_six_sky_peten_hold_hint",
+      "trigger": {
+        "type": "elapsed",
+        "scope": "step",
+        "value": 10
+      },
+      "next": "six_sky_peten_end"
+    },
+    {
+      "id": "six_sky_peten_end",
+      "type": "end",
+      "title_key": "tutorial.campaign_six_sky_peten_end_title",
+      "presentation": "chapter",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_peten_end_body",
+      "host": {
+        "sprite": "six_sky_celebrate",
+        "enter": "pop_up",
+        "idle": "cheer",
+        "side": "left"
+      },
+      "next_episode_id": "six_sky_tikal",
+      "next_episode_key": "tutorial.campaign_six_sky_peten_end_next"
+    }
+  ]
+}

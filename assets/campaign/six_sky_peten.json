@@ -1,5 +1,5 @@
 {
-  "_comment": "Training FFA compresses Lady Six Sky’s 693 CE campaign against B’ital and the later 695 CE Yellow Rabbit campaign against Tikal, with Calakmul and Dos Pilas as Kaanul allies. The battlefield uses a native Petén relief map with land, lakes, rivers, and elevation baked into map.bin.",
+  "_comment": "Petén training battle: B’ital, followed by alliance and defense against Tikal.",
   "map": "peten_relief",
   "player_spawn": [
     760,
@@ -37,7 +37,7 @@
     {
       "id": "bital",
       "name": "B’ital",
-      "x": 780,
+      "x": 792,
       "y": 456,
       "starting_troops": 550,
       "relation": "enemy",
@@ -46,7 +46,8 @@
       "iq": 65,
       "civ": "maya",
       "leader": "lady_six_sky",
-      "avatar": "chontal"
+      "avatar": "chontal",
+      "can_attack_player": false
     },
     {
       "id": "tikal_at_yellow_rabbit",
@@ -60,7 +61,24 @@
       "iq": 75,
       "civ": "maya",
       "leader": "siyaj_kawiil",
-      "avatar": "siyaj_kawiil"
+      "avatar": "siyaj_kawiil",
+      "can_attack_player": false,
+      "team": "Red",
+      "assault_force": true
+    },
+    {
+      "id": "yaxha",
+      "name": "Yaxha",
+      "x": 751,
+      "y": 481,
+      "starting_troops": 500,
+      "relation": "neutral",
+      "color": "#6f9f78",
+      "iq": 85,
+      "civ": "maya",
+      "leader": "lady_six_sky",
+      "avatar": "lacandon",
+      "accepts_alliance_requests": true
     }
   ],
   "player_color": "#f0902a"

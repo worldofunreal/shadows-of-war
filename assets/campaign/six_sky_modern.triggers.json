@@ -1,0 +1,384 @@
+{
+  "version": 2,
+  "episode_id": "six_sky_modern",
+  "text_namespace": "tutorial.campaign_",
+  "require_speaker_portraits": true,
+  "settings": {
+    "starting_troops": 9500,
+    "starting_gold": 12000000,
+    "nuke_cost": 10000000
+  },
+  "entry": "six_sky_modern_open",
+  "speakers": {
+    "six_sky": {
+      "name": "Lady Six Sky",
+      "avatar": "six_sky"
+    }
+  },
+  "steps": [
+    {
+      "id": "six_sky_modern_open",
+      "type": "scene",
+      "title_key": "tutorial.campaign_six_sky_modern_open_title",
+      "presentation": "dialogue",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_modern_open_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "unlocks": {
+        "buildings": {
+          "City": 6,
+          "Port": 1,
+          "Tower": 6,
+          "MilitaryCamp": 6
+        },
+        "actions": [
+          "warship",
+          "transport_fleet",
+          "nuke"
+        ]
+      },
+      "next": "six_sky_modern_open_city"
+    },
+    {
+      "id": "six_sky_modern_open_city",
+      "type": "guide",
+      "title_key": "tutorial.campaign_practice_open_city_title",
+      "hint_key": "tutorial.campaign_practice_open_city_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "City"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "next": "six_sky_modern_port_pick"
+    },
+    {
+      "id": "six_sky_modern_port_pick",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_modern_port_pick_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_port_pick_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "dock_port"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_port",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_modern_port_place"
+    },
+    {
+      "id": "six_sky_modern_port_place",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_port_place_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_port_place_hint",
+      "trigger": {
+        "type": "port",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "next": "six_sky_modern_port_ready"
+    },
+    {
+      "id": "six_sky_modern_port_ready",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_port_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_port_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "Port",
+        "value": 1
+      },
+      "next": "six_sky_modern_port_panel"
+    },
+    {
+      "id": "six_sky_modern_port_panel",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_port_panel_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_port_panel_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "Port"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "next": "six_sky_modern_warship"
+    },
+    {
+      "id": "six_sky_modern_warship",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_warship_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_warship_hint",
+      "trigger": {
+        "type": "warship_queue",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "port_warship",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "paused_action": "queue_warship_until_started",
+      "next": "six_sky_modern_warship_ready"
+    },
+    {
+      "id": "six_sky_modern_warship_ready",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_warship_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_warship_ready_hint",
+      "trigger": {
+        "type": "fleet",
+        "scope": "episode",
+        "unit": "Warship",
+        "value": 1
+      },
+      "next": "six_sky_modern_landing_menu"
+    },
+    {
+      "id": "six_sky_modern_landing_menu",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_modern_landing_menu_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_landing_menu_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_menu_open"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "nameplate",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "marker": {
+        "target": "exercise_outpost"
+      },
+      "camera": {
+        "shot": "approach",
+        "to": "exercise_outpost",
+        "seconds": 1.1
+      },
+      "next": "six_sky_modern_fleet"
+    },
+    {
+      "id": "six_sky_modern_fleet",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_fleet_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_fleet_hint",
+      "trigger": {
+        "type": "fleet",
+        "scope": "step",
+        "unit": "TransportShip",
+        "target": "exercise_outpost",
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "map_fleet",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "exercise_outpost"
+      },
+      "pause_game": true,
+      "paused_action": "transport_fleet_until_launched",
+      "next": "six_sky_modern_landing"
+    },
+    {
+      "id": "six_sky_modern_landing",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_landing_title",
+      "trigger": {
+        "type": "landing",
+        "scope": "episode",
+        "value": 1
+      },
+      "hold_after_complete_ms": 2500,
+      "next": "six_sky_modern_tower_select"
+    },
+    {
+      "id": "six_sky_modern_tower_select",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_modern_tower_select_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_tower_select_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "Tower"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "next": "six_sky_modern_tower_upgrade"
+    },
+    {
+      "id": "six_sky_modern_tower_upgrade",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_tower_upgrade_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_tower_upgrade_hint",
+      "trigger": {
+        "type": "structure_upgrade",
+        "scope": "step",
+        "kind": "Tower",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_structure",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "paused_action": "upgrade_until_started",
+      "next": "six_sky_modern_tower_ready"
+    },
+    {
+      "id": "six_sky_modern_tower_ready",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_tower_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_tower_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "Tower",
+        "value": 6
+      },
+      "hold_after_complete_ms": 1600,
+      "next": "six_sky_modern_defense_explain"
+    },
+    {
+      "id": "six_sky_modern_defense_explain",
+      "type": "scene",
+      "title_key": "tutorial.campaign_six_sky_modern_defense_title",
+      "presentation": "dialogue",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_modern_defense_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "six_sky_modern_select_bomb"
+    },
+    {
+      "id": "six_sky_modern_select_bomb",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_modern_select_bomb_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_select_bomb_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_atom_bomb"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_atom_bomb",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_modern_aim"
+    },
+    {
+      "id": "six_sky_modern_aim",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_aim_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_aim_hint",
+      "trigger": {
+        "type": "nuke",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "nameplate",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "exercise_range"
+      },
+      "pause_game": true,
+      "paused_action": "launch_nuke_until_fired",
+      "camera": {
+        "shot": "approach",
+        "to": "exercise_range",
+        "seconds": 1.1
+      },
+      "next": "six_sky_modern_watch"
+    },
+    {
+      "id": "six_sky_modern_watch",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_modern_watch_title",
+      "hint_key": "tutorial.campaign_six_sky_modern_watch_hint",
+      "trigger": {
+        "type": "elapsed",
+        "scope": "step",
+        "value": 8
+      },
+      "next": "six_sky_modern_end"
+    },
+    {
+      "id": "six_sky_modern_end",
+      "type": "end",
+      "title_key": "tutorial.campaign_six_sky_modern_end_title",
+      "presentation": "chapter",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_modern_end_body",
+      "host": {
+        "sprite": "six_sky_celebrate",
+        "enter": "pop_up",
+        "idle": "cheer",
+        "side": "left"
+      },
+      "next_episode_id": "six_sky_council",
+      "next_episode_key": "tutorial.campaign_six_sky_modern_end_next"
+    }
+  ]
+}

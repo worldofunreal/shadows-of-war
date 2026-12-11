@@ -66,19 +66,39 @@
         "target": "expand",
         "gesture": "tap"
       },
+      "next": "six_sky_intro_ratio"
+    },
+    {
+      "id": "six_sky_intro_ratio",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_intro_ratio_title",
+      "hint_key": "tutorial.campaign_six_sky_intro_ratio_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "attack_ratio",
+        "value": 0.5
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "attack_ratio",
+        "gesture": "drag"
+      },
+      "pause_game": true,
+      "paused_action": "attack_ratio_only",
       "next": "six_sky_maya_01_attack"
     },
     {
       "id": "six_sky_maya_01_attack",
       "type": "objective",
-      "attack_ratio_on_enter": 0.75,
       "title_key": "tutorial.campaign_six_sky_maya_01_attack_title",
       "hint_key": "tutorial.campaign_six_sky_maya_01_attack_hint",
       "trigger": {
         "type": "attack",
         "target": "kinichil_kab",
         "value": 1,
-        "scope": "step"
+        "scope": "step",
+        "required": true
       },
       "next": "six_sky_maya_01_defeat",
       "body_key": "tutorial.campaign_six_sky_maya_01_attack_body",
@@ -115,7 +135,8 @@
           "emote": "greet",
           "emote_text_key": "tutorial.campaign_six_sky_maya_01_six_sky_reply"
         }
-      ]
+      ],
+      "pause_game": false
     },
     {
       "id": "six_sky_maya_01_defeat",
@@ -125,9 +146,10 @@
       "trigger": {
         "type": "defeated",
         "target": "kinichil_kab",
-        "scope": "episode"
+        "scope": "episode",
+        "required": true
       },
-      "hold_after_complete_ms": 2500,
+      "hold_after_complete_ms": 3500,
       "pause_game": false,
       "next": "six_sky_maya_01_end",
       "host": {
@@ -177,8 +199,8 @@
       },
       "title_key": "tutorial.campaign_six_sky_maya_01_end_title",
       "body_key": "tutorial.campaign_six_sky_maya_01_end_body",
-      "next_episode_id": "six_sky_maya_02",
-      "next_episode_key": "tutorial.campaign_six_sky_maya_01_next_ep"
+      "next_episode_id": "six_sky_peten",
+      "next_episode_key": "tutorial.campaign_six_sky_intro_next"
     }
   ]
 }

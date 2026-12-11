@@ -333,7 +333,7 @@ pub(crate) fn tutorial_camera_frame(
     // Episode 2 opens on the player and first target, then guides the player to
     // zoom out. Keep that opening at the same readable scale as the first mission.
     let max_tile_css = if campaign == CampaignId::intro()
-        || campaign.episode_id() == "six_sky_maya_02"
+        || campaign.episode_id() == "six_sky_peten"
     {
         13.5
     } else if campaign.has_local_peten_map() {

@@ -1,0 +1,286 @@
+{
+  "version": 2,
+  "episode_id": "six_sky_council",
+  "text_namespace": "tutorial.campaign_",
+  "require_speaker_portraits": true,
+  "settings": {
+    "starting_troops": 2300,
+    "starting_gold": 8000,
+    "council_enabled": true
+  },
+  "entry": "six_sky_council_open",
+  "speakers": {
+    "six_sky": {
+      "name": "Lady Six Sky",
+      "avatar": "six_sky"
+    }
+  },
+  "steps": [
+    {
+      "id": "six_sky_council_open",
+      "type": "scene",
+      "title_key": "tutorial.campaign_six_sky_council_open_title",
+      "presentation": "dialogue",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_council_open_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "unlocks": {
+        "buildings": {
+          "City": 1
+        }
+      },
+      "next": "six_sky_council_council_open"
+    },
+    {
+      "id": "six_sky_council_council_open",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_council_open_title",
+      "hint_key": "tutorial.campaign_six_sky_council_council_open_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_council_economy"
+    },
+    {
+      "id": "six_sky_council_economy",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_economy_title",
+      "hint_key": "tutorial.campaign_six_sky_council_economy_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_economy_balanced"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_economy_balanced",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_council_council_close"
+    },
+    {
+      "id": "six_sky_council_council_close",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_council_close_title",
+      "hint_key": "tutorial.campaign_six_sky_council_council_close_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_close"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_close",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_council_attack"
+    },
+    {
+      "id": "six_sky_council_attack",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_council_attack_title",
+      "hint_key": "tutorial.campaign_six_sky_council_attack_hint",
+      "trigger": {
+        "type": "attack",
+        "scope": "step",
+        "target": "exercise_outpost",
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "target_action",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "exercise_outpost"
+      },
+      "pause_game": false,
+      "camera": {
+        "shot": "approach",
+        "to": "exercise_outpost",
+        "seconds": 1.1
+      },
+      "next": "six_sky_council_city"
+    },
+    {
+      "id": "six_sky_council_city",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_council_city_title",
+      "hint_key": "tutorial.campaign_six_sky_council_city_hint",
+      "trigger": {
+        "type": "council_city",
+        "scope": "episode",
+        "value": 1
+      },
+      "next": "six_sky_council_reopen"
+    },
+    {
+      "id": "six_sky_council_reopen",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_reopen_title",
+      "hint_key": "tutorial.campaign_six_sky_council_reopen_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_council_passive"
+    },
+    {
+      "id": "six_sky_council_passive",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_passive_title",
+      "hint_key": "tutorial.campaign_six_sky_council_passive_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_attack_passive"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_attack_passive",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_council_watch_close"
+    },
+    {
+      "id": "six_sky_council_watch_close",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_council_close_title",
+      "pause_game": true,
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_close"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_close",
+        "gesture": "tap"
+      },
+      "next": "six_sky_council_raid"
+    },
+    {
+      "id": "six_sky_council_raid",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_council_raid_title",
+      "trigger": {
+        "type": "incoming_attack",
+        "scope": "episode",
+        "target": "exercise_raid",
+        "value": 1,
+        "required": true
+      },
+      "next": "six_sky_council_observe",
+      "marker": {
+        "target": "exercise_raid"
+      },
+      "campaign_assault_on_enter": {
+        "attacker_team": "Red",
+        "target": "player",
+        "preserve_relation": true
+      }
+    },
+    {
+      "id": "six_sky_council_observe",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_council_observe_title",
+      "trigger": {
+        "type": "elapsed",
+        "scope": "step",
+        "value": 10
+      },
+      "next": "six_sky_council_open_again"
+    },
+    {
+      "id": "six_sky_council_open_again",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_council_open_title",
+      "pause_game": true,
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council",
+        "gesture": "tap"
+      },
+      "next": "six_sky_council_attack_off"
+    },
+    {
+      "id": "six_sky_council_attack_off",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_attack_off_title",
+      "hint_key": "tutorial.campaign_six_sky_council_attack_off_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_attack_off"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_attack_off",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_council_close"
+    },
+    {
+      "id": "six_sky_council_close",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_council_close_title",
+      "hint_key": "tutorial.campaign_six_sky_council_close_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_close"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_close",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_council_end"
+    },
+    {
+      "id": "six_sky_council_end",
+      "type": "end",
+      "title_key": "tutorial.campaign_six_sky_council_end_title",
+      "presentation": "chapter",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_council_end_body",
+      "host": {
+        "sprite": "six_sky_celebrate",
+        "enter": "pop_up",
+        "idle": "cheer",
+        "side": "left"
+      }
+    }
+  ]
+}

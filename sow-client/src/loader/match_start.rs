@@ -78,6 +78,7 @@ impl SowApp {
                 key.as_str(),
                 "starting_troops"
                     | "starting_gold"
+                    | "nuke_cost"
                     | "campaign_support"
                     | "revive_boost"
                     | "council_enabled"
@@ -108,11 +109,21 @@ impl SowApp {
             .map(|value| {
                 value
                     .as_f64()
-                    .filter(|value| value.is_finite() && (0.0..=1_000_000.0).contains(value))
+                    .filter(|value| value.is_finite() && (0.0..=20_000_000.0).contains(value))
                     .ok_or_else(|| "Campaign starting_gold is invalid.".to_string())
             })
             .transpose()?
             .unwrap_or_else(|| GameConfig::default().starting_gold);
+        let nuke_cost = options
+            .get("nuke_cost")
+            .map(|value| {
+                value
+                    .as_f64()
+                    .filter(|value| value.is_finite() && (1.0..=100_000_000.0).contains(value))
+                    .ok_or_else(|| "Campaign nuke_cost is invalid.".to_string())
+            })
+            .transpose()?
+            .unwrap_or_else(|| GameConfig::default().nuke_cost);
         let resolve_faction_display_name = |reference: &str| {
             factions
                 .iter()
@@ -163,6 +174,11 @@ impl SowApp {
         } else {
             "campaign"
         };
+        let campaign_streak_tier = match campaign.episode_id() {
+            // These lessons verify specific buildings and actions from a fixed starting state.
+            "six_sky_peten" | "six_sky_tikal" | "six_sky_modern" | "six_sky_council" => 0,
+            _ => self.progress.supercharger_tier(),
+        };
         crate::campaign::log_plan_for(
             campaign.menu_title(),
             campaign.menu_subtitle(),
@@ -183,9 +199,10 @@ impl SowApp {
                 campaign_player_color: Some(player_color),
                 starting_troops,
                 starting_gold,
+                nuke_cost,
                 buildings_enabled: true,
                 campaign_support,
-                campaign_streak_tier: self.progress.supercharger_tier(),
+                campaign_streak_tier,
                 campaign_revive_boost: revive_boost,
                 campaign_council_enabled,
                 ..Default::default()

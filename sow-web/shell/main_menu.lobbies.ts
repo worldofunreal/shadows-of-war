@@ -1562,13 +1562,13 @@ export function campaignEpisodeMapName(episodeId: string): string {
         return BLITZ_MAP_ROTATION[idx];
     }
     if (id === "six_sky_maya_01") return "peten_clearing";
-    if (id === "six_sky_maya_02") return "bital_pass";
+    if (id === "six_sky_peten" || id === "six_sky_modern") return "peten_relief";
     if (id === "six_sky_maya_03") return "peten_yellow_rabbit";
     if (id === "six_sky_maya_04") return "peten_komkom";
     if (id === "six_sky_maya_05") return "peten_bahlam_jol";
     if (id === "six_sky_maya_06") return "peten_ucanal";
     if (id === "six_sky_maya_07") return "peten_dos_pilas";
-    if (id === "six_sky_maya_08") return "peten_tikal";
+    if (id === "six_sky_tikal") return "peten_tikal";
     if (id.startsWith("six_sky")) return "peten_clearing";
     return "world";
 }

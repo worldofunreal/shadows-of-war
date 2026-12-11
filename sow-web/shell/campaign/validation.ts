@@ -97,6 +97,7 @@ export function validate(
                     ![
                         "starting_troops",
                         "starting_gold",
+                        "nuke_cost",
                         "campaign_support",
                         "council_enabled",
                     ].includes(key),
@@ -107,9 +108,17 @@ export function validate(
             settings.starting_gold != null &&
             (!Number.isInteger(settings.starting_gold) ||
                 settings.starting_gold < 0 ||
-                settings.starting_gold > 1000000)
+                settings.starting_gold > 20000000)
         )
-            issue(null, "settings.starting_gold", "Choose 0–1000000 starting gold.");
+            issue(null, "settings.starting_gold", "Choose 0–20000000 starting gold.");
+        if (
+            settings.nuke_cost != null &&
+            (typeof settings.nuke_cost !== "number" ||
+                !Number.isFinite(settings.nuke_cost) ||
+                settings.nuke_cost < 1 ||
+                settings.nuke_cost > 100000000)
+        )
+            issue(null, "settings.nuke_cost", "Choose a nuclear weapon cost from 1 to 100000000.");
         if (settings.campaign_support != null) {
             const support = settings.campaign_support;
             if (
@@ -137,13 +146,15 @@ export function validate(
             tactics_04_trading_post_gold: ["southeastasia", 1600, 952],
             boudica: ["eastanglia", 1600, 900],
             six_sky_maya_01: ["peten_clearing", 176, 100],
-            six_sky_maya_02: ["peten_relief", 1600, 900],
+            six_sky_peten: ["peten_relief", 1600, 900],
             six_sky_maya_03: ["peten_yellow_rabbit", 224, 156],
             six_sky_maya_04: ["peten_komkom", 224, 156],
             six_sky_maya_05: ["peten_bahlam_jol", 224, 156],
             six_sky_maya_06: ["peten_ucanal", 224, 156],
             six_sky_maya_07: ["peten_dos_pilas", 224, 156],
-            six_sky_maya_08: ["peten_tikal", 224, 156],
+            six_sky_tikal: ["peten_tikal", 224, 156],
+            six_sky_modern: ["peten_relief", 1600, 900],
+            six_sky_council: ["peten_clearing", 176, 100],
         };
         const BLITZ_MAP_SPECS: [string, number, number][] = [
             ["europe", 1600, 920],

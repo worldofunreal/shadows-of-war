@@ -314,10 +314,10 @@ pub const ONBOARDING_MISSIONS: &[MissionDefinition] = &[
         description_key: "missions.onboarding_tactics_mastery_desc",
         crowns_reward: 80,
         gems_reward: 8,
-        target: 8,
+        target: 5,
         requirement: MissionRequirement::CompleteCampaignSeries {
             series_id: "lady_six_sky",
-            count: 8,
+            count: 5,
         },
         icon: "swords",
         order: 3,

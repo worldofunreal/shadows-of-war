@@ -1,11 +1,11 @@
 {
   "version": 2,
-  "episode_id": "six_sky_maya_08",
+  "episode_id": "six_sky_tikal",
   "text_namespace": "tutorial.campaign_",
   "require_speaker_portraits": true,
   "settings": {
-    "starting_troops": 3500,
-    "starting_gold": 5000
+    "starting_troops": 3700,
+    "starting_gold": 6800
   },
   "entry": "six_sky_maya_08_open",
   "speakers": {
@@ -31,8 +31,8 @@
       "show_title": true,
       "speaker": "six_sky",
       "pause_game": true,
-      "title_key": "tutorial.campaign_six_sky_maya_08_capital_open_title",
-      "body_key": "tutorial.campaign_six_sky_maya_08_capital_open_body",
+      "title_key": "tutorial.campaign_six_sky_tikal_open_title",
+      "body_key": "tutorial.campaign_six_sky_tikal_open_body",
       "host": {
         "sprite": "six_sky_pose",
         "enter": "slide_left",
@@ -68,7 +68,8 @@
       "next": "six_sky_maya_08_build_city",
       "unlocks": {
         "buildings": {
-          "City": 2
+          "City": 2,
+          "Tower": 1
         }
       }
     },
@@ -156,7 +157,7 @@
       "title_key": "tutorial.campaign_six_sky_maya_08_capital_upgrade_title",
       "hint_key": "tutorial.campaign_six_sky_maya_08_capital_upgrade_hint",
       "trigger": {
-        "type": "structure_upgrade",
+        "type": "city_upgrade",
         "kind": "City",
         "value": 1,
         "scope": "step"
@@ -195,24 +196,209 @@
         "idle": "cheer",
         "side": "left"
       },
-      "next": "six_sky_maya_08_defeat_tikal",
+      "next": "six_sky_tikal_open_city",
       "marker": {
         "target": "player"
       }
     },
     {
+      "id": "six_sky_tikal_open_city",
+      "type": "guide",
+      "title_key": "tutorial.campaign_practice_open_city_title",
+      "hint_key": "tutorial.campaign_practice_open_city_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "City"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "next": "six_sky_tikal_tower_pick"
+    },
+    {
+      "id": "six_sky_tikal_tower_pick",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_tikal_tower_pick_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_tower_pick_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "dock_tower"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_tower",
+        "gesture": "tap"
+      },
+      "pause_game": true,
+      "next": "six_sky_tikal_tower_place"
+    },
+    {
+      "id": "six_sky_tikal_tower_place",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_tikal_tower_place_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_tower_place_hint",
+      "trigger": {
+        "type": "tower",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "next": "six_sky_tikal_tower_ready"
+    },
+    {
+      "id": "six_sky_tikal_tower_ready",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_tikal_tower_ready_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_tower_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "Tower",
+        "value": 1
+      },
+      "next": "six_sky_tikal_reserve"
+    },
+    {
+      "id": "six_sky_tikal_reserve",
+      "type": "guide",
+      "title_key": "tutorial.campaign_six_sky_tikal_reserve_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_reserve_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "attack_ratio",
+        "value": 0.5
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "attack_ratio",
+        "gesture": "drag"
+      },
+      "pause_game": true,
+      "paused_action": "attack_ratio_only",
+      "next": "six_sky_tikal_pressure"
+    },
+    {
+      "id": "six_sky_tikal_pressure",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_tikal_pressure_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_pressure_hint",
+      "trigger": {
+        "type": "incoming_attack",
+        "scope": "episode",
+        "target": "tikal",
+        "required": true,
+        "value": 1
+      },
+      "marker": {
+        "target": "tikal"
+      },
+      "campaign_assault_on_enter": {
+        "attacker_team": "Red",
+        "target": "player",
+        "preserve_relation": true
+      },
+      "next": "six_sky_tikal_hold"
+    },
+    {
+      "id": "six_sky_tikal_hold",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_tikal_hold_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_hold_hint",
+      "trigger": {
+        "type": "elapsed",
+        "scope": "step",
+        "value": 12
+      },
+      "next": "six_sky_tikal_counter"
+    },
+    {
+      "id": "six_sky_tikal_counter",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_tikal_counter_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_counter_hint",
+      "trigger": {
+        "type": "attack",
+        "scope": "step",
+        "target": "tikal",
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "target_action",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "tikal"
+      },
+      "pause_game": false,
+      "camera": {
+        "shot": "approach",
+        "to": "tikal",
+        "seconds": 1.1
+      },
+      "next": "six_sky_tikal_flank"
+    },
+    {
+      "id": "six_sky_tikal_flank",
+      "type": "objective",
+      "title_key": "tutorial.campaign_six_sky_tikal_flank_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_flank_hint",
+      "trigger": {
+        "type": "attack",
+        "scope": "step",
+        "target": "tikal_rearguard",
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "target_action",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "tikal_rearguard"
+      },
+      "pause_game": false,
+      "camera": {
+        "shot": "approach",
+        "to": "tikal_rearguard",
+        "seconds": 1.1
+      },
+      "next": "six_sky_maya_08_defeat_tikal"
+    },
+    {
       "id": "six_sky_maya_08_defeat_tikal",
       "type": "objective",
       "pause_game": false,
-      "attack_ratio_on_enter": 0.75,
       "title_key": "tutorial.campaign_six_sky_maya_08_capital_fight_title",
       "hint_key": "tutorial.campaign_six_sky_maya_08_capital_fight_hint",
       "trigger": {
         "type": "defeated",
         "target": "tikal",
-        "scope": "episode"
+        "scope": "episode",
+        "required": true,
+        "value": 1
       },
-      "next": "six_sky_maya_08_victory",
+      "next": "six_sky_tikal_end",
       "body_key": "tutorial.campaign_six_sky_maya_08_capital_fight_body",
       "host": {
         "sprite": "six_sky_pointing",
@@ -233,22 +419,24 @@
         "shot": "approach",
         "to": "tikal",
         "seconds": 1
-      }
+      },
+      "hold_after_complete_ms": 3500
     },
     {
-      "id": "six_sky_maya_08_victory",
+      "id": "six_sky_tikal_end",
       "type": "end",
-      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_six_sky_tikal_end_title",
       "presentation": "chapter",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_six_sky_tikal_end_body",
       "host": {
         "sprite": "six_sky_celebrate",
         "enter": "pop_up",
         "idle": "cheer",
-        "side": "left",
-        "confetti": true
+        "side": "left"
       },
-      "title_key": "tutorial.campaign_six_sky_maya_08_capital_win_title",
-      "body_key": "tutorial.campaign_six_sky_maya_08_capital_win_body"
+      "next_episode_id": "six_sky_modern",
+      "next_episode_key": "tutorial.campaign_six_sky_tikal_end_next"
     }
   ]
 }

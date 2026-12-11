@@ -176,9 +176,7 @@
         ]
       },
       "title_key": "tutorial.campaign_six_sky_maya_07_end_title",
-      "body_key": "tutorial.campaign_six_sky_maya_07_end_body",
-      "next_episode_id": "six_sky_maya_08",
-      "next_episode_key": "tutorial.campaign_six_sky_maya_07_next_ep"
+      "body_key": "tutorial.campaign_six_sky_maya_07_end_body"
     },
     {
       "id": "six_sky_maya_07_empty_hands",
@@ -192,9 +190,7 @@
         "side": "left"
       },
       "title_key": "tutorial.campaign_six_sky_maya_07_empty_title",
-      "body_key": "tutorial.campaign_six_sky_maya_07_empty_body",
-      "next_episode_id": "six_sky_maya_08",
-      "next_episode_key": "tutorial.campaign_six_sky_maya_07_next_ep"
+      "body_key": "tutorial.campaign_six_sky_maya_07_empty_body"
     }
   ]
 }

@@ -1,0 +1,41 @@
+{
+  "_comment": "Council practice with one nearby opponent and room for the Council to found a City.",
+  "map": "peten_clearing",
+  "player_spawn": [
+    80,
+    49
+  ],
+  "player_color": "#f0902a",
+  "factions": [
+    {
+      "id": "exercise_outpost",
+      "name": "Training Outpost",
+      "x": 111,
+      "y": 49,
+      "starting_troops": 2200,
+      "relation": "enemy",
+      "can_attack_player": false,
+      "color": "#8c59a8",
+      "iq": 30,
+      "civ": "maya",
+      "leader": "siyaj_kawiil",
+      "avatar": "siyaj_kawiil"
+    },
+    {
+      "id": "exercise_raid",
+      "name": "Frontier Patrol",
+      "x": 62,
+      "y": 52,
+      "starting_troops": 1000,
+      "relation": "enemy",
+      "can_attack_player": false,
+      "color": "#8c59a8",
+      "iq": 30,
+      "civ": "maya",
+      "leader": "siyaj_kawiil",
+      "avatar": "siyaj_kawiil",
+      "team": "Red",
+      "assault_force": true
+    }
+  ]
+}

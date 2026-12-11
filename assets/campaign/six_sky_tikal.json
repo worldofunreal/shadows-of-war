@@ -39,7 +39,7 @@
       "name": "Tikal",
       "x": 68,
       "y": 64,
-      "starting_troops": 2600,
+      "starting_troops": 2400,
       "relation": "enemy",
       "can_request_alliance": true,
       "color": "#8c59a8",
@@ -52,7 +52,33 @@
           "City",
           2
         ]
-      ]
+      ],
+      "team": "Red",
+      "assault_force": true,
+      "can_attack_player": false
+    },
+    {
+      "id": "tikal_rearguard",
+      "name": "Tikal Rear Guard",
+      "x": 143,
+      "y": 69,
+      "starting_troops": 1600,
+      "relation": "enemy",
+      "can_request_alliance": true,
+      "color": "#8c59a8",
+      "iq": 95,
+      "civ": "maya",
+      "leader": "yikin_chan_kawiil",
+      "avatar": "yikin_chan_kawiil",
+      "prebuilt_buildings": [
+        [
+          "City",
+          1
+        ]
+      ],
+      "team": "Blue",
+      "assault_force": false,
+      "can_attack_player": false
     }
   ],
   "player_color": "#f0902a"

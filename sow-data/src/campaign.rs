@@ -38,8 +38,12 @@ impl CampaignEpisode {
     pub fn has_local_peten_map(&self) -> bool {
         matches!(
             self.id,
-            "six_sky_maya_03" | "six_sky_maya_04" | "six_sky_maya_05"
-                | "six_sky_maya_06" | "six_sky_maya_07" | "six_sky_maya_08"
+            "six_sky_maya_03"
+                | "six_sky_maya_04"
+                | "six_sky_maya_05"
+                | "six_sky_maya_06"
+                | "six_sky_maya_07"
+                | "six_sky_tikal"
         )
     }
 }
@@ -96,7 +100,7 @@ pub const CAMPAIGN_EPISODES: &[CampaignEpisode] = &[
         server_owned_tutorial: false,
     },
     CampaignEpisode {
-        id: "six_sky_maya_02",
+        id: "six_sky_peten",
         series_id: "lady_six_sky",
         prerequisite: Some("six_sky_maya_01"),
         unlock_leader_id: None,
@@ -114,9 +118,63 @@ pub const CAMPAIGN_EPISODES: &[CampaignEpisode] = &[
         server_owned_tutorial: false,
     },
     CampaignEpisode {
+        id: "six_sky_tikal",
+        series_id: "lady_six_sky",
+        prerequisite: Some("six_sky_peten"),
+        unlock_leader_id: None,
+        advisor_id: "lady_six_sky",
+        featured_hero_slug: Some("yikin_chan_kawiil"),
+        featured_hero_name: Some("Yik’in Chan K’awiil"),
+        map_id: "peten_tikal",
+        map_width: 224,
+        map_height: 156,
+        title: "Tikal: The Last Stand",
+        subtitle: "Alternate history · 744 CE",
+        title_key: "lobbies.campaign_six_sky_maya_08_title",
+        subtitle_key: "lobbies.campaign_six_sky_maya_08_subtitle",
+        marks_intro_completed: false,
+        server_owned_tutorial: false,
+    },
+    CampaignEpisode {
+        id: "six_sky_modern",
+        series_id: "lady_six_sky",
+        prerequisite: Some("six_sky_tikal"),
+        unlock_leader_id: None,
+        advisor_id: "lady_six_sky",
+        featured_hero_slug: Some("six_sky"),
+        featured_hero_name: Some("Lady Six Sky"),
+        map_id: "peten_relief",
+        map_width: 1600,
+        map_height: 900,
+        title: "Across the Water",
+        subtitle: "Modern practice · Fleet & air defense",
+        title_key: "lobbies.campaign_six_sky_modern_title",
+        subtitle_key: "lobbies.campaign_six_sky_modern_subtitle",
+        marks_intro_completed: false,
+        server_owned_tutorial: false,
+    },
+    CampaignEpisode {
+        id: "six_sky_council",
+        series_id: "lady_six_sky",
+        prerequisite: Some("six_sky_modern"),
+        unlock_leader_id: None,
+        advisor_id: "lady_six_sky",
+        featured_hero_slug: Some("six_sky"),
+        featured_hero_name: Some("Lady Six Sky"),
+        map_id: "peten_clearing",
+        map_width: 176,
+        map_height: 100,
+        title: "Give the Council an Order",
+        subtitle: "Epilogue · Automation",
+        title_key: "lobbies.campaign_six_sky_council_title",
+        subtitle_key: "lobbies.campaign_six_sky_council_subtitle",
+        marks_intro_completed: false,
+        server_owned_tutorial: false,
+    },
+    CampaignEpisode {
         id: "six_sky_maya_03",
         series_id: "lady_six_sky",
-        prerequisite: Some("six_sky_maya_02"),
+        prerequisite: Some("six_sky_peten"),
         unlock_leader_id: None,
         advisor_id: "lady_six_sky",
         featured_hero_slug: Some("siyaj_kawiil"),
@@ -203,57 +261,40 @@ pub const CAMPAIGN_EPISODES: &[CampaignEpisode] = &[
         marks_intro_completed: false,
         server_owned_tutorial: false,
     },
-    CampaignEpisode {
-        id: "six_sky_maya_08",
-        series_id: "lady_six_sky",
-        prerequisite: Some("six_sky_maya_07"),
-        unlock_leader_id: None,
-        advisor_id: "lady_six_sky",
-        featured_hero_slug: Some("yikin_chan_kawiil"),
-        featured_hero_name: Some("Yik’in Chan K’awiil"),
-        map_id: "peten_tikal",
-        map_width: 224,
-        map_height: 156,
-        title: "Tikal: The Last Stand",
-        subtitle: "Alternate history · 744 CE",
-        title_key: "lobbies.campaign_six_sky_maya_08_title",
-        subtitle_key: "lobbies.campaign_six_sky_maya_08_subtitle",
-        marks_intro_completed: false,
-        server_owned_tutorial: false,
-    },
 ];
 
-pub const CAMPAIGN_SERIES: &[CampaignSeries] = &[
-    CampaignSeries {
-        id: "lady_six_sky",
-        episodes: &[
-            "six_sky_maya_01",
-            "six_sky_maya_02",
-            "six_sky_maya_03",
-            "six_sky_maya_04",
-            "six_sky_maya_05",
-            "six_sky_maya_06",
-            "six_sky_maya_07",
-            "six_sky_maya_08",
-        ],
-        reward_leader_id: Some("lady_six_sky"),
-        reward_skin_id: None,
-        hero_choice_pool: &[],
-    },
-];
+pub const CAMPAIGN_SERIES: &[CampaignSeries] = &[CampaignSeries {
+    id: "lady_six_sky",
+    episodes: &[
+        "six_sky_maya_01",
+        "six_sky_peten",
+        "six_sky_tikal",
+        "six_sky_modern",
+        "six_sky_council",
+    ],
+    reward_leader_id: Some("lady_six_sky"),
+    reward_skin_id: None,
+    hero_choice_pool: &[],
+}];
 
 // Episodes are playable only when listed here.
 pub const PUBLISHED_EPISODES: &[&str] = &[
     "boudica",
     "six_sky_maya_01",
-    "six_sky_maya_02",
+    "six_sky_peten",
+    "six_sky_tikal",
+    "six_sky_modern",
+    "six_sky_council",
     "six_sky_maya_03",
     "six_sky_maya_04",
     "six_sky_maya_05",
     "six_sky_maya_06",
     "six_sky_maya_07",
-    "six_sky_maya_08",
 ];
+
+fn legacy_tactics_completed(completed: &std::collections::BTreeSet<String>) -> bool {
+    (1..=8).all(|index| completed.contains(&format!("six_sky_maya_{index:02}")))
+}
 
 pub fn episode(id: &str) -> Option<&'static CampaignEpisode> {
     CAMPAIGN_EPISODES.iter().find(|episode| episode.id == id)
@@ -270,12 +311,12 @@ pub fn access_granted(
     owned_leaders: &std::collections::BTreeSet<String>,
 ) -> bool {
     episode(id).is_some_and(|episode| {
-        episode
-            .prerequisite
-            .is_none_or(|required| completed_episodes.contains(required))
-            && episode
-                .unlock_leader_id
-                .is_none_or(|leader| owns_leader(owned_leaders, Leader::of(leader)))
+        episode.prerequisite.is_none_or(|required| {
+            completed_episodes.contains(required)
+                || (id == "six_sky_maya_03" && completed_episodes.contains("six_sky_maya_02"))
+        }) && episode
+            .unlock_leader_id
+            .is_none_or(|leader| owns_leader(owned_leaders, Leader::of(leader)))
     })
 }
 
@@ -287,6 +328,9 @@ pub fn series_completed_count(
         .iter()
         .find(|series| series.id == series_id)
         .map(|series| {
+            if series.id == "lady_six_sky" && legacy_tactics_completed(completed_episodes) {
+                return series.episodes.len() as u32;
+            }
             series
                 .episodes
                 .iter()
@@ -298,15 +342,16 @@ pub fn series_completed_count(
 
 /// Completion gate for the onboarding campaign and the Daily / Weekly Ops it unlocks.
 pub fn tactics_completed(completed_episodes: &std::collections::BTreeSet<String>) -> bool {
-    CAMPAIGN_SERIES
-        .iter()
-        .find(|series| series.id == "lady_six_sky")
-        .is_some_and(|series| {
-            series
-                .episodes
-                .iter()
-                .all(|id| completed_episodes.contains(*id))
-        })
+    legacy_tactics_completed(completed_episodes)
+        || CAMPAIGN_SERIES
+            .iter()
+            .find(|series| series.id == "lady_six_sky")
+            .is_some_and(|series| {
+                series
+                    .episodes
+                    .iter()
+                    .all(|id| completed_episodes.contains(*id))
+            })
 }
 
 pub fn advanced_tactics_completed(completed_episodes: &std::collections::BTreeSet<String>) -> bool {
@@ -337,6 +382,9 @@ pub fn earned_skin_for_episode(
 }
 
 pub fn earned_leader(completed_episodes: &std::collections::BTreeSet<String>) -> Option<Leader> {
+    if legacy_tactics_completed(completed_episodes) {
+        return Some(Leader::of("lady_six_sky"));
+    }
     CAMPAIGN_SERIES
         .iter()
         .filter_map(|series| {
@@ -375,32 +423,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn six_sky_campaign_is_the_open_eight_episode_intro() {
+    fn six_sky_campaign_requires_manual_play_before_the_council() {
         assert_eq!(INTRO_EPISODE_ID, "six_sky_maya_01");
-        for number in 1..=8 {
-            let id = format!("six_sky_maya_{number:02}");
-            let expected = (number > 1).then(|| format!("six_sky_maya_{:02}", number - 1));
-            assert!(episode_is_published(&id));
-            assert_eq!(episode(&id).unwrap().prerequisite, expected.as_deref());
-        }
-        assert_eq!(episode("unknown"), None);
+        let route = CAMPAIGN_SERIES[0].episodes;
         let empty = std::collections::BTreeSet::new();
-        assert!(access_granted("six_sky_maya_01", &empty, &empty));
-        assert!(!access_granted("six_sky_maya_02", &empty, &empty));
+        assert_eq!(episode("unknown"), None);
         assert!(access_granted("boudica", &empty, &empty));
         assert!(!access_granted("unknown", &empty, &empty));
-
-        let mut completed = std::collections::BTreeSet::new();
-        assert_eq!(earned_leader(&completed), None);
-        for number in 1..=7 {
-            completed.insert(format!("six_sky_maya_{number:02}"));
+        for (index, &id) in route.iter().enumerate() {
+            assert!(episode_is_published(id));
+            let completed = route[..index].iter().map(|id| id.to_string()).collect();
+            assert!(access_granted(id, &completed, &empty));
+            assert!(!tactics_completed(&completed));
+            assert_eq!(earned_leader(&completed), None);
+            if index > 0 {
+                assert!(!access_granted(id, &empty, &empty));
+            }
         }
-        assert!(!tactics_completed(&completed));
-        assert_eq!(earned_leader(&completed), None);
-        completed.insert("six_sky_maya_08".to_string());
+        let completed = route.iter().map(|id| id.to_string()).collect();
         assert!(tactics_completed(&completed));
         assert_eq!(earned_leader(&completed), Some(Leader::of("lady_six_sky")));
-        assert!(access_granted("six_sky_maya_02", &completed, &empty));
+
+        let legacy = (1..=8)
+            .map(|index| format!("six_sky_maya_{index:02}"))
+            .collect();
+        assert!(tactics_completed(&legacy));
+        assert_eq!(earned_leader(&legacy), Some(Leader::of("lady_six_sky")));
+        assert!(!access_granted("six_sky_council", &legacy, &empty));
     }
 
     #[test]
