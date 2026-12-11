@@ -32,6 +32,7 @@ export type TutorialRenderContext = CampaignRecord & {
     gestureHint?: string;
     gestureLabel?: string;
     gestureOverride?: string;
+    forceGestureText?: boolean;
     guideMetric?: {
         kind?: string;
         current: number;
@@ -299,6 +300,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                           : hasText(actionKey)
                             ? tr(actionKey)
                             : tr(fallbackKey);
+                if (
+                    step.guide.kind === "ui" &&
+                    step.guide.target.startsWith("hud_council") &&
+                    hasText(step.title_key)
+                ) {
+                    context.gestureLabel =
+                        step.guide.target === "hud_council_close"
+                            ? tr("hud.close")
+                            : tr(step.title_key);
+                }
             }
             if (step.trigger && step.trigger.type === "ui" && step.trigger.action === "map_menu_open") {
                 context.gestureOverride = context.zoomMode === "pinch" ? "hold" : "tap";
@@ -323,6 +334,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         : context.gestureLabel || tr(step.hint_key || step.body_key || step.title_key);
             }
         }
+        if (anchor?.closePanel) {
+            context.gestureLabel = tr("hud.close");
+            context.forceGestureText = true;
+        }
         return context;
     }
 
@@ -331,7 +346,25 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         hud: CampaignRecord | null | undefined,
         guideFacts?: CampaignRecord,
     ): TutorialAnchor | null {
-        const anchor = resolveAnchorFor(step, hud, guideFacts);
+        let anchor = resolveAnchorFor(step, hud, guideFacts);
+        if (anchor && step?.guide?.kind === "world" && document.elementFromPoint) {
+            const blocker = document.elementFromPoint(anchor.x, anchor.y);
+            const panel = blocker?.closest<HTMLElement>(".sow-hud__sheet, .sow-policies");
+            const closeButton = panel?.querySelector<HTMLElement>(
+                ".sow-hud__close-btn, .sow-policies__close",
+            );
+            if (
+                closeButton &&
+                closeButton.getClientRects().length > 0 &&
+                window.SOWCampaignView &&
+                typeof window.SOWCampaignView.resolveUiAnchor === "function"
+            ) {
+                anchor = {
+                    ...window.SOWCampaignView.resolveUiAnchor(closeButton),
+                    closePanel: true,
+                };
+            }
+        }
         if (anchor && step && step.dim_outside === true) {
             anchor.dimOutside = true;
             if (!Number.isFinite(Number(anchor.width))) {
@@ -616,12 +649,25 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             document,
             runtime.episodeId || undefined,
         );
-        const strip = target && target.closest(".sow-hud__dock-actions");
-        if (!target || target.matches(":disabled") || !strip || strip.scrollWidth <= strip.clientWidth + 1)
+        const scrollContainer = target?.closest<HTMLElement>(
+            ".sow-hud__dock-actions, .sow-policies__body",
+        );
+        if (!target || target.matches(":disabled") || !scrollContainer)
             return;
-        const stripRect = strip.getBoundingClientRect();
+        const horizontal = scrollContainer.classList.contains("sow-hud__dock-actions");
+        const canScroll = horizontal
+            ? scrollContainer.scrollWidth > scrollContainer.clientWidth + 1
+            : scrollContainer.scrollHeight > scrollContainer.clientHeight + 1;
+        if (!canScroll) {
+            runtime.guidedScrollStepId = step.id;
+            return;
+        }
+        const stripRect = scrollContainer.getBoundingClientRect();
         const targetRect = target.getBoundingClientRect();
-        if (targetRect.left >= stripRect.left && targetRect.right <= stripRect.right) {
+        const targetVisible = horizontal
+            ? targetRect.left >= stripRect.left && targetRect.right <= stripRect.right
+            : targetRect.top >= stripRect.top && targetRect.bottom <= stripRect.bottom;
+        if (targetVisible) {
             runtime.guidedScrollStepId = step.id;
             return;
         }

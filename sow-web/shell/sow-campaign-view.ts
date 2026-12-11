@@ -1229,7 +1229,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 { duration: 180, easing: "cubic-bezier(.2,.7,.2,1)" },
             );
         const gestureType = context.gestureOverride || (step.guide && step.guide.gesture);
-        const showGestureText = !step.guide || step.guide.show_label !== false;
+        const showGestureText =
+            !step.guide || step.guide.show_label !== false || context.forceGestureText === true;
         const zoomGuide = gestureType && gestureType.startsWith("zoom_");
         const cameraCueLabel = cameraCue
             ? gestureType === "zoom_in"

@@ -218,8 +218,7 @@
       "guide": {
         "kind": "ui",
         "target": "hud_council",
-        "gesture": "tap",
-        "show_label": false
+        "gesture": "tap"
       },
       "pause_game": true,
       "host": {
@@ -243,8 +242,7 @@
       "guide": {
         "kind": "ui",
         "target": "hud_council_attack_aggressive",
-        "gesture": "tap",
-        "show_label": false
+        "gesture": "tap"
       },
       "pause_game": true,
       "host": {
@@ -268,8 +266,7 @@
       "guide": {
         "kind": "ui",
         "target": "hud_council_close",
-        "gesture": "tap",
-        "show_label": false
+        "gesture": "tap"
       },
       "pause_game": true,
       "host": {
