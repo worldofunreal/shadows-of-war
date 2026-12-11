@@ -10746,6 +10746,41 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   transform-origin: center bottom;
 }
 
+/* Compact dock: bottom-left, next to the left rail. The city button owns its row;
+   the nukes (when unlocked) stack in their own row above it. */
+#sow-hud[data-compact="true"] .sow-hud__dock {
+  inset-inline-start: calc(
+    var(--sow-hud-left-edge) + 52px * var(--sow-hud-density, 1)
+  );
+  inset-inline-end: auto;
+  left: auto;
+  right: auto;
+  margin-inline: 0;
+}
+#sow-hud[data-compact="true"] .sow-hud__dock-inner {
+  transform-origin: left bottom;
+}
+html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__dock-inner {
+  transform-origin: right bottom;
+}
+#sow-hud[data-compact="true"] .sow-hud__dock-actions {
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: visible;
+}
+#sow-hud[data-compact="true"] #sow-hud-nuclear-strip {
+  order: 0;
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+#sow-hud[data-compact="true"] #sow-hud-buildings-strip {
+  order: 1;
+}
+#sow-hud[data-compact="true"] .sow-hud__deploy-panel {
+  order: 2;
+}
+
 #sow-hud[data-compact="true"] .sow-hud__notifications {
   transform-origin: left top;
 }
