@@ -431,7 +431,16 @@ html[dir="rtl"] #sow-hud-dev-layer {
     inset 0 1px 0 rgb(217 255 136 / 44%),
     0 0 10px rgb(118 219 54 / 42%),
     0 0 4px rgb(217 255 136 / 34%);
-  transition: width 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The fill slides in from the bar's start: moving it costs no layout, unlike growing it. */
+.sow-hud__nameplate-bar > #sow-hud-nameplate-fill {
+  width: 100%;
+  transform: translateX(calc((var(--sow-fill, 0) - 1) * 100%));
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[dir="rtl"] .sow-hud__nameplate-bar > #sow-hud-nameplate-fill {
+  transform: translateX(calc((1 - var(--sow-fill, 0)) * 100%));
 }
 
 .sow-hud__nameplate-bar.has-pending > #sow-hud-nameplate-fill {
@@ -456,9 +465,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
   border-end-end-radius: 6px;
   border-inline-start: 1.5px solid rgb(255 255 255 / 82%);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 48%);
-  transition:
-    inset-inline-start 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sow-hud__nameplate-bar > span {
@@ -2032,20 +2038,26 @@ html[dir="rtl"] #sow-hud-dev-layer {
       transparent 68%
     ),
     var(--sow-tactical-surface-subcard-bg);
-  animation:
-    sow-hud-op-row-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both,
-    sow-hud-incoming-pulse 1.8s ease-in-out infinite alternate;
+  position: relative;
+  isolation: isolate;
+}
+/* The pulse fades a ready-made glow: animating the shadow itself repaints the row every frame. */
+.sow-hud__operation.is-incoming::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 4%),
+    inset 3px 0 12px rgb(239 68 68 / 22%);
+  pointer-events: none;
+  opacity: 0;
+  animation: sow-hud-incoming-pulse 1.8s ease-in-out infinite alternate;
 }
 @keyframes sow-hud-incoming-pulse {
-  from {
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 6%),
-      0 0 0 rgb(239 68 68 / 0%);
-  }
   to {
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 10%),
-      inset 3px 0 12px rgb(239 68 68 / 22%);
+    opacity: 1;
   }
 }
 .sow-hud__operation.is-outgoing {
@@ -3122,9 +3134,14 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  /* Off-view rows are swapped for padding; the browser must not re-scroll to compensate. */
+  overflow-anchor: none;
 }
-.sow-hud__leaderboard-rows > .sow-hud__player-card:not(.sow-hud__team-summary) {
+.sow-hud__leaderboard-list {
   grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
 }
 .sow-hud__player-card {
   display: flex;

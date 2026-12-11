@@ -15,7 +15,10 @@ use wasm_bindgen::prelude::*;
 use web_time::{Duration, Instant};
 
 use crate::UiAction;
-use crate::app::{HoverPointer, MapContextMenuView, SowApp, TutorialMarkerAction};
+use crate::app::{
+    HoverPointer, LeaderboardPlayers, LeaderboardSort, LeaderboardView, MapContextMenuView, SowApp,
+    TutorialMarkerAction,
+};
 use crate::campaign::CampaignId;
 
 const TUTORIAL_MAX_ZOOM: f32 = 10.0;
@@ -379,6 +382,9 @@ enum WebMenuCommand {
         #[serde(default)]
         open: Option<bool>,
     },
+    SetLeaderboardView {
+        view: LeaderboardView,
+    },
     ToggleDevSidebar,
     SetDevConfig {
         field: String,
@@ -600,6 +606,11 @@ thread_local! {
     static LAST_HOVER_CARD: RefCell<String> = RefCell::new(String::new());
     /// Last tutorial pointer JSON handed to JS. The pointer follows the mouse, so it dedupes here.
     static LAST_TUTORIAL_POINTER: RefCell<String> = RefCell::new(String::new());
+    static EMOTE_CATALOG_SENT: Cell<bool> = const { Cell::new(false) };
+    /// Last rankings window handed to JS.
+    static LAST_LEADERBOARD: RefCell<String> = RefCell::new(String::new());
+    /// Last placement and radial positions handed to JS.
+    static LAST_WORLD_ANCHORS: RefCell<String> = RefCell::new(String::new());
     static LAST_WEB_INBOX_PAYLOAD:
         RefCell<Option<(u64, u16, bool, u64, serde_json::Value)>> = const { RefCell::new(None) };
     static LAST_WEB_BUILDING_DETAIL:
@@ -612,9 +623,13 @@ thread_local! {
 }
 
 const HOVER_REFRESH_MS: f32 = 500.0;
+/// Economy numbers drift every tick; on their own they redraw the HUD at most this often.
+const HUD_NUMBERS_REFRESH: Duration = Duration::from_millis(200);
 const BUILDING_DETAIL_REFRESH_MS: f32 = 400.0;
 
-type HudTickSummaryKey = ((u64, u16, bool, usize, usize), (Option<u64>, u32, u32, u32));
+type HudTickSummaryKey = ((u64, u16, bool, usize, usize), HudTickSummary);
+/// Combat operations tick, then my warships, trade ships, transports and attacks.
+type HudTickSummary = (Option<u64>, u32, u32, u32, u32);
 type HoverInputKey = Option<(u64, u16, u16, u64, Option<u8>, Option<u32>)>;
 type DiagnosticsKey = (bool, Option<u32>, Option<u32>);
 #[derive(PartialEq, Eq)]
@@ -660,6 +675,7 @@ struct HudScalarKey {
     warship_count: u32,
     trade_ship_count: u32,
     transport_ship_count: u32,
+    attack_count: u32,
     selected_nuke: u8,
     nuclear_unlocked: [bool; 3],
     building_costs: [u64; sow_core::game::BUILDING_KIND_COUNT],
@@ -676,7 +692,6 @@ struct HudScalarKey {
     match_clock_seconds: Option<u64>,
     settings_show_dev_tools: bool,
     leaderboard_open: bool,
-    leaderboard_publish_revision: u64,
     avatar_revision: u64,
     tutorial_active: bool,
     campaign_session_id: u32,
@@ -724,7 +739,6 @@ struct HudScalarKey {
     map_menu_view: Option<MapContextMenuView>,
     map_menu_session: u64,
     map_menu_tile: u32,
-    world_hud_camera: Option<(u32, u32, u32)>,
     building_celebration_count: usize,
 }
 
@@ -733,6 +747,48 @@ struct LastHudKey {
     scalar: Option<HudScalarKey>,
     dev_config: Vec<u32>,
     tutorial_emote_tokens: Vec<String>,
+    published_at: Option<Instant>,
+}
+
+/// The same open card offer with newer gold values, which follow my territory.
+fn repriced_era(previous: Option<HudEraKey>, next: Option<HudEraKey>) -> Option<HudEraKey> {
+    let mut era = previous?;
+    if let (Some((open, _)), Some((same, gold))) = (era.offer, next.and_then(|next| next.offer))
+        && open == same
+    {
+        era.offer = Some((same, gold));
+    }
+    Some(era)
+}
+
+/// True when `next` differs from `previous` only in running totals: no event, no player input.
+fn only_numbers_changed(previous: HudScalarKey, next: HudScalarKey) -> bool {
+    let ticking = |before: Option<u64>, after: Option<u64>| {
+        if before.is_some() == after.is_some() {
+            after
+        } else {
+            before
+        }
+    };
+    HudScalarKey {
+        gold: next.gold,
+        troops: next.troops,
+        max_troops: next.max_troops,
+        troop_rate: next.troop_rate,
+        gold_rate: next.gold_rate,
+        hero_income_rate: next.hero_income_rate,
+        combat_operations_tick: ticking(
+            previous.combat_operations_tick,
+            next.combat_operations_tick,
+        ),
+        launch_notice_tick: if previous.launch_notice_tick != 0 && next.launch_notice_tick != 0 {
+            next.launch_notice_tick
+        } else {
+            previous.launch_notice_tick
+        },
+        era: repriced_era(previous.era, next.era),
+        ..previous
+    } == next
 }
 
 #[derive(Clone, Copy)]
@@ -755,6 +811,8 @@ struct MyPlayerSummary {
     boat_capacity: u32,
     emote_cooldown_seconds: u32,
     emote_locked: bool,
+    /// Scans every building, so it is answered once per tick rather than once per frame.
+    nuclear_unlocked: [bool; 3],
 }
 
 fn hash_alliance_requests(
@@ -849,6 +907,7 @@ fn my_player_summary(app: &SowApp, snapshot_tick: u64, my_pid: u16) -> Option<My
                     emote_cooldown_seconds,
                     emote_locked: player.emote_locked,
                     help_cooldown_seconds,
+                    nuclear_unlocked: app.player_nuclear_unlocked(my_pid),
                 }
             });
         *cache = Some((snapshot_tick, my_pid, summary));
@@ -1980,6 +2039,10 @@ impl SowApp {
                         self.ui.leaderboard_publish_pending = false;
                     }
                 }
+                WebMenuCommand::SetLeaderboardView { view } => {
+                    self.ui.leaderboard_view = view;
+                    self.ui.leaderboard_publish_pending = true;
+                }
                 WebMenuCommand::ReturnToMenu { destination } => {
                     self.process_ui_actions(Some(UiAction::ReturnToMenu));
                     self.ui.manual_endgame_stats = None;
@@ -2624,9 +2687,9 @@ fn hud_tick_summary(
     snapshot: Option<&sow_core::protocol::SimSnapshot>,
     my_pid: u16,
     engine: Option<&sow_core::engine::SowEngine>,
-) -> (Option<u64>, u32, u32, u32) {
+) -> HudTickSummary {
     let Some(snapshot) = snapshot else {
-        return (None, 0, 0, 0);
+        return (None, 0, 0, 0, 0);
     };
     let key = (
         snapshot.tick,
@@ -2668,6 +2731,11 @@ fn hud_tick_summary(
             warship_count,
             trade_ship_count,
             transport_ship_count,
+            snapshot
+                .attacks
+                .iter()
+                .filter(|attack| attack.owner_id == my_pid || attack.target_owner == my_pid)
+                .count() as u32,
         );
         cache.set(Some((key, summary)));
         summary
@@ -2907,25 +2975,22 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
     let snapshot_tick = snapshot.map(|snapshot| snapshot.tick).unwrap_or(0);
     let my_pid = app.sim.my_player_id.unwrap_or(hud.my_player_id);
     let me = my_player_summary(app, snapshot_tick, my_pid);
-    let (combat_operations_tick, warship_count, trade_ship_count, transport_ship_count) =
+    let (combat_operations_tick, warship_count, trade_ship_count, transport_ship_count, attack_count) =
         hud_tick_summary(snapshot, my_pid, app.sim.engine.as_ref());
-    let has_active_celebrations = !app.ui.building_celebrations.is_empty();
     let cold_open = hud.building_placement.is_some()
         || hud.show_alliance_inbox
         || hud.show_ask_panel.is_some()
         || hud.show_betrayal_warning.is_some()
         || hud.sync_state.is_some()
         || tutorial_active
-        || map_menu.is_some()
-        || has_active_celebrations;
+        || map_menu.is_some();
     let map_menu_only_open = map_menu.is_some()
         && hud.building_placement.is_none()
         && !hud.show_alliance_inbox
         && hud.show_ask_panel.is_none()
         && hud.show_betrayal_warning.is_none()
         && hud.sync_state.is_none()
-        && !tutorial_active
-        && !has_active_celebrations;
+        && !tutorial_active;
     // Keep open building/radial timers fresh at bounded cadence without rebuilding
     // heavy payloads on every simulation tick or camera pan.
     let refresh_ms = if map_menu.is_some_and(|menu| menu.view == MapContextMenuView::BuildingDetails)
@@ -2999,11 +3064,12 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         warship_count,
         trade_ship_count,
         transport_ship_count,
+        attack_count,
         selected_nuke: hud
             .selected_nuke_kind
             .map(|kind| kind as u8)
             .unwrap_or(u8::MAX),
-        nuclear_unlocked: app.player_nuclear_unlocked(my_pid),
+        nuclear_unlocked: me.map(|player| player.nuclear_unlocked).unwrap_or_default(),
         building_costs: std::array::from_fn(|index| hud.building_costs[index].to_bits()),
         settings_mute: app.ui.app.settings_state.mute_all,
         settings_music_volume: app.ui.app.settings_state.music_volume.to_bits(),
@@ -3024,7 +3090,6 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         },
         settings_show_dev_tools: app.ui.app.settings_state.show_dev_tools,
         leaderboard_open: app.ui.show_leaderboard,
-        leaderboard_publish_revision: app.ui.leaderboard_publish_revision,
         avatar_revision: app.ui.nameplates.avatar_revision,
         inbox_open: hud.show_alliance_inbox,
         transfer_target: hud.show_ask_panel,
@@ -3132,16 +3197,6 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         map_menu_view: map_menu.map(|menu| menu.view),
         map_menu_session: map_menu.map(|menu| menu.session).unwrap_or(0),
         map_menu_tile: map_menu.map(|menu| menu.tile_idx).unwrap_or(u32::MAX),
-        world_hud_camera: (hud.building_placement.is_some()
-            || map_menu.is_some_and(|menu| menu.view == MapContextMenuView::Radial)
-            || has_active_celebrations)
-            .then(|| {
-                (
-                    app.input.camera_x.to_bits(),
-                    app.input.camera_y.to_bits(),
-                    app.input.camera_zoom.to_bits(),
-                )
-            }),
         building_celebration_count: app.ui.building_celebrations.len(),
     };
 
@@ -3165,6 +3220,20 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         {
             return None;
         }
+        // Open panels preview exact values, so only the idle HUD is paced.
+        let now = Instant::now();
+        if !cold_open
+            && entry.dev_config == new_dev_config
+            && entry
+                .scalar
+                .is_some_and(|previous| only_numbers_changed(previous, scalar))
+            && entry
+                .published_at
+                .is_some_and(|at| now.duration_since(at) < HUD_NUMBERS_REFRESH)
+        {
+            return None;
+        }
+        entry.published_at = Some(now);
         entry.scalar = Some(scalar);
         entry.dev_config = new_dev_config;
         entry.tutorial_emote_tokens = new_emote_tokens;
@@ -4298,17 +4367,32 @@ fn player_json(
     payload
 }
 
+/// A-Z order that ignores case and the usual Latin accents.
+fn alpha_key(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' | 'ø' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
+/// One window of the rankings: sorted and filtered here, so the page only draws rows.
 fn build_leaderboard(
+    app: &SowApp,
     snapshot: &sow_core::protocol::SimSnapshot,
     my_pid: u16,
-    engine: Option<&sow_core::engine::SowEngine>,
 ) -> serde_json::Value {
-    let mut players: Vec<&sow_core::protocol::PlayerSnapshot> = snapshot.players.iter().collect();
-    players.sort_unstable_by(leaderboard_cmp);
-
-    let my_player = snapshot.players.iter().find(|player| player.id == my_pid);
-    // The trade button is offered only where the server would accept the transfer.
-    let mut payload = Vec::with_capacity(players.len());
+    use sow_core::protocol::PlayerSnapshot;
+    let view = &app.ui.leaderboard_view;
+    let engine = app.sim.engine.as_ref();
     let mut trade_ships = HashMap::<u16, u32>::new();
     if let Some(engine) = engine {
         for fleet in engine.fleets.iter().filter(|fleet| {
@@ -4318,23 +4402,152 @@ fn build_leaderboard(
             *trade_ships.entry(fleet.owner_id).or_default() += 1;
         }
     }
-    for (index, player) in players.into_iter().enumerate() {
-        let mut value = player_json(player, my_pid, snapshot.total_land_tiles, Some(index + 1));
-        value["can_trade"] =
-            serde_json::json!(my_player.is_some_and(|me| me.can_trade_with(player)));
-        if let Some(rates) = engine.and_then(|engine| {
+    let rates = |player_id: u16| {
+        engine.and_then(|engine| {
             crate::sim::player_income_rates(
                 engine,
-                player.id,
-                trade_ships.get(&player.id).copied().unwrap_or_default(),
+                player_id,
+                trade_ships.get(&player_id).copied().unwrap_or_default(),
             )
-        }) {
-            value["troop_rate"] = serde_json::json!(rates.troops_per_second);
-            value["gold_rate"] = serde_json::json!(rates.gold_per_second);
+        })
+    };
+    let is_bot =
+        |player: &PlayerSnapshot| player.player_type != sow_core::player::PlayerType::Human;
+    let is_1v1 = snapshot.players.iter().filter(|player| !is_bot(player)).count() == 2;
+
+    // The sorts below are stable, so ties keep the territory order.
+    let mut players: Vec<&PlayerSnapshot> = snapshot.players.iter().collect();
+    players.sort_unstable_by(leaderboard_cmp);
+    match view.sort {
+        LeaderboardSort::Rank => {}
+        LeaderboardSort::Troops => players.sort_by(|a, b| b.troops.total_cmp(&a.troops)),
+        LeaderboardSort::Gold => players.sort_by(|a, b| b.gold.total_cmp(&a.gold)),
+        LeaderboardSort::Kills => players.sort_by(|a, b| b.kills.cmp(&a.kills)),
+        LeaderboardSort::Alpha => players.sort_by_cached_key(|player| alpha_key(&player.name)),
+        LeaderboardSort::TroopRate | LeaderboardSort::GoldRate => {
+            let by_id: HashMap<u16, f64> = players
+                .iter()
+                .map(|player| {
+                    let rate = rates(player.id).map_or(0.0, |rates| {
+                        if view.sort == LeaderboardSort::TroopRate {
+                            rates.troops_per_second
+                        } else {
+                            rates.gold_per_second
+                        }
+                    });
+                    (player.id, rate)
+                })
+                .collect();
+            players.sort_by(|a, b| by_id[&b.id].total_cmp(&by_id[&a.id]));
         }
-        payload.push(value);
     }
-    serde_json::Value::Array(payload)
+    if is_1v1 {
+        players.sort_by_key(|player| is_bot(player));
+    }
+
+    let query = view.query.to_lowercase();
+    let matching: Vec<(usize, &PlayerSnapshot)> = players
+        .into_iter()
+        .enumerate()
+        .filter(|&(position, player)| {
+            view.team.is_none_or(|team| player.team == Some(team))
+                && match view.players {
+                    LeaderboardPlayers::All => true,
+                    LeaderboardPlayers::Humans => !is_bot(player),
+                    LeaderboardPlayers::Bots => is_bot(player),
+                }
+                && (query.is_empty()
+                    || player.name.to_lowercase().contains(&query)
+                    || format!("#{}", position + 1).contains(&query))
+        })
+        .collect();
+    let count = view.count.min(100);
+    let first = view.first.min(matching.len().saturating_sub(count));
+
+    let my_player = snapshot.players.iter().find(|player| player.id == my_pid);
+    let rows: Vec<serde_json::Value> = matching
+        .iter()
+        .skip(first)
+        .take(count)
+        .map(|&(position, player)| {
+            let mut row = player_json(
+                player,
+                my_pid,
+                snapshot.total_land_tiles,
+                Some(position + 1),
+            );
+            // The trade button is offered only where the server would accept the transfer.
+            row["can_trade"] =
+                serde_json::json!(my_player.is_some_and(|me| me.can_trade_with(player)));
+            if let Some(rates) = rates(player.id) {
+                row["troop_rate"] = serde_json::json!(rates.troops_per_second);
+                row["gold_rate"] = serde_json::json!(rates.gold_per_second);
+            }
+            decorate_player_avatar(&mut row, player, app);
+            row
+        })
+        .collect();
+
+    let team_mode = !app.sim.config.tutorial
+        && (app.sim.config.game_mode == "Teams"
+            || sow_core::game_config::is_coop_game_mode(&app.sim.config.game_mode));
+    serde_json::json!({
+        "rows": rows,
+        "first": first,
+        "total": matching.len(),
+        "is_1v1": is_1v1,
+        "has_teams": snapshot.players.iter().any(|player| player.team.is_some()),
+        "teams": if team_mode { build_team_leaderboard(snapshot) } else { serde_json::json!([]) },
+    })
+}
+
+/// The rankings travel alone: once a second, and at once when the panel opens or its view changes.
+pub(crate) fn publish_leaderboard(app: &mut SowApp) {
+    if !app.ui.show_leaderboard {
+        LAST_LEADERBOARD.with(|last| last.borrow_mut().clear());
+        return;
+    }
+    let Some(snapshot) = app.sim.current_snapshot.as_ref() else {
+        return;
+    };
+    let now = Instant::now();
+    if app.ui.leaderboard_publish_pending {
+        // The page asked, so answer even when nothing moved.
+        LAST_LEADERBOARD.with(|last| last.borrow_mut().clear());
+    } else if app
+        .ui
+        .leaderboard_refresh_at
+        .is_some_and(|last| now.duration_since(last) < Duration::from_secs(1))
+    {
+        return;
+    }
+    app.ui.leaderboard_refresh_at = Some(now);
+    app.ui.leaderboard_publish_pending = false;
+    let my_pid = app
+        .sim
+        .my_player_id
+        .unwrap_or(app.ui.app.hud_state.my_player_id);
+    let board = build_leaderboard(app, snapshot, my_pid);
+    publish_json_channel(&LAST_LEADERBOARD, "SOW_leaderboard_update", &board);
+}
+
+/// Whom the deploy-phase locate button points at: my team, else the only other human (a 1v1).
+fn deploy_locate(snapshot: &sow_core::protocol::SimSnapshot, my_pid: u16) -> serde_json::Value {
+    let Some(me) = snapshot.players.iter().find(|player| player.id == my_pid) else {
+        return serde_json::Value::Null;
+    };
+    if let Some(team) = me.team {
+        return serde_json::json!({ "team": team, "enabled": true });
+    }
+    let mut rivals = snapshot.players.iter().filter(|player| {
+        player.id != my_pid && player.player_type == sow_core::player::PlayerType::Human
+    });
+    match (rivals.next(), rivals.next()) {
+        (Some(rival), None) => {
+            serde_json::json!({ "player_id": rival.id, "enabled": rival.tile_count > 0 })
+        }
+        _ => serde_json::Value::Null,
+    }
 }
 
 /// A team's map color as 0-255 RGB, the tint the HUD shows for that team.
@@ -5697,7 +5910,6 @@ fn build_combat_operations_payload(
 
 fn build_hud_payload(
     app: &mut SowApp,
-    include_leaderboard: bool,
     has_combat_operations: bool,
 ) -> serde_json::Value {
     if app.ui.app.phase != crate::ClientPhase::Playing {
@@ -5708,13 +5920,7 @@ fn build_hud_payload(
     let placement_can_confirm = app.building_placement_can_confirm();
     let placement_reason = app.building_placement_reason().map(|r| r.key);
     let placement_payload = app.ui.app.hud_state.building_placement.map(|placement| {
-        let controls = crate::input::placement::placement_controls(
-            placement.kind,
-            placement.tile_idx,
-            app.sim.map_w,
-            &app.input,
-            screen_scale,
-        );
+        let screen = placement_screen_anchors(app, placement, screen_scale);
         let foundation_quote = app.building_foundation_quote_at(
             placement.kind,
             placement.tile_idx,
@@ -5725,12 +5931,6 @@ fn build_hud_payload(
             app.ui.app.hud_state.building_costs[placement.kind as usize],
             |(_, cost)| cost,
         );
-        let arrows = serde_json::json!({
-            "up": [controls.arrows[0].1[0] / screen_scale, controls.arrows[0].1[1] / screen_scale],
-            "right": [controls.arrows[1].1[0] / screen_scale, controls.arrows[1].1[1] / screen_scale],
-            "down": [controls.arrows[2].1[0] / screen_scale, controls.arrows[2].1[1] / screen_scale],
-            "left": [controls.arrows[3].1[0] / screen_scale, controls.arrows[3].1[1] / screen_scale],
-        });
         let site_traits = if placement.kind == sow_core::game::BuildingKind::City {
             app.sim.engine.as_ref().and_then(|engine| {
                 let w = engine.state.map.width;
@@ -5771,9 +5971,9 @@ fn build_hud_payload(
             "site_traits": site_traits,
             "level": level,
             "tile_idx": placement.tile_idx,
-            "anchor_x": controls.center[0] / screen_scale,
-            "anchor_y": controls.center[1] / screen_scale,
-            "arrows": arrows,
+            "anchor_x": screen["anchor_x"],
+            "anchor_y": screen["anchor_y"],
+            "arrows": screen["arrows"],
             "cost": cost,
             "reason": placement_reason,
         })
@@ -6336,7 +6536,7 @@ fn build_hud_payload(
             "military_capacity": me.map(|player| player.boat_capacity).unwrap_or(0),
         },
         "building_levels": hud.building_foundation_levels,
-        "nuclear_unlocked": app.player_nuclear_unlocked(my_pid),
+        "nuclear_unlocked": me.map(|player| player.nuclear_unlocked).unwrap_or_default(),
         "nuclear_prices": ([
             sow_core::game::NukeKind::AtomBomb,
             sow_core::game::NukeKind::HydrogenBomb,
@@ -6353,15 +6553,6 @@ fn build_hud_payload(
             "farm": costs[7],
             "factory": costs[8],
         },
-        "emotes": sow_core::emote::EMOTES,
-        "emote_hero_voices": sow_core::player::Leader::all_known()
-            .filter_map(|leader| {
-                sow_i18n::hero_emote_profiles()
-                    .get(leader.id())
-                    .map(|voice| (leader.id(), voice.as_str()))
-            })
-            .collect::<BTreeMap<_, _>>(),
-        "emote_hero_custom_ids": sow_i18n::hero_emote_custom_ids(),
         "emote_cooldown_seconds": me.map(|player| player.emote_cooldown_seconds).unwrap_or(0),
         "emote_locked": me.is_some_and(|player| player.emote_locked),
         "help_cooldown_seconds": me.map(|player| player.help_cooldown_seconds).unwrap_or(0),
@@ -6472,14 +6663,14 @@ fn build_hud_payload(
     }
 
     if let Some(snapshot) = snapshot {
-        if app.ui.show_leaderboard && include_leaderboard {
-            payload["leaderboard"] = build_leaderboard(snapshot, my_pid, app.sim.engine.as_ref());
+        // The button shows while deploying, whether or not the rankings were ever opened.
+        if hud.spawn_timer_secs.is_some() {
+            payload["deploy_locate"] = deploy_locate(snapshot, my_pid);
         }
         if !app.sim.config.tutorial
             && (app.sim.config.game_mode == "Teams"
                 || sow_core::game_config::is_coop_game_mode(&app.sim.config.game_mode))
         {
-            payload["team_leaderboard"] = build_team_leaderboard(snapshot);
             payload["territory_goal"] =
                 serde_json::json!(app.sim.config.map_control_win_percentage);
             payload["local_team"] = serde_json::json!(
@@ -6538,10 +6729,7 @@ fn build_hud_payload(
             .is_some_and(|engine| engine.campaign_unlocks.is_none());
     append_player_dialog_payloads(&mut payload, snapshot, hud, my_pid, team_betrayal_enabled);
     if let Some(snapshot) = snapshot {
-        let needs_map = payload["leaderboard"]
-            .as_array()
-            .is_some_and(|a| a.len() > 4)
-            || payload["players"].as_array().is_some_and(|a| a.len() > 4)
+        let needs_map = payload["players"].as_array().is_some_and(|a| a.len() > 4)
             || payload["operations"]
                 .as_array()
                 .is_some_and(|a| a.len() > 4);
@@ -6563,7 +6751,6 @@ fn build_hud_payload(
         };
         for (field, id_field) in [
             ("players", "id"),
-            ("leaderboard", "id"),
             ("operations", "player_id"),
         ] {
             if let Some(rows) = payload[field].as_array_mut() {
@@ -7001,6 +7188,59 @@ pub(crate) fn publish_tutorial_pointer(app: &SowApp) {
     );
 }
 
+/// Screen positions of the placement controls, in CSS pixels.
+fn placement_screen_anchors(
+    app: &SowApp,
+    placement: crate::ui::hud::state::BuildingPlacement,
+    screen_scale: f32,
+) -> serde_json::Value {
+    let controls = crate::input::placement::placement_controls(
+        placement.kind,
+        placement.tile_idx,
+        app.sim.map_w,
+        &app.input,
+        screen_scale,
+    );
+    let css = |point: [f32; 2]| [point[0] / screen_scale, point[1] / screen_scale];
+    let center = css(controls.center);
+    serde_json::json!({
+        "anchor_x": center[0],
+        "anchor_y": center[1],
+        "arrows": {
+            "up": css(controls.arrows[0].1),
+            "right": css(controls.arrows[1].1),
+            "down": css(controls.arrows[2].1),
+            "left": css(controls.arrows[3].1),
+        },
+    })
+}
+
+/// Positions of the open placement controls and radial menu. They move every frame while
+/// panning, so they travel alone instead of rebuilding the whole HUD.
+pub(crate) fn publish_world_anchors(app: &SowApp) {
+    let screen_scale = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
+    let placement = app
+        .ui
+        .app
+        .hud_state
+        .building_placement
+        .map(|placement| placement_screen_anchors(app, placement, screen_scale));
+    let ring = app
+        .input
+        .map_context_menu
+        .filter(|menu| menu.view == MapContextMenuView::Radial)
+        .map(|menu| serde_json::json!({ "x": menu.x / screen_scale, "y": menu.y / screen_scale }));
+    if placement.is_none() && ring.is_none() {
+        LAST_WORLD_ANCHORS.with(|last| last.borrow_mut().clear());
+        return;
+    }
+    publish_json_channel(
+        &LAST_WORLD_ANCHORS,
+        "SOW_world_anchor_update",
+        &serde_json::json!({ "placement": placement, "ring": ring }),
+    );
+}
+
 pub(crate) fn publish_diagnostics(app: &SowApp) {
     let show = app.ui.app.settings_state.show_fps_ping;
     let fps = (show && app.time.current_fps > 0).then_some(app.time.current_fps);
@@ -7034,6 +7274,39 @@ pub(crate) fn publish_diagnostics(app: &SowApp) {
     let _ = update.call2(window.as_ref(), &fps_val, &ping_val);
 }
 
+/// Emote definitions and hero voices never change, so the page gets them once, not per update.
+fn publish_emote_catalog() {
+    if EMOTE_CATALOG_SENT.get() {
+        return;
+    }
+    let catalog = serde_json::json!({
+        "emotes": sow_core::emote::EMOTES,
+        "hero_voices": sow_core::player::Leader::all_known()
+            .filter_map(|leader| {
+                sow_i18n::hero_emote_profiles()
+                    .get(leader.id())
+                    .map(|voice| (leader.id(), voice.as_str()))
+            })
+            .collect::<BTreeMap<_, _>>(),
+        "hero_custom_ids": sow_i18n::hero_emote_custom_ids(),
+    });
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Ok(catalog) = js_sys::JSON::parse(&catalog.to_string()) else {
+        return;
+    };
+    if js_sys::Reflect::set(
+        window.as_ref(),
+        &JsValue::from_str("SOW_EMOTE_CATALOG"),
+        &catalog,
+    )
+    .is_ok()
+    {
+        EMOTE_CATALOG_SENT.set(true);
+    }
+}
+
 /// DOM never receives transient textures, map bytes, or internal auth/session material.
 pub(crate) fn publish_state(app: &mut SowApp) {
     let rust_build_started_at = crate::diag::startup_perf_timer();
@@ -7044,26 +7317,11 @@ pub(crate) fn publish_state(app: &mut SowApp) {
 
     let payload = if app.ui.app.phase == crate::ClientPhase::Playing {
         LAST_MENU_INPUTS.with(|last| *last.borrow_mut() = None);
-        let include_leaderboard = if app.ui.show_leaderboard && app.sim.current_snapshot.is_some() {
-            let now = Instant::now();
-            let due = app.ui.leaderboard_publish_pending
-                || app.ui.leaderboard_refresh_at.map_or(true, |last| {
-                    now.duration_since(last) >= Duration::from_secs(1)
-                });
-            if due {
-                app.ui.leaderboard_refresh_at = Some(now);
-                app.ui.leaderboard_publish_pending = false;
-                app.ui.leaderboard_publish_revision =
-                    app.ui.leaderboard_publish_revision.wrapping_add(1);
-            }
-            due
-        } else {
-            false
-        };
+        publish_emote_catalog();
         let Some(has_combat_operations) = hud_changed_and_update(app) else {
             return;
         };
-        let hud_payload = build_hud_payload(app, include_leaderboard, has_combat_operations);
+        let hud_payload = build_hud_payload(app, has_combat_operations);
         serde_json::json!({
             "phase": "Playing",
             "account_id": app.progress_account_id,
@@ -7088,6 +7346,8 @@ pub(crate) fn publish_state(app: &mut SowApp) {
         LAST_DIAGNOSTICS.with(|last| last.set(None));
         LAST_HOVER_CARD.with(|last| last.borrow_mut().clear());
         LAST_TUTORIAL_POINTER.with(|last| last.borrow_mut().clear());
+        LAST_WORLD_ANCHORS.with(|last| last.borrow_mut().clear());
+        LAST_LEADERBOARD.with(|last| last.borrow_mut().clear());
         LAST_WEB_INBOX_PAYLOAD.with(|cache| *cache.borrow_mut() = None);
         LAST_PUBLISHED_INBOX.with(|last| last.set(None));
         app.ui.show_leaderboard = false;

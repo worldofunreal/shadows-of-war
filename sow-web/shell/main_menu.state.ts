@@ -498,6 +498,17 @@ export interface HudLeaderboardPlayer {
     campaign_faction_id?: string;
 }
 
+/** One window of the rankings, already sorted and filtered by the engine. */
+export interface HudLeaderboard {
+    rows: HudLeaderboardPlayer[];
+    /** Position of `rows[0]` among the `total` matching players. */
+    first: number;
+    total: number;
+    is_1v1: boolean;
+    has_teams: boolean;
+    teams: HudLeaderboardTeam[];
+}
+
 export interface HudLeaderboardTeam {
     team: string;
     /** Team's map color as 0-255 RGB. */
@@ -914,19 +925,10 @@ export interface MenuHudPayload {
     };
     building_costs: Record<string, number>;
     building_levels?: number[];
-    emotes: {
-        kind: string;
-        expression: string;
-        menu_key: string;
-        bubble_key: string;
-        notice_key: string;
-        fallback: string;
-    }[];
+    deploy_locate?: { team?: string; player_id?: number; enabled: boolean } | null;
     help_cooldown_seconds?: number;
     emote_cooldown_seconds?: number;
     emote_locked?: boolean;
-    emote_hero_voices?: Record<string, string>;
-    emote_hero_custom_ids?: string[];
     era?: HudEra | null;
     fps: number | null;
     ping: number | null;
@@ -965,8 +967,6 @@ export interface MenuHudPayload {
         troops_received?: number;
     };
     players?: HudLeaderboardPlayer[];
-    leaderboard?: HudLeaderboardPlayer[];
-    team_leaderboard?: HudLeaderboardTeam[];
     territory_goal?: number;
     local_team?: string | null;
     match_clock_seconds?: number;

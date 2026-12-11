@@ -438,6 +438,8 @@ impl SowApp {
             crate::web_menu::publish_state(self);
             crate::web_menu::publish_diagnostics(self);
             crate::web_menu::publish_hover_card(self);
+            crate::web_menu::publish_world_anchors(self);
+            crate::web_menu::publish_leaderboard(self);
             crate::web_menu::publish_tutorial_pointer(self);
         }
         if let Some(started_at) = menu_publish_started_at {

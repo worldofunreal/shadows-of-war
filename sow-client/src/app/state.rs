@@ -482,6 +482,53 @@ pub struct MapContextMenu {
     pub opened_at: web_time::Instant,
 }
 
+/// What the web rankings panel is looking at. Rust sorts, filters and sends only that window.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct LeaderboardView {
+    pub sort: LeaderboardSort,
+    pub team: Option<sow_core::protocol::Team>,
+    pub players: LeaderboardPlayers,
+    pub query: String,
+    /// Position of the first row wanted among the matching players, and how many.
+    pub first: usize,
+    pub count: usize,
+}
+
+impl Default for LeaderboardView {
+    fn default() -> Self {
+        Self {
+            sort: LeaderboardSort::default(),
+            team: None,
+            players: LeaderboardPlayers::default(),
+            query: String::new(),
+            first: 0,
+            count: 30,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeaderboardSort {
+    #[default]
+    Rank,
+    Troops,
+    Gold,
+    TroopRate,
+    GoldRate,
+    Kills,
+    Alpha,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeaderboardPlayers {
+    #[default]
+    All,
+    Humans,
+    Bots,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapContextMenuView {
     BuildingDetails,
@@ -1345,7 +1392,7 @@ pub struct UiState {
     pub leaderboard_top_three: [Option<u16>; 3],
     pub leaderboard_refresh_at: Option<web_time::Instant>,
     pub leaderboard_publish_pending: bool,
-    pub leaderboard_publish_revision: u64,
+    pub leaderboard_view: LeaderboardView,
     pub show_dev_sidebar: bool,
     pub dev_vfx_preview: DevVfxPreview,
     pub is_spectating: bool,

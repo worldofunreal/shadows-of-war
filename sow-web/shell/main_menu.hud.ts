@@ -81,6 +81,7 @@ import type {
   HudCombatOperation,
   HudDevTools,
   HudInboxRequest,
+  HudLeaderboard,
   HudLeaderboardPlayer,
   HudLeaderboardTeam,
   HudMapFeedback,
@@ -257,18 +258,6 @@ type LeaderboardTeamRow = {
   territory: HTMLElement;
   key: string;
 };
-type LeaderboardUpdate = {
-  players: HudLeaderboardPlayer[];
-  teams: HudLeaderboardTeam[];
-  playerPositions: Map<string, number>;
-  teamPositions: Map<string, number>;
-  playerIndex: number;
-  teamIndex: number;
-  stalePlayerIds: string[];
-  stalePlayerIndex: number;
-  staleTeamIds: string[];
-  staleTeamIndex: number;
-};
 type CombatOperationRow = {
   element: HTMLElement;
   portrait: HTMLImageElement;
@@ -286,7 +275,7 @@ type CombatOperationRow = {
   actionKey: string;
   presentationKey: number;
 };
-type RingEmote = NonNullable<MenuHudPayload["emotes"]>[number];
+type RingEmote = NonNullable<Window["SOW_EMOTE_CATALOG"]>["emotes"][number];
 type RingActionSlot = {
   type: "action";
   item: HudMapMenuItem;
@@ -309,7 +298,6 @@ type CompleteHudDevTools = HudDevTools & {
 type HudRingState = Partial<
   Pick<
     MenuHudPayload,
-    | "emotes"
     | "emote_cooldown_seconds"
     | "emote_locked"
     | "player_leader"
@@ -557,7 +545,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let leaderboardRows: Record<string, LeaderboardRow> = Object.create(null);
   let leaderboardTeamRows: Record<string, LeaderboardTeamRow> =
     Object.create(null);
-  let leaderboardWork: LeaderboardUpdate | null = null;
+  let leaderboardBoard: HudLeaderboard | null = null;
+  /** The window of rankings last asked of the engine. */
+  let leaderboardFirst = 0;
+  let leaderboardCount = 30;
   let leaderboardFrame = 0;
   let leaderboardPanelOpen = false;
   let leaderboardOpenedAtMs = 0;
@@ -565,7 +556,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   // When we may ask each target again: the same ~10s the server enforces per pair.
   const TRANSFER_REQUEST_COOLDOWN_MS = 10_000;
   const transferRequestReadyAt: Record<number, number> = Object.create(null);
-  let leaderboardRenderKey = "";
   let leaderboardFilterQuery = "";
   let leaderboardTeamFilter: string = "all";
   let leaderboardTypeFilter: "all" | "humans" | "bots" = "all";
@@ -573,8 +563,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let leaderboardIs1v1 = false;
   let pendingCounterAttacks: Record<string, number> = Object.create(null);
   let lastLeaderboardTeams: HudLeaderboardTeam[] = [];
-  let lastLeaderboardPlayersPayload: HudLeaderboardPlayer[] | null = null;
-  let lastLeaderboardTeamsPayload: HudLeaderboardTeam[] | null = null;
   let notificationCursor = 0;
   let notificationTimer: number | null = null;
   let bellRingTimer: number | null = null;
@@ -731,29 +719,25 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   }
 
   function syncEmoteTexts(hud: MenuHudPayload | null | undefined) {
-    if (!hud || !Array.isArray(hud.emotes) || hud.emotes.length !== 4) return;
+    const catalog = window.SOW_EMOTE_CATALOG;
+    if (!hud || !catalog || catalog.emotes.length !== 4) return;
     const tutorialActive = hud.tutorial && hud.tutorial.active;
     const locale = String(tutorialActive ? "en" : window.SOW_LOCALE || "en");
-    const texts = hud.emotes.map(function (definition) {
+    const texts = catalog.emotes.map(function (definition) {
       return tutorialActive && typeof definition.fallback === "string"
         ? definition.fallback
         : SOW_t(definition.bubble_key);
     });
-    const voices = hud.emote_hero_voices || {};
-    const customIds = new Set(hud.emote_hero_custom_ids || []);
-    const nextHeroEmoteTextsKey =
-      locale +
-      ":" +
-      JSON.stringify(voices) +
-      ":" +
-      JSON.stringify([...customIds]) +
-      (tutorialActive ? ":tutorial" : "");
+    // The catalog never changes, so the localized hero lines depend only on these two.
+    const nextHeroEmoteTextsKey = locale + (tutorialActive ? ":tutorial" : "");
     if (nextHeroEmoteTextsKey !== heroEmoteTextsKey) {
       const localized: Record<
         string,
         Record<string, [string, string, string]>
       > = {};
       if (!tutorialActive) {
+        const voices = catalog.hero_voices;
+        const customIds = new Set(catalog.hero_custom_ids);
         Object.keys(voices).forEach(function (heroId) {
           const voice = voices[heroId];
           if (
@@ -832,6 +816,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (next === "leaderboard") {
       leaderboardOpenedAtMs = Date.now();
       leaderboardSyncRetryAtMs = 0;
+      resetLeaderboardView();
       send("toggle_leaderboard", { open: true });
     }
     if (next === "inbox") send("toggle_inbox", { open: true });
@@ -2280,48 +2265,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     };
   }
 
-  function compareLeaderboardPlayers(
-    a: HudLeaderboardPlayer,
-    b: HudLeaderboardPlayer,
-    mode: LeaderboardSortMode,
-    is1v1: boolean,
-  ): number {
-    if (is1v1) {
-      const aHuman = !a.is_bot;
-      const bHuman = !b.is_bot;
-      if (aHuman !== bHuman) {
-        return aHuman ? -1 : 1;
-      }
-    }
-    if (mode === "troops") {
-      const diff = (b.troops || 0) - (a.troops || 0);
-      if (diff !== 0) return diff;
-    } else if (mode === "gold") {
-      const diff = (b.gold || 0) - (a.gold || 0);
-      if (diff !== 0) return diff;
-    } else if (mode === "troop_rate") {
-      const diff = (b.troop_rate || 0) - (a.troop_rate || 0);
-      if (diff !== 0) return diff;
-    } else if (mode === "gold_rate") {
-      const diff = (b.gold_rate || 0) - (a.gold_rate || 0);
-      if (diff !== 0) return diff;
-    } else if (mode === "kills") {
-      const diff = (b.kills || 0) - (a.kills || 0);
-      if (diff !== 0) return diff;
-    } else if (mode === "alpha") {
-      const diff = (a.name || "").localeCompare(b.name || "");
-      if (diff !== 0) return diff;
-    } else {
-      const rankA = Number.isFinite(Number(a.rank)) ? Number(a.rank) : 9999;
-      const rankB = Number.isFinite(Number(b.rank)) ? Number(b.rank) : 9999;
-      const diff = rankA - rankB;
-      if (diff !== 0) return diff;
-    }
-    const terrDiff = (b.territory_pct || 0) - (a.territory_pct || 0);
-    if (terrDiff !== 0) return terrDiff;
-    return (b.troops || 0) - (a.troops || 0);
-  }
-
   function renderLeaderboardToolbar(): string {
     const teamNames = lastLeaderboardTeams.length
       ? lastLeaderboardTeams.map((entry) => entry.team)
@@ -3425,7 +3368,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         target.closest<HTMLInputElement>("#sow-hud-lb-search");
       if (searchInput) {
         leaderboardFilterQuery = searchInput.value.trim().toLowerCase();
-        applyLeaderboardFilter();
+        resetLeaderboardView();
         return;
       }
       const input = target.closest<HTMLInputElement>(
@@ -3447,9 +3390,17 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         target.closest<HTMLInputElement>("#sow-hud-lb-search");
       if (searchInput) {
         leaderboardFilterQuery = searchInput.value.trim().toLowerCase();
-        applyLeaderboardFilter();
+        resetLeaderboardView();
       }
     });
+    // Only a window of rows exists, so scrolling (captured, it does not bubble) asks for the next.
+    hudRoot.addEventListener(
+      "scroll",
+      function (event) {
+        if (event.target === hudRefs?.rows) scheduleLeaderboardFrame();
+      },
+      { capture: true, passive: true },
+    );
     hudRoot.addEventListener("change", function (event) {
       const target = event.target;
       if (!(target instanceof Element)) return;
@@ -3467,7 +3418,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             "is-filtered",
             leaderboardTeamFilter !== "all",
           );
-        applyLeaderboardFilter();
+        resetLeaderboardView();
         return;
       }
       const lbTypeInput = target.closest<HTMLInputElement>(
@@ -3484,7 +3435,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             "is-filtered",
             leaderboardTypeFilter !== "all",
           );
-        applyLeaderboardFilter();
+        resetLeaderboardView();
         return;
       }
       const lbSortInput = target.closest<HTMLInputElement>(
@@ -3501,13 +3452,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             "is-filtered",
             leaderboardSortMode !== "rank",
           );
-        leaderboardRenderKey = "";
-        if (lastLeaderboardPlayersPayload) {
-          updateLeaderboard(
-            lastLeaderboardPlayersPayload,
-            lastLeaderboardTeamsPayload || lastLeaderboardTeams,
-          );
-        }
+        resetLeaderboardView();
         return;
       }
       const localeInput = target.closest<HTMLInputElement>(
@@ -5425,7 +5370,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   ): RingSlot[] {
     const slots: RingSlot[] = [];
     if (mapMenuView === "emote") {
-      (hud.emotes || []).forEach(function (definition) {
+      (window.SOW_EMOTE_CATALOG?.emotes || []).forEach(function (definition) {
         const index = RING_EMOTE_SLOTS[definition.kind];
         if (index != null)
           slots[index] = { type: "emote", definition: definition };
@@ -7574,19 +7519,38 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       : "";
   }
 
-  function updateLeaderboard(
-    players: HudLeaderboardPlayer[],
-    teams: HudLeaderboardTeam[],
-  ): void {
-    if (!hudRefs || !hudRefs.rows) return;
-    lastLeaderboardTeams = teams;
+  /** Rows kept drawn beyond each edge of the view, so a flick does not show a gap. */
+  const LEADERBOARD_OVERSCAN = 10;
 
-    const hasTeams =
-      (teams && teams.length > 0) ||
-      (players || []).some((p) => Boolean(p.team));
+  /** Asks the engine for this window of the rankings; sorting and filtering happen there. */
+  function sendLeaderboardView(): void {
+    send("set_leaderboard_view", {
+      view: {
+        sort: leaderboardSortMode,
+        team: leaderboardTeamFilter === "all" ? null : leaderboardTeamFilter,
+        players: leaderboardTypeFilter,
+        query: leaderboardFilterQuery,
+        first: leaderboardFirst,
+        count: leaderboardCount,
+      },
+    });
+  }
+
+  /** A new panel, sort, filter or search starts from the top. */
+  function resetLeaderboardView(): void {
+    leaderboardFirst = 0;
+    if (hudRefs?.rows) hudRefs.rows.scrollTop = 0;
+    sendLeaderboardView();
+  }
+
+  function updateLeaderboard(board: HudLeaderboard): void {
+    if (!hudRefs || !hudRefs.rows) return;
+    leaderboardBoard = board;
+    lastLeaderboardTeams = board.teams;
+    leaderboardIs1v1 = board.is_1v1;
     if (hudRefs.lbTeamWrap) {
-      hudRefs.lbTeamWrap.hidden = !hasTeams;
-      if (!hasTeams && leaderboardTeamFilter !== "all") {
+      hudRefs.lbTeamWrap.hidden = !board.has_teams;
+      if (!board.has_teams && leaderboardTeamFilter !== "all") {
         leaderboardTeamFilter = "all";
         const teamInput = hudRefs.lbTeamWrap.querySelector<HTMLInputElement>(
           "input[name='lb_team']",
@@ -7596,150 +7560,117 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           ".sow-control-dropdown",
         );
         if (teamDropdown) teamDropdown.classList.remove("is-filtered");
+        resetLeaderboardView();
       }
     }
-
-    const teamPositions = new Map<string, number>();
-    teams.forEach(function (team, idx) {
-      teamPositions.set(String(team.team), idx);
-    });
-
-    const is1v1 = (players || []).filter((p) => !p.is_bot).length === 2;
-    leaderboardIs1v1 = is1v1;
-
-    const sortedPlayers = [...(players || [])].sort((a, b) =>
-      compareLeaderboardPlayers(a, b, leaderboardSortMode, is1v1),
-    );
-
-    const playerPositions = new Map<string, number>();
-    sortedPlayers.forEach(function (player, idx) {
-      playerPositions.set(String(player.id), idx);
-    });
-    const teamRenderKey = teams
-      .map(function (team, idx) {
-        return [
-          idx,
-          team.team,
-          team.tile_count,
-          team.territory_pct,
-          team.members,
-        ].join("|");
-      })
-      .join("\u001e");
-    const playerRenderKey = sortedPlayers
-      .map(function (player, idx) {
-        return [
-          idx,
-          player.id,
-          player.rank,
-          player.name,
-          player.troops,
-          player.gold,
-          player.troop_rate,
-          player.gold_rate,
-          player.kills,
-          player.tile_count,
-          player.territory_pct,
-          player.is_alive,
-          player.is_me,
-          player.is_bot,
-          player.team,
-          player.can_trade,
-          player.leader,
-          player.avatar,
-          player.avatar_expression,
-          avatarTransitionKey(player.avatar_transition),
-        ].join("|");
-      })
-      .join("\u001e");
-    const renderKey =
-      leaderboardSortMode +
-      "\u001c" +
-      (is1v1 ? "1v1" : "norm") +
-      "\u001c" +
-      teamRenderKey +
-      "\u001d" +
-      playerRenderKey;
-    const expectedNonEmpty = sortedPlayers.length > 0 || teams.length > 0;
-    const rowsPopulatedOrPending =
-      !expectedNonEmpty ||
-      hudRefs.rows.childElementCount > 0 ||
-      leaderboardWork !== null;
-    if (renderKey === leaderboardRenderKey && rowsPopulatedOrPending) return;
-    leaderboardRenderKey = renderKey;
-    leaderboardWork = {
-      players: sortedPlayers,
-      teams,
-      playerPositions,
-      teamPositions,
-      teamIndex: 0,
-      playerIndex: 0,
-      staleTeamIds: Object.keys(leaderboardTeamRows).filter(
-        (id) => !teamPositions.has(id),
-      ),
-      staleTeamIndex: 0,
-      stalePlayerIds: Object.keys(leaderboardRows).filter(
-        (id) => !playerPositions.has(id),
-      ),
-      stalePlayerIndex: 0,
-    };
-    scheduleLeaderboardFrame();
+    renderLeaderboardView();
   }
 
-  function updateLeaderboardCardFilter(card: HTMLElement): void {
+  /** Every player row has the same height, so one drawn row places all of them. */
+  function leaderboardRowPitch(list: HTMLElement): number {
+    const sample = list.firstElementChild as HTMLElement | null;
+    if (!sample?.offsetHeight) return 0;
+    return sample.offsetHeight + (parseFloat(window.getComputedStyle(list).rowGap) || 0);
+  }
+
+  /** Team cards are few and all drawn; player rows exist only for the window received. */
+  function renderLeaderboardView(): void {
+    const board = leaderboardBoard;
+    if (!board || !hudRefs || !hudRefs.rows || activeHudPanel !== "leaderboard")
+      return;
+    const rows = hudRefs.rows;
+
+    const teamIds = new Set(board.teams.map((team) => String(team.team)));
+    for (const id of Object.keys(leaderboardTeamRows)) {
+      if (teamIds.has(id)) continue;
+      leaderboardTeamRows[id].card.remove();
+      delete leaderboardTeamRows[id];
+    }
+    let visibleTeams = 0;
+    board.teams.forEach(function (team, index) {
+      const key = String(team.team);
+      const row =
+        leaderboardTeamRows[key] ||
+        (leaderboardTeamRows[key] = createLeaderboardTeamRow());
+      updateLeaderboardTeamRow(row, team, index);
+      insertLeaderboardCard(rows, index, row.card);
+      updateLeaderboardTeamFilter(row.card);
+      if (!row.card.hidden) visibleTeams++;
+    });
+
+    let list = rows.querySelector<HTMLElement>(".sow-hud__leaderboard-list");
+    if (!list) {
+      list = document.createElement("div");
+      list.className = "sow-hud__leaderboard-list";
+      rows.append(list);
+    }
+    const keep = new Set(board.rows.map((player) => String(player.id)));
+    for (const id of Object.keys(leaderboardRows)) {
+      if (!keep.has(id)) dropLeaderboardRow(id);
+    }
+    board.rows.forEach(function (player, index) {
+      const key = String(player.id);
+      const row =
+        leaderboardRows[key] ||
+        (leaderboardRows[key] = createLeaderboardRow(player));
+      updateLeaderboardRow(row, player, (player.rank || 1) - 1);
+      insertLeaderboardCard(list, index, row.card);
+    });
+    const pitch = leaderboardRowPitch(list);
+    const below = Math.max(0, board.total - board.first - board.rows.length);
+    list.style.paddingTop = board.first * pitch + "px";
+    list.style.paddingBottom = below * pitch + "px";
+
+    updateLeaderboardEmptyState(visibleTeams + board.total);
+  }
+
+  /** Asks for another window once the view nears an edge of the drawn rows. */
+  function followLeaderboardScroll(): void {
+    const board = leaderboardBoard;
+    const rows = hudRefs?.rows;
+    const list = rows?.querySelector<HTMLElement>(".sow-hud__leaderboard-list");
+    if (!board || !rows || !list) return;
+    const pitch = leaderboardRowPitch(list);
+    if (!pitch) return;
+    const scrolled =
+      rows.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const top = Math.floor(Math.max(0, scrolled) / pitch);
+    const inView = Math.ceil(rows.clientHeight / pitch);
+    const end = board.first + board.rows.length;
+    const nearStart = board.first > 0 && top < board.first + 2;
+    const nearEnd = end < board.total && top + inView > end - 2;
+    if (!nearStart && !nearEnd) return;
+    const first = Math.max(0, top - LEADERBOARD_OVERSCAN);
+    const count = inView + LEADERBOARD_OVERSCAN * 2;
+    if (first === leaderboardFirst && count === leaderboardCount) return;
+    leaderboardFirst = first;
+    leaderboardCount = count;
+    sendLeaderboardView();
+  }
+
+  function updateLeaderboardTeamFilter(card: HTMLElement): void {
     const q = leaderboardFilterQuery;
-    const isTeamSummary = card.classList.contains("sow-hud__team-summary");
-
-    if (leaderboardTeamFilter !== "all") {
-      const cardTeam = card.dataset.team || "";
-      if (cardTeam !== leaderboardTeamFilter) {
-        card.hidden = true;
-        return;
-      }
+    if (leaderboardTeamFilter !== "all" && (card.dataset.team || "") !== leaderboardTeamFilter) {
+      card.hidden = true;
+      return;
     }
-
-    if (!isTeamSummary && leaderboardTypeFilter !== "all") {
-      const isBot = card.dataset.isBot === "true";
-      if (leaderboardTypeFilter === "humans" && isBot) {
-        card.hidden = true;
-        return;
-      }
-      if (leaderboardTypeFilter === "bots" && !isBot) {
-        card.hidden = true;
-        return;
-      }
-    }
-
     const name = (
       card.querySelector(".sow-hud__player-name")?.textContent || ""
     ).toLowerCase();
     const rank = (
       card.querySelector(".sow-hud__player-rank")?.textContent || ""
     ).toLowerCase();
-    const matches = !q || name.includes(q) || rank.includes(q);
-    card.hidden = !matches;
+    card.hidden = Boolean(q) && !name.includes(q) && !rank.includes(q);
   }
 
-  function updateLeaderboardEmptyState(): void {
+  function updateLeaderboardEmptyState(visibleCount: number): void {
     if (!hudRefs || !hudRefs.lbEmpty) return;
-    const hasVisibleRows =
-      Object.values(leaderboardRows).some((row) => !row.card.hidden) ||
-      Object.values(leaderboardTeamRows).some((row) => !row.card.hidden);
     const isFiltered = Boolean(
       leaderboardFilterQuery ||
       leaderboardTeamFilter !== "all" ||
       leaderboardTypeFilter !== "all",
     );
-    hudRefs.lbEmpty.hidden = hasVisibleRows || !isFiltered;
-  }
-
-  function applyLeaderboardFilter(): void {
-    if (!hudRefs || !hudRefs.rows) return;
-    const cards = hudRefs.rows.querySelectorAll<HTMLElement>(
-      ".sow-hud__player-card",
-    );
-    for (const card of Array.from(cards)) updateLeaderboardCardFilter(card);
-    updateLeaderboardEmptyState();
+    hudRefs.lbEmpty.hidden = visibleCount > 0 || !isFiltered;
   }
 
   function createLeaderboardTeamRow(): LeaderboardTeamRow {
@@ -7769,33 +7700,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     });
   }
 
-  /** Deploy-phase locate target: my team in team modes, else the rival in a 1v1. */
-  function deployLocateTarget(players: HudLeaderboardPlayer[]): {
+  /** Deploy-phase locate button: my team in team modes, else the rival in a 1v1. */
+  function deployLocateTarget(target: MenuHudPayload["deploy_locate"]): {
     labelKey: string;
     command: "locate_team" | "focus_player";
     team?: string;
     playerId?: number;
     enabled: boolean;
   } | null {
-    const me = players.find((player) => player.is_me);
-    if (!me) return null;
-    if (me.team) {
-      return {
-        labelKey: "hud.locate_team",
-        command: "locate_team",
-        team: me.team,
-        enabled: true,
-      };
-    }
-    const rivals = players.filter((player) => player.is_human && !player.is_me);
-    const rival = rivals.length === 1 ? rivals[0] : undefined;
-    if (!rival) return null;
-    return {
-      labelKey: "hud.locate_rival",
-      command: "focus_player",
-      playerId: rival.id,
-      enabled: rival.tile_count > 0,
-    };
+    if (!target) return null;
+    return target.team
+      ? { labelKey: "hud.locate_team", command: "locate_team", team: target.team, enabled: target.enabled }
+      : { labelKey: "hud.locate_rival", command: "focus_player", playerId: target.player_id, enabled: target.enabled };
   }
 
   function updateLeaderboardTeamRow(
@@ -8013,104 +7929,39 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     row.gpsBtn.disabled = !player.is_alive;
   }
 
-  function insertLeaderboardCard(index: number, card: HTMLElement): void {
-    if (!hudRefs || !hudRefs.rows) return;
-    const before = hudRefs.rows.children.item(index);
-    if (before !== card) hudRefs.rows.insertBefore(card, before);
+  function insertLeaderboardCard(parent: HTMLElement, index: number, card: HTMLElement): void {
+    const before = parent.children.item(index);
+    if (before !== card) parent.insertBefore(card, before);
+  }
+
+  function dropLeaderboardRow(id: string): void {
+    const row = leaderboardRows[id];
+    if (!row) return;
+    avatarIdentityKeys.delete(row.avatarImg);
+    clearAvatarPortrait(row.avatarImg);
+    row.card.remove();
+    delete leaderboardRows[id];
   }
 
   function scheduleLeaderboardFrame(): void {
-    if (!leaderboardWork || leaderboardFrame) return;
-    leaderboardFrame = window.requestAnimationFrame(flushLeaderboardFrame);
+    if (!leaderboardBoard || leaderboardFrame) return;
+    leaderboardFrame = window.requestAnimationFrame(function () {
+      leaderboardFrame = 0;
+      followLeaderboardScroll();
+    });
   }
 
   function cancelLeaderboardWork(): void {
     if (leaderboardFrame) window.cancelAnimationFrame(leaderboardFrame);
     leaderboardFrame = 0;
-    if (leaderboardWork) leaderboardRenderKey = "";
-    leaderboardWork = null;
+    leaderboardBoard = null;
   }
 
   function closeLeaderboard(): void {
     const wasOpen = leaderboardPanelOpen;
     leaderboardPanelOpen = false;
     cancelLeaderboardWork();
-    if (!wasOpen) return;
-    leaderboardRenderKey = "";
-    lastLeaderboardPlayersPayload = null;
-    lastLeaderboardTeamsPayload = null;
-    Object.values(leaderboardRows).forEach((row) => {
-      avatarIdentityKeys.delete(row.avatarImg);
-      clearAvatarPortrait(row.avatarImg);
-      row.avatarBadge.hidden = true;
-      row.avatarBadge.textContent = "";
-      row.key = "";
-    });
-  }
-
-  function flushLeaderboardFrame(): void {
-    leaderboardFrame = 0;
-    const work = leaderboardWork;
-    if (!work || !hudRefs || !hudRefs.rows || activeHudPanel !== "leaderboard")
-      return;
-    let budget = 6;
-
-    while (budget > 0 && work.staleTeamIndex < work.staleTeamIds.length) {
-      const teamId = work.staleTeamIds[work.staleTeamIndex++];
-      const row = leaderboardTeamRows[teamId];
-      if (row) {
-        row.card.remove();
-        delete leaderboardTeamRows[teamId];
-      }
-      budget--;
-    }
-    while (budget > 0 && work.teamIndex < work.teams.length) {
-      const rowIndex = work.teamIndex++;
-      const team = work.teams[rowIndex];
-      const key = String(team.team);
-      const index = work.teamPositions.get(key) ?? rowIndex;
-      const row =
-        leaderboardTeamRows[key] ||
-        (leaderboardTeamRows[key] = createLeaderboardTeamRow());
-      updateLeaderboardTeamRow(row, team, index);
-      insertLeaderboardCard(index, row.card);
-      updateLeaderboardCardFilter(row.card);
-      budget--;
-    }
-    while (budget > 0 && work.playerIndex < work.players.length) {
-      const index = work.playerIndex++;
-      const player = work.players[index];
-      const key = String(player.id);
-      const playerIndex = work.playerPositions.get(key) ?? index;
-      const row =
-        leaderboardRows[key] ||
-        (leaderboardRows[key] = createLeaderboardRow(player));
-      updateLeaderboardRow(row, player, playerIndex);
-      insertLeaderboardCard(work.teams.length + playerIndex, row.card);
-      updateLeaderboardCardFilter(row.card);
-      budget--;
-    }
-    while (budget > 0 && work.stalePlayerIndex < work.stalePlayerIds.length) {
-      const playerId = work.stalePlayerIds[work.stalePlayerIndex++];
-      const row = leaderboardRows[playerId];
-      if (row) {
-        row.card.remove();
-        delete leaderboardRows[playerId];
-      }
-      budget--;
-    }
-
-    if (
-      work.staleTeamIndex >= work.staleTeamIds.length &&
-      work.teamIndex >= work.teams.length &&
-      work.playerIndex >= work.players.length &&
-      work.stalePlayerIndex >= work.stalePlayerIds.length
-    ) {
-      leaderboardWork = null;
-      updateLeaderboardEmptyState();
-      return;
-    }
-    scheduleLeaderboardFrame();
+    if (wasOpen) Object.keys(leaderboardRows).forEach(dropLeaderboardRow);
   }
 
   function createNotificationCard(
@@ -10684,10 +10535,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (hudRefs && hudRefs.mapMenu) hudRefs.mapMenu.classList.add("hidden");
       leaderboardRows = Object.create(null);
       leaderboardTeamRows = Object.create(null);
-      leaderboardRenderKey = "";
       lastLeaderboardTeams = [];
-      lastLeaderboardPlayersPayload = null;
-      lastLeaderboardTeamsPayload = null;
       leaderboardOpenedAtMs = 0;
       leaderboardSyncRetryAtMs = 0;
       inboxFilter = "all";
@@ -11021,12 +10869,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           maxTroops > 0
             ? Math.min(100, Math.max(0, (troops / maxTroops) * 100))
             : 0;
-        const plateFillStr = plateFillPct.toFixed(1) + "%";
-        if (
-          hudRefs!.plateFill &&
-          hudRefs!.plateFill.style.width !== plateFillStr
-        ) {
-          hudRefs!.plateFill.style.width = plateFillStr;
+        const plateFill = (plateFillPct / 100).toFixed(3);
+        if (hudRefs!.plateFill && hudRefs!.plateFill.dataset.fill !== plateFill) {
+          hudRefs!.plateFill.dataset.fill = plateFill;
+          hudRefs!.plateFill.style.setProperty("--sow-fill", plateFill);
         }
         const pendingFillPct =
           maxTroops > 0 ? Math.min(100, (pendingTroops / maxTroops) * 100) : 0;
@@ -11118,7 +10964,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
       const locate =
         isDeploying && !hasSpawned
-          ? deployLocateTarget(hud.leaderboard ?? [])
+          ? deployLocateTarget(hud.deploy_locate)
           : null;
       const locateBtn = hudRefs!.deployLocate;
       locateBtn.hidden = !locate;
@@ -11624,31 +11470,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           now - leaderboardSyncRetryAtMs >= 1000
         ) {
           leaderboardSyncRetryAtMs = now;
+          sendLeaderboardView();
           send("toggle_leaderboard", { open: true });
         }
       } else if (hud.leaderboard_open === true) {
         leaderboardSyncRetryAtMs = 0;
-      }
-      if (Array.isArray(hud.leaderboard)) {
-        const teams = Array.isArray(hud.team_leaderboard)
-          ? hud.team_leaderboard
-          : lastLeaderboardTeams;
-        if (
-          hud.leaderboard !== lastLeaderboardPlayersPayload ||
-          teams !== lastLeaderboardTeamsPayload
-        ) {
-          lastLeaderboardPlayersPayload = hud.leaderboard;
-          lastLeaderboardTeamsPayload = teams;
-          if (profilerActive()) {
-            const tLb0 = performance.now();
-            updateLeaderboard(hud.leaderboard, teams);
-            const dtLb = performance.now() - tLb0;
-            hudSubMs += dtLb;
-            recordJsMetric("hud_leaderboard", dtLb);
-          } else {
-            updateLeaderboard(hud.leaderboard, teams);
-          }
-        }
       }
     }
 
@@ -12918,6 +12744,32 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (t0 > 0) recordJsMetric("hover_card", performance.now() - t0);
   };
 
+  window.SOW_leaderboard_update = function (raw) {
+    if (!hudState || hudState.phase !== "Playing" || activeHudPanel !== "leaderboard") return;
+    const t0 = profilerActive() ? performance.now() : 0;
+    updateLeaderboard(JSON.parse(raw) as HudLeaderboard);
+    if (t0 > 0) recordJsMetric("hud_leaderboard", performance.now() - t0);
+  };
+
+  // The placement controls and radial menu follow the map every frame while panning.
+  window.SOW_world_anchor_update = function (raw) {
+    if (!hudState || hudState.phase !== "Playing" || !hudState.hud || !hudRefs) return;
+    const anchors = JSON.parse(raw) as {
+      placement: Pick<HudBuildingPlacement, "anchor_x" | "anchor_y" | "arrows"> | null;
+      ring: { x: number; y: number } | null;
+    };
+    const placement = hudState.hud.building_placement;
+    if (anchors.placement && placement) {
+      Object.assign(placement, anchors.placement);
+      if (!placement.pending) positionPlacementOverlay(hudRefs.placementOverlay, placement);
+    }
+    const mapMenu = hudState.hud.map_menu;
+    if (anchors.ring && ring.session && mapMenu) {
+      Object.assign(mapMenu, anchors.ring);
+      positionRing(hudRefs.mapMenu, mapMenu);
+    }
+  };
+
   window.SOW_tutorial_pointer_update = function (raw) {
     if (
       !hudState ||
@@ -12938,6 +12790,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   ) {
     window.SOW_I18N_READY.then(function () {
       emoteTextKey = "";
+      heroEmoteTextsKey = "";
       syncEmoteTexts(hudState && hudState.hud);
     });
   }
@@ -13196,7 +13049,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         ) {
           hudRefs.lbSearch.value = "";
           leaderboardFilterQuery = "";
-          applyLeaderboardFilter();
+          resetLeaderboardView();
           event.preventDefault();
           event.stopPropagation();
           return;
@@ -13335,14 +13188,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     hudInitialized = false;
     hudRefs = null;
     activeCelebrations.clear();
-    const cachedLbPlayers = lastLeaderboardPlayersPayload;
-    const cachedLbTeams = lastLeaderboardTeamsPayload;
     cancelLeaderboardWork();
     leaderboardRows = Object.create(null);
     leaderboardTeamRows = Object.create(null);
-    leaderboardRenderKey = "";
-    lastLeaderboardPlayersPayload = null;
-    lastLeaderboardTeamsPayload = null;
     cachedIntegerLocale = "";
     cachedIntegerFormatter = null;
     inboxDataVersion++;
@@ -13358,16 +13206,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hudDevLayer = freshDevLayer;
     }
     renderHud(true);
-    if (
-      activeHudPanel === "leaderboard" &&
-      !Array.isArray(lastLeaderboardPlayersPayload) &&
-      Array.isArray(cachedLbPlayers)
-    ) {
-      const teams = cachedLbTeams || lastLeaderboardTeams;
-      lastLeaderboardPlayersPayload = cachedLbPlayers;
-      lastLeaderboardTeamsPayload = teams;
-      updateLeaderboard(cachedLbPlayers, teams);
-    }
+    if (activeHudPanel === "leaderboard") resetLeaderboardView();
     const refreshedRefs = hudRefs as HudRefs | null;
     if (
       transferDraft &&

@@ -278,7 +278,7 @@ impl SowApp {
                 leaderboard_top_three: [None; 3],
                 leaderboard_refresh_at: None,
                 leaderboard_publish_pending: false,
-                leaderboard_publish_revision: 0,
+                leaderboard_view: Default::default(),
                 show_dev_sidebar: false,
                 dev_vfx_preview: crate::app::DevVfxPreview::new(web_time::Instant::now()),
                 is_spectating: false,
