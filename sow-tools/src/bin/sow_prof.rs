@@ -178,7 +178,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let water = WaterComponents::compute(&state.map, |_| {});
     let water_ms = water_start.elapsed().as_secs_f64() * 1000.0;
 
-    let mut land_coords: Vec<(u32, u32)> = (0..h)
+    let land_coords: Vec<(u32, u32)> = (0..h)
         .flat_map(|y| (0..w).map(move |x| (x, y)))
         .filter(|&(x, y)| state.map.terrain[state.map.ref_id(x, y)].is_land())
         .collect();
