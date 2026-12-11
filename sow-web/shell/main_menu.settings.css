@@ -412,6 +412,17 @@
   min-width: 0;
 }
 
+.sow-menu__settings-hint {
+  margin: -2px 4px 2px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: rgb(224 216 196 / 72%);
+}
+
+.sow-menu__settings-hint[hidden] {
+  display: none;
+}
+
 .sow-menu__settings-dropdown .sow-control-dropdown__trigger,
 select.sow-menu__settings-dropdown {
   height: 40px;

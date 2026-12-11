@@ -82,6 +82,83 @@ impl SowApp {
         }
     }
 
+    /// The tile under a desktop mouse and who owns it; `(u32::MAX, 0)` when there is none.
+    pub(crate) fn hovered_tile_owner(&self) -> (u32, u16) {
+        #[cfg(target_arch = "wasm32")]
+        if !crate::web_canvas::supports_desktop_hover() {
+            return (u32::MAX, 0);
+        }
+        if !matches!(self.input.hover_pointer, crate::app::HoverPointer::Mouse)
+            || !self.input.camera_zoom.is_finite()
+            || self.input.camera_zoom <= 0.0
+        {
+            return (u32::MAX, 0);
+        }
+        let Some((col, row)) = self.mouse_to_tile(self.input.last_mouse_x, self.input.last_mouse_y)
+        else {
+            return (u32::MAX, 0);
+        };
+        let idx = (row * self.sim.map_w as i32 + col) as usize;
+        (idx as u32, self.drawn_tile_owner(idx))
+    }
+
+    /// Who the player is pointing at: the owner of the open map menu's tile, else of the
+    /// hovered one. Zero for neutral ground, water or nothing.
+    pub(crate) fn pointed_territory_owner(&self) -> u16 {
+        match self.input.map_context_menu {
+            Some(menu) => self.drawn_tile_owner(menu.tile_idx as usize),
+            None => self.hovered_tile_owner().1,
+        }
+    }
+
+    fn drawn_tile_owner(&self, idx: usize) -> u16 {
+        self.gfx
+            .map_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.owners.get(idx).copied())
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn apply_graphics_quality_live(&mut self, old_sf: f32) {
+        self.sync_tabletop_view(self.should_draw_world());
+        #[cfg(target_arch = "wasm32")]
+        {
+            let (pw, ph) = crate::web_canvas::physical_viewport_size();
+            let sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
+            let dpr_changed = (sf - old_sf).abs() > 0.001;
+            if dpr_changed {
+                let ratio = sf / old_sf.max(0.01);
+                self.input.camera_x *= ratio;
+                self.input.camera_y *= ratio;
+                self.input.camera_zoom *= ratio;
+                self.input.target_zoom *= ratio;
+            }
+            if pw > 0
+                && ph > 0
+                && (pw != self.gfx.configured_physical.width
+                    || ph != self.gfx.configured_physical.height
+                    || dpr_changed)
+            {
+                self.apply_surface_resize(winit::dpi::PhysicalSize::new(pw, ph), true);
+            }
+            if let Some(win) = self.gfx.window.as_ref() {
+                crate::viewport::sync_wasm_window(self, win.as_ref());
+                win.request_redraw();
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = old_sf;
+    }
+
+    pub(crate) fn graphics_textures_pending(&self) -> bool {
+        let Some(mr) = self.gfx.map_renderer.as_ref() else {
+            return false;
+        };
+        let quality = self.ui.app.settings_state.graphics_quality;
+        (quality.surface_detail_enabled() && !mr.surface_detail_enabled())
+            || (quality.capture_ramp_enabled() && !mr.capture_ramp_enabled())
+    }
+
     pub(crate) fn apply_surface_resize(
         &mut self,
         physical_size: winit::dpi::PhysicalSize<u32>,

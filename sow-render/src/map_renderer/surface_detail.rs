@@ -7,7 +7,7 @@ const MATERIALS: [&str; 4] = ["grass", "earth", "rock", "forest_floor"];
 
 /// Repeating, palette-neutral albedo and normals shared by all maps.
 pub(super) struct SurfaceDetail {
-    enabled: bool,
+    pub enabled: bool,
     textures: [gpu::Texture; 4],
     pub views: [gpu::TextureView; 4],
     pub sampler: gpu::Sampler,

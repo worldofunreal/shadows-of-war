@@ -78,6 +78,7 @@ pub(crate) fn render_overlays(
             dev,
             sf,
             ui.app.settings_state.reduced_motion,
+            ui.app.settings_state.graphics_quality,
             now,
         );
         render_warship_selection_overlays(text, snapshot, sim, ui, input, sf, now);
@@ -116,6 +117,7 @@ pub(crate) fn render_overlays(
                 .flatten(),
             ui.tutorial_active,
             ui.app.settings_state.reduced_motion,
+            ui.app.settings_state.graphics_quality,
         );
         if let Some(started_at) = nameplate_render_started_at {
             crate::diag::record_startup_perf(
@@ -294,6 +296,7 @@ impl BuildingLod {
         zoom_scaled: f32,
         viewport_boost: f32,
         params: &[[f32; 4]; sow_render::shader_params::PARAM_CAPACITY],
+        quality: crate::ui::settings::GraphicsQuality,
     ) -> Self {
         let setting = |id| sow_render::shader_params::number_value(params, id);
         let boost = viewport_boost.max(1.0);
@@ -302,8 +305,9 @@ impl BuildingLod {
         let quantized_zoom = 2.0_f32.powf(band as f32 / BUILDING_ZOOM_STEPS_PER_OCTAVE);
         let sprite_zoom = setting("lod.building.sprite_zoom").max(2.0);
         let grow_zoom = setting("lod.building.grow_zoom").max(sprite_zoom);
-        let dot_zoom = setting("lod.building.dot_zoom").max(0.0) / boost;
-        let district_zoom = setting("lod.building.district_zoom").max(0.0) / boost;
+        let quality_scale = quality.building_cull_zoom_scale();
+        let dot_zoom = (setting("lod.building.dot_zoom").max(0.0) / boost) * quality_scale;
+        let district_zoom = (setting("lod.building.district_zoom").max(0.0) / boost) * quality_scale;
         Self {
             band,
             quantized_zoom,
@@ -311,7 +315,8 @@ impl BuildingLod {
             grow_zoom,
             dot_zoom,
             district_zoom,
-            show_districts: zoom_scaled >= district_zoom,
+            show_districts: zoom_scaled >= district_zoom
+                && (quality != crate::ui::settings::GraphicsQuality::Low || zoom_scaled >= sprite_zoom),
             icon_px: setting("lod.building.icon_px").max(8.0),
             dot_px: setting("lod.building.dot_px").max(6.0),
             min_spacing_px: setting("lod.building.min_spacing_px").max(0.0),
@@ -715,19 +720,28 @@ fn render_buildings(
     let my_id = sim
         .my_player_id
         .unwrap_or(ui.app.hud_state.my_player_id);
-    if zoom_scaled < BUILDING_CULL_FLOOR {
+    let quality = ui.app.settings_state.graphics_quality;
+    let is_low_gfx = quality == crate::ui::settings::GraphicsQuality::Low;
+    let cull_floor = BUILDING_CULL_FLOOR * quality.building_cull_zoom_scale();
+    if zoom_scaled < cull_floor {
         ui.building_render_cache
             .sync_building_index(snapshot, sim.map_w, my_id);
         ui.hovered_building = None;
         ui.prev_hovered_building = None;
         return;
     }
-    let lod = BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params);
+    let lod = BuildingLod::for_zoom(
+        zoom_scaled,
+        macro_lod_boost(input, sf),
+        &dev.shader_params,
+        quality,
+    );
     let building_scale =
         sow_render::shader_params::number_value(&dev.shader_params, "building_icon.size_scale");
     let screen_w = input.screen_w / sf;
     let screen_h = input.screen_h / sf;
-    if ui.building_render_cache.flash_tick != Some(snapshot.tick) {
+    let track_upgrade_flashes = !is_low_gfx || zoom_scaled >= 2.0;
+    if track_upgrade_flashes && ui.building_render_cache.flash_tick != Some(snapshot.tick) {
         let tile_totals = &mut ui.building_render_cache.flash_tile_totals;
         tile_totals.clear();
         for building in &snapshot.buildings {
@@ -783,7 +797,7 @@ fn render_buildings(
         && input.camera_zoom > 0.0
         && input.last_mouse_x >= 0.0
         && input.last_mouse_y >= 0.0;
-    let reduced_motion = ui.app.settings_state.reduced_motion;
+    let reduced_motion = ui.app.settings_state.reduced_motion || (is_low_gfx && zoom_scaled < 2.0);
     ui.building_render_cache.ensure_level_labels(text);
     ensure_cached_buildings(
         &mut ui.building_render_cache,
@@ -1176,7 +1190,11 @@ fn render_buildings(
     // Render buildings destroyed by an active nuke or demolition through pre-wave seismic tremor,
     // impact squash-stretch & thermal flash, ballistic UV shard shatter, and structural collapse.
     if dev.vfx_blasts {
-        let mut destruction_vfx_budget = 72usize;
+        let mut destruction_vfx_budget = match quality {
+            crate::ui::settings::GraphicsQuality::Low => 16usize,
+            crate::ui::settings::GraphicsQuality::Medium => 36usize,
+            crate::ui::settings::GraphicsQuality::High => 72usize,
+        };
         for dying in ui.blast_scene.dying_buildings_for_render(now) {
             let building = dying.building;
             if dev.fog_of_war
@@ -1469,7 +1487,12 @@ pub(crate) fn building_at_pointer(
 
     let (lod, fog_of_war) = DevConfig::with(|dev| {
         (
-            BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params),
+            BuildingLod::for_zoom(
+                zoom_scaled,
+                macro_lod_boost(input, sf),
+                &dev.shader_params,
+                ui.app.settings_state.graphics_quality,
+            ),
             dev.fog_of_war,
         )
     });
@@ -1831,8 +1854,9 @@ pub(super) fn building_lod(
     input: &InputState,
     sf: f32,
     dev: &DevConfig,
+    quality: crate::ui::settings::GraphicsQuality,
 ) -> BuildingLod {
-    BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params)
+    BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params, quality)
 }
 
 #[inline]
@@ -1861,7 +1885,15 @@ pub(crate) fn building_screen_anchor_bottom(
     sf: f32,
 ) -> [f32; 2] {
     let zoom_scaled = input.camera_zoom / sf.max(0.01);
-    let lod = DevConfig::with(|dev| building_lod(zoom_scaled, input, sf, dev));
+    let lod = DevConfig::with(|dev| {
+        building_lod(
+            zoom_scaled,
+            input,
+            sf,
+            dev,
+            crate::ui::settings::GraphicsQuality::High,
+        )
+    });
     building_screen_anchor_bottom_with_lod(bx, by, kind, level, lod, zoom_scaled, input, sf)
 }
 
@@ -1898,6 +1930,7 @@ fn render_building_selection_focus(
     dev: &DevConfig,
     sf: f32,
     reduced_motion: bool,
+    quality: crate::ui::settings::GraphicsQuality,
     now: Instant,
 ) {
     let Some(menu) = input
@@ -1946,7 +1979,7 @@ fn render_building_selection_focus(
         .map(|b| b.under_construction)
         .unwrap_or(menu.building_under_construction);
 
-    let lod = BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params);
+    let lod = BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params, quality);
     let metrics = lod.metrics(kind, level, zoom_scaled, true);
     let building_size = [metrics.size_css[0] * sf, metrics.size_css[1] * sf];
     let (ring_center, base_radius) =

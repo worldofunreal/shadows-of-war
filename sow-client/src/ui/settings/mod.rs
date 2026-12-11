@@ -1,3 +1,126 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicsQuality {
+    Low,
+    Medium,
+    High,
+}
+
+impl GraphicsQuality {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "low" => Some(Self::Low),
+            "medium" | "mid" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+
+    /// Detects a safe baseline quality tier once at startup without probing WebGL context strings.
+    pub fn default_for_device() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if crate::web_canvas::is_low_end_mobile() {
+                Self::Low
+            } else if crate::web_canvas::is_mobile_pointer() {
+                Self::Medium
+            } else {
+                Self::High
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Self::High
+        }
+    }
+
+    #[inline]
+    pub fn terrain_relief(self) -> bool {
+        !matches!(self, Self::Low)
+    }
+
+    #[inline]
+    pub fn surface_detail_enabled(self) -> bool {
+        matches!(self, Self::High)
+    }
+
+    #[inline]
+    pub fn capture_ramp_enabled(self) -> bool {
+        !matches!(self, Self::Low)
+    }
+
+    #[inline]
+    pub fn capture_ramp_min_zoom(self) -> f32 {
+        match self {
+            Self::High => 1.5,
+            Self::Medium => 3.0,
+            Self::Low => f32::INFINITY,
+        }
+    }
+
+    #[inline]
+    pub fn dpr_cap(self) -> Option<f64> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            match self {
+                Self::High => {
+                    if crate::web_canvas::is_mobile_pointer() {
+                        Some(1.5)
+                    } else {
+                        None
+                    }
+                }
+                Self::Medium => Some(1.25),
+                Self::Low => {
+                    if crate::web_canvas::is_low_end_mobile() {
+                        Some(0.85)
+                    } else {
+                        Some(1.0)
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            None
+        }
+    }
+
+    #[inline]
+    pub fn land_cache_budget_us(self) -> u64 {
+        match self {
+            Self::High => 450,
+            Self::Medium => 300,
+            Self::Low => 220,
+        }
+    }
+
+    #[inline]
+    pub fn building_cull_zoom_scale(self) -> f32 {
+        match self {
+            Self::High => 1.0,
+            Self::Medium => 1.15,
+            Self::Low => 1.45,
+        }
+    }
+
+    #[inline]
+    pub fn nameplate_capacity_limit(self) -> Option<usize> {
+        match self {
+            Self::High => None,
+            Self::Medium => Some(4000),
+            Self::Low => Some(2000),
+        }
+    }
+}
+
 pub struct SettingsState {
     pub music_volume: f32,
     pub sfx_volume: f32,
@@ -5,6 +128,8 @@ pub struct SettingsState {
     pub reduced_motion: bool,
     reduced_motion_is_explicit: bool,
     pub free_zoom_out: bool,
+    pub graphics_quality: GraphicsQuality,
+    graphics_quality_is_explicit: bool,
     pub terrain_relief: bool,
     terrain_relief_is_explicit: bool,
     pub auto_place_districts: bool,
@@ -22,6 +147,8 @@ impl SettingsState {
     const MUTE_ALL_KEY: &'static str = "sow_settings_v1_mute_all";
     #[cfg(target_arch = "wasm32")]
     const REDUCED_MOTION_KEY: &'static str = "sow_settings_v1_reduced_motion";
+    #[cfg(target_arch = "wasm32")]
+    const GRAPHICS_QUALITY_KEY: &'static str = "sow_settings_v1_graphics_quality";
     #[cfg(target_arch = "wasm32")]
     const TERRAIN_RELIEF_KEY: &'static str = "sow_settings_v1_terrain_relief";
     #[cfg(target_arch = "wasm32")]
@@ -93,16 +220,38 @@ impl SettingsState {
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(settings.show_dev_tools);
             }
+            let stored_graphics_quality = storage
+                .as_ref()
+                .and_then(|storage| storage.get_item(Self::GRAPHICS_QUALITY_KEY).ok().flatten())
+                .and_then(|value| GraphicsQuality::parse(&value));
             let stored_terrain_relief = storage
                 .as_ref()
                 .and_then(|storage| storage.get_item(Self::TERRAIN_RELIEF_KEY).ok().flatten())
                 .and_then(|value| value.parse::<bool>().ok());
-            if let Some(value) = stored_terrain_relief {
-                settings.terrain_relief = value;
+            if let Some(quality) = stored_graphics_quality {
+                settings.graphics_quality = quality;
+                settings.graphics_quality_is_explicit = true;
+                settings.terrain_relief = quality.terrain_relief();
+                if let Some(value) = stored_terrain_relief {
+                    settings.terrain_relief_is_explicit = true;
+                    // Respect legacy explicit flat preference only if it somehow predated a quality write.
+                    let _ = value;
+                }
+            } else if let Some(false) = stored_terrain_relief {
+                settings.graphics_quality = GraphicsQuality::Low;
+                settings.graphics_quality_is_explicit = true;
+                settings.terrain_relief = false;
                 settings.terrain_relief_is_explicit = true;
             } else {
-                settings.terrain_relief = !crate::web_canvas::is_low_end_mobile();
+                let quality = GraphicsQuality::default_for_device();
+                settings.graphics_quality = quality;
+                settings.terrain_relief = quality.terrain_relief();
+                if let Some(value) = stored_terrain_relief {
+                    settings.terrain_relief_is_explicit = true;
+                    let _ = value;
+                }
             }
+            crate::web_canvas::set_graphics_dpr_cap(settings.graphics_quality.dpr_cap());
             let stored_reduced_motion = storage
                 .as_ref()
                 .and_then(|storage| storage.get_item(Self::REDUCED_MOTION_KEY).ok().flatten())
@@ -127,9 +276,22 @@ impl SettingsState {
         self.reduced_motion_is_explicit = true;
     }
 
-    pub(crate) fn set_terrain_relief(&mut self, value: bool) {
-        self.terrain_relief = value;
+    pub(crate) fn set_graphics_quality(&mut self, quality: GraphicsQuality) {
+        self.graphics_quality = quality;
+        self.graphics_quality_is_explicit = true;
+        self.terrain_relief = quality.terrain_relief();
         self.terrain_relief_is_explicit = true;
+        #[cfg(target_arch = "wasm32")]
+        crate::web_canvas::set_graphics_dpr_cap(quality.dpr_cap());
+    }
+
+    pub(crate) fn set_terrain_relief(&mut self, value: bool) {
+        let quality = match (value, self.graphics_quality) {
+            (false, _) => GraphicsQuality::Low,
+            (true, GraphicsQuality::Low) => GraphicsQuality::Medium,
+            (true, current) => current,
+        };
+        self.set_graphics_quality(quality);
     }
 
     pub fn persist_local(&self) {
@@ -155,6 +317,15 @@ impl SettingsState {
             ] {
                 if let Err(error) = storage.set_item(key, &value) {
                     log::warn!("settings: localStorage save failed for {key}: {error:?}");
+                }
+            }
+            if self.graphics_quality_is_explicit {
+                let value = self.graphics_quality.as_str();
+                if let Err(error) = storage.set_item(Self::GRAPHICS_QUALITY_KEY, value) {
+                    log::warn!(
+                        "settings: localStorage save failed for {}: {error:?}",
+                        Self::GRAPHICS_QUALITY_KEY
+                    );
                 }
             }
             if self.terrain_relief_is_explicit {
@@ -188,6 +359,8 @@ impl Default for SettingsState {
             reduced_motion: false,
             reduced_motion_is_explicit: false,
             free_zoom_out: true,
+            graphics_quality: GraphicsQuality::High,
+            graphics_quality_is_explicit: false,
             terrain_relief: true,
             terrain_relief_is_explicit: false,
             auto_place_districts: true,

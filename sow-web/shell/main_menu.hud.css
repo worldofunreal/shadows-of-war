@@ -5178,7 +5178,8 @@ html[dir="rtl"] .sow-hud__dev-play::before {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .sow-hud__settings .sow-hud__settings-section > :first-child,
-  .sow-hud__settings .sow-menu__settings-dropdown-row {
+  .sow-hud__settings .sow-menu__settings-dropdown-row,
+  .sow-hud__settings .sow-menu__settings-hint {
     grid-column: 1 / -1;
   }
   .sow-hud__inbox-list {

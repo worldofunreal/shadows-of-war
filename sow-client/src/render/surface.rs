@@ -40,18 +40,12 @@ impl SowApp {
                     if let Some(mut old_mr) = self.gfx.map_renderer.take() {
                         let old_terrain = old_mr.terrain.clone();
                         let terrain_bake = old_mr.terrain_bake_copy();
-                        let enable_capture_ramp = old_mr.capture_ramp_enabled();
+                        let quality = self.ui.app.settings_state.graphics_quality;
+                        let enable_capture_ramp =
+                            old_mr.capture_ramp_enabled() || quality.capture_ramp_enabled();
+                        let enable_surface_detail =
+                            old_mr.surface_detail_enabled() || quality.surface_detail_enabled();
                         old_mr.destroy(&render_ctx);
-                        let enable_surface_detail = {
-                            #[cfg(target_arch = "wasm32")]
-                            {
-                                !crate::web_canvas::is_low_end_mobile()
-                            }
-                            #[cfg(not(target_arch = "wasm32"))]
-                            {
-                                true
-                            }
-                        };
                         self.gfx.map_renderer = Some(crate::render::gpu::MapRenderer::new(
                             &render_ctx.context,
                             self.sim.map_w,

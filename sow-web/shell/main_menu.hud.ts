@@ -40,7 +40,13 @@ import {
   teamDisplayName,
 } from "./main_menu.core.ts";
 import { computeEndgameStatRollups } from "./main_menu.motion.ts";
-import { renderAutoPlaceDistrictsSettingRow, renderLocaleSettingRow, renderTerrainViewSettingRow } from "./main_menu.settings.ts";
+import {
+  renderAutoPlaceDistrictsSettingRow,
+  renderGraphicsQualitySettingRow,
+  renderLocaleSettingRow,
+  resolveGraphicsQuality,
+} from "./main_menu.settings.ts";
+import { syncGpuPerfTierFromGraphicsQuality } from "./main_menu.motion.ts";
 import {
   createRequestToastDeckState,
   dismissAllRequestToasts,
@@ -683,6 +689,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     sfx_volume: 0.6,
     reduced_motion: false,
     free_zoom_out: false,
+    graphics_quality: "high",
+    graphics_textures_pending: false,
     terrain_relief: true,
     auto_place_districts: true,
     show_fps_ping: false,
@@ -2683,7 +2691,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           '</span><input class="sow-hud__switch" type="checkbox" role="switch" data-hud-setting="show_dev_tools"></label>'
         : "") +
       renderLocaleSettingRow("hud-settings-language") +
-      renderTerrainViewSettingRow(hudState?.settings?.terrain_relief !== false) +
+      renderGraphicsQualitySettingRow(
+        resolveGraphicsQuality(hudState?.settings),
+        Boolean(hudState?.settings?.graphics_textures_pending),
+      ) +
       renderAutoPlaceDistrictsSettingRow(hudState?.settings?.auto_place_districts !== false) +
       "    </section>" +
       "  </div>" +
@@ -3458,8 +3469,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           void window.SOW_setLocale(localeInput.value);
         return;
       }
-      if (target instanceof HTMLSelectElement && target.dataset.setting === "terrain_view") {
-        send("set_terrain_relief", { value: target.value === "relief" });
+      if (target instanceof HTMLSelectElement && target.dataset.setting === "graphics_quality") {
+        syncGpuPerfTierFromGraphicsQuality(target.value);
+        send("set_graphics_quality", { value: target.value });
         return;
       }
       if (target instanceof HTMLInputElement && target.dataset.setting === "auto_place_districts") {
@@ -11195,9 +11207,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           motionInput.checked = Boolean(settings.reduced_motion);
         if (freeZoomInput && document.activeElement !== freeZoomInput)
           freeZoomInput.checked = Boolean(settings.free_zoom_out);
-        const terrainView = hudRefs!.settings.querySelector<HTMLSelectElement>("[data-setting='terrain_view']");
-        if (terrainView && document.activeElement !== terrainView)
-          terrainView.value = settings.terrain_relief === false ? "flat" : "relief";
+        const graphicsQuality = hudRefs!.settings.querySelector<HTMLSelectElement>("[data-setting='graphics_quality']");
+        const resolvedQuality = resolveGraphicsQuality(settings);
+        syncGpuPerfTierFromGraphicsQuality(resolvedQuality);
+        if (graphicsQuality && document.activeElement !== graphicsQuality)
+          graphicsQuality.value = resolvedQuality;
+        const graphicsHint = hudRefs!.settings.querySelector<HTMLElement>("[data-setting-hint='graphics_quality']");
+        if (graphicsHint) graphicsHint.hidden = !settings.graphics_textures_pending;
         const autoPlace = hudRefs!.settings.querySelector<HTMLInputElement>("[data-setting='auto_place_districts']");
         if (autoPlace) autoPlace.checked = settings.auto_place_districts !== false;
         const clockInput = hudRefs!.settings.querySelector<HTMLInputElement>('[data-hud-setting="show_match_clock"]');

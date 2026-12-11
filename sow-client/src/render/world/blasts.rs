@@ -317,6 +317,7 @@ pub struct BlastPackParams<'a> {
     pub my_player_id: u16,
     pub fog_visible: &'a DenseBitSet,
     pub now: Instant,
+    pub graphics_quality: crate::ui::settings::GraphicsQuality,
 }
 
 impl BlastPackParams<'_> {
@@ -843,14 +844,24 @@ impl BlastScene {
 
         let view = (view_min_x, view_max_x, view_min_y, view_max_y);
         let viewport_area = params.screen_w * params.screen_h;
+        let quality = params.graphics_quality;
+        let is_low = quality == crate::ui::settings::GraphicsQuality::Low;
+        let is_mid = quality == crate::ui::settings::GraphicsQuality::Medium;
 
         // 1. Ground pass: scorched craters & cooling magma fissures.
         // Keep full craters up to a tactical salvo (40); only downgrade to ThermalGlint under
         // extreme multi-MIRV saturation, while switching shader to fast_lod above 10 for GPU speed.
         {
-            let fast_lod = self.ground_blasts.len() > 10;
-            let dense = self.ground_blasts.len() > 40;
-            let mut budget = viewport_area * 0.70;
+            let fast_lod = !matches!(quality, crate::ui::settings::GraphicsQuality::High)
+                || self.ground_blasts.len() > 10;
+            let dense = if is_low {
+                self.ground_blasts.len() > 8
+            } else if is_mid {
+                self.ground_blasts.len() > 20
+            } else {
+                self.ground_blasts.len() > 40
+            };
+            let mut budget = viewport_area * if is_low { 0.25 } else if is_mid { 0.35 } else { 0.70 };
             let mut occupied = [0u32; 24];
             for b in self.ground_blasts.iter().rev() {
                 let Some(mut inst) = Self::build_gpu_instance(b, params, view) else {
@@ -893,9 +904,16 @@ impl BlastScene {
             }
 
             // 2a. Primary nuke fireballs, shockwaves, launches & MIRV splits (base air layer).
-            let nuke_fast_lod = nuke_count > 10;
-            let nuke_dense = nuke_count > 40;
-            let mut nuke_budget = viewport_area * 0.70;
+            let nuke_fast_lod = !matches!(quality, crate::ui::settings::GraphicsQuality::High)
+                || nuke_count > 10;
+            let nuke_dense = if is_low {
+                nuke_count > 12
+            } else if is_mid {
+                nuke_count > 20
+            } else {
+                nuke_count > 40
+            };
+            let mut nuke_budget = viewport_area * if is_low { 0.25 } else if is_mid { 0.35 } else { 0.70 };
             let mut nuke_occupied = [0u32; 24];
             for b in self.air_blasts.iter().rev() {
                 if !matches!(
@@ -928,11 +946,18 @@ impl BlastScene {
             }
 
             // 2b. Wave-synced building demolition pops & SAM airbursts (drawn over NukeAir).
-            let pop_dense = pop_count > 24;
-            let mut pop_budget = viewport_area * 0.06;
+            // Low skips passive BuildingPop bursts to keep SAM airbursts crisp at lower GPU cost.
+            let pop_dense = !matches!(quality, crate::ui::settings::GraphicsQuality::High)
+                || pop_count > 24;
+            let pop_limit = if is_mid { 24 } else { 48 };
+            let mut pop_budget = viewport_area * if is_mid { 0.03 } else { 0.06 };
             let mut pop_occupied = [0u32; 24];
             for b in self.air_blasts.iter().rev() {
-                if !matches!(b.kind, BlastKind::BuildingPop | BlastKind::SamAirburst) {
+                if is_low {
+                    if b.kind != BlastKind::SamAirburst {
+                        continue;
+                    }
+                } else if !matches!(b.kind, BlastKind::BuildingPop | BlastKind::SamAirburst) {
                     continue;
                 }
                 let Some(mut inst) = Self::build_gpu_instance(b, params, view) else {
@@ -941,7 +966,7 @@ impl BlastScene {
                 if pop_dense || params.reduced_motion {
                     inst.seed += 2.0;
                 }
-                if pop_count > 48 {
+                if pop_count > pop_limit {
                     let area = (inst.bound_radius * zoom * 2.0).powi(2).min(viewport_area);
                     if area > pop_budget {
                         let [x, y] = params.world_to_screen(inst.world_pos);
@@ -960,10 +985,18 @@ impl BlastScene {
             }
 
             // 2c. Sovereign entity elimination & naval sinking bursts (top air layer).
-            let death_dense = death_count > 12;
+            let death_dense = !matches!(quality, crate::ui::settings::GraphicsQuality::High)
+                || death_count > 12;
+            let mut low_deaths_left = 6usize;
             for b in self.air_blasts.iter().rev() {
                 if b.kind != BlastKind::EntityDeath {
                     continue;
+                }
+                if is_low {
+                    if low_deaths_left == 0 {
+                        break;
+                    }
+                    low_deaths_left -= 1;
                 }
                 let Some(mut inst) = Self::build_gpu_instance(b, params, view) else {
                     continue;
@@ -971,7 +1004,9 @@ impl BlastScene {
                 if death_dense || params.reduced_motion {
                     inst.seed += 2.0;
                 }
-                if death_dense {
+                if is_low {
+                    inst.bound_radius = inst.bound_radius.min(18.0 / zoom);
+                } else if death_dense {
                     inst.bound_radius = inst.bound_radius.min(22.0 / zoom);
                 }
                 push(true, inst);
@@ -1413,6 +1448,7 @@ mod tests {
             my_player_id: 1,
             fog_visible: &fog,
             now: t0 + Duration::from_millis(50),
+            graphics_quality: crate::ui::settings::GraphicsQuality::High,
         };
         let offscreen = BlastScene::build_gpu_instance(&blast, &params, (0.0, 200.0, 0.0, 200.0));
         assert!(offscreen.is_none());
@@ -1502,6 +1538,7 @@ mod tests {
             my_player_id: 1,
             fog_visible: &fog,
             now: t0 + Duration::from_millis(120),
+            graphics_quality: crate::ui::settings::GraphicsQuality::High,
         };
         let mut ground_out = Vec::new();
         let mut air_out = Vec::new();

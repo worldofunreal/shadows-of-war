@@ -295,6 +295,8 @@ export interface MenuSettings {
     sfx_volume: number;
     reduced_motion: boolean;
     free_zoom_out: boolean;
+    graphics_quality?: "low" | "medium" | "high";
+    graphics_textures_pending?: boolean;
     terrain_relief: boolean;
     auto_place_districts: boolean;
     show_fps_ping: boolean;

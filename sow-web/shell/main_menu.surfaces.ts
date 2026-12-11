@@ -19,9 +19,10 @@ import {
     renderAdvisorTipsSettingRow,
     renderMatchClockSettingRow,
     renderAutoPlaceDistrictsSettingRow,
+    renderGraphicsQualitySettingRow,
     renderLocaleSettingRow,
     renderSkinSettingRow,
-    renderTerrainViewSettingRow,
+    resolveGraphicsQuality,
     renderMusicSpectrum,
     renderSfxVolumeSettingRow,
 } from "./main_menu.settings.ts";
@@ -323,7 +324,7 @@ export function renderSettings() {
         renderAdvisorTipsSettingRow() +
         renderMatchClockSettingRow() +
         renderAutoPlaceDistrictsSettingRow(settings.auto_place_districts !== false) +
-        renderTerrainViewSettingRow(settings.terrain_relief !== false) +
+        renderGraphicsQualitySettingRow(resolveGraphicsQuality(settings), Boolean(settings.graphics_textures_pending)) +
         renderSkinSettingRow() +
         "<label class='sow-hud__setting-row sow-menu__settings-switch-row'>" +
         "<span class='sow-menu__settings-row-label'>" +
@@ -402,6 +403,8 @@ export function surfaceSettingsRenderKey(deleteBusy: boolean, deleteError: strin
         s?.music_volume == null ? 0.4 : s?.music_volume,
         s?.sfx_volume == null ? 0.6 : s?.sfx_volume,
         Boolean(s?.free_zoom_out),
+        resolveGraphicsQuality(s),
+        Boolean(s?.graphics_textures_pending),
         s?.terrain_relief !== false,
         s?.auto_place_districts !== false,
         Boolean(s?.show_fps_ping),

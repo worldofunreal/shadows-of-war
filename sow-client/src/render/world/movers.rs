@@ -544,6 +544,7 @@ pub struct MoverPackParams<'a> {
     pub shader_params: &'a [[f32; 4]; sow_render::shader_params::PARAM_CAPACITY],
     pub sprites_enabled: bool,
     pub trails_enabled: bool,
+    pub graphics_quality: crate::ui::settings::GraphicsQuality,
 }
 
 impl MoverScene {
@@ -1345,8 +1346,13 @@ impl MoverScene {
             self.located_fleet = None;
         }
 
-        // Only engage dense culling on extreme multi-MIRV saturation (>192 arcs in flight).
-        let dense = self.nuke_arcs.len() > 192;
+        // Only engage dense culling on extreme multi-MIRV saturation (>192 arcs in flight),
+        // or force flat ribbons on Low / denser threshold on Medium.
+        let dense = match params.graphics_quality {
+            crate::ui::settings::GraphicsQuality::High => self.nuke_arcs.len() > 192,
+            crate::ui::settings::GraphicsQuality::Medium => self.nuke_arcs.len() > 48,
+            crate::ui::settings::GraphicsQuality::Low => true,
+        };
         let mut occupied = [0u32; 16];
         for slot in &self.slots {
             if hide_projectiles && !slot.is_fleet {
@@ -1534,10 +1540,26 @@ impl MoverScene {
                 let trail_points = &self.trail_points[start..end];
                 let interceptor =
                     slot.sprite == MoverSpriteId::SamMissile && !slot.is_shell && !slot.is_fleet;
-                if self.arc_visible(trail_points, world_pos, params, trail_bounds) {
+                let skip_trail = match params.graphics_quality {
+                    crate::ui::settings::GraphicsQuality::Low => {
+                        !interceptor && !(slot.sprite == MoverSpriteId::Warship && slot.is_owned_warship)
+                    }
+                    _ => false,
+                };
+                let effective_points = if !skip_trail
+                    && params.graphics_quality == crate::ui::settings::GraphicsQuality::Medium
+                    && !interceptor
+                    && slot.sprite != MoverSpriteId::Warship
+                    && trail_points.len() > 2
+                {
+                    &trail_points[trail_points.len() / 2..]
+                } else {
+                    trail_points
+                };
+                if !skip_trail && self.arc_visible(effective_points, world_pos, params, trail_bounds) {
                     self.push_trail_segments(
                         renderer,
-                        trail_points,
+                        effective_points,
                         world_pos,
                         trail_width,
                         locate_highlight_color(slot.trail_color, locate_strength),

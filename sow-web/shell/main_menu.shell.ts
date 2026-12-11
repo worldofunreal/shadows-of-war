@@ -105,6 +105,7 @@ import {
     predecodeImageUrl,
     sampleFlyArcPoints,
     sowScreenMotion,
+    syncGpuPerfTierFromGraphicsQuality,
     syncOdometerValue,
     triggerChipFlipLock,
     triggerTabBodyTransition,
@@ -1855,6 +1856,7 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
     menuUi.previousScreen = screen;
     updateHeroBackdrop(screen);
     syncMenuSkinTheme(menuUi.state);
+    syncGpuPerfTierFromGraphicsQuality(menuUi.state.settings?.graphics_quality);
     root.dataset.screen = screen;
     root.dataset.ready = typeof window.SOW_menu_command === "function" ? "true" : "false";
     root.hidden = menuUi.state.phase !== "MainMenu";
@@ -4177,6 +4179,17 @@ function updateSettingsControls(overlay: HTMLElement, state: MenuState) {
             sliderInput.style.setProperty("--sow-music-fill", pct + "%");
         }
     }
+    const graphicsSelect = overlay.querySelector<HTMLSelectElement>("[data-setting='graphics_quality']");
+    if (graphicsSelect && document.activeElement !== graphicsSelect) {
+        graphicsSelect.value =
+            settings.graphics_quality === "low" || settings.graphics_quality === "medium" || settings.graphics_quality === "high"
+                ? settings.graphics_quality
+                : settings.terrain_relief === false
+                  ? "low"
+                  : "high";
+    }
+    const graphicsHint = overlay.querySelector<HTMLElement>("[data-setting-hint='graphics_quality']");
+    if (graphicsHint) graphicsHint.hidden = !settings.graphics_textures_pending;
     if (fpsPingInput && document.activeElement !== fpsPingInput)
         fpsPingInput.checked = settings.show_fps_ping === true;
     if (devToolsInput && document.activeElement !== devToolsInput)
@@ -6544,8 +6557,9 @@ root.addEventListener("change", function (event) {
         return;
     }
     if (!input.dataset.setting) return;
-    if (input.dataset.setting === "terrain_view") {
-        send("set_terrain_relief", { value: input.value === "relief" });
+    if (input.dataset.setting === "graphics_quality") {
+        syncGpuPerfTierFromGraphicsQuality(input.value);
+        send("set_graphics_quality", { value: input.value });
         return;
     }
     if (input.dataset.setting === "skin") {

@@ -182,8 +182,28 @@ export function detectLowEndGpuTier(env?: GpuTierEnvironment): GpuPerfTier {
 
 let gpuTierBound = false;
 
+let explicitGraphicsQuality: string | undefined;
+
+export function syncGpuPerfTierFromGraphicsQuality(quality: string | undefined): GpuPerfTier {
+    explicitGraphicsQuality = quality;
+    let tier = detectLowEndGpuTier();
+    if (quality === "low") {
+        tier = "low";
+    } else if (quality === "medium") {
+        const coarsePointer =
+            typeof window !== "undefined" &&
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+        if (coarsePointer) tier = "low";
+    }
+    if (typeof document !== "undefined" && document.documentElement) {
+        document.documentElement.dataset.sowGpuTier = tier;
+    }
+    return tier;
+}
+
 export function applyGpuPerfTier(): GpuPerfTier {
-    const tier = detectLowEndGpuTier();
+    const tier = explicitGraphicsQuality ? syncGpuPerfTierFromGraphicsQuality(explicitGraphicsQuality) : detectLowEndGpuTier();
     if (typeof document !== "undefined" && document.documentElement) {
         document.documentElement.dataset.sowGpuTier = tier;
     }
@@ -191,9 +211,7 @@ export function applyGpuPerfTier(): GpuPerfTier {
         gpuTierBound = true;
         const mq = window.matchMedia("(hover: none) and (pointer: coarse)");
         const onChange = function () {
-            if (typeof document !== "undefined" && document.documentElement) {
-                document.documentElement.dataset.sowGpuTier = detectLowEndGpuTier();
-            }
+            syncGpuPerfTierFromGraphicsQuality(explicitGraphicsQuality);
         };
         if (typeof mq.addEventListener === "function") mq.addEventListener("change", onChange);
     }

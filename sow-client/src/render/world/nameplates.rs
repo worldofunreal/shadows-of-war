@@ -30,7 +30,6 @@ const NAMEPLATE_MIN_FONT: f32 = 8.0;
 const NAMEPLATE_MAX_FONT: f32 = 32.0;
 const NAMEPLATE_MAX_CATCHUP_TICKS: u64 = NAMEPLATE_SAMPLE_TICKS * 2;
 const LAND_CACHE_ENTRY_BUDGET: Duration = Duration::from_millis(8);
-const LAND_CACHE_GAMEPLAY_BUDGET: Duration = Duration::from_micros(450);
 const LOD_DOT_RADIUS: f32 = 2.0;
 const LOD_STAR_DIAMETER: f32 = 12.0;
 const EMOTE_BUBBLE_FONT_RATIO: f32 = 0.22;
@@ -1856,6 +1855,7 @@ pub(super) fn render_nameplates(
     tutorial_target_player: Option<u16>,
     tutorial_active: bool,
     reduced_motion: bool,
+    graphics_quality: crate::ui::settings::GraphicsQuality,
 ) {
     let sf = if sf.is_finite() { sf.max(0.01) } else { 1.0 };
     if system.order_my_id.is_some_and(|previous| previous != my_id)
@@ -1883,7 +1883,18 @@ pub(super) fn render_nameplates(
     system.prepare_campaign_emote_message(text, dev);
     system.tutorial_target_hit_bounds = None;
     let sample_started_at = crate::diag::startup_perf_timer();
-    sample_nameplates(text, snapshot, sim, system, dev, sf, my_id, now);
+    let land_cache_budget = Duration::from_micros(graphics_quality.land_cache_budget_us());
+    sample_nameplates(
+        text,
+        snapshot,
+        sim,
+        system,
+        dev,
+        sf,
+        my_id,
+        now,
+        land_cache_budget,
+    );
     if let Some(started_at) = sample_started_at {
         crate::diag::record_startup_perf(crate::diag::StartupMetric::NameplateSample, started_at);
     }
@@ -2267,11 +2278,14 @@ pub(super) fn render_nameplates(
         .filter_map(|cue| cue.prepared.as_ref())
         .map(|(_, prepared)| prepared.instance_count().saturating_add(5))
         .sum();
-    assign_nameplate_capacity(
-        frame_plans,
-        text.remaining_instance_capacity()
-            .saturating_sub(campaign_message_instances),
-    );
+    let nameplate_budget = text
+        .remaining_instance_capacity()
+        .saturating_sub(campaign_message_instances);
+    let nameplate_budget = match graphics_quality.nameplate_capacity_limit() {
+        Some(limit) => nameplate_budget.min(limit),
+        None => nameplate_budget,
+    };
+    assign_nameplate_capacity(frame_plans, nameplate_budget);
     let base_reserved = frame_plans
         .iter()
         .map(|plan| match plan.presentation {
@@ -2501,6 +2515,7 @@ fn sample_nameplates(
     sf: f32,
     my_id: u16,
     now: Instant,
+    land_cache_budget: Duration,
 ) {
     let my_id_changed = system.order_my_id != Some(my_id);
     let global_sample_due = nameplate_sample_due(system.sample_tick, snapshot.tick, my_id_changed);
@@ -2516,7 +2531,7 @@ fn sample_nameplates(
         let step_result = system.land_cache.step_rebuild(
             &engine.state.map,
             snapshot.tick,
-            LAND_CACHE_GAMEPLAY_BUDGET,
+            land_cache_budget,
         );
         if let Some(started_at) = rebuild_started_at {
             crate::diag::record_startup_perf(
@@ -2588,7 +2603,7 @@ fn sample_nameplates(
             if !system.land_cache.rebuild_in_progress() {
                 system
                     .land_cache
-                    .step_rebuild(&engine.state.map, snapshot.tick, LAND_CACHE_GAMEPLAY_BUDGET)
+                    .step_rebuild(&engine.state.map, snapshot.tick, land_cache_budget)
                     .is_err()
             } else {
                 false

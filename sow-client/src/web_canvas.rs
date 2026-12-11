@@ -17,6 +17,8 @@ thread_local! {
     // never as part of a render frame, so keep one cached sample for the hot path.
     static VIEWPORT_CACHE: std::cell::Cell<Option<BrowserViewport>> = const { std::cell::Cell::new(None) };
     static LOW_END_MOBILE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static GRAPHICS_DPR_CAP: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+    static GRAPHICS_DPR_OVERRIDE_SET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MOBILE_POINTER: Option<web_sys::MediaQueryList> = web_sys::window()
         .and_then(|window| window.match_media("(hover: none) and (pointer: coarse)").ok().flatten());
     static DESKTOP_HOVER_POINTER: Option<web_sys::MediaQueryList> = web_sys::window()
@@ -90,7 +92,12 @@ fn read_browser_viewport() -> BrowserViewport {
             (width, height)
         });
     let raw_dpr = window.device_pixel_ratio();
-    let dpr = if is_low_end_mobile() {
+    let dpr = if GRAPHICS_DPR_OVERRIDE_SET.with(|flag| flag.get()) {
+        GRAPHICS_DPR_CAP
+            .with(|cap| cap.get())
+            .map_or(raw_dpr, |cap| raw_dpr.min(cap))
+            .max(0.5)
+    } else if is_low_end_mobile() {
         raw_dpr.min(1.15)
     } else if is_mobile_pointer() {
         raw_dpr.min(1.5)
@@ -129,6 +136,12 @@ fn browser_viewport() -> BrowserViewport {
 
 pub(crate) fn invalidate_viewport_cache() {
     VIEWPORT_CACHE.with(|cache| cache.set(None));
+}
+
+pub(crate) fn set_graphics_dpr_cap(cap: Option<f64>) {
+    GRAPHICS_DPR_CAP.with(|cell| cell.set(cap));
+    GRAPHICS_DPR_OVERRIDE_SET.with(|cell| cell.set(true));
+    invalidate_viewport_cache();
 }
 
 /// Logical viewport size preferring the visible region (`visualViewport`).

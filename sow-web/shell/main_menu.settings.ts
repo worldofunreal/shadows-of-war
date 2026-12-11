@@ -73,14 +73,30 @@ export function renderLocaleSettingRow(dropdownKey = "settings-language") {
     );
 }
 
-export function renderTerrainViewSettingRow(relief: boolean) {
+export function resolveGraphicsQuality(settings?: {
+    graphics_quality?: string;
+    terrain_relief?: boolean;
+} | null): "low" | "medium" | "high" {
+    const raw = settings?.graphics_quality;
+    if (raw === "low" || raw === "medium" || raw === "high") return raw;
+    return settings?.terrain_relief === false ? "low" : "high";
+}
+
+export function renderGraphicsQualitySettingRow(quality: string, texturesPending?: boolean) {
+    const normalized = quality === "low" || quality === "medium" ? quality : "high";
     return (
         "<label class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
-        "<span class='sow-menu__settings-row-label'>" + esc(SOW_t("menu.terrain_view")) + "</span>" +
-        "<select class='sow-menu__settings-dropdown sow-control-dropdown__trigger' data-setting='terrain_view'>" +
-        "<option value='relief'" + (relief ? " selected" : "") + ">" + esc(SOW_t("menu.terrain_relief")) + "</option>" +
-        "<option value='flat'" + (relief ? "" : " selected") + ">" + esc(SOW_t("menu.terrain_flat")) + "</option>" +
-        "</select></label>"
+        "<span class='sow-menu__settings-row-label'>" + esc(SOW_t("menu.graphics_quality")) + "</span>" +
+        "<select class='sow-menu__settings-dropdown sow-control-dropdown__trigger' data-setting='graphics_quality'>" +
+        "<option value='low'" + (normalized === "low" ? " selected" : "") + ">" + esc(SOW_t("menu.graphics_low")) + "</option>" +
+        "<option value='medium'" + (normalized === "medium" ? " selected" : "") + ">" + esc(SOW_t("menu.graphics_medium")) + "</option>" +
+        "<option value='high'" + (normalized === "high" ? " selected" : "") + ">" + esc(SOW_t("menu.graphics_high")) + "</option>" +
+        "</select></label>" +
+        "<div class='sow-menu__settings-hint' data-setting-hint='graphics_quality'" +
+        (texturesPending ? "" : " hidden") +
+        ">" +
+        esc(SOW_t("menu.graphics_next_match_hint")) +
+        "</div>"
     );
 }
 

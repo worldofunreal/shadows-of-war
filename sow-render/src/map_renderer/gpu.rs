@@ -176,8 +176,6 @@ const CAPTURE_UNITS_PER_TICK: u64 = 256;
 /// Wait to settle finished capture ramps until an active tick (or 3.2s idle) so idle frames stay zero-upload.
 const CAPTURE_EXPIRE_DELAY_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 8;
 const CAPTURE_FORCE_EXPIRE_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 32;
-/// Skip sub-pixel conquest ramps when zoomed out across the whole world map.
-const CAPTURE_RAMP_MIN_ZOOM: f32 = 1.5;
 /// 2D block size in texels: 64*4=256B (owner/capture) and 64*8=512B (clock) align rows to 256B
 /// without setting UNPACK_ROW_LENGTH on interior spans.
 const UPLOAD_BLOCK_W: u32 = 64;
@@ -847,6 +845,10 @@ impl MapRenderer {
         self.capture_ramp_enabled
     }
 
+    pub fn surface_detail_enabled(&self) -> bool {
+        self.surface_detail.enabled
+    }
+
     /// Upload the baked terrain art once per map key.
     pub fn load_terrain_art(
         &mut self,
@@ -933,11 +935,12 @@ impl MapRenderer {
         visible: &sow_core::bitset::DenseBitSet,
         force_full_upload: bool,
         camera_zoom: f32,
+        capture_ramp_min_zoom: f32,
     ) {
         let now = web_time::Instant::now();
         // The first update loads the whole map cleanly, and macro views skip sub-pixel ramps.
         let has_prev = self.last_update.replace(now).is_some();
-        let ramp = self.capture_ramp_enabled && has_prev && camera_zoom >= CAPTURE_RAMP_MIN_ZOOM;
+        let ramp = self.capture_ramp_enabled && has_prev && camera_zoom >= capture_ramp_min_zoom;
         let now_tick = self.tick_at(now);
         let capture_units = now.duration_since(self.flash_epoch).as_secs_f64()
             / f64::from(tick_secs.max(0.001))

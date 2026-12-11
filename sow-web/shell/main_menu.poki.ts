@@ -248,6 +248,8 @@ export function surfaceSettingsRenderKey(_deleteBusy: boolean, _deleteError: str
         s?.music_volume == null ? 0.4 : s?.music_volume,
         s?.sfx_volume == null ? 0.6 : s?.sfx_volume,
         Boolean(s?.free_zoom_out),
+        s?.graphics_quality || (s?.terrain_relief === false ? "low" : "high"),
+        Boolean(s?.graphics_textures_pending),
         s?.terrain_relief !== false,
         s?.auto_place_districts !== false,
         Boolean(s?.show_fps_ping),

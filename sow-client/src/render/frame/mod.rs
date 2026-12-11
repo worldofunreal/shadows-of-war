@@ -23,6 +23,7 @@ fn map_shader_params(
     sf: f32,
     has_terrain_art: bool,
     has_terrain_tiles: bool,
+    quality: crate::ui::settings::GraphicsQuality,
 ) -> [[f32; 4]; sow_render::shader_params::PARAM_CAPACITY] {
     let mut params = *params;
     if let Some(slot) = sow_render::shader_params::shader_slot("border.tribe_zoom_cutoff") {
@@ -32,8 +33,7 @@ fn map_shader_params(
         params[slot][0] = if has_terrain_art { 1.0 } else { 0.0 };
         params[slot][1] = if has_terrain_tiles { 1.0 } else { 0.0 };
     }
-    #[cfg(target_arch = "wasm32")]
-    if crate::web_canvas::is_low_end_mobile()
+    if !quality.surface_detail_enabled()
         && let Some(slot) = sow_render::shader_params::shader_slot("relief.terrain.surface_detail")
     {
         params[slot][0] = 0.0;
@@ -410,6 +410,7 @@ impl SowApp {
                             .map(|s| s.dirty_tiles.as_slice())
                             .unwrap_or(&[]);
 
+                        let quality = self.ui.app.settings_state.graphics_quality;
                         let map_update_started_at = crate::diag::startup_perf_timer();
                         if let Some(ref mut mr) = self.gfx.map_renderer {
                             mr.update(
@@ -422,6 +423,7 @@ impl SowApp {
                                 &self.sim.fog_visible,
                                 force_fog_upload,
                                 self.input.camera_zoom,
+                                quality.capture_ramp_min_zoom(),
                             );
                         }
                         if let Some(started_at) = map_update_started_at {
@@ -847,6 +849,8 @@ impl SowApp {
                                 )
                             })
                             .unwrap_or((0.0, 1.0, 0.0));
+                        let high_gfx = quality == crate::ui::settings::GraphicsQuality::High;
+                        let low_gfx = quality == crate::ui::settings::GraphicsQuality::Low;
                         let globals = MapGlobals {
                             camera_pos: [self.input.camera_x, self.input.camera_y],
                             zoom: self.input.camera_zoom,
@@ -859,9 +863,9 @@ impl SowApp {
                             shore_darkness,
                             alliance_celebration_slots,
                             alliance_celebration_radii,
-                            effect_shockwave: if dev.vfx_conquer { 1.0 } else { 0.0 },
-                            effect_breathe: if dev.vfx_border_breathe { 1.0 } else { 0.0 },
-                            effect_energy_flow: if dev.vfx_energy_flow { 1.0 } else { 0.0 },
+                            effect_shockwave: if dev.vfx_conquer && !low_gfx { 1.0 } else { 0.0 },
+                            effect_breathe: if dev.vfx_border_breathe && !low_gfx { 1.0 } else { 0.0 },
+                            effect_energy_flow: if dev.vfx_energy_flow && high_gfx { 1.0 } else { 0.0 },
                             my_player_id: self.sim.my_player_id.unwrap_or(0) as f32,
                             placement_scale: if self
                                 .ui
@@ -876,10 +880,10 @@ impl SowApp {
                             },
                             territory_opacity,
                             blend_mode,
-                            effect_heartbeat: if dev.vfx_heartbeat { 1.0 } else { 0.0 },
+                            effect_heartbeat: if dev.vfx_heartbeat && !low_gfx { 1.0 } else { 0.0 },
                             alliance_count,
                             flash_now_tick,
-                            effect_golden_hour: if dev.vfx_ambient_grade { 1.0 } else { 0.0 },
+                            effect_golden_hour: if dev.vfx_ambient_grade && high_gfx { 1.0 } else { 0.0 },
                             effect_holo_grid: if dev.vfx_holo_grid { 1.0 } else { 0.0 },
                             attack_flash_target,
                             attack_flash_t,
@@ -894,7 +898,7 @@ impl SowApp {
                             },
                             flash_duration_ticks,
                             capture_now,
-                            relief_water_time: if self.ui.app.settings_state.reduced_motion {
+                            relief_water_time: if self.ui.app.settings_state.reduced_motion || !high_gfx {
                                 0.0
                             } else {
                                 // Seconds; water noise drifts with it, so it cannot wrap per wave.
@@ -909,7 +913,7 @@ impl SowApp {
                             betrayal_owners,
                             deploy_zone,
                             deploy_zone_color,
-                            effect_vignette: if dev.vfx_screen_vignette { 1.0 } else { 0.0 },
+                            effect_vignette: if dev.vfx_screen_vignette && high_gfx { 1.0 } else { 0.0 },
                             preview_effect: preview_effect as f32,
                             preview_phase,
                             preview_time,
@@ -918,6 +922,7 @@ impl SowApp {
                                 sf,
                                 terrain_art.is_some() || terrain_tiles.is_some(),
                                 terrain_tiles.is_some(),
+                                quality,
                             ),
                         };
                         if let Some(mr) = self.gfx.map_renderer.as_mut() {
@@ -1017,6 +1022,7 @@ impl SowApp {
                                             my_player_id: my_id,
                                             fog_visible: &self.sim.fog_visible,
                                             now: current_time,
+                                            graphics_quality: quality,
                                         };
                                     self.ui.blast_scene.pack_gpu(&blast_pack, blast_r);
                                 }
@@ -1087,6 +1093,7 @@ impl SowApp {
                                     shader_params: &dev.shader_params,
                                     sprites_enabled: dev.vfx_movers,
                                     trails_enabled: dev.vfx_mover_trails,
+                                    graphics_quality: quality,
                                 };
                                 self.ui.mover_scene.on_snapshot(
                                     snap,

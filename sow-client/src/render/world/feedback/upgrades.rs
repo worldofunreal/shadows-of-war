@@ -674,7 +674,7 @@ pub(super) fn render(
         .find(|player| player.id == owner)
         .map(crate::render::world::nameplates::player_color)
         .unwrap_or(GOLD);
-    let lod = building_lod(zoom_scaled, input, sf, dev);
+    let lod = building_lod(zoom_scaled, input, sf, dev, ui.app.settings_state.graphics_quality);
     let size = PROGRESS_BAR_SIZE.map(|axis| axis * sf);
     let max_bars = if compact_feedback(input, sf) {
         MAX_PROGRESS_BARS_COMPACT

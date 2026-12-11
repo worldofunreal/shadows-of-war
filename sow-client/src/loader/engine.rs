@@ -355,26 +355,9 @@ impl SowApp {
                             && let Some(ref s) = self.gfx.surface
                         {
                             let format = s.info().format;
-                            let enable_surface_detail = {
-                                #[cfg(target_arch = "wasm32")]
-                                {
-                                    !crate::web_canvas::is_low_end_mobile()
-                                }
-                                #[cfg(not(target_arch = "wasm32"))]
-                                {
-                                    true
-                                }
-                            };
-                            let enable_capture_ramp = {
-                                #[cfg(target_arch = "wasm32")]
-                                {
-                                    !crate::web_canvas::is_low_end_mobile()
-                                }
-                                #[cfg(not(target_arch = "wasm32"))]
-                                {
-                                    true
-                                }
-                            };
+                            let quality = self.ui.app.settings_state.graphics_quality;
+                            let enable_surface_detail = quality.surface_detail_enabled();
+                            let enable_capture_ramp = quality.capture_ramp_enabled();
                             let mut map_renderer =
                                 crate::render::gpu::map_renderer::MapRenderer::new(
                                     &render_ctx.context,

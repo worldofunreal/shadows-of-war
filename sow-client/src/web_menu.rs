@@ -237,6 +237,9 @@ enum WebMenuCommand {
     SetReducedMotion {
         value: bool,
     },
+    SetGraphicsQuality {
+        value: String,
+    },
     SetTerrainRelief {
         value: bool,
     },
@@ -683,6 +686,8 @@ struct HudScalarKey {
     settings_sfx_volume: u32,
     settings_reduced_motion: bool,
     settings_free_zoom_out: bool,
+    settings_graphics_quality: crate::ui::settings::GraphicsQuality,
+    settings_graphics_textures_pending: bool,
     settings_terrain_relief: bool,
     settings_auto_place_districts: bool,
     settings_show_fps_ping: bool,
@@ -1655,10 +1660,19 @@ impl SowApp {
                     self.ui.app.settings_state.set_reduced_motion(value);
                     self.ui.app.settings_state.persist_local();
                 }
+                WebMenuCommand::SetGraphicsQuality { value } => {
+                    if let Some(quality) = crate::ui::settings::GraphicsQuality::parse(&value) {
+                        let old_sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
+                        self.ui.app.settings_state.set_graphics_quality(quality);
+                        self.ui.app.settings_state.persist_local();
+                        self.apply_graphics_quality_live(old_sf);
+                    }
+                }
                 WebMenuCommand::SetTerrainRelief { value } => {
+                    let old_sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
                     self.ui.app.settings_state.set_terrain_relief(value);
                     self.ui.app.settings_state.persist_local();
-                    self.sync_tabletop_view(self.should_draw_world());
+                    self.apply_graphics_quality_live(old_sf);
                 }
                 WebMenuCommand::SetAutoPlaceDistricts { value } => {
                     self.ui.app.settings_state.auto_place_districts = value;
@@ -3074,6 +3088,8 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         settings_sfx_volume: app.ui.app.settings_state.sfx_volume.to_bits(),
         settings_reduced_motion: app.ui.app.settings_state.reduced_motion,
         settings_free_zoom_out: app.ui.app.settings_state.free_zoom_out,
+        settings_graphics_quality: app.ui.app.settings_state.graphics_quality,
+        settings_graphics_textures_pending: app.graphics_textures_pending(),
         settings_terrain_relief: app.ui.app.settings_state.terrain_relief,
         settings_auto_place_districts: app.ui.app.settings_state.auto_place_districts,
         settings_show_fps_ping: app.ui.app.settings_state.show_fps_ping,
@@ -7423,6 +7439,8 @@ fn settings_payload(app: &SowApp) -> serde_json::Value {
         "sfx_volume": settings.sfx_volume,
         "reduced_motion": settings.reduced_motion,
         "free_zoom_out": settings.free_zoom_out,
+        "graphics_quality": settings.graphics_quality.as_str(),
+        "graphics_textures_pending": app.graphics_textures_pending(),
         "terrain_relief": settings.terrain_relief,
         "auto_place_districts": settings.auto_place_districts,
         "show_fps_ping": settings.show_fps_ping,
