@@ -909,10 +909,10 @@ impl StreakCategory {
 
     fn activity_title(self, milestone: u32) -> &'static str {
         const INDUSTRIAL_OVATIONS: [&str; 4] = [
-            "KAIZEN MACHINE!",
-            "GANTT CHART CHAMPION!",
-            "BOTTLENECK BUSTER!",
-            "LEAN SIX SIGMA LEGEND!",
+            "SKYSCRAPER FEVER!",
+            "CONCRETE EMPIRE!",
+            "TAXES WELL SPENT!",
+            "ARCHITECT GONE WILD!",
         ];
         const AMPHIBIOUS_OVATIONS: [&str; 4] = [
             "AMPHIBIOUS OVERLORD!",
@@ -971,11 +971,33 @@ pub enum CascadeIcon {
     Building(sow_core::game::BuildingKind),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AttackComboPosture {
+    Offense,
+    Defense,
+    HeavyDefense,
+}
+
+impl AttackComboPosture {
+    pub(crate) fn is_defense(self) -> bool {
+        matches!(self, Self::Defense | Self::HeavyDefense)
+    }
+
+    pub(crate) fn icon(self) -> CascadeIcon {
+        if self.is_defense() {
+            CascadeIcon::Status(NameplateStatusSprite::Shield)
+        } else {
+            CascadeIcon::Status(NameplateStatusSprite::Troops)
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AttackComboFeedback {
     pub target_owner: u16,
     pub orders: u32,
     pub troops: f64,
+    pub posture: AttackComboPosture,
     pub last_at: Instant,
 }
 
@@ -1182,6 +1204,8 @@ struct AttackOrderStreak {
     initial_reserve: f64,
     troops: f64,
     orders: u32,
+    peak_incoming: f64,
+    posture: AttackComboPosture,
     last_at: Instant,
     last_sim_ms: f64,
 }
@@ -1230,6 +1254,53 @@ pub(crate) fn structure_capture_priority(kind: sow_core::game::BuildingKind) -> 
         BuildingKind::SAM | BuildingKind::MissileSilo => 3,
         BuildingKind::Tower => 2,
         BuildingKind::MilitaryCamp | BuildingKind::Farm => 1,
+    }
+}
+
+/// Tap-streak milestones: the callout replays its entry on each, then only updates in between.
+fn attack_combo_tier(orders: u32) -> Option<usize> {
+    [3, 5, 8, 12, 16, 24].iter().position(|&m| m == orders)
+}
+
+fn attack_combo_tier_index(orders: u32) -> usize {
+    match orders {
+        0..=4 => 0,
+        5..=7 => 1,
+        8..=11 => 2,
+        12..=15 => 3,
+        16..=23 => 4,
+        _ => 5,
+    }
+}
+
+/// Title for the highest milestone reached; the copy adapts to offense vs defense pressure.
+pub(crate) fn attack_combo_title(orders: u32, posture: AttackComboPosture) -> &'static str {
+    let tier = attack_combo_tier_index(orders);
+    match posture {
+        AttackComboPosture::Offense => [
+            "FLURRY!",
+            "BARRAGE!",
+            "STAMPEDE!",
+            "THEY NEVER SAW IT COMING!",
+            "IS THIS EVEN LEGAL?!",
+            "SOMEBODY CALL THE UN!",
+        ][tier],
+        AttackComboPosture::Defense => [
+            "HOLD THE LINE!",
+            "BRICK WALL!",
+            "NOT ONE STEP BACK!",
+            "NICE TRY, BUDDY!",
+            "WRONG HOUSE, PAL!",
+            "TRY AGAIN NEXT CENTURY!",
+        ][tier],
+        AttackComboPosture::HeavyDefense => [
+            "BRACE FOR IMPACT!",
+            "HOLD EVERYTHING!",
+            "LAST STAND!",
+            "STILL STANDING!",
+            "THEY SENT THE WHOLE MAP!",
+            "I DIDN'T HEAR NO BELL!",
+        ][tier],
     }
 }
 
@@ -1414,11 +1485,13 @@ impl CombatStreakTracker {
         attack: &sow_core::intent::AttackCommitment,
         now: Instant,
         sim_ms: f64,
-    ) -> &AttackOrderStreak {
+    ) -> (&AttackOrderStreak, bool) {
         let fresh = || AttackOrderStreak {
             initial_reserve: attack.reserve_before,
             troops: 0.0,
             orders: 0,
+            peak_incoming: 0.0,
+            posture: AttackComboPosture::Offense,
             last_at: now,
             last_sim_ms: sim_ms,
         };
@@ -1426,16 +1499,32 @@ impl CombatStreakTracker {
             .attack_by_owner
             .entry(attack.target_owner)
             .or_insert_with(fresh);
-        if now.saturating_duration_since(streak.last_at) > ATTACK_COMBO_WINDOW
-            || sim_ms - streak.last_sim_ms > ATTACK_COMBO_WINDOW.as_millis() as f64
-        {
+        let reset = now.saturating_duration_since(streak.last_at) > ATTACK_COMBO_WINDOW
+            || sim_ms - streak.last_sim_ms > ATTACK_COMBO_WINDOW.as_millis() as f64;
+        if reset {
             *streak = fresh();
         }
+        let prev_posture = streak.posture;
         streak.troops += attack.troops;
         streak.orders = streak.orders.saturating_add(1);
         streak.last_at = now;
         streak.last_sim_ms = sim_ms;
-        streak
+        let defending = attack.incoming_before > attack.outgoing_before
+            && attack.incoming_before >= attack.troops * 0.25;
+        if defending {
+            streak.peak_incoming = streak.peak_incoming.max(attack.incoming_before);
+            let heavy = streak.peak_incoming >= streak.initial_reserve * 0.50
+                || attack.incoming_before >= attack.troops * 1.5;
+            streak.posture = if heavy {
+                AttackComboPosture::HeavyDefense
+            } else {
+                AttackComboPosture::Defense
+            };
+        } else {
+            streak.posture = AttackComboPosture::Offense;
+        }
+        let posture_changed = !reset && streak.orders > 1 && streak.posture != prev_posture;
+        (streak, posture_changed)
     }
 }
 
@@ -1677,10 +1766,11 @@ impl UiState {
         {
             return;
         }
-        let streak = self
+        let (streak, posture_changed) = self
             .combat_streaks
             .record_attack_order(&attack, now, sim_ms);
         let orders = streak.orders;
+        let posture = streak.posture;
         let contribution = (attack.troops / streak.initial_reserve).clamp(0.0, 1.0) as f32;
         let total = streak.troops;
         let intensity = (total / streak.initial_reserve).clamp(0.0, 1.0) as f32;
@@ -1689,9 +1779,11 @@ impl UiState {
             target_owner: attack.target_owner,
             orders,
             troops: total,
+            posture,
             last_at: now,
         };
-        if !matches!(orders, 3 | 5 | 8) {
+        let milestone_tier = attack_combo_tier(orders);
+        if milestone_tier.is_none() && !(posture_changed && orders >= 3) {
             if let Some(index) = self.world_feedback.iter().position(|notice| {
                 matches!(notice, WorldFeedback::Callout(c) if c.attack_combo.is_some_and(|active| active.target_owner == combo.target_owner))
             }) {
@@ -1699,11 +1791,13 @@ impl UiState {
                     self.world_feedback.remove(index);
                 } else if let WorldFeedback::Callout(callout) = &mut self.world_feedback[index] {
                     callout.attack_combo = Some(combo);
+                    callout.icon = Some(posture.icon());
                     callout.prepared_label = None;
                 }
             }
             return;
         }
+        let tier = milestone_tier.unwrap_or_else(|| attack_combo_tier_index(orders));
 
         self.world_feedback.retain(|notice| {
             !matches!(notice, WorldFeedback::Callout(c) if c.attack_combo.is_some_and(|active| active.target_owner == combo.target_owner))
@@ -1712,10 +1806,10 @@ impl UiState {
             world,
             String::new(),
             CascadeCalloutKind::AttackCombo,
-            Some(CascadeIcon::Status(NameplateStatusSprite::Troops)),
+            Some(posture.icon()),
             now,
         );
-        callout.chain_step = 1 + (intensity * 7.0).round() as u8;
+        callout.chain_step = [1, 2, 4, 6, 7, 8][tier];
         callout.ring_radius = 20.0 + 22.0 * intensity;
         callout.screen_offset_y = -68.0;
         callout.sound_pending = true;

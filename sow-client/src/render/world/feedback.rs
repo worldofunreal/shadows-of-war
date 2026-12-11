@@ -351,6 +351,7 @@ pub(super) fn draw_feedback_card_with_outline(
 fn cascade_callout_style(
     kind: CascadeCalloutKind,
     streak_category: Option<crate::app::StreakCategory>,
+    attack_posture: Option<crate::app::AttackComboPosture>,
     chain_step: u8,
     naval_order: bool,
 ) -> ([f32; 4], TextGradient) {
@@ -393,15 +394,35 @@ fn cascade_callout_style(
         CascadeCalloutKind::LandingStreak => ([0.08, 0.9, 0.68, 1.0], TextGradient::AutoFromColor),
         CascadeCalloutKind::AttackCombo => {
             let intensity = f32::from(chain_step.saturating_sub(1)) / 7.0;
-            (
-                [
-                    0.18 + 0.82 * intensity,
-                    0.92 - 0.24 * intensity,
-                    0.38 - 0.27 * intensity,
-                    1.0,
-                ],
-                TextGradient::AutoFromColor,
-            )
+            match attack_posture.unwrap_or(crate::app::AttackComboPosture::Offense) {
+                crate::app::AttackComboPosture::Offense => (
+                    [
+                        0.18 + 0.82 * intensity,
+                        0.92 - 0.24 * intensity,
+                        0.38 - 0.27 * intensity,
+                        1.0,
+                    ],
+                    TextGradient::AutoFromColor,
+                ),
+                crate::app::AttackComboPosture::Defense => (
+                    [
+                        0.16 + 0.34 * intensity,
+                        0.76 + 0.14 * intensity,
+                        0.98 - 0.14 * intensity,
+                        1.0,
+                    ],
+                    TextGradient::AutoFromColor,
+                ),
+                crate::app::AttackComboPosture::HeavyDefense => (
+                    [
+                        0.96,
+                        0.58 - 0.36 * intensity,
+                        0.14 + 0.22 * intensity,
+                        1.0,
+                    ],
+                    TextGradient::AutoFromColor,
+                ),
+            }
         }
         CascadeCalloutKind::AttackStalled => ([0.96, 0.19, 0.02, 1.0], TextGradient::AutoFromColor),
         CascadeCalloutKind::AttackOrder if naval_order => {
@@ -472,8 +493,8 @@ fn render_cascade_callout(
                 callout.label.insert(0, '+');
             } else if let Some(combo) = callout.attack_combo {
                 callout.label = format!(
-                    "COMBO ×{} · {}",
-                    combo.orders,
+                    "{} +{}",
+                    crate::app::attack_combo_title(combo.orders, combo.posture),
                     crate::utils::format_number(combo.troops)
                 );
             }
@@ -536,6 +557,7 @@ fn render_cascade_callout(
     let (color, gradient) = cascade_callout_style(
         callout.kind,
         callout.streak_category,
+        callout.attack_combo.map(|combo| combo.posture),
         callout.chain_step,
         naval_order,
     );

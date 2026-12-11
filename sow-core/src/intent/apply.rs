@@ -374,6 +374,27 @@ impl SowEngine {
             let troops_before = player_id
                 .filter(|id| *id == stamped.player_id)
                 .and_then(|id| self.state.player(id).map(|player| player.troops));
+            let (incoming_before, outgoing_before) = if troops_before.is_some()
+                && let GameplayIntent::Attack(attack) = &stamped.intent
+            {
+                let mut incoming = 0.0;
+                let mut outgoing = 0.0;
+                for ex in &self.attacks {
+                    if ex.retreating {
+                        continue;
+                    }
+                    if ex.owner_id == attack.target_owner && ex.target_owner == stamped.player_id {
+                        incoming += ex.troops;
+                    } else if ex.owner_id == stamped.player_id
+                        && ex.target_owner == attack.target_owner
+                    {
+                        outgoing += ex.troops;
+                    }
+                }
+                (incoming, outgoing)
+            } else {
+                (0.0, 0.0)
+            };
             let mut committed = 0.0;
             self.apply_stamped_intent_tracking_attack(
                 stamped,
@@ -397,6 +418,8 @@ impl SowEngine {
                         target_tile: attack.target_tile,
                         reserve_before: before,
                         troops: committed,
+                        incoming_before,
+                        outgoing_before,
                     });
                 }
             }

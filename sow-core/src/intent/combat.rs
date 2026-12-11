@@ -19,6 +19,8 @@ pub struct AttackCommitment {
     pub target_tile: Option<u32>,
     pub reserve_before: f64,
     pub troops: f64,
+    pub incoming_before: f64,
+    pub outgoing_before: f64,
 }
 
 fn normalize_dir_fixed(dx: i64, dy: i64) -> Option<(i32, i32)> {
