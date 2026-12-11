@@ -478,7 +478,6 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
         let due: Vec<(String, String, f32)> = g.pending_bots.drain(..due_count).collect();
 
         let mut rng = rand::thread_rng();
-        let mut pushed = false;
         for (account_id, display_name) in due
             .into_iter()
             .map(|(account_id, display_name, _)| (account_id, display_name))
@@ -567,14 +566,6 @@ pub fn inject_internal_bots(games: &mut [ServerLobby]) {
                 g.players.len(),
                 g.bot_fill_target.unwrap_or(0)
             );
-            pushed = true;
-        }
-
-        // One sync per tick, not per ghost: a burst (several due on the same
-        // tick) lands as a single roster update so the UI shows them arriving
-        // together — exactly the "varios de golpe" that is correct here.
-        if pushed {
-            crate::lobby::sync_host_lobby_to_members(g);
         }
     }
 }
