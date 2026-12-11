@@ -342,10 +342,6 @@ type HudRefs = {
   hoverTroopRate: HTMLElement;
   hoverGold: HTMLElement;
   hoverGoldRate: HTMLElement;
-  hoverAttack: HTMLElement;
-  hoverAttackWrap?: HTMLElement;
-  hoverDefense: HTMLElement;
-  hoverDefenseWrap?: HTMLElement;
   hoverKillsWrap: HTMLElement;
   hoverKills: HTMLElement;
   hoverBlds: HTMLElement;
@@ -2122,12 +2118,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hoverTroopRate: requiredHudElement("sow-hud-hover-troop-rate"),
       hoverGold: requiredHudElement("sow-hud-hover-gold"),
       hoverGoldRate: requiredHudElement("sow-hud-hover-gold-rate"),
-      hoverAttack: requiredHudElement("sow-hud-hover-attack"),
-      hoverAttackWrap:
-        root.querySelector<HTMLElement>("#sow-hud-hover-attack-wrap") || undefined,
-      hoverDefense: requiredHudElement("sow-hud-hover-defense"),
-      hoverDefenseWrap:
-        root.querySelector<HTMLElement>("#sow-hud-hover-defense-wrap") || undefined,
       hoverKillsWrap: requiredHudElement("sow-hud-hover-kills-wrap"),
       hoverKills: requiredHudElement("sow-hud-hover-kills"),
       hoverBlds: requiredHudElement("sow-hud-hover-blds"),
@@ -2486,8 +2476,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       SOW_t("hud.territory") +
       "</b>" +
       '        <span class="sow-hud__hover-badges" id="sow-hud-hover-badges"></span>' +
+      '        <div class="sow-hud__hover-era" id="sow-hud-hover-era" hidden></div>' +
       "      </div>" +
-      '      <div class="sow-hud__hover-era" id="sow-hud-hover-era" hidden></div>' +
       "    </div>" +
       "  </div>" +
       '  <div class="sow-hud__hover-stats">' +
@@ -2500,20 +2490,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       currencyAsset("gold") +
       '" alt="" aria-hidden="true"><b id="sow-hud-hover-gold">0</b>' +
       '<small class="sow-hud__hover-rate" id="sow-hud-hover-gold-rate" hidden></small></span>' +
-      '    <span id="sow-hud-hover-attack-wrap" title="' +
-      esc(SOW_t("hud.attack")) +
-      '" aria-label="' +
-      esc(SOW_t("hud.attack")) +
-      '">' +
-      hudIcon("attack", "sow-hud__inline-icon") +
-      '<b id="sow-hud-hover-attack">×1.00</b></span>' +
-      '    <span id="sow-hud-hover-defense-wrap" title="' +
-      esc(SOW_t("endgame.analytics_defense")) +
-      '" aria-label="' +
-      esc(SOW_t("endgame.analytics_defense")) +
-      '">' +
-      hudIcon("shield", "sow-hud__inline-icon") +
-      '<b id="sow-hud-hover-defense">×1.00</b></span>' +
       '    <span id="sow-hud-hover-kills-wrap" hidden>' +
       statusIcon("death", "sow-hud__inline-icon") +
       '<b id="sow-hud-hover-kills">0</b></span>' +
@@ -6543,8 +6519,22 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       !mobileSummary || (hasNameplate && hasMenu && availableWidth >= 112);
     card.classList.toggle("is-space-constrained", !hasMobileSpace);
     if (mobileSummary) card.setAttribute("aria-hidden", String(!hasMobileSpace));
+    card.style.removeProperty("--hover-width");
     const maxWidth = mobileSummary ? 176 : 1200;
-    const width = Math.min(maxWidth, availableWidth);
+    let width = Math.min(maxWidth, availableWidth);
+    if (!mobileSummary) {
+      card.classList.remove("is-width-constrained");
+      const buildings = card.querySelector<HTMLElement>("#sow-hud-hover-blds");
+      const buildingCount = buildings?.children.length || 0;
+      buildings?.style.setProperty(
+        "--hover-building-columns",
+        String(Math.max(1, Math.min(4, buildingCount))),
+      );
+      const naturalWidth = card.offsetWidth || card.getBoundingClientRect().width;
+      const constrained = naturalWidth > availableWidth;
+      card.classList.toggle("is-width-constrained", constrained);
+      width = Math.min(maxWidth, availableWidth, naturalWidth);
+    }
     const left = gapLeft + Math.max(0, (gapRight - gapLeft - width) / 2);
     const top = Math.max(margin, Math.ceil(topbarRect?.top ?? margin));
     card.style.setProperty("--hover-x", Math.round(left) + "px");
@@ -10274,31 +10264,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         formatCompactHudMetric(goldRate) +
         "/s";
     }
-    const attackMultiplier = Number(hov.attack_multiplier);
-    (hudRefs.hoverAttackWrap || hudRefs.hoverAttack).hidden = !Number.isFinite(
-      attackMultiplier,
-    );
-    if (Number.isFinite(attackMultiplier)) {
-      hudRefs.hoverAttack.textContent =
-        "×" +
-        new Intl.NumberFormat(undefined, {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        }).format(attackMultiplier);
-    }
-    const defenseMultiplier = Number(hov.defense_multiplier);
-    (hudRefs.hoverDefenseWrap || hudRefs.hoverDefense).hidden = !Number.isFinite(
-      defenseMultiplier,
-    );
-    if (Number.isFinite(defenseMultiplier)) {
-      hudRefs.hoverDefense.textContent =
-        "×" +
-        new Intl.NumberFormat(undefined, {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        }).format(defenseMultiplier);
-    }
-
     const kills = Math.floor(hov.kills || 0);
     if (hudRefs.hoverKillsWrap && hudRefs.hoverKills) {
       hudRefs.hoverKillsWrap.hidden = kills <= 0;
@@ -10386,7 +10351,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           );
           pills.push(
             '<span class="sow-hud__hover-bld" title="' +
-              esc(title) +
+              esc(title + " ×" + levels) +
               '">' +
               buildingIcon(
                 artKind,
@@ -10398,6 +10363,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               "</b></span>",
           );
         }
+        hudRefs.hoverBlds.style.setProperty(
+          "--hover-building-columns",
+          String(Math.max(1, Math.min(4, pills.length))),
+        );
         hudRefs.hoverBlds.hidden = pills.length === 0;
         hudRefs.hoverBlds.innerHTML = pills.join("");
       }
