@@ -53,6 +53,7 @@ export const RING_GLYPH_OPEN =
   '<svg class="sow-hud__action-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">';
 
 export const HUD_GLYPHS: Record<string, string> = {
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="2.8"/>',
   plus:
     '<svg class="sow-hud__action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path stroke="none" d="M0 0h24v24H0z" fill="none"/>' +

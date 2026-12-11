@@ -1,5 +1,10 @@
 import { buildingLine, buildingPageText, eraName } from "./building-lines.ts";
 import {
+  profilerActive,
+  recordHudCounts,
+  recordJsMetric,
+} from "./sow-profiler.ts";
+import {
   BUILDING_GLYPHS,
   HUD_ICONS,
   renderHudIcon,
@@ -2664,6 +2669,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '    <input class="sow-hud__dev-search sow-control-search__input" type="search" data-dev-search placeholder="Search" aria-label="Find shader setting">' +
       "  </div>" +
       '  <div class="sow-hud__sheet-body sow-hud__dev-body">' +
+      '    <div class="sow-hud__dev-perf-actions" id="sow-hud-dev-perf-actions" hidden><button type="button" class="sow-hud__dev-perf-open" id="sow-hud-dev-perf-open">Live Profiler (Shift+F3)</button></div>' +
       '    <div class="sow-hud__dev-perf" id="sow-hud-dev-perf" role="group" aria-label="Frame cost switches" hidden></div>' +
       '    <div class="sow-hud__dev-controls" id="sow-hud-dev-controls"></div>' +
       "  </div>" +
@@ -3102,7 +3108,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       esc(SOW_t("endgame.match_analytics")) +
       '</h2><div><button type="button" data-match-analytics-export="json">JSON</button><button type="button" data-match-analytics-export="csv">CSV</button></div></header><div id="sow-hud-match-analytics-content"></div></section>' +
       '    <div class="sow-hud__endgame-actions">' +
-      '      <button class="sow-hud__endgame-secondary hidden" type="button" data-command="continue_observing" id="sow-hud-endgame-observe"><span aria-hidden="true">◉</span> ' +
+      '      <button class="sow-hud__endgame-secondary hidden" type="button" data-command="continue_observing" id="sow-hud-endgame-observe">' +
+      hudIcon("eye", "sow-hud__inline-icon") +
+      " " +
       SOW_t("hud.continue_observing") +
       "</button>" +
       '      <button class="sow-hud__endgame-primary" type="button" data-command="confirm_endgame_leave">' +
@@ -7389,6 +7397,21 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const query = search ? search.value.trim().toLowerCase() : "";
     const perfTab = devTab === "Perf" && query === "";
     if (perfHost) perfHost.hidden = !perfTab;
+    const perfActionsHost = sidebar.querySelector<HTMLElement>(
+      "#sow-hud-dev-perf-actions",
+    );
+    if (perfActionsHost) {
+      perfActionsHost.hidden = !perfTab;
+      const openBtn = perfActionsHost.querySelector<HTMLButtonElement>(
+        "#sow-hud-dev-perf-open",
+      );
+      if (openBtn && !openBtn.dataset.bound) {
+        openBtn.dataset.bound = "1";
+        openBtn.addEventListener("click", function () {
+          window.SOW_profiler?.toggle();
+        });
+      }
+    }
     const config = completeDevTools.config || {};
     const dirtyBySection: Record<string, number> = Object.create(null);
     completeDevTools.schema.forEach(function (def) {
@@ -10641,6 +10664,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   }
 
   function renderHud(forceNotifications = false): void {
+    const hudPerfStart = profilerActive() ? performance.now() : 0;
+    let hudSubMs = 0;
     if (!hudRoot) return;
     if (!hudState || hudState.phase !== "Playing" || !hudState.hud) {
       closeLeaderboard();
@@ -10750,7 +10775,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       // the slot, so no separate map-menu exclusion is needed here.
       if (hadOpen) renderHud();
     });
-    eraView.render(hudState.hud.era);
+    if (profilerActive()) {
+      const tEra0 = performance.now();
+      eraView.render(hudState.hud.era);
+      const dtEra = performance.now() - tEra0;
+      hudSubMs += dtEra;
+      recordJsMetric("hud_era_view", dtEra);
+    } else {
+      eraView.render(hudState.hud.era);
+    }
     const explicitSkin =
       hudState.selected_skin !== undefined
         ? typeof hudState.selected_skin === "string"
@@ -10808,7 +10841,17 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       });
     }
     if (devSidebarOpen) {
-      if (devTools.schema && hudRefs!.devSidebar) renderDevControls(devTools);
+      if (devTools.schema && hudRefs!.devSidebar) {
+        if (profilerActive()) {
+          const t0 = performance.now();
+          renderDevControls(devTools);
+          const dt = performance.now() - t0;
+          hudSubMs += dt;
+          recordJsMetric("hud_dev_tools", dt);
+        } else {
+          renderDevControls(devTools);
+        }
+      }
       const devConfig = devTools.config || {};
       if (hudRefs!.devSidebar) {
         hudRefs!.devSidebar
@@ -11369,7 +11412,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         hudRefs!.inboxButton.focus();
       }
     }
-    renderRequestToasts(latestInboxRequests, inboxOpen);
+    if (profilerActive()) {
+      const t0 = performance.now();
+      renderRequestToasts(latestInboxRequests, inboxOpen);
+      const dt = performance.now() - t0;
+      hudSubMs += dt;
+      recordJsMetric("hud_request_toasts", dt);
+    } else {
+      renderRequestToasts(latestInboxRequests, inboxOpen);
+    }
     if (hudRefs!.transfer) {
       const transferWasHidden = hudRefs!.transfer.classList.contains("hidden");
       hudRefs!.transfer.classList.toggle("hidden", !hud.transfer);
@@ -11524,8 +11575,27 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
     }
 
-    renderNotifications(hud.notifications, forceNotifications, hudScreen);
-    renderCombatOperations(hud.operations);
+    if (profilerActive()) {
+      const tNotif0 = performance.now();
+      renderNotifications(hud.notifications, forceNotifications, hudScreen);
+      const dtNotif = performance.now() - tNotif0;
+      hudSubMs += dtNotif;
+      recordJsMetric("hud_notifications", dtNotif);
+
+      const tOps0 = performance.now();
+      renderCombatOperations(hud.operations);
+      const dtOps = performance.now() - tOps0;
+      hudSubMs += dtOps;
+      recordJsMetric("hud_combat_ops", dtOps);
+
+      recordHudCounts(
+        activeNotifications.length,
+        hudRefs?.requestToastCards?.length || 0,
+      );
+    } else {
+      renderNotifications(hud.notifications, forceNotifications, hudScreen);
+      renderCombatOperations(hud.operations);
+    }
     renderMapFeedback(hud.map_feedback);
 
     const matchClock = document.getElementById("sow-hud-match-clock")!;
@@ -11569,7 +11639,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         ) {
           lastLeaderboardPlayersPayload = hud.leaderboard;
           lastLeaderboardTeamsPayload = teams;
-          updateLeaderboard(hud.leaderboard, teams);
+          if (profilerActive()) {
+            const tLb0 = performance.now();
+            updateLeaderboard(hud.leaderboard, teams);
+            const dtLb = performance.now() - tLb0;
+            hudSubMs += dtLb;
+            recordJsMetric("hud_leaderboard", dtLb);
+          } else {
+            updateLeaderboard(hud.leaderboard, teams);
+          }
         }
       }
     }
@@ -11885,6 +11963,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     ) {
       if (hudRefs!.dock) hudRefs!.dock.hidden = dockHidden;
       syncCompactHudBounds(hudScreen);
+    }
+    if (hudPerfStart > 0) {
+      recordJsMetric(
+        "hud_dom_core",
+        Math.max(0, performance.now() - hudPerfStart - hudSubMs),
+      );
     }
   }
 
@@ -12786,41 +12870,52 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let lastParsedEnvelope: HudStateEnvelope | null = null;
   window.SOW_onStateUpdate = function (raw) {
     if (typeof raw !== "string") return;
+    const prof = profilerActive();
     let parsed: HudStateEnvelope;
     if (raw === lastParsedRaw && lastParsedEnvelope !== null) {
       parsed = lastParsedEnvelope;
     } else {
+      const tParse0 = prof ? performance.now() : 0;
       try {
         parsed = JSON.parse(raw) as HudStateEnvelope;
       } catch (error) {
         console.warn("[WEB STATE] invalid state:", error);
         return;
       }
+      if (prof) recordJsMetric("state_json_parse", performance.now() - tParse0);
       lastParsedRaw = raw;
       lastParsedEnvelope = parsed;
     }
     if (typeof window.SOW_menu_state_update === "function") {
+      const tMenu0 = prof ? performance.now() : 0;
       window.SOW_menu_state_update(raw, parsed);
+      if (prof) recordJsMetric("state_menu_shell", performance.now() - tMenu0);
     }
+    const tHud0 = prof ? performance.now() : 0;
     handleHudStateUpdate(raw, parsed);
+    if (prof) recordJsMetric("state_hud_handle", performance.now() - tHud0);
   };
 
   window.SOW_diagnostics_update = function (fps, ping) {
     if (!hudState || hudState.phase !== "Playing" || !hudState.hud) return;
+    const t0 = profilerActive() ? performance.now() : 0;
     hudState.hud.fps = fps;
     hudState.hud.ping = ping;
     const settings = hudState.settings || DEFAULT_HUD_SETTINGS;
     renderDiagnostics(fps, ping, settings.show_fps_ping === true);
+    if (t0 > 0) recordJsMetric("diagnostics", performance.now() - t0);
   };
 
   window.SOW_hover_card_update = function (raw) {
     if (!hudState || hudState.phase !== "Playing" || !hudState.hud) return;
+    const t0 = profilerActive() ? performance.now() : 0;
     const hovered = JSON.parse(raw);
     hudState.hud.hovered = hovered;
     renderHoverCard(hovered);
     if (typeof window.SOW_tutorial_state_update === "function") {
       window.SOW_tutorial_state_update(hudState);
     }
+    if (t0 > 0) recordJsMetric("hover_card", performance.now() - t0);
   };
 
   window.SOW_tutorial_pointer_update = function (raw) {

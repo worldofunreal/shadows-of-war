@@ -4,6 +4,7 @@
  * main_menu.surfaces.ts with their own surface module; see sow-dist.
  */
 import "./audio/index.ts";
+import "./sow-profiler.ts";
 import "./sow-i18n.ts";
 import "./sow-dropdown.ts";
 import "./sow-tooltip.ts";

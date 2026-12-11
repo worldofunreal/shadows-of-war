@@ -79,9 +79,26 @@ declare global {
         SOW_BUILDING_ART: SowBuildingArt;
         SOW_BLOCKED_IDS?: string[];
         SOW_onStateUpdate: (state: unknown) => void;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        SOW_menu_state_update?: (raw: string, parsed: any) => void;
         SOW_diagnostics_update: (fps: number | null, ping: number | null) => void;
         SOW_hover_card_update: (raw: string) => void;
         SOW_tutorial_pointer_update: (raw: string) => void;
+        SOW_perf_report?: () => string;
+        SOW_perf_capture?: (enabled: boolean) => void;
+        SOW_perf_reset?: () => void;
+        SOW_profiler?: {
+            open: () => void;
+            close: () => void;
+            toggle: () => boolean;
+            isActive: () => boolean;
+            startRecording: () => void;
+            stopRecording: () => void;
+            reset: () => void;
+            snapshot: () => Record<string, unknown>;
+            copyReport: () => Promise<string>;
+            downloadReport: () => void;
+        };
         SOW_t: (key: string, values?: Record<string, unknown>) => string;
         SOW_assetUrl: (url: string) => string;
         SOW_menu_command: (message: string) => void;
