@@ -93,7 +93,7 @@ impl SowClient {
                 .lock()
                 .ok()
                 .and_then(|opened_at| *opened_at)
-                .map(|opened_at| (js_sys::Date::now() - opened_at).max(0.0) as u64);
+                .map(|opened_at: f64| (js_sys::Date::now() - opened_at).max(0.0) as u64);
             let details = super::SocketCloseInfo {
                 code: event.code(),
                 reason: event.reason(),
