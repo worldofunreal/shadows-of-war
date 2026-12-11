@@ -190,10 +190,7 @@ impl SowApp {
                             if !self.ui.app.main_menu_state.is_connected {
                                 continue;
                             }
-                            let expected = self.sim.turn_queue.back()
-                                .map(|turn| turn.turn_number)
-                                .or(self.sim.last_turn_number)
-                                .map_or(0, |turn| turn + 1);
+                            let expected = self.next_relay_turn();
                             let received = turn_msg.turn.turn_number;
                             if received < expected {
                                 continue; // Reconnect can replay already queued or applied turns.

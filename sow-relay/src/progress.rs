@@ -64,11 +64,15 @@ impl Forwarder {
         }
     }
 
-    pub fn snapshot(&self) -> Result<Vec<Turn>, String> {
-        self.live
-            .lock()
-            .map(|turns| turns.iter().cloned().collect())
-            .map_err(|_| "live turn history lock failed".into())
+    pub fn snapshot_from(&self, next_turn: Option<u64>) -> Result<Vec<Turn>, String> {
+        let turns = self.live.lock().map_err(|_| "live turn history lock failed")?;
+        let first = turns.front().map_or(0, |turn| turn.turn_number);
+        let end = turns.back().map_or(first, |turn| turn.turn_number.saturating_add(1));
+        let next = next_turn.unwrap_or(first);
+        if !(first..=end).contains(&next) {
+            return Err(format!("requested turn {next} outside available history {first}..{end}"));
+        }
+        Ok(turns.iter().skip((next - first) as usize).cloned().collect())
     }
 
     #[cfg(test)]

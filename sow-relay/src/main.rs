@@ -1778,8 +1778,8 @@ async fn close_ws_with_reason(
     Ok(())
 }
 
-fn parse_upgrade_credential(credential: &str) -> Option<ClientMessage> {
-    let mut parts = credential.splitn(4, '.');
+fn parse_upgrade_credential(credential: &str) -> Option<(ClientMessage, Option<u64>)> {
+    let mut parts = credential.splitn(5, '.');
     let kind = parts.next()?;
     let lobby_id = parts.next()?.parse().ok()?;
     let player_id = parts.next()?.parse().ok()?;
@@ -1788,19 +1788,24 @@ fn parse_upgrade_credential(credential: &str) -> Option<ClientMessage> {
         return None;
     }
     let ticket = ticket.to_owned();
-    match kind {
-        "ready" => Some(ClientMessage::ReadyWithTicket {
+    let next_turn = match parts.next() {
+        Some(value) => Some(value.parse().ok()?),
+        None => None,
+    };
+    let request = match kind {
+        "ready" if next_turn.is_none() => ClientMessage::ReadyWithTicket {
             lobby_id,
             player_id,
             ticket,
-        }),
-        "resume" => Some(ClientMessage::ReconnectWithTicket {
+        },
+        "resume" => ClientMessage::ReconnectWithTicket {
             lobby_id,
             player_id,
             ticket,
-        }),
-        _ => None,
-    }
+        },
+        _ => return None,
+    };
+    Some((request, next_turn))
 }
 
 async fn ws_task(
@@ -1897,8 +1902,8 @@ async fn ws_task(
     let (direct_tx, mut direct_rx) = mpsc::channel::<Arc<Vec<u8>>>(PER_CLIENT_CHANNEL);
 
     let used_upgrade_admission = upgrade_admission.is_some();
-    let (request, first_frame_us) = if used_upgrade_admission {
-        (upgrade_admission, 0)
+    let (request, next_turn, first_frame_us) = if let Some((request, next_turn)) = upgrade_admission {
+        (Some(request), next_turn, 0)
     } else {
         let first_frame_started = Instant::now();
         let incoming = tokio::time::timeout(ADMISSION_FRAME_TIMEOUT, read.next()).await;
@@ -1938,7 +1943,7 @@ async fn ws_task(
                 return;
             }
         };
-        (request, elapsed)
+        (request, None, elapsed)
     };
     let registration = match request.as_ref() {
         Some(ClientMessage::ReadyWithTicket { lobby_id, player_id, ticket }) => {
@@ -1948,7 +1953,7 @@ async fn ws_task(
         }
         Some(ClientMessage::ReconnectWithTicket { lobby_id, player_id, ticket }) => {
             try_register_with_admission(
-                &registry, *lobby_id, *player_id, RelayAdmission::Reconnect(ticket), generation, &direct_tx
+                &registry, *lobby_id, *player_id, RelayAdmission::Reconnect { ticket, next_turn }, generation, &direct_tx
             ).await
         }
         _ => None,
@@ -2400,7 +2405,7 @@ async fn ws_task(
 
 enum RelayAdmission<'a> {
     Initial(&'a str),
-    Reconnect(&'a str),
+    Reconnect { ticket: &'a str, next_turn: Option<u64> },
 }
 
 fn new_reconnect_token() -> (String, [u8; 32]) {
@@ -2459,6 +2464,10 @@ async fn try_register_with_admission(
     let mut auth = lobby.auth.lock().await;
     let now = Instant::now();
     let session = auth.sessions.get(&player_id);
+    let next_turn = match &admission {
+        RelayAdmission::Initial(_) => Some(0),
+        RelayAdmission::Reconnect { next_turn, .. } => *next_turn,
+    };
     let credential = match admission {
         RelayAdmission::Initial(ticket)
             if ticket_is_current(lobby.ticket_expires_at)
@@ -2471,7 +2480,7 @@ async fn try_register_with_admission(
                 }),
             }
         }
-        RelayAdmission::Reconnect(ticket) => session.and_then(|session| {
+        RelayAdmission::Reconnect { ticket, .. } => session.and_then(|session| {
             if ticket_matches(ticket, &session.digest) {
                 Some((AdmissionCredential::Reconnect(session.digest), now + RECONNECT_GRACE))
             } else {
@@ -2489,7 +2498,7 @@ async fn try_register_with_admission(
     // The tick owner uses this same clients lock while appending and
     // broadcasting each turn. Snapshot before subscribing so every turn is
     // either in this prefix or in the live queue, never both or neither.
-    let history = match lobby.progress.snapshot() {
+    let history = match lobby.progress.snapshot_from(next_turn) {
         Ok(history) => history,
         Err(error) => {
             warn!("[relay] live turn history unavailable lobby={lobby_id}: {error}");
@@ -2516,14 +2525,6 @@ async fn try_register_with_admission(
         unconfirmed: Some(credential),
     });
     drop(auth);
-    initial_frames.push(acknowledgment);
-    for past_turn in history {
-        let msg = ServerTurnMessage { turn: past_turn };
-        if let Ok(json) = bincode::serialize(&ServerMessage::Turn(msg)) {
-            initial_frames.push(json);
-        }
-    }
-
     clients.insert(
         player_id,
         ClientChannel {
@@ -2532,6 +2533,14 @@ async fn try_register_with_admission(
         },
     );
     drop(clients);
+    // Live turns queue behind the captured history while it is encoded.
+    initial_frames.push(acknowledgment);
+    for past_turn in history {
+        let msg = ServerTurnMessage { turn: past_turn };
+        if let Ok(json) = bincode::serialize(&ServerMessage::Turn(msg)) {
+            initial_frames.push(json);
+        }
+    }
     let _ = lobby.ev_tx.try_send(RelayEvent::Gameplay {
         player_id,
         generation,
@@ -2551,18 +2560,19 @@ where
     S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
 {
     let timeout = Duration::from_millis(ws_write_timeout_ms());
-    for frame in frames {
-        match tokio::time::timeout(timeout, write.feed(Message::Binary(frame))).await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => return Err(error.to_string()),
-            Err(_) => return Err("timed out writing admission history frame".to_string()),
+    tokio::time::timeout(timeout, async {
+        let mut frames = frames.into_iter();
+        if let Some(acknowledgment) = frames.next() {
+            write.send(Message::Binary(acknowledgment)).await?;
         }
-    }
-    match tokio::time::timeout(timeout, write.flush()).await {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err("timed out flushing admission history".to_string()),
-    }
+        for frame in frames {
+            write.feed(Message::Binary(frame)).await?;
+        }
+        write.flush().await
+    })
+    .await
+    .map_err(|_| "timed out sending admission confirmation and history".to_string())?
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
