@@ -5669,15 +5669,34 @@ fn building_detail_payload(
                     let d_rem = d
                         .under_construction
                         .then_some((f64::from(d.ticks_until_complete) * tick_ms / 1000.0).max(0.0));
+                    let d_target = if d_level == 0 {
+                        d.reserved_level().max(1)
+                    } else {
+                        d.level.max(1)
+                    };
+                    let d_prog = d
+                        .under_construction
+                        .then(|| {
+                            crate::render::world::overlays::construction_progress(
+                                d.kind,
+                                d_level,
+                                d_target,
+                                d.ticks_until_complete,
+                                app.sim.config.tutorial,
+                            )
+                        })
+                        .flatten();
                     serde_json::json!({
                         "building_id": d.id,
                         "tile_idx": d.tile_idx,
                         "kind": d.kind.as_str(),
                         "level": d_level,
+                        "target_level": d_target,
                         "max_level": max_lvl,
                         "city_capped": d_level >= city_cap && d_level < max_lvl,
                         "under_construction": d.under_construction,
                         "remaining_seconds": d_rem,
+                        "progress": d_prog,
                         "upgrade": d_upgrade,
                     })
                 })

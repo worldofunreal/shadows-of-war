@@ -626,10 +626,12 @@ export interface HudCityDistrictItem {
     tile_idx: number;
     kind: string;
     level: number;
+    target_level?: number;
     max_level: number;
     city_capped?: boolean;
     under_construction: boolean;
     remaining_seconds?: number | null;
+    progress?: number | null;
     upgrade?: {
         next_level: number;
         cost: number;
