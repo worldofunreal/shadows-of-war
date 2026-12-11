@@ -48,7 +48,8 @@ struct Globals {
     capture_now: f32,
     relief_water_time: f32,
     alert_color: vec4<f32>,
-    // Entity requesting terms in the open tutorial dialog: [player_id, age_secs, 0, 0].
+    // Entity requesting terms in the open tutorial dialog [player_id, age_secs], then the
+    // territory the player is pointing at [player_id, age_secs] (0 = none).
     dialog_border: vec4<f32>,
     // Active traitors' player ids, up to four: [id, id, id, id] (0 = empty).
     betrayal_owners: vec4<f32>,
@@ -1583,6 +1584,11 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             base_color = base_color * mix(1.0, heartbeat, flash_val);
         }
 
+        // Pointed-at territory: a gentle lift.
+        if owner_id == u32(globals.dialog_border.z) {
+            base_color = mix(base_color, vec3<f32>(1.0), 0.07);
+        }
+
         // ── Dialog Terms Interior Shimmer (requesting entity glows softly) ──
         if globals.dialog_border.x > 0.0 && owner_id == u32(globals.dialog_border.x) {
             let dialog_time = select(globals.time, globals.preview_time, globals.preview_effect == 7.0);
@@ -1658,6 +1664,10 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     if alliance_slot.x > 0.0 {
         thickness += alliance_border_swell(alliance_slot.w, alliance_radius_signed);
     }
+    let focused = owner_id > 0u && owner_id == u32(globals.dialog_border.z);
+    if focused {
+        thickness += 0.12;
+    }
 
     var border_owner = owner_id;
     if contour.distance < contour_aa && owner_id == 0u {
@@ -1665,9 +1675,9 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     }
     if relief && contour.other != NO_LAND_OWNER && border_owner > 0u && thickness > 0.0 && contour.distance < thickness + contour_aa {
         let both_tribes = owner_id >= 200u && contour.other >= 200u;
-        if !both_tribes || globals.zoom >= globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x || alliance_slot.x > 0.0 {
+        if !both_tribes || globals.zoom >= globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x || alliance_slot.x > 0.0 || focused {
             is_border = true;
-            is_green_border = both_tribes;
+            is_green_border = both_tribes && !focused;
             min_border_dist = contour.distance;
         }
     }
@@ -1706,14 +1716,14 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                     if !relief && owner_id > 0u && neighbor_owner != owner_id {
                         let green_exists = is_tribe && (neighbor_owner >= 200u);
                         // LOD 3 Optimization: Skip drawing borders between minor tribes to reduce macro noise
-                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 {
+                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 && !focused {
                             continue;
                         }
 
                         if dist_to_edge < thickness {
                             is_border = true;
                             min_border_dist = min(min_border_dist, dist_to_edge);
-                            if green_exists {
+                            if green_exists && !focused {
                                 is_green_border = true;
                             }
                         }
@@ -1762,14 +1772,14 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                     let diag_owner = get_cell_owner(diag_hex);
                     if diag_owner != owner_id {
                         let green_exists = is_tribe && (diag_owner >= 200u);
-                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 {
+                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 && !focused {
                             continue;
                         }
 
                         if dist < thickness {
                             is_border = true;
                             min_border_dist = min(min_border_dist, dist);
-                            if green_exists {
+                            if green_exists && !focused {
                                 is_green_border = true;
                             }
                         }
@@ -1835,6 +1845,13 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                             let shimmer = enemy_albedo * border_darkness * globals.shader_params[__MAP_BORDER_CONTESTED_BRIGHTNESS__].x;
                             border_albedo = mix(border_albedo, shimmer, energy_t * globals.shader_params[__MAP_BORDER_CONTESTED_STRENGTH__].x);
                         }
+                    }
+                    // Pointed-at territory: its own colour, lit up, with a short flash on entry.
+                    // Below the attack and traitor reds, which must stay readable.
+                    if border_owner == u32(globals.dialog_border.z) {
+                        let lit = mix(srgb_to_linear(owner_albedo(border_owner)), vec3<f32>(1.0), 0.35);
+                        let entry = 1.0 - smoothstep_safe(0.0, 0.25, globals.dialog_border.w);
+                        border_albedo = mix(mix(border_albedo, lit, 0.85), vec3<f32>(1.0), entry * 0.7);
                     }
                     // ── Attack Border Flash (red flash on click) ──
                     if globals.shader_params[__MAP_ATTACK_FLASH_ENABLED__].x > 0.5 && globals.attack_flash_t > 0.0 && border_owner == u32(globals.attack_flash_target) {

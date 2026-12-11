@@ -275,6 +275,7 @@ impl SowApp {
                 tutorial_marker_player_id: None,
                 tutorial_marker_action: None,
                 dialog_border_highlight: None,
+                territory_focus: None,
                 show_leaderboard: false,
                 leaderboard_top_three: [None; 3],
                 leaderboard_refresh_at: None,

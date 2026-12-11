@@ -1450,6 +1450,8 @@ pub struct UiState {
     pub tutorial_marker_action: Option<TutorialMarkerAction>,
     /// Entity requesting terms in the open tutorial dialog; its border glows until resolved.
     pub dialog_border_highlight: Option<DialogBorderHighlight>,
+    /// Territory the player is pointing at, lit on the map, and since when.
+    pub territory_focus: Option<DialogBorderHighlight>,
     pub show_leaderboard: bool,
     pub leaderboard_top_three: [Option<u16>; 3],
     pub leaderboard_refresh_at: Option<web_time::Instant>,
@@ -1587,6 +1589,7 @@ impl UiState {
         self.routine_feedback.clear();
         self.alliance_celebrations.clear();
         self.combat_streaks.reset();
+        self.border_flashes.clear();
         self.blast_scene.clear();
     }
 

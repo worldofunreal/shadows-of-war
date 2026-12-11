@@ -2638,28 +2638,6 @@ fn phase_name(phase: crate::ClientPhase) -> &'static str {
     }
 }
 
-fn hovered_tile_owner(app: &SowApp) -> (u32, u16) {
-    if !crate::web_canvas::supports_desktop_hover()
-        || !matches!(app.input.hover_pointer, HoverPointer::Mouse)
-    {
-        return (u32::MAX, 0);
-    }
-    if !app.input.camera_zoom.is_finite() || app.input.camera_zoom <= 0.0 {
-        return (u32::MAX, 0);
-    }
-    let Some((col, row)) = app.mouse_to_tile(app.input.last_mouse_x, app.input.last_mouse_y) else {
-        return (u32::MAX, 0);
-    };
-    let idx = (row * app.sim.map_w as i32 + col) as usize;
-    let owner = app
-        .gfx
-        .map_renderer
-        .as_ref()
-        .and_then(|renderer| renderer.owners.get(idx).copied())
-        .unwrap_or(0);
-    (idx as u32, owner)
-}
-
 fn combat_operations_snapshot_tick(
     snapshot: &sow_core::protocol::SimSnapshot,
     my_player_id: u16,
@@ -7099,7 +7077,7 @@ fn publish_json_channel(
 }
 
 pub(crate) fn publish_hover_card(app: &SowApp) {
-    let (_, hovered_owner) = hovered_tile_owner(app);
+    let (_, hovered_owner) = app.hovered_tile_owner();
     let my_pid = app
         .sim
         .my_player_id

@@ -148,6 +148,9 @@ impl SowApp {
             engine.refresh_building_grid();
         }
 
+        // Asked here: the surface borrow below keeps `self` from being read as a whole.
+        let pointed = Some(self.pointed_territory_owner()).filter(|id| *id > 0);
+
         if let Some(ref mut s) = self.gfx.surface {
             let mut render_ctx = match self.gfx.render_ctx.take() {
                 Some(ctx) => ctx,
@@ -643,6 +646,27 @@ impl SowApp {
                             && preview_player_id > 0
                         {
                             dialog_border = [preview_player_id as f32, preview_time, 0.0, 0.0];
+                        }
+
+                        // ── Territory focus: light up whoever the player is pointing at ──
+                        if self.ui.territory_focus.as_ref().map(|focus| focus.player_id) != pointed {
+                            self.ui.territory_focus =
+                                pointed.map(|player_id| crate::app::DialogBorderHighlight {
+                                    player_id,
+                                    start_time: current_time,
+                                });
+                        }
+                        if let Some(focus) = &self.ui.territory_focus {
+                            // The age drives a short flash on entry, which calm settings skip.
+                            let calm = self.ui.app.settings_state.reduced_motion
+                                || self.ui.app.settings_state.graphics_quality
+                                    == crate::ui::settings::GraphicsQuality::Low;
+                            dialog_border[2] = f32::from(focus.player_id);
+                            dialog_border[3] = if calm {
+                                1.0
+                            } else {
+                                current_time.duration_since(focus.start_time).as_secs_f32()
+                            };
                         }
 
                         // Traitor borders are limited to breakups involving the local player.
