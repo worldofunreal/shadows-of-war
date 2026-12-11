@@ -311,38 +311,59 @@ impl SowEngine {
                         .building_productions
                         .get(&b.id)
                         .is_some_and(|p| p.has_anti_nuke);
-                let nuke_ready = match b.kind {
-                    crate::game::BuildingKind::MilitaryCamp => {
-                        let tier = crate::game::BuildingKind::strategic_tier(b.active_level());
-                        tier > 0 && self.nuclear_charges(b.id, tier) > 0
+                let nuke_ready = if self.nuclear_reload.is_empty() {
+                    match b.kind {
+                        crate::game::BuildingKind::MilitaryCamp => {
+                            crate::game::BuildingKind::strategic_tier(b.active_level()) > 0
+                        }
+                        crate::game::BuildingKind::MissileSilo => b.active_level() > 0,
+                        _ => false,
                     }
-                    crate::game::BuildingKind::MissileSilo => {
-                        self.nuclear_charges(b.id, b.active_level()) > 0
+                } else {
+                    match b.kind {
+                        crate::game::BuildingKind::MilitaryCamp => {
+                            let tier = crate::game::BuildingKind::strategic_tier(b.active_level());
+                            tier > 0 && self.nuclear_charges(b.id, tier) > 0
+                        }
+                        crate::game::BuildingKind::MissileSilo => {
+                            self.nuclear_charges(b.id, b.active_level()) > 0
+                        }
+                        _ => false,
                     }
-                    _ => false,
                 };
-                let (arsenal_build, warship_queue) = if is_port {
+                let (arsenal_build, warship_queue) = if is_port && !self.building_productions.is_empty()
+                {
                     self.building_productions.get(&b.id).map_or_else(
                         || (None, Vec::new()),
                         |prod| {
-                            let mut production = prod.clone();
-                            production.normalize_legacy_warship();
-                            (production.active_warship_build(), production.warship_queue)
+                            if let Some(build) = prod.arsenal_build
+                                && build.kind == crate::game::CityArsenalKind::Warship
+                            {
+                                let mut production = prod.clone();
+                                production.normalize_legacy_warship();
+                                (production.active_warship_build(), production.warship_queue)
+                            } else {
+                                (prod.active_warship_build(), prod.warship_queue.clone())
+                            }
                         },
                     )
                 } else {
                     (None, Vec::new())
                 };
-                let sam_cooldown_ticks = match b.kind {
-                    crate::game::BuildingKind::SAM | crate::game::BuildingKind::MissileSilo => {
-                        self.nuclear_wait_ticks(b.id)
+                let sam_cooldown_ticks = if self.nuclear_reload.is_empty() {
+                    0
+                } else {
+                    match b.kind {
+                        crate::game::BuildingKind::SAM
+                        | crate::game::BuildingKind::MissileSilo => self.nuclear_wait_ticks(b.id),
+                        crate::game::BuildingKind::Tower
+                        | crate::game::BuildingKind::MilitaryCamp
+                            if b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL =>
+                        {
+                            self.nuclear_wait_ticks(b.id)
+                        }
+                        _ => 0,
                     }
-                    crate::game::BuildingKind::Tower | crate::game::BuildingKind::MilitaryCamp
-                        if b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL =>
-                    {
-                        self.nuclear_wait_ticks(b.id)
-                    }
-                    _ => 0,
                 };
                 let upgrade_target_level = if self.upgrade_targets.is_empty() {
                     0

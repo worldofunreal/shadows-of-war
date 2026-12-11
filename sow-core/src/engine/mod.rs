@@ -448,6 +448,7 @@ pub(crate) struct ActiveNavalPortsCache {
     pub valid: bool,
     pub fingerprint: u64,
     pub ports: std::sync::Arc<Vec<CachedNavalPort>>,
+    pub ports_by_owner: std::sync::Arc<crate::fast_hash::FxHashMap<u16, Vec<usize>>>,
 }
 
 /// Reusable generation-stamped scratch buffers for territory enclosure checks (replaces per-tick HashSets).
