@@ -82,8 +82,38 @@ export function resolveGraphicsQuality(settings?: {
     return settings?.terrain_relief === false ? "low" : "high";
 }
 
-export function renderGraphicsQualitySettingRow(quality: string, texturesPending?: boolean) {
+export function renderGraphicsQualitySettingRow(quality: string, texturesPending?: boolean, dropdownKey?: string) {
     const normalized = quality === "low" || quality === "medium" ? quality : "high";
+    const hint =
+        "<div class='sow-menu__settings-hint' data-setting-hint='graphics_quality'" +
+        (texturesPending ? "" : " hidden") +
+        ">" +
+        esc(SOW_t("menu.graphics_next_match_hint")) +
+        "</div>";
+    if (dropdownKey) {
+        // Same theme dropdown as the language row. A div, not a label: a label
+        // would forward its clicks to the trigger button.
+        const label = SOW_t("menu.graphics_quality");
+        return (
+            "<div class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
+            "<span class='sow-menu__settings-row-label'>" + esc(label) + "</span>" +
+            SOW_renderDropdown({
+                key: dropdownKey,
+                className: "sow-menu__settings-dropdown",
+                label,
+                name: "graphics_quality",
+                setting: "graphics_quality",
+                value: normalized,
+                options: [
+                    { value: "low", label: SOW_t("menu.graphics_low") },
+                    { value: "medium", label: SOW_t("menu.graphics_medium") },
+                    { value: "high", label: SOW_t("menu.graphics_high") },
+                ],
+            }) +
+            "</div>" +
+            hint
+        );
+    }
     return (
         "<label class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
         "<span class='sow-menu__settings-row-label'>" + esc(SOW_t("menu.graphics_quality")) + "</span>" +
@@ -92,11 +122,7 @@ export function renderGraphicsQualitySettingRow(quality: string, texturesPending
         "<option value='medium'" + (normalized === "medium" ? " selected" : "") + ">" + esc(SOW_t("menu.graphics_medium")) + "</option>" +
         "<option value='high'" + (normalized === "high" ? " selected" : "") + ">" + esc(SOW_t("menu.graphics_high")) + "</option>" +
         "</select></label>" +
-        "<div class='sow-menu__settings-hint' data-setting-hint='graphics_quality'" +
-        (texturesPending ? "" : " hidden") +
-        ">" +
-        esc(SOW_t("menu.graphics_next_match_hint")) +
-        "</div>"
+        hint
     );
 }
 

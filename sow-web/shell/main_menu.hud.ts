@@ -2670,6 +2670,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       renderGraphicsQualitySettingRow(
         resolveGraphicsQuality(hudState?.settings),
         Boolean(hudState?.settings?.graphics_textures_pending),
+        "hud-settings-graphics",
       ) +
       renderAutoPlaceDistrictsSettingRow(hudState?.settings?.auto_place_districts !== false) +
       "    </section>" +
@@ -3445,7 +3446,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           void window.SOW_setLocale(localeInput.value);
         return;
       }
-      if (target instanceof HTMLSelectElement && target.dataset.setting === "graphics_quality") {
+      if (target instanceof HTMLInputElement && target.dataset.setting === "graphics_quality") {
         syncGpuPerfTierFromGraphicsQuality(target.value);
         send("set_graphics_quality", { value: target.value });
         return;
@@ -11176,11 +11177,19 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           motionInput.checked = Boolean(settings.reduced_motion);
         if (freeZoomInput && document.activeElement !== freeZoomInput)
           freeZoomInput.checked = Boolean(settings.free_zoom_out);
-        const graphicsQuality = hudRefs!.settings.querySelector<HTMLSelectElement>("[data-setting='graphics_quality']");
+        const graphicsQuality = hudRefs!.settings.querySelector<HTMLInputElement>("[data-setting='graphics_quality']");
         const resolvedQuality = resolveGraphicsQuality(settings);
         syncGpuPerfTierFromGraphicsQuality(resolvedQuality);
-        if (graphicsQuality && document.activeElement !== graphicsQuality)
+        // The dropdown's hidden input holds the value; syncDropdownScope redraws
+        // its label. Skip while the user is working inside that dropdown.
+        if (
+          graphicsQuality &&
+          graphicsQuality.value !== resolvedQuality &&
+          !graphicsQuality.closest("[data-control-dropdown]")?.contains(document.activeElement)
+        ) {
           graphicsQuality.value = resolvedQuality;
+          syncDropdownScope(hudRefs!.settings, hudDropdownOpenKey);
+        }
         const graphicsHint = hudRefs!.settings.querySelector<HTMLElement>("[data-setting-hint='graphics_quality']");
         if (graphicsHint) graphicsHint.hidden = !settings.graphics_textures_pending;
         const autoPlace = hudRefs!.settings.querySelector<HTMLInputElement>("[data-setting='auto_place_districts']");
