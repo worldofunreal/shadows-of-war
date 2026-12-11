@@ -1252,25 +1252,26 @@ impl SowApp {
         let retry_waiting = self
             .profile_action_retry_at
             .is_some_and(|retry_at| retry_at > now);
-        if !retry_waiting
-            && let Some(episode_id) = self
-            .progress
-            .pending_campaign_completions
-            .iter()
-            .next()
-            .cloned()
-        {
-            if sow_data::campaign::episode(&episode_id).is_some() {
-                self.profile_action_retry_at = Some(now + Duration::from_secs(2));
-                let fields = serde_json::json!({ "episode_id": episode_id });
-                if let Some(fields) = fields.as_object() {
-                    self.post_profile_action(
-                        &format!("campaign completion:{episode_id}"),
-                        "/profile/campaign-complete",
-                        fields.clone(),
-                    );
+        if !retry_waiting {
+            if let Some(episode_id) = self
+                .progress
+                .pending_campaign_completions
+                .iter()
+                .next()
+                .cloned()
+            {
+                if sow_data::campaign::episode(&episode_id).is_some() {
+                    self.profile_action_retry_at = Some(now + Duration::from_secs(2));
+                    let fields = serde_json::json!({ "episode_id": episode_id });
+                    if let Some(fields) = fields.as_object() {
+                        self.post_profile_action(
+                            &format!("campaign completion:{episode_id}"),
+                            "/profile/campaign-complete",
+                            fields.clone(),
+                        );
+                    }
+                    return;
                 }
-                return;
             }
         }
 
