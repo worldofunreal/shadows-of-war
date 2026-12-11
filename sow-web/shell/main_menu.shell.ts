@@ -17,6 +17,7 @@ import {
     setAvatarImage,
 } from "./avatar-presentation.ts";
 import { SOWTooltip } from "./sow-tooltip.ts";
+import { syncDropdownScope } from "./sow-dropdown.ts";
 import {
     levelFromXp,
     profileShowcaseLeaderId,
@@ -4181,14 +4182,22 @@ function updateSettingsControls(overlay: HTMLElement, state: MenuState) {
             sliderInput.style.setProperty("--sow-music-fill", pct + "%");
         }
     }
-    const graphicsSelect = overlay.querySelector<HTMLSelectElement>("[data-setting='graphics_quality']");
-    if (graphicsSelect && document.activeElement !== graphicsSelect) {
-        graphicsSelect.value =
-            settings.graphics_quality === "low" || settings.graphics_quality === "medium" || settings.graphics_quality === "high"
-                ? settings.graphics_quality
-                : settings.terrain_relief === false
-                  ? "low"
-                  : "high";
+    const graphicsQuality = overlay.querySelector<HTMLInputElement>("[data-setting='graphics_quality']");
+    const resolvedQuality =
+        settings.graphics_quality === "low" || settings.graphics_quality === "medium" || settings.graphics_quality === "high"
+            ? settings.graphics_quality
+            : settings.terrain_relief === false
+              ? "low"
+              : "high";
+    // The dropdown's hidden input holds the value; syncDropdownScope redraws its label.
+    // Skip while the user works inside that dropdown.
+    if (
+        graphicsQuality &&
+        graphicsQuality.value !== resolvedQuality &&
+        !graphicsQuality.closest("[data-control-dropdown]")?.contains(document.activeElement)
+    ) {
+        graphicsQuality.value = resolvedQuality;
+        syncDropdownScope(overlay, menuUi.dropdownOpenKey);
     }
     const graphicsHint = overlay.querySelector<HTMLElement>("[data-setting-hint='graphics_quality']");
     if (graphicsHint) graphicsHint.hidden = !settings.graphics_textures_pending;

@@ -324,7 +324,7 @@ export function renderSettings() {
         renderAdvisorTipsSettingRow() +
         renderMatchClockSettingRow() +
         renderAutoPlaceDistrictsSettingRow(settings.auto_place_districts !== false) +
-        renderGraphicsQualitySettingRow(resolveGraphicsQuality(settings), Boolean(settings.graphics_textures_pending)) +
+        renderGraphicsQualitySettingRow(resolveGraphicsQuality(settings), Boolean(settings.graphics_textures_pending), "settings-graphics") +
         renderSkinSettingRow() +
         "<label class='sow-hud__setting-row sow-menu__settings-switch-row'>" +
         "<span class='sow-menu__settings-row-label'>" +

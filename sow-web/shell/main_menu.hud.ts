@@ -4424,7 +4424,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     menu.classList.add("is-building-card", "sow-hud__sheet");
     if (menu.getAttribute("role") !== "region") {
       menu.setAttribute("role", "region");
-      menu.setAttribute("aria-label", SOW_t("hud.buildings"));
+      menu.setAttribute("aria-label", SOW_t("site.buildings"));
     }
     menu.style.removeProperty("left");
     menu.style.removeProperty("top");
@@ -5785,7 +5785,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const card = hudRefs.hoverCard;
     if (!info) {
       card.classList.remove("is-mobile-summary");
-      card.classList.remove("is-space-constrained");
       card.classList.add("hidden");
       card.setAttribute("aria-hidden", "true");
       hudRefs.mobileHoverMetrics.innerHTML = "";
@@ -5822,9 +5821,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hudRefs.mobileHoverEra.dataset.era = eraKey;
     }
     hudRefs.mobileHoverEra.hidden = !era;
-    const hasSpace = positionHoverCard(card);
-    card.setAttribute("aria-hidden", String(!hasSpace));
-    return hasSpace;
+    return positionHoverCard(card);
   }
 
   function renderRingTargetSummary(mapMenu: HudMapMenu): boolean {
@@ -5832,6 +5829,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (!summary) return false;
     const info =
       supportsTouchHud() &&
+      mapMenu.open &&
       mapMenu.view === "radial" &&
       Number(mapMenu.target_player_id) > 0
         ? mapMenu.target_info
@@ -6488,60 +6486,62 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
     if (vw <= 0 || vh <= 0) return false;
-    const margin = 12;
+    const gutter = 8;
     const topbar = hudRefs.topbar;
     const topbarRect = topbar?.getBoundingClientRect();
-    const nameplateRect = hudRefs.nameplate.getBoundingClientRect();
+    const plateRect = hudRefs.nameplate.getBoundingClientRect();
     const topRightMenu = topbar?.querySelector<HTMLElement>(
       ".sow-hud__status-right",
     );
     const menuRect = topRightMenu?.getBoundingClientRect();
-    const hasNameplate = nameplateRect.width > 0;
-    const hasMenu = !!menuRect && menuRect.width > 0;
-    let gapLeft = margin;
-    let gapRight = vw - margin;
-    if (hasNameplate && hasMenu && menuRect) {
-      const leftBlock =
-        nameplateRect.right <= menuRect.left ? nameplateRect : menuRect;
-      const rightBlock = leftBlock === nameplateRect ? menuRect : nameplateRect;
-      gapLeft = Math.max(margin, Math.ceil(leftBlock.right) + margin);
-      gapRight = Math.min(vw - margin, Math.floor(rightBlock.left) - margin);
-    } else if (hasNameplate) {
-      if (nameplateRect.left < vw / 2)
-        gapLeft = Math.ceil(nameplateRect.right) + margin;
-      else gapRight = Math.floor(nameplateRect.left) - margin;
-    } else if (hasMenu && menuRect) {
-      if (menuRect.left < vw / 2) gapLeft = Math.ceil(menuRect.right) + margin;
-      else gapRight = Math.floor(menuRect.left) - margin;
-    }
+    const plate = plateRect.width > 0 ? plateRect : null;
+    const menu = menuRect && menuRect.width > 0 ? menuRect : null;
+    const safeLeft = Math.max(gutter, topbarRect?.left ?? 0);
+    const safeRight = Math.min(vw - gutter, topbarRect?.right || vw);
+    const menuCenter = menu ? (menu.left + menu.right) / 2 : vw / 2;
+    const plateOnLeft = plate
+      ? (plate.left + plate.right) / 2 < menuCenter
+      : menuCenter >= vw / 2;
+    const menuLeft = !plateOnLeft && menu ? menu.right + gutter : safeLeft;
+    const menuRight = plateOnLeft && menu ? menu.left - gutter : safeRight;
+    let left = plateOnLeft && plate ? plate.right + gutter : menuLeft;
+    let right = !plateOnLeft && plate ? plate.left - gutter : menuRight;
+    let top = Math.max(gutter, topbarRect?.top ?? 0);
     const mobileSummary = card.classList.contains("is-mobile-summary");
-    const availableWidth = Math.max(0, gapRight - gapLeft);
-    const hasMobileSpace =
-      !mobileSummary || (hasNameplate && hasMenu && availableWidth >= 112);
-    card.classList.toggle("is-space-constrained", !hasMobileSpace);
-    if (mobileSummary) card.setAttribute("aria-hidden", String(!hasMobileSpace));
-    card.style.removeProperty("--hover-width");
-    const maxWidth = mobileSummary ? 176 : 1200;
-    let width = Math.min(maxWidth, availableWidth);
-    if (!mobileSummary) {
-      card.classList.remove("is-width-constrained");
-      const buildings = card.querySelector<HTMLElement>("#sow-hud-hover-blds");
-      const buildingCount = buildings?.children.length || 0;
-      buildings?.style.setProperty(
-        "--hover-building-columns",
-        String(Math.max(1, Math.min(4, buildingCount))),
-      );
-      const naturalWidth = card.offsetWidth || card.getBoundingClientRect().width;
-      const constrained = naturalWidth > availableWidth;
-      card.classList.toggle("is-width-constrained", constrained);
-      width = Math.min(maxWidth, availableWidth, naturalWidth);
+    const below = !!plate && right - left < (mobileSummary ? 128 : 320);
+    if (below && plate) {
+      left = menuLeft;
+      right = menuRight;
+      top = Math.max(top, plate.bottom + gutter);
+      // These HUD elements can already occupy the row below the nameplate.
+      const obstacles = [
+        topbar?.querySelector("#sow-hud-match-clock"),
+        document.querySelector("#sow-story .sow-story__objective"),
+        hudRefs.notifications,
+      ];
+      for (const element of obstacles) {
+        const rect = element?.getBoundingClientRect();
+        if (rect && rect.height > 0 && rect.left < right && rect.right > left)
+          top = Math.max(top, rect.bottom + gutter);
+      }
     }
-    const left = gapLeft + Math.max(0, (gapRight - gapLeft - width) / 2);
-    const top = Math.max(margin, Math.ceil(topbarRect?.top ?? margin));
-    card.style.setProperty("--hover-x", Math.round(left) + "px");
-    card.style.setProperty("--hover-width", Math.round(width) + "px");
-    card.style.setProperty("--hover-y", Math.round(top) + "px");
-    return hasMobileSpace;
+    left = Math.max(safeLeft, left);
+    right = Math.min(safeRight, right);
+    const width = Math.floor(right - left);
+    card.classList.toggle("is-below-nameplate", below);
+    let fits = width >= (mobileSummary ? 128 : 200) && top + 64 <= vh;
+    if (fits) {
+      card.style.setProperty("--hover-x", (left + right) / 2 + "px");
+      card.style.setProperty("--hover-space", width + "px");
+      card.style.setProperty("--hover-y", Math.ceil(top) + "px");
+      if (mobileSummary || below)
+        fits = Math.ceil(top) + card.offsetHeight <= vh - gutter;
+      if (mobileSummary && hudRoot?.dataset.overlayOpen === "true")
+        fits = false;
+    }
+    card.classList.toggle("is-space-constrained", !fits);
+    card.setAttribute("aria-hidden", String(!fits));
+    return fits;
   }
 
   function bindRingInput() {
@@ -6552,7 +6552,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ring.positionViewportWidth = -1;
       ring.positionViewportHeight = -1;
       if (supportsTouchHud() && ring.targetSummary) {
-        renderRingTargetSummary(hudState?.hud?.map_menu || {});
+        const mapMenu = hudState?.hud?.map_menu || {};
+        renderRingTargetSummary(mapMenu);
+        const menu = openRingMenu();
+        if (menu) positionRing(menu, mapMenu);
       } else if (
         hudRefs?.hoverCard &&
         !hudRefs.hoverCard.classList.contains("hidden")
@@ -10176,7 +10179,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
 
     card.classList.remove("hidden");
-    card.setAttribute("aria-hidden", "false");
     if (hov.color) {
       card.style.setProperty("--hover-nation-color", hov.color);
     } else {

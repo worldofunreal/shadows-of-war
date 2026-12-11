@@ -707,25 +707,26 @@ html[dir="rtl"] #sow-hud-dev-layer {
   }
 }
 
-/* Floating Desktop Hover Tooltip (integrated avatar nameplate, disabled on touch) */
+/* Entity details are centered in the lane measured between the HUD controls. */
 .sow-hud__hover-card {
   position: fixed;
   top: 0;
   left: 0;
   box-sizing: border-box;
-  width: var(--hover-width, max-content);
-  max-width: min(1200px, calc(100vw - 32px));
+  width: max-content;
+  max-width: min(1200px, var(--hover-space, calc(100vw - 16px)));
   transform: translate3d(
-      var(--hover-x, 12px),
+      calc(var(--hover-x, 50vw) - 50%),
       var(--hover-y, 12px),
       0
     )
     scale(1);
   transform-origin: top center;
   padding: 8px 10px;
-  display: grid;
-  grid-template-columns: 260px 260px max-content;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   pointer-events: none;
   z-index: 62;
@@ -736,7 +737,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__hover-card.hidden {
   opacity: 0;
   transform: translate3d(
-      var(--hover-x, 12px),
+      calc(var(--hover-x, 50vw) - 50%),
       var(--hover-y, 12px),
       0
     )
@@ -744,29 +745,33 @@ html[dir="rtl"] #sow-hud-dev-layer {
   pointer-events: none;
 }
 
+.sow-hud__hover-card.is-space-constrained {
+  visibility: hidden;
+}
+
 .sow-hud__mobile-hover-summary {
   display: none;
 }
 
 @media (hover: none), (pointer: coarse) {
-  .sow-hud__hover-card {
-    display: none !important;
+  .sow-hud__hover-card:not(.is-mobile-summary) {
+    display: none;
   }
 
   .sow-hud__hover-card.is-mobile-summary {
-    display: flex !important;
-    flex-direction: column;
+    display: grid !important;
+    width: 176px;
+    grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
-    gap: 3px;
     padding: 5px 6px;
   }
 
-  .sow-hud__hover-card.is-mobile-summary.is-space-constrained {
-    display: none !important;
+  .sow-hud__hover-card.is-mobile-summary.is-below-nameplate {
+    width: 280px;
   }
 
   .sow-hud__hover-card.is-mobile-summary > :not(.sow-hud__mobile-hover-summary) {
-    display: none !important;
+    display: none;
   }
 
   .sow-hud__mobile-hover-summary {
@@ -778,6 +783,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
   .sow-hud__mobile-hover-heading {
     display: flex;
+    flex-wrap: wrap;
     min-width: 0;
     align-items: center;
     justify-content: space-between;
@@ -786,20 +792,22 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
   .sow-hud__mobile-hover-heading > strong {
     min-width: 0;
-    overflow: hidden;
+    flex: 1 1 80px;
+    overflow-wrap: anywhere;
     color: #fff8e8;
     font-size: 12px;
     font-weight: 800;
     line-height: 1.1;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .sow-hud__mobile-hover-summary .sow-hud__mobile-hover-era {
-    flex-shrink: 0;
+    max-width: 100%;
+    min-width: 0;
     gap: 3px;
     padding: 1px 5px;
     font-size: 9px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .sow-hud__hover-card .sow-hud__mobile-hover-era .sow-hud__inline-icon {
@@ -835,10 +843,19 @@ html[dir="rtl"] #sow-hud-dev-layer {
     font-size: 10px;
   }
 
+  .is-below-nameplate .sow-hud__mobile-hover-summary .sow-hud__ring-target-summary {
+    flex-direction: row;
+  }
+
+  .is-below-nameplate .sow-hud__mobile-hover-summary .sow-hud__ring-target-summary > span {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
 }
 
 .sow-hud__hover-plate {
   display: grid;
+  flex: 1 1 176px;
   grid-template-columns: 64px minmax(0, 1fr);
   width: 260px;
   align-items: center;
@@ -904,8 +921,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
+  max-width: 100%;
   gap: 4px;
-  flex-shrink: 0;
 }
 
 .sow-hud__hover-badges[hidden],
@@ -919,10 +936,18 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__hover-era {
   display: flex;
   min-width: 0;
+  max-width: 100%;
+}
+
+.sow-hud__hover-header :is(.sow-hud__hover-team-pill, .sow-hud__hover-era-pill) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .sow-hud__hover-building-preview {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
   display: grid;
   grid-template-columns: minmax(150px, 0.65fr) minmax(0, 2.35fr);
   align-items: center;
@@ -973,7 +998,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-building-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
   gap: 4px;
   min-width: 0;
 }
@@ -1041,8 +1066,9 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-stats {
   display: grid;
+  flex: 1 1 168px;
   width: 260px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(72px, 100%), 1fr));
   min-width: 0;
   align-items: center;
   gap: 5px;
@@ -1135,16 +1161,16 @@ html[dir="rtl"] #sow-hud-dev-layer {
   background-repeat: no-repeat;
 }
 
-/* Landscape compact keeps the same three groups together without stacking the building grid below them. */
-@media (orientation: landscape) and (max-height: 600px),
-  (orientation: landscape) and (max-width: 899px) {
+/* Use the smaller HUD typography in narrow or short viewports. */
+@media (max-width: 899px),
+  (orientation: landscape) and (max-height: 600px) {
   .sow-hud__hover-card {
-    grid-template-columns: 220px 225px max-content;
     gap: 5px;
     padding: 5px 7px;
   }
 
   .sow-hud__hover-plate {
+    flex-basis: 152px;
     grid-template-columns: 44px minmax(0, 1fr);
     width: 220px;
     gap: 6px;
@@ -1163,10 +1189,10 @@ html[dir="rtl"] #sow-hud-dev-layer {
     font-size: 14px;
   }
 
-  .sow-hud__hover-stats,
-  #sow-hud[data-compact="true"] .sow-hud__hover-card .sow-hud__hover-stats {
+  .sow-hud__hover-stats {
+    flex-basis: 140px;
     width: 225px;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(60px, 100%), 1fr));
     gap: 3px;
     font-size: 12px;
   }
@@ -1212,7 +1238,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   }
 
   .sow-hud__hover-building-stats {
-    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(90px, 100%), 1fr));
     gap: 3px;
   }
 
@@ -1220,44 +1246,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
     gap: 3px;
     padding: 2px 3px;
   }
-}
-
-.sow-hud__hover-card.is-width-constrained {
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 1.6fr);
-}
-
-.sow-hud__hover-card.is-width-constrained .sow-hud__hover-plate {
-  width: auto;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 6px;
-}
-
-.sow-hud__hover-card.is-width-constrained .sow-hud__hover-avatar-wrap {
-  width: 44px;
-  height: 44px;
-}
-
-.sow-hud__hover-card.is-width-constrained .sow-hud__hover-stats {
-  width: auto;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-#sow-hud[data-compact="true"]
-  .sow-hud__hover-card.is-width-constrained
-  .sow-hud__hover-stats {
-  width: auto;
-}
-
-.sow-hud__hover-card.is-width-constrained .sow-hud__hover-buildings {
-  grid-template-columns: repeat(var(--hover-building-columns, 4), minmax(0, 1fr));
-}
-
-.sow-hud__hover-card.is-width-constrained .sow-hud__hover-bld {
-  width: 100%;
-  max-width: 36px;
-  height: auto;
-  aspect-ratio: 1;
-  justify-self: center;
 }
 
 /* Left rail: attack ratio */

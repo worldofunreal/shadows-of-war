@@ -82,7 +82,7 @@ export function resolveGraphicsQuality(settings?: {
     return settings?.terrain_relief === false ? "low" : "high";
 }
 
-export function renderGraphicsQualitySettingRow(quality: string, texturesPending?: boolean, dropdownKey?: string) {
+export function renderGraphicsQualitySettingRow(quality: string, texturesPending: boolean, dropdownKey: string) {
     const normalized = quality === "low" || quality === "medium" ? quality : "high";
     const hint =
         "<div class='sow-menu__settings-hint' data-setting-hint='graphics_quality'" +
@@ -90,38 +90,26 @@ export function renderGraphicsQualitySettingRow(quality: string, texturesPending
         ">" +
         esc(SOW_t("menu.graphics_next_match_hint")) +
         "</div>";
-    if (dropdownKey) {
-        // Same theme dropdown as the language row. A div, not a label: a label
-        // would forward its clicks to the trigger button.
-        const label = SOW_t("menu.graphics_quality");
-        return (
-            "<div class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
-            "<span class='sow-menu__settings-row-label'>" + esc(label) + "</span>" +
-            SOW_renderDropdown({
-                key: dropdownKey,
-                className: "sow-menu__settings-dropdown",
-                label,
-                name: "graphics_quality",
-                setting: "graphics_quality",
-                value: normalized,
-                options: [
-                    { value: "low", label: SOW_t("menu.graphics_low") },
-                    { value: "medium", label: SOW_t("menu.graphics_medium") },
-                    { value: "high", label: SOW_t("menu.graphics_high") },
-                ],
-            }) +
-            "</div>" +
-            hint
-        );
-    }
+    // Same theme dropdown as the language row. A div, not a label: a label
+    // would forward its clicks to the trigger button.
+    const label = SOW_t("menu.graphics_quality");
     return (
-        "<label class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
-        "<span class='sow-menu__settings-row-label'>" + esc(SOW_t("menu.graphics_quality")) + "</span>" +
-        "<select class='sow-menu__settings-dropdown sow-control-dropdown__trigger' data-setting='graphics_quality'>" +
-        "<option value='low'" + (normalized === "low" ? " selected" : "") + ">" + esc(SOW_t("menu.graphics_low")) + "</option>" +
-        "<option value='medium'" + (normalized === "medium" ? " selected" : "") + ">" + esc(SOW_t("menu.graphics_medium")) + "</option>" +
-        "<option value='high'" + (normalized === "high" ? " selected" : "") + ">" + esc(SOW_t("menu.graphics_high")) + "</option>" +
-        "</select></label>" +
+        "<div class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
+        "<span class='sow-menu__settings-row-label'>" + esc(label) + "</span>" +
+        SOW_renderDropdown({
+            key: dropdownKey,
+            className: "sow-menu__settings-dropdown",
+            label,
+            name: "graphics_quality",
+            setting: "graphics_quality",
+            value: normalized,
+            options: [
+                { value: "low", label: SOW_t("menu.graphics_low") },
+                { value: "medium", label: SOW_t("menu.graphics_medium") },
+                { value: "high", label: SOW_t("menu.graphics_high") },
+            ],
+        }) +
+        "</div>" +
         hint
     );
 }
@@ -134,34 +122,36 @@ export function renderSkinSettingRow() {
         return skin.owned;
     });
     const selected = menuUi.state?.selected_skin || "";
-    const options = skins
-        .map(function (skin) {
-            return (
-                "<option value='" +
-                esc(skin.id) +
-                "'" +
-                (skin.id === selected ? " selected" : "") +
-                ">" +
-                esc(skinName(skin)) +
-                "</option>"
-            );
-        })
-        .join("");
+    const ownedSelection = skins.some(function (skin) {
+        return skin.id === selected;
+    });
+    // Like the old native select: an unowned selection shows the default option.
+    const value = ownedSelection ? selected : "";
+    const label = SOW_t("menu.skin");
+    // Same theme dropdown as the language row. A div, not a label: a label
+    // would forward its clicks to the trigger button.
     return (
-        "<label class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
+        "<div class='sow-hud__setting-row sow-hud__setting-card sow-menu__settings-dropdown-row'>" +
         "<span class='sow-menu__settings-row-label'>" +
         SKIN_SVG +
         "<span>" +
-        esc(SOW_t("menu.skin")) +
+        esc(label) +
         "</span></span>" +
-        "<select class='sow-menu__settings-dropdown sow-control-dropdown__trigger' data-setting='skin'>" +
-        "<option value=''" +
-        (selected ? "" : " selected") +
-        ">" +
-        esc(SOW_t("menu.skin_default")) +
-        "</option>" +
-        options +
-        "</select></label>"
+        SOW_renderDropdown({
+            key: "settings-skin",
+            className: "sow-menu__settings-dropdown",
+            label,
+            name: "skin",
+            setting: "skin",
+            value,
+            options: [
+                { value: "", label: SOW_t("menu.skin_default") },
+                ...skins.map(function (skin) {
+                    return { value: skin.id, label: skinName(skin) };
+                }),
+            ],
+        }) +
+        "</div>"
     );
 }
 

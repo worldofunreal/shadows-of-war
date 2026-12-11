@@ -423,8 +423,7 @@
   display: none;
 }
 
-.sow-menu__settings-dropdown .sow-control-dropdown__trigger,
-select.sow-menu__settings-dropdown {
+.sow-menu__settings-dropdown .sow-control-dropdown__trigger {
   height: 40px;
   border-top-color: color-mix(in srgb, var(--sow-control-accent) 42%, transparent);
   border-radius: 7px;
