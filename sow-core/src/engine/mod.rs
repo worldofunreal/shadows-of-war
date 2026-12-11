@@ -3298,7 +3298,7 @@ mod snapshot;
 mod spawn;
 pub use spawn::HumanSpawn;
 mod tick;
-pub use tick::TickProfile;
+pub use tick::{AiThinkProfile, TickProfile};
 
 #[cfg(test)]
 mod tests {

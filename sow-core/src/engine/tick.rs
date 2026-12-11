@@ -1,5 +1,28 @@
 use crate::engine::SowEngine;
 
+/// Per-phase microsecond breakdown of [`SowEngine::execute_ai_think`] captured by [`SowEngine::tick_profiled`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AiThinkProfile {
+    pub schedule_us: u64,
+    pub emotes_us: u64,
+    pub cache_refresh_us: u64,
+    pub diplomacy_index_us: u64,
+    pub council_build_us: u64,
+    pub council_combat_us: u64,
+    pub bot_build_us: u64,
+    pub bot_combat_us: u64,
+    pub bot_diplomacy_us: u64,
+    pub bot_fleets_us: u64,
+    pub apply_intents_us: u64,
+    pub slots_total: u32,
+    pub slots_council: u32,
+    pub slots_ghost: u32,
+    pub slots_nation: u32,
+    pub slots_tribe: u32,
+    pub decisions_applied: u32,
+    pub active_emotes: u32,
+}
+
 /// Per-phase microsecond breakdown and live entity counts captured by [`SowEngine::tick_profiled`].
 /// Pure POD struct so `sow-core` remains clock-free and 100% deterministic.
 #[derive(Clone, Copy, Debug, Default)]
@@ -8,6 +31,7 @@ pub struct TickProfile {
     pub total_us: u64,
     pub income_us: u64,
     pub ai_think_us: u64,
+    pub ai: AiThinkProfile,
     pub construction_us: u64,
     pub projectiles_us: u64,
     pub sam_us: u64,
@@ -15,6 +39,10 @@ pub struct TickProfile {
     pub sync_buildings_us: u64,
     pub trade_ships_us: u64,
     pub fleets_us: u64,
+    pub auto_emotes_us: u64,
+    pub check_winner_us: u64,
+    pub telemetry_us: u64,
+    pub alliances_decay_us: u64,
     pub snapshot_us: u64,
     pub alive_players: u32,
     pub buildings: u32,
@@ -263,7 +291,15 @@ impl SowEngine {
             self.execute_income();
             self.prune_alliance_diplomacy();
         });
-        let ai_think_us = measure_phase!(self.execute_ai_think());
+        let (ai_think_us, mut ai_profile) = {
+            let phase_start = clock.as_mut().map(|c| c());
+            let profile = self.execute_ai_think_inner(clock.as_deref_mut());
+            let elapsed = match (phase_start, clock.as_mut()) {
+                (Some(s), Some(c)) => c().saturating_sub(s),
+                _ => 0,
+            };
+            (elapsed, profile)
+        };
         let construction_us = measure_phase!({
             self.execute_construction();
             self.execute_eras();
@@ -278,63 +314,71 @@ impl SowEngine {
         let sync_buildings_us = measure_phase!(self.sync_building_ownership());
         let trade_ships_us = measure_phase!(self.execute_trade_ships());
         let fleets_us = measure_phase!(self.execute_fleets());
-        self.auto_emote_tile_capture_reactions();
-        self.check_winner();
-        self.update_match_telemetry();
+        let auto_emotes_us = measure_phase!(self.auto_emote_tile_capture_reactions());
+        let check_winner_us = measure_phase!(self.check_winner());
+        let telemetry_us = measure_phase!(self.update_match_telemetry());
 
-        let mut expired_alliances = Vec::new();
-        for player in &mut self.state.players {
-            let pid = player.id;
-            player.betrayal_retaliation_ticks = player.betrayal_retaliation_ticks.saturating_sub(1);
-            player.recapture_ticks = player.recapture_ticks.saturating_sub(1);
-            if !player.alive
-                || player.active_emote.is_some_and(|event| {
-                    event.expired(self.state.tick, self.state.config.tick_rate_ms)
-                })
-            {
-                player.active_emote = None;
-            }
+        let alliances_decay_us = measure_phase!({
+            let mut expired_alliances = Vec::new();
+            for player in &mut self.state.players {
+                let pid = player.id;
+                player.betrayal_retaliation_ticks =
+                    player.betrayal_retaliation_ticks.saturating_sub(1);
+                player.recapture_ticks = player.recapture_ticks.saturating_sub(1);
+                if !player.alive
+                    || player.active_emote.is_some_and(|event| {
+                        event.expired(self.state.tick, self.state.config.tick_rate_ms)
+                    })
+                {
+                    player.active_emote = None;
+                }
 
-            // Decay alliance timers
-            let mut expired_for_player = Vec::new();
-            for (&ally_id, timer) in &mut player.alliance_timers {
-                if *timer > 0 {
-                    *timer -= 1;
-                    if *timer == 0 {
-                        expired_for_player.push(ally_id);
+                // Decay alliance timers
+                let mut expired_for_player = Vec::new();
+                for (&ally_id, timer) in &mut player.alliance_timers {
+                    if *timer > 0 {
+                        *timer -= 1;
+                        if *timer == 0 {
+                            expired_for_player.push(ally_id);
+                        }
                     }
                 }
+                for ally_id in expired_for_player {
+                    player.alliances.retain(|&id| id != ally_id);
+                    player.alliance_timers.remove(&ally_id);
+                    expired_alliances.push((pid, ally_id));
+                }
             }
-            for ally_id in expired_for_player {
-                player.alliances.retain(|&id| id != ally_id);
-                player.alliance_timers.remove(&ally_id);
-                expired_alliances.push((pid, ally_id));
-            }
-        }
 
-        // Mutual expiration enforcement
-        let had_expired = !expired_alliances.is_empty();
-        for (a, b) in expired_alliances {
-            if let Some(p_b) = self.state.player_mut(b) {
-                p_b.alliances.retain(|&id| id != a);
-                p_b.alliance_timers.remove(&a);
+            // Mutual expiration enforcement
+            let had_expired = !expired_alliances.is_empty();
+            for (a, b) in expired_alliances {
+                if let Some(p_b) = self.state.player_mut(b) {
+                    p_b.alliances.retain(|&id| id != a);
+                    p_b.alliance_timers.remove(&a);
+                }
             }
-        }
-        if had_expired {
-            self.building_aggregates_dirty = true;
-        }
+            if had_expired {
+                self.building_aggregates_dirty = true;
+            }
+        });
 
         t_start.map(|s| {
             let total_us = clock.as_mut().map_or(0, |c| c().saturating_sub(s));
             let mut alive_players = 0u32;
+            let mut active_emotes = 0u32;
             let mut total_border_tiles = 0u32;
             for p in &self.state.players {
                 if p.alive {
                     alive_players += 1;
+                    if p.active_emote.is_some() {
+                        active_emotes += 1;
+                    }
                     total_border_tiles =
                         total_border_tiles.saturating_add(p.border_tiles.count_ones() as u32);
                 }
             }
+            ai_profile.active_emotes = active_emotes;
             let ports = self
                 .buildings
                 .iter()
@@ -355,6 +399,7 @@ impl SowEngine {
                 total_us,
                 income_us,
                 ai_think_us,
+                ai: ai_profile,
                 construction_us,
                 projectiles_us,
                 sam_us,
@@ -362,6 +407,10 @@ impl SowEngine {
                 sync_buildings_us,
                 trade_ships_us,
                 fleets_us,
+                auto_emotes_us,
+                check_winner_us,
+                telemetry_us,
+                alliances_decay_us,
                 snapshot_us: 0,
                 alive_players,
                 buildings: self.buildings.len() as u32,

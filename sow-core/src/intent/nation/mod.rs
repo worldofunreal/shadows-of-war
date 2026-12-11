@@ -97,8 +97,28 @@ impl SowEngine {
     /// - Each bot self-throttles via `think_window_ticks` keyed on tier.
     /// - Uses `placement_scratch.border_scratch` for zero-allocation border scanning.
     pub fn execute_ai_think(&mut self) {
+        let _ = self.execute_ai_think_inner(None::<&mut fn() -> u64>);
+    }
+
+    pub(crate) fn execute_ai_think_inner<F: FnMut() -> u64>(
+        &mut self,
+        mut clock: Option<&mut F>,
+    ) -> crate::engine::AiThinkProfile {
+        let mut prof = crate::engine::AiThinkProfile::default();
         if self.state.phase != crate::game::GamePhase::Playing {
-            return;
+            return prof;
+        }
+
+        macro_rules! measure_ai {
+            ($body:expr) => {{
+                let start = clock.as_mut().map(|c| c());
+                let res = $body;
+                let elapsed = match (start, clock.as_mut()) {
+                    (Some(s), Some(c)) => c().saturating_sub(s),
+                    _ => 0,
+                };
+                (elapsed, res)
+            }};
         }
 
         #[cfg(test)]
@@ -111,305 +131,333 @@ impl SowEngine {
 
         // Council actions are deterministic tick gates. Most human-only ticks do not schedule
         // an action, so avoid rebuilding attack indexes and allocating the AI schedule then.
-        let has_scheduled_ai = self.state.players.iter().any(|p| {
-            if !p.alive || self.campaign_halted_ids.contains(&p.id) {
-                return false;
-            }
-            if ai_tier(p.player_type, p.is_ai_controlled).is_some() {
-                return true;
-            }
-            if !self.council_enabled() || !self.eras.council_active(p.id) {
-                return false;
-            }
-            let Some(cards) = self.eras.player(p.id) else {
-                return false;
-            };
-            (crate::era::council_attack_turn(tick, p.id) && self.eras.council_acts(p.id))
-                || (crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
-                    && self.state.config.buildings_enabled
-                    && self.council_enabled()
-                    && self.eras.council_builds(p.id)
-                    && p.gold > 0.0)
-        });
-        if !has_scheduled_ai {
-            self.ai_attack_index.clear();
-            return;
-        }
-        self.rebuild_ai_attack_index();
-
-        // ── Build unified schedule ──────────────────────────────────────────
-        let mut schedule: Vec<AiSlot> = Vec::new();
-
-        for p in self.state.players.iter() {
-            // A human gets a slot only while their Council is on; `council_intent` keeps
-            // only the decisions their economy and attack settings cover.
-            let (tier, human) = match ai_tier(p.player_type, p.is_ai_controlled) {
-                Some(tier) => (tier, false),
-                None if self.council_enabled() && self.eras.council_active(p.id) => {
-                    (profile::AiTier::Ghost, true)
+        let (sched_us, schedule_opt) = measure_ai!({
+            let has_scheduled_ai = self.state.players.iter().any(|p| {
+                if !p.alive || self.campaign_halted_ids.contains(&p.id) {
+                    return false;
                 }
-                None => continue,
-            };
-            if !p.alive || self.campaign_halted_ids.contains(&p.id) {
-                continue;
-            }
-            // A Council attacks every 10 s and spends gold on the player's rhythm, both staged
-            // by player id.
-            if human {
+                if ai_tier(p.player_type, p.is_ai_controlled).is_some() {
+                    return true;
+                }
+                if !self.council_enabled() || !self.eras.council_active(p.id) {
+                    return false;
+                }
                 let Some(cards) = self.eras.player(p.id) else {
-                    continue;
+                    return false;
                 };
-                let do_attack =
-                    crate::era::council_attack_turn(tick, p.id) && self.eras.council_acts(p.id);
-                let do_structures =
-                    crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
+                (crate::era::council_attack_turn(tick, p.id) && self.eras.council_acts(p.id))
+                    || (crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
                         && self.state.config.buildings_enabled
                         && self.council_enabled()
                         && self.eras.council_builds(p.id)
-                        && p.gold > 0.0;
-                if !do_attack && !do_structures {
-                    continue;
-                }
-                let is_under_attack = do_attack && self.ai_is_under_attack(p.id).0;
-                // Every active attack posture may answer an incoming troop attack after the
-                // Ghost brain's deterministic retaliation delay.
-                let ghost_retaliation = (do_attack
-                    && cards.council_attack() != crate::era::CouncilAttack::Off)
-                    .then(|| self.ghost_retaliation_for(p.id, tick).0)
-                    .flatten();
-                let mut profile = ai_profile_for(
-                    &self.state.config.ai,
-                    tier,
-                    self.state.config.bot_difficulty,
-                )
-                .with_iq(crate::era::COUNCIL_IQ);
-                if self.eras.council_rank(p.id, crate::era::Skill::HuntTribes) >= 2 {
-                    // Hunt tribes rank 2 commits earlier and keeps less at home.
-                    profile.trigger_ratio *= 0.7;
-                    profile.reserve_ratio *= 0.7;
-                }
-                schedule.push(AiSlot {
-                    bot_id: p.id,
-                    tier,
-                    do_attack,
-                    do_structures,
-                    is_under_attack,
-                    ghost_retaliation,
-                    profile,
-                });
-                continue;
-            }
-            let bot_id = p.id;
-            let iq = p.iq;
-            // Ghosts and nations play to their own IQ; tribes keep their fixed posture.
-            let iq_scaled = tier != profile::AiTier::Tribe;
-            let profile = ai_profile_for(
-                &self.state.config.ai,
-                tier,
-                self.state.config.bot_difficulty,
-            );
-            let profile = if iq_scaled {
-                profile.with_iq(iq)
-            } else {
-                profile
-            };
-
-            // Unified metronomic scheduler for Nations, Tribes, AND ghost
-            // (is_ai_controlled) Humans. Tier is resolved once by
-            // `ai_tier(player_type, is_ai_controlled)` — the single source of
-            // truth. IQ (assigned per-tier at spawn) drives cadence; RNG is
-            // WyRand(seed, bot_id, interval) → lockstep-safe across clients.
-            let policy = profile::AiBehaviorPolicy::for_tier(tier);
-            let (is_under_attack, ghost_retaliation, _attack_entries_examined) =
-                if policy.uses_retaliation_ai {
-                    let (retaliation, examined) = self.ghost_retaliation_for(bot_id, tick);
-                    (retaliation.is_some(), retaliation, examined)
-                } else {
-                    let (under_attack, examined) = self.ai_is_under_attack(bot_id);
-                    (under_attack, None, examined)
-                };
-            let reacts_to_attack = iq >= 100 && is_under_attack;
-
-            let window = think_window_ticks(&self.state.config.ai, tier, reacts_to_attack);
-            let (min_interval, max_interval) = if iq_scaled && !reacts_to_attack {
-                profile::iq_think_window(window, iq)
-            } else {
-                window
-            };
-
-            let mut sched_rng = WyRand::new(
-                self.state
-                    .seed
-                    .wrapping_add(bot_id as u64)
-                    .wrapping_add(min_interval),
-            );
-            let interval = sched_rng
-                .next_int(min_interval as i32, max_interval as i32 + 1)
-                .max(1) as u64;
-            let offset = sched_rng.next_int(0, interval as i32) as u64;
-
-            let phase = tick % interval;
-            let scheduled_attack = phase == offset;
-            let retaliation_due =
-                ghost_retaliation.is_some_and(|retaliation| retaliation.is_ready_at(tick));
-            let do_attack = scheduled_attack || retaliation_due;
-
-            let do_structures = !self.campaign_structures_held(bot_id)
-                && if iq >= 100 {
-                    let one_third = (offset + interval / 3) % interval;
-                    let two_thirds = (offset + (interval * 2) / 3) % interval;
-                    scheduled_attack || phase == one_third || phase == two_thirds
-                } else {
-                    scheduled_attack
-                };
-
-            let cheapest_gold = cheapest_gold_cost(&self.state.config);
-            let can_build = do_structures && p.gold >= cheapest_gold;
-            if !do_attack && !can_build {
-                continue; // Nothing to do this tick for this entity
-            }
-
-            schedule.push(AiSlot {
-                bot_id,
-                tier,
-                do_attack,
-                do_structures: can_build,
-                is_under_attack,
-                ghost_retaliation,
-                profile,
+                        && p.gold > 0.0)
             });
-        }
+            if !has_scheduled_ai {
+                self.ai_attack_index.clear();
+                None
+            } else {
+                self.rebuild_ai_attack_index();
 
-        let schedule = self.cap_ai_schedule(schedule);
+                // ── Build unified schedule ──────────────────────────────────────────
+                let mut schedule: Vec<AiSlot> = Vec::new();
+
+                for p in self.state.players.iter() {
+                    // A human gets a slot only while their Council is on; `council_intent` keeps
+                    // only the decisions their economy and attack settings cover.
+                    let (tier, human) = match ai_tier(p.player_type, p.is_ai_controlled) {
+                        Some(tier) => (tier, false),
+                        None if self.council_enabled() && self.eras.council_active(p.id) => {
+                            (profile::AiTier::Ghost, true)
+                        }
+                        None => continue,
+                    };
+                    if !p.alive || self.campaign_halted_ids.contains(&p.id) {
+                        continue;
+                    }
+                    // A Council attacks every 10 s and spends gold on the player's rhythm, both staged
+                    // by player id.
+                    if human {
+                        let Some(cards) = self.eras.player(p.id) else {
+                            continue;
+                        };
+                        let do_attack = crate::era::council_attack_turn(tick, p.id)
+                            && self.eras.council_acts(p.id);
+                        let do_structures = crate::era::council_gold_turn(
+                            tick,
+                            p.id,
+                            cards.council_gold_ticks(),
+                        ) && self.state.config.buildings_enabled
+                            && self.council_enabled()
+                            && self.eras.council_builds(p.id)
+                            && p.gold > 0.0;
+                        if !do_attack && !do_structures {
+                            continue;
+                        }
+                        let is_under_attack = do_attack && self.ai_is_under_attack(p.id).0;
+                        // Every active attack posture may answer an incoming troop attack after the
+                        // Ghost brain's deterministic retaliation delay.
+                        let ghost_retaliation = (do_attack
+                            && cards.council_attack() != crate::era::CouncilAttack::Off)
+                            .then(|| self.ghost_retaliation_for(p.id, tick).0)
+                            .flatten();
+                        let mut profile = ai_profile_for(
+                            &self.state.config.ai,
+                            tier,
+                            self.state.config.bot_difficulty,
+                        )
+                        .with_iq(crate::era::COUNCIL_IQ);
+                        if self.eras.council_rank(p.id, crate::era::Skill::HuntTribes) >= 2 {
+                            // Hunt tribes rank 2 commits earlier and keeps less at home.
+                            profile.trigger_ratio *= 0.7;
+                            profile.reserve_ratio *= 0.7;
+                        }
+                        schedule.push(AiSlot {
+                            bot_id: p.id,
+                            tier,
+                            do_attack,
+                            do_structures,
+                            is_under_attack,
+                            ghost_retaliation,
+                            profile,
+                        });
+                        continue;
+                    }
+                    let bot_id = p.id;
+                    let iq = p.iq;
+                    // Ghosts and nations play to their own IQ; tribes keep their fixed posture.
+                    let iq_scaled = tier != profile::AiTier::Tribe;
+                    let profile = ai_profile_for(
+                        &self.state.config.ai,
+                        tier,
+                        self.state.config.bot_difficulty,
+                    );
+                    let profile = if iq_scaled {
+                        profile.with_iq(iq)
+                    } else {
+                        profile
+                    };
+
+                    // Unified metronomic scheduler for Nations, Tribes, AND ghost
+                    // (is_ai_controlled) Humans. Tier is resolved once by
+                    // `ai_tier(player_type, is_ai_controlled)` — the single source of
+                    // truth. IQ (assigned per-tier at spawn) drives cadence; RNG is
+                    // WyRand(seed, bot_id, interval) → lockstep-safe across clients.
+                    let policy = profile::AiBehaviorPolicy::for_tier(tier);
+                    let (is_under_attack, ghost_retaliation, _attack_entries_examined) =
+                        if policy.uses_retaliation_ai {
+                            let (retaliation, examined) = self.ghost_retaliation_for(bot_id, tick);
+                            (retaliation.is_some(), retaliation, examined)
+                        } else {
+                            let (under_attack, examined) = self.ai_is_under_attack(bot_id);
+                            (under_attack, None, examined)
+                        };
+                    let reacts_to_attack = iq >= 100 && is_under_attack;
+
+                    let window = think_window_ticks(&self.state.config.ai, tier, reacts_to_attack);
+                    let (min_interval, max_interval) = if iq_scaled && !reacts_to_attack {
+                        profile::iq_think_window(window, iq)
+                    } else {
+                        window
+                    };
+
+                    let mut sched_rng = WyRand::new(
+                        self.state
+                            .seed
+                            .wrapping_add(bot_id as u64)
+                            .wrapping_add(min_interval),
+                    );
+                    let interval = sched_rng
+                        .next_int(min_interval as i32, max_interval as i32 + 1)
+                        .max(1) as u64;
+                    let offset = sched_rng.next_int(0, interval as i32) as u64;
+
+                    let phase = tick % interval;
+                    let scheduled_attack = phase == offset;
+                    let retaliation_due =
+                        ghost_retaliation.is_some_and(|retaliation| retaliation.is_ready_at(tick));
+                    let do_attack = scheduled_attack || retaliation_due;
+
+                    let do_structures = !self.campaign_structures_held(bot_id)
+                        && if iq >= 100 {
+                            let one_third = (offset + interval / 3) % interval;
+                            let two_thirds = (offset + (interval * 2) / 3) % interval;
+                            scheduled_attack || phase == one_third || phase == two_thirds
+                        } else {
+                            scheduled_attack
+                        };
+
+                    let cheapest_gold = cheapest_gold_cost(&self.state.config);
+                    let can_build = do_structures && p.gold >= cheapest_gold;
+                    if !do_attack && !can_build {
+                        continue; // Nothing to do this tick for this entity
+                    }
+
+                    schedule.push(AiSlot {
+                        bot_id,
+                        tier,
+                        do_attack,
+                        do_structures: can_build,
+                        is_under_attack,
+                        ghost_retaliation,
+                        profile,
+                    });
+                }
+
+                Some(self.cap_ai_schedule(schedule))
+            }
+        });
+        prof.schedule_us = sched_us;
+        let Some(schedule) = schedule_opt else {
+            return prof;
+        };
 
         // Personality emotes (Ghosts/Nations) run on their own per-bot cadence, independent
         // of the combat/build schedule and even when no bot acts this tick.
-        self.ai_emote_personality_pass();
+        let (emotes_us, _) = measure_ai!(self.ai_emote_personality_pass());
+        prof.emotes_us = emotes_us;
 
         if schedule.is_empty() {
-            return;
+            return prof;
         }
 
         // ── Refresh shared building/boat counts once for this AI update ────
         let any_structures = schedule.iter().any(|slot| slot.do_structures);
         let any_attacks = schedule.iter().any(|slot| slot.do_attack);
-        if any_structures {
-            self.refresh_building_grid();
-        }
-        if any_structures || any_attacks {
-            self.refresh_building_counts_only();
-            self.refresh_ai_building_cache();
-        }
-        let num_lookup = self.state.player_lookup.len();
-        let map_w = self.state.map.width;
-        if any_structures && map_w > 0 {
-            for slot in &schedule {
-                if !slot.do_structures {
-                    continue;
-                }
-                self.ensure_owner_city_district_counts(slot.bot_id, map_w);
-            }
-        }
         let mut alive_warships_by_player: Vec<bool> = Vec::new();
         let mut owned_warships_by_player: Vec<u32> = Vec::new();
         let mut queued_warships_by_player: Vec<u32> = Vec::new();
-        if any_structures || any_attacks {
-            let mut shared = std::mem::take(&mut self.ai_building_cache);
-            shared.populated = true;
+        let (cache_refresh_us, _) = measure_ai!({
             if any_structures {
-                shared.alive_homes.clear();
-                for p in &self.state.players {
-                    if p.alive
-                        && let Some((hx, hy)) = p.home
-                    {
-                        shared.alive_homes.push((p.id, hx, hy));
+                self.refresh_building_grid();
+            }
+            if any_structures || any_attacks {
+                self.refresh_building_counts_only();
+                self.refresh_ai_building_cache();
+            }
+            let num_lookup = self.state.player_lookup.len();
+            let map_w = self.state.map.width;
+            if any_structures && map_w > 0 {
+                for slot in &schedule {
+                    if !slot.do_structures {
+                        continue;
                     }
+                    self.ensure_owner_city_district_counts(slot.bot_id, map_w);
                 }
             }
-            if any_attacks {
-                for slot_vec in &mut shared.warships_by_owner {
-                    slot_vec.clear();
-                }
-                if shared.warships_by_owner.len() < num_lookup {
-                    shared.warships_by_owner.resize_with(num_lookup, Vec::new);
-                } else {
-                    shared.warships_by_owner.truncate(num_lookup);
-                }
-                for list in shared.prey_by_comp.values_mut() {
-                    list.clear();
-                }
-
-                queued_warships_by_player.resize(num_lookup, 0);
-                for (&bid, state) in &self.building_productions {
-                    let queued = state.warship_queue_len() as u32;
-                    if queued > 0
-                        && let Ok(idx) = self.buildings.binary_search_by_key(&bid, |b| b.id)
-                    {
-                        let pid = usize::from(self.buildings[idx].owner_id);
-                        if pid < num_lookup {
-                            queued_warships_by_player[pid] =
-                                queued_warships_by_player[pid].saturating_add(queued);
+            if any_structures || any_attacks {
+                let mut shared = std::mem::take(&mut self.ai_building_cache);
+                shared.populated = true;
+                if any_structures {
+                    shared.alive_homes.clear();
+                    for p in &self.state.players {
+                        if p.alive
+                            && let Some((hx, hy)) = p.home
+                        {
+                            shared.alive_homes.push((p.id, hx, hy));
                         }
                     }
                 }
+                if any_attacks {
+                    for slot_vec in &mut shared.warships_by_owner {
+                        slot_vec.clear();
+                    }
+                    if shared.warships_by_owner.len() < num_lookup {
+                        shared.warships_by_owner.resize_with(num_lookup, Vec::new);
+                    } else {
+                        shared.warships_by_owner.truncate(num_lookup);
+                    }
+                    for list in shared.prey_by_comp.values_mut() {
+                        list.clear();
+                    }
 
-                self.refresh_bot_naval_slots_used();
-                self.bot_naval_cursors
-                    .resize(num_lookup, Default::default());
-
-                alive_warships_by_player.resize(num_lookup, false);
-                owned_warships_by_player.resize(num_lookup, 0);
-                for (fleet_idx, fleet) in self.fleets.iter().enumerate() {
-                    if fleet.unit_type == crate::game::UnitType::Warship {
-                        let pid = usize::from(fleet.owner_id);
-                        if pid < num_lookup {
-                            owned_warships_by_player[pid] =
-                                owned_warships_by_player[pid].saturating_add(1);
-                            if fleet.troops > 0.0 {
-                                alive_warships_by_player[pid] = true;
-                                shared.warships_by_owner[pid].push(fleet_idx);
+                    queued_warships_by_player.resize(num_lookup, 0);
+                    for (&bid, state) in &self.building_productions {
+                        let queued = state.warship_queue_len() as u32;
+                        if queued > 0
+                            && let Ok(idx) = self.buildings.binary_search_by_key(&bid, |b| b.id)
+                        {
+                            let pid = usize::from(self.buildings[idx].owner_id);
+                            if pid < num_lookup {
+                                queued_warships_by_player[pid] =
+                                    queued_warships_by_player[pid].saturating_add(queued);
                             }
                         }
-                    } else if fleet.troops > 0.0
-                        && matches!(
-                            fleet.unit_type,
-                            crate::game::UnitType::TradeShip | crate::game::UnitType::TransportShip
-                        )
-                    {
-                        let comp = self.water.component_of(fleet.current_tile);
-                        if comp != 0 {
-                            shared.prey_by_comp.entry(comp).or_default().push((
-                                fleet.id,
-                                fleet.owner_id,
-                                fleet.current_tile,
-                                fleet.unit_type == crate::game::UnitType::TransportShip,
-                            ));
+                    }
+
+                    self.refresh_bot_naval_slots_used();
+                    self.bot_naval_cursors
+                        .resize(num_lookup, Default::default());
+
+                    alive_warships_by_player.resize(num_lookup, false);
+                    owned_warships_by_player.resize(num_lookup, 0);
+                    for (fleet_idx, fleet) in self.fleets.iter().enumerate() {
+                        if fleet.unit_type == crate::game::UnitType::Warship {
+                            let pid = usize::from(fleet.owner_id);
+                            if pid < num_lookup {
+                                owned_warships_by_player[pid] =
+                                    owned_warships_by_player[pid].saturating_add(1);
+                                if fleet.troops > 0.0 {
+                                    alive_warships_by_player[pid] = true;
+                                    shared.warships_by_owner[pid].push(fleet_idx);
+                                }
+                            }
+                        } else if fleet.troops > 0.0
+                            && matches!(
+                                fleet.unit_type,
+                                crate::game::UnitType::TradeShip
+                                    | crate::game::UnitType::TransportShip
+                            )
+                        {
+                            let comp = self.water.component_of(fleet.current_tile);
+                            if comp != 0 {
+                                shared.prey_by_comp.entry(comp).or_default().push((
+                                    fleet.id,
+                                    fleet.owner_id,
+                                    fleet.current_tile,
+                                    fleet.unit_type == crate::game::UnitType::TransportShip,
+                                ));
+                            }
                         }
                     }
                 }
+                self.ai_building_cache = shared;
             }
-            self.ai_building_cache = shared;
-        }
+        });
+        prof.cache_refresh_us = cache_refresh_us;
 
         let shared = std::mem::take(&mut self.ai_building_cache);
 
         // ── Process capped scheduled bots ───────────────────────────────────
-        let diplomacy_index = any_attacks.then(|| self.build_ai_diplomacy_index());
+        let (diplomacy_index_us, diplomacy_index) =
+            measure_ai!(any_attacks.then(|| self.build_ai_diplomacy_index()));
+        prof.diplomacy_index_us = diplomacy_index_us;
         let mut decisions: Vec<BotDecision> = Vec::new();
 
         for slot in &schedule {
             let bot_id = slot.bot_id;
 
-            let bot_iq = {
+            let (bot_iq, is_council) = {
                 let Some(player) = self.state.player(bot_id) else {
                     continue;
                 };
                 if ai_tier(player.player_type, player.is_ai_controlled).is_none() {
-                    crate::era::COUNCIL_IQ
+                    (crate::era::COUNCIL_IQ, true)
                 } else {
-                    player.iq
+                    (player.iq, false)
                 }
             };
+            prof.slots_total = prof.slots_total.saturating_add(1);
+            if is_council {
+                prof.slots_council = prof.slots_council.saturating_add(1);
+            } else {
+                match slot.tier {
+                    profile::AiTier::Ghost => prof.slots_ghost = prof.slots_ghost.saturating_add(1),
+                    profile::AiTier::Nation => {
+                        prof.slots_nation = prof.slots_nation.saturating_add(1)
+                    }
+                    profile::AiTier::Tribe => prof.slots_tribe = prof.slots_tribe.saturating_add(1),
+                }
+            }
 
             // Smarter AIs act for half the cost. Below IQ 100 a send costs more than the
             // 500-point cap, so those bots never send troops or gold.
@@ -420,28 +468,41 @@ impl SowEngine {
             };
 
             if slot.do_attack {
-                let (neighbor_players, has_neutral) = self.nation_scan_neighbors(bot_id);
+                let (dip_us, (neighbor_players, has_neutral)) = measure_ai!({
+                    let (neighbor_players, has_neutral) = self.nation_scan_neighbors(bot_id);
 
-                self.nation_run_diplomacy_for_slot_indexed(
-                    (bot_id, bot_iq),
-                    (alliance_cost, send_cost),
-                    &neighbor_players,
-                    has_neutral,
-                    slot.is_under_attack,
-                    diplomacy_index.as_ref(),
-                    &mut decisions,
-                );
+                    self.nation_run_diplomacy_for_slot_indexed(
+                        (bot_id, bot_iq),
+                        (alliance_cost, send_cost),
+                        &neighbor_players,
+                        has_neutral,
+                        slot.is_under_attack,
+                        diplomacy_index.as_ref(),
+                        &mut decisions,
+                    );
+                    (neighbor_players, has_neutral)
+                });
+                if is_council {
+                    prof.council_combat_us = prof.council_combat_us.saturating_add(dip_us);
+                } else {
+                    prof.bot_diplomacy_us = prof.bot_diplomacy_us.saturating_add(dip_us);
+                }
 
-                self.nation_run_structure_build_for_slot(
+                let (bld_us, _) = measure_ai!(self.nation_run_structure_build_for_slot(
                     slot,
                     bot_id,
                     bot_iq,
                     build_cost,
                     &shared,
                     &mut decisions,
-                );
+                ));
+                if is_council {
+                    prof.council_build_us = prof.council_build_us.saturating_add(bld_us);
+                } else {
+                    prof.bot_build_us = prof.bot_build_us.saturating_add(bld_us);
+                }
 
-                self.nation_run_combat_for_slot_with_shared(
+                let (cmb_us, _) = measure_ai!(self.nation_run_combat_for_slot_with_shared(
                     slot,
                     (bot_id, bot_iq),
                     (attack_cost, alliance_cost),
@@ -449,154 +510,179 @@ impl SowEngine {
                     has_neutral,
                     Some(&shared),
                     &mut decisions,
-                );
+                ));
+                if is_council {
+                    prof.council_combat_us = prof.council_combat_us.saturating_add(cmb_us);
+                } else {
+                    prof.bot_combat_us = prof.bot_combat_us.saturating_add(cmb_us);
+                }
 
                 self.placement_scratch.neighbor_scratch = neighbor_players;
             } else {
-                self.nation_run_structure_build_for_slot(
+                let (bld_us, _) = measure_ai!(self.nation_run_structure_build_for_slot(
                     slot,
                     bot_id,
                     bot_iq,
                     build_cost,
                     &shared,
                     &mut decisions,
-                );
+                ));
+                if is_council {
+                    prof.council_build_us = prof.council_build_us.saturating_add(bld_us);
+                } else {
+                    prof.bot_build_us = prof.bot_build_us.saturating_add(bld_us);
+                }
             }
 
-            let is_pro = slot.is_pro(
-                bot_iq,
-                self.state.config.bot_difficulty,
-                self.state.config.ranked_1v1,
-            );
-            let ghost_warships_allowed = if slot.tier == profile::AiTier::Ghost
-                && !self.state.config.ranked_1v1
-                && self
-                    .state
-                    .player(bot_id)
-                    .is_some_and(|player| player.is_ai_controlled)
-                && self.campaign_relations.get(&bot_id).is_none()
-            {
-                crate::era::CouncilAttack::for_ghost(self.state.seed, bot_id)
-                    != crate::era::CouncilAttack::Passive
-            } else {
-                true
-            };
-            if slot.do_attack && is_pro && ghost_warships_allowed {
-                let pid = usize::from(bot_id);
-                let owned_warships = owned_warships_by_player.get(pid).copied().unwrap_or(0);
-                let queued_warships = queued_warships_by_player.get(pid).copied().unwrap_or(0);
-                let used_slots = self.bot_naval_slots_used.get(pid).copied().unwrap_or(0);
-                self.pro_fleet_decisions(
-                    bot_id,
-                    owned_warships,
-                    queued_warships,
-                    used_slots,
-                    &shared,
-                    &mut decisions,
+            let (flt_us, _) = measure_ai!({
+                let is_pro = slot.is_pro(
+                    bot_iq,
+                    self.state.config.bot_difficulty,
+                    self.state.config.ranked_1v1,
                 );
-            } else if slot.do_attack
-                && ghost_warships_allowed
-                && (self.legacy_building_rules
-                    || !structures::has_pending_build(&decisions, bot_id))
-                && !alive_warships_by_player
-                    .get(usize::from(bot_id))
-                    .copied()
-                    .unwrap_or(false)
-                && self.state.player(bot_id).is_some_and(|player| {
+                let ghost_warships_allowed = if slot.tier == profile::AiTier::Ghost
+                    && !self.state.config.ranked_1v1
+                    && self
+                        .state
+                        .player(bot_id)
+                        .is_some_and(|player| player.is_ai_controlled)
+                    && self.campaign_relations.get(&bot_id).is_none()
+                {
+                    crate::era::CouncilAttack::for_ghost(self.state.seed, bot_id)
+                        != crate::era::CouncilAttack::Passive
+                } else {
+                    true
+                };
+                if slot.do_attack && is_pro && ghost_warships_allowed {
                     let pid = usize::from(bot_id);
                     let owned_warships = owned_warships_by_player.get(pid).copied().unwrap_or(0);
                     let queued_warships = queued_warships_by_player.get(pid).copied().unwrap_or(0);
-                    let cost = if self.legacy_building_rules {
-                        crate::game::UnitType::Warship
-                            .gold_cost_with_owned_count_for_leader(owned_warships, player.leader)
-                    } else {
-                        crate::building::city_arsenal_cost_gold(
-                            crate::game::CityArsenalKind::Warship,
-                            owned_warships.saturating_add(queued_warships),
-                            player.leader,
-                            &player.era_bonus,
-                            &self.state.config,
-                        )
-                    };
                     let used_slots = self.bot_naval_slots_used.get(pid).copied().unwrap_or(0);
-                    let cap = crate::building::cost::player_fleet_capacity_from_port_slots(
-                        self.building_aggregates
-                            .get(pid)
-                            .map_or(0, |agg| agg.port_fleet_slots),
+                    self.pro_fleet_decisions(
+                        bot_id,
+                        owned_warships,
+                        queued_warships,
+                        used_slots,
+                        &shared,
+                        &mut decisions,
                     );
-                    player.gold >= cost && used_slots.saturating_add(queued_warships) < cap
-                })
-                && self.campaign_allows_action(crate::campaign::CampaignAction::Warship)
-            {
-                if !self.legacy_building_rules {
-                    if let Some(port_id) = self.ai_warship_port_id(bot_id, &shared) {
+                } else if slot.do_attack
+                    && ghost_warships_allowed
+                    && (self.legacy_building_rules
+                        || !structures::has_pending_build(&decisions, bot_id))
+                    && !alive_warships_by_player
+                        .get(usize::from(bot_id))
+                        .copied()
+                        .unwrap_or(false)
+                    && self.state.player(bot_id).is_some_and(|player| {
+                        let pid = usize::from(bot_id);
+                        let owned_warships =
+                            owned_warships_by_player.get(pid).copied().unwrap_or(0);
+                        let queued_warships =
+                            queued_warships_by_player.get(pid).copied().unwrap_or(0);
+                        let cost = if self.legacy_building_rules {
+                            crate::game::UnitType::Warship
+                                .gold_cost_with_owned_count_for_leader(
+                                    owned_warships,
+                                    player.leader,
+                                )
+                        } else {
+                            crate::building::city_arsenal_cost_gold(
+                                crate::game::CityArsenalKind::Warship,
+                                owned_warships.saturating_add(queued_warships),
+                                player.leader,
+                                &player.era_bonus,
+                                &self.state.config,
+                            )
+                        };
+                        let used_slots = self.bot_naval_slots_used.get(pid).copied().unwrap_or(0);
+                        let cap = crate::building::cost::player_fleet_capacity_from_port_slots(
+                            self.building_aggregates
+                                .get(pid)
+                                .map_or(0, |agg| agg.port_fleet_slots),
+                        );
+                        player.gold >= cost && used_slots.saturating_add(queued_warships) < cap
+                    })
+                    && self.campaign_allows_action(crate::campaign::CampaignAction::Warship)
+                {
+                    if !self.legacy_building_rules {
+                        if let Some(port_id) = self.ai_warship_port_id(bot_id, &shared) {
+                            decisions.push(BotDecision {
+                                bot_id,
+                                kind: profile::BotDecisionKind::Build,
+                                intent: crate::protocol::GameplayIntent::BuildingProduction {
+                                    building_id: port_id,
+                                    kind: crate::game::CityArsenalKind::Warship,
+                                },
+                            });
+                        }
+                    } else if let Some(target_tile) = self.ai_warship_patrol_target(bot_id) {
                         decisions.push(BotDecision {
                             bot_id,
                             kind: profile::BotDecisionKind::Build,
-                            intent: crate::protocol::GameplayIntent::BuildingProduction {
-                                building_id: port_id,
-                                kind: crate::game::CityArsenalKind::Warship,
+                            intent: crate::protocol::GameplayIntent::BuildShip {
+                                target_tile,
+                                kind: crate::game::UnitType::Warship,
                             },
                         });
                     }
-                } else if let Some(target_tile) = self.ai_warship_patrol_target(bot_id) {
-                    decisions.push(BotDecision {
-                        bot_id,
-                        kind: profile::BotDecisionKind::Build,
-                        intent: crate::protocol::GameplayIntent::BuildShip {
-                            target_tile,
-                            kind: crate::game::UnitType::Warship,
-                        },
-                    });
                 }
-            }
+            });
+            prof.bot_fleets_us = prof.bot_fleets_us.saturating_add(flt_us);
         }
 
         self.ai_building_cache = shared;
 
-        // Only combat and fleets go through the Council intent filter. Its construction
-        // already ran in priority order against the live gold and the indexed sites.
-        decisions.retain(|d| {
-            self.state.player(d.bot_id).is_none_or(|p| {
-                ai_tier(p.player_type, p.is_ai_controlled).is_some()
-                    || self.council_allows_intent(d.bot_id, &d.intent)
-            })
-        });
-
-        // ── Apply decisions deterministically ───────────────────────────────
-        decisions.sort_by_key(|d| (d.bot_id, d.kind));
-        #[cfg(test)]
-        {
-            self.test_last_ai_intents = decisions
-                .iter()
-                .map(|d| StampedIntent {
-                    player_id: d.bot_id,
-                    intent: d.intent.clone(),
+        let (apply_us, applied_count) = measure_ai!({
+            // Only combat and fleets go through the Council intent filter. Its construction
+            // already ran in priority order against the live gold and the indexed sites.
+            decisions.retain(|d| {
+                self.state.player(d.bot_id).is_none_or(|p| {
+                    ai_tier(p.player_type, p.is_ai_controlled).is_some()
+                        || self.council_allows_intent(d.bot_id, &d.intent)
                 })
-                .collect();
-        }
-        for (intent_index, d) in decisions.into_iter().enumerate() {
-            // Personality action hooks (attack/betrayal Threat) at the single launch point.
-            self.ai_emote_on_action(d.bot_id, &d.intent);
-            let fleet = match &d.intent {
-                crate::protocol::GameplayIntent::LaunchFleet {
-                    target_tile,
-                    troops,
-                } => Some((*target_tile, *troops)),
-                _ => None,
-            };
-            let route =
-                fleet.and_then(|(target_tile, _)| self.take_bot_route(d.bot_id, target_tile));
-            let stamped = StampedIntent {
-                player_id: d.bot_id,
-                intent: d.intent,
-            };
-            if let Some(route) = route {
-                self.apply_stamped_intent_with_fleet_route(&stamped, route, intent_index as u32);
-            } else {
-                self.apply_stamped_intent(&stamped, intent_index as u32);
+            });
+
+            // ── Apply decisions deterministically ───────────────────────────────
+            decisions.sort_by_key(|d| (d.bot_id, d.kind));
+            #[cfg(test)]
+            {
+                self.test_last_ai_intents = decisions
+                    .iter()
+                    .map(|d| StampedIntent {
+                        player_id: d.bot_id,
+                        intent: d.intent.clone(),
+                    })
+                    .collect();
             }
-        }
+            let count = decisions.len() as u32;
+            for (intent_index, d) in decisions.into_iter().enumerate() {
+                // Personality action hooks (attack/betrayal Threat) at the single launch point.
+                self.ai_emote_on_action(d.bot_id, &d.intent);
+                let fleet = match &d.intent {
+                    crate::protocol::GameplayIntent::LaunchFleet {
+                        target_tile,
+                        troops,
+                    } => Some((*target_tile, *troops)),
+                    _ => None,
+                };
+                let route =
+                    fleet.and_then(|(target_tile, _)| self.take_bot_route(d.bot_id, target_tile));
+                let stamped = StampedIntent {
+                    player_id: d.bot_id,
+                    intent: d.intent,
+                };
+                if let Some(route) = route {
+                    self.apply_stamped_intent_with_fleet_route(&stamped, route, intent_index as u32);
+                } else {
+                    self.apply_stamped_intent(&stamped, intent_index as u32);
+                }
+            }
+            count
+        });
+        prof.apply_intents_us = apply_us;
+        prof.decisions_applied = applied_count;
+        prof
     }
 
     fn ai_warship_port_id(&self, owner_id: u16, shared: &AiTickShared) -> Option<u64> {
