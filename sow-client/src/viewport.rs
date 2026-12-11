@@ -53,18 +53,15 @@ impl Viewport {
 }
 
 pub fn sync_wasm_window(app: &SowApp, win: &dyn winit::window::Window) {
-    let (w, h) = crate::web_canvas::canvas_logical_size();
-    // ponytail: query device_pixel_ratio directly as winit scale_factor is 1.0 initially
-    let sf = crate::web_canvas::device_pixel_ratio();
-    let expected_w = (w * sf) as u32;
-    let expected_h = (h * sf) as u32;
+    let (expected_w, expected_h) = crate::web_canvas::physical_viewport_size();
+    let expected_w = expected_w.max(1);
+    let expected_h = expected_h.max(1);
 
-    // ±1px tolerance: physical = logical × dpr can land on a fractional value, so an exact
-    // compare flip-flops every frame on fractional-DPI displays and churns
-    // request_surface_size. Restores dde7d6f's known-good `abs_diff > 1` guard.
+    // ±1px tolerance: avoid churn on fractional-DPI displays and request exact capped physical px
+    // so winit never expands the canvas back to uncapped raw DPR.
     if app.gfx.configured_physical.width.abs_diff(expected_w) > 1
         || app.gfx.configured_physical.height.abs_diff(expected_h) > 1
     {
-        let _ = win.request_surface_size(winit::dpi::LogicalSize::new(w, h).into());
+        let _ = win.request_surface_size(PhysicalSize::new(expected_w, expected_h).into());
     }
 }

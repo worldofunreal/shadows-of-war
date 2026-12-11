@@ -25,7 +25,19 @@ impl SowApp {
                 }
                 event_loop.exit();
             }
-            WindowEvent::SurfaceResized(size) => self.apply_surface_resize(size, false),
+            WindowEvent::SurfaceResized(size) => {
+                #[cfg(target_arch = "wasm32")]
+                let size = {
+                    crate::web_canvas::invalidate_viewport_cache();
+                    let (pw, ph) = crate::web_canvas::physical_viewport_size();
+                    if pw > 0 && ph > 0 {
+                        winit::dpi::PhysicalSize::new(pw, ph)
+                    } else {
+                        size
+                    }
+                };
+                self.apply_surface_resize(size, false);
+            }
             WindowEvent::ScaleFactorChanged { .. } => {
                 crate::web_canvas::invalidate_viewport_cache();
                 if let Some(window) = self.gfx.window.as_ref() {

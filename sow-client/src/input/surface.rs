@@ -142,7 +142,6 @@ impl SowApp {
                 self.apply_surface_resize(winit::dpi::PhysicalSize::new(pw, ph), true);
             }
             if let Some(win) = self.gfx.window.as_ref() {
-                crate::viewport::sync_wasm_window(self, win.as_ref());
                 win.request_redraw();
             }
         }
