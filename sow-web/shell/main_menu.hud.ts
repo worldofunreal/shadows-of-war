@@ -357,7 +357,6 @@ type HudRefs = {
   deployFill: HTMLElement;
   deployStatus: HTMLElement;
   deployLocate: HTMLElement;
-  awaitingPlayers: HTMLElement;
   buildingsStrip: HTMLElement;
   worldCelebrationsOverlay: HTMLElement;
   buildingButtons: HTMLButtonElement[];
@@ -2138,7 +2137,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       deployFill: requiredHudElement("sow-hud-deploy-fill"),
       deployStatus: requiredHudElement("sow-hud-deploy-status"),
       deployLocate: requiredHudElement("sow-hud-deploy-locate"),
-      awaitingPlayers: requiredHudElement("sow-hud-awaiting-players"),
       buildingsStrip: requiredHudElement("sow-hud-buildings-strip"),
       worldCelebrationsOverlay: requiredHudElement(
         "sow-hud-world-celebrations-overlay",
@@ -2391,9 +2389,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '<header class="sow-hud__topbar">' +
       '<div class="sow-hud__match-status">' +
       '<span class="sow-hud__match-clock" id="sow-hud-match-clock" hidden></span>' +
-      '<span class="sow-hud__awaiting-players" id="sow-hud-awaiting-players" role="status" aria-live="polite" hidden>' +
-      SOW_t("hud.awaiting_players") +
-      "</span>" +
       "</div>" +
       '  <div class="sow-hud__status-right">' +
       '    <button class="sow-hud__icon-btn sow-hud__exit-pill" type="button" data-command="prompt_surrender" aria-label="' +
@@ -10599,7 +10594,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     syncCompactHudDensity(hudScreen);
 
     const hud = hudState.hud;
-    hudRefs!.awaitingPlayers.hidden = !hud.awaiting_players;
     const settings = hudState.settings || DEFAULT_HUD_SETTINGS;
     const settingsOpen = activeHudPanel === "settings";
     const inboxOpen = activeHudPanel === "inbox";

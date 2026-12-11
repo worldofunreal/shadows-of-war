@@ -12,14 +12,14 @@ impl SowApp {
                 UiAction::ConnectToServer(addr) => {
                     self.ui.app.main_menu_state.is_connecting = true;
                     let url = addr.clone();
-                    spawn_sow_client_connect(url, &self.net.connect_tx);
+                    spawn_sow_client_connect(url, &self.net.connect_tx, None);
                 }
                 UiAction::RetryConnection => {
                     self.ui.app.main_menu_state.error_message = None;
                     self.ui.app.main_menu_state.notice = None;
                     self.ui.app.main_menu_state.is_connecting = true;
                     let url = self.ui.app.main_menu_state.server_address.clone();
-                    spawn_sow_client_connect(url, &self.net.connect_tx);
+                    spawn_sow_client_connect(url, &self.net.connect_tx, None);
                 }
                 UiAction::JoinLobby(id) => {
                     if self.ui.app.main_menu_state.is_waiting {
@@ -489,7 +489,7 @@ impl SowApp {
             );
             self.ui.app.main_menu_state.is_connecting = true;
             let url = self.net.ws_url.clone();
-            spawn_sow_client_connect(url, &self.net.connect_tx);
+            spawn_sow_client_connect(url, &self.net.connect_tx, None);
         }
     }
 }

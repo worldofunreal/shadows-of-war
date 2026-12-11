@@ -9,12 +9,10 @@ use log::{error, info, warn};
 use rand::{RngCore, rngs::OsRng};
 use rustls::{Certificate, PrivateKey, ServerConfig};
 use sha2::{Digest, Sha256};
-use sow_core::game_config::{BotDifficulty, GameConfig};
-use sow_core::player::Leader;
+use sow_core::game_config::GameConfig;
 use sow_core::protocol::{
-    ClientMessage, ExitReason, GameplayIntent, LobbyInfo, LobbyKind, LobbyPlayerSyncState,
-    ServerLobbiesBroadcastMessage, ServerLobbyClosedMessage, ServerMessage, ServerTurnMessage,
-    StampedIntent, Team, Turn,
+    ClientMessage, ExitReason, GameplayIntent, ServerLobbyClosedMessage, ServerMessage,
+    ServerTurnMessage, StampedIntent, Team, Turn,
 };
 use sow_core::spawn_rate_limit::SpawnIntentRateLimit;
 use std::collections::{HashMap, HashSet};
@@ -426,10 +424,7 @@ fn base_mgmt_port() -> u16 {
         .unwrap_or(DEFAULT_MGMT_PORT)
 }
 
-/// Seconds without any frame before a connection is classified as the
-/// orchestration/operations WS (the optional bot/backfill client sends nothing,
-/// while players send their admission frame within ~2s).
-const ORCHESTRATOR_GRACE_SECS: u64 = 3;
+const ADMISSION_FRAME_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Max consecutive missed ticks before dropping a slow client.
 /// At 10 ticks/s, 100 = 10 seconds of grace before dropping a slow client.
@@ -1823,13 +1818,11 @@ async fn ws_task(
     let (mut write, mut read) = ws.split();
     let (direct_tx, mut direct_rx) = mpsc::channel::<Arc<Vec<u8>>>(PER_CLIENT_CHANNEL);
 
-    // First frame decides the role. The optional bot/backfill orchestrator (or
-    // an operations client) sends nothing: classify it after a short grace
-    // period.
+    // This listener belongs to a single match. Every player must present a ticket.
     let first_frame_started = Instant::now();
     let first_frame_us: u128;
     let registration: Option<RelayRegistration>;
-    match tokio::time::timeout(Duration::from_secs(ORCHESTRATOR_GRACE_SECS), read.next()).await {
+    match tokio::time::timeout(ADMISSION_FRAME_TIMEOUT, read.next()).await {
         Ok(Some(Ok(Message::Binary(b)))) => {
             first_frame_us = first_frame_started.elapsed().as_micros();
             match bincode::deserialize::<ClientMessage>(&b) {
@@ -1914,10 +1907,17 @@ async fn ws_task(
         }
         Err(_) => {
             first_frame_us = first_frame_started.elapsed().as_micros();
-            // Nothing in the grace window → optional orchestration/operations
-            // WS (the bot/backfill compatibility client uses this feed).
-            log_handshake_timing("orchestrator_grace_timeout", ws_us, first_frame_us);
-            orchestrator_task(&mut write, &mut read, &registry).await;
+            log_handshake_timing("admission_frame_timeout", ws_us, first_frame_us);
+            let _ = tokio::time::timeout(
+                Duration::from_secs(1),
+                close_ws_with_reason(
+                    &mut write,
+                    &mut read,
+                    CloseCode::Again,
+                    "relay admission timed out",
+                ),
+            )
+            .await;
             return;
         }
     }
@@ -1934,14 +1934,19 @@ async fn ws_task(
     // relay endpoint carried by ServerStartMessage.
     if role.is_none() {
         warn!("[relay] rejecting unowned/invalid player connection fd={fd}");
+        let match_closed = registry
+            .read()
+            .await
+            .values()
+            .all(|lobby| lobby.closing.load(Ordering::Acquire));
+        let (code, reason) = if match_closed {
+            (CloseCode::Normal, "relay match finalized")
+        } else {
+            (CloseCode::Policy, "relay admission rejected")
+        };
         let close = tokio::time::timeout(
             Duration::from_millis(ws_write_timeout_ms()),
-            close_ws_with_reason(
-                &mut write,
-                &mut read,
-                CloseCode::Policy,
-                "relay admission rejected",
-            ),
+            close_ws_with_reason(&mut write, &mut read, code, reason),
         )
         .await;
         if !matches!(&close, Ok(Ok(()))) {
@@ -2530,81 +2535,6 @@ where
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(error.to_string()),
         Err(_) => Err("timed out flushing admission history".to_string()),
-    }
-}
-
-/// Optional orchestration connection: periodic `LobbiesBroadcast` of registered
-/// lobbies for bot/backfill compatibility and operations tooling.
-async fn orchestrator_task(
-    write: &mut futures_util::stream::SplitSink<
-        tokio_tungstenite::WebSocketStream<TcpStream>,
-        Message,
-    >,
-    read: &mut futures_util::stream::SplitStream<tokio_tungstenite::WebSocketStream<TcpStream>>,
-    registry: &Registry,
-) {
-    let mut ticker = interval(Duration::from_secs(1));
-    loop {
-        tokio::select! {
-            _ = ticker.tick() => {
-                let lobbies: Vec<LobbyInfo> = {
-                    let reg = registry.read().await;
-                    reg.values().map(lobby_info).collect()
-                };
-                let msg = ServerMessage::LobbiesBroadcast(ServerLobbiesBroadcastMessage {
-                    lobbies,
-                });
-                if let Ok(json) = bincode::serialize(&msg) {
-                    match tokio::time::timeout(Duration::from_millis(ws_write_timeout_ms()), write.send(Message::Binary(json))).await {
-                        Ok(Ok(())) => {}
-                        _ => break,
-                    }
-                }
-            }
-            msg = read.next() => {
-                match msg {
-                    Some(Ok(_)) => {}
-                    _ => break,
-                }
-            }
-            _ = tokio::time::sleep(Duration::from_secs(15)) => { break; }
-        }
-    }
-    info!("[ws] orchestrator done");
-}
-
-/// Registry lobby as the broadcast LobbyInfo (roster = valid players).
-fn lobby_info(state: &Arc<LobbyState>) -> LobbyInfo {
-    let mut players: Vec<LobbyPlayerSyncState> = state
-        .valid_players
-        .iter()
-        .map(|(pid, name)| LobbyPlayerSyncState {
-            name: name.clone(),
-            is_ready: false,
-            download_progress: 100,
-            leader: Some(Leader::of("cleopatra")),
-            player_id: *pid,
-            team: None,
-        })
-        .collect();
-    players.sort_by_key(|p| p.player_id);
-    LobbyInfo {
-        id: state.id,
-        num_players: players.len() as u32,
-        max_players: players.len() as u32,
-        is_counting_down: false,
-        timer_secs: 0.0,
-        map_name: "world".to_string(),
-        game_mode: "FFA".to_string(),
-        players,
-        has_password: false,
-        host_name: String::new(),
-        bot_count: 0,
-        nation_count: 0,
-        global_speed_multiplier: sow_core::game_config::NORMAL_GAME_SPEED,
-        bot_difficulty: BotDifficulty::Vanilla,
-        kind: LobbyKind::Matchmaking,
-        title: None,
     }
 }
 

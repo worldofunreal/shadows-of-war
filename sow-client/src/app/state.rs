@@ -280,8 +280,6 @@ pub struct NetState {
     /// Normalized cause last written to the console, to suppress repeated identical errors.
     pub ws_last_connect_error: Option<String>,
     pub ws_last_connect_log_at: Option<web_time::Instant>,
-    /// Stop retrying when the relay explicitly rejects this session as terminal.
-    pub ws_reconnect_stopped: bool,
     pub ws_connect_not_before: web_time::Instant,
     pub ws_reconnect_after_resume: bool,
     pub current_ping_ms: Option<u32>,
@@ -290,6 +288,12 @@ pub struct NetState {
     /// Set when the orchestrator handed us off to a game relay (Start carried
     /// relay_host). The loader uses this instead of string-matching ws_url.
     pub relay_handoff_done: bool,
+    /// Cancels an in-flight socket open before it can send an obsolete admission ticket.
+    pub pending_relay_connect: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Total time allowed for the current handoff or reconnect.
+    pub relay_retry_until: Option<web_time::Instant>,
+    /// Deadline for the admission acknowledgment or for the first turn after GameReady.
+    pub relay_response_due: Option<web_time::Instant>,
     /// Prevents sending the match-load completion frame more than once.
     pub game_ready_sent: bool,
 }
@@ -307,7 +311,7 @@ pub struct SimState {
     pub my_player_id: Option<u16>,
     pub my_lobby_id: Option<u64>,
     /// Short-lived capability used only for the direct relay Ready frame.
-    pub relay_ticket: Option<String>,
+    pub relay_ticket: Option<(u64, u16, String)>,
     /// Rotating capability returned by the relay for the next reconnect.
     pub relay_reconnect_ticket: Option<String>,
     pub map_w: u32,

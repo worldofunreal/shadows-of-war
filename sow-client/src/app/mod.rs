@@ -22,7 +22,9 @@ impl SowApp {
         self.update_net(now);
         self.update_assets();
         self.update_loader();
-        self.send_game_ready_if_needed();
+        if self.ui.app.phase == crate::ClientPhase::Playing {
+            self.send_game_ready_if_needed();
+        }
         self.poll_reward_profile_sync(now);
         self.poll_identity_profile_retry(now);
         self.poll_profile_actions(now);
@@ -107,10 +109,10 @@ impl SowApp {
         }
     }
 
-    fn send_game_ready_if_needed(&mut self) {
-        if self.ui.app.phase != crate::ClientPhase::Playing
-            || self.net.is_offline
+    pub(crate) fn send_game_ready_if_needed(&mut self) {
+        if self.net.is_offline
             || !self.ws_on_relay()
+            || !self.ui.app.main_menu_state.is_connected
             || self.net.game_ready_sent
         {
             return;
@@ -126,7 +128,9 @@ impl SowApp {
         if let Ok(frame) = bincode::serialize(&message) {
             client.send(frame);
             self.net.game_ready_sent = true;
-            self.ui.app.hud_state.awaiting_players = true;
+            if self.sim.last_turn_number.is_none() && self.sim.turn_queue.is_empty() {
+                self.wait_for_relay_response(10_000);
+            }
             log::info!(
                 "[CLIENT NET] Game load complete; waiting for relay turn lobby={lobby_id} player={player_id}"
             );

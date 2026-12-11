@@ -80,6 +80,12 @@ impl SowApp {
                     } => {
                         if self.sim.my_lobby_id == Some(match_id) {
                             natural_finish = Some(terminal_turn);
+                            if self.ui.app.phase == ClientPhase::Splash
+                                && self.ui.app.splash_state.job
+                                    == crate::ui::loading_screen::SplashJob::EnterGame
+                            {
+                                exit_to_menu_after_net = true;
+                            }
                         }
                     }
                     ServerMessage::RelayTicket {
@@ -87,11 +93,9 @@ impl SowApp {
                         player_id,
                         ticket,
                     } => {
-                        if self.sim.my_lobby_id == Some(lobby_id)
-                            && self.sim.my_player_id == Some(player_id)
-                        {
-                            self.sim.relay_ticket = Some(ticket);
-                            self.sim.relay_reconnect_ticket = None;
+                        if !self.ws_on_relay() {
+                            // The orchestrator sends the ticket before Start sets the match IDs.
+                            self.sim.relay_ticket = Some((lobby_id, player_id, ticket));
                         }
                     }
                     ServerMessage::RelayReconnectTicket {
@@ -99,10 +103,12 @@ impl SowApp {
                         player_id,
                         ticket,
                     } => {
-                        if self.sim.my_lobby_id == Some(lobby_id)
+                        if self.ws_on_relay()
+                            && self.sim.my_lobby_id == Some(lobby_id)
                             && self.sim.my_player_id == Some(player_id)
                         {
                             self.sim.relay_reconnect_ticket = Some(ticket);
+                            self.ui.app.main_menu_state.is_connected = true;
                             relay_session_resumed = true;
                         }
                     }
@@ -161,8 +167,8 @@ impl SowApp {
                         self.ui.app.main_menu_state.joined_lobby_id = None;
                         self.ui.app.main_menu_state.wait_timer_secs = 0.0;
                         self.ui.app.hud_state.sync_state = None;
-                        self.ui.app.hud_state.awaiting_players = false;
                         self.net.game_ready_sent = false;
+                        self.sim.relay_reconnect_ticket = None;
                         if start_msg.my_player_id.is_some() {
                             self.sim.my_player_id = start_msg.my_player_id;
                         }
@@ -178,6 +184,9 @@ impl SowApp {
                         }
                     }
                     ServerMessage::Turn(turn_msg) => {
+                        if self.ws_on_relay() && !self.ui.app.main_menu_state.is_connected {
+                            continue;
+                        }
                         // NOTE(2026-08-22): per-turn [DIAG NET] logging
                         // disabled — added to diagnose the F-Stack relay
                         // lag report; at 10 Hz it logged EVERY turn and
@@ -186,8 +195,8 @@ impl SowApp {
                         // the delivery path. Re-enable behind
                         // `crate::diag::enabled()` if needed.
                         self.sim.turn_queue.push_back(turn_msg.turn);
+                        self.net.relay_response_due = None;
                         self.ui.app.hud_state.sync_state = None;
-                        self.ui.app.hud_state.awaiting_players = false;
                     }
                     ServerMessage::SyncState(sync_msg) => {
                         self.ui.app.hud_state.sync_state = Some(sync_msg.clone());
@@ -224,6 +233,9 @@ impl SowApp {
                         self.net.current_ping_ms = Some((rtt * 1000.0) as u32);
                     }
                     ServerMessage::LobbiesBroadcast(broadcast) => {
+                        if self.ws_on_relay() {
+                            continue;
+                        }
                         // Keep broadcasts out of match-loading splashes, but accept the initial
                         // snapshot during web ExitGame so the menu is ready before it appears.
                         let exiting_to_web_menu = self.ui.app.phase == ClientPhase::Splash
@@ -467,7 +479,6 @@ impl SowApp {
                             self.net.ws_connect_failure_count = 0;
                             self.net.ws_last_connect_error = None;
                             self.net.ws_last_connect_log_at = None;
-                            self.net.ws_reconnect_stopped = false;
                             self.net.ws_connect_not_before =
                                 web_time::Instant::now() + web_time::Duration::from_millis(500);
                             self.join_waiting_for_identity = true;

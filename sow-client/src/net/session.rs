@@ -9,34 +9,32 @@ fn should_use_exit_game_loader(phase: ClientPhase) -> bool {
 }
 
 impl SowApp {
-    pub(crate) fn make_relay_ready_message(
-        &self,
-        lobby_id: u64,
-        player_id: u16,
-    ) -> Option<sow_core::protocol::ClientMessage> {
-        self.sim.relay_ticket.clone().map(|ticket| {
-            sow_core::protocol::ClientMessage::ReadyWithTicket {
+    pub(crate) fn relay_admission_frames(&self) -> Option<[Vec<u8>; 2]> {
+        use sow_core::protocol::ClientMessage;
+
+        let lobby_id = self.sim.my_lobby_id?;
+        let player_id = self.sim.my_player_id?;
+        let admission = if let Some(ticket) = self.sim.relay_reconnect_ticket.clone() {
+            ClientMessage::ReconnectWithTicket {
                 lobby_id,
                 player_id,
                 ticket,
             }
-        })
-    }
-
-    pub(crate) fn make_reconnect_message(
-        &self,
-        lobby_id: u64,
-        player_id: u16,
-    ) -> Option<sow_core::protocol::ClientMessage> {
-        if let Some(ticket) = self.sim.relay_reconnect_ticket.clone() {
-            Some(sow_core::protocol::ClientMessage::ReconnectWithTicket {
+        } else {
+            let (ticket_lobby, ticket_player, ticket) = self.sim.relay_ticket.as_ref()?;
+            if (*ticket_lobby, *ticket_player) != (lobby_id, player_id) {
+                return None;
+            }
+            ClientMessage::ReadyWithTicket {
                 lobby_id,
                 player_id,
-                ticket,
-            })
-        } else {
-            None
-        }
+                ticket: ticket.clone(),
+            }
+        };
+        Some([
+            bincode::serialize(&admission).ok()?,
+            bincode::serialize(&ClientMessage::GameLoading {}).ok()?,
+        ])
     }
 
     pub(crate) fn make_join_message(
@@ -200,19 +198,27 @@ impl SowApp {
         self.sim.relay_ticket = None;
         self.sim.relay_reconnect_ticket = None;
         self.net.game_ready_sent = false;
-        self.ui.app.hud_state.awaiting_players = false;
+        if let Some(attempt) = self.net.pending_relay_connect.take() {
+            attempt.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.net.relay_retry_until = None;
+        self.net.relay_response_due = None;
     }
 
     /// Tear down the current match and use ExitGame only for an active game.
     pub(crate) fn begin_exit_to_main_menu(&mut self) {
-        self.begin_menu_return(true);
+        self.begin_menu_return(true, None);
     }
 
     pub(crate) fn begin_relay_closed_return(&mut self) {
-        self.begin_menu_return(false);
+        self.begin_menu_return(false, None);
     }
 
-    fn begin_menu_return(&mut self, voluntary: bool) {
+    pub(crate) fn return_from_relay_failure(&mut self, notice: &'static str) {
+        self.begin_menu_return(false, Some(notice));
+    }
+
+    fn begin_menu_return(&mut self, voluntary: bool, connection_notice: Option<&'static str>) {
         self.ui.tutorial_camera_only = false;
         self.ui.tutorial_paused_action = None;
         self.ui.dialog_border_highlight = None;
@@ -220,8 +226,8 @@ impl SowApp {
         let phase = self.ui.app.phase;
         let entering_game = matches!(phase, ClientPhase::Splash)
             && matches!(&self.ui.app.splash_state.job, SplashJob::EnterGame);
-        let use_loader =
-            should_use_exit_game_loader(phase) || (entering_game && !self.net.is_offline);
+        let use_loader = connection_notice.is_none()
+            && (should_use_exit_game_loader(phase) || (entering_game && !self.net.is_offline));
         let was_playing = phase == crate::ClientPhase::Playing;
         let was_offline = self.net.is_offline;
         // A socket parked by the offline match is reused unless lobby work needs a new session.
@@ -310,7 +316,7 @@ impl SowApp {
         self.net.current_ping_ms = None;
         self.ui.app.main_menu_state.is_connected = self.net.client.is_some();
         self.ui.app.main_menu_state.is_connecting = false;
-        if entering_game {
+        if entering_game || (was_playing && !use_loader) {
             self.reset_game_session();
         }
         while self.net.connect_rx.try_recv().is_ok() {}
@@ -325,6 +331,16 @@ impl SowApp {
             self.ui.app.splash_state.use_random_art = exit_random_art;
         } else {
             self.ui.app.phase = ClientPhase::MainMenu;
+            if let Some(notice) = connection_notice {
+                if entering_game {
+                    // Finish the current web loader cycle even if its assets are still pending.
+                    self.ui.app.splash_state.job = SplashJob::Boot;
+                    self.ui.app.splash_state.done = true;
+                    crate::store_portals::load_stop();
+                }
+                self.ui.app.main_menu_state.ranked_matchup = None;
+                self.ui.app.main_menu_state.error_message = Some(crate::ui::UiText::new(notice));
+            }
         }
         self.ui.is_spectating = false;
         self.ui.endgame_cache = None;

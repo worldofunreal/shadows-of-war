@@ -7,20 +7,6 @@ use sow_core::protocol::SimCommand;
 /// Frames spent waiting for match readiness before the loader reports a stall.
 const ENTER_GAME_STALL_FRAMES: u32 = 600;
 
-fn enter_game_ready_to_release(
-    snapshot_ready: bool,
-    land_cache_ready: bool,
-    offline: bool,
-    connected: bool,
-    has_client: bool,
-    on_relay: bool,
-    turn_queue_empty: bool,
-) -> bool {
-    snapshot_ready
-        && land_cache_ready
-        && (offline || (connected && has_client && on_relay && turn_queue_empty))
-}
-
 impl SowApp {
     pub(crate) fn abort_engine_init(&mut self) {
         while self.tasks.engine_init_rx.try_recv().is_ok() {}
@@ -463,15 +449,15 @@ impl SowApp {
                             }
                             _ => false,
                         };
-                    let ready_to_release = enter_game_ready_to_release(
-                        true,
-                        land_cache_ready,
-                        self.net.is_offline,
-                        self.ui.app.main_menu_state.is_connected,
-                        self.net.client.is_some(),
-                        self.ws_on_relay(),
-                        self.sim.turn_queue.is_empty(),
-                    );
+                    if land_cache_ready {
+                        self.send_game_ready_if_needed();
+                    }
+                    let ready_to_release = land_cache_ready
+                        && (self.net.is_offline
+                            || (self.ui.app.main_menu_state.is_connected
+                                && self.ws_on_relay()
+                                && self.sim.last_turn_number.is_some()
+                                && self.sim.turn_queue.is_empty()));
 
                     if ready_to_release {
                         self.net.load_telemetry.mark_loader_ready();

@@ -76,9 +76,9 @@ impl SowApp {
                 && self.ui.app.splash_state.job == crate::ui::loading_screen::SplashJob::EnterGame);
 
         if is_playing_or_loading {
-            if self.net.client.is_some() {
+            if !self.net.is_offline {
                 // Multiplayer: lockstep execution dictated by server
-                if self.sim.engine.is_some() {
+                if self.ui.app.main_menu_state.is_connected && self.sim.engine.is_some() {
                     let mut ticks_processed = 0;
                     while let Some(turn) = self.sim.turn_queue.pop_front() {
                         ticks_processed += 1;

@@ -11018,31 +11018,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   font-weight: 800;
 }
 
-.sow-hud__awaiting-players {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  max-width: min(88vw, 380px);
-  padding: 6px 12px;
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
-  border-top-color: var(--sow-tactical-surface-accent-border);
-  border-radius: 999px;
-  background: var(--sow-tactical-surface-compact-bg);
-  box-shadow: var(--sow-tactical-surface-compact-shadow);
-  backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  color: var(--sow-gold-bright);
-  font-size: clamp(11px, 2.8vw, 13px);
-  font-weight: 800;
-  line-height: 1.25;
-  text-align: center;
-  pointer-events: none;
-}
-
-.sow-hud__awaiting-players[hidden] {
-  display: none;
-}
-
 .sow-hud__match-clock[hidden] {
   display: none;
 }

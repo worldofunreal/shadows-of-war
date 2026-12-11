@@ -87,7 +87,6 @@ impl SowApp {
         let ws_connect_failure_count = 0;
         let ws_last_connect_error = None;
         let ws_last_connect_log_at = None;
-        let ws_reconnect_stopped = false;
         let ws_connect_not_before: Instant = Instant::now();
         let ws_reconnect_after_resume: bool = false;
         #[cfg(target_arch = "wasm32")]
@@ -117,7 +116,7 @@ impl SowApp {
 
         log::info!("Auto-connecting to {}...", ws_url);
         app.main_menu_state.is_connecting = true;
-        spawn_sow_client_connect(ws_url.clone(), &connect_tx);
+        spawn_sow_client_connect(ws_url.clone(), &connect_tx, None);
 
         // ── Camera state ────────────────────────────────────────────────────────
         let camera_zoom: f32 = 0.5;
@@ -189,13 +188,15 @@ impl SowApp {
                 ws_connect_failure_count,
                 ws_last_connect_error,
                 ws_last_connect_log_at,
-                ws_reconnect_stopped,
                 ws_connect_not_before,
                 ws_reconnect_after_resume,
                 current_ping_ms,
                 last_ping_time,
                 load_telemetry: LoadTelemetry::default(),
                 relay_handoff_done: false,
+                pending_relay_connect: None,
+                relay_retry_until: None,
+                relay_response_due: None,
                 game_ready_sent: false,
             },
             sim: SimState {

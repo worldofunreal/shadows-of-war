@@ -462,11 +462,21 @@ impl SowApp {
                     }
                     let preparing = context.preparation_only;
                     self.save_menu_return_context();
-                    if closure_recorded
-                        && !preparing
-                        && self.ui.app.phase == crate::ClientPhase::Playing
-                    {
-                        self.begin_relay_closed_return();
+                    if closure_recorded && !preparing {
+                        if self.ui.app.phase == crate::ClientPhase::Playing
+                            || (self.ui.app.phase == crate::ClientPhase::Splash
+                                && self.ui.app.splash_state.job
+                                    == crate::ui::loading_screen::SplashJob::EnterGame)
+                        {
+                            self.return_from_relay_failure("menu.match_ended");
+                        } else if self.ui.app.phase == crate::ClientPhase::MainMenu
+                            && self.ui.app.main_menu_state.error_message
+                                .as_ref()
+                                .is_some_and(|notice| notice.key == "menu.connection_lost")
+                        {
+                            self.ui.app.main_menu_state.error_message =
+                                Some(crate::ui::UiText::new("menu.match_ended"));
+                        }
                     }
                     if let Some(progress) = progress {
                         if matches!(
@@ -480,7 +490,7 @@ impl SowApp {
                                         && self.ui.app.splash_state.job
                                             == crate::ui::loading_screen::SplashJob::EnterGame))
                             {
-                                self.begin_relay_closed_return();
+                                self.return_from_relay_failure("menu.match_ended");
                                 if let Some(context) = &mut self.menu_return {
                                     context.server_state = Some(state);
                                 }

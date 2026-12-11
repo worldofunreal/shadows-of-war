@@ -686,13 +686,13 @@ impl SowApp {
     }
 
     pub(crate) fn clear_disconnect_observation(&mut self) {
-        if self.ui.app.phase == crate::ClientPhase::Playing
-            && self.menu_return.as_ref().is_some_and(|context| {
-                context.source == "multiplayer"
-                    && context.voluntary_exit == Some(false)
-                    && !context.preparation_only
-            })
-        {
+        if self.menu_return.as_ref().is_some_and(|context| {
+            context.source == "multiplayer"
+                && context.match_id == self.sim.my_lobby_id.map(|id| id.to_string())
+                && context.voluntary_exit == Some(false)
+                && !context.exit_recorded
+                && !context.preparation_only
+        }) {
             if let Some(context) = self.menu_return.take() {
                 if let Some(id) = context.match_id {
                     self.pending_reward_receipt_ids.remove(&id);

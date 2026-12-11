@@ -668,7 +668,6 @@ struct HudScalarKey {
     hero_income_rate: (i64, i8),
     attack_ratio: u32,
     spawn_timer_tenths: i32,
-    awaiting_players: bool,
     has_spawned: bool,
     selected_building: Option<crate::ui::hud::state::BuildingPlacement>,
     district_order_pending: bool,
@@ -3057,7 +3056,6 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
             .spawn_timer_secs
             .map(|secs| (secs.max(0.0) * 10.0).round() as i32)
             .unwrap_or(-1),
-        awaiting_players: hud.awaiting_players,
         has_spawned: me.is_some_and(|player| player.has_spawned),
         selected_building: hud.building_placement,
         district_order_pending: hud.automatic_district_order.is_some(),
@@ -6498,7 +6496,6 @@ fn build_hud_payload(
         "attack_ratio": hud.attack_ratio,
         "operations": operations,
         "spawn_timer_secs": hud.spawn_timer_secs,
-        "awaiting_players": hud.awaiting_players,
         "spawn_duration_secs": sow_core::game::DEPLOYMENT_PHASE_DURATION_MS / 1000.0,
         "has_spawned": me.is_some_and(|player| player.has_spawned),
         "selected_building": selected_building,

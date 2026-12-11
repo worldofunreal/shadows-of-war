@@ -122,7 +122,8 @@ pub(crate) fn camera_zoom_lower_bound(screen_w: f32, screen_h: f32, map_w: u32, 
 fn spawn_sow_client_connect(
     url: String,
     connect_tx: &app::WakeSender<(String, Result<SowClient, String>)>,
-) {
+    admission_frames: Option<[Vec<u8>; 2]>,
+) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
     let tx = (*connect_tx).clone();
     let url_clone = url.clone();
     use std::sync::Arc;
@@ -132,6 +133,7 @@ fn spawn_sow_client_connect(
     let tx_for_timeout = (*connect_tx).clone();
     let finished = Arc::new(AtomicBool::new(false));
     let finished_clone = finished.clone();
+    let attempt = finished.clone();
     let timeout_id = std::rc::Rc::new(std::cell::RefCell::new(None));
 
     let closure = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
@@ -157,6 +159,12 @@ fn spawn_sow_client_connect(
         if !finished.swap(true, Ordering::SeqCst) {
             match res {
                 Ok(c) => {
+                    // Send admission as soon as the socket opens, before the next game frame.
+                    if let Some(frames) = admission_frames {
+                        for frame in frames {
+                            c.send(frame);
+                        }
+                    }
                     let _ = tx.send((url_clone, Ok(c)));
                 }
                 Err(e) => {
@@ -171,6 +179,7 @@ fn spawn_sow_client_connect(
         }
         drop(closure);
     });
+    attempt
 }
 
 pub enum MapDownloadEvent {

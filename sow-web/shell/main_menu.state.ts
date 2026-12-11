@@ -438,6 +438,12 @@ export interface MenuState {
     daily_total_swaps_left?: number;
     weekly_free_swaps_left?: number;
     weekly_total_swaps_left?: number;
+    mission_claim_result?: {
+        id: number;
+        mission_id: string;
+        doubled_by_ad: boolean;
+        success: boolean;
+    } | null;
 }
 
 export interface HudAvatarIdentity {
@@ -894,7 +900,6 @@ export interface MenuHudPayload {
     attack_ratio: number;
     operations: HudCombatOperation[];
     spawn_timer_secs: number | null;
-    awaiting_players?: boolean;
     spawn_duration_secs?: number;
     has_spawned?: boolean;
     selected_building: string | null;
