@@ -103,9 +103,17 @@ impl SowApp {
                         }
                     }
                     if ticks_processed > 0 {
+                        crate::diag::record_ticks_per_frame(ticks_processed);
                         // Sync HUD counters and building costs once after catchup settles.
+                        let hud_sync_started_at = crate::diag::startup_perf_timer();
                         self.sync_hud_player_state();
                         self.sync_building_costs();
+                        if let Some(started_at) = hud_sync_started_at {
+                            crate::diag::record_startup_perf(
+                                crate::diag::StartupMetric::SimHudSync,
+                                started_at,
+                            );
+                        }
                         // NOTE(2026-08-22): [SIM PERF]/[DIAG SIM TICK] reporting
                         // disabled — added to diagnose the F-Stack relay lag
                         // report; forensics exonerated relay and sim (p50=9ms @
@@ -156,9 +164,17 @@ impl SowApp {
                 }
 
                 if ticks_this_frame > 0 {
+                    crate::diag::record_ticks_per_frame(ticks_this_frame);
+                    let hud_sync_started_at = crate::diag::startup_perf_timer();
                     self.sync_hud_player_state();
                     self.process_resource_notifications();
                     self.sync_building_costs();
+                    if let Some(started_at) = hud_sync_started_at {
+                        crate::diag::record_startup_perf(
+                            crate::diag::StartupMetric::SimHudSync,
+                            started_at,
+                        );
+                    }
                 }
             }
         }

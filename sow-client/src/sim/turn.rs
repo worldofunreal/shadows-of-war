@@ -584,7 +584,14 @@ impl SowApp {
                                 sow_core::protocol::GameplayIntent::Spawn { .. }
                             )
                     });
+            let apply_intents_started_at = crate::diag::startup_perf_timer();
             let troops_spent = e.apply_intents_tracking_troop_spend(&turn.intents, Some(my_id));
+            if let Some(started_at) = apply_intents_started_at {
+                crate::diag::record_startup_perf(
+                    crate::diag::StartupMetric::SimApplyIntents,
+                    started_at,
+                );
+            }
             let placement_result =
                 building_confirmation_result(pending, my_id, &turn.intents, &e.state.events);
             if observe_tutorial {
@@ -606,7 +613,14 @@ impl SowApp {
             };
             #[cfg(target_arch = "wasm32")]
             if let Some(analytics) = self.sim.match_analytics.as_mut() {
+                let analytics_started_at = crate::diag::startup_perf_timer();
                 analytics.collect_turn(e, &turn);
+                if let Some(started_at) = analytics_started_at {
+                    crate::diag::record_startup_perf(
+                        crate::diag::StartupMetric::SimAnalytics,
+                        started_at,
+                    );
+                }
             }
             self.sim.config.buildings_enabled = e.state.config.buildings_enabled;
             if observe_tutorial {
@@ -639,6 +653,7 @@ impl SowApp {
             )
         };
 
+        let events_fx_started_at = crate::diag::startup_perf_timer();
         self.ui
             .nameplates
             .animate_troop_change(my_id, -troops_spent, web_time::Instant::now());
@@ -660,6 +675,12 @@ impl SowApp {
 
         self.apply_snapshot_fx(&mut snap, my_id, &turn.intents);
         self.process_nuke_alerts(&snap);
+        if let Some(started_at) = events_fx_started_at {
+            crate::diag::record_startup_perf(
+                crate::diag::StartupMetric::SimEventsFx,
+                started_at,
+            );
+        }
 
         let my_team = snap
             .players

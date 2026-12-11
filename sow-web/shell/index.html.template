@@ -710,6 +710,9 @@
                 if (typeof wasm.SOW_perf_capture === "function") {
                     window.SOW_perf_capture = wasm.SOW_perf_capture;
                 }
+                if (typeof wasm.SOW_perf_reset === "function") {
+                    window.SOW_perf_reset = wasm.SOW_perf_reset;
+                }
                 if (window.SOW_audio && typeof window.SOW_audio.syncPortalMute === "function") {
                     window.SOW_audio.syncPortalMute();
                 }

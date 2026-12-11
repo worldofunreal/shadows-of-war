@@ -1,15 +1,17 @@
-//! Client diagnostics switch + sim-tick cost recorder.
+//! Client diagnostics switch + sim-tick / frame / GPU / bridge profiler.
 //!
 //! Verbose `[DIAG NET]`/`[DIAG SIM TICK]` logging is OFF by default in
-//! production; enable with `?diag=1` in the URL. Tick durations are always
-//! measured (two `Instant::now()` calls per tick) but only reported on anomaly — a slow frame is the actual
-//! freeze signal, so it logs even without diag enabled.
+//! production; enable with `?diag=1` in the URL. Rolling performance capture
+//! (no console spam) activates with `?perf=1`, `?diag=1`, or `SOW_perf_capture(true)`.
 
 use std::{
     cell::RefCell,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     time::Duration,
 };
+
+mod report;
+pub use report::format_perf_report_json;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static PERF_CAPTURE: AtomicBool = AtomicBool::new(cfg!(any(feature = "dev", debug_assertions)));
@@ -23,9 +25,11 @@ static RING: [AtomicUsize; CAP] = [const { AtomicUsize::new(0) }; CAP];
 static IDX: AtomicUsize = AtomicUsize::new(0);
 
 const STARTUP_WINDOW: Duration = Duration::from_secs(2);
+const STARTUP_METRIC_COUNT: usize = 14;
 const ROLLING_FRAME_CAP: usize = 120;
 const ROLLING_TICK_CAP: usize = 60;
-const METRIC_COUNT: usize = 14;
+const MAX_SPIKES: usize = 5;
+const METRIC_COUNT: usize = 28;
 
 #[derive(Clone, Copy)]
 pub(crate) enum StartupMetric {
@@ -43,10 +47,24 @@ pub(crate) enum StartupMetric {
     NameplateRender,
     MenuPublish,
     TextDraw,
+    SimApplyIntents,
+    SimAnalytics,
+    SimEventsFx,
+    SimHudSync,
+    FogVisibility,
+    MapDraw,
+    BlastsRender,
+    MoversRender,
+    BuildingsRender,
+    FeedbackRender,
+    EmoteBubblesRender,
+    MenuRustBuild,
+    MenuJsCall,
+    HoverPublish,
 }
 
 impl StartupMetric {
-    const ALL_NAMES: [&'static str; METRIC_COUNT] = [
+    pub(super) const ALL_NAMES: [&'static str; METRIC_COUNT] = [
         "render_frame",
         "update_sim",
         "nameplate_sample",
@@ -61,9 +79,23 @@ impl StartupMetric {
         "nameplate_render",
         "menu_publish",
         "text_draw",
+        "sim_apply_intents",
+        "sim_analytics",
+        "sim_events_fx",
+        "sim_hud_sync",
+        "fog_visibility",
+        "map_draw",
+        "blasts_render",
+        "movers_render",
+        "buildings_render",
+        "feedback_render",
+        "emote_bubbles_render",
+        "menu_rust_build",
+        "menu_js_call",
+        "hover_publish",
     ];
 
-    const fn index(self) -> usize {
+    pub(super) const fn index(self) -> usize {
         match self {
             Self::RenderFrame => 0,
             Self::UpdateSim => 1,
@@ -79,14 +111,28 @@ impl StartupMetric {
             Self::NameplateRender => 11,
             Self::MenuPublish => 12,
             Self::TextDraw => 13,
+            Self::SimApplyIntents => 14,
+            Self::SimAnalytics => 15,
+            Self::SimEventsFx => 16,
+            Self::SimHudSync => 17,
+            Self::FogVisibility => 18,
+            Self::MapDraw => 19,
+            Self::BlastsRender => 20,
+            Self::MoversRender => 21,
+            Self::BuildingsRender => 22,
+            Self::FeedbackRender => 23,
+            Self::EmoteBubblesRender => 24,
+            Self::MenuRustBuild => 25,
+            Self::MenuJsCall => 26,
+            Self::HoverPublish => 27,
         }
     }
 }
 
-struct MetricRing {
-    samples: [u64; ROLLING_FRAME_CAP],
-    len: usize,
-    cursor: usize,
+pub(super) struct MetricRing {
+    pub(super) samples: [u64; ROLLING_FRAME_CAP],
+    pub(super) len: usize,
+    pub(super) cursor: usize,
 }
 
 impl Default for MetricRing {
@@ -101,57 +147,105 @@ impl Default for MetricRing {
 
 impl MetricRing {
     #[inline]
-    fn push(&mut self, value_us: u64) {
-        self.samples[self.cursor] = value_us;
+    pub(super) fn push(&mut self, value: u64) {
+        self.samples[self.cursor] = value;
         self.cursor = (self.cursor + 1) % ROLLING_FRAME_CAP;
         if self.len < ROLLING_FRAME_CAP {
             self.len += 1;
         }
     }
-
-    fn summary_ms(&self) -> serde_json::Value {
-        if self.len == 0 {
-            return serde_json::json!({ "samples": 0, "p50_ms": 0.0, "p95_ms": 0.0, "max_ms": 0.0 });
-        }
-        let mut sorted = self.samples[..self.len].to_vec();
-        let (p50, p95, max) = percentiles(&mut sorted);
-        serde_json::json!({
-            "samples": self.len,
-            "p50_ms": round2_ms(p50),
-            "p95_ms": round2_ms(p95),
-            "max_ms": round2_ms(max),
-        })
-    }
 }
 
 #[derive(Clone, Copy, Default)]
-struct MapUpdateSample {
-    elapsed_us: u64,
-    dirty_tile_updates: u32,
+pub(super) struct MapUpdateSample {
+    pub(super) elapsed_us: u64,
+    pub(super) dirty_tile_updates: u32,
 }
 
-struct RollingPerfState {
-    frame_rings: [MetricRing; METRIC_COUNT],
-    map_update_samples: [MapUpdateSample; ROLLING_FRAME_CAP],
-    map_update_len: usize,
-    map_update_cursor: usize,
-    tick_profiles: [sow_core::engine::TickProfile; ROLLING_TICK_CAP],
-    tick_len: usize,
-    tick_cursor: usize,
-    last_profile: Option<sow_core::engine::TickProfile>,
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GpuFrameStats {
+    pub text_instances: u32,
+    pub text_bytes: u32,
+    pub building_rendered: u32,
+    pub mover_sprites: u32,
+    pub mover_trails: u32,
+    pub nuke_sprites: u32,
+    pub nuke_trails: u32,
+    pub blast_ground: u32,
+    pub blast_air: u32,
+    pub map_owner_chunks: u32,
+    pub map_clock_chunks: u32,
+    pub map_capture_chunks: u32,
+    pub map_full_upload: bool,
+    pub capture_ramps: u32,
+    pub draw_passes: u32,
+    pub camera_zoom: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct FrameSpike {
+    pub(super) tick: u64,
+    pub(super) frame_us: u64,
+    pub(super) update_sim_us: u64,
+    pub(super) world_render_us: u64,
+    pub(super) ui_render_us: u64,
+    pub(super) gpu_wait_us: u64,
+    pub(super) menu_publish_us: u64,
+    pub(super) ticks_processed: u32,
+    pub(super) dirty_tiles: u32,
+    pub(super) text_instances: u32,
+}
+
+pub(super) struct RollingPerfState {
+    pub(super) frame_rings: [MetricRing; METRIC_COUNT],
+    pub(super) last_frame_us: [u64; METRIC_COUNT],
+    pub(super) map_update_samples: [MapUpdateSample; ROLLING_FRAME_CAP],
+    pub(super) map_update_len: usize,
+    pub(super) map_update_cursor: usize,
+    pub(super) last_dirty_tiles: u32,
+    pub(super) tick_profiles: [sow_core::engine::TickProfile; ROLLING_TICK_CAP],
+    pub(super) tick_len: usize,
+    pub(super) tick_cursor: usize,
+    pub(super) last_profile: Option<sow_core::engine::TickProfile>,
+    pub(super) ticks_per_frame: MetricRing,
+    pub(super) last_ticks_per_frame: u32,
+    pub(super) catchup_frames: u64,
+    pub(super) menu_payload_bytes: MetricRing,
+    pub(super) menu_publish_count: u64,
+    pub(super) menu_total_bytes: u64,
+    pub(super) capture_started_at: Option<web_time::Instant>,
+    pub(super) last_gpu: GpuFrameStats,
+    pub(super) max_gpu: GpuFrameStats,
+    pub(super) map_full_uploads_in_window: u64,
+    pub(super) slowest_frames: Vec<FrameSpike>,
+    pub(super) slowest_ticks: Vec<sow_core::engine::TickProfile>,
 }
 
 impl Default for RollingPerfState {
     fn default() -> Self {
         Self {
             frame_rings: std::array::from_fn(|_| MetricRing::default()),
+            last_frame_us: [0; METRIC_COUNT],
             map_update_samples: [MapUpdateSample::default(); ROLLING_FRAME_CAP],
             map_update_len: 0,
             map_update_cursor: 0,
+            last_dirty_tiles: 0,
             tick_profiles: [sow_core::engine::TickProfile::default(); ROLLING_TICK_CAP],
             tick_len: 0,
             tick_cursor: 0,
             last_profile: None,
+            ticks_per_frame: MetricRing::default(),
+            last_ticks_per_frame: 0,
+            catchup_frames: 0,
+            menu_payload_bytes: MetricRing::default(),
+            menu_publish_count: 0,
+            menu_total_bytes: 0,
+            capture_started_at: Some(web_time::Instant::now()),
+            last_gpu: GpuFrameStats::default(),
+            max_gpu: GpuFrameStats::default(),
+            map_full_uploads_in_window: 0,
+            slowest_frames: Vec::with_capacity(MAX_SPIKES + 1),
+            slowest_ticks: Vec::with_capacity(MAX_SPIKES + 1),
         }
     }
 }
@@ -159,7 +253,7 @@ impl Default for RollingPerfState {
 #[derive(Default)]
 struct StartupPerfWindow {
     started_at: Option<web_time::Instant>,
-    samples_us: [Vec<u64>; METRIC_COUNT],
+    samples_us: [Vec<u64>; STARTUP_METRIC_COUNT],
     cache_prepare_cpu_us: u64,
     cache_prepare_wall_us: u64,
     cache_prepare_step_max_us: u64,
@@ -169,12 +263,7 @@ struct StartupPerfWindow {
 
 thread_local! {
     static STARTUP_PERF: RefCell<StartupPerfWindow> = RefCell::new(StartupPerfWindow::default());
-    static ROLLING_PERF: RefCell<RollingPerfState> = RefCell::new(RollingPerfState::default());
-}
-
-#[inline]
-fn round2_ms(us: u64) -> f64 {
-    ((us as f64) / 10.0).round() / 100.0
+    pub(super) static ROLLING_PERF: RefCell<RollingPerfState> = RefCell::new(RollingPerfState::default());
 }
 
 #[inline]
@@ -187,6 +276,10 @@ pub fn set_perf_capture(on: bool) {
     if !on {
         return;
     }
+    reset_perf_capture();
+}
+
+pub fn reset_perf_capture() {
     ROLLING_PERF.with(|state| {
         *state.borrow_mut() = RollingPerfState::default();
     });
@@ -205,104 +298,114 @@ pub(crate) fn record_tick_profile(profile: sow_core::engine::TickProfile) {
             state.tick_len += 1;
         }
         state.last_profile = Some(profile);
+        if state.slowest_ticks.len() < MAX_SPIKES
+            || state
+                .slowest_ticks
+                .last()
+                .is_some_and(|tail| profile.total_us > tail.total_us)
+        {
+            state.slowest_ticks.push(profile);
+            state
+                .slowest_ticks
+                .sort_unstable_by(|a, b| b.total_us.cmp(&a.total_us));
+            state.slowest_ticks.truncate(MAX_SPIKES);
+        }
     });
 }
 
-pub fn format_perf_report_json() -> String {
-    let capture_enabled = perf_capture_enabled();
+pub(crate) fn record_ticks_per_frame(ticks: u32) {
+    if !perf_capture_enabled() {
+        return;
+    }
     ROLLING_PERF.with(|state| {
-        let state = state.borrow();
-        let mut frame = serde_json::Map::with_capacity(METRIC_COUNT);
-        for (i, &name) in StartupMetric::ALL_NAMES.iter().enumerate() {
-            frame.insert(name.to_string(), state.frame_rings[i].summary_ms());
+        let mut state = state.borrow_mut();
+        state.ticks_per_frame.push(u64::from(ticks));
+        state.last_ticks_per_frame = ticks;
+        if ticks > 1 {
+            state.catchup_frames = state.catchup_frames.saturating_add(1);
         }
-        let map_update_sample_json = |sample: &MapUpdateSample| {
-            serde_json::json!({
-                "duration_ms": round2_ms(sample.elapsed_us),
-                "dirty_tile_updates": sample.dirty_tile_updates,
-            })
-        };
-        frame.insert(
-            "map_update_slowest_sample".into(),
-            state.map_update_samples[..state.map_update_len]
-                .iter()
-                .max_by_key(|sample| sample.elapsed_us)
-                .map_or(serde_json::Value::Null, map_update_sample_json),
-        );
-        frame.insert(
-            "map_update_largest_batch".into(),
-            state.map_update_samples[..state.map_update_len]
-                .iter()
-                .max_by_key(|sample| sample.dirty_tile_updates)
-                .map_or(serde_json::Value::Null, map_update_sample_json),
-        );
+    });
+}
 
-        let slice = &state.tick_profiles[..state.tick_len];
-        let dirty_tile_updates = if slice.is_empty() {
-            serde_json::json!({ "samples": 0, "p50": 0, "p95": 0, "max": 0 })
-        } else {
-            let mut counts: Vec<u64> = slice
-                .iter()
-                .map(|profile| u64::from(profile.dirty_tile_updates))
-                .collect();
-            let (p50, p95, max) = percentiles(&mut counts);
-            serde_json::json!({ "samples": slice.len(), "p50": p50, "p95": p95, "max": max })
-        };
-        let phase_summary = |extract: fn(&sow_core::engine::TickProfile) -> u64| {
-            if slice.is_empty() {
-                return serde_json::json!({ "samples": 0, "p50_ms": 0.0, "p95_ms": 0.0, "max_ms": 0.0 });
-            }
-            let mut vals: Vec<u64> = slice.iter().map(extract).collect();
-            let (p50, p95, max) = percentiles(&mut vals);
-            serde_json::json!({
-                "samples": slice.len(),
-                "p50_ms": round2_ms(p50),
-                "p95_ms": round2_ms(p95),
-                "max_ms": round2_ms(max),
-            })
-        };
+pub(crate) fn record_menu_payload_bytes(bytes: usize) {
+    if !perf_capture_enabled() {
+        return;
+    }
+    ROLLING_PERF.with(|state| {
+        let mut state = state.borrow_mut();
+        let bytes_u64 = bytes as u64;
+        state.menu_payload_bytes.push(bytes_u64);
+        state.menu_publish_count = state.menu_publish_count.saturating_add(1);
+        state.menu_total_bytes = state.menu_total_bytes.saturating_add(bytes_u64);
+    });
+}
 
-        let sim = serde_json::json!({
-            "total": phase_summary(|p| p.total_us),
-            "income": phase_summary(|p| p.income_us),
-            "ai_think": phase_summary(|p| p.ai_think_us),
-            "construction": phase_summary(|p| p.construction_us),
-            "projectiles": phase_summary(|p| p.projectiles_us),
-            "sam": phase_summary(|p| p.sam_us),
-            "combat": phase_summary(|p| p.combat_us),
-            "sync_buildings": phase_summary(|p| p.sync_buildings_us),
-            "trade_ships": phase_summary(|p| p.trade_ships_us),
-            "fleets": phase_summary(|p| p.fleets_us),
-            "snapshot": phase_summary(|p| p.snapshot_us),
-            "dirty_tile_updates": dirty_tile_updates,
-        });
+pub(crate) fn record_gpu_frame_stats(stats: GpuFrameStats) {
+    if !perf_capture_enabled() {
+        return;
+    }
+    ROLLING_PERF.with(|state| {
+        let mut state = state.borrow_mut();
+        state.last_gpu = stats;
+        if stats.map_full_upload {
+            state.map_full_uploads_in_window = state.map_full_uploads_in_window.saturating_add(1);
+        }
+        state.max_gpu.text_instances = state.max_gpu.text_instances.max(stats.text_instances);
+        state.max_gpu.text_bytes = state.max_gpu.text_bytes.max(stats.text_bytes);
+        state.max_gpu.building_rendered =
+            state.max_gpu.building_rendered.max(stats.building_rendered);
+        state.max_gpu.mover_sprites = state.max_gpu.mover_sprites.max(stats.mover_sprites);
+        state.max_gpu.mover_trails = state.max_gpu.mover_trails.max(stats.mover_trails);
+        state.max_gpu.nuke_sprites = state.max_gpu.nuke_sprites.max(stats.nuke_sprites);
+        state.max_gpu.nuke_trails = state.max_gpu.nuke_trails.max(stats.nuke_trails);
+        state.max_gpu.blast_ground = state.max_gpu.blast_ground.max(stats.blast_ground);
+        state.max_gpu.blast_air = state.max_gpu.blast_air.max(stats.blast_air);
+        state.max_gpu.map_owner_chunks =
+            state.max_gpu.map_owner_chunks.max(stats.map_owner_chunks);
+        state.max_gpu.map_clock_chunks =
+            state.max_gpu.map_clock_chunks.max(stats.map_clock_chunks);
+        state.max_gpu.map_capture_chunks = state
+            .max_gpu
+            .map_capture_chunks
+            .max(stats.map_capture_chunks);
+        state.max_gpu.capture_ramps = state.max_gpu.capture_ramps.max(stats.capture_ramps);
+        state.max_gpu.draw_passes = state.max_gpu.draw_passes.max(stats.draw_passes);
+    });
+}
 
-        let counts = state.last_profile.map_or_else(
-            || serde_json::json!(null),
-            |p| {
-                serde_json::json!({
-                    "tick": p.tick,
-                    "alive_players": p.alive_players,
-                    "buildings": p.buildings,
-                    "ports": p.ports,
-                    "trade_ships": p.trade_ships,
-                    "warships": p.warships,
-                    "transports": p.transports,
-                    "attacks": p.attacks,
-                    "total_border_tiles": p.total_border_tiles,
-                    "dirty_tile_updates": p.dirty_tile_updates,
-                })
-            },
-        );
-
-        serde_json::json!({
-            "capture_enabled": capture_enabled,
-            "frame": frame,
-            "sim": sim,
-            "counts": counts,
-        })
-        .to_string()
-    })
+pub(crate) fn record_frame_complete(frame_us: u64, tick: u64) {
+    if !perf_capture_enabled() {
+        return;
+    }
+    ROLLING_PERF.with(|state| {
+        let mut state = state.borrow_mut();
+        if state.slowest_frames.len() < MAX_SPIKES
+            || state
+                .slowest_frames
+                .last()
+                .is_some_and(|tail| frame_us > tail.frame_us)
+        {
+            let spike = FrameSpike {
+                tick,
+                frame_us,
+                update_sim_us: state.last_frame_us[StartupMetric::UpdateSim.index()],
+                world_render_us: state.last_frame_us[StartupMetric::WorldRender.index()],
+                ui_render_us: state.last_frame_us[StartupMetric::UiRender.index()],
+                gpu_wait_us: state.last_frame_us[StartupMetric::GpuWait.index()],
+                menu_publish_us: state.last_frame_us[StartupMetric::MenuPublish.index()],
+                ticks_processed: state.last_ticks_per_frame,
+                dirty_tiles: state.last_dirty_tiles,
+                text_instances: state.last_gpu.text_instances,
+            };
+            state.slowest_frames.push(spike);
+            state
+                .slowest_frames
+                .sort_unstable_by(|a, b| b.frame_us.cmp(&a.frame_us));
+            state.slowest_frames.truncate(MAX_SPIKES);
+        }
+        state.last_ticks_per_frame = 0;
+        state.last_dirty_tiles = 0;
+    });
 }
 
 pub(crate) fn start_startup_perf_window(cache_build: Option<(u64, u64, u64)>) {
@@ -345,13 +448,27 @@ pub(crate) fn startup_perf_timer() -> Option<web_time::Instant> {
 }
 
 pub(crate) fn record_startup_perf(metric: StartupMetric, started_at: web_time::Instant) {
-    record_startup_perf_inner(metric, started_at, None);
+    let now = web_time::Instant::now();
+    let elapsed_us = now.duration_since(started_at).as_micros() as u64;
+    record_startup_perf_inner(metric, started_at, now, elapsed_us, None);
+}
+
+pub(crate) fn record_duration_us(metric: StartupMetric, elapsed_us: u64) {
+    if !perf_capture_enabled() {
+        return;
+    }
+    let now = web_time::Instant::now();
+    record_startup_perf_inner(metric, now, now, elapsed_us, None);
 }
 
 pub(crate) fn record_map_update_perf(started_at: web_time::Instant, dirty_tile_updates: usize) {
+    let now = web_time::Instant::now();
+    let elapsed_us = now.duration_since(started_at).as_micros() as u64;
     record_startup_perf_inner(
         StartupMetric::MapUpdate,
         started_at,
+        now,
+        elapsed_us,
         Some(dirty_tile_updates.min(u32::MAX as usize) as u32),
     );
 }
@@ -359,28 +476,31 @@ pub(crate) fn record_map_update_perf(started_at: web_time::Instant, dirty_tile_u
 fn record_startup_perf_inner(
     metric: StartupMetric,
     started_at: web_time::Instant,
+    now: web_time::Instant,
+    elapsed_us: u64,
     dirty_tile_updates: Option<u32>,
 ) {
-    let now = web_time::Instant::now();
-    let elapsed_us = now.duration_since(started_at).as_micros() as u64;
+    let idx = metric.index();
     if perf_capture_enabled() {
         ROLLING_PERF.with(|state| {
             let mut state = state.borrow_mut();
-            state.frame_rings[metric.index()].push(elapsed_us);
+            state.frame_rings[idx].push(elapsed_us);
+            state.last_frame_us[idx] = elapsed_us;
             if let Some(dirty_tile_updates) = dirty_tile_updates {
-                let idx = state.map_update_cursor;
-                state.map_update_samples[idx] = MapUpdateSample {
+                let sample_idx = state.map_update_cursor;
+                state.map_update_samples[sample_idx] = MapUpdateSample {
                     elapsed_us,
                     dirty_tile_updates,
                 };
-                state.map_update_cursor = (idx + 1) % ROLLING_FRAME_CAP;
+                state.map_update_cursor = (sample_idx + 1) % ROLLING_FRAME_CAP;
                 if state.map_update_len < ROLLING_FRAME_CAP {
                     state.map_update_len += 1;
                 }
+                state.last_dirty_tiles = dirty_tile_updates;
             }
         });
     }
-    if !enabled() {
+    if !enabled() || idx >= STARTUP_METRIC_COUNT {
         return;
     }
     STARTUP_PERF.with(|window| {
@@ -394,7 +514,7 @@ fn record_startup_perf_inner(
         if started_at >= window_started_at
             && started_at.duration_since(window_started_at) < STARTUP_WINDOW
         {
-            window.samples_us[metric.index()].push(elapsed_us);
+            window.samples_us[idx].push(elapsed_us);
         }
         if now.duration_since(window_started_at) >= STARTUP_WINDOW {
             report_startup_perf(&mut window);
@@ -501,7 +621,7 @@ fn report_startup_perf(window: &mut StartupPerfWindow) {
     );
 }
 
-fn percentiles(samples: &mut Vec<u64>) -> (u64, u64, u64) {
+pub(super) fn percentiles(samples: &mut Vec<u64>) -> (u64, u64, u64) {
     if samples.is_empty() {
         return (0, 0, 0);
     }
@@ -518,11 +638,15 @@ pub fn init_enabled(on: bool) {
 }
 
 pub fn init_from_url() {
-    let on = web_sys::window()
+    let search = web_sys::window()
         .and_then(|w| w.location().search().ok())
-        .map(|s| s.contains("diag=1"))
-        .unwrap_or(false);
-    init_enabled(on);
+        .unwrap_or_default();
+    let diag_on = search.contains("diag=1");
+    let perf_on = diag_on || search.contains("perf=1");
+    init_enabled(diag_on);
+    if perf_on && !diag_on {
+        set_perf_capture(true);
+    }
 }
 
 pub fn enabled() -> bool {

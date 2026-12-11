@@ -937,10 +937,16 @@ pub fn sow_perf_report() -> String {
     crate::diag::format_perf_report_json()
 }
 
-/// Enable or disable rolling performance capture at runtime (active by default in dev / `?diag=1`).
+/// Enable or disable rolling performance capture at runtime (active by default in dev / `?diag=1` / `?perf=1`).
 #[wasm_bindgen(js_name = SOW_perf_capture)]
 pub fn sow_perf_capture(enabled: bool) {
     crate::diag::set_perf_capture(enabled);
+}
+
+/// Clear rolling performance rings and top spikes without disabling capture.
+#[wasm_bindgen(js_name = SOW_perf_reset)]
+pub fn sow_perf_reset() {
+    crate::diag::reset_perf_capture();
 }
 
 /// Called by the vanilla shell after the WASM module has initialized.
@@ -6942,6 +6948,7 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
     if unchanged_input {
         return;
     }
+    let hover_started_at = crate::diag::startup_perf_timer();
     let mut hovered = match (snapshot, engine, hover_bucket) {
         (Some(snapshot), Some(engine), Some(bucket)) if hovered_owner != 0 => {
             cached_hover_payload(
@@ -6969,6 +6976,9 @@ pub(crate) fn publish_hover_card(app: &SowApp) {
         decorate_player_avatar(&mut hovered, player, app);
     }
     publish_json_channel(&LAST_HOVER_CARD, "SOW_hover_card_update", &hovered);
+    if let Some(started_at) = hover_started_at {
+        crate::diag::record_startup_perf(crate::diag::StartupMetric::HoverPublish, started_at);
+    }
 }
 
 pub(crate) fn publish_tutorial_pointer(app: &SowApp) {
@@ -7026,6 +7036,7 @@ pub(crate) fn publish_diagnostics(app: &SowApp) {
 
 /// DOM never receives transient textures, map bytes, or internal auth/session material.
 pub(crate) fn publish_state(app: &mut SowApp) {
+    let rust_build_started_at = crate::diag::startup_perf_timer();
     refresh_web_leaderboard_cache(app);
 
     let selected_leader_for_loader = app.ui.app.main_menu_state.selected_leader;
@@ -7105,6 +7116,10 @@ pub(crate) fn publish_state(app: &mut SowApp) {
     if unchanged {
         return;
     }
+    if let Some(started_at) = rust_build_started_at {
+        crate::diag::record_startup_perf(crate::diag::StartupMetric::MenuRustBuild, started_at);
+    }
+    crate::diag::record_menu_payload_bytes(serialized.len());
     let Some(window) = web_sys::window() else {
         LAST_PUBLISHED.with(|last| *last.borrow_mut() = serialized);
         return;
@@ -7120,10 +7135,17 @@ pub(crate) fn publish_state(app: &mut SowApp) {
         js_sys::Reflect::get(window.as_ref(), &JsValue::from_str("SOW_onStateUpdate"))
     {
         if let Ok(func) = func_val.dyn_into::<js_sys::Function>() {
+            let js_call_started_at = crate::diag::startup_perf_timer();
             if let Err(error) = func.call1(window.as_ref(), &js_str) {
                 web_sys::console::error_2(
                     &JsValue::from_str("[WEB MENU] state update failed"),
                     &error,
+                );
+            }
+            if let Some(started_at) = js_call_started_at {
+                crate::diag::record_startup_perf(
+                    crate::diag::StartupMetric::MenuJsCall,
+                    started_at,
                 );
             }
         }

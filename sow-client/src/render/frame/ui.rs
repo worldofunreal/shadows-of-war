@@ -526,6 +526,67 @@ impl SowApp {
                 }
             });
         }
+        if crate::diag::perf_capture_enabled() {
+            let map_stats = self
+                .gfx
+                .map_renderer
+                .as_ref()
+                .map_or_else(Default::default, |mr| mr.last_update_stats());
+            let (text_instances, text_bytes) = self.gfx.text_renderer.as_ref().map_or((0, 0), |t| {
+                (
+                    t.instance_count().min(u32::MAX as usize) as u32,
+                    t.upload_bytes(),
+                )
+            });
+            let (mover_sprites, mover_trails, nuke_sprites, nuke_trails) =
+                self.gfx.mover_renderer.as_ref().map_or((0, 0, 0, 0), |m| {
+                    (
+                        m.sprite_count(),
+                        m.trail_count(),
+                        m.nuke_sprite_count(),
+                        m.nuke_trail_count(),
+                    )
+                });
+            let (blast_ground, blast_air) = self
+                .gfx
+                .blast_renderer
+                .as_ref()
+                .map_or((0, 0), |b| (b.ground_count(), b.air_count()));
+            let draw_passes = 1
+                + u32::from(blast_ground > 0)
+                + u32::from(blast_air > 0)
+                + u32::from(mover_sprites > 0 || mover_trails > 0)
+                + if deferred_nuke_trails && foreground_text_start.is_some() {
+                    2
+                } else if text_instances > 0 {
+                    1
+                } else {
+                    0
+                }
+                + u32::from(deferred_nuke_trails);
+            crate::diag::record_gpu_frame_stats(crate::diag::GpuFrameStats {
+                text_instances,
+                text_bytes,
+                building_rendered: self
+                    .ui
+                    .building_render_cache
+                    .rendered_count()
+                    .min(u32::MAX as usize) as u32,
+                mover_sprites,
+                mover_trails,
+                nuke_sprites,
+                nuke_trails,
+                blast_ground,
+                blast_air,
+                map_owner_chunks: map_stats.owner_chunks,
+                map_clock_chunks: map_stats.clock_chunks,
+                map_capture_chunks: map_stats.capture_chunks,
+                map_full_upload: map_stats.full_upload,
+                capture_ramps: map_stats.active_capture_ramps,
+                draw_passes,
+                camera_zoom: self.input.camera_zoom,
+            });
+        }
         render_ctx.command_encoder.present(frame);
         let submit_started_at = crate::diag::startup_perf_timer();
         let sync_point = render_ctx.context.submit(&mut render_ctx.command_encoder);

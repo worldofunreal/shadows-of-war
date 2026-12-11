@@ -309,6 +309,10 @@ impl ApplicationHandler for SowApp {
                     crate::diag::StartupMetric::RenderFrame,
                     started_at,
                 );
+                crate::diag::record_frame_complete(
+                    started_at.elapsed().as_micros() as u64,
+                    self.sim.current_snapshot.as_ref().map_or(0, |s| s.tick),
+                );
             }
         } else {
             self.handle_window_event(event_loop, event);

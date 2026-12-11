@@ -383,6 +383,7 @@ impl SowApp {
                                 self.sim.current_snapshot.as_ref(),
                                 self.gfx.map_renderer.as_ref(),
                             ) {
+                                let fog_started_at = crate::diag::startup_perf_timer();
                                 crate::sim::visibility::compute_visibility(
                                     (self.sim.map_w, self.sim.map_h),
                                     my_id,
@@ -392,6 +393,12 @@ impl SowApp {
                                     &mut self.sim.fog_visible,
                                     dev.fog_of_war,
                                 );
+                                if let Some(started_at) = fog_started_at {
+                                    crate::diag::record_startup_perf(
+                                        crate::diag::StartupMetric::FogVisibility,
+                                        started_at,
+                                    );
+                                }
                                 self.sim.fog_dirty = false;
                             }
                         }
@@ -931,6 +938,7 @@ impl SowApp {
                             } else {
                                 mr.clear_terrain_tiles(&render_ctx.context);
                             }
+                            let map_draw_started_at = crate::diag::startup_perf_timer();
                             mr.draw(
                                 &render_ctx.context,
                                 &mut render_ctx.command_encoder,
@@ -940,6 +948,12 @@ impl SowApp {
                                 skin_styles_struct,
                                 self.input.tabletop.is_some(),
                             );
+                            if let Some(started_at) = map_draw_started_at {
+                                crate::diag::record_startup_perf(
+                                    crate::diag::StartupMetric::MapDraw,
+                                    started_at,
+                                );
+                            }
                             map_drawn = true;
                         }
 
@@ -975,7 +989,9 @@ impl SowApp {
                                 .current_snapshot
                                 .as_ref()
                                 .is_some_and(|snapshot| !snapshot.projectiles.is_empty());
+                        let mut blasts_render_us = 0u64;
                         if dev.vfx_blasts || indicators {
+                            let blasts_started_at = crate::diag::startup_perf_timer();
                             if self.gfx.blast_renderer.is_none() {
                                 let surface_format = s.info().format;
                                 self.gfx.blast_renderer =
@@ -1030,12 +1046,16 @@ impl SowApp {
                                     &render_ctx.context,
                                 );
                             }
+                            if let Some(started_at) = blasts_started_at {
+                                blasts_render_us = started_at.elapsed().as_micros() as u64;
+                            }
                         }
 
                         crate::render::text_atlases::poll_arabic_font();
 
                         // ── GPU-instanced movers (boats, nukes, SAM) ─────────────
                         if dev.vfx_movers || dev.vfx_mover_trails || aim.is_some() {
+                            let movers_started_at = crate::diag::startup_perf_timer();
                             if self.gfx.mover_renderer.is_none() {
                                 let surface_format = s.info().format;
                                 self.gfx.mover_renderer =
@@ -1110,6 +1130,12 @@ impl SowApp {
                                     &render_ctx.context,
                                 );
                             }
+                            if let Some(started_at) = movers_started_at {
+                                crate::diag::record_startup_perf(
+                                    crate::diag::StartupMetric::MoversRender,
+                                    started_at,
+                                );
+                            }
                         }
 
                         // Layer 2: thermal flash, fireball front, Mach shockwave, embers, smoke &
@@ -1117,11 +1143,22 @@ impl SowApp {
                         if dev.vfx_blasts
                             && let Some(blast_r) = self.gfx.blast_renderer.as_ref()
                         {
+                            let air_started_at = crate::diag::startup_perf_timer();
                             blast_r.draw_air(
                                 &mut render_ctx.command_encoder,
                                 frame.texture_view(),
                                 blast_globals,
                                 &render_ctx.context,
+                            );
+                            if let Some(started_at) = air_started_at {
+                                blasts_render_us = blasts_render_us
+                                    .saturating_add(started_at.elapsed().as_micros() as u64);
+                            }
+                        }
+                        if crate::diag::perf_capture_enabled() && (dev.vfx_blasts || indicators) {
+                            crate::diag::record_duration_us(
+                                crate::diag::StartupMetric::BlastsRender,
+                                blasts_render_us,
                             );
                         }
                     });

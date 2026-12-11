@@ -82,7 +82,14 @@ pub(crate) fn render_overlays(
         );
         render_warship_selection_overlays(text, snapshot, sim, ui, input, sf, now);
         if dev.vfx_world_buildings {
+            let buildings_started_at = crate::diag::startup_perf_timer();
             render_buildings(text, snapshot, sim, ui, input, dev, sf, zoom_scaled, now);
+            if let Some(started_at) = buildings_started_at {
+                crate::diag::record_startup_perf(
+                    crate::diag::StartupMetric::BuildingsRender,
+                    started_at,
+                );
+            }
         } else {
             ui.hovered_building = None;
             ui.prev_hovered_building = None;
@@ -116,6 +123,7 @@ pub(crate) fn render_overlays(
                 started_at,
             );
         }
+        let feedback_started_at = crate::diag::startup_perf_timer();
         feedback::render(
             text,
             snapshot,
@@ -128,7 +136,14 @@ pub(crate) fn render_overlays(
             now,
             linear_alpha,
         );
+        if let Some(started_at) = feedback_started_at {
+            crate::diag::record_startup_perf(
+                crate::diag::StartupMetric::FeedbackRender,
+                started_at,
+            );
+        }
     });
+    let emote_bubbles_started_at = crate::diag::startup_perf_timer();
     super::nameplates::render_emote_bubbles(
         text,
         snapshot,
@@ -139,6 +154,12 @@ pub(crate) fn render_overlays(
         my_id,
         ui.app.settings_state.reduced_motion,
     );
+    if let Some(started_at) = emote_bubbles_started_at {
+        crate::diag::record_startup_perf(
+            crate::diag::StartupMetric::EmoteBubblesRender,
+            started_at,
+        );
+    }
 
     if !ui.tutorial_active {
         ui.tutorial_marker_player_id = None;
@@ -476,6 +497,11 @@ fn buildings_render_fingerprint(snapshot: &SimSnapshot) -> u64 {
 }
 
 impl BuildingRenderCache {
+    #[inline]
+    pub(crate) fn rendered_count(&self) -> usize {
+        self.buildings.len()
+    }
+
     #[inline]
     pub(super) fn active_work(&self) -> &[ActiveWorkEntry] {
         &self.active_work
