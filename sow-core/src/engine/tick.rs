@@ -62,7 +62,7 @@ impl SowEngine {
             return;
         }
         let mut transfers = Vec::new();
-        for b in &mut self.buildings {
+        for (idx, b) in self.buildings.iter_mut().enumerate() {
             let col = b.tile_idx % self.state.map.width;
             let row = b.tile_idx / self.state.map.width;
             let tile_owner = self.state.map.owner_id(col, row);
@@ -80,7 +80,7 @@ impl SowEngine {
                 if b.active_level() != 0 {
                     self.upgrade_targets.remove(&b.id);
                 }
-                transfers.push((*b, old_owner));
+                transfers.push((idx, *b, old_owner));
                 self.building_aggregates_dirty = true;
                 if kind == crate::game::BuildingKind::Port {
                     self.sea_lanes_dirty = true;
@@ -109,10 +109,8 @@ impl SowEngine {
             }
         }
 
-        if !transfers.is_empty() {
-            self.ai_building_cache_dirty = true;
-        }
-        for (building, old_owner) in transfers {
+        for (idx, building, old_owner) in transfers {
+            self.record_building_owner_changed_in_ai_cache(idx, building, old_owner);
             if let Some(state) = self.building_productions.get_mut(&building.id) {
                 state.arsenal_build = None;
                 state.warship_queue.clear();

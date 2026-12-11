@@ -876,10 +876,11 @@ impl SowEngine {
         if b_kind == BuildingKind::Port {
             self.sea_lanes_dirty = true;
         }
+        let updated = self.buildings[idx];
         if (b_kind == BuildingKind::MilitaryCamp && b_level >= BuildingKind::STRATEGIC_LEVEL)
             || b_kind == BuildingKind::MissileSilo
         {
-            self.ai_building_cache_dirty = true;
+            self.record_building_updated_in_ai_cache(idx, updated);
         }
         self.state.events.push(GameEvent::StructureUpgraded {
             id: b_id,

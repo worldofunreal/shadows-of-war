@@ -101,7 +101,7 @@ impl SowEngine {
         // buildings are maintained sorted by id on insertion.
 
         let mut completed = Vec::new();
-        for b in &mut self.buildings {
+        for (idx, b) in self.buildings.iter_mut().enumerate() {
             if !b.under_construction {
                 continue;
             }
@@ -146,28 +146,33 @@ impl SowEngine {
                     tile_idx: b.tile_idx,
                     kind: b.kind,
                 });
-                completed.push((*b, city_upgrade));
+                completed.push((idx, *b, city_upgrade));
             }
-        }
-        if !completed.is_empty() {
-            self.ai_building_cache_dirty = true;
         }
         if completed
             .iter()
-            .any(|(b, _)| b.kind == BuildingKind::City && b.level > 1)
+            .any(|(_, b, _)| b.kind == BuildingKind::City && b.level > 1)
         {
             self.refresh_building_counts_only();
         }
-        for (building, city_upgrade) in completed {
+        for (idx, building, city_upgrade) in completed {
             if city_upgrade {
                 self.credit_city_upgrade_reinforcements(building);
             }
             self.hero_structure_ready(building);
             self.advance_queued_upgrade(building.id);
+            if let Some(&updated) = self.buildings.get(idx).filter(|b| b.id == building.id) {
+                self.record_building_updated_in_ai_cache(idx, updated);
+            } else {
+                self.ai_building_cache_dirty = true;
+            }
         }
 
         let mut finished_production = Vec::new();
         for (&building_id, state) in &mut self.building_productions {
+            if state.arsenal_build.is_none() && state.warship_queue.is_empty() {
+                continue;
+            }
             state.normalize_legacy_warship();
             if let Some(build) = state.warship_queue.first_mut() {
                 if build.ticks_until_complete > 0 {
@@ -201,9 +206,10 @@ impl SowEngine {
             }
         }
         for (building_id, build) in finished_production {
-            let Some(port) = self.buildings.iter().find(|b| b.id == building_id).copied() else {
+            let Ok(port_idx) = self.buildings.binary_search_by_key(&building_id, |b| b.id) else {
                 continue;
             };
+            let port = self.buildings[port_idx];
             // An upgrading port keeps its previous level active, so it still launches warships.
             if port.kind != BuildingKind::Port || port.active_level() < 1 {
                 continue;

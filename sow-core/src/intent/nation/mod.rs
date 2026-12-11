@@ -854,25 +854,166 @@ impl SowEngine {
             return;
         }
         cache.buildings_by_owner[pid].push(pos);
-        if let Some(anchor) = crate::building::CityAnchor::from_building(&b, map_w) {
-            cache.all_cities.push(anchor);
-            cache.cities_by_owner[pid].push(anchor);
-            if !cache.city_owners.contains(&b.owner_id) {
-                cache.city_owners.push(b.owner_id);
-            }
+        if b.kind == crate::game::BuildingKind::City && !cache.city_owners.contains(&b.owner_id) {
+            cache.city_owners.push(b.owner_id);
         }
-        let is_nuke_ready = !b.under_construction
-            && ((b.kind == crate::game::BuildingKind::MilitaryCamp
-                && b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL)
-                || (cache.legacy
-                    && b.kind == crate::game::BuildingKind::MissileSilo
-                    && b.active_level() > 0));
-        if is_nuke_ready && !cache.silo_owners.contains(&b.owner_id) {
+        if let Some(anchor) = crate::building::CityAnchor::from_building(&b, map_w) {
+            upsert_city_anchor_sorted(&mut cache.all_cities, anchor);
+            upsert_city_anchor_sorted(&mut cache.cities_by_owner[pid], anchor);
+        }
+        if is_nuke_ready_building(&b, cache.legacy) && !cache.silo_owners.contains(&b.owner_id) {
             cache.silo_owners.push(b.owner_id);
         }
         cache.owner_fps[pid] = ai_cache_nonzero_fp(ai_cache_mix_fp(cache.owner_fps[pid], b.id));
         cache.owner_counts_fp[pid] = 0;
         cache.building_count = self.buildings.len();
+    }
+
+    pub(crate) fn record_building_owner_changed_in_ai_cache(
+        &mut self,
+        pos: usize,
+        b: crate::building::Building,
+        old_owner: u16,
+    ) {
+        if self.ai_building_cache_dirty {
+            return;
+        }
+        let num_lookup = self.state.player_lookup.len();
+        let map_w = self.state.map.width;
+        let old_pid = usize::from(old_owner);
+        let new_pid = usize::from(b.owner_id);
+        if !self.ai_cache_layout_ready(pos, old_pid) || new_pid >= num_lookup {
+            self.ai_building_cache_dirty = true;
+            return;
+        }
+        let legacy = self.legacy_building_rules;
+        {
+            let cache = &mut self.ai_building_cache;
+            if let Ok(rm_idx) = cache.buildings_by_owner[old_pid].binary_search(&pos) {
+                cache.buildings_by_owner[old_pid].remove(rm_idx);
+            }
+            if let Err(ins_idx) = cache.buildings_by_owner[new_pid].binary_search(&pos) {
+                cache.buildings_by_owner[new_pid].insert(ins_idx, pos);
+            }
+            if b.kind == crate::game::BuildingKind::City {
+                if let Some(pos_city) = cache.cities_by_owner[old_pid]
+                    .iter()
+                    .position(|c| c.id == b.id)
+                {
+                    cache.cities_by_owner[old_pid].remove(pos_city);
+                }
+                if !cache.city_owners.contains(&b.owner_id) {
+                    cache.city_owners.push(b.owner_id);
+                }
+                if let Some(anchor) = crate::building::CityAnchor::from_building(&b, map_w) {
+                    upsert_city_anchor_sorted(&mut cache.all_cities, anchor);
+                    upsert_city_anchor_sorted(&mut cache.cities_by_owner[new_pid], anchor);
+                } else if let Some(pos_city) = cache.all_cities.iter().position(|c| c.id == b.id) {
+                    cache.all_cities.remove(pos_city);
+                }
+            }
+        }
+        if b.kind == crate::game::BuildingKind::City {
+            let old_still_has_city = self.ai_building_cache.buildings_by_owner[old_pid]
+                .iter()
+                .any(|&idx| {
+                    self.buildings
+                        .get(idx)
+                        .is_some_and(|ob| ob.kind == crate::game::BuildingKind::City)
+                });
+            if !old_still_has_city {
+                self.ai_building_cache
+                    .city_owners
+                    .retain(|&id| id != old_owner);
+            }
+        }
+        if b.kind == crate::game::BuildingKind::MilitaryCamp
+            || (legacy && b.kind == crate::game::BuildingKind::MissileSilo)
+        {
+            self.sync_owner_silo_in_ai_cache(b.owner_id, new_pid, legacy);
+            self.sync_owner_silo_in_ai_cache(old_owner, old_pid, legacy);
+        }
+        let cache = &mut self.ai_building_cache;
+        let delta = b.id ^ (u64::from(b.owner_id) << 32) ^ (u64::from(b.level) << 8);
+        cache.owner_fps[old_pid] =
+            ai_cache_nonzero_fp(ai_cache_mix_fp(cache.owner_fps[old_pid], delta));
+        cache.owner_fps[new_pid] =
+            ai_cache_nonzero_fp(ai_cache_mix_fp(cache.owner_fps[new_pid], delta));
+        cache.owner_counts_fp[old_pid] = 0;
+        cache.owner_counts_fp[new_pid] = 0;
+        cache.global_fp = 0;
+    }
+
+    pub(crate) fn record_building_updated_in_ai_cache(
+        &mut self,
+        pos: usize,
+        b: crate::building::Building,
+    ) {
+        if self.ai_building_cache_dirty {
+            return;
+        }
+        let map_w = self.state.map.width;
+        let pid = usize::from(b.owner_id);
+        if !self.ai_cache_layout_ready(pos, pid) {
+            self.ai_building_cache_dirty = true;
+            return;
+        }
+        let legacy = self.legacy_building_rules;
+        {
+            let cache = &mut self.ai_building_cache;
+            if b.kind == crate::game::BuildingKind::City && !cache.city_owners.contains(&b.owner_id)
+            {
+                cache.city_owners.push(b.owner_id);
+            }
+            if let Some(anchor) = crate::building::CityAnchor::from_building(&b, map_w) {
+                upsert_city_anchor_sorted(&mut cache.all_cities, anchor);
+                upsert_city_anchor_sorted(&mut cache.cities_by_owner[pid], anchor);
+            }
+        }
+        if b.kind == crate::game::BuildingKind::MilitaryCamp
+            || (legacy && b.kind == crate::game::BuildingKind::MissileSilo)
+        {
+            self.sync_owner_silo_in_ai_cache(b.owner_id, pid, legacy);
+        }
+        let cache = &mut self.ai_building_cache;
+        let delta = b.id ^ (u64::from(b.level) << 8) ^ (u64::from(b.under_construction) << 16);
+        cache.owner_fps[pid] = ai_cache_nonzero_fp(ai_cache_mix_fp(cache.owner_fps[pid], delta));
+        cache.owner_counts_fp[pid] = 0;
+        cache.global_fp = 0;
+    }
+
+    fn ai_cache_layout_ready(&self, pos: usize, pid: usize) -> bool {
+        let num_lookup = self.state.player_lookup.len();
+        let map_w = self.state.map.width;
+        let cache = &self.ai_building_cache;
+        cache.populated
+            && pos < self.buildings.len()
+            && cache.building_count == self.buildings.len()
+            && cache.map_w == map_w
+            && cache.legacy == self.legacy_building_rules
+            && cache.buildings_by_owner.len() == num_lookup
+            && cache.cities_by_owner.len() == num_lookup
+            && cache.owner_fps.len() == num_lookup
+            && cache.owner_counts_fp.len() == num_lookup
+            && pid < num_lookup
+    }
+
+    fn sync_owner_silo_in_ai_cache(&mut self, owner_id: u16, pid: usize, legacy: bool) {
+        let has_silo = self.ai_building_cache.buildings_by_owner[pid]
+            .iter()
+            .any(|&idx| {
+                self.buildings
+                    .get(idx)
+                    .is_some_and(|b| is_nuke_ready_building(b, legacy))
+            });
+        let silo_owners = &mut self.ai_building_cache.silo_owners;
+        if has_silo {
+            if !silo_owners.contains(&owner_id) {
+                silo_owners.push(owner_id);
+            }
+        } else {
+            silo_owners.retain(|&id| id != owner_id);
+        }
     }
 
     pub(crate) fn refresh_ai_building_cache(&mut self) {
@@ -1179,6 +1320,27 @@ impl SowEngine {
             }
         }
         shared
+    }
+}
+
+fn is_nuke_ready_building(b: &crate::building::Building, legacy: bool) -> bool {
+    !b.under_construction
+        && ((b.kind == crate::game::BuildingKind::MilitaryCamp
+            && b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL)
+            || (legacy
+                && b.kind == crate::game::BuildingKind::MissileSilo
+                && b.active_level() > 0))
+}
+
+fn upsert_city_anchor_sorted(
+    vec: &mut Vec<crate::building::CityAnchor>,
+    anchor: crate::building::CityAnchor,
+) {
+    let idx = vec.partition_point(|c| c.id < anchor.id);
+    if vec.get(idx).is_some_and(|c| c.id == anchor.id) {
+        vec[idx] = anchor;
+    } else {
+        vec.insert(idx, anchor);
     }
 }
 
