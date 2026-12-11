@@ -1169,39 +1169,31 @@ fn render_click_markers(
         let center_px = [center[0] * sf, center[1] * sf];
         match marker.kind {
             crate::app::ClickMarkerKind::Generic => {
-                let color = [0.76, 1.0, 0.86, (1.0 - t) * 0.82];
-                text.push_ring(center_px, 22.0 * t * zoom_factor * sf, color, 1.6 * sf);
+                let color = [0.18, 0.92, 0.38, (1.0 - t) * 0.82];
+                text.push_ring(center_px, 19.0 * t * zoom_factor * sf, color, 1.6 * sf);
                 text.push_cross(
                     center_px,
-                    4.5 * zoom_factor * (1.0 - t) * sf,
+                    4.0 * zoom_factor * (1.0 - t) * sf,
                     color,
                     1.1 * sf,
                 );
             }
-            crate::app::ClickMarkerKind::TroopOrder { hostile: false } => {
-                let r = 26.0 * zoom_factor * sf;
+            crate::app::ClickMarkerKind::TroopOrder { hostile } => {
+                let (radius, style) = if hostile {
+                    (24.0, OrderPingStyle::TroopAssault)
+                } else {
+                    (22.0, OrderPingStyle::TroopExpand)
+                };
+                let r = radius * zoom_factor * sf;
                 text.push_order_ping(
                     center_px,
                     [r, r * 0.88],
                     sf,
                     t,
-                    OrderPingStyle::TroopExpand,
+                    style,
                     reduced_motion,
-                    [0.92, 0.96, 1.0, 0.96],
-                    [1.0, 1.0, 1.0, 0.95],
-                );
-            }
-            crate::app::ClickMarkerKind::TroopOrder { hostile: true } => {
-                let r = 28.0 * zoom_factor * sf;
-                text.push_order_ping(
-                    center_px,
-                    [r, r * 0.88],
-                    sf,
-                    t,
-                    OrderPingStyle::TroopAssault,
-                    reduced_motion,
-                    [0.98, 0.98, 1.0, 0.98],
-                    [1.0, 1.0, 1.0, 1.0],
+                    [0.12, 0.88, 0.34, 0.98],
+                    [0.46, 0.98, 0.56, 0.98],
                 );
             }
             crate::app::ClickMarkerKind::TransportOrder => {
