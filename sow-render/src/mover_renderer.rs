@@ -311,6 +311,22 @@ impl MoverRenderer {
         !self.nuke_trail_upload.is_empty() || !self.nuke_sprite_upload.is_empty()
     }
 
+    pub fn sprite_count(&self) -> u32 {
+        self.sprite_upload.len() as u32
+    }
+
+    pub fn trail_count(&self) -> u32 {
+        self.trail_upload.len() as u32
+    }
+
+    pub fn nuke_sprite_count(&self) -> u32 {
+        self.nuke_sprite_upload.len() as u32
+    }
+
+    pub fn nuke_trail_count(&self) -> u32 {
+        self.nuke_trail_upload.len() as u32
+    }
+
     pub fn draw(
         &mut self,
         encoder: &mut gpu::CommandEncoder,

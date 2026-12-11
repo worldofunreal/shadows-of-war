@@ -1001,6 +1001,11 @@ impl TextRenderer {
         self.upload_instances.len()
     }
 
+    pub fn upload_bytes(&self) -> u32 {
+        (self.upload_instances.len() * std::mem::size_of::<TextInstanceGpu>())
+            .min(u32::MAX as usize) as u32
+    }
+
     pub fn push_string(
         &mut self,
         text: &str,

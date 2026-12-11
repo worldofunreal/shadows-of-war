@@ -131,6 +131,16 @@ pub struct MapRenderer {
     revealed_scratch: Vec<u32>,
     pack_stamp: Vec<u32>,
     current_pack_stamp: u32,
+    last_update_stats: MapUpdateStats,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MapUpdateStats {
+    pub owner_chunks: u32,
+    pub clock_chunks: u32,
+    pub capture_chunks: u32,
+    pub full_upload: bool,
+    pub active_capture_ramps: u32,
 }
 
 /// Visual clock rate for the GPU-side flash and fog-fade decay.
@@ -488,7 +498,12 @@ impl MapRenderer {
             revealed_scratch: Vec::new(),
             pack_stamp: vec![0; total],
             current_pack_stamp: 0,
+            last_update_stats: MapUpdateStats::default(),
         }
+    }
+
+    pub fn last_update_stats(&self) -> MapUpdateStats {
+        self.last_update_stats
     }
 
     fn pipeline(
@@ -1106,7 +1121,26 @@ impl MapRenderer {
             }
         }
 
+        let active_capture_ramps = self.capture_batches[self.capture_batch_head..]
+            .iter()
+            .fold(0usize, |acc, b| acc.saturating_add(b.tiles_end - b.tiles_start))
+            .min(u32::MAX as usize) as u32;
+
         if full_vis_upload || dense_owner_upload {
+            let owner_chunks = self.dirty_chunks.len() as u32;
+            let clock_chunks = self.dirty_clock_chunks.iter().filter(|&&d| d).count() as u32;
+            let capture_chunks = if self.capture_ramp_enabled {
+                self.dirty_capture_chunks.iter().filter(|&&d| d).count() as u32
+            } else {
+                0
+            };
+            self.last_update_stats = MapUpdateStats {
+                owner_chunks,
+                clock_chunks,
+                capture_chunks,
+                full_upload: true,
+                active_capture_ramps,
+            };
             for tile_idx in 0..total as u32 {
                 pack(
                     slice,
@@ -1228,6 +1262,21 @@ impl MapRenderer {
                 pack_with_neighbors(tile_idx, &mut self.dirty_chunks);
             }
         }
+
+        let owner_chunks = self.dirty_chunks.iter().filter(|&&d| d).count() as u32;
+        let clock_chunks = self.dirty_clock_chunks.iter().filter(|&&d| d).count() as u32;
+        let capture_chunks = if self.capture_ramp_enabled {
+            self.dirty_capture_chunks.iter().filter(|&&d| d).count() as u32
+        } else {
+            0
+        };
+        self.last_update_stats = MapUpdateStats {
+            owner_chunks,
+            clock_chunks,
+            capture_chunks,
+            full_upload: false,
+            active_capture_ramps,
+        };
 
         // Upload the chunks each texture actually dirtied. A frame where only a
         // flash is fading uploads 2 bytes per tile instead of a repacked owner row.

@@ -159,6 +159,14 @@ impl BlastRenderer {
         !self.air_upload.is_empty()
     }
 
+    pub fn ground_count(&self) -> u32 {
+        self.ground_upload.len() as u32
+    }
+
+    pub fn air_count(&self) -> u32 {
+        self.air_upload.len() as u32
+    }
+
     /// Draw scorched craters and cooling ember fissures UNDER movers and buildings.
     /// Returns immediately with zero GPU cost when no ground blasts are active.
     pub fn draw_ground(
