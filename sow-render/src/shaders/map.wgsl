@@ -795,7 +795,7 @@ fn srgb_to_linear_channel(c: f32) -> f32 {
     if v <= 0.04045 {
         return v / 12.92;
     }
-    return pow((v + 0.055) / 1.055, 2.4);
+    return v * (v * (v * 0.305306011 + 0.682171111) + 0.012522878);
 }
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -811,7 +811,10 @@ fn linear_to_srgb_channel(c: f32) -> f32 {
     if v <= 0.0031308 {
         return v * 12.92;
     }
-    return 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+    let s1 = sqrt(v);
+    let s2 = sqrt(s1);
+    let s3 = sqrt(s2);
+    return clamp(0.662002687 * s1 + 0.684122060 * s2 - 0.323583601 * s3 - 0.0225411470 * v, 0.0, 1.0);
 }
 
 fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
@@ -875,12 +878,52 @@ fn territory_contour(cell: vec2<i32>, local_pos: vec2<f32>, center: u32) -> Terr
         frontier_sample(cell + side_y), frontier_sample(cell + side_x + side_y));
     let center_owner = frontier_owner(center);
     let owners = vec4<u32>(center_owner, frontier_owner(samples.y), frontier_owner(samples.z), frontier_owner(samples.w));
-    // Ramp data is read only where the CPU flagged a ramping neighborhood.
-    var captures = vec4<u32>(0u);
-    if (center & CAPTURE_NEAR_BIT) != 0u {
-        captures = vec4<u32>(capture_sample(cell), capture_sample(cell + side_x),
-            capture_sample(cell + side_y), capture_sample(cell + side_x + side_y));
+
+    let offset = abs(local_pos);
+    let p = offset * offset * (3.0 - 2.0 * offset);
+    let q = 1.0 - p;
+    let support = vec4<f32>((samples >> vec4<u32>(16u)) & vec4<u32>(0xFFu)) / 255.0;
+    let weights = vec4<f32>(q.x * q.y, p.x * q.y, q.x * p.y, p.x * p.y) * support;
+    var owner = NO_LAND_OWNER;
+    var other = NO_LAND_OWNER;
+    var best = -1.0;
+    var next = -1.0;
+
+    // Fast 4-iteration path for settled borders (99%+ of pixels in High/Mid, 100% in Low).
+    if (center & CAPTURE_NEAR_BIT) == 0u {
+        if all(owners == vec4<u32>(center_owner)) {
+            return TerritoryContour(select(center_owner, 0u, center_owner == NO_LAND_OWNER), NO_LAND_OWNER, 99.0);
+        }
+        for (var i = 0; i < 4; i += 1) {
+            let candidate = owners[i];
+            if candidate == NO_LAND_OWNER || candidate == owner || candidate == other {
+                continue;
+            }
+            let score = dot(weights, vec4<f32>(owners == vec4<u32>(candidate)));
+            if score > best || (score == best && candidate < owner) {
+                other = owner;
+                next = best;
+                owner = candidate;
+                best = score;
+            } else if score > next || (score == next && candidate < other) {
+                other = candidate;
+                next = score;
+            }
+        }
+        if other == NO_LAND_OWNER {
+            return TerritoryContour(select(owner, 0u, owner == NO_LAND_OWNER), other, 99.0);
+        }
+        let delta = vec4<f32>(owners == vec4<u32>(owner)) - vec4<f32>(owners == vec4<u32>(other));
+        let slope = 6.0 * offset * (1.0 - offset);
+        let dx = dot(delta * support, vec4<f32>(-q.y, q.y, -p.y, p.y)) * slope.x;
+        let dy = dot(delta * support, vec4<f32>(-q.x, -p.x, q.x, p.x)) * slope.y;
+        let distance = (best - next) / max(length(vec2<f32>(dx, dy)), 0.25);
+        return TerritoryContour(owner, other, distance);
     }
+
+    // Ramp path only where the CPU flagged an active capture neighborhood.
+    let captures = vec4<u32>(capture_sample(cell), capture_sample(cell + side_x),
+        capture_sample(cell + side_y), capture_sample(cell + side_x + side_y));
     let grown = capture_growth(captures);
     // Per-lane selects: GLSL ES 3.00 has no mix() for integer vectors.
     let before = vec4<u32>(
@@ -892,21 +935,6 @@ fn territory_contour(cell: vec2<i32>, local_pos: vec2<f32>, center: u32) -> Terr
     if all(owners == vec4<u32>(center_owner)) && all(grown >= vec4<f32>(1.0)) {
         return TerritoryContour(select(center_owner, 0u, center_owner == NO_LAND_OWNER), NO_LAND_OWNER, 99.0);
     }
-
-    // Cubic weights join adjacent patches with matching slopes. Their site
-    // support is shared across patches and prefiltered in the owner upload.
-    let offset = abs(local_pos);
-    let p = offset * offset * (3.0 - 2.0 * offset);
-    let q = 1.0 - p;
-    let support = vec4<f32>((samples >> vec4<u32>(16u)) & vec4<u32>(0xFFu)) / 255.0;
-    let weights = vec4<f32>(q.x * q.y, p.x * q.y, q.x * p.y, p.x * p.y) * support;
-    var owner = NO_LAND_OWNER;
-    var other = NO_LAND_OWNER;
-    var best = -1.0;
-    var next = -1.0;
-    // Interpolate coverage of each distinct land owner, including owners a ramping
-    // sample is still fading out. Water is clipped by the existing shore field, so
-    // the land color carries across its soft edge.
     for (var i = 0; i < 8; i += 1) {
         let candidate = select(before[i & 3], owners[i & 3], i < 4);
         if candidate == NO_LAND_OWNER || candidate == owner || candidate == other {
@@ -1082,8 +1110,20 @@ fn land_material(world: vec2<f32>, pixel_world: f32, magnitude: f32, noise: f32,
     let highlands_mix = smoothstep(plains_line - width, plains_line + width, transition_height);
     let mountains_mix = smoothstep(mountain_line - width, mountain_line + width, transition_height);
     let snow = select(0.0, smoothstep(snow_line - width, snow_line + width, transition_height), mountain_end < 31.0);
-    let foothills = mix(plains_color(height, noise, openfrust), highlands_color(height, plains_end, noise, openfrust), highlands_mix);
-    let color = mix(foothills, mountains_color(height * 0.5, noise, openfrust), mountains_mix);
+    var color = vec3<f32>(0.0);
+    if snow < 1.0 {
+        if highlands_mix < 1.0 && mountains_mix < 1.0 {
+            color = plains_color(height, noise, openfrust);
+        }
+        if highlands_mix > 0.0 && mountains_mix < 1.0 {
+            let hl = highlands_color(height, plains_end, noise, openfrust);
+            color = select(hl, mix(color, hl, highlands_mix), highlands_mix < 1.0);
+        }
+        if mountains_mix > 0.0 {
+            let mt = mountains_color(height * 0.5, noise, openfrust);
+            color = select(mt, mix(color, mt, mountains_mix), mountains_mix < 1.0);
+        }
+    }
     return LandMaterial(mix(color, snow_color, snow), highlands_mix + mountains_mix, snow);
 }
 
@@ -1168,8 +1208,14 @@ fn close_surface_contrast(uv: vec2<f32>, footprint: f32, material: f32, zone: f3
     let bare = mix(0.12 + 0.22 * bare_patches, 0.92, dry);
     let open_ground = 1.0 - canopy;
     var detail = 0.0;
-    detail += close_texture_style(1, uv, footprint) * open_ground * (1.0 - bare);
-    detail += close_texture_style(2, uv, footprint) * open_ground * bare;
+    let grass_w = open_ground * (1.0 - bare);
+    if grass_w > 0.005 {
+        detail += close_texture_style(1, uv, footprint) * grass_w;
+    }
+    let dirt_w = open_ground * bare;
+    if dirt_w > 0.005 {
+        detail += close_texture_style(2, uv, footprint) * dirt_w;
+    }
     if canopy > 0.0 {
         let moss_weight = mix(0.18, 0.40, smoothstep(-0.20, 0.20, zone));
         let litter_weight = 0.26;
@@ -1385,18 +1431,23 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     let terrain_byte = u32(terrain_rgba.x * 255.0 + 0.5);
     let owner_packed = textureLoad(owner_texture, pixel_coords, 0).x;
     let tile_owner = owner_packed & 0xFFFFu;
-    let flash = tile_flash(pixel_coords);
-    let ability_flash = flash.y > 0.5;
-    var flash_val = flash.x;
-    if globals.preview_effect == 2.0 && tile_owner == u32(globals.my_player_id) {
-        flash_val = max(flash_val, 1.0 - globals.preview_phase);
-    }
     let is_land = (terrain_byte & 0x80u) != 0u;
     let mag_raw = terrain_byte & 0x1Fu;
 
     // Impassable terrain blends seamlessly with the backdrop outside the map.
     if is_land && mag_raw == 31u {
         return srgb_to_linear(globals.shader_params[__MAP_BACKDROP__].rgb);
+    }
+
+    var ability_flash = false;
+    var flash_val = 0.0;
+    if is_land && tile_owner > 0u && (globals.effect_shockwave > 0.0 || globals.effect_breathe > 0.0 || globals.effect_heartbeat > 0.0) {
+        let flash = tile_flash(pixel_coords);
+        ability_flash = flash.y > 0.5;
+        flash_val = flash.x;
+    }
+    if globals.preview_effect == 2.0 && tile_owner == u32(globals.my_player_id) {
+        flash_val = max(flash_val, 1.0 - globals.preview_phase);
     }
 
     var terrain_color = vec4<f32>(0.0);
@@ -1408,31 +1459,36 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     let generated_relief = relief && !authored_land;
     let openfrust = generated_relief && globals.shader_params[__MAP_RELIEF_PALETTE__].x >= 0.5;
     var gradient = terrain_rgba.yz;
-    var shore_distance = select(-16.0, 16.0, is_land);
+    let coarse_shore = (terrain_rgba.w * 255.0 - 128.0) / 8.0;
+    var shore_distance = select(select(-16.0, coarse_shore, generated_relief), 16.0, is_land);
     var land_coverage = select(0.0, 1.0, is_land);
 
     if generated_relief {
-        // The tile ID in R stays discrete. Linear filtering of GBA supplies
-        // visual normals and a continuous bank on both sides of the mask.
-        let surface = textureSampleLevel(terrain_texture, skin_sampler, in.world / globals.map_size, 0.0);
-        gradient = surface.yz;
-        shore_distance = (surface.w * 255.0 - 128.0) / 8.0;
-        let distance_to_bank = abs(shore_distance);
-        let bank_detail = 1.0 - smoothstep(0.18, 0.55, pixel_world);
-        if distance_to_bank < 1.4 && bank_detail > 0.0 {
-            // Keep the edge fixed in world space and the shift below a fraction of a tile.
-            let edge_weight = 1.0 - smoothstep(0.2, 1.4, distance_to_bank);
-            shore_distance += 0.30 * terrain_band(in.world, 0.72, pixel_world) * edge_weight * bank_detail;
+        let skip_deep_ocean = !is_land && coarse_shore < -3.5;
+        let skip_macro_interior = is_land && coarse_shore > 2.5 && pixel_world >= 3.0 && !is_specular && globals.shader_params[__MAP_DIFFUSE_ENABLED__].x <= 0.5;
+        if !skip_deep_ocean && !skip_macro_interior {
+            // The tile ID in R stays discrete. Linear filtering of GBA supplies
+            // visual normals and a continuous bank on both sides of the mask.
+            let surface = textureSampleLevel(terrain_texture, skin_sampler, in.world / globals.map_size, 0.0);
+            gradient = surface.yz;
+            shore_distance = (surface.w * 255.0 - 128.0) / 8.0;
+            let distance_to_bank = abs(shore_distance);
+            let bank_detail = 1.0 - smoothstep(0.18, 0.55, pixel_world);
+            if distance_to_bank < 1.4 && bank_detail > 0.0 {
+                // Keep the edge fixed in world space and the shift below a fraction of a tile.
+                let edge_weight = 1.0 - smoothstep(0.2, 1.4, distance_to_bank);
+                shore_distance += 0.30 * terrain_band(in.world, 0.72, pixel_world) * edge_weight * bank_detail;
+            }
+            let aa = clamp(pixel_world * 0.7, 0.065, 0.65);
+            land_coverage = smoothstep(-aa, aa, shore_distance);
         }
-        let aa = clamp(pixel_world * 0.7, 0.065, 0.65);
-        land_coverage = smoothstep(-aa, aa, shore_distance);
     }
     let paint_land = is_land || land_coverage > 0.0;
     let has_border = ((owner_packed >> 24u) & 1u) != 0u;
     let has_water_neighbor = ((owner_packed >> 25u) & 1u) != 0u;
     var contour = TerritoryContour(select(0u, tile_owner, is_land), NO_LAND_OWNER, 99.0);
     let capture_near = (owner_packed & CAPTURE_NEAR_BIT) != 0u;
-    if relief && paint_land && (has_border || capture_near || !is_land) {
+    if paint_land && (has_border || capture_near || !is_land) {
         contour = territory_contour(pixel_coords, local_pos, owner_packed);
     }
     let owner_id = contour.owner;
@@ -1571,7 +1627,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             base_color = mix(neighbour_fill, base_color, main_coverage);
         }
         let detail_amount = globals.shader_params[__MAP_RELIEF_SURFACE_DETAIL__].x;
-        if generated_relief && detail_amount > 0.0 {
+        if generated_relief && detail_amount > 0.0 && pixel_world < 0.85 {
             let gain = surface_detail_gain(in.world, pixel_world, gradient, surface_layer, snow_cover, shoreline_mix, detail_amount);
             base_color = relief_lit_color(base_color, gain);
         }
@@ -1673,7 +1729,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     if contour.distance < contour_aa && owner_id == 0u {
         border_owner = contour.other;
     }
-    if relief && contour.other != NO_LAND_OWNER && border_owner > 0u && thickness > 0.0 && contour.distance < thickness + contour_aa {
+    if contour.other != NO_LAND_OWNER && border_owner > 0u && thickness > 0.0 && contour.distance < thickness + contour_aa {
         let both_tribes = owner_id >= 200u && contour.other >= 200u;
         if !both_tribes || globals.zoom >= globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x || alliance_slot.x > 0.0 || focused {
             is_border = true;
@@ -1683,8 +1739,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     }
 
     if paint_land {
-        if is_land && ((!relief && has_border && owner_id > 0u) || (!generated_relief && has_water_neighbor && shore_thickness > 0.0)) {
-            let is_tribe = owner_id >= 200u;
+        if is_land && !generated_relief && has_water_neighbor && shore_thickness > 0.0 {
             const neighbor_dirs = array<vec2<f32>, 4>(
                 vec2<f32>(1.0, 0.0),  // East
                 vec2<f32>(-1.0, 0.0), // West
@@ -1692,48 +1747,25 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                 vec2<f32>(0.0, 1.0)   // South
             );
 
-            var card_owner = array<u32, 4>(0u, 0u, 0u, 0u);
             var card_is_land = array<bool, 4>(false, false, false, false);
 
             for (var i = 0; i < 4; i = i + 1) {
                 let neighbor_hex = get_hex_neighbor(cell_hex, i);
                 let neighbor_terrain = get_cell_terrain(neighbor_hex);
-                let neighbor_owner = get_cell_owner(neighbor_hex);
                 let neighbor_is_land = (neighbor_terrain & 0x80u) != 0u;
-
-                card_owner[i] = neighbor_owner;
                 card_is_land[i] = neighbor_is_land;
 
-                let dir = neighbor_dirs[i];
-                let dist_to_edge = 0.5 - dot(local_pos, dir);
-
                 if !neighbor_is_land {
-                    if !generated_relief && dist_to_edge < shore_thickness {
+                    let dir = neighbor_dirs[i];
+                    let dist_to_edge = 0.5 - dot(local_pos, dir);
+                    if dist_to_edge < shore_thickness {
                         is_shore_edge = true;
                         min_shore_dist = min(min_shore_dist, dist_to_edge);
-                    }
-                } else {
-                    if !relief && owner_id > 0u && neighbor_owner != owner_id {
-                        let green_exists = is_tribe && (neighbor_owner >= 200u);
-                        // LOD 3 Optimization: Skip drawing borders between minor tribes to reduce macro noise
-                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 && !focused {
-                            continue;
-                        }
-
-                        if dist_to_edge < thickness {
-                            is_border = true;
-                            min_border_dist = min(min_border_dist, dist_to_edge);
-                            if green_exists && !focused {
-                                is_green_border = true;
-                            }
-                        }
                     }
                 }
             }
 
             // Reflex corners: close diagonal staircase steps without rounded circular scallops.
-            // A diagonal neighbor only connects when both adjacent cardinal neighbors match this cell,
-            // preserving straight 90-degree corners and eliminating linear cliff cutoffs.
             const diag_card_x = array<i32, 4>(0, 1, 0, 1);
             const diag_card_y = array<i32, 4>(2, 2, 3, 3);
             const diag_signs = array<vec2<f32>, 4>(
@@ -1746,43 +1778,17 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             for (var d = 0; d < 4; d = d + 1) {
                 let cx = diag_card_x[d];
                 let cy = diag_card_y[d];
-
-                let is_border_candidate = !relief && owner_id > 0u && card_is_land[cx] && card_is_land[cy] && card_owner[cx] == owner_id && card_owner[cy] == owner_id;
-                let is_shore_candidate = !generated_relief && card_is_land[cx] && card_is_land[cy];
-
-                if !is_border_candidate && !is_shore_candidate {
+                if !card_is_land[cx] || !card_is_land[cy] {
                     continue;
                 }
-
                 let diag_hex = get_hex_neighbor(cell_hex, 4 + d);
                 let diag_terrain = get_cell_terrain(diag_hex);
-                let diag_is_land = (diag_terrain & 0x80u) != 0u;
-
-                let s = diag_signs[d];
-                let dist = max(0.5 - local_pos.x * s.x, 0.5 - local_pos.y * s.y);
-
-                if is_shore_candidate && !diag_is_land {
+                if (diag_terrain & 0x80u) == 0u {
+                    let s = diag_signs[d];
+                    let dist = max(0.5 - local_pos.x * s.x, 0.5 - local_pos.y * s.y);
                     if dist < shore_thickness {
                         is_shore_edge = true;
                         min_shore_dist = min(min_shore_dist, dist);
-                    }
-                }
-
-                if is_border_candidate && diag_is_land {
-                    let diag_owner = get_cell_owner(diag_hex);
-                    if diag_owner != owner_id {
-                        let green_exists = is_tribe && (diag_owner >= 200u);
-                        if globals.zoom < globals.shader_params[__MAP_TRIBE_ZOOM_CUTOFF__].x && green_exists && alliance_slot.x <= 0.0 && !focused {
-                            continue;
-                        }
-
-                        if dist < thickness {
-                            is_border = true;
-                            min_border_dist = min(min_border_dist, dist);
-                            if green_exists && !focused {
-                                is_green_border = true;
-                            }
-                        }
                     }
                 }
             }
@@ -1800,13 +1806,9 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
 
         if is_border {
             let softness = globals.shader_params[__MAP_BORDER_SOFTNESS__].x;
-            if relief {
-                border_t = 1.0 - smoothstep_safe(thickness - max(softness, contour_aa), thickness + contour_aa, min_border_dist);
-                if owner_id == 0u || contour.other == 0u {
-                    border_t *= select(1.0 - main_coverage, main_coverage, owner_id > 0u);
-                }
-            } else {
-                border_t = 1.0 - smoothstep_safe(thickness - softness, thickness, min_border_dist);
+            border_t = 1.0 - smoothstep_safe(thickness - max(softness, contour_aa), thickness + contour_aa, min_border_dist);
+            if owner_id == 0u || contour.other == 0u {
+                border_t *= select(1.0 - main_coverage, main_coverage, owner_id > 0u);
             }
             if is_green_border {
                 let border_col = globals.shader_params[__MAP_BORDER_TRIBE_COLOR__].rgb * border_darkness;
@@ -1835,10 +1837,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
 
                     // ── Contested Border Energy Crackling (PvP shimmer) ──
                     if (globals.effect_energy_flow > 0.0) {
-                        var contested_owner = contour.other;
-                        if !relief {
-                            contested_owner = get_cell_owner(get_hex_neighbor(cell_hex, 0));
-                        }
+                        let contested_owner = contour.other;
                         if contested_owner > 0u && contested_owner != border_owner && contested_owner != NO_LAND_OWNER {
                             let enemy_albedo = srgb_to_linear(owner_albedo(contested_owner));
                             let energy_t = sin(globals.time * globals.shader_params[__MAP_BORDER_CONTESTED_RATE__].x) * 0.5 + 0.5;

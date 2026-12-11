@@ -46,7 +46,7 @@ impl SowApp {
                         let enable_surface_detail =
                             old_mr.surface_detail_enabled() || quality.surface_detail_enabled();
                         old_mr.destroy(&render_ctx);
-                        self.gfx.map_renderer = Some(crate::render::gpu::MapRenderer::new(
+                        let mut new_mr = crate::render::gpu::MapRenderer::new(
                             &render_ctx.context,
                             self.sim.map_w,
                             self.sim.map_h,
@@ -56,7 +56,9 @@ impl SowApp {
                             enable_surface_detail,
                             old_mr.lower_midlands,
                             enable_capture_ramp,
-                        ));
+                        );
+                        new_mr.ensure_flat_pipeline(&render_ctx.context);
+                        self.gfx.map_renderer = Some(new_mr);
                         self.gfx.needs_first_upload = true;
                     }
                     if let Some(mut old_blast) = self.gfx.blast_renderer.take() {

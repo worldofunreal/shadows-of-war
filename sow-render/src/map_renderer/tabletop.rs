@@ -112,6 +112,7 @@ impl Tabletop {
     }
 
     pub(super) fn mesh(&self) -> (Vec<TabletopVertex>, Vec<u32>) {
+        const FLAT_NEUTRAL: [u8; 4] = [128, 0, 0, 0];
         let stride = self.cells_x + 1;
         let mut vertices = Vec::with_capacity(self.heights.len());
         let mut indices = Vec::with_capacity(self.cells_x * self.cells_y * 6);
@@ -125,11 +126,58 @@ impl Tabletop {
                     board_y: world[1] * TABLETOP_Y_SCALE - h * HEIGHT_SCALE,
                     relief_factors: u32::from_le_bytes(self.relief_factors[i]),
                 });
-                if x < self.cells_x && y < self.cells_y {
-                    let a = i as u32;
-                    let c = (i + stride) as u32;
-                    indices.extend_from_slice(&[a, a + 1, c + 1, a, c + 1, c]);
+            }
+        }
+        let is_flat_cell = |cx: usize, cy: usize| {
+            let i = cy * stride + cx;
+            let corners = [i, i + 1, i + stride, i + stride + 1];
+            corners
+                .into_iter()
+                .all(|idx| self.heights[idx] == 0.0 && self.relief_factors[idx] == FLAT_NEUTRAL)
+        };
+        let mut merged = vec![false; self.cells_x * self.cells_y];
+        for cy in 0..self.cells_y {
+            let mut cx = 0;
+            while cx < self.cells_x {
+                let cell_idx = cy * self.cells_x + cx;
+                if merged[cell_idx] {
+                    cx += 1;
+                    continue;
                 }
+                if !is_flat_cell(cx, cy) {
+                    merged[cell_idx] = true;
+                    let a = (cy * stride + cx) as u32;
+                    let c = a + stride as u32;
+                    indices.extend_from_slice(&[a, a + 1, c + 1, a, c + 1, c]);
+                    cx += 1;
+                    continue;
+                }
+                let mut end_cx = cx + 1;
+                while end_cx < self.cells_x
+                    && !merged[cy * self.cells_x + end_cx]
+                    && is_flat_cell(end_cx, cy)
+                {
+                    end_cx += 1;
+                }
+                let mut end_cy = cy + 1;
+                while end_cy < self.cells_y {
+                    let row_ok = (cx..end_cx).all(|x| {
+                        !merged[end_cy * self.cells_x + x] && is_flat_cell(x, end_cy)
+                    });
+                    if !row_ok {
+                        break;
+                    }
+                    end_cy += 1;
+                }
+                for ry in cy..end_cy {
+                    merged[ry * self.cells_x + cx..ry * self.cells_x + end_cx].fill(true);
+                }
+                let tl = (cy * stride + cx) as u32;
+                let tr = (cy * stride + end_cx) as u32;
+                let bl = (end_cy * stride + cx) as u32;
+                let br = (end_cy * stride + end_cx) as u32;
+                indices.extend_from_slice(&[tl, tr, br, tl, br, bl]);
+                cx = end_cx;
             }
         }
         (vertices, indices)
