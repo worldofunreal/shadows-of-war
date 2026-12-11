@@ -176,12 +176,14 @@ const CAPTURE_UNITS_PER_TICK: u64 = 256;
 /// Wait to settle finished capture ramps until an active tick (or 3.2s idle) so idle frames stay zero-upload.
 const CAPTURE_EXPIRE_DELAY_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 8;
 const CAPTURE_FORCE_EXPIRE_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 32;
+/// Skip sub-pixel conquest ramps when zoomed out across the whole world map.
+const CAPTURE_RAMP_MIN_ZOOM: f32 = 1.5;
 /// 2D block size in texels: 64*4=256B (owner/capture) and 64*8=512B (clock) align rows to 256B
 /// without setting UNPACK_ROW_LENGTH on interior spans.
 const UPLOAD_BLOCK_W: u32 = 64;
 const UPLOAD_BLOCK_H: u32 = 32;
 const UPLOAD_RING_LEN: usize = 3;
-const UPLOAD_RING_DEFAULT_CAPACITY: u64 = 512 * 1024;
+const UPLOAD_RING_DEFAULT_CAPACITY: u64 = 1024 * 1024;
 /// Owner texture bit 27: this tile or one of its 8 neighbors is still ramping.
 const CAPTURE_NEAR_BIT: u32 = 1 << 27;
 /// High bit of the flash texel marks a hero-ability flash (localized shader pulse).
@@ -930,10 +932,12 @@ impl MapRenderer {
         my_player_id: u16,
         visible: &sow_core::bitset::DenseBitSet,
         force_full_upload: bool,
+        camera_zoom: f32,
     ) {
         let now = web_time::Instant::now();
-        // The first update loads the whole map: show it as it is, without ramps.
-        let ramp = self.capture_ramp_enabled && self.last_update.replace(now).is_some();
+        // The first update loads the whole map cleanly, and macro views skip sub-pixel ramps.
+        let has_prev = self.last_update.replace(now).is_some();
+        let ramp = self.capture_ramp_enabled && has_prev && camera_zoom >= CAPTURE_RAMP_MIN_ZOOM;
         let now_tick = self.tick_at(now);
         let capture_units = now.duration_since(self.flash_epoch).as_secs_f64()
             / f64::from(tick_secs.max(0.001))
@@ -1641,6 +1645,7 @@ fn push_dirty_runs(
     height: u32,
     bpp: u32,
 ) {
+    let start_idx = runs.len();
     for by in 0..blocks_y {
         let y0 = by * UPLOAD_BLOCK_H;
         let y1 = (y0 + UPLOAD_BLOCK_H).min(height);
@@ -1649,6 +1654,32 @@ fn push_dirty_runs(
             continue;
         }
         let row_base = (by * blocks_x) as usize;
+        let row_slice = &dirty_blocks[row_base..row_base + blocks_x as usize];
+        let row_dirty = row_slice.iter().filter(|&&d| d).count() as u32;
+        if row_dirty == 0 {
+            continue;
+        }
+        if row_dirty * 5 >= blocks_x * 3 {
+            // Dense row: merge with a preceding full-width run if vertically adjacent.
+            if let Some(prev) = runs[start_idx..]
+                .iter_mut()
+                .rev()
+                .find(|r| r.y0 + r.h == y0 && r.x0 == 0 && r.w == width)
+            {
+                prev.h += h;
+            } else if width > 0 {
+                runs.push(UploadRun {
+                    tex,
+                    x0: 0,
+                    y0,
+                    w: width,
+                    h,
+                    bpr: 0,
+                    staging_offset: 0,
+                });
+            }
+            continue;
+        }
         let mut bx = 0u32;
         while bx < blocks_x {
             if !dirty_blocks[row_base + bx as usize] {
@@ -1657,8 +1688,15 @@ fn push_dirty_runs(
             }
             let start_bx = bx;
             bx += 1;
-            while bx < blocks_x && dirty_blocks[row_base + bx as usize] {
-                bx += 1;
+            // Bridge single-block horizontal gaps to cut texSubImage2D draw/transfer overhead.
+            while bx < blocks_x {
+                if dirty_blocks[row_base + bx as usize] {
+                    bx += 1;
+                } else if bx + 1 < blocks_x && dirty_blocks[row_base + bx as usize + 1] {
+                    bx += 2;
+                } else {
+                    break;
+                }
             }
             let x0 = start_bx * UPLOAD_BLOCK_W;
             let x1 = (bx * UPLOAD_BLOCK_W).min(width);
@@ -1666,19 +1704,31 @@ fn push_dirty_runs(
             if w == 0 {
                 continue;
             }
-            let bpr = (w * bpp + 255) & !255;
-            let offset = (*total_staged + 255) & !255;
-            runs.push(UploadRun {
-                tex,
-                x0,
-                y0,
-                w,
-                h,
-                bpr,
-                staging_offset: offset,
-            });
-            *total_staged = offset + u64::from(bpr) * u64::from(h);
+            if let Some(prev) = runs[start_idx..]
+                .iter_mut()
+                .rev()
+                .find(|r| r.y0 + r.h == y0 && r.x0 == x0 && r.w == w)
+            {
+                prev.h += h;
+            } else {
+                runs.push(UploadRun {
+                    tex,
+                    x0,
+                    y0,
+                    w,
+                    h,
+                    bpr: 0,
+                    staging_offset: 0,
+                });
+            }
         }
+    }
+    for run in &mut runs[start_idx..] {
+        let bpr = (run.w * bpp + 255) & !255;
+        let offset = (*total_staged + 255) & !255;
+        run.bpr = bpr;
+        run.staging_offset = offset;
+        *total_staged = offset + u64::from(bpr) * u64::from(run.h);
     }
     dirty_blocks.fill(false);
 }

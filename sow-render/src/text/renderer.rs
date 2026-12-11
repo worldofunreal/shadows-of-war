@@ -602,7 +602,8 @@ pub struct TextRenderer {
     status_atlas_tex: FontAtlasTexture,
     prepared_text_scratch: Vec<PreparedTextItem>,
     pipeline: gpu::RenderPipeline,
-    buffer: gpu::Buffer,
+    buffers: [crate::UploadRingSlot; crate::RENDER_UPLOAD_RING_LEN],
+    buffer_slot: usize,
     sampler: gpu::Sampler,
     avatar_sampler: gpu::Sampler,
     building_sampler: gpu::Sampler,
@@ -729,10 +730,15 @@ impl TextRenderer {
             multisample_state: gpu::MultisampleState::default(),
         });
 
-        let buffer = context.create_buffer(gpu::BufferDesc {
-            name: "text_glow_instances",
-            size: (MAX_TEXT_GLYPHS * std::mem::size_of::<TextInstanceGpu>()) as u64,
-            memory: gpu::Memory::Upload,
+        const INITIAL_TEXT_UPLOAD_BYTES: u64 = 256 * 1024;
+        let max_text_upload_bytes =
+            (MAX_TEXT_GLYPHS * std::mem::size_of::<TextInstanceGpu>()) as u64;
+        let buffers = std::array::from_fn(|_| {
+            crate::UploadRingSlot::new(
+                context,
+                "text_glow_instances",
+                INITIAL_TEXT_UPLOAD_BYTES.min(max_text_upload_bytes),
+            )
         });
 
         let sampler = context.create_sampler(gpu::SamplerDesc {
@@ -796,7 +802,8 @@ impl TextRenderer {
             status_atlas_tex,
             prepared_text_scratch: Vec::with_capacity(32),
             pipeline,
-            buffer,
+            buffers,
+            buffer_slot: 0,
             sampler,
             avatar_sampler,
             building_sampler,
@@ -1885,20 +1892,24 @@ impl TextRenderer {
         self.avatar_atlas.uv(slot)
     }
 
-    fn write_buffers(&self, context: &gpu::Context) {
+    fn write_buffers(&mut self, context: &gpu::Context) {
         if !self.upload_instances.is_empty() {
+            self.buffer_slot = (self.buffer_slot + 1) % crate::RENDER_UPLOAD_RING_LEN;
             let bytes = bytemuck::cast_slice(&self.upload_instances);
-            let dst = self.buffer.data();
+            let max_bytes = (MAX_TEXT_GLYPHS * std::mem::size_of::<TextInstanceGpu>()) as u64;
+            let slot = &mut self.buffers[self.buffer_slot];
+            slot.ensure_capacity(context, "text_glow_instances", bytes.len() as u64, max_bytes);
+            let dst = slot.buffer.data();
             unsafe {
                 std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
             }
             // ponytail: only sync active slice to avoid massive WASM/WebGL overhead
-            context.sync_buffer(self.buffer, 0, bytes.len() as u64);
+            context.sync_buffer(slot.buffer, 0, bytes.len() as u64);
         }
     }
 
     /// Upload the queued instances once before drawing multiple ordered ranges.
-    pub fn prepare_draw(&self, context: &gpu::Context) {
+    pub fn prepare_draw(&mut self, context: &gpu::Context) {
         self.write_buffers(context);
     }
 
@@ -1957,7 +1968,12 @@ impl TextRenderer {
         let mut rc = pass.with(&self.pipeline);
         rc.bind(0, &shader_data);
         let instance_offset = start * std::mem::size_of::<TextInstanceGpu>();
-        rc.bind_vertex(0, self.buffer.at(instance_offset as u64));
+        rc.bind_vertex(
+            0,
+            self.buffers[self.buffer_slot]
+                .buffer
+                .at(instance_offset as u64),
+        );
         rc.draw(0, 6, 0, glyph_count);
     }
 
@@ -1988,7 +2004,9 @@ impl TextRenderer {
         render_ctx
             .context
             .destroy_render_pipeline(&mut self.pipeline);
-        render_ctx.context.destroy_buffer(self.buffer);
+        for slot in self.buffers {
+            render_ctx.context.destroy_buffer(slot.buffer);
+        }
         render_ctx.context.destroy_sampler(self.sampler);
         render_ctx.context.destroy_sampler(self.avatar_sampler);
         render_ctx.context.destroy_sampler(self.building_sampler);

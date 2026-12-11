@@ -72,8 +72,10 @@ pub struct MoverRenderer {
     pub atlas: SpriteAtlas,
     sprite_pipeline: gpu::RenderPipeline,
     trail_pipeline: gpu::RenderPipeline,
-    sprite_buffer: gpu::Buffer,
-    trail_buffer: gpu::Buffer,
+    sprite_buffers: [crate::UploadRingSlot; crate::RENDER_UPLOAD_RING_LEN],
+    trail_buffers: [crate::UploadRingSlot; crate::RENDER_UPLOAD_RING_LEN],
+    sprite_slot: usize,
+    trail_slot: usize,
     sampler: gpu::Sampler,
     sprite_upload: Vec<MoverInstanceGpu>,
     trail_upload: Vec<TrailSegmentGpu>,
@@ -171,15 +173,25 @@ impl MoverRenderer {
             multisample_state: gpu::MultisampleState::default(),
         });
 
-        let sprite_buffer = context.create_buffer(gpu::BufferDesc {
-            name: "mover_sprite_instances",
-            size: (MAX_SPRITE_INSTANCES * std::mem::size_of::<MoverInstanceGpu>()) as u64,
-            memory: gpu::Memory::Upload,
+        const INITIAL_SPRITE_UPLOAD_BYTES: u64 = 64 * 1024;
+        const INITIAL_TRAIL_UPLOAD_BYTES: u64 = 128 * 1024;
+        let max_sprite_bytes =
+            (MAX_SPRITE_INSTANCES * std::mem::size_of::<MoverInstanceGpu>()) as u64;
+        let max_trail_bytes =
+            (MAX_TRAIL_SEGMENTS * std::mem::size_of::<TrailSegmentGpu>()) as u64;
+        let sprite_buffers = std::array::from_fn(|_| {
+            crate::UploadRingSlot::new(
+                context,
+                "mover_sprite_instances",
+                INITIAL_SPRITE_UPLOAD_BYTES.min(max_sprite_bytes),
+            )
         });
-        let trail_buffer = context.create_buffer(gpu::BufferDesc {
-            name: "mover_trail_instances",
-            size: (MAX_TRAIL_SEGMENTS * std::mem::size_of::<TrailSegmentGpu>()) as u64,
-            memory: gpu::Memory::Upload,
+        let trail_buffers = std::array::from_fn(|_| {
+            crate::UploadRingSlot::new(
+                context,
+                "mover_trail_instances",
+                INITIAL_TRAIL_UPLOAD_BYTES.min(max_trail_bytes),
+            )
         });
         let sampler = context.create_sampler(gpu::SamplerDesc {
             name: "mover_atlas_sampler",
@@ -192,8 +204,10 @@ impl MoverRenderer {
             atlas,
             sprite_pipeline,
             trail_pipeline,
-            sprite_buffer,
-            trail_buffer,
+            sprite_buffers,
+            trail_buffers,
+            sprite_slot: 0,
+            trail_slot: 0,
             sampler,
             sprite_upload: Vec::with_capacity(4096),
             trail_upload: Vec::with_capacity(8192),
@@ -239,12 +253,18 @@ impl MoverRenderer {
         }
     }
 
-    fn write_buffers(&self, context: &gpu::Context) {
+    fn write_buffers(&mut self, context: &gpu::Context) {
         let sprite_count = self.sprite_upload.len() + self.nuke_sprite_upload.len();
         if sprite_count > 0 {
+            self.sprite_slot = (self.sprite_slot + 1) % crate::RENDER_UPLOAD_RING_LEN;
             let regular_bytes = bytemuck::cast_slice(&self.sprite_upload);
             let nuke_bytes = bytemuck::cast_slice(&self.nuke_sprite_upload);
-            let dst = self.sprite_buffer.data();
+            let total_bytes = (regular_bytes.len() + nuke_bytes.len()) as u64;
+            let max_bytes =
+                (MAX_SPRITE_INSTANCES * std::mem::size_of::<MoverInstanceGpu>()) as u64;
+            let slot = &mut self.sprite_buffers[self.sprite_slot];
+            slot.ensure_capacity(context, "mover_sprite_instances", total_bytes, max_bytes);
+            let dst = slot.buffer.data();
             unsafe {
                 if !regular_bytes.is_empty() {
                     std::ptr::copy_nonoverlapping(regular_bytes.as_ptr(), dst, regular_bytes.len());
@@ -258,17 +278,18 @@ impl MoverRenderer {
                 }
             }
             // ponytail: only sync active slice to avoid massive WASM/WebGL overhead
-            context.sync_buffer(
-                self.sprite_buffer,
-                0,
-                (sprite_count * std::mem::size_of::<MoverInstanceGpu>()) as u64,
-            );
+            context.sync_buffer(slot.buffer, 0, total_bytes);
         }
         let trail_count = self.trail_upload.len() + self.nuke_trail_upload.len();
         if trail_count > 0 {
-            let dst = self.trail_buffer.data();
+            self.trail_slot = (self.trail_slot + 1) % crate::RENDER_UPLOAD_RING_LEN;
             let regular_bytes = bytemuck::cast_slice(&self.trail_upload);
             let nuke_bytes = bytemuck::cast_slice(&self.nuke_trail_upload);
+            let total_bytes = (regular_bytes.len() + nuke_bytes.len()) as u64;
+            let max_bytes = (MAX_TRAIL_SEGMENTS * std::mem::size_of::<TrailSegmentGpu>()) as u64;
+            let slot = &mut self.trail_buffers[self.trail_slot];
+            slot.ensure_capacity(context, "mover_trail_instances", total_bytes, max_bytes);
+            let dst = slot.buffer.data();
             unsafe {
                 if !regular_bytes.is_empty() {
                     std::ptr::copy_nonoverlapping(regular_bytes.as_ptr(), dst, regular_bytes.len());
@@ -282,11 +303,7 @@ impl MoverRenderer {
                 }
             }
             // ponytail: only sync active slice to avoid massive WASM/WebGL overhead
-            context.sync_buffer(
-                self.trail_buffer,
-                0,
-                (trail_count * std::mem::size_of::<TrailSegmentGpu>()) as u64,
-            );
+            context.sync_buffer(slot.buffer, 0, total_bytes);
         }
     }
 
@@ -370,7 +387,7 @@ impl MoverRenderer {
             let trail_data = MoverTrailShaderData { globals };
             let mut rc = pass.with(&self.trail_pipeline);
             rc.bind(0, &trail_data);
-            rc.bind_vertex(0, self.trail_buffer.at(0));
+            rc.bind_vertex(0, self.trail_buffers[self.trail_slot].buffer.at(0));
             rc.draw(0, VERTS_PER_QUAD, 0, trail_count);
         }
 
@@ -382,7 +399,7 @@ impl MoverRenderer {
             };
             let mut rc = pass.with(&self.sprite_pipeline);
             rc.bind(0, &sprite_data);
-            rc.bind_vertex(0, self.sprite_buffer.at(0));
+            rc.bind_vertex(0, self.sprite_buffers[self.sprite_slot].buffer.at(0));
             rc.draw(0, VERTS_PER_QUAD, 0, sprite_count);
         }
     }
@@ -423,7 +440,12 @@ impl MoverRenderer {
             let mut rc = pass.with(&self.trail_pipeline);
             rc.bind(0, &trail_data);
             let trail_offset = self.trail_upload.len() * std::mem::size_of::<TrailSegmentGpu>();
-            rc.bind_vertex(0, self.trail_buffer.at(trail_offset as u64));
+            rc.bind_vertex(
+                0,
+                self.trail_buffers[self.trail_slot]
+                    .buffer
+                    .at(trail_offset as u64),
+            );
             rc.draw(0, VERTS_PER_QUAD, 0, trail_count);
         }
         if sprite_count > 0 {
@@ -439,7 +461,12 @@ impl MoverRenderer {
             let mut rc = pass.with(&self.sprite_pipeline);
             rc.bind(0, &sprite_data);
             let sprite_offset = self.sprite_upload.len() * std::mem::size_of::<MoverInstanceGpu>();
-            rc.bind_vertex(0, self.sprite_buffer.at(sprite_offset as u64));
+            rc.bind_vertex(
+                0,
+                self.sprite_buffers[self.sprite_slot]
+                    .buffer
+                    .at(sprite_offset as u64),
+            );
             rc.draw(0, VERTS_PER_QUAD, 0, sprite_count);
         }
     }
@@ -451,8 +478,12 @@ impl MoverRenderer {
         render_ctx
             .context
             .destroy_render_pipeline(&mut self.trail_pipeline);
-        render_ctx.context.destroy_buffer(self.sprite_buffer);
-        render_ctx.context.destroy_buffer(self.trail_buffer);
+        for slot in self.sprite_buffers {
+            render_ctx.context.destroy_buffer(slot.buffer);
+        }
+        for slot in self.trail_buffers {
+            render_ctx.context.destroy_buffer(slot.buffer);
+        }
         render_ctx.context.destroy_sampler(self.sampler);
         self.atlas.destroy(render_ctx);
     }

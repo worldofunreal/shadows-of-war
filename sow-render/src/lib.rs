@@ -14,6 +14,51 @@ pub use mover_renderer::*;
 pub use sprite_atlas::*;
 pub use text::*;
 
+pub(crate) const RENDER_UPLOAD_RING_LEN: usize = 3;
+
+#[derive(Clone, Copy)]
+pub(crate) struct UploadRingSlot {
+    pub(crate) buffer: blade_graphics::Buffer,
+    pub(crate) capacity: u64,
+}
+
+impl UploadRingSlot {
+    pub(crate) fn new(
+        context: &blade_graphics::Context,
+        name: &'static str,
+        capacity: u64,
+    ) -> Self {
+        Self {
+            buffer: context.create_buffer(blade_graphics::BufferDesc {
+                name,
+                size: capacity,
+                memory: blade_graphics::Memory::Upload,
+            }),
+            capacity,
+        }
+    }
+
+    pub(crate) fn ensure_capacity(
+        &mut self,
+        context: &blade_graphics::Context,
+        name: &'static str,
+        needed: u64,
+        max_capacity: u64,
+    ) {
+        if self.capacity >= needed {
+            return;
+        }
+        let next = needed.next_power_of_two().min(max_capacity).max(needed);
+        context.destroy_buffer(self.buffer);
+        self.buffer = context.create_buffer(blade_graphics::BufferDesc {
+            name,
+            size: next,
+            memory: blade_graphics::Memory::Upload,
+        });
+        self.capacity = next;
+    }
+}
+
 #[macro_export]
 macro_rules! repo_asset_bytes {
     ($path:expr) => {

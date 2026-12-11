@@ -421,6 +421,7 @@ impl SowApp {
                                 my_id,
                                 &self.sim.fog_visible,
                                 force_fog_upload,
+                                self.input.camera_zoom,
                             );
                         }
                         if let Some(started_at) = map_update_started_at {
@@ -1141,7 +1142,7 @@ impl SowApp {
                         // Layer 2: thermal flash, fireball front, Mach shockwave, embers, smoke &
                         // SAM airbursts OVER movers and UNDER world nameplates.
                         if dev.vfx_blasts
-                            && let Some(blast_r) = self.gfx.blast_renderer.as_ref()
+                            && let Some(blast_r) = self.gfx.blast_renderer.as_mut()
                         {
                             let air_started_at = crate::diag::startup_perf_timer();
                             blast_r.draw_air(

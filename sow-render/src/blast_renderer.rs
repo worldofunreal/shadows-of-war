@@ -52,8 +52,10 @@ struct BlastShaderData {
 
 pub struct BlastRenderer {
     pipeline: gpu::RenderPipeline,
-    ground_buffer: gpu::Buffer,
-    air_buffer: gpu::Buffer,
+    ground_buffers: [gpu::Buffer; crate::RENDER_UPLOAD_RING_LEN],
+    air_buffers: [gpu::Buffer; crate::RENDER_UPLOAD_RING_LEN],
+    ground_slot: usize,
+    air_slot: usize,
     ground_upload: Vec<BlastInstanceGpu>,
     air_upload: Vec<BlastInstanceGpu>,
 }
@@ -108,21 +110,27 @@ impl BlastRenderer {
         });
 
         let buffer_size = (MAX_BLAST_INSTANCES * std::mem::size_of::<BlastInstanceGpu>()) as u64;
-        let ground_buffer = context.create_buffer(gpu::BufferDesc {
-            name: "blast_ground_instances",
-            size: buffer_size,
-            memory: gpu::Memory::Upload,
+        let ground_buffers = std::array::from_fn(|_| {
+            context.create_buffer(gpu::BufferDesc {
+                name: "blast_ground_instances",
+                size: buffer_size,
+                memory: gpu::Memory::Upload,
+            })
         });
-        let air_buffer = context.create_buffer(gpu::BufferDesc {
-            name: "blast_air_instances",
-            size: buffer_size,
-            memory: gpu::Memory::Upload,
+        let air_buffers = std::array::from_fn(|_| {
+            context.create_buffer(gpu::BufferDesc {
+                name: "blast_air_instances",
+                size: buffer_size,
+                memory: gpu::Memory::Upload,
+            })
         });
 
         Self {
             pipeline,
-            ground_buffer,
-            air_buffer,
+            ground_buffers,
+            air_buffers,
+            ground_slot: 0,
+            air_slot: 0,
             ground_upload: Vec::with_capacity(16),
             air_upload: Vec::with_capacity(16),
         }
@@ -170,16 +178,20 @@ impl BlastRenderer {
     /// Draw scorched craters and cooling ember fissures UNDER movers and buildings.
     /// Returns immediately with zero GPU cost when no ground blasts are active.
     pub fn draw_ground(
-        &self,
+        &mut self,
         encoder: &mut gpu::CommandEncoder,
         target_view: gpu::TextureView,
         globals: BlastGlobals,
         context: &gpu::Context,
     ) {
+        if self.ground_upload.is_empty() {
+            return;
+        }
+        self.ground_slot = (self.ground_slot + 1) % crate::RENDER_UPLOAD_RING_LEN;
         Self::draw_batch(
             "blast_ground_pass",
             &self.pipeline,
-            self.ground_buffer,
+            self.ground_buffers[self.ground_slot],
             &self.ground_upload,
             encoder,
             target_view,
@@ -192,16 +204,20 @@ impl BlastRenderer {
     /// and building pops OVER movers and UNDER world nameplates.
     /// Returns immediately with zero GPU cost when no aerial blasts are active.
     pub fn draw_air(
-        &self,
+        &mut self,
         encoder: &mut gpu::CommandEncoder,
         target_view: gpu::TextureView,
         globals: BlastGlobals,
         context: &gpu::Context,
     ) {
+        if self.air_upload.is_empty() {
+            return;
+        }
+        self.air_slot = (self.air_slot + 1) % crate::RENDER_UPLOAD_RING_LEN;
         Self::draw_batch(
             "blast_air_pass",
             &self.pipeline,
-            self.air_buffer,
+            self.air_buffers[self.air_slot],
             &self.air_upload,
             encoder,
             target_view,
@@ -253,8 +269,12 @@ impl BlastRenderer {
         render_ctx
             .context
             .destroy_render_pipeline(&mut self.pipeline);
-        render_ctx.context.destroy_buffer(self.ground_buffer);
-        render_ctx.context.destroy_buffer(self.air_buffer);
+        for buffer in self.ground_buffers {
+            render_ctx.context.destroy_buffer(buffer);
+        }
+        for buffer in self.air_buffers {
+            render_ctx.context.destroy_buffer(buffer);
+        }
     }
 }
 
@@ -287,8 +307,12 @@ mod tests {
             ] {
                 let mut renderer = BlastRenderer::new(&context, format);
                 context.destroy_render_pipeline(&mut renderer.pipeline);
-                context.destroy_buffer(renderer.ground_buffer);
-                context.destroy_buffer(renderer.air_buffer);
+                for buffer in renderer.ground_buffers {
+                    context.destroy_buffer(buffer);
+                }
+                for buffer in renderer.air_buffers {
+                    context.destroy_buffer(buffer);
+                }
             }
         }
     }
