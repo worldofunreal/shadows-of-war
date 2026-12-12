@@ -991,11 +991,14 @@ export function validateSteps(context: CampaignValidationContext) {
                 }
                 if (trigger.unit != null && trigger.type !== "fleet")
                     issue(step, "trigger.unit", "Only fleet objectives can select a ship type.");
-                if (trigger.resources != null && trigger.type !== "resource_transfer")
+                if (
+                    trigger.resources != null &&
+                    !["resource_transfer", "resource_request"].includes(trigger.type)
+                )
                     issue(
                         step,
                         "trigger.resources",
-                        "Only transfer objectives can require specific resources.",
+                        "Only resource requests and transfers can require specific resources.",
                     );
                 if (
                     trigger.recipient != null &&

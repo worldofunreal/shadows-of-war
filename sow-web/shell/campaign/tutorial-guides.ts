@@ -34,9 +34,10 @@ export type TutorialRenderContext = CampaignRecord & {
     gestureOverride?: string;
     forceGestureText?: boolean;
     guideMetric?: {
+        text?: string;
         kind?: string;
-        current: number;
-        target: number;
+        current?: number;
+        target?: number;
         direction?: string;
         label?: string;
     };
@@ -205,6 +206,23 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 ["zoom_in", "zoom_out", "drag", "hover"].includes(step.guide.gesture);
             const facts = (hud && hud.tutorial && hud.tutorial.facts) || {};
             let hintKey = "";
+            if (
+                !cameraCue &&
+                step.guide.kind === "ui" &&
+                step.guide.target === "attack_ratio" &&
+                step.trigger?.type === "ui" &&
+                step.trigger.action === "attack_ratio"
+            ) {
+                const currentRatio = Number(hud?.attack_ratio ?? facts.attack_ratio);
+                const targetRatio = Number(step.trigger.value);
+                if (Number.isFinite(currentRatio) && Number.isFinite(targetRatio)) {
+                    const percent = (ratio: number) =>
+                        Math.round(Math.max(0, Math.min(1, ratio)) * 100) + "%";
+                    context.guideMetric = {
+                        text: percent(currentRatio) + " / " + percent(targetRatio),
+                    };
+                }
+            }
             if (!cameraCue && (step.guide.gesture === "zoom_in" || step.guide.gesture === "zoom_out")) {
                 const zoomHintKey = stepTextKey(step, "_" + context.zoomMode + "_hint");
                 const zoomLabelKey = stepTextKey(step, "_" + context.zoomMode + "_label");
@@ -350,8 +368,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         let anchor = resolveAnchorFor(step, hud, guideFacts);
         if (
             anchor &&
-            step?.guide?.kind === "world" &&
-            !["upgrade_structure", "confirm_building_placement"].includes(step.guide.target) &&
+            step?.guide &&
+            (step.guide.kind === "world" || step.guide.kind === "ui") &&
+            (step.guide.kind !== "world" ||
+                !["upgrade_structure", "confirm_building_placement"].includes(step.guide.target)) &&
             document.elementFromPoint
         ) {
             const blocker = document.elementFromPoint(anchor.x, anchor.y);
@@ -359,8 +379,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const closeButton = panel?.querySelector<HTMLElement>(
                 ".sow-hud__close-btn, .sow-policies__close",
             );
+            const uiSelector =
+                step.guide.kind === "ui"
+                    ? window.SOWCampaign?.UI_TARGETS?.[step.guide.target]
+                    : null;
+            const intendedUiTarget = uiSelector
+                ? document.querySelector<HTMLElement>(uiSelector)
+                : null;
             if (
                 closeButton &&
+                !(intendedUiTarget && panel?.contains(intendedUiTarget)) &&
                 closeButton.getClientRects().length > 0 &&
                 window.SOWCampaignView &&
                 typeof window.SOWCampaignView.resolveUiAnchor === "function"
@@ -600,9 +628,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 (source as HTMLInputElement).type === "range"
             ) {
                 const slider = source as HTMLInputElement;
-                const sliderMin = Number(slider.min),
-                    sliderMax = Number(slider.max);
-                const ratioTarget = sliderMin + (sliderMax - sliderMin) * Number(step.trigger.value || 1);
+                const ratioTarget = Number(step.trigger.value) * 100;
                 result = window.SOWCampaignView.resolveUiRangeGuideAnchor(
                     slider,
                     Number(slider.value),

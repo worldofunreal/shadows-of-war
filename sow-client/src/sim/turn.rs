@@ -381,6 +381,26 @@ impl TutorialObservation {
                         .entry(faction_id.clone())
                         .or_insert(0);
                     *count = count.saturating_add(1);
+                    if let Some(request) = engine.resource_requests_proposed.iter().find(|request| {
+                        request.proposer == *proposer_id
+                            && request.target == *target_id
+                            && !request.is_trade()
+                    }) {
+                        let counts = self
+                            .resource_requests_by_target_resources
+                            .entry(faction_id.clone())
+                            .or_default();
+                        counts.total = counts.total.saturating_add(1);
+                        if request.gold > 0.0 {
+                            counts.gold = counts.gold.saturating_add(1);
+                        }
+                        if request.troops > 0.0 {
+                            counts.troops = counts.troops.saturating_add(1);
+                        }
+                        if request.gold > 0.0 && request.troops > 0.0 {
+                            counts.gold_troops = counts.gold_troops.saturating_add(1);
+                        }
+                    }
                 }
             }
             if let GameEvent::ResourceTransferred {

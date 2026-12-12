@@ -136,6 +136,8 @@ pub struct TutorialObservation {
     pub resource_transfers_by_recipient_faction_id:
         std::collections::BTreeMap<String, ResourceTransferCounts>,
     pub resource_requests_by_target_faction_id: std::collections::BTreeMap<String, u64>,
+    pub resource_requests_by_target_resources:
+        std::collections::BTreeMap<String, ResourceRequestCounts>,
     pub seen_alliances: std::collections::HashSet<u16>,
     pub seen_alliance_faction_ids: std::collections::HashSet<String>,
     pub alliances_formed: u64,
@@ -185,6 +187,14 @@ pub struct CampaignSupportReceipt {
 
 #[derive(Default)]
 pub struct ResourceTransferCounts {
+    pub total: u64,
+    pub gold: u64,
+    pub troops: u64,
+    pub gold_troops: u64,
+}
+
+#[derive(Default)]
+pub struct ResourceRequestCounts {
     pub total: u64,
     pub gold: u64,
     pub troops: u64,

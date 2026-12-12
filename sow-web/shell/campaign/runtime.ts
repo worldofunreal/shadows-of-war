@@ -320,9 +320,18 @@ export function create(
             current = Number(currentCounts[resources] || 0) - Number(baselineCounts[resources] || 0);
         } else if (trigger.type === "resource_request" && (trigger.target || trigger.recipient)) {
             const targetFaction = String(trigger.target || trigger.recipient);
-            current =
-                Number((facts.resource_requests_by_target_faction_id || {})[targetFaction] || 0) -
-                Number((reference.resource_requests_by_target_faction_id || {})[targetFaction] || 0);
+            if (Array.isArray(trigger.resources) && trigger.resources.length) {
+                const resources = trigger.resources.slice().sort().join("_");
+                const currentCounts =
+                    (facts.resource_requests_by_target_resources || {})[targetFaction] || {};
+                const baselineCounts =
+                    (reference.resource_requests_by_target_resources || {})[targetFaction] || {};
+                current = Number(currentCounts[resources] || 0) - Number(baselineCounts[resources] || 0);
+            } else {
+                current =
+                    Number((facts.resource_requests_by_target_faction_id || {})[targetFaction] || 0) -
+                    Number((reference.resource_requests_by_target_faction_id || {})[targetFaction] || 0);
+            }
         } else if (trigger.type === "structure_level") {
             const kind = String(trigger.kind || "").replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
             // A faction-scoped trigger counts that campaign faction's buildings instead of the player's.
@@ -1144,6 +1153,18 @@ export function create(
                 waitUntilMs = byId.get(state.id)!.wait_before === true ? currentTimeMs + WAIT_MS : null;
         }
         if (state.done || externallyPaused) return view();
+        if (
+            definition.settings?.deployment_practice &&
+            (facts.match_end === true || Number(facts.match_end || 0) > 0)
+        ) {
+            const finishStep = definition.steps.find(
+                (step) => step.type === "objective" && step.trigger?.type === "match_end",
+            );
+            if (finishStep && state.id !== finishStep.id) {
+                activeReaction = null;
+                enter(finishStep.id);
+            }
+        }
         updateBackgroundEmotes();
         while (!state.done) {
             const availableStep = byId.get(state.id);

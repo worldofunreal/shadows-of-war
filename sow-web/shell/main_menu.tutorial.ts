@@ -1808,12 +1808,37 @@ interface TutorialRuntime {
         });
     }
 
+    function rememberAttackRatioGuidePosition(event: Event) {
+        if (!runtime.machine) return;
+        const step = runtime.machine.view().step;
+        if (
+            step.guide?.kind !== "ui" ||
+            step.guide.target !== "attack_ratio" ||
+            step.trigger?.type !== "ui" ||
+            step.trigger.action !== "attack_ratio"
+        )
+            return;
+        const slider = window.SOWCampaignView.resolveUiTarget(
+            "attack_ratio",
+            document,
+            runtime.episodeId || undefined,
+        );
+        if (!(slider instanceof HTMLInputElement) || slider !== event.target) return;
+        slider.dataset.tutorialAttackRatioStep = step.id;
+        slider.dataset.tutorialAttackRatioPrevious = slider.value;
+    }
+
     function recordUiAction(event: Event) {
         if (!runtime.machine) return;
         const eventTarget = event.target;
         if (eventTarget instanceof Node && root.contains(eventTarget)) return;
         let changed = false;
         const currentStep = runtime.machine.view().step;
+        const attackRatioGuide =
+            currentStep.guide?.kind === "ui" &&
+            currentStep.guide.target === "attack_ratio" &&
+            currentStep.trigger?.type === "ui" &&
+            currentStep.trigger.action === "attack_ratio";
         Object.keys(window.SOWCampaign.UI_TARGETS).forEach(function (key) {
             // Targeted map actions count only after the HUD confirms the destination.
             if (
@@ -1834,6 +1859,52 @@ interface TutorialRuntime {
             const actionEvent =
                 key === "attack_ratio" ? "input" : control?.matches("input") ? "change" : "click";
             if (
+                key === "attack_ratio" &&
+                attackRatioGuide &&
+                event.type === "input" &&
+                control instanceof HTMLInputElement &&
+                eventTarget === control
+            ) {
+                const targetRatio = Number(currentStep.trigger.value);
+                const targetValue = targetRatio * 100;
+                const min = Number(control.min);
+                const max = Number(control.max);
+                const stepSize = Number(control.step) || 1;
+                const snappedValue = min + Math.round((targetValue - min) / stepSize) * stepSize;
+                const currentValue = Number(control.value);
+                const previousValue =
+                    control.dataset.tutorialAttackRatioStep === currentStep.id
+                        ? Number(control.dataset.tutorialAttackRatioPrevious)
+                        : NaN;
+                const nearTarget = Math.abs(currentValue - targetValue) <= Math.max(3, stepSize);
+                const movingToward =
+                    Number.isFinite(previousValue) &&
+                    Math.abs(currentValue - targetValue) < Math.abs(previousValue - targetValue);
+                const crossedTarget =
+                    Number.isFinite(previousValue) &&
+                    previousValue !== targetValue &&
+                    ((previousValue < targetValue && currentValue >= targetValue) ||
+                        (previousValue > targetValue && currentValue <= targetValue));
+                const targetReachable =
+                    targetValue >= min &&
+                    targetValue <= max &&
+                    Math.abs(snappedValue / 100 - targetRatio) < 0.005;
+                const shouldSnap =
+                    (nearTarget &&
+                        (!Number.isFinite(previousValue) ||
+                            movingToward ||
+                            currentValue === snappedValue)) ||
+                    crossedTarget;
+                if (
+                    targetReachable &&
+                    shouldSnap
+                ) {
+                    control.value = String(snappedValue);
+                }
+                control.dataset.tutorialAttackRatioStep = currentStep.id;
+                control.dataset.tutorialAttackRatioPrevious = control.value;
+            }
+            if (
                 event.type === actionEvent &&
                 control &&
                 !control.matches(":disabled") &&
@@ -1847,6 +1918,8 @@ interface TutorialRuntime {
         });
         if (changed && runtime.active && runtime.latestHud) update(runtime.latestHud);
     }
+    document.addEventListener("pointerdown", rememberAttackRatioGuidePosition, true);
+    document.addEventListener("keydown", rememberAttackRatioGuidePosition, true);
     ["click", "input", "change"].forEach(function (type) {
         document.addEventListener(type, recordUiAction, true);
     });

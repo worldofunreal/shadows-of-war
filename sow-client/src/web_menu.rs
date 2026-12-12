@@ -4174,6 +4174,21 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
             )
         })
         .collect::<std::collections::BTreeMap<_, _>>();
+    let resource_requests_by_target_resources = observation
+        .resource_requests_by_target_resources
+        .iter()
+        .map(|(faction_id, counts)| {
+            (
+                faction_id.clone(),
+                serde_json::json!({
+                    "total": counts.total,
+                    "gold": counts.gold,
+                    "troops": counts.troops,
+                    "gold_troops": counts.gold_troops,
+                }),
+            )
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
     let alliance_request_faction_ids: Vec<String> = app
         .sim
         .engine
@@ -4297,6 +4312,9 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
             "resource_transfers_by_recipient_faction_id": resource_transfers_by_recipient_faction_id,
             "resource_requests": observation.resource_requests,
             "resource_requests_by_target_faction_id": observation.resource_requests_by_target_faction_id,
+            "resource_requests_by_target_resources": resource_requests_by_target_resources,
+            "deployed": me.is_some_and(|player| player.has_spawned),
+            "match_end": snapshot.winner.is_some() || snapshot.winning_team.is_some(),
             "alliances_formed": observation.alliances_formed,
             "alliance_faction_ids": alliance_faction_ids,
             "fleets": observation.seen_fleets.len(),

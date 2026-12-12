@@ -32,6 +32,8 @@ export const EXCHANGE_DEFAULT_REPLY_DELAY_MS = 700;
 export const EXCHANGE_MAX_DELAY_MS = 10000;
 export const EMOTE_TEXT_MAX_CHARS = 160;
 export const METRICS: Record<string, string> = {
+    deployed: "deployed",
+    match_end: "match_end",
     territory: "tiles_gained",
     kills: "kills",
     attack: "attacks",
@@ -367,6 +369,7 @@ export const UI_TARGETS: Record<string, string> = {
     menu_create: '#sow-menu .sow-custom-hub__tab[data-command="open_create"]',
     attack_ratio: "#sow-hud-slider",
     hud_center_camera: '#sow-hud [data-command="center_camera"]',
+    map_canvas: "#blade",
     hud_council: "#sow-hud .sow-hud__era-entry",
     hud_council_economy_balanced: '#sow-hud [data-council-row="economy"] [data-council-value="1"]',
     hud_council_attack_passive: '#sow-hud [data-council-row="attack"] [data-council-value="1"]',
@@ -395,6 +398,7 @@ export const UI_TARGETS: Record<string, string> = {
     transfer_request: '#sow-hud-transfer [data-command="request_resources"]',
     map_menu_open: "#sow-hud-map-menu",
     map_spawn: '#sow-hud [data-map-action="spawn"]',
+    spawn_deploy_panel: "#sow-hud-deploy-btn",
     map_attack: '#sow-hud [data-map-action="attack"]',
     map_transfer: '#sow-hud [data-map-action="send"]',
     map_request: '#sow-hud [data-map-action="request"]',
