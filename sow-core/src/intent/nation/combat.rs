@@ -728,7 +728,7 @@ impl SowEngine {
                 && player.player_type == crate::player::PlayerType::Human
                 && (player.is_ai_controlled
                     || self.eras.player(bot_id).is_some_and(|cards| {
-                        cards.council_attack() != crate::era::CouncilAttack::Off
+                        cards.council_nukes_enabled()
                     }))
         });
         let nuke_retaliation_target = council_nuke_retaliation
@@ -1047,8 +1047,22 @@ impl SowEngine {
                     && attack_style
                         .is_none_or(|style| style == crate::era::CouncilAttack::Aggressive)
                     && self.campaign_allows_action(crate::campaign::CampaignAction::TransportFleet);
-                let can_launch_nukes = policy.launches_nukes
-                    && attack_style.is_none_or(|style| style != crate::era::CouncilAttack::Off);
+                let council_nukes_enabled = self.eras.player(bot_id).is_some_and(|cards| {
+                    cards.council_nukes_enabled()
+                        && cards.era() >= crate::era::COUNCIL_NUKE_ERA
+                });
+                let human_council = self.state.player(bot_id).is_some_and(|player| {
+                    player.player_type == crate::player::PlayerType::Human
+                        && !player.is_ai_controlled
+                        && self.eras.player(bot_id).is_some()
+                });
+                let can_launch_nukes = if human_council {
+                    council_nukes_enabled
+                } else {
+                    policy.launches_nukes
+                        && attack_style
+                            .is_none_or(|style| style != crate::era::CouncilAttack::Off)
+                };
                 let has_tribe_target = policy.uses_regional_nation_planning
                     && targets.iter().any(|&target_id| {
                         self.state

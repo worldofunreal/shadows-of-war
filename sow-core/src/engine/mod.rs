@@ -2388,19 +2388,14 @@ impl SowEngine {
             .iter()
             .map(|(_, weight)| f64::from(*weight))
             .sum();
-        // The bounty splits in proportion to tiles taken; the shares sum to the bounty. Spoils
-        // of War (an era policy) multiplies a contributor's share of a tribe's gold.
-        let victim_is_tribe = victim.player_type == crate::player::PlayerType::Bot;
+        // The bounty splits in proportion to tiles taken. Civilizing Mission multiplies each
+        // contributor's share for any eliminated faction, not only tribes.
         let share_of = |id: u16, weight: u32| {
-            let spoils = if victim_is_tribe {
-                self.state
-                    .player(id)
-                    .map_or(1.0, |player| player.era_bonus.tribe_bounty)
-            } else {
-                1.0
-            };
+            let elimination_bonus = self.state.player(id).map_or(1.0, |player| {
+                player.era_bonus.elimination_gold_multiplier
+            });
             if total_weight > 0.0 {
-                bounty * f64::from(weight) / total_weight * spoils
+                bounty * f64::from(weight) / total_weight * elimination_bonus
             } else {
                 0.0
             }
@@ -2497,7 +2492,13 @@ impl SowEngine {
 
     #[inline]
     pub fn add_building(&mut self, b: Building) {
-        let is_ready_defense = b.kind == crate::game::BuildingKind::Tower && !b.under_construction;
+        let city_defense_enabled = self
+            .state
+            .player(b.owner_id)
+            .is_some_and(|player| player.era_bonus.city_tower_defense);
+        let is_ready_defense = !b.under_construction
+            && (b.kind == crate::game::BuildingKind::Tower
+                || (b.kind == crate::game::BuildingKind::City && city_defense_enabled));
         let pos = self.buildings.partition_point(|x| x.id < b.id);
         self.buildings.insert(pos, b);
         self.building_grid.insert(
@@ -2518,6 +2519,9 @@ impl SowEngine {
         }
         if (b.kind == crate::game::BuildingKind::Tower
             && b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL)
+            || (b.kind == crate::game::BuildingKind::City
+                && city_defense_enabled
+                && b.active_level() >= crate::game::BuildingKind::STRATEGIC_LEVEL)
             || (b.kind == crate::game::BuildingKind::SAM && b.active_level() > 0)
         {
             self.bot_sam_tiles_cache = None;

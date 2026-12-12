@@ -208,7 +208,7 @@ pub enum GameplayIntent {
     },
     /// Enable/disable simplified 1-click Council Auto-Pilot modules via bitmask.
     SetCouncilMask {
-        mask: u8,
+        mask: u16,
     },
     /// Spend gold raising every building in a City's range (`Some(city)`) or everything the
     /// player owns (`None`), lowest level first, as far as the gold goes.

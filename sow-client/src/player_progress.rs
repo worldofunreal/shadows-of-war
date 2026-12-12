@@ -30,7 +30,7 @@ pub struct PlayerProgress {
     pub leader_selection_pending: bool,
     /// Last Council settings selected for regular matches.
     #[serde(default)]
-    pub council_mask: Option<u8>,
+    pub council_mask: Option<u16>,
     /// Local preference still waiting for the account profile to acknowledge it.
     #[serde(default)]
     pub council_mask_pending: bool,

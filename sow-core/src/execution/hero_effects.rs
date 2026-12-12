@@ -447,6 +447,7 @@ pub(crate) fn retreat_loss_multipliers(state: &GameState, attack: &AttackExecuti
     let softening = state.player(attack.owner_id).map_or(1.0, |p| {
         p.leader
             .attacker_loss_multiplier(crate::geo_entities::LossWhen::Retreat)
+            * p.era_bonus.retreat_penalty_multiplier
     });
     (penalty, softening)
 }

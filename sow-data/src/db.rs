@@ -379,7 +379,7 @@ pub struct PlayerProfile {
     pub prefer_random_leader: bool,
     /// Saved Council economy, attack, and gold-rhythm settings.
     #[serde(default)]
-    pub council_mask: Option<u8>,
+    pub council_mask: Option<u16>,
     #[serde(default)]
     pub completed_episodes: std::collections::BTreeSet<String>,
     #[serde(default)]
@@ -3895,9 +3895,9 @@ impl PlayerDb {
     pub async fn update_council_mask(
         &self,
         account_id: &str,
-        council_mask: u8,
+        council_mask: u16,
     ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
-        if council_mask >> 6 != 0 {
+        if council_mask >> 11 != 0 {
             return Err("invalid Council settings".into());
         }
         let now = std::time::SystemTime::now()

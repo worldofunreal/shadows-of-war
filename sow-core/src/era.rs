@@ -5,11 +5,9 @@
 //! - **Policies**: each era entered deals three policies with a timer (the safe centre one if
 //!   it runs out). The kept one is a permanent bonus or a one-time effect (applied the first
 //!   time only). A player can swap an era's policy for another of that era's three for gold.
-//! - **Council**: the bot planner plays for a human through two selectors the era opens step by
-//!   step. Economy (off, balanced, gold, troops) spends gold on the player's rhythm (every 5, 15
-//!   or 30 s; the gold is theirs in between); attack (off, passive, balanced, aggressive) takes a
-//!   turn every 10 s. It never answers alliances or sends resources; every active attack posture
-//!   can launch nukes from the Atomic era.
+//! - **Council**: the bot planner plays for a human through economy, attack, cadence, defense,
+//!   sea and nuke settings. Economy checks use the player's gold rhythm; military checks use a
+//!   separate 5, 15 or 30 s rhythm. It never answers alliances or sends resources.
 //!
 //! The economy advances its leading City one level, builds its focus districts, catches other
 //! Cities up to within one level, then repeats. Once City progression is capped, it builds and
@@ -27,13 +25,19 @@ pub const OFFER_SECONDS: u64 = 30;
 /// Index of the safe card in every offer; it is also the one kept when the timer runs out.
 pub const SAFE_SLOT: usize = 1;
 
-/// Ticks between two Council attack turns for one player (10 s at the default tick).
-const COUNCIL_INTERVAL_TICKS: u64 = 100;
+/// Ticks between Council military checks: 15 s by default, 5 s and 30 s selectable.
+const COUNCIL_MILITARY_TICKS: [u64; 4] = [150, 50, 300, 150];
+pub(crate) const COUNCIL_CITY_RESERVE_SHARE: f64 = 0.60;
+const COUNCIL_DEFENSE_OFF: u16 = 1 << 8;
+const COUNCIL_SEA_ON: u16 = 1 << 9;
+const COUNCIL_NUKES_OFF: u16 = 1 << 10;
+pub const COUNCIL_MASK_BITS: u16 = (1 << 11) - 1;
 
-/// Whether `player_id`'s Council attacks this tick. Staged by id, half an interval away from
-/// the gold turns, so players' turns spread over the interval.
-pub fn council_attack_turn(tick: u64, player_id: u16) -> bool {
-    (tick + u64::from(player_id) + COUNCIL_INTERVAL_TICKS / 2) % COUNCIL_INTERVAL_TICKS == 0
+/// Whether `player_id`'s Council performs a military check this tick. Staged by id, half an
+/// interval away from the gold turns, so players' turns spread over the interval.
+pub fn council_attack_turn(tick: u64, player_id: u16, interval_ticks: u64) -> bool {
+    let interval = interval_ticks.max(1);
+    (tick + u64::from(player_id) + interval / 2) % interval == 0
 }
 
 /// Whether `player_id`'s Council spends gold this tick, every `gold_ticks` (their rhythm),
@@ -108,8 +112,8 @@ impl Era {
         match self {
             Era::Ancient => [TerraNullius, GoodFences, SquattersRights],
             Era::Classical => [CivilizingMission, SpoilsOfWar, BreadAndCircuses],
-            Era::Medieval => [DivineRight, FeudalObligations, HoldTheLine],
-            Era::Renaissance => [NavalBlockade, JointStock, PrintingPress],
+            Era::Medieval => [DivineRight, FeudalObligations, RoyalTreasury],
+            Era::Renaissance => [TacticalWithdrawal, HoldTheLine, MaritimeEconomy],
             Era::Industrial => [VoluntaryConscription, InvisibleHand, CoalAndSteel],
             Era::Atomic => [PeacefulAtom, PeaceThroughStrength, PeaceDividend],
             Era::Modern => [ShockAndAwe, TooBigToFail, MilitaryIndustrialComplex],
@@ -130,9 +134,12 @@ pub enum Card {
     DivineRight,
     FeudalObligations,
     HoldTheLine,
-    NavalBlockade,
-    JointStock,
-    PrintingPress,
+    #[serde(alias = "NavalBlockade")]
+    TacticalWithdrawal,
+    #[serde(alias = "JointStock")]
+    RoyalTreasury,
+    #[serde(alias = "PrintingPress")]
+    MaritimeEconomy,
     ProudlyLandlocked,
     VoluntaryConscription,
     InvisibleHand,
@@ -197,9 +204,9 @@ impl Card {
             DivineRight,
             FeudalObligations,
             HoldTheLine,
-            NavalBlockade,
-            JointStock,
-            PrintingPress,
+            TacticalWithdrawal,
+            RoyalTreasury,
+            MaritimeEconomy,
             ProudlyLandlocked,
             VoluntaryConscription,
             InvisibleHand,
@@ -222,7 +229,7 @@ impl Card {
 
     /// Needs a Port to use: dealt as Proudly Landlocked to a player without one.
     pub const fn naval(self) -> bool {
-        matches!(self, Card::NavalBlockade)
+        matches!(self, Card::MaritimeEconomy)
     }
 
     /// Stable id for text keys (`hud.era_card_<key>` and `…_body`).
@@ -237,9 +244,9 @@ impl Card {
             Card::DivineRight => "divine_right",
             Card::FeudalObligations => "feudal_obligations",
             Card::HoldTheLine => "hold_the_line",
-            Card::NavalBlockade => "naval_blockade",
-            Card::JointStock => "joint_stock",
-            Card::PrintingPress => "printing_press",
+            Card::TacticalWithdrawal => "tactical_withdrawal",
+            Card::RoyalTreasury => "royal_treasury",
+            Card::MaritimeEconomy => "maritime_economy",
             Card::ProudlyLandlocked => "proudly_landlocked",
             Card::VoluntaryConscription => "voluntary_conscription",
             Card::InvisibleHand => "invisible_hand",
@@ -260,9 +267,9 @@ impl Card {
     pub const fn payout(self) -> Option<Payout> {
         match self {
             Card::SpoilsOfWar => Some(Payout::RefillTroops),
-            Card::JointStock => Some(Payout::ResourceBundle {
+            Card::RoyalTreasury => Some(Payout::ResourceBundle {
                 troops: 0,
-                gold_seconds: 90,
+                gold_seconds: 60,
                 flat_gold: 0,
             }),
             Card::InvisibleHand => Some(Payout::ResourceBundle {
@@ -287,22 +294,25 @@ impl Card {
     /// Adds this card's permanent bonus. `launched_nuke` ends the Peace Dividend.
     fn add_to(self, bonus: &mut EraBonus, launched_nuke: bool) {
         match self {
-            Card::TerraNullius => bonus.tribe_attack += 0.25,
-            Card::SquattersRights => bonus.gold += 0.50,
-            Card::GoodFences => bonus.tower_defense_multiplier *= 1.25,
+            Card::TerraNullius => bonus.tribe_attack += 0.35,
+            Card::SquattersRights => bonus.gold += 0.65,
+            Card::GoodFences => bonus.tower_defense_multiplier *= 1.45,
             Card::HoldTheLine => bonus.city_tower_defense = true,
-            Card::CivilizingMission => bonus.tribe_bounty *= 2.0,
+            Card::CivilizingMission => bonus.elimination_gold_multiplier *= 3.0,
             Card::BreadAndCircuses => {
-                bonus.gold += 0.35;
-                bonus.troops -= 0.15;
+                bonus.gold += 1.50;
+                bonus.troops -= 0.50;
             }
             Card::DivineRight => bonus.encirclement_immunity = true,
             Card::FeudalObligations => {
                 bonus.farm_troop_multiplier *= 2.0;
                 bonus.military_camp_troop_multiplier *= 2.0;
             }
-            Card::NavalBlockade => bonus.warship_cost -= 0.35,
-            Card::PrintingPress => bonus.trade_upgrade_pct += 25,
+            Card::TacticalWithdrawal => bonus.retreat_penalty_multiplier *= 0.25,
+            Card::MaritimeEconomy => {
+                bonus.warship_cost -= 0.35;
+                bonus.trade_upgrade_pct += 35;
+            }
             Card::ProudlyLandlocked => bonus.troops += 0.10,
             Card::VoluntaryConscription => bonus.max_troops += 0.15,
             Card::CoalAndSteel => bonus.military_upgrade_pct += 25,
@@ -314,7 +324,7 @@ impl Card {
             Card::MissionAccomplished => bonus.nuke_speed_multiplier *= 1.50,
             Card::GunboatDiplomacy => bonus.conquest_speed_multiplier *= 1.25,
             Card::SpoilsOfWar
-            | Card::JointStock
+            | Card::RoyalTreasury
             | Card::InvisibleHand
             | Card::PeaceThroughStrength
             | Card::TooBigToFail
@@ -355,8 +365,9 @@ pub struct EraBonus {
     pub neutral_strength: f64,
     /// Extra attack against tribes, on top of `attack`.
     pub tribe_attack: f64,
-    /// Multiplier on this player's share of an eliminated tribe's gold.
-    pub tribe_bounty: f64,
+    /// Multiplier on this player's share of any faction-elimination gold bounty.
+    #[serde(alias = "tribe_bounty")]
+    pub elimination_gold_multiplier: f64,
     /// Multiplier on SAM interception range.
     pub sam_range_multiplier: f64,
     /// Multiplier on nuke path steps per tick.
@@ -369,6 +380,8 @@ pub struct EraBonus {
     pub trade_upgrade_pct: u8,
     pub military_upgrade_pct: u8,
     pub upgrade_pct: u8,
+    /// Multiplier on the troop loss from retreating an attack against another player.
+    pub retreat_penalty_multiplier: f64,
 }
 
 impl Default for EraBonus {
@@ -391,7 +404,7 @@ impl Default for EraBonus {
             neutral_speed: 1.0,
             neutral_strength: 1.0,
             tribe_attack: 1.0,
-            tribe_bounty: 1.0,
+            elimination_gold_multiplier: 1.0,
             sam_range_multiplier: 1.0,
             nuke_speed_multiplier: 1.0,
             conquest_speed_multiplier: 1.0,
@@ -399,6 +412,7 @@ impl Default for EraBonus {
             trade_upgrade_pct: 0,
             military_upgrade_pct: 0,
             upgrade_pct: 0,
+            retreat_penalty_multiplier: 1.0,
         }
     }
 }
@@ -519,11 +533,11 @@ impl Skill {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CouncilEconomy {
     Off,
-    /// Cities and every district.
+    /// Cities and all economy and troop districts.
     Balanced,
-    /// Every district but Farms.
+    /// Economy districts except Farms.
     Gold,
-    /// Every district but Trading Posts.
+    /// Economy districts except Trading Posts.
     Troops,
 }
 
@@ -535,14 +549,19 @@ impl CouncilEconomy {
         CouncilEconomy::Troops,
     ];
 
-    /// Whether this focus founds and upgrades `kind`. Every focus keeps Cities, Ports,
-    /// Towers (up to SAM) and Military Camps (the silo); each drops its weakest district.
+    /// Whether this focus founds and upgrades `kind`. Ports and towers use separate modules.
     pub const fn builds(self, kind: BuildingKind) -> bool {
         match self {
             Self::Off => false,
-            Self::Balanced => true,
-            Self::Gold => !matches!(kind, BuildingKind::Farm),
-            Self::Troops => !matches!(kind, BuildingKind::TradingPost),
+            Self::Balanced => !matches!(kind, BuildingKind::Port | BuildingKind::Tower),
+            Self::Gold => !matches!(
+                kind,
+                BuildingKind::Farm | BuildingKind::Port | BuildingKind::Tower
+            ),
+            Self::Troops => !matches!(
+                kind,
+                BuildingKind::TradingPost | BuildingKind::Port | BuildingKind::Tower
+            ),
         }
     }
 
@@ -566,11 +585,11 @@ impl CouncilEconomy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CouncilAttack {
     Off,
-    /// Tribes with a modest troop reserve, plus towers, counterattacks, and nukes.
+    /// Hunts tribes with a modest troop reserve and answers incoming attacks.
     Passive,
-    /// Also farms tribes harder, attacks weak neighbors, uses warships, and launches nukes.
+    /// Farms tribes harder and attacks weak neighbors; naval and nuke settings are separate.
     Balanced,
-    /// The Ghost brain unfiltered: any neighbor and landings.
+    /// The Ghost brain unfiltered: any non-ally; sea automation adds landings.
     Aggressive,
 }
 
@@ -602,13 +621,13 @@ impl CouncilAttack {
 pub const COUNCIL_NUKE_ERA: Era = Era::Atomic;
 
 /// Ticks between two Council gold turns by the rhythm bits (4–5 of [`PlayerEraCards::mask`]).
-/// Values 0–2 retain their original meanings for saved turns; value 3 adds the 5 s rhythm.
+/// Values 0–2 retain their original meanings for saved settings; value 3 adds the 5 s rhythm.
 const COUNCIL_GOLD_TICKS: [u64; 4] = [300, 150, 600, 50];
 
-/// Council settings a new player starts with: Balanced economy, Passive attack, 15 s gold rhythm.
-/// Every option is available from Ancient, so the Council works from the first City.
-pub const DEFAULT_COUNCIL_MASK: u8 =
-    (CouncilEconomy::Balanced as u8) | ((CouncilAttack::Passive as u8) << 2) | (1 << 4);
+/// Council settings a new player starts with: Balanced economy, Passive attack, 15 s gold and
+/// military rhythms, defense and nukes on, sea automation off.
+pub const DEFAULT_COUNCIL_MASK: u16 =
+    (CouncilEconomy::Balanced as u16) | ((CouncilAttack::Passive as u16) << 2) | (1 << 4);
 
 /// One player's policies, Council settings and the open offer waiting for their answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -620,9 +639,16 @@ pub struct PlayerEraCards {
     pub paid: u32,
     /// Eras entered (1 = Ancient … 8 = Future).
     pub points: u8,
-    /// Council settings: economy in bits 0–1 ([`CouncilEconomy`]), attack in bits 2–3
-    /// ([`CouncilAttack`]), gold rhythm in bits 4–5 ([`COUNCIL_GOLD_TICKS`]).
-    pub mask: u8,
+    /// Council settings: economy bits 0–1, attack bits 2–3, gold rhythm bits 4–5, military
+    /// rhythm bits 6–7, and defense/sea/nuke switches in bits 8–10.
+    pub mask: u16,
+    /// Gold protected for the next City upgrade.
+    pub council_city_reserve: f64,
+    /// Whether the Council has allocated its initial City reserve.
+    pub council_budget_initialized: bool,
+    /// Tick and income rate of the last city-reserve accrual.
+    pub council_budget_tick: u64,
+    pub council_budget_rate: f64,
     /// Cards dealt for the open offer.
     pub offered: Option<[Card; 3]>,
     /// The open offer's era and timer.
@@ -643,6 +669,10 @@ impl Default for PlayerEraCards {
             paid: 0,
             points: 0,
             mask: DEFAULT_COUNCIL_MASK,
+            council_city_reserve: 0.0,
+            council_budget_initialized: false,
+            council_budget_tick: 0,
+            council_budget_rate: 0.0,
             offered: None,
             offer: None,
             paused: false,
@@ -655,7 +685,7 @@ impl Default for PlayerEraCards {
 impl PlayerEraCards {
     pub(crate) fn for_campaign_practice() -> Self {
         Self {
-            mask: DEFAULT_COUNCIL_MASK & 0b11_0000,
+            mask: (DEFAULT_COUNCIL_MASK & 0b11_0000) | COUNCIL_DEFENSE_OFF | COUNCIL_NUKES_OFF,
             ..Self::default()
         }
     }
@@ -686,28 +716,46 @@ impl PlayerEraCards {
             .unwrap_or(COUNCIL_GOLD_TICKS[0])
     }
 
-    /// `skill`'s rank: its maximum while the economy or attack setting covers it, otherwise 0.
+    /// Ticks between two Council military checks; 15 s is the default.
+    pub fn council_military_ticks(&self) -> u64 {
+        COUNCIL_MILITARY_TICKS[usize::from((self.mask >> 6) & 3)]
+    }
+
+    pub fn council_defense_enabled(&self) -> bool {
+        self.mask & COUNCIL_DEFENSE_OFF == 0
+    }
+
+    pub fn council_sea_enabled(&self) -> bool {
+        self.mask & COUNCIL_SEA_ON != 0
+    }
+
+    pub fn council_nukes_enabled(&self) -> bool {
+        self.mask & COUNCIL_NUKES_OFF == 0
+    }
+
+    /// `skill`'s rank under the current Council modules, otherwise 0.
     pub fn rank(&self, skill: Skill) -> u8 {
         use CouncilAttack as A;
         use CouncilEconomy as E;
         let (economy, attack) = (self.council_economy(), self.council_attack());
         let on = match skill {
             Skill::Cities => economy != E::Off,
-            Skill::HuntTribes | Skill::Retaliation => attack != A::Off,
-            Skill::Towers | Skill::Sam => economy.builds(BuildingKind::Tower) || attack != A::Off,
-            Skill::Warships | Skill::Offensive => attack >= A::Balanced,
-            Skill::Landings => attack == A::Aggressive,
-            Skill::Farms | Skill::Factories | Skill::TradingPosts | Skill::Camps | Skill::Ports => {
-                skill
-                    .building()
-                    .is_some_and(|(kind, _)| economy.builds(kind))
-            }
+            Skill::HuntTribes => attack != A::Off,
+            Skill::Retaliation => attack != A::Off || self.council_defense_enabled(),
+            Skill::Towers | Skill::Sam => self.council_defense_enabled(),
+            Skill::Warships => self.council_sea_enabled() && attack >= A::Balanced,
+            Skill::Offensive => attack >= A::Balanced,
+            Skill::Landings => self.council_sea_enabled() && attack == A::Aggressive,
+            Skill::Ports => self.council_sea_enabled(),
+            Skill::Farms | Skill::Factories | Skill::TradingPosts | Skill::Camps => skill
+                .building()
+                .is_some_and(|(kind, _)| economy.builds(kind)),
         };
         if on { skill.max_rank() } else { 0 }
     }
 
-    /// The Council settings byte.
-    pub fn council_mask(&self) -> u8 {
+    /// The Council settings mask.
+    pub fn council_mask(&self) -> u16 {
         self.mask
     }
 }
@@ -739,14 +787,18 @@ impl EraState {
 
     /// `skill`'s rank for the Council, determined by its economy or attack setting.
     pub fn council_rank(&self, player_id: u16, skill: Skill) -> u8 {
-        self.player(player_id)
-            .map_or(0, |cards| cards.rank(skill))
+        self.player(player_id).map_or(0, |cards| cards.rank(skill))
     }
 
-    /// Whether the Council works for this player: an economy or attack setting is on.
+    /// Whether any Council module is enabled for this player.
     pub fn council_active(&self, player_id: u16) -> bool {
-        self.player(player_id)
-            .is_some_and(|cards| cards.mask & 0b1111 != 0)
+        self.player(player_id).is_some_and(|cards| {
+            cards.council_economy() != CouncilEconomy::Off
+                || cards.council_attack() != CouncilAttack::Off
+                || cards.council_defense_enabled()
+                || cards.council_sea_enabled()
+                || (cards.council_nukes_enabled() && cards.era() >= COUNCIL_NUKE_ERA)
+        })
     }
 
     /// Whether the Council has Cities or districts it may build or upgrade.
@@ -757,12 +809,13 @@ impl EraState {
                 .any(|skill| skill.building().is_some() && self.council_rank(player_id, skill) > 0)
     }
 
-    /// Whether the planner attacks or sails for this player.
+    /// Whether the planner checks attacks, defense, naval operations or nuclear launches.
     pub fn council_acts(&self, player_id: u16) -> bool {
-        Skill::ALL.into_iter().any(|skill| {
-            skill.building().is_none()
-                && skill != Skill::Cities
-                && self.council_rank(player_id, skill) > 0
+        self.player(player_id).is_some_and(|cards| {
+            (cards.council_nukes_enabled() && cards.era() >= COUNCIL_NUKE_ERA)
+                || Skill::ALL.into_iter().any(|skill| {
+                    skill.building().is_none() && skill != Skill::Cities && cards.rank(skill) > 0
+                })
         })
     }
 }
@@ -974,7 +1027,9 @@ impl SowEngine {
         {
             self.defense_grid_dirty = true;
         }
-        if previous.sam_range_multiplier != bonus.sam_range_multiplier {
+        if previous.city_tower_defense != bonus.city_tower_defense
+            || previous.sam_range_multiplier != bonus.sam_range_multiplier
+        {
             self.bot_sam_tiles_cache = None;
         }
         if let Some(player) = self.state.player_mut(player_id) {
@@ -982,12 +1037,16 @@ impl SowEngine {
         }
     }
 
-    /// Sets the Council settings byte. Bits above the defined fields reject the whole change;
-    /// every economy, attack, and gold-rhythm option is available from the start.
-    pub(crate) fn apply_set_council_mask(&mut self, player_id: u16, mask: u8) {
+    /// Sets the Council settings mask. Bits above the defined fields reject the whole change;
+    /// every module and cadence option is available from the start.
+    pub(crate) fn apply_set_council_mask(&mut self, player_id: u16, mask: u16) {
         let cards = self.eras.players.entry(player_id).or_default();
-        if mask >> 6 != 0 {
+        if mask & !COUNCIL_MASK_BITS != 0 {
             return;
+        }
+        if cards.mask & 3 != mask & 3 {
+            cards.council_city_reserve = 0.0;
+            cards.council_budget_initialized = false;
         }
         cards.mask = mask;
     }
@@ -1201,7 +1260,7 @@ impl SowEngine {
                     .owner_states()
                     .get(*target_tile as usize)
                     .map_or(0, |raw| raw & crate::map::GameMap::PLAYER_ID_MASK);
-                cards.council_attack() != CouncilAttack::Off
+                cards.council_nukes_enabled()
                     && cards.era() >= COUNCIL_NUKE_ERA
                     && owner != 0
                     && owner != player_id

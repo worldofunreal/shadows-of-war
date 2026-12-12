@@ -145,7 +145,11 @@ impl SowEngine {
                 let Some(cards) = self.eras.player(p.id) else {
                     return false;
                 };
-                (crate::era::council_attack_turn(tick, p.id) && self.eras.council_acts(p.id))
+                (crate::era::council_attack_turn(
+                    tick,
+                    p.id,
+                    cards.council_military_ticks(),
+                ) && self.eras.council_acts(p.id))
                     || (crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
                         && self.state.config.buildings_enabled
                         && self.council_enabled()
@@ -174,13 +178,17 @@ impl SowEngine {
                     if !p.alive || self.campaign_halted_ids.contains(&p.id) {
                         continue;
                     }
-                    // A Council attacks every 10 s and spends gold on the player's rhythm, both staged
+                    // Council military checks and spending have independent rhythms, both staged
                     // by player id.
                     if human {
                         let Some(cards) = self.eras.player(p.id) else {
                             continue;
                         };
-                        let do_attack = crate::era::council_attack_turn(tick, p.id)
+                        let do_attack = crate::era::council_attack_turn(
+                            tick,
+                            p.id,
+                            cards.council_military_ticks(),
+                        )
                             && self.eras.council_acts(p.id);
                         let do_structures = crate::era::council_gold_turn(
                             tick,
@@ -197,7 +205,8 @@ impl SowEngine {
                         // Every active attack posture may answer an incoming troop attack after the
                         // Ghost brain's deterministic retaliation delay.
                         let ghost_retaliation = (do_attack
-                            && cards.council_attack() != crate::era::CouncilAttack::Off)
+                            && (cards.council_attack() != crate::era::CouncilAttack::Off
+                                || cards.council_defense_enabled()))
                             .then(|| self.ghost_retaliation_for(p.id, tick).0)
                             .flatten();
                         let mut profile = ai_profile_for(

@@ -288,7 +288,7 @@ enum WebMenuCommand {
         paused: bool,
     },
     SetCouncilMask {
-        mask: u8,
+        mask: u16,
     },
     ConfirmBuildingPlacement,
     ClearPlacement,
@@ -655,7 +655,7 @@ struct BuildingDetailCacheKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HudEraKey {
     points: u8,
-    mask: u8,
+    mask: u16,
     paid: u32,
     slots: [Option<sow_core::era::Card>; 8],
     offer: Option<(u64, [Option<i64>; 3])>,
@@ -1760,7 +1760,7 @@ impl SowApp {
                     }
                 }
                 WebMenuCommand::SetCouncilMask { mask } => {
-                    if mask >> 6 == 0
+                    if mask & !sow_core::era::COUNCIL_MASK_BITS == 0
                         && !self.ui.observing
                         && !self.ui.is_spectating
                         && self
@@ -2863,7 +2863,7 @@ fn era_payload(app: &SowApp, my_pid: u16) -> serde_json::Value {
         "era": current.key(),
         "index": current as u8,
         "cards": held,
-        "has_automation": mask & 0b1111 != 0,
+        "has_automation": engine.eras.council_active(my_pid),
         "council_mask": mask,
         "council_unlock_eras": unlock_eras,
         "points": mine.points,

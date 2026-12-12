@@ -89,6 +89,11 @@ impl SowEngine {
                     self.defense_grid_dirty = true;
                     self.bot_sam_tiles_cache = None;
                 }
+                if kind == crate::game::BuildingKind::City {
+                    self.defense_grid_dirty = true;
+                    self.render_defense_dirty = true;
+                    self.bot_sam_tiles_cache = None;
+                }
                 if kind == crate::game::BuildingKind::SAM {
                     self.bot_sam_tiles_cache = None;
                 }

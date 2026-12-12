@@ -37,6 +37,45 @@ impl SowEngine {
             .map_or(kind.max_level(), |unlocks| unlocks.building_level(kind))
     }
 
+    fn council_update_city_reserve(
+        &mut self,
+        owner: u16,
+        gold: f64,
+        next_step_cost: Option<f64>,
+    ) -> f64 {
+        let Some(cards) = self.eras.players.get_mut(&owner) else {
+            return 0.0;
+        };
+        let (tick, rate) = self.state.player(owner).map_or((0, 0.0), |player| {
+            (self.state.tick, player.gold_per_tick.max(0.0))
+        });
+        let Some(next_step_cost) = next_step_cost else {
+            cards.council_city_reserve = 0.0;
+            cards.council_budget_initialized = false;
+            cards.council_budget_tick = tick;
+            cards.council_budget_rate = rate;
+            return 0.0;
+        };
+        if cards.council_budget_initialized {
+            let elapsed = tick.saturating_sub(cards.council_budget_tick) as f64;
+            cards.council_city_reserve +=
+                cards.council_budget_rate * elapsed * crate::era::COUNCIL_CITY_RESERVE_SHARE;
+        } else {
+            // Protect up to the next City step from the match's existing bank. New income is
+            // split 60/40 across future Council cycles.
+            cards.council_city_reserve = gold.min(next_step_cost);
+            cards.council_budget_initialized = true;
+        }
+        cards.council_budget_tick = tick;
+        cards.council_budget_rate = rate;
+        cards.council_city_reserve = cards
+            .council_city_reserve
+            .min(gold)
+            .min(next_step_cost)
+            .max(0.0);
+        cards.council_city_reserve
+    }
+
     fn council_run_structure_build(&mut self, owner: u16, shared: &super::AiTickShared) {
         let Some(cards) = self.eras.player(owner) else {
             return;
@@ -52,19 +91,13 @@ impl SowEngine {
         let can_build_cities = cards.rank(Skill::Cities) > 0;
         let gold_ticks = cards.council_gold_ticks();
         let turn = (self.state.tick + u64::from(owner)) / gold_ticks;
+        let economy = cards.council_economy();
         let pid = usize::from(owner);
         let indices = shared.buildings_by_owner[pid].as_slice();
         let cities = shared.cities_by_owner[pid].as_slice();
         let counts = &shared.city_district_counts_by_owner[pid];
         let covering = &shared.building_covering_level_by_owner[pid];
-        let primary_kinds = council_primary_buildings(cards.council_economy());
-        if indices.iter().any(|&index| {
-            let building = self.buildings[index];
-            building.kind == BuildingKind::City && building.under_construction
-        }) {
-            return;
-        }
-        let mut gold = self.upgrade_all_gold(owner);
+        let primary_kinds = council_primary_buildings(economy);
         let district_kinds = [
             BuildingKind::Factory,
             BuildingKind::Farm,
@@ -82,6 +115,40 @@ impl SowEngine {
             })
             .max_by_key(|&(index, level)| (level, std::cmp::Reverse(index)));
 
+        let gold = self.upgrade_all_gold(owner);
+        let first_claim_step = if can_build_cities {
+            capital.and_then(|(index, _)| {
+                let city_counts = count_city_levels(cities.iter().map(|c| c.active_level));
+                self.council_next_step_with_shared(index, &city_counts, indices, covering)
+            })
+        } else {
+            None
+        };
+        let mut reserve = self.council_update_city_reserve(
+            owner,
+            gold,
+            first_claim_step.map(|(_, step, _)| step.cost),
+        );
+        let mut gold = gold;
+        let mut district_gold = (gold - reserve).max(0.0);
+        if let Some((step_index, step, discounted)) = first_claim_step
+            && reserve + 1e-6 >= step.cost
+            && self.commit_structure_upgrade(owner, step_index, step.target_level, step.cost)
+        {
+            reserve = (reserve - step.cost).max(0.0);
+            gold = self.upgrade_all_gold(owner);
+            reserve = reserve.min(gold);
+            district_gold = (gold - reserve).max(0.0);
+            if let Some(cards) = self.eras.players.get_mut(&owner) {
+                cards.council_city_reserve = reserve;
+            }
+            if discounted {
+                let w = self.state.map.width;
+                let tile = self.buildings[step_index].tile_idx;
+                self.state
+                    .announce_leader_ability(owner, Some((tile % w, tile / w)));
+            }
+        }
         let highest_active = cities
             .iter()
             .map(|city| city.active_level)
@@ -157,17 +224,17 @@ impl SowEngine {
                         0,
                         &self.state.config,
                         &[0; 9],
-                        gold,
+                        district_gold,
                     ) else {
                         primary_waiting_for_gold = true;
                         continue;
                     };
-                    if gold + 1e-6 < quote.1 {
+                    if district_gold + 1e-6 < quote.1 {
                         primary_waiting_for_gold = true;
                         break;
                     }
                     if self.commit_structure_foundation(owner, kind, site, quote) {
-                        gold -= quote.1;
+                        district_gold = (district_gold - quote.1).max(0.0);
                         founded_primary = true;
                     }
                     break;
@@ -179,7 +246,7 @@ impl SowEngine {
         }
         let primary_blocks_city = primary_waiting_for_gold && primary_site_available;
 
-        // Bring every lagging City up one level at a time before advancing the leader.
+        // When the leader is saving, the 40% district share may still raise lagging Cities.
         if !primary_blocks_city
             && can_build_cities
             && highest_active > 0
@@ -188,7 +255,7 @@ impl SowEngine {
             let city_counts = count_city_levels(cities.iter().map(|c| c.active_level));
             let plan = self.plan_upgrade_candidates(
                 owner,
-                gold,
+                district_gold,
                 |kind| {
                     if kind == BuildingKind::City {
                         highest_active
@@ -209,37 +276,9 @@ impl SowEngine {
                         (i, next, next)
                     }),
             );
-            if self.commit_upgrade_plan(owner, plan) > 0.0 {
+            let spent = self.commit_upgrade_plan(owner, plan);
+            if spent > 0.0 {
                 return;
-            }
-        }
-
-        // Advance a City only after its focus work is done and the next level is affordable.
-        // If it is still saving, the turn falls through to other district work below.
-        if !primary_blocks_city
-            && can_build_cities
-            && let Some((index, _)) = capital
-        {
-            let city_counts = count_city_levels(cities.iter().map(|c| c.active_level));
-            if let Some((step_index, step, discounted)) =
-                self.council_next_step_with_shared(index, &city_counts, indices, covering)
-            {
-                if gold + 1e-6 >= step.cost
-                    && self.commit_structure_upgrade(
-                        owner,
-                        step_index,
-                        step.target_level,
-                        step.cost,
-                    )
-                {
-                    if discounted {
-                        let w = self.state.map.width;
-                        let tile = self.buildings[step_index].tile_idx;
-                        self.state
-                            .announce_leader_ability(owner, Some((tile % w, tile / w)));
-                    }
-                    return;
-                }
             }
         }
 
@@ -254,9 +293,15 @@ impl SowEngine {
                     continue;
                 }
                 let start = (turn as usize + kind_index) % cities.len();
+                let mut city_order: Vec<_> = (0..cities.len()).collect();
+                city_order.sort_by_key(|&ci| {
+                    (
+                        std::cmp::Reverse(cities[ci].active_level),
+                        (ci + cities.len() - start) % cities.len(),
+                    )
+                });
                 let mut probes = 0;
-                for offset in 0..cities.len() {
-                    let ci = (start + offset) % cities.len();
+                for ci in city_order {
                     let city = cities[ci];
                     if city.active_level == 0
                         || counts.get(ci).is_some_and(|counts| {
@@ -296,11 +341,11 @@ impl SowEngine {
                         0,
                         &self.state.config,
                         &[0; 9],
-                        gold,
+                        district_gold,
                     ) else {
                         continue;
                     };
-                    if gold + 1e-6 < quote.1 {
+                    if district_gold + 1e-6 < quote.1 {
                         return;
                     }
                     founded_district = self.commit_structure_foundation(owner, kind, site, quote);
@@ -319,7 +364,7 @@ impl SowEngine {
         // upgrades and the districts just founded already have their levels reserved.
         let district_plan = self.plan_upgrade_candidates(
             owner,
-            gold,
+            district_gold,
             |kind| caps[kind as usize],
             &[0; 9],
             indices
@@ -346,7 +391,7 @@ impl SowEngine {
             return;
         }
         let kind = BuildingKind::City;
-        let gold = self.upgrade_all_gold(owner);
+        let gold = (district_gold - spent).max(0.0);
         if gold < structure_build_cost_gold(kind, 0, &self.state.config) {
             return;
         }

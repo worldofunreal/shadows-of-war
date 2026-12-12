@@ -64,7 +64,7 @@ impl SowApp {
             && !self.ui.is_spectating)
         .then(|| self.progress.council_mask)
         .flatten()
-        .filter(|mask| mask >> 6 == 0);
+        .filter(|mask| mask & !sow_core::era::COUNCIL_MASK_BITS == 0);
         if self.net.is_offline && new_engine.state.config.tutorial {
             self.sim.tutorial_observation.reset();
             self.sim

@@ -4324,7 +4324,7 @@ mod council_policy_tests {
         engine.eras.players.insert(
             OWNER,
             PlayerEraCards {
-                mask: economy as u8,
+                mask: economy as u16,
                 points: 8,
                 ..Default::default()
             },
@@ -4386,9 +4386,10 @@ mod council_policy_tests {
         engine.execute_ai_think();
         let kinds = owned_kinds(&engine);
         assert!(
-            kinds.contains(&BuildingKind::Factory) && kinds.contains(&BuildingKind::MilitaryCamp),
-            "Gold mode adds gold districts and the silo's camp, got {kinds:?}"
+            kinds.contains(&BuildingKind::Factory) && kinds.contains(&BuildingKind::TradingPost),
+            "Gold mode adds its focus districts, got {kinds:?}"
         );
+        assert!(CouncilEconomy::Gold.builds(BuildingKind::MilitaryCamp));
         assert!(
             !kinds.contains(&BuildingKind::Farm),
             "Gold mode must not build Farms, got {kinds:?}"
@@ -4440,8 +4441,7 @@ mod council_policy_tests {
         assert_eq!(city_count(&engine), 1, "no new City while upkeep is unpaid");
     }
 
-    /// The capital cannot pay its next level yet: a share of this turn's income still founds
-    /// or raises districts, and the rest stays saved for the capital.
+    /// The capital is one gold short: only 40% of the next income interval can fund districts.
     #[test]
     fn districts_grow_while_the_capital_saves() {
         let mut engine = council_engine(CouncilEconomy::Balanced, 48);
@@ -4452,12 +4452,20 @@ mod council_policy_tests {
         let counts = engine.city_level_counts(OWNER);
         let factory_step = paid_structure_upgrade_cost(BuildingKind::Factory, 2, &counts, 0).0;
         assert!(factory_step < capital_step);
-        let income_per_turn = factory_step * 6.0;
+        let income_per_turn = (capital_step - 1.0) * 0.99;
+        assert!(income_per_turn < capital_step);
         let per_tick =
             income_per_turn / engine.eras.player(OWNER).unwrap().council_gold_ticks() as f64;
         engine.state.player_mut(OWNER).unwrap().gold_per_tick = per_tick;
         let saved = capital_step - 1.0;
+        let reserve_before_income = saved - income_per_turn;
         gold(&mut engine, saved);
+        engine.state.tick += engine.eras.player(OWNER).unwrap().council_gold_ticks();
+        let cards = engine.eras.players.get_mut(&OWNER).unwrap();
+        cards.council_city_reserve = reserve_before_income;
+        cards.council_budget_initialized = true;
+        cards.council_budget_tick = GOLD_TICK;
+        cards.council_budget_rate = per_tick;
         engine.execute_ai_think();
         assert_eq!(
             reserved(&engine, CAPITAL),
@@ -4466,9 +4474,10 @@ mod council_policy_tests {
         );
         let spent = saved - engine.state.player(OWNER).unwrap().gold;
         assert!(spent > 0.0, "districts grow while the capital saves");
+        let reserve_after = engine.eras.player(OWNER).unwrap().council_city_reserve;
         assert!(
-            spent <= 0.65 * income_per_turn + 1e-6,
-            "only the income share is spent, got {spent}"
+            spent <= 0.4 * income_per_turn + 1e-6,
+            "districts stay within their 40% income share, spent {spent}, income {income_per_turn}, reserve {reserve_after}, city step {capital_step}"
         );
     }
 

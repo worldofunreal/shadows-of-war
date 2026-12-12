@@ -174,7 +174,7 @@ struct CouncilPreferenceRequest {
     account_id: String,
     #[serde(default)]
     auth_secret: Option<String>,
-    council_mask: u8,
+    council_mask: u16,
 }
 
 #[derive(Deserialize)]

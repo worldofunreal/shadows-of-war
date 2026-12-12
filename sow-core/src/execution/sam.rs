@@ -82,8 +82,13 @@ impl SowEngine {
                 .iter()
                 .filter_map(|b| {
                     let lvl = b.active_level();
-                    if b.kind == BuildingKind::Tower && lvl >= BuildingKind::STRATEGIC_LEVEL {
-                        let player = self.state.player(b.owner_id);
+                    let player = self.state.player(b.owner_id);
+                    let tower_sam =
+                        b.kind == BuildingKind::Tower && lvl >= BuildingKind::STRATEGIC_LEVEL;
+                    let city_sam = b.kind == BuildingKind::City
+                        && lvl >= BuildingKind::STRATEGIC_LEVEL
+                        && player.is_some_and(|player| player.era_bonus.city_tower_defense);
+                    if tower_sam || city_sam {
                         let mult = player.map_or(1.0, |p| {
                             p.leader.tower_range_multiplier() * p.era_bonus.sam_range_multiplier
                         });

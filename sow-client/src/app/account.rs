@@ -1189,7 +1189,11 @@ impl SowApp {
     }
 
     pub(crate) fn persist_council_mask(&mut self) {
-        let Some(mask) = self.progress.council_mask.filter(|mask| mask >> 6 == 0) else {
+        let Some(mask) = self
+            .progress
+            .council_mask
+            .filter(|mask| mask & !sow_core::era::COUNCIL_MASK_BITS == 0)
+        else {
             return;
         };
         if self.council_mask_request_in_flight

@@ -76,8 +76,15 @@ impl SowEngine {
         if next_level >= target_level {
             self.upgrade_targets.remove(&building_id);
         }
-        if b_kind == BuildingKind::Tower {
+        if b_kind == BuildingKind::Tower
+            || (b_kind == BuildingKind::City
+                && self
+                    .state
+                    .player(building.owner_id)
+                    .is_some_and(|player| player.era_bonus.city_tower_defense))
+        {
             self.defense_grid_dirty = true;
+            self.render_defense_dirty = true;
         }
         self.building_aggregates_dirty = true;
         self.bot_sam_tiles_cache = None;
@@ -129,6 +136,16 @@ impl SowEngine {
                 if b.kind == BuildingKind::Tower {
                     self.defense_grid_dirty = true;
                     self.render_defense_dirty = true;
+                }
+                if b.kind == BuildingKind::City
+                    && self
+                        .state
+                        .player(b.owner_id)
+                        .is_some_and(|player| player.era_bonus.city_tower_defense)
+                {
+                    self.defense_grid_dirty = true;
+                    self.render_defense_dirty = true;
+                    self.bot_sam_tiles_cache = None;
                 }
                 if self
                     .state

@@ -28,9 +28,9 @@ const CARD_ICONS: Record<string, string> = {
   divine_right: "attack",
   feudal_obligations: "inbox",
   hold_the_line: "defense",
-  naval_blockade: "ring_fleet",
-  joint_stock: "inbox",
-  printing_press: "trading_post",
+  tactical_withdrawal: "troops",
+  royal_treasury: "inbox",
+  maritime_economy: "trading_post",
   proudly_landlocked: "troops",
   voluntary_conscription: "military_camp",
   invisible_hand: "inbox",
@@ -47,12 +47,16 @@ const CARD_ICONS: Record<string, string> = {
 };
 
 /**
- * The Council's settings byte (`council_mask`), owned by the core (`era::CouncilEconomy`, `era::CouncilAttack`):
- * economy in bits 0–1, attack in bits 2–3, gold rhythm in bits 4–5.
+ * The Council settings mask is owned by `sow-core/src/era.rs`: economy bits 0–1,
+ * attack bits 2–3, economy rhythm bits 4–5, military rhythm bits 6–7,
+ * defense bit 8 (inverted), sea bit 9 and nukes bit 10 (inverted).
  */
 interface CouncilSelectorSpec {
-  key: "economy" | "attack" | "rhythm";
+  key: "economy" | "attack" | "rhythm" | "military" | "defense" | "sea" | "nukes";
   shift: number;
+  fieldMask: number;
+  invert?: boolean;
+  unlockKey?: "economy" | "attack";
   icon: string;
   /** Option values in display order. */
   values: number[];
@@ -64,11 +68,14 @@ const ECONOMY_KEYS = ["off", "balanced", "gold", "troops"] as const;
 const ATTACK_KEYS = ["off", "passive", "balanced", "aggressive"] as const;
 /** Seconds by encoded rhythm value. Value 2 remains readable for saved 60 s settings. */
 const RHYTHM_SECONDS = [30, 15, 60, 5] as const;
+const MILITARY_SECONDS = [15, 5, 30] as const;
 
 const COUNCIL_SELECTORS: CouncilSelectorSpec[] = [
   {
     key: "economy",
     shift: 0,
+    fieldMask: 3,
+    unlockKey: "economy",
     icon: "city",
     values: [0, 1, 2, 3],
     label: (v) => SOW_t("hud.council_" + ECONOMY_KEYS[v]),
@@ -77,6 +84,8 @@ const COUNCIL_SELECTORS: CouncilSelectorSpec[] = [
   {
     key: "attack",
     shift: 2,
+    fieldMask: 3,
+    unlockKey: "attack",
     icon: "attack",
     values: [0, 1, 2, 3],
     label: (v) => SOW_t("hud.council_" + ATTACK_KEYS[v]),
@@ -85,20 +94,66 @@ const COUNCIL_SELECTORS: CouncilSelectorSpec[] = [
   {
     key: "rhythm",
     shift: 4,
+    fieldMask: 3,
     icon: "upgrade",
     values: [3, 1, 0],
     label: (v) => String(RHYTHM_SECONDS[v] ?? 30) + " s",
     body: () => SOW_t("hud.council_rhythm_body"),
   },
+  {
+    key: "military",
+    shift: 6,
+    fieldMask: 3,
+    icon: "attack",
+    values: [1, 0, 2],
+    label: (v) => String(MILITARY_SECONDS[v] ?? 15) + " s",
+    body: (v) => SOW_t("hud.council_military_body", { seconds: MILITARY_SECONDS[v] ?? 15 }),
+  },
+  {
+    key: "defense",
+    shift: 8,
+    fieldMask: 1,
+    invert: true,
+    icon: "defense",
+    values: [0, 1],
+    label: (v) => SOW_t(v ? "hud.council_enabled" : "hud.council_disabled"),
+    body: () => SOW_t("hud.council_defense_body"),
+  },
+  {
+    key: "sea",
+    shift: 9,
+    fieldMask: 1,
+    icon: "ring_fleet",
+    values: [0, 1],
+    label: (v) => SOW_t(v ? "hud.council_enabled" : "hud.council_disabled"),
+    body: () => SOW_t("hud.council_sea_body"),
+  },
+  {
+    key: "nukes",
+    shift: 10,
+    fieldMask: 1,
+    invert: true,
+    icon: "ring_nuke",
+    values: [0, 1],
+    label: (v) => SOW_t(v ? "hud.council_enabled" : "hud.council_disabled"),
+    body: () => SOW_t("hud.council_nukes_body"),
+  },
 ];
 
-function councilField(mask: number, shift: number): number {
-  return (mask >> shift) & 3;
+function councilField(mask: number, selector: CouncilSelectorSpec): number {
+  const value = (mask >> selector.shift) & selector.fieldMask;
+  return selector.invert ? value ^ 1 : value;
 }
 
-/** Whether the Council does anything: an economy or attack setting is on. */
-function councilOn(mask: number): boolean {
-  return councilField(mask, 0) !== 0 || councilField(mask, 2) !== 0;
+/** Whether any Council module is enabled. */
+function councilOn(mask: number, eraIndex: number): boolean {
+  return (
+    councilField(mask, COUNCIL_SELECTORS[0]) !== 0 ||
+    councilField(mask, COUNCIL_SELECTORS[1]) !== 0 ||
+    councilField(mask, COUNCIL_SELECTORS[4]) !== 0 ||
+    councilField(mask, COUNCIL_SELECTORS[5]) !== 0 ||
+    (eraIndex >= ERA_IDS.indexOf("atomic") && councilField(mask, COUNCIL_SELECTORS[6]) !== 0)
+  );
 }
 
 export const ERA_IDS = ["ancient", "classical", "medieval", "renaissance", "industrial", "atomic", "modern", "future"];
@@ -892,13 +947,14 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
    * player's era stay locked and name the era that opens them. */
   function renderCouncilPanel(era: HudEra): string {
     const mask = effectiveMask(era);
-    const on = councilOn(mask);
     const eraIndex = ERA_INDEX[era.era] ?? era.index;
+    const on = councilOn(mask, eraIndex);
     const statusText = on ? SOW_t("hud.era_active") : SOW_t("hud.council_off");
     const rows = COUNCIL_SELECTORS.map((sel) => {
-      const value = councilField(mask, sel.shift);
-      const unlockEras =
-        sel.key === "rhythm" ? null : era.council_unlock_eras?.[sel.key] || null;
+      const value = councilField(mask, sel);
+      const unlockEras = sel.unlockKey
+        ? era.council_unlock_eras?.[sel.unlockKey] || null
+        : null;
       const rhythmValues = sel.key === "rhythm" && value === 2 ? [2, ...sel.values] : sel.values;
       const buttons = rhythmValues
         .map((v) => {
@@ -915,6 +971,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
             (v === value ? " is-active" : "") +
             '" data-council-shift="' +
             sel.shift +
+            '" data-council-mask="' +
+            sel.fieldMask +
+            '" data-council-invert="' +
+            String(Boolean(sel.invert)) +
             '" data-council-value="' +
             v +
             '" aria-pressed="' +
@@ -931,7 +991,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         .join("");
       return (
         '<div class="sow-era__card sow-council__module sow-council__row' +
-        (sel.key !== "rhythm" && value !== 0 ? " is-on" : "") +
+        (!['rhythm', 'military'].includes(sel.key) && value !== 0 ? " is-on" : "") +
         '" data-council-row="' +
         sel.key +
         '">' +
@@ -980,16 +1040,18 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     return { banner, body };
   }
 
-  function syncCouncilInPlace(body: HTMLElement, mask: number): void {
-    const on = councilOn(mask);
+  function syncCouncilInPlace(body: HTMLElement, mask: number, eraIndex: number): void {
+    const on = councilOn(mask, eraIndex);
     const status = body.querySelector<HTMLElement>("[data-council-status]");
     const statusText = on ? SOW_t("hud.era_active") : SOW_t("hud.council_off");
     if (status && status.textContent !== statusText) status.textContent = statusText;
     for (const sel of COUNCIL_SELECTORS) {
       const row = body.querySelector<HTMLElement>('[data-council-row="' + sel.key + '"]');
       if (!row) continue;
-      const value = councilField(mask, sel.shift);
-      if (sel.key !== "rhythm") row.classList.toggle("is-on", value !== 0);
+      const value = councilField(mask, sel);
+      if (sel.key !== "rhythm" && sel.key !== "military") {
+        row.classList.toggle("is-on", value !== 0);
+      }
       row.querySelectorAll<HTMLButtonElement>(".sow-council__preset").forEach((btn) => {
         const active = Number(btn.dataset.councilValue) === value;
         btn.classList.toggle("is-active", active);
@@ -1042,7 +1104,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const controlsKey = mask;
     if (controlsKey !== treeControlsKey) {
       treeControlsKey = controlsKey;
-      syncCouncilInPlace(body, mask);
+      syncCouncilInPlace(body, mask, eraIndex);
     }
   }
 
@@ -1083,7 +1145,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   }
 
   function commitCouncilMask(nextMask: number): void {
-    const cleanMask = nextMask & 0b11_1111;
+    const cleanMask = nextMask & 0b111_1111_1111;
     optimisticMask = cleanMask;
     treeHeadKey = "";
     playUiCue(AudioCue.UiClick);
@@ -1101,9 +1163,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const choice = target.closest<HTMLButtonElement>(".sow-council__preset");
     if (choice && choice.dataset.councilShift != null && choice.dataset.locked !== "true") {
       const shift = Number(choice.dataset.councilShift);
-      const value = Number(choice.dataset.councilValue) & 3;
+      const fieldMask = Number(choice.dataset.councilMask || 3);
+      const value = Number(choice.dataset.councilValue) & fieldMask;
+      const rawValue = choice.dataset.councilInvert === "true" ? value ^ 1 : value;
       const mask = effectiveMask(current);
-      commitCouncilMask((mask & ~(3 << shift)) | (value << shift));
+      commitCouncilMask((mask & ~(fieldMask << shift)) | (rawValue << shift));
       return;
     }
 
