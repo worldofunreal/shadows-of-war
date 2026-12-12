@@ -15,6 +15,9 @@ pub(crate) const LAND_BORDER_NEIGHBORS: [(i32, i32); 8] = [
     (-1, 1),
 ];
 const MAP_CLICK_MAX_DISTANCE_SQ: f64 = 400.0;
+const WARSHIP_TAP_RADIUS_CSS: f32 = 24.0;
+/// Phone taps on water reach boats this far (CSS px): boats are small.
+const WARSHIP_WATER_TAP_RADIUS_CSS: f32 = 36.0;
 /// Drag and tap snap the preview to a legal foundation within this many tiles.
 const PLACEMENT_SNAP_RADIUS: i32 = 6;
 /// Arrow keys look this far ahead for the next legal foundation.
@@ -369,7 +372,7 @@ impl SowApp {
             .as_ref()
             .is_some_and(|snapshot| matches!(snapshot.phase, sow_core::game::GamePhase::Playing))
         {
-            if self.select_owned_warship(x, y) {
+            if self.select_owned_warship(tile_idx, x, y) {
                 return;
             }
             if self.select_owned_building(x, y) {
@@ -416,7 +419,14 @@ impl SowApp {
         self.attack_from_tile(tile_idx)
     }
 
-    fn select_owned_warship(&mut self, x: f64, y: f64) -> bool {
+    fn select_owned_warship(&mut self, tile_idx: u32, x: f64, y: f64) -> bool {
+        // Phone water taps reach further (small boats). Land and desktop taps keep the default.
+        let radius_css =
+            if self.is_water_map_target(tile_idx) && crate::web_canvas::has_mobile_pointer() {
+                WARSHIP_WATER_TAP_RADIUS_CSS
+            } else {
+                WARSHIP_TAP_RADIUS_CSS
+            };
         let Some(fleet_id) = self.sim.current_snapshot.as_ref().and_then(|snapshot| {
             crate::render::world::overlays::warship_at_pointer(
                 snapshot,
@@ -424,6 +434,7 @@ impl SowApp {
                 &self.input,
                 x,
                 y,
+                radius_css,
             )
         }) else {
             return false;

@@ -1585,6 +1585,7 @@ pub(crate) fn warship_at_pointer(
     input: &InputState,
     x: f64,
     y: f64,
+    radius_css: f32,
 ) -> Option<u64> {
     let my_id = sim.my_player_id.unwrap_or(0);
     let sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
@@ -1594,7 +1595,7 @@ pub(crate) fn warship_at_pointer(
     let pointer_x = x as f32 / sf;
     let pointer_y = y as f32 / sf;
     let map_w = sim.map_w as usize;
-    let hit_radius_sq = 24.0_f32 * 24.0_f32;
+    let hit_radius_sq = radius_css * radius_css;
     let mut closest: Option<(f32, u64)> = None;
 
     for fleet in &snapshot.fleets {
@@ -1759,7 +1760,7 @@ fn render_warship_selection_overlays(
 }
 
 /// Seconds on one clock shared by every range field, so sweeps never restart on redraw.
-fn range_field_clock(now: Instant) -> f32 {
+pub(super) fn range_field_clock(now: Instant) -> f32 {
     static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     now.saturating_duration_since(*EPOCH.get_or_init(|| now))
         .as_secs_f32()
