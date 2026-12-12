@@ -5,6 +5,8 @@ use winit::event::{ElementState, MouseButton, MouseScrollDelta, PointerKind, Win
 
 /// A right press this soon after an accepted one is treated as the same click.
 const RIGHT_PRESS_LOCKOUT_MS: u128 = 300;
+/// Mouse jitter within this radius does not pan the camera before a click resolves.
+const MOUSE_DRAG_DEADZONE_SQ: f64 = 16.0;
 
 impl SowApp {
     pub fn handle_window_event(
@@ -503,8 +505,8 @@ impl SowApp {
                     } else if self.input.active_touches.is_empty() {
                         self.open_map_context_menu(start.x, start.y);
                     }
-                } else if is_quick_tap(start.started_at.elapsed().as_millis(), distance_sq) {
-                    self.handle_map_click(start.x, start.y);
+                } else {
+                    self.handle_map_click(x, y);
                 }
             }
         } else if right
@@ -657,17 +659,20 @@ impl SowApp {
             }
         } else if matches!(source, winit::event::PointerSource::Mouse)
             && self.input.dragging
-            && self
+            && let Some(start) = self
                 .input
                 .map_pointer_start
                 .as_ref()
-                .is_some_and(|start| !start.is_touch)
+                .filter(|start| !start.is_touch)
         {
-            self.record_tutorial_camera_drag_if_moved(x, y);
-            self.close_screen_anchored_ui();
-            self.input.camera_x += (x - self.input.last_mouse_x) as f32;
-            self.input.camera_y += (y - self.input.last_mouse_y) as f32;
-            self.clamp_camera_to_map();
+            let moved_sq = (x - start.x).powi(2) + (y - start.y).powi(2);
+            if moved_sq > MOUSE_DRAG_DEADZONE_SQ {
+                self.record_tutorial_camera_drag_if_moved(x, y);
+                self.close_screen_anchored_ui();
+                self.input.camera_x += (x - self.input.last_mouse_x) as f32;
+                self.input.camera_y += (y - self.input.last_mouse_y) as f32;
+                self.clamp_camera_to_map();
+            }
         }
         if is_touch {
             self.sync_hover_pointer(HoverPointer::Touch, None);

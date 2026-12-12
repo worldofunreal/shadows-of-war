@@ -3,7 +3,7 @@ use crate::ui::hud::state::TransferMode;
 use serde::Deserialize;
 use sow_core::diplomacy::AllianceActionState;
 
-pub(crate) const TOUCH_HOLD_MS: u128 = 300;
+pub(crate) const TOUCH_HOLD_MS: u128 = 175;
 pub(crate) const LAND_BORDER_NEIGHBORS: [(i32, i32); 8] = [
     (1, 0),
     (-1, 0),
