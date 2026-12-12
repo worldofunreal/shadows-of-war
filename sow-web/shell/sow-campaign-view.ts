@@ -525,18 +525,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     function preparePortraits(definition: CampaignDefinition) {
         if (preparedDefinitions.has(definition)) return;
         preparedDefinitions.add(definition);
-        (definition.steps || []).forEach((item) => {
-            const sprite = item && item.host && typeof item.host.sprite === "string" ? item.host.sprite : "";
-            // Touch devices decode the current host on demand instead of competing
-            // with the playfield for every later pose during the first scene.
-            if (sprite && !touchEffects?.matches)
-                portraitImage(
-                    options.asset("campaign/sprites/" + sprite + ".webp"),
-                    item.speaker || "host",
-                    item.id,
-                    definition.episode_id,
-                );
-        });
         const roster = typeof options.roster === "function" ? options.roster() : options.roster;
         (Object.entries(definition.speakers || {}) as [string, CampaignRecord][]).forEach(
             ([key, character]) => {
