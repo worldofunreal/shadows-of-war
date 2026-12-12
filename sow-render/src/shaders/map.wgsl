@@ -975,6 +975,8 @@ fn relief_lit_color(color: vec3<f32>, gain: f32) -> vec3<f32> {
     return color * gain;
 }
 
+const TERRITORY_SKINS: bool = true;
+
 fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, relief_light: f32, world: vec2<f32>, motif_pixels: f32) -> vec3<f32> {
     if owner == 0u {
         return relief_lit_color(srgb_to_linear(ground), relief_light) * light;
@@ -997,7 +999,10 @@ fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, relief_light: f32, 
     let fill = mix(ground, albedo, select(globals.territory_opacity, 1.0, mode == 3u));
     let territory_light = relief_surface_gain(relief_light, globals.shader_params[__RELIEF_LIGHT_TERRITORY__].x);
     let lit = relief_lit_color(srgb_to_linear(fill), territory_light) * light;
-    let skinned = apply_skin(lit, owner, world, motif_pixels);
+    var skinned = lit;
+    if TERRITORY_SKINS {
+        skinned = apply_skin(lit, owner, world, motif_pixels);
+    }
     return skinned * select(1.0, globals.shader_params[__MAP_LOCAL_FILL__].x, owner == u32(globals.my_player_id));
 }
 
@@ -1408,6 +1413,9 @@ fn relief_water_depth(cell: vec2<i32>) -> f32 {
     return max(0.0, 128.0 - textureLoad(terrain_texture, cell, 0).w * 255.0) / 8.0;
 }
 
+const GENERATE_RELIEF: bool = true;
+const SURFACE_DETAIL: bool = true;
+
 fn shade_map(in: VertexOutput) -> vec3<f32> {
     let world_x = in.world.x;
     let world_y = in.world.y;
@@ -1456,7 +1464,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     let mag_center = f32(mag_raw);
     let relief = in.relief_light_elevation.y >= 0.0;
     let authored_land = globals.shader_params[__MAP_PETEN_CANOPY__].x > 0.5;
-    let generated_relief = relief && !authored_land;
+    let generated_relief = GENERATE_RELIEF && relief && !authored_land;
     let openfrust = generated_relief && globals.shader_params[__MAP_RELIEF_PALETTE__].x >= 0.5;
     var gradient = terrain_rgba.yz;
     let coarse_shore = (terrain_rgba.w * 255.0 - 128.0) / 8.0;
@@ -1627,7 +1635,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             base_color = mix(neighbour_fill, base_color, main_coverage);
         }
         let detail_amount = globals.shader_params[__MAP_RELIEF_SURFACE_DETAIL__].x;
-        if generated_relief && detail_amount > 0.0 && pixel_world < 0.85 {
+        if SURFACE_DETAIL && generated_relief && detail_amount > 0.0 && pixel_world < 0.85 {
             let gain = surface_detail_gain(in.world, pixel_world, gradient, surface_layer, snow_cover, shoreline_mix, detail_amount);
             base_color = relief_lit_color(base_color, gain);
         }
@@ -2015,4 +2023,25 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_main_srgb(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4(linear_to_srgb(shade_map(in)), 1.0);
+}
+
+// The cold tutorial intro uses the already baked overview while the full map and
+// nameplate pipelines compile after the first acknowledged click. Detailed baked
+// tiles still load and replace this overview as soon as normal rendering resumes.
+fn baked_preview(in: VertexOutput) -> vec4<f32> {
+    let uv = in.world / globals.map_size;
+    if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
+        return vec4(globals.shader_params[__MAP_BACKDROP__].rgb, 1.0);
+    }
+    return textureSampleLevel(terrain_art_texture, skin_sampler, uv, 0.0);
+}
+
+@fragment
+fn fs_baked_preview(in: VertexOutput) -> @location(0) vec4<f32> {
+    return baked_preview(in);
+}
+
+@fragment
+fn fs_baked_preview_srgb(in: VertexOutput) -> @location(0) vec4<f32> {
+    return baked_preview(in);
 }

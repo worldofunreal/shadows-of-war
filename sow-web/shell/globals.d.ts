@@ -64,6 +64,9 @@ declare global {
         SOW_hudIcon: (name: string, cls?: string) => string;
         SOW_loadAvatarBitmap?: (path: string, size: number) => Promise<ImageBitmap>;
         SOW_loadTextAtlases: () => Promise<void>;
+        SOW_TUTORIAL_FAST_BOOT?: boolean;
+        SOW_TUTORIAL_INTRO_CONTINUED?: boolean;
+        SOW_TUTORIAL_RENDERER_UPGRADE_READY?: boolean;
         SOW_INITIAL_LOADER_READY?: boolean;
         SOW_loadArabicFont: () => Promise<void>;
         SOW_ARABIC_FONT?: ArrayBuffer;

@@ -445,6 +445,59 @@
            misrouting (a guessed /api once hit the CrazyGames CDN). */
         /* PORTAL_BOOT_SLOT: SOW_PORTAL / SOW_WS_URL overrides injected by sow-dist crazygames. */
 
+        // The first /play/ visit immediately joins the baked Peten tutorial. Start
+        // its small overview download beside WASM so the client can use the bake
+        // as soon as the intro is ready; later visits and portal packages skip it.
+        (function preloadFirstTutorialTerrain() {
+            try {
+                if (window.SOW_PORTAL || window.location.pathname !== "/play/") return;
+                var saved = window.localStorage.getItem("sow_player_progress");
+                var progress = saved ? JSON.parse(saved) : null;
+                if (
+                    progress &&
+                    (Number(progress.matches_played) > 0 ||
+                        progress.tutorial_skipped === true ||
+                        progress.intro_completed === true)
+                )
+                    return;
+                // Set this before the WASM boot. The engine's first render frame can poll
+                // optional text/nameplate atlases before the tutorial menu callback runs.
+                window.SOW_TUTORIAL_FAST_BOOT = true;
+                window.SOW_TUTORIAL_INTRO_CONTINUED = false;
+                window.SOW_TUTORIAL_RENDERER_UPGRADE_READY = false;
+                var base = String(window.SOW_MAPS_URL || "").replace(/\/$/, "");
+                if (!base) return;
+                var preload = document.createElement("link");
+                preload.rel = "preload";
+                preload.as = "fetch";
+                preload.crossOrigin = "anonymous";
+                preload.fetchPriority = "high";
+                preload.href =
+                    base +
+                    "/peten_clearing/terrain.webp?v=" +
+                    encodeURIComponent(String(window.SOW_MAPS_CACHE_BUST || ""));
+                document.head.appendChild(preload);
+
+                var assets = String(window.SOW_ASSETS_URL || "").replace(/\/$/, "");
+                if (assets) {
+                    ["six_sky_maya_01.json", "six_sky_maya_01.triggers.json"].forEach(function (file) {
+                        var campaign = document.createElement("link");
+                        campaign.rel = "preload";
+                        campaign.as = "fetch";
+                        campaign.crossOrigin = "anonymous";
+                        campaign.fetchPriority = "low";
+                        campaign.href =
+                            assets +
+                            "/campaign/" +
+                            file +
+                            "?v=" +
+                            encodeURIComponent(String(window.SOW_BUILD_TS || ""));
+                        document.head.appendChild(campaign);
+                    });
+                }
+            } catch (_) {}
+        })();
+
         window.addEventListener('keydown', function (event) {
             if (!window.SOW_NATIVE || event.key !== 'F11') return;
             event.preventDefault();

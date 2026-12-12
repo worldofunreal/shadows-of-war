@@ -40,6 +40,7 @@ impl SowApp {
                     if let Some(mut old_mr) = self.gfx.map_renderer.take() {
                         let old_terrain = old_mr.terrain.clone();
                         let terrain_bake = old_mr.terrain_bake_copy();
+                        let loading_preview = old_mr.loading_preview();
                         let quality = self.ui.app.settings_state.graphics_quality;
                         let enable_capture_ramp =
                             old_mr.capture_ramp_enabled() || quality.capture_ramp_enabled();
@@ -56,8 +57,13 @@ impl SowApp {
                             enable_surface_detail,
                             old_mr.lower_midlands,
                             enable_capture_ramp,
+                            old_mr.terrain_profile,
                         );
-                        new_mr.ensure_flat_pipeline(&render_ctx.context);
+                        if self.ui.app.settings_state.terrain_relief && !loading_preview {
+                            new_mr.tabletop_projection(&render_ctx.context);
+                        } else {
+                            new_mr.ensure_flat_pipeline(&render_ctx.context);
+                        }
                         self.gfx.map_renderer = Some(new_mr);
                         self.gfx.needs_first_upload = true;
                     }

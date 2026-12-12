@@ -68,6 +68,16 @@ fn pack_player_territory_color(rgb: [f32; 3], blend_mode: f32) -> u32 {
 impl SowApp {
     pub fn render_frame(&mut self, _event_loop: &dyn winit::event_loop::ActiveEventLoop) {
         #[cfg(target_arch = "wasm32")]
+        if crate::asset_config::AssetConfig::js_global_bool(
+            "SOW_TUTORIAL_RENDERER_UPGRADE_READY",
+        ) && let (Some(renderer), Some(render_ctx)) = (
+            self.gfx.map_renderer.as_mut(),
+            self.gfx.render_ctx.as_ref(),
+        ) {
+            renderer.finish_loading_preview(&render_ctx.context);
+        }
+
+        #[cfg(target_arch = "wasm32")]
         if let Some(win) = self.gfx.window.as_ref() {
             crate::viewport::sync_wasm_window(self, win.as_ref());
         }

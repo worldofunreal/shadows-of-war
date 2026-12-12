@@ -42,6 +42,7 @@ impl SowApp {
         let enabled = draw_world && self.ui.app.settings_state.terrain_relief;
         let projection = if enabled
             && let Some(renderer) = self.gfx.map_renderer.as_mut()
+            && !renderer.loading_preview()
             && let Some(context) = self.gfx.render_ctx.as_ref()
         {
             Some(renderer.tabletop_projection(&context.context))

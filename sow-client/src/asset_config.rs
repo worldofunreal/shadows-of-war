@@ -44,6 +44,25 @@ impl AssetConfig {
         let val = js_sys::Reflect::get(&window, &wasm_bindgen::JsValue::from_str(name)).ok()?;
         val.as_string().filter(|s| !s.is_empty())
     }
+
+    pub(crate) fn js_global_bool(name: &str) -> bool {
+        web_sys::window()
+            .and_then(|window| {
+                js_sys::Reflect::get(&window, &wasm_bindgen::JsValue::from_str(name)).ok()
+            })
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn set_js_global_bool(name: &str, value: bool) {
+        if let Some(window) = web_sys::window() {
+            let _ = js_sys::Reflect::set(
+                &window,
+                &wasm_bindgen::JsValue::from_str(name),
+                &wasm_bindgen::JsValue::from_bool(value),
+            );
+        }
+    }
 }
 
 /// Explicit browser configuration only: every endpoint comes from a JS global.

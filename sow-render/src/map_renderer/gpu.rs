@@ -86,6 +86,15 @@ struct UploadRun {
     staging_offset: u64,
 }
 
+#[derive(Clone, Copy)]
+pub enum MapTerrainProfile {
+    Procedural,
+    Baked {
+        territory_skins: bool,
+        loading_preview: bool,
+    },
+}
+
 pub struct MapRenderer {
     pub terrain_texture: gpu::Texture,
     pub terrain_view: gpu::TextureView,
@@ -113,6 +122,7 @@ pub struct MapRenderer {
     blocks_x: u32,
     blocks_y: u32,
     pub lower_midlands: bool,
+    pub terrain_profile: MapTerrainProfile,
     pub terrain: Vec<u8>,
     pub owners: Vec<u16>,
     /// Per-tile visual clocks (Rg32Uint): x = flash start tick (bit 31 = ability),
@@ -209,6 +219,7 @@ impl MapRenderer {
         enable_surface_detail: bool,
         lower_midlands: bool,
         enable_capture_ramp: bool,
+        terrain_profile: MapTerrainProfile,
     ) -> Self {
         // Rgba8Unorm: 4 bytes per texel, row alignment to 256 bytes
         let terrain_bytes_per_row = (width * 4 + 255) & !255;
@@ -354,8 +365,27 @@ impl MapRenderer {
             ..Default::default()
         });
         // --- Shader & pipeline ---
-        let source =
+        let mut source =
             crate::shader_params::prepare_shader("MAP_", include_str!("../shaders/map.wgsl"));
+        // Blade assigns bindings after creating the module, so use WGSL constants here rather
+        // than Naga pipeline overrides, which require bindings to be assigned already.
+        let (generate_relief, territory_skins) = match terrain_profile {
+            MapTerrainProfile::Procedural => (true, true),
+            MapTerrainProfile::Baked {
+                territory_skins, ..
+            } => (false, territory_skins),
+        };
+        for (name, enabled) in [
+            ("GENERATE_RELIEF", generate_relief),
+            ("TERRITORY_SKINS", territory_skins),
+            ("SURFACE_DETAIL", enable_surface_detail),
+        ] {
+            if !enabled {
+                let declaration = format!("const {name}: bool = true;");
+                assert!(source.contains(&declaration), "missing map shader constant {name}");
+                source = source.replacen(&declaration, &format!("const {name}: bool = false;"), 1);
+            }
+        }
         let shader = context.create_shader(gpu::ShaderDesc {
             source: &source,
             naga_module: None,
@@ -492,6 +522,7 @@ impl MapRenderer {
             blocks_x,
             blocks_y,
             lower_midlands,
+            terrain_profile,
             terrain: initial_terrain.to_vec(),
             owners: vec![0; total],
             capture_ramp_enabled: enable_capture_ramp,
@@ -547,11 +578,18 @@ impl MapRenderer {
         surface_format: gpu::TextureFormat,
         vertex_entry: &str,
         vertex_fetches: &[gpu::VertexFetchState<'_>],
+        loading_preview: bool,
     ) -> gpu::RenderPipeline {
         let layout = <MapShaderData as gpu::ShaderData>::layout();
         // Fragment entry contract: Linear swapchains use `fs_main`; plain UNORM (wasm WebGL
         // canvas) uses `fs_main_srgb`. Match on the Blade surface format.
-        let fragment_entry = if matches!(surface_format, gpu::TextureFormat::Rgba8Unorm) {
+        let fragment_entry = if loading_preview {
+            if matches!(surface_format, gpu::TextureFormat::Rgba8Unorm) {
+                "fs_baked_preview_srgb"
+            } else {
+                "fs_baked_preview"
+            }
+        } else if matches!(surface_format, gpu::TextureFormat::Rgba8Unorm) {
             "fs_main_srgb"
         } else {
             "fs_main"
@@ -579,8 +617,44 @@ impl MapRenderer {
     pub fn ensure_flat_pipeline(&mut self, context: &gpu::Context) -> &gpu::RenderPipeline {
         let surface_format = self.surface_format;
         let shader = &self.shader;
+        let loading_preview = matches!(
+            self.terrain_profile,
+            MapTerrainProfile::Baked {
+                loading_preview: true,
+                ..
+            }
+        );
         self.flat_pipeline
-            .get_or_insert_with(|| Self::pipeline(context, shader, surface_format, "vs_main", &[]))
+            .get_or_insert_with(|| {
+                Self::pipeline(context, shader, surface_format, "vs_main", &[], loading_preview)
+            })
+    }
+
+    pub fn loading_preview(&self) -> bool {
+        matches!(
+            self.terrain_profile,
+            MapTerrainProfile::Baked {
+                loading_preview: true,
+                ..
+            }
+        )
+    }
+
+    pub fn finish_loading_preview(&mut self, context: &gpu::Context) {
+        let MapTerrainProfile::Baked {
+            territory_skins,
+            loading_preview: true,
+        } = self.terrain_profile
+        else {
+            return;
+        };
+        self.terrain_profile = MapTerrainProfile::Baked {
+            territory_skins,
+            loading_preview: false,
+        };
+        if let Some(mut preview) = self.flat_pipeline.take() {
+            context.destroy_render_pipeline(&mut preview);
+        }
     }
 
     pub fn tabletop_projection(&mut self, context: &gpu::Context) -> Arc<Tabletop> {
@@ -618,6 +692,7 @@ impl MapRenderer {
                     layout: &<TabletopVertex as gpu::Vertex>::layout(),
                     instanced: false,
                 }],
+                false,
             );
             TabletopDraw {
                 projection,
@@ -1428,7 +1503,7 @@ impl MapRenderer {
         player_skin_styles: PlayerSkinStyles,
         tabletop: bool,
     ) {
-        let use_tabletop = tabletop && self.tabletop.is_some();
+        let use_tabletop = tabletop && self.tabletop.is_some() && !self.loading_preview();
         if !use_tabletop {
             self.ensure_flat_pipeline(context);
         }

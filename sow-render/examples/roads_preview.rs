@@ -52,7 +52,18 @@ fn main() {
     let format = gpu::TextureFormat::Rgba8Unorm;
     let terrain = terrain_bytes();
     let bake = sow_core::map_bake::bake_terrain(MAP, MAP, &terrain);
-    let mut mr = MapRenderer::new(&context, MAP, MAP, format, &terrain, bake, true, true, true);
+    let mut mr = MapRenderer::new(
+        &context,
+        MAP,
+        MAP,
+        format,
+        &terrain,
+        bake,
+        true,
+        true,
+        true,
+        sow_render::map_renderer::MapTerrainProfile::Procedural,
+    );
     let mut text = TextRenderer::new(&context, format, &TextAtlasImages);
 
     encoder.start();

@@ -9,6 +9,17 @@ use wasm_bindgen::{JsCast, JsValue};
 /// does not wait for the first loader to finish: a match can be what keeps that loader open.
 pub(crate) fn get() -> Option<super::gpu::TextAtlasImages> {
     let window: JsValue = web_sys::window()?.into();
+    let fast_boot = js_sys::Reflect::get(&window, &"SOW_TUTORIAL_FAST_BOOT".into())
+        .ok()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let intro_continued = js_sys::Reflect::get(&window, &"SOW_TUTORIAL_INTRO_CONTINUED".into())
+        .ok()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    if fast_boot && !intro_continued {
+        return None;
+    }
     let atlases = js_sys::Reflect::get(&window, &"SOW_TEXT_ATLASES".into()).ok()?;
     if atlases.is_undefined() || atlases.is_null() {
         if let Ok(load) = js_sys::Reflect::get(&window, &"SOW_loadTextAtlases".into())

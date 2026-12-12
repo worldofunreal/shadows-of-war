@@ -2,6 +2,7 @@ use super::helpers::*;
 use crate::ClientPhase;
 use crate::EngineInitEvent;
 use crate::app::SowApp;
+use crate::render::gpu::map_renderer::MapTerrainProfile;
 use sow_core::protocol::SimCommand;
 
 /// Frames spent waiting for match readiness before the loader reports a stall.
@@ -362,6 +363,33 @@ impl SowApp {
                             let quality = self.ui.app.settings_state.graphics_quality;
                             let enable_surface_detail = quality.surface_detail_enabled();
                             let enable_capture_ramp = quality.capture_ramp_enabled();
+                            let baked_peten_tutorial = self.net.is_offline
+                                && start_msg.config.tutorial
+                                && start_msg.config.map_name == "peten_clearing";
+                            // The first-visit /play/ shell sets this before WASM starts so even
+                            // the first render-frame asset poll can defer the text/nameplate
+                            // atlases. Clear it for every other match to avoid leaking the gate.
+                            let loading_preview = baked_peten_tutorial
+                                && crate::asset_config::AssetConfig::js_global_bool(
+                                    "SOW_TUTORIAL_FAST_BOOT",
+                                );
+                            crate::asset_config::AssetConfig::set_js_global_bool(
+                                "SOW_TUTORIAL_FAST_BOOT",
+                                loading_preview,
+                            );
+                            let terrain_profile = if baked_peten_tutorial {
+                                // Campaign factions use stock colors. Only the humans (including
+                                // AI-controlled humans) can bring a territory skin into this match.
+                                let territory_skins = start_msg.players.iter().any(|player| {
+                                    player.skin_style != 0 || player.is_ai_controlled
+                                });
+                                MapTerrainProfile::Baked {
+                                    territory_skins,
+                                    loading_preview,
+                                }
+                            } else {
+                                MapTerrainProfile::Procedural
+                            };
                             let mut map_renderer =
                                 crate::render::gpu::map_renderer::MapRenderer::new(
                                     &render_ctx.context,
@@ -375,8 +403,11 @@ impl SowApp {
                                         dev.value("relief.terrain.lower_midlands")[0] > 0.5
                                     }),
                                     enable_capture_ramp,
+                                    terrain_profile,
                                 );
-                            if self.ui.app.settings_state.terrain_relief {
+                            if self.ui.app.settings_state.terrain_relief
+                                && !map_renderer.loading_preview()
+                            {
                                 map_renderer.tabletop_projection(&render_ctx.context);
                             } else {
                                 map_renderer.ensure_flat_pipeline(&render_ctx.context);

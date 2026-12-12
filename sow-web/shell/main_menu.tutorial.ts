@@ -717,6 +717,9 @@ interface TutorialRuntime {
             (runtime.active && runtime.episodeId === episodeId)
         )
             return;
+        window.SOW_TUTORIAL_FAST_BOOT = fromBoot;
+        window.SOW_TUTORIAL_INTRO_CONTINUED = !fromBoot;
+        window.SOW_TUTORIAL_RENDERER_UPGRADE_READY = !fromBoot;
         clearTutorialCameraMove();
         menuGuide.pause();
         runtime.priorChoices = Object.create(null);
@@ -1640,6 +1643,21 @@ interface TutorialRuntime {
         if (!runtime.machine) return;
         const step = runtime.machine.view().step;
         if (runtime.machine.advance(null, step.id)) {
+            if (
+                window.SOW_TUTORIAL_FAST_BOOT &&
+                !window.SOW_TUTORIAL_INTRO_CONTINUED &&
+                runtime.bootEpisode === runtime.episodeId
+            ) {
+                window.SOW_TUTORIAL_INTRO_CONTINUED = true;
+                window.SOW_TUTORIAL_FAST_BOOT = false;
+                void window.SOW_loadTextAtlases?.();
+                const generation = runtime.generation;
+                const episodeId = runtime.episodeId;
+                window.setTimeout(function () {
+                    if (generation === runtime.generation && runtime.bootEpisode === episodeId)
+                        window.SOW_TUTORIAL_RENDERER_UPGRADE_READY = true;
+                }, 120);
+            }
             playUiCue(AudioCue.UiCampaignStep);
             update(runtime.latestHud);
         }
@@ -1980,6 +1998,9 @@ interface TutorialRuntime {
     });
 
     function reset() {
+        window.SOW_TUTORIAL_FAST_BOOT = false;
+        window.SOW_TUTORIAL_INTRO_CONTINUED = true;
+        window.SOW_TUTORIAL_RENDERER_UPGRADE_READY = true;
         if (runtime.campaignSessionId > 0)
             send("set_campaign_pre_defeat_targets", {
                 faction_ids: [],
