@@ -1,6 +1,7 @@
 use crate::ClientPhase;
 use crate::MapDownloadEvent;
 use crate::app::SowApp;
+use sow_render::map_renderer::TerrainImage;
 
 const CAMPAIGN_TERRAIN_TILE_NAMES: [&str; 4] = ["01_nw", "02_ne", "03_sw", "04_se"];
 
@@ -10,6 +11,82 @@ fn campaign_terrain_tile_dimensions(map: &str) -> Option<(u32, u32)> {
         "bital_pass" => Some((1792, 1248)),
         _ => None,
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn fetch_terrain_image(
+    url: String,
+    expected_dims: (u32, u32),
+    complete: impl FnOnce(Result<TerrainImage, String>) + 'static,
+) {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_futures::{JsFuture, spawn_local};
+
+    spawn_local(async move {
+        let result = async {
+            let window = web_sys::window().ok_or_else(|| "Missing browser window".to_owned())?;
+            let error = |value: wasm_bindgen::JsValue| format!("{value:?}");
+            let response: web_sys::Response = JsFuture::from(window.fetch_with_str(&url))
+                .await
+                .map_err(error)?
+                .dyn_into()
+                .map_err(error)?;
+            if !response.ok() {
+                return Err(format!("HTTP {}", response.status()));
+            }
+            let blob: web_sys::Blob = JsFuture::from(response.blob().map_err(error)?)
+                .await
+                .map_err(error)?
+                .dyn_into()
+                .map_err(error)?;
+            let options = web_sys::ImageBitmapOptions::new();
+            options.set_premultiply_alpha(web_sys::PremultiplyAlpha::None);
+            options.set_color_space_conversion(web_sys::ColorSpaceConversion::None);
+            let bitmap: TerrainImage = JsFuture::from(
+                window
+                    .create_image_bitmap_with_blob_and_image_bitmap_options(&blob, &options)
+                    .map_err(error)?,
+            )
+            .await
+            .map_err(error)?
+            .dyn_into()
+            .map_err(error)?;
+            if (bitmap.width(), bitmap.height()) != expected_dims {
+                return Err(format!(
+                    "invalid terrain image dimensions, expected {expected_dims:?}"
+                ));
+            }
+            Ok(bitmap)
+        }
+        .await;
+        complete(result);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fetch_terrain_image(
+    url: String,
+    expected_dims: (u32, u32),
+    complete: impl FnOnce(Result<TerrainImage, String>) + Send + 'static,
+) {
+    ehttp::fetch(ehttp::Request::get(url), move |response| {
+        use image::ImageDecoder;
+        complete(response.and_then(|res| {
+            if !res.ok {
+                return Err(format!("HTTP {}", res.status));
+            }
+            let decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(res.bytes))
+                .map_err(|err| err.to_string())?;
+            if decoder.dimensions() != expected_dims {
+                return Err(format!(
+                    "invalid terrain image dimensions, expected {expected_dims:?}"
+                ));
+            }
+            image::DynamicImage::from_decoder(decoder)
+                .map(image::DynamicImage::into_rgba8)
+                .map_err(|err| err.to_string())
+        }));
+    });
 }
 
 impl SowApp {
@@ -22,29 +99,9 @@ impl SowApp {
         } else {
             format!("{base}/{map}/terrain.webp?v={version}")
         };
-        let request = ehttp::Request::get(url);
         let session = self.ui.campaign_session_id;
         let tx = self.tasks.map_tx.clone();
-        ehttp::fetch(request, move |response| {
-            let result = response.and_then(|res| {
-                if !res.ok {
-                    return Err(format!("HTTP {}", res.status));
-                }
-                use image::ImageDecoder;
-                let decoder =
-                    image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(res.bytes))
-                        .map_err(|err| err.to_string())?;
-                if decoder.dimensions() != expected_dims {
-                    return Err(format!(
-                        "invalid dimensions {:?}, expected {:?}",
-                        decoder.dimensions(),
-                        expected_dims
-                    ));
-                }
-                image::DynamicImage::from_decoder(decoder)
-                    .map(image::DynamicImage::into_rgba8)
-                    .map_err(|err| err.to_string())
-            });
+        fetch_terrain_image(url, expected_dims, move |result| {
             let _ = tx.send(MapDownloadEvent::TerrainArt {
                 session,
                 map,
@@ -68,7 +125,7 @@ impl SowApp {
         let results = Arc::new(Mutex::new(
             (0..CAMPAIGN_TERRAIN_TILE_NAMES.len())
                 .map(|_| None)
-                .collect::<Vec<Option<Result<image::RgbaImage, String>>>>(),
+                .collect::<Vec<Option<Result<TerrainImage, String>>>>(),
         ));
 
         for (index, tile_name) in CAMPAIGN_TERRAIN_TILE_NAMES.iter().enumerate() {
@@ -82,27 +139,7 @@ impl SowApp {
             let results = Arc::clone(&results);
             let tx = tx.clone();
             let map = map.clone();
-            ehttp::fetch(ehttp::Request::get(url), move |response| {
-                let result = response.and_then(|res| {
-                    if !res.ok {
-                        return Err(format!("HTTP {} for terrain tile {filename}", res.status));
-                    }
-                    use image::ImageDecoder;
-                    let decoder =
-                        image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(res.bytes))
-                            .map_err(|err| err.to_string())?;
-                    if decoder.dimensions() != expected_dims {
-                        return Err(format!(
-                            "invalid dimensions {:?}, expected {:?} for terrain tile {filename}",
-                            decoder.dimensions(),
-                            expected_dims
-                        ));
-                    }
-                    image::DynamicImage::from_decoder(decoder)
-                        .map(image::DynamicImage::into_rgba8)
-                        .map_err(|err| err.to_string())
-                });
-
+            fetch_terrain_image(url, expected_dims, move |result| {
                 let completed = {
                     let mut pending = results.lock().unwrap();
                     pending[index] = Some(result);
@@ -171,7 +208,13 @@ impl SowApp {
     }
 
     fn request_map_download(&mut self, map_key: String) {
-        if !self.ui.app.asset_loader.maps_in_flight.insert(map_key.clone()) {
+        if !self
+            .ui
+            .app
+            .asset_loader
+            .maps_in_flight
+            .insert(map_key.clone())
+        {
             return;
         }
 
@@ -467,7 +510,10 @@ impl SowApp {
                         context.ranked_result_presented = false;
                     }
                     let preparing = context.preparation_only;
-                    let current_match = self.sim.my_lobby_id.is_some_and(|id| match_id.parse() == Ok(id));
+                    let current_match = self
+                        .sim
+                        .my_lobby_id
+                        .is_some_and(|id| match_id.parse() == Ok(id));
                     self.save_menu_return_context();
                     if closure_recorded && !preparing {
                         if current_match
@@ -478,7 +524,11 @@ impl SowApp {
                         {
                             self.return_from_relay_failure("menu.match_ended");
                         } else if self.ui.app.phase == crate::ClientPhase::MainMenu
-                            && self.ui.app.main_menu_state.error_message
+                            && self
+                                .ui
+                                .app
+                                .main_menu_state
+                                .error_message
                                 .as_ref()
                                 .is_some_and(|notice| notice.key == "menu.connection_lost")
                         {
@@ -492,7 +542,8 @@ impl SowApp {
                             sow_data::profile::MatchExitState::Confirmed
                                 | sow_data::profile::MatchExitState::Rejected
                         ) {
-                            if !preparing && current_match
+                            if !preparing
+                                && current_match
                                 && (self.ui.app.phase == crate::ClientPhase::Playing
                                     || (self.ui.app.phase == crate::ClientPhase::Splash
                                         && self.ui.app.splash_state.job
@@ -532,7 +583,10 @@ impl SowApp {
                     }
                     if status == Some(410) {
                         if self.ws_on_relay()
-                            && self.sim.my_lobby_id.is_some_and(|id| match_id.parse() == Ok(id))
+                            && self
+                                .sim
+                                .my_lobby_id
+                                .is_some_and(|id| match_id.parse() == Ok(id))
                         {
                             self.return_from_relay_failure("menu.join_failed");
                         }
@@ -899,9 +953,8 @@ impl SowApp {
                         } else {
                             self.progress.council_mask_pending =
                                 self.progress.council_mask.is_some();
-                            self.profile_action_retry_at = Some(
-                                web_time::Instant::now() + web_time::Duration::from_secs(2),
-                            );
+                            self.profile_action_retry_at =
+                                Some(web_time::Instant::now() + web_time::Duration::from_secs(2));
                         }
                         self.save_local_progress();
                         log::info!("[profile] Council preference acknowledged by server");
@@ -1012,9 +1065,8 @@ impl SowApp {
                     }
                     if operation == "council preference" {
                         self.council_mask_request_in_flight = false;
-                        self.profile_action_retry_at = Some(
-                            web_time::Instant::now() + web_time::Duration::from_secs(2),
-                        );
+                        self.profile_action_retry_at =
+                            Some(web_time::Instant::now() + web_time::Duration::from_secs(2));
                         log::warn!(
                             "[profile] Council preference save failed status={status:?}; local preference retained for retry"
                         );

@@ -52,6 +52,8 @@ struct BlastShaderData {
 
 pub struct BlastRenderer {
     pipeline: gpu::RenderPipeline,
+    #[cfg(target_arch = "wasm32")]
+    pipeline_ready: bool,
     ground_buffers: [gpu::Buffer; crate::RENDER_UPLOAD_RING_LEN],
     air_buffers: [gpu::Buffer; crate::RENDER_UPLOAD_RING_LEN],
     ground_slot: usize,
@@ -90,7 +92,7 @@ impl BlastRenderer {
             "fs_main"
         };
 
-        let pipeline = context.create_render_pipeline(gpu::RenderPipelineDesc {
+        let pipeline_desc = gpu::RenderPipelineDesc {
             name: "blast_pipeline",
             data_layouts: &[&layout],
             vertex: shader.at("vs_main"),
@@ -107,7 +109,11 @@ impl BlastRenderer {
                 write_mask: gpu::ColorWrites::default(),
             }],
             multisample_state: gpu::MultisampleState::default(),
-        });
+        };
+        #[cfg(target_arch = "wasm32")]
+        let pipeline = context.create_render_pipeline_deferred(pipeline_desc);
+        #[cfg(not(target_arch = "wasm32"))]
+        let pipeline = context.create_render_pipeline(pipeline_desc);
 
         let buffer_size = (MAX_BLAST_INSTANCES * std::mem::size_of::<BlastInstanceGpu>()) as u64;
         let ground_buffers = std::array::from_fn(|_| {
@@ -127,6 +133,8 @@ impl BlastRenderer {
 
         Self {
             pipeline,
+            #[cfg(target_arch = "wasm32")]
+            pipeline_ready: false,
             ground_buffers,
             air_buffers,
             ground_slot: 0,
@@ -175,6 +183,21 @@ impl BlastRenderer {
         self.air_upload.len() as u32
     }
 
+    fn pipeline_ready(&mut self, context: &gpu::Context) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if !self.pipeline_ready {
+                self.pipeline_ready = context.poll_render_pipeline(&mut self.pipeline);
+            }
+            self.pipeline_ready
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = context;
+            true
+        }
+    }
+
     /// Draw scorched craters and cooling ember fissures UNDER movers and buildings.
     /// Returns immediately with zero GPU cost when no ground blasts are active.
     pub fn draw_ground(
@@ -184,7 +207,7 @@ impl BlastRenderer {
         globals: BlastGlobals,
         context: &gpu::Context,
     ) {
-        if self.ground_upload.is_empty() {
+        if self.ground_upload.is_empty() || !self.pipeline_ready(context) {
             return;
         }
         self.ground_slot = (self.ground_slot + 1) % crate::RENDER_UPLOAD_RING_LEN;
@@ -210,7 +233,7 @@ impl BlastRenderer {
         globals: BlastGlobals,
         context: &gpu::Context,
     ) {
-        if self.air_upload.is_empty() {
+        if self.air_upload.is_empty() || !self.pipeline_ready(context) {
             return;
         }
         self.air_slot = (self.air_slot + 1) % crate::RENDER_UPLOAD_RING_LEN;

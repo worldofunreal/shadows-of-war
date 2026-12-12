@@ -602,6 +602,8 @@ pub struct TextRenderer {
     status_atlas_tex: FontAtlasTexture,
     prepared_text_scratch: Vec<PreparedTextItem>,
     pipeline: gpu::RenderPipeline,
+    #[cfg(target_arch = "wasm32")]
+    pipeline_ready: bool,
     buffers: [crate::UploadRingSlot; crate::RENDER_UPLOAD_RING_LEN],
     buffer_slot: usize,
     sampler: gpu::Sampler,
@@ -711,7 +713,7 @@ impl TextRenderer {
             "fs_main"
         };
 
-        let pipeline = context.create_render_pipeline(gpu::RenderPipelineDesc {
+        let pipeline_desc = gpu::RenderPipelineDesc {
             name: "text_glow_pipeline",
             data_layouts: &[&text_layout],
             vertex: shader.at("vs_main"),
@@ -728,7 +730,11 @@ impl TextRenderer {
                 write_mask: gpu::ColorWrites::default(),
             }],
             multisample_state: gpu::MultisampleState::default(),
-        });
+        };
+        #[cfg(target_arch = "wasm32")]
+        let pipeline = context.create_render_pipeline_deferred(pipeline_desc);
+        #[cfg(not(target_arch = "wasm32"))]
+        let pipeline = context.create_render_pipeline(pipeline_desc);
 
         const INITIAL_TEXT_UPLOAD_BYTES: u64 = 256 * 1024;
         let max_text_upload_bytes =
@@ -802,6 +808,8 @@ impl TextRenderer {
             status_atlas_tex,
             prepared_text_scratch: Vec::with_capacity(32),
             pipeline,
+            #[cfg(target_arch = "wasm32")]
+            pipeline_ready: false,
             buffers,
             buffer_slot: 0,
             sampler,
@@ -876,6 +884,13 @@ impl TextRenderer {
         } else {
             0.0
         };
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn poll_pipeline(&mut self, context: &gpu::Context) {
+        if !self.pipeline_ready {
+            self.pipeline_ready = context.poll_render_pipeline(&mut self.pipeline);
+        }
     }
 
     pub fn begin_frame(&mut self) {
@@ -1589,7 +1604,9 @@ impl TextRenderer {
         } else {
             0.0
         };
-        let half_size = sprite.size.map(|px| (px - 2.0 * pad) * scale * art_ratio * 0.5);
+        let half_size = sprite
+            .size
+            .map(|px| (px - 2.0 * pad) * scale * art_ratio * 0.5);
         if half_size[0] <= 0.0 || half_size[1] <= 0.0 {
             return;
         }
@@ -1938,7 +1955,12 @@ impl TextRenderer {
             let bytes = bytemuck::cast_slice(&self.upload_instances);
             let max_bytes = (MAX_TEXT_GLYPHS * std::mem::size_of::<TextInstanceGpu>()) as u64;
             let slot = &mut self.buffers[self.buffer_slot];
-            slot.ensure_capacity(context, "text_glow_instances", bytes.len() as u64, max_bytes);
+            slot.ensure_capacity(
+                context,
+                "text_glow_instances",
+                bytes.len() as u64,
+                max_bytes,
+            );
             let dst = slot.buffer.data();
             unsafe {
                 std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
@@ -1963,6 +1985,10 @@ impl TextRenderer {
         shader_params: &[[f32; 4]; crate::shader_params::PARAM_CAPACITY],
         range: std::ops::Range<usize>,
     ) {
+        #[cfg(target_arch = "wasm32")]
+        if !self.pipeline_ready {
+            return;
+        }
         let start = range.start.min(self.upload_instances.len());
         let end = range.end.min(self.upload_instances.len()).max(start);
         let glyph_count = (end - start) as u32;

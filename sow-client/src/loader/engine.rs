@@ -421,13 +421,6 @@ impl SowApp {
                                     ));
                                 self.gfx.mover_atlas_uploaded = false;
                             }
-                            if self.gfx.blast_renderer.is_none() {
-                                self.gfx.blast_renderer =
-                                    Some(crate::render::gpu::BlastRenderer::new(
-                                        &render_ctx.context,
-                                        format,
-                                    ));
-                            }
                             if self.gfx.text_renderer.is_none() {
                                 self.gfx.text_renderer = text_atlases.map(|atlases| {
                                     crate::render::gpu::TextRenderer::new(

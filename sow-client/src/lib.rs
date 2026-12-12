@@ -208,12 +208,12 @@ pub enum MapDownloadEvent {
     TerrainArt {
         session: u32,
         map: String,
-        result: Result<image::RgbaImage, String>,
+        result: Result<sow_render::map_renderer::TerrainImage, String>,
     },
     TerrainTiles {
         session: u32,
         map: String,
-        result: Result<Vec<image::RgbaImage>, String>,
+        result: Result<Vec<sow_render::map_renderer::TerrainImage>, String>,
     },
     /// Portal identity avatar (CrazyGames profile picture, arbitrary remote URL).
     PortalAvatarReady {

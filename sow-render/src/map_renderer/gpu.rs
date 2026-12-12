@@ -1,3 +1,4 @@
+use super::TerrainImage;
 use super::cpu_prep::{
     FRONTIER_WATER_NEIGHBOR, MapGlobals, PlayerColors, PlayerSkinStyles, frontier_flags,
     get_neighbors_8, playable_land, write_terrain_bake,
@@ -114,6 +115,8 @@ pub struct MapRenderer {
     terrain_tiles: Option<(String, Vec<FontAtlasTexture>)>,
     shader: gpu::Shader,
     flat_pipeline: Option<gpu::RenderPipeline>,
+    #[cfg(target_arch = "wasm32")]
+    pending_preview_pipeline: Option<(bool, gpu::RenderPipeline)>,
     tabletop: Option<TabletopDraw>,
     relief: Option<ReliefGrid>,
     surface_format: gpu::TextureFormat,
@@ -382,7 +385,10 @@ impl MapRenderer {
         ] {
             if !enabled {
                 let declaration = format!("const {name}: bool = true;");
-                assert!(source.contains(&declaration), "missing map shader constant {name}");
+                assert!(
+                    source.contains(&declaration),
+                    "missing map shader constant {name}"
+                );
                 source = source.replacen(&declaration, &format!("const {name}: bool = false;"), 1);
             }
         }
@@ -474,8 +480,9 @@ impl MapRenderer {
         );
 
         let init_strip_rows = UPLOAD_BLOCK_H.min(height.max(1));
-        let slot0_capacity = u64::from(clock_bytes_per_row.max(owner_bytes_per_row) * init_strip_rows)
-            .max(UPLOAD_RING_DEFAULT_CAPACITY);
+        let slot0_capacity =
+            u64::from(clock_bytes_per_row.max(owner_bytes_per_row) * init_strip_rows)
+                .max(UPLOAD_RING_DEFAULT_CAPACITY);
         let upload_ring = std::array::from_fn(|slot_idx| {
             let capacity = if slot_idx == 0 {
                 slot0_capacity
@@ -514,6 +521,8 @@ impl MapRenderer {
             terrain_tiles: None,
             shader,
             flat_pipeline: None,
+            #[cfg(target_arch = "wasm32")]
+            pending_preview_pipeline: None,
             tabletop: None,
             relief: None,
             surface_format,
@@ -579,6 +588,7 @@ impl MapRenderer {
         vertex_entry: &str,
         vertex_fetches: &[gpu::VertexFetchState<'_>],
         loading_preview: bool,
+        defer: bool,
     ) -> gpu::RenderPipeline {
         let layout = <MapShaderData as gpu::ShaderData>::layout();
         // Fragment entry contract: Linear swapchains use `fs_main`; plain UNORM (wasm WebGL
@@ -594,7 +604,7 @@ impl MapRenderer {
         } else {
             "fs_main"
         };
-        context.create_render_pipeline(gpu::RenderPipelineDesc {
+        let desc = gpu::RenderPipelineDesc {
             name: "map_pipeline",
             data_layouts: &[&layout],
             vertex: shader.at(vertex_entry),
@@ -611,7 +621,13 @@ impl MapRenderer {
                 write_mask: gpu::ColorWrites::default(),
             }],
             multisample_state: gpu::MultisampleState::default(),
-        })
+        };
+        #[cfg(target_arch = "wasm32")]
+        if defer {
+            return context.create_render_pipeline_deferred(desc);
+        }
+        let _ = defer;
+        context.create_render_pipeline(desc)
     }
 
     pub fn ensure_flat_pipeline(&mut self, context: &gpu::Context) -> &gpu::RenderPipeline {
@@ -624,10 +640,17 @@ impl MapRenderer {
                 ..
             }
         );
-        self.flat_pipeline
-            .get_or_insert_with(|| {
-                Self::pipeline(context, shader, surface_format, "vs_main", &[], loading_preview)
-            })
+        self.flat_pipeline.get_or_insert_with(|| {
+            Self::pipeline(
+                context,
+                shader,
+                surface_format,
+                "vs_main",
+                &[],
+                loading_preview,
+                false,
+            )
+        })
     }
 
     pub fn loading_preview(&self) -> bool {
@@ -640,7 +663,8 @@ impl MapRenderer {
         )
     }
 
-    pub fn finish_loading_preview(&mut self, context: &gpu::Context) {
+    #[cfg(target_arch = "wasm32")]
+    pub fn finish_loading_preview(&mut self, context: &gpu::Context, tabletop: bool) {
         let MapTerrainProfile::Baked {
             territory_skins,
             loading_preview: true,
@@ -648,6 +672,37 @@ impl MapRenderer {
         else {
             return;
         };
+        if self
+            .pending_preview_pipeline
+            .as_ref()
+            .is_some_and(|(mode, _)| *mode != tabletop)
+            && let Some((_, mut pending)) = self.pending_preview_pipeline.take()
+        {
+            context.destroy_render_pipeline(&mut pending);
+        }
+        let (_, pending) = self.pending_preview_pipeline.get_or_insert_with(|| {
+            let layout = <TabletopVertex as gpu::Vertex>::layout();
+            let vertex_fetch = [gpu::VertexFetchState {
+                layout: &layout,
+                instanced: false,
+            }];
+            (
+                tabletop,
+                Self::pipeline(
+                    context,
+                    &self.shader,
+                    self.surface_format,
+                    if tabletop { "vs_tabletop" } else { "vs_main" },
+                    if tabletop { &vertex_fetch } else { &[] },
+                    false,
+                    true,
+                ),
+            )
+        });
+        if !context.poll_render_pipeline(pending) {
+            return;
+        }
+        let (_, pipeline) = self.pending_preview_pipeline.take().unwrap();
         self.terrain_profile = MapTerrainProfile::Baked {
             territory_skins,
             loading_preview: false,
@@ -655,9 +710,22 @@ impl MapRenderer {
         if let Some(mut preview) = self.flat_pipeline.take() {
             context.destroy_render_pipeline(&mut preview);
         }
+        if tabletop {
+            self.tabletop_projection_with_pipeline(context, Some(pipeline));
+        } else {
+            self.flat_pipeline = Some(pipeline);
+        }
     }
 
     pub fn tabletop_projection(&mut self, context: &gpu::Context) -> Arc<Tabletop> {
+        self.tabletop_projection_with_pipeline(context, None)
+    }
+
+    fn tabletop_projection_with_pipeline(
+        &mut self,
+        context: &gpu::Context,
+        pipeline: Option<gpu::RenderPipeline>,
+    ) -> Arc<Tabletop> {
         let draw = self.tabletop.get_or_insert_with(|| {
             let projection = Arc::new(Tabletop::new(
                 self.width,
@@ -683,17 +751,20 @@ impl MapRenderer {
                 context.sync_buffer(buffer, 0, buffer.size());
                 buffer
             };
-            let pipeline = Self::pipeline(
-                context,
-                &self.shader,
-                self.surface_format,
-                "vs_tabletop",
-                &[gpu::VertexFetchState {
-                    layout: &<TabletopVertex as gpu::Vertex>::layout(),
-                    instanced: false,
-                }],
-                false,
-            );
+            let pipeline = pipeline.unwrap_or_else(|| {
+                Self::pipeline(
+                    context,
+                    &self.shader,
+                    self.surface_format,
+                    "vs_tabletop",
+                    &[gpu::VertexFetchState {
+                        layout: &<TabletopVertex as gpu::Vertex>::layout(),
+                        instanced: false,
+                    }],
+                    false,
+                    false,
+                )
+            });
             TabletopDraw {
                 projection,
                 pipeline,
@@ -924,13 +995,34 @@ impl MapRenderer {
         self.surface_detail.enabled
     }
 
+    fn upload_terrain_image(
+        context: &gpu::Context,
+        encoder: &mut gpu::CommandEncoder,
+        image: &TerrainImage,
+        name: &str,
+    ) -> FontAtlasTexture {
+        let format = gpu::TextureFormat::Rgba8Unorm;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = encoder;
+            FontAtlasTexture::from_image_bitmap(context, image, name, format)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let texture = FontAtlasTexture::from_rgba(context, image, name, format);
+            encoder.init_texture(texture.texture);
+            texture.upload(encoder, context);
+            texture
+        }
+    }
+
     /// Upload the baked terrain art once per map key.
     pub fn load_terrain_art(
         &mut self,
         context: &gpu::Context,
         encoder: &mut gpu::CommandEncoder,
         key: &str,
-        art: &image::RgbaImage,
+        art: &TerrainImage,
     ) {
         if self.terrain_art.is_some() && self.terrain_art_key.as_deref() == Some(key) {
             return;
@@ -938,54 +1030,42 @@ impl MapRenderer {
         if let Some(previous) = self.terrain_art.take() {
             previous.destroy(context);
         }
-        let format = gpu::TextureFormat::Rgba8Unorm;
-        let texture = FontAtlasTexture::from_rgba(context, art, "terrain_art", format);
-        encoder.init_texture(texture.texture);
-        texture.upload(encoder, context);
-        self.terrain_art = Some(texture);
+        self.terrain_art = Some(Self::upload_terrain_image(
+            context,
+            encoder,
+            art,
+            "terrain_art",
+        ));
         self.terrain_art_key = Some(key.to_string());
     }
 
-    /// Upload four 2x2 campaign terrain art tiles as individual 2D textures.
+    /// Upload at most one tile per frame. The overview remains active until the set is ready.
     pub fn load_terrain_tiles(
         &mut self,
         context: &gpu::Context,
         encoder: &mut gpu::CommandEncoder,
         key: &str,
-        tiles: &[image::RgbaImage],
-    ) {
+        tiles: &[TerrainImage],
+    ) -> bool {
         if self
             .terrain_tiles
             .as_ref()
-            .is_some_and(|(loaded_key, _)| loaded_key == key)
+            .is_some_and(|(loaded_key, _)| loaded_key != key)
         {
-            return;
+            self.clear_terrain_tiles(context);
         }
-        assert_eq!(tiles.len(), 4, "campaign terrain needs four 2x2 tiles");
-        let (width, height) = tiles[0].dimensions();
-        assert!(
-            tiles
-                .iter()
-                .all(|tile| tile.dimensions() == (width, height)),
-            "terrain tile dimensions must match"
-        );
-        let textures = tiles
-            .iter()
-            .enumerate()
-            .map(|(index, tile)| {
-                let texture = FontAtlasTexture::from_rgba(
-                    context,
-                    tile,
-                    &format!("terrain_tile_{index}"),
-                    gpu::TextureFormat::Rgba8Unorm,
-                );
-                encoder.init_texture(texture.texture);
-                texture.upload(encoder, context);
-                texture
-            })
-            .collect();
-        self.clear_terrain_tiles(context);
-        self.terrain_tiles = Some((key.to_string(), textures));
+        let (_, textures) = self
+            .terrain_tiles
+            .get_or_insert_with(|| (key.to_owned(), Vec::new()));
+        if let Some(tile) = tiles.get(textures.len()) {
+            textures.push(Self::upload_terrain_image(
+                context,
+                encoder,
+                tile,
+                "terrain_tile",
+            ));
+        }
+        textures.len() == 4
     }
 
     pub fn clear_terrain_tiles(&mut self, context: &gpu::Context) {
@@ -1255,7 +1335,9 @@ impl MapRenderer {
 
         let active_capture_ramps = self.capture_batches[self.capture_batch_head..]
             .iter()
-            .fold(0usize, |acc, b| acc.saturating_add(b.tiles_end - b.tiles_start))
+            .fold(0usize, |acc, b| {
+                acc.saturating_add(b.tiles_end - b.tiles_start)
+            })
             .min(u32::MAX as usize) as u32;
 
         let full_owner = full_vis_upload || dense_owner_upload;
@@ -1412,7 +1494,9 @@ impl MapRenderer {
 
         let slot_idx = self.upload_ring_cursor;
         if self.upload_ring[slot_idx].capacity < total_staged {
-            let new_capacity = total_staged.next_power_of_two().max(UPLOAD_RING_DEFAULT_CAPACITY);
+            let new_capacity = total_staged
+                .next_power_of_two()
+                .max(UPLOAD_RING_DEFAULT_CAPACITY);
             context.destroy_buffer(self.upload_ring[slot_idx].buffer);
             self.upload_ring[slot_idx] = UploadSlot {
                 buffer: context.create_buffer(gpu::BufferDesc {
@@ -1626,6 +1710,10 @@ impl MapRenderer {
             texture.destroy(&render_ctx.context);
         }
         self.terrain_art_key = None;
+        #[cfg(target_arch = "wasm32")]
+        if let Some((_, mut pending)) = self.pending_preview_pipeline.take() {
+            render_ctx.context.destroy_render_pipeline(&mut pending);
+        }
         if let Some(mut pipeline) = self.flat_pipeline.take() {
             render_ctx.context.destroy_render_pipeline(&mut pipeline);
         }

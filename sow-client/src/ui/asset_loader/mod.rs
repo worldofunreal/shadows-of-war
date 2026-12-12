@@ -1,5 +1,6 @@
 //! Map downloads and the portal identity picture. Nameplate portraits load in
 //! `render/avatars.rs`.
+use sow_render::map_renderer::TerrainImage;
 use std::collections::{HashMap, HashSet};
 
 pub struct AssetLoader {
@@ -7,8 +8,8 @@ pub struct AssetLoader {
     pub catalog_in_flight: bool,
     pub maps: HashMap<String, Vec<u8>>,
     pub maps_in_flight: HashSet<String>,
-    pub terrain_art: Option<(String, image::RgbaImage)>,
-    pub terrain_tiles: Option<(String, Vec<image::RgbaImage>)>,
+    pub terrain_art: Option<(String, TerrainImage)>,
+    pub terrain_tiles: Option<(String, Vec<TerrainImage>)>,
     pub terrain_art_in_flight: bool,
     pub terrain_tiles_pending: Option<String>,
     pub portal_avatar: Option<Vec<u8>>,

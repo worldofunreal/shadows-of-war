@@ -68,13 +68,14 @@ fn pack_player_territory_color(rgb: [f32; 3], blend_mode: f32) -> u32 {
 impl SowApp {
     pub fn render_frame(&mut self, _event_loop: &dyn winit::event_loop::ActiveEventLoop) {
         #[cfg(target_arch = "wasm32")]
-        if crate::asset_config::AssetConfig::js_global_bool(
-            "SOW_TUTORIAL_RENDERER_UPGRADE_READY",
-        ) && let (Some(renderer), Some(render_ctx)) = (
-            self.gfx.map_renderer.as_mut(),
-            self.gfx.render_ctx.as_ref(),
-        ) {
-            renderer.finish_loading_preview(&render_ctx.context);
+        if crate::asset_config::AssetConfig::js_global_bool("SOW_TUTORIAL_RENDERER_UPGRADE_READY")
+            && let (Some(renderer), Some(render_ctx)) =
+                (self.gfx.map_renderer.as_mut(), self.gfx.render_ctx.as_ref())
+        {
+            renderer.finish_loading_preview(
+                &render_ctx.context,
+                self.ui.app.settings_state.terrain_relief,
+            );
         }
 
         #[cfg(target_arch = "wasm32")]
@@ -129,6 +130,9 @@ impl SowApp {
 
         if let Some(mover_renderer) = self.gfx.mover_renderer.as_mut() {
             mover_renderer.begin_frame();
+        }
+        if let Some(blast_renderer) = self.gfx.blast_renderer.as_mut() {
+            blast_renderer.begin_frame();
         }
 
         let sf = wanted.as_ref().map(|v| v.scale_factor).unwrap_or(1.0);
@@ -228,6 +232,11 @@ impl SowApp {
                     tr.upload_atlas(&mut render_ctx.command_encoder, &render_ctx.context);
                     self.gfx.text_renderer = Some(tr);
                     self.gfx.text_atlas_uploaded = true;
+                }
+
+                #[cfg(target_arch = "wasm32")]
+                if let Some(text) = self.gfx.text_renderer.as_mut() {
+                    text.poll_pipeline(&render_ctx.context);
                 }
 
                 if draw_world {
@@ -659,7 +668,13 @@ impl SowApp {
                         }
 
                         // ── Territory focus: light up whoever the player is pointing at ──
-                        if self.ui.territory_focus.as_ref().map(|focus| focus.player_id) != pointed {
+                        if self
+                            .ui
+                            .territory_focus
+                            .as_ref()
+                            .map(|focus| focus.player_id)
+                            != pointed
+                        {
                             self.ui.territory_focus =
                                 pointed.map(|player_id| crate::app::DialogBorderHighlight {
                                     player_id,
@@ -869,6 +884,27 @@ impl SowApp {
                                 self.ui.tutorial_active && key == &self.sim.config.map_name
                             })
                             .map(|(_, tiles)| tiles);
+                        let mut detail_ready = false;
+                        if let Some(renderer) = self.gfx.map_renderer.as_mut() {
+                            if let Some(art) = terrain_art {
+                                renderer.load_terrain_art(
+                                    &render_ctx.context,
+                                    &mut render_ctx.command_encoder,
+                                    &self.sim.config.map_name,
+                                    art,
+                                );
+                            }
+                            if let Some(tiles) = terrain_tiles {
+                                detail_ready = renderer.load_terrain_tiles(
+                                    &render_ctx.context,
+                                    &mut render_ctx.command_encoder,
+                                    &self.sim.config.map_name,
+                                    tiles,
+                                );
+                            } else {
+                                renderer.clear_terrain_tiles(&render_ctx.context);
+                            }
+                        }
                         // Visual clocks the fragment shader uses to fade conquest flashes
                         // and the fog of war without a per-frame CPU pass over tiles.
                         let (flash_now_tick, flash_duration_ticks, capture_now) = self
@@ -897,9 +933,21 @@ impl SowApp {
                             shore_darkness,
                             alliance_celebration_slots,
                             alliance_celebration_radii,
-                            effect_shockwave: if dev.vfx_conquer && !low_gfx { 1.0 } else { 0.0 },
-                            effect_breathe: if dev.vfx_border_breathe && !low_gfx { 1.0 } else { 0.0 },
-                            effect_energy_flow: if dev.vfx_energy_flow && high_gfx { 1.0 } else { 0.0 },
+                            effect_shockwave: if dev.vfx_conquer && !low_gfx {
+                                1.0
+                            } else {
+                                0.0
+                            },
+                            effect_breathe: if dev.vfx_border_breathe && !low_gfx {
+                                1.0
+                            } else {
+                                0.0
+                            },
+                            effect_energy_flow: if dev.vfx_energy_flow && high_gfx {
+                                1.0
+                            } else {
+                                0.0
+                            },
                             my_player_id: self.sim.my_player_id.unwrap_or(0) as f32,
                             placement_scale: if self
                                 .ui
@@ -914,10 +962,18 @@ impl SowApp {
                             },
                             territory_opacity,
                             blend_mode,
-                            effect_heartbeat: if dev.vfx_heartbeat && !low_gfx { 1.0 } else { 0.0 },
+                            effect_heartbeat: if dev.vfx_heartbeat && !low_gfx {
+                                1.0
+                            } else {
+                                0.0
+                            },
                             alliance_count,
                             flash_now_tick,
-                            effect_golden_hour: if dev.vfx_ambient_grade && high_gfx { 1.0 } else { 0.0 },
+                            effect_golden_hour: if dev.vfx_ambient_grade && high_gfx {
+                                1.0
+                            } else {
+                                0.0
+                            },
                             effect_holo_grid: if dev.vfx_holo_grid { 1.0 } else { 0.0 },
                             attack_flash_target,
                             attack_flash_t,
@@ -932,7 +988,9 @@ impl SowApp {
                             },
                             flash_duration_ticks,
                             capture_now,
-                            relief_water_time: if self.ui.app.settings_state.reduced_motion || !high_gfx {
+                            relief_water_time: if self.ui.app.settings_state.reduced_motion
+                                || !high_gfx
+                            {
                                 0.0
                             } else {
                                 // Seconds; water noise drifts with it, so it cannot wrap per wave.
@@ -947,37 +1005,23 @@ impl SowApp {
                             betrayal_owners,
                             deploy_zone,
                             deploy_zone_color,
-                            effect_vignette: if dev.vfx_screen_vignette && high_gfx { 1.0 } else { 0.0 },
+                            effect_vignette: if dev.vfx_screen_vignette && high_gfx {
+                                1.0
+                            } else {
+                                0.0
+                            },
                             preview_effect: preview_effect as f32,
                             preview_phase,
                             preview_time,
                             shader_params: map_shader_params(
                                 &dev.shader_params,
                                 sf,
-                                terrain_art.is_some() || terrain_tiles.is_some(),
-                                terrain_tiles.is_some(),
+                                terrain_art.is_some() || detail_ready,
+                                detail_ready,
                                 quality,
                             ),
                         };
                         if let Some(mr) = self.gfx.map_renderer.as_mut() {
-                            if let Some(terrain_art) = terrain_art {
-                                mr.load_terrain_art(
-                                    &render_ctx.context,
-                                    &mut render_ctx.command_encoder,
-                                    &self.sim.config.map_name,
-                                    terrain_art,
-                                );
-                            }
-                            if let Some(terrain_tiles) = terrain_tiles {
-                                mr.load_terrain_tiles(
-                                    &render_ctx.context,
-                                    &mut render_ctx.command_encoder,
-                                    &self.sim.config.map_name,
-                                    terrain_tiles,
-                                );
-                            } else {
-                                mr.clear_terrain_tiles(&render_ctx.context);
-                            }
                             let map_draw_started_at = crate::diag::startup_perf_timer();
                             mr.draw(
                                 &render_ctx.context,
@@ -1029,8 +1073,11 @@ impl SowApp {
                                 .current_snapshot
                                 .as_ref()
                                 .is_some_and(|snapshot| !snapshot.projectiles.is_empty());
+                        let active_blasts = dev.vfx_blasts && self.ui.blast_scene.has_active();
+                        // Arming a weapon can start the shader before the pointer reaches the map.
+                        let needs_blast_renderer = active_blasts || indicators || selected.is_some();
                         let mut blasts_render_us = 0u64;
-                        if dev.vfx_blasts || indicators {
+                        if needs_blast_renderer {
                             let blasts_started_at = crate::diag::startup_perf_timer();
                             if self.gfx.blast_renderer.is_none() {
                                 let surface_format = s.info().format;
@@ -1041,8 +1088,7 @@ impl SowApp {
                                     ));
                             }
                             if let Some(blast_r) = self.gfx.blast_renderer.as_mut() {
-                                blast_r.begin_frame();
-                                if dev.vfx_blasts && self.ui.blast_scene.has_active() {
+                                if active_blasts {
                                     let blast_pack =
                                         crate::render::world::blasts::BlastPackParams {
                                             tabletop: self.input.tabletop.as_deref(),
@@ -1182,7 +1228,7 @@ impl SowApp {
 
                         // Layer 2: thermal flash, fireball front, Mach shockwave, embers, smoke &
                         // SAM airbursts OVER movers and UNDER world nameplates.
-                        if dev.vfx_blasts
+                        if active_blasts
                             && let Some(blast_r) = self.gfx.blast_renderer.as_mut()
                         {
                             let air_started_at = crate::diag::startup_perf_timer();
@@ -1197,7 +1243,7 @@ impl SowApp {
                                     .saturating_add(started_at.elapsed().as_micros() as u64);
                             }
                         }
-                        if crate::diag::perf_capture_enabled() && (dev.vfx_blasts || indicators) {
+                        if crate::diag::perf_capture_enabled() && needs_blast_renderer {
                             crate::diag::record_duration_us(
                                 crate::diag::StartupMetric::BlastsRender,
                                 blasts_render_us,
