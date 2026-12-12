@@ -7000,6 +7000,7 @@ fn notice_name(notice: Option<crate::LobbyNotice>) -> Option<&'static str> {
 fn campaign_payload(progress: &crate::player_progress::PlayerProgress) -> serde_json::Value {
     let episodes: Vec<serde_json::Value> = CampaignId::all()
         .into_iter()
+        .filter(|episode| sow_data::campaign::episode_is_published(episode.episode_id()))
         .map(|episode| {
             let completed = episode.is_completed(progress);
             let unlocked = episode.is_unlocked(progress);
@@ -7018,7 +7019,11 @@ fn campaign_payload(progress: &crate::player_progress::PlayerProgress) -> serde_
         .collect();
     let continue_episode = CampaignId::all()
         .into_iter()
-        .find(|episode| episode.is_unlocked(progress) && !episode.is_completed(progress));
+        .find(|episode| {
+            episode.series_id() == "lady_six_sky"
+                && episode.is_unlocked(progress)
+                && !episode.is_completed(progress)
+        });
     serde_json::json!({
         "tutorial_completed": CampaignId::intro_completed(progress),
         "tactics_completed": sow_data::campaign::tactics_completed(&progress.completed_episodes),
