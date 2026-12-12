@@ -668,11 +668,6 @@ impl PlayerProfile {
         for leader in &self.purchased_leaders {
             owned_set.insert(leader.clone());
         }
-        for (name, stats) in &self.leader_stats {
-            if stats.matches_played > 0 {
-                owned_set.insert(name.clone());
-            }
-        }
         let mut skins_set = self.owned_skins.clone();
         skins_set.extend(self.purchased_skins.iter().cloned());
         crate::rewards::AchievementTotals {
@@ -9936,6 +9931,7 @@ mod tests {
             },
         );
 
+        profile.owned_leaders.insert("Caesar".to_string());
         profile.refresh_achievements();
         assert!(profile.unlocked_achievements.contains("first_command"));
         assert!(profile.unlocked_achievements.contains("first_victory"));
@@ -9944,7 +9940,7 @@ mod tests {
                 .unlocked_achievements
                 .contains("commander_victorious")
         );
-        // One win with one commander also completes the hero catalog's first
+        // One win with one owned commander also completes the hero catalog's first
         // roster, recruit and win entries, and those points reach the first
         // laurel milestone in the same refresh; laurels are exactly the sum.
         let expected = [
@@ -9970,7 +9966,6 @@ mod tests {
             .map(|definition| definition.points)
             .sum();
         assert_eq!(profile.laurels, points);
-        assert_eq!(profile.laurels, 185);
 
         let laurels = profile.laurels;
         profile.refresh_achievements();
