@@ -76,7 +76,6 @@ export interface CampaignViewOptions extends CampaignRecord {
 
 export interface CampaignView {
     render(view: CampaignMachineView | null, context?: CampaignRecord): void;
-    updateCameraAnchor(x: number, y: number): void;
     destroy(): void;
 }
 

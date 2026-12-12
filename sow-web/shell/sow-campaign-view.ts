@@ -92,14 +92,12 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         wasModal = false,
         lastAction = -Infinity;
     let compactViewport = false,
-        lastRenderContext: CampaignRecord | null = null,
-        compactStatusVisible = false;
+        lastRenderContext: CampaignRecord | null = null;
     let renderedWidth = 0,
         renderedHeight = 0;
     let guideWasVisible = false,
         guidePositionStepId: string | null = null,
         guideMoveAnimation: Animation | null = null,
-        cameraTracking = false,
         guideX: number | null = null,
         guideY: number | null = null,
         guideLabelWidth = 0,
@@ -180,7 +178,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     function guideTransform(x: number, y: number) {
         return "translate3d(" + x + "px, " + y + "px, 0)";
     }
-    function moveGuideTo(x: number, y: number, stepId: string, reducedMotion: boolean) {
+    function moveGuideTo(x: number, y: number, stepId: string, animate: boolean) {
         const changedStep = guideWasVisible && guidePositionStepId !== null && guidePositionStepId !== stepId;
         const changedPosition = x !== guideX || y !== guideY;
         if (!changedStep && !changedPosition) return;
@@ -193,7 +191,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         gesture.style.transform = guideTransform(x, y);
         if (
             changedStep &&
-            !reducedMotion &&
+            animate &&
             fromX !== null &&
             fromY !== null &&
             typeof gesture.animate === "function"
@@ -691,7 +689,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         portraitObserver.observe(conversation);
         portraitObserver.observe(root);
     }
-    find<HTMLImageElement>(".sow-story__hand img").src = options.asset("gameplay/icons/tutorial_hand.webp");
+    const handImage = find<HTMLImageElement>(".sow-story__hand img");
+    handImage.src = options.asset("gameplay/icons/tutorial_hand.webp");
     const dismissButtons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-story-dismiss]"));
     const t = (key: string) => (key ? options.translate(key) : "");
     function positionGuideLabel(anchor: CampaignAnchor, statusOnly: boolean) {
@@ -748,19 +747,20 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 "translateY(-50%) translateX(" + shiftX + "px) translateY(" + shiftY + "px)";
             return;
         }
+        const labelOffset = gesture.dataset.gesture === "tap" ? 72 : 61;
         if (statusOnly) {
             const above = anchor.y > root.clientHeight / 2;
             gestureLabel.style.top = above ? "auto" : "14px";
             gestureLabel.style.bottom = above ? "14px" : "auto";
             labelTop = above ? anchor.y - 14 - guideLabelHeight : anchor.y + 14;
-        } else if (anchor.y + 61 + guideLabelHeight > root.clientHeight - 12) {
+        } else if (anchor.y + labelOffset + guideLabelHeight > root.clientHeight - 12) {
             gestureLabel.style.top = "auto";
             gestureLabel.style.bottom = "14px";
             labelTop = anchor.y - 14 - guideLabelHeight;
         } else {
             gestureLabel.style.removeProperty("top");
             gestureLabel.style.removeProperty("bottom");
-            labelTop = anchor.y + 61;
+            labelTop = anchor.y + labelOffset;
         }
         shiftY = Math.max(12 - labelTop, Math.min(0, viewportHeight - 12 - (labelTop + guideLabelHeight)));
         gestureLabel.style.transform =
@@ -962,8 +962,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             guideMoveAnimation = null;
             guideWasVisible = false;
             guidePositionStepId = null;
-            cameraTracking = false;
-            compactStatusVisible = false;
             clearHomeGuideAnimation();
             clearHostState();
             gesture.classList.remove("is-following", "is-camera-following", "is-status", "is-compact");
@@ -1274,7 +1272,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             Number.isFinite(anchor.x) &&
             Number.isFinite(anchor.y);
         const statusLabel = statusVisible ? compactStatusLabel(step, context, t) : "";
-        compactStatusVisible = Boolean(statusVisible && statusLabel);
+        const compactStatusVisible = Boolean(statusVisible && statusLabel);
         const labeledGesture =
             cameraCue ||
             compactStatusVisible ||
@@ -1349,7 +1347,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         if (!guideVisible || !homeGuide) clearHomeGuideAnimation();
         if (guideVisible) {
-            cameraTracking = anchor.cameraTracked === true;
+            const cameraTracking = anchor.cameraTracked === true;
+            const guideAppeared = !guideWasVisible || guidePositionStepId !== step.id;
             gesture.classList.toggle("is-camera-following", cameraTracking);
             gesture.dataset.gesture = gestureType;
             gesture.dataset.zoomMode = context.zoomMode || "pinch";
@@ -1367,7 +1366,22 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gesture.classList.toggle("is-following", follow);
             if (homeMotionPending) {
                 gesture.style.transform = guideTransform(originX, originY);
-            } else moveGuideTo(anchor.x, anchor.y, step.id, reducedMotion);
+            } else moveGuideTo(anchor.x, anchor.y, step.id, !reducedMotion && !cameraTracking);
+            if (
+                guideAppeared &&
+                !reducedMotion &&
+                !homeMotionPending &&
+                typeof handImage.animate === "function"
+            ) {
+                handImage.animate(
+                    [
+                        { transform: "scale(.8)", opacity: 0.65 },
+                        { transform: "scale(1.14)", opacity: 1, offset: 0.55 },
+                        { transform: "scale(1)", opacity: 1 },
+                    ],
+                    { duration: 340, easing: "ease-out" },
+                );
+            }
             guidePositionStepId = step.id;
             guideX = anchor.x;
             guideY = anchor.y;
@@ -1420,13 +1434,13 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             }
         } else if (statusDrawable) {
             gesture.classList.remove("is-following");
-            cameraTracking = anchor.cameraTracked === true;
+            const cameraTracking = anchor.cameraTracked === true;
             gesture.classList.toggle("is-camera-following", cameraTracking);
             delete gesture.dataset.gesture;
             delete gesture.dataset.zoomMode;
             delete gesture.dataset.guideTarget;
             delete gesture.dataset.guidePath;
-            moveGuideTo(anchor.x, anchor.y, step.id, reducedMotion);
+            moveGuideTo(anchor.x, anchor.y, step.id, !reducedMotion && !cameraTracking);
             guideWasVisible = true;
             positionGuideLabel(anchor, true);
         } else {
@@ -1434,21 +1448,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             guideMoveAnimation = null;
             gesture.classList.remove("is-following");
             gesture.classList.remove("is-camera-following", "is-status");
-            cameraTracking = false;
             guideWasVisible = false;
             guidePositionStepId = null;
         }
-    }
-    function updateCameraAnchor(x: number, y: number) {
-        if (!cameraTracking || root.hidden || !Number.isFinite(x) || !Number.isFinite(y)) return false;
-        if (guideMoveAnimation) guideMoveAnimation.cancel();
-        guideMoveAnimation = null;
-        if (x !== guideX || y !== guideY) gesture.style.transform = guideTransform(x, y);
-        guideX = x;
-        guideY = y;
-        if (compactStatusVisible && model && model.step.type === "objective")
-            positionGuideLabel({ x: x, y: y }, true);
-        return true;
     }
     function click(event: MouseEvent) {
         event.stopPropagation();
@@ -1553,7 +1555,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     keyboardTarget.addEventListener("keydown", keys as EventListener, Boolean(options.guideSkipLabel));
     return {
         render,
-        updateCameraAnchor,
         destroy() {
             releaseFocus();
             clearHomeGuideAnimation();

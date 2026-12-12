@@ -587,8 +587,6 @@ thread_local! {
     /// Cheap fingerprint for the small, hot in-match HUD payload. Heavy cold panels are
     /// represented by the snapshot tick only while a panel that needs them is open.
     static LAST_HUD_KEY: RefCell<Option<LastHudKey>> = const { RefCell::new(None) };
-    static LAST_TUTORIAL_CAMERA_ANCHOR: RefCell<Option<(u16, u32, u32)>> =
-        const { RefCell::new(None) };
     /// Player-derived hot values are cached by snapshot tick so the player list is not scanned
     /// on every publish attempt.
     static LAST_MY_PLAYER: RefCell<Option<(u64, u16, Option<MyPlayerSummary>)>> =
@@ -2608,11 +2606,16 @@ impl SowApp {
                             }
                             CameraShotKind::Link => (to, zoom),
                         };
-                        self.start_camera_shot(
-                            vec![key],
-                            shot.seconds.clamp(1.0, 5.0),
-                            shot.machinima,
-                        );
+                        let mut seconds = shot.seconds.clamp(1.0, 5.0);
+                        if !shot.machinima && self.ui.tutorial_active && self.net.is_offline {
+                            let ((world_x, world_y), _) = key;
+                            let [x, y] = self.input.world_to_screen([world_x, world_y]);
+                            let screens = ((x - screen.0 * 0.5) / screen.0.max(1.0))
+                                .hypot((y - screen.1 * 0.5) / screen.1.max(1.0));
+                            // Long pans need more time to ease in and out at a readable speed.
+                            seconds = seconds.max((0.9 + screens * 0.55).min(2.2));
+                        }
+                        self.start_camera_shot(vec![key], seconds, shot.machinima);
                     } else {
                         let tutorial_focus = self.ui.tutorial_active && self.net.is_offline;
                         self.input.has_snapped_camera_to_spawn = true;
@@ -3169,12 +3172,7 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
             ),
         tutorial_camera_motion_active: tutorial_active
             && (app.input.camera_shot.is_some() || app.input.camera_focus_target.is_some()),
-        tutorial_camera_user_interacting: tutorial_active
-            && (app.input.is_pointer_gesture_active()
-                || app.input.key_pan_up
-                || app.input.key_pan_down
-                || app.input.key_pan_left
-                || app.input.key_pan_right),
+        tutorial_camera_user_interacting: tutorial_active && tutorial_camera_user_interacting(app),
         tutorial_camera_viewport: tutorial_active.then_some((
             app.input.camera_x.to_bits(),
             app.input.camera_y.to_bits(),
@@ -3969,6 +3967,18 @@ fn tutorial_target_under_pointer(app: &SowApp, marker_player_id: u16) -> bool {
         )
 }
 
+fn tutorial_camera_user_interacting(app: &SowApp) -> bool {
+    let input = &app.input;
+    input.is_pointer_gesture_active()
+        || input.key_pan_up
+        || input.key_pan_down
+        || input.key_pan_left
+        || input.key_pan_right
+        || (input.camera_shot.is_none()
+            && input.camera_focus_target.is_none()
+            && (input.target_zoom - input.camera_zoom).abs() > 0.01)
+}
+
 /// Tutorial pointer in CSS pixels. It has its own channel, see publish_tutorial_pointer.
 fn tutorial_pointer_screen(app: &SowApp) -> Option<(f64, f64)> {
     if !tutorial_pointer_active(app) {
@@ -4252,11 +4262,7 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
             "height": app.input.screen_h,
             "scale": sf,
             "motion_active": app.input.camera_shot.is_some() || app.input.camera_focus_target.is_some(),
-            "user_interacting": app.input.is_pointer_gesture_active()
-                || app.input.key_pan_up
-                || app.input.key_pan_down
-                || app.input.key_pan_left
-                || app.input.key_pan_right,
+            "user_interacting": tutorial_camera_user_interacting(app),
         },
         "facts": {
             "alliance_request_faction_ids": alliance_request_faction_ids,
@@ -7037,64 +7043,6 @@ fn campaign_payload(progress: &crate::player_progress::PlayerProgress) -> serde_
         "episodes": episodes,
         "continue_episode": continue_episode.map(CampaignId::episode_id),
     })
-}
-
-/// Keep the DOM hand aligned to its Rust-projected world anchor during camera interpolation.
-pub(crate) fn publish_tutorial_camera_anchor_frame(app: &SowApp) {
-    let Some(player_id) = app
-        .ui
-        .tutorial_active
-        .then(|| {
-            app.ui.tutorial_marker_player_id.unwrap_or_else(|| {
-                app.sim
-                    .my_player_id
-                    .unwrap_or(app.ui.app.hud_state.my_player_id)
-            })
-        })
-        .filter(|_| app.net.is_offline)
-    else {
-        LAST_TUTORIAL_CAMERA_ANCHOR.with(|last| *last.borrow_mut() = None);
-        return;
-    };
-    let Some([world_x, world_y]) = app.ui.nameplates.anchor_for(player_id) else {
-        LAST_TUTORIAL_CAMERA_ANCHOR.with(|last| *last.borrow_mut() = None);
-        return;
-    };
-    let scale = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
-    let viewport_w = app.input.screen_w / scale;
-    let viewport_h = app.input.screen_h / scale;
-    let screen =
-        crate::render::world::overlays::world_to_screen(world_x, world_y, &app.input, scale);
-    let Some(([x, y], _)) = tutorial_screen_anchor(screen, viewport_w, viewport_h) else {
-        LAST_TUTORIAL_CAMERA_ANCHOR.with(|last| *last.borrow_mut() = None);
-        return;
-    };
-    let key = (player_id, x.to_bits(), y.to_bits());
-    if LAST_TUTORIAL_CAMERA_ANCHOR.with(|last| *last.borrow() == Some(key)) {
-        return;
-    }
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    let Ok(value) = js_sys::Reflect::get(
-        window.as_ref(),
-        &JsValue::from_str("SOW_tutorial_camera_anchor_update"),
-    ) else {
-        return;
-    };
-    let Ok(update) = value.dyn_into::<js_sys::Function>() else {
-        return;
-    };
-    if update
-        .call2(
-            window.as_ref(),
-            &JsValue::from_f64(f64::from(x)),
-            &JsValue::from_f64(f64::from(y)),
-        )
-        .is_ok()
-    {
-        LAST_TUTORIAL_CAMERA_ANCHOR.with(|last| *last.borrow_mut() = Some(key));
-    }
 }
 
 /// The hover card and the tutorial pointer each have their own channel. Both follow the mouse, so

@@ -430,7 +430,7 @@ interface TutorialRuntime {
         return true;
     }
 
-    const TUTORIAL_CAMERA_MOVE_DELAY_MS = 0;
+    const TUTORIAL_CAMERA_MOVE_DELAY_MS = 110;
 
     function clearTutorialCameraMove(keyPrefix?: string) {
         if (keyPrefix && !runtime.cameraFocusKey?.startsWith(keyPrefix)) return;
@@ -447,7 +447,6 @@ interface TutorialRuntime {
         stepId: string,
         fields: CampaignRecord,
         isCurrent?: () => boolean,
-        delayMs = TUTORIAL_CAMERA_MOVE_DELAY_MS,
     ) {
         if (runtime.cameraFocusKey === key) return true;
         clearTutorialCameraMove();
@@ -464,12 +463,14 @@ interface TutorialRuntime {
             if (
                 runtime.generation !== generation ||
                 !runtime.active ||
+                !runtime.latestHud ||
+                cameraInputActive(runtime.latestHud) ||
                 String((runtime.machine && runtime.machine.state.id) || "") !== stepId ||
                 (isCurrent && !isCurrent())
             )
                 return;
             send("focus_world", fields);
-        }, delayMs);
+        }, fields.shot?.machinima ? 0 : TUTORIAL_CAMERA_MOVE_DELAY_MS);
         runtime.cameraFocusTimer = timer;
         return true;
     }
@@ -1030,26 +1031,27 @@ interface TutorialRuntime {
             // Wait for the current marker's actual legal tile, not an edge-clamped portrait.
             const action = markerIsCurrent ? tutorial.target_action_precise : null;
             if (action && ["attack", "expand"].includes(tutorial.target_action_mode)) {
-                const key = "action:" + session + ":" + stepId + ":" + action.tile_idx;
+                // The frontier can move during the pan. Focus the opponent once per step.
+                const focusKey = "action:" + session + ":" + stepId + ":" + markerId;
                 if (!action.offscreen) {
-                    runtime.actionFocusKey = null;
                     clearTutorialCameraMove("action:");
-                } else if (!inputBusy && !moving && runtime.actionFocusKey !== key) {
+                } else if (!inputBusy && !moving && runtime.actionFocusKey !== focusKey) {
                     const x = Number(action.world_x);
                     const y = Number(action.world_y);
                     if (Number.isFinite(x) && Number.isFinite(y))
                         scheduleTutorialCameraMove(
-                            key,
+                            focusKey,
                             stepId,
                             { x, y, shot: { kind: "tutorial_action", from_x: x, from_y: y, seconds: 1 } },
                             function () {
                                 const latest = runtime.latestHud;
                                 const current = latest?.tutorial?.target_action_precise;
-                                if (!latest || cameraInputActive(latest) || latest.tutorial?.camera?.motion_active ||
+                                if (!latest || latest.tutorial?.camera?.motion_active ||
                                     Number(latest.tutorial?.marker_player_id) !== markerId ||
-                                    current?.tile_idx !== action.tile_idx || current?.offscreen !== true)
+                                    current?.tile_idx !== action.tile_idx || current?.offscreen !== true ||
+                                    !["attack", "expand"].includes(latest.tutorial?.target_action_mode))
                                     return false;
-                                runtime.actionFocusKey = key;
+                                runtime.actionFocusKey = focusKey;
                                 return true;
                             },
                         );
@@ -1963,9 +1965,6 @@ interface TutorialRuntime {
         if (state && state.boot_campaign && runtime.bootEpisode !== state.boot_campaign)
             startEpisode(state.boot_campaign, true);
     };
-    window.SOW_tutorial_camera_anchor_update = function (x: number, y: number) {
-        if (runtime.view) runtime.view.updateCameraAnchor(Number(x), Number(y));
-    };
     window.SOW_tutorial_state_update = function (state: CampaignRecord) {
         if (!state || state.phase !== "MainMenu") menuGuide.pause();
         const hud = state && state.phase === "Playing" ? state.hud : null;
@@ -1989,6 +1988,7 @@ interface TutorialRuntime {
         ) {
             runtime.completedSessionId = 0;
         }
+        if (state.settings) hud.settings = state.settings;
         runtime.latestHud = hud;
         if (!runtime.machine || runtime.episodeId !== tutorial.episode_id) activate(tutorial, hud);
         else update(hud);

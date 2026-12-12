@@ -606,12 +606,12 @@
 .sow-story__hand {
   position: absolute;
   z-index: 1;
-  width: 52px;
-  height: 52px;
+  width: 60px;
+  height: 60px;
   left: 0;
   top: 0;
   transform-origin: 0 0;
-  filter: drop-shadow(0 2px 2px #0009);
+  filter: drop-shadow(0 2px 3px #000e);
   animation: story-hover 1.5s ease-in-out infinite;
 }
 .sow-story__hand img {
@@ -619,6 +619,7 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+  transform-origin: 0 0;
 }
 .sow-story__ripple {
   position: absolute;
@@ -627,7 +628,11 @@
   height: 28px;
   border: 2px solid var(--story-accent);
   border-radius: 50%;
+  box-shadow: 0 0 0 2px #0009;
   animation: story-ripple 1.5s ease-out infinite;
+}
+.sow-story__gesture[data-gesture="tap"] .sow-story__hand {
+  animation: story-tap 1.5s ease-in-out infinite;
 }
 .sow-story__gesture[data-gesture="hold"] .sow-story__hand {
   animation: story-hold 2s ease-in-out infinite;
@@ -795,6 +800,9 @@
   line-height: 1.2;
   text-align: center;
   text-transform: uppercase;
+}
+.sow-story__gesture[data-gesture="tap"] .sow-story__gesture-label {
+  top: 72px;
 }
 .sow-story__gesture[data-guide-target="attack_ratio"] .sow-story__gesture-label {
   left: 68px;
@@ -1012,6 +1020,16 @@
     transform: translateY(0) scale(0.94);
   }
 }
+@keyframes story-tap {
+  0%,
+  100% {
+    transform: translate(7px, 10px);
+  }
+  32%,
+  48% {
+    transform: translate(0, 0);
+  }
+}
 @keyframes story-hover {
   0%,
   100% {
@@ -1096,17 +1114,17 @@
 }
 @keyframes story-ripple {
   0%,
-  20% {
-    opacity: 0;
-    scale: 0.7;
+  100% {
+    opacity: 0.35;
+    scale: 0.8;
   }
   32% {
-    opacity: 0.85;
+    opacity: 1;
+    scale: 0.8;
   }
-  85%,
-  100% {
+  78% {
     opacity: 0;
-    scale: 1.8;
+    scale: 1.65;
   }
 }
 @keyframes story-left-apart {
