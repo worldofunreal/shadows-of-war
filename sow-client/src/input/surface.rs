@@ -214,11 +214,16 @@ impl SowApp {
             win.request_redraw();
         }
     }
-    /// Zoom floor: fit-to-screen normally, or the old fixed `CAMERA_MIN_ZOOM`
-    /// when the free zoom-out setting lets the map shrink below the viewport.
+    /// Zoom floor: fit the full map in free mode, or keep it covering the viewport.
     pub(crate) fn zoom_floor(&self) -> f32 {
         if self.ui.app.settings_state.free_zoom_out {
-            return crate::CAMERA_MIN_ZOOM;
+            if self.sim.map_w == 0 || self.sim.map_h == 0 {
+                return crate::CAMERA_MIN_ZOOM;
+            }
+            let fit_w = self.input.screen_w / self.sim.map_w as f32;
+            let fit_h = self.input.screen_h / (self.sim.map_h as f32 * self.input.board_y_scale());
+            // Leave breathing room around large maps and keep zoom math away from zero.
+            return (fit_w.min(fit_h) * 0.9).clamp(0.01, crate::CAMERA_MIN_ZOOM);
         }
         camera_zoom_lower_bound(
             self.input.screen_w,
@@ -262,14 +267,19 @@ impl SowApp {
         let (zmin, zmax) = self.camera_zoom_bounds();
         self.input.camera_zoom = self.input.camera_zoom.clamp(zmin, zmax);
         self.input.target_zoom = self.input.target_zoom.clamp(zmin, zmax);
-        if self.ui.app.settings_state.free_zoom_out {
-            return;
-        }
         let z = self.input.camera_zoom;
         let mw = self.sim.map_w as f32 * z;
         let mh = self.sim.map_h as f32 * z * self.input.board_y_scale();
         let sw = self.input.screen_w;
         let sh = self.input.screen_h;
+        if self.ui.app.settings_state.free_zoom_out {
+            // Once the whole map fits, recenter it without stealing the zoom anchor on the way out.
+            if z <= zmin + 0.001 && self.input.target_zoom <= zmin + 0.001 {
+                self.input.camera_x = (sw - mw) * 0.5;
+                self.input.camera_y = (sh - mh) * 0.5;
+            }
+            return;
+        }
         self.input.camera_x = clamp_camera_offset(sw, mw, self.input.camera_x);
         self.input.camera_y = clamp_camera_offset(sh, mh, self.input.camera_y);
     }

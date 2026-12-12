@@ -94,7 +94,7 @@ pub mod diag;
 
 pub use asset_config::AssetConfig;
 
-/// Allow very wide map views (scroll / pinch clamp to this minimum).
+/// Default lower zoom bound; free zoom-out can go lower to fit larger maps.
 const CAMERA_MIN_ZOOM: f32 = 0.75;
 /// Hard ceiling so zoom stays finite and GPU paths stay well-behaved. Counted in CSS pixels per
 /// tile, so phones and retina screens get the same maximum tile size as desktop.
