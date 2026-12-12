@@ -17,6 +17,7 @@ const MAX_COAST_BACKSTEP: i64 = 4;
 pub struct AttackCommitment {
     pub target_owner: u16,
     pub target_tile: Option<u32>,
+    pub origin_world: Option<[f32; 2]>,
     pub reserve_before: f64,
     pub troops: f64,
     pub incoming_before: f64,

@@ -413,9 +413,20 @@ impl SowEngine {
                     && committed > 0.0
                     && let GameplayIntent::Attack(attack) = &stamped.intent
                 {
+                    let origin_world = self
+                        .attacks
+                        .iter()
+                        .find(|ex| {
+                            ex.owner_id == stamped.player_id
+                                && ex.target_owner == attack.target_owner
+                                && !ex.retreating
+                        })
+                        .and_then(|ex| ex.focus)
+                        .map(|focus| [focus.origin_x as f32 + 0.5, focus.origin_y as f32 + 0.5]);
                     on_attack(super::AttackCommitment {
                         target_owner: attack.target_owner,
                         target_tile: attack.target_tile,
+                        origin_world,
                         reserve_before: before,
                         troops: committed,
                         incoming_before,

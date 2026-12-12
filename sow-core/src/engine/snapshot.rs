@@ -1,5 +1,50 @@
 use crate::engine::SowEngine;
 
+fn normalize_dir_f32(dx: f32, dy: f32) -> Option<(f32, f32)> {
+    let len_sq = dx * dx + dy * dy;
+    if !len_sq.is_finite() || len_sq <= 1e-4 {
+        return None;
+    }
+    let inv = len_sq.sqrt().recip();
+    Some((dx * inv, dy * inv))
+}
+
+fn attack_snapshot_direction(
+    players: &[crate::protocol::PlayerSnapshot],
+    attack: &crate::execution::AttackExecution,
+    front_cx: f32,
+    front_cy: f32,
+) -> (f32, f32) {
+    let has_front = front_cx.is_finite()
+        && front_cy.is_finite()
+        && (front_cx != 0.0 || front_cy != 0.0);
+    if let Some(focus) = attack.focus {
+        if has_front {
+            let dx = focus.target_x as f32 + 0.5 - front_cx;
+            let dy = focus.target_y as f32 + 0.5 - front_cy;
+            if dx * dx + dy * dy > 2.25
+                && let Some(dir) = normalize_dir_f32(dx, dy)
+            {
+                return dir;
+            }
+        }
+        if let Some(dir) = normalize_dir_f32(focus.dir_x as f32, focus.dir_y as f32) {
+            return dir;
+        }
+    }
+    if has_front
+        && let Some(attacker) = players.iter().find(|player| player.id == attack.owner_id)
+        && (attacker.centroid_x != 0.0 || attacker.centroid_y != 0.0)
+        && let Some(dir) = normalize_dir_f32(
+            front_cx - attacker.centroid_x,
+            front_cy - attacker.centroid_y,
+        )
+    {
+        return dir;
+    }
+    (0.0, 0.0)
+}
+
 impl SowEngine {
     pub fn build_snapshot(&mut self) -> crate::protocol::SimSnapshot {
         self.refresh_building_aggregates();
@@ -246,7 +291,7 @@ impl SowEngine {
                 empowered_attack_by_player[pid] = true;
             }
         }
-        let players = self
+        let players: Vec<crate::protocol::PlayerSnapshot> = self
             .state
             .players
             .iter()
@@ -368,6 +413,7 @@ impl SowEngine {
                 } else {
                     (0.0, 0.0)
                 };
+                let (dir_x, dir_y) = attack_snapshot_direction(&players, a, fcx, fcy);
                 crate::protocol::AttackSnapshot {
                     id: a.id,
                     owner_id: a.owner_id,
@@ -376,6 +422,8 @@ impl SowEngine {
                     retreating: a.retreating,
                     front_cx: fcx,
                     front_cy: fcy,
+                    dir_x,
+                    dir_y,
                 }
             })
             .collect();

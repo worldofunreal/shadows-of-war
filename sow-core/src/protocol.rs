@@ -1004,6 +1004,9 @@ pub struct AttackSnapshot {
     /// (world-space tile coords). `(0, 0)` when there is no such tile or the attack is neutral.
     pub front_cx: f32,
     pub front_cy: f32,
+    /// Unit world-space push direction `(dx, dy)`, or `(0, 0)` when undirected.
+    pub dir_x: f32,
+    pub dir_y: f32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
