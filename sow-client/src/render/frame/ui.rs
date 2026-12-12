@@ -433,7 +433,6 @@ impl SowApp {
             }
         }
         let menu_publish_started_at = crate::diag::startup_perf_timer();
-        crate::web_menu::publish_tutorial_camera_anchor_frame(self);
         if self.ui.app.phase == ClientPhase::Playing {
             crate::web_menu::publish_state(self);
             crate::web_menu::publish_diagnostics(self);
