@@ -873,15 +873,6 @@ impl StreakCategory {
         }
     }
 
-    fn kill_index(self) -> Option<usize> {
-        match self {
-            Self::HumanElimination => Some(0),
-            Self::TribeElimination => Some(1),
-            Self::NationElimination => Some(2),
-            _ => None,
-        }
-    }
-
     fn initial_activity_milestones(self) -> &'static [u32] {
         match self {
             Self::NavalSink | Self::BuildingCapture | Self::TransportLanding => &[1, 2, 3, 5, 8],
@@ -1203,7 +1194,7 @@ struct TimedActivityStreak {
 
 #[derive(Clone, Debug)]
 pub struct CombatStreakTracker {
-    kills_by_class: [KillStreakState; 3],
+    kills: KillStreakState,
     activities: HashMap<StreakCategory, TimedActivityStreak>,
     advance_by_owner: HashMap<u16, TileAdvanceStreak>,
     attack_by_owner: HashMap<u16, AttackOrderStreak>,
@@ -1228,7 +1219,6 @@ struct TileAdvanceStreak {
 }
 
 const MULTI_KILL_WINDOW_SECS: f32 = 6.5;
-const KILL_STREAK_WINDOW_SECS: f32 = 30.0;
 const ACTIVITY_STREAK_WINDOW_SECS: f32 = 30.0;
 const ADVANCE_STREAK_WINDOW_SECS: f32 = 4.5;
 const INITIAL_ADVANCE_MILESTONE: u32 = 50;
@@ -1237,7 +1227,7 @@ pub(crate) const ATTACK_COMBO_WINDOW: Duration = Duration::from_millis(850);
 impl Default for CombatStreakTracker {
     fn default() -> Self {
         Self {
-            kills_by_class: std::array::from_fn(|_| KillStreakState::default()),
+            kills: KillStreakState::default(),
             activities: HashMap::new(),
             advance_by_owner: HashMap::new(),
             attack_by_owner: HashMap::new(),
@@ -1325,20 +1315,26 @@ fn multi_conquest_callout(count: u8) -> Option<(&'static str, u8)> {
 
 fn conquest_streak_callout(
     streak: u16,
-    _gender: Option<sow_data::geo_entities::Gender>,
+    gender: Option<sow_data::geo_entities::Gender>,
 ) -> Option<(&'static str, u8)> {
+    use sow_data::geo_entities::Gender;
     match streak {
         0 => None,
         1 => Some(("KILL!", 1)),
         2 => Some(("KILLING SPREE!", 2)),
         3 => Some(("RAMPAGE!", 3)),
         4 => Some(("UNSTOPPABLE!", 4)),
-        5 => Some(("MONSTER KILL!", 5)),
+        5 => Some((
+            match gender {
+                Some(Gender::Male) => "MONSTER KING!",
+                Some(Gender::Female) => "MONSTER QUEEN!",
+                None => "MONSTER KILL!",
+            },
+            5,
+        )),
         6 => Some(("GODLIKE!", 6)),
         7 => Some(("LEGENDARY!", 7)),
-        8 => Some(("BEYOND GODLIKE!", 8)),
-        count if count > 8 && count % 8 == 0 => Some(("BEYOND GODLIKE!", 8)),
-        _ => None,
+        _ => Some(("BEYOND GODLIKE!", 8)),
     }
 }
 
@@ -1360,17 +1356,15 @@ impl CombatStreakTracker {
     }
 
     pub fn reset_kills(&mut self) {
-        self.kills_by_class = std::array::from_fn(|_| KillStreakState::default());
+        self.kills = KillStreakState::default();
     }
 
-    pub fn kill_streak(&self, player_type: sow_core::player::PlayerType) -> u16 {
-        let category = StreakCategory::for_victim_type(player_type);
-        self.kills_by_class[category.kill_index().expect("elimination category")].count
+    pub fn kill_streak(&self, _player_type: sow_core::player::PlayerType) -> u16 {
+        self.kills.count
     }
 
-    pub fn multi_kill_count(&self, player_type: sow_core::player::PlayerType) -> u8 {
-        let category = StreakCategory::for_victim_type(player_type);
-        self.kills_by_class[category.kill_index().expect("elimination category")].multi_kill_count
+    pub fn multi_kill_count(&self, _player_type: sow_core::player::PlayerType) -> u8 {
+        self.kills.multi_kill_count
     }
 
     pub fn record_kill(
@@ -1380,12 +1374,7 @@ impl CombatStreakTracker {
         now: web_time::Instant,
     ) -> Option<(&'static str, u8, CascadeCalloutKind, StreakCategory)> {
         let category = StreakCategory::for_victim_type(victim_type);
-        let streak = &mut self.kills_by_class[category.kill_index()?];
-        if streak.last_kill_at.is_some_and(|last| {
-            now.saturating_duration_since(last).as_secs_f32() >= KILL_STREAK_WINDOW_SECS
-        }) {
-            *streak = KillStreakState::default();
-        }
+        let streak = &mut self.kills;
         streak.count = streak.count.saturating_add(1);
         let within_multi = streak
             .last_kill_at
@@ -2125,18 +2114,17 @@ impl UiState {
         has_gold_reward: bool,
         now: web_time::Instant,
     ) -> Option<(&'static str, bool, u16, u8)> {
-        let (label, min_step, kind, category) =
+        let (label, min_step, kind, _) =
             self.combat_streaks.record_kill(victim_type, gender, now)?;
         let streak = self.combat_streaks.kill_streak(victim_type);
         let multi_kill = self.combat_streaks.multi_kill_count(victim_type);
         let delay = Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(
             has_gold_reward,
         ));
-        let icon = match category {
-            StreakCategory::HumanElimination => NameplateStatusSprite::Death,
-            StreakCategory::TribeElimination => NameplateStatusSprite::Wilderness,
-            StreakCategory::NationElimination => NameplateStatusSprite::Rank1,
-            _ => NameplateStatusSprite::Death,
+        let icon = if min_step >= 6 {
+            NameplateStatusSprite::Rank1
+        } else {
+            NameplateStatusSprite::Troops
         };
         let mut callout = CascadeCallout::new(
             [wx, wy],
@@ -2145,7 +2133,6 @@ impl UiState {
             Some(CascadeIcon::Status(icon)),
             now + delay,
         );
-        callout.streak_category = Some(category);
         self.advance_cascade(Some(min_step), now);
         callout.chain_step = min_step;
         callout.ring_radius = 27.0 + 4.0 * f32::from(min_step.min(5));
@@ -2497,14 +2484,14 @@ mod cascade_tests {
         );
 
         // Spaced kills beyond multi-conquest window fall back to streak ladder.
-        // The monster title is the same regardless of leader gender.
+        // Streak 5 on Male/Female/None resolves to MONSTER KING! / MONSTER QUEEN! / MONSTER KILL!.
         assert_eq!(
             conquest_streak_callout(5, Some(Gender::Male)),
-            Some(("MONSTER KILL!", 5))
+            Some(("MONSTER KING!", 5))
         );
         assert_eq!(
             conquest_streak_callout(5, Some(Gender::Female)),
-            Some(("MONSTER KILL!", 5))
+            Some(("MONSTER QUEEN!", 5))
         );
         assert_eq!(conquest_streak_callout(5, None), Some(("MONSTER KILL!", 5)));
 
@@ -2553,7 +2540,12 @@ mod cascade_tests {
                 Some(Gender::Female),
                 t0 + Duration::from_secs(65)
             ),
-            None
+            Some((
+                "BEYOND GODLIKE!",
+                8,
+                CascadeCalloutKind::KillStreak,
+                StreakCategory::HumanElimination
+            ))
         );
 
         tracker.reset();
@@ -2573,41 +2565,45 @@ mod cascade_tests {
     }
 
     #[test]
-    fn elimination_categories_keep_independent_30_second_streaks() {
+    fn kills_across_victim_types_share_one_cumulative_streak() {
         use sow_core::player::PlayerType;
         let mut tracker = CombatStreakTracker::default();
         let t0 = web_time::Instant::now();
 
         tracker.record_kill(PlayerType::Human, None, t0);
-        tracker.record_kill(PlayerType::Bot, None, t0 + Duration::from_secs(2));
-        tracker.record_kill(PlayerType::Nation, None, t0 + Duration::from_secs(3));
-        assert_eq!(tracker.kill_streak(PlayerType::Human), 1);
-        assert_eq!(tracker.kill_streak(PlayerType::Bot), 1);
-        assert_eq!(tracker.kill_streak(PlayerType::Nation), 1);
-
         assert_eq!(
-            tracker.record_kill(PlayerType::Human, None, t0 + Duration::from_secs(4)),
+            tracker.record_kill(PlayerType::Bot, None, t0 + Duration::from_secs(2)),
             Some((
                 "DOUBLE KILL!",
                 2,
                 CascadeCalloutKind::MultiKill,
-                StreakCategory::HumanElimination
+                StreakCategory::TribeElimination
             ))
         );
-        assert_eq!(tracker.multi_kill_count(PlayerType::Human), 2);
-        assert_eq!(tracker.multi_kill_count(PlayerType::Bot), 1);
-
         assert_eq!(
-            tracker.record_kill(PlayerType::Human, None, t0 + Duration::from_secs(34)),
+            tracker.record_kill(PlayerType::Nation, None, t0 + Duration::from_secs(3)),
             Some((
-                "KILL!",
-                1,
+                "TRIPLE KILL!",
+                4,
+                CascadeCalloutKind::MultiKill,
+                StreakCategory::NationElimination
+            ))
+        );
+        assert_eq!(tracker.kill_streak(PlayerType::Human), 3);
+        assert_eq!(tracker.kill_streak(PlayerType::Bot), 3);
+        assert_eq!(tracker.multi_kill_count(PlayerType::Nation), 3);
+
+        // Kills past 30 seconds keep climbing the match streak until reset.
+        assert_eq!(
+            tracker.record_kill(PlayerType::Human, None, t0 + Duration::from_secs(45)),
+            Some((
+                "UNSTOPPABLE!",
+                4,
                 CascadeCalloutKind::KillStreak,
                 StreakCategory::HumanElimination
             ))
         );
-        assert_eq!(tracker.kill_streak(PlayerType::Human), 1);
-        assert_eq!(tracker.kill_streak(PlayerType::Bot), 1);
+        assert_eq!(tracker.kill_streak(PlayerType::Human), 4);
         assert_eq!(tracker.multi_kill_count(PlayerType::Human), 1);
     }
 
