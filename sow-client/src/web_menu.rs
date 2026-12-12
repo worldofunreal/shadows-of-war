@@ -1787,7 +1787,20 @@ impl SowApp {
                 }
                 WebMenuCommand::ClearPlacement => {
                     if !self.ui.tutorial_camera_only {
+                        let city_id = if self.ui.tutorial_active && self.net.is_offline {
+                            self.ui
+                                .app
+                                .hud_state
+                                .building_placement
+                                .filter(|placement| !placement.pending)
+                                .and_then(|placement| placement.city_id)
+                        } else {
+                            None
+                        };
                         self.clear_placement();
+                        if let Some(city_id) = city_id {
+                            self.open_city_panel_by_id(city_id);
+                        }
                     }
                 }
                 WebMenuCommand::NudgePlacement { direction } => {
@@ -3706,13 +3719,10 @@ fn tutorial_guide_tiles(
     if map_w == 0 || map_h == 0 {
         return (None, None, None, None, None);
     }
-    let build_kind = app
-        .ui
-        .app
-        .hud_state
-        .building_placement
-        .map(|placement| placement.kind)
-        .unwrap_or(sow_core::game::BuildingKind::City);
+    let (build_kind, build_city_id) = app.ui.app.hud_state.building_placement.map_or(
+        (sow_core::game::BuildingKind::City, None),
+        |placement| (placement.kind, placement.city_id),
+    );
     let Some(me) = snapshot
         .players
         .iter()
@@ -3739,6 +3749,7 @@ fn tutorial_guide_tiles(
         observation.guide_tick == snapshot.tick
             && observation.guide_target_owner == target_owner
             && observation.guide_build_site_kind == Some(build_kind)
+            && observation.guide_build_site_city_id == build_city_id
             && observation.guide_build_site_nameplate_tile == Some(nameplate_tile)
     };
     if !cache_hit {
@@ -3747,6 +3758,7 @@ fn tutorial_guide_tiles(
             observation.guide_tick = snapshot.tick;
             observation.guide_target_owner = target_owner;
             observation.guide_build_site_kind = Some(build_kind);
+            observation.guide_build_site_city_id = build_city_id;
             observation.guide_build_site_nameplate_tile = Some(nameplate_tile);
             observation.guide_expand = None;
             observation.guide_assault = None;
@@ -3826,6 +3838,19 @@ fn tutorial_guide_tiles(
             .unwrap_or_default();
         let assault = border_actions.assault;
         let target_actions = border_actions.target;
+        let (build_x, build_y) = build_city_id
+            .and_then(|id| snapshot.buildings.iter().find(|building| building.id == id))
+            .map_or((cx, cy), |building| {
+                (
+                    (building.tile_idx % map_w) as i32,
+                    (building.tile_idx / map_w) as i32,
+                )
+            });
+        let (anchor_x, anchor_y) = if build_city_id.is_some() {
+            (build_x, build_y)
+        } else {
+            nameplate_tile
+        };
         let radius = 48_i32.min(map_w.min(map_h) as i32);
         let map_area = map_w.checked_mul(map_h).unwrap_or(0);
         let mut build_site_candidates = Vec::new();
@@ -3836,7 +3861,7 @@ fn tutorial_guide_tiles(
                 return;
             }
             let (col, row) = ((idx % map_w) as i32, (idx / map_w) as i32);
-            let (dx, dy) = (col - cx, row - cy);
+            let (dx, dy) = (col - build_x, row - build_y);
             let terrain_byte = terrain.get(idx as usize).copied().unwrap_or(0);
             if dx * dx + dy * dy > radius * radius
                 || owners.get(idx as usize).copied() != Some(my_pid)
@@ -3854,21 +3879,20 @@ fn tutorial_guide_tiles(
                 terrain,
                 my_id: my_pid,
                 buildings: &snapshot.buildings,
-                city_id: None,
+                city_id: build_city_id,
                 config: &app.sim.config,
             };
             if !placement_cache.is_legal_site(snapshot.tick, &query, idx) {
                 return;
             }
             let nameplate_distance =
-                sow_core::building::hex_distance(nameplate_tile.0, nameplate_tile.1, col, row)
-                    as u32;
+                sow_core::building::hex_distance(anchor_x, anchor_y, col, row) as u32;
             max_nameplate_distance = max_nameplate_distance.max(nameplate_distance);
             build_site_candidates.push((is_border, nameplate_distance, 0, idx));
         };
         for dy in -radius..=radius {
             for dx in -radius..=radius {
-                let (col, row) = (cx + dx, cy + dy);
+                let (col, row) = (build_x + dx, build_y + dy);
                 if dx * dx + dy * dy > radius * radius
                     || col < 0
                     || row < 0

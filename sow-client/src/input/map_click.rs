@@ -2254,8 +2254,7 @@ impl SowApp {
         // Keep the preview for tutorial steps that teach placement.
         let automatic = city_id.is_some()
             && self.ui.app.settings_state.auto_place_districts
-            && self.ui.tutorial_paused_action
-                != Some(crate::app::TutorialPausedAction::BuildUntilStarted)
+            && !(self.ui.tutorial_active && self.net.is_offline)
             && self
                 .sim
                 .engine

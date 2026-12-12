@@ -1,3 +1,4 @@
+import { BUILDING_METRIC_KINDS, BUILDING_PICK_TARGETS } from "./rules.ts";
 import type {
     CampaignMachine,
     CampaignMachineView,
@@ -176,6 +177,85 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             : null;
     }
 
+    function mapGuideAnchor(point: CampaignRecord | null | undefined): TutorialAnchor | null {
+        return point && Number.isFinite(point.x) && Number.isFinite(point.y)
+            ? { x: point.x, y: point.y, offscreen: point.offscreen, cameraTracked: true }
+            : null;
+    }
+
+    function constructionAnchor(
+        step: CampaignStep,
+        hud: CampaignRecord | null | undefined,
+        kind: string,
+    ): TutorialAnchor | null {
+        const placement = hud?.building_placement;
+        const tutorial = hud?.tutorial || {};
+        const controlAnchor = (control: HTMLElement | null, instruction: string, scrollKey?: string) => {
+            if (!control || control.matches(":disabled") || !control.getClientRects().length) return null;
+            if (scrollKey) revealGuidedUiTarget(step, control, scrollKey);
+            return { ...window.SOWCampaignView.resolveUiAnchor(control), control, instruction };
+        };
+        const placementPanel = "#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel";
+        if (placement) {
+            if (placement.pending) return null;
+            if (placement.kind !== kind)
+                return controlAnchor(
+                    document.querySelector<HTMLElement>(`${placementPanel} [data-placement-action="cancel"]`),
+                    tr("lobbies.cancel"),
+                );
+            if (placement.can_confirm)
+                return controlAnchor(
+                    document.querySelector<HTMLElement>(`${placementPanel} [data-placement-action="confirm"]`),
+                    tr("hud.build_confirm"),
+                );
+            const site = mapGuideAnchor(tutorial.build_site);
+            if (site && !site.offscreen) return { ...site, instruction: tr("hud.build_placement") };
+            const preview = mapGuideAnchor({ x: placement.anchor_x, y: placement.anchor_y });
+            return preview && { ...preview, instruction: tr("hud.build_placement_help") };
+        }
+
+        const cityDock = () => controlAnchor(
+            window.SOWCampaignView.resolveUiTarget("dock_city", document),
+            step.guide.target === "dock_city" ? tr(step.title_key) : tr("hud.map_action_city"),
+            step.id + ":city-dock",
+        );
+        if (kind === "City") return cityDock();
+
+        const menu = hud?.map_menu;
+        if (menu?.open && menu.view === "building_details") {
+            const card = document.querySelector<HTMLElement>(
+                "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing)",
+            );
+            if (menu.building?.kind === "City") {
+                const district = card?.querySelector<HTMLElement>(`[data-select-district="${kind}"]`);
+                const name = district?.querySelector("[data-district-name]")?.textContent;
+                const button = controlAnchor(district ?? null, name || tr(step.title_key), step.id + ":" + menu.session);
+                if (button) return button;
+                const option = menu.building.district_options?.find((option: CampaignRecord) => option.kind === kind);
+                const busy = menu.building.under_construction || option?.pending;
+                if (card && (busy || (district && !option?.at_limit && !option?.coast_required))) {
+                    return {
+                        ...window.SOWCampaignView.resolveUiAnchor(card),
+                        instruction: tr(busy ? "hud.building_in_progress" : "hud.action_unavailable"),
+                        waiting: true,
+                    };
+                }
+            }
+            return controlAnchor(card?.querySelector<HTMLElement>(".sow-hud__building-card-close") ?? null, tr("hud.close"));
+        }
+
+        const city = mapGuideAnchor(tutorial.upgrade_buildings?.City);
+        if (city) {
+            const instruction = city.offscreen
+                ? "tutorial.campaign_deploy_ffa_pan_hint"
+                : "tutorial.campaign_practice_open_city_title";
+            return { ...city, instruction: tr(instruction) };
+        }
+        const buildingCity = mapGuideAnchor(tutorial.upgrading_buildings?.City);
+        if (buildingCity) return { ...buildingCity, instruction: tr("hud.building_in_progress"), waiting: true };
+        return cityDock();
+    }
+
     function fallbackAnchor(step: CampaignStep, tutorial: CampaignRecord): TutorialAnchor | null {
         const target = step.marker?.target || step.trigger?.target || step.trigger?.recipient;
         if (target && target !== "player") {
@@ -300,7 +380,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 const actionMode = ["attack", "expand"].includes(tutorial.target_action_mode)
                     ? tutorial.target_action_mode
                     : null;
-                const action = actionMode || window.SOWCampaign.guideAction(step);
+                const action = (dynamicFactionAction && actionMode) || window.SOWCampaign.guideAction(step);
                 const fallbackKey =
                     action === "upgrade_progress"
                         ? "tutorial.hand_upgrade_progress"
@@ -352,9 +432,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         : context.gestureLabel || tr(step.hint_key || step.body_key || step.title_key);
             }
         }
-        if (anchor?.closePanel) {
-            context.gestureLabel = tr("hud.close");
-            context.gestureOverride = "tap";
+        if (anchor?.waiting) {
+            context.statusOnly = true;
+            context.statusLabel = anchor.instruction;
+        } else if (anchor?.closePanel || anchor?.instruction) {
+            context.gestureLabel = anchor.closePanel ? tr("hud.close") : anchor.instruction;
+            context.gestureOverride = anchor.offscreen && !anchor.closePanel ? "drag" : "tap";
             context.forceGestureText = true;
         }
         return context;
@@ -368,10 +451,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         let anchor = resolveAnchorFor(step, hud, guideFacts);
         if (
             anchor &&
+            !anchor.waiting &&
             step?.guide &&
             (step.guide.kind === "world" || step.guide.kind === "ui") &&
-            (step.guide.kind !== "world" ||
-                !["upgrade_structure", "confirm_building_placement"].includes(step.guide.target)) &&
+            (step.guide.kind !== "world" || step.guide.target !== "upgrade_structure" || anchor.control) &&
             document.elementFromPoint
         ) {
             const blocker = document.elementFromPoint(anchor.x, anchor.y);
@@ -383,9 +466,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 step.guide.kind === "ui"
                     ? window.SOWCampaign?.UI_TARGETS?.[step.guide.target]
                     : null;
-            const intendedUiTarget = uiSelector
+            const intendedUiTarget = anchor.control || (uiSelector
                 ? document.querySelector<HTMLElement>(uiSelector)
-                : null;
+                : null);
             if (
                 closeButton &&
                 !(intendedUiTarget && panel?.contains(intendedUiTarget)) &&
@@ -440,6 +523,13 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return fallbackAnchor(step, tutorial);
         }
         const guide = step.guide;
+        const placingStructure = guide.target === "build_site" ||
+            (guide.target === "upgrade_structure" && step.paused_action === "build_until_started" &&
+                hud?.building_placement);
+        const buildKind = guide.kind === "ui"
+            ? BUILDING_PICK_TARGETS[guide.target]
+            : placingStructure ? BUILDING_METRIC_KINDS[triggerType] : null;
+        if (buildKind) return constructionAnchor(step, hud, buildKind);
         const factionAction =
             step.trigger && ["attack", "contact", "alliance", "defeated", "fleet"].includes(triggerType);
         const dynamicFactionAction =
@@ -561,29 +651,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         result = uiAnchor;
                     }
                 }
-            } else if (guide.target === "confirm_building_placement") {
-                const confirmBtn =
-                    typeof document.querySelector === "function"
-                        ? document.querySelector<HTMLElement>(
-                              '#sow-hud-placement-panel [data-placement-action="confirm"]',
-                          )
-                        : null;
-                if (
-                    confirmBtn &&
-                    typeof confirmBtn.getClientRects === "function" &&
-                    confirmBtn.getClientRects().length > 0 &&
-                    window.SOWCampaignView &&
-                    typeof window.SOWCampaignView.resolveUiAnchor === "function"
-                ) {
-                    const uiAnchor = window.SOWCampaignView.resolveUiAnchor(confirmBtn, null);
-                    if (
-                        uiAnchor &&
-                        Number.isFinite(Number(uiAnchor.x)) &&
-                        Number.isFinite(Number(uiAnchor.y))
-                    ) {
-                        result = uiAnchor;
-                    }
-                }
             }
             if (!result) {
                 const point = tutorial[guide.target];
@@ -666,23 +733,23 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         return result;
     }
 
-    function revealGuidedUiTarget(step: CampaignStep) {
+    function revealGuidedUiTarget(step: CampaignStep, control?: HTMLElement, scrollKey = step.id) {
         if (
             !step ||
             !step.guide ||
-            step.guide.kind !== "ui" ||
-            runtime.guidedScrollStepId === step.id ||
+            (!control && (step.guide.kind !== "ui" || BUILDING_PICK_TARGETS[step.guide.target])) ||
+            runtime.guidedScrollStepId === scrollKey ||
             !window.SOWCampaignView ||
             typeof window.SOWCampaignView.resolveUiTarget !== "function"
         )
             return;
-        const target = window.SOWCampaignView.resolveUiTarget(
+        const target = control || window.SOWCampaignView.resolveUiTarget(
             step.guide.target,
             document,
             runtime.episodeId || undefined,
         );
         const scrollContainer = target?.closest<HTMLElement>(
-            ".sow-hud__dock-actions, .sow-policies__body",
+            ".sow-hud__dock-actions, .sow-policies__body, .sow-hud__building-sheet-body",
         );
         if (!target || target.matches(":disabled") || !scrollContainer)
             return;
@@ -691,7 +758,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             ? scrollContainer.scrollWidth > scrollContainer.clientWidth + 1
             : scrollContainer.scrollHeight > scrollContainer.clientHeight + 1;
         if (!canScroll) {
-            runtime.guidedScrollStepId = step.id;
+            runtime.guidedScrollStepId = scrollKey;
             return;
         }
         const stripRect = scrollContainer.getBoundingClientRect();
@@ -700,11 +767,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             ? targetRect.left >= stripRect.left && targetRect.right <= stripRect.right
             : targetRect.top >= stripRect.top && targetRect.bottom <= stripRect.bottom;
         if (targetVisible) {
-            runtime.guidedScrollStepId = step.id;
+            runtime.guidedScrollStepId = scrollKey;
             return;
         }
         target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-        runtime.guidedScrollStepId = step.id;
+        runtime.guidedScrollStepId = scrollKey;
     }
 
     function syncTransferGuide(step: CampaignStep | null) {

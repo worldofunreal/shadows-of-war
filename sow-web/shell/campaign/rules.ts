@@ -126,6 +126,16 @@ export const BUILDING_METRIC_KINDS: Record<string, string> = {
     sam_level: "SAM",
     sam_upgrade: "SAM",
 };
+export const BUILDING_PICK_TARGETS: Record<string, string> = {
+    dock_city: "City",
+    district_farm: "Farm",
+    dock_military_camp: "MilitaryCamp",
+    dock_trading_post: "TradingPost",
+    dock_port: "Port",
+    dock_tower: "Tower",
+    dock_missile_silo: "MissileSilo",
+    dock_sam: "SAM",
+};
 export function emptyCampaignUnlocks(): CampaignUnlocks {
     return { buildings: {}, actions: [] };
 }
@@ -319,14 +329,8 @@ export function stepCampaignRequirements(step: CampaignStep): CampaignRecord[] {
         (value) => typeof value === "string",
     );
     uiTargets.forEach((target) => {
-        if (target === "dock_city") addBuilding("City", 1);
-        if (target === "district_farm") addBuilding("Farm", 1);
-        if (target === "dock_military_camp") addBuilding("MilitaryCamp", 1);
-        if (target === "dock_trading_post") addBuilding("TradingPost", 1);
-        if (target === "dock_port") addBuilding("Port", 1);
-        if (target === "dock_tower") addBuilding("Tower", 1);
-        if (target === "dock_missile_silo") addBuilding("MissileSilo", 1);
-        if (target === "dock_sam") addBuilding("SAM", 1);
+        const building = BUILDING_PICK_TARGETS[target];
+        if (building) addBuilding(building, 1);
         if (
             target === "map_nuke" ||
             target === "map_nuke_launch" ||

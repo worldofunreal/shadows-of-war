@@ -157,6 +157,7 @@ pub struct TutorialObservation {
     /// Legal building tiles ranked by nameplate and border clearance for this tutorial tick.
     pub guide_build_site_candidates: Vec<(bool, u32, u32, u32)>,
     pub guide_build_site_kind: Option<sow_core::game::BuildingKind>,
+    pub guide_build_site_city_id: Option<u64>,
     pub guide_build_site_nameplate_tile: Option<(i32, i32)>,
 }
 
