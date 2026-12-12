@@ -33,7 +33,14 @@ const LAND_CACHE_ENTRY_BUDGET: Duration = Duration::from_millis(8);
 const LOD_DOT_RADIUS: f32 = 2.0;
 const LOD_STAR_DIAMETER: f32 = 12.0;
 const EMOTE_BUBBLE_FONT_RATIO: f32 = 0.22;
-const EMOTE_BUBBLE_MIN_FONT_SIZE: f32 = 9.0;
+const EMOTE_BUBBLE_MIN_FONT_SIZE: f32 = 9.5;
+const EMOTE_BUBBLE_MOBILE_MIN_FONT_SIZE: f32 = 10.5;
+const EMOTE_BUBBLE_MIN_READABLE_TEXT_PX: f32 = 8.5;
+const EMOTE_BUBBLE_READABLE_ANCHOR_PX: f32 = 28.0;
+const EMOTE_BUBBLE_MIN_READABLE_WIDTH_PX: f32 = 152.0;
+const EMOTE_BUBBLE_MACRO_AVATAR_PX: f32 = 16.0;
+const EMOTE_BUBBLE_HERO_LINE_MIN_AVATAR_PX: f32 = 24.0;
+const EMOTE_BUBBLE_MOBILE_CAP: usize = 4;
 const EMOTE_BUBBLE_HORIZONTAL_PADDING_RATIO: f32 = 0.16;
 const EMOTE_BUBBLE_VERTICAL_PADDING_RATIO: f32 = 0.12;
 const EMOTE_BUBBLE_MIN_HEIGHT_RATIO: f32 = 0.46;
@@ -2405,98 +2412,162 @@ pub(super) fn render_emote_bubbles(
     my_id: u16,
     reduced_motion: bool,
 ) {
+    let is_compact_viewport = (input.screen_w / sf.max(0.01)) < 640.0;
     let campaign_speakers = system
         .campaign_emotes
         .keys()
         .copied()
         .collect::<HashSet<_>>();
-    for plan in
-        system
-            .frame_plans
-            .iter()
-            .filter(|plan| campaign_speakers.contains(&snapshot.players[plan.player_index].id))
-            .chain(system.frame_plans.iter().filter(|plan| {
-                !campaign_speakers.contains(&snapshot.players[plan.player_index].id)
-            }))
-    {
-        if plan.presentation != NameplatePresentation::Full {
-            continue;
+    // Order: campaign cues first, then humans, then most recently started emotes.
+    let mut candidates: Vec<(bool, bool, f32, usize)> = system
+        .frame_plans
+        .iter()
+        .enumerate()
+        .filter_map(|(plan_idx, plan)| {
+            let player = &snapshot.players[plan.player_index];
+            let is_campaign = campaign_speakers.contains(&player.id);
+            let allow_macro = plan.presentation == NameplatePresentation::Full
+                || plan.presentation == NameplatePresentation::Compact
+                || plan.has_human_priority
+                || is_campaign;
+            if !allow_macro || !sow_core::emote::is_visible(&snapshot.players, player, my_id) {
+                return None;
+            }
+            if player
+                .active_emote
+                .is_some_and(|e| e.directed_to.is_some() && !e.public && !e.scripted)
+            {
+                return None;
+            }
+            let emote = system.emote_visuals.get(&player.id)?;
+            Some((
+                is_campaign,
+                plan.has_human_priority,
+                emote.age(now),
+                plan_idx,
+            ))
+        })
+        .collect();
+    candidates.sort_unstable_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.2.total_cmp(&b.2))
+    });
+
+    let mut non_campaign_drawn = 0usize;
+    for (is_campaign, _, _, plan_idx) in candidates {
+        if is_compact_viewport && !is_campaign && non_campaign_drawn >= EMOTE_BUBBLE_MOBILE_CAP {
+            break;
         }
+        let plan = &system.frame_plans[plan_idx];
         let player = &snapshot.players[plan.player_index];
-        if !sow_core::emote::is_visible(&snapshot.players, player, my_id) {
-            continue;
-        }
-        // Directed AI emotes are private notices (HUD toast for the target only),
-        // never public nameplate bubbles. Only AI emotes carry `directed_to`.
-        if player
-            .active_emote
-            .is_some_and(|e| e.directed_to.is_some() && !e.public && !e.scripted)
-        {
-            continue;
-        }
-        let Some(full) = plan.full else {
-            continue;
-        };
-        let Some(mut avatar) = full.avatar else {
-            continue;
-        };
         let Some(emote) = system.emote_visuals.get(&player.id).copied() else {
             continue;
         };
         let age = emote.age(now);
         let motion = emote.motion(age, now, reduced_motion);
-        avatar = apply_emote_avatar_motion(avatar, motion);
-        avatar = apply_avatar_entry(avatar, full.avatar_entry_age, reduced_motion);
+        if motion.bubble_alpha <= 0.0 {
+            continue;
+        }
+        let full_avatar = plan
+            .full
+            .filter(|_| plan.presentation == NameplatePresentation::Full)
+            .and_then(|full| {
+                full.avatar.map(|avatar| {
+                    let avatar = apply_emote_avatar_motion(avatar, motion);
+                    let avatar = apply_avatar_entry(avatar, full.avatar_entry_age, reduced_motion);
+                    EmoteAnchor::from(avatar)
+                })
+            });
+        let anchor = full_avatar.unwrap_or_else(|| emote_marker_anchor(plan.marker, motion, sf));
+        let avatar_diameter = anchor.radius * 2.0;
+
         let campaign_cue = system
             .campaign_emotes
             .get(&player.id)
             .filter(|cue| cue.event_id == emote.event.event_id && emote.event.scripted);
         let campaign_prepared = campaign_cue
             .and_then(|cue| cue.prepared.as_ref().map(|(_, prepared)| prepared));
-        let hero_line = (!emote.event.scripted)
-            .then(|| {
-                let (kind, variant) = emote
-                    .event
-                    .annoyed_variant
-                    .map_or((emote.event.kind.id(), emote.event.variant.min(2)), |variant| {
-                        ("annoyed", variant.min(2))
-                    });
-                system
-                    .hero_emote_texts
-                    .get(player.leader.id())
-                    .and_then(|kinds| kinds.get(kind))
-                    .and_then(|lines| lines.get(usize::from(variant)))
-                    .filter(|line| !line.is_empty())
-                    .cloned()
-                    .map(|line| (player.leader.id().to_owned(), kind.to_owned(), variant, line))
-            })
-            .flatten();
-        let prepared = if let Some(prepared) = campaign_prepared {
-            prepared
-        } else if let Some((hero_id, kind, variant, line)) = hero_line {
-            let style_key = system.emote_text_style_key.unwrap_or_default();
-            let char_spacing = system.emote_char_spacing;
-            system
-                .prepared_hero_emotes
-                .entry((hero_id, kind, variant, style_key))
-                .or_insert_with(|| text.prepare_string(&line, char_spacing, 0.5))
+        let macro_icon_mode = !is_campaign
+            && (full_avatar.is_none() || avatar_diameter < EMOTE_BUBBLE_MACRO_AVATAR_PX * sf);
+        let drawn = if macro_icon_mode {
+            if text.remaining_instance_capacity() < 5 {
+                continue;
+            }
+            paint_emote_icon_bubble(
+                text,
+                emote_macro_icon(emote.event.kind),
+                anchor,
+                motion,
+                input,
+                system.safe_area,
+                sf,
+            )
         } else {
-            &system.prepared_emotes[emote.event.kind as usize]
+            let short_fallback = &system.prepared_emotes[emote.event.kind as usize];
+            let hero_line = (!emote.event.scripted
+                && avatar_diameter >= EMOTE_BUBBLE_HERO_LINE_MIN_AVATAR_PX * sf)
+                .then(|| {
+                    let (kind, variant) = emote
+                        .event
+                        .annoyed_variant
+                        .map_or((emote.event.kind.id(), emote.event.variant.min(2)), |variant| {
+                            ("annoyed", variant.min(2))
+                        });
+                    system
+                        .hero_emote_texts
+                        .get(player.leader.id())
+                        .and_then(|kinds| kinds.get(kind))
+                        .and_then(|lines| lines.get(usize::from(variant)))
+                        .filter(|line| !line.is_empty())
+                        .cloned()
+                        .map(|line| (player.leader.id().to_owned(), kind.to_owned(), variant, line))
+                })
+                .flatten();
+            let primary_prepared = if let Some(prepared) = campaign_prepared {
+                prepared
+            } else if let Some((hero_id, kind, variant, line)) = hero_line {
+                let style_key = system.emote_text_style_key.unwrap_or_default();
+                let char_spacing = system.emote_char_spacing;
+                system
+                    .prepared_hero_emotes
+                    .entry((hero_id, kind, variant, style_key))
+                    .or_insert_with(|| text.prepare_string(&line, char_spacing, 0.5))
+            } else {
+                short_fallback
+            };
+            // Drop down from long hero lines to the crisp short emote text if squeezing would
+            // push glyphs below the readable minimum on narrow screens or far zoom.
+            let prepared = if campaign_prepared.is_none()
+                && !emote_text_fits_readably(
+                    primary_prepared,
+                    avatar_diameter,
+                    input,
+                    system.safe_area,
+                    sf,
+                ) {
+                short_fallback
+            } else {
+                primary_prepared
+            };
+            let needed = prepared.instance_count().saturating_add(5);
+            if needed > text.remaining_instance_capacity() {
+                continue;
+            }
+            paint_emote_bubble(
+                text,
+                prepared,
+                anchor,
+                motion,
+                player_color(player),
+                input,
+                system.safe_area,
+                sf,
+            )
         };
-        let needed = prepared.instance_count().saturating_add(5);
-        if motion.bubble_alpha <= 0.0 || needed > text.remaining_instance_capacity() {
-            continue;
+        if drawn && !is_campaign {
+            non_campaign_drawn += 1;
         }
-        let drawn = paint_emote_bubble(
-            text,
-            prepared,
-            avatar,
-            motion,
-            player_color(player),
-            input,
-            system.safe_area,
-            sf,
-        );
         if let Some(cue) = system.campaign_emotes.get_mut(&player.id)
             && drawn
             && cue.event_id == emote.event.event_id
@@ -3812,8 +3883,91 @@ struct EmoteBubbleContent {
     text_bounds: [f32; 4],
 }
 
-fn emote_bubble_base_font_size(avatar_diameter: f32, sf: f32) -> f32 {
-    (avatar_diameter * EMOTE_BUBBLE_FONT_RATIO).max(EMOTE_BUBBLE_MIN_FONT_SIZE * sf)
+#[derive(Clone, Copy)]
+struct EmoteAnchor {
+    center: [f32; 2],
+    radius: f32,
+    scale: [f32; 2],
+}
+
+impl From<AvatarPlan> for EmoteAnchor {
+    fn from(avatar: AvatarPlan) -> Self {
+        Self {
+            center: avatar.center,
+            radius: avatar.radius,
+            scale: avatar.scale,
+        }
+    }
+}
+
+fn emote_marker_anchor(marker: LodMarker, motion: EmoteMotion, sf: f32) -> EmoteAnchor {
+    let (center, radius) = match marker {
+        LodMarker::Star { center } => (center, LOD_STAR_DIAMETER * 0.5 * sf),
+        LodMarker::Dot { center, scale, .. } => (center, (LOD_DOT_RADIUS * scale).max(6.0) * sf),
+    };
+    EmoteAnchor {
+        center: [
+            center.0[0] * sf + motion.offset[0] * radius * 2.0,
+            center.0[1] * sf + motion.offset[1] * radius * 2.0,
+        ],
+        radius,
+        scale: motion.scale,
+    }
+}
+
+fn emote_macro_icon(kind: EmoteKind) -> NameplateStatusSprite {
+    match kind {
+        EmoteKind::Greet => NameplateStatusSprite::Allied,
+        EmoteKind::Help => NameplateStatusSprite::Shield,
+        EmoteKind::Threat => NameplateStatusSprite::Troops,
+        EmoteKind::Celebrate => NameplateStatusSprite::Rank1,
+    }
+}
+
+fn emote_bubble_base_font_size(avatar_diameter: f32, viewport_w: f32, sf: f32) -> f32 {
+    let min_font = if viewport_w / sf.max(0.01) < 640.0 {
+        EMOTE_BUBBLE_MOBILE_MIN_FONT_SIZE
+    } else {
+        EMOTE_BUBBLE_MIN_FONT_SIZE
+    };
+    (avatar_diameter * EMOTE_BUBBLE_FONT_RATIO).max(min_font * sf)
+}
+
+fn emote_bubble_max_width(
+    avatar_diameter: f32,
+    screen_w: f32,
+    safe: [f32; 4],
+    sf: f32,
+) -> f32 {
+    let viewport_room = (screen_w - safe[1] - safe[3] - 4.0 * sf).max(1.0);
+    (avatar_diameter * EMOTE_BUBBLE_MAX_WIDTH_RATIO)
+        .max(EMOTE_BUBBLE_MIN_READABLE_WIDTH_PX * sf)
+        .min(viewport_room)
+}
+
+fn emote_text_fits_readably(
+    prepared: &sow_render::text::PreparedText,
+    avatar_diameter: f32,
+    input: &InputState,
+    insets: [f32; 4],
+    sf: f32,
+) -> bool {
+    let safe = insets.map(|value| value * sf + 8.0 * sf);
+    let max_width = emote_bubble_max_width(avatar_diameter, input.screen_w, safe, sf);
+    let base_font_size = emote_bubble_base_font_size(avatar_diameter, input.screen_w, sf);
+    let measured = prepared.measure_at(base_font_size);
+    let Some(base_bounds) = prepared.visual_bounds_at(base_font_size) else {
+        return false;
+    };
+    size_emote_bubble_content(
+        avatar_diameter,
+        base_font_size,
+        measured.width,
+        base_bounds,
+        max_width,
+        sf,
+    )
+    .is_some_and(|content| content.font_size >= EMOTE_BUBBLE_MIN_READABLE_TEXT_PX * sf)
 }
 
 fn size_emote_bubble_content(
@@ -3822,6 +3976,7 @@ fn size_emote_bubble_content(
     measured_width: f32,
     visual_bounds: [f32; 4],
     max_width: f32,
+    sf: f32,
 ) -> Option<EmoteBubbleContent> {
     if !avatar_diameter.is_finite()
         || avatar_diameter <= 0.0
@@ -3836,16 +3991,16 @@ fn size_emote_bubble_content(
         return None;
     }
 
-    let max_width = max_width.min(avatar_diameter * EMOTE_BUBBLE_MAX_WIDTH_RATIO);
-    let padding_x = (avatar_diameter * EMOTE_BUBBLE_HORIZONTAL_PADDING_RATIO)
+    let anchor_size = avatar_diameter.max(EMOTE_BUBBLE_READABLE_ANCHOR_PX * sf);
+    let padding_x = (anchor_size * EMOTE_BUBBLE_HORIZONTAL_PADDING_RATIO)
         .min(((max_width - 1.0) * 0.5).max(0.0));
-    let padding_y = avatar_diameter * EMOTE_BUBBLE_VERTICAL_PADDING_RATIO;
+    let padding_y = anchor_size * EMOTE_BUBBLE_VERTICAL_PADDING_RATIO;
     let text_scale =
         (((max_width - 2.0 * padding_x).max(1.0)) / measured_width.max(1.0)).clamp(0.0, 1.0);
     let width = (measured_width * text_scale + 2.0 * padding_x).min(max_width);
     let visual_height = (visual_bounds[3] - visual_bounds[1]).max(0.0) * text_scale;
     let height =
-        (visual_height + 2.0 * padding_y).max(avatar_diameter * EMOTE_BUBBLE_MIN_HEIGHT_RATIO);
+        (visual_height + 2.0 * padding_y).max(anchor_size * EMOTE_BUBBLE_MIN_HEIGHT_RATIO);
 
     Some(EmoteBubbleContent {
         font_size: base_font_size * text_scale,
@@ -3856,7 +4011,7 @@ fn size_emote_bubble_content(
 }
 
 fn place_emote_bubble(
-    avatar: AvatarPlan,
+    anchor: EmoteAnchor,
     size: [f32; 2],
     tail_width: f32,
     tail_length: f32,
@@ -3874,7 +4029,7 @@ fn place_emote_bubble(
         EmoteBubbleQuadrant::LowerLeft,
     ] {
         let Some((layout, fits_without_clamping)) = emote_bubble_candidate(
-            avatar,
+            anchor,
             size,
             tail_width,
             tail_length,
@@ -3899,7 +4054,7 @@ fn place_emote_bubble(
 
 #[allow(clippy::too_many_arguments)]
 fn emote_bubble_candidate(
-    avatar: AvatarPlan,
+    anchor: EmoteAnchor,
     size: [f32; 2],
     tail_width: f32,
     tail_length: f32,
@@ -3911,11 +4066,11 @@ fn emote_bubble_candidate(
     quadrant: EmoteBubbleQuadrant,
 ) -> Option<(EmoteBubbleLayout, bool)> {
     let (x_sign, y_sign) = quadrant.signs();
-    let radius_x = avatar.radius * avatar.scale[0];
-    let radius_y = avatar.radius * avatar.scale[1];
+    let radius_x = anchor.radius * anchor.scale[0];
+    let radius_y = anchor.radius * anchor.scale[1];
     let tip = [
-        avatar.center[0] + x_sign * radius_x * 0.6,
-        avatar.center[1] + y_sign * radius_y * 0.8,
+        anchor.center[0] + x_sign * radius_x * 0.6,
+        anchor.center[1] + y_sign * radius_y * 0.8,
     ];
     if !tip[0].is_finite()
         || !tip[1].is_finite()
@@ -4008,55 +4163,12 @@ fn emote_bubble_candidate(
     Some((layout, exact))
 }
 
-fn paint_emote_bubble(
+fn paint_emote_bubble_shell(
     text: &mut TextRenderer,
-    prepared: &sow_render::text::PreparedText,
-    avatar: AvatarPlan,
-    motion: EmoteMotion,
-    _accent: [f32; 4],
-    input: &InputState,
-    insets: [f32; 4],
+    layout: EmoteBubbleLayout,
+    alpha: f32,
     sf: f32,
-) -> bool {
-    let avatar_diameter = avatar.radius * 2.0;
-    let safe = insets.map(|value| value * sf + 8.0 * sf);
-    let max_width = (avatar_diameter * EMOTE_BUBBLE_MAX_WIDTH_RATIO)
-        .min((input.screen_w - safe[1] - safe[3] - 4.0 * sf).max(1.0));
-    let base_font_size = emote_bubble_base_font_size(avatar_diameter, sf);
-    let measured = prepared.measure_at(base_font_size);
-    let Some(base_bounds) = prepared.visual_bounds_at(base_font_size) else {
-        return false;
-    };
-    let Some(content) = size_emote_bubble_content(
-        avatar_diameter,
-        base_font_size,
-        measured.width,
-        base_bounds,
-        max_width,
-    ) else {
-        return false;
-    };
-
-    let motion_scale = motion.bubble_scale.clamp(0.0, 1.15);
-    let diameter_scale = avatar_diameter * motion_scale;
-    let size = [content.width * motion_scale, content.height * motion_scale];
-    let Some(mut layout) = place_emote_bubble(
-        avatar,
-        size,
-        diameter_scale * EMOTE_BUBBLE_TAIL_WIDTH_RATIO,
-        diameter_scale * EMOTE_BUBBLE_TAIL_LENGTH_RATIO,
-        diameter_scale * EMOTE_BUBBLE_INNER_TAIL_WIDTH_RATIO,
-        diameter_scale * EMOTE_BUBBLE_INNER_TAIL_LENGTH_RATIO,
-        [input.screen_w, input.screen_h],
-        safe,
-        sf,
-    ) else {
-        return false;
-    };
-    layout.font_size = content.font_size * motion_scale;
-    layout.text_bounds = content.text_bounds.map(|value| value * motion_scale);
-
-    let alpha = motion.bubble_alpha;
+) {
     text.push_rounded_rect(
         [layout.center[0], layout.center[1] + 3.0 * sf],
         [layout.size[0] + 4.0 * sf, layout.size[1] + 4.0 * sf],
@@ -4084,6 +4196,90 @@ fn paint_emote_bubble(
         layout.inner_tail_size,
         [0.97, 0.95, 0.90, alpha],
     );
+}
+
+fn paint_emote_icon_bubble(
+    text: &mut TextRenderer,
+    sprite: NameplateStatusSprite,
+    anchor: EmoteAnchor,
+    motion: EmoteMotion,
+    input: &InputState,
+    insets: [f32; 4],
+    sf: f32,
+) -> bool {
+    let safe = insets.map(|value| value * sf + 8.0 * sf);
+    let motion_scale = motion.bubble_scale.clamp(0.0, 1.15);
+    let anchor_scale = EMOTE_BUBBLE_READABLE_ANCHOR_PX * sf * motion_scale;
+    let size = [30.0 * sf * motion_scale, 24.0 * sf * motion_scale];
+    let Some(layout) = place_emote_bubble(
+        anchor,
+        size,
+        anchor_scale * EMOTE_BUBBLE_TAIL_WIDTH_RATIO,
+        anchor_scale * EMOTE_BUBBLE_TAIL_LENGTH_RATIO,
+        anchor_scale * EMOTE_BUBBLE_INNER_TAIL_WIDTH_RATIO,
+        anchor_scale * EMOTE_BUBBLE_INNER_TAIL_LENGTH_RATIO,
+        [input.screen_w, input.screen_h],
+        safe,
+        sf,
+    ) else {
+        return false;
+    };
+    let alpha = motion.bubble_alpha;
+    paint_emote_bubble_shell(text, layout, alpha, sf);
+    text.push_status_sprite(sprite, layout.center, 17.0 * sf * motion_scale, [1.0, 1.0, 1.0, alpha]);
+    true
+}
+
+fn paint_emote_bubble(
+    text: &mut TextRenderer,
+    prepared: &sow_render::text::PreparedText,
+    anchor: EmoteAnchor,
+    motion: EmoteMotion,
+    _accent: [f32; 4],
+    input: &InputState,
+    insets: [f32; 4],
+    sf: f32,
+) -> bool {
+    let avatar_diameter = anchor.radius * 2.0;
+    let safe = insets.map(|value| value * sf + 8.0 * sf);
+    let max_width = emote_bubble_max_width(avatar_diameter, input.screen_w, safe, sf);
+    let base_font_size = emote_bubble_base_font_size(avatar_diameter, input.screen_w, sf);
+    let measured = prepared.measure_at(base_font_size);
+    let Some(base_bounds) = prepared.visual_bounds_at(base_font_size) else {
+        return false;
+    };
+    let Some(content) = size_emote_bubble_content(
+        avatar_diameter,
+        base_font_size,
+        measured.width,
+        base_bounds,
+        max_width,
+        sf,
+    ) else {
+        return false;
+    };
+
+    let motion_scale = motion.bubble_scale.clamp(0.0, 1.15);
+    let anchor_scale = avatar_diameter.max(EMOTE_BUBBLE_READABLE_ANCHOR_PX * sf) * motion_scale;
+    let size = [content.width * motion_scale, content.height * motion_scale];
+    let Some(mut layout) = place_emote_bubble(
+        anchor,
+        size,
+        anchor_scale * EMOTE_BUBBLE_TAIL_WIDTH_RATIO,
+        anchor_scale * EMOTE_BUBBLE_TAIL_LENGTH_RATIO,
+        anchor_scale * EMOTE_BUBBLE_INNER_TAIL_WIDTH_RATIO,
+        anchor_scale * EMOTE_BUBBLE_INNER_TAIL_LENGTH_RATIO,
+        [input.screen_w, input.screen_h],
+        safe,
+        sf,
+    ) else {
+        return false;
+    };
+    layout.font_size = content.font_size * motion_scale;
+    layout.text_bounds = content.text_bounds.map(|value| value * motion_scale);
+
+    let alpha = motion.bubble_alpha;
+    paint_emote_bubble_shell(text, layout, alpha, sf);
     text.push_prepared_text(
         prepared,
         [
