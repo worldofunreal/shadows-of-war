@@ -154,7 +154,7 @@ pub(crate) struct NameplateSystem {
     land_cache_build_cpu: Duration,
     land_cache_build_max_step: Duration,
     last_land_cache_build: Option<(u64, u64, u64)>,
-    local_spawn_tick: Option<u64>,
+    local_spawn_sample: Option<(u64, u32, u32)>,
     frame_plans: Vec<PreparedNameplate>,
     tutorial_target_hit_bounds: Option<(u16, [f32; 4])>,
     emote_visuals: HashMap<u16, AvatarEmote>,
@@ -2519,9 +2519,29 @@ fn sample_nameplates(
 ) {
     let my_id_changed = system.order_my_id != Some(my_id);
     let global_sample_due = nameplate_sample_due(system.sample_tick, snapshot.tick, my_id_changed);
-    let local_spawn = sim
-        .latest_local_spawn
-        .filter(|(tick, _, _)| system.local_spawn_tick != Some(*tick));
+    let is_spawning = matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. });
+    let current_local_spawn = if is_spawning {
+        sim.engine
+            .as_ref()
+            .and_then(|engine| engine.state.player(my_id))
+            .and_then(|player| player.home)
+            .map(|(x, y)| {
+                let tick = sim
+                    .latest_local_spawn
+                    .filter(|&(_, sx, sy)| sx == x && sy == y)
+                    .map_or(snapshot.tick, |(tick, _, _)| tick);
+                (tick, x, y)
+            })
+            .or(sim.latest_local_spawn)
+    } else {
+        sim.latest_local_spawn
+    };
+    let local_spawn = current_local_spawn.filter(|spawn| {
+        system.local_spawn_sample.is_none_or(|prev| {
+            (prev.1, prev.2) != (spawn.1, spawn.2)
+                || (sim.latest_local_spawn == Some(*spawn) && prev.0 != spawn.0)
+        })
+    });
 
     let mut refresh_just_completed = false;
     if let Some(engine) = sim.engine.as_ref()
@@ -2626,11 +2646,13 @@ fn sample_nameplates(
             return;
         }
     }
-    if let Some((tick, x, y)) = local_spawn {
+    // Re-anchor after a completed background rebuild too: an in-flight rebuild may have
+    // snapshotted `owner_ids` before the local player moved during deployment.
+    if let Some((tick, x, y)) = local_spawn.or(refresh_just_completed.then_some(current_local_spawn).flatten()) {
         system
             .land_cache
             .update_spawn_anchor(&engine.state.map, my_id, x, y);
-        system.local_spawn_tick = Some(tick);
+        system.local_spawn_sample = Some((tick, x, y));
     }
 
     let tick_gap = system
@@ -2785,7 +2807,7 @@ fn refresh_local_spawn_nameplate(
         dev,
         sf,
     );
-    system.local_spawn_tick = Some(spawn.0);
+    system.local_spawn_sample = Some(spawn);
     true
 }
 
