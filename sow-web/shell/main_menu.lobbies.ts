@@ -21,6 +21,7 @@ import {
     renderHeroBriefing,
     renderRegionFilterDropdown,
     root,
+    send,
     teamDisplayName,
 } from "./main_menu.core.ts";
 import {
@@ -2447,6 +2448,7 @@ function applyCreateMapSelection(mapKey: string, direction: -1 | 1) {
     draft.map_name = map.key;
     draft.map_width = map.width;
     draft.map_height = map.height;
+    if (map.key === "world") send("prefetch_world_map");
     const presets = Array.isArray(map.roster_presets) ? map.roster_presets : [];
     if (!presets.some((preset) => preset.id === draft.map_roster_preset)) {
         draft.map_roster_preset = map.default_roster || (presets[0] && presets[0].id) || null;
@@ -2474,7 +2476,10 @@ export function selectCreateMap(mapKey: string) {
     const catalog = availableMapCatalog();
     if (!menuUi.createDraft) menuUi.createDraft = cloneConfig();
     const currentKey = menuUi.createDraft.map_name || "world";
-    if (currentKey === mapKey) return;
+    if (currentKey === mapKey) {
+        if (mapKey === "world") send("prefetch_world_map");
+        return;
+    }
     const prevIdx = catalog.findIndex((m) => m.key === currentKey);
     const nextIdx = catalog.findIndex((m) => m.key === mapKey);
     const dir: -1 | 1 = nextIdx >= prevIdx ? 1 : -1;

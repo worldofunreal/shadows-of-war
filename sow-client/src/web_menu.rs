@@ -207,6 +207,7 @@ enum WebMenuCommand {
     CloseOverlay,
     LeaveLobby,
     RetryMapDownload,
+    PrefetchWorldMap,
     StartPrivate {
         lobby_id: u64,
     },
@@ -1601,6 +1602,7 @@ impl SowApp {
                     self.process_ui_actions(Some(UiAction::LeaveLobby));
                 }
                 WebMenuCommand::RetryMapDownload => self.retry_map_download(),
+                WebMenuCommand::PrefetchWorldMap => self.prefetch_world_map(),
                 WebMenuCommand::StartPrivate { lobby_id } => {
                     self.process_ui_actions(Some(UiAction::StartPrivateLobby(lobby_id)));
                 }

@@ -11,7 +11,7 @@ pub const DEFAULT_MAP_KEY: &str = "world";
 /// Repo path for the online map library (authoring + server deploy). Not embedded in the client.
 pub const SERVER_MAPS_ROOT: &str = "assets/maps";
 
-/// Repo path for the canonical map library. The client embeds `world/` from this same tree.
+/// Repo path for the canonical map library and bundled maps.
 pub const BUNDLED_MAPS_ROOT: &str = "assets/maps";
 
 /// Largest map the game accepts: `huge` in the map editor.
@@ -107,8 +107,10 @@ pub fn map_within_pixel_budget(width: u32, height: u32) -> bool {
 }
 
 /// Maps shipped inside the client WASM for offline single-player boot.
+/// Map files that affect the native build or the web client's embedded intro.
 pub const BUNDLED_MAP_KEYS: &[&str] = &[DEFAULT_MAP_KEY, "peten_clearing"];
 
+#[cfg(not(target_arch = "wasm32"))]
 pub static WORLD_MAP_BYTES: &[u8] = crate::repo_asset_bytes!("maps/world/map.bin.br");
 
 /// Normalize map folder / config name to catalog key (e.g. `"Europe"` → `"europe"`).
@@ -175,6 +177,7 @@ pub fn load_map_from_payload(bytes: &[u8]) -> Result<MapFile, crate::map_file::M
 #[inline]
 pub fn bundled_map_br(key: &str) -> Option<&'static [u8]> {
     match map_key(key).as_str() {
+        #[cfg(not(target_arch = "wasm32"))]
         "world" => Some(WORLD_MAP_BYTES),
         "peten_clearing" => Some(crate::repo_asset_bytes!("maps/peten_clearing/map.bin.br")),
         _ => None,

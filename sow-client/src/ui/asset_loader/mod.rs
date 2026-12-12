@@ -94,6 +94,11 @@ impl AssetLoader {
             .filter(|lobby| lobby.kind == sow_core::protocol::LobbyKind::Matchmaking)
             .filter_map(|lobby| {
                 let key = Self::map_key(&lobby.map_name);
+                // The browser used to bundle World. Keep its new download tied to
+                // selection or admission, even when a public World lobby is visible.
+                if cfg!(target_arch = "wasm32") && key == sow_core::maps::DEFAULT_MAP_KEY {
+                    return None;
+                }
                 (!self.restore_cached_map(&key) && self.maps_in_flight.insert(key.clone()))
                     .then_some(key)
             })

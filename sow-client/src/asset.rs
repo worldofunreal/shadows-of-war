@@ -158,14 +158,20 @@ impl SowApp {
             client.send(message);
         }
 
-        if already_in_flight
-            || !self
-                .ui
-                .app
-                .asset_loader
-                .maps_in_flight
-                .insert(map_key.clone())
+        self.request_map_download(map_key);
+    }
+
+    pub(crate) fn prefetch_world_map(&mut self) {
+        let key = sow_core::maps::DEFAULT_MAP_KEY;
+        if !self.ui.app.asset_loader.maps_in_flight.contains(key)
+            && !self.ui.app.asset_loader.restore_cached_map(key)
         {
+            self.request_map_download(key.to_owned());
+        }
+    }
+
+    fn request_map_download(&mut self, map_key: String) {
+        if !self.ui.app.asset_loader.maps_in_flight.insert(map_key.clone()) {
             return;
         }
 
