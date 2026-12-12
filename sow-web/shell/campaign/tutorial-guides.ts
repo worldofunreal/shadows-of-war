@@ -160,13 +160,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
 
     function targetNameplate(tutorial: CampaignRecord): TutorialAnchor | null {
         const target = tutorial.target_nameplate;
-        return target && Number.isFinite(Number(target.x)) && Number.isFinite(Number(target.y))
-            ? {
-                  x: Number(target.x),
-                  y: Number(target.y),
-                  offscreen: Boolean(target.offscreen),
-                  cameraTracked: true,
-              }
+        return target &&
+            !target.offscreen &&
+            Number.isFinite(Number(target.x)) &&
+            Number.isFinite(Number(target.y))
+            ? { x: Number(target.x), y: Number(target.y), cameraTracked: true }
             : null;
     }
 
@@ -546,6 +544,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             }
             const targetEntity = mode === "attack" ? targetNameplate(tutorial) : null;
             if (targetEntity) return targetEntity;
+            if (mode === "attack" && tutorial.target_nameplate?.offscreen) return null;
             const targetAction = tutorial.target_action || (mode === "expand" ? tutorial.expand : null);
             return ["attack", "expand"].includes(mode) &&
                 targetAction &&

@@ -4060,8 +4060,13 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         .map(|[x, y]| serde_json::json!({ "x": x, "y": y }))
         .unwrap_or(serde_json::Value::Null);
     let target_nameplate = nameplate_position
-        .and_then(|point| tutorial_screen_anchor(point, viewport_w, viewport_h))
-        .map(|([x, y], offscreen)| serde_json::json!({ "x": x, "y": y, "offscreen": offscreen }))
+        .and_then(|point| {
+            tutorial_screen_anchor(point, viewport_w, viewport_h).map(|(clamped, offscreen)| {
+                // The hand tip belongs on the nameplate itself, not on the viewport's safety edge.
+                let [x, y] = if offscreen { clamped } else { point };
+                serde_json::json!({ "x": x, "y": y, "offscreen": offscreen })
+            })
+        })
         .unwrap_or(serde_json::Value::Null);
     let zoom_floor = app.zoom_floor();
     let zoom_out_complete =
