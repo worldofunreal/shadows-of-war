@@ -1074,14 +1074,6 @@ button.sow-menu__currency {
   object-fit: cover;
 }
 
-.sow-match-goals-toast__laurel {
-  display: block;
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 55%));
-}
-
 .sow-match-goals-toast__svg {
   width: 19px;
   height: 19px;

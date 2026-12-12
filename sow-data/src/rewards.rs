@@ -2,8 +2,7 @@
 //!
 //! Two earned currencies, by product decision (owner, 2026-09):
 //! - **Crowns** — the free spendable currency (leader unlocks, store).
-//! - **Laurels** — achievement points. Earned, never spent; the Google Play
-//!   "Laurel Hoard" achievement tracks them.
+//! - **Laurels** — achievement points. Earned, never spent.
 //!
 //! Gems are the premium currency. Matches pay a small, server-verified gem
 //! bonus (`match_gems`); purchases remain the main source.
@@ -84,7 +83,6 @@ pub fn achievement_duplicate_gems(leader: crate::leaders::Leader) -> u64 {
 pub struct AchievementTotals {
     pub matches_played: u64,
     pub wins: u64,
-    pub laurels: u64,
     pub leader_matches_played: u64,
     pub leader_wins: u64,
     pub distinct_leaders: u64,
@@ -171,7 +169,6 @@ pub fn achievement_progress(id: &str, totals: &AchievementTotals) -> u64 {
     match id {
         "first_command" | "battle_hardened" => return totals.matches_played,
         "first_victory" | "victory_march" => return totals.wins,
-        "laurel_hoard" => return totals.laurels,
         "commander_victorious" => return totals.leader_wins,
         "veteran_commander" => return totals.leader_matches_played,
         "banner_collector" => return totals.distinct_leaders,
@@ -212,12 +209,7 @@ pub fn achievement_progress(id: &str, totals: &AchievementTotals) -> u64 {
         return totals.completed_episodes;
     }
 
-    // 5. Laurels
-    if id.starts_with("laurels_") {
-        return totals.laurels;
-    }
-
-    // 6. Roster milestones
+    // 5. Roster milestones
     if id.starts_with("roster_") {
         return totals.owned_leaders_count;
     }
@@ -480,36 +472,14 @@ pub fn newly_unlocked_achievements(
 ) -> Vec<AchievementDefinition> {
     let mut unlocked = already_unlocked.clone();
     let mut newly_unlocked = Vec::new();
-    let mut running_laurels = totals.laurels;
-    // Point milestones count the points awarded in this same refresh, so they
-    // are checked after every other achievement and until none cascades.
-    for achievement in all_achievements()
-        .iter()
-        .filter(|achievement| achievement.category != "laurels")
-    {
+    for achievement in all_achievements() {
         if achievement_progress(achievement.id, totals) >= achievement.target
             && unlocked.insert(achievement.id.to_string())
         {
             newly_unlocked.push(*achievement);
-            running_laurels = running_laurels.saturating_add(achievement.points);
         }
     }
-    loop {
-        let before = newly_unlocked.len();
-        for achievement in all_achievements()
-            .iter()
-            .filter(|achievement| achievement.category == "laurels")
-        {
-            if running_laurels >= achievement.target && unlocked.insert(achievement.id.to_string())
-            {
-                newly_unlocked.push(*achievement);
-                running_laurels = running_laurels.saturating_add(achievement.points);
-            }
-        }
-        if newly_unlocked.len() == before {
-            break newly_unlocked;
-        }
-    }
+    newly_unlocked
 }
 
 fn leak_str(s: String) -> &'static str {
@@ -554,14 +524,6 @@ pub fn all_achievements() -> &'static [AchievementDefinition] {
                 description: "Win 10 verified matches.",
                 points: 50,
                 target: 10,
-            },
-            AchievementDefinition {
-                id: "laurel_hoard",
-                category: "laurels",
-                title: "Laurel Hoard",
-                description: "Earn 100 achievement points.",
-                points: 50,
-                target: 100,
             },
             AchievementDefinition {
                 id: "commander_victorious",
@@ -1011,58 +973,6 @@ pub fn all_achievements() -> &'static [AchievementDefinition] {
                 description: "Complete the Advanced Tactics campaign.",
                 points: 200,
                 target: 3,
-            },
-        ]);
-
-        // --- Laurels & Prestige ---
-        list.extend_from_slice(&[
-            AchievementDefinition {
-                id: "laurels_250",
-                category: "laurels",
-                title: "Gilded Crown",
-                description: "Earn 250 achievement points.",
-                points: 50,
-                target: 250,
-            },
-            AchievementDefinition {
-                id: "laurels_500",
-                category: "laurels",
-                title: "Imperial Grace",
-                description: "Earn 500 achievement points.",
-                points: 100,
-                target: 500,
-            },
-            AchievementDefinition {
-                id: "laurels_1000",
-                category: "laurels",
-                title: "Vault of Glory",
-                description: "Earn 1,000 achievement points.",
-                points: 200,
-                target: 1_000,
-            },
-            AchievementDefinition {
-                id: "laurels_2500",
-                category: "laurels",
-                title: "Golden Emperor",
-                description: "Earn 2,500 achievement points.",
-                points: 500,
-                target: 2_500,
-            },
-            AchievementDefinition {
-                id: "laurels_5000",
-                category: "laurels",
-                title: "Immortal Renown",
-                description: "Earn 5,000 achievement points.",
-                points: 1000,
-                target: 5_000,
-            },
-            AchievementDefinition {
-                id: "laurels_10000",
-                category: "laurels",
-                title: "Demigod of War",
-                description: "Earn 10,000 achievement points.",
-                points: 2500,
-                target: 10_000,
             },
         ]);
 

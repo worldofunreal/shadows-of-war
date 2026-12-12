@@ -273,7 +273,6 @@ export function normalizeWowCategory(raw: string | undefined): WowCategoryId {
     if (raw === "battles" || raw === "victories") return "general";
     if (raw === "combat") return "pvp_combat";
     if (raw === "commanders") return "heroes_mastery";
-    if (raw === "laurels") return "prestige";
     return "summary";
 }
 

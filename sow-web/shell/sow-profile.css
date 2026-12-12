@@ -2228,13 +2228,6 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
   height: 20px;
 }
 
-:is(.sow-profile-host, #sow-menu) .sow-profile__ach-laurel-badge {
-  display: block;
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-}
-
 :is(.sow-profile-host, #sow-menu) .sow-profile__ach-hero-avatar {
   width: 34px;
   height: 34px;

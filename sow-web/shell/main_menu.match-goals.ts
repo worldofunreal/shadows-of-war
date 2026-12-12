@@ -171,7 +171,6 @@ export function latestMatchGoalSummary(receipts: MenuRewardReceipt[]): MatchGoal
 
 export type MatchGoalIconKind =
     | "hero"
-    | "laurel"
     | "cup"
     | "ring_attack"
     | "attack"
@@ -202,9 +201,6 @@ export function matchGoalChainMeta(chainId: string): MatchGoalChainMeta {
     if (chainId === "series:empires" || chainId === "series:tribes") {
         return { labelKey: "profile.ach_sub_conquest", heroSlug: null, iconKind: "defense" };
     }
-    if (chainId === "series:laurels") {
-        return { labelKey: "profile.ach_sub_laurels", heroSlug: null, iconKind: "laurel" };
-    }
     if (chainId === "series:campaign") {
         return { labelKey: "profile.ach_sub_campaign", heroSlug: null, iconKind: "spawn" };
     }
@@ -231,9 +227,6 @@ export function matchGoalChainMeta(chainId: string): MatchGoalChainMeta {
             iconKind: "hero",
         };
     }
-    if (chainId.startsWith("achievement:laurel")) {
-        return { labelKey: "profile.ach_sub_laurels", heroSlug: null, iconKind: "laurel" };
-    }
     return { labelKey: "profile.achievements", heroSlug: null, iconKind: "upgrade" };
 }
 
@@ -257,7 +250,6 @@ function chainForAchievement(achievement: MatchGoalAchievement): string {
     if (id.startsWith("players_")) return "series:players";
     if (id.startsWith("empires_")) return "series:empires";
     if (id.startsWith("tribes_")) return "series:tribes";
-    if (id === "laurel_hoard" || id.startsWith("laurels_")) return "series:laurels";
     if (id.startsWith("roster_")) return "series:roster";
     if (id.startsWith("campaign_")) return "series:campaign";
     if (id.startsWith("recruit_")) return "hero_recruit:" + id.slice("recruit_".length);

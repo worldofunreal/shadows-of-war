@@ -370,7 +370,6 @@ const GLOBAL_ACHIEVEMENTS: ProfileAchievement[] = [
     { id: "first_victory", category: "victories", title: "First Victory", description: "Win a verified match.", points: 25, target: 1, unlocked: false, progress: 0 },
     { id: "battle_hardened", category: "battles", title: "Battle Hardened", description: "Complete 10 matches.", points: 25, target: 10, unlocked: false, progress: 0 },
     { id: "victory_march", category: "victories", title: "Victory March", description: "Win 10 verified matches.", points: 50, target: 10, unlocked: false, progress: 0 },
-    { id: "laurel_hoard", category: "laurels", title: "Laurel Hoard", description: "Earn 100 achievement points.", points: 50, target: 100, unlocked: false, progress: 0 },
     { id: "commander_victorious", category: "victories", title: "Commander Victorious", description: "Win with a commander.", points: 25, target: 1, unlocked: false, progress: 0 },
     { id: "veteran_commander", category: "commanders", title: "Veteran Commander", description: "Complete 10 matches with commanders.", points: 50, target: 10, unlocked: false, progress: 0 },
     { id: "banner_collector", category: "commanders", title: "Banner Collector", description: "Command three different leaders.", points: 50, target: 3, unlocked: false, progress: 0 },
@@ -434,14 +433,6 @@ const GLOBAL_ACHIEVEMENTS: ProfileAchievement[] = [
     { id: "campaign_25", category: "campaign", title: "Grand Campaigner", description: "Complete 25 campaign episodes.", points: 150, target: 25, unlocked: false, progress: 0 },
     { id: "campaign_40", category: "campaign", title: "Master of History", description: "Complete 40 campaign episodes.", points: 250, target: 40, unlocked: false, progress: 0 },
 
-    // Laurels & Prestige
-    { id: "laurels_250", category: "laurels", title: "Gilded Crown", description: "Earn 250 achievement points.", points: 50, target: 250, unlocked: false, progress: 0 },
-    { id: "laurels_500", category: "laurels", title: "Imperial Grace", description: "Earn 500 achievement points.", points: 100, target: 500, unlocked: false, progress: 0 },
-    { id: "laurels_1000", category: "laurels", title: "Vault of Glory", description: "Earn 1,000 achievement points.", points: 200, target: 1000, unlocked: false, progress: 0 },
-    { id: "laurels_2500", category: "laurels", title: "Golden Emperor", description: "Earn 2,500 achievement points.", points: 500, target: 2500, unlocked: false, progress: 0 },
-    { id: "laurels_5000", category: "laurels", title: "Immortal Renown", description: "Earn 5,000 achievement points.", points: 1000, target: 5000, unlocked: false, progress: 0 },
-    { id: "laurels_10000", category: "laurels", title: "Demigod of War", description: "Earn 10,000 achievement points.", points: 2500, target: 10000, unlocked: false, progress: 0 },
-
     // Hero Roster Milestones
     { id: "roster_1", category: "commanders", title: "First Recruit", description: "Own 1 hero.", points: 25, target: 1, unlocked: false, progress: 0 },
     { id: "roster_3", category: "commanders", title: "Cohort", description: "Own 3 heroes.", points: 50, target: 3, unlocked: false, progress: 0 },
@@ -480,7 +471,7 @@ export const WOW_SUBCATEGORIES: Record<WowConcretePillar, string[]> = {
         "kind:mastery",
         "kind:wins",
     ],
-    prestige: ["all", "laurels", "skins"],
+    prestige: ["all", "skins"],
 };
 
 export function tText(key: string, fallback: string, values?: Record<string, unknown>): string {
@@ -522,7 +513,6 @@ export function wowSubcategoryTitle(sub: string): string {
     }
     if (sub === "conquest") return tText("profile.ach_sub_conquest", "Empires & Tribes");
     if (sub === "campaign") return tText("profile.ach_sub_campaign", "Campaign Chronicles");
-    if (sub === "laurels") return tText("profile.ach_sub_laurels", "Renown Milestones");
     if (sub.startsWith("region:")) {
         const region = sub.slice(7);
         return tText("heroes." + region, region.charAt(0).toUpperCase() + region.slice(1));
@@ -771,7 +761,6 @@ export function resolveProfileAchievements(data: AchievementProfileInput): Profi
     const playersDefeated = Math.max(0, Number(data.players_defeated) || 0);
     const empiresDefeated = Math.max(0, Number(data.empires_defeated) || 0);
     const tribesDefeated = Math.max(0, Number(data.tribes_defeated) || 0);
-    const laurels = Math.max(0, Number(data.laurels) || 0);
     const runtime = getAchievementRuntime();
     const isOwn = Boolean(runtime && data.account_id && runtime.account_id === data.account_id);
     const unlockedSet = isOwn ? buildUnlockedSetFromMenuState() : null;
@@ -834,7 +823,6 @@ export function resolveProfileAchievements(data: AchievementProfileInput): Profi
         else if (def.id === "veteran_commander") progress = Math.min(10, matches);
         else if (def.id === "banner_collector") progress = Math.min(3, ownedCount);
         else if (def.id === "leader_path") progress = Math.min(1000, totalLeaderXp);
-        else if (def.id === "laurel_hoard") progress = Math.min(100, laurels);
         else if (def.id.startsWith("battles_")) progress = Math.min(target, matches);
         else if (def.id.startsWith("victories_")) progress = Math.min(target, wins);
         else if (def.id.startsWith("kills_")) progress = Math.min(target, kills);
@@ -844,7 +832,7 @@ export function resolveProfileAchievements(data: AchievementProfileInput): Profi
         else if (def.id.startsWith("tribes_")) progress = Math.min(target, tribesDefeated);
         else if (def.id.startsWith("campaign_")) {
             progress = Math.max(srv ? Number(srv.progress) || 0 : 0, campaignCompleted);
-        } else if (def.id.startsWith("laurels_")) progress = Math.min(target, laurels);
+        }
         else if (def.id.startsWith("roster_")) progress = Math.min(target, ownedCount);
         else progress = srv ? Number(srv.progress) || 0 : 0;
 
@@ -965,13 +953,6 @@ function classifyChain(id: string): {
             chainFallbackTitle: "Campaign Chronicles",
         };
     }
-    if (id === "laurel_hoard" || id.startsWith("laurels_")) {
-        return {
-            chainKey: "series:laurels",
-            chainTitleKey: "profile.ach_sub_laurels",
-            chainFallbackTitle: "Renown Milestones",
-        };
-    }
     const parsedHero = parseHeroAchievementId(id);
     if (parsedHero && parsedHero.kind === "mastery") {
         return {
@@ -1056,9 +1037,6 @@ export function enrichAchievement(
     } else if (id.startsWith("skin_")) {
         wowCategory = "prestige";
         wowSubcategory = "skins";
-    } else if (id === "laurel_hoard" || id.startsWith("laurels_") || achievement.category === "laurels") {
-        wowCategory = "prestige";
-        wowSubcategory = "laurels";
     } else if (achievement.category === "combat") {
         wowCategory = "pvp_combat";
         wowSubcategory = "slaying";
@@ -1391,13 +1369,6 @@ export function renderAchievementBadgeIcon(ach: EnrichedAchievement): string {
             "<svg class='sow-profile__ach-icon' viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'>" +
             "<path d='M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z'/>" +
             "</svg>"
-        );
-    }
-    if (category === "laurels") {
-        return (
-            "<img src='" +
-            esc(currencyAsset("laurel")) +
-            "' alt='' width='28' height='28' class='sow-profile__ach-laurel-badge' />"
         );
     }
     return (

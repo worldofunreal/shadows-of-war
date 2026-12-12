@@ -164,7 +164,7 @@ describe("match goal progress", () => {
         expect(hasHandledMatchGoalToast("account-b", "match-1")).toBe(false);
     });
 
-    test("resolves canonical chain labels and icon kinds for global, hero, and laurel goals", () => {
+    test("resolves canonical chain labels and icon kinds for global and hero goals", () => {
         expect(matchGoalChainMeta("series:battles")).toEqual({
             labelKey: "profile.ach_sub_battles",
             heroSlug: null,
@@ -172,11 +172,6 @@ describe("match goal progress", () => {
         });
         expect(matchGoalChainMeta("series:victories").iconKind).toBe("cup");
         expect(matchGoalChainMeta("series:empires").iconKind).toBe("defense");
-        expect(matchGoalChainMeta("series:laurels")).toEqual({
-            labelKey: "profile.ach_sub_laurels",
-            heroSlug: null,
-            iconKind: "laurel",
-        });
         expect(matchGoalChainMeta("hero_recruit:boudica")).toEqual({
             labelKey: "profile.ach_sub_recruit",
             heroSlug: "boudica",

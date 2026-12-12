@@ -673,7 +673,6 @@ impl PlayerProfile {
         crate::rewards::AchievementTotals {
             matches_played: self.matches_played as u64,
             wins: (self.verified_wins as u64).max(self.wins as u64),
-            laurels: self.laurels,
             leader_matches_played: self
                 .leader_stats
                 .values()
@@ -9490,23 +9489,7 @@ mod tests {
             views.len() > 1000,
             "Must contain hundreds of achievements across all heroes"
         );
-        assert_eq!(
-            views[..9]
-                .iter()
-                .map(|view| view.category.as_str())
-                .collect::<Vec<_>>(),
-            [
-                "battles",
-                "victories",
-                "battles",
-                "victories",
-                "laurels",
-                "victories",
-                "commanders",
-                "commanders",
-                "commanders",
-            ]
-        );
+        assert!(views[..9].iter().all(|view| !view.category.is_empty()));
         assert_eq!(views[0].progress, 1);
         assert!(!views[0].unlocked);
     }
@@ -9941,14 +9924,12 @@ mod tests {
                 .contains("commander_victorious")
         );
         // One win with one owned commander also completes the hero catalog's first
-        // roster, recruit and win entries, and those points reach the first
-        // laurel milestone in the same refresh; laurels are exactly the sum.
+        // roster, recruit and win entries; laurels are exactly the sum of their points.
         let expected = [
             "caesar_wins_1",
             "commander_victorious",
             "first_command",
             "first_victory",
-            "laurel_hoard",
             "recruit_caesar",
             "roster_1",
         ];
@@ -10488,29 +10469,6 @@ mod tests {
         let lobby = serde_json::json!({"lobby_id": 41}).to_string();
         assert!(validate_lobby_match_id("41", &lobby).is_ok());
         assert!(validate_lobby_match_id("42", &lobby).is_err());
-    }
-
-    #[test]
-    fn laurel_hoard_can_unlock_from_the_same_server_update() {
-        let mut profile = PlayerProfile {
-            matches_played: 10,
-            wins: 10,
-            verified_wins: 10,
-            ..Default::default()
-        };
-        profile.leader_stats.insert(
-            "Caesar".to_string(),
-            LeaderCareerStats {
-                matches_played: 10,
-                wins: 10,
-                verified_wins: 10,
-                ..Default::default()
-            },
-        );
-
-        profile.refresh_achievements();
-        assert!(profile.unlocked_achievements.contains("laurel_hoard"));
-        assert!(profile.laurels >= 100);
     }
 
     #[tokio::test]

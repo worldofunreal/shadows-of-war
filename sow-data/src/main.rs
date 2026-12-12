@@ -4382,7 +4382,6 @@ impl AppState {
         let first_victory = env_value("SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID");
         let battle_hardened = env_value("SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID");
         let victory_march = env_value("SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID");
-        let laurel_hoard = env_value("SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID");
         let first_command = env_value("SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID");
         let commander_victorious = env_value("SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID");
         let veteran_commander = env_value("SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID");
@@ -4392,7 +4391,6 @@ impl AppState {
         if first_victory.is_empty()
             && battle_hardened.is_empty()
             && victory_march.is_empty()
-            && laurel_hoard.is_empty()
             && first_command.is_empty()
             && commander_victorious.is_empty()
             && veteran_commander.is_empty()
@@ -4437,7 +4435,6 @@ impl AppState {
                 "first_victory" => add_unlock(&mut actions, &first_victory, "First Victory"),
                 "battle_hardened" => add_unlock(&mut actions, &battle_hardened, "Battle Hardened"),
                 "victory_march" => add_unlock(&mut actions, &victory_march, "Victory March"),
-                "laurel_hoard" => add_unlock(&mut actions, &laurel_hoard, "Laurel Hoard"),
                 "first_command" => add_unlock(&mut actions, &first_command, "First Command"),
                 "commander_victorious" => {
                     add_unlock(&mut actions, &commander_victorious, "Commander Victorious")
