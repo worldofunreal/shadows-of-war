@@ -1304,13 +1304,53 @@ impl TextRenderer {
         px_scale: f32,
         color: [f32; 4],
     ) {
+        self.push_order_segment(from, to, thickness, dash_px, phase, px_scale, 0.0, color);
+    }
+
+    /// Single-quad marching dashed tactical order arrow from `from` to `to` in physical pixels.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_order_arrow(
+        &mut self,
+        from: [f32; 2],
+        to: [f32; 2],
+        thickness: f32,
+        dash_px: f32,
+        phase: f32,
+        px_scale: f32,
+        arrow_len: f32,
+        color: [f32; 4],
+    ) {
+        self.push_order_segment(
+            from,
+            to,
+            thickness,
+            dash_px,
+            phase,
+            px_scale,
+            arrow_len.max(0.0),
+            color,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_order_segment(
+        &mut self,
+        from: [f32; 2],
+        to: [f32; 2],
+        thickness: f32,
+        dash_px: f32,
+        phase: f32,
+        px_scale: f32,
+        arrow_len: f32,
+        color: [f32; 4],
+    ) {
         let dx = to[0] - from[0];
         let dy = to[1] - from[1];
         let len_sq = dx * dx + dy * dy;
         if !len_sq.is_finite() || len_sq < 16.0 || thickness <= 0.0 || color[3] <= 0.001 {
             return;
         }
-        let pad = (thickness * 2.6 + 6.0 * px_scale.max(0.5)).max(6.0);
+        let pad = (thickness * 2.6 + arrow_len * 0.72 + 6.0 * px_scale.max(0.5)).max(6.0);
         let lo = [from[0].min(to[0]) - pad, from[1].min(to[1]) - pad];
         let hi = [from[0].max(to[0]) + pad, from[1].max(to[1]) + pad];
         self.push_inst(TextInstanceGpu {
@@ -1331,7 +1371,7 @@ impl TextRenderer {
             color,
             outline_color: [0.85, 1.0, 0.92, 0.85],
             face_dilate: px_scale.max(0.5),
-            outline_thickness: 0.0,
+            outline_thickness: arrow_len,
             underlay_offset_y: 0.0,
             underlay_softness: 0.0,
             kind: KIND_ORDER_LINE,

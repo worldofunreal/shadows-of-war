@@ -1289,23 +1289,50 @@ fn shade_order_line(in: VertexOutput) -> vec4<f32> {
         * (1.0 - smoothstep(0.58 - dash_aa, 0.58 + dash_aa, dash_pos));
 
     let end_pad = min(seg_len * 0.22, 22.0 * s);
-    let end_fade = smoothstep(0.0, max(end_pad, 1.0), along)
-        * smoothstep(0.0, max(end_pad, 1.0), seg_len - along);
+    let arrow_len = max(in.outline_thickness, 0.0);
+    let shaft_end_fade = select(
+        smoothstep(0.0, max(end_pad, 1.0), seg_len - along),
+        1.0 - smoothstep(seg_len - arrow_len * 0.8, seg_len - arrow_len * 0.35, along),
+        arrow_len > 0.5,
+    );
+    let end_fade = smoothstep(0.0, max(end_pad, 1.0), along) * shaft_end_fade;
 
     let line_core = 1.0 - smoothstep(half_w - aa * 0.65, half_w + aa * 0.65, dist);
     let bloom = exp(-dist / max(half_w * 2.2, 2.0)) * 0.45;
     let active_dash = mix(0.28, 1.0, dash_mask);
     let rim_shadow = (1.0 - smoothstep(half_w + 0.5 * s, half_w + 2.4 * s, dist)) * (1.0 - line_core) * 0.34;
 
-    let energy_a = clamp(max(line_core, bloom) * dash_mask, 0.0, 1.0);
-    let combined_a = clamp(max(energy_a, rim_shadow * active_dash), 0.0, 1.0) * end_fade;
+    var head_core = 0.0;
+    var head_bloom = 0.0;
+    var head_rim = 0.0;
+    if (arrow_len > 0.5) {
+        let dir = ba / seg_len;
+        let perp = vec2<f32>(-dir.y, dir.x);
+        let back = dot(b - p, dir);
+        let side = abs(dot(p - b, perp));
+        let arrow_hw = arrow_len * 0.64;
+        let slope_n = normalize(vec2<f32>(arrow_len, arrow_hw));
+        let d_side = side * slope_n.x - back * slope_n.y;
+        let d_back = (back - (arrow_len - side * 0.24)) * 0.97;
+        let arrow_sdf = max(max(d_side, -back), d_back);
+        head_core = 1.0 - smoothstep(-aa * 0.65, aa * 0.65, arrow_sdf);
+        head_bloom = exp(-max(arrow_sdf, 0.0) / max(half_w * 2.2, 2.0)) * 0.45;
+        head_rim = (1.0 - smoothstep(0.5 * s, 2.4 * s, arrow_sdf)) * (1.0 - head_core) * 0.34;
+    }
+
+    let shaft_energy = clamp(max(line_core, bloom) * dash_mask, 0.0, 1.0) * end_fade;
+    let shaft_rim = rim_shadow * active_dash * end_fade;
+    let head_energy = clamp(max(head_core, head_bloom), 0.0, 1.0);
+    let energy_a = max(shaft_energy, head_energy);
+    let combined_a = clamp(max(energy_a, max(shaft_rim, head_rim)), 0.0, 1.0);
     let out_a = combined_a * in.color.a * globals.shader_params[__TEXT_OPACITY__].x;
     if (out_a <= 0.001) {
         return vec4<f32>(0.0);
     }
 
-    let core_rgb = mix(in.color.rgb, in.outline_color.rgb, clamp(line_core * 0.72, 0.0, 1.0));
-    let shadow_weight = clamp((rim_shadow * active_dash * (1.0 - energy_a)) / max(combined_a, 0.001), 0.0, 0.68);
+    let core_fill = max(line_core * end_fade, head_core);
+    let core_rgb = mix(in.color.rgb, in.outline_color.rgb, clamp(core_fill * 0.72, 0.0, 1.0));
+    let shadow_weight = clamp((max(shaft_rim, head_rim) * (1.0 - energy_a)) / max(combined_a, 0.001), 0.0, 0.68);
     let final_rgb = mix(core_rgb, vec3<f32>(0.015, 0.04, 0.03), shadow_weight);
     return vec4<f32>(final_rgb, out_a);
 }
