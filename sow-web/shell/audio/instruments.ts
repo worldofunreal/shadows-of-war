@@ -11,6 +11,7 @@
 import {
     CELESTA_REF_HZ,
     clamp,
+    GOLD_COIN_REF_HZ,
     HARP_REF_HZ,
     playBuffer,
     playFilteredNoise,
@@ -90,7 +91,7 @@ export function playTactilePop(v: VoiceRenderCtx, opt: TactilePopOptions): void 
         playTone(v, {
             wave: v.bank.marimbaWave,
             type: "triangle",
-            freq: vary(v.rng, opt.noteHz, 0.01),
+            freq: vary(v.rng, opt.noteHz, 0.003),
             freqStart: opt.noteHz * (opt.popBend && opt.popBend < 1 ? 1.04 : 0.95),
             pitchSnapTime: 0.012,
             delay: delay + 0.002,
@@ -239,27 +240,32 @@ export interface CoinShowerOptions {
     spread?: number;
 }
 
+const COIN_SCALE_HZ = [1760.0, 1975.53, 2349.32, 2637.02, 2959.96, 3520.0, 3951.07, 4698.64];
+
 /**
- * Cascading physical gold coin clinks with beating disc eigenmodes and stereo scatter.
- * Delivers instant Supercell / casino dopamine without ever sounding synthetic.
+ * Cascading physical gold coin clinks strictly quantized to `D Major9` (`A6..D8`).
+ * Delivers Supercell / casino sparkle without microtonal pitch clashes against chords.
  */
 export function playCoinShower(v: VoiceRenderCtx, opt: CoinShowerOptions): void {
     const count = clamp(Math.round(opt.count), 1, 8);
     const baseDelay = opt.delay ?? 0;
     const spacing = opt.spacing ?? 0.038;
-    const pitchBase = opt.pitch ?? 1.0;
     const climb = opt.pitchClimb ?? 0.035;
     const spread = opt.spread ?? 0.52;
+    const baseIdx = (opt.pitch ?? 1.0) >= 1.11 ? 2 : (opt.pitch ?? 1.0) >= 1.05 ? 1 : 0;
 
     let t = baseDelay;
     for (let i = 0; i < count; i++) {
-        const buf = v.bank.goldCoin[(i + Math.floor(v.rng() * 3)) % 3];
+        const noteIdx = climb === 0
+            ? clamp(baseIdx + (i % 3), 0, COIN_SCALE_HZ.length - 1)
+            : clamp(baseIdx + i, 0, COIN_SCALE_HZ.length - 1);
+        const targetHz = COIN_SCALE_HZ[noteIdx];
         const pan = (v.rng() * 2 - 1) * spread;
-        const rate = vary(v.rng, pitchBase * (1 + i * climb), 0.045);
+        const rate = clamp(vary(v.rng, targetHz / GOLD_COIN_REF_HZ, 0.0035), 0.5, 3.2);
         const accent = i === count - 1 ? 1.12 : 0.8 + v.rng() * 0.3;
 
         playBuffer(v, {
-            buffer: buf,
+            buffer: v.bank.goldCoin[0],
             delay: t,
             rate,
             decay: 0.28 + v.rng() * 0.14,
@@ -283,7 +289,7 @@ export function playBountyCoins(v: VoiceRenderCtx): void {
 
 /**
  * Tactile gold-spend stem for composable pairing with `BuildingPlace`, `BuildingUpgrade`,
- * and `ArsenalQueued`: warm leather-pouch weight + 2 descending heavy coin clinks (~25 ms after action).
+ * and `ArsenalQueued`: warm leather-pouch weight + 2 tuned descending sovereign clinks (`A6 -> E6`).
  */
 export function playGoldSpend(v: VoiceRenderCtx, delay = 0.028, gain = 0.28): void {
     playBuffer(v, {
@@ -295,12 +301,12 @@ export function playGoldSpend(v: VoiceRenderCtx, delay = 0.028, gain = 0.28): vo
         filterType: "lowpass",
         filterFreq: 950,
     });
-    const rates = [1.06, 0.94];
+    const rates = [1.0, 0.75];
     for (let i = 0; i < 2; i++) {
         playBuffer(v, {
-            buffer: v.bank.goldCoin[i],
+            buffer: v.bank.goldCoin[0],
             delay: delay + 0.008 + i * 0.044,
-            rate: vary(v.rng, rates[i], 0.03),
+            rate: vary(v.rng, rates[i], 0.004),
             decay: 0.16,
             gain: gain * (i === 0 ? 0.92 : 0.72),
             filterType: "bandpass",
@@ -377,8 +383,8 @@ export function playBrassEnsemble(v: VoiceRenderCtx, opt: BrassEnsembleOptions):
     // 3 detuned unison brass players across L / C / R (zero comb-filtering stagger)
     const voices = [
         { cents: 0, pan: 0, gainScale: 0.44 },
-        { cents: -8.5, pan: -width, gainScale: 0.29 },
-        { cents: 9.2, pan: width, gainScale: 0.29 },
+        { cents: -5.5, pan: -width, gainScale: 0.29 },
+        { cents: 6.0, pan: width, gainScale: 0.29 },
     ];
 
     const startCutoff = clamp(opt.freq * 1.9 * bright, 220, 1400);
@@ -762,4 +768,398 @@ export function playStereoWhoosh(
         pan: dir === 1 ? 0.45 : -0.45,
         shimmerSend: opt.bright ? 0.26 : 0.08,
     });
+}
+
+// ── 12. Bowed Orchestral String Swell (Zero Pluck) ───────────────────────────
+
+/**
+ * Lush detuned bowed string section (`stringWave`) with slow expressive bow
+ * onset and smooth harmonic filter bloom — zero plucked transients.
+ */
+export function playStringSwell(
+    v: VoiceRenderCtx,
+    freqs: readonly number[],
+    opt: {
+        delay?: number;
+        attack?: number;
+        hold?: number;
+        decay?: number;
+        gain: number;
+        brightness?: number;
+        panSpread?: number;
+        goldenHall?: boolean;
+    },
+): void {
+    if (freqs.length === 0) return;
+    const delay = opt.delay ?? 0;
+    const attack = Math.max(0.016, opt.attack ?? 0.055);
+    const hold = Math.max(0, opt.hold ?? 0.04);
+    const decay = Math.max(0.08, opt.decay ?? 0.42);
+    const bright = clamp(opt.brightness ?? 1.0, 0.5, 1.8);
+    const spread = clamp(opt.panSpread ?? 0.46, 0, 0.85);
+    const shimmer = opt.goldenHall !== false;
+    const doublePair = freqs.length <= 3;
+    const perVoiceGain = opt.gain / Math.max(1, Math.sqrt(freqs.length * (doublePair ? 1.7 : 1.0)));
+
+    for (let i = 0; i < freqs.length; i++) {
+        const basePan = freqs.length > 1 ? -spread + (2 * spread * i) / (freqs.length - 1) : 0;
+        const f = Math.max(40, freqs[i]);
+        const cutStart = clamp(f * 2.2 * bright, 320, 4800);
+        const cutEnd = clamp(f * 4.2 * bright, 540, 8200);
+        const pairs = doublePair ? [-4.5, 4.5] : [i % 2 === 0 ? -4.0 : 4.0];
+
+        for (let p = 0; p < pairs.length; p++) {
+            const cents = pairs[p];
+            const pan = doublePair ? clamp(basePan + (p === 0 ? -0.18 : 0.18), -0.85, 0.85) : basePan;
+            playTone(v, {
+                wave: v.bank.stringWave,
+                type: "sawtooth",
+                freq: f,
+                detuneCents: cents,
+                delay: delay + i * 0.008 + p * 0.004,
+                attack,
+                hold,
+                decay,
+                gain: perVoiceGain,
+                filterType: "lowpass",
+                filterFreq: cutStart,
+                filterFreqEnd: cutEnd,
+                filterQ: 0.72,
+                pan,
+                wetSend: shimmer ? 0.14 : 0.38,
+                shimmerSend: shimmer ? 0.56 : 0.1,
+            });
+        }
+    }
+}
+
+// ── 13. Cathedral Pipe Organ Chord ───────────────────────────────────────────
+
+/** Solemn cathedral pipe organ (`organWave`) with gentle pipe-chiff breath in `arenaIR`. */
+export function playOrganChord(
+    v: VoiceRenderCtx,
+    freqs: readonly number[],
+    opt: {
+        delay?: number;
+        attack?: number;
+        hold?: number;
+        decay?: number;
+        gain: number;
+        brightness?: number;
+    },
+): void {
+    if (freqs.length === 0) return;
+    const delay = opt.delay ?? 0;
+    const attack = Math.max(0.015, opt.attack ?? 0.036);
+    const hold = Math.max(0, opt.hold ?? 0.08);
+    const decay = Math.max(0.12, opt.decay ?? 0.58);
+    const bright = clamp(opt.brightness ?? 1.0, 0.5, 1.6);
+    const perNoteGain = opt.gain / Math.max(1, Math.sqrt(freqs.length));
+
+    for (let i = 0; i < freqs.length; i++) {
+        const f = Math.max(40, freqs[i]);
+        const pan = freqs.length > 1 ? -0.34 + (0.68 * i) / (freqs.length - 1) : 0;
+        playTone(v, {
+            wave: v.bank.organWave,
+            type: "sawtooth",
+            freq: f,
+            detuneCents: i % 2 === 0 ? -3.5 : 3.5,
+            delay: delay + i * 0.01,
+            attack,
+            hold,
+            decay,
+            gain: perNoteGain,
+            filterType: "lowpass",
+            filterFreq: clamp(f * 3.8 * bright, 420, 5200),
+            filterFreqEnd: clamp(f * 2.1 * bright, 280, 2600),
+            filterQ: 0.75,
+            pan,
+            wetSend: 0.58,
+            shimmerSend: 0.1,
+        });
+    }
+
+    // Subtle wooden organ pipe chiff at wind-chest onset
+    playFilteredNoise(v, {
+        color: "pink",
+        delay,
+        attack: 0.014,
+        decay: 0.055,
+        gain: opt.gain * 0.16,
+        filterType: "bandpass",
+        filterFreq: 1800,
+        filterFreqEnd: 1100,
+        filterQ: 1.8,
+        wetSend: 0.42,
+    });
+}
+
+// ── 14. Primal Bone / Bamboo Breath Flute ────────────────────────────────────
+
+/** Warm primal bone/bamboo flute with natural embouchure scoop and airy breath (Ancient). */
+export function playBreathFlute(
+    v: VoiceRenderCtx,
+    opt: {
+        freq: number;
+        freqEnd?: number;
+        delay?: number;
+        attack?: number;
+        decay?: number;
+        gain: number;
+        pan?: number;
+        breath?: number;
+    },
+): void {
+    const f = Math.max(110, opt.freq);
+    const delay = opt.delay ?? 0;
+    const attack = Math.max(0.016, opt.attack ?? 0.036);
+    const decay = Math.max(0.08, opt.decay ?? 0.34);
+    const breathMix = clamp(opt.breath ?? 0.28, 0.05, 0.65);
+
+    playTone(v, {
+        type: "triangle",
+        freq: f,
+        freqStart: f * 0.965,
+        pitchSnapTime: Math.min(0.038, attack * 0.9),
+        freqEnd: opt.freqEnd,
+        delay,
+        attack,
+        hold: 0.03,
+        decay,
+        gain: opt.gain * 0.88,
+        filterType: "lowpass",
+        filterFreq: clamp(f * 2.6, 260, 3200),
+        filterQ: 0.7,
+        pan: opt.pan,
+        wetSend: 0.32,
+    });
+
+    // Organic wind-hole breath noise tracking flute embouchure
+    playFilteredNoise(v, {
+        color: "pink",
+        delay,
+        attack: Math.max(0.01, attack * 0.7),
+        decay: attack + decay * 0.78,
+        gain: opt.gain * breathMix,
+        filterType: "bandpass",
+        filterFreq: clamp(f * 2.1, 420, 4800),
+        filterFreqEnd: opt.freqEnd ? clamp(opt.freqEnd * 2.1, 420, 4800) : undefined,
+        filterQ: 4.5,
+        pan: opt.pan,
+        wetSend: 0.28,
+    });
+}
+
+// ── 15. Future Crystalline Supersynth / Glass Pad ────────────────────────────
+
+/** Lush detuned sci-fi harmonic pad (`synthPadWave`) + upward crystalline shimmer sweep. */
+export function playSciFiPad(
+    v: VoiceRenderCtx,
+    freqs: readonly number[],
+    opt: {
+        delay?: number;
+        attack?: number;
+        decay?: number;
+        gain: number;
+        sweepUp?: boolean;
+    },
+): void {
+    if (freqs.length === 0) return;
+    const delay = opt.delay ?? 0;
+    const attack = Math.max(0.02, opt.attack ?? 0.085);
+    const decay = Math.max(0.18, opt.decay ?? 0.72);
+    const sweepUp = opt.sweepUp !== false;
+    const perNoteGain = opt.gain / Math.max(1, Math.sqrt(freqs.length));
+
+    for (let i = 0; i < freqs.length; i++) {
+        const f = Math.max(55, freqs[i]);
+        const pan = freqs.length > 1 ? -0.58 + (1.16 * i) / (freqs.length - 1) : 0;
+        playTone(v, {
+            wave: v.bank.synthPadWave,
+            type: "sawtooth",
+            freq: f,
+            detuneCents: i % 2 === 0 ? -7 : 7,
+            delay: delay + i * 0.014,
+            attack,
+            hold: 0.06,
+            decay,
+            gain: perNoteGain,
+            filterType: "lowpass",
+            filterFreq: sweepUp ? 750 : 3800,
+            filterFreqEnd: sweepUp ? 4400 : 950,
+            filterQ: 1.15,
+            pan,
+            wetSend: 0.16,
+            shimmerSend: 0.78,
+        });
+    }
+
+    // Delicate octave-up harmonic plasma glint
+    const topF = Math.max(180, freqs[freqs.length - 1]) * 2;
+    playFmTone(v, {
+        carrierFreq: clamp(topF * 0.75, 220, 3200),
+        carrierFreqEnd: clamp(topF, 260, 3600),
+        modRatio: 2.0,
+        modIndex: 0.22,
+        modIndexEnd: 0.06,
+        delay: delay + 0.02,
+        attack: Math.max(0.02, attack * 0.8),
+        decay: decay * 0.75,
+        gain: opt.gain * 0.24,
+        shimmerSend: 0.82,
+    });
+}
+
+// ── 16. Modern Tactical Cinema Braam ─────────────────────────────────────────
+
+/** Modern hybrid sub-brass braam with controlled tube saturation and tight punch. */
+export function playCinemaBraam(
+    v: VoiceRenderCtx,
+    opt: {
+        freq: number;
+        delay?: number;
+        attack?: number;
+        hold?: number;
+        decay?: number;
+        gain: number;
+        drive?: number;
+    },
+): void {
+    const f = clamp(opt.freq, 45, 260);
+    const delay = opt.delay ?? 0;
+    const attack = Math.max(0.014, opt.attack ?? 0.032);
+    const hold = Math.max(0, opt.hold ?? 0.055);
+    const decay = Math.max(0.16, opt.decay ?? 0.44);
+    const driveGain = clamp(opt.drive ?? 1.0, 0.5, 1.4);
+
+    const braamDrive = v.createWarmDrive();
+    braamDrive.connect(v.out);
+
+    const voices = [
+        { mult: 1.0, cents: -6, gainScale: 0.52 },
+        { mult: 1.0, cents: 6, gainScale: 0.44 },
+        { mult: 2.0, cents: 0, gainScale: 0.34 },
+    ];
+    for (const voice of voices) {
+        const hz = f * voice.mult;
+        playTone(v, {
+            wave: v.bank.brassWave,
+            type: "sawtooth",
+            freq: hz,
+            detuneCents: voice.cents,
+            delay,
+            attack,
+            hold,
+            decay,
+            gain: opt.gain * voice.gainScale * driveGain,
+            filterType: "lowpass",
+            filterFreq: clamp(f * 2.5, 180, 900),
+            filterFreqEnd: clamp(f * 7.2, 420, 2600),
+            filterQ: 1.1,
+            dest: braamDrive,
+            wetSend: 0.38,
+        });
+    }
+
+    // Tight modern sub chest anchor
+    playSubDrop(v, f, Math.max(32, f * 0.92), attack + hold + decay * 0.72, opt.gain * 0.48, delay, braamDrive);
+}
+
+// ── 17. Atomic Geiger-Müller Counter Burst ───────────────────────────────────
+
+/** Authentic stochastic Geiger electrostatic clicks + optional 60 Hz reactor turbine hum. */
+export function playGeigerBurst(
+    v: VoiceRenderCtx,
+    opt: {
+        delay?: number;
+        decay?: number;
+        rate?: number;
+        gain: number;
+        hum?: boolean;
+        pan?: number;
+    },
+): void {
+    const delay = opt.delay ?? 0;
+    const decay = Math.max(0.1, opt.decay ?? 0.55);
+
+    playBuffer(v, {
+        buffer: v.bank.geigerClicks,
+        delay,
+        rate: clamp(opt.rate ?? 1.0, 0.65, 1.6),
+        randomOffset: true,
+        loop: true,
+        attack: 0.008,
+        decay,
+        gain: opt.gain,
+        filterType: "highpass",
+        filterFreq: 1400,
+        pan: opt.pan,
+        wetSend: 0.24,
+    });
+
+    if (opt.hum !== false) {
+        playTone(v, {
+            type: "sine",
+            freq: 60.0,
+            delay,
+            attack: 0.03,
+            decay: Math.max(0.18, decay * 0.9),
+            gain: opt.gain * 0.22,
+            wetSend: 0.16,
+        });
+        playTone(v, {
+            type: "triangle",
+            freq: 120.0,
+            delay,
+            attack: 0.035,
+            decay: Math.max(0.16, decay * 0.8),
+            gain: opt.gain * 0.12,
+            filterType: "lowpass",
+            filterFreq: 320,
+        });
+    }
+}
+
+// ── 18. Industrial Locomotive Steam & Hydraulic Piston ───────────────────────
+
+/** Heavy pressurized steam valve release + optional cast-iron hydraulic anvil strike. */
+export function playSteamPiston(
+    v: VoiceRenderCtx,
+    opt: {
+        delay?: number;
+        decay?: number;
+        pitch?: number;
+        gain: number;
+        anvil?: boolean;
+        pan?: number;
+    },
+): void {
+    const delay = opt.delay ?? 0;
+    const decay = Math.max(0.14, opt.decay ?? 0.68);
+    const pitch = clamp(opt.pitch ?? 1.0, 0.65, 1.5);
+
+    playBuffer(v, {
+        buffer: v.bank.steamPress,
+        delay,
+        rate: vary(v.rng, pitch, 0.04),
+        attack: 0.008,
+        decay,
+        gain: opt.gain * 0.9,
+        filterType: "highpass",
+        filterFreq: 260,
+        pan: opt.pan,
+        wetSend: 0.38,
+    });
+
+    if (opt.anvil !== false) {
+        playSteelImpact(v, {
+            heavy: true,
+            pitch: 0.84 * pitch,
+            delay: delay + 0.012,
+            gain: opt.gain * 0.72,
+            pan: opt.pan,
+            wetSend: 0.34,
+        });
+        playSubDrop(v, 118 * pitch, Math.max(38, 54 * pitch), 0.14, opt.gain * 0.42, delay + 0.01);
+    }
 }

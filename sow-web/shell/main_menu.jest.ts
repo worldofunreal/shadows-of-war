@@ -229,6 +229,7 @@ export function surfaceSettingsRenderKey(_deleteBusy: boolean, _deleteError: str
         s?.auto_place_districts !== false,
         Boolean(s?.show_fps_ping),
         Boolean(s?.show_match_clock),
+        s?.haptics !== false,
         Boolean(s?.show_dev_tools),
         Boolean(s?.show_dev_tools_available),
         Boolean(menuUi.state?.menu_tips_disabled),

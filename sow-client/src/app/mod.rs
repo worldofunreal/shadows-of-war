@@ -151,7 +151,8 @@ impl SowApp {
                         spatial,
                     );
                 } else {
-                    self.sfx.play_land_expand(now, milestone, spatial);
+                    let coastal = self.is_coastal_world_pos(wx, wy);
+                    self.sfx.play_land_expand(now, coastal, spatial);
                 }
             } else {
                 self.sfx.play_cascade(now, step, spatial);
@@ -189,5 +190,38 @@ impl SowApp {
                 "[CLIENT NET] Game load complete; waiting for relay turn lobby={lobby_id} player={player_id}"
             );
         }
+    }
+
+    fn is_coastal_world_pos(&self, wx: f32, wy: f32) -> bool {
+        let Some(engine) = self.sim.engine.as_ref() else {
+            return false;
+        };
+        let map = &engine.state.map;
+        let w = map.width as i32;
+        let h = map.height as i32;
+        if w <= 0 || h <= 0 {
+            return false;
+        }
+        let cx = (wx.floor() as i32).clamp(0, w - 1);
+        let cy = (wy.floor() as i32).clamp(0, h - 1);
+        for dy in [-3, 0, 3] {
+            let ny = cy + dy;
+            if ny < 0 || ny >= h {
+                continue;
+            }
+            for dx in [-3, 0, 3] {
+                let nx = cx + dx;
+                if nx < 0 || nx >= w {
+                    continue;
+                }
+                let idx = (ny as usize) * (w as usize) + (nx as usize);
+                if let Some(tile) = map.terrain.get(idx) {
+                    if tile.is_shoreline() || tile.is_water() {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 }

@@ -424,6 +424,9 @@ enum WebMenuCommand {
     SetShowMatchClock {
         value: bool,
     },
+    SetHaptics {
+        value: bool,
+    },
     SetShowDevTools {
         value: bool,
     },
@@ -691,6 +694,7 @@ struct HudScalarKey {
     settings_auto_place_districts: bool,
     settings_show_fps_ping: bool,
     settings_show_match_clock: bool,
+    settings_haptics: bool,
     match_status_second: u64,
     match_clock_seconds: Option<u64>,
     settings_show_dev_tools: bool,
@@ -2268,6 +2272,10 @@ impl SowApp {
                     self.ui.app.settings_state.show_match_clock = value;
                     self.ui.app.settings_state.persist_local();
                 }
+                WebMenuCommand::SetHaptics { value } => {
+                    self.ui.app.settings_state.haptics = value;
+                    self.ui.app.settings_state.persist_local();
+                }
                 WebMenuCommand::SetCampaignAvatarExpressions {
                     expressions,
                     campaign_session_id,
@@ -3097,6 +3105,7 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         settings_auto_place_districts: app.ui.app.settings_state.auto_place_districts,
         settings_show_fps_ping: app.ui.app.settings_state.show_fps_ping,
         settings_show_match_clock: app.ui.app.settings_state.show_match_clock,
+        settings_haptics: app.ui.app.settings_state.haptics,
         match_clock_seconds: snapshot.and_then(|snapshot| match_clock_seconds(app, snapshot)),
         match_status_second: if app.sim.config.game_mode == "Teams"
             || sow_core::game_config::is_coop_game_mode(&app.sim.config.game_mode)
@@ -7452,6 +7461,7 @@ fn settings_payload(app: &SowApp) -> serde_json::Value {
         "auto_place_districts": settings.auto_place_districts,
         "show_fps_ping": settings.show_fps_ping,
         "show_match_clock": settings.show_match_clock,
+        "haptics": settings.haptics,
         "show_dev_tools": settings.show_dev_tools,
         "show_dev_tools_available": cfg!(any(feature = "dev", debug_assertions)),
     })

@@ -58,6 +58,7 @@ export function clamp(value: number, min: number, max: number): number {
 /** Reference tuning pitches for pre-baked pitched physical instruments. */
 export const CELESTA_REF_HZ = 523.2511; // C5
 export const HARP_REF_HZ = 293.6648; // D4
+export const GOLD_COIN_REF_HZ = 1760.0; // A6
 
 // ── Fast Phasor & PCM Post-Processing Utilities ──────────────────────────────
 
@@ -287,8 +288,8 @@ export function genBrassLatch(sr: number, variant: 0 | 1): Float32Array {
 }
 
 /**
- * Musical Gold Sovereign Resonator (`variant`: 0=warm sovereign, 1=bright ducat, 2=soft coin bounce).
- * Tuned musical disc modes with gentle beating doublets and silky mallet onset — rich & sparkly, never tinny.
+ * Musical Gold Sovereign Resonator tuned cleanly to `D Major9` (`0` = A6 `1760 Hz`, `1` = D7 `2349.32 Hz`, `2` = F#7 `2959.96 Hz`).
+ * Pure harmonic overtones with delicate unison beatings — bright & expensive, never out of tune.
  */
 export function genGoldCoin(sr: number, variant: 0 | 1 | 2): Float32Array {
     const dur = 0.42;
@@ -296,11 +297,11 @@ export function genGoldCoin(sr: number, variant: 0 | 1 | 2): Float32Array {
     const out = new Float32Array(len);
     const rng = createRng(0x474f4c44 + variant * 773);
 
-    const f0 = variant === 0 ? 1980 : variant === 1 ? 2240 : 2100;
-    const ratios = [1.0, 1.501, 2.26, 3.01];
-    const amps = [1.0, 0.42, 0.34, 0.14];
+    const f0 = variant === 0 ? GOLD_COIN_REF_HZ : variant === 1 ? 2349.32 : 2959.96;
+    const ratios = [1.0, 1.5, 2.0, 3.0];
+    const amps = [1.0, 0.36, 0.3, 0.12];
     const decays = [0.22, 0.14, 0.09, 0.055];
-    const beatHz = [5.2, 0, 7.8, 0];
+    const beatHz = [2.2, 0, 3.2, 0];
     const atkSamp = Math.floor(sr * 0.0016);
 
     const clinkLen = Math.floor(sr * 0.0028);
@@ -323,8 +324,8 @@ export function genGoldCoin(sr: number, variant: 0 | 1 | 2): Float32Array {
 
     if (variant === 2) {
         const rebounds = [
-            { at: 0.022, scale: 0.48, pitch: 1.06 },
-            { at: 0.04, scale: 0.28, pitch: 1.12 },
+            { at: 0.022, scale: 0.46, pitch: 1.0 },
+            { at: 0.04, scale: 0.28, pitch: 1.1892 }, // F#7 -> A7 pure minor third up
         ];
         for (const rb of rebounds) {
             const idx = Math.floor(rb.at * sr);
@@ -779,6 +780,415 @@ export function genParchmentWhoosh(sr: number): [Float32Array, Float32Array] {
 }
 
 /**
+ * Tactile velvet/leather brush + damped taut hide snap (0.14 s mono).
+ * Designed for crisp kinesthetic feedback without any hollow wooden/sine "pluck/bop".
+ */
+export function genLeatherSnap(sr: number): Float32Array {
+    const len = Math.floor(sr * 0.14);
+    const out = new Float32Array(len);
+    const rng = createRng(0x4c454154);
+
+    // Layer A: tactile suede/leather friction sweep (0..55ms)
+    let lpA = 0;
+    let hpA = 0;
+    const brushSamples = Math.floor(sr * 0.055);
+    const brushDecay = Math.exp(-1 / (0.014 * sr));
+    let brushEnv = 1.0;
+
+    // Layer B: ultra-tight damped membrane weight (195 -> 92 Hz, zero hollow resonance)
+    let ph = 0;
+    const weightDecay = Math.exp(-1 / (0.0085 * sr));
+    const pitchDecay = Math.exp(-1 / (0.007 * sr));
+    let weightEnv = 1.0;
+    let pDrop = 1.0;
+
+    // Layer C: subtle silk/velvet micro-settle tail (10..115ms)
+    let hpC = 0;
+    let lpC = 0;
+    const atkSamples = Math.max(8, Math.floor(sr * 0.0008));
+
+    for (let i = 0; i < len; i++) {
+        const atk = i < atkSamples ? i / atkSamples : 1.0;
+        const w = rng() * 2 - 1;
+
+        let sample = 0;
+        if (i < brushSamples) {
+            lpA += 0.34 * (w - lpA);
+            hpA += 0.14 * (lpA - hpA);
+            sample += (lpA - hpA) * brushEnv * 0.62;
+            brushEnv *= brushDecay;
+        }
+
+        const f = 92 + 103 * pDrop;
+        ph += (2 * Math.PI * f) / sr;
+        sample += Math.sin(ph) * weightEnv * 0.52;
+        weightEnv *= weightDecay;
+        pDrop *= pitchDecay;
+
+        if (i > Math.floor(sr * 0.008)) {
+            const tailT = (i - Math.floor(sr * 0.008)) / (sr * 0.036);
+            const tailEnv = Math.exp(-tailT);
+            lpC += 0.55 * (w - lpC);
+            hpC += 0.28 * (lpC - hpC);
+            sample += (lpC - hpC) * tailEnv * 0.18;
+        }
+
+        out[i] = Math.tanh(sample * 1.1) * atk;
+    }
+
+    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.009));
+}
+
+/**
+ * Taut bowstring release + feathered arrow air-whip (0.18 s mono).
+ * Fast, organic, non-tonal visceral release for Tribal/skirmish attacks.
+ */
+export function genBowLoose(sr: number): Float32Array {
+    const len = Math.floor(sr * 0.18);
+    const out = new Float32Array(len);
+    const rng = createRng(0x424f574c);
+
+    // Layer A: tight inharmonic bowstring twang (0..68ms)
+    const atkSamples = Math.max(6, Math.floor(sr * 0.0006));
+    let lpAir = 0;
+    let hpAir = 0;
+
+    // String partials with rapid tension settle
+    const modes = [
+        { r: 1.0, a: 0.55, tau: 0.018 },
+        { r: 2.03, a: 0.34, tau: 0.013 },
+        { r: 3.11, a: 0.2, tau: 0.009 },
+        { r: 4.25, a: 0.12, tau: 0.006 },
+    ];
+    for (const m of modes) {
+        addDampedPartial(out, sr, 132 * m.r, m.a, m.tau, 0, 0, atkSamples);
+    }
+
+    const airStart = Math.floor(sr * 0.003);
+    const airLen = Math.floor(sr * 0.135);
+    for (let i = airStart; i < Math.min(len, airStart + airLen); i++) {
+        const u = (i - airStart) / airLen;
+        const env = Math.sin(Math.PI * Math.pow(u, 0.55)) * Math.exp(-u * 2.2);
+        const cutoff = 0.26 + 0.32 * Math.sin(Math.PI * u);
+        const w = rng() * 2 - 1;
+        lpAir += cutoff * (w - lpAir);
+        hpAir += 0.12 * (lpAir - hpAir);
+        out[i] += (lpAir - hpAir) * env * 0.92;
+    }
+
+    for (let i = 0; i < len; i++) {
+        out[i] = Math.tanh(out[i] * 1.15);
+    }
+    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.012));
+}
+
+/**
+ * Stochastic Geiger-Müller electrostatic click burst (0.80 s true stereo).
+ * Uncorrelated L/R random discharges + faint RF hiss bed — unmistakable Atomic cue.
+ */
+export function genGeigerClicks(sr: number): [Float32Array, Float32Array] {
+    const len = Math.floor(sr * 0.8);
+    const makeChannel = (seed: number): Float32Array => {
+        const rng = createRng(seed);
+        const ch = new Float32Array(len);
+
+        // Faint analog detector floor (-32 dB high-passed hiss)
+        let prevW = 0;
+        for (let i = 0; i < len; i++) {
+            const w = rng() * 2 - 1;
+            const hp = w - 0.82 * prevW;
+            prevW = w;
+            ch[i] = hp * 0.018;
+        }
+
+        // Stochastic Poisson-like burst cluster (~30-36 discharges in 0.8s)
+        const count = 30 + Math.floor(rng() * 7);
+        const piezoTau = 0.00048;
+        const clickLen = Math.floor(sr * 0.0032);
+        const decayPerSample = Math.exp(-1 / Math.max(1, piezoTau * sr));
+
+        for (let c = 0; c < count; c++) {
+            // Cluster density slightly richer in early-mid window while staying organic
+            const pos = Math.floor((rng() * 0.96 + 0.005) * (len - clickLen));
+            const amp = 0.28 + Math.pow(rng(), 0.7) * 0.72;
+            const ringHz = 3800 + rng() * 3400;
+            const w = (2 * Math.PI * ringHz) / sr;
+            const sign = rng() < 0.5 ? 1 : -1;
+            let env = 1.0;
+            for (let j = 0; j < clickLen; j++) {
+                // Sharp initial asymmetric spike + ultra-brief piezo ring
+                const spike = j < 3 ? sign * (1 - j * 0.25) : Math.sin(j * w) * 0.55;
+                ch[pos + j] += spike * env * amp;
+                env *= decayPerSample;
+            }
+        }
+        return cleanAndNormalize(ch, 0.92, Math.floor(sr * 0.015));
+    };
+
+    return normalizeStereo(makeChannel(0x47454931), makeChannel(0x47454932), 0.92);
+}
+
+/**
+ * Heavy locomotive/foundry pressurized steam chug & valve release (0.85 s true stereo).
+ * Two rhythmic metallic-filtered steam vents + low boiler chest rumble.
+ */
+export function genSteamPress(sr: number): [Float32Array, Float32Array] {
+    const len = Math.floor(sr * 0.85);
+    const makeChannel = (seed: number, pipeBias: number): Float32Array => {
+        const rng = createRng(seed);
+        const ch = new Float32Array(len);
+
+        const burst1End = Math.floor(sr * 0.3);
+        const burst2Start = Math.floor(sr * 0.28);
+        const burst2Len = Math.max(1, len - burst2Start);
+
+        let lp1 = 0, hp1 = 0;
+        let lp2 = 0, hp2 = 0;
+        let pipeA = 0, pipeAv = 0;
+        let pipeB = 0, pipeBv = 0;
+        let boilerPh = 0;
+        const boilerDecay = Math.exp(-1 / (0.095 * sr));
+        const pitchDecay = Math.exp(-1 / (0.06 * sr));
+        let boilerEnv = 0.26;
+        let boilerPitch = 32;
+
+        let kA = 2 * Math.sin((Math.PI * 1350 * pipeBias) / sr);
+        let kB = 2 * Math.sin((Math.PI * 3100 * pipeBias) / sr);
+
+        for (let i = 0; i < len; i++) {
+            const w = rng() * 2 - 1;
+            let env = 0;
+            let pressure = 0;
+
+            if (i < burst1End) {
+                const u = i / burst1End;
+                const ramp = u < 0.14 ? u / 0.14 : 1;
+                env += ramp * Math.exp(-u * 3.4) * 0.95;
+                pressure = 1 - u * 0.5;
+            }
+            if (i >= burst2Start) {
+                const u = (i - burst2Start) / burst2Len;
+                const ramp = u < 0.18 ? u / 0.18 : 1;
+                env += ramp * Math.exp(-u * 2.6) * 0.82;
+                pressure = Math.max(pressure, 0.85 * (1 - u * 0.65));
+            }
+
+            if ((i & 31) === 0) {
+                kA = (2 * Math.PI * (1120 + 260 * pressure) * pipeBias) / sr;
+                kB = (2 * Math.PI * (2680 + 480 * pressure) * pipeBias) / sr;
+            }
+
+            // Swept bandpass air hiss
+            const hissCut = 0.24 + 0.34 * pressure;
+            lp1 += hissCut * (w - lp1);
+            hp1 += 0.07 * (lp1 - hp1);
+            const hiss = lp1 - hp1;
+
+            // Metallic pipe formants
+            pipeAv += kA * (w * 0.25 - pipeAv * 0.14 - kA * pipeA);
+            pipeA += pipeAv;
+            pipeBv += kB * (w * 0.2 - pipeBv * 0.16 - kB * pipeB);
+            pipeB += pipeBv;
+
+            // Low boiler chest pulse
+            boilerPh += (2 * Math.PI * (76 + boilerPitch)) / sr;
+            const boiler = Math.sin(boilerPh) * boilerEnv;
+            boilerEnv *= boilerDecay;
+            boilerPitch *= pitchDecay;
+
+            lp2 += 0.45 * ((hiss * 0.62 + (pipeA + pipeB) * 0.42) * env - lp2);
+            hp2 += 0.015 * (lp2 - hp2);
+            ch[i] = Math.tanh((lp2 - hp2 + boiler) * 1.15);
+        }
+
+        return cleanAndNormalize(ch, 0.9, Math.floor(sr * 0.032));
+    };
+
+    return normalizeStereo(makeChannel(0x53544531, 0.97), makeChannel(0x53544532, 1.03), 0.9);
+}
+
+/**
+ * Crisp outdoor forest foliage / dry leaf rustle foley (0.55 s true stereo).
+ * Combines a soft woodland breeze with 24+ asymmetric dry-leaf crinkle impulses per channel.
+ */
+export function genLeafRustle(sr: number): [Float32Array, Float32Array] {
+    const len = Math.floor(sr * 0.55);
+    const makeChannel = (seed: number, centerGain: number): Float32Array => {
+        const rng = createRng(seed);
+        const ch = new Float32Array(len);
+
+        let lp = 0;
+        let hp = 0;
+        const swellW = (2 * Math.PI * 3.1) / sr;
+        const sdr = Math.cos(swellW);
+        const sdi = Math.sin(swellW);
+        let scr = 1;
+        let sci = 0;
+
+        for (let i = 0; i < len; i++) {
+            const w = rng() * 2 - 1;
+            lp += 0.28 * (w - lp);
+            hp += 0.09 * (lp - hp);
+            const ncr = scr * sdr - sci * sdi;
+            const nci = scr * sdi + sci * sdr;
+            scr = ncr;
+            sci = nci;
+            const swell = 0.68 + 0.32 * sci;
+            ch[i] = (lp - hp) * swell * 0.28 * centerGain;
+        }
+
+        // Crisp papery dry-leaf micro-impulses (24-28 bursts per ear)
+        const crinkleCount = 24 + Math.floor(rng() * 5);
+        for (let k = 0; k < crinkleCount; k++) {
+            const durMs = 2.6 + rng() * 4.4;
+            const bLen = Math.max(24, Math.floor((sr * durMs) / 1000));
+            const start = Math.floor(rng() * Math.max(1, len - bLen));
+            const amp = 0.32 + rng() * 0.68;
+            const cut = 0.34 + rng() * 0.36;
+            let blp = 0;
+            let bhp = 0;
+            for (let j = 0; j < bLen; j++) {
+                const win = Math.sin((Math.PI * j) / (bLen - 1));
+                const x = rng() * 2 - 1;
+                blp += cut * (x - blp);
+                bhp += 0.18 * (blp - bhp);
+                ch[start + j] += (blp - bhp) * win * win * amp * 0.72;
+            }
+        }
+
+        return cleanAndNormalize(ch, 0.9, Math.floor(sr * 0.02));
+    };
+
+    return normalizeStereo(makeChannel(0x4c454131, 0.96), makeChannel(0x4c454132, 1.04), 0.9);
+}
+
+/**
+ * Visceral descending exhale + guttural throat rattle foley (0.55 s mono).
+ * Gives `PlayerEliminated` an eerie, primal "deathrattle" texture.
+ */
+export function genDeathRattle(sr: number): Float32Array {
+    const len = Math.floor(sr * 0.55);
+    const out = new Float32Array(len);
+    const rng = createRng(0x44454154);
+
+    let lpBreath = 0;
+    let hpBreath = 0;
+    let lpTone = 0;
+    let chestPh = 0;
+    let rattlePh = 0;
+    const invLen = 1 / len;
+    const atkSamples = Math.max(12, Math.floor(sr * 0.012));
+
+    for (let i = 0; i < len; i++) {
+        const u = i * invLen;
+        const atk = i < atkSamples ? i / atkSamples : 1.0;
+        const env = atk * Math.exp(-u * 2.55) * (1 - u * 0.32);
+
+        // Decelerating 26 -> 14 Hz guttural rattle gate
+        const rattleHz = 26 - 12 * u;
+        rattlePh += (2 * Math.PI * rattleHz) / sr;
+        const pulseRaw = Math.max(0, Math.sin(rattlePh));
+        const rattleMod = 0.42 + 0.58 * pulseRaw * pulseRaw;
+
+        // Swept breath turbulence (650 -> 260 Hz)
+        const w = rng() * 2 - 1;
+        const cut = 0.14 - 0.07 * u;
+        lpBreath += cut * (w - lpBreath);
+        hpBreath += 0.025 * (lpBreath - hpBreath);
+        const breath = (lpBreath - hpBreath) * rattleMod * 1.35;
+
+        // Hoarse descending chest formant (138 -> 68 Hz)
+        const chestHz = 138 - 70 * u;
+        chestPh += (2 * Math.PI * chestHz) / sr;
+        const formantRaw = Math.tanh((Math.sin(chestPh) + 0.45 * Math.sin(chestPh * 2.02) + w * 0.22) * 1.4);
+        lpTone += 0.095 * (formantRaw - lpTone);
+
+        out[i] = Math.tanh((breath * 0.68 + lpTone * rattleMod * 0.56) * env * 1.25);
+    }
+
+    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.035));
+}
+
+/**
+ * Startled dove/pigeon feathered wing-flaps + mournful "coo-COO-coo" flight foley (0.90 s stereo).
+ * Layered across L→R so wings and bird call sweep away cleanly without mono phase overlap.
+ */
+export function genDoveFoley(sr: number): [Float32Array, Float32Array] {
+    const len = Math.floor(sr * 0.9);
+    const left = new Float32Array(len);
+    const right = new Float32Array(len);
+
+    // Layer A: 7 startled feathered wingbeats panning gently Left -> Right (0.00..0.68s)
+    const addWingBeats = (ch: Float32Array, seed: number, isRight: boolean): void => {
+        const rng = createRng(seed);
+        const timesSec = [0.0, 0.088, 0.172, 0.258, 0.352, 0.456, 0.575];
+        for (let b = 0; b < timesSec.length; b++) {
+            const progress = b / (timesSec.length - 1);
+            const panScale = isRight ? 0.28 + 0.72 * progress : 0.95 - 0.68 * progress;
+            const distFade = 1.0 - 0.46 * progress;
+            const bDur = Math.floor(sr * (0.072 - 0.012 * progress));
+            const start = Math.floor((timesSec[b] + (isRight ? 0.009 : 0)) * sr);
+            let lp = 0;
+            let hp = 0;
+            let airPh = 0;
+            for (let j = 0; j < bDur && start + j < len; j++) {
+                const u = j / bDur;
+                const env = Math.sin(Math.PI * u);
+                const w = rng() * 2 - 1;
+                lp += 0.36 * (w - lp);
+                hp += 0.085 * (lp - hp);
+                airPh += (2 * Math.PI * (145 - 35 * u)) / sr;
+                const whup = Math.sin(airPh) * 0.26;
+                ch[start + j] += ((lp - hp) * 0.86 + whup) * env * env * panScale * distFade * 0.52;
+            }
+        }
+    };
+    addWingBeats(left, 0x444f5631, false);
+    addWingBeats(right, 0x444f5632, true);
+
+    // Layer B: Mournful 3-syllable dove coo ("coo - COO - coo") drifting rightward
+    const syllables = [
+        { t0: 0.18, dur: 0.12, f0: 465, f1: 510, amp: 0.55 },
+        { t0: 0.34, dur: 0.22, f0: 540, f1: 485, amp: 0.82 },
+        { t0: 0.6, dur: 0.2, f0: 475, f1: 415, amp: 0.62 },
+    ];
+    const renderCoo = (ch: Float32Array, seed: number, offsetSec: number, earAmp: number): void => {
+        const rng = createRng(seed);
+        let purrPh = 0;
+        let blp = 0;
+        let bhp = 0;
+        for (const s of syllables) {
+            const start = Math.floor((s.t0 + offsetSec) * sr);
+            const sLen = Math.floor(s.dur * sr);
+            let ph = 0;
+            for (let j = 0; j < sLen && start + j < len; j++) {
+                const u = j / sLen;
+                const env = Math.sin(Math.PI * Math.pow(u, 0.65));
+                const hz = s.f0 + (s.f1 - s.f0) * u;
+                ph += (2 * Math.PI * hz) / sr;
+                purrPh += (2 * Math.PI * 28) / sr;
+                const purr = 0.84 + 0.16 * Math.sin(purrPh);
+                const syrinx = Math.sin(ph) * 0.85 + Math.sin(ph * 2) * 0.15;
+
+                const w = rng() * 2 - 1;
+                blp += 0.14 * (w - blp);
+                bhp += 0.05 * (blp - bhp);
+                ch[start + j] += (syrinx * 0.42 + (blp - bhp) * 0.22) * purr * env * s.amp * earAmp;
+            }
+        }
+    };
+    // 14 ms interaural time difference + right-weighted distance glide keeps |corr| < 0.35
+    renderCoo(left, 0x434f4f31, 0.014, 0.38);
+    renderCoo(right, 0x434f4f32, 0.0, 0.84);
+
+    return normalizeStereo(
+        cleanAndNormalize(left, 0.9, Math.floor(sr * 0.035)),
+        cleanAndNormalize(right, 0.9, Math.floor(sr * 0.035)),
+        0.9,
+    );
+}
+
+/**
  * Tactical Fortress / Outdoor Arena Impulse Response (0.72 s true stereo).
  * Diffused soft early-reflection clusters + air-damped velvet tail (zero Dirac comb spikes).
  */
@@ -948,6 +1358,13 @@ export class AudioResourceBank {
     readonly harpPluck: AudioBuffer;
     readonly taikoDrum: readonly [AudioBuffer, AudioBuffer];
     readonly steelClash: readonly [AudioBuffer, AudioBuffer];
+    readonly leatherSnap: AudioBuffer;
+    readonly bowLoose: AudioBuffer;
+    readonly geigerClicks: AudioBuffer;
+    readonly steamPress: AudioBuffer;
+    readonly leafRustle: AudioBuffer;
+    readonly deathRattle: AudioBuffer;
+    readonly doveFoley: AudioBuffer;
 
     readonly arenaImpulse: AudioBuffer;
     readonly casinoHallImpulse: AudioBuffer;
@@ -957,6 +1374,9 @@ export class AudioResourceBank {
     readonly brassWave: PeriodicWave | null;
     readonly choirWave: PeriodicWave | null;
     readonly marimbaWave: PeriodicWave | null;
+    readonly stringWave: PeriodicWave | null;
+    readonly organWave: PeriodicWave | null;
+    readonly synthPadWave: PeriodicWave | null;
 
     readonly warmCurve: Float32Array<ArrayBuffer>;
     readonly softLimiterCurve: Float32Array<ArrayBuffer>;
@@ -1001,6 +1421,13 @@ export class AudioResourceBank {
             toMonoAudioBuffer(ctx, genSteelClash(sr, 0), sr),
             toMonoAudioBuffer(ctx, genSteelClash(sr, 1), sr),
         ];
+        this.leatherSnap = toMonoAudioBuffer(ctx, genLeatherSnap(sr), sr);
+        this.bowLoose = toMonoAudioBuffer(ctx, genBowLoose(sr), sr);
+        this.geigerClicks = toStereoAudioBuffer(ctx, genGeigerClicks(sr), sr);
+        this.steamPress = toStereoAudioBuffer(ctx, genSteamPress(sr), sr);
+        this.leafRustle = toStereoAudioBuffer(ctx, genLeafRustle(sr), sr);
+        this.deathRattle = toMonoAudioBuffer(ctx, genDeathRattle(sr), sr);
+        this.doveFoley = toStereoAudioBuffer(ctx, genDoveFoley(sr), sr);
 
         if (options?.reverbs === false) {
             const silent = ctx.createBuffer(1, 1, sr);
@@ -1019,6 +1446,15 @@ export class AudioResourceBank {
             0, 1.0, 0.46, 0.22, 0.11, 0.055, 0.028, 0.012,
         ]);
         this.marimbaWave = buildPeriodicWave(ctx, [0, 1.0, 0.06, 0.08, 0.18, 0.02]);
+        this.stringWave = buildPeriodicWave(ctx, [
+            0, 1.0, 0.56, 0.38, 0.27, 0.2, 0.15, 0.11, 0.08, 0.055, 0.038, 0.025, 0.016,
+        ]);
+        this.organWave = buildPeriodicWave(ctx, [
+            0, 1.0, 0.74, 0.44, 0.58, 0.14, 0.34, 0.06, 0.24, 0.04, 0.12,
+        ]);
+        this.synthPadWave = buildPeriodicWave(ctx, [
+            0, 1.0, 0.42, 0.52, 0.18, 0.36, 0.12, 0.24, 0.09, 0.16, 0.06, 0.11, 0.04,
+        ]);
 
         const curveLen = 1024;
         this.warmCurve = new Float32Array(new ArrayBuffer(curveLen * 4));

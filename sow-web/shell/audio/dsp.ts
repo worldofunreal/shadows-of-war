@@ -31,6 +31,7 @@ export {
     CELESTA_REF_HZ,
     clamp,
     createRng,
+    GOLD_COIN_REF_HZ,
     HARP_REF_HZ,
     type SeededRng,
 } from "./synth_bank.ts";

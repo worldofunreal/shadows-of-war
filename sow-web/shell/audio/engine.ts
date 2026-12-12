@@ -35,6 +35,7 @@ import {
     createRng,
     type VoiceRenderCtx,
 } from "./dsp.ts";
+import { playHaptic, playHapticBatch, setHapticsEnabled } from "./haptics.ts";
 import {
     CATEGORY_VOICE_BUDGET,
     CUE_REGISTRY,
@@ -401,6 +402,9 @@ export class AudioEngine implements SowAudioPublicApi {
 
     syncSettings(settings: AudioSettingsSnapshot | null | undefined): void {
         if (!settings) return;
+        if (typeof settings.haptics === "boolean") {
+            setHapticsEnabled(settings.haptics);
+        }
         if (typeof settings.mute_all === "boolean") {
             this.muteAll = settings.mute_all;
         }
@@ -468,6 +472,7 @@ export class AudioEngine implements SowAudioPublicApi {
      * Reads `AUDIO_EVENT_STRIDE = 6` floats per cue: `[cueId, subtype, pan, gain, intensity, seed]`.
      */
     flushWasmBatch(batch: Float32Array): void {
+        playHapticBatch(batch);
         if (this.tabHidden || this.muteAll || this.sfxVolume <= 0.001 || this.isPortalMuted()) {
             return;
         }
@@ -503,6 +508,7 @@ export class AudioEngine implements SowAudioPublicApi {
 
     /** Direct entry point for GUI/HUD/Menu micro-interactions in TypeScript. */
     playUi(cue: AudioCueId, subtype = 0, intensity = 0.5, pan = 0): void {
+        playHaptic(cue, subtype, intensity);
         if (this.tabHidden || this.muteAll || this.sfxVolume <= 0.001 || this.isPortalMuted()) {
             return;
         }

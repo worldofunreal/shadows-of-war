@@ -16,6 +16,7 @@ import { renderDirectiveCard } from "./main_menu.missions.ts";
 import { renderSettingsPrivacySection } from "./main_menu.shell.ts";
 import {
     renderAdvisorTipsSettingRow,
+    renderHapticsSettingRow,
     renderMatchClockSettingRow,
     renderAutoPlaceDistrictsSettingRow,
     renderLocaleSettingRow,
@@ -165,6 +166,7 @@ export function renderSettings() {
         renderLocaleSettingRow() +
         renderAdvisorTipsSettingRow() +
         renderMatchClockSettingRow() +
+        renderHapticsSettingRow() +
         renderAutoPlaceDistrictsSettingRow(settings.auto_place_districts !== false) +
         "</div></section>" +
         "</div>" +
@@ -254,6 +256,7 @@ export function surfaceSettingsRenderKey(_deleteBusy: boolean, _deleteError: str
         s?.auto_place_districts !== false,
         Boolean(s?.show_fps_ping),
         Boolean(s?.show_match_clock),
+        s?.haptics !== false,
         Boolean(s?.show_dev_tools),
         Boolean(s?.show_dev_tools_available),
         Boolean(menuUi.state?.menu_tips_disabled),

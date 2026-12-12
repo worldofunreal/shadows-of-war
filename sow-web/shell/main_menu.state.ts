@@ -301,6 +301,7 @@ export interface MenuSettings {
     auto_place_districts: boolean;
     show_fps_ping: boolean;
     show_match_clock: boolean;
+    haptics: boolean;
     show_dev_tools: boolean;
     show_dev_tools_available: boolean;
 }

@@ -311,7 +311,7 @@ export function synthEmote(v: VoiceRenderCtx, t: CueTrigger): void {
             playTaikoHit(v, { heavy: false, pitch: 0.88, gain: 0.44, rimCrack: 0.5 });
             playSteelImpact(v, { heavy: false, pitch: 1.02, delay: 0.012, gain: 0.28, wetSend: 0.32 });
             playBrassEnsemble(v, {
-                freq: vary(v.rng, 196.0, 0.02),
+                freq: vary(v.rng, 196.0, 0.006),
                 freqEnd: 155.56,
                 delay: 0.015,
                 attack: 0.018,

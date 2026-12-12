@@ -261,6 +261,12 @@ export const CombatAudioSubtype = {
     Counter: 4,
 } as const;
 
+/** Terrain-aware foley subtypes for `LandExpand`. */
+export const LandExpandSubtype = {
+    Nature: 0,
+    Beach: 1,
+} as const;
+
 /** `PlayerEliminated` archetype from Rust, with a flag for an actual local payout. */
 export const EliminationAudioSubtype = { Tribe: 0, Nation: 1, Human: 2, Bounty: 4 } as const;
 
@@ -353,6 +359,7 @@ export interface CueTrigger {
 /** Settings mirrored from Rust `SettingsState` and browser shell controls. */
 export interface AudioSettingsSnapshot {
     mute_all?: boolean;
+    haptics?: boolean;
     music_volume?: number;
     sfx_volume?: number;
 }

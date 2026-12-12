@@ -3698,15 +3698,6 @@ function matchGoalIconMarkup(highlight: MatchGoalHighlight): string {
             );
         }
     }
-    if (meta.iconKind === "laurel") {
-        return (
-            "<span class='sow-match-goals-toast__icon sow-match-goals-toast__icon--laurel' aria-hidden='true'>" +
-            "<img class='sow-match-goals-toast__laurel' src='" +
-            esc(currencyAsset("laurel")) +
-            "' alt='' decoding='async'>" +
-            "</span>"
-        );
-    }
     const glyphName = meta.iconKind === "hero" ? "solo" : meta.iconKind;
     const glyph = menuIcon(glyphName, "sow-match-goals-toast__svg") || menuIcon("cup", "sow-match-goals-toast__svg");
     return (
@@ -6582,6 +6573,10 @@ root.addEventListener("change", function (event) {
     }
     if (input instanceof HTMLInputElement && input.dataset.setting === "free_zoom_out")
         send("set_free_zoom_out", { value: input.checked });
+    if (input instanceof HTMLInputElement && input.dataset.setting === "haptics") {
+        syncAudioSettings({ haptics: input.checked });
+        send("set_haptics", { value: input.checked });
+    }
     if (input instanceof HTMLInputElement && input.dataset.setting === "show_match_clock")
         send("set_show_match_clock", { value: input.checked });
     if (input instanceof HTMLInputElement && input.dataset.setting === "auto_place_districts")

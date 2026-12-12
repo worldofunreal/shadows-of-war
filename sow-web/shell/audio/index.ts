@@ -27,6 +27,7 @@ export {
     eraPerkIdFromKey,
     FleetOrderSubtype,
     GoldFlowAudioSubtype,
+    LandExpandSubtype,
     MatchPhaseAudioKind,
     NukeAudioLevel,
     ResourceAudioSubtype,
@@ -47,6 +48,7 @@ export {
 } from "./types.ts";
 
 export { audioEngine, AudioEngine, VoiceBudgetGate } from "./engine.ts";
+export { hapticsSupported } from "./haptics.ts";
 export {
     consumeScreenSwitchSoundSuppression,
     installSurfaceHoverPressAudio,

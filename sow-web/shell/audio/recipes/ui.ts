@@ -12,9 +12,7 @@
  */
 
 import {
-    CELESTA_REF_HZ,
     clamp,
-    HARP_REF_HZ,
     MAJOR9_D,
     playBuffer,
     playFilteredNoise,
@@ -31,6 +29,7 @@ import {
     playHarpPluck,
     playSteelImpact,
     playStereoWhoosh,
+    playStringSwell,
     playTactilePop,
     playTaikoHit,
 } from "../instruments.ts";
@@ -44,90 +43,114 @@ import {
     type CueTrigger,
 } from "../types.ts";
 
-/** `UiClick` — Tactile carved-wood / royal-stone button (`subtype`: 0=default, 1=primary CTA, 2=back/cancel). */
+/** `UiClick` — Clean Pattern A (`Primary`/`Back`) & Pattern B (`Default`) button cues (zero harsh clack). */
 export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
     const variant = Math.round(t.subtype);
 
     if (variant === 1) {
-        // Primary CTA (Play / Confirm / Buy): authoritative royal marble pop + brass latch + warm harp seal
+        // Primary CTA (Play / Confirm / Buy — Pattern A): airy sweep + stone anchor + open fifth
+        playStereoWhoosh(v, { direction: 1, decay: 0.1, gain: 0.14, bright: true });
         playTactilePop(v, {
             material: "stone",
-            pitch: 1.02,
+            pitch: 1.0,
             popBend: 1.12,
-            noteHz: 440.0, // A4 warm grounding
-            gain: 0.4,
+            delay: 0.005,
+            gain: 0.32,
             shimmerSend: 0.16,
         });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.006,
-            rate: vary(v.rng, 1.12, 0.03),
-            decay: 0.045,
-            gain: 0.14,
-            shimmerSend: 0.18,
+        playHarpPluck(v, {
+            freq: 587.33,
+            delay: 0.008,
+            decay: 0.26,
+            gain: 0.15,
+            pan: -0.18,
+            shimmerSend: 0.38,
         });
         playHarpPluck(v, {
-            freq: 587.33, // D5 subtle noble seal
-            delay: 0.008,
-            decay: 0.22,
+            freq: 880.0,
+            delay: 0.038,
+            decay: 0.3,
             gain: 0.14,
-            shimmerSend: 0.24,
+            pan: 0.18,
+            shimmerSend: 0.42,
         });
         return;
     }
 
     if (variant === 2) {
-        // Back / Cancel: soft cushioned descending rosewood tock
+        // Back / Cancel (Pattern A descending): soft cushion settle + mellow harp fourth
+        playStereoWhoosh(v, { direction: -1, decay: 0.1, gain: 0.14, bright: false });
         playTactilePop(v, {
             material: "wood",
             pitch: 0.84,
-            popBend: 0.82,
-            noteHz: 392.0, // G4
-            gain: 0.34,
+            popBend: 0.84,
+            delay: 0.008,
+            gain: 0.26,
             shimmerSend: 0.08,
+        });
+        playHarpPluck(v, {
+            freq: 440.0,
+            delay: 0.014,
+            decay: 0.22,
+            gain: 0.11,
+            shimmerSend: 0.28,
         });
         return;
     }
 
-    // Default UI button: addictive Supercell carved-wood/ivory bouncy pop + crisp stone edge
-    const subtleNotes = [587.33, 659.25, 587.33, 739.99];
+    // Default UI button (Pattern B): crisp rosewood detent + subtle low-sparkle celesta ping
+    const subtleNotes = [587.33, 659.25, 739.99];
     const note = subtleNotes[Math.floor(v.rng() * subtleNotes.length)];
-    playTactilePop(v, {
-        material: "wood",
-        pitch: 1.1,
-        popBend: 1.18,
-        noteHz: note,
-        gain: 0.38,
-        shimmerSend: 0.12,
+    playBuffer(v, {
+        buffer: v.bank.woodThock[2],
+        rate: vary(v.rng, 1.12, 0.04),
+        decay: 0.048,
+        gain: 0.26,
+        shimmerSend: 0.1,
     });
     playBuffer(v, {
         buffer: v.bank.stoneClick[0],
         delay: 0.003,
         rate: vary(v.rng, 1.16, 0.04),
-        decay: 0.032,
+        decay: 0.036,
+        gain: 0.11,
+    });
+    playCasinoChime(v, {
+        freq: note,
+        delay: 0.004,
+        decay: 0.13,
         gain: 0.12,
-        shimmerSend: 0.1,
+        sparkle: 0.18,
+        shimmerSend: 0.24,
     });
 }
 
-/** `UiTabSwitch` — Silky stereo directional card glide + precision brass detent (`subtype`: 0=neutral, 1=fwd, 2=back). */
+/** `UiTabSwitch` — Clean Pattern A directional card glide + suede detent + single harmonic pluck. */
 export function synthUiTabSwitch(v: VoiceRenderCtx, t: CueTrigger): void {
     const back = Math.round(t.subtype) === 2;
     playStereoWhoosh(v, {
         direction: back ? -1 : 1,
         decay: 0.11,
-        gain: 0.24,
-        bright: true,
+        gain: 0.22,
+        bright: !back,
     });
-    playTactilePop(v, {
-        material: "brass",
-        pitch: back ? 0.92 : 1.14,
-        popBend: back ? 0.9 : 1.14,
-        noteHz: back ? 440.0 : 659.25,
+    playBuffer(v, {
+        buffer: v.bank.leatherSnap,
+        delay: 0.006,
+        rate: back ? 0.94 : 1.12,
+        decay: 0.065,
+        gain: 0.24,
+        filterType: "highpass",
+        filterFreq: 220,
+        shimmerSend: 0.14,
+    });
+    playHarpPluck(v, {
+        freq: back ? 440.0 : 659.25,
         delay: 0.012,
-        gain: 0.26,
-        pan: back ? -0.18 : 0.18,
-        shimmerSend: 0.16,
+        decay: 0.24,
+        gain: 0.14,
+        pan: back ? -0.2 : 0.2,
+        shimmerSend: 0.36,
     });
 }
 
@@ -160,61 +183,85 @@ export function synthUiModalOpen(v: VoiceRenderCtx, _t: CueTrigger): void {
     });
 }
 
-/** `UiModalClose` — Cushioned reverse glide + gentle rosewood settle. */
+/** `UiModalClose` — Descending Pattern A mirror of `UiModalOpen`: reverse glide + wood settle + soft descending fifth. */
 export function synthUiModalClose(v: VoiceRenderCtx, _t: CueTrigger): void {
-    playStereoWhoosh(v, { direction: -1, decay: 0.12, gain: 0.22, bright: false });
+    playStereoWhoosh(v, { direction: -1, decay: 0.13, gain: 0.22, bright: false });
     playTactilePop(v, {
         material: "wood",
-        pitch: 0.78,
+        pitch: 0.82,
         popBend: 0.84,
-        noteHz: 369.99, // F#4 warm resolution
-        delay: 0.015,
-        gain: 0.28,
+        delay: 0.008,
+        gain: 0.24,
         shimmerSend: 0.1,
     });
-}
-
-/** `UiRadialOpen` — Machined brass compass wheel unfolding with triple clockwork micro-ticks. */
-export function synthUiRadialOpen(v: VoiceRenderCtx, _t: CueTrigger): void {
-    playStereoWhoosh(v, { direction: 1, decay: 0.11, gain: 0.2, bright: true });
-    const rates = [0.92, 1.1, 1.3];
-    const pans = [-0.34, 0, 0.34];
-    for (let i = 0; i < 3; i++) {
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: i * 0.022,
-            rate: vary(v.rng, rates[i], 0.03),
-            decay: 0.055,
-            gain: 0.2 + i * 0.04,
-            pan: pans[i],
-            shimmerSend: 0.2,
-        });
-    }
-    playCasinoChime(v, {
-        freq: 739.99, // F#5 subtle gleam
-        delay: 0.035,
-        decay: 0.2,
+    playHarpPluck(v, {
+        freq: 880.0,
+        delay: 0.014,
+        decay: 0.24,
         gain: 0.13,
-        sparkle: 0.3,
+        pan: 0.2,
+        shimmerSend: 0.34,
+    });
+    playHarpPluck(v, {
+        freq: 587.33,
+        delay: 0.048,
+        decay: 0.32,
+        gain: 0.14,
+        pan: -0.2,
+        shimmerSend: 0.38,
     });
 }
 
-/** `UiRadialClose` — Crisp magnetic brass retract latch. */
-export function synthUiRadialClose(v: VoiceRenderCtx, _t: CueTrigger): void {
+/** `UiRadialOpen` — Clean compass unfold: silky stereo air + twin wood detents + low-sparkle chime. */
+export function synthUiRadialOpen(v: VoiceRenderCtx, _t: CueTrigger): void {
+    playStereoWhoosh(v, { direction: 1, decay: 0.12, gain: 0.22, bright: true });
     playBuffer(v, {
-        buffer: v.bank.brassLatch[1],
-        rate: vary(v.rng, 0.96, 0.04),
-        rateEnd: 0.76,
-        decay: 0.075,
-        gain: 0.26,
-        shimmerSend: 0.12,
-    });
-    playTactilePop(v, {
-        material: "wood",
-        pitch: 0.86,
-        popBend: 0.85,
-        delay: 0.012,
+        buffer: v.bank.woodThock[2],
+        delay: 0.004,
+        rate: vary(v.rng, 1.04, 0.03),
+        decay: 0.045,
         gain: 0.18,
+        pan: -0.24,
+        shimmerSend: 0.14,
+    });
+    playBuffer(v, {
+        buffer: v.bank.woodThock[2],
+        delay: 0.032,
+        rate: vary(v.rng, 1.24, 0.03),
+        decay: 0.045,
+        gain: 0.2,
+        pan: 0.24,
+        shimmerSend: 0.16,
+    });
+    playCasinoChime(v, {
+        freq: 739.99,
+        delay: 0.028,
+        decay: 0.18,
+        gain: 0.14,
+        sparkle: 0.2,
+        shimmerSend: 0.3,
+    });
+}
+
+/** `UiRadialClose` — Clean cushioned retract: reverse air + soft leather seal + subtle low-sparkle ping. */
+export function synthUiRadialClose(v: VoiceRenderCtx, _t: CueTrigger): void {
+    playStereoWhoosh(v, { direction: -1, decay: 0.11, gain: 0.18, bright: false });
+    playBuffer(v, {
+        buffer: v.bank.leatherSnap,
+        delay: 0.006,
+        rate: vary(v.rng, 0.9, 0.03),
+        decay: 0.065,
+        gain: 0.24,
+        filterType: "lowpass",
+        filterFreq: 2200,
+    });
+    playCasinoChime(v, {
+        freq: 587.33,
+        delay: 0.016,
+        decay: 0.14,
+        gain: 0.11,
+        sparkle: 0.16,
+        shimmerSend: 0.22,
     });
 }
 
@@ -240,41 +287,46 @@ export function synthUiSliderTick(v: VoiceRenderCtx, t: CueTrigger): void {
     });
 }
 
-/** `UiToast` — Glassy casino-grade notification chime scaled by priority (`subtype`: 1..4). */
+/** `UiToast` — Clean Pattern B notification chime scaled by priority (`subtype`: 1..4) with warm VIP strings. */
 export function synthUiToast(v: VoiceRenderCtx, t: CueTrigger): void {
     const prio = clamp(Math.round(t.subtype), 1, 4);
     const baseNote = prio >= 4 ? 880.0 : prio === 3 ? 739.99 : 587.33;
 
-    playTactilePop(v, {
-        material: "wood",
-        pitch: 1.25,
-        gain: 0.18,
+    playBuffer(v, {
+        buffer: v.bank.leatherSnap,
+        rate: 1.15,
+        decay: 0.055,
+        gain: 0.2,
+        filterType: "highpass",
+        filterFreq: 240,
     });
     playCasinoChime(v, {
         freq: baseNote,
-        decay: 0.34,
-        gain: 0.24 + prio * 0.025,
-        sparkle: 0.45 + prio * 0.1,
-        pan: -0.15,
+        delay: 0.008,
+        decay: 0.26,
+        gain: 0.18 + prio * 0.015,
+        sparkle: 0.2,
+        pan: -0.16,
+        shimmerSend: 0.36,
     });
     if (prio >= 3) {
         playCasinoChime(v, {
-            freq: baseNote * 1.25, // radiant major third / fifth lift
-            delay: 0.068,
-            decay: 0.42,
-            gain: 0.26 + prio * 0.02,
-            sparkle: 0.7,
+            freq: prio >= 4 ? 1174.66 : 987.77, // D6 (over A5) or B5 (over F#5) in D Major9
+            delay: 0.062,
+            decay: 0.32,
+            gain: 0.19,
+            sparkle: 0.22,
             pan: 0.18,
+            shimmerSend: 0.42,
         });
     }
     if (prio >= 4) {
-        playCoinShower(v, {
-            count: 2,
-            delay: 0.08,
-            spacing: 0.04,
-            pitch: 1.15,
-            gain: 0.15,
-            spread: 0.35,
+        playStringSwell(v, [587.33, 880.0], {
+            delay: 0.05,
+            attack: 0.04,
+            decay: 0.36,
+            gain: 0.16,
+            brightness: 1.15,
         });
     }
 }
@@ -400,167 +452,158 @@ export function synthUiHeroEquip(v: VoiceRenderCtx, _t: CueTrigger): void {
     });
 }
 
-/** `UiCampaignStep` — Crisp war-room parchment turn + carved ivory tap. */
+/** `UiCampaignStep` — Clean Pattern A parchment turn + leather detent + single warm harp pluck. */
 export function synthUiCampaignStep(v: VoiceRenderCtx, _t: CueTrigger): void {
-    playStereoWhoosh(v, { direction: 1, decay: 0.085, gain: 0.18, bright: false });
-    playTactilePop(v, {
-        material: "wood",
-        pitch: 1.18,
-        popBend: 1.08,
+    playStereoWhoosh(v, { direction: 1, decay: 0.1, gain: 0.18, bright: false });
+    playBuffer(v, {
+        buffer: v.bank.leatherSnap,
         delay: 0.008,
+        rate: vary(v.rng, 1.12, 0.03),
+        decay: 0.06,
         gain: 0.22,
-        shimmerSend: 0.08,
+        filterType: "highpass",
+        filterFreq: 240,
+    });
+    playHarpPluck(v, {
+        freq: 587.33,
+        delay: 0.012,
+        decay: 0.26,
+        gain: 0.14,
+        shimmerSend: 0.36,
     });
 }
 
 /**
- * `UiCelebrationFanfare` — Composed 3-act AAA mission-claim & reward fanfare:
- *   Act 1 (0–85ms):   Tactile brass latch + crisp wood detent + silk banner swell.
- *   Act 2 (70–240ms): Clean heroic brass call (`D4 → F#4 → A4 → D5`) + single drum accent.
- *   Act 3 (220–520ms): Airy harp sweep + gold earn cascade + sparkling celesta crown.
+ * `UiCelebrationFanfare` — Lush orchestral mission-claim & reward triumph (ZERO plucks):
+ *   Act 1 (0–90ms):   Silky stereo air rise + warm bowed string swell (`D4–F#4–A4`).
+ *   Act 2 (85–320ms): Legato heroic brass proclamation (`D4 → F#4 → A4 → D5`) + drum anchor.
+ *   Act 3 (280–1050ms): Soaring strings crown + velvet choir halo + smooth metallic coin cascade.
  */
 export function synthUiCelebrationFanfare(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // Act 1: Clean tactile opening latch & silk banner lift (no muddy overlapping drums)
-    playBuffer(v, {
-        buffer: v.bank.brassLatch[1],
-        rate: 1.06,
-        gain: 0.28,
-        shimmerSend: 0.22,
-    });
-    playBuffer(v, {
-        buffer: v.bank.woodThock[2],
-        delay: 0.012,
-        rate: 1.18,
-        decay: 0.05,
+    // Act 1: Silky air rise + bowed strings foundation (zero wood/brassLatch plucks)
+    playStereoWhoosh(v, { direction: 1, decay: 0.22, gain: 0.22, bright: true });
+    playStringSwell(v, [293.66, 369.99, 440.0], {
+        delay: 0.01,
+        attack: 0.075,
+        hold: 0.08,
+        decay: 0.42,
         gain: 0.24,
+        brightness: 1.1,
     });
-    playStereoWhoosh(v, { direction: 1, delay: 0.015, decay: 0.2, gain: 0.2, bright: true });
 
-    // Act 2: Clean heroic brass proclamation with breathing room between notes
+    // Act 2: Smooth sustained heroic brass proclamation
     const brassPhrase = [
-        { f: 293.66, d: 0.065, len: 0.14, br: 1.05, gain: 0.24 }, // D4
-        { f: 369.99, d: 0.145, len: 0.14, br: 1.14, gain: 0.26 }, // F#4
-        { f: 440.0, d: 0.225, len: 0.18, br: 1.22, gain: 0.28 },  // A4
-        { f: 587.33, d: 0.31, len: 0.62, br: 1.32, gain: 0.34 },  // D5 crown
+        { f: 293.66, d: 0.085, len: 0.16, br: 1.04, gain: 0.23 }, // D4
+        { f: 369.99, d: 0.16, len: 0.16, br: 1.12, gain: 0.25 },  // F#4
+        { f: 440.0, d: 0.235, len: 0.2, br: 1.2, gain: 0.27 },    // A4
+        { f: 587.33, d: 0.31, len: 0.65, br: 1.28, gain: 0.33 },  // D5 crown
     ];
     for (const n of brassPhrase) {
         playBrassEnsemble(v, {
             freq: n.f,
             delay: n.d,
-            attack: 0.018,
-            hold: 0.025,
+            attack: 0.026,
+            hold: 0.03,
             decay: n.len,
             gain: n.gain,
             brightness: n.br,
             goldenHall: true,
         });
     }
-    // Single decisive drum anchor landing right on the D5 crown
-    playTaikoHit(v, { heavy: false, pitch: 1.02, delay: 0.305, gain: 0.44, rimCrack: 0.65, wetSend: 0.36 });
+    playTaikoHit(v, { heavy: false, pitch: 1.0, delay: 0.3, gain: 0.44, rimCrack: 0.35, wetSend: 0.42 });
 
-    // Act 3: Sweeping harp arpeggio + gold earn + airy 3-note celesta crown
-    playHarpGliss(v, [440.0, 587.33, 739.99, 880.0, 1174.66], {
-        delay: 0.24,
-        stepSec: 0.04,
+    // Act 3: Soaring orchestral strings + velvet choir halo + continuous metallic shimmer
+    playStringSwell(v, [440.0, 587.33, 739.99, 880.0], {
+        delay: 0.28,
+        attack: 0.09,
+        hold: 0.14,
+        decay: 0.78,
         gain: 0.26,
-        decay: 0.72,
-        panStart: -0.52,
-        panEnd: 0.52,
-        shimmerSend: 0.62,
-    });
-    playCoinShower(v, {
-        count: 4,
-        delay: 0.32,
-        spacing: 0.048,
-        pitch: 1.08,
-        pitchClimb: 0.045,
-        gain: 0.24,
-        spread: 0.58,
-    });
-    [880.0, 1174.66, 1479.98].forEach((freq, i) => {
-        playCasinoChime(v, {
-            freq,
-            delay: 0.34 + i * 0.055,
-            decay: 0.62,
-            gain: 0.2,
-            sparkle: 0.8,
-            pan: -0.32 + i * 0.32,
-            shimmerSend: 0.68,
-        });
+        brightness: 1.28,
     });
     playChoirPad(v, [293.66, 440.0, 587.33], {
-        delay: 0.31,
-        attack: 0.1,
-        decay: 0.88,
-        gain: 0.22,
+        delay: 0.3,
+        attack: 0.12,
+        decay: 0.92,
+        gain: 0.24,
         goldenHall: true,
     });
+    playCoinShower(v, {
+        count: 5,
+        delay: 0.32,
+        spacing: 0.044,
+        pitch: 1.06,
+        pitchClimb: 0.04,
+        gain: 0.22,
+        spread: 0.62,
+    });
 }
 
-/** `UiCelebrationFly` — Crisp coin glint + airy upward whoosh + harp pluck as rewards fly to HUD. */
+/** `UiCelebrationFly` — Lush airborne silk/leather launch + string dyad + shimmering coin trail (matches `UiCelebrationImpact`). */
 export function synthUiCelebrationFly(v: VoiceRenderCtx, _t: CueTrigger): void {
     playBuffer(v, {
-        buffer: v.bank.goldCoin[Math.floor(v.rng() * 3)],
-        rate: vary(v.rng, 1.12, 0.05),
-        decay: 0.09,
-        gain: 0.18,
-        pan: -0.24,
-        shimmerSend: 0.35,
-    });
-    playStereoWhoosh(v, { direction: 1, delay: 0.006, decay: 0.2, gain: 0.2, bright: true });
-    playHarpPluck(v, {
-        freq: vary(v.rng, 880.0, 0.03),
-        delay: 0.014,
-        decay: 0.26,
+        buffer: v.bank.leatherSnap,
+        rate: vary(v.rng, 1.16, 0.04),
+        decay: 0.055,
         gain: 0.2,
-        pan: 0.22,
-        shimmerSend: 0.48,
+        filterType: "highpass",
+        filterFreq: 280,
+        shimmerSend: 0.2,
+    });
+    playStereoWhoosh(v, { direction: 1, delay: 0.004, decay: 0.18, gain: 0.22, bright: true });
+    playStringSwell(v, [440.0, 659.25], {
+        delay: 0.008,
+        attack: 0.028,
+        hold: 0.02,
+        decay: 0.22,
+        gain: 0.19,
+        brightness: 1.22,
+    });
+    playCoinShower(v, {
+        count: 3,
+        delay: 0.012,
+        spacing: 0.034,
+        pitch: 1.04,
+        pitchClimb: 0.075,
+        gain: 0.22,
+        spread: 0.56,
     });
 }
 
-/** `UiCelebrationImpact` — Composed chest-counter *ka-ching!*: stone/brass lock + twin coins + celesta. */
+/** `UiCelebrationImpact` — Soft felt/leather settle + warm string chord bloom + crisp coin cascade (zero plucks). */
 export function synthUiCelebrationImpact(v: VoiceRenderCtx, _t: CueTrigger): void {
-    const sparkleNotes = [1174.66, 1318.51, 1479.98, 1760.0]; // D6, E6, F#6, A6
-    const freq = sparkleNotes[Math.floor(v.rng() * sparkleNotes.length)];
-
     playBuffer(v, {
-        buffer: v.bank.stoneClick[0],
-        rate: vary(v.rng, 1.14, 0.04),
-        decay: 0.05,
-        gain: 0.26,
-        shimmerSend: 0.2,
+        buffer: v.bank.leatherSnap,
+        rate: vary(v.rng, 1.08, 0.04),
+        decay: 0.065,
+        gain: 0.24,
+        filterType: "highpass",
+        filterFreq: 220,
+        shimmerSend: 0.18,
     });
-    playBuffer(v, {
-        buffer: v.bank.brassLatch[0],
+    playStringSwell(v, [587.33, 880.0], {
         delay: 0.008,
-        rate: vary(v.rng, 1.18, 0.04),
-        decay: 0.055,
-        gain: 0.22,
-        shimmerSend: 0.24,
+        attack: 0.025,
+        hold: 0.02,
+        decay: 0.24,
+        gain: 0.2,
+        brightness: 1.25,
     });
     playCoinShower(v, {
-        count: 2,
-        delay: 0.012,
-        spacing: 0.034,
+        count: 3,
+        delay: 0.01,
+        spacing: 0.028,
         pitch: 1.12,
-        pitchClimb: 0.06,
+        pitchClimb: 0.055,
         gain: 0.24,
-        spread: 0.42,
-    });
-    playCasinoChime(v, {
-        freq,
-        delay: 0.016,
-        decay: 0.32,
-        gain: 0.28,
-        sparkle: 0.82,
-        shimmerSend: 0.56,
+        spread: 0.45,
     });
 }
 
 // ── Subtle AAA Menu, Battle & Hero Micro-Interactions (60–65) ────────────────
 
 /**
- * `UiHover` — Feather-light velvet / ivory hover micro-tick (mouse/pen only).
+ * `UiHover` — Silky, clearly audible suede/leather hover brush (mouse/pen only).
  * `subtype`: `0` = standard button/nav, `1` = primary Battle/Purchase CTA,
  *            `2` = hero/lobby/episode card (`intensity` ∈ [0..1] glides softly in pitch).
  */
@@ -569,78 +612,69 @@ export function synthUiHover(v: VoiceRenderCtx, t: CueTrigger): void {
     const slot = clamp(t.intensity, 0, 1);
 
     if (kind === UiHoverSubtype.Primary) {
-        // Primary CTA hover: silky airy glass whisper
+        // Primary CTA hover: crisp suede snap + subtle outward silky whoosh
         playBuffer(v, {
-            buffer: v.bank.woodThock[2],
+            buffer: v.bank.leatherSnap,
             rate: vary(v.rng, 1.24, 0.03),
-            decay: 0.024,
-            gain: 0.075,
-            filterType: "bandpass",
-            filterFreq: 1400,
-            filterQ: 0.7,
+            decay: 0.08,
+            gain: 0.28,
+            filterType: "highpass",
+            filterFreq: 320,
+            shimmerSend: 0.16,
         });
-        playBuffer(v, {
-            buffer: v.bank.celestaBell,
-            delay: 0.004,
-            rate: clamp(880.0 / CELESTA_REF_HZ, 0.5, 3.0),
-            decay: 0.09,
-            gain: 0.055,
-            filterType: "lowpass",
-            filterFreq: 3200,
-            shimmerSend: 0.24,
-        });
+        playStereoWhoosh(v, { direction: 1, delay: 0.004, decay: 0.075, gain: 0.16, bright: true });
         return;
     }
 
     if (kind === UiHoverSubtype.Card) {
-        // Hero / Lobby / Episode card hover: luxury ivory piano-tile brush
-        const idx = clamp(Math.round(slot * 5) + 4, 4, MAJOR9_D.length - 4);
-        const noteHz = MAJOR9_D[idx];
+        // Hero / Lobby / Episode card hover: pitch-gliding leather/parchment brush
         playBuffer(v, {
-            buffer: v.bank.woodThock[2],
-            rate: vary(v.rng, 1.02 + slot * 0.34, 0.03),
-            decay: 0.025,
-            gain: 0.09,
-            filterType: "lowpass",
-            filterFreq: 2400,
+            buffer: v.bank.leatherSnap,
+            rate: vary(v.rng, 1.12 + slot * 0.42, 0.025),
+            decay: 0.078,
+            gain: 0.28,
+            filterType: "highpass",
+            filterFreq: 260,
+            shimmerSend: 0.12,
         });
-        playBuffer(v, {
-            buffer: v.bank.harpPluck,
+        playFilteredNoise(v, {
+            color: "parchment",
             delay: 0.003,
-            rate: clamp(noteHz / HARP_REF_HZ, 0.5, 3.2),
-            decay: 0.095,
-            gain: 0.05,
-            filterType: "lowpass",
-            filterFreq: 2800,
-            shimmerSend: 0.2,
+            attack: 0.005,
+            decay: 0.072,
+            gain: 0.16,
+            filterType: "bandpass",
+            filterFreq: 1200 + slot * 1100,
+            filterFreqEnd: 2100 + slot * 1200,
+            filterQ: 1.2,
+            shimmerSend: 0.14,
         });
         return;
     }
 
-    // Standard button / tab / dropdown hover: barely-there velvet air brush
+    // Standard button / tab / dropdown hover: crisp light suede micro-brush
     playBuffer(v, {
-        buffer: v.bank.woodThock[2],
-        rate: vary(v.rng, 1.18, 0.035),
-        decay: 0.02,
-        gain: 0.075,
-        filterType: "bandpass",
-        filterFreq: 1350,
-        filterQ: 0.7,
+        buffer: v.bank.leatherSnap,
+        rate: vary(v.rng, 1.38, 0.04),
+        decay: 0.068,
+        gain: 0.24,
+        filterType: "highpass",
+        filterFreq: 420,
     });
     playFilteredNoise(v, {
         color: "parchment",
-        attack: 0.004,
-        decay: 0.024,
-        gain: 0.035,
+        attack: 0.005,
+        decay: 0.065,
+        gain: 0.14,
         filterType: "bandpass",
-        filterFreq: 1850,
-        filterFreqEnd: 2450,
-        filterQ: 1.3,
+        filterFreq: 1800,
+        filterFreqEnd: 2800,
+        filterQ: 1.2,
     });
 }
 
 /**
- * `UiPress` — Subtle mechanical key depression (`pointerdown`, 0 ms tactile weight).
+ * `UiPress` — Tactile mechanical key depression (`pointerdown`, crisp weighted detent).
  * Paired with click release cues to form a cohesive two-part physical switch.
  * `subtype`: `0` = standard, `1` = primary CTA, `2` = soft/back/close.
  */
@@ -648,50 +682,78 @@ export function synthUiPress(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
 
     if (kind === UiPressSubtype.Primary) {
-        // Authoritative marble-and-brass mechanical switch depression
+        // Authoritative marble-and-leather mechanical switch depression
         playBuffer(v, {
             buffer: v.bank.stoneClick[0],
-            rate: vary(v.rng, 0.84, 0.03),
-            rateEnd: 0.72,
-            decay: 0.032,
-            gain: 0.24,
+            rate: vary(v.rng, 0.9, 0.03),
+            rateEnd: 0.76,
+            decay: 0.085,
+            gain: 0.38,
             filterType: "lowpass",
-            filterFreq: 1550,
+            filterFreq: 2400,
+        });
+        playBuffer(v, {
+            buffer: v.bank.leatherSnap,
+            delay: 0.003,
+            rate: vary(v.rng, 0.92, 0.03),
+            decay: 0.08,
+            gain: 0.26,
+            filterType: "highpass",
+            filterFreq: 160,
         });
         playBuffer(v, {
             buffer: v.bank.brassLatch[0],
-            delay: 0.004,
-            rate: vary(v.rng, 0.88, 0.03),
-            decay: 0.024,
-            gain: 0.11,
+            delay: 0.005,
+            rate: vary(v.rng, 0.92, 0.03),
+            decay: 0.06,
+            gain: 0.18,
             filterType: "lowpass",
-            filterFreq: 2200,
+            filterFreq: 2800,
         });
         return;
     }
 
     if (kind === UiPressSubtype.Soft) {
-        // Cushioned ghost/back depression
+        // Cushioned leather & muted skin back depression
         playBuffer(v, {
-            buffer: v.bank.woodThock[1],
-            rate: vary(v.rng, 0.76, 0.03),
-            decay: 0.024,
-            gain: 0.15,
+            buffer: v.bank.leatherSnap,
+            rate: vary(v.rng, 0.82, 0.03),
+            decay: 0.075,
+            gain: 0.3,
             filterType: "lowpass",
-            filterFreq: 860,
+            filterFreq: 1800,
+        });
+        playBuffer(v, {
+            buffer: v.bank.taikoDrum[0],
+            delay: 0.003,
+            rate: vary(v.rng, 0.96, 0.03),
+            decay: 0.065,
+            gain: 0.18,
+            filterType: "bandpass",
+            filterFreq: 240,
+            filterQ: 0.9,
         });
         return;
     }
 
-    // Standard carved-wood key depression (soft downward tuck)
+    // Standard leather-and-rosewood key depression
+    playBuffer(v, {
+        buffer: v.bank.leatherSnap,
+        rate: vary(v.rng, 0.96, 0.03),
+        rateEnd: 0.8,
+        decay: 0.08,
+        gain: 0.36,
+        filterType: "lowpass",
+        filterFreq: 2600,
+    });
     playBuffer(v, {
         buffer: v.bank.woodThock[0],
-        rate: vary(v.rng, 0.86, 0.03),
-        rateEnd: 0.74,
-        decay: 0.026,
-        gain: 0.19,
+        delay: 0.002,
+        rate: vary(v.rng, 0.88, 0.03),
+        decay: 0.068,
+        gain: 0.26,
         filterType: "lowpass",
-        filterFreq: 1120,
+        filterFreq: 1450,
     });
 }
 
@@ -756,7 +818,7 @@ export function synthUiHeroBrowse(v: VoiceRenderCtx, t: CueTrigger): void {
 }
 
 /**
- * `UiInfoTab` — Intimate Hero Info dossier tab flip, filter chip snap, or settings switch.
+ * `UiInfoTab` — Clean Pattern A (dossier tabs) & Pattern B (filter chips / switches), zero brassLatch clutter.
  * `subtype`: `0` = dossier/profile/saga tab flip, `1` = filter chip / segmented pill,
  *            `2` = toggle switch (`intensity >= 0.5` = ON, `< 0.5` = OFF).
  */
@@ -769,137 +831,158 @@ export function synthUiInfoTab(v: VoiceRenderCtx, t: CueTrigger): void {
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
             rate: vary(v.rng, on ? 1.18 : 0.86, 0.03),
-            decay: 0.042,
-            gain: 0.22,
-            shimmerSend: 0.08,
+            decay: 0.045,
+            gain: 0.24,
+            shimmerSend: 0.1,
         });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.008,
-            rate: vary(v.rng, on ? 1.16 : 0.86, 0.03),
-            decay: 0.038,
-            gain: 0.12,
+        playCasinoChime(v, {
+            freq: on ? 880.0 : 587.33,
+            delay: 0.006,
+            decay: 0.12,
+            gain: 0.11,
+            sparkle: 0.16,
+            shimmerSend: 0.2,
         });
         return;
     }
 
     if (kind === UiInfoTabSubtype.Chip) {
-        // Filter chip / segmented option / dropdown pick: crisp carved-wood micro-snap + brass detent
+        // Filter chip / segmented option / dropdown pick: clean Pattern B rosewood detent + subtle chime
+        const chipFreq = MAJOR9_D[clamp(Math.round(ratio * 4) + 4, 4, 8)];
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
-            rate: vary(v.rng, 1.04 + ratio * 0.22, 0.03),
-            decay: 0.042,
+            rate: vary(v.rng, 1.0 + ratio * 0.28, 0.03),
+            decay: 0.045,
             gain: 0.24,
             shimmerSend: 0.1,
         });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.005,
-            rate: vary(v.rng, 1.16 + ratio * 0.12, 0.03),
-            decay: 0.035,
-            gain: 0.1,
+        playCasinoChime(v, {
+            freq: chipFreq,
+            delay: 0.004,
+            decay: 0.11,
+            gain: 0.11,
+            sparkle: 0.16,
+            shimmerSend: 0.2,
         });
         return;
     }
 
-    // Dossier / Info Panel tab flip (Overview / Biography / Achievements): silky vellum page turn + soft harp note
+    // Dossier / Info Panel tab flip (Pattern A): silky page turn + leather detent + soft harp
     playFilteredNoise(v, {
         color: "parchment",
         attack: 0.005,
-        decay: 0.072,
-        gain: 0.15,
+        decay: 0.08,
+        gain: 0.16,
         filterType: "bandpass",
         filterFreq: 1350,
         filterFreqEnd: 2650,
         filterQ: 1.4,
-        pan: (ratio - 0.5) * 0.32,
+        pan: (ratio - 0.5) * 0.3,
         shimmerSend: 0.12,
     });
     playBuffer(v, {
-        buffer: v.bank.woodThock[0],
+        buffer: v.bank.leatherSnap,
         delay: 0.006,
-        rate: vary(v.rng, 1.04 + ratio * 0.18, 0.025),
-        decay: 0.04,
-        gain: 0.18,
+        rate: vary(v.rng, 1.06 + ratio * 0.16, 0.025),
+        decay: 0.055,
+        gain: 0.2,
+        filterType: "highpass",
+        filterFreq: 240,
     });
     const tabNotes = [587.33, 739.99, 880.0]; // D5, F#5, A5
     playHarpPluck(v, {
         freq: tabNotes[clamp(Math.round(ratio * 2), 0, 2)],
         delay: 0.01,
-        decay: 0.22,
-        gain: 0.11,
+        decay: 0.24,
+        gain: 0.13,
         pan: (ratio - 0.5) * 0.28,
-        shimmerSend: 0.28,
+        shimmerSend: 0.34,
     });
 }
 
 /**
- * `UiPurchaseAction` — Subtle luxury purchase funnel cues (before `UiPurchaseSuccess` jackpot).
+ * `UiPurchaseAction` — Clean Pattern A luxury purchase funnel cues (zero brassLatch or coin soup).
  * `subtype`: `0` = open purchase modal, `1` = confirm purchase / spend, `2` = denied / insufficient.
  */
 export function synthUiPurchaseAction(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
 
     if (kind === UiPurchaseActionSubtype.Denied) {
-        // Dignified soft wooden double-tap (never a harsh buzzer)
+        // Dignified soft wooden double-tap
         playBuffer(v, {
             buffer: v.bank.woodThock[1],
             rate: vary(v.rng, 0.78, 0.03),
             decay: 0.06,
-            gain: 0.26,
+            gain: 0.24,
         });
         playBuffer(v, {
             buffer: v.bank.woodThock[1],
             delay: 0.068,
             rate: vary(v.rng, 0.66, 0.03),
             decay: 0.07,
-            gain: 0.24,
+            gain: 0.22,
         });
         return;
     }
 
     if (kind === UiPurchaseActionSubtype.Confirm) {
-        // Authoritative purchase confirm: royal marble seal + twin gold coin clink + rising harp
-        playTactilePop(v, { material: "stone", pitch: 1.06, popBend: 1.2, gain: 0.34, shimmerSend: 0.24 });
-        playCoinShower(v, {
-            count: 2,
+        // Purchase confirm: clean marble anchor + two tuned D Major coins (A6 -> D7) + rising fifth harp
+        playTactilePop(v, { material: "stone", pitch: 1.04, popBend: 1.16, gain: 0.3, shimmerSend: 0.2 });
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[0],
             delay: 0.012,
-            spacing: 0.038,
-            pitch: 1.08,
-            pitchClimb: 0.06,
+            rate: vary(v.rng, 1.0, 0.004),
+            decay: 0.16,
             gain: 0.22,
-            spread: 0.42,
+            filterType: "bandpass",
+            filterFreq: 2400,
+            filterQ: 0.85,
+            pan: -0.18,
+            shimmerSend: 0.34,
         });
-        playHarpPluck(v, { freq: 587.33, delay: 0.014, decay: 0.3, gain: 0.16, pan: -0.2 });
-        playHarpPluck(v, { freq: 880.0, delay: 0.052, decay: 0.38, gain: 0.18, pan: 0.2 });
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[1],
+            delay: 0.056,
+            rate: vary(v.rng, 1.0, 0.004),
+            decay: 0.16,
+            gain: 0.22,
+            filterType: "bandpass",
+            filterFreq: 2400,
+            filterQ: 0.85,
+            pan: 0.18,
+            shimmerSend: 0.36,
+        });
+        playHarpPluck(v, { freq: 587.33, delay: 0.014, decay: 0.28, gain: 0.16, pan: -0.2, shimmerSend: 0.38 });
+        playHarpPluck(v, { freq: 880.0, delay: 0.052, decay: 0.36, gain: 0.16, pan: 0.2, shimmerSend: 0.44 });
         return;
     }
 
-    // Open purchase modal: velvet clasp latch + airy reveal + single gold coin glint
-    playStereoWhoosh(v, { direction: 1, decay: 0.12, gain: 0.16, bright: true });
+    // Open purchase modal (Pattern A): silky air + marble seal + tuned D7 coin glint + warm F#5 harp
+    playStereoWhoosh(v, { direction: 1, decay: 0.13, gain: 0.2, bright: true });
     playBuffer(v, {
-        buffer: v.bank.brassLatch[0],
+        buffer: v.bank.stoneClick[0],
         delay: 0.006,
-        rate: vary(v.rng, 1.08, 0.03),
-        decay: 0.06,
-        gain: 0.24,
-        shimmerSend: 0.2,
+        rate: vary(v.rng, 1.06, 0.03),
+        decay: 0.055,
+        gain: 0.22,
+        shimmerSend: 0.18,
     });
     playBuffer(v, {
-        buffer: v.bank.goldCoin[0],
-        delay: 0.016,
-        rate: vary(v.rng, 1.08, 0.03),
-        decay: 0.24,
-        gain: 0.17,
-        filterType: "highpass",
-        filterFreq: 1600,
-        shimmerSend: 0.48,
+        buffer: v.bank.goldCoin[1],
+        delay: 0.014,
+        rate: vary(v.rng, 1.0, 0.004),
+        decay: 0.18,
+        gain: 0.18,
+        filterType: "bandpass",
+        filterFreq: 2400,
+        filterQ: 0.85,
+        shimmerSend: 0.36,
     });
-    playCasinoChime(v, { freq: 739.99, delay: 0.018, decay: 0.28, gain: 0.13, sparkle: 0.4 });
+    playHarpPluck(v, { freq: 739.99, delay: 0.018, decay: 0.28, gain: 0.14, shimmerSend: 0.38 });
 }
 
 /**
- * `UiBattleLaunch` — Battle menu submenus, match launch CTA, and tactile map/seed controls.
+ * `UiBattleLaunch` — Clean Pattern A (`Submenu`/`Launch`) & Pattern B (`TactileStep`) battle menu cues.
  * `subtype`: `0` = enter submenu (Campaign/Browser/Create), `1` = launch battle/lobby CTA,
  *            `2` = tactile step (cycle map, dice seed, copy code).
  */
@@ -907,51 +990,44 @@ export function synthUiBattleLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
 
     if (kind === UiBattleLaunchSubtype.TactileStep) {
-        // Crisp mechanical map-card / seed-dice double detent
+        // Pattern B: crisp rosewood detent + subtle low-sparkle ping
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
-            rate: vary(v.rng, 1.14, 0.06),
-            decay: 0.042,
-            gain: 0.22,
-            pan: -0.14,
+            rate: vary(v.rng, 1.14, 0.05),
+            decay: 0.045,
+            gain: 0.24,
+            pan: -0.12,
         });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.022,
-            rate: vary(v.rng, 1.24, 0.06),
-            decay: 0.044,
-            gain: 0.17,
+        playCasinoChime(v, {
+            freq: 739.99,
+            delay: 0.012,
+            decay: 0.12,
+            gain: 0.12,
+            sparkle: 0.18,
             pan: 0.14,
-            shimmerSend: 0.16,
+            shimmerSend: 0.22,
         });
         return;
     }
 
     if (kind === UiBattleLaunchSubtype.Launch) {
-        // Subtle, stirring "To Battle!" confirm: stone/brass crest + silk banner rush + noble chord
-        playTactilePop(v, { material: "stone", pitch: 1.06, popBend: 1.22, gain: 0.36, shimmerSend: 0.26 });
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[1],
-            delay: 0.01,
-            rate: vary(v.rng, 1.08, 0.03),
-            decay: 0.068,
+        // Macro Pattern A "To Battle!" confirm: banner whoosh + marble seal + open fifth harp + warm string swell
+        playStereoWhoosh(v, { direction: 1, decay: 0.16, gain: 0.24, bright: true });
+        playTactilePop(v, { material: "stone", pitch: 1.04, popBend: 1.18, delay: 0.006, gain: 0.32, shimmerSend: 0.22 });
+        playHarpPluck(v, { freq: 587.33, delay: 0.012, decay: 0.36, gain: 0.18, pan: -0.24, shimmerSend: 0.45 });
+        playHarpPluck(v, { freq: 880.0, delay: 0.046, decay: 0.42, gain: 0.18, pan: 0.24, shimmerSend: 0.5 });
+        playStringSwell(v, [293.66, 440.0, 587.33], {
+            delay: 0.018,
+            attack: 0.045,
+            hold: 0.03,
+            decay: 0.42,
             gain: 0.2,
-        });
-        playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.16, gain: 0.2, bright: true });
-        playHarpPluck(v, { freq: 587.33, delay: 0.012, decay: 0.38, gain: 0.2, pan: -0.24, shimmerSend: 0.48 });
-        playCasinoChime(v, {
-            freq: 880.0,
-            delay: 0.036,
-            decay: 0.4,
-            gain: 0.2,
-            sparkle: 0.6,
-            pan: 0.24,
-            shimmerSend: 0.56,
+            brightness: 1.18,
         });
         return;
     }
 
-    // Enter Battle submenu (Campaign / Custom Games / Create Game): war-table blueprint unfold
+    // Enter Battle submenu (Pattern A — already clean): blueprint unfold + marble anchor + open harp fourth
     playStereoWhoosh(v, { direction: 1, decay: 0.13, gain: 0.19, bright: true });
     playBuffer(v, {
         buffer: v.bank.stoneClick[0],

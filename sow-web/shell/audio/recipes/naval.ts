@@ -42,7 +42,7 @@ export function synthTransportLaunch(v: VoiceRenderCtx, _t: CueTrigger): void {
     playLiquidSplash(v, { delay: 0.01, decay: 0.36, pitch: 1.04, gain: 0.36, heavy: false });
 
     // Breathy maritime bosun pipe (warm breath chiff + harmonic whistle sweep, never bare sine)
-    const f0 = vary(v.rng, 987.77, 0.03); // B5
+    const f0 = vary(v.rng, 987.77, 0.005); // B5
     playTone(v, {
         wave: v.bank.choirWave,
         type: "sine",
@@ -247,7 +247,7 @@ export function synthTradeDelivered(v: VoiceRenderCtx, t: CueTrigger): void {
         // Cart stops use the same coin timbre with one short, quiet transient.
         playBuffer(v, {
             buffer: v.bank.goldCoin[0],
-            rate: vary(v.rng, 1.08, 0.05),
+            rate: vary(v.rng, 1.0, 0.004),
             decay: 0.13,
             gain: 0.22,
             filterType: "highpass",

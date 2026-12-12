@@ -21,6 +21,7 @@ import {
   installSurfaceHoverPressAudio,
   MenuSfx,
   playUiCue,
+  hapticsSupported,
   syncAudioSettings,
 } from "./audio/index.ts";
 import {
@@ -691,6 +692,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     auto_place_districts: true,
     show_fps_ping: false,
     show_match_clock: false,
+    haptics: true,
     show_dev_tools: false,
     show_dev_tools_available: false,
   };
@@ -2659,6 +2661,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '      <label class="sow-hud__setting-row sow-menu__settings-switch-row"><span class="sow-menu__settings-row-label">' +
       esc(SOW_t("hud.show_match_clock")) +
       '</span><input class="sow-hud__switch" type="checkbox" role="switch" data-hud-setting="show_match_clock"></label>' +
+      (hapticsSupported()
+        ? '      <label class="sow-hud__setting-row sow-menu__settings-switch-row"><span class="sow-menu__settings-row-label">' +
+          esc(SOW_t("hud.haptics")) +
+          '</span><input class="sow-hud__switch" type="checkbox" role="switch" data-hud-setting="haptics"></label>'
+        : "") +
       (hudState &&
       hudState.settings &&
       hudState.settings.show_dev_tools_available
@@ -3489,6 +3496,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (setting === "free_zoom_out") {
         MenuSfx.toggleSwitch(input.checked);
         send("set_free_zoom_out", { value: input.checked });
+      }
+      if (setting === "haptics") {
+        syncAudioSettings({ haptics: input.checked });
+        MenuSfx.toggleSwitch(input.checked);
+        send("set_haptics", { value: input.checked });
       }
       if (setting === "show_match_clock") {
         MenuSfx.toggleSwitch(input.checked);
@@ -11322,6 +11334,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (autoPlace) autoPlace.checked = settings.auto_place_districts !== false;
         const clockInput = hudRefs!.settings.querySelector<HTMLInputElement>('[data-hud-setting="show_match_clock"]');
         if (clockInput) clockInput.checked = settings.show_match_clock === true;
+        const hapticsInput = hudRefs!.settings.querySelector<HTMLInputElement>('[data-hud-setting="haptics"]');
+        if (hapticsInput && document.activeElement !== hapticsInput)
+          hapticsInput.checked = settings.haptics !== false;
         if (fpsPingInput && document.activeElement !== fpsPingInput)
           fpsPingInput.checked = settings.show_fps_ping === true;
         if (devToolsInput && document.activeElement !== devToolsInput)

@@ -323,6 +323,9 @@ impl SowApp {
             // authoritative StructureCaptured event so streaks count every captured building.
             let mut completion = None;
             let mut upgrade_burst = None;
+            let mut local_demolished_count: u32 = 0;
+            let mut demolished_wx_sum: f32 = 0.0;
+            let mut demolished_wy_sum: f32 = 0.0;
             let map_w = self.sim.map_w.max(1);
             let vfx_blasts = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
             let allow_demolition_vfx = vfx_blasts
@@ -373,12 +376,15 @@ impl SowApp {
                     self.ui
                         .blast_scene
                         .spawn_building_demolition(b_new, self.sim.map_w, now);
-                    if my_id != 0 && b_new.owner_id == my_id {
-                        let wx = (b_new.tile_idx % map_w) as f32 + 0.5;
-                        let wy = (b_new.tile_idx / map_w) as f32 + 0.5;
-                        self.sfx
-                            .play_building_demolished(now, self.spatial_sound_params(wx, wy));
-                    }
+                }
+                if my_id != 0
+                    && b_new.owner_id == my_id
+                    && existing.phase == sow_core::game::GamePhase::Playing
+                    && b_new.active_level() < b_old.active_level()
+                {
+                    local_demolished_count += 1;
+                    demolished_wx_sum += (b_new.tile_idx % map_w) as f32 + 0.5;
+                    demolished_wy_sum += (b_new.tile_idx / map_w) as f32 + 0.5;
                 }
             }
             if let Some(completion) = completion {
@@ -415,6 +421,25 @@ impl SowApp {
                     }
                     false
                 });
+            }
+            if my_id != 0 && existing.phase == sow_core::game::GamePhase::Playing {
+                for building in &vanished {
+                    if building.owner_id == my_id {
+                        local_demolished_count += 1;
+                        demolished_wx_sum += (building.tile_idx % map_w) as f32 + 0.5;
+                        demolished_wy_sum += (building.tile_idx / map_w) as f32 + 0.5;
+                    }
+                }
+            }
+            if local_demolished_count > 0 {
+                let count_f = local_demolished_count as f32;
+                let avg_wx = demolished_wx_sum / count_f;
+                let avg_wy = demolished_wy_sum / count_f;
+                self.sfx.play_building_demolished(
+                    now,
+                    local_demolished_count,
+                    self.spatial_sound_params(avg_wx, avg_wy),
+                );
             }
             if detonated || !vanished.is_empty() {
                 self.ui.blast_scene.register_dying_buildings(

@@ -1,3 +1,4 @@
+import { hapticsSupported } from "./audio/index.ts";
 import { esc, menuUi } from "./main_menu.core.ts";
 import { skinName } from "./main_menu.skins.ts";
 
@@ -176,6 +177,14 @@ export function renderMatchClockSettingRow() {
         "<span>" + esc(SOW_t("hud.show_match_clock")) + "</span>" +
         "<input class='sow-hud__switch' type='checkbox' role='switch' data-setting='show_match_clock'" +
         (menuUi.state?.settings?.show_match_clock ? " checked" : "") + "></label>";
+}
+
+export function renderHapticsSettingRow() {
+    if (!hapticsSupported()) return "";
+    return "<label class='sow-hud__setting-row sow-menu__settings-switch-row'>" +
+        "<span>" + esc(SOW_t("hud.haptics")) + "</span>" +
+        "<input class='sow-hud__switch' type='checkbox' role='switch' data-setting='haptics'" +
+        (menuUi.state?.settings?.haptics !== false ? " checked" : "") + "></label>";
 }
 
 export function renderAutoPlaceDistrictsSettingRow(enabled: boolean) {

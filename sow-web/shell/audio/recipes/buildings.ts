@@ -20,20 +20,23 @@ import {
     playBuffer,
     playFilteredNoise,
     playFmTone,
+    playSubDrop,
+    playTone,
     vary,
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
     playBrassEnsemble,
     playCasinoChime,
+    playCinemaBraam,
     playCoinShower,
-    playGoldEarn,
-    playGoldSpend,
     playHarpGliss,
     playHarpPluck,
     playLiquidSplash,
+    playSteamPiston,
     playSteelImpact,
     playStereoWhoosh,
+    playStringSwell,
     playTactilePop,
     playTaikoHit,
 } from "../instruments.ts";
@@ -157,81 +160,256 @@ export function synthBuildingPlace(v: VoiceRenderCtx, t: CueTrigger): void {
 }
 
 /**
- * `BuildingUpgrade` — Per-building craftsmanship start signature (`subtype`: `BuildingAudioKind`).
- * Paired in Rust with `GoldFlow(Spend)` so upgrades carry both structure identity + gold spend.
+ * `BuildingUpgrade` — Lush per-building craftsmanship power-up (`subtype`: `BuildingAudioKind`)
+ * built to the same studio standard as `BuildingComplete` (ascending counterpart to Complete).
  */
 export function synthBuildingUpgrade(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
 
     switch (kind) {
         case BuildingAudioKind.City:
-            playTactilePop(v, { material: "stone", pitch: 0.96, popBend: 1.16, gain: 0.36, pan: -0.15 });
-            playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.012, rate: 1.04, gain: 0.2 });
-            playCasinoChime(v, { freq: 587.33, delay: 0.032, decay: 0.3, gain: 0.2, sparkle: 0.45, pan: 0.18 });
+            playTaikoHit(v, { heavy: false, pitch: 1.02, gain: 0.38, rimCrack: 0.35 });
+            playStringSwell(v, [293.66, 369.99, 440.0, 587.33], {
+                delay: 0.015,
+                attack: 0.038,
+                hold: 0.04,
+                decay: 0.44,
+                gain: 0.26,
+                brightness: 1.22,
+            });
+            playBrassEnsemble(v, {
+                freq: 293.66,
+                freqEnd: 369.99,
+                delay: 0.025,
+                attack: 0.024,
+                hold: 0.04,
+                decay: 0.36,
+                gain: 0.26,
+                brightness: 1.18,
+                goldenHall: true,
+            });
+            playCasinoChime(v, { freq: 880.0, delay: 0.07, decay: 0.38, gain: 0.18, sparkle: 0.55 });
             break;
+
         case BuildingAudioKind.TradingPost:
-            playTactilePop(v, { material: "wood", pitch: 1.08, gain: 0.28, pan: -0.14 });
-            playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.012, rate: 1.14, gain: 0.22 });
-            playBuffer(v, { buffer: v.bank.goldCoin[0], delay: 0.028, rate: 1.1, decay: 0.16, gain: 0.2, pan: 0.16, shimmerSend: 0.32 });
+            playStereoWhoosh(v, { direction: 1, decay: 0.14, gain: 0.18, bright: true });
+            playHarpGliss(v, [369.99, 440.0, 587.33, 739.99], {
+                delay: 0.012,
+                stepSec: 0.032,
+                gain: 0.24,
+                decay: 0.48,
+                panStart: -0.4,
+                panEnd: 0.4,
+                shimmerSend: 0.56,
+            });
+            playCoinShower(v, {
+                count: 3,
+                delay: 0.055,
+                spacing: 0.038,
+                pitch: 1.08,
+                pitchClimb: 0.05,
+                gain: 0.2,
+                spread: 0.48,
+            });
             break;
+
         case BuildingAudioKind.Port:
-            playBuffer(v, { buffer: v.bank.woodThock[1], rate: vary(v.rng, 0.92, 0.05), gain: 0.36 });
-            playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.012, rate: 1.06, gain: 0.18 });
-            playLiquidSplash(v, { delay: 0.02, decay: 0.22, pitch: 1.06, gain: 0.22, heavy: false });
+            playTaikoHit(v, { heavy: false, pitch: 0.96, gain: 0.32, rimCrack: 0.28 });
+            playLiquidSplash(v, { delay: 0.012, decay: 0.28, pitch: 1.05, gain: 0.24 });
+            playBrassEnsemble(v, {
+                freq: 220.0,
+                freqEnd: 293.66,
+                delay: 0.022,
+                attack: 0.024,
+                hold: 0.04,
+                decay: 0.36,
+                gain: 0.24,
+                brightness: 1.02,
+                goldenHall: true,
+            });
+            playStringSwell(v, [220.0, 329.63, 440.0], {
+                delay: 0.028,
+                attack: 0.04,
+                decay: 0.4,
+                gain: 0.22,
+            });
             break;
+
         case BuildingAudioKind.MilitaryCamp:
-            playBuffer(v, { buffer: v.bank.woodThock[2], rate: vary(v.rng, 1.08, 0.04), gain: 0.32 });
-            playSteelImpact(v, { heavy: false, pitch: 1.22, delay: 0.016, gain: 0.22, wetSend: 0.22 });
-            playBrassEnsemble(v, { freq: 293.66, delay: 0.028, attack: 0.016, hold: 0.02, decay: 0.18, gain: 0.18, brightness: 1.1, goldenHall: true });
+            playTaikoHit(v, { heavy: false, pitch: 1.06, gain: 0.38, rimCrack: 0.45 });
+            playSteelImpact(v, { heavy: false, pitch: 1.22, delay: 0.012, gain: 0.24, wetSend: 0.26 });
+            playBrassEnsemble(v, {
+                freq: 293.66,
+                freqEnd: 440.0,
+                delay: 0.024,
+                attack: 0.02,
+                hold: 0.03,
+                decay: 0.34,
+                gain: 0.26,
+                brightness: 1.18,
+                goldenHall: true,
+            });
+            playStringSwell(v, [293.66, 440.0], {
+                delay: 0.028,
+                attack: 0.032,
+                decay: 0.34,
+                gain: 0.2,
+                brightness: 1.16,
+            });
             break;
+
         case BuildingAudioKind.SAM:
-            playBuffer(v, { buffer: v.bank.brassLatch[0], rate: 1.16, gain: 0.3 });
-            playFmTone(v, { carrierFreq: 1174.66, carrierFreqEnd: 1479.98, modRatio: 2.0, modIndex: 0.38, delay: 0.026, decay: 0.14, gain: 0.14, shimmerSend: 0.3 });
+            playBuffer(v, { buffer: v.bank.brassLatch[0], rate: 1.16, decay: 0.055, gain: 0.22 });
+            playFmTone(v, {
+                carrierFreq: 880.0,
+                carrierFreqEnd: 1318.51,
+                modRatio: 1.5,
+                modIndex: 0.2,
+                modIndexEnd: 0.04,
+                delay: 0.01,
+                decay: 0.2,
+                gain: 0.16,
+                shimmerSend: 0.38,
+            });
+            playStringSwell(v, [392.0, 587.33, 880.0], {
+                delay: 0.016,
+                attack: 0.03,
+                decay: 0.38,
+                gain: 0.22,
+                brightness: 1.28,
+            });
             break;
+
         case BuildingAudioKind.MissileSilo:
-            playSteelImpact(v, { heavy: true, pitch: 0.78, gain: 0.32, wetSend: 0.3 });
-            playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.032, rate: 0.84, gain: 0.28 });
-            playFmTone(v, { carrierFreq: 440.0, carrierFreqEnd: 587.33, modRatio: 1.5, modIndex: 0.45, delay: 0.045, decay: 0.18, gain: 0.13, wetSend: 0.28 });
+            playSteelImpact(v, { heavy: true, pitch: 0.78, gain: 0.34, wetSend: 0.34 });
+            playSteamPiston(v, { delay: 0.015, decay: 0.3, pitch: 1.08, gain: 0.26, anvil: false });
+            playCinemaBraam(v, { freq: 110.0, delay: 0.025, decay: 0.34, gain: 0.28 });
+            playFmTone(v, {
+                carrierFreq: 587.33,
+                modRatio: 1.0,
+                modIndex: 0.15,
+                delay: 0.05,
+                decay: 0.22,
+                gain: 0.14,
+                wetSend: 0.28,
+            });
             break;
+
         case BuildingAudioKind.Tower:
         default:
-            playTactilePop(v, { material: "stone", pitch: 1.06, popBend: 1.2, gain: 0.36, pan: -0.16 });
-            playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.014, rate: 1.02, gain: 0.2 });
-            playCasinoChime(v, { freq: 739.99, delay: 0.045, decay: 0.26, gain: 0.2, sparkle: 0.45, pan: 0.18 });
+            playTaikoHit(v, { heavy: false, pitch: 1.04, gain: 0.36, rimCrack: 0.35 });
+            playStringSwell(v, [293.66, 440.0, 587.33], {
+                delay: 0.016,
+                attack: 0.032,
+                decay: 0.4,
+                gain: 0.24,
+                brightness: 1.2,
+            });
+            playCasinoChime(v, { freq: 739.99, delay: 0.055, decay: 0.36, gain: 0.18, sparkle: 0.5 });
             break;
     }
 }
 
 /**
- * `GoldFlow` — Composable economy stem layered alongside building, arsenal, kill, and trade cues.
- * `subtype`: `0` = Spend (brass purse + muted coins out), `1` = Earn (wood counter + bright treasury chime), `2` = Bounty (stone seal + harp + kill payout).
+ * `GoldFlow` — Crystal-clean economy cues (`0` = Spend, `1` = Earn, `2` = Bounty).
+ * Zero stacked clacks or chirpy sparkle noise — just pure gold resonance.
  */
 export function synthGoldFlow(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
     const scale = clamp(t.intensity, 0.25, 1.0);
 
     if (kind === GoldFlowAudioSubtype.Spend) {
-        playBuffer(v, { buffer: v.bank.brassLatch[0], rate: vary(v.rng, 0.94, 0.04), decay: 0.048, gain: 0.16 });
-        playGoldSpend(v, 0.024, 0.24 + scale * 0.08);
-        return;
-    }
-    if (kind === GoldFlowAudioSubtype.Bounty) {
-        playBuffer(v, { buffer: v.bank.stoneClick[0], delay: 0.34, rate: 1.12, decay: 0.045, gain: 0.16, shimmerSend: 0.18 });
-        playHarpPluck(v, { freq: 880.0, delay: 0.36, decay: 0.26, gain: 0.14, shimmerSend: 0.35 });
-        playGoldEarn(v, {
-            delay: 0.38,
-            count: 2,
+        playBuffer(v, {
+            buffer: v.bank.leatherSnap,
+            rate: vary(v.rng, 0.94, 0.03),
+            decay: 0.06,
             gain: 0.22 + scale * 0.06,
-            chimeFreq: 1174.66, // D6 bright bounty ping
+            filterType: "lowpass",
+            filterFreq: 1800,
+        });
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[0],
+            delay: 0.016,
+            rate: vary(v.rng, 0.75, 0.004), // E6 warm sovereign drop
+            decay: 0.14,
+            gain: 0.24 + scale * 0.08,
+            filterType: "bandpass",
+            filterFreq: 2200,
+            filterQ: 0.9,
+            shimmerSend: 0.22,
         });
         return;
     }
-    playBuffer(v, { buffer: v.bank.woodThock[2], rate: vary(v.rng, 1.14, 0.04), decay: 0.04, gain: 0.16 });
-    playGoldEarn(v, {
-        delay: 0.02,
-        count: scale > 0.7 ? 4 : 3,
-        gain: 0.24 + scale * 0.08,
-        chimeFreq: 880.0,
+
+    if (kind === GoldFlowAudioSubtype.Bounty) {
+        playStereoWhoosh(v, { direction: 1, decay: 0.1, gain: 0.13, bright: true });
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[1],
+            delay: 0.015,
+            rate: vary(v.rng, 1.0, 0.004), // D7
+            decay: 0.18,
+            gain: 0.26 + scale * 0.07,
+            filterType: "bandpass",
+            filterFreq: 2500,
+            filterQ: 0.85,
+            pan: -0.18,
+            shimmerSend: 0.36,
+        });
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[2],
+            delay: 0.068,
+            rate: vary(v.rng, 1.0, 0.004), // F#7
+            decay: 0.18,
+            gain: 0.26 + scale * 0.07,
+            filterType: "bandpass",
+            filterFreq: 2500,
+            filterQ: 0.85,
+            pan: 0.18,
+            shimmerSend: 0.36,
+        });
+        playStringSwell(v, [587.33, 880.0], {
+            delay: 0.025,
+            attack: 0.03,
+            hold: 0.02,
+            decay: 0.28,
+            gain: 0.16 + scale * 0.04,
+            brightness: 1.12,
+        });
+        return;
+    }
+
+    // 1 · Earn: two crisp coins (A6 -> D7) + clean harmonic sine shimmer
+    playBuffer(v, {
+        buffer: v.bank.goldCoin[0],
+        rate: vary(v.rng, 1.0, 0.004), // A6
+        decay: 0.16,
+        gain: 0.24 + scale * 0.07,
+        filterType: "bandpass",
+        filterFreq: 2400,
+        filterQ: 0.85,
+        pan: -0.14,
+        shimmerSend: 0.32,
+    });
+    playBuffer(v, {
+        buffer: v.bank.goldCoin[1],
+        delay: 0.058,
+        rate: vary(v.rng, 1.0, 0.004), // D7
+        decay: 0.16,
+        gain: 0.24 + scale * 0.07,
+        filterType: "bandpass",
+        filterFreq: 2400,
+        filterQ: 0.85,
+        pan: 0.14,
+        shimmerSend: 0.32,
+    });
+    playTone(v, {
+        type: "sine",
+        freq: 880.0,
+        delay: 0.055,
+        attack: 0.008,
+        decay: 0.22,
+        gain: 0.13 + scale * 0.04,
+        shimmerSend: 0.42,
     });
 }
 
@@ -372,29 +550,91 @@ export function synthArsenalQueued(v: VoiceRenderCtx, t: CueTrigger): void {
     });
 }
 
-/** `BuildingDemolished` — Structural collapse with crackling masonry & stereo falling stone debris. */
-export function synthBuildingDemolished(v: VoiceRenderCtx, _t: CueTrigger): void {
-    playTaikoHit(v, { heavy: true, pitch: 0.82, gain: 0.56, wetSend: 0.45 });
+/**
+ * `BuildingDemolished` — Batched structural collapse scaled by blast count:
+ *   `0` = single building, `1` = cluster (2–6), `2` = mass/nuke collapse (7–100+, single O(1) voice).
+ */
+export function synthBuildingDemolished(v: VoiceRenderCtx, t: CueTrigger): void {
+    const scaleTier = clamp(Math.round(t.subtype), 0, 2);
+    const sev = clamp(t.intensity, 0.3, 1.0);
+
+    if (scaleTier >= 2) {
+        playSubDrop(v, 95, 32, 0.48, 0.42 * sev, 0.0);
+        playTaikoHit(v, { heavy: true, pitch: 0.68, gain: 0.6 * sev, wetSend: 0.52 });
+        playFilteredNoise(v, {
+            color: "crackle",
+            delay: 0.012,
+            attack: 0.012,
+            decay: 0.82,
+            gain: 0.46 * sev,
+            filterType: "lowpass",
+            filterFreq: 1450,
+            filterFreqEnd: 140,
+            wetSend: 0.55,
+        });
+        playFilteredNoise(v, {
+            color: "brown",
+            delay: 0.025,
+            attack: 0.02,
+            decay: 0.85,
+            gain: 0.36 * sev,
+            filterType: "lowpass",
+            filterFreq: 380,
+            filterFreqEnd: 90,
+            wetSend: 0.48,
+        });
+        const pans = [-0.62, 0.54, -0.32, 0.28, -0.48];
+        for (let i = 0; i < 5; i++) {
+            playBuffer(v, {
+                buffer: i % 2 === 0 ? v.bank.stoneClick[i % 2] : v.bank.steelClash[1],
+                delay: 0.04 + i * 0.068 + v.rng() * 0.025,
+                rate: vary(v.rng, 0.64 + i * 0.07, 0.1),
+                decay: 0.16,
+                gain: (0.28 - i * 0.03) * sev,
+                filterType: "lowpass",
+                filterFreq: 2200,
+                pan: pans[i],
+                wetSend: 0.4,
+            });
+        }
+        return;
+    }
+
+    const isCluster = scaleTier === 1;
+    playTaikoHit(v, { heavy: true, pitch: isCluster ? 0.76 : 0.84, gain: (isCluster ? 0.58 : 0.52) * sev, wetSend: 0.45 });
     playFilteredNoise(v, {
         color: "crackle",
         delay: 0.01,
         attack: 0.008,
-        decay: 0.46,
-        gain: 0.42,
+        decay: isCluster ? 0.58 : 0.42,
+        gain: (isCluster ? 0.44 : 0.38) * sev,
         filterType: "lowpass",
-        filterFreq: 1180,
+        filterFreq: isCluster ? 1280 : 1120,
         filterFreqEnd: 150,
-        wetSend: 0.42,
+        wetSend: 0.44,
     });
-    // Cascading stereo falling bricks & timber rubble
-    const pans = [-0.45, 0.32, -0.2, 0.48];
-    for (let i = 0; i < 4; i++) {
+    if (isCluster) {
+        playFilteredNoise(v, {
+            color: "brown",
+            delay: 0.02,
+            attack: 0.015,
+            decay: 0.5,
+            gain: 0.26 * sev,
+            filterType: "lowpass",
+            filterFreq: 320,
+            filterFreqEnd: 95,
+            wetSend: 0.36,
+        });
+    }
+    const pans = [-0.45, 0.34, -0.22, 0.48];
+    const count = isCluster ? 4 : 3;
+    for (let i = 0; i < count; i++) {
         const useStone = i % 2 === 0;
         playBuffer(v, {
             buffer: useStone ? v.bank.stoneClick[i % 2] : v.bank.woodThock[1],
             delay: 0.045 + i * 0.052 + v.rng() * 0.024,
             rate: vary(v.rng, 0.72 + i * 0.11, 0.12),
-            gain: 0.28 - i * 0.04,
+            gain: (0.28 - i * 0.04) * sev,
             pan: pans[i],
             wetSend: 0.35,
         });
@@ -461,63 +701,57 @@ export function synthBuildingUpgradeProgress(v: VoiceRenderCtx, t: CueTrigger): 
 }
 
 /**
- * `BuildingModeEnter` — Entering, switching within, or exiting blueprint placement mode.
+ * `BuildingModeEnter` — Standardized Pattern A (`Enter`/`Exit`) & Pattern B (`Switch`) blueprint workflow.
  * `subtype`: `0` = Enter mode, `1` = Switch building type, `2` = Exit mode.
  */
 export function synthBuildingModeEnter(v: VoiceRenderCtx, t: CueTrigger): void {
     const mode = Math.round(t.subtype);
     if (mode === BuildingModeSubtype.Exit) {
-        playStereoWhoosh(v, { direction: -1, decay: 0.12, gain: 0.22, bright: false });
+        playStereoWhoosh(v, { direction: -1, decay: 0.12, gain: 0.2, bright: false });
         playTactilePop(v, {
             material: "wood",
             pitch: 0.84,
-            popBend: 0.84,
-            noteHz: 369.99,
-            delay: 0.01,
-            gain: 0.28,
+            popBend: 0.86,
+            delay: 0.008,
+            gain: 0.24,
             shimmerSend: 0.1,
         });
+        playHarpPluck(v, { freq: 587.33, delay: 0.014, decay: 0.22, gain: 0.12, pan: 0.18, shimmerSend: 0.32 });
+        playHarpPluck(v, { freq: 440.0, delay: 0.044, decay: 0.26, gain: 0.12, pan: -0.18, shimmerSend: 0.34 });
         return;
     }
 
     if (mode === BuildingModeSubtype.Switch) {
-        playTactilePop(v, {
-            material: "stone",
-            pitch: 1.12,
-            popBend: 1.2,
-            noteHz: 587.33,
-            gain: 0.34,
-            shimmerSend: 0.18,
-        });
         playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.008,
-            rate: vary(v.rng, 1.2, 0.04),
-            decay: 0.055,
-            gain: 0.18,
+            buffer: v.bank.woodThock[2],
+            rate: vary(v.rng, 1.14, 0.04),
+            decay: 0.045,
+            gain: 0.24,
+            shimmerSend: 0.12,
+        });
+        playCasinoChime(v, {
+            freq: 587.33,
+            delay: 0.006,
+            decay: 0.13,
+            gain: 0.12,
+            sparkle: 0.18,
+            shimmerSend: 0.22,
         });
         return;
     }
 
-    // Enter building mode: drafting parchment unfurl + compass latch + blueprint chime
-    playStereoWhoosh(v, { direction: 1, decay: 0.15, gain: 0.26, bright: true });
+    // Enter building mode (Pattern A): drafting parchment unfurl + stone anchor + open fifth harp
+    playStereoWhoosh(v, { direction: 1, decay: 0.15, gain: 0.24, bright: true });
     playTactilePop(v, {
-        material: "brass",
-        pitch: 1.06,
-        popBend: 1.22,
-        noteHz: 587.33,
+        material: "stone",
+        pitch: 0.98,
+        popBend: 1.15,
         delay: 0.008,
-        gain: 0.36,
-        shimmerSend: 0.26,
+        gain: 0.26,
+        shimmerSend: 0.18,
     });
-    playCasinoChime(v, {
-        freq: 880.0,
-        delay: 0.022,
-        decay: 0.26,
-        gain: 0.18,
-        sparkle: 0.5,
-        shimmerSend: 0.42,
-    });
+    playHarpPluck(v, { freq: 587.33, delay: 0.014, decay: 0.32, gain: 0.18, pan: -0.2, shimmerSend: 0.4 });
+    playHarpPluck(v, { freq: 880.0, delay: 0.048, decay: 0.38, gain: 0.16, pan: 0.2, shimmerSend: 0.44 });
 }
 
 /**
@@ -543,7 +777,7 @@ export function synthBuildingSelect(v: VoiceRenderCtx, t: CueTrigger): void {
             playBuffer(v, {
                 buffer: v.bank.goldCoin[0],
                 delay: 0.008,
-                rate: vary(v.rng, 1.14, 0.04),
+                rate: vary(v.rng, 1.0, 0.004),
                 decay: 0.12,
                 gain: 0.16,
                 shimmerSend: 0.28,

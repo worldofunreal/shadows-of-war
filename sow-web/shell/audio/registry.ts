@@ -646,7 +646,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "background",
         spatial: false,
         cooldownMs: 42,
-        gain: 0.52,
+        gain: 0.68,
     },
     [AudioCue.UiPress]: {
         synth: synthUiPress,
@@ -654,7 +654,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "background",
         spatial: false,
         cooldownMs: 28,
-        gain: 0.58,
+        gain: 0.74,
     },
     [AudioCue.UiHeroBrowse]: {
         synth: synthUiHeroBrowse,

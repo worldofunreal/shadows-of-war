@@ -17,6 +17,7 @@ import { renderPublicPanel } from "./main_menu.lobbies.ts";
 import { render, renderSettingsPrivacySection } from "./main_menu.shell.ts";
 import {
     renderAdvisorTipsSettingRow,
+    renderHapticsSettingRow,
     renderMatchClockSettingRow,
     renderAutoPlaceDistrictsSettingRow,
     renderGraphicsQualitySettingRow,
@@ -323,6 +324,7 @@ export function renderSettings() {
         renderLocaleSettingRow() +
         renderAdvisorTipsSettingRow() +
         renderMatchClockSettingRow() +
+        renderHapticsSettingRow() +
         renderAutoPlaceDistrictsSettingRow(settings.auto_place_districts !== false) +
         renderGraphicsQualitySettingRow(resolveGraphicsQuality(settings), Boolean(settings.graphics_textures_pending), "settings-graphics") +
         renderSkinSettingRow() +
@@ -409,6 +411,7 @@ export function surfaceSettingsRenderKey(deleteBusy: boolean, deleteError: strin
         s?.auto_place_districts !== false,
         Boolean(s?.show_fps_ping),
         Boolean(s?.show_match_clock),
+        s?.haptics !== false,
         Boolean(s?.show_dev_tools),
         Boolean(s?.show_dev_tools_available),
         Boolean(menuUi.state?.menu_tips_disabled),

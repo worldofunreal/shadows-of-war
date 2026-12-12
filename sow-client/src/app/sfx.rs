@@ -405,12 +405,11 @@ impl SfxDirector {
         }
     }
 
-    /// Warm territorial pop for tile advances; the casino escalator stays reserved
-    /// for streaks and kills so sustained conquest never fatigues.
+    /// Terrain-aware territorial foley (`0` = forest/nature leaves, `1` = coastal beach surf).
     pub(crate) fn play_land_expand(
         &mut self,
         now: Instant,
-        milestone: bool,
+        coastal: bool,
         spatial: SpatialSoundParams,
     ) {
         if !self.client_active
@@ -421,9 +420,9 @@ impl SfxDirector {
         }
         self.push_spatial(
             AudioCue::LandExpand,
-            u8::from(milestone),
+            u8::from(coastal),
             spatial,
-            if milestone { 0.9 } else { 0.7 },
+            if coastal { 0.8 } else { 0.72 },
             None,
         );
     }
@@ -798,13 +797,36 @@ impl SfxDirector {
         }
     }
 
-    pub(crate) fn play_building_demolished(&mut self, now: Instant, spatial: SpatialSoundParams) {
-        if !self.playing_allowed()
-            || !Self::open_gap(&mut self.last_demolition, now, Duration::from_millis(280))
+    /// Emits a single batched demolition cue scaled cleanly from 1 building to 100+ nuke collapses.
+    pub(crate) fn play_building_demolished(
+        &mut self,
+        now: Instant,
+        count: u32,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.playing_allowed() || count == 0 {
+            return;
+        }
+        // Duck small single-building collapses right on top of a fresh NukeImpact boom.
+        if count < 4
+            && self
+                .last_nuke_impact
+                .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(280))
         {
             return;
         }
-        self.push_spatial(AudioCue::BuildingDemolished, 0, spatial, 0.85, None);
+        if !Self::open_gap(&mut self.last_demolition, now, Duration::from_millis(280)) {
+            return;
+        }
+        let (subtype, intensity) = if count >= 7 {
+            let scaled = 0.78 + ((count as f32).ln() / 5.0) * 0.22;
+            (2u8, scaled.clamp(0.78, 1.0))
+        } else if count >= 2 {
+            (1u8, 0.85)
+        } else {
+            (0u8, 0.74)
+        };
+        self.push_spatial(AudioCue::BuildingDemolished, subtype, spatial, intensity, None);
     }
 
     // ── Nuclear & SAM Defense ──────────────────────────────────────────
