@@ -1257,20 +1257,18 @@ pub(crate) fn structure_capture_priority(kind: sow_core::game::BuildingKind) -> 
     }
 }
 
+const ATTACK_COMBO_MILESTONES: [u32; 6] = [3, 4, 6, 8, 10, 13];
+
 /// Tap-streak milestones: the callout replays its entry on each, then only updates in between.
 fn attack_combo_tier(orders: u32) -> Option<usize> {
-    [3, 5, 8, 12, 16, 24].iter().position(|&m| m == orders)
+    ATTACK_COMBO_MILESTONES.iter().position(|&m| m == orders)
 }
 
 fn attack_combo_tier_index(orders: u32) -> usize {
-    match orders {
-        0..=4 => 0,
-        5..=7 => 1,
-        8..=11 => 2,
-        12..=15 => 3,
-        16..=23 => 4,
-        _ => 5,
-    }
+    ATTACK_COMBO_MILESTONES
+        .iter()
+        .rposition(|&m| orders >= m)
+        .unwrap_or(0)
 }
 
 /// Title for the highest milestone reached; the copy adapts to offense vs defense pressure.
@@ -1715,6 +1713,7 @@ impl UiState {
         &mut self,
         target_owner: u16,
         world: [f32; 2],
+        origin_world: Option<[f32; 2]>,
         confirmed_strength: Option<f32>,
         now: Instant,
     ) {
@@ -1725,6 +1724,9 @@ impl UiState {
             if confirmed_strength.is_none() {
                 marker.world_x = world[0];
                 marker.world_y = world[1];
+            }
+            if origin_world.is_some() {
+                marker.origin_world = origin_world;
             }
             const RESTART_GAP: Duration = Duration::from_millis(80);
             let restart = now.saturating_duration_since(marker.start_time) >= RESTART_GAP;
@@ -1743,7 +1745,7 @@ impl UiState {
         self.click_markers.push(ClickMarker {
             world_x: world[0],
             world_y: world[1],
-            origin_world: None,
+            origin_world,
             start_time: now,
             kind: ClickMarkerKind::TroopOrder {
                 target_owner,
@@ -1760,10 +1762,14 @@ impl UiState {
         sim_ms: f64,
     ) {
         self.push_order_confirmation(world, attack.troops, Some(attack.target_owner), now);
-        if attack.target_owner == 0
-            || !attack.reserve_before.is_finite()
-            || attack.reserve_before <= 0.0
-        {
+        if attack.target_owner == 0 {
+            if attack.origin_world.is_some() {
+                let strength = (attack.troops / attack.reserve_before.max(1.0)).clamp(0.0, 1.0) as f32;
+                self.show_troop_order(0, world, attack.origin_world, Some(strength), now);
+            }
+            return;
+        }
+        if !attack.reserve_before.is_finite() || attack.reserve_before <= 0.0 {
             return;
         }
         let (streak, posture_changed) = self
@@ -1774,7 +1780,13 @@ impl UiState {
         let contribution = (attack.troops / streak.initial_reserve).clamp(0.0, 1.0) as f32;
         let total = streak.troops;
         let intensity = (total / streak.initial_reserve).clamp(0.0, 1.0) as f32;
-        self.show_troop_order(attack.target_owner, world, Some(contribution), now);
+        self.show_troop_order(
+            attack.target_owner,
+            world,
+            attack.origin_world,
+            Some(contribution),
+            now,
+        );
         let combo = AttackComboFeedback {
             target_owner: attack.target_owner,
             orders,

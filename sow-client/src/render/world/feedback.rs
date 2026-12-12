@@ -1229,6 +1229,29 @@ fn render_click_markers(
                 );
             }
             crate::app::ClickMarkerKind::TroopOrder { target_owner, strength } => {
+                if let Some([ox, oy]) = marker.origin_world {
+                    let origin = world_to_screen(ox, oy, input, sf);
+                    let origin_px = [origin[0] * sf, origin[1] * sf];
+                    let line_alpha = if target_owner != 0 {
+                        (1.0 - t) * (0.48 + 0.34 * strength)
+                    } else {
+                        (1.0 - t) * 0.56
+                    };
+                    text.push_order_arrow(
+                        origin_px,
+                        center_px,
+                        1.9 * sf,
+                        11.0 * sf,
+                        if reduced_motion {
+                            0.0
+                        } else {
+                            (elapsed * 2.4).fract()
+                        },
+                        sf,
+                        8.5 * sf,
+                        [0.24, 0.94, 0.46, line_alpha],
+                    );
+                }
                 let (radius, style, alpha, glow) = if target_owner != 0 {
                     (
                         21.0 + 5.0 * strength,
@@ -1480,6 +1503,44 @@ fn render_attack_badges(
         } else {
             crate::render::HOSTILE_SURGE_FLARE_RGB
         };
+        if (attack.dir_x != 0.0 || attack.dir_y != 0.0)
+            && text.remaining_instance_capacity() > required
+        {
+            let dx = attack.dir_x;
+            let dy = attack.dir_y;
+            let half_w = row_width * 0.5 * sf;
+            let half_h = row_height * 0.5 * sf;
+            let tx = if dx.abs() > 1e-4 {
+                half_w / dx.abs()
+            } else {
+                f32::INFINITY
+            };
+            let ty = if dy.abs() > 1e-4 {
+                half_h / dy.abs()
+            } else {
+                f32::INFINITY
+            };
+            let start_dist = tx.min(ty) + 3.0 * sf;
+            let arrow_len = if is_outgoing { 20.0 * sf } else { 25.0 * sf };
+            let head_len = if is_outgoing { 7.0 * sf } else { 8.5 * sf };
+            let from = [
+                row_center_px[0] + dx * start_dist,
+                row_center_px[1] + dy * start_dist,
+            ];
+            let to = [from[0] + dx * arrow_len, from[1] + dy * arrow_len];
+            let phase = if layout.reduced_motion {
+                0.0
+            } else {
+                (super::overlays::range_field_clock(now) * if is_outgoing { 1.5 } else { 2.0 })
+                    .fract()
+            };
+            let color = if is_outgoing {
+                [0.24, 0.94, 0.48, 0.72]
+            } else {
+                [1.0, 0.24, 0.16, 0.90]
+            };
+            text.push_order_arrow(from, to, 1.8 * sf, 9.0 * sf, phase, sf, head_len, color);
+        }
         if let Some(age) = bump_age
             && age < 0.36
             && layout.take_effects(1)

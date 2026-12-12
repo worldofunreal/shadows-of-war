@@ -397,7 +397,7 @@ impl SowApp {
                     (cursor_world[0], cursor_world[1])
                 };
                 self.ui
-                    .show_troop_order(attack.target_owner, [wx, wy], None, now);
+                    .show_troop_order(attack.target_owner, [wx, wy], None, None, now);
                 if attack.target_owner != 0 {
                     let flash = crate::app::BorderFlashInstance {
                         player_id: attack.target_owner,

@@ -4146,6 +4146,8 @@ mod tests {
             retreating: false,
             front_cx: 0.0,
             front_cy: 0.0,
+            dir_x: 0.0,
+            dir_y: 0.0,
         }
     }
 
