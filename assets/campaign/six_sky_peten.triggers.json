@@ -413,7 +413,7 @@
         "required": true,
         "value": 1
       },
-      "hold_after_complete_ms": 3500,
+      "hold_after_complete_ms": 1000,
       "pause_game": false,
       "host": {
         "sprite": "six_sky_pointing",

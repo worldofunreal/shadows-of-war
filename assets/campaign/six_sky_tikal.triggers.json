@@ -508,7 +508,7 @@
         "to": "tikal",
         "seconds": 1
       },
-      "hold_after_complete_ms": 3500
+      "hold_after_complete_ms": 1000
     },
     {
       "id": "six_sky_tikal_end",
