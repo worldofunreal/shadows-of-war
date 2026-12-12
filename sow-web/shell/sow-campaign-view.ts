@@ -112,7 +112,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostNudgeFired = false,
         lastHostStepId: string | null = null,
         lastHostSprite: string | null = null,
-        lastHostConfettiStepId: string | null = null,
+        hostPoseRequestId = 0,
         hostPokeIndex = 0,
         hostSwapAnimation: Animation | null = null,
         hostPokeAnimation: Animation | null = null;
@@ -129,7 +129,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         uid +
         '-body" aria-live="polite" aria-atomic="true"></p></div></div></div>' +
         '<div class="sow-story__actions"><div class="sow-story__choices"></div><footer class="sow-story__footer"><span class="sow-story__lines" aria-hidden="true"></span>' +
-        '<button class="sow-story__continue" type="button" data-story-continue><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 7 7-7 7"/></svg></button></footer></div>' +
+        '<button class="sow-story__continue" type="button" data-story-continue><span class="sow-story__continue-copy"><small hidden></small><span></span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 7 7-7 7"/></svg></button></footer></div>' +
         "</article>" +
         '<aside class="sow-story__objective" hidden>' +
         '<div class="sow-story__objective-copy"><h3></h3><p id="' +
@@ -162,6 +162,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         choices = find(".sow-story__choices"),
         footer = find(".sow-story__footer");
     const continueButton = find("[data-story-continue]"),
+        continueLabel = find(".sow-story__continue-copy > span"),
+        nextLabel = find(".sow-story__continue-copy > small"),
         lines = find(".sow-story__lines");
     const objective = find(".sow-story__objective"),
         objectiveTitle = objective.querySelector<HTMLHeadingElement>("h3")!,
@@ -238,7 +240,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostNudgeFired = false;
         lastHostStepId = null;
         lastHostSprite = null;
-        lastHostConfettiStepId = null;
+        hostPoseRequestId++;
         hostPoke.hidden = true;
         hostCallout.hidden = true;
         hostConfetti.replaceChildren();
@@ -314,31 +316,31 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const firstAppearance = lastHostStepId === null;
         root.classList.add("has-host");
         stage.hidden = false;
-        if (hostSprite.getAttribute("src") !== spriteSrc) hostSprite.src = spriteSrc;
 
-        let side: "left" | "right" = hostConfig.side === "right" ? "right" : "left";
-        let flipToTarget = false;
+        let side = hostConfig.side === "right" ? "right" : "left";
         const anchor = context && context.anchor;
-        if (
-            !modal &&
-            anchor &&
-            Number.isFinite(Number(anchor.x)) &&
-            (hostConfig.side === "auto" || hostConfig.flip_to_target === true)
-        ) {
-            const onLeftHalf = Number(anchor.x) < root.clientWidth * 0.45;
-            if (hostConfig.side === "auto") side = onLeftHalf ? "right" : "left";
-            if (hostConfig.flip_to_target === true) flipToTarget = side === "right";
+        if (!modal && hostConfig.side === "auto") {
+            if (!firstAppearance && !spriteChanged && hostBox.dataset.hostModal === "false") {
+                // An attack and its follow-up use the same pose as the frontier moves.
+                side = hostBox.dataset.hostSide === "right" ? "right" : "left";
+            } else if (Number.isFinite(anchor?.x) && anchor.x < root.clientWidth * 0.45) {
+                side = "right";
+            }
         }
         hostBox.dataset.hostSide = side;
         hostBox.dataset.hostModal = modal ? "true" : "false";
         const liteEffects = touchEffects?.matches === true;
         hostBox.dataset.hostIdle = reducedMotion || liteEffects ? "none" : String(hostConfig.idle || "breathe");
         hostBox.dataset.hostInteractive = modal && hostConfig.interactive === true ? "true" : "false";
-        hostBox.dataset.hostFlip = flipToTarget ? "true" : "false";
+        hostBox.dataset.hostFlip = String(!modal && hostConfig.flip_to_target === true && side === "right");
 
         if (stepChanged) {
             lastHostStepId = step.id;
             hostPoke.hidden = true;
+            if (hostPokeAnimation) {
+                hostPokeAnimation.cancel();
+                hostPokeAnimation = null;
+            }
             if (hostPokeTimer) {
                 clearTimeout(hostPokeTimer);
                 hostPokeTimer = 0;
@@ -397,47 +399,73 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostCallout.classList.remove("is-nudged");
         }
 
-        if ((firstAppearance || spriteChanged || stepChanged) && !reducedMotion && typeof hostBox.animate === "function") {
-            const enterKind = firstAppearance
-                ? hostConfig.enter || "slide_left"
-                : hostConfig.enter || "swap_pop";
-            if (hostSwapAnimation) hostSwapAnimation.cancel();
-            if (firstAppearance || enterKind === "slide_left" || enterKind === "slide_right" || enterKind === "pop_up") {
-                const startX =
-                    enterKind === "slide_left" ? "-42%" : enterKind === "slide_right" ? "42%" : "0%";
-                const startY = enterKind === "pop_up" ? "32%" : "8%";
-                hostSwapAnimation = hostBox.animate(
-                    [
-                        { opacity: 0, transform: `translate3d(${startX}, ${startY}, 0) scale(0.94)` },
-                        { opacity: 1, transform: "translate3d(0, -3px, 0) scale(1.01)", offset: 0.72 },
-                        { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
-                    ],
-                    { duration: 380, easing: "cubic-bezier(.2, .85, .3, 1)" },
-                );
-                if (firstAppearance) options.onHostCue?.("enter");
-            } else if (spriteChanged) {
-                hostSwapAnimation = hostFigure.animate(
-                    [
-                        { transform: "scale(0.97, 1.02) translateY(3px)" },
-                        { transform: "scale(1.015, 0.99) translateY(-3px)", offset: 0.5 },
-                        { transform: "scale(1, 1) translateY(0)" },
-                    ],
-                    { duration: 240, easing: "cubic-bezier(.2, .85, .3, 1)" },
-                );
-            }
-            if (hostSwapAnimation) {
-                const activeAnim = hostSwapAnimation;
-                activeAnim.onfinish = () => {
-                    if (hostSwapAnimation === activeAnim) hostSwapAnimation = null;
-                };
-            }
-        }
+        if (!stepChanged && !spriteChanged) return true;
         lastHostSprite = hostConfig.sprite;
-
-        if (hostConfig.confetti === true && lastHostConfettiStepId !== step.id) {
-            lastHostConfettiStepId = step.id;
-            if (!reducedMotion) spawnHostConfetti(liteEffects ? 6 : 18);
-            options.onHostCue?.("celebrate");
+        if (hostSwapAnimation) {
+            hostSwapAnimation.cancel();
+            hostSwapAnimation = null;
+        }
+        hostConfetti.replaceChildren();
+        const playEntrance = () => {
+            if (!reducedMotion && typeof hostBox.animate === "function") {
+                const enterKind = firstAppearance
+                    ? hostConfig.enter || "slide_left"
+                    : hostConfig.enter || "swap_pop";
+                if (firstAppearance || enterKind === "slide_left" || enterKind === "slide_right" || enterKind === "pop_up") {
+                    const startX =
+                        enterKind === "slide_left" ? "-42%" : enterKind === "slide_right" ? "42%" : "0%";
+                    const startY = enterKind === "pop_up" ? "32%" : "8%";
+                    hostSwapAnimation = hostBox.animate(
+                        [
+                            { opacity: 0, transform: `translate3d(${startX}, ${startY}, 0) scale(0.94)` },
+                            { opacity: 1, transform: "translate3d(0, -3px, 0) scale(1.01)", offset: 0.72 },
+                            { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+                        ],
+                        { duration: 380, easing: "cubic-bezier(.2, .85, .3, 1)" },
+                    );
+                    if (firstAppearance) options.onHostCue?.("enter");
+                } else if (spriteChanged) {
+                    hostSwapAnimation = hostFigure.animate(
+                        [
+                            { transform: "scale(0.97, 1.02) translateY(3px)" },
+                            { transform: "scale(1.015, 0.99) translateY(-3px)", offset: 0.5 },
+                            { transform: "scale(1, 1) translateY(0)" },
+                        ],
+                        { duration: 240, easing: "cubic-bezier(.2, .85, .3, 1)" },
+                    );
+                }
+                if (hostSwapAnimation) {
+                    const activeAnim = hostSwapAnimation;
+                    activeAnim.onfinish = () => {
+                        if (hostSwapAnimation === activeAnim) hostSwapAnimation = null;
+                    };
+                }
+            }
+            if (hostConfig.confetti === true && stepChanged) {
+                if (!reducedMotion) spawnHostConfetti(liteEffects ? 6 : 18);
+                options.onHostCue?.("celebrate");
+            }
+        };
+        const requestId = ++hostPoseRequestId;
+        if (hostSprite.dataset.pose === hostConfig.sprite) {
+            hostSprite.hidden = false;
+            playEntrance();
+        } else {
+            // A pending img.src can keep painting the previous pose. Reveal only the loaded pose.
+            hostSprite.hidden = true;
+            portraitImage(spriteSrc, step.speaker || "host", step.id, model!.definition.episode_id).then(
+                (sprite) => {
+                    if (destroyed || requestId !== hostPoseRequestId || root.hidden) return;
+                    if (sprite) {
+                        sprite.className = hostSprite.className;
+                        sprite.dataset.pose = hostConfig.sprite;
+                        hostSprite.replaceWith(sprite);
+                        hostSprite = sprite;
+                    }
+                    hostSprite.hidden = !sprite;
+                    playEntrance();
+                },
+            );
         }
         return true;
     }
@@ -446,10 +474,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostConfetti = find(".sow-story__confetti"),
         hostBox = find(".sow-story__host"),
         hostFigure = find(".sow-story__host-figure"),
-        hostSprite = find<HTMLImageElement>(".sow-story__host-sprite"),
         hostPoke = find(".sow-story__host-poke"),
         hostCallout = find(".sow-story__host-callout"),
         hostCalloutText = find(".sow-story__host-callout-text");
+    let hostSprite = find<HTMLImageElement>(".sow-story__host-sprite");
     const view = doc.defaultView;
     let portraitFrame = 0,
         guideStepId = "",
@@ -945,6 +973,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const wasHidden = root.hidden;
         root.hidden = !model || model.done;
         if (!model || root.hidden) {
+            renderKey = "";
             portraitRequestId++;
             if (guideMoveAnimation) guideMoveAnimation.cancel();
             guideMoveAnimation = null;
@@ -1036,11 +1065,15 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             faction === "player" ? player.is_me : player.campaign_faction_id === faction,
         );
         const authoredExpression = line.portrait_expression || step.portrait_expression;
-        const expression =
-            actor && Object.hasOwn(actor, "avatar_expression")
+        const expression = hasHost
+            ? "calm"
+            : actor && Object.hasOwn(actor, "avatar_expression")
                 ? actor.avatar_expression
                 : authoredExpression ||
                   campaignBaseExpressions(model.definition, context.facts || {})[faction];
+        const transition = !hasHost && actor?.avatar_transition
+            ? (actor.avatar_transition as AvatarExpressionTransition)
+            : null;
         const key = JSON.stringify([
             expression,
             step.id,
@@ -1049,7 +1082,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             copyBody,
             speakerName,
             character.avatar,
-            actor && actor.avatar_transition,
+            hasHost,
+            transition,
             reducedMotionActive(),
             step.presentation,
             model.choices.map((c: CampaignRecord) => [
@@ -1079,12 +1113,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     : "";
             };
             const avatar = portraitSource(expression);
-            const transition =
-                actor && actor.avatar_transition
-                    ? (actor.avatar_transition as AvatarExpressionTransition)
-                    : null;
             const reducedSource = portraitSource(transition ? transition.to : expression);
-            if (modal && speakerName && !hasHost)
+            if (modal && speakerName)
                 showPortrait(
                     avatar,
                     speakerKey || model.reactionTarget || "unknown",
@@ -1161,8 +1191,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         } else if (focusModal) focusAction();
         wasModal = modal;
         const hasNextEpisode = Boolean(step.type === "end" && step.next_episode_id);
+        nextLabel.hidden = !hasNextEpisode || !step.next_episode_key;
+        if (!nextLabel.hidden) setText(nextLabel, t("lobbies.next") + ":");
         setText(
-            continueButton.querySelector<HTMLSpanElement>("span")!,
+            continueLabel,
             t(
                 (hasNextEpisode && step.next_episode_key) ||
                     step.continue_key ||
@@ -1254,8 +1286,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const statusOnly = context.statusOnly === true;
         const statusVisible =
             !modal &&
-            step.type === "objective" &&
-            (statusOnly || !step.guide) &&
+            (anchor?.waiting || (step.type === "objective" && (statusOnly || !step.guide))) &&
             anchor &&
             Number.isFinite(anchor.x) &&
             Number.isFinite(anchor.y);
@@ -1299,6 +1330,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             setText(gestureHint, cameraCue ? cameraCueHint : context.gestureHint || context.hintOverride);
         const guideVisible = Boolean(
             !modal &&
+            !anchor?.waiting &&
             step.guide &&
             anchor &&
             Number.isFinite(anchor.x) &&
@@ -1316,6 +1348,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             step.id,
         );
         gesture.hidden = !guideVisible && !statusDrawable;
+        gesture.classList.toggle("is-construction-waiting", anchor?.waiting === true);
         gesture.classList.toggle("is-status", statusDrawable);
         gesture.classList.toggle("is-compact", compactViewport);
         spotlight.hidden = !guideVisible || !anchor.width;

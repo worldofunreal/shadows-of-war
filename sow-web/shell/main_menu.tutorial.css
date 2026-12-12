@@ -285,7 +285,7 @@
   border-radius: 3px;
   background: var(--sow-button-primary-bg);
   color: var(--sow-button-primary-text);
-  font-size: clamp(12px, 2cqw, 15px) !important;
+  font-size: clamp(16px, 3cqw, 20px) !important;
   font-weight: 800 !important;
   letter-spacing: 0.08em;
   transition:
@@ -296,7 +296,18 @@
   filter: brightness(1.08);
   transform: translateY(-1px);
 }
+.sow-story__continue-copy {
+  display: grid;
+  gap: 3px;
+  text-align: start;
+  line-height: 1.1;
+}
+.sow-story__continue-copy small {
+  font-size: 0.62em;
+  opacity: 0.8;
+}
 .sow-story__continue svg {
+  flex: 0 0 16px;
   width: 16px;
   height: 16px;
   fill: none;
@@ -915,6 +926,7 @@
 .sow-story__gesture-metric.is-text .sow-story__zoom-target {
   font-size: 21px;
 }
+.sow-story__gesture.is-construction-waiting .sow-story__hand,
 .sow-story__gesture.is-status .sow-story__ripple,
 .sow-story__gesture.is-status .sow-story__zoom,
 .sow-story__gesture.is-status .sow-story__pan-keys {
@@ -1317,7 +1329,7 @@
 #sow-story[data-compact="true"] .sow-story__dialog {
   min-height: min(68svh, 420px);
 }
-#sow-story[data-compact="true"] .sow-story__portrait {
+#sow-story[data-compact="true"]:not(.has-host) .sow-story__portrait {
   min-height: 150px;
 }
 #sow-story[data-compact="true"] .sow-story__conversation {
@@ -1932,6 +1944,31 @@
 }
 .sow-story.has-host.is-chapter .sow-story__conversation {
   padding-block: 22px 0;
+}
+.sow-story.has-host.has-portrait .sow-story__dialog {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.sow-story.has-host.has-portrait .sow-story__portrait {
+  grid-area: 1 / 1;
+  align-self: start;
+  inline-size: clamp(48px, 9cqw, 64px);
+  aspect-ratio: 1;
+  min-height: 0;
+  margin-block-start: 18px;
+  margin-inline-start: clamp(14px, 3cqw, 28px);
+  border: 1px solid var(--story-line);
+  border-radius: 12px;
+}
+.sow-story.has-host.has-portrait .sow-story__portrait-line,
+.sow-story.has-host.has-portrait .sow-story__portrait::after {
+  display: none;
+}
+.sow-story.has-host.has-portrait .sow-story__conversation {
+  grid-column: 2;
+  padding-inline-start: 12px;
+}
+.sow-story.has-host.has-portrait .sow-story__actions {
+  grid-column: 1 / -1;
 }
 
 /* Confetti burst */

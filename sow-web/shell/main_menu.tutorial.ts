@@ -1,4 +1,4 @@
-import { campaignBaseExpressions } from "./campaign/rules.ts";
+import { BUILDING_PICK_TARGETS, campaignBaseExpressions } from "./campaign/rules.ts";
 import { AudioCue, playUiCue } from "./audio/index.ts";
 import { browserZoomInputMode } from "./main_menu.core.ts";
 // Campaign tutorial controller; shared guide calculations live in campaign/tutorial-guides.ts.
@@ -883,23 +883,6 @@ interface TutorialRuntime {
             });
     }
 
-    function placementGuideView(model: CampaignMachineView, hud: CampaignRecord | null): CampaignMachineView {
-        if (
-            !model ||
-            !model.step ||
-            model.step.paused_action !== "build_until_started" ||
-            !hud ||
-            !hud.building_placement ||
-            hud.building_placement.pending ||
-            !hud.building_placement.can_confirm
-        )
-            return model;
-        const step = Object.assign({}, model.step, {
-            guide: { ...model.step.guide, kind: "world", target: "confirm_building_placement", gesture: "tap" },
-        });
-        return Object.assign({}, model, { step: step });
-    }
-
     function waitingForEmoteGuide(model: CampaignMachineView) {
         return Boolean(
             model &&
@@ -1253,22 +1236,20 @@ interface TutorialRuntime {
             target_action_mode: tutorial.target_action_mode,
         });
         facts.resources_available = availableGold(hud) >= 1 || Number(facts.troops || 0) >= 1 ? 1 : 0;
-        if (
-            currentStep.trigger &&
-            currentStep.trigger.type === "ui" &&
-            currentStep.marker &&
-            currentStep.marker.target &&
-            !runtime.mapUiStepRecorded
-        ) {
+        if (currentStep.trigger?.type === "ui" && !runtime.mapUiStepRecorded) {
             const mapAction = currentStep.trigger.action;
-            const transferTarget = targetPlayer(currentStep, hud);
-            const mapActionComplete =
-                mapAction === "map_menu_open"
-                    ? targetMapMenuOpen(currentStep, hud)
-                    : (mapAction === "map_transfer" || mapAction === "map_request") &&
-                      transferTarget &&
-                      hud.transfer &&
-                      Number(hud.transfer.target_id) === Number(transferTarget.id);
+            const buildKind = BUILDING_PICK_TARGETS[mapAction];
+            let mapActionComplete = Boolean(buildKind && hud.building_placement?.kind === buildKind);
+            if (currentStep.marker?.target) {
+                if (mapAction === "map_menu_open") mapActionComplete = targetMapMenuOpen(currentStep, hud);
+                else if (mapAction === "map_transfer" || mapAction === "map_request") {
+                    const transferTarget = targetPlayer(currentStep, hud);
+                    mapActionComplete = Boolean(
+                        transferTarget && hud.transfer &&
+                        Number(hud.transfer.target_id) === Number(transferTarget.id),
+                    );
+                }
+            }
             if (mapActionComplete) {
                 runtime.uiCounts[mapAction] = (Number(runtime.uiCounts[mapAction]) || 0) + 1;
                 runtime.mapUiStepRecorded = true;
@@ -1496,16 +1477,9 @@ interface TutorialRuntime {
         resolveTutorialCamera(machineView, hud, targetStep, mainlineTarget, markerId, markerAction);
         syncTutorialPause(machineView);
         syncTransferGuide(machineView.step);
-        revealGuidedUiTarget(machineView.step);
         if (!runtime.modalOpen) {
+            redrawCampaign(machineView);
             if (machineView.waiting) {
-                if (waitingForEmoteGuide(machineView)) {
-                    const displayView = placementGuideView(machineView, hud);
-                    runtime.view!.render(
-                        displayView,
-                        renderContext(displayView.step, hud, anchorFor(displayView.step, hud), displayView),
-                    );
-                } else runtime.view!.render(null);
                 scheduleCampaignWake(
                     machineView.step.id,
                     Number.isFinite(machineView.timer_remaining_ms)
@@ -1514,11 +1488,6 @@ interface TutorialRuntime {
                 );
             } else {
                 clearStepRevealTimer();
-                const displayView = placementGuideView(machineView, hud);
-                runtime.view!.render(
-                    displayView,
-                    renderContext(displayView.step, hud, anchorFor(displayView.step, hud), displayView),
-                );
             }
             if (!machineView.waiting && Number.isFinite(machineView.timer_remaining_ms))
                 scheduleCampaignWake(machineView.step.id, machineView.timer_remaining_ms);
@@ -1785,20 +1754,20 @@ interface TutorialRuntime {
         }
     }
 
-    function redrawCampaign() {
+    function redrawCampaign(currentView?: CampaignMachineView) {
         if (!runtime.machine || !runtime.view || runtime.modalOpen) return;
         if (!runtime.latestHud) return;
-        const model = runtime.machine.view();
+        const model = currentView || runtime.machine.view();
         if (model.waiting && !waitingForEmoteGuide(model)) runtime.view.render(null);
         else {
-            const displayView = placementGuideView(model, runtime.latestHud);
+            revealGuidedUiTarget(model.step);
             runtime.view.render(
-                displayView,
+                model,
                 renderContext(
-                    displayView.step,
+                    model.step,
                     runtime.latestHud,
-                    anchorFor(displayView.step, runtime.latestHud),
-                    displayView,
+                    anchorFor(model.step, runtime.latestHud),
+                    model,
                 ),
             );
         }
@@ -1811,6 +1780,10 @@ interface TutorialRuntime {
         },
         { passive: true },
     );
+    hudRoot?.addEventListener("scroll", (event) => {
+        if (event.target instanceof Element && event.target.matches(".sow-hud__building-sheet-body"))
+            redrawCampaign();
+    }, { capture: true, passive: true });
     document.addEventListener("visibilitychange", function () {
         if (!runtime.machine) return;
         if (document.hidden) runtime.cameraCues = [];
@@ -1860,8 +1833,9 @@ interface TutorialRuntime {
             currentStep.trigger?.type === "ui" &&
             currentStep.trigger.action === "attack_ratio";
         Object.keys(window.SOWCampaign.UI_TARGETS).forEach(function (key) {
-            // Targeted map actions count only after the HUD confirms the destination.
+            // Placement and targeted map actions count only after the HUD confirms them.
             if (
+                BUILDING_PICK_TARGETS[key] ||
                 key === "map_menu_open" ||
                 ((key === "map_transfer" || key === "map_request") &&
                     currentStep &&
