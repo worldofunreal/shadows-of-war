@@ -6111,7 +6111,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       return button.querySelector<HTMLElement>(".sow-hud__ring-slot-eta");
     });
     ring.radialRect = null;
-    ring.geometryAnimatedUntil = performance.now() + (isHudMotionReduced() ? 0 : 200);
+    ring.geometryAnimatedUntil = performance.now() + (isHudMotionReduced() ? 0 : 115);
     ring.positionKey = "";
     ring.positionMetricsDirty = true;
     ring.positionX = null;
