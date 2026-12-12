@@ -94,11 +94,65 @@ impl SowApp {
             let step = callout.chain_step;
             let kind = callout.kind;
             let milestone = callout.milestone;
+            let is_defense_combo = callout
+                .attack_combo
+                .is_some_and(|combo| combo.posture.is_defense());
             let spatial = self.spatial_sound_params(wx, wy);
             if kind.is_kill_streak() {
                 self.sfx.play_kill_streak(now, step, spatial);
+            } else if kind == CascadeCalloutKind::NavalStreak {
+                self.sfx.play_streak_stinger(
+                    now,
+                    crate::app::audio::StreakStingerKind::Naval,
+                    step,
+                    spatial,
+                );
+            } else if kind == CascadeCalloutKind::NuclearStreak {
+                self.sfx.play_streak_stinger(
+                    now,
+                    crate::app::audio::StreakStingerKind::Nuclear,
+                    step,
+                    spatial,
+                );
+            } else if kind == CascadeCalloutKind::UpgradeStreak {
+                self.sfx.play_streak_stinger(
+                    now,
+                    crate::app::audio::StreakStingerKind::Upgrade,
+                    step,
+                    spatial,
+                );
+            } else if kind == CascadeCalloutKind::StructureCaptureStreak {
+                self.sfx.play_streak_stinger(
+                    now,
+                    crate::app::audio::StreakStingerKind::Capture,
+                    step,
+                    spatial,
+                );
+            } else if kind == CascadeCalloutKind::LandingStreak {
+                self.sfx.play_streak_stinger(
+                    now,
+                    crate::app::audio::StreakStingerKind::Landing,
+                    step,
+                    spatial,
+                );
+            } else if kind == CascadeCalloutKind::AttackCombo {
+                let stinger = if is_defense_combo {
+                    crate::app::audio::StreakStingerKind::ComboDefense
+                } else {
+                    crate::app::audio::StreakStingerKind::ComboOffense
+                };
+                self.sfx.play_streak_stinger(now, stinger, step, spatial);
             } else if kind == CascadeCalloutKind::Advance {
-                self.sfx.play_land_expand(now, milestone, spatial);
+                if milestone {
+                    self.sfx.play_streak_stinger(
+                        now,
+                        crate::app::audio::StreakStingerKind::TerritoryAdvance,
+                        step,
+                        spatial,
+                    );
+                } else {
+                    self.sfx.play_land_expand(now, milestone, spatial);
+                }
             } else {
                 self.sfx.play_cascade(now, step, spatial);
             }

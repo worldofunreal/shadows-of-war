@@ -12,6 +12,7 @@
  */
 
 import {
+    playBuffer,
     playFilteredNoise,
     type VoiceRenderCtx,
 } from "../dsp.ts";
@@ -76,8 +77,14 @@ export function synthMatchPhaseStart(v: VoiceRenderCtx, t: CueTrigger): void {
     playCasinoChime(v, { freq: 880.0, delay: 0.31, decay: 0.68, gain: 0.22, sparkle: 0.8, pan: 0.3 });
 }
 
-/** `ActionError` — Supercell-style tactile double carved-wood *bup-bup* (zero harsh buzzer). */
+/** `ActionError` — Supercell-style tactile double carved-wood *bup-bup* + stone lock edge (zero harsh buzzer). */
 export function synthActionError(v: VoiceRenderCtx, _t: CueTrigger): void {
+    playBuffer(v, {
+        buffer: v.bank.stoneClick[1],
+        rate: 0.72,
+        decay: 0.055,
+        gain: 0.2,
+    });
     playTactilePop(v, {
         material: "wood",
         pitch: 0.76,

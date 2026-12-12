@@ -16,6 +16,7 @@
 import {
     playBuffer,
     playFilteredNoise,
+    playFmTone,
     playTone,
     vary,
     type VoiceRenderCtx,
@@ -51,31 +52,46 @@ export function synthNukeArmed(v: VoiceRenderCtx, t: CueTrigger): void {
         goldenHall: false,
     });
 
-    // Clean acoustic relay detents instead of FM chiptune chirps
+    // Modern tactical radar/targeting FM lock pulses over mechanical bunker toggle
     const pulses = isMirv ? 3 : isHydro ? 2 : 1;
+    const lockFreqs = [880.0, 1174.66, 1479.98];
     for (let i = 0; i < pulses; i++) {
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.03 + i * 0.068,
-            rate: 1.05 + i * 0.14,
-            decay: 0.045,
-            gain: 0.22,
+        playFmTone(v, {
+            carrierFreq: lockFreqs[i],
+            modRatio: 2.0,
+            modIndex: 0.4,
+            delay: 0.026 + i * 0.064,
+            decay: 0.072,
+            gain: 0.17,
             pan: pulses > 1 ? -0.28 + (0.56 * i) / (pulses - 1) : 0,
-            wetSend: 0.22,
+            shimmerSend: 0.28,
         });
     }
 }
 
-/** `NukeLaunch` — Silo blast-door release + booster ignition punch + crackling stereo thrust roar. */
+/** `NukeLaunch` — Silo hydraulic release + pneumatic vent hiss + booster ignition + crackling thrust roar. */
 export function synthNukeLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
     const level = Math.round(t.subtype) || NukeAudioLevel.Atom;
     const heavy = level === NukeAudioLevel.Hydrogen || level === NukeAudioLevel.MirvCarrier;
     const drive = v.createWarmDrive();
     drive.connect(v.out);
 
+    // Hydraulic silo door release & pneumatic vent hiss
+    playBuffer(v, { buffer: v.bank.brassLatch[1], rate: 0.82, gain: 0.34, wetSend: 0.26 });
+    playFilteredNoise(v, {
+        color: "pink",
+        delay: 0.004,
+        attack: 0.004,
+        decay: 0.11,
+        gain: 0.24,
+        filterType: "bandpass",
+        filterFreq: 2800,
+        filterFreqEnd: 900,
+        filterQ: 1.6,
+    });
     // Blast door unlock + silo ignition kick
-    playSteelImpact(v, { heavy: true, pitch: 0.72, gain: 0.36, wetSend: 0.4 });
-    playTaikoHit(v, { heavy: true, pitch: heavy ? 0.76 : 0.88, delay: 0.01, gain: heavy ? 0.66 : 0.54, wetSend: 0.5 });
+    playSteelImpact(v, { heavy: true, pitch: 0.72, delay: 0.006, gain: 0.36, wetSend: 0.4 });
+    playTaikoHit(v, { heavy: true, pitch: heavy ? 0.76 : 0.88, delay: 0.012, gain: heavy ? 0.66 : 0.54, wetSend: 0.5 });
 
     // Crackling stereo rocket engine roar sweeping skyward
     playFilteredNoise(v, {
@@ -151,9 +167,31 @@ export function synthSamIntercept(v: VoiceRenderCtx, _t: CueTrigger): void {
     const drive = v.createWarmDrive();
     drive.connect(v.out);
 
+    // Razor-sharp 2-pulse SAM radar lock chirp feeding the interception airburst
+    playFmTone(v, {
+        carrierFreq: 1560,
+        carrierFreqEnd: 2093,
+        modRatio: 2.0,
+        modIndex: 0.45,
+        decay: 0.045,
+        gain: 0.14,
+        pan: -0.18,
+    });
+    playFmTone(v, {
+        carrierFreq: 1760,
+        carrierFreqEnd: 2349,
+        modRatio: 2.0,
+        modIndex: 0.45,
+        delay: 0.016,
+        decay: 0.045,
+        gain: 0.14,
+        pan: 0.18,
+    });
+
     // Blinding crisp high-altitude flak crack (clean sky punch, zero muddy sub-boom)
     playFilteredNoise(v, {
         color: "crackle",
+        delay: 0.018,
         attack: 0.0015,
         decay: 0.16,
         gain: 0.52,
@@ -163,7 +201,7 @@ export function synthSamIntercept(v: VoiceRenderCtx, _t: CueTrigger): void {
         wetSend: 0.42,
         dest: drive,
     });
-    playTaikoHit(v, { heavy: false, pitch: 1.38, gain: 0.38, rimCrack: 0.85, wetSend: 0.35 });
+    playTaikoHit(v, { heavy: false, pitch: 1.38, delay: 0.018, gain: 0.38, rimCrack: 0.85, wetSend: 0.35 });
 
     // Shattering missile casing shrapnel across stereo
     playSteelImpact(v, { heavy: false, pitch: 1.32, delay: 0.006, gain: 0.38, pan: -0.32, wetSend: 0.46 });

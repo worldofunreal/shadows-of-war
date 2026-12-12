@@ -90,6 +90,7 @@ const metaRecipeEl = document.getElementById("metaRecipe") as HTMLElement;
 const metaGainEl = document.getElementById("metaGain") as HTMLElement;
 const metaCooldownEl = document.getElementById("metaCooldown") as HTMLElement;
 const metaSpatialEl = document.getElementById("metaSpatial") as HTMLElement;
+const instrumentTagsEl = document.getElementById("instrumentTags") as HTMLElement;
 
 const verdictRowEl = document.getElementById("verdictRow") as HTMLElement;
 const noteInput = document.getElementById("noteInput") as HTMLTextAreaElement;
@@ -526,6 +527,12 @@ function syncInspector(): void {
   metaGainEl.textContent = entry.def.gain.toFixed(2);
   metaCooldownEl.textContent = `${entry.def.cooldownMs} ms`;
   metaSpatialEl.textContent = `${entry.def.priority} · ${entry.def.spatial ? "3D espacial" : "UI centro"}`;
+  instrumentTagsEl.innerHTML = entry.instruments
+    .map(
+      (inst) =>
+        `<button type="button" class="instrument-tag" data-filter-inst="${escapeHtml(inst)}">${escapeHtml(inst)}</button>`,
+    )
+    .join("");
 
   const rec = notes[entry.id];
   const verdict: Verdict = rec?.verdict ?? "none";
@@ -564,6 +571,7 @@ function filteredEntries(): CueCatalogEntry[] {
       CATEGORY_LABELS[entry.category],
       entry.description,
       entry.recipeFile,
+      ...entry.instruments,
       ...entry.variants.map((v) => v.label),
       notes[entry.id]?.note ?? "",
     ]
@@ -672,6 +680,16 @@ function renderCatalog(): void {
               .join("")}</div>`
           : "";
 
+      const instrumentsHtml =
+        entry.instruments.length > 0
+          ? `<div class="cue-card__instruments">${entry.instruments
+              .map(
+                (inst) =>
+                  `<button type="button" class="instrument-tag" data-filter-inst="${escapeHtml(inst)}" title="Filtrar por ${escapeHtml(inst)}">${escapeHtml(inst)}</button>`,
+              )
+              .join("")}</div>`
+          : "";
+
       const noteHtml =
         rec && rec.note.trim().length > 0
           ? `<div class="cue-note-preview" title="${escapeHtml(rec.note.trim())}">${escapeHtml(rec.note.trim())}</div>`
@@ -689,6 +707,7 @@ function renderCatalog(): void {
         </div>
         <p class="cue-desc">${escapeHtml(entry.description)}</p>
         ${variantsHtml}
+        ${instrumentsHtml}
         ${noteHtml}
       `;
       grid.appendChild(card);
@@ -803,6 +822,16 @@ catalogEl.addEventListener("click", (ev) => {
     return;
   }
 
+  const instBtn = target.closest<HTMLButtonElement>("[data-filter-inst]");
+  if (instBtn) {
+    ev.stopPropagation();
+    const inst = instBtn.dataset.filterInst || "";
+    searchQuery = searchQuery.toLowerCase() === inst.toLowerCase() ? "" : inst;
+    searchInput.value = searchQuery;
+    renderCatalog();
+    return;
+  }
+
   const card = target.closest<HTMLElement>("[data-cue-card]");
   if (card) {
     selectCue(Number(card.dataset.cueCard) as AudioCueId, false);
@@ -833,6 +862,15 @@ resetControlsBtn.addEventListener("click", () => {
   lockSeedToggle.checked = false;
   realCooldownToggle.checked = false;
   updateSliderReadouts();
+});
+
+instrumentTagsEl.addEventListener("click", (ev) => {
+  const btn = ev.target instanceof Element ? ev.target.closest<HTMLButtonElement>("[data-filter-inst]") : null;
+  if (!btn) return;
+  const inst = btn.dataset.filterInst || "";
+  searchQuery = searchQuery.toLowerCase() === inst.toLowerCase() ? "" : inst;
+  searchInput.value = searchQuery;
+  renderCatalog();
 });
 
 verdictRowEl.addEventListener("click", (ev) => {

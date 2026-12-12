@@ -33,6 +33,7 @@ import {
     synthLandCombat,
     synthLandExpand,
     synthPlayerEliminated,
+    synthStreakStinger,
     synthUnderAttack,
 } from "./recipes/combat.ts";
 import {
@@ -70,13 +71,16 @@ import {
     synthSamIntercept,
 } from "./recipes/nukes.ts";
 import {
+    synthUiEraAdvance,
+    synthUiEraPerk,
+} from "./recipes/eras.ts";
+import {
     synthUiBattleLaunch,
     synthUiCampaignStep,
     synthUiCelebrationFanfare,
     synthUiCelebrationFly,
     synthUiCelebrationImpact,
     synthUiClick,
-    synthUiEraAdvance,
     synthUiHeroBrowse,
     synthUiHeroEquip,
     synthUiHover,
@@ -701,5 +705,23 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         cooldownMs: 120,
         gain: 0.78,
         voiceWeight: 1,
+    },
+    [AudioCue.StreakStinger]: {
+        synth: synthStreakStinger,
+        category: "combat",
+        priority: "foreground",
+        spatial: true,
+        cooldownMs: 260,
+        gain: 0.84,
+        voiceWeight: 2,
+    },
+    [AudioCue.UiEraPerk]: {
+        synth: synthUiEraPerk,
+        category: "ui",
+        priority: "foreground",
+        spatial: false,
+        cooldownMs: 70,
+        gain: 0.84,
+        voiceWeight: 2,
     },
 };

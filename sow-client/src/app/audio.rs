@@ -86,6 +86,23 @@ pub enum AudioCue {
 
     // ── Composable Economy Channel (67, matching TS `types.ts`) ────────
     GoldFlow = 67,
+
+    // ── Activity & Posture Streaks (68, matching TS `types.ts`) ────────
+    StreakStinger = 68,
+}
+
+/// Streak stinger categories (matches `StreakStingerSubtype` in TS).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum StreakStingerKind {
+    Naval = 0,
+    Nuclear = 1,
+    Upgrade = 2,
+    Capture = 3,
+    Landing = 4,
+    ComboOffense = 5,
+    ComboDefense = 6,
+    TerritoryAdvance = 7,
 }
 
 /// Composable gold flow cue subtypes (matches `GoldFlowAudioSubtype` in TS).

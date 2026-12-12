@@ -49,7 +49,7 @@ export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
     const variant = Math.round(t.subtype);
 
     if (variant === 1) {
-        // Primary CTA (Play / Confirm / Buy): authoritative royal marble pop + warm harp seal
+        // Primary CTA (Play / Confirm / Buy): authoritative royal marble pop + brass latch + warm harp seal
         playTactilePop(v, {
             material: "stone",
             pitch: 1.02,
@@ -57,6 +57,14 @@ export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
             noteHz: 440.0, // A4 warm grounding
             gain: 0.4,
             shimmerSend: 0.16,
+        });
+        playBuffer(v, {
+            buffer: v.bank.brassLatch[0],
+            delay: 0.006,
+            rate: vary(v.rng, 1.12, 0.03),
+            decay: 0.045,
+            gain: 0.14,
+            shimmerSend: 0.18,
         });
         playHarpPluck(v, {
             freq: 587.33, // D5 subtle noble seal
@@ -81,7 +89,7 @@ export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
         return;
     }
 
-    // Default UI button: addictive Supercell carved-wood/ivory bouncy pop
+    // Default UI button: addictive Supercell carved-wood/ivory bouncy pop + crisp stone edge
     const subtleNotes = [587.33, 659.25, 587.33, 739.99];
     const note = subtleNotes[Math.floor(v.rng() * subtleNotes.length)];
     playTactilePop(v, {
@@ -91,6 +99,14 @@ export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
         noteHz: note,
         gain: 0.38,
         shimmerSend: 0.12,
+    });
+    playBuffer(v, {
+        buffer: v.bank.stoneClick[0],
+        delay: 0.003,
+        rate: vary(v.rng, 1.16, 0.04),
+        decay: 0.032,
+        gain: 0.12,
+        shimmerSend: 0.1,
     });
 }
 
@@ -397,127 +413,147 @@ export function synthUiCampaignStep(v: VoiceRenderCtx, _t: CueTrigger): void {
     });
 }
 
-/** `UiCelebrationFanfare` — Full AAA Supercell / Lilith mission & level-up celebration fanfare! */
+/**
+ * `UiCelebrationFanfare` — Composed 3-act AAA mission-claim & reward fanfare:
+ *   Act 1 (0–85ms):   Tactile brass latch + crisp wood detent + silk banner swell.
+ *   Act 2 (70–240ms): Clean heroic brass call (`D4 → F#4 → A4 → D5`) + single drum accent.
+ *   Act 3 (220–520ms): Airy harp sweep + gold earn cascade + sparkling celesta crown.
+ */
 export function synthUiCelebrationFanfare(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // Timpani roll into grand slam
-    playTaikoHit(v, { heavy: false, pitch: 0.92, delay: 0, gain: 0.36 });
-    playTaikoHit(v, { heavy: false, pitch: 1.04, delay: 0.085, gain: 0.44 });
-    playTaikoHit(v, { heavy: true, pitch: 1.0, delay: 0.18, gain: 0.64, rimCrack: 0.8, wetSend: 0.5 });
+    // Act 1: Clean tactile opening latch & silk banner lift (no muddy overlapping drums)
+    playBuffer(v, {
+        buffer: v.bank.brassLatch[1],
+        rate: 1.06,
+        gain: 0.28,
+        shimmerSend: 0.22,
+    });
+    playBuffer(v, {
+        buffer: v.bank.woodThock[2],
+        delay: 0.012,
+        rate: 1.18,
+        decay: 0.05,
+        gain: 0.24,
+    });
+    playStereoWhoosh(v, { direction: 1, delay: 0.015, decay: 0.2, gain: 0.2, bright: true });
 
-    // Triumphant stereo brass call (D4 -> F#4 -> A4 -> D5!)
+    // Act 2: Clean heroic brass proclamation with breathing room between notes
     const brassPhrase = [
-        { f: 293.66, d: 0.02, len: 0.22, br: 1.05 },
-        { f: 369.99, d: 0.11, len: 0.22, br: 1.15 },
-        { f: 440.0, d: 0.2, len: 0.26, br: 1.25 },
-        { f: 587.33, d: 0.31, len: 0.78, br: 1.4 },
+        { f: 293.66, d: 0.065, len: 0.14, br: 1.05, gain: 0.24 }, // D4
+        { f: 369.99, d: 0.145, len: 0.14, br: 1.14, gain: 0.26 }, // F#4
+        { f: 440.0, d: 0.225, len: 0.18, br: 1.22, gain: 0.28 },  // A4
+        { f: 587.33, d: 0.31, len: 0.62, br: 1.32, gain: 0.34 },  // D5 crown
     ];
     for (const n of brassPhrase) {
         playBrassEnsemble(v, {
             freq: n.f,
             delay: n.d,
-            attack: 0.022,
-            hold: 0.04,
+            attack: 0.018,
+            hold: 0.025,
             decay: n.len,
-            gain: 0.34,
+            gain: n.gain,
             brightness: n.br,
             goldenHall: true,
         });
     }
+    // Single decisive drum anchor landing right on the D5 crown
+    playTaikoHit(v, { heavy: false, pitch: 1.02, delay: 0.305, gain: 0.44, rimCrack: 0.65, wetSend: 0.36 });
 
-    // Golden harp glissando sweeping across the horizon
-    playHarpGliss(v, [440.0, 587.33, 659.25, 739.99, 880.0, 1174.66, 1479.98], {
-        delay: 0.22,
-        stepSec: 0.034,
-        gain: 0.32,
-        decay: 0.88,
-        panStart: -0.62,
-        panEnd: 0.62,
-        shimmerSend: 0.68,
+    // Act 3: Sweeping harp arpeggio + gold earn + airy 3-note celesta crown
+    playHarpGliss(v, [440.0, 587.33, 739.99, 880.0, 1174.66], {
+        delay: 0.24,
+        stepSec: 0.04,
+        gain: 0.26,
+        decay: 0.72,
+        panStart: -0.52,
+        panEnd: 0.52,
+        shimmerSend: 0.62,
     });
-
-    // Casino gold coin shower & glittering celesta crown
     playCoinShower(v, {
-        count: 6,
-        delay: 0.3,
-        spacing: 0.045,
-        pitch: 1.06,
-        pitchClimb: 0.04,
-        gain: 0.28,
-        spread: 0.68,
+        count: 4,
+        delay: 0.32,
+        spacing: 0.048,
+        pitch: 1.08,
+        pitchClimb: 0.045,
+        gain: 0.24,
+        spread: 0.58,
     });
-    [739.99, 880.0, 1174.66, 1318.51].forEach((freq, i) => {
+    [880.0, 1174.66, 1479.98].forEach((freq, i) => {
         playCasinoChime(v, {
             freq,
-            delay: 0.34 + i * 0.042,
-            decay: 0.85,
-            gain: 0.25,
-            sparkle: 0.95,
-            pan: -0.45 + i * 0.3,
-            shimmerSend: 0.75,
+            delay: 0.34 + i * 0.055,
+            decay: 0.62,
+            gain: 0.2,
+            sparkle: 0.8,
+            pan: -0.32 + i * 0.32,
+            shimmerSend: 0.68,
         });
     });
-    playChoirPad(v, [293.66, 440.0, 587.33, 739.99], {
-        delay: 0.3,
+    playChoirPad(v, [293.66, 440.0, 587.33], {
+        delay: 0.31,
         attack: 0.1,
-        decay: 1.1,
-        gain: 0.28,
+        decay: 0.88,
+        gain: 0.22,
         goldenHall: true,
     });
 }
 
-/** `UiCelebrationFly` — Sparkling magical arc as reward cards/gems fly toward HUD counters. */
+/** `UiCelebrationFly` — Crisp coin glint + airy upward whoosh + harp pluck as rewards fly to HUD. */
 export function synthUiCelebrationFly(v: VoiceRenderCtx, _t: CueTrigger): void {
-    playStereoWhoosh(v, { direction: 1, decay: 0.26, gain: 0.24, bright: true });
-    playHarpPluck(v, {
-        freq: vary(v.rng, 739.99, 0.025),
-        delay: 0.01,
-        decay: 0.32,
-        gain: 0.22,
-        pan: -0.32,
-        shimmerSend: 0.55,
-    });
-    playCasinoChime(v, {
-        freq: vary(v.rng, 1174.66, 0.03),
-        delay: 0.06,
-        decay: 0.3,
+    playBuffer(v, {
+        buffer: v.bank.goldCoin[Math.floor(v.rng() * 3)],
+        rate: vary(v.rng, 1.12, 0.05),
+        decay: 0.09,
         gain: 0.18,
-        sparkle: 0.85,
-        pan: 0.32,
-        shimmerSend: 0.62,
+        pan: -0.24,
+        shimmerSend: 0.35,
+    });
+    playStereoWhoosh(v, { direction: 1, delay: 0.006, decay: 0.2, gain: 0.2, bright: true });
+    playHarpPluck(v, {
+        freq: vary(v.rng, 880.0, 0.03),
+        delay: 0.014,
+        decay: 0.26,
+        gain: 0.2,
+        pan: 0.22,
+        shimmerSend: 0.48,
     });
 }
 
-/** `UiCelebrationImpact` — Addictive casino counter *ka-ching!* when each flying reward lands. */
+/** `UiCelebrationImpact` — Composed chest-counter *ka-ching!*: stone/brass lock + twin coins + celesta. */
 export function synthUiCelebrationImpact(v: VoiceRenderCtx, _t: CueTrigger): void {
     const sparkleNotes = [1174.66, 1318.51, 1479.98, 1760.0]; // D6, E6, F#6, A6
     const freq = sparkleNotes[Math.floor(v.rng() * sparkleNotes.length)];
 
-    // Punchy tactile bubble pop + chest weight
-    playSubDrop(v, 175, 76, 0.075, 0.26);
-    playTactilePop(v, {
-        material: "wood",
-        pitch: 1.28,
-        popBend: 1.32,
-        gain: 0.32,
-        shimmerSend: 0.22,
+    playBuffer(v, {
+        buffer: v.bank.stoneClick[0],
+        rate: vary(v.rng, 1.14, 0.04),
+        decay: 0.05,
+        gain: 0.26,
+        shimmerSend: 0.2,
     });
-    // Sparkling celesta + real twin gold coin clink
-    playCasinoChime(v, {
-        freq,
-        delay: 0.006,
-        decay: 0.34,
-        gain: 0.32,
-        sparkle: 0.9,
-        shimmerSend: 0.62,
+    playBuffer(v, {
+        buffer: v.bank.brassLatch[0],
+        delay: 0.008,
+        rate: vary(v.rng, 1.18, 0.04),
+        decay: 0.055,
+        gain: 0.22,
+        shimmerSend: 0.24,
     });
     playCoinShower(v, {
         count: 2,
         delay: 0.012,
-        spacing: 0.032,
-        pitch: 1.14,
+        spacing: 0.034,
+        pitch: 1.12,
         pitchClimb: 0.06,
-        gain: 0.26,
-        spread: 0.45,
+        gain: 0.24,
+        spread: 0.42,
+    });
+    playCasinoChime(v, {
+        freq,
+        delay: 0.016,
+        decay: 0.32,
+        gain: 0.28,
+        sparkle: 0.82,
+        shimmerSend: 0.56,
     });
 }
 
@@ -748,7 +784,7 @@ export function synthUiInfoTab(v: VoiceRenderCtx, t: CueTrigger): void {
     }
 
     if (kind === UiInfoTabSubtype.Chip) {
-        // Filter chip / segmented option / dropdown pick: crisp carved-wood micro-snap
+        // Filter chip / segmented option / dropdown pick: crisp carved-wood micro-snap + brass detent
         playBuffer(v, {
             buffer: v.bank.woodThock[2],
             rate: vary(v.rng, 1.04 + ratio * 0.22, 0.03),
@@ -756,10 +792,17 @@ export function synthUiInfoTab(v: VoiceRenderCtx, t: CueTrigger): void {
             gain: 0.24,
             shimmerSend: 0.1,
         });
+        playBuffer(v, {
+            buffer: v.bank.brassLatch[0],
+            delay: 0.005,
+            rate: vary(v.rng, 1.16 + ratio * 0.12, 0.03),
+            decay: 0.035,
+            gain: 0.1,
+        });
         return;
     }
 
-    // Dossier / Info Panel tab flip (Overview / Biography / Achievements): silky vellum page turn
+    // Dossier / Info Panel tab flip (Overview / Biography / Achievements): silky vellum page turn + soft harp note
     playFilteredNoise(v, {
         color: "parchment",
         attack: 0.005,
@@ -778,6 +821,15 @@ export function synthUiInfoTab(v: VoiceRenderCtx, t: CueTrigger): void {
         rate: vary(v.rng, 1.04 + ratio * 0.18, 0.025),
         decay: 0.04,
         gain: 0.18,
+    });
+    const tabNotes = [587.33, 739.99, 880.0]; // D5, F#5, A5
+    playHarpPluck(v, {
+        freq: tabNotes[clamp(Math.round(ratio * 2), 0, 2)],
+        delay: 0.01,
+        decay: 0.22,
+        gain: 0.11,
+        pan: (ratio - 0.5) * 0.28,
+        shimmerSend: 0.28,
     });
 }
 
@@ -911,69 +963,4 @@ export function synthUiBattleLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
     });
     playHarpPluck(v, { freq: 440.0, delay: 0.014, decay: 0.28, gain: 0.15, pan: -0.18, shimmerSend: 0.36 });
     playHarpPluck(v, { freq: 587.33, delay: 0.048, decay: 0.34, gain: 0.16, pan: 0.18, shimmerSend: 0.42 });
-}
-
-/**
- * `UiEraAdvance` — Tasteful Civilization / Age of Empires orchestral era-transition herald.
- * `subtype`: Era index `0..7` (subtly lifts harmonic brilliance as civilizations modernize).
- */
-export function synthUiEraAdvance(v: VoiceRenderCtx, t: CueTrigger): void {
-    const eraIdx = Math.max(0, Math.min(7, Math.round(t.subtype)));
-    const lift = 1 + eraIdx * 0.032;
-
-    // Silk banner swell & deep ceremonial timpani heartbeat
-    playStereoWhoosh(v, { direction: 1, delay: 0, decay: 0.34, gain: 0.22, bright: eraIdx >= 4 });
-    playTaikoHit(v, { heavy: false, pitch: 0.84, delay: 0.02, gain: 0.34, wetSend: 0.48 });
-    playTaikoHit(v, { heavy: true, pitch: 0.9, delay: 0.17, gain: 0.56, rimCrack: 0.35, wetSend: 0.62 });
-
-    // Noble open-fifth brass proclamation (D3 -> A3 -> D4 -> F#4/A4 crown)
-    const brassCalls = [
-        { f: 146.83, d: 0.04, hold: 0.05, len: 0.46, gain: 0.28, br: 0.96 * lift },
-        { f: 220.0, d: 0.16, hold: 0.07, len: 0.54, gain: 0.34, br: 1.08 * lift },
-        { f: 293.66, d: 0.29, hold: 0.12, len: 0.98, gain: 0.42, br: 1.2 * lift },
-        { f: 440.0, d: 0.34, hold: 0.1, len: 0.92, gain: 0.26, br: 1.24 * lift },
-    ];
-    for (const n of brassCalls) {
-        playBrassEnsemble(v, {
-            freq: n.f,
-            delay: n.d,
-            attack: 0.036,
-            hold: n.hold,
-            decay: n.len,
-            gain: n.gain,
-            brightness: Math.min(1.55, n.br),
-            width: 0.52,
-            goldenHall: true,
-        });
-    }
-
-    // Sweeping harp arpeggio & velvet choir halo (no arcade coin clatter)
-    playHarpGliss(v, [293.66, 369.99, 440.0, 587.33, 739.99, 880.0], {
-        delay: 0.24,
-        stepSec: 0.044,
-        gain: 0.26,
-        decay: 1.05,
-        panStart: -0.58,
-        panEnd: 0.58,
-        shimmerSend: 0.72,
-    });
-    playChoirPad(v, [293.66, 440.0, 587.33], {
-        delay: 0.26,
-        attack: 0.14,
-        decay: 1.35,
-        gain: 0.26,
-        goldenHall: true,
-    });
-
-    // Subtle crystalline bell crown for later eras (Industrial -> Future)
-    const crownFreq = eraIdx >= 5 ? 1174.66 : 880.0;
-    playCasinoChime(v, {
-        freq: crownFreq,
-        delay: 0.4,
-        decay: 0.95,
-        gain: 0.17 + eraIdx * 0.01,
-        sparkle: 0.72,
-        pan: 0.12,
-        shimmerSend: 0.82,
-    });
 }

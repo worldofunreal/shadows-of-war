@@ -14,7 +14,8 @@ use web_time::{Duration, Instant};
 use super::ability_burst::AbilityBurstGate;
 use crate::app::audio::{
     AUDIO_EVENT_STRIDE, ArsenalSoundKind, AudioCue, BuildingSoundKind, GoldFlowSoundKind,
-    PlayerSoundType, ResourceSoundKind, SpatialSoundParams, flush_audio_batch, spatial_pan_gain,
+    PlayerSoundType, ResourceSoundKind, SpatialSoundParams, StreakStingerKind, flush_audio_batch,
+    spatial_pan_gain,
 };
 
 const DEPLOY_GAP: Duration = Duration::from_millis(160);
@@ -467,6 +468,30 @@ impl SfxDirector {
             step,
             spatial,
             f32::from(step) / 8.0,
+            None,
+        );
+    }
+
+    pub(crate) fn play_streak_stinger(
+        &mut self,
+        now: Instant,
+        kind: StreakStingerKind,
+        chain_step: u8,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.client_active
+            || self.result_played
+            || !Self::open_gap(&mut self.last_cascade, now, CASCADE_GAP)
+        {
+            return;
+        }
+        let step = chain_step.clamp(1, 8);
+        let packed = ((step & 0x0F) << 4) | (kind as u8 & 0x0F);
+        self.push_spatial(
+            AudioCue::StreakStinger,
+            packed,
+            spatial,
+            0.35 + (f32::from(step) / 8.0) * 0.65,
             None,
         );
     }

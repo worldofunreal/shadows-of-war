@@ -97,6 +97,13 @@ export function synthFleetOrder(v: VoiceRenderCtx, t: CueTrigger): void {
         shimmerSend: 0.14,
     });
     playBuffer(v, {
+        buffer: v.bank.brassLatch[0],
+        delay: 0.008,
+        rate: vary(v.rng, 1.08, 0.03),
+        decay: 0.045,
+        gain: 0.18,
+    });
+    playBuffer(v, {
         buffer: v.bank.woodThock[2],
         delay: 0.012,
         rate: vary(v.rng, 1.12, 0.04),
@@ -104,6 +111,7 @@ export function synthFleetOrder(v: VoiceRenderCtx, t: CueTrigger): void {
         gain: 0.22,
         pan: patrol ? -0.18 : 0,
     });
+    playLiquidSplash(v, { delay: 0.016, decay: 0.18, pitch: 1.08, gain: 0.14, heavy: false });
     if (patrol) {
         playBuffer(v, {
             buffer: v.bank.brassLatch[0],
@@ -292,18 +300,22 @@ export function synthTradeCaptured(v: VoiceRenderCtx, t: CueTrigger): void {
     playSteelImpact(v, { heavy: false, pitch: wonPrize ? 1.18 : 0.88, gain: 0.32, wetSend: 0.3 });
     playLiquidSplash(v, { delay: 0.01, decay: 0.24, pitch: 1.08, gain: 0.24, heavy: false });
 
-    if (!wonPrize) {
-        // Tense raided brass warning drop
-        playBrassEnsemble(v, {
-            freq: 220.0,
-            freqEnd: 164.81,
-            delay: 0.02,
-            attack: 0.018,
-            hold: 0.02,
-            decay: 0.24,
-            gain: 0.24,
-            brightness: 0.82,
-            goldenHall: false,
-        });
+    if (wonPrize) {
+        playCoinShower(v, { count: 2, delay: 0.02, spacing: 0.036, pitch: 1.1, gain: 0.2, spread: 0.42 });
+        playHarpPluck(v, { freq: 880.0, delay: 0.028, decay: 0.3, gain: 0.18, shimmerSend: 0.38 });
+        return;
     }
+
+    // Tense raided brass warning drop
+    playBrassEnsemble(v, {
+        freq: 220.0,
+        freqEnd: 164.81,
+        delay: 0.02,
+        attack: 0.018,
+        hold: 0.02,
+        decay: 0.24,
+        gain: 0.24,
+        brightness: 0.82,
+        goldenHall: false,
+    });
 }

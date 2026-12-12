@@ -121,9 +121,69 @@ export const AudioCue = {
 
     // ── Composable Economy Channel (67, shared with Rust) ─────────────
     GoldFlow: 67,
+
+    // ── Activity & Posture Streaks (68, shared with Rust) ─────────────
+    StreakStinger: 68,
+
+    // ── Era Policy Perks (69, TS-only) ─────────────────────────────────
+    UiEraPerk: 69,
 } as const;
 
 export type AudioCueId = (typeof AudioCue)[keyof typeof AudioCue];
+
+/** Canonical 25 Era Perk card keys matching `sow-core/src/era.rs` (`Card::key`). */
+export const ERA_PERK_KEYS = [
+    "terra_nullius",
+    "good_fences",
+    "squatters_rights",
+    "civilizing_mission",
+    "spoils_of_war",
+    "bread_and_circuses",
+    "divine_right",
+    "feudal_obligations",
+    "royal_treasury",
+    "tactical_withdrawal",
+    "hold_the_line",
+    "maritime_economy",
+    "voluntary_conscription",
+    "invisible_hand",
+    "coal_and_steel",
+    "peaceful_atom",
+    "peace_through_strength",
+    "peace_dividend",
+    "shock_and_awe",
+    "too_big_to_fail",
+    "military_industrial_complex",
+    "end_of_history",
+    "mission_accomplished",
+    "gunboat_diplomacy",
+    "proudly_landlocked",
+] as const;
+
+export type EraPerkKey = (typeof ERA_PERK_KEYS)[number];
+
+/** Numeric subtype IDs (`0..24`) for `AudioCue.UiEraPerk`. */
+export const EraPerkAudioId: Record<EraPerkKey, number> = Object.fromEntries(
+    ERA_PERK_KEYS.map((key, index) => [key, index]),
+) as Record<EraPerkKey, number>;
+
+/** Resolves a server/HUD perk key (`"terra_nullius"`, etc.) into its `UiEraPerk` subtype (`0..24`). */
+export function eraPerkIdFromKey(key: string): number {
+    const idx = (ERA_PERK_KEYS as readonly string[]).indexOf(key);
+    return idx >= 0 ? idx : 0;
+}
+
+/** Streak categories for `StreakStinger` (`subtype = (step << 4) | kind`). */
+export const StreakStingerSubtype = {
+    Naval: 0,
+    Nuclear: 1,
+    Upgrade: 2,
+    Capture: 3,
+    Landing: 4,
+    ComboOffense: 5,
+    ComboDefense: 6,
+    TerritoryAdvance: 7,
+} as const;
 
 /** Composable gold spend/earn subtypes for `GoldFlow`. */
 export const GoldFlowAudioSubtype = {

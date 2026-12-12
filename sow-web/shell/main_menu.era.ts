@@ -2,7 +2,7 @@
 // the right-rail Council entry, and the Council automation panel:
 // Both panels share the same Era-framed aesthetic across Desktop, iPad, Portrait Mobile,
 // and Compact Landscape Mobile without blocking the battlefield.
-import { AudioCue, playUiCue } from "./audio/index.ts";
+import { AudioCue, eraPerkIdFromKey, playUiCue } from "./audio/index.ts";
 import { buildingLine, eraName } from "./building-lines.ts";
 import { esc } from "./main_menu.core.ts";
 import {
@@ -480,7 +480,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const landing = resolvePerkLandingPoint();
     const reduced = isReducedMotion();
 
-    playUiCue(AudioCue.UiHeroEquip, ERA_INDEX[eraId] ?? 0, 0.78);
+    playUiCue(AudioCue.UiEraPerk, eraPerkIdFromKey(card), 0.92);
 
     if (!skipParticles) {
       const lowGpu = isLowEndGpuTier();
@@ -810,7 +810,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       window.clearTimeout(heraldClearTimer);
       heraldClearTimer = window.setTimeout(clearHerald, isReducedMotion() ? 0 : 260);
     }
-    playUiCue(AudioCue.UiClick);
+    playUiCue(AudioCue.UiEraPerk, eraPerkIdFromKey(pickedCardKey), 0.55);
     launchPerkDelivery({ era: offer.era, card: pickedCardKey, origin });
     const chosenOffer = offerKey;
     window.clearTimeout(chooseHideTimer);

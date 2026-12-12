@@ -78,9 +78,10 @@ export function synthAllianceFormed(v: VoiceRenderCtx, _t: CueTrigger): void {
     playCasinoChime(v, { freq: 1174.66, delay: 0.19, decay: 0.72, gain: 0.24, sparkle: 0.9 });
 }
 
-/** `AllianceEnded` — Dignified parchment fold + warm descending acoustic harp cadence. */
+/** `AllianceEnded` — Dignified parchment fold + brass seal release + descending harp cadence. */
 export function synthAllianceEnded(v: VoiceRenderCtx, _t: CueTrigger): void {
     playStereoWhoosh(v, { direction: -1, decay: 0.14, gain: 0.2, bright: false });
+    playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.008, rate: 0.84, gain: 0.16 });
     playHarpPluck(v, { freq: 440.0, delay: 0.01, decay: 0.36, gain: 0.28, pan: 0.2, shimmerSend: 0.3 });
     playHarpPluck(v, { freq: 349.23, delay: 0.085, decay: 0.38, gain: 0.26, pan: 0, shimmerSend: 0.3 });
     playHarpPluck(v, { freq: 293.66, delay: 0.17, decay: 0.52, gain: 0.28, pan: -0.2, shimmerSend: 0.36 });
@@ -155,6 +156,7 @@ export function synthResourceTransfer(v: VoiceRenderCtx, t: CueTrigger): void {
     }
 
     if (kind === ResourceAudioSubtype.Rejected) {
+        playBuffer(v, { buffer: v.bank.brassLatch[1], rate: 0.84, gain: 0.16 });
         playTactilePop(v, { material: "wood", pitch: 0.78, popBend: 0.84, gain: 0.32 });
         playTactilePop(v, { material: "wood", pitch: 0.68, popBend: 0.8, delay: 0.072, gain: 0.28 });
         return;
