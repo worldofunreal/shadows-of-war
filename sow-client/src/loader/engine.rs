@@ -376,11 +376,10 @@ impl SowApp {
                                     }),
                                     enable_capture_ramp,
                                 );
-                            // Precompile flat_pipeline in Medium/High so toggling to Low mid-match
-                            // never stalls the main thread with a live shader compile.
-                            map_renderer.ensure_flat_pipeline(&render_ctx.context);
                             if self.ui.app.settings_state.terrain_relief {
                                 map_renderer.tabletop_projection(&render_ctx.context);
+                            } else {
+                                map_renderer.ensure_flat_pipeline(&render_ctx.context);
                             }
                             self.gfx.map_renderer = Some(map_renderer);
                             if self.gfx.mover_renderer.is_none() {
