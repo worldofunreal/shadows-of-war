@@ -16,8 +16,8 @@ import { renderHudIcon } from "./sow-icons.ts";
 
 type Send = (type: string, extra?: Record<string, string | number | boolean>) => boolean;
 
-// Icons mirror the live effects in sow-core era.rs: the eight one-time ResourceBundle
-// cards (payout()) share the loot-sack glyph; permanent cards (add_to()) show their bonus.
+// Icons mirror the live effects in sow-core era.rs: one-time effects and permanent bonuses
+// use icons that describe the benefit each card grants.
 const CARD_ICONS: Record<string, string> = {
   terra_nullius: "ring_attack",
   squatters_rights: "gold",
@@ -32,8 +32,8 @@ const CARD_ICONS: Record<string, string> = {
   royal_treasury: "inbox",
   maritime_economy: "trading_post",
   proudly_landlocked: "troops",
-  voluntary_conscription: "military_camp",
-  invisible_hand: "inbox",
+  mass_mobilization: "troops",
+  perimeter_doctrine: "defense",
   coal_and_steel: "upgrade",
   peaceful_atom: "nuke",
   peace_through_strength: "inbox",

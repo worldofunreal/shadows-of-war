@@ -244,10 +244,10 @@ impl Building {
     }
 }
 
-/// Tower range uses the same base, level increments, cap, and hero bonus in
+/// Tower range uses the same base, level increments, and owner multipliers in
 /// combat and every client range display.
-/// Widest reach a tower can have: its 28-tile cap times the strongest tower-range hero (Sun Tzu, 1.5x).
-pub(crate) const MAX_TOWER_REACH: u32 = 42;
+/// Widest reach: 28 base tiles × 1.5 from the strongest hero × 1.5 from the Era perk.
+pub(crate) const MAX_TOWER_REACH: u32 = 63;
 
 #[inline]
 pub fn tower_range_for_level(

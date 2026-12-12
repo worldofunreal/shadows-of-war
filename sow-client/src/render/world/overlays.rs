@@ -2061,7 +2061,7 @@ fn render_building_selection_focus(
                 0
             }
         });
-    let (range_multiplier, sam_range_multiplier, city_tower_defense) = sim
+    let (range_multiplier, tower_range_multiplier, sam_range_multiplier, city_tower_defense) = sim
         .engine
         .as_ref()
         .and_then(|engine| {
@@ -2073,12 +2073,13 @@ fn render_building_selection_focus(
                 .map(|player| {
                     (
                         player.leader.tower_range_multiplier(),
+                        player.era_bonus.tower_range_multiplier,
                         player.era_bonus.sam_range_multiplier,
                         player.era_bonus.city_tower_defense,
                     )
                 })
         })
-        .unwrap_or((1.0, 1.0, false));
+        .unwrap_or((1.0, 1.0, 1.0, false));
     let city_defense_level = if kind == BuildingKind::City && city_tower_defense {
         snapshot_buildings
             .iter()
@@ -2091,8 +2092,11 @@ fn render_building_selection_focus(
     };
     let defense_level = tower_level.max(city_defense_level);
     if defense_level > 0 {
-        let range =
-            sow_core::building::tower_range_for_level(defense_level, &sim.config, range_multiplier);
+        let range = sow_core::building::tower_range_for_level(
+            defense_level,
+            &sim.config,
+            range_multiplier * tower_range_multiplier,
+        );
         push_range_field(
             text,
             anchor_center,
@@ -2588,10 +2592,9 @@ fn render_building_placement_preview(
         }
     }
     if kind == BuildingKind::Tower {
-        let range_multiplier = engine
-            .state
-            .player(my_id)
-            .map_or(1.0, |player| player.leader.tower_range_multiplier());
+        let range_multiplier = engine.state.player(my_id).map_or(1.0, |player| {
+            player.leader.tower_range_multiplier() * player.era_bonus.tower_range_multiplier
+        });
         let range = sow_core::building::tower_range_for_level(1, &sim.config, range_multiplier);
         push_range_field(
             text,

@@ -40,7 +40,7 @@ const PERK_OWNER_ERA: readonly number[] = [
     1, 1, 1, // civilizing_mission, spoils_of_war, bread_and_circuses
     2, 2, 2, // divine_right, feudal_obligations, royal_treasury
     3, 3, 3, // tactical_withdrawal, hold_the_line, maritime_economy
-    4, 4, 4, // voluntary_conscription, invisible_hand, coal_and_steel
+    4, 4, 4, // mass_mobilization, perimeter_doctrine, coal_and_steel
     5, 5, 5, // peaceful_atom, peace_through_strength, peace_dividend
     6, 6, 6, // shock_and_awe, too_big_to_fail, military_industrial_complex
     7, 7, 7, // end_of_history, mission_accomplished, gunboat_diplomacy
@@ -362,15 +362,15 @@ export function synthUiEraPerk(v: VoiceRenderCtx, t: CueTrigger): void {
             playLiquidSplash(v, { delay: 0.014, decay: 0.24, pitch: 1.04, gain: 0.24 });
             playGoldEarn(v, { delay: 0.032, count: 2, gain: 0.22, chimeFreq: 783.99 });
             break;
-        case 12: // voluntary_conscription — Crisp snare-like wood cadence + brass rally
+        case 12: // mass_mobilization — Crisp snare-like wood cadence + brass rally
             playBuffer(v, { buffer: v.bank.woodThock[2], delay: 0.012, rate: 1.24, decay: 0.04, gain: 0.24 });
             playBuffer(v, { buffer: v.bank.woodThock[2], delay: 0.052, rate: 1.34, decay: 0.04, gain: 0.24 });
             playBrassEnsemble(v, { freq: 293.66, delay: 0.068, attack: 0.016, hold: 0.03, decay: 0.24, gain: 0.24, brightness: 1.18, goldenHall: true });
             break;
-        case 13: // invisible_hand — Clockwork market latch trio + nimble coin sparkle
-            playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.012, rate: 1.22, gain: 0.2 });
-            playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.044, rate: 1.38, gain: 0.2 });
-            playCoinShower(v, { count: 3, delay: 0.028, spacing: 0.032, pitch: 1.16, pitchClimb: 0.05, gain: 0.22, spread: 0.45 });
+        case 13: // perimeter_doctrine — Reinforced steel impacts + steady defensive horn
+            playSteelImpact(v, { heavy: true, pitch: 0.92, delay: 0.012, gain: 0.28, pan: -0.12, wetSend: 0.3 });
+            playSteelImpact(v, { heavy: false, pitch: 1.08, delay: 0.06, gain: 0.24, pan: 0.12, wetSend: 0.25 });
+            playBrassEnsemble(v, { freq: 196.0, delay: 0.03, attack: 0.024, hold: 0.05, decay: 0.28, gain: 0.2, brightness: 0.9, goldenHall: false });
             break;
         case 14: // coal_and_steel — Double foundry anvil clang + deep steam pressure
             playSteelImpact(v, { heavy: false, pitch: 1.2, delay: 0.012, gain: 0.28, pan: -0.2, wetSend: 0.28 });

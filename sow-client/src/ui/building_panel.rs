@@ -144,7 +144,7 @@ pub(crate) fn building_metrics(
                         f64::from(sow_core::building::tower_range_for_level(
                             lvl_u8,
                             config,
-                            leader.tower_range_multiplier(),
+                            leader.tower_range_multiplier() * era_bonus.tower_range_multiplier,
                         )),
                         "Tower ",
                         " range",
@@ -222,7 +222,7 @@ pub(crate) fn building_metrics(
             let range = f64::from(sow_core::building::tower_range_for_level(
                 lvl_u8,
                 config,
-                leader.tower_range_multiplier(),
+                leader.tower_range_multiplier() * era_bonus.tower_range_multiplier,
             ));
             let defense_weight = sow_core::building::tower_defense_weight(lvl_u8, config);
             let mut stats = vec![

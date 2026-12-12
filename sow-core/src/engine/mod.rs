@@ -2277,9 +2277,9 @@ impl SowEngine {
             crate::building::DEFENSE_GRID_CELL_SIZE,
             &self.state.config,
             |owner| {
-                players
-                    .player(owner)
-                    .map_or(1.0, |player| player.leader.tower_range_multiplier())
+                players.player(owner).map_or(1.0, |player| {
+                    player.leader.tower_range_multiplier() * player.era_bonus.tower_range_multiplier
+                })
             },
             |owner| {
                 players

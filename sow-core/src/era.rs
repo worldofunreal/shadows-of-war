@@ -4,7 +4,7 @@
 //! Two systems ride on eras:
 //! - **Policies**: each era entered deals three policies with a timer (the safe centre one if
 //!   it runs out). The kept one is a permanent bonus or a one-time effect (applied the first
-//!   time only). A player can swap an era's policy for another of that era's three for gold.
+//!   time only). Each era choice is final.
 //! - **Council**: the bot planner plays for a human through economy, attack, cadence, defense,
 //!   sea and nuke settings. Economy checks use the player's gold rhythm; military checks use a
 //!   separate 5, 15 or 30 s rhythm. It never answers alliances or sends resources.
@@ -113,7 +113,7 @@ impl Era {
             Era::Classical => [CivilizingMission, SpoilsOfWar, BreadAndCircuses],
             Era::Medieval => [DivineRight, FeudalObligations, RoyalTreasury],
             Era::Renaissance => [TacticalWithdrawal, HoldTheLine, MaritimeEconomy],
-            Era::Industrial => [VoluntaryConscription, InvisibleHand, CoalAndSteel],
+            Era::Industrial => [MassMobilization, PerimeterDoctrine, CoalAndSteel],
             Era::Atomic => [PeacefulAtom, PeaceThroughStrength, PeaceDividend],
             Era::Modern => [ShockAndAwe, TooBigToFail, MilitaryIndustrialComplex],
             Era::Future => [EndOfHistory, MissionAccomplished, GunboatDiplomacy],
@@ -140,8 +140,10 @@ pub enum Card {
     #[serde(alias = "PrintingPress")]
     MaritimeEconomy,
     ProudlyLandlocked,
-    VoluntaryConscription,
-    InvisibleHand,
+    #[serde(alias = "VoluntaryConscription")]
+    MassMobilization,
+    #[serde(alias = "InvisibleHand")]
+    PerimeterDoctrine,
     CoalAndSteel,
     PeacefulAtom,
     PeaceThroughStrength,
@@ -165,6 +167,8 @@ pub enum Payout {
     },
     /// Refill the player's troops to capacity immediately.
     RefillTroops,
+    /// Double troop capacity and preserve the current reserve's fill percentage.
+    DoubleTroopCapacity,
 }
 
 impl Payout {
@@ -185,7 +189,7 @@ impl Payout {
                     .round()
                     / 100.0,
             ),
-            Self::ResourceBundle { .. } | Self::RefillTroops => None,
+            Self::ResourceBundle { .. } | Self::RefillTroops | Self::DoubleTroopCapacity => None,
         }
     }
 }
@@ -207,8 +211,8 @@ impl Card {
             RoyalTreasury,
             MaritimeEconomy,
             ProudlyLandlocked,
-            VoluntaryConscription,
-            InvisibleHand,
+            MassMobilization,
+            PerimeterDoctrine,
             CoalAndSteel,
             PeacefulAtom,
             PeaceThroughStrength,
@@ -242,8 +246,8 @@ impl Card {
             Card::RoyalTreasury => "royal_treasury",
             Card::MaritimeEconomy => "maritime_economy",
             Card::ProudlyLandlocked => "proudly_landlocked",
-            Card::VoluntaryConscription => "voluntary_conscription",
-            Card::InvisibleHand => "invisible_hand",
+            Card::MassMobilization => "mass_mobilization",
+            Card::PerimeterDoctrine => "perimeter_doctrine",
             Card::CoalAndSteel => "coal_and_steel",
             Card::PeacefulAtom => "peaceful_atom",
             Card::PeaceThroughStrength => "peace_through_strength",
@@ -261,14 +265,10 @@ impl Card {
     pub const fn payout(self) -> Option<Payout> {
         match self {
             Card::SpoilsOfWar => Some(Payout::RefillTroops),
+            Card::MassMobilization => Some(Payout::DoubleTroopCapacity),
             Card::RoyalTreasury => Some(Payout::ResourceBundle {
                 troops: 0,
                 gold_seconds: 60,
-                flat_gold: 0,
-            }),
-            Card::InvisibleHand => Some(Payout::ResourceBundle {
-                troops: 0,
-                gold_seconds: 120,
                 flat_gold: 0,
             }),
             Card::PeaceThroughStrength => Some(Payout::ResourceBundle {
@@ -308,8 +308,12 @@ impl Card {
                 bonus.trade_upgrade_pct += 35;
             }
             Card::ProudlyLandlocked => bonus.troops += 0.10,
-            Card::VoluntaryConscription => bonus.max_troops += 0.15,
-            Card::CoalAndSteel => bonus.military_upgrade_pct += 25,
+            Card::MassMobilization => bonus.max_troops *= 2.0,
+            Card::PerimeterDoctrine => bonus.tower_range_multiplier *= 1.50,
+            Card::CoalAndSteel => {
+                bonus.military_upgrade_pct += 35;
+                bonus.factory_upgrade_pct += 35;
+            }
             Card::PeacefulAtom => bonus.nuke_cost -= 0.25,
             Card::PeaceDividend if !launched_nuke => bonus.gold += 0.15,
             Card::ShockAndAwe => bonus.attack += 0.20,
@@ -319,7 +323,6 @@ impl Card {
             Card::GunboatDiplomacy => bonus.conquest_speed_multiplier *= 1.25,
             Card::SpoilsOfWar
             | Card::RoyalTreasury
-            | Card::InvisibleHand
             | Card::PeaceThroughStrength
             | Card::TooBigToFail
             | Card::PeaceDividend => {}
@@ -376,6 +379,10 @@ pub struct EraBonus {
     pub upgrade_pct: u8,
     /// Multiplier on the troop loss from retreating an attack against another player.
     pub retreat_penalty_multiplier: f64,
+    /// Multiplier on the ground-defense radius of Towers and tower Cities.
+    pub tower_range_multiplier: f64,
+    /// Upgrade discount percent for Factories.
+    pub factory_upgrade_pct: u8,
 }
 
 impl Default for EraBonus {
@@ -407,6 +414,8 @@ impl Default for EraBonus {
             military_upgrade_pct: 0,
             upgrade_pct: 0,
             retreat_penalty_multiplier: 1.0,
+            tower_range_multiplier: 1.0,
+            factory_upgrade_pct: 0,
         }
     }
 }
@@ -432,6 +441,7 @@ impl EraBonus {
         let by_kind = match kind {
             BuildingKind::Port | BuildingKind::TradingPost => self.trade_upgrade_pct,
             BuildingKind::MilitaryCamp | BuildingKind::Tower => self.military_upgrade_pct,
+            BuildingKind::Factory => self.factory_upgrade_pct,
             _ => 0,
         };
         u32::from(by_kind) + u32::from(self.upgrade_pct)
@@ -981,6 +991,17 @@ impl SowEngine {
                 .unwrap_or(0.0);
             match card.payout() {
                 Some(Payout::RefillTroops) => player.troops = player.max_troops.max(0.0),
+                Some(Payout::DoubleTroopCapacity) => {
+                    let previous_capacity = player.max_troops.max(0.0);
+                    let fill = if previous_capacity > 0.0 {
+                        (player.troops.max(0.0) / previous_capacity).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let cap = player.max_troops_cap.unwrap_or(f64::INFINITY).max(0.0);
+                    player.max_troops = (previous_capacity * 2.0).min(cap);
+                    player.troops = player.max_troops * fill;
+                }
                 Some(Payout::ResourceBundle { troops, .. }) => {
                     let troop_cap = player.max_troops;
                     player.credit_troops_capped(f64::from(troops), troop_cap);
@@ -1005,6 +1026,7 @@ impl SowEngine {
             .map_or_else(EraBonus::default, |player| player.era_bonus);
         if previous.city_tower_defense != bonus.city_tower_defense
             || previous.tower_defense_multiplier != bonus.tower_defense_multiplier
+            || previous.tower_range_multiplier != bonus.tower_range_multiplier
         {
             self.defense_grid_dirty = true;
         }
