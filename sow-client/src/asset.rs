@@ -354,6 +354,7 @@ impl SowApp {
                     result,
                 } => {
                     if session == self.ui.campaign_session_id {
+                        self.ui.app.asset_loader.terrain_art_in_flight = false;
                         match result {
                             Ok(image) => self.ui.app.asset_loader.terrain_art = Some((map, image)),
                             Err(reason) => {
@@ -368,7 +369,6 @@ impl SowApp {
                     result,
                 } => {
                     if session == self.ui.campaign_session_id {
-                        self.ui.app.asset_loader.terrain_tiles_in_flight = None;
                         match result {
                             Ok(tiles) => {
                                 self.ui.app.asset_loader.terrain_tiles = Some((map, tiles));

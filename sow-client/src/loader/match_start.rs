@@ -301,6 +301,7 @@ impl SowApp {
                 .maps
                 .insert(map_id.clone(), payload);
         }
+        self.ui.app.asset_loader.terrain_art_in_flight = false;
         if tutorial
             && (self.ui.tutorial_campaign.has_local_peten_map()
                 || matches!(config.map_name.as_str(), "peten_clearing" | "bital_pass"))
@@ -314,6 +315,7 @@ impl SowApp {
                 .is_some_and(|(key, _)| key == &config.map_name);
             if !cached_for_map {
                 self.ui.app.asset_loader.terrain_art = None;
+                self.ui.app.asset_loader.terrain_art_in_flight = true;
                 self.start_terrain_art_download(
                     config.map_name.clone(),
                     (config.map_width * 8, config.map_height * 8),
@@ -322,32 +324,19 @@ impl SowApp {
         } else {
             self.ui.app.asset_loader.terrain_art = None;
         }
+        let assets = &mut self.ui.app.asset_loader;
+        assets.terrain_tiles_pending = None;
         if tutorial && matches!(config.map_name.as_str(), "peten_clearing" | "bital_pass") {
-            let cached_for_map = self
-                .ui
-                .app
-                .asset_loader
+            if !assets
                 .terrain_tiles
                 .as_ref()
-                .is_some_and(|(key, _)| key == &config.map_name);
-            let already_in_flight = self
-                .ui
-                .app
-                .asset_loader
-                .terrain_tiles_in_flight
-                .as_ref()
-                .is_some_and(|(session, key)| {
-                    *session == self.ui.campaign_session_id && key == &config.map_name
-                });
-            if !cached_for_map && !already_in_flight {
-                self.ui.app.asset_loader.terrain_tiles = None;
-                self.ui.app.asset_loader.terrain_tiles_in_flight =
-                    Some((self.ui.campaign_session_id, config.map_name.clone()));
-                self.start_campaign_terrain_tiles_download(config.map_name.clone());
+                .is_some_and(|(key, _)| key == &config.map_name)
+            {
+                assets.terrain_tiles = None;
+                assets.terrain_tiles_pending = Some(config.map_name.clone());
             }
         } else {
-            self.ui.app.asset_loader.terrain_tiles = None;
-            self.ui.app.asset_loader.terrain_tiles_in_flight = None;
+            assets.terrain_tiles = None;
         }
 
         let start_msg = sow_core::protocol::ServerStartMessage {

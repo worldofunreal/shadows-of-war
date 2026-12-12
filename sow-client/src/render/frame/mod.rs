@@ -1227,6 +1227,15 @@ impl SowApp {
 
             let ui_render_started_at = crate::diag::startup_perf_timer();
             self.render_frame_ui_and_present(sf, frame, dt);
+            // Give the baked map and its overview a playable frame before fetching detail.
+            if map_drawn
+                && self.ui.app.phase == crate::ClientPhase::Playing
+                && self.ui.tutorial_active
+                && !self.ui.app.asset_loader.terrain_art_in_flight
+                && let Some(map) = self.ui.app.asset_loader.terrain_tiles_pending.take()
+            {
+                self.start_campaign_terrain_tiles_download(map);
+            }
             self.input.camera_x = orig_camera.0;
             self.input.camera_y = orig_camera.1;
             if let Some(started_at) = ui_render_started_at {
