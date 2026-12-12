@@ -898,18 +898,31 @@ impl GameState {
         None
     }
 
-    pub fn place_spawn(&mut self, pid: u16, cx: u32, cy: u32) {
-        let r = if self.config.tutorial
+    /// Radius (in tiles) of this match's deployment spawn footprint.
+    pub fn spawn_radius(&self) -> i32 {
+        if self.config.tutorial
             && sow_data::campaign::CAMPAIGN_EPISODES.iter().any(|episode| {
                 episode.map_id == self.config.map_name && episode.has_local_peten_map()
-            }) {
+            })
+        {
             6
         } else {
             config::SPAWN_RADIUS as i32
-        };
+        }
+    }
+
+    /// Euclidean pixel-center circle (`r + 0.5`): eliminates 1-tile cardinal spikes while keeping
+    /// the same `(2r + 1) x (2r + 1)` bounding box.
+    #[inline]
+    pub const fn spawn_footprint_contains(dx: i32, dy: i32, radius: i32) -> bool {
+        dx * dx + dy * dy <= radius * radius + radius
+    }
+
+    pub fn place_spawn(&mut self, pid: u16, cx: u32, cy: u32) {
+        let r = self.spawn_radius();
         for dy in -r..=r {
             for dx in -r..=r {
-                if dx * dx + dy * dy > r * r {
+                if !Self::spawn_footprint_contains(dx, dy, r) {
                     continue;
                 }
                 let nx = cx as i32 + dx;
@@ -974,12 +987,12 @@ impl GameState {
             if expected_tiles == 0 {
                 return;
             }
-            let radius = config::SPAWN_RADIUS as i32;
+            let radius = self.spawn_radius();
             let side = (radius * 2 + 1) as usize;
             let mut owned = Vec::with_capacity(side * side);
             for dy in -radius..=radius {
                 for dx in -radius..=radius {
-                    if dx * dx + dy * dy > radius * radius {
+                    if !Self::spawn_footprint_contains(dx, dy, radius) {
                         continue;
                     }
                     let nx = cx as i32 + dx;

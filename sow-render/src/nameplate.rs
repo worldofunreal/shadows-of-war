@@ -1220,10 +1220,10 @@ fn spawn_tile_owned_by(
     x: u32,
     y: u32,
 ) -> bool {
-    let radius = u64::from(sow_core::config::SPAWN_RADIUS);
-    let dx = u64::from(x.abs_diff(spawn_x));
-    let dy = u64::from(y.abs_diff(spawn_y));
-    if dx > radius || dy > radius || dx * dx + dy * dy > radius * radius {
+    let radius = sow_core::config::SPAWN_RADIUS as i32;
+    let dx = x as i32 - spawn_x as i32;
+    let dy = y as i32 - spawn_y as i32;
+    if !sow_core::game::GameState::spawn_footprint_contains(dx, dy, radius) {
         return false;
     }
     let index = map.ref_id(x, y);
