@@ -24,6 +24,7 @@ import {
     playBrassEnsemble,
     playCasinoChime,
     playChoirPad,
+    playCinemaBraam,
     playCoinShower,
     playHarpGliss,
     playHarpPluck,
@@ -331,44 +332,55 @@ export function synthUiToast(v: VoiceRenderCtx, t: CueTrigger): void {
     }
 }
 
-/** `UiMatchFound` — Iconic Clash Royale / RoK "BATTLE READY!" taiko + war brass + golden bell. */
+/** `UiMatchFound` — High-adrenaline tactical lock-in: blade draw + cinema braam + soaring strings (zero brass cliché). */
 export function synthUiMatchFound(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // Monumental chest slam
-    playTaikoHit(v, { heavy: true, pitch: 0.96, gain: 0.62, rimCrack: 0.7, wetSend: 0.48 });
-
-    // Heroic stereo brass call (D4 -> A4)
-    playBrassEnsemble(v, {
-        freq: 293.66, // D4
-        delay: 0.02,
-        attack: 0.025,
-        hold: 0.06,
-        decay: 0.36,
-        gain: 0.42,
-        brightness: 1.15,
-        goldenHall: true,
+    playBuffer(v, {
+        buffer: v.bank.leatherSnap,
+        rate: 0.96,
+        decay: 0.09,
+        gain: 0.34,
+        filterType: "highpass",
+        filterFreq: 160,
     });
-    playBrassEnsemble(v, {
-        freq: 440.0, // A4
-        delay: 0.14,
+    playSteelImpact(v, { heavy: false, pitch: 1.08, delay: 0.004, gain: 0.28, pan: -0.35, wetSend: 0.28 });
+    playSteelImpact(v, { heavy: false, pitch: 1.28, delay: 0.026, gain: 0.24, pan: 0.35, wetSend: 0.32 });
+    playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.16, gain: 0.24, bright: true });
+
+    playTaikoHit(v, { heavy: true, pitch: 0.94, delay: 0.042, gain: 0.58, rimCrack: 0.45, wetSend: 0.44 });
+    playCinemaBraam(v, {
+        freq: 110.0, // A2 tactical lock braam
+        delay: 0.04,
         attack: 0.025,
-        hold: 0.12,
+        hold: 0.08,
+        decay: 0.56,
+        gain: 0.44,
+        drive: 1.08,
+    });
+    playStringSwell(v, [293.66, 440.0, 587.33], {
+        delay: 0.05,
+        attack: 0.045,
+        hold: 0.08,
         decay: 0.62,
-        gain: 0.48,
-        brightness: 1.32,
-        goldenHall: true,
+        gain: 0.28,
+        brightness: 1.28,
     });
-
-    // Radiant royal anvil/celesta crowning ring
-    [587.33, 880.0, 1174.66].forEach((freq, i) => {
-        playCasinoChime(v, {
-            freq,
-            delay: 0.13 + i * 0.045,
-            decay: 0.65,
-            gain: 0.24,
-            sparkle: 0.75,
-            pan: (i - 1) * 0.35,
-            shimmerSend: 0.65,
-        });
+    playCasinoChime(v, {
+        freq: 587.33,
+        delay: 0.055,
+        decay: 0.42,
+        gain: 0.2,
+        sparkle: 0.24,
+        pan: -0.24,
+        shimmerSend: 0.48,
+    });
+    playCasinoChime(v, {
+        freq: 880.0,
+        delay: 0.15,
+        decay: 0.58,
+        gain: 0.22,
+        sparkle: 0.26,
+        pan: 0.24,
+        shimmerSend: 0.56,
     });
 }
 
@@ -474,68 +486,75 @@ export function synthUiCampaignStep(v: VoiceRenderCtx, _t: CueTrigger): void {
 }
 
 /**
- * `UiCelebrationFanfare` — Lush orchestral mission-claim & reward triumph (ZERO plucks):
- *   Act 1 (0–90ms):   Silky stereo air rise + warm bowed string swell (`D4–F#4–A4`).
- *   Act 2 (85–320ms): Legato heroic brass proclamation (`D4 → F#4 → A4 → D5`) + drum anchor.
- *   Act 3 (280–1050ms): Soaring strings crown + velvet choir halo + smooth metallic coin cascade.
+ * `UiCelebrationFanfare` — Luxury velvet-and-gold ribbon unveil matching `UiCelebrationFly` / `UiCelebrationImpact` (zero brass cliché).
  */
 export function synthUiCelebrationFanfare(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // Act 1: Silky air rise + bowed strings foundation (zero wood/brassLatch plucks)
-    playStereoWhoosh(v, { direction: 1, decay: 0.22, gain: 0.22, bright: true });
-    playStringSwell(v, [293.66, 369.99, 440.0], {
-        delay: 0.01,
-        attack: 0.075,
-        hold: 0.08,
-        decay: 0.42,
-        gain: 0.24,
-        brightness: 1.1,
+    // Silky ribbon unveil + sweeping golden harp
+    playBuffer(v, {
+        buffer: v.bank.leatherSnap,
+        rate: 1.08,
+        decay: 0.08,
+        gain: 0.26,
+        filterType: "highpass",
+        filterFreq: 200,
+        shimmerSend: 0.2,
+    });
+    playStereoWhoosh(v, { direction: 1, decay: 0.2, gain: 0.24, bright: true });
+    playHarpGliss(v, [293.66, 369.99, 440.0, 587.33, 739.99, 880.0], {
+        delay: 0.015,
+        stepSec: 0.03,
+        gain: 0.26,
+        decay: 0.72,
+        panStart: -0.55,
+        panEnd: 0.55,
+        shimmerSend: 0.66,
     });
 
-    // Act 2: Smooth sustained heroic brass proclamation
-    const brassPhrase = [
-        { f: 293.66, d: 0.085, len: 0.16, br: 1.04, gain: 0.23 }, // D4
-        { f: 369.99, d: 0.16, len: 0.16, br: 1.12, gain: 0.25 },  // F#4
-        { f: 440.0, d: 0.235, len: 0.2, br: 1.2, gain: 0.27 },    // A4
-        { f: 587.33, d: 0.31, len: 0.65, br: 1.28, gain: 0.33 },  // D5 crown
-    ];
-    for (const n of brassPhrase) {
-        playBrassEnsemble(v, {
-            freq: n.f,
-            delay: n.d,
-            attack: 0.026,
-            hold: 0.03,
-            decay: n.len,
-            gain: n.gain,
-            brightness: n.br,
-            goldenHall: true,
-        });
-    }
-    playTaikoHit(v, { heavy: false, pitch: 1.0, delay: 0.3, gain: 0.44, rimCrack: 0.35, wetSend: 0.42 });
-
-    // Act 3: Soaring orchestral strings + velvet choir halo + continuous metallic shimmer
-    playStringSwell(v, [440.0, 587.33, 739.99, 880.0], {
-        delay: 0.28,
-        attack: 0.09,
-        hold: 0.14,
-        decay: 0.78,
-        gain: 0.26,
+    // Velvet orchestral strings + warm drum crest + choir halo
+    playTaikoHit(v, { heavy: false, pitch: 1.06, delay: 0.165, gain: 0.42, rimCrack: 0.28, wetSend: 0.36 });
+    playStringSwell(v, [293.66, 440.0, 587.33, 739.99], {
+        delay: 0.15,
+        attack: 0.07,
+        hold: 0.12,
+        decay: 0.82,
+        gain: 0.3,
         brightness: 1.28,
     });
-    playChoirPad(v, [293.66, 440.0, 587.33], {
-        delay: 0.3,
-        attack: 0.12,
-        decay: 0.92,
-        gain: 0.24,
+    playChoirPad(v, [440.0, 587.33, 880.0], {
+        delay: 0.19,
+        attack: 0.1,
+        decay: 0.9,
+        gain: 0.22,
         goldenHall: true,
     });
+
+    // Spotless D Major9 gold shimmer crown
     playCoinShower(v, {
-        count: 5,
-        delay: 0.32,
-        spacing: 0.044,
-        pitch: 1.06,
+        count: 4,
+        delay: 0.2,
+        spacing: 0.042,
+        pitch: 1.08,
         pitchClimb: 0.04,
         gain: 0.22,
-        spread: 0.62,
+        spread: 0.58,
+    });
+    playCasinoChime(v, {
+        freq: 880.0,
+        delay: 0.18,
+        decay: 0.48,
+        gain: 0.18,
+        sparkle: 0.22,
+        pan: -0.24,
+        shimmerSend: 0.56,
+    });
+    playCasinoChime(v, {
+        freq: 1174.66,
+        delay: 0.25,
+        decay: 0.62,
+        gain: 0.18,
+        sparkle: 0.24,
+        pan: 0.24,
+        shimmerSend: 0.64,
     });
 }
 

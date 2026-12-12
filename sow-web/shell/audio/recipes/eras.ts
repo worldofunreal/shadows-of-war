@@ -49,7 +49,7 @@ const PERK_OWNER_ERA: readonly number[] = [
     2, 2, 2, // divine_right, feudal_obligations, royal_treasury
     3, 3, 3, // tactical_withdrawal, hold_the_line, maritime_economy
     4, 4, 4, // mass_mobilization, perimeter_doctrine, coal_and_steel
-    5, 5, 5, // peaceful_atom, peace_through_strength, peace_dividend
+    5, 5, 5, // peaceful_atom, mechanized_advance, impenetrable_terrain
     6, 6, 6, // shock_and_awe, too_big_to_fail, military_industrial_complex
     7, 7, 7, // end_of_history, mission_accomplished, gunboat_diplomacy
     3,       // proudly_landlocked (Renaissance/civic bastion)
@@ -715,14 +715,14 @@ export function synthUiEraPerk(v: VoiceRenderCtx, t: CueTrigger): void {
             playChoirPad(v, [277.18, 415.3, 554.37], { delay: 0.026, attack: 0.075, decay: 0.48, gain: 0.22, goldenHall: true });
             break;
 
-        case 16: // peace_through_strength — Heavy silo seal + Geiger clicks + ominous C#3 brass + descending sonar
+        case 16: // mechanized_advance — Reactor drive + Geiger clicks + descending sonar + low brass
             playSubDrop(v, 135, 44, 0.22, 0.34, 0.01);
             playGeigerBurst(v, { delay: 0.016, decay: 0.28, gain: 0.24, hum: false });
             playFmTone(v, { carrierFreq: 920.0, carrierFreqEnd: 690.0, modRatio: 1.0, modIndex: 0.18, delay: 0.024, decay: 0.22, gain: 0.16, wetSend: 0.32 });
             playBrassEnsemble(v, { freq: 138.59, delay: 0.032, attack: 0.026, hold: 0.05, decay: 0.34, gain: 0.26, brightness: 0.96, goldenHall: false });
             break;
 
-        case 17: // peace_dividend — Calming Cold-War radar triad + warm C# strings + fading Geiger tail
+        case 17: // impenetrable_terrain — Geiger hum + Cold-War radar triad + warm strings
             playGeigerBurst(v, { delay: 0.01, decay: 0.2, rate: 0.9, gain: 0.18, hum: true });
             [554.37, 698.46, 830.61].forEach((freq, i) => {
                 playFmTone(v, {
