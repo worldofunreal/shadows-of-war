@@ -105,8 +105,7 @@ impl Era {
         }
     }
 
-    /// The three policies of this era; the safe one sits at [`SAFE_SLOT`]. A player without
-    /// a Port is dealt Proudly Landlocked in place of a naval one.
+    /// The three policies of this era; the safe one sits at [`SAFE_SLOT`].
     pub const fn cards(self) -> [Card; 3] {
         use Card::*;
         match self {
@@ -225,11 +224,6 @@ impl Card {
 
     const fn bit(self) -> u32 {
         1 << self as u8
-    }
-
-    /// Needs a Port to use: dealt as Proudly Landlocked to a player without one.
-    pub const fn naval(self) -> bool {
-        matches!(self, Card::MaritimeEconomy)
     }
 
     /// Stable id for text keys (`hud.era_card_<key>` and `…_body`).
@@ -879,51 +873,38 @@ impl SowEngine {
         if eligible.is_empty() {
             return;
         }
-        // City eligibility and naval policies share this scan. A Port counts from its
-        // foundation, while a City must finish construction or its current upgrade.
-        let mut structures = vec![(0u8, false); self.state.player_lookup.len()];
+        // A City must finish construction or its current upgrade before opening the next era.
+        let mut structures = vec![0u8; self.state.player_lookup.len()];
         for building in &self.buildings {
             let owner = usize::from(building.owner_id);
-            match building.kind {
-                BuildingKind::City if owner != 0 && !building.under_construction => {
-                    if let Some((level, _)) = structures.get_mut(owner) {
-                        *level = (*level).max(building.active_level());
-                    }
-                }
-                BuildingKind::Port => {
-                    if let Some((_, has_port)) = structures.get_mut(owner) {
-                        *has_port = true;
-                    }
-                }
-                _ => {}
+            if building.kind == BuildingKind::City
+                && owner != 0
+                && !building.under_construction
+                && let Some(level) = structures.get_mut(owner)
+            {
+                *level = (*level).max(building.active_level());
             }
         }
         for (pid, era) in eligible {
-            let (level, has_port) = structures
+            let level = structures
                 .get(usize::from(pid))
                 .copied()
                 .unwrap_or_default();
             if level >= era.level() {
-                self.open_era(pid, era, level, has_port);
+                self.open_era(pid, era, level);
             }
         }
     }
 
     /// Moves `pid` into `era` (one more policy): bots take a dealt policy at once, humans get
     /// the three with a timer.
-    fn open_era(&mut self, pid: u16, era: Era, level: u8, has_port: bool) {
+    fn open_era(&mut self, pid: u16, era: Era, level: u8) {
         let Some(player) = self.state.player(pid) else {
             return;
         };
         let tier =
             crate::intent::nation::profile::ai_tier(player.player_type, player.is_ai_controlled);
-        let offered = era.cards().map(|card| {
-            if card.naval() && !has_port {
-                Card::ProudlyLandlocked
-            } else {
-                card
-            }
-        });
+        let offered = era.cards();
         let tick = self.state.tick;
         let tick_ms = f64::from(self.state.config.tick_rate_ms.max(1.0));
         let offer_ticks = (OFFER_SECONDS as f64 * 1000.0 / tick_ms).ceil() as u64;
@@ -1305,7 +1286,7 @@ mod tests {
         let mut engine = SowEngine::new(state, WaterComponents::default());
 
         engine.eras.players.entry(1).or_default();
-        engine.open_era(1, Era::Classical, 2, false);
+        engine.open_era(1, Era::Classical, 2);
         let offer = engine
             .eras
             .player(1)
