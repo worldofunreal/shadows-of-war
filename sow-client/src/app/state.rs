@@ -1315,23 +1315,15 @@ fn multi_conquest_callout(count: u8) -> Option<(&'static str, u8)> {
 
 fn conquest_streak_callout(
     streak: u16,
-    gender: Option<sow_data::geo_entities::Gender>,
+    _gender: Option<sow_data::geo_entities::Gender>,
 ) -> Option<(&'static str, u8)> {
-    use sow_data::geo_entities::Gender;
     match streak {
         0 => None,
         1 => Some(("KILL!", 1)),
         2 => Some(("KILLING SPREE!", 2)),
         3 => Some(("RAMPAGE!", 3)),
         4 => Some(("UNSTOPPABLE!", 4)),
-        5 => Some((
-            match gender {
-                Some(Gender::Male) => "MONSTER KING!",
-                Some(Gender::Female) => "MONSTER QUEEN!",
-                None => "MONSTER KILL!",
-            },
-            5,
-        )),
+        5 => Some(("MONSTER KILL!", 5)),
         6 => Some(("GODLIKE!", 6)),
         7 => Some(("LEGENDARY!", 7)),
         _ => Some(("BEYOND GODLIKE!", 8)),
@@ -2484,14 +2476,14 @@ mod cascade_tests {
         );
 
         // Spaced kills beyond multi-conquest window fall back to streak ladder.
-        // Streak 5 on Male/Female/None resolves to MONSTER KING! / MONSTER QUEEN! / MONSTER KILL!.
+        // The monster title stays MONSTER KILL! regardless of leader gender.
         assert_eq!(
             conquest_streak_callout(5, Some(Gender::Male)),
-            Some(("MONSTER KING!", 5))
+            Some(("MONSTER KILL!", 5))
         );
         assert_eq!(
             conquest_streak_callout(5, Some(Gender::Female)),
-            Some(("MONSTER QUEEN!", 5))
+            Some(("MONSTER KILL!", 5))
         );
         assert_eq!(conquest_streak_callout(5, None), Some(("MONSTER KILL!", 5)));
 
