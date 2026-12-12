@@ -1,0 +1,406 @@
+{
+  "version": 2,
+  "episode_id": "deploy_tvt",
+  "text_namespace": "tutorial.campaign_deploy_tvt_",
+  "require_speaker_portraits": true,
+  "settings": {
+    "starting_troops": 5000,
+    "starting_gold": 100,
+    "deployment_practice": "teams"
+  },
+  "entry": "deploy_tvt_intro",
+  "speakers": {
+    "six_sky": {
+      "name": "Lady Six Sky",
+      "avatar": "six_sky"
+    },
+    "dos_pilas": {
+      "faction": "dos_pilas"
+    }
+  },
+  "steps": [
+    {
+      "id": "deploy_tvt_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_tvt_intro_title",
+      "body_key": "tutorial.campaign_deploy_tvt_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_tvt_spawn"
+    },
+    {
+      "id": "deploy_tvt_spawn",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_spawn_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_spawn_hint",
+      "trigger": {
+        "type": "deployed",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "map_canvas",
+        "gesture": "tap"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_zoom"
+    },
+    {
+      "id": "deploy_tvt_zoom",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_zoom_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_zoom_hint",
+      "trigger": {
+        "type": "zoom_out_complete",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "zoom_out"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_pan"
+    },
+    {
+      "id": "deploy_tvt_pan",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_pan_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_pan_hint",
+      "trigger": {
+        "type": "camera_drag",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "drag"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_home"
+    },
+    {
+      "id": "deploy_tvt_home",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_home_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_home_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_center_camera"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_center_camera",
+        "gesture": "tap"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_city_pick"
+    },
+    {
+      "id": "deploy_tvt_city_pick",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_city_pick_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_city_pick_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "dock_city"
+      },
+      "unlocks": {
+        "buildings": {
+          "City": 1
+        }
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_city",
+        "gesture": "tap"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_city_place"
+    },
+    {
+      "id": "deploy_tvt_city_place",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_city_place_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_city_place_hint",
+      "trigger": {
+        "type": "city",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_city_ready"
+    },
+    {
+      "id": "deploy_tvt_city_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_city_ready_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_city_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "City",
+        "value": 1
+      },
+      "next": "deploy_tvt_tower_pick"
+    },
+    {
+      "id": "deploy_tvt_tower_pick",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_tower_pick_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_tower_pick_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "dock_tower"
+      },
+      "unlocks": {
+        "buildings": {
+          "Tower": 1
+        }
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_tower",
+        "gesture": "tap"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_tower_place"
+    },
+    {
+      "id": "deploy_tvt_tower_place",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_tower_place_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_tower_place_hint",
+      "trigger": {
+        "type": "tower",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_tower_ready"
+    },
+    {
+      "id": "deploy_tvt_tower_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_tower_ready_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_tower_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "Tower",
+        "value": 1
+      },
+      "next": "deploy_tvt_ally"
+    },
+    {
+      "id": "deploy_tvt_ally",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_ally_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_ally_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_menu_open"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "nameplate",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "dos_pilas"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto",
+        "flip_to_target": true
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_transfer"
+    },
+    {
+      "id": "deploy_tvt_transfer",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_transfer_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_transfer_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_transfer"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "map_transfer",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "dos_pilas"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_send"
+    },
+    {
+      "id": "deploy_tvt_send",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_tvt_send_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_send_hint",
+      "trigger": {
+        "type": "resource_transfer",
+        "scope": "step",
+        "recipient": "dos_pilas",
+        "resources": [
+          "gold",
+          "troops"
+        ],
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "transfer_send",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "dos_pilas"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_tvt_match"
+    },
+    {
+      "id": "deploy_tvt_match",
+      "type": "objective",
+      "title_key": "tutorial.campaign_deploy_tvt_match_title",
+      "hint_key": "tutorial.campaign_deploy_tvt_match_hint",
+      "trigger": {
+        "type": "match_end",
+        "scope": "episode",
+        "value": 1
+      },
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_tvt_end"
+    },
+    {
+      "id": "deploy_tvt_end",
+      "type": "end",
+      "title_key": "tutorial.campaign_deploy_tvt_end_title",
+      "presentation": "chapter",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_deploy_tvt_end_body",
+      "host": {
+        "sprite": "six_sky_celebrate",
+        "enter": "pop_up",
+        "idle": "cheer",
+        "side": "left"
+      }
+    }
+  ]
+}

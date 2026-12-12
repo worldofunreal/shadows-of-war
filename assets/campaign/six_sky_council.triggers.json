@@ -34,7 +34,8 @@
           "City": 1
         }
       },
-      "next": "six_sky_council_council_open"
+      "next": "six_sky_council_council_open",
+      "pause_game": true
     },
     {
       "id": "six_sky_council_council_open",
@@ -51,7 +52,7 @@
         "target": "hud_council",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_council_economy"
     },
     {
@@ -69,7 +70,7 @@
         "target": "hud_council_economy_balanced",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_council_council_close"
     },
     {
@@ -87,7 +88,7 @@
         "target": "hud_council_close",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_council_attack"
     },
     {
@@ -145,7 +146,7 @@
         "target": "hud_council",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_council_passive"
     },
     {
@@ -163,14 +164,14 @@
         "target": "hud_council_attack_passive",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_council_watch_close"
     },
     {
       "id": "six_sky_council_watch_close",
       "type": "guide",
       "title_key": "tutorial.campaign_six_sky_council_council_close_title",
-      "pause_game": true,
+      "pause_game": false,
       "trigger": {
         "type": "ui",
         "scope": "step",
@@ -219,7 +220,7 @@
       "id": "six_sky_council_open_again",
       "type": "guide",
       "title_key": "tutorial.campaign_six_sky_council_council_open_title",
-      "pause_game": true,
+      "pause_game": false,
       "trigger": {
         "type": "ui",
         "scope": "step",
@@ -247,7 +248,7 @@
         "target": "hud_council_attack_off",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_council_close"
     },
     {
@@ -265,7 +266,7 @@
         "target": "hud_council_close",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_council_end"
     },
     {

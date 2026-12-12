@@ -47,7 +47,7 @@
       "title_key": "tutorial.campaign_six_sky_maya_08_capital_pick_title",
       "hint_key": "tutorial.campaign_six_sky_maya_08_capital_pick_hint",
       "speaker": "six_sky",
-      "pause_game": true,
+      "pause_game": false,
       "dim_outside": true,
       "host": {
         "sprite": "six_sky_pointing",
@@ -99,8 +99,7 @@
         "target": "build_site",
         "gesture": "tap"
       },
-      "pause_game": true,
-      "paused_action": "build_until_started",
+      "pause_game": false,
       "dim_outside": true
     },
     {
@@ -131,7 +130,7 @@
       "title_key": "tutorial.campaign_six_sky_maya_08_capital_select_title",
       "hint_key": "tutorial.campaign_six_sky_maya_08_capital_select_hint",
       "speaker": "six_sky",
-      "pause_game": true,
+      "pause_game": false,
       "dim_outside": true,
       "host": {
         "sprite": "six_sky_pointing",
@@ -219,7 +218,7 @@
       "marker": {
         "target": "player"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_tikal_tower_pick"
     },
     {
@@ -237,7 +236,7 @@
         "target": "dock_tower",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_tikal_tower_place"
     },
     {
@@ -258,8 +257,7 @@
       "marker": {
         "target": "player"
       },
-      "pause_game": true,
-      "paused_action": "build_until_started",
+      "pause_game": false,
       "next": "six_sky_tikal_tower_ready"
     },
     {
@@ -291,8 +289,7 @@
         "target": "attack_ratio",
         "gesture": "drag"
       },
-      "pause_game": true,
-      "paused_action": "attack_ratio_only",
+      "pause_game": false,
       "next": "six_sky_tikal_pressure"
     },
     {
@@ -327,6 +324,97 @@
         "scope": "step",
         "value": 12
       },
+      "next": "six_sky_tikal_help_ally"
+    },
+    {
+      "id": "six_sky_tikal_help_ally",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_six_sky_tikal_help_ally_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_help_ally_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_menu_open"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "nameplate",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "dos_pilas"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto",
+        "flip_to_target": true
+      },
+      "pause_game": false,
+      "next": "six_sky_tikal_help_transfer"
+    },
+    {
+      "id": "six_sky_tikal_help_transfer",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_six_sky_tikal_help_transfer_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_help_transfer_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_transfer"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "map_transfer",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "dos_pilas"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "six_sky_tikal_help_send"
+    },
+    {
+      "id": "six_sky_tikal_help_send",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_six_sky_tikal_help_send_title",
+      "hint_key": "tutorial.campaign_six_sky_tikal_help_send_hint",
+      "trigger": {
+        "type": "resource_transfer",
+        "scope": "step",
+        "recipient": "dos_pilas",
+        "resources": [
+          "gold",
+          "troops"
+        ],
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "transfer_send",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "dos_pilas"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
       "next": "six_sky_tikal_counter"
     },
     {

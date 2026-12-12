@@ -42,7 +42,8 @@
           "nuke"
         ]
       },
-      "next": "six_sky_modern_open_city"
+      "next": "six_sky_modern_open_city",
+      "pause_game": true
     },
     {
       "id": "six_sky_modern_open_city",
@@ -62,7 +63,7 @@
       "marker": {
         "target": "player"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_modern_port_pick"
     },
     {
@@ -80,7 +81,7 @@
         "target": "dock_port",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_modern_port_place"
     },
     {
@@ -101,8 +102,7 @@
       "marker": {
         "target": "player"
       },
-      "pause_game": true,
-      "paused_action": "build_until_started",
+      "pause_game": false,
       "next": "six_sky_modern_port_ready"
     },
     {
@@ -136,7 +136,7 @@
       "marker": {
         "target": "player"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_modern_warship"
     },
     {
@@ -154,8 +154,7 @@
         "target": "port_warship",
         "gesture": "tap"
       },
-      "pause_game": true,
-      "paused_action": "queue_warship_until_started",
+      "pause_game": false,
       "next": "six_sky_modern_warship_ready"
     },
     {
@@ -186,7 +185,7 @@
         "target": "nameplate",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "marker": {
         "target": "exercise_outpost"
       },
@@ -218,8 +217,7 @@
       "marker": {
         "target": "exercise_outpost"
       },
-      "pause_game": true,
-      "paused_action": "transport_fleet_until_launched",
+      "pause_game": false,
       "next": "six_sky_modern_landing"
     },
     {
@@ -252,7 +250,7 @@
       "marker": {
         "target": "player"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_modern_tower_upgrade"
     },
     {
@@ -274,8 +272,7 @@
       "marker": {
         "target": "player"
       },
-      "pause_game": true,
-      "paused_action": "upgrade_until_started",
+      "pause_game": false,
       "next": "six_sky_modern_tower_ready"
     },
     {
@@ -322,7 +319,7 @@
         "target": "hud_atom_bomb",
         "gesture": "tap"
       },
-      "pause_game": true,
+      "pause_game": false,
       "next": "six_sky_modern_aim"
     },
     {
@@ -343,8 +340,7 @@
       "marker": {
         "target": "exercise_range"
       },
-      "pause_game": true,
-      "paused_action": "launch_nuke_until_fired",
+      "pause_game": false,
       "camera": {
         "shot": "approach",
         "to": "exercise_range",

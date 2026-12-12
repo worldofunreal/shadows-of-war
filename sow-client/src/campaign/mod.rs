@@ -38,6 +38,10 @@ impl CampaignId {
         self.0.id
     }
 
+    pub fn series_id(self) -> &'static str {
+        self.0.series_id
+    }
+
     pub fn from_episode_id(id: &str) -> Option<Self> {
         sow_data::campaign::episode(id).map(Self)
     }

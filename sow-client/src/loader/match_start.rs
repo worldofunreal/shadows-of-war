@@ -82,10 +82,27 @@ impl SowApp {
                     | "campaign_support"
                     | "revive_boost"
                     | "council_enabled"
+                    | "deployment_practice"
             ) {
                 return Err(format!("Campaign setting is not allowed: {key}"));
             }
         }
+        let deployment_practice = options
+            .get("deployment_practice")
+            .map(|value| {
+                value
+                    .as_str()
+                    .ok_or_else(|| "Campaign deployment_practice is invalid.".to_string())
+            })
+            .transpose()?;
+        let deployment_mode = match (campaign.episode_id(), deployment_practice) {
+            ("deploy_ffa", Some("ffa")) => Some("FFA"),
+            ("deploy_tvt", Some("teams")) => Some("Teams"),
+            ("deploy_ffa" | "deploy_tvt", _) | (_, Some(_)) => {
+                return Err("Campaign deployment_practice does not match this episode.".into());
+            }
+            (_, None) => None,
+        };
         let revive_boost = options
             .get("revive_boost")
             .and_then(serde_json::Value::as_bool)
@@ -176,7 +193,12 @@ impl SowApp {
         };
         let campaign_streak_tier = match campaign.episode_id() {
             // These lessons verify specific buildings and actions from a fixed starting state.
-            "six_sky_peten" | "six_sky_tikal" | "six_sky_modern" | "six_sky_council" => 0,
+            "six_sky_peten"
+            | "six_sky_tikal"
+            | "six_sky_modern"
+            | "six_sky_council"
+            | "deploy_ffa"
+            | "deploy_tvt" => 0,
             _ => self.progress.supercharger_tier(),
         };
         crate::campaign::log_plan_for(
@@ -188,14 +210,23 @@ impl SowApp {
         self.start_offline_match(
             GameConfig {
                 map_name: expected_map.to_string(),
+                game_mode: deployment_mode.unwrap_or("FFA").to_string(),
+                team_count: if deployment_mode == Some("Teams") {
+                    2
+                } else if deployment_mode.is_some() {
+                    1
+                } else {
+                    GameConfig::default().team_count
+                },
                 bot_count: 0,
                 nation_count: 0,
                 seed,
-                random_spawn: true,
+                random_spawn: deployment_mode.is_none(),
                 player_leader: leader,
                 scripted_spawns: crate::campaign::to_scripted(&factions),
-                player_spawn: Some(player_spawn),
-                player_team: None,
+                player_spawn: deployment_mode.is_none().then_some(player_spawn),
+                player_team: (deployment_mode == Some("Teams"))
+                    .then_some(sow_core::protocol::Team::RED),
                 campaign_player_color: Some(player_color),
                 starting_troops,
                 starting_gold,

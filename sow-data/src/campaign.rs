@@ -261,21 +261,66 @@ pub const CAMPAIGN_EPISODES: &[CampaignEpisode] = &[
         marks_intro_completed: false,
         server_owned_tutorial: false,
     },
+    CampaignEpisode {
+        id: "deploy_ffa",
+        series_id: "deployment_practice",
+        prerequisite: None,
+        unlock_leader_id: None,
+        advisor_id: "lady_six_sky",
+        featured_hero_slug: Some("lady_six_sky"),
+        featured_hero_name: Some("Lady Six Sky"),
+        map_id: "world",
+        map_width: 1600,
+        map_height: 800,
+        title: "Choose Your Ground",
+        subtitle: "Match Practice · Free-for-All",
+        title_key: "lobbies.campaign_deploy_ffa_title",
+        subtitle_key: "lobbies.campaign_deploy_ffa_subtitle",
+        marks_intro_completed: false,
+        server_owned_tutorial: false,
+    },
+    CampaignEpisode {
+        id: "deploy_tvt",
+        series_id: "deployment_practice",
+        prerequisite: Some("deploy_ffa"),
+        unlock_leader_id: None,
+        advisor_id: "lady_six_sky",
+        featured_hero_slug: Some("lady_six_sky"),
+        featured_hero_name: Some("Lady Six Sky"),
+        map_id: "world",
+        map_width: 1600,
+        map_height: 800,
+        title: "Stand with Your Team",
+        subtitle: "Match Practice · Teams 2v2",
+        title_key: "lobbies.campaign_deploy_tvt_title",
+        subtitle_key: "lobbies.campaign_deploy_tvt_subtitle",
+        marks_intro_completed: false,
+        server_owned_tutorial: false,
+    },
 ];
 
-pub const CAMPAIGN_SERIES: &[CampaignSeries] = &[CampaignSeries {
-    id: "lady_six_sky",
-    episodes: &[
-        "six_sky_maya_01",
-        "six_sky_peten",
-        "six_sky_tikal",
-        "six_sky_modern",
-        "six_sky_council",
-    ],
-    reward_leader_id: Some("lady_six_sky"),
-    reward_skin_id: None,
-    hero_choice_pool: &[],
-}];
+pub const CAMPAIGN_SERIES: &[CampaignSeries] = &[
+    CampaignSeries {
+        id: "lady_six_sky",
+        episodes: &[
+            "six_sky_maya_01",
+            "six_sky_peten",
+            "six_sky_tikal",
+            "six_sky_modern",
+            "six_sky_council",
+        ],
+        reward_leader_id: Some("lady_six_sky"),
+        reward_skin_id: None,
+        hero_choice_pool: &[],
+    },
+    CampaignSeries {
+        id: "deployment_practice",
+        episodes: &["deploy_ffa", "deploy_tvt"],
+        reward_leader_id: None,
+        reward_skin_id: None,
+        hero_choice_pool: &[],
+    },
+];
 
 // Episodes are playable only when listed here.
 pub const PUBLISHED_EPISODES: &[&str] = &[
@@ -285,11 +330,8 @@ pub const PUBLISHED_EPISODES: &[&str] = &[
     "six_sky_tikal",
     "six_sky_modern",
     "six_sky_council",
-    "six_sky_maya_03",
-    "six_sky_maya_04",
-    "six_sky_maya_05",
-    "six_sky_maya_06",
-    "six_sky_maya_07",
+    "deploy_ffa",
+    "deploy_tvt",
 ];
 
 fn legacy_tactics_completed(completed: &std::collections::BTreeSet<String>) -> bool {

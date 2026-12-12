@@ -1,0 +1,47 @@
+{
+  "_comment": "Deployment practice. player_spawn is a roster placeholder; the human uses the normal 15-second spawn phase.",
+  "map": "world",
+  "player_spawn": [
+    387,
+    227
+  ],
+  "player_color": "#f0902a",
+  "factions": [
+    {
+      "id": "calakmul",
+      "name": "Calakmul",
+      "x": 547,
+      "y": 459,
+      "starting_troops": 5000,
+      "relation": "enemy",
+      "can_request_alliance": true,
+      "color": "#47b66a",
+      "civ": "maya",
+      "leader": "yuknoom_took_kawiil"
+    },
+    {
+      "id": "tikal",
+      "name": "Tikal",
+      "x": 803,
+      "y": 200,
+      "starting_troops": 5000,
+      "relation": "enemy",
+      "can_request_alliance": true,
+      "color": "#dfc64a",
+      "civ": "maya",
+      "leader": "yikin_chan_kawiil"
+    },
+    {
+      "id": "dos_pilas",
+      "name": "Dos Pilas",
+      "x": 1222,
+      "y": 242,
+      "starting_troops": 5000,
+      "relation": "enemy",
+      "can_request_alliance": true,
+      "color": "#9566b2",
+      "civ": "maya",
+      "leader": "itzamnaaj_kawiil"
+    }
+  ]
+}

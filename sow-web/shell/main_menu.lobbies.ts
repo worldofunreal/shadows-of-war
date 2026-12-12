@@ -1511,6 +1511,7 @@ export function campaignEpisodeHeroSlug(episodeId: string): string {
     const featuredSlug = menuUi.state?.campaign?.episodes?.find((episode) => episode.id === id)?.hero_slug;
     if (typeof featuredSlug === "string" && /^[a-z0-9_]+$/.test(featuredSlug)) return featuredSlug;
     if (id === "boudica") return "boudica";
+    if (id === "deploy_ffa" || id === "deploy_tvt") return "lady_six_sky";
     if (id.startsWith("tactics_") || id.startsWith("adv_tactics_")) return "sun_tzu";
     if (id.startsWith("blitz_")) return "caesar";
     if (id.startsWith("six_sky")) return "lady_six_sky";
@@ -1576,6 +1577,7 @@ export function campaignEpisodeMapName(episodeId: string): string {
 export function campaignEpisodeSagaId(episodeId: string): string {
     const id = String(episodeId || "").trim();
     if (id === "boudica") return "boudica";
+    if (id === "deploy_ffa" || id === "deploy_tvt") return "deployment_practice";
     if (id.startsWith("tactics_")) return "tactics";
     if (id.startsWith("adv_tactics_")) return "advanced_tactics";
     if (id.startsWith("blitz_")) return "conquest_blitz";
@@ -1586,6 +1588,8 @@ export function campaignEpisodeSagaId(episodeId: string): string {
 
 export function campaignSagaTitle(sagaId: string): string {
     if (sagaId === "all") return SOW_t("lobbies.the_saga") || "The Saga";
+    if (sagaId === "deployment_practice")
+        return SOW_t("lobbies.campaign_deployment_practice_title") || "Match Practice";
     if (sagaId === "boudica") return SOW_t("lobbies.campaign_boudica_title") || "Rise of the Iceni";
     if (sagaId === "tactics") return SOW_t("lobbies.campaign_tactics_title") || "Tactics";
     if (sagaId === "advanced_tactics")
@@ -1994,7 +1998,14 @@ export function renderCampaign() {
 
     const totalCompleted = episodes.filter((e) => e.completed).length;
     const tacticsDone = Boolean(campaign && campaign.tactics_completed);
-    const activeSaga = menuUi.selectedCampaignSaga || (!tacticsDone ? "tactics" : "all");
+    const requestedSaga = menuUi.selectedCampaignSaga || (!tacticsDone ? "six_sky" : "all");
+    const activeSaga =
+        requestedSaga === "all" || sagasMap.has(requestedSaga)
+            ? requestedSaga
+            : !tacticsDone && sagasMap.has("six_sky")
+              ? "six_sky"
+              : "all";
+    menuUi.selectedCampaignSaga = activeSaga;
 
     const filteredEpisodes =
         activeSaga === "all"

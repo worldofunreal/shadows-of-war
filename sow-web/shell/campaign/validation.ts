@@ -100,6 +100,7 @@ export function validate(
                         "nuke_cost",
                         "campaign_support",
                         "council_enabled",
+                        "deployment_practice",
                     ].includes(key),
             )
         )
@@ -133,6 +134,25 @@ export function validate(
         }
         if (settings.council_enabled != null && typeof settings.council_enabled !== "boolean")
             issue(null, "settings.council_enabled", "Choose whether the Council runs during this campaign.");
+        if (
+            settings.deployment_practice != null &&
+            !["ffa", "teams"].includes(settings.deployment_practice)
+        )
+            issue(null, "settings.deployment_practice", "Choose FFA or team deployment practice.");
+        const expectedDeploymentPractice =
+            definition.episode_id === "deploy_ffa"
+                ? "ffa"
+                : definition.episode_id === "deploy_tvt"
+                  ? "teams"
+                  : null;
+        if (expectedDeploymentPractice && settings.deployment_practice !== expectedDeploymentPractice)
+            issue(
+                null,
+                "settings.deployment_practice",
+                "This episode needs its matching deployment practice setting.",
+            );
+        if (!expectedDeploymentPractice && settings.deployment_practice != null)
+            issue(null, "settings.deployment_practice", "Only deployment practice episodes use this setting.");
     }
     const factions = new Set<string>(["player"]),
         factionNames = new Set<string>(),
@@ -155,6 +175,8 @@ export function validate(
             six_sky_tikal: ["peten_tikal", 224, 156],
             six_sky_modern: ["peten_relief", 1600, 900],
             six_sky_council: ["peten_clearing", 176, 100],
+            deploy_ffa: ["world", 1600, 800],
+            deploy_tvt: ["world", 1600, 800],
         };
         const BLITZ_MAP_SPECS: [string, number, number][] = [
             ["europe", 1600, 920],

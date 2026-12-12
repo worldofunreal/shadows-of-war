@@ -1,0 +1,303 @@
+{
+  "version": 2,
+  "episode_id": "deploy_ffa",
+  "text_namespace": "tutorial.campaign_deploy_ffa_",
+  "require_speaker_portraits": true,
+  "settings": {
+    "starting_troops": 5000,
+    "starting_gold": 100,
+    "deployment_practice": "ffa"
+  },
+  "entry": "deploy_ffa_intro",
+  "speakers": {
+    "six_sky": {
+      "name": "Lady Six Sky",
+      "avatar": "six_sky"
+    },
+    "tikal": {
+      "faction": "tikal"
+    }
+  },
+  "steps": [
+    {
+      "id": "deploy_ffa_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_ffa_spawn"
+    },
+    {
+      "id": "deploy_ffa_spawn",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_spawn_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_spawn_hint",
+      "trigger": {
+        "type": "deployed",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "map_canvas",
+        "gesture": "tap"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_zoom"
+    },
+    {
+      "id": "deploy_ffa_zoom",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_zoom_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_zoom_hint",
+      "trigger": {
+        "type": "zoom_out_complete",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "zoom_out"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_pan"
+    },
+    {
+      "id": "deploy_ffa_pan",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_pan_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_pan_hint",
+      "trigger": {
+        "type": "camera_drag",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "drag"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_home"
+    },
+    {
+      "id": "deploy_ffa_home",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_home_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_home_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_center_camera"
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_center_camera",
+        "gesture": "tap"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_city_pick"
+    },
+    {
+      "id": "deploy_ffa_city_pick",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_pick_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_pick_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "dock_city"
+      },
+      "unlocks": {
+        "buildings": {
+          "City": 1
+        }
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "dock_city",
+        "gesture": "tap"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_city_place"
+    },
+    {
+      "id": "deploy_ffa_city_place",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_place_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_place_hint",
+      "trigger": {
+        "type": "city",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_city_ready"
+    },
+    {
+      "id": "deploy_ffa_city_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_ready_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "City",
+        "value": 1
+      },
+      "next": "deploy_ffa_ratio"
+    },
+    {
+      "id": "deploy_ffa_ratio",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_ratio_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_ratio_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "attack_ratio",
+        "value": 0.65
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "attack_ratio",
+        "gesture": "drag"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "right"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_attack"
+    },
+    {
+      "id": "deploy_ffa_attack",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_attack_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_attack_hint",
+      "trigger": {
+        "type": "attack",
+        "scope": "step",
+        "target": "tikal",
+        "required": true,
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "target_action",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "tikal"
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto",
+        "flip_to_target": true
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_match"
+    },
+    {
+      "id": "deploy_ffa_match",
+      "type": "objective",
+      "title_key": "tutorial.campaign_deploy_ffa_match_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_match_hint",
+      "trigger": {
+        "type": "match_end",
+        "scope": "episode",
+        "value": 1
+      },
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_ffa_end"
+    },
+    {
+      "id": "deploy_ffa_end",
+      "type": "end",
+      "title_key": "tutorial.campaign_deploy_ffa_end_title",
+      "presentation": "chapter",
+      "speaker": "six_sky",
+      "body_key": "tutorial.campaign_deploy_ffa_end_body",
+      "host": {
+        "sprite": "six_sky_celebrate",
+        "enter": "pop_up",
+        "idle": "cheer",
+        "side": "left"
+      },
+      "next_episode_id": "deploy_tvt",
+      "next_episode_key": "tutorial.campaign_deploy_ffa_end_next"
+    }
+  ]
+}
