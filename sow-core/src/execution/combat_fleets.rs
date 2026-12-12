@@ -2659,7 +2659,7 @@ mod tests {
     fn divine_right_blocks_enclave_annex_but_not_direct_tile_capture() {
         let (mut engine, gap, core) = enclosure_fixture("vanilla");
         engine.state.player_mut(2).unwrap().era_bonus =
-            crate::era::EraBonus::from_cards([crate::era::Card::DivineRight].into_iter(), false);
+            crate::era::EraBonus::from_cards([crate::era::Card::DivineRight].into_iter());
 
         let (_, close_gap) = engine.state.set_tile_owner_for_execution(gap.0, gap.1, 1);
         assert!(

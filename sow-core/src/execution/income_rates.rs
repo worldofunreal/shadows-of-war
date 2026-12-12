@@ -438,7 +438,7 @@ mod tests {
             ..Default::default()
         };
         let leader = Leader::of("caesar");
-        let bonus = EraBonus::from_cards([Card::FeudalObligations].into_iter(), false);
+        let bonus = EraBonus::from_cards([Card::FeudalObligations].into_iter());
         let base = troop_income_per_second(1024, agg, leader, &cfg);
         let feudal = troop_income_per_second_with_era_bonus(1024, agg, leader, &cfg, &bonus);
         let farm = cfg.farm_troop_income

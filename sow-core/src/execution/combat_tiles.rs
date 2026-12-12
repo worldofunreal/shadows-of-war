@@ -1892,7 +1892,10 @@ impl SowEngine {
                 execution.troops,
             );
 
-            let max_cap = max_tiles_cap_for_troops(effective_troops, &self.state.config);
+            let max_cap = max_tiles_cap_for_troops(effective_troops, &self.state.config)
+                * self.state.player(execution.owner_id).map_or(1.0, |player| {
+                    player.era_bonus.max_tiles_per_tick_multiplier
+                });
 
             // Compute the base tile budget in tile-ticks (matching OpenFront's attackTilesPerTick)
             let base_budget = if execution.target_owner == 0 {

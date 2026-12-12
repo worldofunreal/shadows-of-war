@@ -23,7 +23,8 @@ base        neutral: frente × 2.0
             jugador: poder × frente × factor_frente × multiplicador_tropas
 
 presupuesto = base × (tick_rate_ms / 100) × game_speed
-presupuesto = mín(presupuesto, tope_por_tropas × (tick_rate_ms / 100) × game_speed)
+tope         = tope_por_tropas × política_Atómica
+presupuesto = mín(presupuesto, tope × (tick_rate_ms / 100) × game_speed)
 
 después del tope (el tope no los limita):
             neutral: × NEUTRAL_CAPTURE_SPEED_MULTIPLIER (6.0) × ritmo_del_mapa (1.0–1.15)
@@ -41,6 +42,7 @@ después del tope (el tope no los limita):
 | multiplicador de tropas | 1.0 en 1k → 1.25 en 100M, curva suave | `pvp_troop_speed_multiplier` | nuestro |
 | game_speed | 0.12 normal | `sow-dist/config/game-speed.json` (`normal_game_speed`) | nuestro |
 | tope por tropas | `4 × (tropas_ataque / 1000)^0.60`, mínimo 1 | `max_tiles_cap_for_troops` en `game_config.rs` | nuestro, OpenFront no tiene tope |
+| política Atómica | ×1.35 al tope por tropas | `EraBonus::max_tiles_per_tick_multiplier` en `combat_tiles.rs` | nuestro |
 | bono neutral | 6.0 | `NEUTRAL_CAPTURE_SPEED_MULTIPLIER` | nuestro |
 | ritmo del mapa (neutral) | 1.0 hasta 50% ocupado, 1.15 en 90% | `neutral_expansion_pacing_multiplier` | nuestro |
 | endgame (jugador) | 1.0 hasta 15% del mapa tuyo, 1.35 en 50% | `endgame_conquest_multiplier` | nuestro |
@@ -52,6 +54,7 @@ después del tope (el tope no los limita):
 
 - **Frente chico** (poco contacto): el presupuesto queda abajo del tope y la velocidad la decide el frente. Por eso existen el frente mínimo y el bono por defensor chico.
 - **Frente grande** (frontera larga): el presupuesto choca con el tope y la velocidad la deciden **las tropas del ataque**. Ese es el **burst**. Más frontera ya no acelera; solo más tropas suben el techo.
+- **Mechanized Advance** sube ese techo un 35%. Solo acelera cuando el presupuesto base ya chocaba con el tope; no cambia la fuerza de ataque, el costo ni las pérdidas por casilla. Si habilita más conquistas en un tick, también puede aumentar las pérdidas totales de ese tick.
 - **El burst se apaga** porque cada casilla le cuesta tropas al ataque (sección 3). Menos tropas bajan el tope y suben el costo por casilla.
 - **Tus casillas** no cambian la velocidad, salvo el endgame a partir de 15% del mapa.
 - **El tamaño del defensor** solo cuenta por el bono de defensor chico y por el remate (sección 5). Que un enemigo grande parezca más rápido de comer es porque te toca en más casillas, no por su tamaño.
@@ -69,7 +72,7 @@ jugador: costo = clamp(tropas_defensor / (5 × tropas_efectivas), 0.2, 1.5)
 - `velocidad_terreno`: llano 16.5, colina 20, montaña 25 (`terrain_capture_speed`).
 - Los multiplicadores de héroe específicos de asedio y defensa de ciudad solo aplican en la casilla que ocupa la ciudad (`BuildingGrid::city_covers_tile`).
 - Contra jugador, un defensor con tantas tropas como tu ataque, o menos, cuesta lo mínimo (0.2). Con 7.5 veces tus tropas o más, cuesta 7.5 veces más (1.5).
-- `tropas_efectivas = tropas_ataque × fuerza_ataque_héroe × ataque_cartas / (fuerza_defensa_héroe × defensa_cartas)`. Las políticas de era (`EraBonus` en `era.rs`): Terra Nullius da +25% de fuerza contra tribus; Good Fences aumenta 25% la defensa de torres; Hold the Line hace que las ciudades aporten esa misma defensa y alcance; Civilizing Mission duplica el oro recibido al eliminar tribus; End of History aumenta 25% el alcance SAM; Mission Accomplished aumenta 50% la velocidad de los nukes; Gunboat Diplomacy aumenta 25% las casillas conquistadas por tick después del tope. Squatters' Rights suma 10% al oro y no cambia el costo por casilla.
+- `tropas_efectivas = tropas_ataque × fuerza_ataque_héroe × ataque_cartas / (fuerza_defensa_héroe × defensa_cartas)`. **Impenetrable Terrain** aumenta 50% la defensa global del jugador: baja las tropas efectivas del atacante y multiplica por 1.5 sus pérdidas por casilla capturada. No depende del alcance de torres.
 
 ## 3. Lo que cuesta en tropas (cuánto dura el ataque)
 
@@ -110,7 +113,7 @@ Cambia **cuáles** casillas se toman primero, nunca **cuántas**. Con un frente 
 
 100k tropas en el ataque, game_speed 0.12, tick de 100 ms:
 
-- tope por tropas: 4 × 100^0.60 × 0.12 ≈ **7.6** por tick
+- tope por tropas: 4 × 100^0.60 × 0.12 ≈ **7.6** por tick; con Mechanized Advance ≈ **10.3**
 - multiplicador de tropas ≈ 1.09
 
 | Objetivo | Presupuesto antes del tope | Después | Costo | Casillas por tick |
@@ -134,4 +137,5 @@ No adivinar con una sola pieza: calcular las cuatro con los números de la parti
 - **2026-11-29**: frente sin duplicados (`5f7e3806`). Neutral: bono 3.0 → 6.0 y se quitó el freno de 0.7 al inicio. Factor de frente contra jugador 3.0 → 6.0.
 - **2026-11-30**: multiplicador de tropas de 1.5x en 10M → 1.25x en 100M. Factor de frente: tribus 6, naciones y humanos 4. Endgame 1.75x → 1.35x. Frente mínimo 25 contra jugadores. Bono por defensor chico (2.0 → 1.0 entre 200 y 2,000 casillas). Remate máximo 36 → 80 casillas. Exponente del tope por tropas 0.65 → 0.60.
 - **2026-12-03**: Gunboat Diplomacy suma ×1.25 al presupuesto de conquista después del tope, contra cualquier objetivo.
+- **2026-12-12**: Mechanized Advance sube ×1.35 el tope por tropas antes de calcular el presupuesto; Impenetrable Terrain aumenta ×1.5 la defensa de todo el territorio.
 - **Pendiente**: campamentos militares sobre el frente, antes del tope y con un máximo; siguen apagados hasta balancear lo demás.

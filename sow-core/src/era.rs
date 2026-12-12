@@ -114,7 +114,7 @@ impl Era {
             Era::Medieval => [DivineRight, FeudalObligations, RoyalTreasury],
             Era::Renaissance => [TacticalWithdrawal, HoldTheLine, MaritimeEconomy],
             Era::Industrial => [MassMobilization, PerimeterDoctrine, CoalAndSteel],
-            Era::Atomic => [PeacefulAtom, PeaceThroughStrength, PeaceDividend],
+            Era::Atomic => [PeacefulAtom, MechanizedAdvance, ImpenetrableTerrain],
             Era::Modern => [ShockAndAwe, TooBigToFail, MilitaryIndustrialComplex],
             Era::Future => [EndOfHistory, MissionAccomplished, GunboatDiplomacy],
         }
@@ -146,8 +146,10 @@ pub enum Card {
     PerimeterDoctrine,
     CoalAndSteel,
     PeacefulAtom,
-    PeaceThroughStrength,
-    PeaceDividend,
+    #[serde(alias = "PeaceThroughStrength")]
+    MechanizedAdvance,
+    #[serde(alias = "PeaceDividend")]
+    ImpenetrableTerrain,
     ShockAndAwe,
     TooBigToFail,
     MilitaryIndustrialComplex,
@@ -215,8 +217,8 @@ impl Card {
             PerimeterDoctrine,
             CoalAndSteel,
             PeacefulAtom,
-            PeaceThroughStrength,
-            PeaceDividend,
+            MechanizedAdvance,
+            ImpenetrableTerrain,
             ShockAndAwe,
             TooBigToFail,
             MilitaryIndustrialComplex,
@@ -250,8 +252,8 @@ impl Card {
             Card::PerimeterDoctrine => "perimeter_doctrine",
             Card::CoalAndSteel => "coal_and_steel",
             Card::PeacefulAtom => "peaceful_atom",
-            Card::PeaceThroughStrength => "peace_through_strength",
-            Card::PeaceDividend => "peace_dividend",
+            Card::MechanizedAdvance => "mechanized_advance",
+            Card::ImpenetrableTerrain => "impenetrable_terrain",
             Card::ShockAndAwe => "shock_and_awe",
             Card::TooBigToFail => "too_big_to_fail",
             Card::MilitaryIndustrialComplex => "military_industrial_complex",
@@ -271,11 +273,6 @@ impl Card {
                 gold_seconds: 60,
                 flat_gold: 0,
             }),
-            Card::PeaceThroughStrength => Some(Payout::ResourceBundle {
-                troops: 0,
-                gold_seconds: 180,
-                flat_gold: 0,
-            }),
             Card::TooBigToFail => Some(Payout::ResourceBundle {
                 troops: 0,
                 gold_seconds: 300,
@@ -285,8 +282,8 @@ impl Card {
         }
     }
 
-    /// Adds this card's permanent bonus. `launched_nuke` ends the Peace Dividend.
-    fn add_to(self, bonus: &mut EraBonus, launched_nuke: bool) {
+    /// Adds this card's permanent bonus.
+    fn add_to(self, bonus: &mut EraBonus) {
         match self {
             Card::TerraNullius => bonus.tribe_attack += 0.35,
             Card::SquattersRights => bonus.gold += 0.65,
@@ -315,7 +312,8 @@ impl Card {
                 bonus.factory_upgrade_pct += 35;
             }
             Card::PeacefulAtom => bonus.nuke_cost -= 0.25,
-            Card::PeaceDividend if !launched_nuke => bonus.gold += 0.15,
+            Card::MechanizedAdvance => bonus.max_tiles_per_tick_multiplier *= 1.35,
+            Card::ImpenetrableTerrain => bonus.defense *= 1.50,
             Card::ShockAndAwe => bonus.attack += 0.20,
             Card::MilitaryIndustrialComplex => bonus.upgrade_pct += 20,
             Card::EndOfHistory => bonus.sam_range_multiplier *= 1.25,
@@ -323,9 +321,9 @@ impl Card {
             Card::GunboatDiplomacy => bonus.conquest_speed_multiplier *= 1.25,
             Card::SpoilsOfWar
             | Card::RoyalTreasury
-            | Card::PeaceThroughStrength
+            | Card::MechanizedAdvance
             | Card::TooBigToFail
-            | Card::PeaceDividend => {}
+            | Card::ImpenetrableTerrain => {}
         }
     }
 }
@@ -371,6 +369,8 @@ pub struct EraBonus {
     pub nuke_speed_multiplier: f64,
     /// Multiplier on territory tiles captured per tick.
     pub conquest_speed_multiplier: f64,
+    /// Multiplier on the troop-scaled maximum tiles captured per tick.
+    pub max_tiles_per_tick_multiplier: f64,
     /// Extra interceptions each SAM Tower holds.
     pub sam_charges: u8,
     /// Upgrade discount percent: Ports and Trading Posts, Camps and Towers, and every kind.
@@ -409,6 +409,7 @@ impl Default for EraBonus {
             sam_range_multiplier: 1.0,
             nuke_speed_multiplier: 1.0,
             conquest_speed_multiplier: 1.0,
+            max_tiles_per_tick_multiplier: 1.0,
             sam_charges: 0,
             trade_upgrade_pct: 0,
             military_upgrade_pct: 0,
@@ -421,10 +422,10 @@ impl Default for EraBonus {
 }
 
 impl EraBonus {
-    pub fn from_cards(cards: impl Iterator<Item = Card>, launched_nuke: bool) -> Self {
+    pub fn from_cards(cards: impl Iterator<Item = Card>) -> Self {
         let mut bonus = Self::default();
         for card in cards {
-            card.add_to(&mut bonus, launched_nuke);
+            card.add_to(&mut bonus);
         }
         bonus
     }
@@ -1018,7 +1019,7 @@ impl SowEngine {
             .eras
             .player(player_id)
             .map_or_else(EraBonus::default, |cards| {
-                EraBonus::from_cards(cards.held(), cards.launched_nuke)
+                EraBonus::from_cards(cards.held())
             });
         let previous = self
             .state
@@ -1328,12 +1329,12 @@ mod tests {
 
     #[test]
     fn medieval_cards_grant_permanent_source_and_encirclement_bonuses() {
-        let feudal = EraBonus::from_cards([Card::FeudalObligations].into_iter(), false);
+        let feudal = EraBonus::from_cards([Card::FeudalObligations].into_iter());
         assert_eq!(Card::FeudalObligations.payout(), None);
         assert_eq!(feudal.farm_troop_multiplier, 2.0);
         assert_eq!(feudal.military_camp_troop_multiplier, 2.0);
 
-        let divine = EraBonus::from_cards([Card::DivineRight].into_iter(), false);
+        let divine = EraBonus::from_cards([Card::DivineRight].into_iter());
         assert!(divine.encirclement_immunity);
         assert_eq!(divine.attack, 1.0);
     }
