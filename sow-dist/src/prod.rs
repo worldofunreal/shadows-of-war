@@ -1644,24 +1644,27 @@ pub(crate) fn web_fingerprint(paths: &Paths, version: &str) -> Result<String> {
 }
 
 fn freebsd_build_fingerprint(root: &Path) -> Result<String> {
-    input_fingerprint(
-        "freebsd-v7",
-        "",
-        &[
-            &root.join("Cargo.toml"),
-            &root.join("Cargo.lock"),
-            &root.join("sow-core"),
-            &root.join("sow-data"),
-            &root.join("sow-net"),
-            &root.join("sow-server"),
-            &root.join("sow-relay"),
-            &root.join("sow-dist/config/game-speed.json"),
-            // Compile-time assets referenced from outside the Rust crates.
-            &root.join("assets/geo_entities.json"),
-            &root.join("assets/guides"),
-            &root.join("assets/maps/world/map.bin.br"),
-        ],
-    )
+    let mut inputs = vec![
+        root.join("Cargo.toml"),
+        root.join("Cargo.lock"),
+        root.join("sow-core"),
+        root.join("sow-data"),
+        root.join("sow-net"),
+        root.join("sow-server"),
+        root.join("sow-relay"),
+        root.join("sow-dist/config/game-speed.json"),
+        // Compile-time assets referenced from outside the Rust crates.
+        root.join("assets/geo_entities.json"),
+        root.join("assets/guides"),
+    ];
+    let maps = root.join("assets/maps");
+    inputs.extend(
+        sow_core::maps::BUNDLED_MAP_KEYS
+            .iter()
+            .map(|key| maps.join(key).join("map.bin.br")),
+    );
+    let paths: Vec<_> = inputs.iter().map(PathBuf::as_path).collect();
+    input_fingerprint("freebsd-v7", "", &paths)
 }
 
 fn build_freebsd(paths: &Paths, config: &Config) -> Result<PathBuf> {

@@ -107,7 +107,7 @@ pub fn map_within_pixel_budget(width: u32, height: u32) -> bool {
 }
 
 /// Maps shipped inside the client WASM for offline single-player boot.
-pub const BUNDLED_MAP_KEYS: &[&str] = &[DEFAULT_MAP_KEY];
+pub const BUNDLED_MAP_KEYS: &[&str] = &[DEFAULT_MAP_KEY, "peten_clearing"];
 
 pub static WORLD_MAP_BYTES: &[u8] = crate::repo_asset_bytes!("maps/world/map.bin.br");
 
@@ -176,6 +176,7 @@ pub fn load_map_from_payload(bytes: &[u8]) -> Result<MapFile, crate::map_file::M
 pub fn bundled_map_br(key: &str) -> Option<&'static [u8]> {
     match map_key(key).as_str() {
         "world" => Some(WORLD_MAP_BYTES),
+        "peten_clearing" => Some(crate::repo_asset_bytes!("maps/peten_clearing/map.bin.br")),
         _ => None,
     }
 }
