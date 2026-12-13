@@ -1222,7 +1222,7 @@
    ───────────────────────────────────────────────────────────── */
 .sow-create__actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(130px, 0.28fr);
+  grid-template-columns: minmax(130px, 0.28fr) minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
   flex: 0 0 auto;
@@ -1272,6 +1272,16 @@
   justify-content: center;
   padding: 0 16px;
   text-align: center;
+  border-color: rgba(236, 104, 78, 0.5);
+  background:
+    linear-gradient(180deg, rgba(236, 104, 78, 0.2), rgba(236, 104, 78, 0.08)),
+    var(--sow-button-dark-bg);
+  color: #ffb1a2;
+}
+
+.sow-create__cancel-btn:hover {
+  border-color: rgba(236, 104, 78, 0.75);
+  filter: brightness(1.1);
 }
 
 /* Custom game owns its content scroll; the menu viewport never scrolls. */
@@ -1440,7 +1450,7 @@
   }
 
   #sow-menu [data-screen-panel="create"] .sow-create__actions {
-    grid-template-columns: minmax(0, 1.45fr) minmax(100px, 0.55fr);
+    grid-template-columns: minmax(100px, 0.55fr) minmax(0, 1.45fr);
     gap: 8px;
     flex: 0 0 auto;
   }
@@ -1566,6 +1576,58 @@
   .sow-create__step-btn {
     width: 24px;
     height: 24px;
+  }
+
+  /* Sliders were stacking label over track; put both on one line. */
+  #sow-menu [data-screen-panel="create"] .sow-create__force-row {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    align-items: center;
+    gap: 8px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-create__force-title {
+    gap: 6px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-create__force-title > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-create__force-val {
+    min-width: 28px;
+    padding: 1px 5px;
+    font-size: 12px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-create__slider-control {
+    gap: 5px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-menu__range {
+    height: 22px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-menu__range::-webkit-slider-runnable-track {
+    height: 14px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-menu__range::-moz-range-track {
+    height: 14px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-menu__range::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -4px;
+  }
+
+  #sow-menu [data-screen-panel="create"] .sow-menu__range::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
   }
 
   #sow-menu [data-screen-panel="create"] .sow-create__actions {

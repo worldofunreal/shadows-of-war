@@ -956,6 +956,45 @@
   }
 }
 
+/* Lobby only, compact landscape: same single scroll zone as portrait — the
+   player list. The map art absorbs the squeeze so the info rows and buttons
+   always fit without scrolling the screen. */
+@media (orientation: landscape) and (max-height: 680px) {
+  #sow-menu [data-screen-panel="queue"].sow-menu__main--queue {
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-summary-card {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-map-hero {
+    flex: 1 1 168px;
+    height: auto;
+    min-height: 64px;
+    max-height: 168px;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-players-card {
+    min-height: 0;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-roster-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 @media (max-width: 599px) and (orientation: portrait) {
   .sow-menu__main,
   .sow-menu__main--custom,

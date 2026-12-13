@@ -1828,6 +1828,8 @@
     padding: 6px 12px;
     gap: 8px;
     font-size: 10.5px;
+    /* Labels wrap instead of being cut, as in portrait; translations are longer. */
+    white-space: normal;
     justify-content: flex-start;
   }
 

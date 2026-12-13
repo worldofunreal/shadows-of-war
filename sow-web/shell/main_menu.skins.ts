@@ -74,7 +74,7 @@ export function renderSkinPicker(renderCard?: (skin: MenuSkinOffer) => string) {
         "<div class='sow-menu__overlay' data-menu-overlay='skin-picker'><section class='sow-menu__modal sow-skin-picker' role='dialog' aria-modal='true' aria-label='" +
         title + "'><div class='sow-menu__modal-head'><h2>" + title +
         "</h2><button class='sow-menu__icon-button' type='button' data-command='close_skin_picker' aria-label='" +
-        esc(SOW_t("menu.close")) + "'>×</button></div><div class='sow-skin-picker__content'>" +
+        esc(SOW_t("menu.close")) + "'><svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' aria-hidden='true'><line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/></svg></button></div><div class='sow-skin-picker__content'>" +
         "<div class='sow-skin-picker__backpanel' aria-hidden='true'></div><div class='sow-skin-picker__scroll' tabindex='0'>" +
         "<div class='sow-store__skin-grid sow-store__skin-grid--patterns'>" +
         (cards.join("") || "<p class='sow-menu__empty'>" + esc(SOW_t("store.offers_unavailable")) + "</p>") +

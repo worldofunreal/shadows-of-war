@@ -4,28 +4,30 @@
 .sow-auth {
   position: relative;
   isolation: isolate;
-  width: min(100%, 430px);
-  padding: 28px;
+  width: min(100%, 440px);
+  padding: 26px;
   overflow: hidden;
-  border-color: var(--sow-tactical-surface-accent-border-soft);
+  border: 1px solid var(--sow-tactical-surface-border);
+  border-top-color: var(--sow-tactical-surface-accent-border);
   background: var(--sow-tactical-surface-card-bg);
+  box-shadow: var(--sow-tactical-modal-shadow);
 }
 
 .sow-auth__glow {
   position: absolute;
   z-index: -1;
-  width: 180px;
-  height: 180px;
-  top: -110px;
+  width: 190px;
+  height: 190px;
+  top: -115px;
   inset-inline-end: -70px;
   border-radius: 50%;
-  filter: blur(8px);
-  opacity: 0.24;
+  filter: blur(12px);
+  opacity: 0.22;
   pointer-events: none;
 }
 
 .sow-auth__glow--cyan {
-  background: var(--sow-cyan);
+  background: var(--sow-tactical-accent);
 }
 
 .sow-auth__head,
@@ -85,12 +87,14 @@
 .sow-auth__input,
 .sow-auth__code {
   width: 100%;
-  min-height: 50px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 8px;
+  min-height: 48px;
+  border: 1px solid var(--sow-tactical-track-border);
+  border-radius: var(--sow-tactical-surface-radius-compact);
   outline: none;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--sow-tactical-track-bg);
+  box-shadow: var(--sow-tactical-track-shadow);
   color: #fff;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .sow-auth__input {
@@ -109,19 +113,27 @@
 
 .sow-auth__input:focus,
 .sow-auth__code:focus {
-  border-color: var(--sow-cyan);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12);
+  border-color: var(--sow-tactical-accent);
+  box-shadow:
+    var(--sow-tactical-track-shadow),
+    0 0 0 3px color-mix(in srgb, var(--sow-tactical-accent) 18%, transparent);
 }
 
 .sow-auth__submit {
-  min-height: 50px;
+  min-height: 48px;
   border: 1px solid var(--sow-button-primary-border);
   border-radius: var(--sow-button-radius);
   box-shadow: var(--sow-button-primary-shadow);
   cursor: pointer;
-  font-size: 11px;
-  font-weight: var(--sow-button-weight);
+  font-size: 12px;
+  font-weight: 900;
   letter-spacing: var(--sow-button-tracking);
+  text-transform: uppercase;
+  transition: transform 140ms ease, filter 150ms ease, box-shadow 150ms ease;
+}
+
+.sow-auth__submit:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .sow-auth__submit {
@@ -130,12 +142,15 @@
 }
 
 .sow-auth__submit--cyan {
-  border-color: var(--sow-cyan);
-  background: var(--sow-cyan);
+  border-color: rgba(254, 240, 138, 0.86);
+  background:
+    linear-gradient(135deg, rgba(255, 252, 230, 0.24) 0%, transparent 48%),
+    var(--sow-button-primary-bg);
   box-shadow:
-    0 2px 8px rgba(56, 189, 248, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  color: #07131b;
+    inset 0 1px 0 rgba(255, 253, 240, 0.62),
+    inset 0 -3px 0 rgba(120, 53, 15, 0.42),
+    0 6px 18px rgba(245, 158, 11, 0.24);
+  color: #0b0c10;
 }
 
 .sow-auth__submit:hover {
@@ -173,7 +188,7 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 52px;
+  min-height: 48px;
   padding: 0 14px;
   border: 1px solid var(--sow-button-dark-border);
   border-radius: var(--sow-button-radius);
@@ -184,16 +199,18 @@
   font-size: 12px;
   font-weight: var(--sow-button-weight);
   letter-spacing: var(--sow-button-tracking);
+  text-transform: uppercase;
   text-align: start;
   transition:
     border-color 160ms ease,
     background 160ms ease,
-    transform 160ms ease;
+    transform 160ms ease,
+    filter 150ms ease;
 }
 
 .sow-auth__provider:hover {
-  border-color: rgba(56, 189, 248, 0.7);
-  background: rgba(56, 189, 248, 0.09);
+  border-color: var(--sow-tactical-surface-accent-border);
+  filter: brightness(1.08);
   transform: translateX(2px);
 }
 
@@ -267,10 +284,64 @@
   color: #fff;
 }
 
-@media (max-width: 520px) {
+@media (orientation: landscape) and (max-height: 620px) {
   .sow-auth {
-    padding: 22px;
+    width: min(100%, 640px);
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px 18px;
   }
+
+  .sow-auth__game-logo {
+    height: 24px;
+  }
+
+  .sow-auth__body {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 14px;
+    margin-top: 12px;
+  }
+
+  .sow-auth__form,
+  .sow-auth__social-list {
+    gap: 8px;
+    margin-top: 0;
+  }
+
+  .sow-auth__input,
+  .sow-auth__code,
+  .sow-auth__submit,
+  .sow-auth__provider {
+    min-height: 40px;
+  }
+
+  .sow-auth__terms {
+    margin-top: 10px;
+  }
+}
+
+@media (orientation: portrait), (max-width: 520px) {
+  .sow-auth {
+    max-height: 92dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 18px;
+  }
+
+  .sow-auth__body {
+    gap: 14px;
+    margin-top: 16px;
+  }
+
+  .sow-auth__input,
+  .sow-auth__code,
+  .sow-auth__submit,
+  .sow-auth__provider {
+    min-height: 46px;
+  }
+
   .sow-auth__game-logo {
     max-width: min(160px, 54vw);
     height: 26px;

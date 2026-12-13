@@ -74,12 +74,18 @@ function setHeroesFeaturedPlaceholder(featured: HTMLElement, slug: string) {
         .catch(() => undefined);
 }
 
+// Where the featured panel is a wide band (see heroesFeaturedArt()); elsewhere a tall column.
+const HEROES_BAND_MEDIA =
+    "(max-width: 680px), (orientation: portrait), (max-width: 900px) and (min-height: 601px)";
+
 function preloadHeroesFeaturedArt(leader: MenuLeader) {
     const art = heroesFeaturedArt(leader.slug);
     const compact =
         typeof window.matchMedia === "function"
-            ? window.matchMedia("(max-width: 900px), (orientation: portrait)").matches
-            : window.innerWidth <= 900 || window.innerHeight >= window.innerWidth;
+            ? window.matchMedia(HEROES_BAND_MEDIA).matches
+            : window.innerWidth <= 680 ||
+              window.innerHeight >= window.innerWidth ||
+              (window.innerWidth <= 900 && window.innerHeight > 600);
     const url = compact ? art.band : art.column;
     if (!url || (url === heroesFeaturedPreloadUrl && heroesFeaturedPreloadImage)) return;
     const image = new Image();
@@ -413,8 +419,11 @@ function renderHeroStatusTags(leader: MenuLeader | null, live: boolean) {
 // device and not by the file name:
 //   - Wide landscape layout: the panel is a tall narrow column, so it takes
 //     the PORTRAIT art *_mobile.webp (1080x1920).
-//   - Compact layout (portrait or landscape up to 900px): the panel becomes a
-//     short wide band, so it takes the LANDSCAPE art *_desktop.webp (1920x1080).
+//   - Short landscape (681px+ wide, up to 600px tall) keeps the tall column,
+//     at 9:16, so it also takes *_mobile.webp.
+//   - Compact layout (portrait, up to 680px wide, or landscape up to 900px
+//     wide and taller than 600px): the panel becomes a short wide band, so it
+//     takes the LANDSCAPE art *_desktop.webp (1920x1080).
 //
 // The file names are backwards, which is exactly why this line keeps
 // getting "corrected" without authorization. Incident history:
@@ -874,9 +883,7 @@ export function updateHeroesPreview() {
             if (previousLeaderId && !heroesMotionReduced() && picture) {
                 const useBand =
                     typeof window.matchMedia === "function" &&
-                    window.matchMedia(
-                        "(max-width: 900px) and (max-height: 760px), (max-width: 680px), (orientation: portrait)",
-                    ).matches;
+                    window.matchMedia(HEROES_BAND_MEDIA).matches;
                 const activeArtUrl = useBand ? featuredArt.band : featuredArt.column;
                 predecodeImageUrl(activeArtUrl, 110).then(() => {
                     if (heroPreviewSeq.get(featured) !== seq || !featured.isConnected) return;
@@ -1538,7 +1545,9 @@ export function renderHeroes() {
         (activeRandom ? "" : renderFeaturedTopControls()) +
         "</div>" +
         "</div>" +
-        "<picture><source media='(max-width: 900px), (orientation: portrait)' width='1920' height='1080' srcset='" +
+        "<picture><source media='" +
+        HEROES_BAND_MEDIA +
+        "' width='1920' height='1080' srcset='" +
         esc(featuredArt.band) +
         "'><img src='" +
         esc(featuredArt.column) +

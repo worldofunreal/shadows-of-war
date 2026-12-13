@@ -562,6 +562,7 @@ export interface HudBuildingUpgradeOffer {
     next_level: number;
     cost: number;
     seconds: number;
+    affordable?: boolean;
     enabled: boolean;
     max?: {
         target_level: number;
@@ -624,6 +625,7 @@ export interface HudCityDistrictOption {
     pending?: boolean;
     unlocked: boolean;
     coast_required: boolean;
+    affordable?: boolean;
     enabled: boolean;
 }
 
@@ -642,6 +644,7 @@ export interface HudCityDistrictItem {
         next_level: number;
         cost: number;
         seconds: number;
+        affordable?: boolean;
         enabled: boolean;
         max?: {
             target_level: number;
@@ -658,6 +661,7 @@ export interface HudUpgradeAll {
     count: number;
     upgradable_count: number;
     cost: number;
+    next_cost?: number;
     full_cost: number;
     enabled: boolean;
 }
@@ -992,6 +996,7 @@ export interface MenuHudPayload {
         target_name: string;
         target_avatar: HudAvatarIdentity;
         target_alive: boolean;
+        can_move_resources?: boolean;
         target_gold: number;
         target_troops: number;
         target_max_troops: number;

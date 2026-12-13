@@ -353,6 +353,7 @@
     let finishing = false;
     let rafId = 0;
     let finishTimer = 0;
+    let hideTimer = 0;
     let reportedProgress: number | null = null;
     let initialized = false;
     let listenersBound = false;
@@ -475,10 +476,22 @@
         rafId = requestAnimationFrame(tick);
     }
 
+    function isReducedMotion() {
+        return Boolean(
+            root?.dataset.reducedMotion === "true" ||
+                document.documentElement.dataset.sowGpuTier === "low" ||
+                window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+        );
+    }
+
     function cancelFinishTimers() {
         if (finishTimer) {
             clearTimeout(finishTimer);
             finishTimer = 0;
+        }
+        if (hideTimer) {
+            clearTimeout(hideTimer);
+            hideTimer = 0;
         }
     }
 
@@ -590,11 +603,11 @@
         root.style.pointerEvents = "none";
 
         if (barFill) {
-            barFill.style.transition = "width 150ms ease-out";
+            barFill.style.transition = isReducedMotion() ? "none" : "width 140ms ease-out";
             barFill.style.width = "100%";
         }
 
-        root.style.transition = `opacity ${FADEOUT_MS}ms ease-out`;
+        const settleMs = isReducedMotion() ? 0 : 140;
         finishTimer = setTimeout(() => {
             finishTimer = 0;
             if (
@@ -604,20 +617,13 @@
                 finishingLoaderCycleId !== cycleId
             )
                 return;
-            root.style.opacity = "0";
-            root.style.visibility = "hidden";
             root.style.pointerEvents = "none";
-            root.setAttribute("aria-hidden", "true");
             root.setAttribute("aria-busy", "false");
             window.dispatchEvent(new CustomEvent("sow:boot-mark", { detail: "loader-hidden" }));
             loaderVisible = false;
             finishing = false;
             finishingLoaderCycleId = -1;
             completedLoaderCycleId = cycleId;
-            if (!loaderReadyDispatched || latestLoaderState?.loader_job !== "EnterGame") {
-                root.querySelector(".splash-picture")?.remove();
-                activeMatchArt = null;
-            }
             if (!loaderReadyDispatched) {
                 loaderReadyDispatched = true;
                 window.SOW_INITIAL_LOADER_READY = true;
@@ -626,7 +632,36 @@
             window.dispatchEvent(
                 new CustomEvent("sow:loader-cycle-ready", { detail: { cycle_id: cycleId } }),
             );
-        }, 160);
+
+            if (isReducedMotion()) {
+                root.classList.remove("is-entering", "is-exiting");
+                root.style.opacity = "0";
+                root.style.visibility = "hidden";
+                root.setAttribute("aria-hidden", "true");
+                if (latestLoaderState?.loader_job !== "EnterGame") {
+                    root.querySelector(".splash-picture")?.remove();
+                    activeMatchArt = null;
+                }
+                return;
+            }
+
+            root.classList.remove("is-entering");
+            root.style.transition = "";
+            void root.offsetWidth;
+            root.classList.add("is-exiting");
+            hideTimer = setTimeout(() => {
+                hideTimer = 0;
+                if (!root || root !== closingRoot || loaderVisible) return;
+                root.style.visibility = "hidden";
+                root.style.opacity = "0";
+                root.setAttribute("aria-hidden", "true");
+                root.classList.remove("is-exiting");
+                if (latestLoaderState?.loader_job !== "EnterGame") {
+                    root.querySelector(".splash-picture")?.remove();
+                    activeMatchArt = null;
+                }
+            }, FADEOUT_MS + 40);
+        }, settleMs);
     }
 
     function syncRankedMatchup(state: LoaderState) {
@@ -699,11 +734,17 @@
         } else if (finishing || !loaderVisible) {
             cancelFinishTimers();
             finishing = false;
+            root.classList.remove("is-exiting", "is-entering");
             root.style.transition = "none";
+            root.style.transform = "";
             root.style.opacity = "1";
             root.style.visibility = "visible";
             root.style.pointerEvents = "auto";
             root.setAttribute("aria-hidden", "false");
+            if (loaderReadyDispatched && !isReducedMotion()) {
+                void root.offsetWidth;
+                root.classList.add("is-entering");
+            }
             loaderVisible = true;
             layout();
             startProgress();

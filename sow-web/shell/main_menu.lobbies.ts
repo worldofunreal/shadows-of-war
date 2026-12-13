@@ -2173,22 +2173,37 @@ export function renderCampaign() {
           ? "<div class='sow-campaign__complete'>" + esc(SOW_t("lobbies.saga_complete")) + "</div>"
           : "";
 
+    const optText = (key: string, fallback: string, vars?: Record<string, unknown>) =>
+        window.SOW_hasText?.(key) ? String(SOW_t(key, vars)) : fallback;
     const streak = Number(campaign && campaign.conquest_streak) || 0;
     const bestStreak = Number(campaign && campaign.best_conquest_streak) || 0;
     const superTier = Math.min(3, Number(campaign && campaign.supercharger_tier) || streak);
+    const superchargerTitle = optText("lobbies.supercharger_title", "Warlord Supercharger");
+    const superchargerCount =
+        (streak > 0
+            ? optText("lobbies.supercharger_streak", `Streak x${streak}`, { streak })
+            : optText("lobbies.supercharger_ignite", "Win 1 match to ignite")) +
+        (bestStreak > 1
+            ? " · " + optText("lobbies.supercharger_best", `Best x${bestStreak}`, { best: bestStreak })
+            : "");
     const superchargerBar =
-        "<section class='sow-campaign__supercharger' aria-label='Warlord Supercharger'>" +
+        "<section class='sow-campaign__supercharger' aria-label='" +
+        esc(superchargerTitle) +
+        "'>" +
         "<div class='sow-supercharger__head'>" +
-        "<span class='sow-supercharger__title'>🔥 Warlord Supercharger</span>" +
+        "<span class='sow-supercharger__title'>" +
+        "<svg class='sow-supercharger__icon' viewBox='0 0 24 24' width='15' height='15' fill='currentColor' aria-hidden='true'><path d='M13.5 2.2c.2 2.4-1 4.2-2.6 5.6C9.4 9.1 8 10.6 8 13.1c0 2.1 1.6 3.9 3.9 4.2-.8-.7-1.2-1.6-1.2-2.7 0-1.6 1-2.8 2.2-3.9.9-.8 1.7-1.6 2-2.9 1.9 1.4 3.1 3.5 3.1 5.9 0 3.7-2.8 6.5-6.6 6.5-3.9 0-6.9-2.9-6.9-6.9 0-3.3 2.1-6 4.7-8.2 1.6-1.3 3.2-2.6 4.3-4.9Z'/></svg>" +
+        "<span>" +
+        esc(superchargerTitle) +
+        "</span></span>" +
         "<span class='sow-supercharger__count'>" +
-        (streak > 0 ? `Streak x${streak}` : "Win 1 match to ignite") +
-        (bestStreak > 1 ? ` · Best x${bestStreak}` : "") +
+        esc(superchargerCount) +
         "</span>" +
         "</div>" +
         "<div class='sow-supercharger__tiers'>" +
-        `<div class='sow-supercharger__tier${superTier >= 1 ? " is-active" : ""}'><b>T1</b><span>+15% Troops</span></div>` +
-        `<div class='sow-supercharger__tier${superTier >= 2 ? " is-active" : ""}'><b>T2</b><span>+25% + City Lv1</span></div>` +
-        `<div class='sow-supercharger__tier${superTier >= 3 ? " is-active" : ""}'><b>T3</b><span>+35% +30% Atk + Tower</span></div>` +
+        `<div class='sow-supercharger__tier${superTier >= 1 ? " is-active" : ""}'><b>T1</b><span>${esc(optText("lobbies.supercharger_t1", "+15% Troops"))}</span></div>` +
+        `<div class='sow-supercharger__tier${superTier >= 2 ? " is-active" : ""}'><b>T2</b><span>${esc(optText("lobbies.supercharger_t2", "+25% + City Lv1"))}</span></div>` +
+        `<div class='sow-supercharger__tier${superTier >= 3 ? " is-active" : ""}'><b>T3</b><span>${esc(optText("lobbies.supercharger_t3", "+35% +30% Atk + Tower"))}</span></div>` +
         "</div>" +
         "</section>";
 
@@ -2231,30 +2246,48 @@ export function renderCampaign() {
                 heroChoicePool
                     .map((slug) => {
                         const leader = leaderById(slug);
+                        const artSlug = leaderArtSlug(leader || slug);
                         const name = leader ? leaderDisplayName(leader) : slug;
-                        const avatarSrc = asset("gameplay/avatars/" + leaderArtSlug(slug) + ".webp");
+                        const avatarSrc = asset("gameplay/avatars/" + artSlug + ".webp");
                         const isChosen = heroClaimed === slug;
-                        const disabled = !advCompleted || Boolean(heroClaimed);
+                        const isClaimable = advCompleted && !heroClaimed;
+                        const disabled = !isClaimable;
+                        const badgeText = isChosen
+                            ? SOW_t("missions.claimed") || "Claimed"
+                            : isClaimable
+                              ? SOW_t("missions.claim") || "Claim"
+                              : SOW_t("lobbies.locked") || "Locked";
                         return (
-                            "<button type='button' class='sow-campaign__hero-choice" +
+                            "<button type='button' class='sow-heroes__featured sow-campaign__hero-choice" +
                             (isChosen ? " is-chosen" : "") +
+                            (isClaimable ? " is-claimable" : "") +
                             "' data-command='claim_campaign_hero' data-leader-id='" +
                             esc(slug) +
-                            "'" +
+                            "' data-rarity='" +
+                            esc((leader && leader.rarity) || "common") +
+                            "' aria-label='" +
+                            esc(name + " · " + badgeText) +
+                            "' style='--sow-hero-featured-placeholder:url(" +
+                            esc(JSON.stringify(avatarSrc)) +
+                            ")'" +
                             (disabled ? " disabled" : "") +
-                            "><img " +
-                            avatarImageAttribute(avatarSrc) +
-                            " alt='' width='32' height='32'><span>" +
-                            esc(name) +
-                            "</span><b>" +
-                            esc(
-                                isChosen
-                                    ? SOW_t("missions.claimed") || "Claimed"
-                                    : advCompleted && !heroClaimed
-                                      ? SOW_t("missions.claim") || "Claim"
-                                      : SOW_t("lobbies.locked") || "Locked",
-                            ) +
-                            "</b></button>"
+                            ">" +
+                            "<picture>" +
+                            "<source media='(orientation: portrait)' width='1920' height='1080' srcset='" +
+                            esc(leaderArtUrl(artSlug, "desktop")) +
+                            "'>" +
+                            "<img src='" +
+                            esc(leaderArtUrl(artSlug, "mobile")) +
+                            "' alt='' width='1080' height='1920' loading='lazy' decoding='async'>" +
+                            "</picture>" +
+                            "<span class='sow-campaign__hero-choice-badge" +
+                            (isChosen ? " is-chosen" : isClaimable ? " is-claimable" : "") +
+                            "'>" +
+                            esc(badgeText) +
+                            "</span>" +
+                            "<div class='sow-heroes__featured-copy sow-campaign__hero-choice-copy'>" +
+                            renderHeroBriefing(leader || slug, "draft") +
+                            "</div></button>"
                         );
                     })
                     .join("") +
@@ -2623,7 +2656,7 @@ export function renderPasswordModal() {
         "</h2></div>" +
         "<button class='sow-menu__icon-button' type='button' data-command='close_password' aria-label='" +
         esc(SOW_t("menu.close")) +
-        "'>×</button></div>" +
+        "'><svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' aria-hidden='true'><line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/></svg></button></div>" +
         "<p class='sow-menu__tagline'>" +
         esc(SOW_t("lobbies.private_lobby_hint")) +
         "</p>" +
@@ -2633,7 +2666,7 @@ export function renderPasswordModal() {
         esc(menuUi.passwordDraft) +
         "' autofocus></label>" +
         error +
-        "<div class='sow-menu__modal-actions'><button class='sow-menu__ghost-button' type='button' data-command='close_password'>" +
+        "<div class='sow-menu__modal-actions'><button class='sow-menu__secondary' type='button' data-command='close_password'>" +
         esc(SOW_t("lobbies.cancel")) +
         "</button><button class='sow-menu__primary' type='submit'>" +
         esc(SOW_t("lobbies.join_lobby")) +
@@ -3376,13 +3409,13 @@ export function renderCreate() {
         "</div>" +
         "<div class='sow-create__actions'>" +
         autoStartControl +
+        "<button class='sow-menu__ghost-button sow-create__cancel-btn' type='button' data-command='close_overlay'>" +
+        esc(SOW_t("lobbies.cancel")) +
+        "</button>" +
         "<button class='sow-menu__primary sow-menu__custom-launch-btn' type='submit'>" +
         "<span>" +
         esc(SOW_t(isSp ? "lobbies.start_simulation" : "lobbies.create_lobby")) +
         "</span> <i>▶</i>" +
-        "</button>" +
-        "<button class='sow-menu__ghost-button sow-create__cancel-btn' type='button' data-command='close_overlay'>" +
-        esc(SOW_t("lobbies.cancel")) +
         "</button>" +
         "</div>" +
         "</form>" +

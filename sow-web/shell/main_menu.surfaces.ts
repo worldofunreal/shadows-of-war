@@ -681,7 +681,7 @@ export function renderAuthModal() {
         esc(SOW_t("menu.brand")) +
         "'></div><button class='sow-menu__icon-button' type='button' data-command='close_auth' aria-label='" +
         esc(SOW_t("auth.close")) +
-        "'>×</button></div>" +
+        "'><svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' aria-hidden='true'><line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/></svg></button></div>" +
         error +
         notice +
         "<div class='sow-auth__body'>" +
@@ -715,4 +715,5 @@ export {
     renderStore,
     resolvePurchaseModal,
     resumeExternalPurchaseDelivery,
+    STORE_TAB_ORDER,
 } from "./main_menu.store.ts";

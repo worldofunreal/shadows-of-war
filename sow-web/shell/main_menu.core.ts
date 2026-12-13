@@ -124,6 +124,7 @@ interface MenuUi {
     profileLastPhase: string | null;
     profileNavStack: { accountId: string; tab: string }[];
     storeOpen: boolean;
+    storeTab: "leaders" | "skins" | "bundles";
     skinPickerOpen: boolean;
     heroInfoOpen: boolean;
     heroInfoTab: "overview" | "biography" | "achievements";
@@ -236,6 +237,7 @@ export const menuUi: MenuUi = {
     profileLastPhase: null,
     profileNavStack: [],
     storeOpen: false,
+    storeTab: "leaders",
     skinPickerOpen: false,
     heroInfoOpen: false,
     heroInfoTab: "overview",
@@ -802,7 +804,7 @@ export function renderHeroBriefing(
           heroBriefingText("site.leader_" + slug + "_description") ||
           heroBriefingText("heroes.enhanced_bonuses");
     const surfaceName =
-        ["home", "selection", "modal", "loader"].indexOf(surface || "") !== -1 ? surface : "default";
+        ["home", "selection", "modal", "loader", "draft"].indexOf(surface || "") !== -1 ? surface : "default";
     const id = /^[a-z][a-z0-9_-]*$/.test(String(headingId || "")) ? " id='" + headingId + "'" : "";
     const headerRow =
         civilization || tagsMarkup
@@ -816,7 +818,7 @@ export function renderHeroBriefing(
               "</div>"
             : "";
     const identity =
-        surfaceName === "selection"
+        surfaceName === "selection" || surfaceName === "draft"
             ? (tagsMarkup || "") +
               (name ? "<h2" + id + " class='sow-hero-briefing__name'>" + esc(name) + "</h2>" : "") +
               (civilization

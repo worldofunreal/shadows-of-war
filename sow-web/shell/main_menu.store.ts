@@ -1145,96 +1145,86 @@ function renderStoreBundleOfferCard(bundle: MenuStoreBundleOffer) {
     );
 }
 
-function renderBundlesShowcaseSection(kindFilter?: "leader" | "skin") {
-    const bundles = storeBundleOffers().filter(function (bundle) {
-        return !kindFilter || bundle.kind === kindFilter;
-    });
-    if (!bundles.length) return "";
+function renderBundlesShowcaseSection(bundles: MenuStoreBundleOffer[]) {
     const cards = bundles.map(renderStoreBundleOfferCard).join("");
     if (!cards) return "";
     return (
-        "<section class='sow-store__section sow-store__section--bundles' aria-labelledby='sow-store-weekly-bundles'>" +
-        "<div class='sow-store__section-head'>" +
-        "<h2 id='sow-store-weekly-bundles'>" +
-        esc(SOW_t("store.weekly_bundles")) +
-        "</h2>" +
-        "<span>" +
+        "<div class='sow-store__section-head sow-store__section-head--meta'><span>" +
         esc(SOW_t("store.ends_in", { time: offerTimeLeft(bundles[0].ends_at) })) +
-        "</span>" +
-        "</div>" +
+        "</span></div>" +
         "<div class='sow-store__bundle-showcase'>" +
         cards +
-        "</div>" +
-        "</section>"
+        "</div>"
     );
 }
 
+function leaderOfferOnSale(offer: MenuLeaderOffer) {
+    return activeOfferForItem("leader", offer.id, "gems") || activeOfferForItem("leader", offer.id, "crowns");
+}
+
+// Store leader card. The whole card opens the leader dossier (the inspect
+// button stretches over it); the buy column sits above that layer and holds
+// one row per currency the leader is actually sold for.
 function renderStoreHero(offer: MenuLeaderOffer) {
     const leader = leaderById(offer.id);
-    const displayName = leaderDisplayName(leader);
-    const liveGemOffer = activeOfferForItem("leader", offer.id, "gems");
-    const liveCrownOffer = activeOfferForItem("leader", offer.id, "crowns");
-    const discountPct = liveGemOffer
-        ? liveGemOffer.discount_percent
-        : liveCrownOffer
-          ? liveCrownOffer.discount_percent
-          : 0;
+    const sale = leaderOfferOnSale(offer);
+    const discountPct = sale ? sale.discount_percent : 0;
+    const rarity = leader && leader.rarity ? leader.rarity : "";
+    const buyButtons =
+        (Number(offer.cost_crowns) > 0 || activeOfferForItem("leader", offer.id, "crowns")
+            ? renderLeaderCurrencyButton(offer, "crowns")
+            : "") +
+        (Number(offer.cost_gems) > 0 || activeOfferForItem("leader", offer.id, "gems")
+            ? renderLeaderCurrencyButton(offer, "gems")
+            : "");
     return (
-        "<article class='sow-store__skin sow-store__hero" +
+        "<article class='sow-store__leader" +
         (discountPct > 0 ? " is-on-sale" : "") +
-        "'>" +
-        "<button type='button' class='sow-store__skin-art sow-store__skin-art--leader sow-store__hero-inspect' data-command='open_hero_info' data-leader-id='" +
-        esc(offer.id) +
-        "' data-hero-info-tab='overview' aria-label='" +
-        esc(displayName) +
-        "'><img src='" +
-        esc(avatarImage(offer.id)) +
-        "' alt='' width='96' height='96' loading='lazy'>" +
-        (discountPct > 0 ? "<b class='sow-store__discount'>-" + esc(discountPct) + "%</b>" : "") +
-        "</button>" +
-        "<div class='sow-store__skin-body'><div class='sow-store__hero-head'><h3>" +
-        esc(displayName) +
-        "</h3><button type='button' class='sow-store__hero-bio-btn' data-command='open_hero_info' data-leader-id='" +
+        "'" +
+        (rarity ? " data-rarity='" + esc(rarity) + "'" : "") +
+        ">" +
+        "<button type='button' class='sow-store__leader-inspect' data-command='open_hero_info' data-leader-id='" +
         esc(offer.id) +
         "' data-hero-info-tab='overview'>" +
-        esc(SOW_t("heroes.bio_view_dossier")) +
-        "</button></div><p>" +
+        "<span class='sow-store__leader-art'><img src='" +
+        esc(avatarImage(offer.id)) +
+        "' alt='' width='192' height='192' loading='lazy' decoding='async'></span>" +
+        "<span class='sow-store__leader-copy'>" +
+        (rarity
+            ? "<em class='sow-store__leader-rarity'>" + esc(SOW_t("heroes.rarity_" + rarity)) + "</em>"
+            : "") +
+        "<strong class='sow-store__leader-name'>" +
+        esc(leaderDisplayName(leader)) +
+        "</strong><small class='sow-store__leader-civ'>" +
         esc(leaderCivilization(leader)) +
-        "</p><div class='sow-store__buy-row'>" +
-        renderLeaderCurrencyButton(offer, "crowns") +
-        renderLeaderCurrencyButton(offer, "gems") +
-        "</div></div></article>"
+        "</small></span>" +
+        "</button>" +
+        (discountPct > 0 ? "<b class='sow-store__discount'>-" + esc(discountPct) + "%</b>" : "") +
+        (buyButtons ? "<div class='sow-store__leader-buy'>" + buyButtons + "</div>" : "") +
+        "</article>"
     );
 }
 
-function renderHeroSection(leaders: MenuLeaderOffer[]) {
-    const locked = leaders
+function storeLockedLeaders(leaders: MenuLeaderOffer[]) {
+    return leaders
         .filter(function (offer) {
             return !offer.owned && !offer.permanently_free && Number(offer.cost_crowns) > 0;
         })
         .sort(function (left, right) {
-            const leftSale =
-                activeOfferForItem("leader", left.id, "gems") ||
-                activeOfferForItem("leader", left.id, "crowns")
-                    ? 0
-                    : 1;
-            const rightSale =
-                activeOfferForItem("leader", right.id, "gems") ||
-                activeOfferForItem("leader", right.id, "crowns")
-                    ? 0
-                    : 1;
+            const leftSale = leaderOfferOnSale(left) ? 0 : 1;
+            const rightSale = leaderOfferOnSale(right) ? 0 : 1;
             if (leftSale !== rightSale) return leftSale - rightSale;
             return Number(left.cost_crowns) - Number(right.cost_crowns);
         });
-    if (!locked.length) return "";
+}
+
+function renderHeroSection(locked: MenuLeaderOffer[]) {
     return (
-        "<section class='sow-store__section' aria-labelledby='sow-store-heroes'><div class='sow-store__section-head'><h2 id='sow-store-heroes'>" +
-        esc(SOW_t("store.leaders")) +
-        "</h2><button class='sow-store__link' type='button' data-command='main_nav' data-nav-screen='heroes'>" +
+        "<div class='sow-store__section-head sow-store__section-head--meta'><button class='sow-store__link' type='button' data-command='main_nav' data-nav-screen='heroes'>" +
         esc(SOW_t("store.view_heroes")) +
-        "</button></div><div class='sow-store__skin-grid'>" +
+        "</button></div><div class='sow-store__leader-grid'>" +
         locked.map(renderStoreHero).join("") +
-        "</div></section>"
+        "</div>"
     );
 }
 
@@ -1257,12 +1247,86 @@ function renderSkinsSection(skins: MenuSkinOffer[]) {
         return Number(left.cost_gems || 0) - Number(right.cost_gems || 0);
     });
     return (
-        "<section class='sow-store__section' aria-labelledby='sow-store-skins'><div class='sow-store__section-head'><h2 id='sow-store-skins'>" +
-        esc(SOW_t("store.skins")) +
-        "</h2></div><div class='sow-store__skin-grid sow-store__skin-grid--patterns'>" +
+        "<div class='sow-store__skin-grid sow-store__skin-grid--patterns'>" +
         (sorted.map(renderStoreSkinPromo).join("") ||
             "<p class='sow-menu__empty'>" + esc(SOW_t("store.offers_unavailable")) + "</p>") +
-        "</div></section>"
+        "</div>"
+    );
+}
+
+export const STORE_TAB_ORDER = ["leaders", "skins", "bundles"] as const;
+export type StoreTab = (typeof STORE_TAB_ORDER)[number];
+
+// Only categories that have something to sell get a tab; skins always do
+// (owned skins stay listed to equip). The remembered tab falls back to the
+// first available one when its category is empty.
+function storeTabs(leaders: MenuLeaderOffer[], skins: MenuSkinOffer[]) {
+    const locked = storeLockedLeaders(leaders);
+    const bundles = storeBundleOffers();
+    const tabs: { id: StoreTab; label: string; count: number; body: () => string }[] = [];
+    if (locked.length)
+        tabs.push({
+            id: "leaders",
+            label: SOW_t("store.leaders"),
+            count: locked.length,
+            body: () => renderHeroSection(locked),
+        });
+    tabs.push({
+        id: "skins",
+        label: SOW_t("store.skins"),
+        count: skins.filter((skin) => !skin.owned).length,
+        body: () => renderSkinsSection(skins),
+    });
+    if (bundles.length)
+        tabs.push({
+            id: "bundles",
+            label: SOW_t("store.weekly_bundles"),
+            count: bundles.length,
+            body: () => renderBundlesShowcaseSection(bundles),
+        });
+    return tabs;
+}
+
+function renderStoreTabs(leaders: MenuLeaderOffer[], skins: MenuSkinOffer[]) {
+    const tabs = storeTabs(leaders, skins);
+    const active = tabs.find((tab) => tab.id === menuUi.storeTab) || tabs[0];
+    const bar = tabs
+        .map(function (tab) {
+            const selected = tab === active;
+            return (
+                "<button type='button' role='tab' id='sow-store-tab-" +
+                tab.id +
+                "' class='sow-store__tab" +
+                (selected ? " is-active" : "") +
+                "' aria-selected='" +
+                selected +
+                "' aria-controls='sow-store-tabpanel' tabindex='" +
+                (selected ? "0" : "-1") +
+                "' data-command='switch_store_tab' data-store-tab='" +
+                tab.id +
+                "'><span class='sow-store__tab-label'>" +
+                esc(tab.label) +
+                "</span>" +
+                (tab.count > 0 ? "<span class='sow-store__tab-badge'>" + esc(tab.count) + "</span>" : "") +
+                "</button>"
+            );
+        })
+        .join("");
+    return (
+        "<nav class='sow-store__tabs' role='tablist' aria-label='" +
+        esc(SOW_t("store.shop")) +
+        "'>" +
+        bar +
+        "</nav>" +
+        "<section class='sow-store__section sow-store__tabpanel" +
+        (active.id === "bundles" ? " sow-store__section--bundles" : "") +
+        "' id='sow-store-tabpanel' role='tabpanel' aria-labelledby='sow-store-tab-" +
+        active.id +
+        "' data-store-tabpanel='" +
+        active.id +
+        "'>" +
+        active.body() +
+        "</section>"
     );
 }
 
@@ -1564,10 +1628,7 @@ export function renderStore() {
               esc(SOW_t("store.restore_purchases")) +
               "</button>"
             : "";
-    const bodyHtml =
-        renderBundlesShowcaseSection() +
-        renderHeroSection(leaders) +
-        renderSkinsSection(skins);
+    const bodyHtml = renderStoreTabs(leaders, skins);
 
     return (
         "<main class='sow-menu__main sow-menu__main--store' data-screen-panel='store'><section class='sow-menu__store-slot' data-store-slot aria-label='" +

@@ -558,6 +558,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   // When we may ask each target again: the same ~10s the server enforces per pair.
   const TRANSFER_REQUEST_COOLDOWN_MS = 10_000;
   const transferRequestReadyAt: Record<number, number> = Object.create(null);
+  const transferFollowsMax: Record<"troops" | "gold", boolean> = {
+    troops: false,
+    gold: false,
+  };
   let leaderboardFilterQuery = "";
   let leaderboardTeamFilter: string = "all";
   let leaderboardTypeFilter: "all" | "humans" | "bots" = "all";
@@ -1073,6 +1077,28 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     );
   }
 
+  // Keep a max-sized ASK attached to the newest simulation snapshot. If the player
+  // chooses a smaller amount, preserve it unless the live cap drops below that value.
+  function syncTransferAmountLimits(
+    offer: TransferOffer,
+    own: MenuHudPayload,
+  ): void {
+    if (!hudRefs) return;
+    (["troops", "gold"] as const).forEach(function (resource) {
+      const input =
+        resource === "troops" ? hudRefs!.transferTroops : hudRefs!.transferGold;
+      const side = transferRowSide(resource, offer, own);
+      const cap = transferCaps(side, offer, own)[resource];
+      input.max = String(cap);
+      const current = Number(input.value);
+      if (side === "request" && transferFollowsMax[resource]) {
+        input.value = String(cap);
+      } else if (Number.isFinite(current) && wholeAmount(current) > cap) {
+        input.value = String(cap);
+      }
+    });
+  }
+
   // Why a CTA cannot act right now, or null when it is live. A trade needs both of its sides.
   function transferBlockReason(
     kind: TransferKind,
@@ -1098,7 +1124,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           caps[resource] === 0
         );
       });
-      if (!offer.target_alive || stuck)
+      if (
+        !offer.target_alive ||
+        offer.can_move_resources === false ||
+        stuck
+      )
         return SOW_t(
           side === "send"
             ? "hud.transfer_blocked_send"
@@ -1802,9 +1832,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return formatCompactHudMetric(value);
   }
 
+  // Rates sit in narrow nameplate cells: one decimal only below 10, whole numbers
+  // up to 1000, then the compact K/M suffixes.
   function formatHudRate(value: number | string | null | undefined): string {
     const amount = Number(value) || 0;
-    return (amount > 0 ? "+" : "") + formatHudMetric(amount) + "/s";
+    const shown = Math.abs(amount) >= 10 && Math.abs(amount) < 1000 ? Math.round(amount) : amount;
+    return (shown > 0 ? "+" : "") + formatHudMetric(shown) + "/s";
   }
 
   function notificationAnchor(
@@ -2529,7 +2562,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '" data-sow-tooltip="' +
       esc(SOW_t("hud.era_automation")) +
       '" data-sow-tooltip-placement="start">' +
-      hudIcon("tools") +
+      hudIcon("bot") +
       "</button>" +
       '  <button type="button" class="sow-hud__icon-btn" data-command="center_camera" aria-label="' +
       esc(SOW_t("hud.center_camera")) +
@@ -3354,6 +3387,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     hudRoot.addEventListener("input", function (event) {
       const target = event.target;
       if (!(target instanceof Element)) return;
+      const transferInput = target.closest<HTMLInputElement>(
+        "#sow-hud-transfer-troops, #sow-hud-transfer-gold",
+      );
+      if (transferInput) {
+        transferFollowsMax[
+          transferInput.id === "sow-hud-transfer-troops" ? "troops" : "gold"
+        ] = false;
+        return;
+      }
       const searchInput =
         target.closest<HTMLInputElement>("#sow-hud-lb-search");
       if (searchInput) {
@@ -3778,8 +3820,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         badgeEl.classList.toggle("hidden", queueLen === 0);
       }
       const enabled = Boolean(warship.enabled);
+      const warshipAffordable = warship.affordable !== false;
       warshipBtn.disabled = false;
       warshipBtn.classList.toggle("is-locked", !enabled);
+      warshipBtn.classList.toggle("is-unaffordable", !warshipAffordable);
       warshipBtn.classList.toggle("is-queued", queueLen > 0);
       warshipBtn.setAttribute("aria-disabled", String(!enabled));
       const reason = !warship.campaign_unlocked
@@ -3812,6 +3856,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const maxCostText = maxEnabled ? formatHudMetric(maxCost) : "—";
         if (maxCostEl && maxCostEl.textContent !== maxCostText) maxCostEl.textContent = maxCostText;
         maxBtn.classList.toggle("is-locked", !maxEnabled);
+        maxBtn.classList.toggle("is-unaffordable", !maxEnabled && warship.affordable === false);
         maxBtn.setAttribute("aria-disabled", String(!maxEnabled));
       }
 
@@ -3856,7 +3901,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const title = SOW_t("hud.map_action_nuke");
       if (nuke.can_launch) {
         nukeBtn.disabled = false;
-        nukeBtn.classList.remove("is-locked");
+        nukeBtn.classList.remove("is-locked", "is-unaffordable");
         nukeBtn.classList.add("is-ready");
         nukeBtn.classList.toggle("active", Boolean(nuke.selected));
         nukeBtn.setAttribute("aria-disabled", "false");
@@ -3878,9 +3923,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (cost && cost.textContent !== costText) cost.textContent = costText;
         if (time && time.textContent !== timeText) time.textContent = timeText;
         const enabled = Boolean(nuke.can_build) && !busy;
+        const nukeAffordable = nuke.affordable !== false;
         nukeBtn.disabled = false;
         nukeBtn.classList.remove("is-ready", "active");
         nukeBtn.classList.toggle("is-locked", !enabled);
+        nukeBtn.classList.toggle("is-unaffordable", !nukeAffordable);
         nukeBtn.setAttribute("aria-disabled", String(!enabled));
         const reason = !nuke.campaign_unlocked
           ? SOW_t("hud.campaign_unlock_required")
@@ -4017,11 +4064,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         );
         if (!distBtn) return;
         const enabled = Boolean(opt.enabled);
+        const affordable =
+          opt.affordable !== undefined
+            ? Boolean(opt.affordable)
+            : !Number.isFinite(Number(opt.cost)) ||
+              availableGold == null ||
+              availableGold >= Number(opt.cost);
         distBtn.disabled = !enabled;
         const busy = String(Boolean(opt.pending));
         if (distBtn.getAttribute("aria-busy") !== busy) distBtn.setAttribute("aria-busy", busy);
         distBtn.classList.toggle("is-at-limit", Boolean(opt.at_limit));
         distBtn.classList.toggle("is-coast-locked", Boolean(opt.coast_required));
+        distBtn.classList.toggle("is-unaffordable", !affordable);
         distBtn.classList.toggle(
           "is-locked",
           !enabled && !pending && !opt.at_limit && !opt.coast_required,
@@ -4085,8 +4139,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           const upBtn = row.querySelector<HTMLButtonElement>("[data-upgrade-building]");
           if (upBtn) {
             const canUpgrade = Boolean(d.upgrade.enabled);
+            const upAffordable =
+              d.upgrade.affordable !== undefined ? Boolean(d.upgrade.affordable) : canUpgrade;
             upBtn.disabled = !canUpgrade;
             upBtn.classList.toggle("is-locked", !canUpgrade);
+            upBtn.classList.toggle("is-unaffordable", !upAffordable);
             upBtn.setAttribute("aria-disabled", String(!canUpgrade));
             const upCostEl = upBtn.querySelector<HTMLElement>(
               "[data-district-upgrade-cost]",
@@ -4104,6 +4161,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             const canMax = Boolean(dMax) && Boolean(d.upgrade.enabled);
             maxBtn.disabled = !canMax;
             maxBtn.classList.toggle("is-locked", !canMax);
+            maxBtn.classList.toggle("is-unaffordable", !canMax);
             maxBtn.setAttribute("aria-disabled", String(!canMax));
             if (dMax) {
               const maxLvlEl = maxBtn.querySelector<HTMLElement>(
@@ -4127,8 +4185,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         }
       });
     }
-    // "Upgrade all" buttons: on when the gold buys a level; "(n)" goes up now, the pill is
-    // the price of taking everything in scope to its maximum.
+    // "Upgrade all" buttons: on when gold buys a level; "(n)" is upgrades started now (or
+    // upgradable buildings when none fit), and the pill shows this press's cost (or the next tier).
     const patchUpgradeAll = (
       btn: HTMLButtonElement | null,
       info: HudMapMenuBuilding["upgrade_all_max"],
@@ -4137,6 +4195,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const can = Boolean(info && info.enabled && info.count > 0);
       btn.disabled = !can;
       btn.classList.toggle("is-locked", !can);
+      btn.classList.toggle("is-unaffordable", !can);
       btn.setAttribute("aria-disabled", String(!can));
       const countEl = btn.querySelector<HTMLElement>("[data-upgrade-all-count]");
       const countText = info
@@ -4144,8 +4203,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         : "";
       if (countEl && countEl.textContent !== countText) countEl.textContent = countText;
       const costEl = btn.querySelector<HTMLElement>("[data-upgrade-all-cost]");
+      const displayCost = info
+        ? info.count > 0
+          ? info.cost
+          : (info.next_cost ?? info.full_cost)
+        : 0;
       const costText = info
-        ? formatHudMetric(Math.max(0, Math.ceil(Number(info.full_cost) || 0)))
+        ? formatHudMetric(Math.max(0, Math.ceil(Number(displayCost) || 0)))
         : "";
       if (costEl && costEl.textContent !== costText) costEl.textContent = costText;
       if (costEl && costEl.parentElement) costEl.parentElement.hidden = costText === "";
@@ -4186,9 +4250,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ".sow-hud__building-upgrade-btn:not(.is-max-offer)",
     );
     if (button) {
+      const affordable =
+        upgrade.affordable !== undefined
+          ? Boolean(upgrade.affordable)
+          : Boolean(upgrade.enabled);
       button.disabled = !enabled;
       button.classList.toggle("is-busy", upgradeBusy);
       button.classList.toggle("is-locked", !enabled);
+      button.classList.toggle("is-unaffordable", !affordable && !upgradeBusy);
       button.setAttribute("aria-disabled", String(!enabled));
       const costPill = button.querySelector<HTMLElement>(
         ".sow-hud__building-upgrade-cost",
@@ -4215,6 +4284,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       maxButton.disabled = !maxEnabled;
       maxButton.classList.toggle("is-busy", upgradeBusy);
       maxButton.classList.toggle("is-locked", !maxEnabled);
+      maxButton.classList.toggle("is-unaffordable", false);
       maxButton.setAttribute("aria-disabled", String(!maxEnabled));
       const maxCostPill = maxButton.querySelector<HTMLElement>(
         ".sow-hud__building-upgrade-cost",
@@ -5152,17 +5222,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const halfW = width * 0.5;
     const halfH = height * 0.5;
 
-    let bottomLimit = viewTop + vh - 96;
-    if (
-      hudRefs &&
-      hudRefs.dock &&
-      !hudRefs.dock.hidden &&
-      typeof hudRefs.dock.getBoundingClientRect === "function"
-    ) {
-      const dockRect = hudRefs.dock.getBoundingClientRect();
-      if (dockRect && dockRect.height > 0 && dockRect.top > viewTop) {
-        bottomLimit = Math.min(bottomLimit, dockRect.top - 10);
-      }
+    // HUD surfaces the card must not land on: the dock and the top-left/top-right chrome.
+    const blockers: DOMRect[] = [];
+    if (hudRefs) {
+      [
+        hudRefs.dock,
+        hudRefs.nameplate,
+        hudRefs.topbar.querySelector<HTMLElement>(".sow-hud__status-right"),
+      ].forEach(function (element) {
+        if (!element || element.hidden || !element.getClientRects().length) return;
+        const rect = element.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) blockers.push(rect);
+      });
     }
 
     // Position 4 arrows around the building footprint
@@ -5187,27 +5258,80 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       refs.left.style.top = clamp(arrows.left[1], minY, maxY).toFixed(1) + "px";
     }
 
-    // Position the action card directly below the down arrow
     if (!panel) return;
 
-    const downArrowY = arrows ? arrows.down[1] : anchorY + 48;
-    const upArrowY = arrows ? arrows.up[1] : anchorY - 48;
+    // The card must never cover the building (the box the nudge arrows frame)
+    // or the dock. Try below, above, right, left; on each side slide it along
+    // the edge to stay on screen, and take the first spot that fits.
     const gap = 14;
-    const belowCenterY = downArrowY + gap + halfH;
-    const aboveCenterY = upArrowY - gap - halfH;
-    const placeBelow =
-      belowCenterY + halfH <= bottomLimit ||
-      aboveCenterY - halfH < viewTop + 64;
-    const rawCenterY = placeBelow ? belowCenterY : aboveCenterY;
-    const minX = viewLeft + halfW + 10;
-    const maxX = viewLeft + vw - halfW - 10;
-    const minY = viewTop + halfH + 10;
-    const maxY = Math.min(viewTop + vh - halfH - 10, bottomLimit - halfH);
-    const left = clamp(anchorX, minX, maxX);
-    const top = clamp(rawCenterY, minY, maxY);
-    panel.style.left = left.toFixed(1) + "px";
-    panel.style.top = top.toFixed(1) + "px";
-    panel.dataset.placement = placeBelow ? "below" : "above";
+    const margin = 10;
+    const footprint = {
+      left: arrows ? arrows.left[0] : anchorX - 48,
+      right: arrows ? arrows.right[0] : anchorX + 48,
+      top: arrows ? arrows.up[1] : anchorY - 48,
+      bottom: arrows ? arrows.down[1] : anchorY + 48,
+    };
+    const minCX = viewLeft + halfW + margin;
+    const maxCX = viewLeft + vw - halfW - margin;
+    const minCY = viewTop + halfH + margin;
+    const maxCY = viewTop + vh - halfH - margin;
+    const overlaps = (
+      cx: number,
+      cy: number,
+      box: { left: number; right: number; top: number; bottom: number },
+    ) =>
+      cx - halfW < box.right &&
+      cx + halfW > box.left &&
+      cy - halfH < box.bottom &&
+      cy + halfH > box.top;
+    const fits = (cx: number, cy: number) =>
+      cx >= minCX - 0.5 &&
+      cx <= maxCX + 0.5 &&
+      cy >= minCY - 0.5 &&
+      cy <= maxCY + 0.5 &&
+      !overlaps(cx, cy, footprint) &&
+      !blockers.some((rect) => overlaps(cx, cy, rect));
+    const candidates: Array<{ side: string; x: number; y: number }> = [
+      {
+        side: "below",
+        x: clamp(anchorX, minCX, maxCX),
+        y: footprint.bottom + gap + halfH,
+      },
+      {
+        side: "above",
+        x: clamp(anchorX, minCX, maxCX),
+        y: footprint.top - gap - halfH,
+      },
+      {
+        side: "right",
+        x: footprint.right + gap + halfW,
+        y: clamp(anchorY, minCY, maxCY),
+      },
+      {
+        side: "left",
+        x: footprint.left - gap - halfW,
+        y: clamp(anchorY, minCY, maxCY),
+      },
+    ];
+    let chosen = candidates.find((c) => fits(c.x, c.y));
+    if (!chosen) {
+      // Nothing fits cleanly: take the side with the most room, clamped on screen.
+      const room = {
+        below: viewTop + vh - footprint.bottom,
+        above: footprint.top - viewTop,
+        right: viewLeft + vw - footprint.right,
+        left: footprint.left - viewLeft,
+      } as Record<string, number>;
+      const best = candidates.reduce((a, b) => (room[b.side] > room[a.side] ? b : a));
+      chosen = {
+        side: best.side,
+        x: clamp(best.x, minCX, maxCX),
+        y: clamp(best.y, minCY, maxCY),
+      };
+    }
+    panel.style.left = chosen.x.toFixed(1) + "px";
+    panel.style.top = chosen.y.toFixed(1) + "px";
+    panel.dataset.placement = chosen.side;
   }
 
   function renderPlacementPanel(
@@ -5916,54 +6040,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     return metrics.join("");
   }
 
-  function renderMobileEntitySummary(mapMenu: HudMapMenu): boolean {
-    if (!hudRefs || !supportsTouchHud()) return false;
-    const info =
-      mapMenu.open &&
-      mapMenu.view === "radial" &&
-      Number(mapMenu.target_player_id) > 0
-        ? mapMenu.target_info
-        : null;
+  function hideMobileEntitySummary(): void {
+    if (!hudRefs || !supportsTouchHud()) return;
     const card = hudRefs.hoverCard;
-    if (!info) {
-      card.classList.remove("is-mobile-summary");
-      card.classList.add("hidden");
-      card.setAttribute("aria-hidden", "true");
+    // The radial is an overlay on touch layouts and its CSS hides the hover
+    // card. Keep target stats in the radial readout instead of moving them
+    // here based on stale data-overlay-open from the previous HUD render.
+    card.classList.remove("is-mobile-summary");
+    card.classList.add("hidden");
+    card.setAttribute("aria-hidden", "true");
+    if (hudRefs.mobileHoverMetrics.innerHTML) {
       hudRefs.mobileHoverMetrics.innerHTML = "";
-      return false;
     }
-    card.classList.add("is-mobile-summary");
-    card.classList.remove("hidden");
-    const name = mapMenu.target_name || SOW_t("hud.territory");
-    const metrics = ringTargetSummaryMarkup(info, false);
-    const era =
-      typeof info.era_index === "number" && info.era_index >= 0
-        ? eraName(info.era_index, window.SOW_LOCALE || "en")
-        : "";
-    const eraKey = String(info.era_key || "");
-    const eraMarkup = era
-      ? hudIcon("upgrade", "sow-hud__inline-icon") +
-        "<b>" +
-        esc(era) +
-        "</b>"
-      : "";
-    const nameChanged = hudRefs.mobileHoverName.textContent !== name;
-    const metricsChanged = hudRefs.mobileHoverMetrics.innerHTML !== metrics;
-    if (nameChanged) {
-      hudRefs.mobileHoverName.textContent = name;
-    }
-    if (metricsChanged) {
-      hudRefs.mobileHoverMetrics.innerHTML = metrics;
-    }
-    if (
-      hudRefs.mobileHoverEra.innerHTML !== eraMarkup ||
-      hudRefs.mobileHoverEra.dataset.era !== eraKey
-    ) {
-      hudRefs.mobileHoverEra.innerHTML = eraMarkup;
-      hudRefs.mobileHoverEra.dataset.era = eraKey;
-    }
-    hudRefs.mobileHoverEra.hidden = !era;
-    return positionHoverCard(card);
   }
 
   function renderRingTargetSummary(mapMenu: HudMapMenu): boolean {
@@ -5976,9 +6064,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       Number(mapMenu.target_player_id) > 0
         ? mapMenu.target_info
         : null;
-    const shownAtTop = supportsTouchHud() && renderMobileEntitySummary(mapMenu);
-    const hidden = !info || shownAtTop;
-    const html = info && !shownAtTop ? ringTargetSummaryMarkup(info) : "";
+    if (supportsTouchHud()) hideMobileEntitySummary();
+    const hidden = !info;
+    const html = info ? ringTargetSummaryMarkup(info) : "";
     let changed = false;
     if (summary.hidden !== hidden) {
       summary.hidden = hidden;
@@ -10310,7 +10398,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (!hudRefs || !hudRefs.hoverCard) return;
     const card = hudRefs.hoverCard;
     if (!supportsDesktopHoverTooltip()) {
-      renderMobileEntitySummary(hudState?.hud?.map_menu || {});
+      hideMobileEntitySummary();
       return;
     }
     card.classList.remove("is-mobile-summary");
@@ -11506,9 +11594,29 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             transferLive.target_id,
           );
           hudRefs!.transfer.dataset.seededMode = modeKey;
-          hudRefs!.transferGold.value = "0";
-          hudRefs!.transferTroops.value = "0";
+          (["troops", "gold"] as const).forEach(function (resource) {
+            const input =
+              resource === "troops"
+                ? hudRefs!.transferTroops
+                : hudRefs!.transferGold;
+            const asks =
+              transferRowSide(resource, transferLive, hud) === "request";
+            transferFollowsMax[resource] = asks;
+            input.value = asks
+              ? String(
+                  transferPresetAmount(
+                    resource,
+                    "max",
+                    transferLive,
+                    hud,
+                  ),
+                )
+              : "0";
+          });
         }
+        // The open ASK panel receives a fresh HUD snapshot every simulation tick;
+        // updating here keeps the default max live without a separate polling loop.
+        syncTransferAmountLimits(transferLive, hud);
         if (transferWasHidden) {
           const activeElement = document.activeElement;
           hudRefs!.transferReturnFocus =
@@ -12431,26 +12539,41 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const troops = btn.dataset.resource === "troops";
         const input =
           hudRefs && (troops ? hudRefs.transferTroops : hudRefs.transferGold);
-        if (live && offer && input)
+        if (live && offer && input) {
+          const resource = troops ? "troops" : "gold";
+          const side = transferRowSide(resource, offer, live);
+          const percent = btn.dataset.percent || "0";
+          transferFollowsMax[resource] =
+            percent === "max" && side === "request";
           input.value = String(
             transferPresetAmount(
-              troops ? "troops" : "gold",
-              btn.dataset.percent || "0",
+              resource,
+              percent,
               offer,
               live,
             ),
           );
+          syncTransferAmountLimits(offer, live);
+        }
       } else if (cmd === "flip_transfer_row") {
         const live = hudState && hudState.hud;
         const offer = live && live.transfer;
         const resource = btn.dataset.resource === "gold" ? "gold" : "troops";
         if (live && offer && hudRefs) {
           transferFlips[resource] = !transferFlips[resource];
-          // The row now sizes from the other stock, so it restarts at a quarter of it.
+          const side = transferRowSide(resource, offer, live);
+          transferFollowsMax[resource] = side === "request";
           (resource === "gold"
             ? hudRefs.transferGold
             : hudRefs.transferTroops
-          ).value = String(transferPresetAmount(resource, "25", offer, live));
+          ).value = String(
+            transferPresetAmount(
+              resource,
+              side === "request" ? "max" : "25",
+              offer,
+              live,
+            ),
+          );
           renderHud();
         }
       } else if (
@@ -12487,10 +12610,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               resource === "gold"
                 ? hudRefs!.transferGold
                 : hudRefs!.transferTroops;
+            const caps = transferCaps(side, offer, live);
+            const cap = caps[resource];
+            input.max = String(cap);
+            const selected =
+              transferFollowsMax[resource] && side === "request"
+                ? cap
+                : wholeAmount(Number(input.value));
             const amount = Math.min(
-              wholeAmount(Number(input.value)),
-              transferCaps(side, offer, live)[resource],
+              selected,
+              cap,
             );
+            input.value = String(amount);
             (side === "send" ? give : ask)[resource] = amount;
           });
           const gives = give.gold > 0 || give.troops > 0;

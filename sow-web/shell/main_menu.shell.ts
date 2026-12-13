@@ -13,6 +13,7 @@ import { formatCompactNumber } from "./number-format.ts";
 import {
     avatarBackgroundCss,
     avatarImageAttribute,
+    fillAvatarMarkup,
     setAvatarBackground,
     setAvatarImage,
 } from "./avatar-presentation.ts";
@@ -46,6 +47,7 @@ import {
     selectedHeroBackdrop,
     leaderById,
     leaderArtSlug,
+    leaderArtUrl,
     leaderDisplayName,
     lobbyThumb,
     menuIcon,
@@ -54,6 +56,7 @@ import {
     profileHeroImage,
     profileHeroPortraitImage,
     reconcileLeaderSelection,
+    renderHeroBriefing,
     renderKey,
     root,
     selfCreds,
@@ -183,6 +186,7 @@ import {
     resetAuthFlow,
     resolvePurchaseModal,
     resumeExternalPurchaseDelivery,
+    STORE_TAB_ORDER,
     surfaceSettingsRenderKey,
     verifyAuthOtp,
 } from "./main_menu.surfaces.ts";
@@ -2223,41 +2227,66 @@ function createRewardStage(
                                       : "store.laurels",
                           ),
         );
-        const medallion = document.createElement("span");
-        medallion.className = "sow-menu__reward-medallion";
-        medallion.setAttribute("aria-hidden", "true");
-        let emblem: HTMLElement;
-        if (stage.kind === "xp" || stage.kind === "level") {
-            const label = document.createElement("span");
-            label.textContent = stage.kind === "xp" ? "XP" : "↑";
-            emblem = label;
+        if (stage.kind === "leader") {
+            const leader = leaderById(stage.slug);
+            const artSlug = leaderArtSlug(leader || stage.slug);
+            const showcase = document.createElement("div");
+            showcase.className = "sow-heroes__featured sow-menu__reward-leader-showcase";
+            showcase.dataset.rarity = (leader && leader.rarity) || "common";
+            showcase.style.setProperty(
+                "--sow-hero-featured-placeholder",
+                "url(" + JSON.stringify(avatarImage(stage.slug)) + ")",
+            );
+            showcase.innerHTML =
+                "<picture>" +
+                "<source media='(orientation: portrait)' width='1920' height='1080' srcset='" +
+                esc(leaderArtUrl(artSlug, "desktop")) +
+                "'>" +
+                "<img src='" +
+                esc(leaderArtUrl(artSlug, "mobile")) +
+                "' alt='' width='1080' height='1920' decoding='async'>" +
+                "</picture>" +
+                "<div class='sow-heroes__featured-copy sow-menu__reward-leader-copy'>" +
+                renderHeroBriefing(leader || stage.slug, "draft") +
+                "</div>";
+            const amount = document.createElement("strong");
+            amount.className = "sow-menu__reward-amount sow-menu__sr-only-leader";
+            amount.textContent = stage.label;
+            card.append(showcase, amount);
         } else {
-            const image = document.createElement("img");
-            if (stage.kind === "leader") {
-                setAvatarImage(image, avatarImage(stage.slug));
-                image.alt = "";
+            const medallion = document.createElement("span");
+            medallion.className = "sow-menu__reward-medallion";
+            medallion.setAttribute("aria-hidden", "true");
+            let emblem: HTMLElement;
+            if (stage.kind === "xp" || stage.kind === "level") {
+                const label = document.createElement("span");
+                label.textContent = stage.kind === "xp" ? "XP" : "↑";
+                emblem = label;
             } else {
+                const image = document.createElement("img");
                 image.src = currencyAsset(
                     stage.kind === "crowns" ? "crown" : stage.kind === "gems" ? "gem" : "laurel",
                 );
+                emblem = image;
             }
-            emblem = image;
+            emblem.className = "sow-menu__reward-emblem";
+            medallion.appendChild(emblem);
+            const amount = document.createElement("strong");
+            amount.className = "sow-menu__reward-amount";
+            amount.setAttribute("aria-hidden", "true");
+            amount.textContent = levelLabel || (stage.kind === "achievement" ? stage.label : "+0");
+            card.appendChild(medallion);
+            card.appendChild(amount);
         }
-        emblem.className = "sow-menu__reward-emblem";
-        medallion.appendChild(emblem);
-        const amount = document.createElement("strong");
-        amount.className = "sow-menu__reward-amount";
-        if (stage.kind !== "leader") amount.setAttribute("aria-hidden", "true");
-        amount.textContent = levelLabel || (stage.kind === "leader" || stage.kind === "achievement" ? stage.label : "+0");
-        card.appendChild(medallion);
-        card.appendChild(amount);
         cards.appendChild(card);
-        return { stage: stage, card: card, amount: amount };
+        const amountEl = card.querySelector<HTMLElement>(".sow-menu__reward-amount")!;
+        return { stage: stage, card: card, amount: amountEl };
     });
     const close = document.createElement("button");
     close.className = "sow-menu__reward-skip sow-menu__icon-button";
     close.type = "button";
-    close.textContent = "×";
+    close.innerHTML =
+        "<svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' aria-hidden='true'><line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/></svg>";
     close.setAttribute("aria-label", SOW_t("menu.close"));
     close.addEventListener("click", function (event) {
         event.preventDefault();
@@ -2283,6 +2312,7 @@ function createRewardStage(
         }
     });
     layer.appendChild(cards);
+    fillAvatarMarkup(cards);
     layer.appendChild(close);
     layer._shell = root.querySelector<HTMLElement>(".sow-menu__shell");
     layer._shellWasInert = Boolean(layer._shell && layer._shell.inert);
@@ -3122,16 +3152,35 @@ function offerUnlockedSkin(receipts: MenuRewardReceipt[], done: () => void): boo
     const skinId = skin.id;
     const label = skinName(skin);
     layer.dataset.skinReward = skinId;
-    layer.className = "sow-menu__overlay sow-menu__reward-double";
+    layer.className = "sow-menu__overlay is-entering sow-menu__skin-unlock";
     layer.innerHTML =
-        "<section class='sow-menu__modal' role='dialog' aria-modal='true' aria-label='" + esc(label) +
-        "'><h2>" + esc(label) + "</h2><div class='sow-store__skin-art'><img " +
-        skinIconAttributes(skin.id, asset(skin.asset_path)) + " alt='' width='96' height='96'></div>" +
-        "<div class='sow-menu__reward-double-actions'>" +
+        "<section class='sow-menu__modal sow-skin-unlock-modal' role='dialog' aria-modal='true' aria-label='" +
+        esc(label) +
+        "'>" +
+        "<div class='sow-menu__modal-head'>" +
+        "<div><p class='sow-menu__panel-label'>" +
+        esc(SOW_t("store.skins")) +
+        "</p><h2>" +
+        esc(label) +
+        "</h2></div>" +
+        "<button class='sow-menu__icon-button' type='button' data-skin-continue aria-label='" +
+        esc(SOW_t("menu.close")) +
+        "'><svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' aria-hidden='true'><line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/></svg></button>" +
+        "</div>" +
+        "<div class='sow-skin-unlock__showcase'>" +
+        "<div class='sow-store__skin-art'><img " +
+        skinIconAttributes(skin.id, asset(skin.asset_path)) +
+        " alt='' width='128' height='128'></div>" +
+        "</div>" +
+        "<div class='sow-skin-unlock__actions'>" +
         "<button class='sow-menu__secondary' type='button' data-skin-continue>" +
         esc(SOW_t("endgame.reward_continue")) +
-        "</button><button class='sow-menu__secondary' type='button' data-skin-equip>" +
-        esc(SOW_t("store.equip")) + "</button></div></section>";
+        "</button>" +
+        "<button class='sow-menu__primary sow-skin-unlock__equip' type='button' data-skin-equip>" +
+        "<span class='sow-menu__quick-match-sheen' aria-hidden='true'></span>" +
+        "<span>" +
+        esc(SOW_t("store.equip")) +
+        "</span></button></div></section>";
     layer._shell = root.querySelector<HTMLElement>(".sow-menu__shell");
     layer._shellWasInert = Boolean(layer._shell?.inert);
     layer._restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -3143,7 +3192,9 @@ function offerUnlockedSkin(receipts: MenuRewardReceipt[], done: () => void): boo
         if (equip) send("equip_skin", { skin_id: skinId });
         done();
     }
-    layer.querySelector("[data-skin-continue]")?.addEventListener("click", () => close(false));
+    layer.querySelectorAll("[data-skin-continue]").forEach((btn) =>
+        btn.addEventListener("click", () => close(false)),
+    );
     const equip = layer.querySelector<HTMLButtonElement>("[data-skin-equip]");
     equip?.addEventListener("click", () => close(true));
     layer.addEventListener("keydown", (event) => {
@@ -5169,6 +5220,20 @@ root.addEventListener("click", function (event) {
         return;
     }
     /* POKI_SHARED_STORE_UNLOCK_BEGIN */
+    if (command === "switch_store_tab") {
+        const prevTab = menuUi.storeTab;
+        const tab = STORE_TAB_ORDER.find((id) => id === target.dataset.storeTab);
+        if (!tab || tab === prevTab) return;
+        MenuSfx.infoTab(target);
+        menuUi.storeTab = tab;
+        render();
+        triggerTabBodyTransition(
+            root.querySelector<HTMLElement>("[data-screen-panel='store'] [data-store-tabpanel]"),
+            computeTabSlideDirection(STORE_TAB_ORDER, prevTab, tab, isRtlDoc()),
+            { durationMs: 260, reducedMotion: Boolean(menuUi.state?.settings?.reduced_motion) },
+        );
+        return;
+    }
     if (command === "unlock_leader") {
         const unlockLeaderId = target.dataset.leaderId;
         const unlockCurrency = target.dataset.currency || "crowns";
@@ -6108,24 +6173,31 @@ root.addEventListener("keydown", function (event) {
         event.preventDefault();
         return;
     }
-    const profileTabElement = keyboardTarget.closest("[role='tab'][data-command='profile_tab']");
+    const profileTabElement = keyboardTarget.closest(
+        "[role='tab'][data-command='profile_tab'], [role='tab'][data-command='switch_store_tab']",
+    );
     const profileTab = profileTabElement instanceof HTMLElement ? profileTabElement : null;
     if (profileTab && ["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(event.key) >= 0) {
         const profileTabs = Array.from(
-            root.querySelectorAll<HTMLElement>("[role='tab'][data-command='profile_tab']"),
+            root.querySelectorAll<HTMLElement>(
+                "[role='tab'][data-command='" + profileTab.dataset.command + "']",
+            ),
         );
         const profileTabIndex = profileTabs.indexOf(profileTab);
+        const tabStep = isRtlDoc() ? -1 : 1;
         if (profileTabs.length && profileTabIndex >= 0) {
             const nextProfileTabIndex =
                 event.key === "Home"
                     ? 0
                     : event.key === "End"
                       ? profileTabs.length - 1
-                      : (profileTabIndex + (event.key === "ArrowRight" ? 1 : -1) + profileTabs.length) %
+                      : (profileTabIndex + (event.key === "ArrowRight" ? tabStep : -tabStep) + profileTabs.length) %
                         profileTabs.length;
             event.preventDefault();
             profileTabs[nextProfileTabIndex].click();
-            const selectedProfileTab = root.querySelector<HTMLElement>("[role='tab'][aria-selected='true']");
+            const selectedProfileTab = root.querySelector<HTMLElement>(
+                "[role='tab'][aria-selected='true'][data-command='" + profileTab.dataset.command + "']",
+            );
             if (selectedProfileTab) selectedProfileTab.focus();
             return;
         }
