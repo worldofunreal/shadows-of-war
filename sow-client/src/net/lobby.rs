@@ -9,6 +9,31 @@ pub(crate) fn clear_lobby_snapshot(state: &mut MainMenuState) {
     state.ranked_matchup = None;
 }
 
+/// Leaving a waiting lobby keeps the live socket, so the next LobbiesBroadcast
+/// refreshes the list within a second. Keep the rest of the snapshot to avoid
+/// flashing the empty state; drop only what this client contributed.
+pub(crate) fn release_joined_lobby_entry(state: &mut MainMenuState) {
+    state.ranked_matchup = None;
+    let Some(id) = state.joined_lobby_id.or(state.pending_join_lobby_id) else {
+        return;
+    };
+    if state.in_private_match {
+        // Private lobbies never appear in the broadcast; only JoinAck seeded it.
+        state.lobbies.retain(|l| l.id != id);
+        return;
+    }
+    let me = state.my_player_id;
+    if let Some(lobby) = state.lobbies.iter_mut().find(|l| l.id == id) {
+        let before = lobby.players.len();
+        if let Some(me) = me {
+            lobby.players.retain(|p| p.player_id != me);
+        }
+        if lobby.players.len() < before || lobby.players.is_empty() {
+            lobby.num_players = lobby.num_players.saturating_sub(1);
+        }
+    }
+}
+
 fn normalize_lobby_list(lobbies: &mut Vec<LobbyInfo>) {
     let mut seen = HashSet::with_capacity(lobbies.len());
     lobbies.retain(|lobby| seen.insert(lobby.id));

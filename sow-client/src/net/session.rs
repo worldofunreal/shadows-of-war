@@ -1,7 +1,7 @@
 use crate::ClientPhase;
 use crate::app::SowApp;
 use crate::get_build_version;
-use crate::net::lobby::clear_lobby_snapshot;
+use crate::net::lobby::{clear_lobby_snapshot, release_joined_lobby_entry};
 use crate::ui::loading_screen::SplashJob;
 
 fn should_use_exit_game_loader(phase: ClientPhase) -> bool {
@@ -187,7 +187,7 @@ impl SowApp {
         self.net.lobby_owner_reconnect_failures = 0;
         self.ui.app.main_menu_state.server_address = self.net.ws_url.clone();
         self.net.relay_handoff_done = false;
-        self.clear_lobby_exit_state();
+        self.clear_lobby_exit_state(true);
         self.ui.app.phase = ClientPhase::MainMenu;
         self.ui.is_spectating = false;
         self.ui.endgame_cache = None;
@@ -195,12 +195,18 @@ impl SowApp {
         self.prepare_menu_return("lobby", None);
     }
 
-    fn clear_lobby_exit_state(&mut self) {
+    /// `keep_list` is for exits that keep the orchestrator socket: the lobby
+    /// list stays and the next broadcast corrects it.
+    fn clear_lobby_exit_state(&mut self, keep_list: bool) {
         self.ui.app.main_menu_state.is_waiting = false;
         self.ui.app.main_menu_state.ranked_search_active = false;
         self.ui.app.main_menu_state.ranked_ffa_search_active = false;
         self.ui.app.main_menu_state.ranked_search_remaining_secs = 0;
-        clear_lobby_snapshot(&mut self.ui.app.main_menu_state);
+        if keep_list {
+            release_joined_lobby_entry(&mut self.ui.app.main_menu_state);
+        } else {
+            clear_lobby_snapshot(&mut self.ui.app.main_menu_state);
+        }
         self.ui.app.main_menu_state.go_home();
         self.ui.app.main_menu_state.pending_join_lobby_id = None;
         self.ui.app.main_menu_state.joined_lobby_id = None;
@@ -343,7 +349,7 @@ impl SowApp {
         self.net.ws_connect_not_before = web_time::Instant::now();
         crate::web_menu::wake_event_loop();
 
-        self.clear_lobby_exit_state();
+        self.clear_lobby_exit_state(false);
         if use_loader {
             self.ui.app.phase = ClientPhase::Splash;
             self.ui.app.splash_state.reset_anim(SplashJob::ExitGame);
