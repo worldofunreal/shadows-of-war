@@ -659,6 +659,88 @@ pub fn validate_match_structure_site(
     }
 }
 
+/// Kinds offered by the radial build menu, in display order.
+pub const BUILD_MENU_KINDS: [BuildingKind; 7] = [
+    BuildingKind::City,
+    BuildingKind::Farm,
+    BuildingKind::Factory,
+    BuildingKind::TradingPost,
+    BuildingKind::Port,
+    BuildingKind::Tower,
+    BuildingKind::MilitaryCamp,
+];
+
+/// One-pass legality for every [`BUILD_MENU_KINDS`] entry at `tile` (same rules as
+/// [`validate_match_structure_site`] with `required_city_id = None`).
+pub fn buildable_menu_kinds(
+    map: &GameMap,
+    owner_id: u16,
+    tile: u32,
+    existing: &BuildingGrid,
+    cities: &[CityAnchor],
+    cfg: &GameConfig,
+) -> [bool; 7] {
+    let mut allowed = [false; 7];
+    if map.width == 0 || tile >= map.width.saturating_mul(map.height) {
+        return allowed;
+    }
+    let (x, y) = idx_xy(tile, map.width);
+
+    if BuildingKind::City.is_enabled()
+        && validate_structure_site(map, owner_id, BuildingKind::City, tile, existing).is_ok()
+        && validate_city_spacing(owner_id, x, y, cities).is_ok()
+    {
+        allowed[0] = true;
+    }
+
+    let Some(owner_city) = owning_city_for_coord(owner_id, x, y, cities, cfg) else {
+        return allowed;
+    };
+    let limit = city_district_kind_limit(owner_city.active_level);
+    if limit == 0 {
+        return allowed;
+    }
+    // Every district has a 1x1 footprint, so one base site check covers all non-port rules.
+    if validate_structure_site(map, owner_id, BuildingKind::Farm, tile, existing).is_err() {
+        return allowed;
+    }
+
+    let mut counts = [0u32; crate::game::BUILDING_KIND_COUNT];
+    let radius = city_construction_radius(owner_city.active_level, cfg);
+    for b in existing.iter_non_city_in_range(owner_city.x, owner_city.y, radius) {
+        if map.owner_id(b.x, b.y) == owner_id
+            && owning_city_for_coord(owner_id, b.x, b.y, cities, cfg)
+                .is_some_and(|oc| oc.id == owner_city.id)
+        {
+            counts[b.kind as usize] = counts[b.kind as usize].saturating_add(1);
+        }
+    }
+
+    let mut port_touches_water: Option<bool> = None;
+    for (idx, &kind) in BUILD_MENU_KINDS.iter().enumerate().skip(1) {
+        if !kind.is_enabled() || counts[kind as usize] >= limit {
+            continue;
+        }
+        if kind == BuildingKind::Port {
+            let touches = *port_touches_water.get_or_insert_with(|| {
+                structure_footprint_touches_water(
+                    BuildingKind::Port,
+                    x,
+                    y,
+                    map.width,
+                    map.height,
+                    |fx, fy| map.terrain[map.ref_id(fx, fy)].as_byte(),
+                )
+            });
+            if !touches {
+                continue;
+            }
+        }
+        allowed[idx] = true;
+    }
+    allowed
+}
+
 fn for_each_valid_land_structure_index(
     map: &GameMap,
     owner_id: u16,
