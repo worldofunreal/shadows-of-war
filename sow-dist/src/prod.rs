@@ -2414,6 +2414,28 @@ fn activate_control_host(
     } else {
         None
     };
+    // Jest purchases: optional, like RevenueCat. Both keys or neither.
+    let jest_env_file = if runtime_env {
+        let game_id = env::var("SOW_JEST_GAME_ID").unwrap_or_default();
+        let secret = env::var("SOW_JEST_SHARED_SECRET").unwrap_or_default();
+        if game_id.trim().is_empty() != secret.trim().is_empty() {
+            bail!("set both SOW_JEST_GAME_ID and SOW_JEST_SHARED_SECRET, or neither");
+        }
+        if game_id.trim().is_empty() {
+            None
+        } else {
+            let path = format!("/tmp/sow-jest-env-{}", std::process::id());
+            let contents = format!(
+                "SOW_JEST_GAME_ID={}\nSOW_JEST_SHARED_SECRET={}\n",
+                game_id.trim(),
+                secret.trim()
+            );
+            stage_secret(&config.control_host, &contents, &path)?;
+            Some(path)
+        }
+    } else {
+        None
+    };
     let play_games_web_client_secret_file = if runtime_env {
         let secret = env::var("SOW_PLAY_GAMES_WEB_CLIENT_SECRET")?;
         let path = format!("/tmp/sow-play-games-client-secret-{}", std::process::id());
@@ -2534,6 +2556,14 @@ done"#,
     } else {
         ":".to_string()
     };
+    let jest_update = if let Some(env_file) = jest_env_file.as_deref() {
+        format!(
+            "for f in __SITE_HOST_ETC__/sow.env __SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env; do t=$(mktemp /tmp/sow.env.XXXXXX); if sudo test -f \"$f\"; then sudo grep -v -E '^SOW_JEST_(GAME_ID|SHARED_SECRET)=' \"$f\" > \"$t\" || true; else : > \"$t\"; fi; sudo cat {env_file} | sudo tee -a \"$t\" >/dev/null; sudo install -o root -g wheel -m 0600 \"$t\" \"$f\"; rm -f \"$t\"; done; rm -f {env_file}",
+            env_file = shell_quote(env_file),
+        )
+    } else {
+        ":".to_string()
+    };
     let stripe_scrub = if runtime_env {
         format!(
             r#"for f in __SITE_HOST_ETC__/sow.env __SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env; do
@@ -2554,6 +2584,7 @@ done"#
         control_secret_file.as_deref(),
         settlement_secret_file.as_deref(),
         revenuecat_webhook_file.as_deref(),
+        jest_env_file.as_deref(),
         play_games_web_client_secret_file.as_deref(),
         auth_env_file.as_deref(),
         maps_reload_token_file.as_deref(),
@@ -2735,6 +2766,7 @@ __ENV_UPDATE__
 __AUTH_UPDATE__
 __SETTLEMENT_SECRET_UPDATE__
 __REVENUECAT_UPDATE__
+__JEST_UPDATE__
 __STRIPE_SCRUB__
 __DATABASE_SECRET_SCRUB__
 __RESOLVER_UPDATE__
@@ -2798,6 +2830,7 @@ __SECRET_CLEANUP__
         ("__SETTLEMENT_SECRET_UPDATE__", settlement_secret_update),
         ("__ENV_BACKUPS__", env_backups),
         ("__REVENUECAT_UPDATE__", revenuecat_update),
+        ("__JEST_UPDATE__", jest_update),
         ("__STRIPE_SCRUB__", stripe_scrub),
         ("__DATABASE_SECRET_SCRUB__", database_secret_scrub),
         ("__RESOLVER_UPDATE__", resolver_update),

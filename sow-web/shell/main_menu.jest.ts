@@ -1,10 +1,15 @@
 // Jest-only menu surface. It overrides the shared shell's account and store
-// views so the Jest artifact stays anonymous, non-commercial, and
-// external-link safe. Registration goes through the Jest platform popup
-// (window.SOW_jestLogin); there is no first-party auth UI here.
+// views so the Jest artifact stays external-link safe. Registration goes
+// through the Jest platform popup (window.SOW_jestLogin); there is no
+// first-party auth UI here. The shop sells gem packs through Jest checkout
+// (window.SOW_jestStore in sdk/jest_portals.ts); heroes and skins are then
+// unlocked with gems or crowns as everywhere else.
 
+import { MenuSfx } from "./audio/index.ts";
 import {
     MAIN_NAV_ITEMS,
+    asset,
+    currencyAsset,
     esc,
     localizedText,
     menuIcon,
@@ -12,10 +17,11 @@ import {
     renderLobbyBrowserButton,
     renderQuickMatchButton,
     renderMainNavMarkup,
+    send,
 } from "./main_menu.core.ts";
 import { renderPublicPanel } from "./main_menu.lobbies.ts";
 import { renderDirectiveCard } from "./main_menu.missions.ts";
-import { renderSettingsPrivacySection } from "./main_menu.shell.ts";
+import { render, renderSettingsPrivacySection } from "./main_menu.shell.ts";
 import {
     renderAdvisorTipsSettingRow,
     renderMatchClockSettingRow,
@@ -34,7 +40,6 @@ export {
     currentExternalPurchaseAttempt,
     dismissPurchaseModal,
     isAndroidTwa,
-    loadStoreCatalog,
     openLeaderPurchase,
     openOfferPurchase,
     openSkinPurchase,
@@ -43,7 +48,6 @@ export {
     renderPurchaseModal,
     renderSkinPickerModal,
     renderSkinsButton,
-    renderStore,
     requestAuthOtp,
     resetAuthFlow,
     resolvePurchaseModal,
@@ -104,13 +108,131 @@ export function renderCommandPanel() {
 }
 
 export function renderMainNav(active: string | null | undefined) {
-    return renderMainNavMarkup(
-        active,
-        MAIN_NAV_ITEMS.filter(function (item) {
-            return item[0] !== "store";
-        }),
+    return renderMainNavMarkup(active, MAIN_NAV_ITEMS);
+}
+
+type JestGemPack = {
+    product_id: string;
+    gems: number;
+    bonus_percent: number;
+    asset_path: string;
+    price_label: string;
+};
+
+const jestShop: {
+    packs: JestGemPack[];
+    loading: boolean;
+    loaded: boolean;
+    retryAt: number;
+    buying: string;
+    error: boolean;
+    recovered: boolean;
+} = { packs: [], loading: false, loaded: false, retryAt: 0, buying: "", error: false, recovered: false };
+
+function refreshShop() {
+    menuUi.lastRenderKey = "";
+    render();
+}
+
+// The shell calls this often; it fetches once per session and retries on failure.
+export function loadStoreCatalog() {
+    const store = window.SOW_jestStore;
+    if (!store || !store.available()) return;
+    if (!jestShop.recovered && menuUi.state && menuUi.state.account_id) {
+        jestShop.recovered = true;
+        store.recover().then(function (delivered) {
+            if (delivered > 0) send("refresh_profile");
+        });
+    }
+    if (jestShop.loaded || jestShop.loading || Date.now() < jestShop.retryAt) return;
+    jestShop.loading = true;
+    store
+        .loadCatalog()
+        .then(function (packs) {
+            jestShop.packs = packs;
+            jestShop.loaded = true;
+        })
+        .catch(function (error) {
+            jestShop.retryAt = Date.now() + 5000;
+            console.warn("[jest shop] catalog unavailable", error);
+        })
+        .finally(function () {
+            jestShop.loading = false;
+            if (menuUi.storeOpen) refreshShop();
+        });
+}
+
+function renderGemPack(pack: JestGemPack) {
+    const busy = jestShop.buying !== "";
+    return (
+        "<article class='sow-store__gem-pack'>" +
+        "<img class='sow-store__gem-pack-art' src='" +
+        esc(asset(pack.asset_path)) +
+        "' alt='' aria-hidden='true'>" +
+        "<strong class='sow-store__gem-pack-amount'><img class='sow-store__currency-icon' src='" +
+        esc(currencyAsset("gem")) +
+        "' alt='' aria-hidden='true'> " +
+        esc(SOW_t("store.gems_count", { amount: pack.gems })) +
+        "</strong>" +
+        (pack.bonus_percent > 0
+            ? "<span class='sow-store__gem-pack-bonus'>+" + esc(pack.bonus_percent) + "%</span>"
+            : "") +
+        "<button class='sow-store__buy sow-store__buy--primary' type='button' data-command='jest_buy_gems' data-product-id='" +
+        esc(pack.product_id) +
+        "'" +
+        (busy ? " disabled" : "") +
+        ">" +
+        esc(pack.price_label || SOW_t("store.buy")) +
+        "</button></article>"
     );
 }
+
+export function renderStore() {
+    const packs = jestShop.packs;
+    const status = jestShop.error
+        ? "<div class='sow-menu__status sow-menu__status--error'>" + esc(SOW_t("store.store_unavailable")) + "</div>"
+        : "";
+    const body = packs.length
+        ? "<div class='sow-store__gem-packs'>" + packs.map(renderGemPack).join("") + "</div>"
+        : jestShop.loaded
+          ? "<p class='sow-store__empty'>" + esc(SOW_t("store.store_unavailable")) + "</p>"
+          : "";
+    return (
+        "<main class='sow-menu__main sow-menu__main--store' data-screen-panel='store'><section class='sow-menu__store-slot' data-store-slot aria-label='" +
+        esc(SOW_t("store.shop")) +
+        "'>" +
+        renderFeedback() +
+        status +
+        "<section class='sow-store__section'><h2>" +
+        esc(SOW_t("store.gems")) +
+        "</h2>" +
+        body +
+        "</section></section></main>"
+    );
+}
+
+document.addEventListener("click", function (event) {
+    const target =
+        event.target instanceof Element ? event.target.closest("[data-command='jest_buy_gems']") : null;
+    const store = window.SOW_jestStore;
+    if (!target || !store || jestShop.buying) return;
+    event.preventDefault();
+    const sku = target.getAttribute("data-product-id") || "";
+    jestShop.buying = sku;
+    jestShop.error = false;
+    refreshShop();
+    store.buy(sku).then(function (outcome) {
+        jestShop.buying = "";
+        if (outcome === "granted") {
+            MenuSfx.purchaseConfirm();
+            send("refresh_profile");
+        } else if (outcome === "error") {
+            jestShop.error = true;
+            MenuSfx.purchaseDenied();
+        }
+        refreshShop();
+    });
+});
 
 function renderAccountControl() {
     const identity = window.SOW_PLATFORM_IDENTITY;

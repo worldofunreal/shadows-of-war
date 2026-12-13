@@ -24,6 +24,17 @@ const GEM_BUNDLES: [(&str, u64, u64); 3] = [
     ("sow_gems_2600", 3_000, 999),
 ];
 
+// Jest-only gem ladder (product SKU, gems, price in US cents, pack art). Jest
+// owns checkout; the same SKUs and prices are created in the Jest console.
+// Web and Android keep GEM_BUNDLES.
+const JEST_GEM_BUNDLES: [(&str, u64, u64, &str); 5] = [
+    ("sow_jest_gems_120", 120, 99, "sow_gems_500"),
+    ("sow_jest_gems_650", 650, 499, "sow_gems_500"),
+    ("sow_jest_gems_1400", 1_400, 999, "sow_gems_1200"),
+    ("sow_jest_gems_3000", 3_000, 1_999, "sow_gems_2600"),
+    ("sow_jest_gems_8000", 8_000, 4_999, "sow_gems_2600"),
+];
+
 // Original SOW cosmetic catalog. The style id is an internal renderer hint
 // (`apply_skin` in map.wgsl); the public id is the only value persisted in
 // player ownership. Every style must be a distinct pattern, not a recolor.
@@ -582,6 +593,31 @@ pub fn gem_bundle(product_id: &str) -> Option<GemBundle> {
 
 pub fn gem_amount_for_product(product_id: &str) -> Option<u64> {
     gem_bundle(product_id).map(|bundle| bundle.gems)
+}
+
+/// Gem packs sold through Jest checkout, cheapest first.
+pub fn jest_gem_bundles() -> Vec<GemBundle> {
+    let (_, base_gems, base_cents, _) = JEST_GEM_BUNDLES[0];
+    JEST_GEM_BUNDLES
+        .into_iter()
+        .map(|(product_id, gems, price_cents, art)| GemBundle {
+            id: product_id.to_string(),
+            gems,
+            product_id: product_id.to_string(),
+            asset_path: format!("gameplay/store/gem_bundles/{art}.webp"),
+            price_cents,
+            bonus_percent: (gems * base_cents * 100 + base_gems * price_cents / 2)
+                / (base_gems * price_cents)
+                - 100,
+        })
+        .collect()
+}
+
+pub fn jest_gem_amount_for_product(product_id: &str) -> Option<u64> {
+    jest_gem_bundles()
+        .into_iter()
+        .find(|bundle| bundle.product_id == product_id)
+        .map(|bundle| bundle.gems)
 }
 
 /// Real money buys gem packs only; leaders and skins cost gems or crowns.

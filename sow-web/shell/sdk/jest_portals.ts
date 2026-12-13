@@ -341,6 +341,165 @@
         }
     };
 
+    // Gem shop. Jest owns checkout; our server verifies the signed payloads,
+    // grants gems to the player's anonymous account, and only then do we
+    // completePurchase. Incomplete purchases are retried on every start.
+    const SIGNED_PLAYER_MAX_AGE_MS = 60 * 60 * 1000;
+    let signedPlayer = null;
+    let signedPlayerAt = 0;
+    let recoveringPurchases = null;
+
+    function storeApi(path) {
+        return String(window.SOW_DATABASE_URL || "/api").replace(/\/$/, "") + path;
+    }
+
+    function anonymousCreds() {
+        const id = safeLocalGet("sow_account_id");
+        const secret = safeLocalGet("sow_account_secret");
+        return id && secret ? { account_id: id, auth_secret: secret } : null;
+    }
+
+    async function playerSigned() {
+        const sdk = jestSdk();
+        if (!sdkReady || !sdk || typeof sdk.getPlayerSigned !== "function") return null;
+        if (signedPlayer && Date.now() - signedPlayerAt < SIGNED_PLAYER_MAX_AGE_MS) return signedPlayer;
+        const result = await sdk.getPlayerSigned();
+        signedPlayer = result && typeof result.playerSigned === "string" ? result.playerSigned : null;
+        signedPlayerAt = Date.now();
+        return signedPlayer;
+    }
+
+    // Returns the purchase tokens the server granted (now or before).
+    async function deliverPurchases(signedPayload) {
+        const creds = anonymousCreds();
+        const token = await playerSigned();
+        if (!creds || !token) throw new Error("store identity unavailable");
+        const response = await fetch(storeApi("/store/jest/purchases"), {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                "X-Platform-Auth": token,
+            },
+            body: JSON.stringify({
+                account_id: creds.account_id,
+                auth_secret: creds.auth_secret,
+                purchase_signed: signedPayload,
+            }),
+        });
+        if (!response.ok) throw new Error("purchase delivery failed: " + response.status);
+        const body = await response.json();
+        return Array.isArray(body && body.purchase_tokens) ? body.purchase_tokens : [];
+    }
+
+    async function completeDelivered(tokens) {
+        const sdk = jestSdk();
+        for (const purchaseToken of tokens) {
+            try {
+                await sdk.payments.completePurchase({ purchaseToken: purchaseToken });
+            } catch (error) {
+                console.warn("Jest completePurchase failed; it will be retried:", error);
+            }
+        }
+    }
+
+    function paymentsReady() {
+        const sdk = jestSdk();
+        return !!(sdkReady && sdk && sdk.payments && typeof sdk.payments.beginPurchase === "function");
+    }
+
+    function recoverPurchases() {
+        if (recoveringPurchases) return recoveringPurchases;
+        const sdk = jestSdk();
+        if (!paymentsReady() || typeof sdk.payments.getIncompletePurchases !== "function" || !anonymousCreds())
+            return Promise.resolve(0);
+        recoveringPurchases = (async function () {
+            let delivered = 0;
+            for (let page = 0; page < 10; page += 1) {
+                const result = await sdk.payments.getIncompletePurchases();
+                const purchases = (result && result.purchases) || [];
+                if (!purchases.length || !result.purchasesSigned) break;
+                const tokens = await deliverPurchases(result.purchasesSigned);
+                await completeDelivered(tokens);
+                delivered += tokens.length;
+                if (!result.hasMore || !tokens.length) break;
+            }
+            return delivered;
+        })()
+            .catch(function (error) {
+                console.warn("Jest purchase recovery failed:", error);
+                return 0;
+            })
+            .finally(function () {
+                recoveringPurchases = null;
+            });
+        return recoveringPurchases;
+    }
+
+    window.SOW_jestStore = {
+        available: paymentsReady,
+        // Server ladder filtered to the SKUs live in the Jest console.
+        loadCatalog: async function () {
+            if (!paymentsReady()) return [];
+            const sdk = jestSdk();
+            const [catalog, products] = await Promise.all([
+                fetch(storeApi("/store/catalog?portal=jest"), { headers: { Accept: "application/json" } }).then(
+                    function (response) {
+                        if (!response.ok) throw new Error("catalog unavailable");
+                        return response.json();
+                    },
+                ),
+                sdk.payments.getProducts(),
+            ]);
+            const live = new Map(
+                (Array.isArray(products) ? products : []).map(function (product) {
+                    return [product && product.sku, product];
+                }),
+            );
+            return ((catalog && catalog.gem_bundles) || [])
+                .filter(function (bundle) {
+                    return live.has(bundle.product_id);
+                })
+                .map(function (bundle) {
+                    const product = live.get(bundle.product_id);
+                    let priceLabel = "";
+                    try {
+                        priceLabel = new Intl.NumberFormat(undefined, {
+                            style: "currency",
+                            currency: product.currency || "USD",
+                        }).format(Number(product.price));
+                    } catch {
+                        priceLabel = String(product.price);
+                    }
+                    return Object.assign({}, bundle, { price_label: priceLabel });
+                });
+        },
+        // Resolves "granted", "cancel" or "error".
+        buy: async function (sku) {
+            if (!paymentsReady() || !anonymousCreds()) return "error";
+            const sdk = jestSdk();
+            let result;
+            try {
+                result = await sdk.payments.beginPurchase({ productSku: sku });
+            } catch (error) {
+                console.warn("Jest beginPurchase failed:", error);
+                return "error";
+            }
+            if (!result || result.result === "cancel") return "cancel";
+            if (result.result !== "success" || !result.purchaseSigned) return "error";
+            try {
+                const tokens = await deliverPurchases(result.purchaseSigned);
+                await completeDelivered(tokens);
+                return tokens.length ? "granted" : "error";
+            } catch (error) {
+                // Left incomplete on Jest's side; recoverPurchases retries it.
+                console.warn("Jest purchase delivery failed; will retry on next start:", error);
+                return "error";
+            }
+        },
+        recover: recoverPurchases,
+    };
+
     window.SOW_initPortalSdk = async function () {
         if (sdkInitPromise) return sdkInitPromise;
         refreshPortalFlags();

@@ -27,6 +27,8 @@ pub mod crazygames;
 pub mod db;
 #[cfg(feature = "server")]
 pub mod events;
+#[cfg(feature = "server")]
+pub mod jest;
 pub mod geo_entities;
 pub mod leaders;
 #[cfg(feature = "server")]

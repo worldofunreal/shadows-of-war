@@ -4187,6 +4187,49 @@ impl PlayerDb {
         Ok((account, granted))
     }
 
+    /// Grant a verified Jest checkout once per Jest purchaseToken.
+    pub async fn grant_jest_purchase(
+        &self,
+        account_id: &str,
+        purchase_token: &str,
+        product_sku: &str,
+        sandbox: bool,
+    ) -> Result<(PlayerAccount, bool), Box<dyn std::error::Error + Send + Sync>> {
+        let gems = crate::commerce::jest_gem_amount_for_product(product_sku.trim())
+            .ok_or("unknown Jest product")?;
+        let delivery_key = format!("jest:{}", purchase_token.trim());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let mut granted = false;
+        let account = self
+            .update_account_atomic(account_id, &[&delivery_key], |account| {
+                if account.profile.purchase_history.contains_key(&delivery_key) {
+                    return;
+                }
+                account.profile.gems = account.profile.gems.saturating_add(gems);
+                account.profile.purchase_history.insert(
+                    delivery_key.clone(),
+                    PurchaseRecord {
+                        id: delivery_key.clone(),
+                        provider: "jest".to_string(),
+                        environment: if sandbox { "sandbox" } else { "production" }.to_string(),
+                        product_id: product_sku.trim().to_string(),
+                        transaction_id: Some(purchase_token.trim().to_string()),
+                        status: "granted".to_string(),
+                        acquired_at: now,
+                        updated_at: now,
+                    },
+                );
+                account.profile.refresh_achievements();
+                account.updated_at = now;
+                granted = true;
+            })
+            .await?;
+        Ok((account, granted))
+    }
+
     pub async fn purchase_history_for_account(
         &self,
         account_id: &str,

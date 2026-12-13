@@ -46,6 +46,7 @@ struct AppState {
     secret_token: String,
     relay_settlement_secret: String,
     revenuecat_webhook_secret: Option<String>,
+    jest: Option<sow_data::jest::JestConfig>,
     redb_path: String,
     legacy_events: std::sync::Mutex<sow_data::events::EventSink>,
     playgames_handoffs: std::sync::Mutex<HashMap<String, PlayGamesHandoff>>,
@@ -458,8 +459,15 @@ struct RewardReceiptsAckRequest {
     receipt_ids: Vec<String>,
 }
 
+#[derive(Deserialize, Default)]
+struct StoreCatalogQuery {
+    #[serde(default)]
+    portal: String,
+}
+
 async fn handle_store_catalog(
     State(state): State<Arc<AppState>>,
+    Query(query): Query<StoreCatalogQuery>,
 ) -> Result<Json<sow_data::commerce::StoreCatalog>, StatusCode> {
     let period = sow_data::commerce::current_rotation_period();
     let rotation = state
@@ -480,6 +488,9 @@ async fn handle_store_catalog(
     let now = sow_data::commerce::unix_now();
     catalog.offers = sow_data::commerce::store_offers(now);
     catalog.bundles = sow_data::commerce::store_bundles(now);
+    if query.portal == "jest" {
+        catalog.gem_bundles = sow_data::commerce::jest_gem_bundles();
+    }
     Ok(Json(catalog))
 }
 
@@ -609,6 +620,109 @@ async fn store_account_for_request(
         return Err((StatusCode::UNAUTHORIZED, Json(ErrorResponse { error })));
     }
     Ok(account_id)
+}
+
+#[derive(Deserialize)]
+struct JestPurchaseRequest {
+    account_id: String,
+    auth_secret: String,
+    purchase_signed: String,
+}
+
+/// POST /store/jest/purchases — grant Jest checkouts. Jest players play on
+/// their anonymous account; the caller proves it (account_id + auth_secret),
+/// sends `playerSigned` in X-Platform-Auth and the untouched `purchaseSigned`
+/// (or `purchasesSigned` from getIncompletePurchases) as `purchase_signed`.
+/// The Jest player id is linked to one account, so a receipt can never pay
+/// two accounts; the grant is idempotent on purchaseToken. The client calls
+/// `completePurchase` only after this succeeds (also for recovered purchases).
+async fn handle_jest_purchase(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<JestPurchaseRequest>,
+) -> impl IntoResponse {
+    let unauthorized = |error: String| (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error })).into_response();
+    let Some(config) = state.jest.as_ref() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ErrorResponse { error: "Jest purchases are not configured".to_string() }),
+        )
+            .into_response();
+    };
+    let Some(token) = platform_auth_token(&headers) else {
+        return unauthorized("Jest purchases require X-Platform-Auth playerSigned".to_string());
+    };
+    let player = match config.verify_player(&token, sow_data::commerce::unix_now()) {
+        Ok(player) => player,
+        Err(error) => return unauthorized(error),
+    };
+    let purchases = match config.verify_purchases(&payload.purchase_signed, &player.player_id) {
+        Ok(purchases) => purchases,
+        Err(error) => return unauthorized(error),
+    };
+    let account_id = match state.db.account_id_from_reference(&payload.account_id).await {
+        Ok(Some(account_id)) => account_id,
+        Ok(None) => return unauthorized("account not found".to_string()),
+        Err(error) => {
+            error!("jest purchase account lookup failed: {error}");
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(ErrorResponse { error: "store identity unavailable".to_string() }),
+            )
+                .into_response();
+        }
+    };
+    if let Err(error) = state.db.verify_anonymous_secret(&account_id, &payload.auth_secret).await {
+        return unauthorized(error);
+    }
+    let account = match state
+        .db
+        .resolve_verified_identity("jest", "production", &player.player_id, Some(&account_id))
+        .await
+    {
+        Ok(account) => account,
+        Err(error) => return unauthorized(error.to_string()),
+    };
+    if account.id != account_id {
+        warn!(
+            "[store] jest player already linked to account={}; granting there",
+            account_hint(Some(&account.id))
+        );
+    }
+    // Tokens the account now holds; the client completes exactly these.
+    let mut delivered = Vec::new();
+    for purchase in &purchases {
+        match state
+            .db
+            .grant_jest_purchase(
+                &account.id,
+                &purchase.purchase_token,
+                &purchase.product_sku,
+                purchase.sandbox == Some(true),
+            )
+            .await
+        {
+            Ok((_, granted)) => {
+                info!(
+                    "[store] jest purchase account={} sku={} granted={granted} sandbox={}",
+                    account_hint(Some(&account.id)),
+                    purchase.product_sku,
+                    purchase.sandbox == Some(true)
+                );
+                delivered.push(purchase.purchase_token.clone());
+            }
+            Err(error) => warn!(
+                "[store] jest purchase not granted account={} sku={}: {error}",
+                account_hint(Some(&account.id)),
+                purchase.product_sku
+            ),
+        }
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "purchase_tokens": delivered })),
+    )
+        .into_response()
 }
 
 async fn handle_store_purchases(
@@ -1838,6 +1952,13 @@ async fn main() {
 
     let crazygames_api_key = std::env::var("CRAZYGAMES_API_KEY").ok();
 
+    let jest = match sow_data::jest::JestConfig::from_env() {
+        Some(Ok(config)) => Some(config),
+        Some(Err(error)) => panic!("Jest configuration is invalid: {error}"),
+        None => None,
+    };
+    info!("Jest purchases configured: {}", jest.is_some());
+
     let sanitized_valkey = if let Some(pos) = valkey_url.find('@') {
         if let Some(scheme_pos) = valkey_url.find("://") {
             format!(
@@ -1921,6 +2042,7 @@ async fn main() {
         secret_token,
         relay_settlement_secret,
         revenuecat_webhook_secret,
+        jest,
         redb_path: redb_path.clone(),
         legacy_events: std::sync::Mutex::new(legacy_events),
         playgames_handoffs: std::sync::Mutex::new(HashMap::new()),
@@ -2001,6 +2123,7 @@ async fn main() {
         .route("/auth/playgames/consume", post(handle_playgames_consume))
         .route("/store/catalog", get(handle_store_catalog))
         .route("/store/purchases", post(handle_store_purchases))
+        .route("/store/jest/purchases", post(handle_jest_purchase))
         .route(
             "/profile/reward-receipts/ack",
             post(handle_reward_receipts_ack),
@@ -4603,6 +4726,17 @@ async fn resolve_external_id(
         }
         return Ok(verified_id);
     }
+    if provider == "jest" {
+        let Some(token) = auth_token else {
+            return Err("Jest requests require X-Platform-Auth playerSigned".into());
+        };
+        let config = state.jest.as_ref().ok_or("Jest is not configured")?;
+        let player = config.verify_player(token, sow_data::commerce::unix_now())?;
+        if !external_id.is_empty() && external_id != player.player_id {
+            return Err("Jest identity does not match its signed player".into());
+        }
+        return Ok(player.player_id);
+    }
     Err("unsupported platform provider".into())
 }
 
@@ -5429,6 +5563,7 @@ mod public_leaderboard_security_tests {
             secret_token: "test-secret".into(),
             relay_settlement_secret: "relay-secret".into(),
             revenuecat_webhook_secret: None,
+            jest: None,
             redb_path: redb_path.to_string_lossy().into_owned(),
             legacy_events: std::sync::Mutex::new(legacy_events),
             playgames_handoffs: std::sync::Mutex::new(HashMap::new()),
