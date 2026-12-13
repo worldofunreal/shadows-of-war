@@ -359,6 +359,8 @@ export function stepCampaignRequirements(step: CampaignStep): CampaignRecord[] {
     return requirements;
 }
 export function zoomOutProgress(facts: CampaignRecord): number {
+    // Eased zoom settles just above the floor, so trust the engine's own floor tolerance.
+    if (Number(facts && facts.zoom_out_complete) >= 1) return 1;
     const start = Number(facts && facts.camera_zoom_start);
     const floor = Number(facts && facts.camera_zoom_floor);
     const current = Number(facts && facts.camera_zoom);

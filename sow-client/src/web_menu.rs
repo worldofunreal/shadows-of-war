@@ -81,6 +81,10 @@ enum WebMenuCommand {
         faction_id: String,
         campaign_session_id: u32,
     },
+    GrantCampaignGold {
+        amount: f64,
+        campaign_session_id: u32,
+    },
     SetTutorialPaused {
         paused: bool,
         #[serde(default)]
@@ -1281,6 +1285,35 @@ impl SowApp {
                                 target_player: human,
                             },
                         );
+                    }
+                }
+                WebMenuCommand::GrantCampaignGold {
+                    amount,
+                    campaign_session_id,
+                } => {
+                    if !self.ui.tutorial_active
+                        || !self.net.is_offline
+                        || campaign_session_id != self.ui.campaign_session_id
+                        || !amount.is_finite()
+                        || !(1.0..=20_000_000.0).contains(&amount)
+                    {
+                        continue;
+                    }
+                    let Some(human) = self.sim.my_player_id else {
+                        continue;
+                    };
+                    if let Some(engine) = self.sim.engine.as_mut()
+                        && let Some(player) = engine.state.player_mut(human)
+                    {
+                        let new_gold = (player.gold + amount).min(20_000_000.0);
+                        player.gold = new_gold;
+                        self.ui.app.hud_state.gold = new_gold;
+                        if let Some(snapshot) = self.sim.current_snapshot.as_mut()
+                            && let Some(snap_player) =
+                                snapshot.players.iter_mut().find(|p| p.id == human)
+                        {
+                            snap_player.gold = new_gold;
+                        }
                     }
                 }
                 WebMenuCommand::ActivateCampaignAssault {
@@ -4579,6 +4612,12 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
             "tutorial_target_hovered": tutorial_target_hovered,
             "tiles": me.map(|player| player.tile_count).unwrap_or(0),
             "tiles_gained": observation.tiles_gained,
+            "territory_percent": me
+                .map(|player| {
+                    (f64::from(player.tile_count) / f64::from(snapshot.total_land_tiles.max(1)))
+                        * 100.0
+                })
+                .unwrap_or(0.0),
             "wilderness_orders_accepted": observation.wilderness_orders_accepted,
             "zoom_in_events": app.input.tutorial_zoom_in_events,
             "zoom_out_events": app.input.tutorial_zoom_out_events,

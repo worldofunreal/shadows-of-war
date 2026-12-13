@@ -1161,9 +1161,15 @@ export function create(
                 waitUntilMs = byId.get(state.id)!.wait_before === true ? currentTimeMs + WAIT_MS : null;
         }
         if (state.done || externallyPaused) return view();
+        const victoryPct = Number(definition.settings?.victory_territory_percent);
+        const territoryVictory =
+            Number.isFinite(victoryPct) &&
+            victoryPct > 0 &&
+            state.id !== definition.entry &&
+            Number(facts.territory_percent || 0) >= victoryPct;
         if (
             definition.settings?.deployment_practice &&
-            (facts.match_end === true || Number(facts.match_end || 0) > 0)
+            (facts.match_end === true || Number(facts.match_end || 0) > 0 || territoryVictory)
         ) {
             const finishStep =
                 definition.steps.find(

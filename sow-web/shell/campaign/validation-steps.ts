@@ -69,6 +69,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "exchange",
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
+            "grant_gold_on_enter",
             "host",
         ],
         choice: [
@@ -120,6 +121,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "exchange",
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
+            "grant_gold_on_enter",
             "host",
         ],
         guide: [
@@ -151,6 +153,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "exchange",
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
+            "grant_gold_on_enter",
             "host",
         ],
         end: [
@@ -234,6 +237,13 @@ export function validateSteps(context: CampaignValidationContext) {
                 !["objective", "guide"].includes(step.type))
         )
             issue(step, "hold_after_complete_ms", "Set an objective or guide hold after completion from 0 to 10000 ms.");
+        if (
+            own(step, "grant_gold_on_enter") &&
+            (!Number.isSafeInteger(step.grant_gold_on_enter) ||
+                step.grant_gold_on_enter < 1 ||
+                step.grant_gold_on_enter > 20000000)
+        )
+            issue(step, "grant_gold_on_enter", "Choose 1–20000000 gold grant on step entry.");
         if (own(step, "campaign_assault_on_enter")) {
             const assault = step.campaign_assault_on_enter;
             knownFields(

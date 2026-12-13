@@ -85,6 +85,7 @@ impl SowApp {
                     | "bot_iq"
                     | "player_starting_troops"
                     | "player_starting_gold"
+                    | "victory_territory_percent"
             ) {
                 return Err(format!("Campaign setting is not allowed: {key}"));
             }
@@ -148,7 +149,18 @@ impl SowApp {
                     .ok_or_else(|| "Campaign player_starting_gold is invalid.".to_string())
             })
             .transpose()?;
-        if (player_starting_troops.is_some() || player_starting_gold.is_some())
+        let victory_territory_percent = options
+            .get("victory_territory_percent")
+            .map(|value| {
+                value
+                    .as_f64()
+                    .filter(|pct| pct.is_finite() && (1.0..=100.0).contains(pct))
+                    .ok_or_else(|| "Campaign victory_territory_percent is invalid.".to_string())
+            })
+            .transpose()?;
+        if (player_starting_troops.is_some()
+            || player_starting_gold.is_some()
+            || victory_territory_percent.is_some())
             && campaign.episode_id() != "deploy_ffa"
         {
             return Err(

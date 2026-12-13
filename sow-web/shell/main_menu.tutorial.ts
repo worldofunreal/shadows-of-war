@@ -1920,6 +1920,13 @@ interface TutorialRuntime {
                     hold_last_tile: assault.hold_last_tile === true,
                 });
             }
+            const goldGrant = Number(machineView.step.grant_gold_on_enter);
+            if (Number.isFinite(goldGrant) && goldGrant > 0) {
+                send("grant_campaign_gold", {
+                    amount: goldGrant,
+                    campaign_session_id: Number(tutorial.campaign_session_id),
+                });
+            }
         }
         if (!runtime.observingAfterDefeat && (facts.eliminated_faction_ids || []).includes("player")) {
             runtime.observingAfterDefeat = true;

@@ -7,10 +7,12 @@
     "starting_troops": 5000,
     "starting_gold": 100,
     "player_starting_troops": 50000,
-    "player_starting_gold": 20000000,
+    "player_starting_gold": 3000,
     "deployment_practice": "ffa",
     "all_hero_bots": true,
-    "bot_iq": 60
+    "bot_iq": 60,
+    "nuke_cost": 5000,
+    "victory_territory_percent": 50
   },
   "entry": "deploy_ffa_intro",
   "speakers": {
@@ -259,65 +261,6 @@
         "side": "right"
       },
       "pause_game": false,
-      "next": "deploy_ffa_rankings_close"
-    },
-    {
-      "id": "deploy_ffa_rankings_close",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_rankings_close_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_rankings_close_hint",
-      "trigger": {
-        "type": "ui",
-        "scope": "step",
-        "action": "rankings",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "rankings",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "right"
-      },
-      "pause_game": false,
-      "next": "deploy_ffa_city_pick"
-    },
-    {
-      "id": "deploy_ffa_city_pick",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_city_pick_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_city_pick_hint",
-      "trigger": {
-        "type": "ui",
-        "scope": "step",
-        "action": "dock_city",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "dock_city",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "right"
-      },
-      "pause_game": false,
-      "unlocks": {
-        "buildings": {
-          "City": 1
-        }
-      },
       "next": "deploy_ffa_city_place"
     },
     {
@@ -347,7 +290,12 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_city_ready"
+      "next": "deploy_ffa_city_ready",
+      "unlocks": {
+        "buildings": {
+          "City": 1
+        }
+      }
     },
     {
       "id": "deploy_ffa_city_ready",
@@ -441,38 +389,6 @@
           "City": 2
         }
       },
-      "next": "deploy_ffa_farm_pick"
-    },
-    {
-      "id": "deploy_ffa_farm_pick",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_farm_pick_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_farm_pick_hint",
-      "trigger": {
-        "type": "ui",
-        "scope": "step",
-        "action": "district_farm",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "district_farm",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "right"
-      },
-      "pause_game": false,
-      "unlocks": {
-        "buildings": {
-          "Farm": 1
-        }
-      },
       "next": "deploy_ffa_farm_place"
     },
     {
@@ -502,69 +418,12 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_farm_ready"
-    },
-    {
-      "id": "deploy_ffa_farm_ready",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_farm_ready_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_farm_ready_hint",
-      "trigger": {
-        "type": "structure_level",
-        "scope": "total",
-        "kind": "Farm",
-        "value": 1
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "upgrade_building",
-        "gesture": "tap"
-      },
-      "marker": {
-        "target": "player"
-      },
-      "next": "deploy_ffa_trading_pick"
-    },
-    {
-      "id": "deploy_ffa_trading_pick",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_trading_pick_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_trading_pick_hint",
-      "trigger": {
-        "type": "ui",
-        "scope": "step",
-        "action": "dock_trading_post",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "dock_trading_post",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "right"
-      },
-      "pause_game": false,
+      "next": "deploy_ffa_trading_place",
       "unlocks": {
         "buildings": {
-          "TradingPost": 1
+          "Farm": 1
         }
-      },
-      "next": "deploy_ffa_trading_place"
+      }
     },
     {
       "id": "deploy_ffa_trading_place",
@@ -593,37 +452,12 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_trading_ready"
-    },
-    {
-      "id": "deploy_ffa_trading_ready",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_trading_ready_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_trading_ready_hint",
-      "trigger": {
-        "type": "structure_level",
-        "scope": "total",
-        "kind": "TradingPost",
-        "value": 1
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "upgrade_building",
-        "gesture": "tap"
-      },
-      "marker": {
-        "target": "player"
-      },
-      "next": "deploy_ffa_ratio"
+      "next": "deploy_ffa_ratio",
+      "unlocks": {
+        "buildings": {
+          "TradingPost": 1
+        }
+      }
     },
     {
       "id": "deploy_ffa_ratio",
@@ -888,7 +722,7 @@
         "target": "tikal"
       },
       "next": "deploy_ffa_tikal_menu",
-      "unavailable_next": "deploy_ffa_port_pick"
+      "unavailable_next": "deploy_ffa_port_place"
     },
     {
       "id": "deploy_ffa_tikal_menu",
@@ -919,7 +753,7 @@
         "target": "tikal"
       },
       "next": "deploy_ffa_tikal_request",
-      "unavailable_next": "deploy_ffa_port_pick"
+      "unavailable_next": "deploy_ffa_port_place"
     },
     {
       "id": "deploy_ffa_tikal_request",
@@ -950,7 +784,7 @@
         "target": "tikal"
       },
       "next": "deploy_ffa_tikal_allied",
-      "unavailable_next": "deploy_ffa_port_pick"
+      "unavailable_next": "deploy_ffa_port_place"
     },
     {
       "id": "deploy_ffa_tikal_allied",
@@ -981,7 +815,7 @@
         "target": "tikal"
       },
       "next": "deploy_ffa_tikal_transfer_menu",
-      "unavailable_next": "deploy_ffa_port_pick"
+      "unavailable_next": "deploy_ffa_port_place"
     },
     {
       "id": "deploy_ffa_tikal_transfer_menu",
@@ -1012,7 +846,7 @@
         "target": "tikal"
       },
       "next": "deploy_ffa_tikal_transfer_choose",
-      "unavailable_next": "deploy_ffa_port_pick"
+      "unavailable_next": "deploy_ffa_port_place"
     },
     {
       "id": "deploy_ffa_tikal_transfer_choose",
@@ -1043,7 +877,7 @@
         "target": "tikal"
       },
       "next": "deploy_ffa_tikal_transfer_send",
-      "unavailable_next": "deploy_ffa_port_pick"
+      "unavailable_next": "deploy_ffa_port_place"
     },
     {
       "id": "deploy_ffa_tikal_transfer_send",
@@ -1075,7 +909,7 @@
       },
       "pause_game": false,
       "next": "deploy_ffa_betray_tikal",
-      "unavailable_next": "deploy_ffa_port_pick"
+      "unavailable_next": "deploy_ffa_port_place"
     },
     {
       "id": "deploy_ffa_betray_tikal",
@@ -1122,38 +956,6 @@
       "marker": {
         "target": "tikal"
       },
-      "next": "deploy_ffa_port_pick"
-    },
-    {
-      "id": "deploy_ffa_port_pick",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_port_pick_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_port_pick_hint",
-      "trigger": {
-        "type": "ui",
-        "scope": "step",
-        "action": "dock_port",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "dock_port",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "right"
-      },
-      "pause_game": false,
-      "unlocks": {
-        "buildings": {
-          "Port": 1
-        }
-      },
       "next": "deploy_ffa_port_place"
     },
     {
@@ -1183,7 +985,13 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_port_ready"
+      "next": "deploy_ffa_port_ready",
+      "unlocks": {
+        "buildings": {
+          "Port": 1
+        }
+      },
+      "grant_gold_on_enter": 1500
     },
     {
       "id": "deploy_ffa_port_ready",
@@ -1243,33 +1051,6 @@
         "actions": [
           "warship"
         ]
-      },
-      "next": "deploy_ffa_warship_ready"
-    },
-    {
-      "id": "deploy_ffa_warship_ready",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_warship_ready_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_warship_ready_hint",
-      "trigger": {
-        "type": "fleet",
-        "scope": "episode",
-        "unit": "Warship",
-        "value": 1
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "warship",
-        "gesture": "tap"
       },
       "next": "deploy_ffa_warship_select"
     },
@@ -1440,39 +1221,8 @@
           "City": 8
         }
       },
-      "next": "deploy_ffa_camp_pick"
-    },
-    {
-      "id": "deploy_ffa_camp_pick",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_camp_pick_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_camp_pick_hint",
-      "trigger": {
-        "type": "ui",
-        "scope": "step",
-        "action": "dock_military_camp",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "dock_military_camp",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "right"
-      },
-      "pause_game": false,
-      "unlocks": {
-        "buildings": {
-          "MilitaryCamp": 1
-        }
-      },
-      "next": "deploy_ffa_camp_place"
+      "next": "deploy_ffa_camp_place",
+      "grant_gold_on_enter": 100000
     },
     {
       "id": "deploy_ffa_camp_place",
@@ -1501,7 +1251,12 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_camp_ready"
+      "next": "deploy_ffa_camp_ready",
+      "unlocks": {
+        "buildings": {
+          "MilitaryCamp": 1
+        }
+      }
     },
     {
       "id": "deploy_ffa_camp_ready",
@@ -1628,7 +1383,8 @@
           "nuke"
         ]
       },
-      "next": "deploy_ffa_atom_launch"
+      "next": "deploy_ffa_atom_launch",
+      "grant_gold_on_enter": 10000
     },
     {
       "id": "deploy_ffa_atom_launch",
@@ -1757,7 +1513,8 @@
           "nuke"
         ]
       },
-      "next": "deploy_ffa_hydrogen_launch"
+      "next": "deploy_ffa_hydrogen_launch",
+      "grant_gold_on_enter": 50000
     },
     {
       "id": "deploy_ffa_hydrogen_launch",
@@ -1886,7 +1643,8 @@
           "nuke"
         ]
       },
-      "next": "deploy_ffa_mirv_launch"
+      "next": "deploy_ffa_mirv_launch",
+      "grant_gold_on_enter": 220000
     },
     {
       "id": "deploy_ffa_mirv_launch",
