@@ -29,6 +29,13 @@ fn ai_cache_nonzero_fp(fp: u64) -> u64 {
     if fp == 0 { 1 } else { fp }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct BlockedSeaLane {
+    pub(super) component: u32,
+    pub(super) blocker_tile: u32,
+    pub(super) hostile_warships: u32,
+}
+
 #[derive(Default, Clone)]
 pub(crate) struct AiTickShared {
     pub(crate) populated: bool,
@@ -36,6 +43,11 @@ pub(crate) struct AiTickShared {
     pub(super) city_owners: Vec<u16>,
     pub(super) alive_homes: Vec<(u16, u32, u32)>,
     pub(super) prey_by_comp: crate::fast_hash::FxHashMap<u32, Vec<(u64, u16, u32, bool)>>,
+    pub(super) enemy_warships_by_comp: crate::fast_hash::FxHashMap<u32, Vec<(u64, u16, u32)>>,
+    pub(super) warships_count_by_owner: Vec<u32>,
+    pub(super) incoming_transports_by_target:
+        crate::fast_hash::FxHashMap<u16, Vec<(u64, u16, u32, u32)>>,
+    pub(super) active_transports_by_owner: Vec<Vec<(u16, u32)>>,
     pub(crate) buildings_by_owner: Vec<Vec<usize>>,
     pub(crate) all_cities: Vec<crate::building::CityAnchor>,
     pub(crate) cities_by_owner: Vec<Vec<crate::building::CityAnchor>>,
@@ -145,11 +157,15 @@ impl SowEngine {
                 let Some(cards) = self.eras.player(p.id) else {
                     return false;
                 };
+                let has_fresh_landing = self.attacks.iter().any(|attack| {
+                    attack.landed && !attack.retreating && attack.created_tick.saturating_add(1) == tick
+                });
                 (crate::era::council_attack_turn(
                     tick,
                     p.id,
                     cards.council_military_ticks(),
                 ) && self.eras.council_acts(p.id))
+                    || (has_fresh_landing && self.eras.council_acts(p.id))
                     || (crate::era::council_gold_turn(tick, p.id, cards.council_gold_ticks())
                         && self.state.config.buildings_enabled
                         && self.council_enabled()
@@ -161,6 +177,18 @@ impl SowEngine {
                 None
             } else {
                 self.rebuild_ai_attack_index();
+
+                // Fresh beachhead landings from last tick's `execute_fleets` trigger an immediate
+                // follow-up land push on the very next tick instead of waiting out the think window.
+                let mut landing_followup_owners = crate::fast_hash::FxHashSet::<u16>::default();
+                for attack in &self.attacks {
+                    if attack.landed
+                        && !attack.retreating
+                        && attack.created_tick.saturating_add(1) == tick
+                    {
+                        landing_followup_owners.insert(attack.owner_id);
+                    }
+                }
 
                 // ── Build unified schedule ──────────────────────────────────────────
                 let mut schedule: Vec<AiSlot> = Vec::new();
@@ -184,11 +212,11 @@ impl SowEngine {
                         let Some(cards) = self.eras.player(p.id) else {
                             continue;
                         };
-                        let do_attack = crate::era::council_attack_turn(
+                        let do_attack = (crate::era::council_attack_turn(
                             tick,
                             p.id,
                             cards.council_military_ticks(),
-                        )
+                        ) || landing_followup_owners.contains(&p.id))
                             && self.eras.council_acts(p.id);
                         let do_structures = crate::era::council_gold_turn(
                             tick,
@@ -284,7 +312,9 @@ impl SowEngine {
                     let scheduled_attack = phase == offset;
                     let retaliation_due =
                         ghost_retaliation.is_some_and(|retaliation| retaliation.is_ready_at(tick));
-                    let do_attack = scheduled_attack || retaliation_due;
+                    let landing_due = tier != profile::AiTier::Tribe
+                        && landing_followup_owners.contains(&bot_id);
+                    let do_attack = scheduled_attack || retaliation_due || landing_due;
 
                     let do_structures = !self.campaign_structures_held(bot_id)
                         && if iq >= 100 {
@@ -378,6 +408,24 @@ impl SowEngine {
                     for list in shared.prey_by_comp.values_mut() {
                         list.clear();
                     }
+                    for list in shared.enemy_warships_by_comp.values_mut() {
+                        list.clear();
+                    }
+                    for list in shared.incoming_transports_by_target.values_mut() {
+                        list.clear();
+                    }
+                    shared.warships_count_by_owner.clear();
+                    shared.warships_count_by_owner.resize(num_lookup, 0);
+                    for slot_vec in &mut shared.active_transports_by_owner {
+                        slot_vec.clear();
+                    }
+                    if shared.active_transports_by_owner.len() < num_lookup {
+                        shared
+                            .active_transports_by_owner
+                            .resize_with(num_lookup, Vec::new);
+                    } else {
+                        shared.active_transports_by_owner.truncate(num_lookup);
+                    }
 
                     queued_warships_by_player.resize(num_lookup, 0);
                     for (&bid, state) in &self.building_productions {
@@ -408,6 +456,21 @@ impl SowEngine {
                                 if fleet.troops > 0.0 {
                                     alive_warships_by_player[pid] = true;
                                     shared.warships_by_owner[pid].push(fleet_idx);
+                                    shared.warships_count_by_owner[pid] =
+                                        shared.warships_count_by_owner[pid].saturating_add(1);
+                                    let is_docked = fleet.warship.as_ref().is_some_and(|w| {
+                                        w.mode == crate::warp_fleet::WarshipMode::Docked
+                                    });
+                                    if !is_docked {
+                                        let comp = self.water.component_of(fleet.current_tile);
+                                        if comp != 0 {
+                                            shared
+                                                .enemy_warships_by_comp
+                                                .entry(comp)
+                                                .or_default()
+                                                .push((fleet.id, fleet.owner_id, fleet.current_tile));
+                                        }
+                                    }
                                 }
                             }
                         } else if fleet.troops > 0.0
@@ -425,6 +488,27 @@ impl SowEngine {
                                     fleet.current_tile,
                                     fleet.unit_type == crate::game::UnitType::TransportShip,
                                 ));
+                            }
+                            if fleet.unit_type == crate::game::UnitType::TransportShip
+                                && !fleet.retreating
+                            {
+                                let pid = usize::from(fleet.owner_id);
+                                if pid < num_lookup {
+                                    shared.active_transports_by_owner[pid]
+                                        .push((fleet.target_owner, comp));
+                                }
+                                if fleet.target_owner != 0 && comp != 0 {
+                                    shared
+                                        .incoming_transports_by_target
+                                        .entry(fleet.target_owner)
+                                        .or_default()
+                                        .push((
+                                            fleet.id,
+                                            fleet.owner_id,
+                                            fleet.current_tile,
+                                            comp,
+                                        ));
+                                }
                             }
                         }
                     }
@@ -476,6 +560,7 @@ impl SowEngine {
                 (10.0, 10.0, 10.0, 999.0)
             };
 
+            let mut blocked_sea_lane: Option<BlockedSeaLane> = None;
             if slot.do_attack {
                 let (dip_us, (neighbor_players, has_neutral)) = measure_ai!({
                     let (neighbor_players, has_neutral) = self.nation_scan_neighbors(bot_id);
@@ -511,7 +596,7 @@ impl SowEngine {
                     prof.bot_build_us = prof.bot_build_us.saturating_add(bld_us);
                 }
 
-                let (cmb_us, _) = measure_ai!(self.nation_run_combat_for_slot_with_shared(
+                let (cmb_us, lane_blocker) = measure_ai!(self.nation_run_combat_for_slot_with_shared(
                     slot,
                     (bot_id, bot_iq),
                     (attack_cost, alliance_cost),
@@ -520,6 +605,7 @@ impl SowEngine {
                     Some(&shared),
                     &mut decisions,
                 ));
+                blocked_sea_lane = lane_blocker;
                 if is_council {
                     prof.council_combat_us = prof.council_combat_us.saturating_add(cmb_us);
                 } else {
@@ -559,19 +645,28 @@ impl SowEngine {
                 {
                     crate::era::CouncilAttack::for_ghost(self.state.seed, bot_id)
                         != crate::era::CouncilAttack::Passive
+                        || blocked_sea_lane.is_some()
+                        || shared.incoming_transports_by_target.contains_key(&bot_id)
                 } else {
                     true
                 };
-                if slot.do_attack && is_pro && ghost_warships_allowed {
+                if slot.do_attack
+                    && ghost_warships_allowed
+                    && (is_pro
+                        || (!self.legacy_building_rules && slot.tier != profile::AiTier::Tribe))
+                {
                     let pid = usize::from(bot_id);
                     let owned_warships = owned_warships_by_player.get(pid).copied().unwrap_or(0);
                     let queued_warships = queued_warships_by_player.get(pid).copied().unwrap_or(0);
                     let used_slots = self.bot_naval_slots_used.get(pid).copied().unwrap_or(0);
-                    self.pro_fleet_decisions(
+                    self.pro_fleet_decisions_with_lane(
                         bot_id,
+                        is_pro,
+                        bot_iq,
                         owned_warships,
                         queued_warships,
                         used_slots,
+                        blocked_sea_lane,
                         &shared,
                         &mut decisions,
                     );

@@ -980,13 +980,40 @@ impl SowEngine {
         best.map(|(_, tile)| tile)
     }
 
-    /// Active Warship production scaling and naval interception/patrol micro for Pro bots.
+    /// Active Warship production scaling and naval interception/patrol micro for AI bots.
+    #[cfg(test)]
     pub(super) fn pro_fleet_decisions(
         &self,
         bot_id: u16,
         owned_warships: u32,
         queued_warships: u32,
         used_slots: u32,
+        shared: &super::AiTickShared,
+        decisions: &mut Vec<BotDecision>,
+    ) {
+        self.pro_fleet_decisions_with_lane(
+            bot_id,
+            true,
+            175,
+            owned_warships,
+            queued_warships,
+            used_slots,
+            None,
+            shared,
+            decisions,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pro_fleet_decisions_with_lane(
+        &self,
+        bot_id: u16,
+        is_pro: bool,
+        bot_iq: u32,
+        owned_warships: u32,
+        queued_warships: u32,
+        used_slots: u32,
+        blocked_lane: Option<super::BlockedSeaLane>,
         shared: &super::AiTickShared,
         decisions: &mut Vec<BotDecision>,
     ) {
@@ -1005,12 +1032,78 @@ impl SowEngine {
             .unwrap_or_default();
         let cap =
             crate::building::cost::player_fleet_capacity_from_port_slots(agg.port_fleet_slots);
-        let desired_warships = agg
-            .count_port
-            .min(3)
-            .saturating_mul(weights.warship_target_per_port)
-            .min(cap);
-        let transport_reserve = (cap / 3).clamp(2, 6).min(cap.saturating_sub(1));
+        let transport_reserve =
+            crate::warp_fleet::transport_slot_reserve(cap).min(cap.saturating_sub(1));
+
+        let owner_indices = shared
+            .buildings_by_owner
+            .get(pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+
+        // Inspect friendly coastal port components and hostile warship presence across our seas.
+        let mut our_port_comps: Vec<u32> = Vec::new();
+        for port in owner_indices
+            .iter()
+            .filter_map(|&idx| self.buildings.get(idx))
+            .filter(|p| {
+                p.kind == BuildingKind::Port && !p.under_construction && p.active_level() >= 1
+            })
+        {
+            if let Some(spawn_tile) =
+                crate::warp_fleet::coastal_warship_spawn_tile(&self.state.map, &self.water, port.tile_idx)
+            {
+                let comp = self.water.component_of(spawn_tile);
+                if comp != 0 && !our_port_comps.contains(&comp) {
+                    our_port_comps.push(comp);
+                }
+            }
+        }
+        let mut max_rival_warships_in_sea = 0u32;
+        let mut naval_allowed_lut = vec![0u8; self.state.player_lookup.len()];
+        let mut check_naval_allowed = |owner_id: u16| -> bool {
+            match naval_allowed_lut.get(usize::from(owner_id)).copied() {
+                Some(2) => true,
+                Some(1) => false,
+                Some(_) => {
+                    let ok = self.naval_target_allowed(bot_id, owner_id);
+                    naval_allowed_lut[usize::from(owner_id)] = if ok { 2 } else { 1 };
+                    ok
+                }
+                None => self.naval_target_allowed(bot_id, owner_id),
+            }
+        };
+        for &comp in &our_port_comps {
+            if let Some(ships) = shared.enemy_warships_by_comp.get(&comp) {
+                let mut counts = crate::fast_hash::FxHashMap::<u16, u32>::default();
+                for &(_, owner_id, _) in ships {
+                    if owner_id != bot_id && check_naval_allowed(owner_id) {
+                        let entry = counts.entry(owner_id).or_default();
+                        *entry = entry.saturating_add(1);
+                        max_rival_warships_in_sea = max_rival_warships_in_sea.max(*entry);
+                    }
+                }
+            }
+        }
+
+        let incoming_comps = shared.incoming_transports_by_target.get(&bot_id);
+        let base_desired = if is_pro || bot_iq >= 130 {
+            agg.count_port
+                .min(4)
+                .saturating_mul(weights.warship_target_per_port)
+        } else {
+            agg.count_port.min(2).max(u32::from(agg.count_port > 0))
+        };
+        let contested_need = if let Some(lane) = blocked_lane {
+            lane.hostile_warships.saturating_add(1)
+        } else if max_rival_warships_in_sea >= 4 {
+            max_rival_warships_in_sea.saturating_add(1)
+        } else if incoming_comps.is_some_and(|v| !v.is_empty()) {
+            2
+        } else {
+            0
+        };
+        let desired_warships = base_desired.max(contested_need).min(cap);
         let max_warships = desired_warships.min(cap.saturating_sub(transport_reserve));
 
         // 1. Scale Warships up to desired target while reserving boat slots for TransportShips.
@@ -1022,13 +1115,12 @@ impl SowEngine {
                 .saturating_add(transport_reserve)
                 < cap
         {
+            let preferred_comp = blocked_lane.map(|l| l.component).or_else(|| {
+                incoming_comps.and_then(|v| v.first().map(|&(_, _, _, comp)| comp))
+            });
             let mut chosen_port: Option<u64> = None;
             let mut port_queued = 0u32;
-            let owner_indices = shared
-                .buildings_by_owner
-                .get(usize::from(bot_id))
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
+            let mut best_priority = 2u8;
             for port in owner_indices
                 .iter()
                 .filter_map(|&idx| self.buildings.get(idx))
@@ -1041,16 +1133,28 @@ impl SowEngine {
                     .get(&port.id)
                     .map_or(0, |s| s.warship_queue_len());
                 if q_len < MAX_WARSHIP_QUEUE
-                    && crate::warp_fleet::coastal_warship_spawn_tile(
+                    && let Some(spawn_tile) = crate::warp_fleet::coastal_warship_spawn_tile(
                         &self.state.map,
                         &self.water,
                         port.tile_idx,
                     )
-                    .is_some()
                 {
-                    chosen_port = Some(port.id);
-                    port_queued = q_len as u32;
-                    break;
+                    let comp = self.water.component_of(spawn_tile);
+                    let prio = if preferred_comp == Some(comp) {
+                        0
+                    } else if comp != 0 {
+                        1
+                    } else {
+                        2
+                    };
+                    if prio < best_priority {
+                        best_priority = prio;
+                        chosen_port = Some(port.id);
+                        port_queued = q_len as u32;
+                        if prio == 0 {
+                            break;
+                        }
+                    }
                 }
             }
             if let Some(port_id) = chosen_port {
@@ -1100,7 +1204,7 @@ impl SowEngine {
             }
         }
 
-        // 2. Micro active Warships: intercept nearby enemy TradeShips / TransportShips, otherwise patrol.
+        // 2. Micro active Warships: coast defense -> clear blocked sea lane -> hunt enemy ships -> patrol.
         let tick = self.state.tick;
         let w = self.state.map.width.max(1);
         let warship_indices = shared
@@ -1108,7 +1212,42 @@ impl SowEngine {
             .get(pid)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let mut naval_allowed_lut = vec![0u8; self.state.player_lookup.len()];
+        if warship_indices.is_empty() {
+            return;
+        }
+
+        let mut friendly_by_comp = crate::fast_hash::FxHashMap::<u32, u32>::default();
+        let mut covering_blocked_lane = 0u32;
+        for &fleet_idx in warship_indices {
+            let Some(fleet) = self.fleets.get(fleet_idx) else {
+                continue;
+            };
+            if fleet.owner_id != bot_id
+                || fleet.unit_type != UnitType::Warship
+                || fleet.troops <= 0.0
+                || fleet.retreating
+                || fleet.warship.as_ref().is_some_and(|ws| ws.mode == WarshipMode::Docked)
+            {
+                continue;
+            }
+            let comp = self.water.component_of(fleet.current_tile);
+            if comp == 0 {
+                continue;
+            }
+            *friendly_by_comp.entry(comp).or_default() += 1;
+            if let Some(lane) = blocked_lane
+                && comp == lane.component
+            {
+                let cur_d = (fleet.current_tile % w).abs_diff(lane.blocker_tile % w)
+                    + (fleet.current_tile / w).abs_diff(lane.blocker_tile / w);
+                let dst_d = (fleet.dst_tile % w).abs_diff(lane.blocker_tile % w)
+                    + (fleet.dst_tile / w).abs_diff(lane.blocker_tile / w);
+                if cur_d <= 80 || dst_d <= 48 {
+                    covering_blocked_lane += 1;
+                }
+            }
+        }
+
         for &fleet_idx in warship_indices {
             let Some(fleet) = self.fleets.get(fleet_idx) else {
                 continue;
@@ -1123,7 +1262,7 @@ impl SowEngine {
             let Some(ref ws) = fleet.warship else {
                 continue;
             };
-            if tick.saturating_sub(ws.manual_order_tick) < 20 {
+            if ws.mode == WarshipMode::Docked || tick.saturating_sub(ws.manual_order_tick) < 20 {
                 continue;
             }
             let comp = self.water.component_of(fleet.current_tile);
@@ -1132,47 +1271,90 @@ impl SowEngine {
             }
             let fx = fleet.current_tile % w;
             let fy = fleet.current_tile / w;
+            let our_comp_count = friendly_by_comp.get(&comp).copied().unwrap_or(1);
 
-            // Find closest high-priority enemy merchant or transport in same sea.
-            let target_ship = shared.prey_by_comp.get(&comp).and_then(|ships| {
-                let mut best: Option<((u32, u32, u64), (u64, u16, u32, bool))> = None;
-                for &(fleet_id, owner_id, current_tile, is_transport) in ships {
-                    if owner_id == bot_id {
-                        continue;
-                    }
-                    let allowed = match naval_allowed_lut.get(usize::from(owner_id)).copied() {
-                        Some(2) => true,
-                        Some(1) => false,
-                        Some(_) => {
-                            let ok = self.naval_target_allowed(bot_id, owner_id);
-                            naval_allowed_lut[usize::from(owner_id)] = if ok { 2 } else { 1 };
-                            ok
-                        }
-                        None => self.naval_target_allowed(bot_id, owner_id),
-                    };
-                    if !allowed {
-                        continue;
-                    }
-                    let priority = u32::from(!is_transport);
-                    let dist = (current_tile % w).abs_diff(fx) + (current_tile / w).abs_diff(fy);
-                    let key = (priority, dist, fleet_id);
-                    if best.is_none_or(|(best_k, _)| key < best_k) {
-                        best = Some((key, (fleet_id, owner_id, current_tile, is_transport)));
-                    }
-                }
-                best.map(|(_, ship)| ship)
+            // A. Intercept incoming hostile TransportShips heading to our shore.
+            let mut order_tile: Option<u32> = incoming_comps.and_then(|ships| {
+                ships
+                    .iter()
+                    .filter(|&&(_, attacker_id, _, s_comp)| {
+                        s_comp == comp && check_naval_allowed(attacker_id)
+                    })
+                    .min_by_key(|&&(fid, _, tile, _)| {
+                        let d = (tile % w).abs_diff(fx) + (tile / w).abs_diff(fy);
+                        (d, fid)
+                    })
+                    .map(|&(_, _, tile, _)| tile)
             });
 
-            if let Some((_, _, prey_tile, _)) = target_ship {
-                let dst_dist = (prey_tile % w).abs_diff(fleet.dst_tile % w)
-                    + (prey_tile / w).abs_diff(fleet.dst_tile / w);
+            // B. Rally free warships together as a squad to clear a blocked sea lane.
+            if order_tile.is_none()
+                && let Some(lane) = blocked_lane
+                && lane.component == comp
+                && covering_blocked_lane <= lane.hostile_warships
+                && (our_comp_count >= lane.hostile_warships || lane.hostile_warships <= 1)
+            {
+                order_tile = Some(lane.blocker_tile);
+                covering_blocked_lane += 1;
+            }
+
+            // C. Hunt closest enemy TransportShip (0), Warship (1), or TradeShip (2) in same sea.
+            if order_tile.is_none() {
+                let mut best: Option<((u32, u32, u64), u32)> = None;
+                if let Some(ships) = shared.prey_by_comp.get(&comp) {
+                    for &(fleet_id, owner_id, current_tile, is_transport) in ships {
+                        if owner_id == bot_id || !check_naval_allowed(owner_id) {
+                            continue;
+                        }
+                        let priority = if is_transport { 0 } else { 2 };
+                        let dist = (current_tile % w).abs_diff(fx) + (current_tile / w).abs_diff(fy);
+                        let key = (priority, dist, fleet_id);
+                        if best.is_none_or(|(best_k, _)| key < best_k) {
+                            best = Some((key, current_tile));
+                        }
+                    }
+                }
+                if let Some(warships) = shared.enemy_warships_by_comp.get(&comp) {
+                    for &(fleet_id, owner_id, current_tile) in warships {
+                        if owner_id == bot_id || !check_naval_allowed(owner_id) {
+                            continue;
+                        }
+                        let dist = (current_tile % w).abs_diff(fx) + (current_tile / w).abs_diff(fy);
+                        if dist > 360 {
+                            continue;
+                        }
+                        // Avoid sending 1 warship solo into an enemy swarm unless we have parity.
+                        let local_enemies = warships
+                            .iter()
+                            .filter(|&&(_, e_owner, e_tile)| {
+                                e_owner == owner_id
+                                    && (e_tile % w).abs_diff(current_tile % w)
+                                        + (e_tile / w).abs_diff(current_tile / w)
+                                        <= 90
+                            })
+                            .count() as u32;
+                        if local_enemies > our_comp_count.saturating_add(1) && our_comp_count < 2 {
+                            continue;
+                        }
+                        let key = (1u32, dist, fleet_id);
+                        if best.is_none_or(|(best_k, _)| key < best_k) {
+                            best = Some((key, current_tile));
+                        }
+                    }
+                }
+                order_tile = best.map(|(_, tile)| tile);
+            }
+
+            if let Some(target_tile) = order_tile {
+                let dst_dist = (target_tile % w).abs_diff(fleet.dst_tile % w)
+                    + (target_tile / w).abs_diff(fleet.dst_tile / w);
                 if dst_dist > 12 {
                     decisions.push(BotDecision {
                         bot_id,
                         kind: BotDecisionKind::Attack,
                         intent: GameplayIntent::MoveWarships {
                             unit_ids: vec![fleet.id],
-                            target_tile: prey_tile,
+                            target_tile,
                         },
                     });
                 }

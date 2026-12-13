@@ -4259,6 +4259,385 @@ mod bot_iq_alliance_tests {
             "must reserve 2 transport slots out of cap=4"
         );
     }
+
+    #[test]
+    fn distant_overseas_player_launches_beachhead_and_followup_reinforces() {
+        use crate::map::MapTile;
+
+        let (w, h) = (320u32, 16u32);
+        let config = crate::game_config::GameConfig::default();
+        let mut game = GameState::new(77, w, h, config.clone());
+        game.phase = GamePhase::Playing;
+        game.map.terrain.fill(MapTile::from_byte(0x20));
+
+        let mut nation = Player::new_nation(1, "Nation1".into(), [1.0; 3], &config);
+        nation.iq = 150;
+        nation.troops = 30_000.0;
+        nation.max_troops = 50_000.0;
+        let mut target = Player::new_nation(2, "Nation2".into(), [0.5; 3], &config);
+        target.iq = 120;
+        target.troops = 5_000.0;
+        target.max_troops = 50_000.0;
+        game.register_player(nation);
+        game.register_player(target);
+
+        for y in 4..=10 {
+            for x in 2..=10 {
+                game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                game.set_tile_owner(x, y, 1);
+            }
+            for x in 295..=305 {
+                game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                game.set_tile_owner(x, y, 2);
+            }
+        }
+        game.map.compute_shorelines();
+        let water = WaterComponents::compute(&game.map, |_| {});
+        let mut engine = SowEngine::new(game, water);
+        engine.state.tick = 1_500;
+        engine
+            .bot_naval_slots_used
+            .resize(engine.state.player_lookup.len(), 0);
+        engine
+            .bot_naval_cursors
+            .resize(engine.state.player_lookup.len(), Default::default());
+
+        let slot = AiSlot {
+            bot_id: 1,
+            tier: AiTier::Nation,
+            do_attack: true,
+            do_structures: false,
+            is_under_attack: false,
+            ghost_retaliation: None,
+            profile: ai_profile_for(&config.ai, AiTier::Nation, BotDifficulty::Vanilla),
+        };
+        let mut decisions = Vec::new();
+        engine.nation_run_combat_for_slot(&slot, (1, 150), (5.0, 5.0), &[], false, &mut decisions);
+        let (target_tile, wave) = decisions
+            .iter()
+            .find_map(|d| match d.intent {
+                GameplayIntent::LaunchFleet {
+                    target_tile,
+                    troops: Some(send),
+                } => Some((target_tile, send)),
+                _ => None,
+            })
+            .expect("Nation must find and attack overseas opponent beyond local 220-tile window");
+        assert!(target_tile % w >= 295, "must land on distant enemy coast");
+        assert!(
+            wave <= 30_000.0 * 0.06,
+            "mid-game overseas beachhead should send ~5%, got {wave}"
+        );
+
+        // Next tick after landing plants territory touching the target: reinforce immediately.
+        engine.state.set_tile_owner(295, 6, 1);
+        engine.state.player_mut(1).unwrap().border_insert(6 * w + 295);
+        engine.attacks.push(crate::execution::AttackExecution {
+            landed: true,
+            id: 55,
+            owner_id: 1,
+            target_owner: 2,
+            created_tick: 1_500,
+            troops: 1_000.0,
+            to_conquer: Default::default(),
+            insert_seq_counter: 0,
+            rng: wyrand::WyRand::new(55),
+            retreating: false,
+            focus: None,
+        });
+        engine.state.tick = 1_501;
+        let mut followup = Vec::new();
+        engine.nation_run_combat_for_slot(&slot, (1, 150), (5.0, 5.0), &[2], false, &mut followup);
+        let land_send = followup
+            .iter()
+            .find_map(|d| match d.intent {
+                GameplayIntent::Attack(ref a) if a.target_owner == 2 => a.troops,
+                _ => None,
+            })
+            .expect("landed beachhead must trigger immediate next-tick follow-up wave");
+        assert!(
+            land_send > 15_000.0,
+            "follow-up wave should push spare reserves, got {land_send}"
+        );
+    }
+
+    #[test]
+    fn warship_guarded_crossing_reroutes_and_rallies_warships_when_all_blocked() {
+        use crate::map::MapTile;
+        use crate::warp_fleet::{WarpFleet, WarshipState};
+
+        let make_warship = |id: u64, owner_id: u16, tile: u32| {
+            let mut fleet = WarpFleet::new(
+                id,
+                owner_id,
+                0,
+                crate::game::UnitType::Warship,
+                1_000.0,
+                (tile, tile),
+                Vec::new(),
+            );
+            fleet.warship = Some(WarshipState::new(tile));
+            fleet
+        };
+
+        let (w, h) = (120u32, 240u32);
+        let config = crate::game_config::GameConfig::default();
+        let mut game = GameState::new(88, w, h, config.clone());
+        game.phase = GamePhase::Playing;
+        game.map.terrain.fill(MapTile::from_byte(0x20));
+
+        let mut nation = Player::new_nation(1, "Nation1".into(), [1.0; 3], &config);
+        nation.iq = 150;
+        nation.troops = 30_000.0;
+        nation.max_troops = 50_000.0;
+        let mut enemy = Player::new_nation(2, "Enemy".into(), [0.5; 3], &config);
+        enemy.iq = 120;
+        enemy.troops = 4_000.0;
+        enemy.max_troops = 40_000.0;
+        game.register_player(nation);
+        game.register_player(enemy);
+
+        for y in 116..=124 {
+            for x in 2..=8 {
+                game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                game.set_tile_owner(x, y, 1);
+            }
+        }
+        // Enemy spans y=5..=235 so northern/southern capes lie > WARSHIP_TARGET_RANGE (64) from
+        // the center patrol at (88, 120) along the crossing line too.
+        for y in 5..=235 {
+            for x in 90..=92 {
+                game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                game.set_tile_owner(x, y, 2);
+            }
+        }
+        // Put eastern tip at the northern cape so ext_max_x stays inside the northern guard zone.
+        for x in 93..=96 {
+            game.map.terrain[(5 * w + x) as usize] = MapTile::from_byte(0x80);
+            game.set_tile_owner(x, 5, 2);
+        }
+        game.map.compute_shorelines();
+        let water = WaterComponents::compute(&game.map, |_| {});
+        let mut engine = SowEngine::new(game, water);
+        engine.state.tick = 1_500;
+        engine
+            .bot_naval_slots_used
+            .resize(engine.state.player_lookup.len(), 0);
+        engine
+            .bot_naval_cursors
+            .resize(engine.state.player_lookup.len(), Default::default());
+
+        // Block the closest crossing at (90, 120) with 2 enemy warships.
+        for (idx, wx, wy) in [(101, 88, 120), (102, 88, 121)] {
+            engine.fleets.push(make_warship(idx, 2, wy * w + wx));
+        }
+
+        let slot = AiSlot {
+            bot_id: 1,
+            tier: AiTier::Nation,
+            do_attack: true,
+            do_structures: false,
+            is_under_attack: false,
+            ghost_retaliation: None,
+            profile: ai_profile_for(&config.ai, AiTier::Nation, BotDifficulty::Vanilla),
+        };
+        let mut decisions = Vec::new();
+        let lane = engine.nation_run_combat_for_slot_with_shared(
+            &slot,
+            (1, 150),
+            (5.0, 5.0),
+            &[],
+            false,
+            None,
+            &mut decisions,
+        );
+        let chosen_y = decisions
+            .iter()
+            .find_map(|d| match d.intent {
+                GameplayIntent::LaunchFleet { target_tile, .. } => Some(target_tile / w),
+                _ => None,
+            })
+            .expect("must pick unguarded alternate cape around hostile center patrol");
+        assert!(
+            chosen_y <= 25 || chosen_y >= 215,
+            "expected north/south cape outside center warship range (y=120), got y={chosen_y}"
+        );
+        // Center crossing blockade is still reported so allied Warships contest it while flanking.
+        assert!(lane.is_some());
+
+        // Now guard both capes too so all beaches are blocked -> transport holds, lane blocker
+        // returned, and allied Warship rallies to clear the blocker.
+        for (idx, wx, wy) in [(103, 88, 7), (104, 88, 8), (105, 88, 232), (106, 88, 233)] {
+            engine.fleets.push(make_warship(idx, 2, wy * w + wx));
+        }
+        engine.fleets.push(make_warship(201, 1, 120 * w + 12));
+        engine.fleets.push(make_warship(202, 1, 121 * w + 12));
+
+        let mut blocked_decisions = Vec::new();
+        let blocked_lane = engine.nation_run_combat_for_slot_with_shared(
+            &slot,
+            (1, 150),
+            (5.0, 5.0),
+            &[],
+            false,
+            None,
+            &mut blocked_decisions,
+        );
+        assert!(
+            !blocked_decisions
+                .iter()
+                .any(|d| matches!(d.intent, GameplayIntent::LaunchFleet { .. })),
+            "must hold transports instead of feeding >=2 warships"
+        );
+        let lane_info = blocked_lane.expect("must report blocked sea lane to warship coordinator");
+        let comp = engine.water.component_of(120 * w + 12);
+        let friendly_indices: Vec<usize> = engine
+            .fleets
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| (f.owner_id == 1).then_some(i))
+            .collect();
+        let shared = crate::intent::nation::AiTickShared {
+            warships_by_owner: vec![vec![], friendly_indices, vec![]],
+            enemy_warships_by_comp: [(comp, vec![(101, 2, lane_info.blocker_tile)])]
+                .into_iter()
+                .collect(),
+            warships_count_by_owner: vec![0, 2, 6],
+            ..Default::default()
+        };
+        let mut fleet_decisions = Vec::new();
+        engine.pro_fleet_decisions_with_lane(
+            1,
+            true,
+            150,
+            2,
+            0,
+            2,
+            blocked_lane,
+            &shared,
+            &mut fleet_decisions,
+        );
+        assert!(
+            fleet_decisions.iter().any(|d| matches!(
+                d.intent,
+                GameplayIntent::MoveWarships { target_tile, .. } if target_tile == lane_info.blocker_tile
+            )),
+            "warships must rally to clear the blocked crossing"
+        );
+    }
+
+    #[test]
+    fn balanced_ai_ghost_breaks_out_by_sea_while_human_council_respects_card_gate() {
+        use crate::era::{CouncilAttack, CouncilEconomy, PlayerEraCards};
+        use crate::map::MapTile;
+
+        let balanced_seed = (1u64..1_000)
+            .find(|&s| CouncilAttack::for_ghost(s, 1) == CouncilAttack::Balanced)
+            .expect("must find seed with Balanced ghost attack");
+
+        let build_engine = |seed: u64, is_ai: bool, council_mask: Option<u16>| {
+            let (w, h) = (32u32, 16u32);
+            let config = crate::game_config::GameConfig::default();
+            let mut game = GameState::new(seed, w, h, config.clone());
+            game.phase = GamePhase::Playing;
+            game.map.terrain.fill(MapTile::from_byte(0x20));
+
+            let mut p1 = Player::new_human(1, "P1".into(), [1.0; 3], &config);
+            p1.is_ai_controlled = is_ai;
+            p1.iq = 175;
+            p1.troops = 35_000.0;
+            p1.max_troops = 50_000.0;
+            let mut p2 = Player::new_human(2, "P2".into(), [0.5; 3], &config);
+            p2.is_ai_controlled = true;
+            p2.iq = 150;
+            p2.troops = 4_000.0;
+            p2.max_troops = 50_000.0;
+            game.register_player(p1);
+            game.register_player(p2);
+
+            for y in 4..=8 {
+                for x in 2..=6 {
+                    game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                    game.set_tile_owner(x, y, 1);
+                }
+                for x in 18..=22 {
+                    game.map.terrain[(y * w + x) as usize] = MapTile::from_byte(0x80);
+                    game.set_tile_owner(x, y, 2);
+                }
+            }
+            game.map.compute_shorelines();
+            let water = WaterComponents::compute(&game.map, |_| {});
+            let mut engine = SowEngine::new(game, water);
+            if let Some(mask) = council_mask {
+                engine.eras.players.insert(
+                    1,
+                    PlayerEraCards {
+                        mask,
+                        points: 0,
+                        ..Default::default()
+                    },
+                );
+            }
+            engine.state.tick = 1_500;
+            engine
+                .bot_naval_slots_used
+                .resize(engine.state.player_lookup.len(), 0);
+            engine
+                .bot_naval_cursors
+                .resize(engine.state.player_lookup.len(), Default::default());
+            engine
+        };
+
+        let slot = AiSlot {
+            bot_id: 1,
+            tier: AiTier::Ghost,
+            do_attack: true,
+            do_structures: false,
+            is_under_attack: false,
+            ghost_retaliation: None,
+            profile: ai_profile_for(
+                &crate::game_config::AiTuning::default(),
+                AiTier::Ghost,
+                BotDifficulty::Vanilla,
+            ),
+        };
+
+        let mut ai_ghost_engine = build_engine(balanced_seed, true, None);
+        let mut ai_decisions = Vec::new();
+        ai_ghost_engine.nation_run_combat_for_slot(
+            &slot,
+            (1, 175),
+            (5.0, 5.0),
+            &[],
+            false,
+            &mut ai_decisions,
+        );
+        assert!(
+            ai_decisions
+                .iter()
+                .any(|d| matches!(d.intent, GameplayIntent::LaunchFleet { .. })),
+            "AI Balanced Ghost isolated on its landmass must break out by sea"
+        );
+
+        let balanced_mask =
+            (CouncilEconomy::Balanced as u16) | ((CouncilAttack::Balanced as u16) << 2);
+        let mut council_engine = build_engine(balanced_seed, false, Some(balanced_mask));
+        let mut council_decisions = Vec::new();
+        council_engine.nation_run_combat_for_slot(
+            &slot,
+            (1, 175),
+            (5.0, 5.0),
+            &[],
+            false,
+            &mut council_decisions,
+        );
+        assert!(
+            !council_decisions
+                .iter()
+                .any(|d| matches!(d.intent, GameplayIntent::LaunchFleet { .. })),
+            "Human Council on Balanced must preserve the Aggressive-only landing gate"
+        );
+    }
 }
 
 /// The Council's spend order: Cities first, focus districts, district upgrades, then new
