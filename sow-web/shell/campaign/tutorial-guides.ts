@@ -446,6 +446,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         hud: CampaignRecord | null | undefined,
         guideFacts?: CampaignRecord,
     ): TutorialAnchor | null {
+        const menu = hud?.map_menu;
+        if (
+            step?.trigger?.type === "building_selected" &&
+            menu?.view === "building_details" &&
+            String(menu.building?.kind || "") === String(step.trigger.kind || "")
+        ) {
+            // The selected building already satisfies this guide step. Let the
+            // campaign advance instead of treating its open details panel as a blocker.
+            return null;
+        }
         let anchor = resolveAnchorFor(step, hud, guideFacts);
         if (
             anchor &&
