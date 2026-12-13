@@ -152,11 +152,11 @@ export const ERA_PERK_KEYS = [
     "mechanized_advance",
     "impenetrable_terrain",
     "shock_and_awe",
-    "too_big_to_fail",
+    "trade_corridors",
     "military_industrial_complex",
     "end_of_history",
     "mission_accomplished",
-    "gunboat_diplomacy",
+    "overpressure",
     "proudly_landlocked",
 ] as const;
 

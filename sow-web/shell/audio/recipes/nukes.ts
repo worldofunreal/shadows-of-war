@@ -17,6 +17,7 @@ import {
     playBuffer,
     playFilteredNoise,
     playFmTone,
+    playSubDrop,
     playTone,
     vary,
     type VoiceRenderCtx,
@@ -219,43 +220,147 @@ export function synthSamIntercept(v: VoiceRenderCtx, _t: CueTrigger): void {
 }
 
 /**
- * `NukeImpact` — 5-stage Hollywood nuclear detonation scaled by warhead class.
- * `subtype`: 1 = AtomBomb, 2 = HydrogenBomb (massive double-shock), 4 = MIRV warhead (tight brutal punch).
+ * `NukeImpact` — smooth 4-stage cinema shockwave (Oppenheimer / Dune feel),
+ * headroom-calibrated so Atom, Hydrogen, and MIRV warheads hit deep without clipping or buzz.
+ * `subtype`: 1 = AtomBomb, 2 = HydrogenBomb (double fusion shock), 3/4 = MIRV warhead (tight surgical thump).
  */
 export function synthNukeImpact(v: VoiceRenderCtx, t: CueTrigger): void {
     const level = Math.round(t.subtype) || NukeAudioLevel.Atom;
     const isHydro = level === NukeAudioLevel.Hydrogen;
-    const isMirv = level === NukeAudioLevel.MirvWarhead;
+    const isMirv = level === NukeAudioLevel.MirvWarhead || level === NukeAudioLevel.MirvCarrier;
 
-    playCinematicBlast(v, {
-        scale: isHydro ? 1.42 : isMirv ? 0.78 : 1.08,
-        tailSec: isHydro ? 1.55 : isMirv ? 0.64 : 1.08,
-        doubleShock: isHydro,
-        gain: isHydro ? 0.9 : isMirv ? 0.68 : 0.8,
+    // 1. Pre-shock atmospheric intake & clean thermal flash (no clipped crackle)
+    playFilteredNoise(v, {
+        color: "pink",
+        attack: isMirv ? 0.014 : 0.036,
+        decay: isMirv ? 0.025 : 0.055,
+        filterType: "bandpass",
+        filterFreq: isMirv ? 420 : 280,
+        filterFreqEnd: isMirv ? 1400 : 1100,
+        filterQ: 0.7,
+        gain: isMirv ? 0.14 : 0.18,
+        wetSend: 0.2,
+    });
+    playTone(v, {
+        type: "sine",
+        freq: isHydro ? 2400 : 2800,
+        freqEnd: 780,
+        attack: 0.004,
+        decay: isMirv ? 0.08 : 0.14,
+        gain: 0.055,
+        wetSend: 0.35,
+        shimmerSend: 0.22,
     });
 
-    // Superheated steel/shockwave tear at detonation core
-    playSteelImpact(v, {
-        heavy: true,
-        pitch: isHydro ? 0.58 : isMirv ? 0.92 : 0.72,
-        delay: 0.005,
-        gain: isHydro ? 0.42 : 0.28,
-        wetSend: 0.6,
+    // 2. Detonation core: chest-thump sub-bass & lowpassed physical membrane
+    const impactAt = isMirv ? 0.024 : isHydro ? 0.055 : 0.048;
+    playSubDrop(
+        v,
+        isHydro ? 105 : isMirv ? 115 : 92,
+        isHydro ? 22 : isMirv ? 34 : 27,
+        isHydro ? 1.55 : isMirv ? 0.68 : 1.05,
+        isHydro ? 0.68 : isMirv ? 0.52 : 0.58,
+        impactAt,
+    );
+    playBuffer(v, {
+        buffer: v.bank.taikoDrum[isMirv ? 0 : 1],
+        delay: impactAt,
+        rate: vary(v.rng, isHydro ? 0.54 : isMirv ? 0.88 : 0.68, 0.03),
+        rateEnd: isHydro ? 0.42 : isMirv ? 0.72 : 0.52,
+        attack: 0.006,
+        decay: isHydro ? 0.95 : isMirv ? 0.48 : 0.72,
+        filterType: "lowpass",
+        filterFreq: isHydro ? 210 : isMirv ? 320 : 240,
+        filterFreqEnd: 75,
+        filterQ: 0.65,
+        gain: isHydro ? 0.44 : isMirv ? 0.38 : 0.4,
+        wetSend: 0.25,
+    });
+    playTone(v, {
+        type: "triangle",
+        freq: isHydro ? 55 : isMirv ? 73.42 : 65.41,
+        freqEnd: isHydro ? 29 : isMirv ? 41.2 : 34.65,
+        delay: impactAt,
+        attack: 0.012,
+        hold: isHydro ? 0.14 : 0.06,
+        decay: isHydro ? 1.15 : isMirv ? 0.45 : 0.78,
+        filterType: "lowpass",
+        filterFreq: 180,
+        filterFreqEnd: 62,
+        filterQ: 0.7,
+        gain: isHydro ? 0.26 : 0.2,
+        wetSend: 0.28,
     });
 
-    // Cinema apocalyptic low brass drone resonance under Hydrogen & Atom blasts
-    if (!isMirv) {
-        playBrassEnsemble(v, {
-            freq: isHydro ? 73.42 : 98.0, // D2 / G2 seismic dark horn
-            freqEnd: isHydro ? 55.0 : 73.42,
-            delay: 0.06,
+    // 3. Rolling blast overpressure wave & Hydrogen secondary fusion shock
+    playFilteredNoise(v, {
+        color: "brown",
+        delay: impactAt + 0.01,
+        attack: isHydro ? 0.055 : 0.035,
+        decay: isHydro ? 1.95 : isMirv ? 0.72 : 1.35,
+        filterType: "lowpass",
+        filterFreq: isHydro ? 420 : isMirv ? 520 : 460,
+        filterFreqEnd: 65,
+        filterQ: 0.6,
+        gain: isHydro ? 0.48 : isMirv ? 0.34 : 0.42,
+        wetSend: 0.42,
+    });
+    playFilteredNoise(v, {
+        color: "pink",
+        delay: impactAt + 0.025,
+        attack: 0.045,
+        decay: isHydro ? 1.45 : isMirv ? 0.52 : 0.95,
+        filterType: "bandpass",
+        filterFreq: isHydro ? 360 : 440,
+        filterFreqEnd: 110,
+        filterQ: 0.65,
+        gain: isHydro ? 0.18 : 0.14,
+        wetSend: 0.45,
+    });
+
+    if (isHydro) {
+        const secondShockAt = impactAt + 0.285;
+        playSubDrop(v, 76, 20, 1.45, 0.52, secondShockAt);
+        playFilteredNoise(v, {
+            color: "brown",
+            delay: secondShockAt + 0.01,
             attack: 0.08,
-            hold: 0.14,
-            decay: isHydro ? 1.25 : 0.82,
-            gain: isHydro ? 0.38 : 0.26,
-            brightness: 0.68,
-            width: 0.55,
-            goldenHall: false,
+            decay: 1.85,
+            filterType: "lowpass",
+            filterFreq: 310,
+            filterFreqEnd: 55,
+            filterQ: 0.6,
+            gain: 0.34,
+            wetSend: 0.52,
+        });
+    }
+
+    // 4. Atmospheric fallout wind & delicate high-band Geiger dust (Atom & Hydrogen)
+    if (!isMirv) {
+        playFilteredNoise(v, {
+            color: "pink",
+            delay: 0.36,
+            attack: 0.22,
+            decay: isHydro ? 1.65 : 1.15,
+            filterType: "lowpass",
+            filterFreq: 340,
+            filterFreqEnd: 95,
+            filterQ: 0.55,
+            gain: isHydro ? 0.14 : 0.11,
+            wetSend: 0.55,
+        });
+        playBuffer(v, {
+            buffer: v.bank.geigerClicks,
+            delay: 0.44,
+            rate: isHydro ? 0.92 : 1.0,
+            attack: 0.12,
+            decay: isHydro ? 1.35 : 0.92,
+            filterType: "highpass",
+            filterFreq: 2200,
+            filterQ: 0.7,
+            gain: isHydro ? 0.09 : 0.065,
+            pan: 0.24,
+            wetSend: 0.3,
         });
     }
 }

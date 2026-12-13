@@ -50,8 +50,8 @@ const PERK_OWNER_ERA: readonly number[] = [
     3, 3, 3, // tactical_withdrawal, hold_the_line, maritime_economy
     4, 4, 4, // mass_mobilization, perimeter_doctrine, coal_and_steel
     5, 5, 5, // peaceful_atom, mechanized_advance, impenetrable_terrain
-    6, 6, 6, // shock_and_awe, too_big_to_fail, military_industrial_complex
-    7, 7, 7, // end_of_history, mission_accomplished, gunboat_diplomacy
+    6, 7, 6, // shock_and_awe, trade_corridors, military_industrial_complex
+    7, 6, 7, // end_of_history, mission_accomplished, overpressure
     3,       // proudly_landlocked (Renaissance/civic bastion)
 ];
 
@@ -746,7 +746,7 @@ export function synthUiEraPerk(v: VoiceRenderCtx, t: CueTrigger): void {
             playSteelImpact(v, { heavy: false, pitch: 1.35, delay: 0.032, gain: 0.24, wetSend: 0.32 });
             break;
 
-        case 19: // too_big_to_fail — Vault braam + digital market confirmation + metallic coin surge
+        case 19: // trade_corridors — Vault braam + digital market confirmation + metallic coin surge
             playCinemaBraam(v, { freq: 110.0, delay: 0.014, attack: 0.024, hold: 0.04, decay: 0.32, gain: 0.32 });
             playFmTone(v, { carrierFreq: 880.0, carrierFreqEnd: 1318.51, modRatio: 1.5, modIndex: 0.16, delay: 0.022, decay: 0.14, gain: 0.16 });
             playCoinShower(v, { count: isImpact ? 5 : 4, delay: 0.03, spacing: 0.03, pitch: 1.04, pitchClimb: 0.05, gain: 0.24, spread: 0.54 });
@@ -769,7 +769,7 @@ export function synthUiEraPerk(v: VoiceRenderCtx, t: CueTrigger): void {
             playFmTone(v, { carrierFreq: 880.0, carrierFreqEnd: 1760.0, modRatio: 2.0, modIndex: 0.22, modIndexEnd: 0.04, delay: 0.024, attack: 0.02, decay: 0.26, gain: 0.18, shimmerSend: 0.72 });
             break;
 
-        case 23: // gunboat_diplomacy — Deep futuristic orbital/oceanic sonar + splash + low sci-fi pad
+        case 23: // overpressure — Deep pulse + impact + low sci-fi pad
             playFmTone(v, { carrierFreq: 440.0, modRatio: 1.0, modIndex: 0.2, delay: 0.012, decay: 0.26, gain: 0.18, shimmerSend: 0.52 });
             playLiquidSplash(v, { delay: 0.018, decay: 0.28, pitch: 0.94, gain: 0.22 });
             playSciFiPad(v, [146.83, 220.0, 329.63], { delay: 0.026, attack: 0.045, decay: 0.42, gain: 0.26, sweepUp: false });

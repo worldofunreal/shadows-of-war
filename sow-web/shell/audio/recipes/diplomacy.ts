@@ -26,6 +26,7 @@ import {
     playLiquidSplash,
     playSteelImpact,
     playStereoWhoosh,
+    playStringSwell,
     playTactilePop,
     playTaikoHit,
 } from "../instruments.ts";
@@ -44,38 +45,41 @@ export function synthAllianceRequest(v: VoiceRenderCtx, _t: CueTrigger): void {
     playCasinoChime(v, { freq: 880.0, delay: 0.092, decay: 0.48, gain: 0.22, sparkle: 0.65, pan: 0.24 });
 }
 
-/** `AllianceFormed` — Royal covenant wax-seal + sweeping golden harp gliss + noble brass & choir bloom. */
+/**
+ * `AllianceFormed` — answer to `AllianceRequest`: same harp + celesta family, now resolving.
+ * Request leaves D5→A5 open (a fifth); Formed closes it into a D-major arpeggio over a soft bowed
+ * string bed and one clean bell. No drums, brass, choir or gliss (those read as noisy/annoying).
+ */
 export function synthAllianceFormed(v: VoiceRenderCtx, _t: CueTrigger): void {
-    playTaikoHit(v, { heavy: false, pitch: 1.0, gain: 0.38, rimCrack: 0.35 });
-    playTactilePop(v, { material: "stone", pitch: 0.98, gain: 0.36, shimmerSend: 0.28 });
+    // Soft wax-seal press (low, rounded — not a click)
+    playTactilePop(v, { material: "stone", pitch: 0.86, gain: 0.2, shimmerSend: 0.12 });
 
-    playHarpGliss(v, [293.66, 369.99, 440.0, 587.33, 659.25, 739.99, 1174.66], {
-        delay: 0.015,
-        stepSec: 0.036,
-        gain: 0.32,
-        decay: 0.85,
-        panStart: -0.55,
-        panEnd: 0.55,
-        shimmerSend: 0.68,
+    // Resolving arpeggio D5 → F#5 → A5 → D6, unhurried, alternating pan
+    const notes = [587.33, 739.99, 880.0, 1174.66];
+    notes.forEach((freq, i) => {
+        playHarpPluck(v, {
+            freq,
+            delay: 0.02 + i * 0.075,
+            decay: 0.55 + i * 0.1,
+            gain: 0.28,
+            pan: i % 2 === 0 ? -0.24 : 0.24,
+            shimmerSend: 0.3,
+        });
     });
-    playBrassEnsemble(v, {
-        freq: 293.66,
-        delay: 0.04,
-        attack: 0.035,
-        hold: 0.08,
-        decay: 0.65,
-        gain: 0.32,
-        brightness: 1.18,
+
+    // Warm bowed bed that blooms under the arpeggio and holds the D-major triad
+    playStringSwell(v, [293.66, 440.0, 587.33, 739.99], {
+        delay: 0.06,
+        attack: 0.12,
+        hold: 0.12,
+        decay: 0.7,
+        gain: 0.2,
+        brightness: 0.9,
         goldenHall: true,
     });
-    playChoirPad(v, [293.66, 440.0, 587.33, 739.99], {
-        delay: 0.08,
-        attack: 0.09,
-        decay: 0.95,
-        gain: 0.26,
-        goldenHall: true,
-    });
-    playCasinoChime(v, { freq: 1174.66, delay: 0.19, decay: 0.72, gain: 0.24, sparkle: 0.9 });
+
+    // Single clean celesta bell on the resolution (same chime voice as the request)
+    playCasinoChime(v, { freq: 1174.66, delay: 0.3, decay: 0.7, gain: 0.2, sparkle: 0.55, pan: 0.1 });
 }
 
 /** `AllianceEnded` — Dignified parchment fold + brass seal release + descending harp cadence. */
