@@ -371,8 +371,6 @@ export interface MenuState {
     loader_cycle_id: number;
     loader_job: string;
     loader_leader: string | null;
-    loader_info_leader: string;
-    loader_show_hero_briefing: boolean;
     loader_progress: number;
     loader_done: boolean;
     boot_campaign: string | null;

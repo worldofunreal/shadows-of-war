@@ -12,7 +12,6 @@ pub struct SplashState {
     pub job: SplashJob,
     pub loader_leader: Option<sow_core::player::Leader>,
     pub use_random_art: bool,
-    pub show_hero_briefing: bool,
     pub progress: f32,
     pub frames_drawn: u32,
     pub gpu_load_step: u8,
@@ -27,7 +26,6 @@ impl Default for SplashState {
             job: SplashJob::Boot,
             loader_leader: None,
             use_random_art: false,
-            show_hero_briefing: false,
             progress: 0.0,
             frames_drawn: 0,
             gpu_load_step: 0,
@@ -50,7 +48,6 @@ impl SplashState {
         self.job = new_job;
         self.loader_leader = None;
         self.use_random_art = false;
-        self.show_hero_briefing = false;
         self.done = false;
         self.target_phase = None;
         self.frames_drawn = 0;
@@ -63,7 +60,6 @@ impl SplashState {
         self.job = new_job;
         self.loader_leader = Some(leader);
         self.use_random_art = false;
-        self.show_hero_briefing = false;
         self.done = false;
         self.target_phase = None;
         self.frames_drawn = 0;

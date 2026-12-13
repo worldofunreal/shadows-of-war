@@ -7344,17 +7344,6 @@ fn loader_leader_id(splash: &crate::ui::loading_screen::SplashState) -> Option<S
     }
 }
 
-fn loader_info_leader_slug(
-    splash: &crate::ui::loading_screen::SplashState,
-    selected_leader: sow_core::player::Leader,
-) -> String {
-    splash
-        .loader_leader
-        .unwrap_or(selected_leader)
-        .id()
-        .to_string()
-}
-
 fn notice_name(notice: Option<crate::LobbyNotice>) -> Option<&'static str> {
     match notice {
         Some(crate::LobbyNotice::HostLeft) => Some("host_left"),
@@ -7669,7 +7658,6 @@ pub(crate) fn publish_state(app: &mut SowApp) {
     let rust_build_started_at = crate::diag::startup_perf_timer();
     refresh_web_leaderboard_cache(app);
 
-    let selected_leader_for_loader = app.ui.app.main_menu_state.selected_leader;
     let loader_progress = loader_progress_percent(&app.ui.app.splash_state);
 
     let payload = if app.ui.app.phase == crate::ClientPhase::Playing {
@@ -7685,8 +7673,6 @@ pub(crate) fn publish_state(app: &mut SowApp) {
             "loader_cycle_id": app.ui.app.splash_state.cycle_id,
             "loader_job": splash_job_name(&app.ui.app.splash_state.job),
             "loader_leader": loader_leader_id(&app.ui.app.splash_state),
-            "loader_info_leader": loader_info_leader_slug(&app.ui.app.splash_state, selected_leader_for_loader),
-            "loader_show_hero_briefing": app.ui.app.splash_state.show_hero_briefing,
             "loader_progress": loader_progress,
             "loader_done": app.ui.app.splash_state.done,
             "hud": hud_payload,
@@ -7804,8 +7790,6 @@ struct MenuInputs {
     loader_cycle_id: u32,
     loader_job: crate::ui::loading_screen::SplashJob,
     loader_leader: Option<String>,
-    loader_info_leader: String,
-    loader_show_hero_briefing: bool,
     loader_progress: f32,
     loader_done: bool,
     boot_campaign: Option<String>,
@@ -7875,8 +7859,6 @@ fn menu_inputs(app: &SowApp) -> MenuInputs {
         loader_cycle_id: splash.cycle_id,
         loader_job: splash.job,
         loader_leader: loader_leader_id(splash),
-        loader_info_leader: loader_info_leader_slug(splash, selected_leader),
-        loader_show_hero_briefing: splash.show_hero_briefing,
         loader_progress: loader_progress_percent(splash),
         loader_done: splash.done,
         boot_campaign: app.boot_campaign_pending.clone(),
@@ -8118,8 +8100,6 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         "loader_cycle_id": inputs.loader_cycle_id,
         "loader_job": splash_job_name(&inputs.loader_job),
         "loader_leader": inputs.loader_leader,
-        "loader_info_leader": inputs.loader_info_leader,
-        "loader_show_hero_briefing": inputs.loader_show_hero_briefing,
         "loader_progress": inputs.loader_progress,
         "loader_done": inputs.loader_done,
         "boot_campaign": inputs.boot_campaign,

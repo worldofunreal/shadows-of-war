@@ -804,7 +804,7 @@ export function renderHeroBriefing(
           heroBriefingText("site.leader_" + slug + "_description") ||
           heroBriefingText("heroes.enhanced_bonuses");
     const surfaceName =
-        ["home", "selection", "modal", "loader", "draft"].indexOf(surface || "") !== -1 ? surface : "default";
+        ["home", "selection", "modal", "draft"].indexOf(surface || "") !== -1 ? surface : "default";
     const id = /^[a-z][a-z0-9_-]*$/.test(String(headingId || "")) ? " id='" + headingId + "'" : "";
     const headerRow =
         civilization || tagsMarkup
@@ -873,8 +873,6 @@ export function renderHeroBriefing(
         "</section>"
     );
 }
-
-window.SOW_renderHeroBriefing = renderHeroBriefing;
 
 function hideBrokenHeroBriefingIcon(event: Event): void {
     const image = event && (event.target as Element | null);

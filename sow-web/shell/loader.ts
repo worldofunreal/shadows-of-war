@@ -15,8 +15,6 @@
         settings?: { reduced_motion?: boolean };
         loader_job?: string;
         loader_leader?: unknown;
-        loader_info_leader?: unknown;
-        loader_show_hero_briefing?: boolean;
         loader_cycle_id?: unknown;
         loader_done?: boolean;
         intro_draft_prewarm?: boolean;
@@ -256,61 +254,12 @@
         return /^[a-z0-9_]+$/.test(slug) ? slug : null;
     }
 
-    function leaderIdSlugForState(state: LoaderState | null | undefined) {
-        const leader = stateLeader(state);
-        const slug = leader && typeof leader.slug === "string" ? leader.slug : "";
-        return /^[a-z0-9_]+$/.test(slug) ? slug : null;
-    }
-
-    function loaderInfoSlug(state: LoaderState | null | undefined) {
-        const slug = String((state && state.loader_info_leader) || "");
-        if (/^[a-z0-9_]+$/.test(slug)) return slug;
-        return leaderIdSlugForState(state);
-    }
-
     function loaderCycleId(state: LoaderState | null | undefined) {
         const value = state && state.loader_cycle_id;
         return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
     }
 
-    function setLoaderInfo(state: LoaderState | null | undefined) {
-        const box = document.getElementById("loader-ability");
-        if (!box) return;
-        if (
-            !state ||
-            state.loader_show_hero_briefing !== true ||
-            typeof window.SOW_renderHeroBriefing !== "function"
-        ) {
-            box.hidden = true;
-            box.innerHTML = "";
-            loaderBriefingKey = null;
-            return;
-        }
-        const slug = state.loader_leader === "random" ? "random" : loaderInfoSlug(state);
-        if (!slug) {
-            box.hidden = true;
-            box.innerHTML = "";
-            loaderBriefingKey = null;
-            return;
-        }
-        const key = String(state.loader_cycle_id || 0) + ":" + slug;
-        if (loaderBriefingKey !== key) {
-            // Pass the loader's own leader entry so its art slug resolves without the menu's leader list.
-            const markup = window.SOW_renderHeroBriefing(stateLeader(state) || slug, "loader");
-            if (!markup) {
-                box.hidden = true;
-                box.innerHTML = "";
-                loaderBriefingKey = null;
-                return;
-            }
-            box.innerHTML = markup;
-            loaderBriefingKey = key;
-        }
-        box.hidden = false;
-    }
-
     function syncLoaderArt(state: LoaderState) {
-        setLoaderInfo(state);
         if (
             !root ||
             !loaderReadyDispatched ||
@@ -360,7 +309,6 @@
     let mapRetryListenerBound = false;
     let loaderVisible = false;
     let loaderReadyDispatched = false;
-    let loaderBriefingKey: string | null = null;
     let preparedLeaderArt: LeaderArt | null = null;
     let preparingMenuBackdrop: LeaderArt | null = null;
     let readyMenuBackdrop: LeaderArt | null = null;
@@ -512,7 +460,6 @@
                         <span id="loader-map-error-text"></span>
                         <button id="loader-map-retry" type="button"></button>
                     </section>
-                    <section id="loader-ability" class="loader-ability" hidden aria-live="polite"></section>
                     <div id="loader-bar-wrap" class="loader-bar-wrap">
                         <img id="loader-bar-empty" class="loader-bar-empty" alt="" decoding="async" fetchpriority="high">
                         <div id="loader-bar-fill" class="loader-bar-fill">
@@ -874,7 +821,6 @@
     window.SOW_assetUrl = assetUrl;
     window.addEventListener("sow:locale-change", () => {
         refreshLoaderText();
-        if (latestLoaderState) setLoaderInfo(latestLoaderState);
     });
     window.SOW_syncWebLoader = sync;
 

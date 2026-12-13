@@ -132,12 +132,6 @@ declare global {
         SOW_trackExperienceEvent: (payload: unknown) => void;
         SOW_isAndroidTwa: () => boolean;
         SOW_hasText: (key: string) => boolean;
-        SOW_renderHeroBriefing: (
-            leaderOrSlug: unknown,
-            surface?: string,
-            headingId?: string,
-            tagsMarkup?: string,
-        ) => string;
         SOW_getLocale: () => string;
         SOW_getLocaleLabel: (locale: string) => string;
         SOW_getSupportedLocales: () => string[];
