@@ -336,16 +336,7 @@ pub const CAMPAIGN_SERIES: &[CampaignSeries] = &[
 ];
 
 // Episodes are playable only when listed here.
-pub const PUBLISHED_EPISODES: &[&str] = &[
-    "boudica",
-    "six_sky_maya_01",
-    "six_sky_peten",
-    "six_sky_tikal",
-    "six_sky_modern",
-    "six_sky_council",
-    "deploy_ffa",
-    "deploy_tvt",
-];
+pub const PUBLISHED_EPISODES: &[&str] = &["deploy_ffa"];
 
 fn legacy_tactics_completed(completed: &std::collections::BTreeSet<String>) -> bool {
     (1..=8).all(|index| completed.contains(&format!("six_sky_maya_{index:02}")))
@@ -397,7 +388,8 @@ pub fn series_completed_count(
 
 /// Completion gate for the onboarding campaign and the Daily / Weekly Ops it unlocks.
 pub fn tactics_completed(completed_episodes: &std::collections::BTreeSet<String>) -> bool {
-    legacy_tactics_completed(completed_episodes)
+    completed_episodes.contains(INTRO_EPISODE_ID)
+        || legacy_tactics_completed(completed_episodes)
         || CAMPAIGN_SERIES
             .iter()
             .find(|series| series.id == "lady_six_sky")
@@ -480,13 +472,24 @@ mod tests {
     #[test]
     fn six_sky_campaign_requires_manual_play_before_the_council() {
         assert_eq!(INTRO_EPISODE_ID, "deploy_ffa");
+        assert!(episode_is_published("deploy_ffa"));
+        for id in [
+            "boudica",
+            "six_sky_maya_01",
+            "six_sky_peten",
+            "six_sky_tikal",
+            "six_sky_modern",
+            "six_sky_council",
+            "deploy_tvt",
+        ] {
+            assert!(!episode_is_published(id), "{id} should be unpublished");
+        }
         let route = CAMPAIGN_SERIES[0].episodes;
         let empty = std::collections::BTreeSet::new();
         assert_eq!(episode("unknown"), None);
-        assert!(access_granted("boudica", &empty, &empty));
+        assert!(access_granted("deploy_ffa", &empty, &empty));
         assert!(!access_granted("unknown", &empty, &empty));
         for (index, &id) in route.iter().enumerate() {
-            assert!(episode_is_published(id));
             let completed = route[..index].iter().map(|id| id.to_string()).collect();
             assert!(access_granted(id, &completed, &empty));
             assert!(!tactics_completed(&completed));
@@ -495,6 +498,10 @@ mod tests {
                 assert!(!access_granted(id, &empty, &empty));
             }
         }
+        let intro_only: std::collections::BTreeSet<String> =
+            [INTRO_EPISODE_ID.to_string()].into_iter().collect();
+        assert!(tactics_completed(&intro_only));
+
         let completed = route.iter().map(|id| id.to_string()).collect();
         assert!(tactics_completed(&completed));
         assert_eq!(earned_leader(&completed), Some(Leader::of("lady_six_sky")));

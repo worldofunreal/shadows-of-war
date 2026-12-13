@@ -707,7 +707,9 @@ impl SowApp {
         let zmax = camera_zoom_upper_bound(self.input.screen_w, self.input.screen_h).max(zmin);
         let previous_zoom = self.input.target_zoom;
         self.input.target_zoom = (previous_zoom * (1.0 + scroll * 0.15)).clamp(zmin, zmax);
-        self.record_tutorial_zoom(self.input.target_zoom - previous_zoom);
+        // Count the gesture, not the clamped change: at the zoom floor the camera cannot move,
+        // yet the player still performed the zoom-out the tutorial asked for.
+        self.record_tutorial_zoom(scroll);
     }
 
     fn cancel_pointer_gesture(&mut self) {

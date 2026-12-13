@@ -976,9 +976,9 @@ function renderStoreSkinPromo(skin: MenuSkinOffer) {
             : achievementReward
               ? " data-profile-tab='achievements'"
               : " data-saga-id='" +
-                (introReward ? "six_sky" : "advanced_tactics") +
+                (introReward ? "deployment_practice" : "advanced_tactics") +
                 "'" +
-                (introReward ? " data-episode-id='six_sky_maya_01'" : "");
+                (introReward ? " data-episode-id='deploy_ffa'" : "");
         action =
             "<div class='sow-store__buy-row'>" +
             "<button class='sow-store__buy' type='button' data-command='" + command + "'" +
@@ -990,7 +990,7 @@ function renderStoreSkinPromo(skin: MenuSkinOffer) {
                       ? SOW_t("profile.achievements")
                       : SOW_t(
                           introReward
-                              ? "lobbies.campaign_six_sky_maya_01_title"
+                              ? "lobbies.campaign_deploy_ffa_title"
                               : "lobbies.campaign_advanced_tactics_title",
                       ),
             ) +
@@ -1012,11 +1012,14 @@ function renderBundleCurrencyButton(
     cost: number,
 ) {
     const isGems = currency === "gems";
+    const onSale = baseCost > cost;
     const insufficient = storeBalance(currency) < cost;
     const disabled = insufficient || (menuUi.state && menuUi.state.store_busy) ? " disabled" : "";
     const amountClass = insufficient ? "sow-store__currency-amount--insufficient" : "";
+    const strikeHtml = onSale ? "<s class='sow-store__list-price'>" + esc(baseCost) + "</s> " : "";
     return (
         "<button class='sow-store__buy sow-store__bundle-buy" +
+        (onSale ? " sow-store__buy--on-sale" : "") +
         (insufficient ? " sow-store__buy--insufficient" : "") +
         "' type='button' data-command='open_offer_purchase' data-offer-id='" +
         esc(bundle.id) +
@@ -1025,9 +1028,7 @@ function renderBundleCurrencyButton(
         "'" +
         disabled +
         ">" +
-        "<s class='sow-store__list-price'>" +
-        esc(baseCost) +
-        "</s> " +
+        strikeHtml +
         renderCurrencyAmount(cost, isGems ? "gem" : "crown", amountClass) +
         "</button>"
     );
@@ -1115,12 +1116,18 @@ function renderStoreBundleOfferCard(bundle: MenuStoreBundleOffer) {
         esc(bundle.theme_key) +
         (quote.allOwned ? " is-owned" : "") +
         "'>" +
+        "<div class='sow-store__bundle-main'>" +
         "<div class='sow-store__bundle-top'>" +
-        "<span class='sow-store__bundle-discount'>-" +
-        esc(bundle.discount_percent) +
-        "% OFF</span>" +
+        "<em class='sow-store__bundle-kicker'>" +
+        esc(SOW_t(isSkin ? "store.skins" : "store.leaders")) +
+        "</em>" +
+        "<span class='sow-store__bundle-badges'>" +
         "<span class='sow-store__bundle-timer'>" +
         esc(offerTimeLeft(bundle.ends_at)) +
+        "</span>" +
+        "<b class='sow-store__bundle-discount'>-" +
+        esc(bundle.discount_percent) +
+        "%</b>" +
         "</span>" +
         "</div>" +
         "<div class='sow-store__bundle-visual'>" +
@@ -1140,7 +1147,10 @@ function renderStoreBundleOfferCard(bundle: MenuStoreBundleOffer) {
         "<div class='sow-store__bundle-chips'>" +
         rosterChipsHtml +
         "</div>" +
+        "</div>" +
+        "<div class='sow-store__bundle-rail'>" +
         actionsHtml +
+        "</div>" +
         "</article>"
     );
 }

@@ -7387,7 +7387,7 @@ fn campaign_payload(progress: &crate::player_progress::PlayerProgress) -> serde_
     let continue_episode = CampaignId::all()
         .into_iter()
         .find(|episode| {
-            episode.series_id() == "lady_six_sky"
+            sow_data::campaign::episode_is_published(episode.episode_id())
                 && episode.is_unlocked(progress)
                 && !episode.is_completed(progress)
         });
@@ -8050,7 +8050,10 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         "advanced_tactics",
         &progress.completed_episodes,
     );
-    let six_sky_maya_01_completed = progress.completed_episodes.contains("six_sky_maya_01");
+    let six_sky_maya_01_completed = progress.completed_episodes.contains("six_sky_maya_01")
+        || progress
+            .completed_episodes
+            .contains(sow_data::campaign::INTRO_EPISODE_ID);
     let lady_six_sky_episodes_completed =
         sow_data::campaign::series_completed_count("lady_six_sky", &progress.completed_episodes);
     sow_data::missions::sync_hands_for_periods(

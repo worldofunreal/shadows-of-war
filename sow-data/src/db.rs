@@ -5501,7 +5501,11 @@ impl PlayerDb {
                 let six_sky_maya_01_completed = account
                     .profile
                     .completed_episodes
-                    .contains("six_sky_maya_01");
+                    .contains("six_sky_maya_01")
+                    || account
+                        .profile
+                        .completed_episodes
+                        .contains(crate::campaign::INTRO_EPISODE_ID);
                 let lady_six_sky_episodes_completed = crate::campaign::series_completed_count(
                     "lady_six_sky",
                     &account.profile.completed_episodes,

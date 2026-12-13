@@ -1999,12 +1999,13 @@ export function renderCampaign() {
 
     const totalCompleted = episodes.filter((e) => e.completed).length;
     const tacticsDone = Boolean(campaign && campaign.tactics_completed);
-    const requestedSaga = menuUi.selectedCampaignSaga || (!tacticsDone ? "six_sky" : "all");
+    const defaultSaga = sagasMap.has("deployment_practice") ? "deployment_practice" : "all";
+    const requestedSaga = menuUi.selectedCampaignSaga || (!tacticsDone ? defaultSaga : "all");
     const activeSaga =
         requestedSaga === "all" || sagasMap.has(requestedSaga)
             ? requestedSaga
-            : !tacticsDone && sagasMap.has("six_sky")
-              ? "six_sky"
+            : !tacticsDone
+              ? defaultSaga
               : "all";
     menuUi.selectedCampaignSaga = activeSaga;
 

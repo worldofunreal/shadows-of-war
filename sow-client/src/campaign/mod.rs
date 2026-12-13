@@ -310,8 +310,21 @@ pub(crate) fn tutorial_camera_frame(
     if !config.tutorial {
         return None;
     }
-    let (player_x, player_y) = config.player_spawn?;
-    let player_pt = (player_x as f32 + 0.5, player_y as f32 + 0.5);
+    let player_pt = if let Some((player_x, player_y)) = config.player_spawn {
+        (player_x as f32 + 0.5, player_y as f32 + 0.5)
+    } else if campaign.episode_id() == "deploy_ffa" {
+        // Manual deployment leaves `player_spawn` unset; frame Mesoamerica around the scripted roster
+        // instead of dropping the camera onto the center of the world map.
+        config
+            .scripted_spawns
+            .iter()
+            .find(|spawn| spawn.campaign_faction_id.as_deref() == Some("calakmul"))
+            .map_or((400.5, 319.5), |spawn| {
+                (spawn.x as f32 + 0.5, spawn.y as f32 + 0.5)
+            })
+    } else {
+        return None;
+    };
     let target = config.scripted_spawns.iter().find(|spawn| {
         if campaign.is_boudica() {
             spawn.campaign_faction_id.as_deref() == Some("roman_outpost")
@@ -336,7 +349,9 @@ pub(crate) fn tutorial_camera_frame(
         crate::camera_zoom_lower_bound(screen_w, screen_h, config.map_width, config.map_height);
     // Episode 2 opens on the player and first target, then guides the player to
     // zoom out. Keep that opening at the same readable scale as the first mission.
-    let max_tile_css = if campaign == CampaignId::intro()
+    let max_tile_css = if campaign == CampaignId::intro() && config.player_spawn.is_none() {
+        11.0
+    } else if campaign == CampaignId::intro()
         || campaign.episode_id() == "six_sky_peten"
     {
         13.5

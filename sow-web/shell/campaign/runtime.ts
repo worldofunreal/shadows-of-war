@@ -1165,9 +1165,10 @@ export function create(
             definition.settings?.deployment_practice &&
             (facts.match_end === true || Number(facts.match_end || 0) > 0)
         ) {
-            const finishStep = definition.steps.find(
-                (step) => step.type === "objective" && step.trigger?.type === "match_end",
-            );
+            const finishStep =
+                definition.steps.find(
+                    (step) => step.type === "objective" && step.trigger?.type === "match_end",
+                ) || definition.steps.find((step) => step.type === "end");
             if (finishStep && state.id !== finishStep.id) {
                 activeReaction = null;
                 enter(finishStep.id);

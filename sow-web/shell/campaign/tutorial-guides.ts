@@ -426,10 +426,18 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (step && step.type === "objective") {
             const guideAction = step.guide ? window.SOWCampaign.guideAction(step) : "";
+            const upgradeButtonGuided =
+                step.guide?.kind === "world" &&
+                step.guide.target === "upgrade_structure" &&
+                Boolean(
+                    anchor?.control ||
+                        (tutorial.upgrade_structure &&
+                            Number.isFinite(Number(tutorial.upgrade_structure.x))),
+                );
             if (
                 !step.guide ||
                 guideAction === "upgrade_progress" ||
-                step.trigger?.type === "structure_level"
+                (step.trigger?.type === "structure_level" && !upgradeButtonGuided)
             ) {
                 context.statusOnly = true;
                 context.statusLabel =
@@ -488,7 +496,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             document.elementFromPoint
         ) {
             const blocker = document.elementFromPoint(anchor.x, anchor.y);
-            const panel = blocker?.closest<HTMLElement>(".sow-hud__sheet, .sow-policies");
+            const panel = blocker?.closest<HTMLElement>(".sow-hud__sheet, .sow-policies, .sow-era");
             const closeButton = panel?.querySelector<HTMLElement>(
                 ".sow-hud__close-btn, .sow-policies__close",
             );
