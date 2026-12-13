@@ -29,7 +29,7 @@ presupuesto = mín(presupuesto, tope × (tick_rate_ms / 100) × game_speed)
 después del tope (el tope no los limita):
             neutral: × NEUTRAL_CAPTURE_SPEED_MULTIPLIER (6.0) × ritmo_del_mapa (1.0–1.15)
             jugador: × endgame (1.0–1.35) × defensor_chico (1.0–2.0)
-            todos:   × política Future (+25%) × campamentos (apagado) × habilidades de héroe
+            todos:   × campamentos (apagado) × habilidades de héroe
 ```
 
 | Pieza | Valor | Dónde | Origen |
@@ -47,7 +47,6 @@ después del tope (el tope no los limita):
 | ritmo del mapa (neutral) | 1.0 hasta 50% ocupado, 1.15 en 90% | `neutral_expansion_pacing_multiplier` | nuestro |
 | endgame (jugador) | 1.0 hasta 15% del mapa tuyo, 1.35 en 50% | `endgame_conquest_multiplier` | nuestro |
 | defensor chico (jugador) | 2.0 con ≤200 casillas del defensor, 1.0 con ≥2,000 | `small_defender_multiplier` | nuestro |
-| política Future | ×1.25 para cualquier objetivo | `EraBonus::conquest_speed_multiplier` en `combat_tiles.rs` | nuestro |
 | campamentos | `1 + puntos/300`; apagado porque `camp_capture_base_points = 0` | `camp_conquest_multiplier` en `building/core.rs` | nuestro |
 
 ### Qué manda en cada situación
@@ -138,4 +137,5 @@ No adivinar con una sola pieza: calcular las cuatro con los números de la parti
 - **2026-11-30**: multiplicador de tropas de 1.5x en 10M → 1.25x en 100M. Factor de frente: tribus 6, naciones y humanos 4. Endgame 1.75x → 1.35x. Frente mínimo 25 contra jugadores. Bono por defensor chico (2.0 → 1.0 entre 200 y 2,000 casillas). Remate máximo 36 → 80 casillas. Exponente del tope por tropas 0.65 → 0.60.
 - **2026-12-03**: Gunboat Diplomacy suma ×1.25 al presupuesto de conquista después del tope, contra cualquier objetivo.
 - **2026-12-12**: Mechanized Advance sube ×1.35 el tope por tropas antes de calcular el presupuesto; Impenetrable Terrain aumenta ×1.5 la defensa de todo el territorio.
+- **2026-12-12**: Gunboat Diplomacy sale de Futuro. Avance mecanizado queda como política de ritmo de conquista.
 - **Pendiente**: campamentos militares sobre el frente, antes del tope y con un máximo; siguen apagados hasta balancear lo demás.

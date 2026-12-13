@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use wyrand::WyRand;
 
+mod airdrops;
 pub mod combat;
 #[cfg(test)]
 mod hero_ability_tests;

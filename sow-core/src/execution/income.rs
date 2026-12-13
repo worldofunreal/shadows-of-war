@@ -65,6 +65,7 @@ impl SowEngine {
                         .player_mut(station.owner_id)
                         .filter(|owner| owner.alive && owner.tile_count > 0)
                 {
+                    let gold = gold * owner.era_bonus.trade_cart_gold_multiplier;
                     owner.credit_gold(gold);
                     self.state.events.push(GameEvent::LandTradeDelivered {
                         owner_id: station.owner_id,

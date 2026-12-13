@@ -245,6 +245,12 @@ pub fn nuke_outer_radius(level: u8) -> u32 {
     }
 }
 
+pub const MIRV_SPREAD_RADIUS: u32 = 240;
+
+pub fn nuke_damage_radius(base_radius: u32, multiplier: f64) -> u32 {
+    (f64::from(base_radius) * multiplier).round() as u32
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Projectile {
     pub id: u64,
@@ -552,6 +558,20 @@ pub enum GameEvent {
         tile: u32,
         troops_lost: f64,
     },
+    AirdropStatus {
+        owner_id: u16,
+        target_owner: u16,
+        target_tile: u32,
+        status: AirdropStatus,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AirdropStatus {
+    Incoming,
+    Landed,
+    Canceled,
+    Rejected,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

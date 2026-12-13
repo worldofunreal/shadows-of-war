@@ -9,7 +9,7 @@ impl SowEngine {
         use crate::rng::NextIntExt;
 
         const MAX_MIRV_WARHEADS: usize = 28;
-        const RADIUS: i32 = 240;
+        const RADIUS: i32 = crate::game::MIRV_SPREAD_RADIUS as i32;
         const MIN_SPREAD: u32 = 34;
         const MIN_SPREAD_SQ: u32 = MIN_SPREAD * MIN_SPREAD;
 
@@ -360,7 +360,11 @@ impl SowEngine {
     ) -> Vec<TerritoryChange> {
         let w = self.state.map.width;
         let h = self.state.map.height;
-        let outer_sq = (outer * outer) as i64;
+        let normal_outer_sq = i64::from(outer).pow(2);
+        let multiplier = self.state.player(owner_id)
+            .map_or(1.0, |p| p.era_bonus.nuke_blast_range_multiplier);
+        let outer = crate::game::nuke_damage_radius(outer, multiplier);
+        let outer_sq = i64::from(outer).pow(2);
         let inner_sq = (inner * inner) as i64;
         let cx_i = cx as i32;
         let cy_i = cy as i32;
@@ -490,7 +494,7 @@ impl SowEngine {
                             let ty = tile / w;
                             let dx = tx as i64 - cx as i64;
                             let dy = ty as i64 - cy as i64;
-                            dx * dx + dy * dy <= outer_sq
+                            dx * dx + dy * dy <= normal_outer_sq
                         },
                     );
                 if (dest_destroyed || route_damaged || cart_hit)
@@ -527,14 +531,14 @@ impl SowEngine {
             let dx = fx as i64 - cx as i64;
             let dy = fy as i64 - cy as i64;
             let dist_sq = dx * dx + dy * dy;
-            if dist_sq > outer_sq {
+            if dist_sq > normal_outer_sq {
                 continue;
             }
             let before = fleet.troops;
             if dist_sq <= inner_sq {
                 fleet.troops = 0.0;
             } else if fleet.owner_id != owner_id {
-                let ratio = 1.0 - (dist_sq as f64 / outer_sq as f64);
+                let ratio = 1.0 - (dist_sq as f64 / normal_outer_sq as f64);
                 let damage = match fleet.unit_type {
                     crate::game::UnitType::TransportShip => before * ratio,
                     crate::game::UnitType::TradeShip | crate::game::UnitType::Warship => {

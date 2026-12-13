@@ -29,7 +29,8 @@ pub const GAMEPLAY_FORMAT_VERSION: u64 = 10;
 // 22: Keep the `public_ghost_iq_test` Option slot in binary GameConfig serialization when None.
 // 23: Custom lobby hosts can toggle launch-on-full; lobby snapshots include a title.
 // 24: `OfferToAllies` intent (bulk ally resource request / trade in one intent).
-pub const LIVE_PROTOCOL_VERSION: u64 = 24;
+// 25: Airdrop intent and status events.
+pub const LIVE_PROTOCOL_VERSION: u64 = 25;
 
 /// What two builds must share to play together. The public version is left out on
 /// purpose: a server, price or menu release must not lock out store and portal clients.
@@ -222,6 +223,7 @@ pub enum GameplayIntent {
         pay_gold: f64,
         pay_troops: f64,
     },
+    Airdrop { target_tile: u32, troops: f64 },
 }
 
 /// Boat control frame for INK TIDE lockstep turns.

@@ -115,8 +115,8 @@ impl Era {
             Era::Renaissance => [TacticalWithdrawal, HoldTheLine, MaritimeEconomy],
             Era::Industrial => [MassMobilization, PerimeterDoctrine, CoalAndSteel],
             Era::Atomic => [PeacefulAtom, MechanizedAdvance, ImpenetrableTerrain],
-            Era::Modern => [ShockAndAwe, TooBigToFail, MilitaryIndustrialComplex],
-            Era::Future => [EndOfHistory, MissionAccomplished, GunboatDiplomacy],
+            Era::Modern => [ShockAndAwe, MilitaryIndustrialComplex, MissionAccomplished],
+            Era::Future => [EndOfHistory, Overpressure, TradeCorridors],
         }
     }
 }
@@ -151,11 +151,13 @@ pub enum Card {
     #[serde(alias = "PeaceDividend")]
     ImpenetrableTerrain,
     ShockAndAwe,
-    TooBigToFail,
+    #[serde(alias = "TooBigToFail")]
+    Overpressure,
     MilitaryIndustrialComplex,
     MissionAccomplished,
     EndOfHistory,
-    GunboatDiplomacy,
+    #[serde(alias = "GunboatDiplomacy")]
+    TradeCorridors,
 }
 
 /// What a one-time card grants the moment it is kept.
@@ -220,11 +222,11 @@ impl Card {
             MechanizedAdvance,
             ImpenetrableTerrain,
             ShockAndAwe,
-            TooBigToFail,
+            Overpressure,
             MilitaryIndustrialComplex,
             MissionAccomplished,
             EndOfHistory,
-            GunboatDiplomacy,
+            TradeCorridors,
         ]
     };
 
@@ -255,11 +257,11 @@ impl Card {
             Card::MechanizedAdvance => "mechanized_advance",
             Card::ImpenetrableTerrain => "impenetrable_terrain",
             Card::ShockAndAwe => "shock_and_awe",
-            Card::TooBigToFail => "too_big_to_fail",
+            Card::Overpressure => "overpressure",
             Card::MilitaryIndustrialComplex => "military_industrial_complex",
             Card::MissionAccomplished => "mission_accomplished",
             Card::EndOfHistory => "end_of_history",
-            Card::GunboatDiplomacy => "gunboat_diplomacy",
+            Card::TradeCorridors => "trade_corridors",
         }
     }
 
@@ -271,11 +273,6 @@ impl Card {
             Card::RoyalTreasury => Some(Payout::ResourceBundle {
                 troops: 0,
                 gold_seconds: 60,
-                flat_gold: 0,
-            }),
-            Card::TooBigToFail => Some(Payout::ResourceBundle {
-                troops: 0,
-                gold_seconds: 300,
                 flat_gold: 0,
             }),
             _ => None,
@@ -314,16 +311,12 @@ impl Card {
             Card::PeacefulAtom => bonus.nuke_cost -= 0.25,
             Card::MechanizedAdvance => bonus.max_tiles_per_tick_multiplier *= 1.35,
             Card::ImpenetrableTerrain => bonus.defense *= 1.50,
-            Card::ShockAndAwe => bonus.attack += 0.20,
+            Card::Overpressure => bonus.nuke_blast_range_multiplier = 1.20,
             Card::MilitaryIndustrialComplex => bonus.upgrade_pct += 20,
-            Card::EndOfHistory => bonus.sam_range_multiplier *= 1.25,
-            Card::MissionAccomplished => bonus.nuke_speed_multiplier *= 1.50,
-            Card::GunboatDiplomacy => bonus.conquest_speed_multiplier *= 1.25,
-            Card::SpoilsOfWar
-            | Card::RoyalTreasury
-            | Card::MechanizedAdvance
-            | Card::TooBigToFail
-            | Card::ImpenetrableTerrain => {}
+            Card::EndOfHistory => bonus.sam_range_multiplier *= 1.50,
+            Card::MissionAccomplished => bonus.nuke_speed_multiplier = 1.50,
+            Card::TradeCorridors => bonus.trade_cart_gold_multiplier = 1.35,
+            Card::SpoilsOfWar | Card::RoyalTreasury | Card::ShockAndAwe => {}
         }
     }
 }
@@ -367,8 +360,10 @@ pub struct EraBonus {
     pub sam_range_multiplier: f64,
     /// Multiplier on nuke path steps per tick.
     pub nuke_speed_multiplier: f64,
-    /// Multiplier on territory tiles captured per tick.
-    pub conquest_speed_multiplier: f64,
+    /// Multiplier on the outer troop damage radius of a nuclear explosion.
+    pub nuke_blast_range_multiplier: f64,
+    /// Gold multiplier on cart deliveries received by this player.
+    pub trade_cart_gold_multiplier: f64,
     /// Multiplier on the troop-scaled maximum tiles captured per tick.
     pub max_tiles_per_tick_multiplier: f64,
     /// Extra interceptions each SAM Tower holds.
@@ -408,7 +403,8 @@ impl Default for EraBonus {
             elimination_gold_multiplier: 1.0,
             sam_range_multiplier: 1.0,
             nuke_speed_multiplier: 1.0,
-            conquest_speed_multiplier: 1.0,
+            nuke_blast_range_multiplier: 1.0,
+            trade_cart_gold_multiplier: 1.0,
             max_tiles_per_tick_multiplier: 1.0,
             sam_charges: 0,
             trade_upgrade_pct: 0,
@@ -634,6 +630,14 @@ const COUNCIL_GOLD_TICKS: [u64; 4] = [300, 150, 600, 50];
 pub const DEFAULT_COUNCIL_MASK: u16 =
     (CouncilEconomy::Balanced as u16) | ((CouncilAttack::Passive as u16) << 2) | (1 << 4);
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct PendingAirdrop {
+    pub(crate) target_tile: u32,
+    pub(crate) target_owner: u16,
+    pub(crate) troops: f64,
+    pub(crate) arrival_tick: u64,
+}
+
 /// One player's policies, Council settings and the open offer waiting for their answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -661,10 +665,12 @@ pub struct PlayerEraCards {
     /// Legacy Council pause bit retained for serialized-match compatibility.
     /// It no longer affects automation.
     pub paused: bool,
-    /// The player has launched a nuke (ends the Peace Dividend).
+    /// Legacy nuke launch marker retained for serialized checkpoints.
     pub launched_nuke: bool,
     /// Retains the old gold field in serialized checkpoints.
     pub budget: f64,
+    pub(crate) pending_airdrop: Option<PendingAirdrop>,
+    pub(crate) airdrop_used: bool,
 }
 
 impl Default for PlayerEraCards {
@@ -683,6 +689,8 @@ impl Default for PlayerEraCards {
             paused: false,
             launched_nuke: false,
             budget: 0.0,
+            pending_airdrop: None,
+            airdrop_used: false,
         }
     }
 }
@@ -693,6 +701,12 @@ impl PlayerEraCards {
             mask: (DEFAULT_COUNCIL_MASK & 0b11_0000) | COUNCIL_DEFENSE_OFF | COUNCIL_NUKES_OFF,
             ..Self::default()
         }
+    }
+
+    pub fn can_launch_airdrop(&self) -> bool {
+        self.slots[Era::Modern as usize] == Some(Card::ShockAndAwe)
+            && !self.airdrop_used
+            && self.pending_airdrop.is_none()
     }
 
     /// Kept policies, by era.
@@ -1055,7 +1069,7 @@ impl SowEngine {
         cards.mask = mask;
     }
 
-    /// `attacker` launched a nuke: ends their Peace Dividend.
+    /// Record the first nuclear launch.
     pub(crate) fn note_era_nuke(&mut self, attacker: u16) {
         if let Some(cards) = self.eras.players.get_mut(&attacker)
             && !cards.launched_nuke

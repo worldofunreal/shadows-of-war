@@ -310,6 +310,7 @@ impl SowEngine {
         let projectiles_us = measure_phase!(self.execute_projectiles());
         let sam_us = measure_phase!(self.execute_sam());
         let combat_us = measure_phase!({
+            self.execute_airdrops();
             self.execute_combat();
             self.apply_campaign_support();
             self.update_campaign_assault();

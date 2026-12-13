@@ -855,6 +855,9 @@ impl SowEngine {
                 target_tile,
                 troops,
             } => self.apply_launch_fleet_stamped(stamped.player_id, *target_tile, *troops, None),
+            GameplayIntent::Airdrop { target_tile, troops } => {
+                self.apply_airdrop(stamped.player_id, *target_tile, *troops);
+            }
             GameplayIntent::CancelAttack { attack_id } => {
                 let pid = stamped.player_id;
                 for ex in &mut self.attacks {

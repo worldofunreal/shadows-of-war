@@ -38,12 +38,12 @@ const CARD_ICONS: Record<string, string> = {
   peaceful_atom: "nuke",
   mechanized_advance: "attack",
   impenetrable_terrain: "defense",
-  shock_and_awe: "ring_attack",
-  too_big_to_fail: "inbox",
+  shock_and_awe: "ring_spawn",
+  overpressure: "nuke",
   military_industrial_complex: "upgrade",
-  mission_accomplished: "inbox",
-  end_of_history: "attack",
-  gunboat_diplomacy: "fleet",
+  mission_accomplished: "nuke",
+  end_of_history: "defense",
+  trade_corridors: "trading_post",
 };
 
 /**
