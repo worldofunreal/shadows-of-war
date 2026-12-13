@@ -60,11 +60,13 @@ impl PartialOrd for PrioritizedTile {
 pub const ATTACK_DIR_SCALE: i64 = 1024;
 /// Bounded angular priority penalty scale: 0° => 0, 90° => +W, 180° => +2*W.
 /// Bounded so BFS advancing (`tick * 4`) naturally widens the push without 1-tile DFS spikes.
-pub const DIRECTIONAL_ATTACK_WEIGHT: i64 = 48;
-/// Bounded proximity penalty toward the tapped tile (`3` points per tile, capped at `64`),
-/// disambiguating opposite borders along the same ray without distorting forward cones.
+pub const DIRECTIONAL_ATTACK_WEIGHT: i64 = 64;
+/// Bounded proximity penalty toward the tapped tile (`3` points per tile beyond the
+/// far-tap floor, capped at `96`), disambiguating opposite borders and keeping taps beyond
+/// ~24 tiles active without removing radial pull toward the tapped tile.
 pub const DIRECTIONAL_DIST_STEP: i64 = 3;
-pub const DIRECTIONAL_DIST_MAX: i64 = 64;
+pub const DIRECTIONAL_DIST_MAX: i64 = 96;
+const DIRECTIONAL_FAR_FLOOR_OFFSET: i64 = 24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AttackFocus {
@@ -121,10 +123,16 @@ pub fn directional_bias(focus: Option<AttackFocus>, x: u32, y: u32) -> i64 {
         }
     };
 
+    let ox = i64::from(focus.target_x) - i64::from(focus.origin_x);
+    let oy = i64::from(focus.target_y) - i64::from(focus.origin_y);
+    let origin_target_dist = isqrt_u128((ox * ox + oy * oy) as u128) as i64;
+    let dist_floor = (origin_target_dist - DIRECTIONAL_FAR_FLOOR_OFFSET).max(0);
+
     let tx = i64::from(x) - i64::from(focus.target_x);
     let ty = i64::from(y) - i64::from(focus.target_y);
     let target_dist = isqrt_u128((tx * tx + ty * ty) as u128) as i64;
-    let dist_bias = (target_dist * DIRECTIONAL_DIST_STEP).min(DIRECTIONAL_DIST_MAX);
+    let dist_bias =
+        ((target_dist - dist_floor).max(0) * DIRECTIONAL_DIST_STEP).min(DIRECTIONAL_DIST_MAX);
     angle_bias + dist_bias
 }
 

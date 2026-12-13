@@ -61,6 +61,7 @@ pub fn compute_attack_focus(
 
     let mut best_dist_sq = i64::MAX;
     let mut best_border: Option<(i64, i64)> = None;
+    let mut target_borders: Vec<(i64, i64)> = Vec::new();
     for raw_idx in player.border_tiles.ones() {
         let bx = raw_idx % map_w;
         let by = raw_idx / map_w;
@@ -75,22 +76,25 @@ pub fn compute_attack_focus(
         if !touches_target {
             continue;
         }
-        let dx = i64::from(bx) - tx;
-        let dy = i64::from(by) - ty;
+        let bxi = i64::from(bx);
+        let byi = i64::from(by);
+        target_borders.push((bxi, byi));
+        let dx = bxi - tx;
+        let dy = byi - ty;
         let dist_sq = dx * dx + dy * dy;
         if dist_sq < best_dist_sq {
             best_dist_sq = dist_sq;
-            best_border = Some((i64::from(bx), i64::from(by)));
+            best_border = Some((bxi, byi));
         }
     }
     let (best_x, best_y) = best_border?;
 
+    // Average only border tiles touching `target_owner` so nearby coastlines or other fronts
+    // do not skew the attack origin or order arrow tail away from the active contact line.
     let mut sum_x: i64 = 0;
     let mut sum_y: i64 = 0;
     let mut count: i64 = 0;
-    for raw_idx in player.border_tiles.ones() {
-        let bx = i64::from(raw_idx % map_w);
-        let by = i64::from(raw_idx / map_w);
+    for (bx, by) in target_borders {
         let dx = bx - best_x;
         let dy = by - best_y;
         if dx * dx + dy * dy <= LOCAL_BORDER_RADIUS_SQ {
@@ -109,7 +113,11 @@ pub fn compute_attack_focus(
     let edge_dy = ty - best_y;
     let local_dx = tx - local_x;
     let local_dy = ty - local_y;
-    let use_local = local_dx * edge_dx + local_dy * edge_dy > 0;
+    let local_owned = u32::try_from(local_x)
+        .ok()
+        .zip(u32::try_from(local_y).ok())
+        .is_some_and(|(lx, ly)| lx < map_w && ly < map_h && game.map.owner_id(lx, ly) == player_id);
+    let use_local = local_owned && local_dx * edge_dx + local_dy * edge_dy > 0;
     let (mut origin_x, mut origin_y, raw_dx, raw_dy) = if use_local {
         (local_x, local_y, local_dx, local_dy)
     } else {
@@ -537,12 +545,17 @@ impl SowEngine {
 
         if let Some(i) = merge_idx {
             let ex = &mut self.attacks[i];
-            if let Some(new_focus) = focus {
-                ex.retarget_focus(new_focus);
-            }
             ex.absorb_troops(remaining, false);
-            let merged = merge_frontiers(std::mem::take(&mut ex.to_conquer), fresh);
-            ex.to_conquer = merged;
+            if let Some(new_focus) = focus {
+                // Start a fresh directional wave from the current tick so older `tick * 4`
+                // frontier entries from earlier clicks never overpower the newly tapped spot.
+                ex.focus = Some(new_focus);
+                ex.to_conquer = fresh;
+                ex.insert_seq_counter = initial_seq;
+            } else {
+                let merged = merge_frontiers(std::mem::take(&mut ex.to_conquer), fresh);
+                ex.to_conquer = merged;
+            }
             return requested;
         }
 

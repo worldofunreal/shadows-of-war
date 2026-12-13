@@ -104,7 +104,7 @@ Cada casilla de la cola tiene una prioridad; menor se toma primero (`calc_priori
 
 - `(azar 0–7 + 10) × (4 − 2 × vecinos_tuyos + terreno) + tick × 4`. Prefiere casillas que ya rodeas y terreno llano.
 - Torres del defensor (`defense_grid.priority_bonus`).
-- `directional_bias`: si hiciste click, castiga las casillas fuera de la dirección del click (`DIRECTIONAL_ATTACK_WEIGHT = 48`).
+- `directional_bias`: si hiciste click, castiga las casillas fuera de la dirección del click (`DIRECTIONAL_ATTACK_WEIGHT = 64`) y la distancia al punto del tap (`DIRECTIONAL_DIST_STEP = 3`, tope `DIRECTIONAL_DIST_MAX = 96`, con piso para clicks lejanos). Cada nuevo click con objetivo reinicia la ola direccional al tick actual.
 
 Cambia **cuáles** casillas se toman primero, nunca **cuántas**. Con un frente ancho, todo el presupuesto se gasta primero en la zona del click, así que un frente ancho empuja la punta más rápido.
 
