@@ -149,8 +149,13 @@ pub fn pack(args: PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sy
         if let Some(source) = source {
             let bytes = fs::read(&source)?;
             let sheet = image::load_from_memory(&bytes)?.into_rgba8();
-            let frames = building_sheet_cells(&sheet, kind.max_level())
+            let mut frames = building_sheet_cells(&sheet, kind.max_level())
                 .map_err(|error| format!("{}: {error}", source.display()))?;
+            if kind == BuildingKind::Factory {
+                // The Classical potters' court occupies the third source cell, while the
+                // Medieval guild workshops occupy the second; order them by era in-game.
+                frames.swap(1, 2);
+            }
             let digest = sha256(&bytes);
             for (index, frame) in frames.into_iter().enumerate() {
                 add(index as u8 + 1, frame, &source, digest.clone());
