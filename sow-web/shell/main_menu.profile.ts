@@ -1,18 +1,14 @@
 import { MenuSfx } from "./audio/index.ts";
-import { avatarImageAttribute, setAvatarImage } from "./avatar-presentation.ts";
+import { setAvatarImage } from "./avatar-presentation.ts";
 import {
-    WOW_PILLAR_ORDER,
-    WOW_SUBCATEGORIES,
     enrichAchievement,
     enrichAchievementsList,
     getAchievementDefinition,
     getFullAchievementsCatalog,
     resolveProfileAchievements,
     setAchievementRuntimeProvider,
-    wowCategoryTitle,
     type EnrichedAchievement,
     type ProfileAchievement,
-    type WowCategoryId,
 } from "./main_menu.achievements.ts";
 import {
     asset,
@@ -49,15 +45,13 @@ import {
     render,
     reportBusy,
 } from "./main_menu.shell.ts";
-import type { MenuProfileStats, MenuState, RankedLadder } from "./main_menu.state.ts";
+import type { MenuProfileStats, MenuState } from "./main_menu.state.ts";
 import {
     createLeaderboardController,
     type LeaderboardController,
 } from "./sow-leaderboard-view.ts";
 import { bindPointerSpotlight, profileShowcaseLeaderId } from "./sow-profile-helpers.ts";
 import {
-    achPillarCounts,
-    defaultAchievementCodexState,
     filterMatchesByQueue,
     normalizeWowCategory,
     profileStat,

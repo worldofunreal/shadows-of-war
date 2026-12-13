@@ -156,7 +156,6 @@ export class AudioEngine implements SowAudioPublicApi {
     private ctx: AudioContext | null = null;
     private bank: AudioResourceBank | null = null;
     private masterGain: GainNode | null = null;
-    private compressor: DynamicsCompressorNode | null = null;
     private sfxBus: GainNode | null = null;
     private criticalBus: GainNode | null = null;
     private uiBus: GainNode | null = null;
@@ -378,7 +377,6 @@ export class AudioEngine implements SowAudioPublicApi {
 
         this.ctx = ctx;
         this.bank = bank;
-        this.compressor = compressor;
         this.masterGain = masterGain;
         this.sfxBus = sfxBus;
         this.criticalBus = criticalBus;

@@ -299,26 +299,6 @@ pub const fn city_district_kind_limit(city_level: u8) -> u32 {
     level.div_ceil(2) as u32
 }
 
-pub fn validate_district_city_range(
-    owner_id: u16,
-    x: u32,
-    y: u32,
-    cities: &[CityAnchor],
-    required_city_id: Option<u64>,
-    cfg: &GameConfig,
-) -> Result<(), PlacementError> {
-    let covered = cities.iter().any(|&city| {
-        city.owner_id == owner_id
-            && required_city_id.is_none_or(|id| city.id == id)
-            && city_covers_coord(city, x, y, cfg)
-    });
-    if covered {
-        Ok(())
-    } else {
-        Err(PlacementError::OutsideCityRange)
-    }
-}
-
 /// Single canonical owning City for `(x, y)` among owned active covering Cities:
 /// picks the nearest covering City, breaking ties by highest active level then lowest ID.
 #[inline]
@@ -1226,25 +1206,4 @@ fn nearest_site_in_bounds_with(
         }
     }
     best.map(|(_, tile)| tile)
-}
-
-/// Resolve final spawn tile index for `kind` at `click_idx`, or `None` if illegal.
-pub fn resolve_structure_spawn_tile(
-    map: &GameMap,
-    owner_id: u16,
-    kind: BuildingKind,
-    click_idx: u32,
-    existing: &BuildingGrid,
-    _scratch: &mut crate::engine::PlacementScratch,
-) -> Option<u32> {
-    let w = map.width;
-    let h = map.height;
-    let max_idx = w.saturating_mul(h);
-    if click_idx >= max_idx {
-        return None;
-    }
-
-    validate_structure_site(map, owner_id, kind, click_idx, existing)
-        .ok()
-        .map(|()| click_idx)
 }

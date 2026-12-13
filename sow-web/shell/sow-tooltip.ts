@@ -81,7 +81,6 @@ let hideTimer: number | null = null;
 let hideFadeTimer: number | null = null;
 let domObserver: MutationObserver | null = null;
 let observedDescribedByEl: HTMLElement | null = null;
-let currentPlacement: "top" | "bottom" | "left" | "right" = "top";
 
 function escHtml(value: unknown): string {
     return String(value == null ? "" : value)
@@ -420,7 +419,6 @@ function positionPortal(node: HTMLDivElement, trigger: HTMLElement, spec: SowToo
         physical = "left";
     }
 
-    currentPlacement = physical;
     node.dataset.placement = physical;
 
     const triggerCx = rect.left + rect.width / 2;
@@ -764,13 +762,7 @@ export function init(): void {
     });
 }
 
-export function currentAnchorElement(): HTMLElement | null {
-    return anchorEl;
-}
 
-export function currentTooltipPlacement(): "top" | "bottom" | "left" | "right" {
-    return currentPlacement;
-}
 
 export const SOWTooltip = {
     init,

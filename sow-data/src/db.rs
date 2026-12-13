@@ -5887,13 +5887,6 @@ impl PlayerDb {
         Ok(account)
     }
 
-    /// Register expected players for an upcoming match.
-    /// Recover the single orchestrator's sequence from durable registrations and legacy history.
-    /// ponytail: one orchestrator owns allocation; use a database allocator before adding another.
-    pub fn next_match_id_seed(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        self.next_match_id_seed_in(&replay_directory())
-    }
-
     /// Reserve a unique lobby/match ID range for one server process. The write
     /// transaction serializes concurrent starts, including across releases.
     pub fn reserve_match_id_range(

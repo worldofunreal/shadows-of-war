@@ -2,7 +2,7 @@ use crate::context::RenderContext;
 use crate::text::msdf::{FontAtlas, MsdfChar};
 use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages};
 use crate::text::types::{
-    BuildingMarkerInstance, BuildingMarkerShape, KIND_ARC, KIND_BUILDING_MARKER,
+    BuildingMarkerInstance, BuildingMarkerShape, KIND_BUILDING_MARKER,
     KIND_BUILDING_OUTLINE, KIND_BUILDING_SPRITE, KIND_CROSS, KIND_DISC, KIND_GLYPH, KIND_ICON,
     KIND_LANDING_BEACON, KIND_ORDER_LINE, KIND_ORDER_PING, KIND_PROGRESS_BAR, KIND_RANGE_FIELD,
     KIND_RECT, KIND_RING, KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING,
@@ -100,15 +100,6 @@ fn arabic_face() -> Option<&'static rustybuzz::Face<'static>> {
     Some(FACE.get_or_init(|| {
         rustybuzz::Face::from_slice(bytes, 0).expect("Arabic font was validated before install")
     }))
-}
-
-#[inline]
-fn clamp_arc_progress(progress: f32) -> f32 {
-    if progress.is_finite() {
-        progress.clamp(0.0, 1.0)
-    } else {
-        0.0
-    }
 }
 
 #[inline]
@@ -1071,18 +1062,6 @@ impl TextRenderer {
         );
     }
 
-    /// Measure `text` in the same units as `font_size`, using the exact advance math
-    /// `push_string` emits.
-    pub fn measure_string(&self, text: &str, font_size: f32, char_spacing: f32) -> TextMeasure {
-        let (advance_width, _) = shape_text(&self.font_atlas_desc, text, char_spacing, |_| {});
-        let font_unit = self.font_atlas_desc.atlas.info.size.max(1) as f32;
-        let scale = font_size / font_unit;
-        TextMeasure {
-            width: advance_width * scale,
-            height: if text.is_empty() { 0.0 } else { font_size },
-        }
-    }
-
     /// Push the troop sword with its atlas colors and only the requested opacity.
     pub fn push_troop_icon(
         &mut self,
@@ -1390,38 +1369,6 @@ impl TextRenderer {
             underlay_offset_y: 0.0,
             underlay_softness: 0.0,
             kind: KIND_ORDER_LINE,
-        });
-    }
-
-    /// Push an anti-aliased clockwise arc with a normalized rotational phase.
-    /// `rotation_phase` is measured in complete turns and wraps at 1.0.
-    pub fn push_rotating_arc(
-        &mut self,
-        center: [f32; 2],
-        radius: f32,
-        progress: f32,
-        rotation_phase: f32,
-        color: [f32; 4],
-        thickness: f32,
-    ) {
-        let (screen_pos, size, content_rect) = ring_geometry(center, radius);
-        self.push_inst(TextInstanceGpu {
-            screen_pos,
-            size,
-            uv_rect: [
-                0.0,
-                clamp_arc_phase(rotation_phase),
-                clamp_arc_progress(progress),
-                1.0,
-            ],
-            content_rect,
-            color,
-            outline_color: [0.0; 4],
-            face_dilate: 0.0,
-            outline_thickness: thickness,
-            underlay_offset_y: 0.0,
-            underlay_softness: 0.0,
-            kind: KIND_ARC,
         });
     }
 

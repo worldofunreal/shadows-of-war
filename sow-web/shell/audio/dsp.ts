@@ -22,7 +22,6 @@
 import {
     AudioResourceBank,
     clamp,
-    createRng,
     type SeededRng,
 } from "./synth_bank.ts";
 
@@ -41,10 +40,6 @@ export function vary(rng: SeededRng, base: number, spread: number): number {
     return base * (1 + (rng() * 2 - 1) * spread);
 }
 
-/** Shifts `freqHz` by `cents` (100 cents = 1 semitone). */
-export function detuneHz(freqHz: number, cents: number): number {
-    return freqHz * Math.pow(2, cents / 1200);
-}
 
 /** Shifts `freqHz` by `semitones`. */
 export function semitones(freqHz: number, steps: number): number {

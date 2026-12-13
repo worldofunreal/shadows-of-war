@@ -363,33 +363,6 @@ export function publicLeaderboardsUrl(): string {
     return siteLocalePrefix() + "leaderboards/";
 }
 
-/** Copies text to the clipboard with a safe DOM textarea fallback (portal-safe, no navigator share). */
-export async function copyTextToClipboard(text: string): Promise<boolean> {
-    const value = String(text || "");
-    if (!value) return false;
-    try {
-        if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-            await navigator.clipboard.writeText(value);
-            return true;
-        }
-    } catch {}
-    try {
-        if (typeof document !== "undefined" && document.body) {
-            const ta = document.createElement("textarea");
-            ta.value = value;
-            ta.setAttribute("readonly", "");
-            ta.style.position = "fixed";
-            ta.style.opacity = "0";
-            ta.style.pointerEvents = "none";
-            document.body.appendChild(ta);
-            ta.select();
-            const ok = typeof document.execCommand === "function" ? document.execCommand("copy") : false;
-            document.body.removeChild(ta);
-            return ok;
-        }
-    } catch {}
-    return false;
-}
 
 const boundSpotlights = new WeakSet<HTMLElement>();
 

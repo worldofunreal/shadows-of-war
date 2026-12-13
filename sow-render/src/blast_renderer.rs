@@ -161,18 +161,10 @@ impl BlastRenderer {
         }
     }
 
-    pub fn has_ground(&self) -> bool {
-        !self.ground_upload.is_empty()
-    }
-
     pub fn project_tabletop(&mut self, tabletop: &crate::map_renderer::Tabletop) {
         for instance in self.ground_upload.iter_mut().chain(&mut self.air_upload) {
             instance.world_pos = tabletop.project(instance.world_pos);
         }
-    }
-
-    pub fn has_air(&self) -> bool {
-        !self.air_upload.is_empty()
     }
 
     pub fn ground_count(&self) -> u32 {

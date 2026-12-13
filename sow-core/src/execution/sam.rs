@@ -56,10 +56,6 @@ pub fn sam_tile_distance(a: u32, b: u32, width: u32) -> u32 {
     dx.max(dy) as u32
 }
 
-pub fn sam_covers_tile(sam_tile: u32, target_tile: u32, width: u32, level: u8) -> bool {
-    sam_tile_distance(sam_tile, target_tile, width) <= sam_range(level) as u32
-}
-
 struct SamTarget {
     id: u64,
     owner_id: u16,

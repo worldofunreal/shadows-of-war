@@ -326,54 +326,6 @@ impl BuildingMarkerShape {
         }
     }
 
-    /// CSS path uses the same local-UV radius, scale, and rotation as the map LOD SDF.
-    pub fn css_clip_path(self) -> String {
-        let (sides, radius_scale, rotation, _) = self.lod_geometry();
-        Self::css_clip_path_for_radius(
-            sides,
-            Self::LOD_BASE_RADIUS * radius_scale,
-            rotation,
-        )
-    }
-
-    /// The interior contour follows the same SDF border width as the map LOD.
-    pub fn css_fill_clip_path(self) -> String {
-        let (sides, radius_scale, rotation, border_width) = self.lod_geometry();
-        let sides_f = f32::from(sides.max(1));
-        let border_radius = if sides == 0 {
-            border_width
-        } else {
-            border_width / (std::f32::consts::PI / sides_f).cos()
-        };
-        Self::css_clip_path_for_radius(
-            sides,
-            Self::LOD_BASE_RADIUS * radius_scale - border_radius,
-            rotation,
-        )
-    }
-
-    fn css_clip_path_for_radius(sides: u8, radius: f32, rotation: f32) -> String {
-        if sides == 0 {
-            return format!("circle({:.2}%)", radius * 100.0);
-        }
-
-        let sides = usize::from(sides);
-        let first_vertex = rotation + std::f32::consts::PI / sides as f32;
-        let step = std::f32::consts::TAU / sides as f32;
-        let mut clip = String::from("polygon(");
-        for index in 0..sides {
-            if index > 0 {
-                clip.push_str(", ");
-            }
-            let angle = first_vertex + step * index as f32;
-            let x = 50.0 + radius * 100.0 * angle.cos();
-            let y = 50.0 + radius * 100.0 * angle.sin();
-            let _ = write!(clip, "{x:.2}% {y:.2}%");
-        }
-        clip.push(')');
-        clip
-    }
-
     /// WGSL generated from the same geometry table used for the HUD's SVG/CSS badges.
     pub fn lod_shader_functions() -> String {
         let mut source = String::new();

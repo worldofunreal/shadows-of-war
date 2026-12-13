@@ -15,7 +15,6 @@ import {
     avatarImageAttribute,
     fillAvatarMarkup,
     setAvatarBackground,
-    setAvatarImage,
 } from "./avatar-presentation.ts";
 import { SOWTooltip } from "./sow-tooltip.ts";
 import { syncDropdownScope } from "./sow-dropdown.ts";

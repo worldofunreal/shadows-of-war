@@ -873,12 +873,6 @@ impl MapRenderer {
             .enqueue(cx, cy, inner_radius, duration, now, self.width, self.height);
     }
 
-    /// Clear any active crater reveal animations.
-    pub fn clear_crater_reveals(&mut self) {
-        self.crater_reveals.clear();
-        self.revealed_scratch.clear();
-    }
-
     /// Upload static terrain texture once. Call after creating the command encoder.
     pub fn upload_terrain(&self, encoder: &mut gpu::CommandEncoder) {
         self.surface_detail.upload(encoder);

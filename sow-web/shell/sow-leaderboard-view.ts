@@ -2,11 +2,9 @@ import { avatarImageAttribute } from "./avatar-presentation.ts";
 import { computeTabSlideDirection, triggerTabBodyTransition } from "./main_menu.motion.ts";
 import { syncDropdownScope } from "./sow-dropdown.ts";
 import {
-    assetUrl,
     esc,
     getLeaderCatalog,
     isValidAccountId,
-    leaderArtSlug,
     leaderAvatarUrl,
     leaderById,
     leaderDisplayName,

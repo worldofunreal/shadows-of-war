@@ -660,23 +660,3 @@ pub fn record_tick(duration_us: u64) -> Option<u64> {
     RING[i].store(duration_us as usize, Ordering::Relaxed);
     (duration_us > TICK_WARN_US).then_some(duration_us)
 }
-
-fn snapshot_sorted() -> Vec<u64> {
-    let mut v: Vec<u64> = RING
-        .iter()
-        .map(|a| a.load(Ordering::Relaxed) as u64)
-        .filter(|&us| us > 0)
-        .collect();
-    v.sort_unstable();
-    v
-}
-
-/// `(min_us, p95_us, max_us)` over the recent window.
-pub fn percentiles_recent() -> (u64, u64, u64) {
-    let v = snapshot_sorted();
-    if v.is_empty() {
-        return (0, 0, 0);
-    }
-    let p = |q: f64| v[((v.len() as f64 * q).ceil() as usize).saturating_sub(1)];
-    (*v.first().unwrap_or(&0), p(0.95), *v.last().unwrap_or(&0))
-}

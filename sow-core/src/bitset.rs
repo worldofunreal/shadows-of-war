@@ -139,12 +139,6 @@ impl DenseBitSet {
         self.sample_ones_scan::<false>(start_idx, limit, out);
     }
 
-    /// Same as [`Self::sample_ones`], returning the number of non-empty data
-    /// blocks considered. The count is for local diagnostics only.
-    pub fn sample_ones_with_work(&self, start_idx: u32, limit: usize, out: &mut Vec<u32>) -> u64 {
-        self.sample_ones_scan::<true>(start_idx, limit, out)
-    }
-
     // The compile-time flag removes the block count from ordinary samples.
     fn sample_ones_scan<const COUNT_BLOCKS: bool>(
         &self,

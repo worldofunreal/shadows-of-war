@@ -1762,13 +1762,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     );
   }
 
-  function tileLock() {
-    return (
-      '<span class="sow-hud__ring-badge" aria-hidden="true">' +
-      hudIcon("lock", "sow-hud__ring-badge-icon") +
-      "</span>"
-    );
-  }
 
   function setTileCost(tile: HTMLElement, cost: number): void {
     const label = tile.querySelector(".sow-hud__tile-cost b");
@@ -3739,18 +3732,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       unlocks === null ||
       window.SOWCampaign.campaignAllowsBuilding(unlocks, kind, level)
     );
-  }
-  function campaignAllowsAction(
-    unlocks: { buildings: Record<string, number>; actions: string[] } | null,
-    action: string,
-  ): boolean {
-    return (
-      unlocks === null ||
-      window.SOWCampaign.campaignAllowsAction(unlocks, action)
-    );
-  }
-  function setCampaignLock(element: HTMLElement, locked: boolean): void {
-    element.classList.toggle("is-campaign-locked", Boolean(locked));
   }
 
   function mapItems(mapMenu: HudMapMenu): HudMapMenuItem[] {

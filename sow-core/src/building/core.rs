@@ -2,7 +2,6 @@ use super::placement::{BuildingFootprint, hex_distance};
 use crate::game::{BuildingKind, CityArsenalKind};
 use crate::rng::stable_tile_sample;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// Maximum Euclidean tile distance used when connecting railway stations.
 pub const RAILWAY_LINK_DISTANCE: u32 = 72;
@@ -162,37 +161,6 @@ pub fn city_visual_level(buildings: &[Building], tile_idx: u32) -> u8 {
             .map(|b| (b.tile_idx, b.kind, b.active_level())),
         tile_idx,
     )
-}
-
-/// Snapshot equivalent of [`city_visual_level`] for client UI and map overlays.
-#[inline]
-pub fn city_snapshot_visual_level(
-    buildings: &[crate::protocol::BuildingSnapshot],
-    tile_idx: u32,
-) -> u8 {
-    compute_city_visual_level(
-        buildings
-            .iter()
-            .map(|b| (b.tile_idx, b.kind, b.active_level())),
-        tile_idx,
-    )
-}
-
-/// True when any structure or old city-tile arsenal task at `tile_idx` is under construction.
-#[inline]
-pub fn city_has_active_build(
-    buildings: &[Building],
-    city_arsenals: &HashMap<u64, CityArsenalState>,
-    tile_idx: u32,
-) -> bool {
-    buildings.iter().any(|b| {
-        b.tile_idx == tile_idx
-            && (b.under_construction
-                || (b.kind == BuildingKind::City
-                    && city_arsenals
-                        .get(&b.id)
-                        .is_some_and(|state| state.arsenal_build.is_some())))
-    })
 }
 
 #[inline]
@@ -598,21 +566,6 @@ impl BuildingAggregate {
         }
     }
 
-    /// Sum of active levels for `kind` (matches `count_kind` / cost scaling).
-    #[inline]
-    pub fn levels_of_kind(self, kind: BuildingKind) -> u32 {
-        match kind {
-            BuildingKind::City => self.city_levels,
-            BuildingKind::Tower => self.tower_levels,
-            BuildingKind::TradingPost => self.trading_post_levels,
-            BuildingKind::Port => self.port_levels,
-            BuildingKind::MilitaryCamp => self.military_camp_levels,
-            BuildingKind::Farm => self.farm_levels,
-            BuildingKind::Factory => self.factory_levels,
-            BuildingKind::SAM => self.sam_levels,
-            BuildingKind::MissileSilo => self.silo_levels,
-        }
-    }
 }
 
 impl BuildingAggregate {
@@ -1441,6 +1394,7 @@ mod defense_influence_tests {
 #[cfg(test)]
 mod trading_post_route_tests {
     use super::*;
+    use std::collections::HashMap;
     use crate::game::GameState;
     use crate::game_config::GameConfig;
     use crate::map::MapTile;

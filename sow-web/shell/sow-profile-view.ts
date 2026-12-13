@@ -3,7 +3,6 @@ import { syncDropdownScope } from "./sow-dropdown.ts";
 import {
     WOW_PILLAR_ORDER,
     WOW_SUBCATEGORIES,
-    enrichAchievement,
     enrichAchievementsList,
     matchesAchievementFilters,
     renderAchievementCard,
@@ -157,35 +156,8 @@ export interface ProfileData {
 
 export type ProfileSnapshot = ProfileData;
 export type ProfileTabId = "overview" | "leaders" | "history" | "achievements";
-export type GameProfileTabId = ProfileTabId | "victories";
 
-export interface ProfileVictoryLeader {
-    rank: number;
-    account_id: string;
-    handle: string;
-    level: number;
-    matches_played: number;
-    wins: number;
-    preferred_leader?: string | null;
-    win_rate?: number;
-}
 
-export interface ProfileRankedLeader {
-    rank: number;
-    account_id: string;
-    handle: string;
-    is_bot: boolean;
-    score: number;
-    tier: string;
-    division: string | null;
-    games_played: number;
-    wins: number;
-    peak_score?: number;
-    win_rate?: number;
-    win_streak?: number;
-    level?: number;
-    preferred_leader?: string | null;
-}
 
 export interface ProfileSearchItem {
     account_id: string;

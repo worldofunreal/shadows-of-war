@@ -16,7 +16,6 @@ import {
     MAJOR9_D,
     playBuffer,
     playFilteredNoise,
-    playSubDrop,
     vary,
     type VoiceRenderCtx,
 } from "../dsp.ts";

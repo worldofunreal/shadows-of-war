@@ -96,27 +96,6 @@ impl OsmTileCache {
         self.in_flight.clear();
     }
 
-    pub fn drain_messages(&mut self) {
-        let rx = tile_rx();
-        while let Ok(msg) = rx.try_recv() {
-            match msg {
-                TileMessage::Ready {
-                    key,
-                    rgba,
-                    width,
-                    height,
-                } => {
-                    if let Some(img) = RgbaImage::from_raw(width, height, rgba) {
-                        self.insert_ready(key, img);
-                    } else {
-                        self.mark_failed(key);
-                    }
-                }
-                TileMessage::Failed { key } => self.mark_failed(key),
-            }
-        }
-    }
-
     fn evict_if_needed(&mut self) {
         while self.tiles.len() > self.max_entries {
             if let Some(k) = self
@@ -139,11 +118,6 @@ fn tile_tx() -> &'static Sender<TileMessage> {
         TILE_MSG_RX.set(rx).ok();
         tx
     })
-}
-
-fn tile_rx() -> &'static Receiver<TileMessage> {
-    tile_tx();
-    TILE_MSG_RX.get().expect("tile channel initialized")
 }
 
 pub fn tile_url(z: u32, x: u32, y: u32) -> String {
@@ -179,22 +153,6 @@ pub fn tile_for_world_px(x: f64, y: f64, zoom: u32) -> TileKey {
         x: tx,
         y: ty,
     }
-}
-
-pub fn tiles_covering_rect(x0: f64, y0: f64, x1: f64, y1: f64, zoom: u32) -> Vec<TileKey> {
-    let min_x = x0.min(x1);
-    let max_x = x0.max(x1);
-    let min_y = y0.min(y1);
-    let max_y = y0.max(y1);
-    let t0 = tile_for_world_px(min_x, min_y, zoom);
-    let t1 = tile_for_world_px(max_x, max_y, zoom);
-    let mut out = Vec::new();
-    for x in t0.x..=t1.x {
-        for y in t0.y..=t1.y {
-            out.push(TileKey { z: zoom, x, y });
-        }
-    }
-    out
 }
 
 fn request_tile_async(key: TileKey) {

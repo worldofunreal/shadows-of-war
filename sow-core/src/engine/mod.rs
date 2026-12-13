@@ -2108,13 +2108,6 @@ impl SowEngine {
                 .is_none_or(|until| *until <= tick)
     }
 
-    /// True when `target_id` is ready to receive a new AI alliance proposal (respects
-    /// concurrent pending cap and intake pacing so hundreds of bots don't flood a human).
-    #[inline]
-    pub fn ai_human_alliance_recipient_ready(&self, target_id: PlayerId) -> bool {
-        self.ai_human_alliance_recipient_ready_with_pending_count(target_id, None)
-    }
-
     #[inline]
     pub fn ai_human_alliance_recipient_ready_with_pending_count(
         &self,

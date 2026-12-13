@@ -1047,7 +1047,6 @@ export interface MenuHudPayload {
         | null;
 }
 
-export type HudStatePayload = MenuHudPayload;
 
 export interface HudStateEnvelope {
     phase: string;

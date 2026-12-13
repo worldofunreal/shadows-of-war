@@ -31,7 +31,6 @@ import {
     playCinematicBlast,
     playCoinShower,
     playGeigerBurst,
-    playGoldEarn,
     playHarpGliss,
     playHarpPluck,
     playLiquidSplash,

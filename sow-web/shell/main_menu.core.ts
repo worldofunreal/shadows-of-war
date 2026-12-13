@@ -692,14 +692,6 @@ export function leaderArtSlug(leader: MenuLeader | string | null | undefined): s
     return String((leader && (leader.art_slug || leader.slug)) || "");
 }
 
-export function leaderPerk(leader: MenuLeader | null | undefined): string {
-    const key = leader && leader.perk_key;
-    if (key) {
-        const value = SOW_t(key);
-        if (value && value !== "[" + key + "]") return value;
-    }
-    return SOW_t("heroes.enhanced_bonuses");
-}
 
 export function leaderCivilization(leader: MenuLeader | null | undefined): string {
     const key = leader && leader.civilization_key;
