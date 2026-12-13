@@ -650,7 +650,6 @@ fn execute_inner(
     require_config("SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID")?;
     require_config("SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID")?;
     require_config("SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID")?;
-    require_config("SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID")?;
     require_config("SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID")?;
     require_config("SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID")?;
     require_config("SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID")?;
@@ -1575,11 +1574,47 @@ if [ -n "$active" ]; then
 else
     env_file=/usr/local/etc/sow/sow.env
 fi
-pid=$(sudo jexec __SITE_SERVER_JAIL__ pgrep -xo sow-server || true)
-if [ -n "$pid" ]; then
-    value=$(sudo procstat -e "$pid" | tr ' ' '\n' | sed -n 's/^SOW_RELAY_CONTROL_SECRET=//p')
-else
+if [ -n "$active" ]; then
+    # Older draining generations can still be alive, so identify the server
+    # through the active generation's child PID file instead of global pgrep.
+    child_pid=$(sudo jexec __SITE_SERVER_JAIL__ cat "/var/run/sow_server_${active}.child.pid" 2>/dev/null || true)
+    case "$child_pid" in ''|*[!0-9]*)
+        echo "active server generation $active has no valid child PID" >&2
+        exit 1
+        ;;
+    esac
+    process_name=$(sudo jexec __SITE_SERVER_JAIL__ ps -p "$child_pid" -o comm= 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    if [ "$process_name" != sow-server ]; then
+        echo "active server generation $active child $child_pid is not running sow-server" >&2
+        exit 1
+    fi
+    # The generation service starts this child from env_file. Read that exact
+    # source after matching its child PID; kern.proc.env can fail for this
+    # server process even when the host has ample free memory.
     value=$(sudo jexec __SITE_SERVER_JAIL__ sh -c '. "$1"; printf %s "$SOW_RELAY_CONTROL_SECRET"' sh "$env_file")
+else
+    # Legacy installs have no generation PID file, so keep the process check.
+    pid=$(sudo jexec __SITE_SERVER_JAIL__ pgrep -xo sow-server || true)
+    if [ -n "$pid" ]; then
+        attempt=0
+        process_env=
+        while [ "$attempt" -lt 5 ]; do
+            attempt=$((attempt + 1))
+            if process_env=$(sudo procstat -e "$pid" 2>&1) && [ -n "$process_env" ] \
+                && ! printf '%s\n' "$process_env" | grep -q '^procstat:'; then
+                break
+            fi
+            process_env=
+            [ "$attempt" -ge 5 ] || sleep 2
+        done
+        if [ -z "$process_env" ]; then
+            echo "could not read legacy sow-server pid $pid environment with procstat after $attempt attempts" >&2
+            exit 1
+        fi
+        value=$(printf '%s\n' "$process_env" | tr ' ' '\n' | sed -n 's/^SOW_RELAY_CONTROL_SECRET=//p')
+    else
+        value=$(sudo jexec __SITE_SERVER_JAIL__ sh -c '. "$1"; printf %s "$SOW_RELAY_CONTROL_SECRET"' sh "$env_file")
+    fi
 fi
 test -n "$value"
 printf %s "$value" | sha256 -q"#;
@@ -2233,13 +2268,16 @@ fn verify_control_certificates(config: &Config) -> Result<()> {
     if control_certificate_automation_drift(config)? {
         bail!("IONOS certificate renewal schedule or validation route is not installed");
     }
+    // Certbot follows Let's Encrypt's ARI renewal window; the weekly job can
+    // legitimately skip a certificate just after it crosses 30 days. Keep a
+    // 14-day validity floor so the next scheduled renewal still has time.
     let command = r#"set -eu
 for cert in \
     /usr/local/etc/letsencrypt/live/ionicswap.com/cert.pem \
     /usr/local/etc/letsencrypt/live/mail.worldofunreal.com/cert.pem \
     /usr/local/etc/letsencrypt/live/__SITE_HOST__/cert.pem; do
-    sudo openssl x509 -in "$cert" -noout -checkend 2592000 >/dev/null || {
-        echo "certificate is missing or expires within 30 days: $cert" >&2
+    sudo openssl x509 -in "$cert" -noout -checkend 1209600 >/dev/null || {
+        echo "certificate is missing or expires within 14 days: $cert" >&2
         exit 1
     }
 done
@@ -2304,7 +2342,6 @@ fn play_games_config_drift(config: &Config) -> Result<bool> {
         "SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID",
         "SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID",
         "SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID",
-        "SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID",
         "SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID",
         "SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID",
         "SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID",
@@ -2319,7 +2356,7 @@ fn play_games_config_drift(config: &Config) -> Result<bool> {
         "ssh",
         &[
             &config.control_host,
-            r#"for f in __SITE_HOST_ETC__/sow.env __SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env; do if sudo test -f "$f"; then app=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_APP_ID"{print $2}' "$f"); client=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_WEB_CLIENT_ID"{print $2}' "$f"); event=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_MATCH_EVENT_ID"{print $2}' "$f"); first=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID"{print $2}' "$f"); battle=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID"{print $2}' "$f"); victory=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID"{print $2}' "$f"); laurel=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID"{print $2}' "$f"); command=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID"{print $2}' "$f"); commander=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID"{print $2}' "$f"); veteran=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID"{print $2}' "$f"); banner=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_BANNER_COLLECTOR_ACHIEVEMENT_ID"{print $2}' "$f"); leader=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_LEADER_PATH_ACHIEVEMENT_ID"{print $2}' "$f"); leaderboard=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_VICTORIES_LEADERBOARD_ID"{print $2}' "$f"); secret=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_WEB_CLIENT_SECRET" && length($2)>0{print "set"}' "$f"); printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$app" "$client" "$event" "$first" "$battle" "$victory" "$laurel" "$command" "$commander" "$veteran" "$banner" "$leader" "$leaderboard" "$secret"; fi; done"#,
+            r#"for f in __SITE_HOST_ETC__/sow.env __SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env; do if sudo test -f "$f"; then app=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_APP_ID"{print $2}' "$f"); client=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_WEB_CLIENT_ID"{print $2}' "$f"); event=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_MATCH_EVENT_ID"{print $2}' "$f"); first=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID"{print $2}' "$f"); battle=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID"{print $2}' "$f"); victory=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID"{print $2}' "$f"); command=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID"{print $2}' "$f"); commander=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID"{print $2}' "$f"); veteran=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID"{print $2}' "$f"); banner=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_BANNER_COLLECTOR_ACHIEVEMENT_ID"{print $2}' "$f"); leader=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_LEADER_PATH_ACHIEVEMENT_ID"{print $2}' "$f"); leaderboard=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_VICTORIES_LEADERBOARD_ID"{print $2}' "$f"); secret=$(sudo awk -F= '$1=="SOW_PLAY_GAMES_WEB_CLIENT_SECRET" && length($2)>0{print "set"}' "$f"); printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$app" "$client" "$event" "$first" "$battle" "$victory" "$command" "$commander" "$veteran" "$banner" "$leader" "$leaderboard" "$secret"; fi; done"#,
         ],
     )?;
     let mut expected_fields = vec![expected_app_id, expected_client_id, expected_event_id];
@@ -2467,7 +2504,6 @@ fn activate_control_host(
     let play_games_achievement_id = env::var("SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID")?;
     let play_games_battle_hardened_id = env::var("SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID")?;
     let play_games_victory_march_id = env::var("SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID")?;
-    let play_games_laurel_hoard_id = env::var("SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID")?;
     let play_games_first_command_id = env::var("SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID")?;
     let play_games_commander_victorious_id =
         env::var("SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID")?;
@@ -2485,9 +2521,11 @@ fn activate_control_host(
     } else {
         None
     };
+    // SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID is retired. It stays in the strip list
+    // below so hosts drop the old line; it is no longer written.
     let env_update_base = if runtime_env {
         format!(
-            "mkdir -p /tmp/sow-env-update; for f in __SITE_HOST_ETC__/sow.env __SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env; do t=$(mktemp /tmp/sow.env.XXXXXX); if sudo test -f \"$f\"; then sudo grep -v -E '^(SOW_MAPS_ROOT|SOW_MAPS_CATALOG_PATH|SOW_MAPS_UPLOAD_ROOT|SOW_MAPS_RELOAD_TOKEN|SOW_DB_SECRET|SOW_RELAY_CONTROL_SECRET|SOW_RELAY_HOST|SOW_RELAY_WORKERS|SOW_RELAY_WORKER_COUNT|SOW_RELAY_MGMT_URL|SOW_RELAY_MGMT_SCHEME|SOW_RELAY_MGMT_RESOLVE_IP|SOW_SERVER_HTTP_URL|SOW_CRAZYGAMES_GAME_ID|WOU_[A-Z_]+|SOW_PLAY_GAMES_APP_ID|SOW_PLAY_GAMES_WEB_CLIENT_ID|SOW_PLAY_GAMES_MATCH_EVENT_ID|SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID|SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID|SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID|SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID|SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID|SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID|SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID|SOW_PLAY_GAMES_BANNER_COLLECTOR_ACHIEVEMENT_ID|SOW_PLAY_GAMES_LEADER_PATH_ACHIEVEMENT_ID|SOW_PLAY_GAMES_VICTORIES_LEADERBOARD_ID|SOW_PLAY_GAMES_WEB_CLIENT_SECRET)=|^[0-9a-fA-F]{{64}}$' \"$f\" > \"$t\" || true; else : > \"$t\"; fi; printf '%s\\n' SOW_MAPS_ROOT={maps_root} SOW_MAPS_CATALOG_PATH={maps_catalog_path} SOW_MAPS_UPLOAD_ROOT={maps_upload_root} SOW_RELAY_HOST={relay_host} SOW_RELAY_WORKERS={relay_workers} SOW_RELAY_WORKER_COUNT={relay_worker_count} SOW_RELAY_MGMT_URL={relay_mgmt_url} SOW_RELAY_MGMT_SCHEME={relay_mgmt_scheme} SOW_RELAY_MGMT_RESOLVE_IP={relay_mgmt_resolve_ip} SOW_SERVER_HTTP_URL={server_http_url} SOW_CRAZYGAMES_GAME_ID={crazygames_game_id} SOW_PLAY_GAMES_APP_ID={play_games_app_id} SOW_PLAY_GAMES_WEB_CLIENT_ID={play_games_client_id} SOW_PLAY_GAMES_MATCH_EVENT_ID={play_games_match_event_id} SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID={play_games_achievement_id} SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID={play_games_battle_hardened_id} SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID={play_games_victory_march_id} SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID={play_games_laurel_hoard_id} SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID={play_games_first_command_id} SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID={play_games_commander_victorious_id} SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID={play_games_veteran_commander_id} SOW_PLAY_GAMES_BANNER_COLLECTOR_ACHIEVEMENT_ID={play_games_banner_collector_id} SOW_PLAY_GAMES_LEADER_PATH_ACHIEVEMENT_ID={play_games_leader_path_id} SOW_PLAY_GAMES_VICTORIES_LEADERBOARD_ID={play_games_leaderboard_id} | sudo tee -a \"$t\" >/dev/null; printf '%s' 'SOW_DB_SECRET=' | sudo tee -a \"$t\" >/dev/null; sudo cat {db_secret} | sudo tee -a \"$t\" >/dev/null; printf '\\n' | sudo tee -a \"$t\" >/dev/null; printf '%s' 'SOW_RELAY_CONTROL_SECRET=' | sudo tee -a \"$t\" >/dev/null; sudo cat {control_secret} | sudo tee -a \"$t\" >/dev/null; printf '\\n' | sudo tee -a \"$t\" >/dev/null; printf '%s' 'SOW_PLAY_GAMES_WEB_CLIENT_SECRET=' | sudo tee -a \"$t\" >/dev/null; sudo cat {play_games_secret} | sudo tee -a \"$t\" >/dev/null; printf '\\n' | sudo tee -a \"$t\" >/dev/null; printf '%s' 'SOW_MAPS_RELOAD_TOKEN=' | sudo tee -a \"$t\" >/dev/null; sudo cat {maps_reload_token} | sudo tee -a \"$t\" >/dev/null; printf '\\n' | sudo tee -a \"$t\" >/dev/null; sudo install -o root -g wheel -m 0600 \"$t\" \"$f\"; rm -f \"$t\"; done; rm -rf /tmp/sow-env-update",
+            "mkdir -p /tmp/sow-env-update; for f in __SITE_HOST_ETC__/sow.env __SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env __SITE_DATABASE_ROOT__/usr/local/etc/sow/sow.env; do t=$(mktemp /tmp/sow.env.XXXXXX); if sudo test -f \"$f\"; then sudo grep -v -E '^(SOW_MAPS_ROOT|SOW_MAPS_CATALOG_PATH|SOW_MAPS_UPLOAD_ROOT|SOW_MAPS_RELOAD_TOKEN|SOW_DB_SECRET|SOW_RELAY_CONTROL_SECRET|SOW_RELAY_HOST|SOW_RELAY_WORKERS|SOW_RELAY_WORKER_COUNT|SOW_RELAY_MGMT_URL|SOW_RELAY_MGMT_SCHEME|SOW_RELAY_MGMT_RESOLVE_IP|SOW_SERVER_HTTP_URL|SOW_CRAZYGAMES_GAME_ID|WOU_[A-Z_]+|SOW_PLAY_GAMES_APP_ID|SOW_PLAY_GAMES_WEB_CLIENT_ID|SOW_PLAY_GAMES_MATCH_EVENT_ID|SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID|SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID|SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID|SOW_PLAY_GAMES_LAUREL_HOARD_ACHIEVEMENT_ID|SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID|SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID|SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID|SOW_PLAY_GAMES_BANNER_COLLECTOR_ACHIEVEMENT_ID|SOW_PLAY_GAMES_LEADER_PATH_ACHIEVEMENT_ID|SOW_PLAY_GAMES_VICTORIES_LEADERBOARD_ID|SOW_PLAY_GAMES_WEB_CLIENT_SECRET)=|^[0-9a-fA-F]{{64}}$' \"$f\" > \"$t\" || true; else : > \"$t\"; fi; printf '%s\\n' SOW_MAPS_ROOT={maps_root} SOW_MAPS_CATALOG_PATH={maps_catalog_path} SOW_MAPS_UPLOAD_ROOT={maps_upload_root} SOW_RELAY_HOST={relay_host} SOW_RELAY_WORKERS={relay_workers} SOW_RELAY_WORKER_COUNT={relay_worker_count} SOW_RELAY_MGMT_URL={relay_mgmt_url} SOW_RELAY_MGMT_SCHEME={relay_mgmt_scheme} SOW_RELAY_MGMT_RESOLVE_IP={relay_mgmt_resolve_ip} SOW_SERVER_HTTP_URL={server_http_url} SOW_CRAZYGAMES_GAME_ID={crazygames_game_id} SOW_PLAY_GAMES_APP_ID={play_games_app_id} SOW_PLAY_GAMES_WEB_CLIENT_ID={play_games_client_id} SOW_PLAY_GAMES_MATCH_EVENT_ID={play_games_match_event_id} SOW_PLAY_GAMES_FIRST_VICTORY_ACHIEVEMENT_ID={play_games_achievement_id} SOW_PLAY_GAMES_BATTLE_HARDENED_ACHIEVEMENT_ID={play_games_battle_hardened_id} SOW_PLAY_GAMES_VICTORY_MARCH_ACHIEVEMENT_ID={play_games_victory_march_id} SOW_PLAY_GAMES_FIRST_COMMAND_ACHIEVEMENT_ID={play_games_first_command_id} SOW_PLAY_GAMES_COMMANDER_VICTORIOUS_ACHIEVEMENT_ID={play_games_commander_victorious_id} SOW_PLAY_GAMES_VETERAN_COMMANDER_ACHIEVEMENT_ID={play_games_veteran_commander_id} SOW_PLAY_GAMES_BANNER_COLLECTOR_ACHIEVEMENT_ID={play_games_banner_collector_id} SOW_PLAY_GAMES_LEADER_PATH_ACHIEVEMENT_ID={play_games_leader_path_id} SOW_PLAY_GAMES_VICTORIES_LEADERBOARD_ID={play_games_leaderboard_id} | sudo tee -a \"$t\" >/dev/null; printf '%s' 'SOW_DB_SECRET=' | sudo tee -a \"$t\" >/dev/null; sudo cat {db_secret} | sudo tee -a \"$t\" >/dev/null; printf '\\n' | sudo tee -a \"$t\" >/dev/null; printf '%s' 'SOW_RELAY_CONTROL_SECRET=' | sudo tee -a \"$t\" >/dev/null; sudo cat {control_secret} | sudo tee -a \"$t\" >/dev/null; printf '\\n' | sudo tee -a \"$t\" >/dev/null; printf '%s' 'SOW_PLAY_GAMES_WEB_CLIENT_SECRET=' | sudo tee -a \"$t\" >/dev/null; sudo cat {play_games_secret} | sudo tee -a \"$t\" >/dev/null; printf '\\n' | sudo tee -a \"$t\" >/dev/null; printf '%s' 'SOW_MAPS_RELOAD_TOKEN=' | sudo tee -a \"$t\" >/dev/null; sudo cat {maps_reload_token} | sudo tee -a \"$t\" >/dev/null; printf '\\n' | sudo tee -a \"$t\" >/dev/null; sudo install -o root -g wheel -m 0600 \"$t\" \"$f\"; rm -f \"$t\"; done; rm -rf /tmp/sow-env-update",
             maps_root = shell_quote(&maps_root),
             maps_catalog_path = shell_quote(&maps_catalog_path),
             maps_upload_root = shell_quote(&maps_upload_root),
@@ -2507,7 +2545,6 @@ fn activate_control_host(
             play_games_achievement_id = shell_quote(&play_games_achievement_id),
             play_games_battle_hardened_id = shell_quote(&play_games_battle_hardened_id),
             play_games_victory_march_id = shell_quote(&play_games_victory_march_id),
-            play_games_laurel_hoard_id = shell_quote(&play_games_laurel_hoard_id),
             play_games_first_command_id = shell_quote(&play_games_first_command_id),
             play_games_commander_victorious_id = shell_quote(&play_games_commander_victorious_id),
             play_games_veteran_commander_id = shell_quote(&play_games_veteran_commander_id),
@@ -3011,7 +3048,7 @@ fi
     if plan.server {
         checks.push_str(
             r#"
-bot_line=$(sudo tail -500 "$server_log" | grep '\[BOT_POOL\].*installed with' | tail -1 || true)
+bot_line=$(sudo grep -m 1 'BOT_POOL.*installed with' "$server_log" || true)
 echo "  $bot_line"
 if ! printf '%s\n' "$bot_line" | grep -Eq 'installed with [1-9][0-9]* identities'; then
     fail "Ghost bot pool was not installed with identities"

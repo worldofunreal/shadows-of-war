@@ -7095,9 +7095,9 @@ fn main() -> Result<()> {
 
     match cmd.as_str() {
         "p" | "prod" | "ptr" => {
-            // PTR bumps the patch version on every deploy so a consecutive
-            // number is visible without guessing from the build hash.
-            let bump = bump || site == site::Site::Ptr;
+            // Full production deploys advance the public patch version automatically;
+            // PTR is for testing and keeps .version unchanged unless -v is passed.
+            let bump = bump || (site == site::Site::Production && backend_only.is_none());
             prod::execute(&paths, bump, backend_only, client_update)
         }
         "a" | "android" => prod::execute_android(&paths),

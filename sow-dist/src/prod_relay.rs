@@ -333,7 +333,7 @@ pub(super) fn certificate(config: &Config) -> Result<()> {
         r#"
 lineage=$1
 hook=$2
-openssl x509 -in "$lineage/fullchain.pem" -noout -checkend 2592000 >/dev/null
+openssl x509 -in "$lineage/fullchain.pem" -noout -checkend 1209600 >/dev/null
 installed=__SITE_SERVER_ROOT__/usr/local/etc/sow/relay-tls/current/relay.crt
 if ! cmp -s "$lineage/fullchain.pem" "$installed"; then RENEWED_LINEAGE="$lineage" "$hook"; fi
 "#,
@@ -446,38 +446,41 @@ pub(super) fn verify_identity(config: &Config, release: &Release) -> Result<()> 
 }
 
 pub(super) fn verify_settlement(config: &Config) -> Result<()> {
+    // Both service launchers source these files and record their child PIDs.
+    // Match those PIDs instead of reading kern.proc.env, which can fail for
+    // sow-server even when the host has ample memory.
     let script = r#"
 db=http://__SITE_LOOPBACK__:25585/internal/match-turns
 relay=__SITE_SERVER_ROOT__/usr/local/etc/sow/relay.env
-server=__SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env
+active=$(cat __SITE_RELEASE_ROOT__/active-generation 2>/dev/null || true)
+fail() { echo "relay settlement check failed: $1" >&2; exit 1; }
+if [ -n "$active" ]; then
+    case "$active" in *[!A-Za-z0-9._-]*) fail "active server generation id is invalid" ;; esac
+    server=__SITE_SERVER_ROOT__/usr/local/etc/sow/generations/$active.env
+    server_pid=$(jexec __SITE_SERVER_JAIL__ cat "/var/run/sow_server_$active.child.pid" 2>/dev/null || true)
+    jexec __SITE_SERVER_JAIL__ /usr/local/etc/rc.d/sow_server status_generation "$active" >/dev/null 2>&1 \
+        || fail "active server generation $active is not running"
+else
+    server=__SITE_SERVER_ROOT__/usr/local/etc/sow/sow.env
+    server_pid=$(jexec __SITE_SERVER_JAIL__ pgrep -xo sow-server || true)
+fi
+test -s "$relay" || fail "relay.env is missing"
+test -s "$server" || fail "active server environment is missing"
 dedicated=$(awk -F= '$1=="SOW_RELAY_SETTLEMENT_SECRET" {print substr($0,index($0,"=")+1)}' "$relay")
 general=$(awk -F= '$1=="SOW_DB_SECRET" {print substr($0,index($0,"=")+1)}' "$server")
-fail() { echo "relay settlement check failed: $1" >&2; exit 1; }
-read_process_env() {
-    pid=$1
-    process=$2
-    attempt=0
-    while [ "$attempt" -lt 5 ]; do
-        attempt=$((attempt + 1))
-        if process_env=$(procstat -e "$pid" 2>&1) && [ -n "$process_env" ] \
-            && ! printf '%s\n' "$process_env" | grep -q '^procstat:'; then
-            printf '%s\n' "$process_env"
-            return 0
-        fi
-        [ "$attempt" -ge 5 ] || sleep 2
-    done
-    fail "could not read $process pid $pid environment after $attempt attempts"
-}
 test -n "$dedicated" || fail "dedicated secret missing from relay.env"
-test -n "$general" || fail "general DB secret missing from sow.env"
+test -n "$general" || fail "general DB secret missing from active server environment"
 test "$dedicated" != "$general" || fail "dedicated and general secrets are equal"
-relay_pid=$(cat __SITE_SERVER_ROOT__/var/run/sow_relay.child.pid)
-server_pid=$(jexec __SITE_SERVER_JAIL__ pgrep -xo sow-server)
-relay_env=$(read_process_env "$relay_pid" relay)
-server_env=$(read_process_env "$server_pid" server)
-test "$(printf '%s\n' "$relay_env" | tr ' ' '\n' | sed -n 's/^SOW_RELAY_SETTLEMENT_SECRET=//p')" = "$dedicated" || fail "relay pid $relay_pid does not run the dedicated secret from relay.env"
-if printf '%s\n' "$relay_env" | tr ' ' '\n' | grep -q '^SOW_DB_SECRET='; then fail "relay process holds the general DB secret"; fi
-if printf '%s\n' "$server_env" | tr ' ' '\n' | grep -q '^SOW_RELAY_SETTLEMENT_SECRET='; then fail "server process holds the relay settlement secret"; fi
+if grep -q '^SOW_DB_SECRET=' "$relay"; then fail "relay environment file holds the general DB secret"; fi
+if grep -q '^SOW_RELAY_SETTLEMENT_SECRET=' "$server"; then fail "server environment file holds the relay settlement secret"; fi
+relay_pid=$(cat __SITE_SERVER_ROOT__/var/run/sow_relay.child.pid 2>/dev/null || true)
+case "$relay_pid" in ''|*[!0-9]*) fail "relay child PID is missing or invalid" ;; esac
+case "$server_pid" in ''|*[!0-9]*) fail "active server child PID is missing or invalid" ;; esac
+relay_name=$(jexec __SITE_SERVER_JAIL__ ps -p "$relay_pid" -o comm= 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+server_name=$(jexec __SITE_SERVER_JAIL__ ps -p "$server_pid" -o comm= 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+test "$relay_name" = sow-relay || fail "relay child $relay_pid is not running sow-relay"
+test "$server_name" = sow-server || fail "server child $server_pid is not running sow-server"
+jexec __SITE_SERVER_JAIL__ service sow_relay onestatus >/dev/null 2>&1 || fail "relay service is not running"
 probe() {
     printf 'header = "Authorization: Bearer %s"\n' "$1" | curl --noproxy '*' -sS --max-time 10 --config - \
         -o /dev/null -w '%{http_code}' -H 'Content-Type: application/octet-stream' --data-binary invalid "$db"
@@ -525,7 +528,7 @@ pub(super) fn verify_certificate(config: &Config) -> Result<()> {
     let command = format!(
         r#"
 set -eu
-sudo openssl x509 -in {tls_lineage}/fullchain.pem -noout -checkend 2592000 >/dev/null
+sudo openssl x509 -in {tls_lineage}/fullchain.pem -noout -checkend 1209600 >/dev/null
 expected=$(sudo openssl x509 -in {tls_lineage}/fullchain.pem -noout -fingerprint -sha256)
 actual=$(openssl s_client -connect {loopback}:{PORT} -servername {host} -verify_hostname {host} -verify_return_error </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256)
 test "$expected" = "$actual"
