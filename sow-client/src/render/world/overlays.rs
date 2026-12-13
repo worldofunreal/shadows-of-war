@@ -95,6 +95,7 @@ pub(crate) fn render_overlays(
             ui.hovered_building = None;
             ui.prev_hovered_building = None;
         }
+        super::city_regions::render_city_regions(text, sim, ui, input, sf);
         render_building_placement_preview(text, sim, ui, input, sf, placement_can_confirm, now);
         ui.mover_scene.render_launch_rings(text, input, sf);
         foreground_start = Some(text.instance_count());
@@ -2565,12 +2566,14 @@ fn render_building_placement_preview(
     } else if !engine.legacy_building_rules {
         let anchor_city = placement
             .city_id
-            .and_then(|cid| cities.iter().find(|c| c.id == cid && c.owner_id == my_id))
+            .and_then(|cid| {
+                cities
+                    .iter()
+                    .find(|c| c.id == cid && c.owner_id == my_id)
+                    .copied()
+            })
             .or_else(|| {
-                cities.iter().find(|c| {
-                    c.owner_id == my_id
-                        && sow_core::building::city_covers_coord(**c, tile_x, tile_y, &sim.config)
-                })
+                sow_core::building::owning_city_for_coord(my_id, tile_x, tile_y, &cities, &sim.config)
             });
         if let Some(city) = anchor_city {
             let c_screen = input.world_to_screen([city.x as f32 + 0.5, city.y as f32 + 0.5]);

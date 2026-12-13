@@ -1,7 +1,7 @@
 use super::movers::{NukeArcPath, tile_to_world};
 use crate::app::{InputState, SimState};
 use sow_core::game::{
-    BuildingKind, NukeKind, ProjectileKind, nuke_inner_radius, nuke_outer_radius,
+    BuildingKind, MIRV_SPREAD_RADIUS, NukeKind, ProjectileKind, nuke_damage_radius, nuke_inner_radius, nuke_outer_radius,
 };
 use sow_core::protocol::SimSnapshot;
 use sow_render::{BlastInstanceGpu, BlastRenderer, MoverRenderer, TrailSegmentGpu};
@@ -17,9 +17,9 @@ pub struct TargetIndicators {
     dial_phase: f32,
 }
 
-fn marker(tile: u32, width: u32, level: u8, zoom: f32) -> BlastInstanceGpu {
+fn marker(tile: u32, width: u32, level: u8, zoom: f32, multiplier: f64) -> BlastInstanceGpu {
     let (x, y) = tile_to_world(tile, width);
-    let outer = nuke_outer_radius(level) as f32;
+    let outer = nuke_damage_radius(nuke_outer_radius(level), multiplier) as f32;
     BlastInstanceGpu {
         world_pos: [x, y],
         inner_radius: nuke_inner_radius(level) as f32,
@@ -91,7 +91,10 @@ impl TargetIndicators {
             if fog && relation != 0 && !sim.fog_visible.contains(p.dst_tile) {
                 continue;
             }
-            let mut m = marker(p.dst_tile, width, level, zoom);
+            let multiplier = sim.engine.as_ref()
+                .and_then(|engine| engine.state.player(p.owner_id))
+                .map_or(1.0, |player| player.era_bonus.nuke_blast_range_multiplier);
+            let mut m = marker(p.dst_tile, width, level, zoom, multiplier);
             // A carrier separates. Mark its selected destination as a beacon, not a damage radius.
             if level == 3 {
                 m.outer_radius = 18.0 / zoom;
@@ -229,13 +232,18 @@ impl Aim {
                 .is_some_and(|p| p.alive && p.gold >= engine.nuclear_price(id, kind))
                 && engine.campaign_allows_action(sow_core::campaign::CampaignAction::Nuke)
         });
-        let mut target = marker(tile, map.width, level, zoom);
+        let multiplier = engine.state.player(id)
+            .map_or(1.0, |player| player.era_bonus.nuke_blast_range_multiplier);
+        let mut target = marker(tile, map.width, if level == 3 { 4 } else { level }, zoom, multiplier);
+        target.lifetime_secs = level as f32;
         target.kind = sow_render::BLAST_KIND_NUKE_RETICLE;
         target.expand_dur = if silo.is_some() { 0.0 } else { 1.0 };
         target.seed = if reduced { 2.0 } else { dial_phase };
         if level == 3 {
-            target.outer_radius = 1500.0;
-            target.bound_radius = 1504.0 + 4.0 / zoom;
+            // The centered warhead is guaranteed. The outer ring is the envelope
+            // of possible damage from warheads across the cluster.
+            target.outer_radius += MIRV_SPREAD_RADIUS as f32;
+            target.bound_radius = target.outer_radius + 4.0 / zoom + 3.0;
         }
         let source = silo.map(|s| {
             let (x, y) = tile_to_world(s.tile_idx, map.width);
@@ -259,7 +267,10 @@ impl Aim {
                 .buildings
                 .iter()
                 .filter(|b| {
-                    let sam_cap = if b.kind == BuildingKind::Tower {
+                    let strategic = b.kind == BuildingKind::Tower
+                        || (b.kind == BuildingKind::City && engine.state.player(b.owner_id)
+                            .is_some_and(|p| p.era_bonus.city_tower_defense));
+                    let sam_cap = if strategic {
                         match BuildingKind::strategic_tier(b.active_level()) {
                             0 => 0,
                             tier => tier.saturating_add(
@@ -294,7 +305,7 @@ impl Aim {
                     let owner = engine.state.player(b.owner_id);
                     let sam_range_multiplier =
                         owner.map_or(1.0, |player| player.era_bonus.sam_range_multiplier);
-                    let r = if b.kind == BuildingKind::Tower {
+                    let r = if matches!(b.kind, BuildingKind::Tower | BuildingKind::City) {
                         let mult = owner.map_or(1.0, |player| {
                             player.leader.tower_range_multiplier() * sam_range_multiplier
                         });

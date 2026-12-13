@@ -3529,11 +3529,18 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     spawn: { icon: "ring_spawn", key: "hud.map_action_deploy" },
     attack: { icon: "ring_attack", key: "hud.map_action_attack" },
     fleet: { icon: "ring_fleet", key: "hud.map_action_fleet" },
+    airdrop: { icon: "ring_spawn", key: "hud.map_action_airdrop" },
     send: { icon: "ring_send", key: "hud.map_action_send" },
     request: { icon: "ring_request", key: "hud.map_action_request" },
     request_allies: { icon: "ring_request", key: "hud.map_action_request_allies" },
     alliance: { icon: "ring_alliance", key: "hud.map_action_alliance" },
     build_city: { key: "hud.map_action_city" },
+    build_farm: { key: "hud.map_action_farm" },
+    build_factory: { key: "hud.map_action_factory" },
+    build_trading_post: { key: "hud.map_action_trading_post" },
+    build_port: { key: "hud.map_action_port" },
+    build_tower: { key: "hud.map_action_tower" },
+    build_military_camp: { key: "hud.map_action_military_camp" },
     build_sam: { key: "hud.map_action_sam" },
     build_missile_silo: { key: "hud.map_action_missilesilo" },
     upgrade_structure: { icon: "ring_upgrade", key: "hud.map_action_upgrade" },
@@ -5439,6 +5446,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     build: 0,
     fleet: 1,
     nuke: 2,
+    airdrop: 6,
     alliance: 3,
     send: 4,
     request: 5,
@@ -5447,12 +5455,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   };
   const RING_BUILD_SLOTS: Record<string, number> = {
     build_city: 0,
-    build_trading_post: 1,
-    build_port: 2,
-    build_tower: 3,
-    build_military_camp: 4,
-    build_sam: 5,
-    build_missile_silo: 6,
+    build_farm: 1,
+    build_factory: 2,
+    build_trading_post: 3,
+    build_port: 4,
+    build_tower: 5,
+    build_military_camp: 6,
+    build_sam: 7,
+    build_missile_silo: 8,
   };
   const RING_EMOTE_SLOTS: Record<string, number> = {
     greet: 0,
@@ -5463,6 +5473,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   const RING_ACCENTS: Record<string, string> = {
     attack: "red",
     nuke: "red",
+    airdrop: "red",
     spawn: "green",
     alliance: "green",
     send: "green",
@@ -5715,7 +5726,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       let building =
         RING_BUILD_SLOTS[action] != null
           ? buildingIcon(
-              action.slice(6),
+              action.slice(6).replace(/_/g, ""),
               1,
               "sow-hud__building-icon sow-hud__ring-icon",
             )
@@ -6123,7 +6134,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       return button.querySelector<HTMLElement>(".sow-hud__ring-slot-eta");
     });
     ring.radialRect = null;
-    ring.geometryAnimatedUntil = performance.now() + (isHudMotionReduced() ? 0 : 115);
+    ring.geometryAnimatedUntil = performance.now() + (isHudMotionReduced() ? 0 : 145);
     ring.positionKey = "";
     ring.positionMetricsDirty = true;
     ring.positionX = null;

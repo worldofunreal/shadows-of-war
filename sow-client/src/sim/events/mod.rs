@@ -189,6 +189,34 @@ impl SowApp {
                         );
                     }
                 }
+                sow_core::game::GameEvent::AirdropStatus {
+                    owner_id, target_owner, target_tile, status,
+                } if my_id != 0 && (my_id == owner_id || my_id == target_owner) => {
+                    use sow_core::game::AirdropStatus;
+                    let key = match status {
+                        AirdropStatus::Incoming if my_id == target_owner => "hud.airdrop_incoming",
+                        AirdropStatus::Incoming => "hud.airdrop_launched",
+                        AirdropStatus::Landed => "hud.airdrop_landed",
+                        AirdropStatus::Canceled => "hud.airdrop_canceled",
+                        AirdropStatus::Rejected => "hud.airdrop_invalid",
+                    };
+                    let width = self.sim.map_w.max(1);
+                    let text = crate::ui::UiText::new(key)
+                        .with("x", (target_tile % width).to_string())
+                        .with("y", (target_tile / width).to_string());
+                    self.ui.app.hud_state.push_notification_for_players(
+                        text.clone(), [Some(owner_id), (target_owner != 0).then_some(target_owner)], 4, None, false,
+                    );
+                    if status == AirdropStatus::Incoming {
+                        self.ui.app.hud_state.push_map_feedback(
+                            text,
+                            self.input.world_to_screen([
+                                (target_tile % width) as f32 + 0.5,
+                                (target_tile / width) as f32 + 0.5,
+                            ]),
+                        );
+                    }
+                }
                 sow_core::game::GameEvent::NavalActionRejected { player_id, reason } => {
                     if player_id != my_id || my_id == 0 {
                         continue;

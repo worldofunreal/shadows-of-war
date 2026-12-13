@@ -3,7 +3,7 @@ use crate::ui::hud::state::TransferMode;
 use serde::Deserialize;
 use sow_core::diplomacy::AllianceActionState;
 
-pub(crate) const TOUCH_HOLD_MS: u128 = 175;
+pub(crate) const TOUCH_HOLD_MS: u128 = 225;
 pub(crate) const LAND_BORDER_NEIGHBORS: [(i32, i32); 8] = [
     (1, 0),
     (-1, 0),
@@ -39,6 +39,7 @@ pub(crate) enum MapMenuAction {
     Spawn,
     Attack,
     Fleet,
+    Airdrop,
     Send,
     Request,
     RequestAllies,
@@ -49,6 +50,7 @@ pub(crate) enum MapMenuAction {
     BuildPort,
     BuildMilitaryCamp,
     BuildFarm,
+    BuildFactory,
     BuildSam,
     BuildMissileSilo,
     UpgradeStructure,
@@ -66,6 +68,7 @@ impl MapMenuAction {
             Self::BuildPort => Some(BuildingKind::Port),
             Self::BuildMilitaryCamp => Some(BuildingKind::MilitaryCamp),
             Self::BuildFarm => Some(BuildingKind::Farm),
+            Self::BuildFactory => Some(BuildingKind::Factory),
             Self::BuildSam => Some(BuildingKind::SAM),
             Self::BuildMissileSilo => Some(BuildingKind::MissileSilo),
             _ => None,
@@ -78,6 +81,7 @@ impl MapMenuAction {
             Self::Spawn => "spawn",
             Self::Attack => "attack",
             Self::Fleet => "fleet",
+            Self::Airdrop => "airdrop",
             Self::Send => "send",
             Self::Request => "request",
             Self::RequestAllies => "request_allies",
@@ -88,11 +92,26 @@ impl MapMenuAction {
             Self::BuildPort => "build_port",
             Self::BuildMilitaryCamp => "build_military_camp",
             Self::BuildFarm => "build_farm",
+            Self::BuildFactory => "build_factory",
             Self::BuildSam => "build_sam",
             Self::BuildMissileSilo => "build_missile_silo",
             Self::UpgradeStructure => "upgrade_structure",
             Self::UpgradeStructureMax => "upgrade_structure_max",
             Self::Nuke => "nuke",
+        }
+    }
+    const fn from_building_kind(kind: sow_core::game::BuildingKind) -> Option<Self> {
+        use sow_core::game::BuildingKind;
+        match kind {
+            BuildingKind::City => Some(Self::BuildCity),
+            BuildingKind::Tower => Some(Self::BuildTower),
+            BuildingKind::TradingPost => Some(Self::BuildTradingPost),
+            BuildingKind::Port => Some(Self::BuildPort),
+            BuildingKind::MilitaryCamp => Some(Self::BuildMilitaryCamp),
+            BuildingKind::Farm => Some(Self::BuildFarm),
+            BuildingKind::Factory => Some(Self::BuildFactory),
+            BuildingKind::SAM => Some(Self::BuildSam),
+            BuildingKind::MissileSilo => Some(Self::BuildMissileSilo),
         }
     }
 }
@@ -842,6 +861,11 @@ impl SowApp {
         }
         let can_launch_nuke =
             !spawning && self.campaign_action_unlocked(sow_core::campaign::CampaignAction::Nuke);
+        if target.is_land && target.is_enemy()
+            && self.sim.engine.as_ref().is_some_and(|engine| engine.airdrop_available(target.my_id))
+        {
+            actions.push(MapMenuAction::Airdrop);
+        }
         if target.owner != target.my_id || !target.is_land || spawning {
             if can_launch_nuke {
                 actions.push(MapMenuAction::Nuke);
@@ -900,8 +924,8 @@ impl SowApp {
                         .engine
                         .as_ref()
                         .is_some_and(|engine| engine.legacy_building_rules);
-                    let candidates: &[MapMenuAction] = if legacy {
-                        &[
+                    if legacy {
+                        let candidates: &[MapMenuAction] = &[
                             MapMenuAction::BuildCity,
                             MapMenuAction::BuildTradingPost,
                             MapMenuAction::BuildPort,
@@ -910,18 +934,47 @@ impl SowApp {
                             MapMenuAction::BuildFarm,
                             MapMenuAction::BuildSam,
                             MapMenuAction::BuildMissileSilo,
-                        ]
+                        ];
+                        for &action in candidates {
+                            let Some(kind) = action.building_kind() else {
+                                continue;
+                            };
+                            if self.campaign_building_max_level(kind) >= 1
+                                && self.resolve_building_target(kind, col, row, None).is_ok()
+                            {
+                                actions.push(action);
+                            }
+                        }
                     } else {
-                        &[MapMenuAction::BuildCity]
-                    };
-                    for &action in candidates {
-                        let Some(kind) = action.building_kind() else {
-                            continue;
-                        };
-                        if self.campaign_building_max_level(kind) >= 1
-                            && self.resolve_building_target(kind, col, row, None).is_ok()
-                        {
-                            actions.push(action);
+                        let unlocked = sow_core::building::BUILD_MENU_KINDS
+                            .map(|kind| self.campaign_building_max_level(kind) >= 1);
+                        let my_id = self.sim.my_player_id.unwrap_or(0);
+                        if let Some(engine) = self.sim.engine.as_mut() {
+                            engine.refresh_building_grid();
+                            let cities = sow_core::building::city_anchors_from_buildings(
+                                &engine.buildings,
+                                engine.state.map.width,
+                            );
+                            let flags = sow_core::building::buildable_menu_kinds(
+                                &engine.state.map,
+                                my_id,
+                                tile_idx,
+                                &engine.building_grid,
+                                &cities,
+                                &engine.state.config,
+                            );
+                            for ((&kind, &allowed), &campaign_ok) in sow_core::building::BUILD_MENU_KINDS
+                                .iter()
+                                .zip(&flags)
+                                .zip(&unlocked)
+                            {
+                                if allowed
+                                    && campaign_ok
+                                    && let Some(action) = MapMenuAction::from_building_kind(kind)
+                                {
+                                    actions.push(action);
+                                }
+                            }
                         }
                     }
                 }
@@ -984,6 +1037,9 @@ impl SowApp {
                     } else {
                         false
                     }
+                } else if action == MapMenuAction::Airdrop {
+                    reason_key = self.airdrop_blocker(tile_idx);
+                    reason_key.is_some()
                 } else if action == MapMenuAction::Nuke {
                     let owner_id = self.sim.my_player_id.unwrap_or_default();
                     let has_nuclear_city =
@@ -1126,6 +1182,16 @@ impl SowApp {
             MapMenuAction::Fleet => {
                 self.launch_fleet_from_tile(tile_idx);
             }
+            MapMenuAction::Airdrop => {
+                if let Some(reason) = self.airdrop_blocker(tile_idx) {
+                    self.add_map_feedback(crate::ui::UiText::new(reason));
+                } else {
+                    self.send_intent(sow_core::protocol::GameplayIntent::Airdrop {
+                        target_tile: tile_idx,
+                        troops: self.airdrop_troops(),
+                    });
+                }
+            }
             MapMenuAction::Send => {
                 self.open_transfer_from_tile(tile_idx, TransferMode::Send);
             }
@@ -1180,6 +1246,9 @@ impl SowApp {
             }
             MapMenuAction::BuildFarm => {
                 self.start_building_from_map_menu(sow_core::game::BuildingKind::Farm, tile_idx);
+            }
+            MapMenuAction::BuildFactory => {
+                self.start_building_from_map_menu(sow_core::game::BuildingKind::Factory, tile_idx);
             }
             MapMenuAction::BuildMissileSilo => {
                 self.start_building_from_map_menu(
@@ -1968,6 +2037,22 @@ impl SowApp {
             return true;
         }
         self.send_intent(intent)
+    }
+
+    fn airdrop_troops(&self) -> f64 {
+        self.ui.app.hud_state.troops * f64::from(self.ui.app.hud_state.attack_ratio)
+    }
+
+    fn airdrop_blocker(&mut self, tile: u32) -> Option<&'static str> {
+        let troops = self.airdrop_troops();
+        let id = self.sim.my_player_id.unwrap_or(0);
+        let Some(engine) = self.sim.engine.as_mut() else {
+            return Some("hud.airdrop_invalid");
+        };
+        engine.airdrop_target(id, tile).err().or_else(|| {
+            (!attack_troops_meet_minimum(troops, engine.state.config.attack_cost_neutral.max(1.0)))
+                .then_some("hud.airdrop_need_troops")
+        })
     }
 
     pub(crate) fn launch_fleet_from_tile(&mut self, tile_idx: u32) -> bool {

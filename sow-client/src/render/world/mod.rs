@@ -1,4 +1,5 @@
 pub mod blasts;
+mod city_regions;
 mod feedback;
 pub mod indicators;
 pub mod movers;
