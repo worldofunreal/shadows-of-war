@@ -146,12 +146,35 @@ struct SourceIdentity {
     url: String,
 }
 
+/// `./sow` stores HEAD and `git status` next to the snapshot before the build starts. Reading
+/// live Git mid-run lets a commit that lands during the build split one release across revisions.
+fn snapshot_git_state(root: &Path) -> Result<Option<(String, Vec<String>)>> {
+    let record = root.join(".sow-snapshot");
+    if !record.is_file() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(&record)
+        .with_context(|| format!("read {}", record.display()))?;
+    let mut lines = text.lines();
+    let sha = lines.next().unwrap_or_default().trim().to_owned();
+    let dirty = lines
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Ok(Some((sha, dirty)))
+}
+
 fn source_identity(paths: &Paths) -> Result<SourceIdentity> {
-    let root = paths.root.to_str().context("workspace path is not UTF-8")?;
-    let sha = output(
-        "git",
-        &["-C", root, "rev-parse", "--verify", "HEAD^{commit}"],
-    )?;
+    let sha = match snapshot_git_state(&paths.root)? {
+        Some((sha, _)) => sha,
+        None => {
+            let root = paths.root.to_str().context("workspace path is not UTF-8")?;
+            output(
+                "git",
+                &["-C", root, "rev-parse", "--verify", "HEAD^{commit}"],
+            )?
+        }
+    };
     if sha.len() != 40 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         bail!("source revision is not a full Git commit SHA");
     }

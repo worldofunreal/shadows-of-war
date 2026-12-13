@@ -130,9 +130,15 @@ run_dist_process() {
     # editing the checkout cannot change a release while it builds.
     local src="${ROOT}/dist/.source"
     mkdir -p "${src}"
+    # Read HEAD and status before copying and store them with the copy. The build uses this record,
+    # not live Git, so a commit that lands mid-run cannot split one release across two revisions.
+    local snapshot_head snapshot_status
+    snapshot_head="$(git -C "${ROOT}" rev-parse --verify 'HEAD^{commit}')" || return $?
+    snapshot_status="$(git -C "${ROOT}" status --porcelain=v1)" || return $?
     # Copy by content without source times: a changed file gets the copy time, so cargo never
     # mistakes an edit older than its last build for an unchanged file.
     rsync -rlpD --checksum --delete --exclude=/.git --exclude=/target --exclude=/dist "${ROOT}/" "${src}/" || return $?
+    printf '%s\n%s\n' "${snapshot_head}" "${snapshot_status}" > "${src}/.sow-snapshot"
     ln -sfn "${ROOT}/dist" "${src}/dist"
     ln -sfn "${ROOT}/.git" "${src}/.git"
     ln -sfn "${ROOT}/.version" "${src}/.version"  # ./sow p (or -v) bumps the real checkout

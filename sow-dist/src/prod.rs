@@ -1501,6 +1501,9 @@ fn validate_android_release_inputs(paths: &Paths) -> Result<()> {
 }
 
 fn workspace_dirty_files(paths: &Paths) -> Result<Vec<String>> {
+    if let Some((_, dirty)) = super::snapshot_git_state(&paths.root)? {
+        return Ok(dirty);
+    }
     let root = paths.root.to_str().context("workspace path is not UTF-8")?;
     Ok(output("git", &["-C", root, "status", "--porcelain=v1"])?
         .lines()
@@ -1938,7 +1941,7 @@ fn assemble_backend_only_release(
     fs::write(work.join("VERSION"), format!("{version}\n"))?;
 
     let source = super::source_identity(paths)?;
-    let revision = output("git", &["rev-parse", "--short=12", "HEAD"])?;
+    let revision = source.sha[..12].to_owned();
     let dirty_files = workspace_dirty_files(paths)?;
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(work.join("web/game-manifest.json"))?)?;
@@ -1979,8 +1982,8 @@ fn assemble_backend_only_release(
 }
 
 fn assemble_release(paths: &Paths, web: &Path, binaries: &Path, version: &str) -> Result<Release> {
-    let revision = output("git", &["rev-parse", "--short=12", "HEAD"])?;
     let source = super::source_identity(paths)?;
+    let revision = source.sha[..12].to_owned();
     let dirty_files = workspace_dirty_files(paths)?;
     let work = paths.root.join("dist/.release");
     if work.exists() {
