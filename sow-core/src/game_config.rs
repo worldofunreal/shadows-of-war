@@ -515,6 +515,8 @@ const MATCH_OWNED_KEYS: &[&str] = &[
     "buildings_unlock_after_defeated",
     "campaign_support",
     "campaign_player_color",
+    "campaign_player_starting_troops",
+    "campaign_player_starting_gold",
     "campaign_streak_tier",
     "campaign_revive_boost",
     "campaign_council_enabled",
@@ -697,8 +699,8 @@ pub struct GameConfig {
     pub tower_priority: f64,
     /// Defensive troop loss multiplier per Tower within range.
     pub tower_strength: f64,
-    /// Gold a Trading Post cart carries per game second of its trip, per weighted level
-    /// (also Imperial Standards' rate).
+    /// Passive Trading Post gold per game second per weighted level; also scales cart cargo
+    /// and Imperial Standards' extra rate.
     pub trading_post_gold_income: f64,
     /// Steady gold per game second per weighted Factory level.
     #[serde(default = "default_factory_gold_income")]
@@ -790,6 +792,11 @@ pub struct GameConfig {
     /// Campaign-only player territory color, separate from multiplayer team colors.
     #[serde(default)]
     pub campaign_player_color: Option<[f32; 3]>,
+    /// Tutorial-only starting resources for the human player; AI opponents keep normal starts.
+    #[serde(default)]
+    pub campaign_player_starting_troops: Option<f64>,
+    #[serde(default)]
+    pub campaign_player_starting_gold: Option<f64>,
 
     /// **Tutorial firewall flag.** `true` only for scripted campaigns. It enables the closed-by-
     /// default campaign unlock policy in the engine and lets the client derive tutorial UI from
@@ -983,6 +990,8 @@ impl Default for GameConfig {
             buildings_unlock_after_defeated: None,
             campaign_support: None,
             campaign_player_color: None,
+            campaign_player_starting_troops: None,
+            campaign_player_starting_gold: None,
             tutorial: false,
             campaign_council_enabled: false,
             campaign_streak_tier: 0,

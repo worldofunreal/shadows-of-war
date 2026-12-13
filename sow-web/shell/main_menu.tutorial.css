@@ -22,6 +22,10 @@
 #sow-story {
   position: fixed;
 }
+/* The first hero choice is interactive while the boot splash is still up. */
+#sow-story.has-hero-draft {
+  z-index: 10001;
+}
 #sow-story[dir="rtl"] {
   --story-inset-left: var(--sow-sar, env(safe-area-inset-right, 0px));
   --story-inset-right: var(--sow-sal, env(safe-area-inset-left, 0px));
@@ -1684,57 +1688,217 @@
 }
 
 .sow-story__defeat-backdrop {
+  --sow-gold: var(--sow-tactical-accent);
+  --sow-gold-bright: var(--sow-tactical-accent-bright);
+  --sow-line: var(--sow-tactical-surface-border);
+  --sow-muted: var(--sow-control-muted);
   position: fixed;
   inset: 0;
   z-index: 40;
   display: grid;
   place-items: center;
-  padding: 20px;
-  background: rgb(4 9 12 / 78%);
+  padding: max(14px, var(--story-inset-top)) max(14px, var(--story-inset-right))
+    max(14px, env(safe-area-inset-bottom, 0px)) max(14px, var(--story-inset-left));
+  background: rgb(4 9 12 / 80%);
   backdrop-filter: blur(6px);
   pointer-events: auto;
+  animation: story-fade 220ms ease-out both;
 }
 
 .sow-story__defeat-card {
   position: relative;
   overflow: hidden;
-  width: min(520px, calc(100vw - 32px));
+  width: min(540px, calc(100vw - 32px));
   max-width: none;
-  padding: 28px;
-  border-color: rgba(248, 113, 113, 0.42);
-  border-top-color: rgba(248, 113, 113, 0.72);
+  max-height: 100%;
+  padding: 26px 28px;
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  border-top: 2px solid rgba(248, 113, 113, 0.78);
+  border-radius: var(--sow-tactical-surface-radius, 12px);
   background:
-    radial-gradient(ellipse at 50% 0%, rgba(220, 38, 38, 0.16), transparent 58%),
-    linear-gradient(170deg, rgba(24, 17, 21, 0.97), rgba(10, 11, 15, 0.99));
+    radial-gradient(ellipse at 50% 0%, rgba(220, 38, 38, 0.2), transparent 58%),
+    var(--sow-tactical-surface-card-bg);
   box-shadow:
     var(--sow-tactical-modal-shadow),
-    0 0 42px rgba(220, 38, 38, 0.16),
+    0 0 42px rgba(220, 38, 38, 0.18),
     inset 0 1px 0 rgba(254, 202, 202, 0.12);
+  animation: story-enter 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.sow-story__defeat-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    linear-gradient(135deg, rgb(8 10 14 / 66%), rgb(8 10 14 / 82%)),
+    var(--sow-endgame-hero-landscape, none) center / cover no-repeat;
+  filter: grayscale(1) brightness(0.72) contrast(1.08);
+  pointer-events: none;
+}
+
+.sow-story__defeat-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sow-story__defeat-card .sow-hud__endgame-crest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  color: #f87171;
+}
+
+.sow-story__defeat-card .sow-hud__endgame-ribbon {
+  height: 1px;
+  flex: 1 1 0;
+  max-width: 110px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, currentColor 65%, transparent));
+}
+
+.sow-story__defeat-card .sow-hud__endgame-ribbon.is-right {
+  background: linear-gradient(270deg, transparent, color-mix(in srgb, currentColor 65%, transparent));
+}
+
+.sow-story__defeat-card .sow-hud__endgame-emblem.is-defeat {
+  width: 56px;
+  height: 36px;
 }
 
 .sow-story__defeat-card .sow-hud__endgame-hero {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   gap: 18px;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 
 .sow-story__defeat-card .sow-hud__endgame-portrait-wrap {
-  width: 96px;
-  height: 96px;
+  flex: 0 0 auto;
+  width: 92px;
+  height: 92px;
+  overflow: hidden;
+  border: 2px solid rgba(248, 113, 113, 0.56);
   border-radius: 10px;
+  background: rgb(10 12 16);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 55%);
+}
+
+.sow-story__defeat-card .sow-hud__endgame-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .sow-story__defeat-card .sow-hud__endgame-banner {
-  font-size: clamp(28px, 5vw, 42px);
+  margin: 0;
+  font-size: clamp(28px, 4.6vw, 40px);
+  font-weight: 900;
+  line-height: 0.98;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #fff5f5;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 85%);
 }
 
 .sow-story__defeat-card .sow-hud__endgame-actions {
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
 
-@media (max-width: 520px) {
+.sow-story__defeat-card .sow-hud__endgame-primary,
+.sow-story__defeat-card .sow-hud__endgame-secondary {
+  flex: 1 1 0;
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: var(--sow-button-radius, 8px);
+  font-weight: var(--sow-button-weight, 800);
+  letter-spacing: var(--sow-button-tracking, 0.08em);
+  font-size: 12.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 140ms ease, filter 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.sow-story__defeat-card .sow-hud__endgame-primary {
+  border: 1px solid rgba(254, 240, 138, 0.86);
+  background:
+    linear-gradient(135deg, rgba(255, 252, 230, 0.24) 0%, transparent 48%),
+    var(--sow-button-primary-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 240, 0.62),
+    inset 0 -3px 0 rgba(120, 53, 15, 0.42),
+    0 6px 18px rgba(245, 158, 11, 0.24);
+  color: #0b0c10;
+  font-weight: 900;
+}
+
+.sow-story__defeat-card .sow-hud__endgame-secondary {
+  border: 1px solid var(--sow-button-dark-border);
+  background: var(--sow-button-dark-bg);
+  box-shadow: var(--sow-button-dark-shadow);
+  color: var(--sow-button-dark-text);
+}
+
+.sow-story__defeat-card .sow-hud__endgame-primary:hover,
+.sow-story__defeat-card .sow-hud__endgame-secondary:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+@media (orientation: landscape) and (max-height: 620px) {
   .sow-story__defeat-card {
+    width: min(620px, calc(100vw - 24px));
+    padding: 16px 20px;
+  }
+
+  .sow-story__defeat-card .sow-hud__endgame-crest {
+    margin-bottom: 8px;
+  }
+
+  .sow-story__defeat-card .sow-hud__endgame-emblem.is-defeat {
+    width: 44px;
+    height: 28px;
+  }
+
+  .sow-story__defeat-card .sow-hud__endgame-hero {
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+
+  .sow-story__defeat-card .sow-hud__endgame-portrait-wrap {
+    width: 64px;
+    height: 64px;
+  }
+
+  .sow-story__defeat-card .sow-hud__endgame-banner {
+    font-size: clamp(22px, 4.2vh, 30px);
+  }
+
+  .sow-story__defeat-card .sow-hud__endgame-primary,
+  .sow-story__defeat-card .sow-hud__endgame-secondary {
+    min-height: 40px;
+  }
+}
+
+@media (orientation: portrait) {
+  .sow-story__defeat-card {
+    width: min(440px, 100%);
     padding: 20px;
+  }
+
+  .sow-story__defeat-card::before {
+    background:
+      linear-gradient(135deg, rgb(8 10 14 / 66%), rgb(8 10 14 / 82%)),
+      var(
+        --sow-endgame-hero-portrait,
+        var(--sow-endgame-hero-landscape, none)
+      )
+      center / cover no-repeat;
   }
 
   .sow-story__defeat-card .sow-hud__endgame-hero {
@@ -1749,6 +1913,11 @@
 
   .sow-story__defeat-card .sow-hud__endgame-actions {
     flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sow-story__defeat-card .sow-hud__endgame-secondary {
+    order: 2;
   }
 }
 
@@ -2066,4 +2235,960 @@
     max-width: min(240px, 56vw);
     padding: 9px 12px;
   }
+}
+
+.sow-story__hero-draft-backdrop {
+  --sow-gold: var(--sow-tactical-accent);
+  --sow-gold-bright: var(--sow-tactical-accent-bright);
+  --sow-line: var(--sow-tactical-surface-border);
+  --sow-muted: var(--sow-control-muted);
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: max(16px, var(--story-inset-top)) max(18px, var(--story-inset-right))
+    max(16px, env(safe-area-inset-bottom, 0px)) max(18px, var(--story-inset-left));
+  background: transparent;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  animation: story-fade 220ms ease-out both;
+}
+
+.sow-story__hero-draft-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(
+      ellipse at 50% 18%,
+      color-mix(in srgb, var(--sow-tactical-accent) 12%, rgba(16, 20, 28, 0.84)),
+      rgba(5, 7, 11, 0.95) 72%
+    );
+  opacity: 1;
+  transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
+  pointer-events: none;
+}
+
+.sow-story__hero-draft-backdrop.is-world-ready::before {
+  opacity: 0.56;
+}
+
+.sow-story__hero-draft-backdrop.is-exiting-to-game {
+  pointer-events: none;
+  will-change: opacity;
+  animation: sow-hero-draft-backdrop-out 270ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sow-story__hero-draft-backdrop.is-exiting-to-loader {
+  pointer-events: none;
+  will-change: opacity;
+  animation: sow-hero-draft-backdrop-out 210ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sow-story__hero-draft-backdrop.is-exiting-to-game .sow-story__hero-draft-panel {
+  will-change: transform, opacity;
+  animation: sow-hero-draft-panel-launch 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sow-story__hero-draft-backdrop.is-exiting-to-loader .sow-story__hero-draft-panel {
+  will-change: transform, opacity;
+  animation: sow-hero-draft-panel-handoff 190ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sow-story__hero-draft-backdrop.is-exiting-to-game .sow-story__hero-draft-card.is-selected {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 38px color-mix(in srgb, var(--sow-tactical-accent-bright) 68%, transparent);
+}
+
+@keyframes sow-hero-draft-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sow-hero-draft-panel-launch {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale3d(0.955, 0.955, 1);
+  }
+}
+
+@keyframes sow-hero-draft-panel-handoff {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale3d(0.98, 0.98, 1);
+  }
+}
+
+.sow-story__hero-draft-panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  width: min(1160px, 100%);
+  height: min(760px, 100%);
+  max-height: 100%;
+  padding: clamp(18px, 2.2vw, 28px);
+  overflow: hidden;
+  border: 1px solid var(--sow-tactical-surface-border);
+  border-top-color: var(--sow-tactical-surface-accent-border);
+  border-radius: var(--sow-tactical-surface-radius, 12px);
+  background: var(--sow-tactical-surface-card-bg);
+  box-shadow: var(--sow-tactical-modal-shadow), 0 18px 80px rgb(0 0 0 / 48%);
+  color: var(--story-text);
+  animation: story-enter 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.sow-story__hero-draft-panel:focus {
+  outline: none;
+}
+
+.sow-story__hero-draft-panel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 16%;
+  height: 2px;
+  z-index: 6;
+  border-radius: 999px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--sow-tactical-accent-bright, #fde047) 42%,
+    rgba(255, 255, 255, 0.92) 50%,
+    var(--sow-tactical-accent-bright, #fde047) 58%,
+    transparent 100%
+  );
+  animation: sow-modal-rim-glint 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+}
+
+.sow-story__hero-draft-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sow-story__hero-draft-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sow-story__hero-draft-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.sow-story__hero-draft-title {
+  margin: 0;
+  font-size: clamp(22px, 3vw, 32px);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  color: #fff8e8;
+  text-shadow:
+    0 0 22px color-mix(in srgb, var(--sow-tactical-accent) 26%, transparent),
+    0 2px 8px rgb(0 0 0 / 85%);
+  text-wrap: balance;
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-rarity {
+  padding: 4px 8px;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+}
+
+.sow-story__hero-draft-copy {
+  max-width: 68ch;
+  margin: 0;
+  color: var(--sow-control-muted);
+  font-size: clamp(12.5px, 1.3vw, 14.5px);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.sow-story__hero-draft-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--sow-tactical-surface-border);
+  border-radius: var(--sow-button-radius, 8px);
+  background: var(--sow-button-dark-bg);
+  box-shadow: var(--sow-button-dark-shadow);
+  color: var(--sow-control-muted);
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease,
+    filter 140ms ease;
+}
+
+.sow-story__hero-draft-close:hover,
+.sow-story__hero-draft-close:focus-visible {
+  border-color: var(--sow-tactical-surface-accent-border);
+  color: var(--sow-tactical-accent-bright);
+  filter: brightness(1.08);
+}
+
+.sow-story__hero-draft-close:active {
+  transform: scale(0.95);
+}
+
+.sow-story__hero-draft-close:focus-visible {
+  outline: var(--sow-tactical-focus-outline);
+  outline-offset: 2px;
+}
+
+.sow-story__hero-draft-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(12px, 1.8vw, 20px);
+  min-height: 0;
+  padding: 6px 2px 4px;
+}
+
+@keyframes sow-hero-draft-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 200ms ease,
+    opacity 180ms ease,
+    filter 180ms ease;
+  animation: sow-hero-draft-card-in 320ms cubic-bezier(0.16, 1, 0.3, 1)
+    calc(var(--draft-card-index, 0) * 60ms) backwards;
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card picture img {
+  object-fit: cover;
+  object-position: center 16%;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    filter 200ms ease;
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card::after {
+  background: linear-gradient(
+    180deg,
+    rgba(6, 8, 12, 0.06) 0%,
+    rgba(6, 8, 12, 0.14) 34%,
+    rgba(6, 8, 12, 0.78) 64%,
+    rgba(6, 8, 12, 0.97) 100%
+  );
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card:hover,
+.sow-story__hero-draft-panel .sow-story__hero-draft-card:focus-visible {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--sow-tactical-accent) 68%, transparent);
+  box-shadow:
+    0 18px 40px rgb(0 0 0 / 72%),
+    0 0 24px color-mix(in srgb, var(--sow-tactical-accent) 18%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card:hover picture img,
+.sow-story__hero-draft-panel .sow-story__hero-draft-card:focus-visible picture img {
+  transform: scale(1.03);
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card:focus-visible {
+  outline: var(--sow-tactical-focus-outline);
+  outline-offset: 2px;
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card.is-selected {
+  transform: translateY(-5px);
+  border-color: var(--sow-tactical-accent-bright);
+  box-shadow:
+    0 0 0 1px var(--sow-tactical-accent-bright),
+    0 0 28px color-mix(in srgb, var(--sow-tactical-accent) 34%, transparent),
+    0 20px 44px rgb(0 0 0 / 78%),
+    inset 0 2px 0 rgba(254, 240, 138, 0.88);
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card.is-selected picture img {
+  transform: scale(1.045);
+}
+
+.sow-story__hero-draft-panel
+  .sow-story__hero-draft-cards.has-selection
+  .sow-story__hero-draft-card:not(.is-selected) {
+  opacity: 0.72;
+  filter: saturate(0.82);
+}
+
+.sow-story__hero-draft-panel
+  .sow-story__hero-draft-cards.has-selection
+  .sow-story__hero-draft-card:not(.is-selected):hover,
+.sow-story__hero-draft-panel
+  .sow-story__hero-draft-cards.has-selection
+  .sow-story__hero-draft-card:not(.is-selected):focus-visible {
+  opacity: 1;
+  filter: saturate(1);
+}
+
+.sow-story__hero-draft-badge {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  background: rgba(9, 10, 14, 0.76);
+  backdrop-filter: blur(6px);
+  color: rgba(245, 241, 232, 0.86);
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sow-story__hero-draft-badge-check {
+  display: none;
+}
+
+.sow-story__hero-draft-card.is-selected .sow-story__hero-draft-badge {
+  border-color: rgba(254, 240, 138, 0.92);
+  background: var(--sow-button-primary-bg);
+  color: #0d0e12;
+  box-shadow: 0 4px 12px rgba(245, 197, 66, 0.42);
+  transform: scale(1.06);
+}
+
+.sow-story__hero-draft-card.is-selected .sow-story__hero-draft-badge-key {
+  display: none;
+}
+
+.sow-story__hero-draft-card.is-selected .sow-story__hero-draft-badge-check {
+  display: block;
+}
+
+.sow-story__hero-draft-panel .sow-story__hero-draft-card-copy {
+  padding: 16px 16px 15px;
+}
+
+.sow-story__hero-draft-panel .sow-hero-briefing--draft {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__name {
+  margin: 0;
+  font-size: clamp(19px, 2vw, 26px);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+  color: #fff;
+  overflow-wrap: anywhere;
+  text-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.94),
+    0 1px 3px rgba(0, 0, 0, 0.88);
+}
+
+.sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__civilization {
+  margin: 0;
+  color: var(--sow-gold-bright);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  text-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.92),
+    0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__ability {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 9px 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 22%, transparent);
+}
+
+.sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__icon-slot {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border-color: var(--sow-tactical-surface-accent-border-soft);
+}
+
+.sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__ability-name {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+  font-weight: 900;
+  line-height: 1.15;
+  color: var(--sow-tactical-accent-bright);
+  text-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.94),
+    0 1px 3px rgba(0, 0, 0, 0.86);
+}
+
+.sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__description {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: rgba(248, 245, 238, 0.92);
+  text-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.94),
+    0 1px 3px rgba(0, 0, 0, 0.88);
+}
+
+.sow-story__hero-draft-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--sow-tactical-surface-border);
+}
+
+.sow-story__hero-draft-reroll,
+.sow-story__hero-draft-confirm {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  border-radius: var(--sow-button-radius, 8px);
+  font-family: inherit;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 150ms ease,
+    filter 150ms ease,
+    border-color 150ms ease,
+    box-shadow 180ms ease,
+    opacity 160ms ease;
+}
+
+.sow-story__hero-draft-reroll {
+  padding: 0 18px;
+  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+  background: var(--sow-button-dark-bg);
+  box-shadow: var(--sow-button-dark-shadow);
+  color: var(--sow-button-dark-text);
+  font-size: 12px;
+  font-weight: var(--sow-button-weight, 800);
+  letter-spacing: var(--sow-button-tracking, 0.08em);
+}
+
+.sow-story__hero-draft-reroll:hover:not(:disabled),
+.sow-story__hero-draft-reroll:focus-visible:not(:disabled) {
+  border-color: var(--sow-tactical-accent);
+  color: var(--sow-tactical-accent-bright);
+  filter: brightness(1.08);
+}
+
+.sow-story__hero-draft-reroll:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.sow-story__hero-draft-reroll:disabled {
+  border-color: var(--sow-tactical-surface-border);
+  opacity: 0.48;
+  cursor: default;
+}
+
+.sow-story__hero-draft-confirm {
+  overflow: hidden;
+  min-width: 240px;
+  min-height: 50px;
+  padding: 0 24px;
+  border: 1px solid rgba(254, 240, 138, 0.86);
+  border-radius: 10px;
+  background:
+    linear-gradient(135deg, rgba(255, 252, 230, 0.28) 0%, transparent 48%),
+    var(--sow-button-primary-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 240, 0.62),
+    inset 0 -3px 0 rgba(120, 53, 15, 0.44),
+    0 6px 20px rgba(245, 158, 11, 0.28);
+  color: #0b0c10;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.sow-story__hero-draft-confirm:hover:not(:disabled) {
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 240, 0.78),
+    inset 0 -3px 0 rgba(120, 53, 15, 0.44),
+    0 8px 26px rgba(245, 158, 11, 0.38);
+}
+
+.sow-story__hero-draft-confirm:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.sow-story__hero-draft-confirm:disabled {
+  border-color: var(--sow-tactical-surface-border);
+  background: var(--sow-button-dark-bg);
+  box-shadow: var(--sow-button-dark-shadow);
+  color: rgba(235, 231, 220, 0.42);
+  text-shadow: none;
+  cursor: default;
+}
+
+.sow-story__hero-draft-cta-sheen {
+  position: absolute;
+  inset: -40% auto -40% -35%;
+  width: 44%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.46) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-140%, 0, 0) skewX(-20deg);
+  pointer-events: none;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sow-story__hero-draft-confirm:not(:disabled):hover .sow-story__hero-draft-cta-sheen {
+  transform: translate3d(380%, 0, 0) skewX(-20deg);
+}
+
+.sow-story__hero-draft-confirm:disabled .sow-story__hero-draft-cta-sheen {
+  display: none;
+}
+
+.sow-story__hero-draft-btn-icon,
+.sow-story__hero-draft-reroll-label,
+.sow-story__hero-draft-confirm-label {
+  position: relative;
+  z-index: 1;
+}
+
+.sow-story__hero-draft-confirm-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sow-story__hero-draft-reroll:focus-visible,
+.sow-story__hero-draft-confirm:focus-visible {
+  outline: var(--sow-tactical-focus-outline);
+  outline-offset: 2px;
+}
+
+/* Layout 2: Horizontal Compacto (compact phones/handhelds in landscape, zero vertical scroll) */
+@media (orientation: landscape) and (max-height: 620px),
+  (orientation: landscape) and (max-width: 680px) {
+  .sow-story__hero-draft-backdrop {
+    padding: max(6px, var(--story-inset-top)) max(10px, var(--story-inset-right))
+      max(6px, env(safe-area-inset-bottom, 0px)) max(10px, var(--story-inset-left));
+  }
+
+  .sow-story__hero-draft-panel {
+    width: min(1040px, 100%);
+    height: 100%;
+    padding: 10px 14px;
+    gap: 8px;
+    border-radius: 10px;
+  }
+
+  .sow-story__hero-draft-head-copy {
+    gap: 2px;
+  }
+
+  .sow-story__hero-draft-title {
+    font-size: clamp(16px, 2.8vh, 21px);
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-rarity {
+    padding: 2px 6px;
+    font-size: 8px;
+  }
+
+  .sow-story__hero-draft-copy {
+    font-size: 11.5px;
+    line-height: 1.25;
+  }
+
+  .sow-story__hero-draft-close {
+    width: 30px;
+    height: 30px;
+  }
+
+  .sow-story__hero-draft-close svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .sow-story__hero-draft-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 2px 0;
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card picture img {
+    object-position: center 14%;
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card::after {
+    background: linear-gradient(
+      180deg,
+      rgba(6, 8, 12, 0.04) 0%,
+      rgba(6, 8, 12, 0.2) 32%,
+      rgba(6, 8, 12, 0.9) 56%,
+      rgba(6, 8, 12, 0.98) 100%
+    );
+  }
+
+  .sow-story__hero-draft-badge {
+    top: 7px;
+    inset-inline-end: 7px;
+    width: 22px;
+    height: 22px;
+    font-size: 10px;
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card-copy {
+    padding: 8px 10px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft {
+    gap: 6px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__name {
+    font-size: clamp(14px, 2.5vh, 19px);
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__civilization {
+    font-size: 8.5px;
+    letter-spacing: 0.1em;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__ability {
+    gap: 7px;
+    padding-top: 6px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__icon-slot {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__ability-name {
+    font-size: 11px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__description {
+    font-size: 10.5px;
+    line-height: 1.24;
+  }
+
+  .sow-story__hero-draft-actions {
+    padding-top: 6px;
+    gap: 8px;
+  }
+
+  .sow-story__hero-draft-reroll,
+  .sow-story__hero-draft-confirm {
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 11.5px;
+  }
+
+  .sow-story__hero-draft-confirm {
+    min-width: 180px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .sow-story__hero-draft-copy {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 410px) {
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__icon-slot {
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__ability-name {
+    font-size: 10.5px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__description {
+    font-size: 10px;
+    line-height: 1.18;
+  }
+}
+
+@media (pointer: coarse) {
+  .sow-story__hero-draft-card:not(.is-selected) .sow-story__hero-draft-badge {
+    opacity: 0;
+  }
+}
+
+/* Layout 3: Vertical (portrait mobile & tablet — wide horizontal hero banners) */
+@media (orientation: portrait) {
+  .sow-story__hero-draft-backdrop {
+    padding: max(10px, var(--story-inset-top)) max(10px, var(--story-inset-right))
+      max(10px, env(safe-area-inset-bottom, 0px)) max(10px, var(--story-inset-left));
+  }
+
+  .sow-story__hero-draft-panel {
+    width: min(560px, 100%);
+    height: min(100%, 880px);
+    padding: 14px 14px 12px;
+    gap: 10px;
+  }
+
+  .sow-story__hero-draft-title {
+    font-size: clamp(19px, 5.2vw, 25px);
+  }
+
+  .sow-story__hero-draft-copy {
+    font-size: 12.5px;
+    line-height: 1.32;
+  }
+
+  .sow-story__hero-draft-close {
+    width: 34px;
+    height: 34px;
+  }
+
+  .sow-story__hero-draft-cards {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(3, minmax(136px, 1fr));
+    gap: 10px;
+    padding: 2px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card {
+    height: auto;
+    min-height: 136px;
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card:hover,
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card.is-selected {
+    transform: none;
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card picture img {
+    object-position: 78% 18%;
+  }
+
+  #sow-story[dir="rtl"] .sow-story__hero-draft-panel .sow-story__hero-draft-card picture img {
+    object-position: 22% 18%;
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card::after {
+    background: linear-gradient(
+      90deg,
+      rgba(6, 8, 12, 0.95) 0%,
+      rgba(6, 8, 12, 0.84) 48%,
+      rgba(6, 8, 12, 0.34) 74%,
+      rgba(6, 8, 12, 0.12) 100%
+    );
+  }
+
+  #sow-story[dir="rtl"] .sow-story__hero-draft-panel .sow-story__hero-draft-card::after {
+    background: linear-gradient(
+      270deg,
+      rgba(6, 8, 12, 0.95) 0%,
+      rgba(6, 8, 12, 0.84) 48%,
+      rgba(6, 8, 12, 0.34) 74%,
+      rgba(6, 8, 12, 0.12) 100%
+    );
+  }
+
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card-copy {
+    max-width: 74%;
+    margin-top: auto;
+    padding: 12px 14px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft {
+    gap: 8px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__name {
+    font-size: clamp(17px, 4.8vw, 22px);
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__civilization {
+    font-size: 9.5px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__ability {
+    gap: 8px;
+    padding-top: 7px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__icon-slot {
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__ability-name {
+    font-size: 12.5px;
+  }
+
+  .sow-story__hero-draft-panel .sow-hero-briefing--draft .sow-hero-briefing__description {
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+
+  .sow-story__hero-draft-confirm {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 420px) {
+  .sow-story__hero-draft-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  .sow-story__hero-draft-confirm {
+    order: -1;
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .sow-story__hero-draft-reroll {
+    width: 100%;
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sow-story__hero-draft-backdrop,
+  .sow-story__hero-draft-backdrop.is-exiting-to-game,
+  .sow-story__hero-draft-backdrop.is-exiting-to-loader,
+  .sow-story__hero-draft-backdrop.is-exiting-to-game .sow-story__hero-draft-panel,
+  .sow-story__hero-draft-backdrop.is-exiting-to-loader .sow-story__hero-draft-panel,
+  .sow-story__hero-draft-panel,
+  .sow-story__hero-draft-panel::before,
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card {
+    animation: none;
+  }
+
+  .sow-story__hero-draft-backdrop {
+    backdrop-filter: none;
+  }
+
+  .sow-story__hero-draft-backdrop::before,
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card,
+  .sow-story__hero-draft-panel .sow-story__hero-draft-card picture img,
+  .sow-story__hero-draft-badge,
+  .sow-story__hero-draft-reroll,
+  .sow-story__hero-draft-confirm,
+  .sow-story__hero-draft-cta-sheen,
+  .sow-story__hero-draft-close {
+    transition: none;
+  }
+}
+
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-backdrop {
+  backdrop-filter: none;
+}
+
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-backdrop::before {
+  transition: none;
+}
+
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-backdrop.is-exiting-to-game,
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-backdrop.is-exiting-to-loader,
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-backdrop.is-exiting-to-game .sow-story__hero-draft-panel,
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-backdrop.is-exiting-to-loader .sow-story__hero-draft-panel,
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-panel::before,
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-panel .sow-story__hero-draft-card {
+  animation: none;
+}
+
+:root[data-sow-gpu-tier="low"] .sow-story__hero-draft-cta-sheen {
+  display: none;
 }

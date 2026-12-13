@@ -395,6 +395,7 @@ impl SowApp {
             #[cfg(target_arch = "wasm32")]
             boot_db_settled: false,
             boot_campaign_pending: None,
+            intro_draft_prewarm: None,
         };
         let mut sow_app = sow_app;
         if let Some(portal) = crate::store_portals::load_portal_progress() {

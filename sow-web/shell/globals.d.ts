@@ -49,6 +49,15 @@ declare global {
         [key: `SOW${string}`]: unknown;
         SOWCampaign: CampaignApi;
         SOWCampaignView: CampaignViewApi;
+        /** Jest gem shop bridge (sdk/jest_portals.ts); absent outside the Jest build. */
+        SOW_jestStore?: {
+            available: () => boolean;
+            loadCatalog: () => Promise<
+                { product_id: string; gems: number; bonus_percent: number; asset_path: string; price_label: string }[]
+            >;
+            buy: (sku: string) => Promise<"granted" | "cancel" | "error">;
+            recover: () => Promise<number>;
+        };
         SOWTooltip?: {
             init: () => void;
             register: (

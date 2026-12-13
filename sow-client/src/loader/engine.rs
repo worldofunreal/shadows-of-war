@@ -32,6 +32,7 @@ impl SowApp {
     }
 
     pub(crate) fn reset_game_session(&mut self) {
+        self.intro_draft_prewarm = None;
         self.abort_engine_init();
         self.sim.turn_queue.clear();
         self.sim.last_turn_number = None;
@@ -478,7 +479,11 @@ impl SowApp {
                         crate::diag::start_startup_perf_window(
                             self.ui.nameplates.take_land_cache_build_stats(),
                         );
-                        if self.ui.app.splash_state.target_phase.is_none() {
+                        if self.intro_draft_prewarm.is_some() {
+                            // Keep phase in Splash (`EnterGame` + `done`) while the simulation
+                            // remains paused at tick 0 behind the Hero Draft modal until committed.
+                            self.sim.paused = true;
+                        } else if self.ui.app.splash_state.target_phase.is_none() {
                             self.ui.app.splash_state.target_phase =
                                 Some(crate::ClientPhase::Playing);
                             self.portal_match_started_at = Some(web_time::Instant::now());

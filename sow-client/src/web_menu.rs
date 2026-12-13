@@ -208,6 +208,17 @@ enum WebMenuCommand {
     LeaveLobby,
     RetryMapDownload,
     PrefetchWorldMap,
+    PrewarmIntroEpisode {
+        episode_id: String,
+        roster: serde_json::Value,
+        #[serde(rename = "match")]
+        match_config: serde_json::Value,
+    },
+    CommitIntroDraftHero {
+        episode_id: String,
+        player_leader: String,
+    },
+    CancelIntroDraft,
     StartPrivate {
         lobby_id: u64,
     },
@@ -1130,10 +1141,13 @@ impl SowApp {
                     self.ui.is_spectating = false;
                     self.ui.endgame_cache = None;
                     self.ui.endgame_sequence = None;
-                    self.boot_campaign_pending = None;
+                    let from_boot = self.boot_campaign_pending.take().is_some();
                     if let Err(error) =
                         self.start_campaign_episode_from_web(campaign, roster, match_config)
                     {
+                        if from_boot {
+                            self.finish_boot_to_main_menu();
+                        }
                         log::warn!("[WEB MENU] invalid campaign episode: {error}");
                         self.ui.app.main_menu_state.error_message =
                             Some(crate::ui::UiText::new("tutorial.invalid"));
@@ -1607,6 +1621,65 @@ impl SowApp {
                 }
                 WebMenuCommand::RetryMapDownload => self.retry_map_download(),
                 WebMenuCommand::PrefetchWorldMap => self.prefetch_world_map(),
+                WebMenuCommand::PrewarmIntroEpisode {
+                    episode_id,
+                    roster,
+                    match_config,
+                } => {
+                    if episode_id != sow_data::campaign::INTRO_EPISODE_ID {
+                        log::warn!("[WEB MENU] ignoring prewarm for non-intro episode {episode_id}");
+                        continue;
+                    }
+                    let Some(campaign) = CampaignId::from_episode_id(&episode_id) else {
+                        continue;
+                    };
+                    if !campaign.is_unlocked(&self.progress) {
+                        continue;
+                    }
+                    if self.intro_draft_prewarm.as_deref() == Some(episode_id.as_str()) {
+                        continue;
+                    }
+                    if self.ui.app.phase != crate::ClientPhase::MainMenu {
+                        self.pending_campaign_exit = None;
+                        self.reset_game_session();
+                    }
+                    self.ui.tutorial_marker_player_id = None;
+                    self.ui.tutorial_marker_action = None;
+                    self.ui.dialog_border_highlight = None;
+                    self.ui.observing = false;
+                    self.ui.is_spectating = false;
+                    self.ui.endgame_cache = None;
+                    self.ui.endgame_sequence = None;
+                    self.intro_draft_prewarm = Some(episode_id);
+                    if let Err(error) =
+                        self.start_campaign_episode_from_web(campaign, roster, match_config)
+                    {
+                        self.intro_draft_prewarm = None;
+                        log::warn!("[WEB MENU] invalid intro prewarm episode: {error}");
+                    }
+                }
+                WebMenuCommand::CommitIntroDraftHero {
+                    episode_id,
+                    player_leader,
+                } => {
+                    if let Err(error) = self.commit_intro_draft_hero(&episode_id, &player_leader) {
+                        log::warn!("[WEB MENU] invalid intro draft commit: {error}");
+                        self.ui.app.main_menu_state.error_message =
+                            Some(crate::ui::UiText::new("tutorial.invalid"));
+                    }
+                }
+                WebMenuCommand::CancelIntroDraft => {
+                    let was_prewarming = self.intro_draft_prewarm.is_some();
+                    if was_prewarming {
+                        self.reset_game_session();
+                    }
+                    if self.boot_campaign_pending.take().is_some() {
+                        self.finish_boot_to_main_menu();
+                    } else if was_prewarming {
+                        self.ui.app.splash_state.done = true;
+                        self.ui.app.phase = crate::ClientPhase::MainMenu;
+                    }
+                }
                 WebMenuCommand::StartPrivate { lobby_id } => {
                     self.process_ui_actions(Some(UiAction::StartPrivateLobby(lobby_id)));
                 }
@@ -1973,7 +2046,7 @@ impl SowApp {
                         if self.send_intent(sow_core::protocol::GameplayIntent::BreakAlliance {
                             target_player: ally_id,
                         }) {
-                            self.sfx.play_betrayal();
+                            self.sfx.play_betrayal(false);
                             self.send_intent(intent);
                         }
                     }
@@ -3653,6 +3726,173 @@ fn tutorial_project_tile(
     ))
 }
 
+fn tutorial_rank_target_city_tile(app: &SowApp, player_id: u16) -> Option<u32> {
+    let engine = app.sim.engine.as_ref()?;
+    let map = &engine.state.map;
+    if map.width == 0 || map.height == 0 {
+        return None;
+    }
+
+    // Aim at the center of the densest city group that fits inside an Atom
+    // Bomb's full damage radius. This gives the player a useful target even
+    // when the rival has built several cities, instead of always picking the
+    // single highest-level City.
+    let radius = sow_core::game::nuke_outer_radius(1).max(1);
+    let radius_sq = u64::from(radius) * u64::from(radius);
+    let cities: Vec<_> = engine
+        .buildings
+        .iter()
+        .filter_map(|building| {
+            if building.owner_id != player_id
+                || building.kind != sow_core::game::BuildingKind::City
+                || building.active_level() == 0
+                || building.tile_idx >= map.width * map.height
+            {
+                return None;
+            }
+            Some((
+                building.tile_idx,
+                building.tile_idx % map.width,
+                building.tile_idx / map.width,
+                building.active_level(),
+            ))
+        })
+        .collect();
+
+    let cell_size = radius;
+    let mut city_cells: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    for (index, city) in cities.iter().enumerate() {
+        city_cells
+            .entry((city.1 / cell_size, city.2 / cell_size))
+            .or_default()
+            .push(index);
+    }
+
+    let mut best_cluster: Option<(usize, u64, u8, u32)> = None;
+    let mut best_tile = None;
+    for city in &cities {
+        let (tile, x, y, _) = *city;
+        let cell_x = x / cell_size;
+        let cell_y = y / cell_size;
+        let mut members = Vec::new();
+        let mut total_levels = 0u64;
+        let mut sum_x = 0u64;
+        let mut sum_y = 0u64;
+
+        for dy in -1i64..=1 {
+            for dx in -1i64..=1 {
+                let cx = i64::from(cell_x) + dx;
+                let cy = i64::from(cell_y) + dy;
+                if cx < 0 || cy < 0 {
+                    continue;
+                }
+                let Some(bucket) = city_cells.get(&(cx as u32, cy as u32)) else {
+                    continue;
+                };
+                for &member_index in bucket {
+                    let member = cities[member_index];
+                    let dx = i64::from(member.1) - i64::from(x);
+                    let dy = i64::from(member.2) - i64::from(y);
+                    if (dx * dx + dy * dy) as u64 > radius_sq {
+                        continue;
+                    }
+                    members.push(member_index);
+                    total_levels += u64::from(member.3);
+                    sum_x += u64::from(member.1);
+                    sum_y += u64::from(member.2);
+                }
+            }
+        }
+
+        let candidate_score = (members.len(), total_levels, city.3, u32::MAX - tile);
+        let is_better = best_cluster.is_none_or(|best| {
+            candidate_score.0 > best.0
+                || (candidate_score.0 == best.0 && candidate_score.1 > best.1)
+                || (candidate_score.0 == best.0
+                    && candidate_score.1 == best.1
+                    && candidate_score.2 > best.2)
+                || (candidate_score.0 == best.0
+                    && candidate_score.1 == best.1
+                    && candidate_score.2 == best.2
+                    && candidate_score.3 > best.3)
+        });
+        if !is_better {
+            continue;
+        }
+
+        let center_x = sum_x / members.len() as u64;
+        let center_y = sum_y / members.len() as u64;
+        let representative = members
+            .into_iter()
+            .min_by(|&a, &b| {
+                let a = cities[a];
+                let b = cities[b];
+                let dist = |city: (u32, u32, u32, u8)| {
+                    let dx = i64::from(city.1) - center_x as i64;
+                    let dy = i64::from(city.2) - center_y as i64;
+                    (dx * dx + dy * dy) as u64
+                };
+                dist(a)
+                    .cmp(&dist(b))
+                    .then_with(|| b.3.cmp(&a.3))
+                    .then_with(|| a.0.cmp(&b.0))
+            })
+            .map(|index| cities[index].0);
+        best_cluster = Some(candidate_score);
+        best_tile = representative;
+    }
+
+    best_tile.or_else(|| {
+        let player = engine.state.player(player_id)?;
+        if player.tile_count == 0 {
+            return None;
+        }
+        let x = (player.sum_x / u64::from(player.tile_count)) as u32;
+        let y = (player.sum_y / u64::from(player.tile_count)) as u32;
+        (x < map.width && y < map.height).then(|| map.ref_id(x, y) as u32)
+    })
+}
+
+fn tutorial_warship_guide_tiles(app: &SowApp, my_pid: u16) -> (Option<u32>, Option<u32>) {
+    let Some(engine) = app.sim.engine.as_ref() else {
+        return (None, None);
+    };
+    let selected = &app.ui.app.hud_state.selected_warship_ids;
+    let owned_warships = |fleet: &&sow_core::warp_fleet::WarpFleet| {
+        fleet.owner_id == my_pid
+            && fleet.unit_type == sow_core::game::UnitType::Warship
+            && fleet.troops > 0.0
+    };
+    let fleet = engine
+        .fleets
+        .iter()
+        .filter(owned_warships)
+        .find(|fleet| selected.contains(&fleet.id))
+        .or_else(|| engine.fleets.iter().find(owned_warships));
+    let Some(fleet) = fleet else {
+        return (None, None);
+    };
+    let map = &engine.state.map;
+    if map.width == 0 || fleet.current_tile >= map.width.saturating_mul(map.height) {
+        return (Some(fleet.current_tile), None);
+    }
+    let (x, y) = (fleet.current_tile % map.width, fleet.current_tile / map.width);
+    let destination = (-1i32..=1)
+        .flat_map(|dy| (-1i32..=1).map(move |dx| (dx, dy)))
+        .filter(|(dx, dy)| *dx != 0 || *dy != 0)
+        .find_map(|(dx, dy)| {
+            let nx = x as i32 + dx;
+            let ny = y as i32 + dy;
+            (map.is_valid_coord(nx, ny)
+                && matches!(
+                    map.terrain_type(nx as u32, ny as u32),
+                    sow_core::map::TerrainType::Water | sow_core::map::TerrainType::Lake
+                ))
+            .then(|| map.ref_id(nx as u32, ny as u32) as u32)
+        });
+    (Some(fleet.current_tile), destination)
+}
+
 fn tutorial_building_anchors(
     snapshot: &sow_core::protocol::SimSnapshot,
     my_pid: u16,
@@ -4050,6 +4290,31 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
     let (map_w, map_h) = (app.sim.map_w, app.sim.map_h);
     let viewport_w = app.input.screen_w / sf;
     let viewport_h = app.input.screen_h / sf;
+    let rank_target_city = app
+        .sim
+        .tutorial_observation
+        .rank_target_player_id
+        .and_then(|player_id| tutorial_rank_target_city_tile(app, player_id))
+        .and_then(|tile| tutorial_project_tile(Some(tile), map_w, map_h, &app.input, sf))
+        .and_then(|point| tutorial_screen_anchor(point, viewport_w, viewport_h))
+        .map(|(point, offscreen)| {
+            serde_json::json!({ "x": point[0], "y": point[1], "offscreen": offscreen })
+        })
+        .unwrap_or(serde_json::Value::Null);
+    let (warship_tile, warship_destination_tile) = tutorial_warship_guide_tiles(app, my_pid);
+    let warship_screen = tutorial_project_tile(warship_tile, map_w, map_h, &app.input, sf)
+        .and_then(|point| tutorial_screen_anchor(point, viewport_w, viewport_h))
+        .map(|(point, offscreen)| {
+            serde_json::json!({ "x": point[0], "y": point[1], "offscreen": offscreen })
+        })
+        .unwrap_or(serde_json::Value::Null);
+    let warship_destination_screen =
+        tutorial_project_tile(warship_destination_tile, map_w, map_h, &app.input, sf)
+            .and_then(|point| tutorial_screen_anchor(point, viewport_w, viewport_h))
+            .map(|(point, offscreen)| {
+                serde_json::json!({ "x": point[0], "y": point[1], "offscreen": offscreen })
+            })
+            .unwrap_or(serde_json::Value::Null);
     let nameplate_position = app
         .ui
         .nameplates
@@ -4279,6 +4544,9 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         "target_action": guide_screen(target_tile),
         "target_action_mode": target_action_mode,
         "build_site": build_site_screen,
+        "rank_target_city": rank_target_city,
+        "warship": warship_screen,
+        "warship_destination": warship_destination_screen,
         "upgrade_structure": app
             .building_panel_layout()
             .filter(|(panel, _)| panel.upgrade.is_some())
@@ -4392,6 +4660,43 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         facts.insert(
             "nukes_armed".to_string(),
             serde_json::json!(observation.nukes_armed),
+        );
+        facts.insert(
+            "nukes_by_kind".to_string(),
+            serde_json::json!(observation.seen_nukes_by_kind),
+        );
+        facts.insert(
+            "nukes_at_rank_target_by_kind".to_string(),
+            serde_json::json!(observation.seen_rank_target_nukes_by_kind),
+        );
+        facts.insert(
+            "rank_target_player_id".to_string(),
+            serde_json::json!(observation.rank_target_player_id),
+        );
+        facts.insert(
+            "warships_selected".to_string(),
+            serde_json::json!(snapshot
+                .fleets
+                .iter()
+                .filter(|fleet| {
+                    fleet.owner_id == my_pid
+                        && fleet.unit_type == sow_core::game::UnitType::Warship
+                        && fleet.troops > 0.0
+                        && app.ui.app.hud_state.selected_warship_ids.contains(&fleet.id)
+                })
+                .count()),
+        );
+        facts.insert(
+            "warship_move_targeting".to_string(),
+            serde_json::json!(app.ui.app.hud_state.warship_move_targeting),
+        );
+        facts.insert(
+            "warship_move_orders".to_string(),
+            serde_json::json!(observation.warship_move_orders),
+        );
+        facts.insert(
+            "warship_patrol_orders".to_string(),
+            serde_json::json!(observation.warship_patrol_orders),
         );
     }
     payload
@@ -5299,11 +5604,12 @@ fn hovered_building_preview_payload(
 fn upgrade_all_payload(
     plan: &sow_core::intent::upgrade_all::UpgradeAllPlan,
 ) -> Option<serde_json::Value> {
-    (plan.full_cost > 0.0).then(|| {
+    (plan.upgradable > 0 && plan.next_cost > 0.0).then(|| {
         serde_json::json!({
             "count": plan.steps.len(),
             "upgradable_count": plan.upgradable,
             "cost": plan.cost,
+            "next_cost": plan.next_cost,
             "full_cost": plan.full_cost,
             "enabled": !plan.steps.is_empty(),
         })
@@ -5375,6 +5681,7 @@ fn building_detail_payload(
             "next_level": offer.next_level,
             "cost": offer.cost,
             "seconds": offer.seconds,
+            "affordable": offer.affordable,
             "enabled": offer.enabled,
             "max": offer.max_offer.map(|max| serde_json::json!({
                 "target_level": max.target_level,
@@ -5659,6 +5966,7 @@ fn building_detail_payload(
                         .is_some_and(|(order, _)| order.city_id == Some(building.id) && order.kind == kind),
                     "unlocked": unlocked,
                     "coast_required": kind == BuildingKind::Port && !has_coastal_site,
+                    "affordable": affordable,
                     "enabled": app.ui.app.hud_state.automatic_district_order.is_none()
                         && city_level >= 1 && !at_limit && unlocked && coastal_ok && affordable,
                 })
@@ -5724,11 +6032,13 @@ fn building_detail_payload(
                                         "is_cap_max": target >= cap,
                                     })
                                 });
+                            let affordable = cost.is_finite() && gold >= cost;
                             Some(serde_json::json!({
                                 "next_level": next_level,
                                 "cost": cost,
                                 "seconds": (f64::from(upgrade_ticks) * tick_ms / 1000.0).ceil(),
-                                "enabled": cost.is_finite() && gold >= cost,
+                                "affordable": affordable,
+                                "enabled": affordable,
                                 "max": max_offer,
                             }))
                         })
@@ -6953,6 +7263,7 @@ fn append_player_dialog_payloads(
             "target_name": "",
             "target_avatar": sow_core::player::avatar_identity(me),
             "target_alive": !partners.is_empty(),
+            "can_move_resources": !partners.is_empty(),
             "target_gold": most(|player| player.gold),
             "target_troops": troops,
             "target_max_troops": troops + most(|player| (player.max_troops - player.troops).max(0.0)),
@@ -6961,11 +7272,21 @@ fn append_player_dialog_payloads(
             "all_allies": partners.len(),
         });
     } else if let Some(target) = target {
+        let can_move_resources = players
+            .iter()
+            .find(|player| player.id == my_pid)
+            .is_some_and(|me| {
+                me.alive
+                    && target.alive
+                    && (me.alliances.contains(&target.id)
+                        || (me.team.is_some() && me.team == target.team))
+            });
         payload["transfer"] = serde_json::json!({
             "target_id": target.id,
             "target_name": &target.name,
             "target_avatar": sow_core::player::avatar_identity(target),
             "target_alive": target.alive,
+            "can_move_resources": can_move_resources,
             "target_gold": target.gold,
             "target_troops": target.troops,
             "target_max_troops": target.max_troops,
@@ -7076,6 +7397,8 @@ fn campaign_payload(progress: &crate::player_progress::PlayerProgress) -> serde_
         "advanced_tactics_completed": sow_data::campaign::advanced_tactics_completed(&progress.completed_episodes),
         "advanced_tactics_hero_claimed": progress.advanced_tactics_hero_claimed,
         "hero_choice_pool": sow_data::campaign::ADVANCED_TACTICS_HERO_CHOICES,
+        "intro_hero_draft_episode": sow_data::campaign::INTRO_EPISODE_ID,
+        "intro_hero_draft_pool": sow_data::campaign::INTRO_HERO_DRAFT_POOL,
         "reward_skin_id": "imperial_vanguard",
         "conquest_streak": progress.conquest_streak,
         "best_conquest_streak": progress.best_conquest_streak,
@@ -7486,6 +7809,8 @@ struct MenuInputs {
     loader_progress: f32,
     loader_done: bool,
     boot_campaign: Option<String>,
+    intro_draft_prewarm: bool,
+    intro_draft_ready: bool,
     first_run_onboarding_enabled: bool,
     connected: bool,
     connecting: bool,
@@ -7555,6 +7880,8 @@ fn menu_inputs(app: &SowApp) -> MenuInputs {
         loader_progress: loader_progress_percent(splash),
         loader_done: splash.done,
         boot_campaign: app.boot_campaign_pending.clone(),
+        intro_draft_prewarm: app.intro_draft_prewarm.is_some(),
+        intro_draft_ready: app.intro_draft_prewarm.is_some() && splash.done,
         first_run_onboarding_enabled: crate::campaign::FIRST_RUN_ONBOARDING_ENABLED,
         connected: state.is_connected,
         connecting: state.is_connecting,
@@ -7661,6 +7988,7 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
                 "civilization_key": format!("heroes.leader_{slug}_civilization"),
                 "perk_key": format!("site.leader_{slug}_description"),
                 "region": leader.character().region,
+                "gender": leader.character().gender,
                 "slug": slug,
                 "art_slug": leader.art_slug(),
                 "free_rotation": offer.free_rotation,
@@ -7792,6 +8120,8 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         "loader_progress": inputs.loader_progress,
         "loader_done": inputs.loader_done,
         "boot_campaign": inputs.boot_campaign,
+        "intro_draft_prewarm": inputs.intro_draft_prewarm,
+        "intro_draft_ready": inputs.intro_draft_ready,
         "first_run_onboarding_enabled": inputs.first_run_onboarding_enabled,
         "connected": inputs.connected,
         "connecting": inputs.connecting,

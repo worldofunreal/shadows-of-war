@@ -90,7 +90,16 @@ impl SowEngine {
                 self.state.config.map_name
             );
         }
-        let mut used: std::collections::HashSet<&'static str> = std::collections::HashSet::new();
+        let mut used: std::collections::HashSet<&'static str> = self
+            .state
+            .players
+            .iter()
+            .filter(|player| {
+                player.player_type == crate::player::PlayerType::Nation
+                    && player.leader.is_enabled()
+            })
+            .map(|player| player.leader.id())
+            .collect();
 
         for (role, count, spacing) in [
             (Role::Nation, nation_count, NATION_SPAWN_SPACING),
@@ -224,6 +233,46 @@ impl SowEngine {
         }
         let all: Vec<_> = crate::player::Leader::all().collect();
         self.closest_by_geo(&all, position, rng, |leader| leader.character())
+    }
+
+    /// Assign the player's chosen Hero Draft leader to a prewarmed tutorial match
+    /// before the player spawns (tick 0, paused). Swaps any AI bot that happened
+    /// to spawn with the same leader so there is never a duplicate hero on the map.
+    pub fn assign_intro_draft_leader(
+        &mut self,
+        player_id: u16,
+        leader: crate::player::Leader,
+    ) {
+        self.state.config.player_leader = leader;
+        let colliding_bot_id = self
+            .state
+            .players
+            .iter()
+            .find(|player| player.id != player_id && player.leader == leader)
+            .map(|player| player.id);
+
+        if let Some(bot_id) = colliding_bot_id {
+            let used: std::collections::HashSet<&'static str> = self
+                .state
+                .players
+                .iter()
+                .map(|player| player.leader.id())
+                .chain(std::iter::once(leader.id()))
+                .collect();
+            if let Some(replacement) = crate::player::Leader::all_known()
+                .find(|candidate| candidate.is_enabled() && !used.contains(candidate.id()))
+                && let Some(bot) = self.state.players.iter_mut().find(|player| player.id == bot_id)
+            {
+                bot.leader = replacement;
+                bot.name = replacement.display_name().to_string();
+                bot.realm = Some(replacement.character().entity.clone());
+            }
+        }
+
+        if let Some(human) = self.state.players.iter_mut().find(|player| player.id == player_id) {
+            human.leader = leader;
+            human.name = leader.display_name().to_string();
+        }
     }
 
     fn spawn_bot_hero(&mut self, leader: crate::player::Leader, position: (u32, u32)) -> bool {

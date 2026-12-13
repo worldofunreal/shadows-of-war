@@ -118,6 +118,11 @@ pub struct TutorialObservation {
     pub seen_contacts: std::collections::HashSet<u16>,
     pub seen_contact_faction_ids: std::collections::HashSet<String>,
     pub seen_nukes: std::collections::HashSet<u64>,
+    pub seen_nukes_by_kind: std::collections::BTreeMap<String, u64>,
+    pub seen_rank_target_nukes_by_kind: std::collections::BTreeMap<String, u64>,
+    pub rank_target_player_id: Option<u16>,
+    pub warship_move_orders: u64,
+    pub warship_patrol_orders: u64,
     pub ally_support_deliveries: u64,
     pub support_deliveries_by_faction_id:
         std::collections::BTreeMap<String, CampaignSupportReceipt>,
@@ -2392,6 +2397,7 @@ pub struct SowApp {
     #[cfg(target_arch = "wasm32")]
     pub boot_db_settled: bool,
     pub boot_campaign_pending: Option<String>,
+    pub intro_draft_prewarm: Option<String>,
 }
 
 pub(crate) struct ProfileActionInFlight {

@@ -37,11 +37,8 @@ impl SowApp {
             self.ui.app.main_menu_state.host_private_pending = false;
             let campaign = crate::campaign::CampaignId::intro();
             self.boot_campaign_pending = Some(campaign.episode_id().to_string());
-            self.begin_enter_game_loader(campaign.advisor());
-            let map_id = campaign.map_id();
-            if !self.ui.app.asset_loader.has_map(map_id) {
-                self.start_map_download(map_id.to_string());
-            }
+            // Stay in Boot until the draft supplies the actual leader.
+            self.prefetch_world_map();
             crate::store_portals::gameplay_stop();
         }
     }
@@ -83,6 +80,11 @@ impl SowApp {
                     | "revive_boost"
                     | "council_enabled"
                     | "deployment_practice"
+                    | "player_leader"
+                    | "all_hero_bots"
+                    | "bot_iq"
+                    | "player_starting_troops"
+                    | "player_starting_gold"
             ) {
                 return Err(format!("Campaign setting is not allowed: {key}"));
             }
@@ -103,6 +105,56 @@ impl SowApp {
             }
             (_, None) => None,
         };
+        let all_hero_bots = options
+            .get("all_hero_bots")
+            .map(|value| {
+                value
+                    .as_bool()
+                    .ok_or_else(|| "Campaign all_hero_bots is invalid.".to_string())
+            })
+            .transpose()?
+            .unwrap_or(false);
+        if all_hero_bots && campaign.episode_id() != "deploy_ffa" {
+            return Err("Campaign all_hero_bots is only available in deploy_ffa.".into());
+        }
+        let bot_iq = options
+            .get("bot_iq")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .filter(|iq| (60..=180).contains(iq))
+                    .map(|iq| iq as u32)
+                    .ok_or_else(|| "Campaign bot_iq must be between 60 and 180.".to_string())
+            })
+            .transpose()?;
+        if bot_iq.is_some() && campaign.episode_id() != "deploy_ffa" {
+            return Err("Campaign bot_iq is only available in deploy_ffa.".into());
+        }
+        let player_starting_troops = options
+            .get("player_starting_troops")
+            .map(|value| {
+                value
+                    .as_f64()
+                    .filter(|troops| troops.is_finite() && (1.0..=100_000.0).contains(troops))
+                    .ok_or_else(|| "Campaign player_starting_troops is invalid.".to_string())
+            })
+            .transpose()?;
+        let player_starting_gold = options
+            .get("player_starting_gold")
+            .map(|value| {
+                value
+                    .as_f64()
+                    .filter(|gold| gold.is_finite() && (0.0..=20_000_000.0).contains(gold))
+                    .ok_or_else(|| "Campaign player_starting_gold is invalid.".to_string())
+            })
+            .transpose()?;
+        if (player_starting_troops.is_some() || player_starting_gold.is_some())
+            && campaign.episode_id() != "deploy_ffa"
+        {
+            return Err(
+                "Campaign player starting resources are only available in deploy_ffa.".into(),
+            );
+        }
         let revive_boost = options
             .get("revive_boost")
             .and_then(serde_json::Value::as_bool)
@@ -184,7 +236,25 @@ impl SowApp {
             .duration_since(web_time::SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
-        let leader = campaign.advisor();
+        let leader = options
+            .get("player_leader")
+            .map(|value| {
+                let hero_id = value
+                    .as_str()
+                    .ok_or_else(|| "Campaign player_leader is invalid.".to_string())?;
+                let hero = sow_data::leaders::leader_from_id(hero_id)
+                    .ok_or_else(|| "Campaign player_leader is unavailable.".to_string())?;
+                let is_intro_draft_hero = campaign.episode_id()
+                    == sow_data::campaign::INTRO_EPISODE_ID
+                    && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&hero.id())
+                    && hero.rarity() == sow_data::geo_entities::Rarity::Common;
+                if !is_intro_draft_hero {
+                    return Err("Campaign player_leader is not part of the intro draft.".to_string());
+                }
+                Ok(hero)
+            })
+            .transpose()?
+            .unwrap_or_else(|| campaign.advisor());
         self.ui.tutorial_campaign = campaign;
         self.portal_match_mode = if campaign.is_server_owned_tutorial() {
             "tutorial"
@@ -218,8 +288,25 @@ impl SowApp {
                 } else {
                     GameConfig::default().team_count
                 },
-                bot_count: 0,
-                nation_count: 0,
+                bot_count: if all_hero_bots {
+                    GameConfig::max_tribe_bots()
+                } else {
+                    0
+                },
+                nation_count: if all_hero_bots {
+                    let scripted_enabled_heroes = factions
+                        .iter()
+                        .filter(|faction| {
+                            faction.player_type == Some(sow_core::player::PlayerType::Nation)
+                                && faction.leader.is_enabled()
+                        })
+                        .count() as u32;
+                    GameConfig::max_nation_bots()
+                        .saturating_sub(1 + scripted_enabled_heroes)
+                } else {
+                    0
+                },
+                ranked_bot_iq: bot_iq,
                 seed,
                 random_spawn: deployment_mode.is_none(),
                 player_leader: leader,
@@ -228,6 +315,8 @@ impl SowApp {
                 player_team: (deployment_mode == Some("Teams"))
                     .then_some(sow_core::protocol::Team::RED),
                 campaign_player_color: Some(player_color),
+                campaign_player_starting_troops: player_starting_troops,
+                campaign_player_starting_gold: player_starting_gold,
                 starting_troops,
                 starting_gold,
                 nuke_cost,
@@ -281,7 +370,7 @@ impl SowApp {
         self.sim.offline_last_update = web_time::Instant::now();
         self.ui.tutorial_paused_action = None;
         self.ui.tutorial_marker_action = None;
-        self.sim.paused = false;
+        self.sim.paused = self.intro_draft_prewarm.is_some();
         self.sim.tutorial_observation.reset();
         // An idle orchestrator socket waits out the offline match for the menu return;
         // relay and lobby sockets close as before.
@@ -320,7 +409,12 @@ impl SowApp {
                 log::debug!("Map '{}' not in catalog.bin", map_id);
             }
         }
-        if let Some(payload) =
+        // World is validated on prefetch. Engine init reads its dimensions from
+        // the payload, so avoid decoding it again from localStorage on selection.
+        let world_tutorial = tutorial && map_id == sow_core::maps::DEFAULT_MAP_KEY;
+        if world_tutorial {
+            self.ui.app.asset_loader.restore_cached_map(&map_id);
+        } else if let Some(payload) =
             sow_core::maps::load_map_br_payload(&map_id, crate::map_cache::load(&map_id))
             && let Ok(map_file) = sow_core::maps::load_map_from_payload(&payload)
         {
@@ -415,13 +509,87 @@ impl SowApp {
         self.tasks.engine_init_queued_msg = Some(start_msg);
 
         if self.ui.app.asset_loader.has_map(&map_id) {
-            self.ui.app.main_menu_state.cached_map = self.ui.app.asset_loader.take_map(&map_id);
-            self.ui.app.main_menu_state.cached_map_key = Some(map_id.clone());
+            // Leave prefetched World in the asset loader until engine init takes
+            // it. Moving it out here would trigger another cache restore next frame.
+            if !world_tutorial {
+                self.ui.app.main_menu_state.cached_map = self.ui.app.asset_loader.take_map(&map_id);
+                self.ui.app.main_menu_state.cached_map_key = Some(map_id.clone());
+            }
             self.ui.app.main_menu_state.is_downloading_map = false;
             self.ui.app.main_menu_state.map_download_progress = 100;
             self.ui.app.main_menu_state.map_download_error = None;
         } else {
             self.start_map_download(map_id);
         }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn commit_intro_draft_hero(
+        &mut self,
+        episode_id: &str,
+        leader_id: &str,
+    ) -> Result<bool, String> {
+        if self.intro_draft_prewarm.as_deref() != Some(episode_id) {
+            return Ok(false);
+        }
+        let leader = sow_data::leaders::leader_from_id(leader_id)
+            .ok_or_else(|| "Campaign player_leader is unavailable.".to_string())?;
+        let is_intro_draft_hero = episode_id == sow_data::campaign::INTRO_EPISODE_ID
+            && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&leader.id())
+            && leader.rarity() == sow_data::geo_entities::Rarity::Common;
+        if !is_intro_draft_hero {
+            return Err("Campaign player_leader is not part of the intro draft.".to_string());
+        }
+
+        self.intro_draft_prewarm = None;
+        self.boot_campaign_pending = None;
+        self.ui.app.splash_state.loader_leader = Some(leader);
+        self.sim.config.player_leader = leader;
+
+        if let Some(ref mut msg) = self.tasks.engine_init_queued_msg {
+            msg.config.player_leader = leader;
+            if let Some(player) = msg.players.first_mut() {
+                player.leader = leader;
+                player.name = leader.display_name().to_string();
+                player.color = leader.filler_rgb();
+            }
+        }
+        if let Some((ref mut state, _, ref mut msg)) = self.tasks.pending_engine_init_data {
+            state.config.player_leader = leader;
+            msg.config.player_leader = leader;
+            if let Some(player) = msg.players.first_mut() {
+                player.leader = leader;
+                player.name = leader.display_name().to_string();
+                player.color = leader.filler_rgb();
+            }
+        }
+        if let Some(engine) = self.sim.engine.as_mut() {
+            engine.assign_intro_draft_leader(1, leader);
+            let snap = engine.build_snapshot();
+            self.sim.current_snapshot = Some(snap);
+            self.sim.tutorial_observation.observe_sim(engine, 1);
+            self.gfx.player_palette_cache = None;
+            self.ui.nameplates.reset();
+        }
+
+        self.sim.paused = false;
+        self.sim.offline_last_update = web_time::Instant::now();
+        self.sim.offline_tick_timer = 0.0;
+
+        if self.ui.app.phase == ClientPhase::Splash
+            && self.ui.app.splash_state.job == crate::ui::loading_screen::SplashJob::EnterGame
+            && self.ui.app.splash_state.done
+        {
+            self.ui.app.phase = ClientPhase::Playing;
+            self.portal_match_started_at = Some(web_time::Instant::now());
+            crate::store_portals::load_stop();
+            crate::store_portals::gameplay_start();
+            crate::store_portals::track_product_event_with(
+                "match_started_client",
+                &serde_json::json!({ "mode": self.portal_match_mode }),
+            );
+            self.sync_hud_player_state();
+        }
+        Ok(true)
     }
 }

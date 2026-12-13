@@ -222,16 +222,22 @@ impl Player {
         color: [f32; 3],
         config: &crate::game_config::GameConfig,
     ) -> Self {
+        let starting_troops = config
+            .campaign_player_starting_troops
+            .unwrap_or(config.starting_troops);
+        let starting_gold = config
+            .campaign_player_starting_gold
+            .unwrap_or(config.starting_gold);
         Self {
             id,
             alive: true,
             player_type: PlayerType::Human,
             name,
             color,
-            troops: config.starting_troops,
+            troops: starting_troops,
             max_troops: config.max_troops_base,
             max_troops_cap: None,
-            gold: config.starting_gold,
+            gold: starting_gold,
             has_spawned: false,
             home: None,
             sum_x: 0,
@@ -265,8 +271,8 @@ impl Player {
             assists: 0,
             tile_conquests: std::collections::BTreeMap::new(),
             max_tile_count: 0,
-            gold_received: config.starting_gold.max(0.0),
-            troops_received: config.starting_troops.max(0.0),
+            gold_received: starting_gold.max(0.0),
+            troops_received: starting_troops.max(0.0),
             alive_ticks: 0,
             eliminated_tick: None,
             peak_territory_rank: None,
