@@ -199,12 +199,23 @@ pub(crate) fn building_metrics(
             metrics
         }
         BuildingKind::TradingPost => {
-            let mut metrics = vec![BuildingMetric::new(
-                Icon::Speed,
-                (sow_core::building::trading_post_speed_multiplier(lvl_u8) - 1.0) * 100.0,
-                "+",
-                "%",
-            )];
+            let mut metrics = vec![
+                BuildingMetric::new(
+                    Icon::Speed,
+                    (sow_core::building::trading_post_speed_multiplier(lvl_u8) - 1.0) * 100.0,
+                    "+",
+                    "%",
+                ),
+                BuildingMetric::new(
+                    Icon::Gold,
+                    config.trading_post_gold_income
+                        * weight(sow_core::building::gold_building_level_weight)
+                        * hero(District::TradingPost, Resource::Gold)
+                        * per_second,
+                    "+",
+                    "/s",
+                ),
+            ];
             if let Some(bonus) = hero_bonus(District::TradingPost, Resource::Troops) {
                 metrics.push(BuildingMetric::new(
                     Icon::Troops,
@@ -397,6 +408,8 @@ pub(crate) struct UpgradeOffer {
     pub next_level: u8,
     pub cost: f64,
     pub seconds: f64,
+    /// True when the player's current gold covers `cost`.
+    pub affordable: bool,
     /// False while the building is busy or when the player cannot afford it.
     pub enabled: bool,
     /// Shown only when gold already covers two or more levels.
@@ -699,6 +712,7 @@ impl crate::app::SowApp {
                 chips.push(BuildingMetric::new(Icon::Troops, troops, "+", ""));
             }
         }
+        let affordable = cost.is_finite() && self.current_player_gold() >= cost;
         Some(BuildingPanel {
             tile_idx: building.tile_idx,
             kind: building.kind,
@@ -708,10 +722,8 @@ impl crate::app::SowApp {
                 next_level,
                 cost,
                 seconds: busy_ticks.map_or_else(|| seconds(upgrade_ticks(next_level)), seconds),
-                enabled: playing
-                    && busy_ticks.is_none()
-                    && cost.is_finite()
-                    && self.current_player_gold() >= cost,
+                affordable,
+                enabled: playing && busy_ticks.is_none() && affordable,
                 max_offer: if !playing || busy_ticks.is_some() {
                     None
                 } else {

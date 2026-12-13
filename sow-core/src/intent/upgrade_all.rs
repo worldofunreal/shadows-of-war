@@ -28,6 +28,8 @@ pub struct UpgradeAllPlan {
     pub steps: Vec<(usize, u8, f64)>,
     /// Gold the plan spends.
     pub cost: f64,
+    /// Gold for one immediate upgrade step on every currently-upgradable building in scope.
+    pub next_cost: f64,
     /// Gold to take every building in scope to its maximum level, with each City in scope
     /// at its maximum first: the price of the whole job, which may take several presses
     /// because a building never passes the level of the City that owns it.
@@ -180,6 +182,10 @@ impl SowEngine {
         }
 
         let upgradable = candidates.len() as u32;
+        let next_cost: f64 = candidates
+            .iter()
+            .map(|c| c.step[usize::from(c.from + 1)])
+            .sum();
         if pool >= full_cost {
             // When everything fits, there is no contention to resolve in a heap.
             let steps: Vec<_> = candidates
@@ -195,6 +201,7 @@ impl SowEngine {
             return UpgradeAllPlan {
                 steps,
                 cost,
+                next_cost,
                 full_cost,
                 upgradable,
             };
@@ -234,6 +241,7 @@ impl SowEngine {
         UpgradeAllPlan {
             steps,
             cost,
+            next_cost,
             full_cost,
             upgradable,
         }

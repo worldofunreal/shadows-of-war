@@ -57,11 +57,15 @@ pub fn sync_wasm_window(app: &SowApp, win: &dyn winit::window::Window) {
     let expected_w = expected_w.max(1);
     let expected_h = expected_h.max(1);
 
-    // ±1px tolerance: avoid churn on fractional-DPI displays and request exact capped physical px
-    // so winit never expands the canvas back to uncapped raw DPR.
+    // ±1px tolerance: avoid churn on fractional-DPI displays.
     if app.gfx.configured_physical.width.abs_diff(expected_w) > 1
         || app.gfx.configured_physical.height.abs_diff(expected_h) > 1
     {
-        let _ = win.request_surface_size(PhysicalSize::new(expected_w, expected_h).into());
+        // winit writes this as the canvas CSS box, dividing by the raw devicePixelRatio. Our
+        // physical size uses the capped DPR, so passing it would shrink the canvas below the
+        // viewport after a rotation (black band, offset taps). Request the CSS size directly;
+        // the capped backing store is set in `apply_surface_resize`.
+        let (logical_w, logical_h) = crate::web_canvas::visible_logical_size();
+        let _ = win.request_surface_size(winit::dpi::LogicalSize::new(logical_w, logical_h).into());
     }
 }

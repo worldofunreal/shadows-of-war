@@ -27,6 +27,8 @@ const GOLD: [f32; 4] = [1.0, 0.73, 0.30, 1.0];
 
 const MAX_PROGRESS_BARS_DESKTOP: usize = 8;
 const MAX_PROGRESS_BARS_COMPACT: usize = 4;
+/// Close zoom pins a bar on every visible job; far zoom keeps the capped toast-like set.
+const MAX_PROGRESS_BARS_PINNED: usize = 32;
 const PROGRESS_BAR_SIZE: [f32; 2] = [132.0, 26.0];
 const PROGRESS_ICON_SIZE: f32 = 20.0;
 const PROGRESS_ICON_OFFSET_X: f32 = -51.0;
@@ -521,7 +523,7 @@ fn resolve_progress(
 #[inline]
 fn try_place_bar(
     entry: ActiveWorkEntry,
-    focused: bool,
+    must_show: bool,
     lod: crate::render::world::overlays::BuildingLod,
     zoom_scaled: f32,
     input: &InputState,
@@ -550,7 +552,7 @@ fn try_place_bar(
     let placed = candidates
         .into_iter()
         .find_map(|candidate| layout.place_progress_bar(candidate, size));
-    if focused {
+    if must_show {
         placed.or_else(|| layout.clamp_to_screen(anchor, size))
     } else {
         placed
@@ -676,7 +678,10 @@ pub(super) fn render(
         .unwrap_or(GOLD);
     let lod = building_lod(zoom_scaled, input, sf, dev, ui.app.settings_state.graphics_quality);
     let size = PROGRESS_BAR_SIZE.map(|axis| axis * sf);
-    let max_bars = if compact_feedback(input, sf) {
+    let pinned = lod.shows_sprites(zoom_scaled);
+    let max_bars = if pinned {
+        MAX_PROGRESS_BARS_PINNED
+    } else if compact_feedback(input, sf) {
         MAX_PROGRESS_BARS_COMPACT
     } else {
         MAX_PROGRESS_BARS_DESKTOP
@@ -727,7 +732,11 @@ pub(super) fn render(
         }
     }
 
-    let candidate_cap = (max_bars * 2).min(16);
+    let candidate_cap = if pinned {
+        max_bars
+    } else {
+        (max_bars * 2).min(16)
+    };
     feedback.scratch_candidates.clear();
     if placed_count < max_bars {
         let mut worst: Option<(usize, CandidateWork)> = None;
@@ -785,7 +794,7 @@ pub(super) fn render(
                 continue;
             };
             if let Some(center) =
-                try_place_bar(candidate.entry, false, lod, zoom_scaled, input, layout, size)
+                try_place_bar(candidate.entry, pinned, lod, zoom_scaled, input, layout, size)
             {
                 upsert_bar(&mut feedback.bars, text, progress, center, false, now);
                 placed_count += 1;

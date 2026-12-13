@@ -416,6 +416,12 @@ impl BuildingLod {
         }
     }
 
+    /// Close zoom: buildings draw as full sprites.
+    #[inline]
+    pub(super) fn shows_sprites(self, zoom_scaled: f32) -> bool {
+        zoom_scaled >= self.sprite_zoom
+    }
+
     #[inline]
     fn needs_spatial_thinning(self) -> bool {
         self.min_spacing_px > 0.0 && self.quantized_zoom < self.sprite_zoom
