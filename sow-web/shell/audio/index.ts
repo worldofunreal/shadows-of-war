@@ -17,6 +17,7 @@ export {
     ArsenalActionSubtype,
     AUDIO_EVENT_STRIDE,
     AudioCue,
+    BetrayalSubtype,
     BuildingAudioKind,
     BuildingModeSubtype,
     CombatAudioSubtype,

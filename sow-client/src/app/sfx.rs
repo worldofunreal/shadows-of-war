@@ -915,11 +915,11 @@ impl SfxDirector {
         self.push_ui(AudioCue::AllianceEnded, 0, 0.75, None);
     }
 
-    pub(crate) fn play_betrayal(&mut self) {
+    pub(crate) fn play_betrayal(&mut self, victim: bool) {
         if !self.playing_allowed() {
             return;
         }
-        self.push_ui(AudioCue::Betrayal, 0, 1.0, None);
+        self.push_ui(AudioCue::Betrayal, if victim { 1 } else { 0 }, 1.0, None);
     }
 
     pub(crate) fn play_resource_transfer(&mut self, now: Instant, kind: ResourceSoundKind) {

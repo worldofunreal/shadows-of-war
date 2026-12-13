@@ -429,7 +429,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "critical",
         spatial: false,
         cooldownMs: 800,
-        gain: 0.96,
+        gain: 0.9,
     },
     [AudioCue.ResourceTransfer]: {
         synth: synthResourceTransfer,

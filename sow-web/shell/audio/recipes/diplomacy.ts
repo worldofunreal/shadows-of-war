@@ -13,6 +13,7 @@
 
 import {
     playBuffer,
+    playSubDrop,
     vary,
     type VoiceRenderCtx,
 } from "../dsp.ts";
@@ -24,6 +25,7 @@ import {
     playHarpGliss,
     playHarpPluck,
     playLiquidSplash,
+    playOrganChord,
     playSteelImpact,
     playStereoWhoosh,
     playStringSwell,
@@ -32,6 +34,7 @@ import {
 } from "../instruments.ts";
 import {
     AbilityAudioFamily,
+    BetrayalSubtype,
     EmoteAudioKind,
     ResourceAudioSubtype,
     type CueTrigger,
@@ -91,39 +94,96 @@ export function synthAllianceEnded(v: VoiceRenderCtx, _t: CueTrigger): void {
     playHarpPluck(v, { freq: 293.66, delay: 0.17, decay: 0.52, gain: 0.28, pan: -0.2, shimmerSend: 0.36 });
 }
 
-/** `Betrayal` — Chilling cinema stab: steel dagger slash + odaiko slam + dissonant dark brass cluster! */
-export function synthBetrayal(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // Razor-sharp unsheathed blade slash
-    playSteelImpact(v, { heavy: false, pitch: 1.42, gain: 0.46, pan: -0.25, wetSend: 0.55 });
-    playSteelImpact(v, { heavy: true, pitch: 0.85, delay: 0.018, gain: 0.36, pan: 0.28, wetSend: 0.55 });
+/**
+ * `Betrayal` — Clean, razor-sharp cinema betrayal cue in a dark D-Phrygian / tritone palette.
+ * Avoids muddy stacked brass/choir buzz; uses crisp steel + tight sub-drop + organ/string tension.
+ * `subtype`: `0` = `Inflicted` (cold, surgical betrayal by you), `1` = `Victim` (sudden backstab + urgent sting).
+ */
+export function synthBetrayal(v: VoiceRenderCtx, t: CueTrigger): void {
+    const isVictim = Math.round(t.subtype) === BetrayalSubtype.Victim;
 
-    // Colossal cinema gut-punch drum
-    playTaikoHit(v, { heavy: true, pitch: 0.82, gain: 0.72, rimCrack: 0.7, wetSend: 0.6 });
+    if (!isVictim) {
+        // Inflicted (you betray): cold unsheath -> single crisp steel snap -> tight sub punch -> icy organ/string dyad
+        playStereoWhoosh(v, { direction: 1, decay: 0.09, gain: 0.16, bright: true });
+        playSteelImpact(v, {
+            heavy: false,
+            pitch: vary(v.rng, 1.32, 0.03),
+            delay: 0.025,
+            gain: 0.34,
+            pan: 0.12,
+            wetSend: 0.38,
+        });
+        playSubDrop(v, 96, 28, 0.55, 0.46, 0.03);
+        playTaikoHit(v, {
+            heavy: false,
+            pitch: vary(v.rng, 0.88, 0.03),
+            delay: 0.03,
+            gain: 0.36,
+            rimCrack: 0.28,
+            wetSend: 0.35,
+        });
 
-    // Spine-chilling dark orchestral dissonant cluster (D3 + Eb3 + Ab3)
-    const cluster = [146.83, 155.56, 207.65];
-    cluster.forEach((freq, i) => {
-        playBrassEnsemble(v, {
-            freq,
-            freqEnd: freq * 0.96,
-            delay: 0.012 + i * 0.016,
-            attack: 0.018,
-            hold: 0.1,
-            decay: 0.82,
-            gain: 0.32,
-            brightness: 1.22,
-            width: 0.52,
+        // Cold D3+Ab3 organ tritone + D4+Eb4 dark bowed tension
+        playOrganChord(v, [146.83, 207.65], {
+            delay: 0.045,
+            attack: 0.022,
+            hold: 0.08,
+            decay: 0.58,
+            gain: 0.22,
+            brightness: 0.85,
+        });
+        playStringSwell(v, [293.66, 311.13], {
+            delay: 0.055,
+            attack: 0.045,
+            hold: 0.06,
+            decay: 0.65,
+            gain: 0.18,
+            brightness: 0.82,
             goldenHall: false,
         });
+        return;
+    }
+
+    // Victim (ally betrays you): sudden sharp backstab + heavier sub punch + urgent minor-second sting + alert motif
+    playSteelImpact(v, {
+        heavy: false,
+        pitch: vary(v.rng, 1.52, 0.03),
+        delay: 0,
+        gain: 0.36,
+        pan: -0.22,
+        wetSend: 0.42,
     });
-    playChoirPad(v, [146.83, 155.56, 207.65], {
-        delay: 0.06,
-        attack: 0.06,
-        decay: 0.92,
+    playSubDrop(v, 112, 30, 0.65, 0.5, 0.02);
+    playTaikoHit(v, {
+        heavy: true,
+        pitch: vary(v.rng, 0.92, 0.03),
+        delay: 0.02,
+        gain: 0.44,
+        rimCrack: 0.42,
+        wetSend: 0.4,
+    });
+
+    playStringSwell(v, [293.66, 311.13, 415.3], {
+        delay: 0.03,
+        attack: 0.025,
+        hold: 0.1,
+        decay: 0.72,
         gain: 0.24,
-        filterFreq: 1150,
+        brightness: 0.96,
         goldenHall: false,
     });
+    playOrganChord(v, [146.83, 207.65], {
+        delay: 0.04,
+        attack: 0.018,
+        hold: 0.1,
+        decay: 0.68,
+        gain: 0.24,
+        brightness: 0.9,
+    });
+
+    // Crisp descending minor-second warning motif (Eb5 -> D5) so incoming betrayal reads immediately
+    playHarpPluck(v, { freq: 622.25, delay: 0.16, decay: 0.34, gain: 0.16, pan: 0.2, shimmerSend: 0.28 });
+    playHarpPluck(v, { freq: 587.33, delay: 0.25, decay: 0.48, gain: 0.17, pan: -0.15, shimmerSend: 0.3 });
 }
 
 /**

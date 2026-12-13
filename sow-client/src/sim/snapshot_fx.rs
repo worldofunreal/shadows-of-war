@@ -163,7 +163,7 @@ impl SowApp {
                         {
                             self.ui
                                 .trigger_viewport_alert(crate::app::ViewportAlertKind::Betrayal);
-                            self.sfx.play_betrayal();
+                            self.sfx.play_betrayal(true);
                             notifications.push((
                                 crate::ui::UiText::new("hud.betrayal").with(
                                     "name",

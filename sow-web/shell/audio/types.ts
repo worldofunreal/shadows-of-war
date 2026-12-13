@@ -296,6 +296,12 @@ export const ArsenalActionSubtype = {
     Cancel: 3,
 } as const;
 
+/** Betrayal perspective subtypes (same dark cinema palette, distinct role cues). */
+export const BetrayalSubtype = {
+    Inflicted: 0,
+    Victim: 1,
+} as const;
+
 /** Resource transfer / request subtype codes. */
 export const ResourceAudioSubtype = {
     Sent: 0,

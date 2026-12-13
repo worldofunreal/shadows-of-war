@@ -11,6 +11,7 @@ import {
   AbilityAudioFamily,
   ArsenalActionSubtype,
   AudioCue,
+  BetrayalSubtype,
   BuildingAudioKind,
   BuildingModeSubtype,
   CombatAudioSubtype,
@@ -424,9 +425,13 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     defaultIntensity: 0.65,
   },
   [AudioCue.Betrayal]: {
-    description: "Traicionar a un aliado (alta tensión dramática con ducking).",
+    description: "Traicionar a un aliado o recibir una traición (dos variantes de la misma línea oscura).",
     recipeFile: "recipes/diplomacy.ts",
     defaultIntensity: 0.9,
+    variants: [
+      { label: "Yo traiciono", subtype: BetrayalSubtype.Inflicted },
+      { label: "Me traicionan", subtype: BetrayalSubtype.Victim },
+    ],
   },
   [AudioCue.ResourceTransfer]: {
     description: "Envío, recepción, solicitud, rechazo o pedido de auxilio de recursos.",
@@ -776,7 +781,7 @@ const CUE_INSTRUMENTS: Partial<Record<AudioCueId, readonly string[]>> = {
   [AudioCue.AllianceRequest]: ["playStereoWhoosh", "playHarpPluck", "playCasinoChime"],
   [AudioCue.AllianceFormed]: ["playTactilePop", "playHarpPluck", "playStringSwell", "playCasinoChime"],
   [AudioCue.AllianceEnded]: ["playStereoWhoosh", "brassLatch", "playHarpPluck"],
-  [AudioCue.Betrayal]: ["playSteelImpact", "playTaikoHit", "playBrassEnsemble", "playChoirPad"],
+  [AudioCue.Betrayal]: ["playStereoWhoosh", "playSteelImpact", "playTaikoHit", "playSubDrop", "playOrganChord", "playStringSwell", "playHarpPluck"],
   [AudioCue.ResourceTransfer]: ["playBrassEnsemble", "playCasinoChime", "brassLatch", "playTactilePop", "playCoinShower", "playStereoWhoosh", "playHarpPluck"],
   [AudioCue.HeroAbility]: ["playTaikoHit", "playSteelImpact", "playBrassEnsemble", "playCasinoChime", "playLiquidSplash", "playTactilePop", "playHarpGliss", "playCoinShower", "brassLatch", "playChoirPad"],
   [AudioCue.Emote]: ["playTactilePop", "playHarpPluck", "playCasinoChime", "playBrassEnsemble", "playTaikoHit", "playSteelImpact", "playHarpGliss", "playCoinShower"],
