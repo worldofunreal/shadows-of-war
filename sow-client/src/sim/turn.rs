@@ -137,17 +137,56 @@ impl TutorialObservation {
                 *count = count.saturating_add(1);
             }
         }
-        self.seen_nukes.extend(
-            engine
-                .projectiles
-                .iter()
-                .filter(|projectile| {
-                    projectile.owner_id == my_id
-                        && projectile.active
-                        && matches!(projectile.kind, sow_core::game::ProjectileKind::Nuke { .. })
-                })
-                .map(|projectile| projectile.id),
-        );
+        let mut ranking: Vec<_> = engine
+            .state
+            .players
+            .iter()
+            .filter(|player| player.alive)
+            .collect();
+        ranking.sort_by(|a, b| {
+            b.tile_count
+                .cmp(&a.tile_count)
+                .then_with(|| b.troops.total_cmp(&a.troops))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let rank_target = ranking
+            .get(1)
+            .filter(|player| player.id != my_id)
+            .or_else(|| ranking.first().filter(|player| player.id != my_id))
+            .map(|player| player.id);
+        self.rank_target_player_id = rank_target;
+        for projectile in engine.projectiles.iter().filter(|projectile| {
+            projectile.owner_id == my_id
+                && projectile.active
+                && matches!(projectile.kind, sow_core::game::ProjectileKind::Nuke { .. })
+        }) {
+            if !self.seen_nukes.insert(projectile.id) {
+                continue;
+            }
+            let kind = match projectile.kind {
+                sow_core::game::ProjectileKind::Nuke { level: 1 } => "AtomBomb",
+                sow_core::game::ProjectileKind::Nuke { level: 2 } => "HydrogenBomb",
+                sow_core::game::ProjectileKind::Nuke { level: 3 } => "MIRV",
+                _ => continue,
+            };
+            let launched = self.seen_nukes_by_kind.entry(kind.to_string()).or_default();
+            *launched = launched.saturating_add(1);
+            let map = &engine.state.map;
+            let targeted_player = (map.width > 0 && projectile.dst_tile < map.width * map.height)
+                .then(|| {
+                    map.owner_id(
+                        projectile.dst_tile % map.width,
+                        projectile.dst_tile / map.width,
+                    )
+                });
+            if rank_target.is_some() && targeted_player == rank_target {
+                let launched_at_rank_target = self
+                    .seen_rank_target_nukes_by_kind
+                    .entry(kind.to_string())
+                    .or_default();
+                *launched_at_rank_target = launched_at_rank_target.saturating_add(1);
+            }
+        }
         self.owned_structures.clear();
         self.owned_structure_kinds.clear();
         for building in &engine.buildings {

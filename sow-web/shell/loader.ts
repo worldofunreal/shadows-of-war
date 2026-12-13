@@ -19,6 +19,7 @@
         loader_show_hero_briefing?: boolean;
         loader_cycle_id?: unknown;
         loader_done?: boolean;
+        intro_draft_prewarm?: boolean;
         loader_progress?: unknown;
         map_download_error?: boolean;
         leaders?: { id?: unknown; slug?: unknown; art_slug?: unknown }[];
@@ -660,6 +661,27 @@
                 finishingLoaderCycleId = -1;
                 loaderVisible = false;
             }
+        }
+        if (state.intro_draft_prewarm === true) {
+            latestLoaderState = state;
+            if (root && loaderVisible) {
+                stopProgress();
+                root.classList.remove("is-entering", "is-exiting");
+                root.style.transition = "none";
+                root.style.opacity = "0";
+                root.style.visibility = "hidden";
+                root.style.pointerEvents = "none";
+                root.setAttribute("aria-hidden", "true");
+                root.setAttribute("aria-busy", "false");
+                loaderVisible = false;
+                if (!loaderReadyDispatched) {
+                    loaderReadyDispatched = true;
+                    window.SOW_INITIAL_LOADER_READY = true;
+                    window.dispatchEvent(new CustomEvent("sow:boot-mark", { detail: "loader-hidden" }));
+                    window.dispatchEvent(new Event("sow:loader-ready"));
+                }
+            }
+            return;
         }
         if (finishing && finishingLoaderCycleId === cycleId) return;
         // The final Playing payload omits the hero catalog; keep this cycle's catalog so its art still resolves.

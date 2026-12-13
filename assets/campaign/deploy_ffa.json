@@ -1,47 +1,62 @@
 {
-  "_comment": "Deployment practice. player_spawn is a roster placeholder; the human uses the normal 15-second spawn phase.",
+  "_comment": "World-map FFA after the hero mulligan. The player should deploy near Calakmul; the placeholder is not forced in deployment practice.",
   "map": "world",
   "player_spawn": [
-    387,
-    227
+    400,
+    319
   ],
   "player_color": "#f0902a",
   "factions": [
     {
       "id": "calakmul",
       "name": "Calakmul",
-      "x": 547,
-      "y": 459,
+      "x": 410,
+      "y": 321,
       "starting_troops": 5000,
-      "relation": "enemy",
-      "can_request_alliance": true,
+      "relation": "neutral",
+      "team": "Red",
+      "can_request_alliance": false,
+      "can_attack_player": false,
+      "accepts_alliance_requests": true,
       "color": "#47b66a",
       "civ": "maya",
-      "leader": "yuknoom_took_kawiil"
+      "leader": "yuknoom_took_kawiil",
+      "avatar": "yuknoom_took_kawiil",
+      "player_type": "Nation",
+      "iq": 60
     },
     {
       "id": "tikal",
       "name": "Tikal",
-      "x": 803,
-      "y": 200,
+      "x": 417,
+      "y": 330,
       "starting_troops": 5000,
-      "relation": "enemy",
-      "can_request_alliance": true,
+      "relation": "neutral",
+      "can_request_alliance": false,
+      "can_attack_player": false,
+      "accepts_alliance_requests": true,
       "color": "#dfc64a",
       "civ": "maya",
-      "leader": "yikin_chan_kawiil"
+      "leader": "yikin_chan_kawiil",
+      "avatar": "yikin_chan_kawiil",
+      "player_type": "Nation",
+      "iq": 60
     },
     {
       "id": "dos_pilas",
       "name": "Dos Pilas",
-      "x": 1222,
-      "y": 242,
+      "x": 399,
+      "y": 337,
       "starting_troops": 5000,
       "relation": "enemy",
-      "can_request_alliance": true,
+      "can_request_alliance": false,
+      "can_attack_player": false,
       "color": "#9566b2",
       "civ": "maya",
-      "leader": "itzamnaaj_kawiil"
+      "leader": "itzamnaaj_kawiil",
+      "avatar": "itzamnaaj_kawiil",
+      "player_type": "Nation",
+      "iq": 60
     }
   ]
 }

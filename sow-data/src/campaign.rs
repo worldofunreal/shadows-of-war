@@ -1,8 +1,21 @@
 use crate::commerce::owns_leader;
 use crate::leaders::Leader;
 
-/// First campaign mini-level launched for new players on first boot.
-pub const INTRO_EPISODE_ID: &str = "six_sky_maya_01";
+/// First campaign match launched for new players after the hero draft.
+pub const INTRO_EPISODE_ID: &str = "deploy_ffa";
+
+/// Common heroes offered in the intro's match-only opening draft.
+/// Keep four women and four men so each three-hero offer can balance genders.
+pub const INTRO_HERO_DRAFT_POOL: &[&str] = &[
+    "caesar",
+    "sun_tzu",
+    "alexander",
+    "bolivar",
+    "boudica",
+    "cleopatra",
+    "catherine_the_great",
+    "matoaka",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CampaignEpisode {
@@ -276,7 +289,7 @@ pub const CAMPAIGN_EPISODES: &[CampaignEpisode] = &[
         subtitle: "Match Practice · Free-for-All",
         title_key: "lobbies.campaign_deploy_ffa_title",
         subtitle_key: "lobbies.campaign_deploy_ffa_subtitle",
-        marks_intro_completed: false,
+        marks_intro_completed: true,
         server_owned_tutorial: false,
     },
     CampaignEpisode {
@@ -466,7 +479,7 @@ mod tests {
 
     #[test]
     fn six_sky_campaign_requires_manual_play_before_the_council() {
-        assert_eq!(INTRO_EPISODE_ID, "six_sky_maya_01");
+        assert_eq!(INTRO_EPISODE_ID, "deploy_ffa");
         let route = CAMPAIGN_SERIES[0].episodes;
         let empty = std::collections::BTreeSet::new();
         assert_eq!(episode("unknown"), None);

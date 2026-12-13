@@ -49,6 +49,10 @@ export const METRICS: Record<string, string> = {
     tower: "towers",
     sam: "sams",
     warship_queue: "warship_queues",
+    warship_selected: "warships_selected",
+    warship_move_targeting: "warship_move_targeting",
+    warship_move: "warship_move_orders",
+    warship_patrol: "warship_patrol_orders",
     nuke_queue: "nuke_queues",
     nuke_armed: "nukes_armed",
     structure_upgrade: "structure_upgrades",
@@ -71,7 +75,7 @@ export const METRICS: Record<string, string> = {
     zoom_out: "zoom_out_events",
     camera_drag: "camera_drag_events",
     camera_key_pan: "camera_key_pan_events",
-    hover: "hover_events",
+    hover: "tutorial_target_hovered",
     zoom_out_complete: "zoom_out_complete",
     zoom_in_complete: "zoom_in_complete",
     camera_target: "camera_target",
@@ -85,6 +89,9 @@ export const WORLD_TARGETS = [
     "build_site",
     "upgrade_building",
     "upgrade_structure",
+    "warship",
+    "warship_destination",
+    "second_place_city",
 ];
 export const STRUCTURE_LEVEL_LIMITS: Record<string, number> = {
     City: 8,
@@ -315,7 +322,11 @@ export function stepCampaignRequirements(step: CampaignStep): CampaignRecord[] {
     if (trigger.type === "structure_level") addBuilding(trigger.kind, trigger.value);
     if (trigger.type === "building_selected") addBuilding(trigger.kind, 1);
     if (trigger.type === "structure_upgrade") addBuilding(trigger.kind, 2);
-    if (trigger.type === "nuke") addAction("nuke");
+    if (trigger.type === "nuke") {
+        addAction("nuke");
+        if (trigger.kind === "HydrogenBomb") addBuilding("MilitaryCamp", 7);
+        if (trigger.kind === "MIRV") addBuilding("MilitaryCamp", 8);
+    }
     if (trigger.type === "fleet") {
         const fleetActions: Record<string, string> = {
             TransportShip: "transport_fleet",
@@ -335,9 +346,13 @@ export function stepCampaignRequirements(step: CampaignStep): CampaignRecord[] {
             target === "map_nuke" ||
             target === "map_nuke_launch" ||
             target === "trading_post_nuke" ||
-            target === "hud_atom_bomb"
+            target === "hud_atom_bomb" ||
+            target === "hud_hydrogen_bomb" ||
+            target === "hud_mirv"
         )
             addAction("nuke");
+        if (target === "hud_hydrogen_bomb") addBuilding("MilitaryCamp", 7);
+        if (target === "hud_mirv") addBuilding("MilitaryCamp", 8);
         if (target === "map_fleet") addAction("transport_fleet");
         if (target === "port_warship") addAction("warship");
     });
@@ -390,6 +405,7 @@ export const UI_TARGETS: Record<string, string> = {
     dock_military_camp: '#sow-hud [data-command="select_building"][data-kind="MilitaryCamp"]',
     dock_missile_silo: '#sow-hud [data-command="select_building"][data-kind="MissileSilo"]',
     dock_sam: '#sow-hud [data-command="select_building"][data-kind="SAM"]',
+    upgrade_structure: '#sow-hud-map-menu.is-building-card [data-map-action="upgrade_structure"]',
     hud_troops: "#sow-hud-nameplate-troops",
     hud_troop_rate: "#sow-hud-nameplate-troop-rate",
     hud_gold: "#sow-hud-nameplate-gold",
@@ -415,6 +431,10 @@ export const UI_TARGETS: Record<string, string> = {
     port_warship: '#sow-hud [data-production-kind="Warship"]',
     trading_post_nuke: '#sow-hud [data-production-kind="Nuke"], #sow-hud [data-command="select_nuke"]',
     hud_atom_bomb: '#sow-hud-nuclear-strip [data-command="select_nuke"][data-kind="AtomBomb"]',
+    hud_hydrogen_bomb: '#sow-hud-nuclear-strip [data-command="select_nuke"][data-kind="HydrogenBomb"]',
+    hud_mirv: '#sow-hud-nuclear-strip [data-command="select_nuke"][data-kind="MIRV"]',
+    fleet_order_move: '#sow-hud-fleet-control [data-fleet-order="move"]',
+    fleet_order_patrol: '#sow-hud-fleet-control [data-fleet-order="patrol"]',
     map_back: "#sow-hud [data-map-back]",
     rankings: '#sow-hud [data-command="toggle_leaderboard"]',
     settings: '#sow-hud [data-command="toggle_settings"]',
@@ -435,6 +455,7 @@ export const ROUTE_FACTS: readonly string[] = Object.freeze([
 ]);
 export const FACTION_FIELDS: readonly string[] = Object.freeze([
     "id",
+    "player_type",
     "name",
     "x",
     "y",

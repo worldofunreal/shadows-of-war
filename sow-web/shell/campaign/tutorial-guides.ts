@@ -80,6 +80,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     function targetPlayer(step: CampaignRecord | null, hud: CampaignRecord | null | undefined) {
         const target = step && ((step.trigger && step.trigger.target) || (step.marker && step.marker.target));
         const players = (hud && hud.players) || [];
+        if (target === "rank_target") {
+            const id = Number(hud?.tutorial?.facts?.rank_target_player_id);
+            return Number.isSafeInteger(id) && id > 0
+                ? players.find((player: CampaignRecord) => Number(player && player.id) === id) || null
+                : null;
+        }
         return (
             players.find(function (player: CampaignRecord) {
                 return player && (target === "player" ? player.is_me : player.campaign_faction_id === target);
@@ -239,7 +245,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     };
                 }
             }
-            return controlAnchor(card?.querySelector<HTMLElement>(".sow-hud__building-card-close") ?? null, tr("hud.close"));
+            return controlAnchor(card?.querySelector<HTMLElement>(".sow-hud__building-card-close") ?? null, tr("menu.close"));
         }
 
         const city = mapGuideAnchor(tutorial.upgrade_buildings?.City);
@@ -338,9 +344,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     Number.isFinite(Number(step.trigger.distance))
                 ) {
                     const distance = cameraTargetDistance(step, hud);
-                    let targetRadius = Number(facts.camera_target_radius);
-                    if (!Number.isFinite(targetRadius) || targetRadius <= 0)
-                        targetRadius = step.trigger.distance;
+                    const cameraTargetRadius = Number(facts.camera_target_radius);
+                    const targetRadius =
+                        Number.isFinite(cameraTargetRadius) && cameraTargetRadius > 0
+                            ? Math.min(cameraTargetRadius, Number(step.trigger.distance))
+                            : Number(step.trigger.distance);
                     const progressKey = stepTextKey(step, "_progress");
                     if (distance !== null && Number.isFinite(distance)) {
                         const currentDistance = Math.ceil(distance),
@@ -403,7 +411,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 ) {
                     context.gestureLabel =
                         step.guide.target === "hud_council_close"
-                            ? tr("hud.close")
+                            ? tr("menu.close")
                             : tr(step.title_key);
                 }
             }
@@ -434,7 +442,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.statusOnly = true;
             context.statusLabel = anchor.instruction;
         } else if (anchor?.closePanel || anchor?.instruction) {
-            context.gestureLabel = anchor.closePanel ? tr("hud.close") : anchor.instruction;
+            context.gestureLabel = anchor.closePanel ? tr("menu.close") : anchor.instruction;
             context.gestureOverride = anchor.offscreen && !anchor.closePanel ? "drag" : "tap";
             context.forceGestureText = true;
         }
@@ -447,6 +455,20 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         guideFacts?: CampaignRecord,
     ): TutorialAnchor | null {
         const menu = hud?.map_menu;
+        if (step?.trigger?.type === "attack" && hud?.betrayal) {
+            const target = targetPlayer(step, hud);
+            const confirm = document.querySelector<HTMLElement>(
+                '#sow-hud-betrayal [data-command="confirm_betrayal"]',
+            );
+            if (
+                target &&
+                Number(hud.betrayal.ally_id) === Number(target.id) &&
+                confirm?.getClientRects().length &&
+                window.SOWCampaignView &&
+                typeof window.SOWCampaignView.resolveUiAnchor === "function"
+            )
+                return { ...window.SOWCampaignView.resolveUiAnchor(confirm), control: confirm };
+        }
         if (
             step?.trigger?.type === "building_selected" &&
             menu?.view === "building_details" &&
@@ -473,6 +495,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const uiSelector =
                 step.guide.kind === "ui"
                     ? window.SOWCampaign?.UI_TARGETS?.[step.guide.target]
+                    : step.guide.kind === "world" && step.guide.target === "upgrade_structure"
+                      ? window.SOWCampaign?.UI_TARGETS?.upgrade_structure
                     : null;
             const intendedUiTarget = anchor.control || (uiSelector
                 ? document.querySelector<HTMLElement>(uiSelector)
@@ -531,6 +555,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return fallbackAnchor(step, tutorial);
         }
         const guide = step.guide;
+        if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
+            return mapGuideAnchor(tutorial[guide.target]) || fallbackAnchor(step, tutorial);
+        if (guide.kind === "world" && guide.target === "second_place_city")
+            return (
+                mapGuideAnchor(tutorial.rank_target_city) ||
+                targetNameplate(tutorial) ||
+                fallbackAnchor(step, tutorial)
+            );
         const placingStructure = guide.target === "build_site" ||
             (guide.target === "upgrade_structure" && step.paused_action === "build_until_started" &&
                 hud?.building_placement);
@@ -846,6 +878,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
 
     function campaignPlayer(hud: CampaignRecord | null, factionId: string) {
         if (!hud) return null;
+        if (factionId === "rank_target") {
+            const targetId = Number(hud.tutorial?.facts?.rank_target_player_id);
+            return Number.isSafeInteger(targetId) && targetId > 0
+                ? (hud.players || []).find(function (player: CampaignRecord) {
+                      return player && Number(player.id) === targetId;
+                  })
+                : null;
+        }
         return factionId === "player"
             ? (hud.players || []).find(function (player: CampaignRecord) {
                   return player && player.is_me;

@@ -101,6 +101,10 @@ export function validate(
                         "campaign_support",
                         "council_enabled",
                         "deployment_practice",
+                        "all_hero_bots",
+                        "bot_iq",
+                        "player_starting_troops",
+                        "player_starting_gold",
                     ].includes(key),
             )
         )
@@ -139,6 +143,35 @@ export function validate(
             !["ffa", "teams"].includes(settings.deployment_practice)
         )
             issue(null, "settings.deployment_practice", "Choose FFA or team deployment practice.");
+        if (settings.all_hero_bots != null && typeof settings.all_hero_bots !== "boolean")
+            issue(null, "settings.all_hero_bots", "Choose whether this match uses every available hero.");
+        if (
+            settings.bot_iq != null &&
+            (!Number.isInteger(settings.bot_iq) || settings.bot_iq < 60 || settings.bot_iq > 180)
+        )
+            issue(null, "settings.bot_iq", "Choose a Nation bot IQ from 60 to 180.");
+        if (
+            settings.player_starting_troops != null &&
+            (!Number.isInteger(settings.player_starting_troops) ||
+                settings.player_starting_troops < 1 ||
+                settings.player_starting_troops > 100000)
+        )
+            issue(null, "settings.player_starting_troops", "Choose 1–100000 tutorial player troops.");
+        if (
+            settings.player_starting_gold != null &&
+            (!Number.isInteger(settings.player_starting_gold) ||
+                settings.player_starting_gold < 0 ||
+                settings.player_starting_gold > 20000000)
+        )
+            issue(null, "settings.player_starting_gold", "Choose 0–20000000 tutorial player gold.");
+        if (
+            definition.episode_id !== "deploy_ffa" &&
+            (settings.all_hero_bots != null ||
+                settings.bot_iq != null ||
+                settings.player_starting_troops != null ||
+                settings.player_starting_gold != null)
+        )
+            issue(null, "settings", "FFA practice settings are only available in deploy_ffa.");
         const expectedDeploymentPractice =
             definition.episode_id === "deploy_ffa"
                 ? "ffa"
@@ -225,6 +258,8 @@ export function validate(
                 return;
             }
             knownFields(faction, FACTION_FIELDS, null, "roster.factions");
+            if (faction.player_type != null && !["Bot", "Nation"].includes(faction.player_type))
+                issue(null, "roster.factions.player_type", "Choose Bot or Nation for " + faction.name + ".");
             factions.add(faction.id);
             factionNames.add(faction.name);
             rosterFactions.add(faction.id);

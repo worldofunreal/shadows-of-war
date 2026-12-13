@@ -103,6 +103,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "emote_pinned",
             "trigger",
             "hold_after_complete_ms",
+            "show_progress",
             "guide",
             "marker",
             "pause_game",
@@ -133,6 +134,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "emote_pinned",
             "trigger",
             "hold_after_complete_ms",
+            "show_progress",
             "guide",
             "marker",
             "pause_game",
@@ -171,6 +173,8 @@ export function validateSteps(context: CampaignValidationContext) {
     steps.filter(object).forEach((step) => {
         knownFields(step, stepFields[step.type] || ["id", "type"], step, "fields");
         if (!TYPES.includes(step.type)) issue(step, "type", "Unknown step type.");
+        if (own(step, "show_progress") && typeof step.show_progress !== "boolean")
+            issue(step, "show_progress", "Choose whether this objective displays its progress meter.");
         if (
             own(step, "attack_ratio_on_enter") &&
             (!Number.isFinite(step.attack_ratio_on_enter) ||
@@ -802,6 +806,7 @@ export function validateSteps(context: CampaignValidationContext) {
                         "distance",
                         "faction",
                         "required",
+                        "rank_target",
                     ],
                     step,
                     "trigger",
@@ -927,6 +932,13 @@ export function validateSteps(context: CampaignValidationContext) {
                 } else if (trigger.type === "zoom_out_complete") {
                     if (!Number.isFinite(trigger.value) || trigger.value <= 0 || trigger.value > 1)
                         issue(step, "trigger.value", "Set the zoom-out target between 0 and 1.");
+                } else if (trigger.type === "nuke") {
+                    if (!["AtomBomb", "HydrogenBomb", "MIRV"].includes(trigger.kind))
+                        issue(step, "trigger.kind", "Choose AtomBomb, HydrogenBomb or MIRV.");
+                    if (trigger.rank_target != null && trigger.rank_target !== "second_place")
+                        issue(step, "trigger.rank_target", "Nukes may target the current second-place rival.");
+                    if (trigger.rank_target && !trigger.kind)
+                        issue(step, "trigger.kind", "Choose which nuclear weapon to track.");
                 } else if (trigger.type === "zoom_in_complete" && trigger.target) {
                     if (!Number.isFinite(trigger.distance) || trigger.distance <= 0)
                         issue(
@@ -1068,7 +1080,12 @@ export function validateSteps(context: CampaignValidationContext) {
             step.marker &&
             (!object(step.marker) ||
                 !step.marker.target ||
-                (roster && !factions.has(step.marker.target) && !allowMissingFactionReferences))
+                (step.marker.target !== "rank_target" &&
+                    roster &&
+                    !factions.has(step.marker.target) &&
+                    !allowMissingFactionReferences) ||
+                (step.marker.target === "rank_target" &&
+                    !(step.trigger?.type === "nuke" && step.trigger.rank_target === "second_place")))
         )
             issue(step, "marker", "Unknown marked faction.");
         if (step.guide) {

@@ -20,6 +20,7 @@ export interface MenuLeader {
     cost_crowns?: number;
     cost_gems?: number;
     rarity?: "common" | "rare" | "epic" | "legendary";
+    gender?: "female" | "male" | null;
     xp?: number;
     stats?: HeroCareerStats;
 }
@@ -109,6 +110,8 @@ export interface MenuCampaign {
     advanced_tactics_completed?: boolean;
     advanced_tactics_hero_claimed?: string | null;
     hero_choice_pool?: string[];
+    intro_hero_draft_episode?: string;
+    intro_hero_draft_pool?: string[];
     reward_skin_id?: string | null;
     conquest_streak?: number;
     best_conquest_streak?: number;
@@ -373,6 +376,8 @@ export interface MenuState {
     loader_progress: number;
     loader_done: boolean;
     boot_campaign: string | null;
+    intro_draft_prewarm?: boolean;
+    intro_draft_ready?: boolean;
     first_run_onboarding_enabled?: boolean;
     connected: boolean;
     connecting: boolean;

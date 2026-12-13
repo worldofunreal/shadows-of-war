@@ -513,6 +513,13 @@ impl SowApp {
             unit_ids,
             target_tile: tile_idx,
         });
+        if self.sim.config.tutorial {
+            self.sim.tutorial_observation.warship_move_orders = self
+                .sim
+                .tutorial_observation
+                .warship_move_orders
+                .saturating_add(1);
+        }
         true
     }
 
@@ -523,6 +530,13 @@ impl SowApp {
             return;
         }
         self.send_intent(sow_core::protocol::GameplayIntent::PatrolWarships { unit_ids });
+        if self.sim.config.tutorial {
+            self.sim.tutorial_observation.warship_patrol_orders = self
+                .sim
+                .tutorial_observation
+                .warship_patrol_orders
+                .saturating_add(1);
+        }
     }
 
     pub(crate) fn toggle_warship_move_targeting(&mut self) {

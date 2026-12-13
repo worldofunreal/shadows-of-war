@@ -27,6 +27,8 @@ pub const SAFE_SLOT: usize = 1;
 
 /// Ticks between Council military checks: 15 s by default, 5 s and 30 s selectable.
 const COUNCIL_MILITARY_TICKS: [u64; 4] = [150, 50, 300, 150];
+/// Military rhythm selector bits 6–7: value 1 selects checks every 5 seconds.
+const COUNCIL_MILITARY_5S: u16 = 1 << 6;
 pub(crate) const COUNCIL_CITY_RESERVE_SHARE: f64 = 0.60;
 const COUNCIL_DEFENSE_OFF: u16 = 1 << 8;
 const COUNCIL_SEA_ON: u16 = 1 << 9;
@@ -696,9 +698,10 @@ impl Default for PlayerEraCards {
 }
 
 impl PlayerEraCards {
+    /// Tutorial practice starts with attack off, defense on and military checks every 5 s.
     pub(crate) fn for_campaign_practice() -> Self {
         Self {
-            mask: (DEFAULT_COUNCIL_MASK & 0b11_0000) | COUNCIL_DEFENSE_OFF | COUNCIL_NUKES_OFF,
+            mask: (DEFAULT_COUNCIL_MASK & 0b11_0000) | COUNCIL_MILITARY_5S | COUNCIL_NUKES_OFF,
             ..Self::default()
         }
     }

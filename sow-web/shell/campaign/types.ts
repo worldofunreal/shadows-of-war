@@ -9,6 +9,7 @@ export interface CampaignStep extends CampaignRecord {
     type: CampaignStepType;
     next?: string;
     hold_after_complete_ms?: number;
+    show_progress?: boolean;
 }
 
 export interface CampaignDefinition extends CampaignRecord {

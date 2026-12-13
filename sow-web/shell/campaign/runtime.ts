@@ -260,6 +260,9 @@ export function create(
                     Number(facts.camera_target_distance) <= Math.min(cameraTargetRadius, triggerDistance));
             current = zoomEvents > 0 && reachedZoom && reachedFaction ? 1 : 0;
             target = 1;
+        } else if (trigger.type === "hover") {
+            current = facts.tutorial_target_hovered === true ? 1 : 0;
+            target = 1;
         } else if (trigger.type === "camera_target" && Number.isFinite(trigger.distance)) {
             const distance = facts.camera_target_distance;
             const cameraTargetRadius =
@@ -343,6 +346,11 @@ export function create(
                 : reference.structure_levels || {};
             current = Number(currentLevels[kind] || 0) - Number(baselineLevels[kind] || 0);
             target = Number(trigger.value || 1);
+        } else if (trigger.type === "nuke" && trigger.rank_target === "second_place") {
+            const currentCounts = facts.nukes_at_rank_target_by_kind || {};
+            const baselineCounts = reference.nukes_at_rank_target_by_kind || {};
+            current =
+                Number(currentCounts[trigger.kind] || 0) - Number(baselineCounts[trigger.kind] || 0);
         } else {
             let field = METRICS[trigger.type];
             if (trigger.type === "territory" && trigger.scope === "total") field = "tiles";
