@@ -10,7 +10,9 @@
  * and other per-tick combat cues. A battle is continuous, so only discrete moments buzz.
  *
  * Support: `navigator.vibrate` exists on Android browsers/TWA; iOS Safari and desktops lack it and
- * every call is a silent no-op there. Haptics ignore the audio mute, they are not sound.
+ * every call is a silent no-op there. A portal can supply its own vibrator
+ * (`window.SOW_portalVibrate`, same contract as `navigator.vibrate`): Jest's SDK also ticks on
+ * iPhone, during taps only. Haptics ignore the audio mute, they are not sound.
  */
 
 import { AudioCue, AUDIO_EVENT_STRIDE, type AudioCueId, UiHeroBrowseSubtype } from "./types.ts";
@@ -68,12 +70,23 @@ const SPEC: Partial<Record<AudioCueId, (subtype: number, intensity: number) => H
 let busyUntil = 0;
 let enabled = true;
 
+type Vibrate = (pattern: number | number[]) => boolean;
+
+function vibrator(): Vibrate | null {
+    const portal = typeof window !== "undefined" ? window.SOW_portalVibrate : undefined;
+    if (typeof portal === "function") return portal as Vibrate;
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function")
+        return (pattern) => navigator.vibrate(pattern);
+    return null;
+}
+
 /** Player setting (`SettingsState.haptics`), mirrored through `AudioSettingsSnapshot.haptics`. */
 export function setHapticsEnabled(value: boolean): void {
     enabled = value;
-    if (!value && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+    const vibrate = vibrator();
+    if (!value && vibrate) {
         try {
-            navigator.vibrate(0);
+            vibrate(0);
         } catch {
             /* haptics are best-effort */
         }
@@ -82,7 +95,7 @@ export function setHapticsEnabled(value: boolean): void {
 
 /** True when this browser can vibrate (Android); the settings row is hidden elsewhere. */
 export function hapticsSupported(): boolean {
-    return typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
+    return vibrator() !== null;
 }
 
 function patternMs(pattern: Pattern): number {
@@ -92,14 +105,15 @@ function patternMs(pattern: Pattern): number {
 /** Vibrates for an admitted cue, if it is one of the key moments and the device supports it. */
 export function playHaptic(cue: AudioCueId, subtype = 0, intensity = 0.5): void {
     const spec = SPEC[cue];
-    if (!enabled || !spec || typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
+    const vibrate = vibrator();
+    if (!enabled || !spec || !vibrate) return;
     if (typeof document !== "undefined" && document.hidden) return;
     const { pattern, critical } = spec(subtype, clamp01(intensity));
     if (pattern === null) return;
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (!critical && now < busyUntil) return;
     try {
-        if (navigator.vibrate(pattern as number | number[])) {
+        if (vibrate(pattern as number | number[])) {
             busyUntil = now + patternMs(pattern) + SETTLE_MS;
         }
     } catch {

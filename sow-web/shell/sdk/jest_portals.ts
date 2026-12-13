@@ -48,54 +48,60 @@
 
     // D1-D7 re-engagement sequence (launch checklist: at least one per day
     // once the user is registered). Stable identifiers make re-scheduling
-    // idempotent: scheduling the same identifier replaces the old one.
+    // idempotent: scheduling the same identifier replaces the old one. Copy
+    // points at mechanics that resolve on return (daily missions reset each
+    // UTC day, weekly free heroes, crowns toward heroes); Fund rule: <= 100
+    // chars and an approved image (assetReference) on every notification.
+    // Approved image from the Jest console image library (Manage images).
+    // Empty until it is uploaded and approved; Jest then uses the hero image.
+    const NOTIFICATION_ASSET_REFERENCE = "";
     const REENGAGE = [
         {
             id: "sow_reengage_d0",
             days: 0,
-            body: "Battle stations: your next strategy match is ready when you are.",
+            body: "Your next battle is ready. Claim new territory before your rivals do.",
             cta: "Play now",
         },
         {
             id: "sow_reengage_d1",
             days: 1,
-            body: "Choose another commander and start a fresh battle.",
+            body: "New daily missions are live. Win crowns and gems in today's battles.",
             cta: "Play now",
         },
         {
             id: "sow_reengage_d2",
             days: 2,
-            body: "New strategy battles are ready whenever you are.",
+            body: "Earn crowns every match and unlock a new hero for your next battle.",
             cta: "Play now",
         },
         {
             id: "sow_reengage_d3",
             days: 3,
-            body: "Claim territory in your next Shadows of War match.",
+            body: "Fresh daily missions are waiting, with crowns toward your next hero.",
             cta: "Play now",
         },
         {
             id: "sow_reengage_d4",
             days: 4,
-            body: "Try a different commander in your next strategy battle.",
+            body: "This week's free heroes are ready. Take one into battle today.",
             cta: "Play now",
         },
         {
             id: "sow_reengage_d5",
             days: 5,
-            body: "Can you outmaneuver your rivals in the next battle?",
+            body: "New daily missions are live. Finish one and claim your rewards.",
             cta: "Play now",
         },
         {
             id: "sow_reengage_d6",
             days: 6,
-            body: "Return to the map and fight for more territory.",
+            body: "Win a match today and level up your favorite hero.",
             cta: "Play now",
         },
         {
             id: "sow_reengage_d7",
             days: 7,
-            body: "Ready for another battle? Your commanders are waiting.",
+            body: "Daily missions reset today. Crowns and gems are waiting to be earned.",
             cta: "Play now",
         },
     ];
@@ -173,6 +179,8 @@
                     identifier: item.id,
                     priority: "medium",
                     scheduledInDays: item.days,
+                    entryPayload: { source: item.id },
+                    ...(NOTIFICATION_ASSET_REFERENCE ? { assetReference: NOTIFICATION_ASSET_REFERENCE } : {}),
                 });
             } catch {}
         });
@@ -312,9 +320,63 @@
         window.SOW_AUTH_CHANGED = false;
     };
 
+    // Contextual registration prompt (Fund checklist: after the tutorial or
+    // every few matches, never on a timer, guests only). It waits until the
+    // player is idle on Home so it never cuts into the match return order
+    // (confirmation, rewards, level-ups, guidance).
+    const MATCHES_PER_PROMPT = 3;
+    const matchCountKey = "sow_jest_matches_since_prompt";
+    let registrationPending = "";
+    let registrationPrompted = false;
+    let registrationTimer = null;
+    let idleChecks = 0;
+
+    function isGuest() {
+        const player = currentPlayer();
+        return !!(sdkReady && player && player.registered === false);
+    }
+
+    function menuIdleOnHome() {
+        if (!document.querySelector("[data-screen-panel='home']")) return false;
+        return !document.querySelector(
+            "[data-menu-overlay], [data-celebration-continue], [data-celebration-title], [data-reward-double]",
+        );
+    }
+
+    function queueRegistrationPrompt(source) {
+        if (registrationPrompted || !isGuest()) return;
+        registrationPending = source;
+        if (registrationTimer) return;
+        idleChecks = 0;
+        registrationTimer = window.setInterval(function () {
+            if (!isGuest() || registrationPrompted) {
+                window.clearInterval(registrationTimer);
+                registrationTimer = null;
+                return;
+            }
+            idleChecks = menuIdleOnHome() ? idleChecks + 1 : 0;
+            if (idleChecks < 3) return;
+            window.clearInterval(registrationTimer);
+            registrationTimer = null;
+            registrationPrompted = true;
+            safeLocalSet(matchCountKey, "0");
+            window.SOW_jestLogin(registrationPending);
+        }, 1000);
+    }
+
+    function noteRegistrationMoment(name) {
+        if (name === "campaign_episode_complete") {
+            queueRegistrationPrompt("tutorial_complete");
+        } else if (name === "match_ended_client") {
+            const count = (Number(safeLocalGet(matchCountKey)) || 0) + 1;
+            safeLocalSet(matchCountKey, String(count));
+            if (count >= MATCHES_PER_PROMPT) queueRegistrationPrompt("match_milestone");
+        }
+    }
+
     // Registration entry point for the menu (settings save-progress button).
     // Uses the platform default popup; resolves immediately when registered.
-    window.SOW_jestLogin = function () {
+    window.SOW_jestLogin = function (source) {
         const sdk = jestSdk();
         if (!sdk || typeof sdk.login !== "function") return Promise.resolve();
         const player = currentPlayer();
@@ -332,7 +394,9 @@
             scheduleReengagement();
         };
         try {
-            return Promise.resolve(sdk.login({ entryPayload: { source: "settings_save_progress" } })).then(
+            return Promise.resolve(
+                sdk.login({ entryPayload: { source: typeof source === "string" ? source : "settings_save_progress" } }),
+            ).then(
                 done,
                 done,
             );
@@ -515,6 +579,20 @@
             })
             .then(function () {
                 sdkReady = true;
+                // Jest haptics: navigator.vibrate contract, also ticks on iPhone (iOS 18+, taps only).
+                if (
+                    sdk.haptics &&
+                    typeof sdk.haptics.vibrate === "function" &&
+                    (typeof sdk.haptics.getCapability !== "function" || sdk.haptics.getCapability() !== "none")
+                ) {
+                    window.SOW_portalVibrate = function (pattern) {
+                        try {
+                            return sdk.haptics.vibrate(pattern) === true;
+                        } catch {
+                            return false;
+                        }
+                    };
+                }
                 if (sdk.lifecycle) {
                     try {
                         if (typeof sdk.lifecycle.onHide === "function") sdk.lifecycle.onHide(muteGameAudio);
@@ -554,6 +632,7 @@
         if ((SOURCE_ATTRIBUTED_EVENTS.has(event.name) || completedTutorialStep) && entrySource) {
             props.entry_source = entrySource;
         }
+        noteRegistrationMoment(event.name);
         if (completedTutorialStep) {
             markFirstMilestone();
         } else if (FIRST_MILESTONE_EVENTS.has(event.name)) {

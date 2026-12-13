@@ -26,6 +26,7 @@ import {
     renderAdvisorTipsSettingRow,
     renderMatchClockSettingRow,
     renderAutoPlaceDistrictsSettingRow,
+    renderHapticsSettingRow,
     renderLocaleSettingRow,
     renderMusicSpectrum,
     renderSfxVolumeSettingRow,
@@ -298,6 +299,7 @@ export function renderSettings() {
         volPct +
         "%;' data-setting='music_volume'></label>" +
         renderSfxVolumeSettingRow() +
+        renderHapticsSettingRow() +
         renderLocaleSettingRow() +
         renderAdvisorTipsSettingRow() +
         renderMatchClockSettingRow() +
