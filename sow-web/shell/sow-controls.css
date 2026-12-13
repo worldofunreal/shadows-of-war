@@ -649,7 +649,7 @@ html[data-sow-skin]
     .sow-hud__notification,
     .sow-hud__endgame-card,
     .sow-story__dialog,
-    .sow-story__nearmiss-card,
+    .sow-story__defeat-card,
     .sow-tooltip[data-rich="true"] .sow-tooltip__surface
   ) {
   isolation: isolate;
@@ -669,7 +669,7 @@ html[data-sow-skin]
     .sow-menu__queue-players-card,
     .sow-ranked__map,
     .sow-hud__endgame-card,
-    .sow-story__nearmiss-card
+    .sow-story__defeat-card
   ) {
   position: relative;
 }
@@ -714,7 +714,7 @@ html[data-sow-skin]
     .sow-hud__notification,
     .sow-hud__endgame-card,
     .sow-story__dialog,
-    .sow-story__nearmiss-card,
+    .sow-story__defeat-card,
     .sow-tooltip[data-rich="true"] .sow-tooltip__surface
   )::before {
   content: "";
@@ -778,7 +778,7 @@ html[data-sow-skin][dir="rtl"]
     .sow-hud__notification,
     .sow-hud__endgame-card,
     .sow-story__dialog,
-    .sow-story__nearmiss-card,
+    .sow-story__defeat-card,
     .sow-tooltip[data-rich="true"] .sow-tooltip__surface
   ) {
   --sow-skin-mask-default: radial-gradient(
