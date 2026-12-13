@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
 # Single source of truth: the rev pinned in sow-render/Cargo.toml
-# (sow-client and sow-map pin the same rev).
+# (sow-client pins the same rev).
 REV="$(sed -nE 's|.*ohsalmeron/blade", rev = "([0-9a-f]{40})".*|\1|p' sow-render/Cargo.toml | head -n 1)"
 if [ -z "${REV}" ]; then
   echo "vendor-blade: cannot parse pinned blade rev from sow-render/Cargo.toml" >&2
@@ -26,7 +26,7 @@ if [ "${CURRENT}" != "${REV}" ]; then
   git -C blade fetch --quiet origin "${REV}" || git -C blade fetch --quiet
 fi
 
-# The upstream checkout contains packages outside the web renderer.
+# The fork contains packages outside the web renderer.
 # They are not part of this workspace and must not be materialized locally.
 SPARSE_ENABLED="$(git -C blade config --get core.sparseCheckout 2>/dev/null || true)"
 SPARSE_PATHS="$(git -C blade sparse-checkout list 2>/dev/null || true)"
@@ -35,7 +35,6 @@ if [ "${SPARSE_ENABLED}" != "true" ] || [ "${SPARSE_PATHS}" != $'blade-graphics\
   git -C blade sparse-checkout set --no-cone blade-graphics blade-macros
 fi
 git -C blade checkout --quiet "${REV}"
-git -C blade apply "${ROOT}/scripts/blade-web-image-bitmap.patch"
 
 cp scripts/blade-web-workspace.toml blade/Cargo.toml
 # blade-macros only needs syn/proc-macro2/quote at runtime. Its upstream test

@@ -6,8 +6,8 @@ description = "Shadows of War — pure GPU rendering pipelines and shaders"
 license = "AGPL-3.0-only"
 
 [dependencies]
-blade-graphics = { git = "https://github.com/ohsalmeron/blade", rev = "be2fc3130ce09212f41a31bbce629f0a1c14bc61" }
-blade-macros = { git = "https://github.com/ohsalmeron/blade", rev = "be2fc3130ce09212f41a31bbce629f0a1c14bc61" }
+blade-graphics = { git = "https://github.com/ohsalmeron/blade", rev = "b44b94d63a541e91261896a23864d41d5929d799" }
+blade-macros = { git = "https://github.com/ohsalmeron/blade", rev = "b44b94d63a541e91261896a23864d41d5929d799" }
 bytemuck = { workspace = true }
 raw-window-handle = { workspace = true }
 sow-core = { workspace = true }
