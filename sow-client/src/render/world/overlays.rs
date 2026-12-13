@@ -12,6 +12,8 @@ const BUILDING_CULL_FLOOR: f32 = 0.05;
 const BUILDING_MIN_MARKER_SIZE: f32 = 14.0;
 /// Quantized zoom bands per octave for world-anchored spatial thinning (zero panning flicker).
 const BUILDING_ZOOM_STEPS_PER_OCTAVE: f32 = 4.0;
+/// Keep work bars through every readable building LOD; hide only the last three far bands.
+const BUILDING_PROGRESS_HIDE_LOD_BANDS: i16 = 3;
 const BUILDING_FOOTPRINT_FILL: f32 = 0.9;
 const BUILDING_UPGRADE_SCALES: [f32; 4] = [1.0, 1.15, 1.3, 1.5];
 /// Cross-owner spacing ratio relative to `min_spacing_px` so frontline enemy structures stay visible.
@@ -181,6 +183,7 @@ pub(super) struct BuildingLod {
     dot_zoom: f32,
     district_zoom: f32,
     show_districts: bool,
+    show_progress_bars: bool,
     icon_px: f32,
     dot_px: f32,
     min_spacing_px: f32,
@@ -309,6 +312,12 @@ impl BuildingLod {
         let quality_scale = quality.building_cull_zoom_scale();
         let dot_zoom = (setting("lod.building.dot_zoom").max(0.0) / boost) * quality_scale;
         let district_zoom = (setting("lod.building.district_zoom").max(0.0) / boost) * quality_scale;
+        let last_dot_band = (dot_zoom
+            .min(sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO)
+            .max(BUILDING_CULL_FLOOR)
+            .log2()
+            * BUILDING_ZOOM_STEPS_PER_OCTAVE)
+            .floor() as i16;
         Self {
             band,
             quantized_zoom,
@@ -318,6 +327,7 @@ impl BuildingLod {
             district_zoom,
             show_districts: zoom_scaled >= district_zoom
                 && (quality != crate::ui::settings::GraphicsQuality::Low || zoom_scaled >= sprite_zoom),
+            show_progress_bars: band >= last_dot_band + BUILDING_PROGRESS_HIDE_LOD_BANDS,
             icon_px: setting("lod.building.icon_px").max(8.0),
             dot_px: setting("lod.building.dot_px").max(6.0),
             min_spacing_px: setting("lod.building.min_spacing_px").max(0.0),
@@ -416,10 +426,10 @@ impl BuildingLod {
         }
     }
 
-    /// Close zoom: buildings draw as full sprites.
+    /// Progress bars stay visible until the final three far building LOD bands.
     #[inline]
-    pub(super) fn shows_sprites(self, zoom_scaled: f32) -> bool {
-        zoom_scaled >= self.sprite_zoom
+    pub(super) fn shows_progress_bars(self) -> bool {
+        self.show_progress_bars
     }
 
     #[inline]

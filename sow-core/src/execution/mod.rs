@@ -67,6 +67,10 @@ pub const DIRECTIONAL_ATTACK_WEIGHT: i64 = 64;
 pub const DIRECTIONAL_DIST_STEP: i64 = 3;
 pub const DIRECTIONAL_DIST_MAX: i64 = 96;
 const DIRECTIONAL_FAR_FLOOR_OFFSET: i64 = 24;
+/// Priority points behind the queue's head at which a frontier tile stops pulling the attack
+/// badge. Two directional weights: a focused push leads the badge (the far flank sits up to
+/// `2 * W + DIST_MAX` behind) while a 90-degree flank still pulls half as hard.
+const ANCHOR_PRIORITY_BAND: i64 = 2 * DIRECTIONAL_ATTACK_WEIGHT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AttackFocus {
@@ -166,41 +170,25 @@ impl AttackExecution {
         self.landed &= landed;
     }
 
-    /// Redirects this attack toward `new_focus` by swapping the exact directional delta
-    /// on already-queued frontier tiles and re-heapifying in linear time.
-    pub fn retarget_focus(&mut self, new_focus: AttackFocus) {
-        let old_focus = self.focus;
-        if old_focus == Some(new_focus) {
-            return;
-        }
-        let mut tiles = std::mem::take(&mut self.to_conquer).into_vec();
-        for tile in &mut tiles {
-            let delta = directional_bias(Some(new_focus), tile.x, tile.y)
-                - directional_bias(old_focus, tile.x, tile.y);
-            tile.priority = tile.priority.saturating_add(delta);
-        }
-        self.to_conquer = BinaryHeap::from(tiles);
-        self.focus = Some(new_focus);
-    }
-
     /// Where the attack's badge and HUD focus sit: the frontier tile the target still holds that
-    /// is nearest the queue's mean. The mean is the same as before, so the badge moves the same
-    /// way; the snap keeps it on the target, since the mean itself can fall outside it (a ring,
-    /// a lake, a pocket of the attacker's land). Ties go to the lowest `(y, x)`. Two passes over
-    /// the heap's backing slice, no allocation; the map is read only for tiles that would
-    /// replace the current best.
+    /// is nearest the mean of the tiles the attack takes next. Each queued tile pulls the mean in
+    /// proportion to how soon its turn comes (`ANCHOR_PRIORITY_BAND` points of priority from the
+    /// head of the queue down to none), so the badge leads a directional push toward its tap and
+    /// drifts back to the middle as the push widens, the way the conquest itself moves. The snap
+    /// keeps it on the target, since the mean itself can fall outside it (a ring, a lake, a pocket
+    /// of the attacker's land). Ties go to the lowest `(y, x)`. Two passes over the heap's backing
+    /// slice, no allocation; the map is read only for tiles that would replace the current best.
     pub fn front_anchor(&self, map: &crate::map::GameMap) -> Option<(f32, f32)> {
-        let (mut sum_x, mut sum_y, mut count) = (0u64, 0u64, 0u64);
+        let head = self.to_conquer.peek()?.priority;
+        let (mut sum_x, mut sum_y, mut weight) = (0i64, 0i64, 0i64);
         for tile in self.to_conquer.iter() {
-            sum_x += u64::from(tile.x);
-            sum_y += u64::from(tile.y);
-            count += 1;
+            let w = (ANCHOR_PRIORITY_BAND - (tile.priority - head)).max(0);
+            sum_x += i64::from(tile.x) * w;
+            sum_y += i64::from(tile.y) * w;
+            weight += w;
         }
-        if count == 0 {
-            return None;
-        }
-        let mean_x = sum_x as f64 / count as f64;
-        let mean_y = sum_y as f64 / count as f64;
+        let mean_x = sum_x as f64 / weight as f64;
+        let mean_y = sum_y as f64 / weight as f64;
         let target = self.target_owner;
         let mut best: Option<(f64, u32, u32)> = None;
         for tile in self.to_conquer.iter() {

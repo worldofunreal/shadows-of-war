@@ -37,7 +37,7 @@ const TROOP_GAIN_POP_SPACING_SECS: f32 = 1.0;
 const OUTGOING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0; 4];
 const INCOMING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0, 0.09, 0.09, 1.0];
 const MAX_FEEDBACK_ROWS: usize = 8;
-const MAX_LAYOUT_BOXES: usize = 24;
+const MAX_LAYOUT_BOXES: usize = 64;
 const GOLD_COLOR: [f32; 4] = [1.0, 0.42, 0.02, 1.0];
 const LOSS_COLOR: [f32; 4] = [0.98, 0.08, 0.08, 1.0];
 

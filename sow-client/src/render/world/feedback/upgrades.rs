@@ -25,10 +25,8 @@ const EXIT_SECS: f32 = 0.18;
 const TOAST_SECS: f32 = ENTER_SECS + HOLD_SECS + EXIT_SECS;
 const GOLD: [f32; 4] = [1.0, 0.73, 0.30, 1.0];
 
-const MAX_PROGRESS_BARS_DESKTOP: usize = 8;
-const MAX_PROGRESS_BARS_COMPACT: usize = 4;
-/// Close zoom pins a bar on every visible job; far zoom keeps the capped toast-like set.
-const MAX_PROGRESS_BARS_PINNED: usize = 32;
+/// Fixed work cap keeps candidate ranking and GPU submissions bounded at readable zooms.
+const MAX_PROGRESS_BARS_VISIBLE: usize = 32;
 const PROGRESS_BAR_SIZE: [f32; 2] = [132.0, 26.0];
 const PROGRESS_ICON_SIZE: f32 = 20.0;
 const PROGRESS_ICON_OFFSET_X: f32 = -51.0;
@@ -678,13 +676,11 @@ pub(super) fn render(
         .unwrap_or(GOLD);
     let lod = building_lod(zoom_scaled, input, sf, dev, ui.app.settings_state.graphics_quality);
     let size = PROGRESS_BAR_SIZE.map(|axis| axis * sf);
-    let pinned = lod.shows_sprites(zoom_scaled);
-    let max_bars = if pinned {
-        MAX_PROGRESS_BARS_PINNED
-    } else if compact_feedback(input, sf) {
-        MAX_PROGRESS_BARS_COMPACT
+    let show_bars = lod.shows_progress_bars();
+    let max_bars = if show_bars {
+        MAX_PROGRESS_BARS_VISIBLE
     } else {
-        MAX_PROGRESS_BARS_DESKTOP
+        0
     };
 
     let (view_min, view_max) = input.world_bounds_for_screen(
@@ -732,11 +728,7 @@ pub(super) fn render(
         }
     }
 
-    let candidate_cap = if pinned {
-        max_bars
-    } else {
-        (max_bars * 2).min(16)
-    };
+    let candidate_cap = max_bars;
     feedback.scratch_candidates.clear();
     if placed_count < max_bars {
         let mut worst: Option<(usize, CandidateWork)> = None;
@@ -788,14 +780,19 @@ pub(super) fn render(
             if placed_count >= max_bars {
                 break;
             }
-            let Some(progress) =
-                resolve_progress(candidate.entry, snapshot, owner, sim, alpha_t)
+            let Some(progress) = resolve_progress(candidate.entry, snapshot, owner, sim, alpha_t)
             else {
                 continue;
             };
-            if let Some(center) =
-                try_place_bar(candidate.entry, pinned, lod, zoom_scaled, input, layout, size)
-            {
+            if let Some(center) = try_place_bar(
+                candidate.entry,
+                show_bars,
+                lod,
+                zoom_scaled,
+                input,
+                layout,
+                size,
+            ) {
                 upsert_bar(&mut feedback.bars, text, progress, center, false, now);
                 placed_count += 1;
             }

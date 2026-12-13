@@ -105,8 +105,6 @@ fn follow_axis(
 /// longer than a tick (100 ms): a badge that arrives before the next anchor stops, and the
 /// stop-and-go reads as tile hops. It also absorbs the anchor's one-tile wobble along the frontier.
 const ANCHOR_EASE_SECS: f32 = 0.25;
-/// An anchor that jumps this far between ticks is a different front, not motion: take it directly.
-const ANCHOR_SNAP_TILES: f32 = 32.0;
 
 /// Eased on-screen anchor of an attack badge, in tile coordinates. Snapshots deliver the anchor
 /// once per tick; each frame the badge eases toward the latest one, so tile steps become one
@@ -130,17 +128,10 @@ impl AttackBadgeMotion {
         }
     }
 
-    /// Takes the anchor that a tick reported.
+    /// Takes the anchor that a tick reported. A redirected push can move it across the whole
+    /// front in one tick; the badge then travels there rather than jumping.
     pub(crate) fn observe(&mut self, anchor: [f32; 2]) {
-        let moved = [anchor[0] - self.anchor[0], anchor[1] - self.anchor[1]];
-        let jumped =
-            moved[0] * moved[0] + moved[1] * moved[1] >= ANCHOR_SNAP_TILES * ANCHOR_SNAP_TILES;
         self.anchor = anchor;
-        if jumped {
-            // A different front: take the anchor rather than sweep across the map to it.
-            self.shown = anchor;
-            self.velocity = [0.0; 2];
-        }
     }
 
     /// Eases the drawn position toward the latest anchor and returns it in tile coordinates.
