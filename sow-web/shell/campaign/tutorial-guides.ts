@@ -294,6 +294,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         return playerAnchor(tutorial) || targetNameplate(tutorial);
     }
 
+    let eraOfferVisibleAt = 0;
+
     function renderContext(
         step: CampaignStep,
         hud: CampaignRecord | null,
@@ -446,23 +448,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                             "_" +
                             action;
                 context.gestureLabel =
-                    dynamicFactionAction && !actionMode
-                        ? ""
-                        : dynamicFactionAction
-                          ? tr(fallbackKey)
-                          : hasText(actionKey)
-                            ? tr(actionKey)
-                            : tr(fallbackKey);
-                if (
-                    step.guide.kind === "ui" &&
-                    !hasText(actionKey) &&
-                    hasText(step.title_key)
-                ) {
-                    context.gestureLabel =
-                        step.guide.target === "hud_council_close"
-                            ? tr("menu.close")
-                            : tr(step.title_key);
-                }
+                    hasText(actionKey)
+                        ? tr(actionKey)
+                        : step.guide.kind === "ui" && step.guide.target === "hud_council_close"
+                          ? tr("menu.close")
+                          : hasText(fallbackKey)
+                            ? tr(fallbackKey)
+                            : hasText(step.title_key)
+                              ? tr(step.title_key)
+                              : "";
             }
             if (step.trigger && step.trigger.type === "ui" && step.trigger.action === "map_menu_open") {
                 context.gestureOverride = context.zoomMode === "pinch" ? "hold" : "tap";
@@ -473,7 +467,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     context.gestureHint = context.hintOverride;
             }
         }
-        if (step && step.type === "objective") {
+        if (step && step.guide?.kind === "ui" && step.guide.target === "deploy_timer") {
+            context.statusOnly = true;
+            context.statusLabel = tr(step.hint_key || step.title_key);
+        } else if (step && step.type === "objective") {
             const guideAction = step.guide ? window.SOWCampaign.guideAction(step) : "";
             const upgradeButtonGuided =
                 step.guide?.kind === "world" &&
@@ -523,7 +520,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (["attack", "defeated"].includes(step?.trigger?.type) && hud?.betrayal) {
             const target = targetPlayer(step, hud);
             const confirm = document.querySelector<HTMLElement>(
-                '#sow-hud-betrayal [data-command="confirm_betrayal"]',
+                '#sow-hud-betrayal-modal [data-command="confirm_betrayal"]',
             );
             if (
                 target &&
@@ -685,6 +682,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const mode = tutorial.target_action_mode;
             const markedFallback = () =>
                 mapGuideAnchor(tutorial.target_nameplate) || fallbackAnchor(step, tutorial);
+            const targetRole = step.trigger?.target || step.marker?.target;
+            const facts = guideFacts || hud?.tutorial?.facts;
+            const targetIsAlly = Boolean(
+                targetRole &&
+                Array.isArray(facts?.live_allies) &&
+                facts.live_allies.includes(targetRole),
+            );
+            if (targetIsAlly) {
+                return targetNameplate(tutorial) || markedFallback();
+            }
             if (usesPreciseAttackGuide(step) && window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches) {
                 const action = tutorial.target_action_precise;
                 if (!action || action.offscreen || !["attack", "expand", "attack_path"].includes(mode)) {
@@ -840,6 +847,50 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 result = { x: Number(point.x), y: Number(point.y) };
             }
         } else {
+            if (guide.target === "era_offer_card") {
+                const eraOverlay = document.querySelector<HTMLElement>(".sow-era:not(.hidden):not(.is-closing)");
+                if (!eraOverlay) {
+                    eraOfferVisibleAt = 0;
+                    return null;
+                }
+                if (eraOfferVisibleAt === 0) eraOfferVisibleAt = Date.now();
+                const cards = Array.from(eraOverlay.querySelectorAll<HTMLElement>(".sow-era__card"));
+                const safeCard =
+                    eraOverlay.querySelector<HTMLElement>(".sow-era__card.is-safe") ||
+                    eraOverlay.querySelector<HTMLElement>('.sow-era__card[data-slot="1"]') ||
+                    cards[0];
+                const elapsed = Date.now() - eraOfferVisibleAt;
+                const recommend = elapsed >= 4500;
+                const picked = recommend
+                    ? safeCard
+                    : cards[Math.floor(elapsed / 1400) % Math.max(1, cards.length)] || safeCard;
+                if (
+                    picked &&
+                    picked.getClientRects().length > 0 &&
+                    window.SOWCampaignView &&
+                    typeof window.SOWCampaignView.resolveUiAnchor === "function"
+                ) {
+                    const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
+                    return {
+                        ...window.SOWCampaignView.resolveUiAnchor(picked),
+                        control: picked,
+                        instruction: recommend
+                            ? tr("tutorial.campaign_deploy_ffa_era_offer_recommended")
+                            : tr(coarse ? "tutorial.hand_tap_select" : "tutorial.hand_click_select"),
+                    };
+                }
+                return null;
+            }
+            eraOfferVisibleAt = 0;
+            if (guide.target === "map_canvas") {
+                const spots = Array.isArray(tutorial.deploy_spots) ? tutorial.deploy_spots : [];
+                if (spots.length > 0) {
+                    const spot = spots[Math.floor(Date.now() / 1600) % spots.length];
+                    if (spot && Number.isFinite(Number(spot.x)) && Number.isFinite(Number(spot.y))) {
+                        return { x: Number(spot.x), y: Number(spot.y) };
+                    }
+                }
+            }
             if (
                 (guide.target === "map_transfer" || guide.target === "map_request") &&
                 step.marker &&

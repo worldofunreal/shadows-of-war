@@ -1233,6 +1233,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     }
     const key = offer.era + ":" + offer.id;
     if (key === offerKey) {
+      if (Math.abs(offer.remaining_ms - (deadline - performance.now())) > 800) {
+        deadline = performance.now() + Math.max(0, offer.remaining_ms);
+      }
       if (isOpen() && renderedOfferKey === key && !overlay.dataset.chosen) {
         if (locale() !== offerLocale) {
           renderOffer(current!);
@@ -1264,10 +1267,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       if (isReducedMotion()) {
         show();
       } else {
+        const delayMs = document.querySelector(".sow-campaign:not(.hidden)") ? 1000 : 720;
         offerShowTimer = window.setTimeout(() => {
           offerShowTimer = 0;
           if (offerKey === key && current?.offer) show();
-        }, 720);
+        }, delayMs);
       }
     } else {
       playUiCue(AudioCue.UiModalOpen);

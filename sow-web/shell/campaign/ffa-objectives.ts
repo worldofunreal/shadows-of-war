@@ -89,6 +89,33 @@ export function createFfaObjectives() {
     let retryLanding = 0,
         retryPort = 0;
     let retryStrike = 0;
+    let calakmulAlliedAt = 0;
+    let holdStepId: string | null = null;
+    let holdUntilMs = 0;
+    let watchStepId: string | null = null;
+    let watchEnteredAt = 0;
+    let sawNukeInFlight = false;
+
+    function shouldHoldAfterComplete(step: CampaignStep, cue: string): boolean {
+        if (step.type === "scene") return false;
+        if (
+            cue === "spawn" ||
+            cue === "countdown" ||
+            cue === "era_offer" ||
+            cue === "rankings_open" ||
+            cue === "rankings_close" ||
+            cue === "warship_select" ||
+            cue === "warship_move_mode" ||
+            cue.endsWith("_menu") ||
+            cue.endsWith("_choose") ||
+            cue.endsWith("_select") ||
+            cue.includes("_select_") ||
+            cue.endsWith("_ready")
+        ) {
+            return false;
+        }
+        return true;
+    }
 
     function choose(f: CampaignRecord, ui: CampaignRecord, active: string, satisfied: boolean) {
         const dead = (role: string) =>
@@ -101,6 +128,7 @@ export function createFfaObjectives() {
         if (!f.deployed) return "spawn";
         if (!learned.has("landed")) return "landed";
         if (f.deployment_active) return "countdown";
+        if (f.era_offer_open) return "era_offer";
 
         if (satisfied && lessons.camera.includes(active)) learned.add(active);
         if (f.zoom_in_events && f.camera_zoom >= f.camera_zoom_target) learned.add("zoom_in");
@@ -165,6 +193,10 @@ export function createFfaObjectives() {
                 if (open) return name + "_request";
                 return f.contact_faction_ids?.includes(role) ? name + "_menu" : "contact_" + name;
             }
+            if (role === "first_ally") {
+                if (calakmulAlliedAt === 0) calakmulAlliedAt = seconds;
+                if (seconds - calakmulAlliedAt < 5) return "calakmul_allied";
+            }
             if (role === "second_ally" && !f.resource_transfers_by_recipient_faction_id?.[role]?.total) {
                 if (f.transfer_role === role) return "tikal_transfer_send";
                 return open ? "tikal_transfer_choose" : "tikal_transfer_menu";
@@ -208,8 +240,31 @@ export function createFfaObjectives() {
         ];
         for (const [index, [name, kind, select]] of weapons.entries()) {
             if (f.manual_nukes?.includes(kind)) {
-                if (f.nukes_in_flight && (active === name + "_launch" || active === name + "_watch"))
-                    return name + "_watch";
+                const watchId = name + "_watch";
+                if (!learned.has(watchId)) {
+                    if (active === name + "_launch") {
+                        watchStepId = watchId;
+                        watchEnteredAt = Date.now();
+                        sawNukeInFlight = Boolean(f.nukes_in_flight);
+                        return watchId;
+                    }
+                    if (active === watchId) {
+                        if (watchStepId !== watchId) {
+                            watchStepId = watchId;
+                            watchEnteredAt = Date.now();
+                            sawNukeInFlight = false;
+                        }
+                        if (f.nukes_in_flight) {
+                            sawNukeInFlight = true;
+                            return watchId;
+                        }
+                        if (!sawNukeInFlight && Date.now() - watchEnteredAt < 2000) {
+                            return watchId;
+                        }
+                        if (!satisfied) return watchId;
+                        learned.add(watchId);
+                    }
+                }
                 continue;
             }
             if (!ready.City && !busy.City) return "city_place";
@@ -243,7 +298,27 @@ export function createFfaObjectives() {
             learned.add(id.slice(prefix.length));
         },
         next(f: CampaignRecord, ui: CampaignRecord, step: CampaignStep, satisfied: boolean) {
-            return prefix + choose(f, ui, step.id.slice(prefix.length), satisfied);
+            const cue = step.id.slice(prefix.length);
+            const targetId = prefix + choose(f, ui, cue, satisfied);
+            if (targetId === step.id || !satisfied || !shouldHoldAfterComplete(step, cue)) {
+                if (holdStepId === step.id && targetId !== step.id) {
+                    holdStepId = null;
+                    holdUntilMs = 0;
+                }
+                return targetId;
+            }
+            const now = Date.now();
+            if (holdStepId !== step.id) {
+                holdStepId = step.id;
+                holdUntilMs = now + (cue.endsWith("_watch") ? 2500 : 1300);
+                return step.id;
+            }
+            if (now < holdUntilMs) {
+                return step.id;
+            }
+            holdStepId = null;
+            holdUntilMs = 0;
+            return targetId;
         },
         objective(id: string) {
             return objectiveFor.get(id);

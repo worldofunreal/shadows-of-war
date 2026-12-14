@@ -24,7 +24,7 @@
     "all_hero_bots": true,
     "bot_iq": 60,
     "nuke_cost": 5000,
-    "victory_territory_percent": 50,
+    "victory_territory_percent": 40,
     "council_enabled": true,
     "bound_factions": [
       {
@@ -283,7 +283,7 @@
     },
     {
       "id": "deploy_ffa_countdown",
-      "type": "guide",
+      "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_countdown_title",
       "hint_key": "tutorial.campaign_deploy_ffa_countdown_hint",
@@ -294,18 +294,38 @@
       },
       "show_progress": true,
       "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "right"
+      },
+      "pause_game": false
+    },
+    {
+      "id": "deploy_ffa_era_offer",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_era_offer_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_era_offer_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "era_offer_chosen",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "era_offer_card",
+        "gesture": "tap"
+      },
+      "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "right"
+        "side": "left"
       },
-      "pause_game": false,
-      "guide": {
-        "kind": "ui",
-        "target": "deploy_timer",
-        "gesture": "tap"
-      },
-      "dim_outside": false
+      "pause_game": true,
+      "dim_outside": true
     },
     {
       "id": "deploy_ffa_expand",
@@ -2000,7 +2020,7 @@
       "trigger": {
         "type": "territory",
         "scope": "total",
-        "value": 50
+        "value": 40
       },
       "show_progress": true,
       "host": {
@@ -2042,13 +2062,11 @@
       "exchange": [
         {
           "speaker": "first_ally",
-          "emote": "greet",
-          "emote_text_key": "tutorial.campaign_deploy_ffa_emote_calakmul_greet"
+          "emote": "greet"
         },
         {
           "speaker": "player",
-          "emote": "greet",
-          "emote_text_key": "tutorial.campaign_deploy_ffa_emote_player_calakmul"
+          "emote": "greet"
         }
       ]
     },
@@ -2062,13 +2080,11 @@
       "exchange": [
         {
           "speaker": "second_ally",
-          "emote": "greet",
-          "emote_text_key": "tutorial.campaign_deploy_ffa_emote_tikal_greet"
+          "emote": "greet"
         },
         {
           "speaker": "player",
-          "emote": "greet",
-          "emote_text_key": "tutorial.campaign_deploy_ffa_emote_player_tikal"
+          "emote": "greet"
         }
       ]
     }

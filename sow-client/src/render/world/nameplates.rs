@@ -2505,8 +2505,7 @@ pub(super) fn render_emote_bubbles(
             )
         } else {
             let short_fallback = &system.prepared_emotes[emote.event.kind as usize];
-            let hero_line = (!emote.event.scripted
-                && avatar_diameter >= EMOTE_BUBBLE_HERO_LINE_MIN_AVATAR_PX * sf)
+            let hero_line = (avatar_diameter >= EMOTE_BUBBLE_HERO_LINE_MIN_AVATAR_PX * sf)
                 .then(|| {
                     let (kind, variant) = emote
                         .event

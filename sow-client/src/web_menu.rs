@@ -4918,6 +4918,48 @@ fn tutorial_snapshot_payload(
         .filter(|point| tutorial_screen_point_visible(*point, viewport_w, viewport_h))
         .map(|[x, y]| serde_json::json!({ "x": x, "y": y }))
         .unwrap_or(serde_json::Value::Null);
+    let deploy_spots = if ffa
+        && matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. })
+        && snapshot
+            .players
+            .iter()
+            .find(|p| p.id == my_pid)
+            .is_none_or(|p| p.tile_count == 0)
+        && let Some(renderer) = app.gfx.map_renderer.as_ref()
+    {
+        let mut spots = Vec::new();
+        let candidates = [
+            (0.30f32, 0.36f32),
+            (0.70, 0.42),
+            (0.40, 0.64),
+            (0.62, 0.30),
+            (0.26, 0.58),
+            (0.74, 0.62),
+            (0.48, 0.46),
+            (0.54, 0.68),
+        ];
+        for (fx, fy) in candidates {
+            if spots.len() >= 4 {
+                break;
+            }
+            let sx = fx * viewport_w;
+            let sy = fy * viewport_h;
+            let [wx, wy] = app.input.screen_to_world([sx * sf, sy * sf]);
+            let col = wx.floor() as i32;
+            let row = wy.floor() as i32;
+            if col >= 0 && row >= 0 && (col as u32) < map_w && (row as u32) < map_h {
+                let idx = (row as u32 * map_w + col as u32) as usize;
+                let free = renderer.owners.get(idx).copied() == Some(0);
+                let land = renderer.terrain.get(idx).is_some_and(|v| v & 0x80 != 0);
+                if free && land {
+                    spots.push(serde_json::json!({ "x": sx, "y": sy }));
+                }
+            }
+        }
+        spots
+    } else {
+        Vec::new()
+    };
     let target_nameplate = nameplate_position
         .and_then(|point| {
             tutorial_screen_anchor(point, viewport_w, viewport_h).map(|(clamped, offscreen)| {
@@ -5300,6 +5342,7 @@ fn tutorial_snapshot_payload(
         "port_city": port_city,
         "nameplate": nameplate_screen,
         "target_nameplate": target_nameplate,
+        "deploy_spots": deploy_spots,
         "marker_player_id": marker_player_id,
         "emote_tokens": app.ui.nameplates.campaign_emote_ready_tokens(),
         "player": player_screen,
@@ -5396,6 +5439,13 @@ fn tutorial_snapshot_payload(
             .filter_map(|id| campaign_faction_ids?.get(id))
             .collect();
         let facts = &mut payload["facts"];
+        let era_offer_open = app
+            .sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.eras.player(my_pid))
+            .is_some_and(|mine| mine.offer.is_some() && mine.offered.is_some());
+        facts["era_offer_open"] = serde_json::json!(era_offer_open);
         facts["guide_focus"] = serde_json::json!(focus);
         facts["camera_pan_tiles"] = serde_json::json!(observation.camera_pan_tiles);
         facts["camera_pan_goal_tiles"] = serde_json::json!(DEPLOY_FFA_PAN_GOAL_TILES);
