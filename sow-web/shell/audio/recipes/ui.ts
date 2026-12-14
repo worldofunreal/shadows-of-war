@@ -21,17 +21,19 @@ import {
 } from "../dsp.ts";
 import {
     playBrassEnsemble,
+    playBronzeBell,
     playCasinoChime,
     playChoirPad,
-    playCinemaBraam,
-    playCoinShower,
-    playHarpGliss,
     playHarpPluck,
+    playLutePluck,
+    playLuteStrum,
     playSteelImpact,
     playStereoWhoosh,
     playStringSwell,
     playTactilePop,
     playTaikoHit,
+    playTimpani,
+    playWarHorn,
 } from "../instruments.ts";
 import {
     UiBattleLaunchSubtype,
@@ -287,148 +289,146 @@ export function synthUiSliderTick(v: VoiceRenderCtx, t: CueTrigger): void {
     });
 }
 
-/** `UiToast` — Clean Pattern B notification chime scaled by priority (`subtype`: 1..4) with warm VIP strings. */
+/** `UiToast` — Clean Civ-style parchment & lute notification scaled by priority (`subtype`: 1..4). */
 export function synthUiToast(v: VoiceRenderCtx, t: CueTrigger): void {
     const prio = clamp(Math.round(t.subtype), 1, 4);
-    const baseNote = prio >= 4 ? 880.0 : prio === 3 ? 739.99 : 587.33;
+    const baseNote = prio >= 4 ? 587.33 : prio === 3 ? 440.0 : 369.99;
 
     playBuffer(v, {
         buffer: v.bank.leatherSnap,
-        rate: 1.15,
+        rate: 1.14,
         decay: 0.055,
         gain: 0.2,
         filterType: "highpass",
         filterFreq: 240,
     });
-    playCasinoChime(v, {
+    playLutePluck(v, {
         freq: baseNote,
         delay: 0.008,
-        decay: 0.26,
-        gain: 0.18 + prio * 0.015,
-        sparkle: 0.2,
+        decay: 0.45,
+        gain: 0.22 + prio * 0.015,
         pan: -0.16,
-        shimmerSend: 0.36,
+        hall: true,
     });
     if (prio >= 3) {
-        playCasinoChime(v, {
-            freq: prio >= 4 ? 1174.66 : 987.77, // D6 (over A5) or B5 (over F#5) in D Major9
-            delay: 0.062,
-            decay: 0.32,
-            gain: 0.19,
-            sparkle: 0.22,
+        playBronzeBell(v, {
+            freq: prio >= 4 ? 587.33 : 440.0,
+            delay: 0.058,
+            decay: 0.62,
+            gain: 0.16,
             pan: 0.18,
-            shimmerSend: 0.42,
+            hall: true,
+            bright: 0.9,
         });
     }
     if (prio >= 4) {
-        playStringSwell(v, [587.33, 880.0], {
-            delay: 0.05,
+        playStringSwell(v, [440.0, 587.33], {
+            delay: 0.048,
             attack: 0.04,
             decay: 0.36,
             gain: 0.16,
-            brightness: 1.15,
+            brightness: 1.08,
+            goldenHall: true,
         });
     }
 }
 
-/** `UiMatchFound` — High-adrenaline tactical lock-in: blade draw + cinema braam + soaring strings (zero brass cliché). */
+/** `UiMatchFound` — Call to arms: blade salute, kettle-drum roll, noble war horn, warm strings & bronze bell. */
 export function synthUiMatchFound(v: VoiceRenderCtx, _t: CueTrigger): void {
     playBuffer(v, {
         buffer: v.bank.leatherSnap,
         rate: 0.96,
         decay: 0.09,
-        gain: 0.34,
+        gain: 0.32,
         filterType: "highpass",
         filterFreq: 160,
     });
-    playSteelImpact(v, { heavy: false, pitch: 1.08, delay: 0.004, gain: 0.28, pan: -0.35, wetSend: 0.28 });
-    playSteelImpact(v, { heavy: false, pitch: 1.28, delay: 0.026, gain: 0.24, pan: 0.35, wetSend: 0.32 });
-    playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.16, gain: 0.24, bright: true });
+    playSteelImpact(v, { heavy: false, pitch: 1.06, delay: 0.004, gain: 0.26, pan: -0.35, wetSend: 0.28 });
+    playSteelImpact(v, { heavy: false, pitch: 1.24, delay: 0.028, gain: 0.22, pan: 0.35, wetSend: 0.32 });
+    playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.18, gain: 0.2, bright: false });
 
-    playTaikoHit(v, { heavy: true, pitch: 0.94, delay: 0.042, gain: 0.58, rimCrack: 0.45, wetSend: 0.44 });
-    playCinemaBraam(v, {
-        freq: 110.0, // A2 tactical lock braam
-        delay: 0.04,
-        attack: 0.025,
-        hold: 0.08,
-        decay: 0.56,
-        gain: 0.44,
-        drive: 1.08,
+    playTimpani(v, { freq: 146.83, heavy: true, roll: true, decay: 1.05, gain: 0.56, wetSend: 0.4 });
+    playWarHorn(v, {
+        freq: 220.0,
+        freqEnd: 293.66,
+        delay: 0.055,
+        attack: 0.032,
+        hold: 0.09,
+        decay: 0.65,
+        gain: 0.38,
+        warmth: 1.04,
+        width: 0.3,
+        hall: true,
     });
     playStringSwell(v, [293.66, 440.0, 587.33], {
-        delay: 0.05,
-        attack: 0.045,
+        delay: 0.08,
+        attack: 0.05,
         hold: 0.08,
-        decay: 0.62,
-        gain: 0.28,
-        brightness: 1.28,
+        decay: 0.68,
+        gain: 0.26,
+        brightness: 1.14,
+        goldenHall: true,
     });
-    playCasinoChime(v, {
+    playBronzeBell(v, {
         freq: 587.33,
-        delay: 0.055,
-        decay: 0.42,
-        gain: 0.2,
-        sparkle: 0.24,
-        pan: -0.24,
-        shimmerSend: 0.48,
-    });
-    playCasinoChime(v, {
-        freq: 880.0,
-        delay: 0.15,
-        decay: 0.58,
+        delay: 0.18,
+        decay: 1.1,
         gain: 0.22,
-        sparkle: 0.26,
-        pan: 0.24,
-        shimmerSend: 0.56,
+        pan: 0.2,
+        hall: true,
+        bright: 0.95,
     });
 }
 
-/** `UiPurchaseSuccess` — PURE CASINO JACKPOT / SUPERCELL CHEST UNLOCK! */
+/** `UiPurchaseSuccess` — Royal Charter / Wonder unlock: wax seal, kettle drum, lute strum, warm strings, bronze bell & subtle sovereigns. */
 export function synthUiPurchaseSuccess(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // Punchy chest lock burst
-    playTaikoHit(v, { heavy: false, pitch: 1.08, gain: 0.48, rimCrack: 0.65 });
-    playTactilePop(v, { material: "stone", pitch: 1.15, gain: 0.36 });
+    playTimpani(v, { freq: 146.83, heavy: false, decay: 0.78, gain: 0.44 });
+    playTactilePop(v, { material: "stone", pitch: 1.12, gain: 0.32 });
 
-    // Sweeping stereo Karplus-Strong golden harp glissando (D Major9)
-    playHarpGliss(v, [293.66, 369.99, 440.0, 587.33, 659.25, 739.99, 880.0, 1174.66], {
+    playLuteStrum(v, [293.66, 369.99, 440.0, 587.33], {
         delay: 0.015,
-        stepSec: 0.032,
-        gain: 0.32,
-        decay: 0.78,
-        panStart: -0.58,
-        panEnd: 0.58,
-        shimmerSend: 0.62,
+        stepSec: 0.04,
+        gain: 0.3,
+        decay: 0.85,
+        panStart: -0.45,
+        panEnd: 0.45,
+        hall: true,
     });
-
-    // Sparkling physical gold coin cascade!
-    playCoinShower(v, {
-        count: 5,
-        delay: 0.09,
-        spacing: 0.042,
-        pitch: 1.04,
-        pitchClimb: 0.045,
-        gain: 0.28,
-        spread: 0.62,
-    });
-
-    // Crown celesta D Major9 bloom + velvet choir pad
-    [587.33, 739.99, 1174.66, 1318.51].forEach((freq, i) => {
-        playCasinoChime(v, {
-            freq,
-            delay: 0.18 + i * 0.038,
-            decay: 0.75,
-            gain: 0.24,
-            sparkle: 0.9,
-            pan: -0.45 + i * 0.3,
-            shimmerSend: 0.72,
-        });
-    });
-    playChoirPad(v, [293.66, 440.0, 739.99], {
-        delay: 0.14,
-        attack: 0.08,
-        decay: 0.95,
+    playStringSwell(v, [293.66, 440.0, 587.33], {
+        delay: 0.05,
+        attack: 0.06,
+        hold: 0.08,
+        decay: 0.75,
         gain: 0.24,
+        brightness: 1.12,
         goldenHall: true,
+    });
+    playBronzeBell(v, { freq: 587.33, delay: 0.12, decay: 1.15, gain: 0.22, hall: true, bright: 0.95 });
+
+    // Two understated warm sovereign coin clinks (zero slot-machine scatter)
+    playBuffer(v, {
+        buffer: v.bank.goldCoin[0],
+        delay: 0.09,
+        rate: vary(v.rng, 0.94, 0.004),
+        decay: 0.16,
+        gain: 0.18,
+        filterType: "bandpass",
+        filterFreq: 2300,
+        filterQ: 0.9,
+        pan: -0.22,
+        shimmerSend: 0.28,
+    });
+    playBuffer(v, {
+        buffer: v.bank.goldCoin[1],
+        delay: 0.15,
+        rate: vary(v.rng, 1.0, 0.004),
+        decay: 0.18,
+        gain: 0.18,
+        filterType: "bandpass",
+        filterFreq: 2300,
+        filterQ: 0.9,
+        pan: 0.22,
+        shimmerSend: 0.3,
     });
 }
 
@@ -485,136 +485,134 @@ export function synthUiCampaignStep(v: VoiceRenderCtx, _t: CueTrigger): void {
 }
 
 /**
- * `UiCelebrationFanfare` — Luxury velvet-and-gold ribbon unveil matching `UiCelebrationFly` / `UiCelebrationImpact` (zero brass cliché).
+ * `UiCelebrationFanfare` — Civilization Tech / Wonder Ceremony: kettle-drum roll,
+ * wooden lute flourish, warm orchestral strings, noble horn, and abbey bronze bells.
  */
 export function synthUiCelebrationFanfare(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // Silky ribbon unveil + sweeping golden harp
     playBuffer(v, {
         buffer: v.bank.leatherSnap,
-        rate: 1.08,
+        rate: 1.06,
         decay: 0.08,
-        gain: 0.26,
+        gain: 0.24,
         filterType: "highpass",
         filterFreq: 200,
-        shimmerSend: 0.2,
+        shimmerSend: 0.18,
     });
-    playStereoWhoosh(v, { direction: 1, decay: 0.2, gain: 0.24, bright: true });
-    playHarpGliss(v, [293.66, 369.99, 440.0, 587.33, 739.99, 880.0], {
-        delay: 0.015,
-        stepSec: 0.03,
-        gain: 0.26,
-        decay: 0.72,
-        panStart: -0.55,
-        panEnd: 0.55,
-        shimmerSend: 0.66,
-    });
+    playStereoWhoosh(v, { direction: 1, decay: 0.22, gain: 0.2, bright: false });
+    playTimpani(v, { freq: 146.83, heavy: false, roll: true, decay: 0.92, gain: 0.44 });
 
-    // Velvet orchestral strings + warm drum crest + choir halo
-    playTaikoHit(v, { heavy: false, pitch: 1.06, delay: 0.165, gain: 0.42, rimCrack: 0.28, wetSend: 0.36 });
+    playLuteStrum(v, [293.66, 369.99, 440.0, 587.33, 739.99], {
+        delay: 0.02,
+        stepSec: 0.038,
+        gain: 0.28,
+        decay: 0.85,
+        panStart: -0.48,
+        panEnd: 0.48,
+        hall: true,
+    });
     playStringSwell(v, [293.66, 440.0, 587.33, 739.99], {
-        delay: 0.15,
+        delay: 0.13,
         attack: 0.07,
         hold: 0.12,
-        decay: 0.82,
-        gain: 0.3,
-        brightness: 1.28,
-    });
-    playChoirPad(v, [440.0, 587.33, 880.0], {
-        delay: 0.19,
-        attack: 0.1,
-        decay: 0.9,
-        gain: 0.22,
+        decay: 0.88,
+        gain: 0.28,
+        brightness: 1.14,
         goldenHall: true,
     });
-
-    // Spotless D Major9 gold shimmer crown
-    playCoinShower(v, {
-        count: 4,
-        delay: 0.2,
-        spacing: 0.042,
-        pitch: 1.08,
-        pitchClimb: 0.04,
-        gain: 0.22,
-        spread: 0.58,
+    playWarHorn(v, {
+        freq: 293.66,
+        delay: 0.14,
+        attack: 0.035,
+        hold: 0.09,
+        decay: 0.68,
+        gain: 0.28,
+        warmth: 0.88,
+        hall: true,
     });
-    playCasinoChime(v, {
-        freq: 880.0,
+    playBronzeBell(v, {
+        freq: 440.0,
         delay: 0.18,
-        decay: 0.48,
+        decay: 1.15,
         gain: 0.18,
-        sparkle: 0.22,
         pan: -0.24,
-        shimmerSend: 0.56,
+        hall: true,
+        bright: 0.92,
     });
-    playCasinoChime(v, {
-        freq: 1174.66,
+    playBronzeBell(v, {
+        freq: 587.33,
         delay: 0.25,
-        decay: 0.62,
-        gain: 0.18,
-        sparkle: 0.24,
+        decay: 1.25,
+        gain: 0.2,
         pan: 0.24,
-        shimmerSend: 0.64,
+        hall: true,
+        bright: 0.95,
     });
 }
 
-/** `UiCelebrationFly` — Lush airborne silk/leather launch + string dyad + shimmering coin trail (matches `UiCelebrationImpact`). */
+/** `UiCelebrationFly` — Parchment glide + warm string dyad + airy ascending lute notes. */
 export function synthUiCelebrationFly(v: VoiceRenderCtx, _t: CueTrigger): void {
     playBuffer(v, {
         buffer: v.bank.leatherSnap,
-        rate: vary(v.rng, 1.16, 0.04),
+        rate: vary(v.rng, 1.14, 0.04),
         decay: 0.055,
         gain: 0.2,
         filterType: "highpass",
-        filterFreq: 280,
-        shimmerSend: 0.2,
+        filterFreq: 260,
+        shimmerSend: 0.16,
     });
-    playStereoWhoosh(v, { direction: 1, delay: 0.004, decay: 0.18, gain: 0.22, bright: true });
+    playStereoWhoosh(v, { direction: 1, delay: 0.004, decay: 0.18, gain: 0.2, bright: false });
     playStringSwell(v, [440.0, 659.25], {
         delay: 0.008,
         attack: 0.028,
         hold: 0.02,
-        decay: 0.22,
-        gain: 0.19,
-        brightness: 1.22,
+        decay: 0.24,
+        gain: 0.18,
+        brightness: 1.1,
+        goldenHall: true,
     });
-    playCoinShower(v, {
-        count: 3,
+    playLuteStrum(v, [440.0, 587.33], {
         delay: 0.012,
-        spacing: 0.034,
-        pitch: 1.04,
-        pitchClimb: 0.075,
+        stepSec: 0.042,
         gain: 0.22,
-        spread: 0.56,
+        decay: 0.42,
+        hall: true,
     });
 }
 
-/** `UiCelebrationImpact` — Soft felt/leather settle + warm string chord bloom + crisp coin cascade (zero plucks). */
+/** `UiCelebrationImpact` — Soft felt seal + warm string bloom + single cast bronze bell + lute anchor. */
 export function synthUiCelebrationImpact(v: VoiceRenderCtx, _t: CueTrigger): void {
     playBuffer(v, {
         buffer: v.bank.leatherSnap,
-        rate: vary(v.rng, 1.08, 0.04),
+        rate: vary(v.rng, 1.06, 0.04),
         decay: 0.065,
         gain: 0.24,
         filterType: "highpass",
         filterFreq: 220,
-        shimmerSend: 0.18,
+        shimmerSend: 0.16,
     });
     playStringSwell(v, [587.33, 880.0], {
         delay: 0.008,
         attack: 0.025,
         hold: 0.02,
-        decay: 0.24,
-        gain: 0.2,
-        brightness: 1.25,
+        decay: 0.26,
+        gain: 0.18,
+        brightness: 1.12,
+        goldenHall: true,
     });
-    playCoinShower(v, {
-        count: 3,
+    playBronzeBell(v, {
+        freq: 587.33,
+        delay: 0.012,
+        decay: 0.55,
+        gain: 0.2,
+        hall: true,
+        bright: 0.92,
+    });
+    playLutePluck(v, {
+        freq: 587.33,
         delay: 0.01,
-        spacing: 0.028,
-        pitch: 1.12,
-        pitchClimb: 0.055,
-        gain: 0.24,
-        spread: 0.45,
+        decay: 0.38,
+        gain: 0.16,
+        hall: true,
     });
 }
 

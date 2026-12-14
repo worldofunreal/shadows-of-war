@@ -59,6 +59,9 @@ export function clamp(value: number, min: number, max: number): number {
 export const CELESTA_REF_HZ = 523.2511; // C5
 export const HARP_REF_HZ = 293.6648; // D4
 export const GOLD_COIN_REF_HZ = 1760.0; // A6
+export const LUTE_REF_HZ = 293.6648; // D4
+export const BRONZE_BELL_REF_HZ = 293.6648; // D4
+export const TIMPANI_REF_HZ = 146.8324; // D3
 
 // ── Fast Phasor & PCM Post-Processing Utilities ──────────────────────────────
 
@@ -447,6 +450,212 @@ export function genHarpPluck(sr: number): Float32Array {
         out[i] = (filtered * 0.88 + body * 0.22) * atk;
     }
     return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.06));
+}
+
+/**
+ * Physical Waveguide Wooden Lute / Oud Plucked String tuned to D4 (293.66 Hz).
+ * Combines bridge-position comb pluck, warm gut/nylon loop damping, and dual
+ * pear-wood soundboard resonances (210 Hz belly + 480 Hz air cavity) for AoE/Civ lutes.
+ */
+export function genLutePluck(sr: number): Float32Array {
+    const dur = 0.95;
+    const len = Math.floor(sr * dur);
+    const out = new Float32Array(len);
+    const rng = createRng(0x4c555445);
+
+    const exactDelay = sr / LUTE_REF_HZ - 0.5;
+    const nInt = Math.floor(exactDelay);
+    const frac = exactDelay - nInt;
+    const ringLen = nInt + 2;
+    const ring = new Float32Array(ringLen);
+
+    const rawExc = new Float32Array(ringLen);
+    let lp = 0;
+    for (let i = 0; i < ringLen; i++) {
+        lp += 0.24 * ((rng() * 2 - 1) - lp);
+        rawExc[i] = lp;
+    }
+    const bridgeOffset = Math.max(2, Math.floor(nInt * 0.14));
+    for (let i = 0; i < ringLen; i++) {
+        const comb = rawExc[i] - 0.52 * rawExc[(i - bridgeOffset + ringLen) % ringLen];
+        ring[i] = comb * 0.62 + Math.sin((2 * Math.PI * i) / nInt) * 0.44;
+    }
+
+    let writeIdx = 0;
+    let prevOut = 0;
+    // Soundboard resonant pair: 210 Hz belly + 480 Hz soundhole
+    const w1 = (2 * Math.PI * 210) / sr;
+    const r1 = 0.962;
+    const a11 = -2 * r1 * Math.cos(w1);
+    const a12 = r1 * r1;
+    let y1a = 0,
+        y1b = 0;
+
+    const w2 = (2 * Math.PI * 480) / sr;
+    const r2 = 0.954;
+    const a21 = -2 * r2 * Math.cos(w2);
+    const a22 = r2 * r2;
+    let y2a = 0,
+        y2b = 0;
+
+    for (let i = 0; i < len; i++) {
+        const r0 = (writeIdx - nInt + ringLen) % ringLen;
+        const r1idx = (r0 - 1 + ringLen) % ringLen;
+        const delayed = ring[r0] * (1 - frac) + ring[r1idx] * frac;
+
+        // Warm wooden gut-string damping (0.36 one-pole blend)
+        const filtered = 0.9958 * (0.64 * delayed + 0.36 * prevOut);
+        prevOut = delayed;
+        ring[writeIdx] = filtered;
+        writeIdx = (writeIdx + 1) % ringLen;
+
+        const b1 = filtered * 0.08 - a11 * y1a - a12 * y1b;
+        y1b = y1a;
+        y1a = b1;
+        const b2 = filtered * 0.055 - a21 * y2a - a22 * y2b;
+        y2b = y2a;
+        y2a = b2;
+
+        const atk = i < 72 ? i / 72 : 1;
+        out[i] = (filtered * 0.78 + b1 * 0.24 + b2 * 0.14) * atk;
+    }
+    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.05));
+}
+
+/**
+ * Cast Bronze Citadel / Abbey Bell tuned to D4 (293.66 Hz).
+ * Authentic hum/prime/minor-tierce/quint/nominal partials [0.5, 1.0, 1.189, 1.498, 2.0, 2.514, 3.0]
+ * with subtle azimuthal beating (+/- 0.4 Hz) and an 8 ms lowpassed oak-clapper thud.
+ */
+export function genBronzeBell(sr: number): Float32Array {
+    const dur = 1.85;
+    const len = Math.floor(sr * dur);
+    const out = new Float32Array(len);
+    const rng = createRng(0x42524f4e);
+    const f0 = BRONZE_BELL_REF_HZ;
+
+    // 8 ms warm oak-clapper strike thud
+    const clapperLen = Math.floor(sr * 0.008);
+    let clapLP = 0;
+    for (let i = 0; i < clapperLen; i++) {
+        const env = Math.sin((Math.PI * i) / clapperLen);
+        clapLP += 0.14 * ((rng() * 2 - 1) - clapLP);
+        out[i] += clapLP * env * 0.38;
+    }
+
+    const ratios = [0.5, 1.0, 1.189, 1.498, 2.0, 2.514, 3.0];
+    const amps = [0.44, 0.92, 0.36, 0.28, 0.24, 0.11, 0.06];
+    const taus = [1.05, 0.88, 0.56, 0.44, 0.36, 0.22, 0.14];
+    const atk = Math.floor(sr * 0.0022);
+
+    for (let m = 0; m < ratios.length; m++) {
+        const f = f0 * ratios[m];
+        addDampedPartial(out, sr, f, amps[m], taus[m], 0, rng() * Math.PI, atk);
+        // Subtle bronze casting asymmetry beating (+/- 0.4 Hz on core partials)
+        if (m >= 1 && m <= 4) {
+            const beat = (m % 2 === 0 ? 1 : -1) * 0.4;
+            addDampedPartial(out, sr, f + beat, amps[m] * 0.32, taus[m] * 0.92, 0, rng() * Math.PI, atk);
+        }
+    }
+    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.08));
+}
+
+/**
+ * Pitched Orchestral Timpani / Kettle Drum tuned to D3 (146.83 Hz).
+ * `variant`: `0` = articulate felt mallet strike, `1` = deep resonant kettle boom.
+ */
+export function genTimpaniHit(sr: number, variant: 0 | 1): Float32Array {
+    const dur = variant === 1 ? 1.15 : 0.9;
+    const len = Math.floor(sr * dur);
+    const out = new Float32Array(len);
+    const rng = createRng(0x54494d50 + variant * 431);
+    const f0 = TIMPANI_REF_HZ;
+
+    // Kettle-tuned preferred drumhead modes with gentle downward impact pitch drop (+4.5% -> 0%)
+    const pitchDrop = f0 * 0.045;
+    const dropMul = Math.exp(-1 / (0.055 * sr));
+    let bend = pitchDrop;
+
+    const ratios = [1.0, 1.504, 1.995, 2.44];
+    const taus = variant === 1 ? [0.58, 0.34, 0.2, 0.1] : [0.42, 0.26, 0.16, 0.085];
+    const envs = variant === 1 ? [1.0, 0.42, 0.22, 0.1] : [0.95, 0.48, 0.28, 0.14];
+    const muls = taus.map((tau) => Math.exp(-1 / (tau * sr)));
+    const ph = new Float64Array(ratios.length);
+
+    // Soft wool/felt mallet impact puff
+    const feltLen = Math.floor(sr * 0.016);
+    const feltMul = Math.exp(-1 / (0.0045 * sr));
+    let feltEnv = variant === 1 ? 0.42 : 0.58;
+    let feltLP = 0;
+    const atkLen = Math.floor(sr * 0.0042);
+    const twoPiOverSr = (2 * Math.PI) / sr;
+
+    for (let i = 0; i < len; i++) {
+        const f = f0 + bend;
+        bend *= dropMul;
+        const atk = i < atkLen ? 0.5 * (1 - Math.cos((Math.PI * i) / atkLen)) : 1;
+
+        let s = 0;
+        for (let m = 0; m < ratios.length; m++) {
+            ph[m] += f * ratios[m] * twoPiOverSr;
+            s += Math.sin(ph[m]) * envs[m];
+            envs[m] *= muls[m];
+        }
+
+        let felt = 0;
+        if (i < feltLen) {
+            feltLP += 0.15 * ((rng() * 2 - 1) - feltLP);
+            felt = feltLP * feltEnv;
+            feltEnv *= feltMul;
+        }
+
+        out[i] = Math.tanh((s * atk + felt) * 0.92);
+    }
+    return cleanAndNormalize(out, 0.92, Math.floor(sr * 0.04));
+}
+
+/**
+ * Medieval Blacksmith Hammer-on-Anvil over Oak Stump (0.55 s).
+ * Pairs a crisp 3 ms steel contact transient and forged-iron partials (around 620 Hz, capped
+ * cleanly below piercing 3.5 kHz) with a warm 135 Hz oak-stump body thump.
+ */
+export function genAnvilStrike(sr: number): Float32Array {
+    const dur = 0.55;
+    const len = Math.floor(sr * dur);
+    const out = new Float32Array(len);
+    const rng = createRng(0x414e5649);
+
+    // 3 ms contact transient + 135 Hz oak stump thump
+    const clickLen = Math.floor(sr * 0.003);
+    const stumpMul = Math.exp(-1 / (0.028 * sr));
+    let stumpEnv = 0.55;
+    let stumpPh = 0;
+    let hpPrev = 0;
+    const twoPiOverSr = (2 * Math.PI) / sr;
+
+    for (let i = 0; i < len; i++) {
+        stumpPh += 135 * twoPiOverSr;
+        let s = Math.sin(stumpPh) * stumpEnv;
+        stumpEnv *= stumpMul;
+        if (i < clickLen) {
+            const w = rng() * 2 - 1;
+            const hp = w - hpPrev * 0.65;
+            hpPrev = w;
+            s += hp * (1 - i / clickLen) * 0.45;
+        }
+        out[i] = s;
+    }
+
+    // Forged-iron modal partials anchored around 620 Hz (strictly < 3.5 kHz)
+    const ironBase = 620;
+    const ironRatios = [1.0, 1.62, 2.38, 3.19];
+    const ironAmps = [0.68, 0.44, 0.26, 0.14];
+    const ironTaus = [0.16, 0.11, 0.075, 0.045];
+    const atk = Math.floor(sr * 0.0012);
+    for (let m = 0; m < ironRatios.length; m++) {
+        addDampedPartial(out, sr, ironBase * ironRatios[m], ironAmps[m], ironTaus[m], 0, rng() * Math.PI, atk);
+    }
+    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.025));
 }
 
 /**
@@ -1243,11 +1452,12 @@ export function genArenaIR(sr: number): [Float32Array, Float32Array] {
 }
 
 /**
- * Lush Golden Royal Hall Shimmer Impulse Response (1.45 s true stereo).
- * 16 ms clean pre-delay keeps dry transients punchy; silky warm-velvet air tail.
+ * Warm Stone Hall / Cathedral Impulse Response (1.35 s true stereo).
+ * 16 ms clean pre-delay preserves crisp dry transients; gentle top-end damping gives
+ * AoE/Civ wood, stone, strings, and brass an architectural room bloom without slot-hall fizz.
  */
 export function genCasinoHallIR(sr: number): [Float32Array, Float32Array] {
-    const len = Math.floor(sr * 1.45);
+    const len = Math.floor(sr * 1.35);
     const left = new Float32Array(len);
     const right = new Float32Array(len);
     const rng = createRng(0x43415349);
@@ -1278,21 +1488,21 @@ export function genCasinoHallIR(sr: number): [Float32Array, Float32Array] {
         const u = k * invTail;
         const bloom = k < bloomLen ? k / bloomLen : 1;
         const fade = (1 - u) * bloom;
-        const wWarm = envWarm * fade * 0.85;
-        const wBright = envBright * fade * 0.28;
+        const wWarm = envWarm * fade * 0.92;
+        const wBright = envBright * fade * 0.07;
         envWarm *= warmMul;
         envBright *= brightMul;
 
         const wL = rng() * 2 - 1;
         const wR = rng() * 2 - 1;
 
-        const damp = 0.2 - 0.14 * u;
+        const damp = 0.16 - 0.11 * u;
         warmL += damp * (wL - warmL);
         warmR += damp * (wR - warmR);
 
-        brightL += 0.36 * (wL - brightL);
+        brightL += 0.28 * (wL - brightL);
         hpL += 0.12 * (brightL - hpL);
-        brightR += 0.36 * (wR - brightR);
+        brightR += 0.28 * (wR - brightR);
         hpR += 0.12 * (brightR - hpR);
 
         const ncr = cr * cdr - ci * cdi;
@@ -1356,6 +1566,10 @@ export class AudioResourceBank {
     readonly goldCoin: readonly [AudioBuffer, AudioBuffer, AudioBuffer];
     readonly celestaBell: AudioBuffer;
     readonly harpPluck: AudioBuffer;
+    readonly lutePluck: AudioBuffer;
+    readonly bronzeBell: AudioBuffer;
+    readonly timpaniHit: readonly [AudioBuffer, AudioBuffer];
+    readonly anvilStrike: AudioBuffer;
     readonly taikoDrum: readonly [AudioBuffer, AudioBuffer];
     readonly steelClash: readonly [AudioBuffer, AudioBuffer];
     readonly leatherSnap: AudioBuffer;
@@ -1372,6 +1586,7 @@ export class AudioResourceBank {
     readonly reverbImpulse: AudioBuffer;
 
     readonly brassWave: PeriodicWave | null;
+    readonly hornWave: PeriodicWave | null;
     readonly choirWave: PeriodicWave | null;
     readonly marimbaWave: PeriodicWave | null;
     readonly stringWave: PeriodicWave | null;
@@ -1413,6 +1628,13 @@ export class AudioResourceBank {
         ];
         this.celestaBell = toMonoAudioBuffer(ctx, genCelestaBell(sr), sr);
         this.harpPluck = toMonoAudioBuffer(ctx, genHarpPluck(sr), sr);
+        this.lutePluck = toMonoAudioBuffer(ctx, genLutePluck(sr), sr);
+        this.bronzeBell = toMonoAudioBuffer(ctx, genBronzeBell(sr), sr);
+        this.timpaniHit = [
+            toMonoAudioBuffer(ctx, genTimpaniHit(sr, 0), sr),
+            toMonoAudioBuffer(ctx, genTimpaniHit(sr, 1), sr),
+        ];
+        this.anvilStrike = toMonoAudioBuffer(ctx, genAnvilStrike(sr), sr);
         this.taikoDrum = [
             toMonoAudioBuffer(ctx, genTaikoDrum(sr, 0), sr),
             toMonoAudioBuffer(ctx, genTaikoDrum(sr, 1), sr),
@@ -1440,7 +1662,10 @@ export class AudioResourceBank {
         this.reverbImpulse = this.arenaImpulse;
 
         this.brassWave = buildPeriodicWave(ctx, [
-            0, 1.0, 0.68, 0.44, 0.28, 0.17, 0.1, 0.06, 0.035, 0.02, 0.01,
+            0, 1.0, 0.66, 0.4, 0.24, 0.13, 0.06, 0.025, 0.01, 0.004,
+        ]);
+        this.hornWave = buildPeriodicWave(ctx, [
+            0, 1.0, 0.78, 0.52, 0.3, 0.15, 0.06, 0.02, 0.008,
         ]);
         this.choirWave = buildPeriodicWave(ctx, [
             0, 1.0, 0.46, 0.22, 0.11, 0.055, 0.028, 0.012,

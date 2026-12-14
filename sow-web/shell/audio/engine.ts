@@ -342,7 +342,7 @@ export class AudioEngine implements SowAudioPublicApi {
                     ctx,
                     [
                         { type: "highpass", freq: 160, q: 0.7 },
-                        { type: "lowpass", freq: 5800, q: 0.7 },
+                        { type: "lowpass", freq: 4200, q: 0.7 },
                     ],
                     arenaReturn,
                 );
@@ -352,12 +352,12 @@ export class AudioEngine implements SowAudioPublicApi {
                 casinoConvolver = ctx.createConvolver();
                 casinoConvolver.buffer = bank.casinoHallImpulse;
                 casinoReturn = ctx.createGain();
-                casinoReturn.gain.value = this.sfxVolume * 0.34;
+                casinoReturn.gain.value = this.sfxVolume * 0.28;
                 const casinoEq = this.buildEqStrip(
                     ctx,
                     [
                         { type: "highpass", freq: 220, q: 0.7 },
-                        { type: "lowpass", freq: 7800, q: 0.7 },
+                        { type: "lowpass", freq: 3400, q: 0.7 },
                     ],
                     casinoReturn,
                 );
@@ -448,7 +448,7 @@ export class AudioEngine implements SowAudioPublicApi {
             this.arenaReturn.gain.setTargetAtTime(this.sfxVolume * 0.3, now, ramp);
         }
         if (this.casinoReturn) {
-            this.casinoReturn.gain.setTargetAtTime(this.sfxVolume * 0.34, now, ramp);
+            this.casinoReturn.gain.setTargetAtTime(this.sfxVolume * 0.28, now, ramp);
         }
     }
 

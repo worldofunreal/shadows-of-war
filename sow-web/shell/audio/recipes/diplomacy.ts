@@ -18,19 +18,21 @@ import {
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
-    playBrassEnsemble,
+    playBronzeBell,
     playCasinoChime,
     playChoirPad,
-    playCoinShower,
-    playHarpGliss,
     playHarpPluck,
     playLiquidSplash,
+    playLutePluck,
+    playLuteStrum,
     playOrganChord,
     playSteelImpact,
     playStereoWhoosh,
     playStringSwell,
     playTactilePop,
     playTaikoHit,
+    playTimpani,
+    playWarHorn,
 } from "../instruments.ts";
 import {
     AbilityAudioFamily,
@@ -187,33 +189,34 @@ export function synthBetrayal(v: VoiceRenderCtx, t: CueTrigger): void {
 }
 
 /**
- * `ResourceTransfer` — Aid sent, aid received (casino coins!), requested, rejected, or emergency SOS.
+ * `ResourceTransfer` — Caravan dispatch, treasury arrival, envoy request, rejection, or SOS horn.
  * `subtype`: `ResourceAudioSubtype`.
  */
 export function synthResourceTransfer(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
 
     if (kind === ResourceAudioSubtype.HelpCall) {
-        // Urgent twin brass-beacon + ringing bell cutting clearly through battle
+        // Urgent twin war-horn beacon + abbey bell cutting clearly through battle
         for (let i = 0; i < 2; i++) {
-            const d = i * 0.145;
-            playBrassEnsemble(v, {
+            const d = i * 0.15;
+            playWarHorn(v, {
                 freq: 392.0,
                 freqEnd: 493.88,
                 delay: d,
-                attack: 0.016,
+                attack: 0.02,
                 hold: 0.03,
-                decay: 0.16,
-                gain: 0.28,
-                brightness: 1.3,
-                goldenHall: false,
+                decay: 0.18,
+                gain: 0.26,
+                warmth: 1.12,
+                hall: false,
             });
-            playCasinoChime(v, {
-                freq: 987.77,
+            playBronzeBell(v, {
+                freq: 587.33,
                 delay: d,
-                decay: 0.24,
-                gain: 0.24,
-                sparkle: 0.55,
+                decay: 0.42,
+                gain: 0.2,
+                hall: true,
+                bright: 0.94,
             });
         }
         return;
@@ -227,45 +230,57 @@ export function synthResourceTransfer(v: VoiceRenderCtx, t: CueTrigger): void {
     }
 
     if (kind === ResourceAudioSubtype.Received) {
-        // Pure casino gold aid arrival!
-        playTactilePop(v, { material: "wood", pitch: 1.12, popBend: 1.24, gain: 0.3 });
-        playCoinShower(v, {
-            count: 4,
+        // Caravan aid arrival: warm wood tap + lute triad + 2 clean sovereigns + soft bronze chime
+        playTactilePop(v, { material: "wood", pitch: 1.08, popBend: 1.16, gain: 0.28 });
+        playLuteStrum(v, [440.0, 587.33, 739.99], {
             delay: 0.014,
-            spacing: 0.038,
-            pitch: 1.08,
-            pitchClimb: 0.055,
-            gain: 0.3,
-            spread: 0.56,
+            stepSec: 0.04,
+            gain: 0.24,
+            decay: 0.56,
+            hall: true,
         });
-        [587.33, 880.0, 1174.66].forEach((freq, i) => {
-            playCasinoChime(v, {
-                freq,
-                delay: 0.02 + i * 0.048,
-                decay: 0.42,
-                gain: 0.24,
-                sparkle: 0.8,
-                pan: (i - 1) * 0.3,
-                shimmerSend: 0.64,
-            });
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[0],
+            delay: 0.03,
+            rate: vary(v.rng, 0.94, 0.004),
+            decay: 0.15,
+            gain: 0.2,
+            filterType: "bandpass",
+            filterFreq: 2300,
+            filterQ: 0.9,
+            pan: -0.2,
+            shimmerSend: 0.24,
         });
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[1],
+            delay: 0.088,
+            rate: vary(v.rng, 1.0, 0.004),
+            decay: 0.16,
+            gain: 0.2,
+            filterType: "bandpass",
+            filterFreq: 2300,
+            filterQ: 0.9,
+            pan: 0.2,
+            shimmerSend: 0.26,
+        });
+        playBronzeBell(v, { freq: 587.33, delay: 0.07, decay: 0.72, gain: 0.16, hall: true, bright: 0.9 });
         return;
     }
 
     if (kind === ResourceAudioSubtype.Requested) {
-        playStereoWhoosh(v, { direction: 1, decay: 0.1, gain: 0.18, bright: true });
-        playHarpPluck(v, { freq: 659.25, decay: 0.34, gain: 0.26, pan: -0.18 });
-        playCasinoChime(v, { freq: 880.0, delay: 0.06, decay: 0.32, gain: 0.22, sparkle: 0.5, pan: 0.18 });
+        playStereoWhoosh(v, { direction: 1, decay: 0.1, gain: 0.18, bright: false });
+        playLutePluck(v, { freq: 440.0, decay: 0.42, gain: 0.24, pan: -0.18, hall: true });
+        playBronzeBell(v, { freq: 587.33, delay: 0.06, decay: 0.52, gain: 0.16, pan: 0.18, hall: true, bright: 0.9 });
         return;
     }
 
-    // ResourceAudioSubtype.Sent — tactile dispatch whoosh + warm coin pouch clink
-    playStereoWhoosh(v, { direction: 1, decay: 0.12, gain: 0.22, bright: true });
-    playTactilePop(v, { material: "wood", pitch: 1.06, popBend: 1.15, gain: 0.28 });
-    playCoinShower(v, { count: 2, delay: 0.02, spacing: 0.036, pitch: 1.02, gain: 0.22, spread: 0.36 });
+    // ResourceAudioSubtype.Sent — dispatch whoosh + carved oak pouch + lute pluck
+    playStereoWhoosh(v, { direction: 1, decay: 0.12, gain: 0.2, bright: false });
+    playTactilePop(v, { material: "wood", pitch: 1.04, popBend: 1.12, gain: 0.28 });
+    playLutePluck(v, { freq: 440.0, delay: 0.02, decay: 0.4, gain: 0.22, hall: true });
 }
 
-/** `HeroAbility` — MOBA / Lilith hero ultimate proc modulated by `AbilityAudioFamily`. */
+/** `HeroAbility` — Heroic AoM / AoE myth/commander ultimate modulated by `AbilityAudioFamily`. */
 export function synthHeroAbility(v: VoiceRenderCtx, t: CueTrigger): void {
     const family = Math.round(t.subtype);
     const aggressive =
@@ -274,131 +289,148 @@ export function synthHeroAbility(v: VoiceRenderCtx, t: CueTrigger): void {
     const economy = family === AbilityAudioFamily.Income || family === AbilityAudioFamily.City;
 
     if (aggressive) {
-        // Warlord battle cry: taiko + blazing steel + triumphant brass surge!
-        playTaikoHit(v, { heavy: true, pitch: 1.04, gain: 0.56, rimCrack: 0.75 });
-        playSteelImpact(v, { heavy: false, pitch: 1.24, delay: 0.006, gain: 0.36, wetSend: 0.42 });
-        playBrassEnsemble(v, {
+        // Warlord battle cry: kettle drum + blazing steel + rallying war horn + bronze clash
+        playTimpani(v, { freq: 146.83, heavy: true, decay: 0.88, gain: 0.5 });
+        playSteelImpact(v, { heavy: false, pitch: 1.2, delay: 0.006, gain: 0.34, wetSend: 0.38 });
+        playWarHorn(v, {
             freq: 293.66,
             freqEnd: 440.0,
             delay: 0.015,
-            attack: 0.02,
+            attack: 0.024,
             hold: 0.06,
-            decay: 0.44,
-            gain: 0.42,
-            brightness: 1.38,
-            goldenHall: true,
+            decay: 0.46,
+            gain: 0.38,
+            warmth: 1.1,
+            hall: true,
         });
-        playCasinoChime(v, { freq: 1174.66, delay: 0.04, decay: 0.46, gain: 0.24, sparkle: 0.85 });
+        playBronzeBell(v, { freq: 587.33, delay: 0.045, decay: 0.85, gain: 0.2, hall: true, bright: 0.95 });
         return;
     }
 
     if (naval) {
         // Admiral armada proc: deep foghorn + crashing surf + bronze ship bell
-        playBrassEnsemble(v, {
+        playWarHorn(v, {
             freq: 174.61,
             delay: 0.01,
-            attack: 0.03,
+            attack: 0.032,
             hold: 0.08,
-            decay: 0.5,
-            gain: 0.4,
-            brightness: 1.08,
-            goldenHall: true,
+            decay: 0.52,
+            gain: 0.38,
+            warmth: 0.92,
+            hall: true,
         });
         playLiquidSplash(v, { delay: 0.012, decay: 0.42, pitch: 0.92, gain: 0.38, heavy: true });
-        playCasinoChime(v, { freq: 880.0, delay: 0.04, decay: 0.48, gain: 0.26, sparkle: 0.7 });
+        playBronzeBell(v, { freq: 440.0, delay: 0.045, decay: 0.95, gain: 0.22, hall: true, bright: 0.92 });
         return;
     }
 
     if (economy) {
-        // Sovereign golden treasury proc: harp gliss + coin burst + celesta shimmer!
-        playTactilePop(v, { material: "stone", pitch: 1.12, gain: 0.32 });
-        playHarpGliss(v, [440.0, 587.33, 659.25, 739.99, 880.0, 1174.66], {
-            delay: 0.01,
-            stepSec: 0.03,
-            gain: 0.3,
-            decay: 0.68,
-            shimmerSend: 0.66,
+        // Sovereign treasury proc: stone seal + modal lute strum + warm strings + bronze bell + clean gold tap
+        playTactilePop(v, { material: "stone", pitch: 1.1, gain: 0.32 });
+        playLuteStrum(v, [293.66, 369.99, 440.0, 587.33], {
+            delay: 0.012,
+            stepSec: 0.036,
+            gain: 0.28,
+            decay: 0.72,
+            hall: true,
         });
-        playCoinShower(v, { count: 4, delay: 0.04, spacing: 0.036, pitch: 1.12, pitchClimb: 0.05, gain: 0.28, spread: 0.55 });
-        playCasinoChime(v, { freq: 1318.51, delay: 0.12, decay: 0.56, gain: 0.26, sparkle: 0.95 });
+        playStringSwell(v, [293.66, 440.0, 587.33], {
+            delay: 0.04,
+            attack: 0.048,
+            decay: 0.65,
+            gain: 0.24,
+            brightness: 1.12,
+            goldenHall: true,
+        });
+        playBronzeBell(v, { freq: 587.33, delay: 0.1, decay: 0.95, gain: 0.2, hall: true, bright: 0.95 });
+        playBuffer(v, {
+            buffer: v.bank.goldCoin[0],
+            delay: 0.06,
+            rate: vary(v.rng, 0.96, 0.004),
+            decay: 0.15,
+            gain: 0.18,
+            filterType: "bandpass",
+            filterFreq: 2300,
+            filterQ: 0.9,
+            shimmerSend: 0.28,
+        });
         return;
     }
 
-    // Defense / Diplomacy / Generic: radiant arcane shield & royal crest bloom
-    playBuffer(v, { buffer: v.bank.brassLatch[1], rate: 1.1, gain: 0.3 });
-    playHarpGliss(v, [392.0, 587.33, 739.99, 880.0], {
+    // Defense / Diplomacy / Generic: radiant shield & royal crest bloom
+    playBuffer(v, { buffer: v.bank.brassLatch[1], rate: 1.08, gain: 0.28 });
+    playLuteStrum(v, [392.0, 587.33, 739.99], {
         delay: 0.01,
-        stepSec: 0.032,
-        gain: 0.28,
-        decay: 0.62,
-        shimmerSend: 0.62,
+        stepSec: 0.038,
+        gain: 0.26,
+        decay: 0.65,
+        hall: true,
     });
     playChoirPad(v, [293.66, 440.0, 739.99], {
         delay: 0.02,
         attack: 0.05,
-        decay: 0.62,
-        gain: 0.26,
+        decay: 0.65,
+        gain: 0.24,
         goldenHall: true,
     });
-    playCasinoChime(v, { freq: 1174.66, delay: 0.06, decay: 0.52, gain: 0.24, sparkle: 0.85 });
+    playBronzeBell(v, { freq: 587.33, delay: 0.06, decay: 0.92, gain: 0.19, hall: true, bright: 0.94 });
 }
 
-/** `Emote` — Charismatic Clash-Royale-style musical gestures (`Greet`, `Help`, `Threat`, `Celebrate`). */
+/** `Emote` — AoE / Civ Diplomatic Gesture Stingers (`Greet`, `Help`, `Threat`, `Celebrate`). */
 export function synthEmote(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
 
     switch (kind) {
         case EmoteAudioKind.Greet:
-            playTactilePop(v, { material: "wood", pitch: 1.18, popBend: 1.24, noteHz: 587.33, gain: 0.32 });
-            playHarpPluck(v, { freq: 739.99, delay: 0.055, decay: 0.32, gain: 0.26, pan: -0.2 });
-            playCasinoChime(v, { freq: 880.0, delay: 0.095, decay: 0.36, gain: 0.24, sparkle: 0.6, pan: 0.2 });
+            playTactilePop(v, { material: "wood", pitch: 1.14, popBend: 1.18, noteHz: 440.0, gain: 0.28 });
+            playLutePluck(v, { freq: 440.0, delay: 0.048, decay: 0.42, gain: 0.24, pan: -0.2, hall: true });
+            playBronzeBell(v, { freq: 587.33, delay: 0.095, decay: 0.65, gain: 0.18, pan: 0.2, hall: true, bright: 0.92 });
             break;
 
         case EmoteAudioKind.Help:
             for (let i = 0; i < 2; i++) {
-                playBrassEnsemble(v, {
+                playWarHorn(v, {
                     freq: 392.0,
                     freqEnd: 493.88,
-                    delay: i * 0.12,
-                    attack: 0.015,
-                    hold: 0.02,
-                    decay: 0.14,
-                    gain: 0.26,
-                    brightness: 1.28,
-                    goldenHall: false,
+                    delay: i * 0.13,
+                    attack: 0.018,
+                    hold: 0.025,
+                    decay: 0.16,
+                    gain: 0.24,
+                    warmth: 1.1,
+                    hall: false,
                 });
-                playCasinoChime(v, { freq: 987.77, delay: i * 0.12, decay: 0.2, gain: 0.22, sparkle: 0.5 });
+                playBronzeBell(v, { freq: 587.33, delay: i * 0.13, decay: 0.36, gain: 0.18, hall: true, bright: 0.92 });
             }
             break;
 
         case EmoteAudioKind.Threat:
-            playTaikoHit(v, { heavy: false, pitch: 0.88, gain: 0.44, rimCrack: 0.5 });
-            playSteelImpact(v, { heavy: false, pitch: 1.02, delay: 0.012, gain: 0.28, wetSend: 0.32 });
-            playBrassEnsemble(v, {
+            playTimpani(v, { freq: 146.83, heavy: false, decay: 0.65, gain: 0.38 });
+            playSteelImpact(v, { heavy: false, pitch: 1.02, delay: 0.012, gain: 0.26, wetSend: 0.32 });
+            playWarHorn(v, {
                 freq: vary(v.rng, 196.0, 0.006),
                 freqEnd: 155.56,
-                delay: 0.015,
-                attack: 0.018,
+                delay: 0.018,
+                attack: 0.02,
                 hold: 0.04,
-                decay: 0.28,
-                gain: 0.34,
-                brightness: 1.05,
-                goldenHall: false,
+                decay: 0.3,
+                gain: 0.32,
+                warmth: 0.85,
+                hall: false,
             });
             break;
 
         case EmoteAudioKind.Celebrate:
         default:
-            playTactilePop(v, { material: "wood", pitch: 1.22, popBend: 1.3, gain: 0.28 });
-            playHarpGliss(v, [587.33, 739.99, 880.0, 1174.66], {
-                delay: 0.01,
-                stepSec: 0.032,
+            playTactilePop(v, { material: "wood", pitch: 1.16, popBend: 1.22, gain: 0.26 });
+            playLuteStrum(v, [293.66, 369.99, 440.0, 587.33], {
+                delay: 0.012,
+                stepSec: 0.036,
                 gain: 0.26,
-                decay: 0.52,
-                shimmerSend: 0.62,
+                decay: 0.58,
+                hall: true,
             });
-            playCoinShower(v, { count: 3, delay: 0.04, spacing: 0.036, pitch: 1.14, gain: 0.24, spread: 0.5 });
-            playCasinoChime(v, { freq: 1174.66, delay: 0.11, decay: 0.44, gain: 0.24, sparkle: 0.85 });
+            playBronzeBell(v, { freq: 587.33, delay: 0.095, decay: 0.82, gain: 0.2, hall: true, bright: 0.95 });
             break;
     }
 }

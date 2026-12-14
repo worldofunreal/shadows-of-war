@@ -21,6 +21,7 @@ import {
     vary,
     type VoiceRenderCtx,
 } from "./dsp.ts";
+import { BRONZE_BELL_REF_HZ, LUTE_REF_HZ, TIMPANI_REF_HZ } from "./synth_bank.ts";
 
 // ── 1. Tactile Wood / Ivory / Stone / Brass UI Pop ───────────────────────────
 
@@ -354,7 +355,7 @@ export function playBrassEnsemble(v: VoiceRenderCtx, opt: BrassEnsembleOptions):
     ];
 
     const startCutoff = clamp(opt.freq * 1.9 * bright, 220, 1400);
-    const peakCutoff = clamp(opt.freq * 4.4 * bright, 540, 3600);
+    const peakCutoff = clamp(opt.freq * 3.8 * bright, 540, 2400);
     const endCutoff = clamp(opt.freq * 2.1 * bright, 260, 1300);
 
     for (const voice of voices) {
@@ -431,8 +432,8 @@ export function playChoirPad(
             decay: opt.decay,
             gain: perNoteGain,
             filterType: "lowpass",
-            filterFreq: opt.filterFreq ?? 1850,
-            filterFreqEnd: (opt.filterFreq ?? 1850) * 0.45,
+            filterFreq: opt.filterFreq ?? 1350,
+            filterFreqEnd: (opt.filterFreq ?? 1350) * 0.45,
             filterQ: 0.7,
             pan,
             wetSend: opt.goldenHall ? 0.1 : 0.45,
@@ -1128,4 +1129,273 @@ export function playSteamPiston(
         });
         playSubDrop(v, 118 * pitch, Math.max(38, 54 * pitch), 0.14, opt.gain * 0.42, delay + 0.01);
     }
+}
+
+// ── 19. AoE / Civ Historical War Horn / Oliphant ─────────────────────────────
+
+export interface WarHornOptions {
+    freq: number;
+    freqEnd?: number;
+    delay?: number;
+    attack?: number;
+    hold?: number;
+    decay: number;
+    gain: number;
+    warmth?: number;
+    width?: number;
+    pan?: number;
+    hall?: boolean;
+}
+
+/**
+ * 2-voice warm French Horn / Battle Oliphant (`hornWave`) with natural lip-scoop
+ * onset, restrained lowpass bell bloom (<1950 Hz), and subtle mouthpiece air breath.
+ */
+export function playWarHorn(v: VoiceRenderCtx, opt: WarHornOptions): void {
+    const delay = Math.max(0, opt.delay ?? 0);
+    const attack = Math.max(0.02, opt.attack ?? 0.036);
+    const hold = Math.max(0, opt.hold ?? 0.05);
+    const decay = Math.max(0.14, opt.decay);
+    const warmth = clamp(opt.warmth ?? 1.0, 0.5, 1.5);
+    const width = clamp(opt.width ?? 0.24, 0, 0.65);
+    const centerPan = opt.pan ?? 0;
+
+    const voices = [
+        { cents: -3.5, pan: clamp(centerPan - width, -0.88, 0.88), gainScale: 0.54 },
+        { cents: 3.5, pan: clamp(centerPan + width, -0.88, 0.88), gainScale: 0.5 },
+    ];
+
+    const peakCutoff = clamp(opt.freq * 2.9 * warmth, 380, 1950);
+    const endCutoff = clamp(opt.freq * 1.55 * warmth, 220, 1050);
+
+    for (const voice of voices) {
+        const f = opt.freq * Math.pow(2, voice.cents / 1200);
+        playTone(v, {
+            wave: v.bank.hornWave,
+            type: "sawtooth",
+            freq: f,
+            freqStart: f * 0.989,
+            pitchSnapTime: 0.036,
+            freqEnd: opt.freqEnd ? opt.freqEnd * Math.pow(2, voice.cents / 1200) : undefined,
+            delay,
+            attack,
+            hold,
+            decay,
+            gain: opt.gain * voice.gainScale,
+            filterType: "lowpass",
+            filterFreq: peakCutoff,
+            filterFreqEnd: endCutoff,
+            filterQ: 0.78,
+            pan: voice.pan,
+            wetSend: opt.hall ? 0.14 : 0.34,
+            shimmerSend: opt.hall ? 0.36 : 0.08,
+        });
+    }
+
+    // Gentle mouthpiece air puff
+    playFilteredNoise(v, {
+        color: "pink",
+        delay,
+        attack: 0.01,
+        decay: Math.min(0.055, attack * 1.8),
+        gain: opt.gain * 0.08,
+        filterType: "bandpass",
+        filterFreq: clamp(opt.freq * 2.1 * warmth, 340, 1350),
+        filterFreqEnd: clamp(opt.freq * 1.15 * warmth, 240, 900),
+        filterQ: 1.2,
+        pan: centerPan,
+        wetSend: opt.hall ? 0.1 : 0.22,
+    });
+}
+
+// ── 20. Orchestral Pitched Timpani / Kettle Drum ─────────────────────────────
+
+export interface TimpaniOptions {
+    freq?: number;
+    heavy?: boolean;
+    delay?: number;
+    decay?: number;
+    gain: number;
+    roll?: boolean;
+    pan?: number;
+    wetSend?: number;
+}
+
+/**
+ * Pitched orchestral kettle drum (`timpaniHit`) with optional 3-tap crescendo roll
+ * leading into the main accented felt-mallet strike.
+ */
+export function playTimpani(v: VoiceRenderCtx, opt: TimpaniOptions): void {
+    const baseDelay = Math.max(0, opt.delay ?? 0);
+    const rate = clamp((opt.freq ?? TIMPANI_REF_HZ) / TIMPANI_REF_HZ, 0.5, 2.2);
+    const heavy = Boolean(opt.heavy);
+    const mainDelay = opt.roll ? baseDelay + 0.13 : baseDelay;
+
+    if (opt.roll) {
+        const rollTaps = [
+            { dt: 0.0, scale: 0.28, rateMul: 0.99 },
+            { dt: 0.045, scale: 0.42, rateMul: 1.0 },
+            { dt: 0.088, scale: 0.58, rateMul: 1.01 },
+        ];
+        for (const tap of rollTaps) {
+            playBuffer(v, {
+                buffer: v.bank.timpaniHit[0],
+                delay: baseDelay + tap.dt,
+                rate: rate * tap.rateMul,
+                decay: 0.22,
+                gain: opt.gain * tap.scale,
+                filterType: "lowpass",
+                filterFreq: 1200,
+                pan: opt.pan,
+                wetSend: opt.wetSend ?? 0.22,
+            });
+        }
+    }
+
+    playBuffer(v, {
+        buffer: v.bank.timpaniHit[heavy ? 1 : 0],
+        delay: mainDelay,
+        rate: vary(v.rng, rate, 0.015),
+        decay: opt.decay ?? (heavy ? 1.1 : 0.85),
+        gain: opt.gain,
+        filterType: "lowpass",
+        filterFreq: 1400,
+        pan: opt.pan,
+        wetSend: opt.wetSend ?? (heavy ? 0.36 : 0.24),
+    });
+}
+
+// ── 21. Cast Bronze Citadel / Abbey Bell ─────────────────────────────────────
+
+export interface BronzeBellOptions {
+    freq: number;
+    delay?: number;
+    decay?: number;
+    gain: number;
+    pan?: number;
+    hall?: boolean;
+    bright?: number;
+}
+
+/** Authentic cast bronze abbey / siege bell (`bronzeBell`) with stone-room decay. */
+export function playBronzeBell(v: VoiceRenderCtx, opt: BronzeBellOptions): void {
+    const rate = clamp(opt.freq / BRONZE_BELL_REF_HZ, 0.4, 3.2);
+    const lp = clamp(3200 * (opt.bright ?? 1.0), 900, 5200);
+    playBuffer(v, {
+        buffer: v.bank.bronzeBell,
+        delay: Math.max(0, opt.delay ?? 0),
+        rate: vary(v.rng, rate, 0.003),
+        decay: opt.decay ?? 1.45,
+        gain: opt.gain,
+        filterType: "lowpass",
+        filterFreq: lp,
+        pan: opt.pan,
+        wetSend: opt.hall ? 0.14 : 0.32,
+        shimmerSend: opt.hall !== false ? 0.45 : 0.14,
+    });
+}
+
+// ── 22. Historical Wooden Lute Pluck & Strum ─────────────────────────────────
+
+export interface LutePluckOptions {
+    freq: number;
+    delay?: number;
+    decay?: number;
+    gain: number;
+    pan?: number;
+    hall?: boolean;
+}
+
+/** Single acoustic pear-wood lute/lyre note (`lutePluck`) for AoM / Civ textures. */
+export function playLutePluck(v: VoiceRenderCtx, opt: LutePluckOptions): void {
+    const rate = clamp(opt.freq / LUTE_REF_HZ, 0.4, 3.5);
+    playBuffer(v, {
+        buffer: v.bank.lutePluck,
+        delay: Math.max(0, opt.delay ?? 0),
+        rate: vary(v.rng, rate, 0.004),
+        decay: opt.decay ?? 0.65,
+        gain: opt.gain,
+        filterType: "lowpass",
+        filterFreq: 4600,
+        pan: opt.pan,
+        wetSend: opt.hall ? 0.14 : 0.24,
+        shimmerSend: opt.hall !== false ? 0.38 : 0.12,
+    });
+}
+
+/** Expressive historical lute/lyre strum across modal notes with gentle rubato. */
+export function playLuteStrum(
+    v: VoiceRenderCtx,
+    notes: readonly number[],
+    opt: {
+        delay?: number;
+        stepSec?: number;
+        gain: number;
+        decay?: number;
+        panStart?: number;
+        panEnd?: number;
+        hall?: boolean;
+    },
+): void {
+    if (notes.length === 0) return;
+    const baseDelay = Math.max(0, opt.delay ?? 0);
+    const step = opt.stepSec ?? 0.048;
+    const panStart = opt.panStart ?? -0.36;
+    const panEnd = opt.panEnd ?? 0.36;
+    const lastIdx = Math.max(1, notes.length - 1);
+
+    for (let i = 0; i < notes.length; i++) {
+        const u = i / lastIdx;
+        const jitter = Math.max(0, (v.rng() - 0.5) * 0.004);
+        const vel = 0.8 + 0.28 * u;
+        playLutePluck(v, {
+            freq: notes[i],
+            delay: baseDelay + i * step + jitter,
+            decay: (opt.decay ?? 0.62) + u * 0.22,
+            gain: opt.gain * vel,
+            pan: panStart + (panEnd - panStart) * u,
+            hall: opt.hall,
+        });
+    }
+}
+
+// ── 23. Medieval Blacksmith Anvil & Oak Craft ────────────────────────────────
+
+export interface AnvilCraftOptions {
+    pitch?: number;
+    delay?: number;
+    gain: number;
+    woodTap?: boolean;
+    pan?: number;
+    wetSend?: number;
+}
+
+/** Forged blacksmith anvil strike (`anvilStrike`) with optional leading oak carpenter tap. */
+export function playAnvilCraft(v: VoiceRenderCtx, opt: AnvilCraftOptions): void {
+    const baseDelay = Math.max(0, opt.delay ?? 0);
+    const rate = clamp(vary(v.rng, opt.pitch ?? 1.0, 0.05), 0.65, 1.45);
+    const anvilDelay = opt.woodTap ? baseDelay + 0.018 : baseDelay;
+
+    if (opt.woodTap) {
+        playBuffer(v, {
+            buffer: v.bank.woodThock[1],
+            delay: baseDelay,
+            rate: vary(v.rng, 0.96 * rate, 0.04),
+            decay: 0.08,
+            gain: opt.gain * 0.52,
+            pan: opt.pan,
+            wetSend: 0.16,
+        });
+    }
+
+    playBuffer(v, {
+        buffer: v.bank.anvilStrike,
+        delay: anvilDelay,
+        rate,
+        gain: opt.gain,
+        filterType: "lowpass",
+        filterFreq: 4400,
+        pan: opt.pan,
+        wetSend: opt.wetSend ?? 0.26,
+    });
 }

@@ -23,11 +23,11 @@ import {
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
-    playBrassEnsemble,
-    playCasinoChime,
-    playCinematicBlast,
+    playBronzeBell,
     playSteelImpact,
     playTaikoHit,
+    playTimpani,
+    playWarHorn,
 } from "../instruments.ts";
 import { NukeAudioLevel, type CueTrigger } from "../types.ts";
 
@@ -41,16 +41,16 @@ export function synthNukeArmed(v: VoiceRenderCtx, t: CueTrigger): void {
     playBuffer(v, { buffer: v.bank.brassLatch[1], rate: 1.05, gain: 0.44, wetSend: 0.22 });
     playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.032, rate: 1.32, gain: 0.28 });
 
-    // Ominous subterranean silo power swell
-    playBrassEnsemble(v, {
+    // Ominous subterranean silo war horn swell
+    playWarHorn(v, {
         freq: isMirv ? 110.0 : isHydro ? 130.81 : 146.83,
         delay: 0.015,
         attack: 0.04,
         hold: 0.08,
-        decay: 0.36,
+        decay: 0.38,
         gain: 0.34,
-        brightness: 0.85,
-        goldenHall: false,
+        warmth: 0.72,
+        hall: false,
     });
 
     // Modern tactical radar/targeting FM lock pulses over mechanical bunker toggle
@@ -109,8 +109,8 @@ export function synthNukeLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
         dest: drive,
     });
 
-    // Dramatic rising air-raid brass tension swell
-    playBrassEnsemble(v, {
+    // Dramatic rising air-raid horn tension swell
+    playWarHorn(v, {
         freq: heavy ? 174.61 : 220.0,
         freqEnd: heavy ? 261.63 : 329.63,
         delay: 0.05,
@@ -118,16 +118,28 @@ export function synthNukeLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
         hold: 0.08,
         decay: heavy ? 0.62 : 0.46,
         gain: 0.32,
-        brightness: 1.12,
-        goldenHall: false,
+        warmth: 0.9,
+        hall: false,
     });
 }
 
-/** `MirvSplit` — Stratospheric pyrotechnic carrier separation + 4 stereo-panned diving warhead trails. */
+/** `MirvSplit` — High-altitude pyrotechnic bolt crack + steel fairing + 4 diving warhead trails. */
 export function synthMirvSplit(v: VoiceRenderCtx, _t: CueTrigger): void {
-    // High-altitude pyrotechnic bolt crack + metallic fairing shed
-    playCinematicBlast(v, { scale: 0.52, tailSec: 0.28, gain: 0.48 });
-    playSteelImpact(v, { heavy: false, pitch: 1.38, delay: 0.008, gain: 0.34, wetSend: 0.42 });
+    // High-altitude pyrotechnic bolt crack + metallic fairing shed (smooth, zero fuzz)
+    playSubDrop(v, 140, 44, 0.16, 0.34, 0.0);
+    playFilteredNoise(v, {
+        color: "pink",
+        attack: 0.002,
+        decay: 0.14,
+        gain: 0.28,
+        filterType: "bandpass",
+        filterFreq: 1650,
+        filterFreqEnd: 420,
+        filterQ: 0.9,
+        wetSend: 0.32,
+    });
+    playTimpani(v, { freq: 146.83, decay: 0.45, gain: 0.32 });
+    playSteelImpact(v, { heavy: false, pitch: 1.38, delay: 0.008, gain: 0.32, wetSend: 0.4 });
 
     // 4 diverging atmospheric reentry trails fanning across L -> R
     const pans = [-0.68, -0.24, 0.24, 0.68];
@@ -208,14 +220,14 @@ export function synthSamIntercept(v: VoiceRenderCtx, _t: CueTrigger): void {
     playSteelImpact(v, { heavy: false, pitch: 1.32, delay: 0.006, gain: 0.38, pan: -0.32, wetSend: 0.46 });
     playSteelImpact(v, { heavy: false, pitch: 1.54, delay: 0.022, gain: 0.26, pan: 0.36, wetSend: 0.48 });
 
-    // Subtle crisp defensive confirmation glint so intercepting feels rewarding!
-    playCasinoChime(v, {
-        freq: 1174.66,
+    // Crisp defensive bronze bell confirmation so intercepting feels rewarding
+    playBronzeBell(v, {
+        freq: 587.33,
         delay: 0.03,
-        decay: 0.24,
-        gain: 0.15,
-        sparkle: 0.6,
-        shimmerSend: 0.45,
+        decay: 0.48,
+        gain: 0.16,
+        hall: true,
+        bright: 0.95,
     });
 }
 

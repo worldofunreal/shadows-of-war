@@ -21,17 +21,19 @@ import {
     playFilteredNoise,
     playFmTone,
     playSubDrop,
+    vary,
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
-    playBrassEnsemble,
+    playAnvilCraft,
     playBreathFlute,
+    playBronzeBell,
     playChoirPad,
-    playCinemaBraam,
-    playCoinShower,
     playGeigerBurst,
     playHarpGliss,
     playLiquidSplash,
+    playLutePluck,
+    playLuteStrum,
     playOrganChord,
     playSciFiPad,
     playSteamPiston,
@@ -39,6 +41,8 @@ import {
     playStereoWhoosh,
     playStringSwell,
     playTaikoHit,
+    playTimpani,
+    playWarHorn,
 } from "../instruments.ts";
 import type { CueTrigger } from "../types.ts";
 
@@ -194,16 +198,14 @@ function playEraImpactCrown(v: VoiceRenderCtx, eraIdx: number, perkId: number): 
                 anvil: false,
             });
             break;
-        case 5: // Atomic: clean Cold-War sonar confirmation ping
-            playFmTone(v, {
-                carrierFreq: 1108.73, // C#6
-                modRatio: 1.0,
-                modIndex: 0.14,
-                delay: 0.052,
-                attack: 0.008,
-                decay: 0.28,
+        case 5: // Atomic: clean Cold-War bronze ping + harmonic resonance
+            playBronzeBell(v, {
+                freq: 554.37, // C#5
+                delay: 0.048,
+                decay: 0.42,
                 gain: 0.18,
-                shimmerSend: 0.42,
+                hall: true,
+                bright: 0.88,
             });
             break;
         case 6: // Modern: crisp tactical telemetry double-beep
@@ -227,28 +229,35 @@ function playEraImpactCrown(v: VoiceRenderCtx, eraIdx: number, perkId: number): 
                 shimmerSend: 0.28,
             });
             break;
-        case 7: // Future: crystalline supersynth shimmer crown
+        case 7: // Future: luminous crystal bronze bell + sci-fi pad
         default:
             playSciFiPad(v, [587.33, 880.0], {
                 delay: 0.045,
                 attack: 0.032,
                 decay: 0.38,
-                gain: 0.22,
+                gain: 0.2,
                 sweepUp: true,
+            });
+            playBronzeBell(v, {
+                freq: 587.33,
+                delay: 0.052,
+                decay: 0.56,
+                gain: 0.14,
+                hall: true,
+                bright: 1.12,
             });
             break;
     }
 }
 
 /**
- * `UiEraAdvance` — 8 unmistakable historical soundscapes (`subtype`: `0..7` = Ancient..Future)
- * preserving strong 3-part narrative arc with zero cross-era instrument monotony.
+ * `UiEraAdvance` — 8 unmistakable Civilization / AoE historical soundscapes (`subtype`: `0..7`).
  */
 export function synthUiEraAdvance(v: VoiceRenderCtx, t: CueTrigger): void {
     const eraIdx = clamp(Math.round(t.subtype), 0, 7);
 
     switch (eraIdx) {
-        case 0: // 0 · Ancient (D Pentatonic): dry hide drums, leather snap, rising bone/bamboo breath flute
+        case 0: // 0 · Ancient (D Pentatonic): dry hide drums, leather snap, primitive lyre pluck & bone flute
             playBuffer(v, { buffer: v.bank.leatherSnap, rate: 0.9, gain: 0.36, wetSend: 0.22 });
             playBuffer(v, {
                 buffer: v.bank.taikoDrum[1],
@@ -270,17 +279,8 @@ export function synthUiEraAdvance(v: VoiceRenderCtx, t: CueTrigger): void {
                 filterFreq: 540,
                 wetSend: 0.3,
             });
-            playFilteredNoise(v, {
-                color: "pink",
-                delay: 0.02,
-                attack: 0.06,
-                decay: 0.55,
-                gain: 0.14,
-                filterType: "bandpass",
-                filterFreq: 680,
-                filterFreqEnd: 1150,
-                filterQ: 1.8,
-            });
+            playLutePluck(v, { freq: 293.66, delay: 0.04, decay: 0.65, gain: 0.26, pan: -0.24, hall: false });
+            playLutePluck(v, { freq: 440.0, delay: 0.17, decay: 0.65, gain: 0.24, pan: 0.24, hall: false });
             playBreathFlute(v, {
                 freq: 293.66, // D4
                 freqEnd: 440.0, // A4 slide
@@ -303,208 +303,210 @@ export function synthUiEraAdvance(v: VoiceRenderCtx, t: CueTrigger): void {
             });
             break;
 
-        case 1: // 1 · Classical (D Dorian): warm taiko + soaring Dorian bowed strings + Roman war brass fifth
-            playTaikoHit(v, { heavy: false, pitch: 0.96, gain: 0.44, rimCrack: 0.3, wetSend: 0.38 });
+        case 1: // 1 · Classical (D Dorian): kettle drum + Dorian lute strum + bowed strings + Roman war horn fifth
+            playTimpani(v, { freq: 146.83, heavy: false, decay: 0.85, gain: 0.46, wetSend: 0.38 });
+            playLuteStrum(v, [293.66, 349.23, 440.0, 523.25], {
+                delay: 0.03,
+                stepSec: 0.046,
+                gain: 0.26,
+                decay: 0.78,
+                hall: true,
+            });
             playStringSwell(v, [293.66, 349.23, 440.0, 523.25], {
-                delay: 0.04,
+                delay: 0.05,
                 attack: 0.085,
                 hold: 0.12,
                 decay: 0.82,
-                gain: 0.34,
-                brightness: 1.18,
+                gain: 0.3,
+                brightness: 1.12,
+                goldenHall: true,
             });
-            playBrassEnsemble(v, {
+            playWarHorn(v, {
                 freq: 293.66, // D4
                 delay: 0.1,
                 attack: 0.03,
                 hold: 0.07,
-                decay: 0.5,
+                decay: 0.52,
                 gain: 0.34,
-                brightness: 1.1,
-                goldenHall: true,
+                warmth: 1.0,
+                hall: true,
             });
-            playBrassEnsemble(v, {
+            playWarHorn(v, {
                 freq: 440.0, // A4
                 delay: 0.24,
                 attack: 0.028,
                 hold: 0.12,
-                decay: 0.8,
-                gain: 0.38,
-                brightness: 1.2,
-                goldenHall: true,
+                decay: 0.82,
+                gain: 0.36,
+                warmth: 1.08,
+                hall: true,
             });
             break;
 
-        case 2: // 2 · Medieval (D Aeolian): unsheathed steel + double war taiko + cathedral pipe organ + choir
-            playSteelImpact(v, { heavy: true, pitch: 0.94, gain: 0.36, wetSend: 0.42 });
-            playTaikoHit(v, { heavy: false, pitch: 0.96, delay: 0.04, gain: 0.44, rimCrack: 0.45, wetSend: 0.46 });
-            playTaikoHit(v, { heavy: true, pitch: 0.86, delay: 0.2, gain: 0.56, rimCrack: 0.52, wetSend: 0.58 });
+        case 2: // 2 · Medieval (D Aeolian): forged steel + kettle drum roll + cathedral organ + abbey bronze bell + choir
+            playSteelImpact(v, { heavy: true, pitch: 0.94, gain: 0.34, wetSend: 0.4 });
+            playTimpani(v, { freq: 146.83, heavy: true, roll: true, decay: 1.05, gain: 0.52, wetSend: 0.44 });
             playOrganChord(v, [146.83, 220.0, 293.66, 349.23], {
                 delay: 0.08,
                 attack: 0.055,
                 hold: 0.14,
-                decay: 0.92,
-                gain: 0.34,
-                brightness: 1.12,
+                decay: 0.94,
+                gain: 0.32,
+                brightness: 1.02,
             });
+            playBronzeBell(v, { freq: 293.66, delay: 0.13, decay: 1.45, gain: 0.28, hall: true, bright: 0.92 });
             playChoirPad(v, [220.0, 293.66, 440.0], {
                 delay: 0.22,
                 attack: 0.12,
                 decay: 1.05,
-                gain: 0.28,
+                gain: 0.24,
+                filterFreq: 1280,
                 goldenHall: true,
             });
             break;
 
-        case 3: // 3 · Renaissance (G Lydian): silk air + bright Lydian strings + ornate court harp gliss + chamber brass
-            playStereoWhoosh(v, { direction: 1, decay: 0.26, gain: 0.25, bright: true });
+        case 3: // 3 · Renaissance (G Lydian): silk air + Lydian strings + court lute & harp + chamber horn
+            playStereoWhoosh(v, { direction: 1, decay: 0.24, gain: 0.2, bright: false });
             playStringSwell(v, [392.0, 493.88, 554.37, 783.99], {
                 delay: 0.03,
                 attack: 0.06,
                 hold: 0.1,
                 decay: 0.85,
-                gain: 0.32,
-                brightness: 1.32,
+                gain: 0.3,
+                brightness: 1.18,
+                goldenHall: true,
             });
-            playHarpGliss(v, [392.0, 493.88, 554.37, 587.33, 783.99, 987.77], {
-                delay: 0.07,
-                stepSec: 0.04,
-                gain: 0.28,
-                decay: 0.92,
-                panStart: -0.56,
-                panEnd: 0.56,
-                shimmerSend: 0.68,
+            playLuteStrum(v, [392.0, 493.88, 587.33], {
+                delay: 0.05,
+                stepSec: 0.044,
+                gain: 0.24,
+                decay: 0.78,
+                hall: true,
             });
-            playBrassEnsemble(v, {
+            playHarpGliss(v, [392.0, 493.88, 554.37, 587.33, 783.99], {
+                delay: 0.1,
+                stepSec: 0.045,
+                gain: 0.22,
+                decay: 0.85,
+                panStart: -0.5,
+                panEnd: 0.5,
+                shimmerSend: 0.56,
+            });
+            playWarHorn(v, {
                 freq: 392.0, // G4
                 freqEnd: 587.33, // D5
                 delay: 0.22,
-                attack: 0.026,
+                attack: 0.028,
                 hold: 0.12,
                 decay: 0.78,
-                gain: 0.32,
-                brightness: 1.28,
-                goldenHall: true,
+                gain: 0.3,
+                warmth: 1.14,
+                hall: true,
             });
             break;
 
-        case 4: // 4 · Industrial (A Minor / Iron 5th): locomotive steam piston + twin iron anvils + deep factory foghorn
+        case 4: // 4 · Industrial (A Minor / Iron 5th): locomotive steam piston + twin blacksmith anvils + deep horn + timpani
             playSteamPiston(v, {
                 delay: 0.0,
-                decay: 0.85,
+                decay: 0.82,
                 pitch: 0.98,
-                gain: 0.44,
+                gain: 0.42,
                 anvil: true,
                 pan: -0.18,
             });
-            playSteelImpact(v, {
-                heavy: true,
-                pitch: 0.78,
-                delay: 0.22,
-                gain: 0.42,
-                pan: 0.26,
-                wetSend: 0.44,
-            });
-            playBrassEnsemble(v, {
-                freq: 110.0, // A2 iron foghorn
+            playAnvilCraft(v, { pitch: 0.86, delay: 0.08, woodTap: true, gain: 0.32, pan: 0.22 });
+            playAnvilCraft(v, { pitch: 0.76, delay: 0.22, gain: 0.34, pan: -0.2 });
+            playTimpani(v, { freq: 110.0, heavy: true, delay: 0.22, decay: 0.95, gain: 0.44, wetSend: 0.38 });
+            playWarHorn(v, {
+                freq: 110.0, // A2 foundry horn
                 delay: 0.1,
-                attack: 0.038,
+                attack: 0.04,
                 hold: 0.08,
-                decay: 0.56,
-                gain: 0.36,
-                brightness: 0.92,
-                goldenHall: false,
+                decay: 0.58,
+                gain: 0.34,
+                warmth: 0.76,
+                hall: false,
             });
-            playBrassEnsemble(v, {
+            playWarHorn(v, {
                 freq: 164.81, // E3 fifth
                 delay: 0.25,
-                attack: 0.036,
+                attack: 0.038,
                 hold: 0.14,
                 decay: 0.84,
-                gain: 0.38,
-                brightness: 1.12,
-                goldenHall: false,
+                gain: 0.36,
+                warmth: 0.84,
+                hall: false,
             });
             break;
 
-        case 5: // 5 · Atomic (C# Tritone -> Maj): bunker vault drop + stochastic Geiger burst + sonar + dark C# brass
-            playSteelImpact(v, { heavy: true, pitch: 0.68, gain: 0.38, wetSend: 0.42 });
-            playSubDrop(v, 130, 42, 0.34, 0.44, 0.01);
+        case 5: // 5 · Atomic (C# Tritone -> Maj): bunker steel + sub drop + Geiger burst + clean bronze bell + solemn horn
+            playSteelImpact(v, { heavy: true, pitch: 0.68, gain: 0.36, wetSend: 0.4 });
+            playSubDrop(v, 130, 42, 0.34, 0.4, 0.01);
             playGeigerBurst(v, {
                 delay: 0.04,
-                decay: 0.68,
-                gain: 0.36,
+                decay: 0.65,
+                gain: 0.34,
                 hum: true,
             });
-            playFmTone(v, {
-                carrierFreq: 920.0,
-                modRatio: 1.0,
-                modIndex: 0.18,
-                modIndexEnd: 0.03,
-                delay: 0.12,
-                attack: 0.008,
-                decay: 0.36,
-                gain: 0.2,
-                pan: -0.32,
-                wetSend: 0.36,
-            });
-            playFmTone(v, {
-                carrierFreq: 1380.0,
-                modRatio: 1.0,
-                modIndex: 0.16,
-                modIndexEnd: 0.03,
-                delay: 0.28,
-                attack: 0.008,
-                decay: 0.42,
-                gain: 0.2,
-                pan: 0.32,
-                wetSend: 0.4,
-            });
-            playBrassEnsemble(v, {
+            playBronzeBell(v, { freq: 554.37, delay: 0.12, decay: 0.95, gain: 0.2, pan: -0.28, hall: true, bright: 0.86 });
+            playBronzeBell(v, { freq: 830.61, delay: 0.28, decay: 0.9, gain: 0.18, pan: 0.28, hall: true, bright: 0.88 });
+            playWarHorn(v, {
                 freq: 138.59, // C#3
                 delay: 0.2,
                 attack: 0.045,
                 hold: 0.14,
                 decay: 0.85,
                 gain: 0.36,
-                brightness: 1.04,
-                goldenHall: false,
+                warmth: 0.72,
+                hall: false,
             });
             break;
 
-        case 6: // 6 · Modern (E Minor): supersonic jet pass-by + tactical radio squelch + cinema braam + modern strings
-            playStereoWhoosh(v, { direction: 1, decay: 0.42, gain: 0.3, bright: true });
+        case 6: // 6 · Modern (E Minor): smooth supersonic air whoosh + tactical radio + kettle drum + cinematic war horn + strings
+            playStereoWhoosh(v, { direction: 1, decay: 0.42, gain: 0.28, bright: true });
             playFilteredNoise(v, {
-                color: "crackle",
+                color: "pink",
                 delay: 0.01,
-                attack: 0.04,
-                decay: 0.42,
-                gain: 0.24,
+                attack: 0.045,
+                decay: 0.38,
+                gain: 0.2,
                 filterType: "bandpass",
-                filterFreq: 420,
-                filterFreqEnd: 3600,
+                filterFreq: 380,
+                filterFreqEnd: 2400,
                 filterQ: 1.1,
-                wetSend: 0.32,
+                wetSend: 0.3,
             });
             playFilteredNoise(v, {
                 color: "pink",
                 delay: 0.06,
                 attack: 0.004,
-                decay: 0.035,
-                gain: 0.18,
+                decay: 0.032,
+                gain: 0.16,
                 filterType: "bandpass",
                 filterFreq: 1950,
-                filterQ: 3.4,
+                filterQ: 3.2,
                 pan: -0.24,
             });
-            playCinemaBraam(v, {
-                freq: 82.41, // E2
+            playTimpani(v, { freq: 164.81, heavy: true, delay: 0.14, decay: 0.9, gain: 0.46, wetSend: 0.38 });
+            playWarHorn(v, {
+                freq: 164.81, // E3
                 delay: 0.14,
-                attack: 0.036,
-                hold: 0.12,
+                attack: 0.034,
+                hold: 0.1,
                 decay: 0.72,
-                gain: 0.46,
-                drive: 1.1,
+                gain: 0.38,
+                warmth: 0.94,
+                hall: true,
+            });
+            playWarHorn(v, {
+                freq: 246.94, // B3
+                delay: 0.26,
+                attack: 0.038,
+                hold: 0.1,
+                decay: 0.75,
+                gain: 0.28,
+                warmth: 0.98,
+                hall: true,
             });
             playStringSwell(v, [329.63, 493.88, 659.25], {
                 delay: 0.18,
@@ -512,37 +514,34 @@ export function synthUiEraAdvance(v: VoiceRenderCtx, t: CueTrigger): void {
                 hold: 0.1,
                 decay: 0.84,
                 gain: 0.28,
-                brightness: 1.28,
+                brightness: 1.18,
+                goldenHall: true,
             });
             break;
 
-        case 7: // 7 · Future (D Maj9 Lydian): supersynth/glass pad + plasma sweep + ethereal choir (zero medieval drums)
+        case 7: // 7 · Future (D Maj9 Lydian): clean sci-fi glass pad + crystal bronze bell + ethereal choir
         default:
             playSciFiPad(v, [293.66, 440.0, 554.37, 739.99, 987.77], {
                 delay: 0.02,
                 attack: 0.12,
-                decay: 1.25,
-                gain: 0.34,
+                decay: 1.2,
+                gain: 0.32,
                 sweepUp: true,
             });
-            playFmTone(v, {
-                carrierFreq: 440.0,
-                carrierFreqEnd: 1318.51,
-                modRatio: 2.0,
-                modIndex: 0.25,
-                modIndexEnd: 0.05,
-                delay: 0.04,
-                attack: 0.04,
-                decay: 0.62,
-                gain: 0.2,
-                shimmerSend: 0.78,
+            playBronzeBell(v, {
+                freq: 587.33,
+                delay: 0.08,
+                decay: 1.25,
+                gain: 0.22,
+                hall: true,
+                bright: 1.15,
             });
             playChoirPad(v, [587.33, 880.0, 1174.66], {
                 delay: 0.18,
                 attack: 0.12,
-                decay: 1.25,
-                gain: 0.26,
-                filterFreq: 2600,
+                decay: 1.2,
+                gain: 0.24,
+                filterFreq: 1950,
                 goldenHall: true,
             });
             break;
@@ -609,178 +608,205 @@ export function synthUiEraPerk(v: VoiceRenderCtx, t: CueTrigger): void {
             playBreathFlute(v, { freq: 349.23, freqEnd: 440.0, delay: 0.02, decay: 0.3, gain: 0.26 });
             break;
 
-        // ── Era 1: Classical (bowed strings, Roman brass, legionary steel, D Dorian) ──
-        case 3: // civilizing_mission — Legionary steel draw + heroic Roman brass Dorian lift
+        // ── Era 1: Classical (bowed strings, Roman war horn, legionary steel, lute, D Dorian) ──
+        case 3: // civilizing_mission — Legionary steel draw + heroic Roman war horn Dorian lift
             playSteelImpact(v, { heavy: false, pitch: 1.14, delay: 0.012, gain: 0.22, wetSend: 0.26 });
-            playBrassEnsemble(v, {
+            playWarHorn(v, {
                 freq: 293.66,
                 freqEnd: 440.0,
                 delay: 0.02,
-                attack: 0.022,
-                hold: 0.035,
-                decay: 0.28,
-                gain: 0.26,
-                brightness: 1.18,
-                goldenHall: true,
+                attack: 0.024,
+                hold: 0.04,
+                decay: 0.32,
+                gain: 0.28,
+                warmth: 1.02,
+                hall: true,
             });
             break;
 
-        case 4: // spoils_of_war — Bold legionary steel + warm string dyad + gold coins
-            playSteelImpact(v, { heavy: false, pitch: 1.22, delay: 0.012, gain: 0.24, wetSend: 0.28 });
-            playStringSwell(v, [293.66, 440.0], { delay: 0.018, attack: 0.03, decay: 0.3, gain: 0.22, brightness: 1.2 });
-            playCoinShower(v, { count: isImpact ? 4 : 3, delay: 0.028, spacing: 0.036, pitch: 1.08, pitchClimb: 0.05, gain: 0.24, spread: 0.48 });
+        case 4: // spoils_of_war — Bold legionary steel + warm string dyad + wooden lute & sovereign bronze coin
+            playSteelImpact(v, { heavy: false, pitch: 1.22, delay: 0.012, gain: 0.22, wetSend: 0.28 });
+            playStringSwell(v, [293.66, 440.0], { delay: 0.018, attack: 0.03, decay: 0.34, gain: 0.22, brightness: 1.1 });
+            playLutePluck(v, { freq: 440.0, delay: 0.024, decay: 0.45, gain: 0.22, pan: -0.18, hall: true });
+            playBuffer(v, {
+                buffer: v.bank.goldCoin[0],
+                delay: 0.036,
+                rate: vary(v.rng, 0.88, 0.004),
+                decay: 0.14,
+                gain: 0.18,
+                filterType: "bandpass",
+                filterFreq: 2300,
+                filterQ: 0.9,
+                pan: 0.2,
+                shimmerSend: 0.24,
+            });
             break;
 
         case 5: // bread_and_circuses — Festive D-Dorian bowed strings + arena drum accent
-            playTaikoHit(v, { heavy: false, pitch: 1.12, delay: 0.014, gain: 0.28, rimCrack: 0.25 });
+            playTimpani(v, { freq: 146.83, delay: 0.014, decay: 0.45, gain: 0.28 });
             playStringSwell(v, [293.66, 349.23, 440.0, 523.25], {
                 delay: 0.018,
                 attack: 0.045,
                 hold: 0.04,
                 decay: 0.42,
                 gain: 0.28,
-                brightness: 1.26,
+                brightness: 1.14,
+                goldenHall: true,
             });
             break;
 
-        // ── Era 2: Medieval (cathedral pipe organ, choir, steel, war taiko, D Aeolian) ──
-        case 6: // divine_right — Solemn cathedral pipe organ chord + radiant choir halo
-            playOrganChord(v, [146.83, 220.0, 293.66], { delay: 0.014, attack: 0.028, hold: 0.05, decay: 0.44, gain: 0.28 });
-            playChoirPad(v, [293.66, 440.0, 587.33], { delay: 0.028, attack: 0.06, decay: 0.48, gain: 0.24, goldenHall: true });
+        // ── Era 2: Medieval (cathedral pipe organ, choir, steel, abbey bell, kettle drum, D Aeolian) ──
+        case 6: // divine_right — Solemn cathedral pipe organ chord + radiant choir halo + abbey bronze bell
+            playOrganChord(v, [146.83, 220.0, 293.66], { delay: 0.014, attack: 0.028, hold: 0.05, decay: 0.46, gain: 0.26 });
+            playBronzeBell(v, { freq: 293.66, delay: 0.024, decay: 0.95, gain: 0.18, hall: true, bright: 0.92 });
+            playChoirPad(v, [293.66, 440.0, 587.33], { delay: 0.032, attack: 0.06, decay: 0.48, gain: 0.22, goldenHall: true });
             break;
 
-        case 7: // feudal_obligations — Double war-drum muster + stern cathedral organ fifth
-            playTaikoHit(v, { heavy: false, pitch: 1.06, delay: 0.012, gain: 0.34, rimCrack: 0.45 });
-            playTaikoHit(v, { heavy: true, pitch: 0.9, delay: 0.072, gain: 0.36, rimCrack: 0.4 });
+        case 7: // feudal_obligations — Double kettle-drum muster + stern cathedral organ fifth
+            playTimpani(v, { freq: 146.83, delay: 0.012, decay: 0.48, gain: 0.34 });
+            playTimpani(v, { freq: 110.0, heavy: true, delay: 0.078, decay: 0.56, gain: 0.36 });
             playOrganChord(v, [146.83, 220.0], { delay: 0.024, attack: 0.025, hold: 0.04, decay: 0.36, gain: 0.24 });
             break;
 
-        case 8: // royal_treasury — Heavy iron vault strike + cathedral organ + royal gold cascade
-            playSteelImpact(v, { heavy: true, pitch: 1.05, delay: 0.012, gain: 0.22, wetSend: 0.26 });
-            playOrganChord(v, [220.0, 329.63], { delay: 0.018, attack: 0.024, hold: 0.03, decay: 0.34, gain: 0.2 });
-            playCoinShower(v, { count: isImpact ? 5 : 3, delay: 0.026, spacing: 0.034, pitch: 1.06, pitchClimb: 0.055, gain: 0.25, spread: 0.56 });
-            break;
-
-        // ── Era 3: Renaissance (bright Lydian chamber strings, gilded harp gliss, harbor wave) ──
-        case 9: // tactical_withdrawal — Twin directional stereo air sweeps + agile Lydian strings
-            playStereoWhoosh(v, { direction: -1, delay: 0.008, decay: 0.11, gain: 0.19, bright: false });
-            playStereoWhoosh(v, { direction: 1, delay: 0.048, decay: 0.13, gain: 0.21, bright: true });
-            playStringSwell(v, [392.0, 554.37], { delay: 0.02, attack: 0.028, decay: 0.32, gain: 0.22, brightness: 1.28 });
-            break;
-
-        case 10: // hold_the_line — Heavy parry steel + steadfast G-Lydian brass + strings
-            playSteelImpact(v, { heavy: true, pitch: 0.92, delay: 0.012, gain: 0.26, wetSend: 0.3 });
-            playBrassEnsemble(v, { freq: 392.0, delay: 0.022, attack: 0.022, hold: 0.04, decay: 0.28, gain: 0.24, brightness: 1.15, goldenHall: true });
-            playStringSwell(v, [293.66, 392.0], { delay: 0.028, attack: 0.035, decay: 0.32, gain: 0.2, brightness: 1.12 });
-            break;
-
-        case 11: // maritime_economy — Harbor wave + bright G-Lydian court harp gliss + merchant coins
-            playLiquidSplash(v, { delay: 0.012, decay: 0.26, pitch: 1.04, gain: 0.24 });
-            playHarpGliss(v, [392.0, 493.88, 587.33, 783.99], { delay: 0.02, stepSec: 0.032, gain: 0.24, decay: 0.4, shimmerSend: 0.52 });
-            playCoinShower(v, { count: 3, delay: 0.048, spacing: 0.036, pitch: 1.1, pitchClimb: 0.05, gain: 0.2, spread: 0.44 });
-            break;
-
-        // ── Era 4: Industrial (locomotive steam, iron anvils, factory foghorn — ZERO plucks) ──
-        case 12: // mass_mobilization — Rhythmic locomotive steam piston chug + rising factory horn
-            playSteamPiston(v, { delay: 0.01, decay: 0.42, pitch: 1.08, gain: 0.34, anvil: true });
-            playBrassEnsemble(v, {
-                freq: 164.81,
-                freqEnd: 220.0,
-                delay: 0.048,
-                attack: 0.026,
-                hold: 0.04,
-                decay: 0.3,
-                gain: 0.26,
-                brightness: 1.12,
-                goldenHall: false,
+        case 8: // royal_treasury — Blacksmith iron vault strike + cathedral organ + warm treasury sovereigns
+            playAnvilCraft(v, { pitch: 0.92, woodTap: true, delay: 0.012, gain: 0.22 });
+            playOrganChord(v, [220.0, 329.63], { delay: 0.022, attack: 0.024, hold: 0.03, decay: 0.34, gain: 0.2 });
+            playBronzeBell(v, { freq: 440.0, delay: 0.032, decay: 0.72, gain: 0.16, hall: true, bright: 0.9 });
+            playBuffer(v, {
+                buffer: v.bank.goldCoin[1],
+                delay: 0.056,
+                rate: vary(v.rng, 0.94, 0.004),
+                decay: 0.15,
+                gain: 0.18,
+                filterType: "bandpass",
+                filterFreq: 2300,
+                filterQ: 0.9,
+                shimmerSend: 0.26,
             });
             break;
 
-        case 13: // perimeter_doctrine — Heavy iron bunker bolts + low factory foghorn + steam vent
-            playSteelImpact(v, { heavy: true, pitch: 0.86, delay: 0.012, gain: 0.28, pan: -0.18, wetSend: 0.32 });
-            playSteelImpact(v, { heavy: false, pitch: 1.04, delay: 0.064, gain: 0.24, pan: 0.18, wetSend: 0.28 });
-            playBrassEnsemble(v, { freq: 110.0, delay: 0.026, attack: 0.028, hold: 0.05, decay: 0.32, gain: 0.24, brightness: 0.9, goldenHall: false });
+        // ── Era 3: Renaissance (Lydian strings, court lute & harp, chamber horn, harbor wave) ──
+        case 9: // tactical_withdrawal — Twin directional stereo air sweeps + agile Lydian strings
+            playStereoWhoosh(v, { direction: -1, delay: 0.008, decay: 0.11, gain: 0.18, bright: false });
+            playStereoWhoosh(v, { direction: 1, delay: 0.048, decay: 0.13, gain: 0.2, bright: false });
+            playStringSwell(v, [392.0, 554.37], { delay: 0.02, attack: 0.028, decay: 0.32, gain: 0.22, brightness: 1.16 });
+            break;
+
+        case 10: // hold_the_line — Heavy parry steel + steadfast G-Lydian war horn + strings
+            playSteelImpact(v, { heavy: true, pitch: 0.92, delay: 0.012, gain: 0.26, wetSend: 0.3 });
+            playWarHorn(v, { freq: 392.0, delay: 0.022, attack: 0.024, hold: 0.04, decay: 0.32, gain: 0.24, warmth: 1.0, hall: true });
+            playStringSwell(v, [293.66, 392.0], { delay: 0.028, attack: 0.035, decay: 0.32, gain: 0.2, brightness: 1.08 });
+            break;
+
+        case 11: // maritime_economy — Harbor wave + bright G-Lydian court lute strum + ship bronze bell
+            playLiquidSplash(v, { delay: 0.012, decay: 0.26, pitch: 1.04, gain: 0.24 });
+            playLuteStrum(v, [392.0, 493.88, 587.33], { delay: 0.02, stepSec: 0.038, gain: 0.24, decay: 0.52, hall: true });
+            playBronzeBell(v, { freq: 587.33, delay: 0.068, decay: 0.65, gain: 0.15, pan: 0.24, hall: true, bright: 0.92 });
+            break;
+
+        // ── Era 4: Industrial (locomotive steam, blacksmith anvils, deep factory horn) ──
+        case 12: // mass_mobilization — Rhythmic locomotive steam piston chug + rising factory horn
+            playSteamPiston(v, { delay: 0.01, decay: 0.42, pitch: 1.08, gain: 0.34, anvil: true });
+            playWarHorn(v, {
+                freq: 164.81,
+                freqEnd: 220.0,
+                delay: 0.048,
+                attack: 0.028,
+                hold: 0.04,
+                decay: 0.34,
+                gain: 0.26,
+                warmth: 0.92,
+                hall: false,
+            });
+            break;
+
+        case 13: // perimeter_doctrine — Heavy iron bunker bolts + low factory foghorn
+            playAnvilCraft(v, { pitch: 0.88, delay: 0.012, gain: 0.26, pan: -0.18 });
+            playSteelImpact(v, { heavy: false, pitch: 1.04, delay: 0.064, gain: 0.22, pan: 0.18, wetSend: 0.28 });
+            playWarHorn(v, { freq: 110.0, delay: 0.026, attack: 0.03, hold: 0.05, decay: 0.36, gain: 0.26, warmth: 0.78, hall: false });
             break;
 
         case 14: // coal_and_steel — Ringing stereo foundry anvil strikes + full boiler steam press
-            playSteamPiston(v, { delay: 0.01, decay: 0.48, pitch: 0.94, gain: 0.36, anvil: false });
-            playSteelImpact(v, { heavy: false, pitch: 1.22, delay: 0.014, gain: 0.28, pan: -0.26, wetSend: 0.3 });
-            playSteelImpact(v, { heavy: true, pitch: 0.84, delay: 0.07, gain: 0.3, pan: 0.26, wetSend: 0.36 });
-            playSubDrop(v, 110, 52, 0.16, 0.28, 0.016);
+            playSteamPiston(v, { delay: 0.01, decay: 0.48, pitch: 0.94, gain: 0.34, anvil: false });
+            playAnvilCraft(v, { pitch: 1.08, delay: 0.014, gain: 0.28, pan: -0.24 });
+            playAnvilCraft(v, { pitch: 0.84, delay: 0.072, gain: 0.28, pan: 0.24 });
+            playSubDrop(v, 110, 52, 0.16, 0.26, 0.016);
             break;
 
-        // ── Era 5: Atomic (Geiger counter, 60 Hz reactor hum, Cold-War sonar, bunker drop) ──
+        // ── Era 5: Atomic (Geiger counter, 60 Hz reactor hum, Cold-War bronze ping, bunker drop) ──
         case 15: // peaceful_atom — Stochastic Geiger clicks + 60 Hz reactor hum + warm C# major halo
             playGeigerBurst(v, { delay: 0.01, decay: 0.36, gain: 0.3, hum: true });
             playChoirPad(v, [277.18, 415.3, 554.37], { delay: 0.026, attack: 0.075, decay: 0.48, gain: 0.22, goldenHall: true });
             break;
 
-        case 16: // mechanized_advance — Reactor drive + Geiger clicks + descending sonar + low brass
-            playSubDrop(v, 135, 44, 0.22, 0.34, 0.01);
+        case 16: // mechanized_advance — Reactor drive + Geiger clicks + descending sonar + low horn
+            playSubDrop(v, 135, 44, 0.22, 0.32, 0.01);
             playGeigerBurst(v, { delay: 0.016, decay: 0.28, gain: 0.24, hum: false });
-            playFmTone(v, { carrierFreq: 920.0, carrierFreqEnd: 690.0, modRatio: 1.0, modIndex: 0.18, delay: 0.024, decay: 0.22, gain: 0.16, wetSend: 0.32 });
-            playBrassEnsemble(v, { freq: 138.59, delay: 0.032, attack: 0.026, hold: 0.05, decay: 0.34, gain: 0.26, brightness: 0.96, goldenHall: false });
+            playFmTone(v, { carrierFreq: 920.0, carrierFreqEnd: 690.0, modRatio: 1.0, modIndex: 0.16, delay: 0.024, decay: 0.22, gain: 0.15, wetSend: 0.32 });
+            playWarHorn(v, { freq: 138.59, delay: 0.032, attack: 0.028, hold: 0.05, decay: 0.36, gain: 0.26, warmth: 0.82, hall: false });
             break;
 
-        case 17: // impenetrable_terrain — Geiger hum + Cold-War radar triad + warm strings
+        case 17: // impenetrable_terrain — Geiger hum + Cold-War radar chimes + warm strings
             playGeigerBurst(v, { delay: 0.01, decay: 0.2, rate: 0.9, gain: 0.18, hum: true });
-            [554.37, 698.46, 830.61].forEach((freq, i) => {
-                playFmTone(v, {
-                    carrierFreq: freq,
-                    modRatio: 1.0,
-                    modIndex: 0.12,
-                    delay: 0.016 + i * 0.042,
-                    decay: 0.24,
-                    gain: 0.15,
-                    pan: (i - 1) * 0.26,
-                    shimmerSend: 0.36,
-                });
+            playBronzeBell(v, { freq: 277.18, delay: 0.02, decay: 0.65, gain: 0.16, pan: -0.22, hall: true, bright: 0.86 });
+            playStringSwell(v, [277.18, 415.3], { delay: 0.028, attack: 0.05, decay: 0.38, gain: 0.22, brightness: 1.06 });
+            break;
+
+        // ── Era 6: Modern (supersonic jet, radio squelch, kettle drum, war horn, modern strings) ──
+        case 18: // shock_and_awe — Jet pass-by + tight E3 war horn + heavy kettle drum + steel impact
+            playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.24, gain: 0.24, bright: true });
+            playTimpani(v, { freq: 164.81, heavy: true, delay: 0.016, decay: 0.56, gain: 0.36 });
+            playWarHorn(v, { freq: 164.81, delay: 0.022, attack: 0.024, hold: 0.05, decay: 0.34, gain: 0.3, warmth: 0.96, hall: true });
+            playSteelImpact(v, { heavy: false, pitch: 1.3, delay: 0.032, gain: 0.22, wetSend: 0.32 });
+            break;
+
+        case 19: // trade_corridors — Kettle drum vault + modern telemetry chime + warm treasury coin + lute
+            playTimpani(v, { freq: 110.0, delay: 0.014, decay: 0.52, gain: 0.32 });
+            playFmTone(v, { carrierFreq: 880.0, carrierFreqEnd: 1318.51, modRatio: 1.5, modIndex: 0.14, delay: 0.022, decay: 0.14, gain: 0.14 });
+            playLutePluck(v, { freq: 440.0, delay: 0.026, decay: 0.42, gain: 0.22, pan: -0.18, hall: true });
+            playBuffer(v, {
+                buffer: v.bank.goldCoin[0],
+                delay: 0.044,
+                rate: vary(v.rng, 0.94, 0.004),
+                decay: 0.14,
+                gain: 0.18,
+                filterType: "bandpass",
+                filterFreq: 2300,
+                filterQ: 0.9,
+                pan: 0.22,
+                shimmerSend: 0.28,
             });
-            playStringSwell(v, [277.18, 415.3], { delay: 0.028, attack: 0.05, decay: 0.38, gain: 0.2, brightness: 1.08 });
             break;
 
-        // ── Era 6: Modern (supersonic jet, radio squelch, cinema braam, modern strings) ──
-        case 18: // shock_and_awe — Jet pass-by + tight E2 cinema braam + sharp ordnance impact
-            playStereoWhoosh(v, { direction: 1, delay: 0.008, decay: 0.24, gain: 0.26, bright: true });
-            playCinemaBraam(v, { freq: 82.41, delay: 0.02, attack: 0.022, hold: 0.04, decay: 0.32, gain: 0.38, drive: 1.1 });
-            playSteelImpact(v, { heavy: false, pitch: 1.35, delay: 0.032, gain: 0.24, wetSend: 0.32 });
-            break;
-
-        case 19: // trade_corridors — Vault braam + digital market confirmation + metallic coin surge
-            playCinemaBraam(v, { freq: 110.0, delay: 0.014, attack: 0.024, hold: 0.04, decay: 0.32, gain: 0.32 });
-            playFmTone(v, { carrierFreq: 880.0, carrierFreqEnd: 1318.51, modRatio: 1.5, modIndex: 0.16, delay: 0.022, decay: 0.14, gain: 0.16 });
-            playCoinShower(v, { count: isImpact ? 5 : 4, delay: 0.03, spacing: 0.03, pitch: 1.04, pitchClimb: 0.05, gain: 0.24, spread: 0.54 });
-            break;
-
-        case 20: // military_industrial_complex — Tactical radio squelch + hydraulic steel + G2 cinema braam
+        case 20: // military_industrial_complex — Tactical radio squelch + anvil/steel + G3 war horn
             playFilteredNoise(v, { color: "pink", delay: 0.012, attack: 0.003, decay: 0.034, gain: 0.16, filterType: "bandpass", filterFreq: 2150, filterQ: 3.6 });
-            playSteelImpact(v, { heavy: false, pitch: 1.16, delay: 0.024, gain: 0.24, wetSend: 0.26 });
-            playCinemaBraam(v, { freq: 98.0, delay: 0.028, attack: 0.024, hold: 0.04, decay: 0.32, gain: 0.34 });
+            playAnvilCraft(v, { pitch: 1.04, delay: 0.022, gain: 0.22 });
+            playWarHorn(v, { freq: 196.0, delay: 0.028, attack: 0.026, hold: 0.04, decay: 0.34, gain: 0.3, warmth: 0.9, hall: true });
             break;
 
         // ── Era 7: Future (supersynth glass pad, plasma sweeps, ethereal choir — zero drums) ──
         case 21: // end_of_history — Transcendent sci-fi glass pad + luminous high choir
             playSciFiPad(v, [293.66, 440.0, 554.37, 739.99], { delay: 0.014, attack: 0.06, decay: 0.56, gain: 0.32, sweepUp: true });
-            playChoirPad(v, [587.33, 880.0], { delay: 0.04, attack: 0.08, decay: 0.58, gain: 0.22, filterFreq: 2500, goldenHall: true });
+            playChoirPad(v, [587.33, 880.0], { delay: 0.04, attack: 0.08, decay: 0.58, gain: 0.22, filterFreq: 1950, goldenHall: true });
             break;
 
-        case 22: // mission_accomplished — Crisp futuristic plasma chord + rising orbital FM sweep
-            playSciFiPad(v, [440.0, 554.37, 659.25, 880.0], { delay: 0.012, attack: 0.032, decay: 0.44, gain: 0.3, sweepUp: true });
-            playFmTone(v, { carrierFreq: 880.0, carrierFreqEnd: 1760.0, modRatio: 2.0, modIndex: 0.22, modIndexEnd: 0.04, delay: 0.024, attack: 0.02, decay: 0.26, gain: 0.18, shimmerSend: 0.72 });
+        case 22: // mission_accomplished — Crisp futuristic plasma chord + crystal bell
+            playSciFiPad(v, [440.0, 554.37, 659.25, 880.0], { delay: 0.012, attack: 0.032, decay: 0.44, gain: 0.28, sweepUp: true });
+            playBronzeBell(v, { freq: 587.33, delay: 0.024, decay: 0.65, gain: 0.16, hall: true, bright: 1.15 });
             break;
 
         case 23: // overpressure — Deep pulse + impact + low sci-fi pad
-            playFmTone(v, { carrierFreq: 440.0, modRatio: 1.0, modIndex: 0.2, delay: 0.012, decay: 0.26, gain: 0.18, shimmerSend: 0.52 });
+            playFmTone(v, { carrierFreq: 440.0, modRatio: 1.0, modIndex: 0.18, delay: 0.012, decay: 0.26, gain: 0.16, shimmerSend: 0.42 });
             playLiquidSplash(v, { delay: 0.018, decay: 0.28, pitch: 0.94, gain: 0.22 });
             playSciFiPad(v, [146.83, 220.0, 329.63], { delay: 0.026, attack: 0.045, decay: 0.42, gain: 0.26, sweepUp: false });
             break;
 
         // ── Legacy Civic Stronghold (Era 3) ──
-        case 24: // proudly_landlocked — Grounded bastion drum + warm Lydian strings + steadfast G4 horn
+        case 24: // proudly_landlocked — Grounded bastion kettle drum + warm Lydian strings + steadfast G4 horn
         default:
-            playTaikoHit(v, { heavy: false, pitch: 0.94, delay: 0.012, gain: 0.32, rimCrack: 0.25, wetSend: 0.26 });
-            playStringSwell(v, [293.66, 392.0, 587.33], { delay: 0.02, attack: 0.042, decay: 0.4, gain: 0.26, brightness: 1.18 });
-            playBrassEnsemble(v, { freq: 392.0, delay: 0.032, attack: 0.026, hold: 0.04, decay: 0.3, gain: 0.22, brightness: 1.1, goldenHall: true });
+            playTimpani(v, { freq: 146.83, delay: 0.012, decay: 0.62, gain: 0.32, wetSend: 0.26 });
+            playStringSwell(v, [293.66, 392.0, 587.33], { delay: 0.02, attack: 0.042, decay: 0.4, gain: 0.26, brightness: 1.12 });
+            playWarHorn(v, { freq: 392.0, delay: 0.032, attack: 0.026, hold: 0.04, decay: 0.32, gain: 0.22, warmth: 1.0, hall: true });
             break;
     }
 

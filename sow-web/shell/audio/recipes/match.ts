@@ -1,36 +1,33 @@
 /**
  * Match Lifecycle, Tactile Errors, Victory & Defeat Recipes (`match.ts`).
  *
- * Acoustic Identity (Blockbuster Strategy / Supercell / Royal Triumph):
- *   - `MatchPhaseStart`: War-room parchment & marble setup (`Spawning`), erupting
- *     into cinema taiko rolls, stereo orchestral war horns, and gleaming steel (`Playing`).
- *   - `ActionError`: Soft tactile double wooden *bup-bup* (zero buzzer fatigue).
- *   - `Victory`: Full AAA triumphant D Major9 orchestral brass + Karplus-Strong harp
- *     glissando + casino gold coin shower + velvet choir in the 1.65 s golden hall.
- *   - `Defeat`: Cinematic solemn D-minor orchestral brass & choir descent over deep
- *     funeral war-drums and fading arena wind.
+ * Acoustic Identity (Age of Empires / Age of Mythology / Civilization):
+ *   - `MatchPhaseStart`: Parchment & marble deployment (`Spawning`), erupting into
+ *     orchestral timpani rolls, rallying war horns, forged steel, and bronze abbey bell (`Playing`).
+ *   - `ActionError`: Soft tactile double carved-wood *bup-bup* (zero buzzer fatigue).
+ *   - `Victory`: 3 non-repetitive historical triumph signatures (Imperial Horn Fanfare,
+ *     Chronicle Lute & Steel, Dawn Flute & Abbey Bells).
+ *   - `Defeat`: Solemn D-Phrygian dusk requiem with pitched kettle drums, distant mourning
+ *     war horn, cast bronze toll, solo lament flute, pipe organ, and fading wind.
  */
 
 import {
     playBuffer,
     playFilteredNoise,
-    playModalHit,
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
-    playBrassEnsemble,
     playBreathFlute,
-    playCasinoChime,
+    playBronzeBell,
     playChoirPad,
-    playCoinShower,
-    playHarpGliss,
-    playHarpPluck,
+    playLuteStrum,
     playOrganChord,
     playSteelImpact,
     playStereoWhoosh,
     playStringSwell,
     playTactilePop,
-    playTaikoHit,
+    playTimpani,
+    playWarHorn,
 } from "../instruments.ts";
 import { MatchPhaseAudioKind, type CueTrigger } from "../types.ts";
 
@@ -39,47 +36,45 @@ export function synthMatchPhaseStart(v: VoiceRenderCtx, t: CueTrigger): void {
     const isPlaying = Math.round(t.subtype) === MatchPhaseAudioKind.Playing;
 
     if (!isPlaying) {
-        // Spawning phase opens: war-map unfurl + marble piece placement + inviting harp triad
-        playStereoWhoosh(v, { direction: 1, decay: 0.22, gain: 0.24, bright: false });
-        playTactilePop(v, { material: "stone", pitch: 0.94, delay: 0.015, gain: 0.36 });
-        playHarpGliss(v, [293.66, 440.0, 587.33], {
+        // Spawning phase opens: parchment map unfurl + marble marker + inviting lute triad + subtle bronze gleam
+        playStereoWhoosh(v, { direction: 1, decay: 0.22, gain: 0.22, bright: false });
+        playTactilePop(v, { material: "stone", pitch: 0.94, delay: 0.015, gain: 0.34 });
+        playLuteStrum(v, [293.66, 440.0, 587.33], {
             delay: 0.03,
-            stepSec: 0.065,
-            gain: 0.28,
+            stepSec: 0.068,
+            gain: 0.26,
             decay: 0.72,
-            panStart: -0.35,
-            panEnd: 0.35,
-            shimmerSend: 0.56,
+            panStart: -0.34,
+            panEnd: 0.34,
+            hall: true,
         });
+        playBronzeBell(v, { freq: 587.33, delay: 0.16, decay: 0.95, gain: 0.14, pan: 0.2, hall: true, bright: 0.9 });
         return;
     }
 
-    // Playing phase opens: war-taiko roll + heroic stereo war horns + steel flash!
-    playTaikoHit(v, { heavy: false, pitch: 0.94, delay: 0, gain: 0.44, rimCrack: 0.5 });
-    playTaikoHit(v, { heavy: false, pitch: 1.06, delay: 0.11, gain: 0.48, rimCrack: 0.65 });
-    playTaikoHit(v, { heavy: true, pitch: 0.96, delay: 0.24, gain: 0.72, rimCrack: 0.85, wetSend: 0.54 });
-    playSteelImpact(v, { heavy: false, pitch: 1.24, delay: 0.245, gain: 0.32, wetSend: 0.45 });
+    // Playing phase opens: kettle-drum roll -> steel flash -> rallying war horn -> cast bronze citadel bell
+    playTimpani(v, { freq: 146.83, heavy: true, roll: true, decay: 1.05, gain: 0.6, wetSend: 0.44 });
+    playSteelImpact(v, { heavy: false, pitch: 1.2, delay: 0.135, gain: 0.26, wetSend: 0.36 });
 
     const hornNotes = [
-        { f: 146.83, d: 0.03, len: 0.28, br: 1.0 }, // D3
-        { f: 220.0, d: 0.14, len: 0.28, br: 1.15 }, // A3
-        { f: 293.66, d: 0.25, len: 0.76, br: 1.35 }, // D4 rallying roar
+        { f: 146.83, d: 0.05, len: 0.28, w: 0.9 }, // D3
+        { f: 220.0, d: 0.16, len: 0.32, w: 1.0 }, // A3
+        { f: 293.66, d: 0.29, len: 0.85, w: 1.15 }, // D4 rallying horn
     ];
     for (const n of hornNotes) {
-        playBrassEnsemble(v, {
+        playWarHorn(v, {
             freq: n.f,
             delay: n.d,
-            attack: 0.026,
-            hold: 0.06,
+            attack: 0.03,
+            hold: 0.07,
             decay: n.len,
-            gain: n.f > 250 ? 0.46 : 0.34,
-            brightness: n.br,
-            width: 0.45,
-            goldenHall: true,
+            gain: n.f > 250 ? 0.44 : 0.34,
+            warmth: n.w,
+            width: 0.32,
+            hall: true,
         });
     }
-    playCasinoChime(v, { freq: 587.33, delay: 0.26, decay: 0.64, gain: 0.24, sparkle: 0.7 });
-    playCasinoChime(v, { freq: 880.0, delay: 0.31, decay: 0.68, gain: 0.22, sparkle: 0.8, pan: 0.3 });
+    playBronzeBell(v, { freq: 293.66, delay: 0.3, decay: 1.45, gain: 0.24, hall: true, bright: 0.95 });
 }
 
 /** `ActionError` — Supercell-style tactile double carved-wood *bup-bup* + stone lock edge (zero harsh buzzer). */
@@ -110,10 +105,10 @@ export function synthActionError(v: VoiceRenderCtx, _t: CueTrigger): void {
 }
 
 /**
- * `Victory` — 3 distinct, non-repetitive studio Victory signatures (zero buzzy brass/organ synths):
- *   - `1` Cristal & Arpa:     Dual crossing Karplus-Strong harp waves + clean celesta D5->A5->D6 + golden bell
- *   - `2` Acero & Gloria:     Heroic stereo blade salute + double war-taiko + temple gong + harp chord
- *   - `3` Amanecer & Campanas: Dove of peace + solo breath flute melody + sunlit carillon bells
+ * `Victory` — 3 distinct AoE / AoM / Civ historical triumph signatures (zero casino/chiptune):
+ *   - `1` Fanfarria Imperial:  Kettle-drum roll + D-Mixolydian horn cadence + warm strings + bronze bells
+ *   - `2` Crónica y Laúd:      Crossed steel salute + timpani fifths + modal lute chronicle + warm choir
+ *   - `3` Amanecer de Paz:     Dove flight + solo pastoral flute + lyre/lute strum + abbey bronze bells
  * Game calls (`subtype: 0`) rotate deterministically across all 3 via `v.rng()`.
  */
 export function synthVictory(v: VoiceRenderCtx, t: CueTrigger): void {
@@ -121,253 +116,241 @@ export function synthVictory(v: VoiceRenderCtx, t: CueTrigger): void {
     const style = raw >= 1 && raw <= 3 ? raw : Math.floor(v.rng() * 3) + 1;
 
     if (style === 2) {
-        // 2 · Acero & Gloria: Dual blade salute + war drums + temple gong + acoustic harp chord
-        playSteelImpact(v, { heavy: false, pitch: 1.08, delay: 0.0, gain: 0.24, pan: -0.34, wetSend: 0.32 });
-        playSteelImpact(v, { heavy: false, pitch: 1.32, delay: 0.055, gain: 0.22, pan: 0.34, wetSend: 0.36 });
+        // 2 · Crónica y Laúd: Crossed blade salute + pitched timpani + D-Mixolydian lute + bronze bell + choir
+        playSteelImpact(v, { heavy: false, pitch: 1.04, delay: 0.0, gain: 0.24, pan: -0.34, wetSend: 0.32 });
+        playSteelImpact(v, { heavy: false, pitch: 1.28, delay: 0.06, gain: 0.22, pan: 0.34, wetSend: 0.36 });
         playBuffer(v, {
             buffer: v.bank.bowLoose,
-            delay: 0.012,
-            rate: 0.92,
+            delay: 0.014,
+            rate: 0.9,
             decay: 0.12,
-            gain: 0.26,
-            filterType: "lowpass",
-            filterFreq: 2800,
-        });
-        playStereoWhoosh(v, { direction: 1, decay: 0.28, gain: 0.26, bright: true });
-
-        playTaikoHit(v, { heavy: false, pitch: 1.04, delay: 0.14, gain: 0.42, rimCrack: 0.32, wetSend: 0.4 });
-        playTaikoHit(v, { heavy: true, pitch: 0.9, delay: 0.26, gain: 0.58, rimCrack: 0.35, wetSend: 0.52 });
-
-        playModalHit(v, {
-            baseFreq: 146.83, // D3 temple gong-bell
-            ratios: [0.5, 1.0, 1.5, 2.0, 2.25],
-            gains: [0.34, 0.72, 0.38, 0.24, 0.16],
-            decay: 1.8,
-            delay: 0.265,
-            gain: 0.3,
-            shimmerSend: 0.62,
-        });
-
-        const chord = [293.66, 440.0, 587.33, 739.99, 880.0];
-        chord.forEach((freq, i) => {
-            playHarpPluck(v, {
-                freq,
-                delay: 0.27 + i * 0.04,
-                decay: 1.1,
-                gain: 0.22,
-                pan: -0.5 + i * 0.25,
-                shimmerSend: 0.68,
-            });
-        });
-
-        playChoirPad(v, [293.66, 587.33, 880.0], {
-            delay: 0.34,
-            attack: 0.18,
-            decay: 1.4,
             gain: 0.22,
-            filterFreq: 1650,
+            filterType: "lowpass",
+            filterFreq: 2400,
+        });
+        playStereoWhoosh(v, { direction: 1, decay: 0.26, gain: 0.2, bright: false });
+
+        playTimpani(v, { freq: 146.83, heavy: false, delay: 0.13, decay: 0.72, gain: 0.48, pan: -0.18 });
+        playTimpani(v, { freq: 110.0, heavy: true, delay: 0.27, decay: 1.15, gain: 0.58, pan: 0.14, wetSend: 0.42 });
+
+        playLuteStrum(v, [293.66, 329.63, 369.99, 440.0, 587.33], {
+            delay: 0.26,
+            stepSec: 0.052,
+            gain: 0.3,
+            decay: 1.05,
+            panStart: -0.45,
+            panEnd: 0.45,
+            hall: true,
+        });
+        playBronzeBell(v, {
+            freq: 293.66,
+            delay: 0.28,
+            decay: 1.65,
+            gain: 0.3,
+            hall: true,
+            bright: 0.92,
+        });
+        playChoirPad(v, [293.66, 440.0, 587.33], {
+            delay: 0.36,
+            attack: 0.18,
+            decay: 1.35,
+            gain: 0.24,
+            filterFreq: 1300,
             goldenHall: true,
         });
         return;
     }
 
     if (style === 3) {
-        // 3 · Amanecer & Campanas: Dove of peace + solo breath flute + sunlit carillon bells + harp
-        playStereoWhoosh(v, { direction: 1, decay: 0.34, gain: 0.22, bright: true });
+        // 3 · Amanecer de Paz: Dove of peace + pastoral flute + lute arpeggio + abbey bronze bells + strings
+        playStereoWhoosh(v, { direction: 1, decay: 0.32, gain: 0.18, bright: false });
         playBuffer(v, {
             buffer: v.bank.doveFoley,
             delay: 0.02,
-            rate: 1.06,
+            rate: 1.04,
             decay: 0.85,
-            gain: 0.22,
+            gain: 0.24,
             filterType: "highpass",
             filterFreq: 420,
-            wetSend: 0.48,
+            wetSend: 0.44,
         });
 
         playBreathFlute(v, {
             freq: 440.0, // A4 -> D5
             freqEnd: 587.33,
-            delay: 0.08,
+            delay: 0.09,
             attack: 0.045,
-            decay: 0.36,
-            gain: 0.28,
-            pan: -0.2,
+            decay: 0.42,
+            gain: 0.3,
+            pan: -0.22,
             breath: 0.28,
         });
         playBreathFlute(v, {
             freq: 659.25, // E5 -> F#5
             freqEnd: 739.99,
-            delay: 0.36,
+            delay: 0.38,
             attack: 0.05,
-            decay: 0.72,
+            decay: 0.78,
             gain: 0.3,
-            pan: 0.2,
+            pan: 0.22,
             breath: 0.26,
         });
 
-        const bells = [
-            { f: 587.33, d: 0.34, pan: -0.36 },
-            { f: 880.0, d: 0.48, pan: 0.0 },
-            { f: 1174.66, d: 0.62, pan: 0.36 },
+        playLuteStrum(v, [293.66, 440.0, 587.33, 739.99], {
+            delay: 0.34,
+            stepSec: 0.058,
+            gain: 0.28,
+            decay: 1.05,
+            panStart: -0.46,
+            panEnd: 0.46,
+            hall: true,
+        });
+
+        const abbeyBells = [
+            { f: 293.66, d: 0.34, pan: -0.34, g: 0.22 },
+            { f: 440.0, d: 0.5, pan: 0.0, g: 0.24 },
+            { f: 587.33, d: 0.66, pan: 0.34, g: 0.24 },
         ];
-        for (const b of bells) {
-            playModalHit(v, {
-                baseFreq: b.f,
-                ratios: [1.0, 2.0, 3.0, 4.0],
-                gains: [0.72, 0.3, 0.14, 0.08],
-                decay: 1.25,
+        for (const b of abbeyBells) {
+            playBronzeBell(v, {
+                freq: b.f,
                 delay: b.d,
-                gain: 0.2,
+                decay: 1.45,
+                gain: b.g,
                 pan: b.pan,
-                shimmerSend: 0.74,
+                hall: true,
+                bright: 0.94,
             });
         }
 
-        playHarpGliss(v, [293.66, 440.0, 587.33, 739.99, 1174.66], {
-            delay: 0.36,
-            stepSec: 0.055,
-            gain: 0.24,
-            decay: 1.15,
-            panStart: -0.5,
-            panEnd: 0.5,
-            shimmerSend: 0.72,
-        });
-        playChoirPad(v, [293.66, 369.99, 587.33], {
+        playStringSwell(v, [293.66, 369.99, 587.33], {
             delay: 0.42,
-            attack: 0.2,
-            decay: 1.45,
-            gain: 0.22,
-            filterFreq: 1750,
+            attack: 0.16,
+            hold: 0.14,
+            decay: 1.35,
+            gain: 0.26,
+            brightness: 1.08,
             goldenHall: true,
         });
         return;
     }
 
-    // 1 · Cristal & Arpa (default style 1): Dual crossing harp waves + D5->A5->D6 celesta + pure bell
-    playStereoWhoosh(v, { direction: 1, decay: 0.28, gain: 0.26, bright: true });
-    playBuffer(v, {
-        buffer: v.bank.leatherSnap,
-        rate: 0.94,
-        decay: 0.09,
-        gain: 0.26,
-        filterType: "highpass",
-        filterFreq: 180,
+    // 1 · Fanfarria Imperial (default style 1): Timpani roll + D-Mixolydian War Horn cadence + warm strings + bronze bell
+    playTimpani(v, { freq: 146.83, heavy: true, roll: true, decay: 1.05, gain: 0.58, wetSend: 0.4 });
+    playWarHorn(v, {
+        freq: 146.83, // D3 pickups
+        delay: 0.04,
+        attack: 0.032,
+        hold: 0.04,
+        decay: 0.28,
+        gain: 0.3,
+        warmth: 0.9,
+        hall: true,
     });
-    playTaikoHit(v, { heavy: false, pitch: 0.98, delay: 0.01, gain: 0.36, rimCrack: 0.25, wetSend: 0.38 });
-
-    playHarpGliss(v, [293.66, 369.99, 440.0, 587.33, 659.25, 739.99, 880.0, 1174.66], {
-        delay: 0.03,
-        stepSec: 0.042,
+    playWarHorn(v, {
+        freq: 220.0, // A3
+        delay: 0.18,
+        attack: 0.028,
+        hold: 0.05,
+        decay: 0.32,
         gain: 0.32,
+        warmth: 0.96,
+        hall: true,
+    });
+    playWarHorn(v, {
+        freq: 261.63, // C4 -> D4 Mixolydian heroic leap
+        freqEnd: 293.66,
+        delay: 0.34,
+        attack: 0.032,
+        hold: 0.14,
         decay: 1.05,
-        panStart: -0.62,
-        panEnd: 0.62,
-        shimmerSend: 0.72,
+        gain: 0.42,
+        warmth: 1.12,
+        width: 0.32,
+        hall: true,
     });
-    playHarpGliss(v, [587.33, 880.0, 1174.66, 1479.98], {
-        delay: 0.38,
-        stepSec: 0.055,
-        gain: 0.24,
-        decay: 1.15,
-        panStart: 0.48,
-        panEnd: -0.48,
-        shimmerSend: 0.78,
-    });
-
-    playCasinoChime(v, {
-        freq: 587.33, // D5
-        delay: 0.16,
-        decay: 0.62,
-        gain: 0.22,
-        sparkle: 0.22,
-        pan: -0.3,
-        shimmerSend: 0.62,
-    });
-    playCasinoChime(v, {
-        freq: 880.0, // A5
-        delay: 0.32,
-        decay: 0.72,
-        gain: 0.24,
-        sparkle: 0.24,
-        pan: 0.3,
-        shimmerSend: 0.68,
-    });
-    playCasinoChime(v, {
-        freq: 1174.66, // D6 crown
-        delay: 0.5,
-        decay: 1.15,
-        gain: 0.26,
-        sparkle: 0.26,
-        pan: 0.0,
-        shimmerSend: 0.78,
+    playWarHorn(v, {
+        freq: 440.0, // A4 crowning open fifth
+        delay: 0.44,
+        attack: 0.045,
+        hold: 0.14,
+        decay: 1.0,
+        gain: 0.28,
+        warmth: 1.06,
+        width: 0.28,
+        hall: true,
     });
 
-    playCoinShower(v, {
-        count: 3,
-        delay: 0.48,
-        spacing: 0.065,
-        pitch: 1.08,
-        pitchClimb: 0.04,
-        gain: 0.16,
-        spread: 0.55,
-    });
-    playModalHit(v, {
-        baseFreq: 293.66,
-        ratios: [0.5, 1.0, 1.5, 2.0],
-        gains: [0.32, 0.68, 0.34, 0.22],
+    playStringSwell(v, [293.66, 369.99, 440.0, 587.33], {
+        delay: 0.34,
+        attack: 0.12,
+        hold: 0.18,
         decay: 1.35,
+        gain: 0.28,
+        brightness: 1.12,
+        goldenHall: true,
+    });
+    playBronzeBell(v, {
+        freq: 293.66,
+        delay: 0.34,
+        decay: 1.65,
+        gain: 0.28,
+        pan: -0.22,
+        hall: true,
+        bright: 0.92,
+    });
+    playBronzeBell(v, {
+        freq: 587.33,
         delay: 0.48,
-        gain: 0.18,
-        shimmerSend: 0.58,
+        decay: 1.55,
+        gain: 0.22,
+        pan: 0.24,
+        hall: true,
+        bright: 0.96,
     });
 }
 
 /** `Defeat` / non-victory endgame cues (`1` = FFA podium, `2` = FFA placement, `0` = Defeat Dusk Requiem). */
 export function synthDefeat(v: VoiceRenderCtx, t: CueTrigger): void {
     if (t.subtype === 1) {
-        // FFA Podium (2nd/3rd): noble warm strings + cathedral organ + harp gliss + choir
-        playTaikoHit(v, { heavy: false, pitch: 0.96, delay: 0, gain: 0.48, wetSend: 0.48 });
+        // FFA Podium (2nd/3rd): pitched timpani + warm strings + chronicle lute strum + bronze bell + pipe organ
+        playTimpani(v, { freq: 146.83, heavy: false, decay: 0.9, gain: 0.46, wetSend: 0.42 });
         playStringSwell(v, [293.66, 369.99, 440.0, 587.33], {
-            delay: 0.02,
-            attack: 0.07,
+            delay: 0.03,
+            attack: 0.075,
             hold: 0.12,
-            decay: 0.95,
-            gain: 0.3,
-            brightness: 1.22,
+            decay: 0.98,
+            gain: 0.28,
+            brightness: 1.12,
+            goldenHall: true,
+        });
+        playLuteStrum(v, [293.66, 440.0, 587.33], {
+            delay: 0.08,
+            stepSec: 0.055,
+            gain: 0.24,
+            decay: 0.85,
+            hall: true,
         });
         playOrganChord(v, [146.83, 220.0, 293.66], {
-            delay: 0.04,
+            delay: 0.05,
             attack: 0.06,
             decay: 1.0,
             gain: 0.22,
         });
-        playHarpGliss(v, [293.66, 440.0, 587.33, 739.99, 880.0], {
-            delay: 0.08,
-            stepSec: 0.044,
-            gain: 0.24,
-            decay: 0.85,
-            shimmerSend: 0.65,
-        });
-        playChoirPad(v, [293.66, 440.0, 587.33], {
-            delay: 0.2,
-            attack: 0.12,
-            decay: 1.0,
-            gain: 0.24,
-            goldenHall: true,
-        });
+        playBronzeBell(v, { freq: 293.66, delay: 0.14, decay: 1.35, gain: 0.2, hall: true, bright: 0.9 });
         return;
     }
 
     if (t.subtype === 2) {
-        // FFA Placement: dignified warm string fifth + solemn organ + clean chime
-        playTaikoHit(v, { heavy: true, pitch: 0.86, delay: 0, gain: 0.44, wetSend: 0.48 });
+        // FFA Placement: dignified kettle drum + warm string fifth + solemn organ + bronze abbey bell
+        playTimpani(v, { freq: 146.83, heavy: true, decay: 1.0, gain: 0.46, wetSend: 0.44 });
         playStringSwell(v, [293.66, 440.0], {
             delay: 0.03,
             attack: 0.08,
             decay: 0.95,
-            gain: 0.26,
-            brightness: 1.0,
+            gain: 0.25,
+            brightness: 0.96,
+            goldenHall: true,
         });
         playOrganChord(v, [146.83, 220.0], {
             delay: 0.08,
@@ -375,58 +358,37 @@ export function synthDefeat(v: VoiceRenderCtx, t: CueTrigger): void {
             decay: 1.0,
             gain: 0.22,
         });
-        playCasinoChime(v, {
-            freq: 587.33,
-            delay: 0.24,
-            decay: 0.75,
-            gain: 0.15,
-            sparkle: 0.2,
-            shimmerSend: 0.52,
-        });
+        playBronzeBell(v, { freq: 293.66, delay: 0.24, decay: 1.25, gain: 0.16, hall: true, bright: 0.8 });
         return;
     }
 
-    // 0 · Defeat — Haunting Battlefield Dusk Requiem (ZERO brass horns)
-    // Distant muffled funeral drum heartbeat
-    playBuffer(v, {
-        buffer: v.bank.taikoDrum[1],
-        rate: 0.74,
-        decay: 0.55,
-        gain: 0.48,
-        filterType: "lowpass",
-        filterFreq: 290,
-        wetSend: 0.6,
-    });
-    playBuffer(v, {
-        buffer: v.bank.taikoDrum[1],
-        delay: 0.68,
-        rate: 0.66,
-        decay: 0.55,
-        gain: 0.4,
-        filterType: "lowpass",
-        filterFreq: 260,
-        wetSend: 0.64,
+    // 0 · Defeat — Haunting Battlefield Dusk Requiem
+    // Distant funeral kettle drum heartbeat (D3 -> A2)
+    playTimpani(v, { freq: 146.83, heavy: true, delay: 0.0, decay: 1.15, gain: 0.52, wetSend: 0.56 });
+    playTimpani(v, { freq: 110.0, heavy: true, delay: 0.68, decay: 1.25, gain: 0.44, wetSend: 0.6 });
+
+    // Cathedral cast bronze funeral toll (dark D3 tone)
+    playBronzeBell(v, {
+        freq: 146.83,
+        delay: 0.04,
+        decay: 1.95,
+        gain: 0.34,
+        hall: false,
+        bright: 0.72,
     });
 
-    // Cathedral bronze funeral bell toll (authentic minor-third 1.183x hum partial)
-    playBuffer(v, {
-        buffer: v.bank.steelClash[1],
-        delay: 0.038,
-        rate: 0.52,
-        decay: 0.28,
-        gain: 0.16,
-        filterType: "lowpass",
-        filterFreq: 900,
-        wetSend: 0.58,
-    });
-    playModalHit(v, {
-        baseFreq: 146.83, // D3
-        ratios: [0.5, 1.0, 1.183, 1.506, 2.0, 2.514],
-        gains: [0.36, 0.72, 0.44, 0.26, 0.22, 0.12],
-        decay: 1.85,
-        delay: 0.04,
-        gain: 0.34,
-        shimmerSend: 0.25,
+    // Lone distant mourning war horn sigh (F3 -> D3 D-Phrygian gravity)
+    playWarHorn(v, {
+        freq: 174.61,
+        freqEnd: 146.83,
+        delay: 0.14,
+        attack: 0.08,
+        hold: 0.12,
+        decay: 1.05,
+        gain: 0.28,
+        warmth: 0.62,
+        width: 0.18,
+        hall: false,
     });
 
     // Mournful solo lament flute (F4 -> E4 -> D4)
@@ -436,7 +398,7 @@ export function synthDefeat(v: VoiceRenderCtx, t: CueTrigger): void {
         delay: 0.18,
         attack: 0.06,
         decay: 0.48,
-        gain: 0.28,
+        gain: 0.26,
         pan: -0.22,
         breath: 0.34,
     });
@@ -446,7 +408,7 @@ export function synthDefeat(v: VoiceRenderCtx, t: CueTrigger): void {
         delay: 0.68,
         attack: 0.07,
         decay: 0.88,
-        gain: 0.3,
+        gain: 0.28,
         pan: 0.14,
         breath: 0.36,
     });
@@ -457,15 +419,15 @@ export function synthDefeat(v: VoiceRenderCtx, t: CueTrigger): void {
         attack: 0.14,
         hold: 0.16,
         decay: 1.5,
-        gain: 0.26,
+        gain: 0.24,
         brightness: 0.68,
     });
     playChoirPad(v, [146.83, 220.0, 293.66], {
         delay: 0.34,
         attack: 0.18,
         decay: 1.48,
-        gain: 0.24,
-        filterFreq: 840,
+        gain: 0.22,
+        filterFreq: 820,
         goldenHall: false,
     });
 

@@ -24,22 +24,24 @@ import {
     type VoiceRenderCtx,
 } from "../dsp.ts";
 import {
+    playAnvilCraft,
     playBrassEnsemble,
-    playCasinoChime,
+    playBreathFlute,
+    playBronzeBell,
     playChoirPad,
-    playCinemaBraam,
     playCinematicBlast,
-    playCoinShower,
     playGeigerBurst,
-    playHarpGliss,
-    playHarpPluck,
     playLiquidSplash,
+    playLutePluck,
+    playLuteStrum,
     playOrganChord,
     playSteelImpact,
     playStereoWhoosh,
     playStringSwell,
     playTactilePop,
     playTaikoHit,
+    playTimpani,
+    playWarHorn,
 } from "../instruments.ts";
 import {
     CombatAudioSubtype,
@@ -310,16 +312,16 @@ export function synthAttackStalled(v: VoiceRenderCtx, t: CueTrigger): void {
         rate: 0.82,
         gain: 0.22,
     });
-    playBrassEnsemble(v, {
+    playWarHorn(v, {
         freq: vary(v.rng, 220.0, 0.006), // A3
         freqEnd: 164.81, // E3
         delay: 0.024,
-        attack: 0.022,
+        attack: 0.024,
         hold: 0.02,
         decay: 0.28 + sev * 0.08,
-        gain: 0.24 + sev * 0.1,
-        brightness: 0.72,
-        goldenHall: false,
+        gain: 0.24 + sev * 0.08,
+        warmth: 0.65,
+        hall: false,
     });
     playFilteredNoise(v, {
         color: "brown",
@@ -659,228 +661,250 @@ export function synthAttackCancelled(v: VoiceRenderCtx, _t: CueTrigger): void {
     });
 }
 
+const MIXOLYDIAN_CASCADE_HZ = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99];
+
 /**
- * `CascadeStep` — Pure Supercell / Casino Combo Escalator (`subtype`: chain step `1..8`).
- * Climbs `MAJOR9_D` while dynamically stacking harp plucks, gold coin clinks,
- * stereo sparkle, and chest-thumping taiko weight at peak momentum!
+ * `CascadeStep` — Historical AoE/Civ Combo Escalator (`subtype`: chain step `1..8`).
+ * Climbs `MIXOLYDIAN_CASCADE_HZ` with carved wood/stone pops, wooden lute plucks,
+ * pitched timpani, cast bronze bell, and decisive war-horn cadence at high combos.
  */
 export function synthCascadeStep(v: VoiceRenderCtx, t: CueTrigger): void {
     const step = clamp(Math.round(t.subtype), 1, 8);
-    const idx = clamp(step + 3, 4, MAJOR9_D.length - 2);
-    const freq = MAJOR9_D[idx];
+    const freq = MIXOLYDIAN_CASCADE_HZ[step - 1];
     const ratio = (step - 1) / 7;
 
-    // Tactile pop anchor so every combo hit feels physically crisp
+    // Tactile wood/stone foundation click
     playTactilePop(v, {
         material: step >= 5 ? "stone" : "wood",
-        pitch: 1.0 + ratio * 0.42,
-        popBend: 1.24,
-        gain: 0.28 + ratio * 0.1,
-        shimmerSend: 0.18 + ratio * 0.2,
+        pitch: 0.96 + ratio * 0.34,
+        popBend: 1.16,
+        gain: 0.26 + ratio * 0.08,
+        shimmerSend: 0.12 + ratio * 0.14,
     });
-    if (step >= 4) {
-        playBuffer(v, {
-            buffer: v.bank.brassLatch[0],
-            delay: 0.008,
-            rate: 1.08 + ratio * 0.24,
-            decay: 0.048,
-            gain: 0.16,
-            shimmerSend: 0.22,
-        });
-    }
 
-    // Glassy celesta main pitch climbing the golden ladder
-    playCasinoChime(v, {
+    // Modal acoustic lute ladder
+    playLutePluck(v, {
         freq,
-        decay: 0.34 + ratio * 0.32,
-        gain: 0.3 + ratio * 0.14,
-        sparkle: 0.35 + ratio * 0.65,
-        shimmerSend: 0.42 + ratio * 0.3,
+        delay: 0.008,
+        decay: 0.42 + ratio * 0.3,
+        gain: 0.3 + ratio * 0.1,
+        pan: (step % 2 === 0 ? 1 : -1) * 0.22,
+        hall: true,
     });
 
-    // Step 3+: Karplus-Strong harp fifth blooms alongside!
+    // Step 3+: Pitched kettle drum + open fifth lute resonance
     if (step >= 3) {
-        playHarpPluck(v, {
-            freq: MAJOR9_D[Math.min(idx + 1, MAJOR9_D.length - 1)],
-            delay: 0.022,
-            decay: 0.44 + ratio * 0.22,
-            gain: 0.24 + ratio * 0.08,
-            pan: (step % 2 === 0 ? 1 : -1) * 0.35,
-            shimmerSend: 0.55,
+        playTimpani(v, {
+            freq: step >= 6 ? 146.83 : 110.0,
+            heavy: step >= 7,
+            delay: 0.006,
+            decay: 0.55 + ratio * 0.25,
+            gain: 0.26 + ratio * 0.14,
+        });
+        playLutePluck(v, {
+            freq: clamp(freq * 1.498, 293.66, 1174.66),
+            delay: 0.028,
+            decay: 0.48,
+            gain: 0.2,
+            pan: (step % 2 === 0 ? -1 : 1) * 0.34,
+            hall: true,
         });
     }
 
-    // Step 6+: Grounding taiko chest punch + upper harmony chord!
-    if (step >= 6) {
-        playTaikoHit(v, { heavy: step >= 8, pitch: 1.02, gain: 0.42 + (step - 6) * 0.08, rimCrack: 0.5 });
-        playCasinoChime(v, {
-            freq: MAJOR9_D[Math.min(idx + 2, MAJOR9_D.length - 1)],
-            delay: 0.042,
-            decay: 0.58,
-            gain: 0.22,
-            sparkle: 0.95,
-            pan: 0.38,
-            shimmerSend: 0.72,
+    // Step 5+: Warm cast bronze abbey bell overtone
+    if (step >= 5) {
+        playBronzeBell(v, {
+            freq,
+            delay: 0.022,
+            decay: 0.72 + ratio * 0.28,
+            gain: 0.18 + (step - 5) * 0.025,
+            pan: 0.26,
+            hall: true,
+            bright: 0.9,
+        });
+    }
+
+    // Step 7+: Commanding rallying war horn fifth
+    if (step >= 7) {
+        playWarHorn(v, {
+            freq: freq * 0.5,
+            delay: 0.018,
+            attack: 0.024,
+            hold: 0.04,
+            decay: 0.38,
+            gain: 0.24 + (step - 7) * 0.06,
+            warmth: 0.98,
+            hall: true,
         });
     }
 }
 
 /**
- * `KillStreak` — Dramatically escalating Multi-Kill Fanfare (`subtype`: `1..8`).
- * Builds cleanly from `×1..×3` into exaggerated blockbuster overdrive at `×4`, `×5`, and `×6+`!
+ * `KillStreak` — Historical AoE / AoM / Civ Escalating Conquest Fanfare (`subtype`: `1..8`).
+ * Clean orchestral kettle drums, war horns in open fifths, modal lute/strings, and bronze bells
+ * — escalates dramatically through `×6+` with zero casino coin scatter or FM buzz.
  */
 export function synthKillStreak(v: VoiceRenderCtx, t: CueTrigger): void {
     const tier = clamp(Math.round(t.subtype), 1, 8);
     const level = clamp((tier - 1) / 5, 0, 1.35);
     const baseIdx = clamp(tier + 2, 3, MAJOR9_D.length - 4);
-    const chord =
-        tier >= 4
-            ? [MAJOR9_D[baseIdx], MAJOR9_D[baseIdx + 1], MAJOR9_D[baseIdx + 2], MAJOR9_D[baseIdx + 3]]
-            : tier === 3
-              ? [MAJOR9_D[baseIdx], MAJOR9_D[baseIdx + 1], MAJOR9_D[baseIdx + 2]]
-              : [MAJOR9_D[baseIdx], MAJOR9_D[baseIdx + 2]];
+    const chord = [
+        MAJOR9_D[baseIdx],
+        MAJOR9_D[baseIdx + 1],
+        MAJOR9_D[baseIdx + 2],
+        MAJOR9_D[baseIdx + 3],
+    ];
 
-    // Primary cinema drum slam (doubles up at tier >= 4)
-    playTaikoHit(v, {
-        heavy: tier >= 3,
-        pitch: 1.06 - level * 0.12,
-        gain: 0.46 + Math.min(0.22, level * 0.18),
-        rimCrack: 0.55 + Math.min(0.35, level * 0.28),
-        wetSend: 0.42,
-    });
-    if (tier >= 4) {
-        playTaikoHit(v, {
-            heavy: true,
-            pitch: 0.88,
-            delay: 0.095,
-            gain: 0.52 + Math.min(0.14, level * 0.1),
-            rimCrack: 0.72,
-            wetSend: 0.52,
+    // Primary kettle drum foundation (escalates to double timpani / roll at higher tiers)
+    if (tier <= 2) {
+        playTimpani(v, {
+            freq: 146.83,
+            heavy: false,
+            decay: 0.75,
+            gain: 0.44 + level * 0.12,
         });
+        playWarHorn(v, {
+            freq: tier === 1 ? 293.66 : 329.63,
+            delay: 0.018,
+            attack: 0.024,
+            hold: 0.04,
+            decay: 0.34,
+            gain: 0.3 + level * 0.06,
+            warmth: 0.92,
+            hall: true,
+        });
+        playLutePluck(v, {
+            freq: tier === 1 ? 587.33 : 659.25,
+            delay: 0.022,
+            decay: 0.52,
+            gain: 0.24,
+            pan: 0.22,
+            hall: true,
+        });
+        return;
     }
 
-    // Heroic brass stab (rises a celebratory major third at tier >= 4, adds fifth harmony at tier >= 3)
-    playBrassEnsemble(v, {
-        freq: chord[0] * 0.5,
-        freqEnd: tier >= 4 ? chord[0] * 0.625 : undefined,
-        delay: 0.015,
-        attack: 0.02,
-        hold: 0.05 + Math.min(0.06, level * 0.05),
-        decay: 0.34 + Math.min(0.36, level * 0.28),
-        gain: 0.3 + Math.min(0.16, level * 0.12),
-        brightness: 1.15 + Math.min(0.45, level * 0.34),
+    if (tier === 3) {
+        playTimpani(v, { freq: 110.0, heavy: false, delay: 0, decay: 0.65, gain: 0.4, pan: -0.2 });
+        playTimpani(v, { freq: 146.83, heavy: true, delay: 0.09, decay: 0.85, gain: 0.48, pan: 0.15 });
+        playWarHorn(v, {
+            freq: 293.66,
+            delay: 0.02,
+            attack: 0.024,
+            hold: 0.05,
+            decay: 0.42,
+            gain: 0.32,
+            warmth: 0.96,
+            hall: true,
+        });
+        playWarHorn(v, {
+            freq: 440.0,
+            delay: 0.09,
+            attack: 0.026,
+            hold: 0.06,
+            decay: 0.48,
+            gain: 0.26,
+            warmth: 1.02,
+            hall: true,
+        });
+        playBronzeBell(v, { freq: 587.33, delay: 0.095, decay: 0.95, gain: 0.22, hall: true, bright: 0.95 });
+        return;
+    }
+
+    if (tier === 4) {
+        playTimpani(v, { freq: 146.83, heavy: true, roll: true, decay: 0.95, gain: 0.54 });
+        playSteelImpact(v, { heavy: false, pitch: 1.18, delay: 0.012, gain: 0.26, wetSend: 0.34 });
+        playWarHorn(v, {
+            freq: 293.66,
+            freqEnd: 369.99,
+            delay: 0.025,
+            attack: 0.024,
+            hold: 0.06,
+            decay: 0.52,
+            gain: 0.34,
+            warmth: 1.05,
+            hall: true,
+        });
+        playWarHorn(v, {
+            freq: 440.0,
+            delay: 0.135,
+            attack: 0.028,
+            hold: 0.08,
+            decay: 0.56,
+            gain: 0.28,
+            warmth: 1.08,
+            hall: true,
+        });
+        playStringSwell(v, [293.66, 369.99, 440.0], {
+            delay: 0.04,
+            attack: 0.05,
+            hold: 0.06,
+            decay: 0.62,
+            gain: 0.26,
+            brightness: 1.14,
+            goldenHall: true,
+        });
+        return;
+    }
+
+    // Tier 5 & 6+: Imperial Age / Monumental Heroic Fanfare
+    playTimpani(v, { freq: 146.83, heavy: true, roll: true, decay: 1.1, gain: 0.58, wetSend: 0.44 });
+    playTaikoHit(v, { heavy: true, pitch: 0.92, delay: 0.13, gain: 0.44, rimCrack: 0.38, wetSend: 0.4 });
+    playSteelImpact(v, { heavy: false, pitch: 1.2, delay: 0.01, gain: 0.26, pan: -0.32, wetSend: 0.32 });
+
+    const horns = tier >= 6 ? [146.83, 220.0, 293.66] : [220.0, 293.66, 440.0];
+    horns.forEach((f, i) => {
+        playWarHorn(v, {
+            freq: f,
+            delay: 0.03 + i * 0.052,
+            attack: 0.028,
+            hold: 0.08,
+            decay: 0.68 + level * 0.12,
+            gain: 0.34 - i * 0.03,
+            warmth: 1.04 + i * 0.05,
+            width: 0.3,
+            hall: true,
+        });
+    });
+
+    playLuteStrum(v, [293.66, 369.99, 440.0, 587.33], {
+        delay: 0.035,
+        stepSec: 0.038,
+        gain: 0.26,
+        decay: 0.82,
+        hall: true,
+    });
+    playBronzeBell(v, { freq: 293.66, delay: 0.13, decay: 1.25, gain: 0.24, pan: -0.24, hall: true, bright: 0.95 });
+    playBronzeBell(v, { freq: 587.33, delay: 0.16, decay: 1.15, gain: 0.2, pan: 0.26, hall: true, bright: 0.95 });
+    playChoirPad(v, chord.slice(0, 3), {
+        delay: 0.09,
+        attack: 0.1,
+        decay: 0.85,
+        gain: 0.22,
+        filterFreq: 1320,
         goldenHall: true,
     });
-    if (tier >= 3) {
-        playBrassEnsemble(v, {
-            freq: chord[0] * 0.75,
-            delay: 0.045,
-            attack: 0.022,
-            hold: 0.06,
-            decay: 0.44 + Math.min(0.24, level * 0.2),
-            gain: 0.26 + Math.min(0.12, level * 0.08),
-            brightness: 1.24,
-            goldenHall: true,
-        });
-    }
+    playSubDrop(v, 108, 36, 0.42, 0.3, 0.015);
 
-    // Celesta sparkle ladder
-    chord.forEach((freq, i) => {
-        playCasinoChime(v, {
-            freq,
-            delay: 0.015 + i * 0.04,
-            decay: 0.38 + i * 0.08,
-            gain: 0.24 + Math.min(0.12, level * 0.08),
-            sparkle: 0.55 + Math.min(0.42, level * 0.35),
-            pan: -0.45 + (chord.length > 1 ? (0.9 * i) / (chord.length - 1) : 0.45),
-            shimmerSend: 0.68,
-        });
-    });
-
-    // Tier 4+: Hype steel slash + soaring string swell
-    if (tier >= 4) {
-        playSteelImpact(v, { heavy: false, pitch: 1.26, delay: 0.008, gain: 0.28, wetSend: 0.36 });
-        playStringSwell(v, chord.slice(0, 3), {
-            delay: 0.02,
-            attack: 0.04,
-            hold: 0.06,
-            decay: 0.56,
-            gain: 0.26,
-            brightness: 1.28,
-        });
-    }
-
-    // Tier 5+: Cinema braam overdrive + upward whoosh + golden harp gliss + choir halo + sub drop
-    if (tier >= 5) {
-        playCinemaBraam(v, {
-            freq: 146.83, // D3
-            delay: 0.01,
-            attack: 0.024,
-            hold: 0.08,
-            decay: 0.62,
-            gain: 0.42,
-            drive: 1.15,
-        });
-        playStereoWhoosh(v, { direction: 1, delay: 0.01, decay: 0.24, gain: 0.26, bright: true });
-        playHarpGliss(v, chord, {
-            delay: 0.03,
-            stepSec: 0.028,
-            gain: 0.28,
-            decay: 0.72,
-            shimmerSend: 0.72,
-        });
-        playChoirPad(v, chord.slice(0, 3), {
-            delay: 0.06,
-            attack: 0.09,
-            decay: 0.78,
-            gain: 0.24,
-            goldenHall: true,
-        });
-        playSubDrop(v, 112, 36, 0.46, 0.36, 0.01);
-    }
-
-    // Tier 6+: Full GODLIKE pyrotechnic climax (blast crack + sub braam + FM growl + coin jackpot + octave crown)
     if (tier >= 6) {
-        playCinematicBlast(v, { scale: 0.48, delay: 0.005, tailSec: 0.55, gain: 0.44 });
-        playCinemaBraam(v, {
-            freq: 73.42, // D2 sub-octave
-            delay: 0.03,
-            attack: 0.03,
+        playTimpani(v, { freq: 110.0, heavy: true, delay: 0.22, decay: 1.2, gain: 0.52, wetSend: 0.48 });
+        playSteelImpact(v, { heavy: false, pitch: 1.32, delay: 0.032, gain: 0.24, pan: 0.34, wetSend: 0.34 });
+        playOrganChord(v, [73.42, 146.83], {
+            delay: 0.12,
+            attack: 0.07,
             hold: 0.12,
-            decay: 0.82,
-            gain: 0.48,
-            drive: 1.25,
-        });
-        playFmTone(v, {
-            carrierType: "sawtooth",
-            modType: "triangle",
-            carrierFreq: 124,
-            carrierFreqEnd: 42,
-            modRatio: 1.41,
-            modIndex: 4.0,
-            modIndexEnd: 0.6,
-            delay: 0.02,
-            attack: 0.035,
-            decay: 0.58,
+            decay: 0.98,
             gain: 0.24,
-            wetSend: 0.34,
+            brightness: 0.92,
         });
-        playCoinShower(v, {
-            count: 5,
-            delay: 0.08,
-            spacing: 0.036,
-            pitch: 1.12,
-            pitchClimb: 0.06,
-            gain: 0.24,
-            spread: 0.64,
-        });
-        playCasinoChime(v, {
-            freq: Math.min(2600, chord[chord.length - 1] * 2),
-            delay: 0.11,
-            decay: 0.72,
-            gain: 0.24,
-            sparkle: 0.95,
-            shimmerSend: 0.82,
+        playStringSwell(v, [293.66, 369.99, 440.0, 587.33], {
+            delay: 0.12,
+            attack: 0.07,
+            hold: 0.12,
+            decay: 0.95,
+            gain: 0.28,
+            brightness: 1.18,
+            goldenHall: true,
         });
     }
 }
@@ -1010,11 +1034,10 @@ export function synthPlayerEliminated(v: VoiceRenderCtx, t: CueTrigger): void {
 }
 
 /**
- * `StreakStinger` — Tight, strictly in-tune D Major9 / D Aeolian stingers (`KillStreak`-grade harmony).
+ * `StreakStinger` — Historical AoE / AoM / Civ D-Mode Battlefield Stingers.
  * Bit-packed `subtype` (`(step << 4) | kind`):
  *   - `kind`: `0` Naval, `1` Nuclear, `2` Upgrade, `3` Capture, `4` Landing,
  *             `5` ComboOffense, `6` ComboDefense, `7` TerritoryAdvance.
- *   - `step`: `1..8` milestone escalation snapped strictly to `D` musical intervals (zero microtonal detune).
  */
 export function synthStreakStinger(v: VoiceRenderCtx, t: CueTrigger): void {
     const rawSub = Math.max(0, Math.round(t.subtype));
@@ -1024,172 +1047,183 @@ export function synthStreakStinger(v: VoiceRenderCtx, t: CueTrigger): void {
 
     const dMajRoots = [293.66, 329.63, 369.99, 440.0]; // D4, E4, F#4, A4
     const dFifths = [440.0, 493.88, 587.33, 659.25];   // A4, B4, D5, E5
-    const dTops = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98]; // D5..F#6
+    const dTops = [587.33, 659.25, 739.99, 880.0, 587.33, 659.25, 739.99, 880.0];
     const rootIdx = clamp(Math.floor((step - 1) / 2), 0, 3);
     const root = dMajRoots[rootIdx];
     const fifth = dFifths[rootIdx];
     const topNote = dTops[step - 1];
 
     if (kind === StreakStingerSubtype.Naval) {
-        // 0 · NavalStreak: surf splash + crisp taiko + strictly in-tune brass fourth/fifth + strings
-        playLiquidSplash(v, { gain: 0.22, decay: 0.24, pitch: 1.04 });
-        playTaikoHit(v, { heavy: false, pitch: 1.02, gain: 0.34, rimCrack: 0.35 });
-        playBrassEnsemble(v, {
-            freq: root,
-            freqEnd: fifth,
-            delay: 0.016,
-            attack: 0.02,
+        // 0 · NavalStreak: ocean surf + kettle drum + maritime war horn fifth + ship's bronze bell + strings
+        playLiquidSplash(v, { gain: 0.22, decay: 0.26, pitch: 1.02 });
+        playTimpani(v, { freq: 146.83, delay: 0.006, decay: 0.72, gain: 0.36 });
+        playWarHorn(v, {
+            freq: root * 0.5,
+            freqEnd: fifth * 0.5,
+            delay: 0.018,
+            attack: 0.025,
             hold: 0.04,
-            decay: 0.28,
-            gain: 0.26 + ratio * 0.06,
-            brightness: 1.12 + ratio * 0.2,
-            goldenHall: true,
+            decay: 0.38,
+            gain: 0.28 + ratio * 0.05,
+            warmth: 0.92,
+            hall: true,
         });
-        playStringSwell(v, [root, topNote], {
-            delay: 0.025,
-            attack: 0.03,
-            decay: 0.32,
+        playBronzeBell(v, { freq: topNote, delay: 0.03, decay: 0.95, gain: 0.18, pan: 0.26, hall: true, bright: 0.9 });
+        playStringSwell(v, [root, fifth], {
+            delay: 0.028,
+            attack: 0.04,
+            decay: 0.42,
             gain: 0.2,
-            brightness: 1.18,
+            brightness: 1.08,
+            goldenHall: true,
         });
         return;
     }
 
     if (kind === StreakStingerSubtype.Nuclear) {
-        // 1 · NuclearStreak: Geiger ticks + heavy steel seal + in-tune D2 braam + pure sonar octave
+        // 1 · NuclearStreak: Geiger ticks + heavy steel + deep kettle drum + ominous horn + bronze bell
         playGeigerBurst(v, { delay: 0.0, decay: 0.24, gain: 0.24, hum: false });
-        playSteelImpact(v, { heavy: true, pitch: 0.88, delay: 0.01, gain: 0.32, wetSend: 0.34 });
-        playCinemaBraam(v, {
-            freq: 146.83, // D3
-            delay: 0.02,
-            attack: 0.022,
-            hold: 0.05,
-            decay: 0.38,
-            gain: 0.36,
+        playSteelImpact(v, { heavy: true, pitch: 0.86, delay: 0.01, gain: 0.3, wetSend: 0.34 });
+        playTimpani(v, { freq: 110.0, heavy: true, delay: 0.014, decay: 0.95, gain: 0.48, wetSend: 0.42 });
+        playWarHorn(v, {
+            freq: 146.83,
+            freqEnd: 155.56, // D3 -> Eb3 Phrygian tension
+            delay: 0.022,
+            attack: 0.032,
+            hold: 0.06,
+            decay: 0.48,
+            gain: 0.32,
+            warmth: 0.65,
+            hall: false,
         });
-        playFmTone(v, {
-            carrierFreq: 587.33,
-            carrierFreqEnd: 880.0,
-            modRatio: 1.0,
-            modIndex: 0.14,
-            modIndexEnd: 0.03,
-            delay: 0.03,
-            attack: 0.008,
-            decay: 0.28,
-            gain: 0.16,
-            wetSend: 0.32,
-        });
+        playBronzeBell(v, { freq: 587.33, delay: 0.036, decay: 0.88, gain: 0.16, hall: false, bright: 0.8 });
         return;
     }
 
     if (kind === StreakStingerSubtype.Upgrade) {
-        // 2 · UpgradeStreak: steel tap + compact taiko + organized D Maj triad + 2 clean coins
-        playSteelImpact(v, { heavy: false, pitch: 1.18, gain: 0.22, wetSend: 0.24 });
-        playTaikoHit(v, { heavy: false, pitch: 1.1, delay: 0.006, gain: 0.3, rimCrack: 0.3 });
-        playStringSwell(v, [293.66, 369.99, 440.0], {
-            delay: 0.018,
-            attack: 0.028,
-            decay: 0.34,
+        // 2 · UpgradeStreak: carpenter wood + anvil + kettle drum + modal lute strum + warm strings
+        playAnvilCraft(v, { pitch: 1.06, woodTap: true, gain: 0.26 });
+        playTimpani(v, { freq: 146.83, delay: 0.014, decay: 0.65, gain: 0.32 });
+        playLuteStrum(v, [293.66, 369.99, 440.0], {
+            delay: 0.028,
+            stepSec: 0.038,
             gain: 0.24,
-            brightness: 1.24,
+            decay: 0.58,
+            hall: true,
         });
-        playCoinShower(v, { count: 2, delay: 0.03, spacing: 0.045, pitch: 1.08, gain: 0.18, spread: 0.42 });
+        playStringSwell(v, [293.66, 369.99, 440.0], {
+            delay: 0.035,
+            attack: 0.04,
+            decay: 0.44,
+            gain: 0.22,
+            brightness: 1.12,
+            goldenHall: true,
+        });
         return;
     }
 
     if (kind === StreakStingerSubtype.Capture) {
-        // 3 · StructureCaptureStreak: fortress taiko + steel lock + heroic D4->A4 brass + matching chime
-        playTaikoHit(v, { heavy: step >= 4, pitch: 1.0, gain: 0.42, rimCrack: 0.48 });
-        playSteelImpact(v, { heavy: false, pitch: 1.16, delay: 0.008, gain: 0.24, wetSend: 0.28 });
-        playBrassEnsemble(v, {
+        // 3 · StructureCaptureStreak: fortress kettle drum + steel lock + heroic D4->A4 horns + bronze bell
+        playTimpani(v, { freq: 146.83, heavy: step >= 4, delay: 0, decay: 0.85, gain: 0.46 });
+        playSteelImpact(v, { heavy: false, pitch: 1.14, delay: 0.01, gain: 0.24, wetSend: 0.28 });
+        playWarHorn(v, {
             freq: 293.66,
-            delay: 0.018,
-            attack: 0.018,
-            hold: 0.035,
-            decay: 0.28,
-            gain: 0.26,
-            brightness: 1.15,
-            goldenHall: true,
-        });
-        playBrassEnsemble(v, {
-            freq: 440.0,
-            delay: 0.04,
-            attack: 0.02,
+            delay: 0.02,
+            attack: 0.024,
             hold: 0.04,
             decay: 0.34,
-            gain: 0.24 + ratio * 0.06,
-            brightness: 1.22,
-            goldenHall: true,
+            gain: 0.28,
+            warmth: 1.02,
+            hall: true,
         });
-        playCasinoChime(v, { freq: topNote, delay: 0.042, decay: 0.34, gain: 0.18, sparkle: 0.42 });
+        playWarHorn(v, {
+            freq: 440.0,
+            delay: 0.055,
+            attack: 0.024,
+            hold: 0.05,
+            decay: 0.42,
+            gain: 0.24 + ratio * 0.05,
+            warmth: 1.08,
+            hall: true,
+        });
+        playBronzeBell(v, { freq: 587.33, delay: 0.06, decay: 0.92, gain: 0.2, hall: true, bright: 0.95 });
         return;
     }
 
     if (kind === StreakStingerSubtype.Landing) {
-        // 4 · LandingStreak: surf splash + amphibious twin drum + strictly in-tune A3 -> D4 lift
+        // 4 · LandingStreak: surf splash + twin beachhead kettle drums + A3->D4 war horn + strings
         playLiquidSplash(v, { gain: 0.24, decay: 0.26, pitch: 1.02 });
-        playTaikoHit(v, { heavy: false, pitch: 1.0, delay: 0.012, gain: 0.34, rimCrack: 0.42 });
-        playTaikoHit(v, { heavy: false, pitch: 1.12, delay: 0.075, gain: 0.28, rimCrack: 0.32 });
-        playBrassEnsemble(v, {
-            freq: 220.0, // A3
-            freqEnd: 293.66, // D4
-            delay: 0.028,
-            attack: 0.022,
-            hold: 0.04,
-            decay: 0.28,
-            gain: 0.26 + ratio * 0.06,
-            brightness: 1.14,
-            goldenHall: true,
+        playTimpani(v, { freq: 110.0, delay: 0.01, decay: 0.56, gain: 0.34, pan: -0.2 });
+        playTimpani(v, { freq: 146.83, delay: 0.085, decay: 0.72, gain: 0.38, pan: 0.2 });
+        playWarHorn(v, {
+            freq: 220.0,
+            freqEnd: 293.66,
+            delay: 0.032,
+            attack: 0.026,
+            hold: 0.05,
+            decay: 0.38,
+            gain: 0.28 + ratio * 0.05,
+            warmth: 1.0,
+            hall: true,
         });
         playStringSwell(v, [293.66, 440.0], {
-            delay: 0.032,
-            attack: 0.032,
-            decay: 0.32,
+            delay: 0.04,
+            attack: 0.04,
+            decay: 0.4,
             gain: 0.2,
+            goldenHall: true,
         });
         return;
     }
 
     if (kind === StreakStingerSubtype.ComboOffense) {
-        // 5 · AttackCombo (Offense): whoosh + kinetic bow snap + steel slash + rising D Maj triad
-        playStereoWhoosh(v, { direction: 1, decay: 0.12, gain: 0.22, bright: true });
-        playBuffer(v, { buffer: v.bank.bowLoose, delay: 0.004, rate: 1.06, decay: 0.1, gain: 0.28, pan: -0.22 });
-        playSteelImpact(v, { heavy: false, pitch: 1.2, delay: 0.014, gain: 0.22, pan: 0.26, wetSend: 0.24 });
-        playStringSwell(v, [root, fifth, topNote], {
+        // 5 · AttackCombo (Offense): whoosh + bow snap + steel slash + brisk lute strum + soaring strings
+        playStereoWhoosh(v, { direction: 1, decay: 0.12, gain: 0.2, bright: false });
+        playBuffer(v, { buffer: v.bank.bowLoose, delay: 0.004, rate: 1.04, decay: 0.1, gain: 0.26, pan: -0.22 });
+        playSteelImpact(v, { heavy: false, pitch: 1.18, delay: 0.014, gain: 0.22, pan: 0.26, wetSend: 0.24 });
+        playLuteStrum(v, [root, fifth, topNote], {
             delay: 0.02,
-            attack: 0.024,
-            decay: 0.28,
+            stepSec: 0.034,
             gain: 0.22,
-            brightness: 1.26,
+            decay: 0.48,
+            hall: true,
         });
-        return;
-    }
-
-    if (kind === StreakStingerSubtype.ComboDefense) {
-        // 6 · AttackCombo (Defense): resolute taiko + heavy shield + solemn organ fifth + firm A3 horn
-        playTaikoHit(v, { heavy: true, pitch: 0.92, gain: 0.42, rimCrack: 0.35 });
-        playSteelImpact(v, { heavy: true, pitch: 0.94, delay: 0.01, gain: 0.28, wetSend: 0.3 });
-        playOrganChord(v, [146.83, 220.0, 293.66], {
-            delay: 0.022,
-            attack: 0.025,
-            decay: 0.36,
-            gain: 0.24,
-        });
-        playBrassEnsemble(v, {
-            freq: 220.0,
-            delay: 0.028,
-            attack: 0.02,
-            hold: 0.03,
-            decay: 0.28,
-            gain: 0.22 + ratio * 0.05,
-            brightness: 1.05,
+        playStringSwell(v, [root, fifth], {
+            delay: 0.024,
+            attack: 0.03,
+            decay: 0.34,
+            gain: 0.2,
+            brightness: 1.14,
             goldenHall: true,
         });
         return;
     }
 
-    // 7 · TerritoryAdvance (+50 / +100 / +250... TILES): crisp breeze + leaf brush + soaring D Maj9 strings
-    playStereoWhoosh(v, { direction: 1, decay: 0.14, gain: 0.2, bright: true });
+    if (kind === StreakStingerSubtype.ComboDefense) {
+        // 6 · AttackCombo (Defense): resolute timpani + heavy shield + solemn organ + steadfast A3 war horn
+        playTimpani(v, { freq: 110.0, heavy: true, delay: 0, decay: 0.85, gain: 0.44 });
+        playSteelImpact(v, { heavy: true, pitch: 0.92, delay: 0.01, gain: 0.28, wetSend: 0.3 });
+        playOrganChord(v, [146.83, 220.0, 293.66], {
+            delay: 0.022,
+            attack: 0.028,
+            decay: 0.42,
+            gain: 0.24,
+        });
+        playWarHorn(v, {
+            freq: 220.0,
+            delay: 0.028,
+            attack: 0.024,
+            hold: 0.04,
+            decay: 0.36,
+            gain: 0.26 + ratio * 0.05,
+            warmth: 0.94,
+            hall: true,
+        });
+        return;
+    }
+
+    // 7 · TerritoryAdvance: forest breeze + leaves + modal lute strum + soaring strings (+ flute/bell crest)
+    playStereoWhoosh(v, { direction: 1, decay: 0.14, gain: 0.18, bright: false });
     playBuffer(v, {
         buffer: v.bank.leafRustle,
         randomOffset: true,
@@ -1199,14 +1233,32 @@ export function synthStreakStinger(v: VoiceRenderCtx, t: CueTrigger): void {
         filterType: "highpass",
         filterFreq: 700,
     });
-    playStringSwell(v, [293.66, 369.99, 587.33], {
+    playLuteStrum(v, [293.66, 440.0, 587.33], {
         delay: 0.016,
-        attack: 0.032,
-        decay: 0.36,
+        stepSec: 0.04,
         gain: 0.24,
-        brightness: 1.22,
+        decay: 0.56,
+        hall: true,
+    });
+    playStringSwell(v, [293.66, 369.99, 587.33], {
+        delay: 0.024,
+        attack: 0.036,
+        decay: 0.42,
+        gain: 0.22,
+        brightness: 1.12,
+        goldenHall: true,
     });
     if (step >= 3) {
-        playCasinoChime(v, { freq: topNote, delay: 0.032, decay: 0.26, gain: 0.15, sparkle: 0.35 });
+        playBreathFlute(v, {
+            freq: 587.33,
+            delay: 0.045,
+            attack: 0.024,
+            decay: 0.28,
+            gain: 0.18,
+            pan: 0.24,
+        });
+    }
+    if (step >= 5) {
+        playBronzeBell(v, { freq: 587.33, delay: 0.04, decay: 0.78, gain: 0.15, hall: true, bright: 0.9 });
     }
 }
