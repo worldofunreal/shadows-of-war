@@ -84,7 +84,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     const HOVER_TARGET_RADIUS = TUTORIAL_HOVER_RADIUS;
 
     function targetPlayer(step: CampaignRecord | null, hud: CampaignRecord | null | undefined) {
-        const target = step && ((step.trigger && step.trigger.target) || (step.marker && step.marker.target));
+        // A target list is worked in order, so its current target is the marker's.
+        const target =
+            step &&
+            (Array.isArray(step.trigger?.targets)
+                ? markerTargetFor(step as CampaignStep)
+                : (step.trigger && step.trigger.target) || (step.marker && step.marker.target));
         const players = (hud && hud.players) || [];
         if (Object.hasOwn(PICKED_PLAYER_FACTS, target)) {
             const id = Number(hud?.tutorial?.facts?.[PICKED_PLAYER_FACTS[target]]);
@@ -626,14 +631,20 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             ["attack", "contact", "defeated", "eliminated"].includes(triggerType);
         if (dynamicFactionAction) {
             const mode = tutorial.target_action_mode;
+            const markedFallback = () =>
+                mapGuideAnchor(tutorial.target_nameplate) || fallbackAnchor(step, tutorial);
             if (usesPreciseAttackGuide(step) && window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches) {
                 const action = tutorial.target_action_precise;
-                if (!action || action.offscreen || !["attack", "expand", "attack_path"].includes(mode)) return null;
+                if (!action || action.offscreen || !["attack", "expand", "attack_path"].includes(mode)) {
+                    return markedFallback();
+                }
                 return { x: action.x, y: action.y, cameraTracked: true };
             }
             const targetEntity = mode === "attack" ? targetNameplate(tutorial) : null;
             if (targetEntity) return targetEntity;
-            if (mode === "attack" && tutorial.target_nameplate?.offscreen) return null;
+            if (mode === "attack" && tutorial.target_nameplate?.offscreen) {
+                return markedFallback();
+            }
             const targetAction = tutorial.target_action || (mode === "expand" ? tutorial.expand : null);
             return ["attack", "expand", "attack_path"].includes(mode) &&
                 targetAction &&
@@ -645,7 +656,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                       offscreen: Boolean(targetAction.offscreen),
                       cameraTracked: true,
                   }
-                : null;
+                : markedFallback();
         }
         if (
             guide.kind === "world" &&
@@ -725,12 +736,18 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         let result;
         if (guide.kind === "world") {
             if (guide.target === "upgrade_structure") {
-                const upgradeBtn =
-                    typeof document.querySelector === "function"
-                        ? document.querySelector<HTMLElement>(
-                              '#sow-hud-map-menu.is-building-card [data-map-action="upgrade_structure"]',
-                          )
+                // A level goal takes the Max button (Lv.N in one order); +1 is for a single level.
+                const card = "#sow-hud-map-menu.is-building-card ";
+                const maxBtn =
+                    triggerType === "structure_level" && typeof document.querySelector === "function"
+                        ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure_max"]')
                         : null;
+                const upgradeBtn =
+                    maxBtn && maxBtn.getClientRects().length > 0
+                        ? maxBtn
+                        : typeof document.querySelector === "function"
+                          ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure"]')
+                          : null;
                 if (
                     upgradeBtn &&
                     typeof upgradeBtn.getClientRects === "function" &&

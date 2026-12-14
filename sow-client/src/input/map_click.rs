@@ -536,6 +536,8 @@ impl SowApp {
                 .warship_patrol_orders
                 .saturating_add(1);
         }
+        // Patrol is a standing order with nothing left to aim, so the fleet panel closes.
+        self.clear_warship_selection();
     }
 
     pub(crate) fn toggle_warship_move_targeting(&mut self) {
