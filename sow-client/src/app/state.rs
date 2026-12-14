@@ -1210,7 +1210,7 @@ struct TimedActivityStreak {
 #[derive(Clone, Debug)]
 pub struct CombatStreakTracker {
     kills: KillStreakState,
-    activities: HashMap<StreakCategory, TimedActivityStreak>,
+    activities: HashMap<(StreakCategory, u16), TimedActivityStreak>,
     advance_by_owner: HashMap<u16, TileAdvanceStreak>,
     attack_by_owner: HashMap<u16, AttackOrderStreak>,
 }
@@ -1404,9 +1404,12 @@ impl CombatStreakTracker {
         Some((label, min_step, CascadeCalloutKind::KillStreak, category))
     }
 
+    /// Each (category, owner) keeps its own count and 30 s window. Streaks not tied to a
+    /// player (naval, nuclear, upgrades, landings) pass owner 0.
     pub fn record_activity(
         &mut self,
         category: StreakCategory,
+        owner: u16,
         amount: u32,
         now: web_time::Instant,
     ) -> Option<(&'static str, u8)> {
@@ -1414,7 +1417,7 @@ impl CombatStreakTracker {
         if amount == 0 || milestones.is_empty() {
             return None;
         }
-        let streak = self.activities.entry(category).or_default();
+        let streak = self.activities.entry((category, owner)).or_default();
         if streak.last_at.is_some_and(|last| {
             now.saturating_duration_since(last).as_secs_f32() >= ACTIVITY_STREAK_WINDOW_SECS
         }) {
@@ -2621,35 +2624,47 @@ mod cascade_tests {
         let t0 = web_time::Instant::now();
 
         assert_eq!(
-            tracker.record_activity(StreakCategory::NavalSink, 1, t0),
+            tracker.record_activity(StreakCategory::NavalSink, 0, 1, t0),
             Some(("FLEET HUNTER!", 1))
         );
         assert_eq!(
             tracker.record_activity(
                 StreakCategory::BuildingUpgrade,
+                0,
                 12,
                 t0 + Duration::from_secs(1)
             ),
             Some(("MASTER BUILDER!", 3))
         );
         assert_eq!(
-            tracker.record_activity(StreakCategory::NavalSink, 2, t0 + Duration::from_secs(20)),
+            tracker.record_activity(
+                StreakCategory::NavalSink,
+                0,
+                2,
+                t0 + Duration::from_secs(20)
+            ),
             Some(("TRIPLE SINK!", 3))
         );
         assert_eq!(
             tracker.record_activity(
                 StreakCategory::BuildingUpgrade,
+                0,
                 1,
                 t0 + Duration::from_secs(31)
             ),
             Some(("BUILDER!", 1))
         );
         assert_eq!(
-            tracker.record_activity(StreakCategory::NavalSink, 1, t0 + Duration::from_secs(50)),
+            tracker.record_activity(
+                StreakCategory::NavalSink,
+                0,
+                1,
+                t0 + Duration::from_secs(50)
+            ),
             Some(("FLEET HUNTER!", 1))
         );
         assert_eq!(
-            tracker.record_activity(StreakCategory::NuclearDetonation, 3, t0),
+            tracker.record_activity(StreakCategory::NuclearDetonation, 0, 3, t0),
             Some(("ARMAGEDDON!", 3))
         );
     }

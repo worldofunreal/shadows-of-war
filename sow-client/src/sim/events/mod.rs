@@ -52,7 +52,7 @@ fn stage_activity_streak(
     };
     let Some((title, step)) = ui
         .combat_streaks
-        .record_activity(category, batch.count, now)
+        .record_activity(category, 0, batch.count, now)
     else {
         return;
     };
@@ -71,7 +71,7 @@ impl SowApp {
         let mut naval_sinks = StreakBatch::default();
         let mut nuclear_detonations = StreakBatch::default();
         let mut building_upgrades = StreakBatch::default();
-        let mut building_captures = StreakBatch::default();
+        let mut captures_by_owner: BTreeMap<u16, u32> = BTreeMap::new();
         let mut transport_landings = StreakBatch::default();
         let mut best_captured: Option<(sow_core::game::BuildingKind, u8, u32)> = None;
         let mut best_tutorial_capture: Option<(sow_core::game::BuildingKind, u8, u32)> = None;
@@ -599,13 +599,7 @@ impl SowApp {
                     ..
                 } => {
                     if my_id != 0 && new_owner == my_id && old_owner != 0 && old_owner != my_id {
-                        building_captures.record(
-                            [
-                                (tile_idx % map_w) as f32 + 0.5,
-                                (tile_idx / map_w) as f32 + 0.5,
-                            ],
-                            CascadeIcon::Building(kind),
-                        );
+                        *captures_by_owner.entry(old_owner).or_default() += 1;
                         let candidate = (kind, level, tile_idx);
                         let replace = best_captured.is_none_or(|(best_kind, _, _)| {
                             crate::app::structure_capture_priority(kind)
@@ -767,33 +761,28 @@ impl SowApp {
             now_instant,
         );
 
-        if building_captures.count > 0 {
-            let capture_milestone = self.ui.combat_streaks.record_activity(
+        let mut capture_milestone: Option<(&'static str, u8)> = None;
+        for (&owner, &count) in &captures_by_owner {
+            if let Some(hit) = self.ui.combat_streaks.record_activity(
                 StreakCategory::BuildingCapture,
-                building_captures.count,
+                owner,
+                count,
                 now_instant,
-            );
+            ) && capture_milestone.is_none_or(|(_, step)| hit.1 > step)
+            {
+                capture_milestone = Some(hit);
+            }
+        }
+        if let Some((kind, level, tile_idx)) = best_captured {
+            let world = [
+                (tile_idx % map_w) as f32 + 0.5,
+                (tile_idx / map_w) as f32 + 0.5,
+            ];
+            let icon = CascadeIcon::Building(kind);
             if let Some((title, step)) = capture_milestone {
-                let (world, icon) = best_captured.map_or(
-                    (building_captures.world, building_captures.icon.unwrap()),
-                    |(kind, _, tile_idx)| {
-                        (
-                            [
-                                (tile_idx % map_w) as f32 + 0.5,
-                                (tile_idx / map_w) as f32 + 0.5,
-                            ],
-                            CascadeIcon::Building(kind),
-                        )
-                    },
-                );
                 let label = if self.sim.config.tutorial {
-                    best_captured.map_or_else(
-                        || title.to_string(),
-                        |(_, level, _)| {
-                            let bonus = u32::from(level.max(1)) * 120;
-                            format!("{title} +{}", crate::utils::format_number(bonus as f64))
-                        },
-                    )
+                    let bonus = u32::from(level.max(1)) * 120;
+                    format!("{title} +{}", crate::utils::format_number(bonus as f64))
                 } else {
                     title.to_string()
                 };
@@ -820,24 +809,12 @@ impl SowApp {
                     now_instant,
                 );
             } else {
-                let (world, icon) = best_captured.map_or(
-                    (building_captures.world, building_captures.icon),
-                    |(kind, _, tile_idx)| {
-                        (
-                            [
-                                (tile_idx % map_w) as f32 + 0.5,
-                                (tile_idx / map_w) as f32 + 0.5,
-                            ],
-                            Some(CascadeIcon::Building(kind)),
-                        )
-                    },
-                );
                 self.ui.push_cascade_callout(
                     world,
                     || "CAPTURED".to_string(),
                     None,
                     crate::app::CascadeCalloutKind::Capture,
-                    icon,
+                    Some(icon),
                     18.0,
                     now_instant,
                 );
