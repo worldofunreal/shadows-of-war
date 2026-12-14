@@ -6720,7 +6720,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const menuRight = plateOnLeft && menu ? menu.left - gutter : safeRight;
     let left = plateOnLeft && plate ? plate.right + gutter : menuLeft;
     let right = !plateOnLeft && plate ? plate.left - gutter : menuRight;
-    let top = Math.max(gutter, topbarRect?.top ?? 0);
+    let top = plate?.top ?? Math.max(gutter, topbarRect?.top ?? 0);
     const mobileSummary = card.classList.contains("is-mobile-summary");
     const below = !!plate && right - left < (mobileSummary ? 128 : 320);
     if (below && plate) {
@@ -6747,7 +6747,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (fits) {
       card.style.setProperty("--hover-x", (left + right) / 2 + "px");
       card.style.setProperty("--hover-space", width + "px");
-      card.style.setProperty("--hover-y", Math.ceil(top) + "px");
+      card.style.setProperty("--hover-y", top + "px");
+      if (!mobileSummary) {
+        if (plate) card.style.setProperty("--hover-height", plate.height + "px");
+        else card.style.removeProperty("--hover-height");
+      }
       if (mobileSummary || below)
         fits = Math.ceil(top) + card.offsetHeight <= vh - gutter;
       if (mobileSummary && hudRoot?.dataset.overlayOpen === "true")
@@ -10582,7 +10586,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         }
         hudRefs.hoverBlds.style.setProperty(
           "--hover-building-columns",
-          String(Math.max(1, Math.min(4, pills.length))),
+          String(Math.max(1, Math.min(5, pills.length))),
         );
         hudRefs.hoverBlds.hidden = pills.length === 0;
         hudRefs.hoverBlds.innerHTML = pills.join("");
