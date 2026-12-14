@@ -374,6 +374,7 @@ impl TutorialObservation {
         if !me.alive || map.width == 0 {
             return;
         }
+        self.has_shore = false;
         for tile in me.border_tiles.ones() {
             let (x, y) = (tile % map.width, tile / map.width);
             if y >= map.height
@@ -382,6 +383,7 @@ impl TutorialObservation {
             {
                 continue;
             }
+            self.has_shore |= map.terrain[tile as usize].is_shoreline();
             // Match the simulation's land adjacency, including diagonal neighbors.
             map.for_each_neighbor(x, y, |nx, ny| {
                 let owner = map.owner_id(nx, ny);

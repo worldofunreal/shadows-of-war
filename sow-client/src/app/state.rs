@@ -95,6 +95,7 @@ pub struct LoadTelemetry {
 #[derive(Default)]
 pub struct TutorialObservation {
     // Only accepted player orders, before the Council runs in tick().
+    pub has_shore: bool,
     pub manual_builds: u32,
     pub manual_attacks: u32,
     pub manual_expansions: u32,
