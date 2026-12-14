@@ -4177,6 +4177,61 @@ fn tutorial_warship_move_settled(
 
 /// Where a Port can go: the highest finished City with a legal Port site in its own coverage,
 /// or, when no City has one, the owned shore tile nearest the player for a new coastal City.
+// A tap on a land neighbour attacks by land. Only offer reachable, non-adjacent
+// coastal territory for the crossing lesson, using the engine's shoreline index.
+fn tutorial_transport_destination(
+    app: &mut SowApp,
+    snapshot: &sow_core::protocol::SimSnapshot,
+    my_pid: u16,
+) -> Option<u32> {
+    let me = snapshot.players.iter().find(|p| p.id == my_pid)?;
+    if me.boats_in_use >= me.boat_capacity {
+        return None;
+    }
+    let engine = app.sim.engine.as_ref()?;
+    let map = &engine.state.map;
+    if map.width == 0 || map.height == 0 { return None; }
+    if let Some((tick, result)) = app.sim.tutorial_observation.guide_landing
+        && snapshot.tick.saturating_sub(tick) < 10
+        && result.is_none_or(|tile| {
+            let owner = map.owner_id(tile % map.width, tile / map.width);
+            owner != 0 && tutorial_owner_is_attackable(owner, my_pid, me, &snapshot.players)
+        })
+    {
+        return result;
+    }
+    let border = &engine.state.player(my_pid)?.border_tiles;
+    let components = sow_core::warp_fleet::player_water_components(map, &engine.water, my_pid, border);
+    let mut best = None;
+    if !components.is_empty() {
+        let mut neighbours = std::collections::HashSet::new();
+        for tile in border.ones() {
+            map.for_each_neighbor(tile % map.width, tile / map.width, |x, y| {
+                neighbours.insert(map.owner_id(x, y));
+            });
+        }
+        let center = (me.centroid_y as u32).min(map.height - 1) * map.width
+            + (me.centroid_x as u32).min(map.width - 1);
+        let mut candidates: Vec<_> = snapshot.players.iter().filter(|other| {
+            other.id != my_pid && other.alive && other.tile_count > 0
+                && !neighbours.contains(&other.id) && !me.alliances.contains(&other.id)
+        }).collect();
+        candidates.sort_by_key(|other| (
+            other.player_type != sow_core::player::PlayerType::Bot,
+            ((me.centroid_x - other.centroid_x).powi(2) + (me.centroid_y - other.centroid_y).powi(2)) as u32,
+            other.id,
+        ));
+        best = candidates.into_iter().find_map(|other| {
+            sow_core::warp_fleet::closest_target_shore_for_player(
+                map, &engine.water, &components, other.id,
+                &engine.state.player(other.id)?.border_tiles, center,
+            )
+        });
+    }
+    app.sim.tutorial_observation.guide_landing = Some((snapshot.tick, best));
+    best
+}
+
 fn tutorial_port_sites(
     app: &mut SowApp,
     snapshot: &sow_core::protocol::SimSnapshot,
@@ -4746,7 +4801,7 @@ fn tutorial_snapshot_payload(
     let focus = app.sim.tutorial_observation.guide_focus.clone();
     let sea = matches!(focus.as_str(), "navigation" | "naval");
     let front = !ffa || matches!(focus.as_str(), "expansion" | "combat" | "diplomacy" | "victory");
-    let (port_city_id, owned_coast_tile) = if ffa && sea {
+    let (port_city_id, owned_coast_tile) = if ffa && sea && focus == "naval" {
         tutorial_port_sites(app, snapshot, my_pid)
     } else {
         (None, None)
