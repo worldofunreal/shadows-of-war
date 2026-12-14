@@ -4465,14 +4465,8 @@ root.addEventListener("click", function (event) {
         menuUi.profileMatchDetail = null;
         menuUi.heroesOpen = false;
         menuUi.storeOpen = false;
-        menuUi.campaignOpen = true;
-        if (target.dataset.sagaId) {
-            menuUi.selectedCampaignSaga = target.dataset.sagaId;
-        }
-        if (target.dataset.episodeId) {
-            menuUi.selectedCampaignEpisode = target.dataset.episodeId;
-        }
-        render();
+        menuUi.campaignOpen = false;
+        send("start_campaign_episode", { episode_id: "deploy_ffa" });
         return;
     }
     if (command === "claim_campaign_hero") {

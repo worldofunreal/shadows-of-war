@@ -64,7 +64,6 @@ const ALL_GUIDE_IDS = ["welcome", ...POST_MATCH_PRIORITY, ...ENTRY_GUIDES];
 // lobby-surface whispers can show on their own screen.
 const GUIDE_TARGET_SCREENS: Record<string, string[]> = {
     menu_heroes: ["home"],
-    menu_campaign: ["home"],
     menu_missions: ["home"],
     menu_ranked: ["home"],
     menu_browser: ["home"],
@@ -299,8 +298,15 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         const guides = (state.menu_guides || {}) as Record<string, CampaignRecord>;
         const saved = guides[desc.guideId];
         if (!saved) {
-            // Welcome is eligible on first launch even if map entry hasn't materialized yet.
-            return desc.guideId !== "welcome";
+            // Welcome, matchmaking, missions, store, and skins can guide even before map entry materializes.
+            return ![
+                "welcome",
+                "post_match_missions",
+                "ranked_entry",
+                "public_entry",
+                "store_entry",
+                "skins_entry",
+            ].includes(desc.guideId);
         }
         const status = String(saved.status || "").toLowerCase();
         if (status === "completed" || status === "skipped") return true;
@@ -316,8 +322,6 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             const desc = descriptorFor(guideId);
             if (!desc || isGuideTerminal(state, desc)) continue;
             if (desc.targetKey === "menu_heroes" && screen === "heroes") {
-                completeGuide(desc);
-            } else if (desc.targetKey === "menu_campaign" && screen === "campaign") {
                 completeGuide(desc);
             } else if (desc.targetKey === "menu_missions" && missionsOpen) {
                 completeGuide(desc);
@@ -338,6 +342,25 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         matchesPlayed: number,
         screen: string,
     ): GuideDescriptor | null {
+        const hasClaimableMission =
+            Array.isArray(state.missions) &&
+            state.missions.some((m: CampaignRecord) => Boolean(m?.completed && !m?.claimed));
+        if (hasClaimableMission && screen === "home") {
+            const missionsDesc = descriptorFor("post_match_missions");
+            if (missionsDesc && !localTerminal[missionsDesc.guideId]) return missionsDesc;
+        }
+        const ownsMoonRabbit =
+            Array.isArray(state.owned_skins) && state.owned_skins.includes("moon_rabbit");
+        if (ownsMoonRabbit && state.equipped_skin !== "moon_rabbit") {
+            const skinsDesc = descriptorFor("skins_entry");
+            if (skinsDesc && !isGuideTerminal(state, skinsDesc)) {
+                if (screen === "heroes") return skinsDesc;
+                if (screen === "home") {
+                    const heroesDesc = descriptorFor("welcome");
+                    if (heroesDesc) return heroesDesc;
+                }
+            }
+        }
         const order = matchesPlayed >= 1 ? POST_MATCH_ORDER : PRE_MATCH_PRIORITY;
         for (const guideId of order) {
             const desc = descriptorFor(guideId);

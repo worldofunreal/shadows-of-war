@@ -970,15 +970,16 @@ function renderStoreSkinPromo(skin: MenuSkinOffer) {
             ? "open_missions"
             : achievementReward
               ? "open_profile"
-              : "open_campaign";
+              : introReward
+                ? "open_missions"
+                : "start_campaign_episode";
         const targetAttributes = missionReady
             ? ""
             : achievementReward
               ? " data-profile-tab='achievements'"
-              : " data-saga-id='" +
-                (introReward ? "deployment_practice" : "advanced_tactics") +
-                "'" +
-                (introReward ? " data-episode-id='deploy_ffa'" : "");
+              : introReward
+                ? ""
+                : " data-episode-id='deploy_ffa'";
         action =
             "<div class='sow-store__buy-row'>" +
             "<button class='sow-store__buy' type='button' data-command='" + command + "'" +

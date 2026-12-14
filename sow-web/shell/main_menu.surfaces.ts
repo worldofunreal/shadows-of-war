@@ -42,12 +42,12 @@ export function renderCommandPanel() {
         "</div>" +
         "<div class='sow-menu__home-actions'>" +
         "<div class='sow-home__secondary-modes'>" +
-        "<button class='sow-menu__secondary sow-home__mode-btn sow-home__campaign-btn' type='button' data-command='open_campaign'>" +
+        "<button class='sow-menu__secondary sow-home__mode-btn sow-home__campaign-btn' type='button' data-command='start_campaign_episode' data-episode-id='deploy_ffa'>" +
         "<span class='sow-home__mode-icon' aria-hidden='true'>" +
         menuIcon("attack") +
         "</span>" +
         "<span class='sow-home__mode-label'>" +
-        esc(SOW_t("menu.campaign")) +
+        esc(SOW_t("lobbies.tutorial") || "Tutorial") +
         "</span>" +
         "</button>" +
         renderLobbyBrowserButton() +
