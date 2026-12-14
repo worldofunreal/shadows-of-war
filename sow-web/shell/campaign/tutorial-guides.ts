@@ -461,7 +461,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (step.trigger && step.trigger.type === "ui" && step.trigger.action === "map_menu_open") {
                 context.gestureOverride = context.zoomMode === "pinch" ? "hold" : "tap";
             }
-            if (hintKey && tr(hintKey) !== hintKey) {
+            if (hintKey && hasText(hintKey)) {
                 context.hintOverride = tr(hintKey);
                 if (["drag", "hover"].includes(step.guide.gesture))
                     context.gestureHint = context.hintOverride;
@@ -544,8 +544,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (adaptive && building && (guide !== "build_site" || step.trigger.type === "city")) {
             const expected = guide === "port_warship" ? "Port" :
                 guide === "upgrade_structure" || guide === "upgrade_building" ? step.trigger.kind || "City" : null;
-            const id = expected && hud?.tutorial?.upgrade_buildings?.[expected]?.id;
-            if (!id || id !== building.building_id) {
+            const upgradeId = expected && hud?.tutorial?.upgrade_buildings?.[expected]?.id;
+            const upgradingId = expected && hud?.tutorial?.upgrading_buildings?.[expected]?.id;
+            if (
+                (!upgradeId || upgradeId !== building.building_id) &&
+                (!upgradingId || upgradingId !== building.building_id)
+            ) {
                 const close = document.querySelector<HTMLElement>(
                     "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing) .sow-hud__building-card-close",
                 );
@@ -787,8 +791,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 }
             }
             if (step.trigger.type === "camera_target" && step.trigger.target === "pan_target") {
-                const playerPt = playerAnchor(tutorial);
-                if (playerPt) return playerPt;
                 const camera = tutorial.camera || {};
                 const scale = Math.max(Number(camera.scale) || 1, 0.01);
                 const width = Number(camera.width) / scale,
@@ -859,11 +861,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     eraOverlay.querySelector<HTMLElement>(".sow-era__card.is-safe") ||
                     eraOverlay.querySelector<HTMLElement>('.sow-era__card[data-slot="1"]') ||
                     cards[0];
+                const hoveredCard = eraOverlay.querySelector<HTMLElement>(".sow-era__card:hover");
                 const elapsed = Date.now() - eraOfferVisibleAt;
-                const recommend = elapsed >= 4500;
-                const picked = recommend
-                    ? safeCard
-                    : cards[Math.floor(elapsed / 1400) % Math.max(1, cards.length)] || safeCard;
+                const recommend = !hoveredCard && elapsed >= 4500;
+                const picked = hoveredCard
+                    ? hoveredCard
+                    : recommend
+                      ? safeCard
+                      : cards[Math.floor(elapsed / 1400) % Math.max(1, cards.length)] || safeCard;
                 if (
                     picked &&
                     picked.getClientRects().length > 0 &&

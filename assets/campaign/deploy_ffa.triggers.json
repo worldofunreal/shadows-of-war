@@ -325,7 +325,7 @@
         "side": "left"
       },
       "pause_game": true,
-      "dim_outside": true
+      "dim_outside": false
     },
     {
       "id": "deploy_ffa_expand",

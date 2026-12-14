@@ -1852,10 +1852,19 @@ impl SowApp {
                         && !self.ui.observing
                         && !self.ui.is_spectating
                     {
-                        self.send_intent(sow_core::protocol::GameplayIntent::ChooseEraCard {
-                            era,
-                            slot,
-                        });
+                        if self.sim.paused
+                            && self.ui.tutorial_active
+                            && self.net.is_offline
+                            && let (Some(my_pid), Some(engine)) =
+                                (self.sim.my_player_id, self.sim.engine.as_mut())
+                        {
+                            engine.apply_choose_era_card(my_pid, era, slot);
+                        } else {
+                            self.send_intent(sow_core::protocol::GameplayIntent::ChooseEraCard {
+                                era,
+                                slot,
+                            });
+                        }
                     }
                 }
                 WebMenuCommand::SwapEraPolicy { era, slot } => {
@@ -5454,6 +5463,33 @@ fn tutorial_snapshot_payload(
         facts["manual_builds"] = serde_json::json!(observation.manual_builds);
         facts["manual_expansions"] = serde_json::json!(observation.manual_expansions);
         facts["manual_attacks"] = serde_json::json!(observation.manual_attacks);
+        let active_boat_tile = snapshot
+            .fleets
+            .iter()
+            .find(|fleet| {
+                fleet.unit_type == sow_core::game::UnitType::TransportShip
+                    && fleet.owner_id == my_pid
+            })
+            .map(|fleet| fleet.current_tile);
+        let boats_in_flight = snapshot
+            .fleets
+            .iter()
+            .filter(|fleet| {
+                fleet.unit_type == sow_core::game::UnitType::TransportShip
+                    && fleet.owner_id == my_pid
+            })
+            .count();
+        if focus == "navigation"
+            && let Some(tile) = active_boat_tile
+            && !tutorial_camera_user_interacting(app)
+            && map_w > 0
+        {
+            app.input.camera_focus_target = Some((
+                (tile % map_w) as f32 + 0.5,
+                (tile / map_w) as f32 + 0.5,
+            ));
+        }
+        facts["boats_in_flight"] = serde_json::json!(boats_in_flight);
         facts["manual_transports"] = serde_json::json!(observation.manual_transports);
         facts["manual_nukes"] = serde_json::json!(observation.manual_nukes);
         facts["has_shore"] = serde_json::json!(observation.has_shore);

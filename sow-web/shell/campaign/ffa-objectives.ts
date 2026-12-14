@@ -96,6 +96,8 @@ export function createFfaObjectives() {
     let watchStepId: string | null = null;
     let watchEnteredAt = 0;
     let sawNukeInFlight = false;
+    let boatSentAt = 0;
+    let sawBoatInFlight = false;
 
     function shouldHoldAfterComplete(step: CampaignStep, cue: string): boolean {
         if (step.type === "scene") return false;
@@ -111,7 +113,8 @@ export function createFfaObjectives() {
             cue.endsWith("_choose") ||
             cue.endsWith("_select") ||
             cue.includes("_select_") ||
-            cue.endsWith("_ready")
+            cue.endsWith("_ready") ||
+            cue.endsWith("_launch")
         ) {
             return false;
         }
@@ -208,14 +211,30 @@ export function createFfaObjectives() {
         // A map probe is asynchronous. An old HUD with no anchor is not a
         // negative answer. Retry unreachable water later, without blocking land.
         if (
-            !f.manual_transports &&
+            (!f.manual_transports || (active === "cross" && !learned.has("cross_landed"))) &&
             f.has_shore &&
             seconds >= retryLanding &&
             !f.placing &&
             !(f.warships_owned && (!f.warship_move_orders || !f.warship_patrol_orders))
         ) {
-            if (f.guide_focus !== "navigation" || f.landing) return "cross";
-            retryLanding = seconds + 30;
+            if (f.manual_transports) {
+                if (!boatSentAt) boatSentAt = Date.now();
+                if (f.boats_in_flight) {
+                    sawBoatInFlight = true;
+                    return "cross";
+                }
+                if (!sawBoatInFlight && Date.now() - boatSentAt < 2500) {
+                    return "cross";
+                }
+                learned.add("cross_landed");
+            } else {
+                if (f.guide_focus !== "navigation" || f.landing) {
+                    boatSentAt = 0;
+                    sawBoatInFlight = false;
+                    return "cross";
+                }
+                retryLanding = seconds + 30;
+            }
         }
         if (!f.warship_move_orders || !f.warship_patrol_orders) {
             if (f.warships_owned) {
@@ -244,22 +263,22 @@ export function createFfaObjectives() {
                 const watchId = name + "_watch";
                 if (!learned.has(watchId)) {
                     if (active === name + "_launch") {
-                        watchStepId = watchId;
-                        watchEnteredAt = Date.now();
-                        sawNukeInFlight = Boolean(f.nukes_in_flight);
+                        watchStepId = null;
+                        watchEnteredAt = 0;
+                        sawNukeInFlight = false;
                         return watchId;
                     }
                     if (active === watchId) {
                         if (watchStepId !== watchId) {
                             watchStepId = watchId;
                             watchEnteredAt = Date.now();
-                            sawNukeInFlight = false;
+                            sawNukeInFlight = Boolean(f.nukes_in_flight);
                         }
                         if (f.nukes_in_flight) {
                             sawNukeInFlight = true;
                             return watchId;
                         }
-                        if (!sawNukeInFlight && Date.now() - watchEnteredAt < 2000) {
+                        if (!sawNukeInFlight && Date.now() - watchEnteredAt < 3500) {
                             return watchId;
                         }
                         if (!satisfied) return watchId;
@@ -311,7 +330,7 @@ export function createFfaObjectives() {
             const now = Date.now();
             if (holdStepId !== step.id) {
                 holdStepId = step.id;
-                holdUntilMs = now + (cue.endsWith("_watch") ? 2500 : 1300);
+                holdUntilMs = now + (cue.endsWith("_watch") ? 3000 : 1300);
                 return step.id;
             }
             if (now < holdUntilMs) {

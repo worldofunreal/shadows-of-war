@@ -1263,7 +1263,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 ? t("hud.zoom_in")
                 : gestureType === "zoom_out"
                   ? t("hud.zoom_out")
-                  : "Move"
+                  : t(step.title_key)
             : "";
         const cameraCueHint =
             cameraCue && zoomGuide
@@ -1273,7 +1273,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                       ? "Spread"
                       : "Pinch"
                 : cameraCue && gestureType === "drag" && context.zoomMode === "wheel"
-                  ? "Click and hold"
+                  ? t(step.hint_key)
                   : cameraCue && gestureType === "hover" && context.zoomMode === "pinch"
                     ? "Hold"
                     : "";
@@ -1294,7 +1294,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const statusOnly = context.statusOnly === true;
         const statusVisible =
             !modal &&
-            (anchor?.waiting || (step.type === "objective" && (statusOnly || !step.guide))) &&
+            Boolean(anchor?.waiting) &&
             anchor &&
             Number.isFinite(anchor.x) &&
             Number.isFinite(anchor.y);

@@ -990,7 +990,7 @@ impl SowEngine {
         self.set_policy(pid, offer.era, offered[SAFE_SLOT]);
     }
 
-    pub(crate) fn apply_choose_era_card(&mut self, player_id: u16, era: Era, slot: u8) {
+    pub fn apply_choose_era_card(&mut self, player_id: u16, era: Era, slot: u8) {
         let Some(cards) = self.eras.players.get_mut(&player_id) else {
             return;
         };
