@@ -1516,7 +1516,7 @@ interface TutorialRuntime {
         ) {
             // Wait for the current marker's actual legal tile, not an edge-clamped portrait.
             const action = markerIsCurrent ? tutorial.target_action_precise : null;
-            if (action && ["attack", "expand"].includes(tutorial.target_action_mode)) {
+            if (action && ["attack", "expand", "attack_path"].includes(tutorial.target_action_mode)) {
                 // The frontier can move during the pan. Focus the opponent once per step.
                 const focusKey = "action:" + session + ":" + stepId + ":" + markerId;
                 if (!action.offscreen) {
@@ -1535,7 +1535,7 @@ interface TutorialRuntime {
                                 if (!latest || latest.tutorial?.camera?.motion_active ||
                                     Number(latest.tutorial?.marker_player_id) !== markerId ||
                                     current?.tile_idx !== action.tile_idx || current?.offscreen !== true ||
-                                    !["attack", "expand"].includes(latest.tutorial?.target_action_mode))
+                                    !["attack", "expand", "attack_path"].includes(latest.tutorial?.target_action_mode))
                                     return false;
                                 runtime.actionFocusKey = focusKey;
                                 return true;
@@ -1549,7 +1549,9 @@ interface TutorialRuntime {
         clearTutorialCameraMove("action:");
         const expansionAction = Boolean(
             targetStep.guide?.kind === "world" && targetStep.guide.target === "expand" ||
-            (markerIsCurrent && markerAction === "expand" && tutorial.target_action_mode === "expand"),
+            (markerIsCurrent &&
+                ((markerAction === "expand" && tutorial.target_action_mode === "expand") ||
+                    tutorial.target_action_mode === "attack_path")),
         );
         if (expansionAction) {
             const visible = tutorial.expand;

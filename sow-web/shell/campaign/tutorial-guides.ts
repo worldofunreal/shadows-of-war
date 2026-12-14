@@ -1,4 +1,4 @@
-import { BUILDING_METRIC_KINDS, BUILDING_PICK_TARGETS } from "./rules.ts";
+import { BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS } from "./rules.ts";
 import type {
     CampaignMachine,
     CampaignMachineView,
@@ -72,6 +72,12 @@ interface TutorialGuideDependencies {
     zoomMode(): "pinch" | "trackpad" | "wheel";
 }
 
+// Markers that name whoever the game picks, not a campaign faction.
+const PICKED_PLAYER_FACTS: Record<string, string> = {
+    rank_target: "rank_target_player_id",
+    pan_target: "pan_target_player_id",
+};
+
 export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     const { window, document, runtime, scheduleCameraMove, tr, hasText, stepTextKey, zoomMode } =
         dependencies;
@@ -80,8 +86,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     function targetPlayer(step: CampaignRecord | null, hud: CampaignRecord | null | undefined) {
         const target = step && ((step.trigger && step.trigger.target) || (step.marker && step.marker.target));
         const players = (hud && hud.players) || [];
-        if (target === "rank_target") {
-            const id = Number(hud?.tutorial?.facts?.rank_target_player_id);
+        if (Object.hasOwn(PICKED_PLAYER_FACTS, target)) {
+            const id = Number(hud?.tutorial?.facts?.[PICKED_PLAYER_FACTS[target]]);
             return Number.isSafeInteger(id) && id > 0
                 ? players.find((player: CampaignRecord) => Number(player && player.id) === id) || null
                 : null;
@@ -214,6 +220,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 );
             const site = mapGuideAnchor(tutorial.build_site);
             if (site && !site.offscreen) return { ...site, instruction: tr("hud.build_placement") };
+            // Only a coastal City lesson reports an off-screen site: point the way to the coast.
+            if (site) return { ...site, instruction: tr("tutorial.campaign_deploy_ffa_offscreen_hint") };
             const preview = mapGuideAnchor({ x: placement.anchor_x, y: placement.anchor_y });
             return preview && { ...preview, instruction: tr("hud.build_placement_help") };
         }
@@ -230,7 +238,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const card = document.querySelector<HTMLElement>(
                 "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing)",
             );
-            if (menu.building?.kind === "City") {
+            // A district built under a lower City could never pass that City's level,
+            // and a Port needs the City whose coverage reaches the shore.
+            const districtCity = kind === "Port" ? tutorial.port_city : tutorial.district_city;
+            const districtCityId = Number(districtCity?.id);
+            const lowerCity =
+                menu.building?.kind === "City" &&
+                Number.isFinite(districtCityId) &&
+                Number(menu.building.building_id) !== districtCityId;
+            if (menu.building?.kind === "City" && !lowerCity) {
                 const district = card?.querySelector<HTMLElement>(`[data-select-district="${kind}"]`);
                 const name = district?.querySelector("[data-district-name]")?.textContent;
                 const button = controlAnchor(district ?? null, name || tr(step.title_key), step.id + ":" + menu.session);
@@ -248,10 +264,13 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return controlAnchor(card?.querySelector<HTMLElement>(".sow-hud__building-card-close") ?? null, tr("menu.close"));
         }
 
-        const city = mapGuideAnchor(tutorial.upgrade_buildings?.City);
+        const city =
+            kind === "Port"
+                ? mapGuideAnchor(tutorial.port_city)
+                : mapGuideAnchor(tutorial.district_city) || mapGuideAnchor(tutorial.upgrade_buildings?.City);
         if (city) {
             const instruction = city.offscreen
-                ? "tutorial.campaign_deploy_ffa_pan_hint"
+                ? "tutorial.campaign_deploy_ffa_offscreen_hint"
                 : "tutorial.campaign_practice_open_city_title";
             return { ...city, instruction: tr(instruction) };
         }
@@ -332,7 +351,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         direction: step.guide.gesture === "zoom_in" ? "min" : "max",
                     };
                 }
-            } else if (!cameraCue && ["drag", "hover"].includes(step.guide.gesture)) {
+            } else if (["drag", "hover"].includes(step.guide.gesture)) {
                 if (!cameraCue)
                     hintKey = stepTextKey(
                         step,
@@ -383,9 +402,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     ["target_action", "nameplate", "player", "expand"].includes(step.guide.target) &&
                     step.trigger &&
                     ["attack", "contact", "defeated", "eliminated"].includes(step.trigger.type);
-                const actionMode = ["attack", "expand"].includes(tutorial.target_action_mode)
-                    ? tutorial.target_action_mode
-                    : null;
+                // A player walling off the target is attacked, so it reads as an attack.
+                const actionMode = tutorial.target_action_mode === "attack_path"
+                    ? "attack"
+                    : ["attack", "expand"].includes(tutorial.target_action_mode)
+                      ? tutorial.target_action_mode
+                      : null;
                 const action = (dynamicFactionAction && actionMode) || window.SOWCampaign.guideAction(step);
                 const fallbackKey =
                     action === "upgrade_progress"
@@ -440,10 +462,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 (step.trigger?.type === "structure_level" && !upgradeButtonGuided)
             ) {
                 context.statusOnly = true;
-                context.statusLabel =
-                    step.trigger?.type === "structure_level"
-                        ? tr("hud.building_in_progress")
-                        : context.gestureLabel || tr(step.hint_key || step.body_key || step.title_key);
+                const upgradingKind =
+                    step.trigger?.type === "structure_level" &&
+                    Boolean(tutorial.upgrading_buildings?.[step.trigger.kind]);
+                context.statusLabel = upgradingKind
+                    ? tr("hud.building_in_progress")
+                    : context.gestureLabel || tr(step.hint_key || step.body_key || step.title_key);
             }
         }
         if (anchor?.waiting) {
@@ -547,6 +571,21 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 const targetAnchor = targetNameplate(tutorial);
                 if (targetAnchor) return targetAnchor;
             }
+            if (triggerType === "warship_built") {
+                // The warship comes out of the Port, so the wait points there.
+                const port = mapGuideAnchor(tutorial.upgrade_buildings?.Port);
+                if (port) return port;
+            }
+            if (triggerType === "warship_arrived") {
+                // The ship is sailing to the chosen water; the wait follows it.
+                const ship = mapGuideAnchor(tutorial.warship);
+                if (ship) return ship;
+            }
+            if (triggerType === "port_site") {
+                // The coastal City is still rising; the wait points at it.
+                const city = mapGuideAnchor(tutorial.upgrading_buildings?.City) || mapGuideAnchor(tutorial.port_city);
+                if (city) return city;
+            }
             if (triggerType === "structure_level") {
                 const buildingNames: Record<string, string> = { city_level: "City", port_level: "Port" };
                 const passiveKind = step.trigger.kind || buildingNames[String(triggerType)];
@@ -589,14 +628,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const mode = tutorial.target_action_mode;
             if (usesPreciseAttackGuide(step) && window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches) {
                 const action = tutorial.target_action_precise;
-                if (!action || action.offscreen || !["attack", "expand"].includes(mode)) return null;
+                if (!action || action.offscreen || !["attack", "expand", "attack_path"].includes(mode)) return null;
                 return { x: action.x, y: action.y, cameraTracked: true };
             }
             const targetEntity = mode === "attack" ? targetNameplate(tutorial) : null;
             if (targetEntity) return targetEntity;
             if (mode === "attack" && tutorial.target_nameplate?.offscreen) return null;
             const targetAction = tutorial.target_action || (mode === "expand" ? tutorial.expand : null);
-            return ["attack", "expand"].includes(mode) &&
+            return ["attack", "expand", "attack_path"].includes(mode) &&
                 targetAction &&
                 Number.isFinite(Number(targetAction.x)) &&
                 Number.isFinite(Number(targetAction.y))
@@ -640,6 +679,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return { x: Number(buildingAnchor.x), y: Number(buildingAnchor.y) };
         }
 
+        if (guide.kind === "world" && guide.gesture === "zoom_out") {
+            // Zooming out acts on the whole view, so the cue sits mid-screen wherever the last pan left it.
+            const camera = tutorial.camera || {};
+            const scale = Math.max(Number(camera.scale) || 1, 0.01);
+            const width = Number(camera.width) / scale,
+                height = Number(camera.height) / scale;
+            if (width > 0 && height > 0) return { x: width / 2, y: height / 2 };
+        }
         if (
             guide.kind === "world" &&
             guide.target === "player" &&
@@ -703,8 +750,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             }
             if (!result) {
                 const point = tutorial[guide.target];
-                if (!point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y)))
-                    return fallbackAnchor(step, tutorial);
+                if (!point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) {
+                    const kind = triggerType === "structure_level" ? step.trigger.kind : null;
+                    return (
+                        (kind &&
+                            (mapGuideAnchor(tutorial.upgrading_buildings?.[kind]) ||
+                                mapGuideAnchor(tutorial.upgrade_buildings?.[kind]))) ||
+                        fallbackAnchor(step, tutorial)
+                    );
+                }
                 result = { x: Number(point.x), y: Number(point.y) };
             }
         } else {
@@ -721,8 +775,13 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 runtime.episodeId || undefined,
                 guideFacts,
             );
-            if (!source || source.matches(":disabled") || source.getClientRects().length === 0)
-                return fallbackAnchor(step, tutorial);
+            if (!source || source.matches(":disabled") || source.getClientRects().length === 0) {
+                const panelKind = BUILDING_PANEL_TARGETS[guide.target];
+                return (
+                    (panelKind && mapGuideAnchor(tutorial.upgrade_buildings?.[panelKind])) ||
+                    fallbackAnchor(step, tutorial)
+                );
+            }
             const isTransferSpotlight =
                 guide.target === "transfer_send" || guide.target === "transfer_request";
             const spotlightPanel =
@@ -886,8 +945,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
 
     function campaignPlayer(hud: CampaignRecord | null, factionId: string) {
         if (!hud) return null;
-        if (factionId === "rank_target") {
-            const targetId = Number(hud.tutorial?.facts?.rank_target_player_id);
+        if (Object.hasOwn(PICKED_PLAYER_FACTS, factionId)) {
+            const targetId = Number(hud.tutorial?.facts?.[PICKED_PLAYER_FACTS[factionId]]);
             return Number.isSafeInteger(targetId) && targetId > 0
                 ? (hud.players || []).find(function (player: CampaignRecord) {
                       return player && Number(player.id) === targetId;

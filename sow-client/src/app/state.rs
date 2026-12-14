@@ -122,6 +122,11 @@ pub struct TutorialObservation {
     pub seen_rank_target_nukes_by_kind: std::collections::BTreeMap<String, u64>,
     pub rank_target_player_id: Option<u16>,
     pub warship_move_orders: u64,
+    /// The latest move: its ships, target tile and time. Orders since the last settle.
+    pub warship_move_last: Option<(Vec<u64>, u32, web_time::Instant)>,
+    pub warship_move_streak: u32,
+    /// `warship_move_orders` once the latest move settled (arrived, or 5 s after a re-order).
+    pub warship_moves_settled: u64,
     pub warship_patrol_orders: u64,
     pub ally_support_deliveries: u64,
     pub support_deliveries_by_faction_id:
@@ -164,6 +169,8 @@ pub struct TutorialObservation {
     pub guide_build_site_kind: Option<sow_core::game::BuildingKind>,
     pub guide_build_site_city_id: Option<u64>,
     pub guide_build_site_nameplate_tile: Option<(i32, i32)>,
+    /// Per tick: the finished City that can take a Port now, else the owned shore nearest home.
+    pub port_sites: Option<(u64, Option<u64>, Option<u32>)>,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, PartialEq, Eq)]

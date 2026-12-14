@@ -457,7 +457,7 @@ export function validate(
                     role,
                     [
                         "faction_id",
-                        "nation_only",
+                        "player_type",
                         "relation",
                         "team",
                         "can_attack_player",
@@ -472,7 +472,9 @@ export function validate(
                     issue(null, "settings.bound_factions.team", "Choose Red, Blue or no team.");
                 if (role.relation != null && !["neutral", "enemy"].includes(role.relation))
                     issue(null, "settings.bound_factions.relation", "Bind a neutral or enemy opponent.");
-                ["nation_only", "can_attack_player", "can_request_alliance", "accepts_alliance_requests"].forEach(
+                if (role.player_type != null && !["Nation", "Bot"].includes(role.player_type))
+                    issue(null, "settings.bound_factions.player_type", "Bind a Nation or a Bot.");
+                ["can_attack_player", "can_request_alliance", "accepts_alliance_requests"].forEach(
                     (field) => {
                         if (role[field] != null && typeof role[field] !== "boolean")
                             issue(null, "settings.bound_factions." + field, field + " must be true or false.");

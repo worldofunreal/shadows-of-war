@@ -611,8 +611,7 @@ impl SowEngine {
                     player.alive
                         && player.has_spawned
                         && player.player_type != crate::player::PlayerType::Human
-                        && (!role.nation_only
-                            || player.player_type == crate::player::PlayerType::Nation)
+                        && role.player_type.is_none_or(|kind| player.player_type == kind)
                         && !self.campaign_faction_ids.contains_key(&player.id)
                 })
                 .filter_map(|player| {

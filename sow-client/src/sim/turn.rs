@@ -219,21 +219,14 @@ impl TutorialObservation {
                 }
             }
         }
+        // Ports queue warships in `warship_queue`, so a click counts as soon as it is queued.
         let queued_warships = engine
             .buildings
             .iter()
-            .filter(|building| {
-                building.owner_id == my_id
-                    && engine
-                        .building_productions
-                        .get(&building.id)
-                        .is_some_and(|p| {
-                            p.arsenal_build.is_some_and(|build| {
-                                build.kind == sow_core::game::CityArsenalKind::Warship
-                            })
-                        })
-            })
-            .count() as u64;
+            .filter(|building| building.owner_id == my_id)
+            .filter_map(|building| engine.building_productions.get(&building.id))
+            .map(|production| production.warship_queue_len() as u64)
+            .sum::<u64>();
         let warships_total = queued_warships.saturating_add(
             self.seen_fleets_by_type
                 .get("Warship")

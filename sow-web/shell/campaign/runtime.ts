@@ -346,6 +346,14 @@ export function create(
                 : reference.structure_levels || {};
             current = Number(currentLevels[kind] || 0) - Number(baselineLevels[kind] || 0);
             target = Number(trigger.value || 1);
+        } else if (trigger.type === "deployment_over") {
+            // A state: the deployment countdown has run out and the match is live.
+            current = facts.deployment_active === true ? 0 : 1;
+            target = 1;
+        } else if (trigger.type === "rankings_closed") {
+            // A state: the rankings sheet the previous step opened is closed again.
+            current = facts.leaderboard_open === true ? 0 : 1;
+            target = 1;
         } else if (trigger.type === "nuke_landed") {
             // A state, not a count: every nuke the player fired has detonated or been shot down.
             current = Number(facts.nukes_in_flight || 0) === 0 ? 1 : 0;

@@ -303,8 +303,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto",
-        "flip_to_target": true
+        "side": "auto"
       },
       "pause_game": false,
       "next": "deploy_tvt_transfer"

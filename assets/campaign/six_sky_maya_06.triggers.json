@@ -198,8 +198,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto",
-        "flip_to_target": true
+        "side": "auto"
       },
       "marker": {
         "target": "player"
@@ -256,7 +255,6 @@
         "enter": "swap_pop",
         "idle": "point_bob",
         "side": "auto",
-        "flip_to_target": true,
         "nudge_key": "tutorial.campaign_six_sky_maya_06_attack_nudge",
         "nudge_after_ms": 2500
       },
@@ -301,8 +299,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "cheer",
-        "side": "auto",
-        "flip_to_target": true
+        "side": "auto"
       },
       "marker": {
         "target": "ucanal"

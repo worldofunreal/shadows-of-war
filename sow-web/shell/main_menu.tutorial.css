@@ -615,7 +615,7 @@
 }
 .sow-story__spotlight.is-dimmed {
   box-shadow:
-    0 0 0 9999px rgb(5 10 13 / 68%),
+    0 0 0 9999px rgb(5 10 13 / 78%),
     0 0 0 3px color-mix(in srgb, var(--story-accent) 8%, transparent),
     0 0 24px color-mix(in srgb, var(--story-accent) 13%, transparent);
 }
@@ -652,6 +652,11 @@
   height: 100%;
   object-fit: contain;
   transform-origin: 0 0;
+}
+/* The hand points up-left; near the right edge it is mirrored to point inward and stay on screen.
+   `scale` composes with the appear animation's `transform`. */
+.sow-story__gesture[data-hand-flip="true"] .sow-story__hand img {
+  scale: -1 1;
 }
 .sow-story__ripple {
   position: absolute;

@@ -49,9 +49,11 @@ export const METRICS: Record<string, string> = {
     tower: "towers",
     sam: "sams",
     warship_queue: "warship_queues",
+    warship_built: "warships_owned",
     warship_selected: "warships_selected",
     warship_move_targeting: "warship_move_targeting",
     warship_move: "warship_move_orders",
+    warship_arrived: "warship_move_settled",
     warship_patrol: "warship_patrol_orders",
     nuke_queue: "nuke_queues",
     nuke_armed: "nukes_armed",
@@ -71,6 +73,9 @@ export const METRICS: Record<string, string> = {
     landing: "landings",
     nuke: "nukes",
     nuke_landed: "nukes_in_flight",
+    rankings_closed: "leaderboard_open",
+    deployment_over: "deployment_active",
+    port_site: "port_site_ready",
     elapsed: "elapsed_seconds",
     zoom_in: "zoom_in_events",
     zoom_out: "zoom_out_events",
@@ -378,6 +383,10 @@ export function zoomOutTarget(facts: CampaignRecord, amount: number): number {
     if (normalizedPortion === 1) return floor;
     return start - (start - floor) * normalizedPortion;
 }
+// Building-sheet controls: while the sheet is closed, the guide taps the player's building instead.
+export const BUILDING_PANEL_TARGETS: Record<string, string> = {
+    port_warship: "Port",
+};
 export const UI_TARGETS: Record<string, string> = {
     menu_campaign: '#sow-menu [data-command="open_campaign"]',
     campaign_replay: '#sow-menu [data-command="start_campaign_episode"][data-episode-id]',
@@ -440,6 +449,8 @@ export const UI_TARGETS: Record<string, string> = {
     fleet_order_patrol: '#sow-hud-fleet-control [data-fleet-order="patrol"]',
     map_back: "#sow-hud [data-map-back]",
     rankings: '#sow-hud [data-command="toggle_leaderboard"]',
+    deploy_timer: "#sow-hud-deploy-timer",
+    rankings_close: '#sow-hud .sow-hud__close-btn[data-command="toggle_leaderboard"]',
     settings: '#sow-hud [data-command="toggle_settings"]',
 };
 // Mask and selected value for the guide controls, as encoded by the Core.
@@ -455,6 +466,7 @@ export const ROUTE_FACTS: readonly string[] = Object.freeze([
     "contacts",
     "defeated",
     "touch_controls",
+    "coast_city_needed",
 ]);
 export const FACTION_FIELDS: readonly string[] = Object.freeze([
     "id",

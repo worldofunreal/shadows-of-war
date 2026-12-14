@@ -73,10 +73,6 @@ export function compactStatusLabel(
     translate: (key: string) => string,
 ): string {
     if (context.statusLabel) return context.statusLabel;
-    if (step.trigger && step.trigger.type === "structure_level") {
-        const progress = translate("hud.building_in_progress");
-        if (progress) return progress;
-    }
     return translate(step.hint_key || step.body_key || step.title_key);
 }
 export function mount(root: HTMLElement, options: CampaignViewOptions): CampaignView {
@@ -332,7 +328,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const liteEffects = touchEffects?.matches === true;
         hostBox.dataset.hostIdle = reducedMotion || liteEffects ? "none" : String(hostConfig.idle || "breathe");
         hostBox.dataset.hostInteractive = modal && hostConfig.interactive === true ? "true" : "false";
-        hostBox.dataset.hostFlip = String(!modal && hostConfig.flip_to_target === true && side === "right");
+        // Host sprites face right, so a host on the right is mirrored to point into the screen.
+        hostBox.dataset.hostFlip = String(side === "right");
 
         if (stepChanged) {
             lastHostStepId = step.id;
@@ -765,10 +762,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         const labelOffset = gesture.dataset.gesture === "tap" ? 72 : 61;
         if (statusOnly) {
-            const above = anchor.y > root.clientHeight / 2;
-            gestureLabel.style.top = above ? "auto" : "14px";
+            // The hand hangs below its fingertip, so a status under a visible hand clears it.
+            const below = gesture.classList.contains("is-construction-waiting") ? 14 : 72;
+            const above =
+                anchor.y > root.clientHeight / 2 ||
+                anchor.y + below + guideLabelHeight > root.clientHeight - 12;
+            gestureLabel.style.top = above ? "auto" : below + "px";
             gestureLabel.style.bottom = above ? "14px" : "auto";
-            labelTop = above ? anchor.y - 14 - guideLabelHeight : anchor.y + 14;
+            labelTop = above ? anchor.y - 14 - guideLabelHeight : anchor.y + below;
         } else if (anchor.y + labelOffset + guideLabelHeight > root.clientHeight - 12) {
             gestureLabel.style.top = "auto";
             gestureLabel.style.bottom = "14px";
@@ -1342,7 +1343,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             context.guideMetric ||
             ((guideVisible || statusDrawable) ? compactGuideMetric(step, progress) : null);
         renderGuideMetric(
-            cameraCue
+            // Camera cues keep only the distance left to a camera target.
+            cameraCue && guideMetric?.kind !== "distance"
                 ? null
                 : guideMetric,
             reducedMotion,
@@ -1355,7 +1357,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         spotlight.hidden = !guideVisible || !anchor.width;
         spotlight.classList.toggle(
             "is-dimmed",
-            Boolean(guideVisible && (anchor.dimOutside || step.guide.kind === "ui")),
+            // `dim_outside: false` keeps the map lit while the player still acts on it.
+            Boolean(guideVisible && step.dim_outside !== false && (anchor.dimOutside || step.guide.kind === "ui")),
         );
         guideSkip.hidden = !(
             options.guideSkipLabel &&
@@ -1374,6 +1377,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gesture.classList.toggle("is-camera-following", cameraTracking);
             gesture.dataset.gesture = gestureType;
             gesture.dataset.zoomMode = context.zoomMode || "pinch";
+            // A 60px hand hanging right of its fingertip would leave the screen.
+            gesture.dataset.handFlip = String(anchor.x + 64 > root.clientWidth);
             if (homeGuide) gesture.dataset.guideTarget = "hud_center_camera";
             else if (step.guide.kind === "ui" && step.guide.target === "attack_ratio")
                 gesture.dataset.guideTarget = "attack_ratio";

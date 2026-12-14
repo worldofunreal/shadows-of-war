@@ -510,15 +510,14 @@ impl SowApp {
             }
         }
         self.send_intent(sow_core::protocol::GameplayIntent::MoveWarships {
-            unit_ids,
+            unit_ids: unit_ids.clone(),
             target_tile: tile_idx,
         });
         if self.sim.config.tutorial {
-            self.sim.tutorial_observation.warship_move_orders = self
-                .sim
-                .tutorial_observation
-                .warship_move_orders
-                .saturating_add(1);
+            let observation = &mut self.sim.tutorial_observation;
+            observation.warship_move_orders = observation.warship_move_orders.saturating_add(1);
+            observation.warship_move_last = Some((unit_ids, tile_idx, web_time::Instant::now()));
+            observation.warship_move_streak = observation.warship_move_streak.saturating_add(1);
         }
         true
     }

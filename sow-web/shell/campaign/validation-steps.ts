@@ -600,7 +600,6 @@ export function validateSteps(context: CampaignValidationContext) {
                         "enter",
                         "idle",
                         "side",
-                        "flip_to_target",
                         "interactive",
                         "confetti",
                         "nudge_key",
@@ -618,7 +617,7 @@ export function validateSteps(context: CampaignValidationContext) {
                     issue(step, "host.idle", "Unsupported host idle animation.");
                 if (own(h, "side") && !["left", "right", "auto"].includes(h.side))
                     issue(step, "host.side", "Host side must be left, right, or auto.");
-                for (const flag of ["flip_to_target", "interactive", "confetti"] as const) {
+                for (const flag of ["interactive", "confetti"] as const) {
                     if (own(h, flag) && typeof h[flag] !== "boolean")
                         issue(step, "host." + flag, `Host ${flag} must be a boolean.`);
                 }
@@ -1033,6 +1032,7 @@ export function validateSteps(context: CampaignValidationContext) {
                     issue(step, "trigger.recipient", "Unknown transfer recipient.");
                 if (
                     trigger.target &&
+                    !(trigger.type === "camera_target" && trigger.target === "pan_target") &&
                     roster &&
                     !factions.has(trigger.target) &&
                     !allowMissingFactionReferences
@@ -1092,12 +1092,14 @@ export function validateSteps(context: CampaignValidationContext) {
             step.marker &&
             (!object(step.marker) ||
                 !step.marker.target ||
-                (step.marker.target !== "rank_target" &&
+                (!["rank_target", "pan_target"].includes(step.marker.target) &&
                     roster &&
                     !factions.has(step.marker.target) &&
                     !allowMissingFactionReferences) ||
                 (step.marker.target === "rank_target" &&
-                    !(step.trigger?.type === "nuke" && step.trigger.rank_target === "second_place")))
+                    !(step.trigger?.type === "nuke" && step.trigger.rank_target === "second_place")) ||
+                (step.marker.target === "pan_target" &&
+                    !(step.trigger?.type === "camera_target" && step.trigger.target === "pan_target")))
         )
             issue(step, "marker", "Unknown marked faction.");
         if (step.guide) {

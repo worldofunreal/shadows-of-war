@@ -87,8 +87,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto",
-        "flip_to_target": true
+        "side": "auto"
       },
       "next": "six_sky_maya_08_wait_city",
       "marker": {
@@ -349,8 +348,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto",
-        "flip_to_target": true
+        "side": "auto"
       },
       "pause_game": false,
       "next": "six_sky_tikal_help_transfer"
@@ -492,8 +490,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "cheer",
-        "side": "auto",
-        "flip_to_target": true
+        "side": "auto"
       },
       "marker": {
         "target": "tikal"

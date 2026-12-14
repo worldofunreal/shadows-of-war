@@ -3518,25 +3518,28 @@ fn tutorial_action_target(
     attack_ready: bool,
     fallback_expand: Option<u32>,
 ) -> (Option<u32>, Option<&'static str>) {
-    match action {
-        Some(TutorialMarkerAction::Expand) => {
-            let tile = tiles.approach.or(fallback_expand);
-            (tile, tile.map(|_| "expand"))
-        }
-        Some(TutorialMarkerAction::Attack) if attack_ready => {
-            if let Some(tile) = tiles.attack {
-                (Some(tile), Some("attack"))
-            } else {
-                let tile = tiles.approach.or(fallback_expand);
-                (tile, tile.map(|_| "expand"))
-            }
-        }
-        Some(TutorialMarkerAction::Attack) => {
-            let tile = tiles.approach.or(fallback_expand);
-            (tile, tile.map(|_| "expand"))
-        }
-        None => (tiles.general, None),
-    }
+    // Free land first; when other players wall the target off, the one in the way is attacked.
+    let toward_target = || {
+        tiles
+            .approach
+            .map(|tile| (tile, "expand"))
+            .or_else(|| {
+                tiles
+                    .general
+                    .filter(|_| attack_ready)
+                    .map(|tile| (tile, "attack_path"))
+            })
+            .or_else(|| fallback_expand.map(|tile| (tile, "expand")))
+    };
+    let picked = match action {
+        Some(TutorialMarkerAction::Attack) if attack_ready => tiles
+            .attack
+            .map(|tile| (tile, "attack"))
+            .or_else(toward_target),
+        Some(_) => toward_target(),
+        None => return (tiles.general, None),
+    };
+    (picked.map(|(tile, _)| tile), picked.map(|(_, mode)| mode))
 }
 
 fn tutorial_border_action_tiles(
@@ -3979,6 +3982,160 @@ fn tutorial_building_anchors(
         .collect()
 }
 
+/// The latest warship move has settled: every ship reached its target, or the player kept
+/// re-ordering and 5 s passed since the last order, or the engine never took the order.
+fn tutorial_warship_move_settled(
+    app: &mut SowApp,
+    snapshot: &sow_core::protocol::SimSnapshot,
+) -> bool {
+    let observation = &mut app.sim.tutorial_observation;
+    if observation.warship_move_orders == 0 {
+        return false;
+    }
+    if observation.warship_moves_settled >= observation.warship_move_orders {
+        return true;
+    }
+    let Some((units, target, ordered_at)) = observation.warship_move_last.as_ref() else {
+        return false;
+    };
+    let ships = snapshot
+        .fleets
+        .iter()
+        .filter(|fleet| units.contains(&fleet.id))
+        .collect::<Vec<_>>();
+    let applied = |fleet: &sow_core::protocol::FleetSnapshot| {
+        fleet.warship.as_ref().is_some_and(|warship| {
+            warship.mode == sow_core::warp_fleet::WarshipMode::Holding
+                && warship.patrol_tile == *target
+        })
+    };
+    let arrived = ships.iter().all(|fleet| {
+        fleet.current_tile == *target || (applied(fleet) && fleet.path_cursor >= fleet.path.len())
+    });
+    let waited = ordered_at.elapsed() >= std::time::Duration::from_secs(5)
+        && (observation.warship_move_streak >= 2 || !ships.iter().any(|fleet| applied(fleet)));
+    if arrived || waited {
+        observation.warship_moves_settled = observation.warship_move_orders;
+        observation.warship_move_streak = 0;
+    }
+    arrived || waited
+}
+
+/// Where a Port can go: the highest finished City with a legal Port site in its own coverage,
+/// or, when no City has one, the owned shore tile nearest the player for a new coastal City.
+fn tutorial_port_sites(
+    app: &mut SowApp,
+    snapshot: &sow_core::protocol::SimSnapshot,
+    my_pid: u16,
+) -> (Option<u64>, Option<u32>) {
+    if let Some((tick, city, coast)) = app.sim.tutorial_observation.port_sites
+        && tick == snapshot.tick
+    {
+        return (city, coast);
+    }
+    let (map_w, map_h) = (app.sim.map_w, app.sim.map_h);
+    let (Some(engine), Some(renderer)) = (app.sim.engine.as_ref(), app.gfx.map_renderer.as_ref())
+    else {
+        return (None, None);
+    };
+    let map = &engine.state.map;
+    let (owners, terrain) = (&renderer.owners, &renderer.terrain);
+    let placement_cache = &mut app.ui.building_placement_cache;
+    let mut cities = snapshot
+        .buildings
+        .iter()
+        .filter(|building| {
+            building.owner_id == my_pid
+                && building.kind == sow_core::game::BuildingKind::City
+                && !building.under_construction
+                && building.active_level() > 0
+        })
+        .collect::<Vec<_>>();
+    cities.sort_by_key(|city| (std::cmp::Reverse(city.active_level()), city.id));
+    let has_city = !cities.is_empty();
+    let port_city = cities.into_iter().find(|city| {
+        if map_w == 0 {
+            return false;
+        }
+        let (cx, cy) = (city.tile_idx % map_w, city.tile_idx / map_w);
+        let radius =
+            sow_core::building::city_construction_radius(city.active_level(), &app.sim.config);
+        if !sow_core::building::city_has_coastal_water_in_range(map, cx, cy, radius) {
+            return false;
+        }
+        let reach = radius as i32;
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                let (x, y) = (cx as i32 + dx, cy as i32 + dy);
+                if dx * dx + dy * dy > reach * reach
+                    || x < 0
+                    || y < 0
+                    || x >= map_w as i32
+                    || y >= map_h as i32
+                {
+                    continue;
+                }
+                let idx = y as u32 * map_w + x as u32;
+                if owners.get(idx as usize).copied() != Some(my_pid)
+                    || !sow_core::building::city_has_coastal_water_in_range(
+                        map, x as u32, y as u32, 0,
+                    )
+                {
+                    continue;
+                }
+                let query = crate::input::placement::PlacementQuery {
+                    kind: sow_core::game::BuildingKind::Port,
+                    click_x: x,
+                    click_y: y,
+                    map_w,
+                    map_h,
+                    owners,
+                    terrain,
+                    my_id: my_pid,
+                    buildings: &snapshot.buildings,
+                    city_id: Some(city.id),
+                    config: &app.sim.config,
+                };
+                if placement_cache.is_legal_site(snapshot.tick, &query, idx) {
+                    return true;
+                }
+            }
+        }
+        false
+    });
+    let port_city = port_city.map(|city| city.id);
+    // The first City keeps its usual site; the coast matters once Cities exist and none fits.
+    let coast = if port_city.is_some() || !has_city {
+        None
+    } else {
+        let me = snapshot.players.iter().find(|player| player.id == my_pid);
+        engine
+            .state
+            .player(my_pid)
+            .zip(me)
+            .and_then(|(player, me)| {
+                player
+                    .border_tiles
+                    .ones()
+                    .filter(|&idx| {
+                        map_w > 0
+                            && idx / map_w < map_h
+                            && owners.get(idx as usize).copied() == Some(my_pid)
+                            && sow_core::building::is_shore_land_tile(map, idx % map_w, idx / map_w)
+                    })
+                    .min_by(|&a, &b| {
+                        let distance = |idx: u32| {
+                            ((idx % map_w) as f32 + 0.5 - me.centroid_x)
+                                .hypot((idx / map_w) as f32 + 0.5 - me.centroid_y)
+                        };
+                        distance(a).total_cmp(&distance(b))
+                    })
+            })
+    };
+    app.sim.tutorial_observation.port_sites = Some((snapshot.tick, port_city, coast));
+    (port_city, coast)
+}
+
 /// Tutorial hand anchors, as tile indices cached per snapshot tick.
 /// `expand` is neutral land touching the player's border (where to tap to grow);
 /// `assault` and named-target candidates share one border pass. `target_action` is legal
@@ -3990,6 +4147,7 @@ fn tutorial_guide_tiles(
     snapshot: &sow_core::protocol::SimSnapshot,
     my_pid: u16,
     target_owner: u16,
+    coast_city_tile: Option<u32>,
 ) -> (
     Option<u32>,
     Option<u32>,
@@ -4120,9 +4278,16 @@ fn tutorial_guide_tiles(
             .unwrap_or_default();
         let assault = border_actions.assault;
         let target_actions = border_actions.target;
+        // With no City able to take a Port, deploy_ffa's next City goes where the coast is.
+        let coast_city = coast_city_tile
+            .filter(|_| {
+                build_kind == sow_core::game::BuildingKind::City
+                    && app.ui.tutorial_campaign.episode_id() == "deploy_ffa"
+            })
+            .map(|tile| ((tile % map_w) as i32, (tile / map_w) as i32));
         let (build_x, build_y) = build_city_id
             .and_then(|id| snapshot.buildings.iter().find(|building| building.id == id))
-            .map_or((cx, cy), |building| {
+            .map_or(coast_city.unwrap_or((cx, cy)), |building| {
                 (
                     (building.tile_idx % map_w) as i32,
                     (building.tile_idx / map_w) as i32,
@@ -4212,7 +4377,10 @@ fn tutorial_guide_tiles(
             && app.ui.tutorial_campaign.episode_id() == "deploy_ffa"
             && let Some(map) = map
         {
-            let reach = sow_core::building::city_construction_radius(2, &app.sim.config) as i32;
+            // A coastal City must reach the shore at Lv1, since its Port comes right after.
+            let reach_level = if coast_city.is_some() { 1 } else { 2 };
+            let reach =
+                sow_core::building::city_construction_radius(reach_level, &app.sim.config) as i32;
             let span = radius + reach;
             let side = 2 * span + 1;
             let mut near_shore = vec![false; (side * side) as usize];
@@ -4270,7 +4438,23 @@ fn tutorial_guide_tiles(
             tutorial_project_tile(Some(tile), map_w, map_h, &app.input, sf)
                 .is_some_and(|point| tutorial_screen_point_visible(point, viewport_w, viewport_h))
         },
-    );
+    )
+    .or_else(|| {
+        // The coast can be off screen; its best site still gives the hand a direction.
+        let placing_city = app
+            .ui
+            .app
+            .hud_state
+            .building_placement
+            .is_some_and(|placement| placement.kind == sow_core::game::BuildingKind::City);
+        coast_city_tile.filter(|_| placing_city).and_then(|_| {
+            app.sim
+                .tutorial_observation
+                .guide_build_site_candidates
+                .first()
+                .map(|candidate| candidate.3)
+        })
+    });
     let hud = &app.ui.app.hud_state;
     let attack_troops = hud.troops * f64::from(hud.attack_ratio);
     let attack_ready = attack_troops > 0.0
@@ -4363,8 +4547,9 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         });
     };
     let marker_player_id = app.ui.tutorial_marker_player_id.unwrap_or(my_pid);
+    let (port_city_id, owned_coast_tile) = tutorial_port_sites(app, &snapshot, my_pid);
     let (expand_tile, assault_tile, target_tile, build_site_tile, target_action_mode) =
-        tutorial_guide_tiles(app, &snapshot, my_pid, marker_player_id);
+        tutorial_guide_tiles(app, &snapshot, my_pid, marker_player_id, owned_coast_tile);
     let sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
     let (map_w, map_h) = (app.sim.map_w, app.sim.map_h);
     let viewport_w = app.input.screen_w / sf;
@@ -4499,6 +4684,44 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         tutorial_building_anchors(&snapshot, my_pid, map_w, map_h, &app.input, sf, false);
     let upgrading_buildings =
         tutorial_building_anchors(&snapshot, my_pid, map_w, map_h, &app.input, sf, true);
+    let city_anchor = |building: &sow_core::protocol::BuildingSnapshot| {
+        let footprint = sow_core::building::BuildingFootprint::at(
+            building.kind,
+            building.tile_idx % map_w,
+            building.tile_idx / map_w,
+        );
+        tutorial_project_tile(
+            Some(
+                (footprint.left + footprint.width as i32 / 2) as u32
+                    + (footprint.top + footprint.height as i32 / 2) as u32 * map_w,
+            ),
+            map_w,
+            map_h,
+            &app.input,
+            sf,
+        )
+        .and_then(|point| tutorial_screen_anchor(point, viewport_w, viewport_h))
+        .map(|([x, y], offscreen)| {
+            serde_json::json!({ "x": x, "y": y, "offscreen": offscreen, "id": building.id })
+        })
+    };
+    // Districts cap at their City's level, so new districts go to the highest finished City.
+    let district_city = snapshot
+        .buildings
+        .iter()
+        .filter(|building| {
+            building.owner_id == my_pid
+                && building.kind == sow_core::game::BuildingKind::City
+                && !building.under_construction
+        })
+        .max_by_key(|building| (building.active_level(), std::cmp::Reverse(building.id)))
+        .and_then(city_anchor)
+        .unwrap_or(serde_json::Value::Null);
+    // A Port goes to a City whose own coverage reaches legal shore, never a landlocked one.
+    let port_city = port_city_id
+        .and_then(|id| snapshot.buildings.iter().find(|building| building.id == id))
+        .and_then(city_anchor)
+        .unwrap_or(serde_json::Value::Null);
     let observation = &app.sim.tutorial_observation;
     let attacks_by_faction_id = observation
         .attacks_by_faction_id
@@ -4636,6 +4859,8 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
             .unwrap_or(serde_json::Value::Null),
         "upgrade_buildings": upgrade_buildings,
         "upgrading_buildings": upgrading_buildings,
+        "district_city": district_city,
+        "port_city": port_city,
         "nameplate": nameplate_screen,
         "target_nameplate": target_nameplate,
         "marker_player_id": marker_player_id,
@@ -4758,6 +4983,27 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
             "rank_target_player_id".to_string(),
             serde_json::json!(observation.rank_target_player_id),
         );
+        // The camera lesson pans to the nearest rival about one screen away at lesson zoom,
+        // so the drag has a destination and a distance.
+        let pan_reach = app.input.screen_w.min(app.input.screen_h) / zoom_in_target.max(0.01);
+        let pan_target_player_id = me.and_then(|me| {
+            snapshot
+                .players
+                .iter()
+                .filter(|player| player.id != my_pid && player.alive && player.tile_count > 0)
+                .map(|player| {
+                    let distance = (player.centroid_x - me.centroid_x)
+                        .hypot(player.centroid_y - me.centroid_y);
+                    (distance, player.id)
+                })
+                .filter(|(distance, _)| *distance >= pan_reach)
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, id)| id)
+        });
+        facts.insert(
+            "pan_target_player_id".to_string(),
+            serde_json::json!(pan_target_player_id),
+        );
         facts.insert(
             "warships_selected".to_string(),
             serde_json::json!(snapshot
@@ -4785,15 +5031,56 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         );
         facts.insert(
             "nukes_in_flight".to_string(),
-            serde_json::json!(app.sim.engine.as_ref().map_or(0, |engine| engine
-                .projectiles
-                .iter()
-                .filter(|projectile| {
-                    projectile.owner_id == my_pid
-                        && projectile.active
-                        && matches!(projectile.kind, sow_core::game::ProjectileKind::Nuke { .. })
-                })
-                .count())),
+            serde_json::json!(app.sim.engine.as_ref().map_or(0, |engine| {
+                engine
+                    .projectiles
+                    .iter()
+                    .filter(|projectile| {
+                        projectile.owner_id == my_pid
+                            && projectile.active
+                            && matches!(
+                                projectile.kind,
+                                sow_core::game::ProjectileKind::Nuke { .. }
+                            )
+                    })
+                    .count()
+            })),
+        );
+        facts.insert(
+            "warship_move_settled".to_string(),
+            serde_json::json!(u8::from(tutorial_warship_move_settled(app, &snapshot))),
+        );
+        facts.insert(
+            "port_site_ready".to_string(),
+            serde_json::json!(u8::from(port_city_id.is_some())),
+        );
+        facts.insert(
+            "coast_city_needed".to_string(),
+            serde_json::json!(u8::from(owned_coast_tile.is_some())),
+        );
+        facts.insert(
+            "deployment_active".to_string(),
+            serde_json::json!(matches!(
+                snapshot.phase,
+                sow_core::game::GamePhase::Spawning { .. }
+            )),
+        );
+        facts.insert(
+            "leaderboard_open".to_string(),
+            serde_json::json!(app.ui.show_leaderboard),
+        );
+        facts.insert(
+            "warships_owned".to_string(),
+            serde_json::json!(
+                snapshot
+                    .fleets
+                    .iter()
+                    .filter(|fleet| {
+                        fleet.owner_id == my_pid
+                            && fleet.unit_type == sow_core::game::UnitType::Warship
+                    })
+                    .count()
+            ),
         );
     }
     payload

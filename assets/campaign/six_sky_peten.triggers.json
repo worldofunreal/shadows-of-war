@@ -419,8 +419,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "cheer",
-        "side": "auto",
-        "flip_to_target": true
+        "side": "auto"
       },
       "marker": {
         "target": "bital"

@@ -169,9 +169,9 @@ pub enum BotDifficulty {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CampaignBoundFaction {
     pub faction_id: String,
-    /// Only a Nation (hero) can take the role, e.g. one that must answer diplomacy.
+    /// Only this kind of opponent takes the role: a Nation (hero) answers diplomacy, a Bot is a tribe.
     #[serde(default)]
-    pub nation_only: bool,
+    pub player_type: Option<crate::player::PlayerType>,
     #[serde(default)]
     pub relation: crate::protocol::CampaignRelation,
     /// Team a scripted assault draws its attackers from.
