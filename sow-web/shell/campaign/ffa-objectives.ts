@@ -1,0 +1,259 @@
+import type { CampaignRecord, CampaignStep } from "./types.ts";
+
+// These are presentation cues, not edges. One lesson can reuse a cue or go
+// back to a prerequisite without replaying its dialogue or its rewards.
+export const lessons = {
+    deployment: ["intro", "spawn", "landed", "countdown"],
+    camera: ["zoom_in", "pan", "zoom", "home"],
+    expansion: ["expand"],
+    combat: ["ratio", "attack_tribe", "attack_dos_pilas"],
+    development: [
+        "city_place",
+        "city_ready",
+        "tower_place",
+        "tower_ready",
+        "city_select_era2",
+        "city_era2",
+        "city_era2_ready",
+        "farm_place",
+        "farm_ready",
+        "trading_place",
+        "trading_ready",
+    ],
+    diplomacy: [
+        "contact_calakmul",
+        "calakmul_menu",
+        "calakmul_request",
+        "calakmul_allied",
+        "calakmul_betray",
+        "contact_tikal",
+        "tikal_menu",
+        "tikal_request",
+        "tikal_allied",
+        "tikal_transfer_menu",
+        "tikal_transfer_choose",
+        "tikal_transfer_send",
+        "betray_tikal",
+        "attack_tikal",
+    ],
+    navigation: ["cross"],
+    naval: [
+        "coast_city_place",
+        "coast_city_ready",
+        "port_place",
+        "port_ready",
+        "warship_queue",
+        "warship_ready",
+        "warship_select",
+        "warship_move_mode",
+        "warship_move",
+        "warship_arrive",
+        "warship_patrol",
+    ],
+    nuclear: [
+        "city_select_nuclear",
+        "city_to_nuclear",
+        "camp_place",
+        "camp_ready",
+        "camp_select_era6",
+        "camp_to_atom",
+        "rankings_open",
+        "rankings_close",
+        "atom_select",
+        "atom_launch",
+        "atom_watch",
+        "camp_select_hydrogen",
+        "camp_to_hydrogen",
+        "hydrogen_select",
+        "hydrogen_launch",
+        "hydrogen_watch",
+        "camp_select_mirv",
+        "camp_to_mirv",
+        "mirv_select",
+        "mirv_launch",
+        "mirv_watch",
+    ],
+    victory: ["dominate", "end"],
+};
+const prefix = "deploy_ffa_";
+const objectiveFor = new Map(
+    Object.entries(lessons).flatMap(([name, cues]) => cues.map((cue) => [prefix + cue, name] as const)),
+);
+
+export function adaptiveFFA(definition: CampaignRecord) {
+    return definition.episode_id === "deploy_ffa" && Array.isArray(definition.objectives);
+}
+
+export function createFfaObjectives() {
+    const learned = new Set<string>();
+    let retryLanding = 0,
+        retryPort = 0;
+    let retryStrike = 0;
+
+    function choose(f: CampaignRecord, ui: CampaignRecord, active: string, satisfied: boolean) {
+        const dead = (role: string) =>
+            f.eliminated_faction_ids?.includes(role) || f.defeated_faction_ids?.includes(role);
+        const ready = f.ready || {},
+            busy = f.busy || {};
+        const selected = (building: CampaignRecord) => building && building.id === f.selected_building_id;
+        const seconds = Number(f.elapsed_seconds || 0);
+        if (!learned.has("intro")) return "intro";
+        if (!f.deployed) return "spawn";
+        if (!learned.has("landed")) return "landed";
+        if (f.deployment_active) return "countdown";
+
+        if (satisfied && lessons.camera.includes(active)) learned.add(active);
+        if (f.zoom_in_events && f.camera_zoom >= f.camera_zoom_target) learned.add("zoom_in");
+        if (f.zoom_out_events && f.zoom_out_complete && learned.has("zoom_in")) learned.add("zoom");
+        if (ui.hud_center_camera) learned.add("home");
+        if (
+            !f.camera_pan_goal_tiles &&
+            f.guide_focus === "pan" &&
+            !f.pan_target_player_id &&
+            (f.camera_drag_events || f.camera_key_pan_events)
+        )
+            learned.add("pan");
+        const gesture = lessons.camera.find((cue) => !learned.has(cue));
+        if (gesture) return gesture;
+
+        if (
+            !f.manual_expansions &&
+            (!learned.has("expansion") || (f.guide_focus === "combat" && f.free_land))
+        ) {
+            if (f.guide_focus !== "expansion" || f.can_expand) return "expand";
+            // A boxed-in spawn may only have hostile borders. Revisit free land when it appears.
+            learned.add("expansion");
+        }
+        if (ui.attack_ratio && Math.abs(Number(f.attack_ratio) - 0.65) < 0.005) learned.add("ratio");
+        if (!learned.has("ratio")) return "ratio";
+        if (!["tribe", "tribe_2", "tribe_3"].every(dead)) return "attack_tribe";
+        if (!f.manual_attacks && !dead("rival")) return "attack_dos_pilas";
+
+        if (!learned.has("development")) {
+            if (!ready.City)
+                return busy.City?.level >= 1 ? "city_era2_ready" : busy.City ? "city_ready" : "city_place";
+            if (!ready.Tower && !busy.Tower) return "tower_place";
+            if (ready.City.level < 2) {
+                if (busy.City && busy.City.level >= ready.City.level) return "city_era2_ready";
+                return selected(ready.City) ? "city_era2" : "city_select_era2";
+            }
+            if (!ready.Farm && !busy.Farm) return "farm_place";
+            if (!ready.TradingPost && !busy.TradingPost) return "trading_place";
+            if (!ready.Tower) return "tower_ready";
+            if (!ready.Farm) return "farm_ready";
+            if (!ready.TradingPost) return "trading_ready";
+            if (!f.manual_builds) return "city_place";
+            learned.add("development");
+        }
+
+        for (const [role, name] of [
+            ["first_ally", "calakmul"],
+            ["second_ally", "tikal"],
+        ]) {
+            const betrayal = name === "calakmul" ? "calakmul_betray" : "betray_tikal";
+            if (learned.has(betrayal)) {
+                if (role === "second_ally" && !dead(role) && f.live_allies?.includes(role))
+                    return "attack_tikal";
+                continue;
+            }
+            if (dead(role)) continue;
+            if (active === betrayal) return betrayal;
+            const open = f.menu_role === role;
+            if (!f.live_allies?.includes(role)) {
+                if (f.hostile_faction_ids?.includes(role)) continue;
+                if (f.alliance_request_faction_ids?.includes(role)) return name + "_allied";
+                if (open) return name + "_request";
+                return f.contact_faction_ids?.includes(role) ? name + "_menu" : "contact_" + name;
+            }
+            if (role === "second_ally" && !f.resource_transfers_by_recipient_faction_id?.[role]?.total) {
+                if (f.transfer_role === role) return "tikal_transfer_send";
+                return open ? "tikal_transfer_choose" : "tikal_transfer_menu";
+            }
+            return betrayal;
+        }
+
+        // A map probe is asynchronous. An old HUD with no anchor is not a
+        // negative answer. Retry unreachable water later, without blocking land.
+        if (
+            !f.manual_transports &&
+            f.has_shore &&
+            seconds >= retryLanding &&
+            !f.placing &&
+            !(f.warships_owned && (!f.warship_move_orders || !f.warship_patrol_orders))
+        ) {
+            if (f.guide_focus !== "navigation" || f.landing) return "cross";
+            retryLanding = seconds + 30;
+        }
+        if (!f.warship_move_orders || !f.warship_patrol_orders) {
+            if (f.warships_owned) {
+                if (!f.warships_selected) return "warship_select";
+                if (!f.warship_move_orders)
+                    return f.warship_move_targeting ? "warship_move" : "warship_move_mode";
+                return f.warship_move_settled ? "warship_patrol" : "warship_arrive";
+            }
+            if (ready.Port) return ready.Port.queued ? "warship_ready" : "warship_queue";
+            if (busy.Port) return "port_ready";
+            if (f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
+                if (f.guide_focus !== "naval" || f.port_site_ready) return "port_place";
+                if (busy.City) return "coast_city_ready";
+                if (f.coast_city_needed) return "coast_city_place";
+                retryPort = seconds + 30;
+            }
+        }
+
+        const weapons = [
+            ["atom", "AtomBomb", "era6"],
+            ["hydrogen", "HydrogenBomb", "hydrogen"],
+            ["mirv", "MIRV", "mirv"],
+        ];
+        for (const [index, [name, kind, select]] of weapons.entries()) {
+            if (f.manual_nukes?.includes(kind)) {
+                if (f.nukes_in_flight && (active === name + "_launch" || active === name + "_watch"))
+                    return name + "_watch";
+                continue;
+            }
+            if (!ready.City && !busy.City) return "city_place";
+            if (!ready.City || ready.City.level < 8) {
+                if (busy.City && (!ready.City || busy.City.level >= ready.City.level)) return "city_to_nuclear";
+                return selected(ready.City) ? "city_to_nuclear" : "city_select_nuclear";
+            }
+            const camp = ready.MilitaryCamp;
+            if (
+                busy.MilitaryCamp?.cap >= 8 &&
+                (!camp || camp.cap < 8 || (busy.MilitaryCamp.level >= camp.level && camp.level < index + 6))
+            )
+                return "camp_ready";
+            if (!camp || camp.cap < 8) return "camp_place";
+            if (camp.level < index + 6) return selected(camp) ? "camp_to_" + name : "camp_select_" + select;
+            if (f.leaderboard_open) {
+                learned.add("rankings");
+                return "rankings_close";
+            }
+            if (!learned.has("rankings") && !ui.rankings) return "rankings_open";
+            if (f.selected_nuke !== kind) return name + "_select";
+            if (f.guide_focus === "strike" && !f.strike_target) retryStrike = seconds + 5;
+            if (seconds < retryStrike) break;
+            return name + "_launch";
+        }
+        return "dominate";
+    }
+
+    return {
+        confirm(id: string) {
+            learned.add(id.slice(prefix.length));
+        },
+        next(f: CampaignRecord, ui: CampaignRecord, step: CampaignStep, satisfied: boolean) {
+            return prefix + choose(f, ui, step.id.slice(prefix.length), satisfied);
+        },
+        objective(id: string) {
+            return objectiveFor.get(id);
+        },
+        focus(id: string) {
+            if (id.endsWith("_launch")) return "strike";
+            if (id === prefix + "pan") return "pan";
+            if (id.startsWith(prefix + "warship_") && !id.endsWith("_queue") && !id.endsWith("_ready"))
+                return id === prefix + "warship_move" ? "fleet_move" : "fleet";
+            return objectiveFor.get(id);
+        },
+    };
+}

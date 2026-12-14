@@ -37,6 +37,7 @@ export type TutorialRenderContext = CampaignRecord & {
     guideMetric?: {
         text?: string;
         kind?: string;
+        mode?: string;
         current?: number;
         target?: number;
         direction?: string;
@@ -367,27 +368,48 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     step.trigger.type === "camera_target" &&
                     Number.isFinite(Number(step.trigger.distance))
                 ) {
-                    const distance = cameraTargetDistance(step, hud);
-                    const cameraTargetRadius = Number(facts.camera_target_radius);
-                    const targetRadius =
-                        Number.isFinite(cameraTargetRadius) && cameraTargetRadius > 0
-                            ? Math.min(cameraTargetRadius, Number(step.trigger.distance))
-                            : Number(step.trigger.distance);
                     const progressKey = stepTextKey(step, "_progress");
-                    if (distance !== null && Number.isFinite(distance)) {
-                        const currentDistance = Math.ceil(distance),
-                            targetDistance = Math.ceil(targetRadius);
+                    if (
+                        step.trigger.target === "pan_target" &&
+                        Number.isFinite(Number(facts.camera_pan_tiles)) &&
+                        Number(facts.camera_pan_goal_tiles) > 0
+                    ) {
+                        const goal = Math.ceil(Number(facts.camera_pan_goal_tiles));
+                        const current = Math.min(goal, Math.floor(Number(facts.camera_pan_tiles)));
                         context.guideMetric = {
                             kind: "distance",
-                            current: currentDistance,
-                            target: targetDistance,
+                            mode: "progress",
+                            current,
+                            target: goal,
                             label: hasText(progressKey)
                                 ? metricText(progressKey, {
-                                      current: currentDistance,
-                                      target: targetDistance,
+                                      current,
+                                      target: goal,
                                   })
-                                : "",
+                                : `${current} / ${goal}`,
                         };
+                    } else {
+                        const distance = cameraTargetDistance(step, hud);
+                        const cameraTargetRadius = Number(facts.camera_target_radius);
+                        const targetRadius =
+                            Number.isFinite(cameraTargetRadius) && cameraTargetRadius > 0
+                                ? Math.min(cameraTargetRadius, Number(step.trigger.distance))
+                                : Number(step.trigger.distance);
+                        if (distance !== null && Number.isFinite(distance)) {
+                            const currentDistance = Math.ceil(distance),
+                                targetDistance = Math.ceil(targetRadius);
+                            context.guideMetric = {
+                                kind: "distance",
+                                current: currentDistance,
+                                target: targetDistance,
+                                label: hasText(progressKey)
+                                    ? metricText(progressKey, {
+                                          current: currentDistance,
+                                          target: targetDistance,
+                                      })
+                                    : "",
+                            };
+                        }
                     }
                 }
             }
@@ -475,10 +497,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     : context.gestureLabel || tr(step.hint_key || step.body_key || step.title_key);
             }
         }
-        if (anchor?.waiting) {
+        if (runtime.episodeId === "deploy_ffa" && anchor?.offscreen && !anchor.closePanel && !anchor.waiting) {
+            context.gestureLabel = tr("tutorial.campaign_deploy_ffa_offscreen_hint");
+            context.gestureOverride = "drag";
+            context.forceGestureText = true;
+            context.statusOnly = false;
+        } else if (anchor?.waiting) {
             context.statusOnly = true;
             context.statusLabel = anchor.instruction;
         } else if (anchor?.closePanel || anchor?.instruction) {
+            context.statusOnly = false;
             context.gestureLabel = anchor.closePanel ? tr("menu.close") : anchor.instruction;
             context.gestureOverride = anchor.offscreen && !anchor.closePanel ? "drag" : "tap";
             context.forceGestureText = true;
@@ -492,7 +520,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         guideFacts?: CampaignRecord,
     ): TutorialAnchor | null {
         const menu = hud?.map_menu;
-        if (step?.trigger?.type === "attack" && hud?.betrayal) {
+        if (["attack", "defeated"].includes(step?.trigger?.type) && hud?.betrayal) {
             const target = targetPlayer(step, hud);
             const confirm = document.querySelector<HTMLElement>(
                 '#sow-hud-betrayal [data-command="confirm_betrayal"]',
@@ -506,7 +534,30 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             )
                 return { ...window.SOWCampaignView.resolveUiAnchor(confirm), control: confirm };
         }
+        const adaptive = runtime.episodeId === "deploy_ffa";
+        const guide = step.guide?.target;
+        const building = menu?.open && menu.view === "building_details" ? menu.building : null;
+        if (adaptive && hud?.building_placement && guide !== "build_site" && !hud.building_placement.pending) {
+            const cancel = document.querySelector<HTMLElement>(
+                '#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel [data-placement-action="cancel"]',
+            );
+            if (cancel?.getClientRects().length)
+                return { ...window.SOWCampaignView.resolveUiAnchor(cancel), control: cancel, instruction: tr("lobbies.cancel") };
+        }
+        if (adaptive && building && (guide !== "build_site" || step.trigger.type === "city")) {
+            const expected = guide === "port_warship" ? "Port" :
+                guide === "upgrade_structure" || guide === "upgrade_building" ? step.trigger.kind || "City" : null;
+            const id = expected && hud?.tutorial?.upgrade_buildings?.[expected]?.id;
+            if (!id || id !== building.building_id) {
+                const close = document.querySelector<HTMLElement>(
+                    "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing) .sow-hud__building-card-close",
+                );
+                if (close?.getClientRects().length)
+                    return { ...window.SOWCampaignView.resolveUiAnchor(close), control: close, closePanel: true };
+            }
+        }
         if (
+            !adaptive &&
             step?.trigger?.type === "building_selected" &&
             menu?.view === "building_details" &&
             String(menu.building?.kind || "") === String(step.trigger.kind || "")
@@ -519,9 +570,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (
             anchor &&
             !anchor.waiting &&
-            step?.guide &&
-            (step.guide.kind === "world" || step.guide.kind === "ui") &&
-            (step.guide.kind !== "world" || step.guide.target !== "upgrade_structure" || anchor.control) &&
+            (adaptive || (step?.guide && (step.guide.kind === "world" || step.guide.kind === "ui") &&
+                (step.guide.target !== "upgrade_structure" || anchor.control))) &&
             document.elementFromPoint
         ) {
             const blocker = document.elementFromPoint(anchor.x, anchor.y);
@@ -530,9 +580,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 ".sow-hud__close-btn, .sow-policies__close",
             );
             const uiSelector =
-                step.guide.kind === "ui"
+                step.guide?.kind === "ui"
                     ? window.SOWCampaign?.UI_TARGETS?.[step.guide.target]
-                    : step.guide.kind === "world" && step.guide.target === "upgrade_structure"
+                    : step.guide?.kind === "world" && step.guide.target === "upgrade_structure"
                       ? window.SOWCampaign?.UI_TARGETS?.upgrade_structure
                     : null;
             const intendedUiTarget = anchor.control || (uiSelector
@@ -607,7 +657,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return fallbackAnchor(step, tutorial);
         }
         const guide = step.guide;
-        if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
+        if (step.id === "deploy_ffa_dominate")
+            return mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand) || fallbackAnchor(step, tutorial);
+        if (guide.kind === "world" && ["landing", "warship", "warship_destination"].includes(guide.target))
             return mapGuideAnchor(tutorial[guide.target]) || fallbackAnchor(step, tutorial);
         if (guide.kind === "world" && guide.target === "second_place_city")
             return (
@@ -687,7 +739,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     ? { x: Number(upgradeWaitPlayer.x), y: Number(upgradeWaitPlayer.y), cameraTracked: true }
                     : fallbackAnchor(step, tutorial);
             }
-            return { x: Number(buildingAnchor.x), y: Number(buildingAnchor.y) };
+            return mapGuideAnchor(buildingAnchor);
         }
 
         if (guide.kind === "world" && guide.gesture === "zoom_out") {
@@ -727,6 +779,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     return { x: Number(nameplate.x), y: Number(nameplate.y), cameraTracked: true };
                 }
             }
+            if (step.trigger.type === "camera_target" && step.trigger.target === "pan_target") {
+                const playerPt = playerAnchor(tutorial);
+                if (playerPt) return playerPt;
+                const camera = tutorial.camera || {};
+                const scale = Math.max(Number(camera.scale) || 1, 0.01);
+                const width = Number(camera.width) / scale,
+                    height = Number(camera.height) / scale;
+                if (width > 0 && height > 0) return { x: width / 2, y: height / 2 };
+            }
             const cameraTarget = cameraTargetAnchor(step, hud);
             if (cameraTarget) {
                 cameraTarget.cameraTracked = true;
@@ -743,13 +804,13 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure_max"]')
                         : null;
                 const upgradeBtn =
-                    maxBtn && maxBtn.getClientRects().length > 0
+                    maxBtn && !maxBtn.matches(":disabled") && maxBtn.getClientRects().length > 0
                         ? maxBtn
                         : typeof document.querySelector === "function"
                           ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure"]')
                           : null;
                 if (
-                    upgradeBtn &&
+                    upgradeBtn && !upgradeBtn.matches(":disabled") &&
                     typeof upgradeBtn.getClientRects === "function" &&
                     upgradeBtn.getClientRects().length > 0 &&
                     window.SOWCampaignView &&

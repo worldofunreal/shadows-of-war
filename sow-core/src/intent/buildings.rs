@@ -1738,9 +1738,9 @@ mod tests {
         game.state.player_mut(1).unwrap().gold = 100_000.0;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert_eq!(game.projectiles.len(), 1);
-        assert_eq!(game.state.player(1).unwrap().gold, 50_000.0);
+        assert_eq!(game.state.player(1).unwrap().gold, 90_000.0);
         assert_eq!(game.nuclear_charges(3, 1), 0);
-        game.state.player_mut(1).unwrap().gold = 75_000.0;
+        game.state.player_mut(1).unwrap().gold = 15_000.0;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert_eq!(game.projectiles.len(), 1);
         assert!(game.state.events.iter().any(|event| matches!(
@@ -1751,7 +1751,7 @@ mod tests {
                 ..
             }
         )));
-        assert_eq!(game.state.player(1).unwrap().gold, 75_000.0);
+        assert_eq!(game.state.player(1).unwrap().gold, 15_000.0);
         game.state.tick += 90;
         game.launch_nuclear_weapon(1, NukeKind::AtomBomb, 4);
         assert_eq!(game.projectiles.len(), 2);
@@ -1761,7 +1761,7 @@ mod tests {
         closer.tile_idx = 3;
         game.add_building(closer);
         game.projectiles.clear();
-        game.state.player_mut(1).unwrap().gold = 500_000.0;
+        game.state.player_mut(1).unwrap().gold = 100_000.0;
         game.launch_nuclear_weapon(1, NukeKind::HydrogenBomb, 4);
         assert_eq!(game.projectiles[0].src_tile, 3);
         assert_eq!(
@@ -1770,10 +1770,10 @@ mod tests {
         );
         game.projectiles.clear();
         game.state.tick += 5;
-        game.state.player_mut(1).unwrap().gold = 3_000_000.0;
+        game.state.player_mut(1).unwrap().gold = 600_000.0;
         game.launch_nuclear_weapon(1, NukeKind::MIRV, 4);
-        assert_eq!(game.state.player(1).unwrap().gold, 500_000.0);
-        assert_eq!(game.nuclear_price(1, NukeKind::MIRV), 3_000_000.0);
+        assert_eq!(game.state.player(1).unwrap().gold, 100_000.0);
+        assert_eq!(game.nuclear_price(1, NukeKind::MIRV), 600_000.0);
         assert_eq!(game.nuclear_charges(4, 3), 1);
         game.execute_projectiles();
         assert_eq!(

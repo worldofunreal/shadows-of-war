@@ -1,3 +1,4 @@
+import { adaptiveFFA, lessons } from "./ffa-objectives.ts";
 import * as rules from "./rules.ts";
 import type { CampaignStep } from "./types.ts";
 import type { CampaignValidationContext } from "./validation-context.ts";
@@ -63,8 +64,28 @@ export function validateFlow(context: CampaignValidationContext) {
         reached.add(key);
         edges(byId.get(key)!).forEach(visit);
     };
-    visit(definition.entry);
+    const adaptive = adaptiveFFA(definition);
+    if (definition.objectives !== undefined && !adaptive)
+        issue(null, "objectives", "Only the world FFA supports adaptive objectives.");
+    if (adaptive) {
+        if (JSON.stringify(definition.objectives) !== JSON.stringify(Object.keys(lessons)) ||
+            definition.entry !== "deploy_ffa_intro" || byId.get("deploy_ffa_end")?.type !== "end")
+            issue(null, "objectives", "Use the ten FFA objectives with their introduction and ending.");
+        for (const cue of Object.values(lessons).flat()) {
+            const id = "deploy_ffa_" + cue;
+            if (!byId.has(id)) issue(null, "steps", "Missing FFA cue " + id);
+            else reached.add(id);
+        }
+        byId.forEach(step => {
+            if (step.next || step.routes || step.unavailable_next || !reached.has(step.id))
+                issue(step, "next", "FFA cues are selected by live objectives.");
+        });
+    } else visit(definition.entry);
     const unlockStateByStep = campaignUnlockStates(byId, definition.entry);
+    if (adaptive) {
+        const policy = applyCampaignUnlocks(null, byId.get(definition.entry)?.unlocks);
+        reached.forEach(key => unlockStateByStep.set(key, policy));
+    }
     reached.forEach((key) => {
         const step = byId.get(key)!;
         const policy = applyCampaignUnlocks(unlockStateByStep.get(key) ?? null, step!.unlocks);
@@ -104,6 +125,7 @@ export function validateFlow(context: CampaignValidationContext) {
                 message: "This step is not connected to either flow.",
             });
     });
+    if (adaptive) return;
     const ends = new Set<string>(steps.filter((s) => s && s.type === "end").map((s) => s.id));
     let changed = true;
     while (changed) {

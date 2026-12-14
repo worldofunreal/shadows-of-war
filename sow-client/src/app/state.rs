@@ -181,6 +181,11 @@ pub struct TutorialObservation {
     pub guide_build_site_nameplate_tile: Option<(i32, i32)>,
     /// Per tick: the finished City that can take a Port now, else the owned shore nearest home.
     pub port_sites: Option<(u64, Option<u64>, Option<u32>)>,
+    /// Cumulative tiles panned during the direction-agnostic camera move lesson.
+    pub camera_pan_tiles: f64,
+    pub camera_pan_last_center: Option<[f32; 2]>,
+    pub camera_pan_last_zoom: f32,
+    pub camera_pan_marker_id: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, PartialEq, Eq)]

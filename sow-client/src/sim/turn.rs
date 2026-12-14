@@ -709,7 +709,9 @@ impl SowApp {
                 // Capture accepted actions before tick() clears their events.
                 self.sim.tutorial_observation.observe_events(e, my_id);
                 // Accepted launches can finish and disappear in their first tick.
-                self.sim.tutorial_observation.observe_sim(e, my_id);
+                if turn.intents.iter().any(|intent| intent.player_id == my_id) {
+                    self.sim.tutorial_observation.observe_sim(e, my_id);
+                }
             }
             let mut lifecycle_events = take_alliance_request_lifecycle_events(&mut e.state.events);
             // Hero cards of launched attacks are announced while intents apply.

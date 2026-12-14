@@ -1,4 +1,16 @@
 {
+  "objectives": [
+    "deployment",
+    "camera",
+    "expansion",
+    "combat",
+    "development",
+    "diplomacy",
+    "navigation",
+    "naval",
+    "nuclear",
+    "victory"
+  ],
   "version": 2,
   "episode_id": "deploy_ffa",
   "text_namespace": "tutorial.campaign_deploy_ffa_",
@@ -94,7 +106,21 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "deploy_ffa_spawn"
+      "unlocks": {
+        "buildings": {
+          "City": 8,
+          "Tower": 8,
+          "Farm": 8,
+          "TradingPost": 8,
+          "Port": 8,
+          "MilitaryCamp": 8
+        },
+        "actions": [
+          "transport_fleet",
+          "warship",
+          "nuke"
+        ]
+      }
     },
     {
       "id": "deploy_ffa_spawn",
@@ -120,9 +146,7 @@
         "side": "auto"
       },
       "pause_game": true,
-      "next": "deploy_ffa_landed",
-      "paused_action": "spawn_stay_paused",
-      "hold_after_complete_ms": 1500
+      "paused_action": "spawn_stay_paused"
     },
     {
       "id": "deploy_ffa_landed",
@@ -138,8 +162,7 @@
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
-      },
-      "next": "deploy_ffa_zoom_in"
+      }
     },
     {
       "id": "deploy_ffa_zoom_in",
@@ -165,7 +188,6 @@
         "side": "auto"
       },
       "pause_game": true,
-      "next": "deploy_ffa_pan",
       "camera_only": true,
       "marker": {
         "target": "player"
@@ -198,7 +220,6 @@
         "side": "auto"
       },
       "pause_game": true,
-      "next": "deploy_ffa_zoom",
       "camera_only": true,
       "marker": {
         "target": "pan_target"
@@ -228,7 +249,6 @@
         "side": "auto"
       },
       "pause_game": true,
-      "next": "deploy_ffa_home",
       "camera_only": true,
       "marker": {
         "target": "player"
@@ -259,7 +279,6 @@
         "side": "left"
       },
       "pause_game": true,
-      "next": "deploy_ffa_countdown",
       "camera_only": true
     },
     {
@@ -283,10 +302,9 @@
       "pause_game": false,
       "guide": {
         "kind": "ui",
-        "target": "map_canvas",
+        "target": "deploy_timer",
         "gesture": "tap"
       },
-      "next": "deploy_ffa_expand",
       "dim_outside": false
     },
     {
@@ -298,7 +316,7 @@
       "trigger": {
         "type": "territory",
         "scope": "step",
-        "value": 60
+        "value": 1
       },
       "show_progress": true,
       "host": {
@@ -313,52 +331,7 @@
         "target": "expand",
         "gesture": "tap"
       },
-      "marker": {
-        "target": "tribe"
-      },
-      "paused_action": "expand_once_then_resume",
-      "unlocks": {
-        "actions": [
-          "transport_fleet"
-        ]
-      },
-      "next": "deploy_ffa_contact_tribe"
-    },
-    {
-      "id": "deploy_ffa_contact_tribe",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_contact_tribe_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_contact_tribe_hint",
-      "trigger": {
-        "type": "contact",
-        "scope": "total",
-        "target": "tribe",
-        "value": 1
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "expand",
-        "gesture": "tap"
-      },
-      "marker": {
-        "target": "tribe"
-      },
-      "hold_after_complete_ms": 1000,
-      "next": "deploy_ffa_ratio",
-      "camera": {
-        "shot": "approach",
-        "to": "tribe",
-        "seconds": 1.5
-      }
+      "paused_action": "expand_once_then_resume"
     },
     {
       "id": "deploy_ffa_ratio",
@@ -384,8 +357,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_attack_tribe"
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_attack_tribe",
@@ -418,13 +390,6 @@
       },
       "marker": {
         "target": "tribe"
-      },
-      "hold_after_complete_ms": 2500,
-      "next": "deploy_ffa_city_place",
-      "camera": {
-        "shot": "approach",
-        "to": "tribe",
-        "seconds": 1.5
       }
     },
     {
@@ -453,12 +418,6 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_city_ready",
-      "unlocks": {
-        "buildings": {
-          "City": 1
-        }
       }
     },
     {
@@ -488,9 +447,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_tower_place",
-      "hold_after_complete_ms": 1000
+      }
     },
     {
       "id": "deploy_ffa_tower_place",
@@ -518,12 +475,6 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_tower_ready",
-      "unlocks": {
-        "buildings": {
-          "Tower": 1
-        }
       }
     },
     {
@@ -553,9 +504,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "hold_after_complete_ms": 1000,
-      "next": "deploy_ffa_city_select_era2"
+      }
     },
     {
       "id": "deploy_ffa_city_select_era2",
@@ -584,8 +533,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_city_era2"
+      }
     },
     {
       "id": "deploy_ffa_city_era2",
@@ -613,13 +561,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "unlocks": {
-        "buildings": {
-          "City": 2
-        }
-      },
-      "next": "deploy_ffa_city_era2_ready"
+      }
     },
     {
       "id": "deploy_ffa_city_era2_ready",
@@ -648,9 +590,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "hold_after_complete_ms": 1000,
-      "next": "deploy_ffa_farm_place"
+      }
     },
     {
       "id": "deploy_ffa_farm_place",
@@ -678,12 +618,6 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_farm_ready",
-      "unlocks": {
-        "buildings": {
-          "Farm": 1
-        }
       }
     },
     {
@@ -713,9 +647,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "hold_after_complete_ms": 1000,
-      "next": "deploy_ffa_trading_place"
+      }
     },
     {
       "id": "deploy_ffa_trading_place",
@@ -743,12 +675,6 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_trading_ready",
-      "unlocks": {
-        "buildings": {
-          "TradingPost": 1
-        }
       }
     },
     {
@@ -778,9 +704,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "hold_after_complete_ms": 1000,
-      "next": "deploy_ffa_attack_dos_pilas"
+      }
     },
     {
       "id": "deploy_ffa_attack_dos_pilas",
@@ -808,13 +732,6 @@
       "pause_game": false,
       "marker": {
         "target": "rival"
-      },
-      "next": "deploy_ffa_contact_calakmul",
-      "hold_after_complete_ms": 2500,
-      "camera": {
-        "shot": "approach",
-        "to": "rival",
-        "seconds": 1.5
       }
     },
     {
@@ -844,13 +761,6 @@
       },
       "marker": {
         "target": "first_ally"
-      },
-      "next": "deploy_ffa_calakmul_menu",
-      "unavailable_next": "deploy_ffa_contact_tikal",
-      "camera": {
-        "shot": "approach",
-        "to": "first_ally",
-        "seconds": 1.5
       }
     },
     {
@@ -880,9 +790,7 @@
       "pause_game": false,
       "marker": {
         "target": "first_ally"
-      },
-      "next": "deploy_ffa_calakmul_request",
-      "unavailable_next": "deploy_ffa_contact_tikal"
+      }
     },
     {
       "id": "deploy_ffa_calakmul_request",
@@ -911,9 +819,7 @@
       "pause_game": false,
       "marker": {
         "target": "first_ally"
-      },
-      "next": "deploy_ffa_calakmul_allied",
-      "unavailable_next": "deploy_ffa_contact_tikal"
+      }
     },
     {
       "id": "deploy_ffa_calakmul_allied",
@@ -942,10 +848,7 @@
       },
       "marker": {
         "target": "first_ally"
-      },
-      "next": "deploy_ffa_calakmul_betray",
-      "unavailable_next": "deploy_ffa_contact_tikal",
-      "hold_after_complete_ms": 1500
+      }
     },
     {
       "id": "deploy_ffa_calakmul_betray",
@@ -962,47 +865,10 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "deploy_ffa_calakmul_attack",
       "campaign_assault_on_enter": {
         "attacker_team": "Red",
         "target": "player",
         "preserve_relation": false
-      }
-    },
-    {
-      "id": "deploy_ffa_calakmul_attack",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_calakmul_attack_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_calakmul_attack_hint",
-      "trigger": {
-        "type": "incoming_attack",
-        "scope": "episode",
-        "target": "first_ally",
-        "value": 1
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "nameplate",
-        "gesture": "tap"
-      },
-      "marker": {
-        "target": "first_ally"
-      },
-      "next": "deploy_ffa_contact_tikal",
-      "hold_after_complete_ms": 1000,
-      "camera": {
-        "shot": "approach",
-        "to": "first_ally",
-        "seconds": 1.5
       }
     },
     {
@@ -1032,13 +898,6 @@
       },
       "marker": {
         "target": "second_ally"
-      },
-      "next": "deploy_ffa_tikal_menu",
-      "unavailable_next": "deploy_ffa_port_place",
-      "camera": {
-        "shot": "approach",
-        "to": "second_ally",
-        "seconds": 1.5
       }
     },
     {
@@ -1068,9 +927,7 @@
       "pause_game": false,
       "marker": {
         "target": "second_ally"
-      },
-      "next": "deploy_ffa_tikal_request",
-      "unavailable_next": "deploy_ffa_port_place"
+      }
     },
     {
       "id": "deploy_ffa_tikal_request",
@@ -1099,9 +956,7 @@
       "pause_game": false,
       "marker": {
         "target": "second_ally"
-      },
-      "next": "deploy_ffa_tikal_allied",
-      "unavailable_next": "deploy_ffa_port_place"
+      }
     },
     {
       "id": "deploy_ffa_tikal_allied",
@@ -1130,10 +985,7 @@
       },
       "marker": {
         "target": "second_ally"
-      },
-      "next": "deploy_ffa_tikal_transfer_menu",
-      "unavailable_next": "deploy_ffa_port_place",
-      "hold_after_complete_ms": 1500
+      }
     },
     {
       "id": "deploy_ffa_tikal_transfer_menu",
@@ -1162,9 +1014,7 @@
       "pause_game": false,
       "marker": {
         "target": "second_ally"
-      },
-      "next": "deploy_ffa_tikal_transfer_choose",
-      "unavailable_next": "deploy_ffa_port_place"
+      }
     },
     {
       "id": "deploy_ffa_tikal_transfer_choose",
@@ -1193,9 +1043,7 @@
       "pause_game": false,
       "marker": {
         "target": "second_ally"
-      },
-      "next": "deploy_ffa_tikal_transfer_send",
-      "unavailable_next": "deploy_ffa_port_place"
+      }
     },
     {
       "id": "deploy_ffa_tikal_transfer_send",
@@ -1225,10 +1073,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_betray_tikal",
-      "unavailable_next": "deploy_ffa_port_place",
-      "hold_after_complete_ms": 1500
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_betray_tikal",
@@ -1244,8 +1089,7 @@
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
-      },
-      "next": "deploy_ffa_attack_tikal"
+      }
     },
     {
       "id": "deploy_ffa_attack_tikal",
@@ -1273,30 +1117,7 @@
       "pause_game": false,
       "marker": {
         "target": "second_ally"
-      },
-      "next": "deploy_ffa_city_select_nuclear",
-      "hold_after_complete_ms": 2500,
-      "camera": {
-        "shot": "approach",
-        "to": "second_ally",
-        "seconds": 1.5
-      },
-      "routes": [
-        {
-          "when": {
-            "fact": "port_site_ready",
-            "gte": 1
-          },
-          "next": "deploy_ffa_port_place"
-        },
-        {
-          "when": {
-            "fact": "coast_city_needed",
-            "gte": 1
-          },
-          "next": "deploy_ffa_coast_city_place"
-        }
-      ]
+      }
     },
     {
       "id": "deploy_ffa_coast_city_place",
@@ -1324,8 +1145,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_coast_city_ready"
+      }
     },
     {
       "id": "deploy_ffa_coast_city_ready",
@@ -1348,9 +1168,7 @@
       "pause_game": false,
       "marker": {
         "target": "player"
-      },
-      "hold_after_complete_ms": 1000,
-      "next": "deploy_ffa_port_place"
+      }
     },
     {
       "id": "deploy_ffa_port_place",
@@ -1378,12 +1196,6 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_port_ready",
-      "unlocks": {
-        "buildings": {
-          "Port": 1
-        }
       },
       "grant_gold_on_enter": 1500
     },
@@ -1414,9 +1226,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_warship_queue",
-      "hold_after_complete_ms": 1000
+      }
     },
     {
       "id": "deploy_ffa_warship_queue",
@@ -1441,13 +1251,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "unlocks": {
-        "actions": [
-          "warship"
-        ]
-      },
-      "next": "deploy_ffa_warship_ready"
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_warship_ready",
@@ -1470,9 +1274,7 @@
       "pause_game": false,
       "marker": {
         "target": "player"
-      },
-      "hold_after_complete_ms": 1000,
-      "next": "deploy_ffa_warship_select"
+      }
     },
     {
       "id": "deploy_ffa_warship_select",
@@ -1497,8 +1299,7 @@
         "kind": "world",
         "target": "warship",
         "gesture": "tap"
-      },
-      "next": "deploy_ffa_warship_move_mode"
+      }
     },
     {
       "id": "deploy_ffa_warship_move_mode",
@@ -1523,8 +1324,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_warship_move"
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_warship_move",
@@ -1549,8 +1349,7 @@
         "kind": "world",
         "target": "warship_destination",
         "gesture": "tap"
-      },
-      "next": "deploy_ffa_warship_arrive"
+      }
     },
     {
       "id": "deploy_ffa_warship_arrive",
@@ -1570,8 +1369,7 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_warship_patrol"
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_warship_patrol",
@@ -1596,9 +1394,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_city_select_nuclear",
-      "hold_after_complete_ms": 1000
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_city_select_nuclear",
@@ -1627,8 +1423,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_city_to_nuclear"
+      }
     },
     {
       "id": "deploy_ffa_city_to_nuclear",
@@ -1658,26 +1453,7 @@
       "marker": {
         "target": "player"
       },
-      "unlocks": {
-        "buildings": {
-          "City": 8,
-          "Farm": 8,
-          "TradingPost": 8,
-          "Port": 8
-        }
-      },
-      "next": "deploy_ffa_camp_place",
-      "grant_gold_on_enter": 100000,
-      "hold_after_complete_ms": 1000,
-      "routes": [
-        {
-          "when": {
-            "fact": "top_city_military_camps",
-            "gte": 1
-          },
-          "next": "deploy_ffa_camp_ready"
-        }
-      ]
+      "grant_gold_on_enter": 100000
     },
     {
       "id": "deploy_ffa_camp_place",
@@ -1705,12 +1481,6 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_camp_ready",
-      "unlocks": {
-        "buildings": {
-          "MilitaryCamp": 1
-        }
       }
     },
     {
@@ -1740,13 +1510,6 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_camp_select_era6",
-      "hold_after_complete_ms": 1000,
-      "unlocks": {
-        "buildings": {
-          "MilitaryCamp": 1
-        }
       }
     },
     {
@@ -1776,8 +1539,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_camp_to_atom"
+      }
     },
     {
       "id": "deploy_ffa_camp_to_atom",
@@ -1806,14 +1568,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "unlocks": {
-        "buildings": {
-          "MilitaryCamp": 6
-        }
-      },
-      "next": "deploy_ffa_rankings_open",
-      "hold_after_complete_ms": 1000
+      }
     },
     {
       "id": "deploy_ffa_rankings_open",
@@ -1839,9 +1594,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_rankings_close",
-      "hold_after_complete_ms": 1200
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_rankings_close",
@@ -1866,8 +1619,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_atom_select"
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_atom_select",
@@ -1894,12 +1646,6 @@
         "side": "right"
       },
       "pause_game": false,
-      "unlocks": {
-        "actions": [
-          "nuke"
-        ]
-      },
-      "next": "deploy_ffa_atom_launch",
       "grant_gold_on_enter": 15000
     },
     {
@@ -1930,9 +1676,7 @@
       },
       "marker": {
         "target": "rank_target"
-      },
-      "next": "deploy_ffa_atom_watch",
-      "hold_after_complete_ms": 1000
+      }
     },
     {
       "id": "deploy_ffa_atom_watch",
@@ -1951,9 +1695,7 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_camp_select_hydrogen",
-      "hold_after_complete_ms": 1500
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_camp_select_hydrogen",
@@ -1982,8 +1724,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_camp_to_hydrogen"
+      }
     },
     {
       "id": "deploy_ffa_camp_to_hydrogen",
@@ -2012,14 +1753,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "unlocks": {
-        "buildings": {
-          "MilitaryCamp": 7
-        }
-      },
-      "next": "deploy_ffa_hydrogen_select",
-      "hold_after_complete_ms": 1000
+      }
     },
     {
       "id": "deploy_ffa_hydrogen_select",
@@ -2046,12 +1780,6 @@
         "side": "right"
       },
       "pause_game": false,
-      "unlocks": {
-        "actions": [
-          "nuke"
-        ]
-      },
-      "next": "deploy_ffa_hydrogen_launch",
       "grant_gold_on_enter": 65000
     },
     {
@@ -2082,9 +1810,7 @@
       },
       "marker": {
         "target": "rank_target"
-      },
-      "next": "deploy_ffa_hydrogen_watch",
-      "hold_after_complete_ms": 1000
+      }
     },
     {
       "id": "deploy_ffa_hydrogen_watch",
@@ -2103,9 +1829,7 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_camp_select_mirv",
-      "hold_after_complete_ms": 1500
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_camp_select_mirv",
@@ -2134,8 +1858,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "next": "deploy_ffa_camp_to_mirv"
+      }
     },
     {
       "id": "deploy_ffa_camp_to_mirv",
@@ -2164,14 +1887,7 @@
       },
       "marker": {
         "target": "player"
-      },
-      "unlocks": {
-        "buildings": {
-          "MilitaryCamp": 8
-        }
-      },
-      "next": "deploy_ffa_mirv_select",
-      "hold_after_complete_ms": 1000
+      }
     },
     {
       "id": "deploy_ffa_mirv_select",
@@ -2198,12 +1914,6 @@
         "side": "right"
       },
       "pause_game": false,
-      "unlocks": {
-        "actions": [
-          "nuke"
-        ]
-      },
-      "next": "deploy_ffa_mirv_launch",
       "grant_gold_on_enter": 260000
     },
     {
@@ -2234,9 +1944,7 @@
       },
       "marker": {
         "target": "rank_target"
-      },
-      "next": "deploy_ffa_mirv_watch",
-      "hold_after_complete_ms": 2500
+      }
     },
     {
       "id": "deploy_ffa_mirv_watch",
@@ -2255,9 +1963,58 @@
         "idle": "point_bob",
         "side": "auto"
       },
+      "pause_game": false
+    },
+    {
+      "id": "deploy_ffa_cross",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_cross_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_cross_hint",
+      "trigger": {
+        "type": "fleet",
+        "scope": "total",
+        "unit": "TransportShip",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
       "pause_game": false,
-      "next": "deploy_ffa_end",
-      "hold_after_complete_ms": 1500
+      "guide": {
+        "kind": "world",
+        "target": "landing",
+        "gesture": "tap"
+      }
+    },
+    {
+      "id": "deploy_ffa_dominate",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_dominate_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_dominate_hint",
+      "trigger": {
+        "type": "territory",
+        "scope": "total",
+        "value": 50
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      }
     },
     {
       "id": "deploy_ffa_end",

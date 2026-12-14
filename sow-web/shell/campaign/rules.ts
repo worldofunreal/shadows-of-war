@@ -87,6 +87,7 @@ export const METRICS: Record<string, string> = {
     camera_target: "camera_target",
 };
 export const WORLD_TARGETS = [
+    "landing",
     "expand",
     "assault",
     "target_action",

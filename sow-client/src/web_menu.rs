@@ -4044,11 +4044,19 @@ fn tutorial_warship_guide_tiles(app: &SowApp, my_pid: u16) -> (Option<u32>, Opti
     let Some(fleet) = fleet else {
         return (None, None);
     };
+    if app.ui.tutorial_campaign.episode_id() == "deploy_ffa"
+        && app.sim.tutorial_observation.guide_focus != "fleet_move"
+    {
+        return (Some(fleet.current_tile), None);
+    }
     let map = &engine.state.map;
     if map.width == 0 || fleet.current_tile >= map.width.saturating_mul(map.height) {
         return (Some(fleet.current_tile), None);
     }
-    let (x, y) = (fleet.current_tile % map.width, fleet.current_tile / map.width);
+    let (x, y) = (
+        fleet.current_tile % map.width,
+        fleet.current_tile / map.width,
+    );
     let destination = (-1i32..=1)
         .flat_map(|dy| (-1i32..=1).map(move |dx| (dx, dy)))
         .filter(|(dx, dy)| *dx != 0 || *dy != 0)
@@ -4084,7 +4092,12 @@ fn tutorial_building_anchors(
     // One pass over the player's buildings. A level goal wants the building that can climb
     // highest: a district is capped by its owning City, so the top City's district wins.
     let kinds = sow_core::game::BuildingKind::ALL;
-    let mut best: [Option<((bool, u8, u8, std::cmp::Reverse<u64>), &sow_core::protocol::BuildingSnapshot)>; 9] = [None; 9];
+    type Candidate<'a> = (
+        (bool, u8, u8, std::cmp::Reverse<u64>),
+        &'a sow_core::protocol::BuildingSnapshot,
+    );
+    let mut best: [Option<Candidate<'_>>; sow_core::game::BuildingKind::ALL.len()] =
+        [None; sow_core::game::BuildingKind::ALL.len()];
     for building in snapshot.buildings.iter().filter(|building| {
         building.owner_id == my_pid && building.under_construction == under_construction
     }) {
@@ -4092,13 +4105,18 @@ fn tutorial_building_anchors(
             continue;
         };
         let (x, y) = (building.tile_idx % map_w, building.tile_idx / map_w);
-        let cap = if building.kind == sow_core::game::BuildingKind::City {
-            building.active_level()
-        } else {
+        let cap = if building.kind == sow_core::game::BuildingKind::MilitaryCamp {
             sow_core::building::owning_city_for_coord(my_pid, x, y, cities, cfg)
                 .map_or(0, |city| city.active_level)
+        } else {
+            building.active_level()
         };
-        let rank = (!building.warship_queue.is_empty(), cap, building.active_level(), std::cmp::Reverse(building.id));
+        let rank = (
+            !building.warship_queue.is_empty(),
+            cap,
+            building.active_level(),
+            std::cmp::Reverse(building.id),
+        );
         if best[slot].is_none_or(|(current, _)| rank > current) {
             best[slot] = Some((rank, building));
         }
@@ -4175,8 +4193,6 @@ fn tutorial_warship_move_settled(
     arrived || waited
 }
 
-/// Where a Port can go: the highest finished City with a legal Port site in its own coverage,
-/// or, when no City has one, the owned shore tile nearest the player for a new coastal City.
 // A tap on a land neighbour attacks by land. Only offer reachable, non-adjacent
 // coastal territory for the crossing lesson, using the engine's shoreline index.
 fn tutorial_transport_destination(
@@ -4190,7 +4206,9 @@ fn tutorial_transport_destination(
     }
     let engine = app.sim.engine.as_ref()?;
     let map = &engine.state.map;
-    if map.width == 0 || map.height == 0 { return None; }
+    if map.width == 0 || map.height == 0 {
+        return None;
+    }
     if let Some((tick, result)) = app.sim.tutorial_observation.guide_landing
         && snapshot.tick.saturating_sub(tick) < 10
         && result.is_none_or(|tile| {
@@ -4201,7 +4219,8 @@ fn tutorial_transport_destination(
         return result;
     }
     let border = &engine.state.player(my_pid)?.border_tiles;
-    let components = sow_core::warp_fleet::player_water_components(map, &engine.water, my_pid, border);
+    let components =
+        sow_core::warp_fleet::player_water_components(map, &engine.water, my_pid, border);
     let mut best = None;
     if !components.is_empty() {
         let mut neighbours = std::collections::HashSet::new();
@@ -4212,19 +4231,33 @@ fn tutorial_transport_destination(
         }
         let center = (me.centroid_y as u32).min(map.height - 1) * map.width
             + (me.centroid_x as u32).min(map.width - 1);
-        let mut candidates: Vec<_> = snapshot.players.iter().filter(|other| {
-            other.id != my_pid && other.alive && other.tile_count > 0
-                && !neighbours.contains(&other.id) && !me.alliances.contains(&other.id)
-        }).collect();
-        candidates.sort_by_key(|other| (
-            other.player_type != sow_core::player::PlayerType::Bot,
-            ((me.centroid_x - other.centroid_x).powi(2) + (me.centroid_y - other.centroid_y).powi(2)) as u32,
-            other.id,
-        ));
+        let mut candidates: Vec<_> = snapshot
+            .players
+            .iter()
+            .filter(|other| {
+                other.id != my_pid
+                    && other.alive
+                    && other.tile_count > 0
+                    && !neighbours.contains(&other.id)
+                    && !me.alliances.contains(&other.id)
+            })
+            .collect();
+        candidates.sort_by_key(|other| {
+            (
+                other.player_type != sow_core::player::PlayerType::Bot,
+                ((me.centroid_x - other.centroid_x).powi(2)
+                    + (me.centroid_y - other.centroid_y).powi(2)) as u32,
+                other.id,
+            )
+        });
         best = candidates.into_iter().find_map(|other| {
             sow_core::warp_fleet::closest_target_shore_for_player(
-                map, &engine.water, &components, other.id,
-                &engine.state.player(other.id)?.border_tiles, center,
+                map,
+                &engine.water,
+                &components,
+                other.id,
+                &engine.state.player(other.id)?.border_tiles,
+                center,
             )
         });
     }
@@ -4232,6 +4265,8 @@ fn tutorial_transport_destination(
     best
 }
 
+/// Where a Port can go: the highest finished City with a legal Port site in its own coverage,
+/// or, when no City has one, the owned shore tile nearest the player for a new coastal City.
 fn tutorial_port_sites(
     app: &mut SowApp,
     snapshot: &sow_core::protocol::SimSnapshot,
@@ -4239,16 +4274,28 @@ fn tutorial_port_sites(
 ) -> (Option<u64>, Option<u32>) {
     // A port we inherited is already a usable prerequisite. Its parent is
     // determined by the same coverage rule as the building panel.
-    if let Some(port) = snapshot.buildings.iter()
+    if let Some(port) = snapshot
+        .buildings
+        .iter()
         .filter(|b| b.owner_id == my_pid && b.kind == sow_core::game::BuildingKind::Port)
-        .max_by_key(|b| (!b.warship_queue.is_empty(), !b.under_construction, b.active_level(), std::cmp::Reverse(b.id)))
+        .max_by_key(|b| {
+            (
+                !b.warship_queue.is_empty(),
+                !b.under_construction,
+                b.active_level(),
+                std::cmp::Reverse(b.id),
+            )
+        })
     {
         let width = app.sim.map_w.max(1);
         let city = sow_core::building::owning_city_for_coord(
-            my_pid, port.tile_idx % width, port.tile_idx / width,
+            my_pid,
+            port.tile_idx % width,
+            port.tile_idx / width,
             &sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, width),
             &app.sim.config,
-        ).map(|city| city.id);
+        )
+        .map(|city| city.id);
         app.sim.tutorial_observation.port_sites = None;
         return (city, None);
     }
@@ -4455,7 +4502,10 @@ fn tutorial_guide_tiles(
             .as_ref()
             .and_then(|engine| engine.state.player(my_pid))
             .map(|player| &player.border_tiles);
+        let ffa = app.ui.tutorial_campaign.episode_id() == "deploy_ffa";
+        let focus = app.sim.tutorial_observation.guide_focus.as_str();
         let border_actions = border_tiles
+            .filter(|_| !ffa || matches!(focus, "expansion" | "combat" | "diplomacy" | "victory"))
             .map(|border_tiles| {
                 tutorial_border_action_tiles(
                     owners,
@@ -4472,7 +4522,11 @@ fn tutorial_guide_tiles(
             .unwrap_or_default();
         let expand = border_actions.expand;
         let assault = border_actions.assault.or_else(|| {
-            tutorial_maritime_target_tile(app, snapshot, my_pid, me, map_w, map_h)
+            if !ffa || focus == "victory" {
+                tutorial_maritime_target_tile(app, snapshot, my_pid, me, map_w, map_h)
+            } else {
+                None
+            }
         });
         let target_actions = border_actions.target;
         // With no City able to take a Port, deploy_ffa's next City goes where the coast is.
@@ -4799,16 +4853,21 @@ fn tutorial_snapshot_payload(
     let marker_player_id = app.ui.tutorial_marker_player_id.unwrap_or(my_pid);
     let ffa = app.ui.tutorial_campaign.episode_id() == "deploy_ffa";
     let focus = app.sim.tutorial_observation.guide_focus.clone();
-    let sea = matches!(focus.as_str(), "navigation" | "naval");
-    let front = !ffa || matches!(focus.as_str(), "expansion" | "combat" | "diplomacy" | "victory");
-    let (port_city_id, owned_coast_tile) = if ffa && sea && focus == "naval" {
+    let front = !ffa
+        || matches!(
+            focus.as_str(),
+            "expansion" | "combat" | "diplomacy" | "victory"
+        );
+    let (port_city_id, owned_coast_tile) = if ffa && focus == "naval" {
         tutorial_port_sites(app, snapshot, my_pid)
     } else {
         (None, None)
     };
     let landing = if ffa && focus == "navigation" {
         tutorial_transport_destination(app, snapshot, my_pid)
-    } else { None };
+    } else {
+        None
+    };
     let (expand_tile, assault_tile, target_tile, build_site_tile, target_action_mode) =
         if front || app.ui.app.hud_state.building_placement.is_some() {
             tutorial_guide_tiles(app, snapshot, my_pid, marker_player_id, owned_coast_tile)
@@ -4831,9 +4890,12 @@ fn tutorial_snapshot_payload(
             serde_json::json!({ "x": point[0], "y": point[1], "offscreen": offscreen })
         })
         .unwrap_or(serde_json::Value::Null);
-    let (warship_tile, warship_destination_tile) = if !ffa || focus == "naval" {
-        tutorial_warship_guide_tiles(app, my_pid)
-    } else { (None, None) };
+    let (warship_tile, warship_destination_tile) =
+        if !ffa || matches!(focus.as_str(), "fleet" | "fleet_move") {
+            tutorial_warship_guide_tiles(app, my_pid)
+        } else {
+            (None, None)
+        };
     let warship_screen = tutorial_project_tile(warship_tile, map_w, map_h, &app.input, sf)
         .and_then(|point| tutorial_screen_anchor(point, viewport_w, viewport_h))
         .map(|(point, offscreen)| {
@@ -4882,6 +4944,7 @@ fn tutorial_snapshot_payload(
     let zoom_in_complete =
         app.input.camera_zoom.is_finite() && app.input.camera_zoom >= zoom_in_target;
     let tutorial_target_hovered = tutorial_target_under_pointer(app, marker_player_id);
+    const DEPLOY_FFA_PAN_GOAL_TILES: f64 = 30.0;
     let camera_center = if app.input.camera_zoom > 0.0 {
         Some(
             app.input
@@ -4890,16 +4953,64 @@ fn tutorial_snapshot_payload(
     } else {
         None
     };
-    let camera_target_distance = snapshot
+    let free_pan_mode = ffa && focus == "pan" && app.ui.tutorial_camera_only;
+    {
+        let observation = &mut app.sim.tutorial_observation;
+        if !free_pan_mode {
+            observation.camera_pan_tiles = 0.0;
+            observation.camera_pan_last_center = camera_center;
+            observation.camera_pan_last_zoom = app.input.camera_zoom;
+            observation.camera_pan_marker_id = None;
+        } else if observation.camera_pan_marker_id != Some(marker_player_id) {
+            observation.camera_pan_tiles = 0.0;
+            observation.camera_pan_last_center = camera_center;
+            observation.camera_pan_last_zoom = app.input.camera_zoom;
+            observation.camera_pan_marker_id = Some(marker_player_id);
+        } else {
+            let zoom_changed =
+                (app.input.camera_zoom - observation.camera_pan_last_zoom).abs() >= 0.001;
+            if zoom_changed
+                || app.input.camera_shot.is_some()
+                || app.input.camera_focus_target.is_some()
+            {
+                observation.camera_pan_last_center = camera_center;
+                observation.camera_pan_last_zoom = app.input.camera_zoom;
+            } else if let (Some([cx, cy]), Some([lx, ly])) =
+                (camera_center, observation.camera_pan_last_center)
+            {
+                let delta = f64::from((cx - lx).hypot(cy - ly));
+                if delta >= 40.0 {
+                    observation.camera_pan_last_center = camera_center;
+                    observation.camera_pan_last_zoom = app.input.camera_zoom;
+                } else if delta >= 0.05 {
+                    observation.camera_pan_tiles =
+                        (observation.camera_pan_tiles + delta).min(DEPLOY_FFA_PAN_GOAL_TILES);
+                    observation.camera_pan_last_center = camera_center;
+                    observation.camera_pan_last_zoom = app.input.camera_zoom;
+                }
+            } else {
+                observation.camera_pan_last_center = camera_center;
+                observation.camera_pan_last_zoom = app.input.camera_zoom;
+            }
+        }
+    }
+    let mut camera_target_distance = snapshot
         .players
         .iter()
         .find(|player| player.id == marker_player_id && player.alive && player.tile_count > 0)
         .and_then(|player| {
             camera_center.map(|[x, y]| (player.centroid_x - x).hypot(player.centroid_y - y))
         });
-    let camera_target_radius =
+    let mut camera_target_radius =
         (app.input.screen_w.min(app.input.screen_h) / app.input.camera_zoom.max(0.01) * 0.24)
             .max(12.0);
+    if free_pan_mode {
+        camera_target_distance = Some(
+            (DEPLOY_FFA_PAN_GOAL_TILES - app.sim.tutorial_observation.camera_pan_tiles).max(0.0)
+                as f32,
+        );
+        camera_target_radius = 1.0_f32;
+    }
     let camera_target_complete =
         camera_target_distance.is_some_and(|distance| distance <= camera_target_radius);
     let guide_screen = |tile: Option<u32>| {
@@ -4948,29 +5059,38 @@ fn tutorial_snapshot_payload(
         .and_then(|point| tutorial_screen_anchor(point, viewport_w, viewport_h))
         .map(|([x, y], offscreen)| serde_json::json!({ "x": x, "y": y, "offscreen": offscreen }))
         .unwrap_or(serde_json::Value::Null);
-    let cities = sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, map_w);
-    let upgrade_buildings = tutorial_building_anchors(
-        snapshot,
-        &cities,
-        my_pid,
-        map_w,
-        map_h,
-        &app.input,
-        sf,
-        false,
-        &app.sim.config,
-    );
-    let upgrading_buildings = tutorial_building_anchors(
-        snapshot,
-        &cities,
-        my_pid,
-        map_w,
-        map_h,
-        &app.input,
-        sf,
-        true,
-        &app.sim.config,
-    );
+    let need_buildings = !ffa
+        || !matches!(
+            focus.as_str(),
+            "" | "deployment" | "camera" | "pan" | "expansion"
+        );
+    let cities = if need_buildings {
+        sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, map_w)
+            .into_iter()
+            .filter(|city| city.owner_id == my_pid)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let building_anchors = |busy| {
+        if need_buildings {
+            tutorial_building_anchors(
+                snapshot,
+                &cities,
+                my_pid,
+                map_w,
+                map_h,
+                &app.input,
+                sf,
+                busy,
+                &app.sim.config,
+            )
+        } else {
+            Default::default()
+        }
+    };
+    let upgrade_buildings = building_anchors(false);
+    let upgrading_buildings = building_anchors(true);
     let city_anchor = |building: &sow_core::protocol::BuildingSnapshot| {
         let footprint = sow_core::building::BuildingFootprint::at(
             building.kind,
@@ -4993,37 +5113,32 @@ fn tutorial_snapshot_payload(
         })
     };
     // Districts cap at their City's level, so new districts go to the highest finished City.
-    let top_city = snapshot
-        .buildings
-        .iter()
-        .filter(|building| {
-            building.owner_id == my_pid
-                && building.kind == sow_core::game::BuildingKind::City
-                && !building.under_construction
-        })
-        .max_by_key(|building| (building.active_level(), std::cmp::Reverse(building.id)));
-    let district_city = top_city
-        .and_then(city_anchor)
+    let district_city = upgrade_buildings
+        .get("City")
+        .cloned()
         .unwrap_or(serde_json::Value::Null);
+    let top_city_id = district_city["id"].as_u64();
     // The top City's own camps: a camp under a lower City could never reach the bomb levels.
-    let top_city_military_camps = top_city.filter(|_| map_w > 0).map_or(0, |city| {
-        snapshot
-            .buildings
-            .iter()
-            .filter(|building| {
-                building.owner_id == my_pid
-                    && building.kind == sow_core::game::BuildingKind::MilitaryCamp
-                    && sow_core::building::owning_city_for_coord(
-                        my_pid,
-                        building.tile_idx % map_w,
-                        building.tile_idx / map_w,
-                        &cities,
-                        &app.sim.config,
-                    )
-                    .is_some_and(|owner| owner.id == city.id)
-            })
-            .count()
-    });
+    let top_city_military_camps = top_city_id
+        .filter(|_| !ffa && map_w > 0)
+        .map_or(0, |city_id| {
+            snapshot
+                .buildings
+                .iter()
+                .filter(|building| {
+                    building.owner_id == my_pid
+                        && building.kind == sow_core::game::BuildingKind::MilitaryCamp
+                        && sow_core::building::owning_city_for_coord(
+                            my_pid,
+                            building.tile_idx % map_w,
+                            building.tile_idx / map_w,
+                            &cities,
+                            &app.sim.config,
+                        )
+                        .is_some_and(|owner| owner.id == city_id)
+                })
+                .count()
+        });
     // A Port goes to a City whose own coverage reaches legal shore, never a landlocked one.
     let port_city = port_city_id
         .and_then(|id| snapshot.buildings.iter().find(|building| building.id == id))
@@ -5054,9 +5169,11 @@ fn tutorial_snapshot_payload(
         .map(|engine| &engine.campaign_faction_ids);
     // The guide only looks players up as the player, a campaign role or a picked target, so
     // the rest of a crowded world map stays out of this per-frame payload.
-    let pan_target_player_id = if !ffa || focus == "camera" {
+    let pan_target_player_id = if !ffa {
         tutorial_pan_target_player_id(app, snapshot, me, my_pid, zoom_in_target)
-    } else { None };
+    } else {
+        None
+    };
     let players = snapshot
         .players
         .iter()
@@ -5273,10 +5390,16 @@ fn tutorial_snapshot_payload(
     // Append separately to keep the large HUD macro below its recursion limit.
     if ffa {
         payload["landing"] = guide_screen(landing);
-        let live_allies: Vec<_> = me.into_iter().flat_map(|me| me.alliances.iter())
-            .filter_map(|id| campaign_faction_ids?.get(id)).collect();
+        let live_allies: Vec<_> = me
+            .into_iter()
+            .flat_map(|me| me.alliances.iter())
+            .filter_map(|id| campaign_faction_ids?.get(id))
+            .collect();
         let facts = &mut payload["facts"];
         facts["guide_focus"] = serde_json::json!(focus);
+        facts["camera_pan_tiles"] = serde_json::json!(observation.camera_pan_tiles);
+        facts["camera_pan_goal_tiles"] = serde_json::json!(DEPLOY_FFA_PAN_GOAL_TILES);
+        facts["free_land"] = serde_json::json!(observation.guide_expand.is_some());
         facts["live_allies"] = serde_json::json!(live_allies);
         facts["manual_builds"] = serde_json::json!(observation.manual_builds);
         facts["manual_expansions"] = serde_json::json!(observation.manual_expansions);
@@ -5291,8 +5414,14 @@ fn tutorial_snapshot_payload(
             "incoming_attack_faction_ids".to_string(),
             serde_json::json!(observation.incoming_attack_faction_ids),
         );
-        facts.insert("landings".to_string(), serde_json::json!(observation.transport_landings));
-        facts.insert("council_cities".to_string(), serde_json::json!(observation.council_cities_ready));
+        facts.insert(
+            "landings".to_string(),
+            serde_json::json!(observation.transport_landings),
+        );
+        facts.insert(
+            "council_cities".to_string(),
+            serde_json::json!(observation.council_cities_ready),
+        );
         facts.insert(
             "warship_queues".to_string(),
             serde_json::json!(observation.warship_queues_started),
@@ -5323,16 +5452,23 @@ fn tutorial_snapshot_payload(
         );
         facts.insert(
             "warships_selected".to_string(),
-            serde_json::json!(snapshot
-                .fleets
-                .iter()
-                .filter(|fleet| {
-                    fleet.owner_id == my_pid
-                        && fleet.unit_type == sow_core::game::UnitType::Warship
-                        && fleet.troops > 0.0
-                        && app.ui.app.hud_state.selected_warship_ids.contains(&fleet.id)
-                })
-                .count()),
+            serde_json::json!(
+                snapshot
+                    .fleets
+                    .iter()
+                    .filter(|fleet| {
+                        fleet.owner_id == my_pid
+                            && fleet.unit_type == sow_core::game::UnitType::Warship
+                            && fleet.troops > 0.0
+                            && app
+                                .ui
+                                .app
+                                .hud_state
+                                .selected_warship_ids
+                                .contains(&fleet.id)
+                    })
+                    .count()
+            ),
         );
         facts.insert(
             "warship_move_targeting".to_string(),

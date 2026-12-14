@@ -1,3 +1,4 @@
+import { adaptiveFFA } from "./ffa-objectives.ts";
 import * as rules from "./rules.ts";
 import type { CampaignRecord } from "./types.ts";
 import type { CampaignValidationContext } from "./validation-context.ts";
@@ -750,7 +751,7 @@ export function validateSteps(context: CampaignValidationContext) {
                 });
             }
             if (step.next || step.routes) issue(step, "next", "Connect each answer to its own next step.");
-        } else destination(step, "next", step.next);
+        } else if (!adaptiveFFA(definition)) destination(step, "next", step.next);
         if (step.unavailable_next) destination(step, "unavailable_next", step.unavailable_next);
         if (step.routes != null) {
             if (!Array.isArray(step.routes)) issue(step, "routes", "Routes must be a list.");

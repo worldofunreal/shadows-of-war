@@ -72,9 +72,15 @@ let enabled = true;
 
 type Vibrate = (pattern: number | number[]) => boolean;
 
+declare global {
+    interface Window {
+        SOW_portalVibrate?: Vibrate;
+    }
+}
+
 function vibrator(): Vibrate | null {
     const portal = typeof window !== "undefined" ? window.SOW_portalVibrate : undefined;
-    if (typeof portal === "function") return portal as Vibrate;
+    if (typeof portal === "function") return portal;
     if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function")
         return (pattern) => navigator.vibrate(pattern);
     return null;

@@ -65,6 +65,7 @@ export function validate(
             "strings",
             "layout",
             "steps",
+            "objectives",
             "reactions",
         ],
         null,

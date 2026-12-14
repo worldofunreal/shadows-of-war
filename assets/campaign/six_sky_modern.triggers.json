@@ -329,6 +329,7 @@
       "hint_key": "tutorial.campaign_six_sky_modern_aim_hint",
       "trigger": {
         "type": "nuke",
+        "kind": "AtomBomb",
         "scope": "step",
         "value": 1
       },

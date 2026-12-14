@@ -846,8 +846,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gestureMetric.classList.remove("is-text");
             gestureMetric.classList.add("is-distance");
             gestureLabel.classList.add("has-distance-metric");
-            setText(guideCurrent, Math.ceil(current).toLocaleString());
-            setText(guideTarget, "≤" + Math.ceil(target).toLocaleString());
+            setText(
+                guideCurrent,
+                (metric.mode === "progress" ? Math.floor(current) : Math.ceil(current)).toLocaleString(),
+            );
+            setText(
+                guideTarget,
+                (metric.mode === "progress" ? "" : "≤") + Math.ceil(target).toLocaleString(),
+            );
             if (metric.label) {
                 gestureMetric.setAttribute("role", "img");
                 gestureMetric.setAttribute("aria-label", metric.label);

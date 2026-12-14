@@ -171,7 +171,7 @@ pub enum NukeKind {
 }
 
 impl NukeKind {
-    pub const DEFAULT_ATOM_BOMB_COST: f64 = 50_000.0;
+    pub const DEFAULT_ATOM_BOMB_COST: f64 = 10_000.0;
 
     pub const fn required_military_camp_level(self) -> u8 {
         match self {

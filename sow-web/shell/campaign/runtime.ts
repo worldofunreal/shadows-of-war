@@ -1,3 +1,4 @@
+import { adaptiveFFA, createFfaObjectives } from "./ffa-objectives.ts";
 import * as rules from "./rules.ts";
 import type {
     CampaignDefinition,
@@ -84,6 +85,7 @@ export function create(
             .filter((faction) => faction.can_request_alliance === true)
             .map((faction) => faction.id),
     );
+    const planner = adaptiveFFA(definition) ? createFfaObjectives() : null;
     const campaignEntry = entry || definition.entry;
     function emitCameraCue(cue: CampaignCameraCue) {
         if (typeof hooks?.onCameraCue === "function") hooks.onCameraCue(cue);
@@ -165,6 +167,27 @@ export function create(
         const step = byId.get(state.id),
             trigger = step!.trigger;
         if (!trigger) return { current: 0, target: 0 };
+        if (planner) {
+            if (state.id === "deploy_ffa_pan" && facts.camera_pan_goal_tiles > 0) {
+                const manual = facts.camera_drag_events > (baseline.camera_drag_events || 0) ||
+                    facts.camera_key_pan_events > (baseline.camera_key_pan_events || 0);
+                return { current: manual ? Number(facts.camera_pan_tiles || 0) : 0, target: facts.camera_pan_goal_tiles };
+            }
+            if (state.id === "deploy_ffa_dominate")
+                return { current: Math.floor(facts.territory_percent || 0), target: trigger.value };
+            if (state.id === "deploy_ffa_cross") return { current: Number(!!facts.manual_transports), target: 1 };
+            if (state.id === "deploy_ffa_expand") return { current: Number(!!facts.manual_expansions), target: 1 };
+            if (trigger.type === "structure_level") {
+                const ready = facts.ready?.[trigger.kind], busy = facts.busy?.[trigger.kind];
+                const building = !ready || (busy && (busy.cap > ready.cap ||
+                    (busy.cap === ready.cap && busy.level > ready.level))) ? busy : ready;
+                return { current: Math.min(building?.level || 0, trigger.value), target: trigger.value };
+            }
+            if (state.id === "deploy_ffa_attack_tribe") {
+                const gone = new Set([...(facts.defeated_faction_ids || []), ...(facts.eliminated_faction_ids || [])]);
+                return { current: trigger.targets.filter((id: string) => gone.has(id)).length, target: 3 };
+            }
+        }
         const reference =
             trigger.scope === "step" ? baseline : trigger.scope === "episode" ? initial || {} : {};
         let current: number,
@@ -839,13 +862,15 @@ export function create(
         const line = step!.lines ? step!.lines[state.line] : step;
         const waitRemainingMs = waitUntilMs === null ? 0 : Math.max(0, waitUntilMs - currentTimeMs);
         const result = progress();
-        const requiredTargetLost = step.trigger?.required === true && targetUnavailable(step, result);
+        const requiredTargetLost = !planner && step.trigger?.required === true && targetUnavailable(step, result);
         const paused = stepPaused || requiredTargetLost;
         return {
             definition,
             step,
             line,
             progress: result,
+            objective: planner?.objective(state.id),
+            focus: planner?.focus(state.id),
             required_target_lost: requiredTargetLost,
             paused,
             paused_action: stepPausedAction,
@@ -1142,6 +1167,13 @@ export function create(
             state.done = true;
             return true;
         }
+        if (planner) {
+            if (step.type !== "scene" || state.completed.includes(step.id)) return false;
+            state.completed.push(step.id);
+            planner.confirm(step.id);
+            hooks.onStepComplete?.(step);
+            return true;
+        }
         let destination = step!.next;
         if (step!.type === "choice") {
             const answer = step!.choices.find((option: CampaignRecord) => option.id === choiceId);
@@ -1190,6 +1222,20 @@ export function create(
             if (finishStep && state.id !== finishStep.id) {
                 activeReaction = null;
                 enter(finishStep.id);
+            }
+        }
+        const current = byId.get(state.id)!;
+        if (planner && facts.deployed !== undefined && current.type !== "end" && !activeReaction && !exchange) {
+            const result = progress();
+            const satisfied = result.target > 0 && result.current >= result.target;
+            const next = planner.next(facts, ui, current, satisfied);
+            if (next !== state.id) {
+                if (satisfied && !state.completed.includes(state.id)) {
+                    state.completed.push(state.id);
+                    cancelBackgroundEmoteFor(current);
+                    hooks.onStepComplete?.(current);
+                }
+                enter(next);
             }
         }
         updateBackgroundEmotes();
@@ -1258,7 +1304,7 @@ export function create(
                 if (!advance(null, step!.id)) break;
                 continue;
             }
-            if (!objectiveStep) break;
+            if (planner || !objectiveStep) break;
             if (unavailable && step.trigger?.required) break;
             if (result!.current < result!.target && !unavailable) break;
             const holdMs = step.hold_after_complete_ms;

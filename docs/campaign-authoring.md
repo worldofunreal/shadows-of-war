@@ -1,15 +1,21 @@
 # Campaign and tutorial authoring
 
-Campaigns are data-driven. Each episode has a roster file and a step graph:
+Each campaign episode has a roster and a trigger file.
 
 - `assets/campaign/<episode>.json` defines the map, player spawn/color, factions, starting troops, relations, and leaders.
-- `assets/campaign/<episode>.triggers.json` defines the opening scene, localized text keys, settings, and ordered guide/objective steps. `entry` selects the first step; each `next` points to another step ID.
+- `assets/campaign/<episode>.triggers.json` defines the opening scene, localized text keys, settings, and presentation cues. In scripted episodes, `entry` selects the first step and `next` links steps.
 
 ## Map and roster
 
 Reuse a campaign map ID when its terrain fits the scene. Keep every player and faction spawn inside the dimensions registered for that episode in `sow-web/shell/campaign/validation.ts`. Set relations and colors in the roster; `alliance_group` links scripted allies to one another. A new faction in the roster changes the match setup without changing the underlying map binary.
 
 Map source and presentation are separate from the roster. `assets/maps/SOURCES.toml` records source-map import and terrain-art recipes. `assets/maps/_sources/thumbnail_frames.json` controls campaign thumbnail framing. The campaign terrain renderer lives in `scripts/campaign-terrain/`; only rebake it when the scene needs a terrain-art change.
+
+## World FFA
+
+`deploy_ffa` lists ten objectives. Its steps are reusable cues without `next` links. The selector in `sow-web/shell/campaign/ffa-objectives.ts` evaluates the current HUD, manual orders and confirmed lessons on each update. The opening scene grants access to the mechanics so the player and Council can act early.
+
+The client provides separate ready and busy buildings. Use the same building ID for the hand, open panel and level counter. A missing sea route defers navigation until the map changes. Wait for the HUD to acknowledge the requested focus before interpreting an absent anchor. Only the human's accepted orders count as manual practice. A victory can end the lesson at any time.
 
 ## Guided steps
 

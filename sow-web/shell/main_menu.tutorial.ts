@@ -82,6 +82,7 @@ interface TutorialRuntime {
     analyticsStartedStepIds: Set<string>;
     analyticsCompletedStepIds: Set<string>;
     observingAfterDefeat: boolean;
+    rewardedCues: Set<string>;
     lastActionStepId: string | null;
     resolvedReactions: Set<string>;
     priorChoices: CampaignRecord;
@@ -100,6 +101,7 @@ interface TutorialRuntime {
     emoteSerial: number;
     lastAvatarExpressions?: string;
     markerId: number | null | undefined;
+    markerFocus?: string;
     markerAction: "expand" | "attack" | null | undefined;
     modalOpen: boolean | undefined;
     cameraReactionTarget: string | null | undefined;
@@ -162,6 +164,7 @@ interface TutorialRuntime {
         analyticsStartedStepIds: new Set(),
         analyticsCompletedStepIds: new Set(),
         observingAfterDefeat: false,
+        rewardedCues: new Set(),
         lastActionStepId: null,
         resolvedReactions: new Set(),
         priorChoices: Object.create(null),
@@ -222,6 +225,7 @@ interface TutorialRuntime {
         runtime.pausedAction = null;
         runtime.observingAfterDefeat = false;
         runtime.completionSent = false;
+        runtime.rewardedCues.clear();
         runtime.lastActionStepId = null;
         runtime.lastUnlockCommand = null;
         runtime.resolvedReactions = new Set();
@@ -646,6 +650,7 @@ interface TutorialRuntime {
                 runtime.analyticsStepId = null;
                 runtime.analyticsStartedStepIds = new Set();
                 runtime.analyticsCompletedStepIds = new Set();
+                runtime.rewardedCues.clear();
                 runtime.lastActionStepId = null;
                 runtime.resolvedReactions = new Set();
                 if (fromBoot) runtime.bootEpisode = episodeId;
@@ -1263,6 +1268,7 @@ interface TutorialRuntime {
                 runtime.analyticsStepId = null;
                 runtime.analyticsStartedStepIds = new Set();
                 runtime.analyticsCompletedStepIds = new Set();
+                runtime.rewardedCues.clear();
                 runtime.lastActionStepId = null;
                 runtime.resolvedReactions = new Set();
                 if (
@@ -1367,6 +1373,7 @@ interface TutorialRuntime {
                 runtime.analyticsStepId = null;
                 runtime.analyticsStartedStepIds = new Set();
                 runtime.analyticsCompletedStepIds = new Set();
+                runtime.rewardedCues.clear();
                 runtime.lastActionStepId = null;
                 runtime.resolvedReactions = new Set();
                 makeView();
@@ -1732,7 +1739,19 @@ interface TutorialRuntime {
             mapMenu && mapMenu.view === "building_details" && mapMenu.building
                 ? String(mapMenu.building.kind || "")
                 : "";
+        const roleFor = (id: number | undefined) => id == null ? null :
+            hud.players?.find((player: CampaignRecord) => player.id === id)?.campaign_faction_id;
         const facts = Object.assign({}, tutorial.facts || {}, {
+            ready: tutorial.upgrade_buildings,
+            busy: tutorial.upgrading_buildings,
+            selected_building_id: selectedBuildingKind ? mapMenu.building.building_id : null,
+            selected_nuke: hud.selected_nuke,
+            menu_role: mapMenu?.open && mapMenu.view === "radial" ? roleFor(mapMenu.target_player_id) : null,
+            transfer_role: roleFor(hud.transfer?.target_id),
+            can_expand: !!tutorial.expand,
+            placing: !!hud.building_placement,
+            landing: !!tutorial.landing,
+            strike_target: !!tutorial.rank_target_city,
             hover_events: runtime.hoverEvents,
             touch_controls: browserZoomInputMode() === "pinch" ? 1 : 0,
             selected_building_kind: selectedBuildingKind,
@@ -1923,7 +1942,8 @@ interface TutorialRuntime {
                 });
             }
             const goldGrant = Number(machineView.step.grant_gold_on_enter);
-            if (Number.isFinite(goldGrant) && goldGrant > 0) {
+            if (Number.isFinite(goldGrant) && goldGrant > 0 && !runtime.rewardedCues.has(machineView.step.id)) {
+                if (machineView.objective) runtime.rewardedCues.add(machineView.step.id);
                 send("grant_campaign_gold", {
                     amount: goldGrant,
                     campaign_session_id: Number(tutorial.campaign_session_id),
@@ -1981,10 +2001,12 @@ interface TutorialRuntime {
                     ? "expand"
                     : "attack"
                 : null;
-        if (markerId !== runtime.markerId || markerAction !== runtime.markerAction) {
+        const focus = machineView.focus || "";
+        if (markerId !== runtime.markerId || markerAction !== runtime.markerAction || focus !== runtime.markerFocus) {
+            runtime.markerFocus = focus;
             runtime.markerId = markerId;
             runtime.markerAction = markerAction;
-            send("set_tutorial_marker", { player_id: markerId, action: markerAction });
+            send("set_tutorial_marker", { player_id: markerId, action: markerAction, focus });
         }
         resolveTutorialCamera(machineView, hud, targetStep, mainlineTarget, markerId, markerAction);
         syncTutorialPause(machineView);
@@ -2534,6 +2556,7 @@ interface TutorialRuntime {
         runtime.modalOpen = false;
         runtime.completionSent = false;
         runtime.resolvedReactions = new Set();
+        runtime.rewardedCues.clear();
         runtime.lastActionStepId = null;
         runtime.failedEpisode = null;
         runtime.lastUnlockCommand = null;
