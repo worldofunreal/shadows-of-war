@@ -4,6 +4,7 @@ use sow_core::game::GameEvent;
 use sow_core::protocol::Turn;
 
 fn apply_intents_with_local_feedback(
+    manual: Option<&mut TutorialObservation>,
     engine: &mut SowEngine,
     ui: &mut UiState,
     input: &InputState,
@@ -13,7 +14,14 @@ fn apply_intents_with_local_feedback(
     let map_w = engine.state.map.width.max(1);
     let sim_ms = engine.state.tick as f64 * f64::from(engine.state.config.tick_rate_ms);
     let mut turn_time = None;
-    engine.apply_intents_with_troop_feedback(intents, Some(my_id), |attack| {
+    let mut expanded = 0;
+    let mut attacked = 0;
+    let spent = engine.apply_intents_with_troop_feedback(intents, Some(my_id), |attack| {
+        if attack.target_owner == 0 {
+            expanded += 1;
+        } else {
+            attacked += 1;
+        }
         let world = if let Some(tile) = attack.target_tile {
             [(tile % map_w) as f32 + 0.5, (tile / map_w) as f32 + 0.5]
         } else {
@@ -21,7 +29,45 @@ fn apply_intents_with_local_feedback(
         };
         let now = *turn_time.get_or_insert_with(web_time::Instant::now);
         ui.confirm_troop_order(attack, world, now, sim_ms);
-    })
+    });
+    if let Some(manual) = manual {
+        manual.manual_expansions += expanded;
+        manual.manual_attacks += attacked;
+        for order in intents.iter().filter(|order| order.player_id == my_id) {
+            use sow_core::protocol::GameplayIntent;
+            match &order.intent {
+                GameplayIntent::BuildStructure { kind, target_tile } => {
+                    if engine.state.events.iter().any(|event| matches!(event,
+                        GameEvent::StructureSpawned { owner_id, kind: built, tile_idx, .. }
+                            if *owner_id == my_id && built == kind && tile_idx == target_tile
+                    )) {
+                        manual.manual_builds += 1;
+                    }
+                }
+                GameplayIntent::LaunchFleet { .. } => {
+                    if engine.fleets.iter().any(|fleet| fleet.owner_id == my_id
+                        && fleet.unit_type == sow_core::game::UnitType::TransportShip
+                        && !manual.seen_fleets.contains(&fleet.id)) {
+                        manual.manual_transports += 1;
+                    }
+                }
+                GameplayIntent::LaunchNuke { .. } => {
+                    for projectile in engine.projectiles.iter().filter(|p| p.owner_id == my_id
+                        && p.active && !manual.seen_nukes.contains(&p.id)) {
+                        let kind = match projectile.kind {
+                            sow_core::game::ProjectileKind::Nuke { level: 1 } => "AtomBomb",
+                            sow_core::game::ProjectileKind::Nuke { level: 2 } => "HydrogenBomb",
+                            sow_core::game::ProjectileKind::Nuke { level: 3 } => "MIRV",
+                            _ => continue,
+                        };
+                        manual.manual_nukes.insert(kind.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    spent
 }
 
 fn building_confirmation_result(
@@ -137,22 +183,26 @@ impl TutorialObservation {
                 *count = count.saturating_add(1);
             }
         }
-        let mut ranking: Vec<_> = engine
-            .state
-            .players
-            .iter()
-            .filter(|player| player.alive)
-            .collect();
-        ranking.sort_by(|a, b| {
+        // Only the top two matter, so one pass instead of sorting every player each tick.
+        // `behind(a, b)`: `a` ranks after `b` (more tiles, then more troops, then lower id lead).
+        let behind = |a: &&sow_core::player::Player, b: &&sow_core::player::Player| {
             b.tile_count
                 .cmp(&a.tile_count)
                 .then_with(|| b.troops.total_cmp(&a.troops))
                 .then_with(|| a.id.cmp(&b.id))
-        });
-        let rank_target = ranking
-            .get(1)
+                .is_gt()
+        };
+        let mut top: [Option<&sow_core::player::Player>; 2] = [None, None];
+        for player in engine.state.players.iter().filter(|player| player.alive) {
+            if top[0].is_none_or(|first| behind(&first, &player)) {
+                top = [Some(player), top[0]];
+            } else if top[1].is_none_or(|second| behind(&second, &player)) {
+                top[1] = Some(player);
+            }
+        }
+        let rank_target = top[1]
             .filter(|player| player.id != my_id)
-            .or_else(|| ranking.first().filter(|player| player.id != my_id))
+            .or_else(|| top[0].filter(|player| player.id != my_id))
             .map(|player| player.id);
         self.rank_target_player_id = rank_target;
         for projectile in engine.projectiles.iter().filter(|projectile| {
@@ -187,46 +237,77 @@ impl TutorialObservation {
                 *launched_at_rank_target = launched_at_rank_target.saturating_add(1);
             }
         }
+        // One pass over all buildings per tick: the player's own, plus bound factions' levels.
         self.owned_structures.clear();
         self.owned_structure_kinds.clear();
+        let mut queued_warships = 0u64;
+        let mut nukes_armed_now = 0u64;
+        let mut nukes_queued_now = 0u64;
+        let mut levels = [0u64; 9];
         for building in &engine.buildings {
-            if building.owner_id == my_id {
-                self.owned_structures.insert(building.id);
-                self.owned_structure_kinds
-                    .insert(building.id, building.kind);
-                // Campaign build objectives mean "placement accepted", not
-                // "construction completed". The authoritative snapshot contains
-                // the new building (including level-0 construction) as soon as the
-                // server accepts the intent.
-                self.seen_structures.insert(building.id);
-                let kind = match building.kind {
-                    sow_core::game::BuildingKind::City => "cities",
-                    sow_core::game::BuildingKind::Tower => "towers",
-                    sow_core::game::BuildingKind::TradingPost => "trading_posts",
-                    sow_core::game::BuildingKind::Port => "ports",
-                    sow_core::game::BuildingKind::MilitaryCamp => "military_camps",
-                    sow_core::game::BuildingKind::Farm => "farms",
-                    sow_core::game::BuildingKind::Factory => "factories",
-                    sow_core::game::BuildingKind::SAM => "sams",
-                    sow_core::game::BuildingKind::MissileSilo => "missile_silos",
-                };
+            let level = u64::from(building.active_level());
+            let (plural, singular) = match building.kind {
+                sow_core::game::BuildingKind::City => ("cities", "city"),
+                sow_core::game::BuildingKind::Tower => ("towers", "tower"),
+                sow_core::game::BuildingKind::TradingPost => ("trading_posts", "trading_post"),
+                sow_core::game::BuildingKind::Port => ("ports", "port"),
+                sow_core::game::BuildingKind::MilitaryCamp => ("military_camps", "military_camp"),
+                sow_core::game::BuildingKind::Farm => ("farms", "farm"),
+                sow_core::game::BuildingKind::Factory => ("factories", "factory"),
+                sow_core::game::BuildingKind::SAM => ("sams", "sam"),
+                sow_core::game::BuildingKind::MissileSilo => ("missile_silos", "missile_silo"),
+            };
+            if building.owner_id != my_id {
+                if let Some(faction_id) = engine.campaign_faction_ids.get(&building.owner_id) {
+                    let faction = match self.faction_structure_levels.get_mut(faction_id) {
+                        Some(faction) => faction,
+                        None => self
+                            .faction_structure_levels
+                            .entry(faction_id.clone())
+                            .or_default(),
+                    };
+                    match faction.get_mut(singular) {
+                        Some(current) => *current = (*current).max(level),
+                        None => {
+                            faction.insert(singular.to_string(), level);
+                        }
+                    }
+                }
+                continue;
+            }
+            self.owned_structures.insert(building.id);
+            self.owned_structure_kinds
+                .insert(building.id, building.kind);
+            // Campaign build objectives mean "placement accepted", not
+            // "construction completed". The authoritative snapshot contains
+            // the new building (including level-0 construction) as soon as the
+            // server accepts the intent.
+            if self.seen_structures.insert(building.id) {
                 self.seen_buildings_by_kind
-                    .entry(kind.to_string())
+                    .entry(plural.to_string())
                     .or_default()
                     .insert(building.id);
                 if building.kind == sow_core::game::BuildingKind::City {
                     self.seen_cities.insert(building.id);
                 }
             }
+            if let Some(slot) = sow_core::game::BuildingKind::ALL
+                .iter()
+                .position(|kind| *kind == building.kind)
+            {
+                levels[slot] = levels[slot].max(level);
+            }
+            if let Some(production) = engine.building_productions.get(&building.id) {
+                // Ports queue warships in `warship_queue`, so a click counts once queued.
+                queued_warships += production.warship_queue_len() as u64;
+                nukes_armed_now += u64::from(production.nuke_ready);
+                nukes_queued_now += u64::from(
+                    production
+                        .arsenal_build
+                        .is_some_and(|build| build.kind == sow_core::game::CityArsenalKind::Nuke),
+                );
+            }
         }
-        // Ports queue warships in `warship_queue`, so a click counts as soon as it is queued.
-        let queued_warships = engine
-            .buildings
-            .iter()
-            .filter(|building| building.owner_id == my_id)
-            .filter_map(|building| engine.building_productions.get(&building.id))
-            .map(|production| production.warship_queue_len() as u64)
-            .sum::<u64>();
         let warships_total = queued_warships.saturating_add(
             self.seen_fleets_by_type
                 .get("Warship")
@@ -234,60 +315,39 @@ impl TutorialObservation {
                 .unwrap_or(0),
         );
         self.warship_queues_started = self.warship_queues_started.max(warships_total);
-        let nukes_armed_now = engine
-            .buildings
-            .iter()
-            .filter(|building| {
-                building.owner_id == my_id
-                    && engine
-                        .building_productions
-                        .get(&building.id)
-                        .is_some_and(|p| p.nuke_ready)
-            })
-            .count() as u64;
         self.nukes_armed = self.nukes_armed.max(nukes_armed_now);
-        let nukes_queued_now = engine
-            .buildings
-            .iter()
-            .filter(|building| {
-                building.owner_id == my_id
-                    && engine
-                        .building_productions
-                        .get(&building.id)
-                        .is_some_and(|p| {
-                            p.arsenal_build.is_some_and(|build| {
-                                build.kind == sow_core::game::CityArsenalKind::Nuke
-                            })
-                        })
-            })
-            .count() as u64;
         self.nuke_queues_started = self.nuke_queues_started.max(
             nukes_queued_now
                 .saturating_add(nukes_armed_now)
                 .saturating_add(self.seen_nukes.len() as u64),
         );
-        for (kind, key) in [
-            (sow_core::game::BuildingKind::City, "city"),
-            (sow_core::game::BuildingKind::MilitaryCamp, "military_camp"),
-            (sow_core::game::BuildingKind::Farm, "farm"),
-            (sow_core::game::BuildingKind::Factory, "factory"),
-            (sow_core::game::BuildingKind::TradingPost, "trading_post"),
-            (sow_core::game::BuildingKind::Tower, "tower"),
-            (sow_core::game::BuildingKind::Port, "port"),
-            (sow_core::game::BuildingKind::SAM, "sam"),
-            (sow_core::game::BuildingKind::MissileSilo, "missile_silo"),
-        ] {
-            let level = engine
-                .buildings
-                .iter()
-                .filter(|building| building.owner_id == my_id && building.kind == kind)
-                .map(|building| u64::from(building.active_level()))
-                .max()
-                .unwrap_or_default();
-            self.structure_levels
-                .entry(key.to_string())
-                .and_modify(|current| *current = (*current).max(level))
-                .or_insert(level);
+        for (kind, level) in sow_core::game::BuildingKind::ALL.iter().zip(levels) {
+            let key = match kind {
+                sow_core::game::BuildingKind::City => "city",
+                sow_core::game::BuildingKind::MilitaryCamp => "military_camp",
+                sow_core::game::BuildingKind::Farm => "farm",
+                sow_core::game::BuildingKind::Factory => "factory",
+                sow_core::game::BuildingKind::TradingPost => "trading_post",
+                sow_core::game::BuildingKind::Tower => "tower",
+                sow_core::game::BuildingKind::Port => "port",
+                sow_core::game::BuildingKind::SAM => "sam",
+                sow_core::game::BuildingKind::MissileSilo => "missile_silo",
+            };
+            match self.structure_levels.get_mut(key) {
+                Some(current) => *current = (*current).max(level),
+                None => {
+                    self.structure_levels.insert(key.to_string(), level);
+                }
+            }
+            match kind {
+                sow_core::game::BuildingKind::City => {
+                    self.city_levels = self.city_levels.max(level)
+                }
+                sow_core::game::BuildingKind::Port => {
+                    self.port_levels = self.port_levels.max(level)
+                }
+                _ => {}
+            }
         }
         let Some(me) = engine.state.player(my_id) else {
             return;
@@ -303,53 +363,6 @@ impl TutorialObservation {
             }
         }
         self.alliances_initialized = true;
-        self.city_levels = self.city_levels.max(
-            engine
-                .buildings
-                .iter()
-                .filter(|building| {
-                    building.owner_id == my_id
-                        && building.kind == sow_core::game::BuildingKind::City
-                })
-                .map(|building| u64::from(building.active_level()))
-                .max()
-                .unwrap_or_default(),
-        );
-        self.port_levels = self.port_levels.max(
-            engine
-                .buildings
-                .iter()
-                .filter(|building| {
-                    building.owner_id == my_id
-                        && building.kind == sow_core::game::BuildingKind::Port
-                })
-                .map(|building| u64::from(building.active_level()))
-                .max()
-                .unwrap_or_default(),
-        );
-        for building in &engine.buildings {
-            let Some(faction_id) = engine.campaign_faction_ids.get(&building.owner_id) else {
-                continue;
-            };
-            let key = match building.kind {
-                sow_core::game::BuildingKind::City => "city",
-                sow_core::game::BuildingKind::MilitaryCamp => "military_camp",
-                sow_core::game::BuildingKind::Farm => "farm",
-                sow_core::game::BuildingKind::Factory => "factory",
-                sow_core::game::BuildingKind::TradingPost => "trading_post",
-                sow_core::game::BuildingKind::Tower => "tower",
-                sow_core::game::BuildingKind::Port => "port",
-                sow_core::game::BuildingKind::SAM => "sam",
-                sow_core::game::BuildingKind::MissileSilo => "missile_silo",
-            };
-            let level = u64::from(building.active_level());
-            self.faction_structure_levels
-                .entry(faction_id.clone())
-                .or_default()
-                .entry(key.to_string())
-                .and_modify(|current| *current = (*current).max(level))
-                .or_insert(level);
-        }
         if me.has_spawned {
             if let Some(previous) = self.previous_tiles.replace(me.tile_count) {
                 self.tiles_gained = self
@@ -593,6 +606,7 @@ impl SowApp {
                 _ => None,
             };
             let troops_spent = apply_intents_with_local_feedback(
+                observe_tutorial.then_some(&mut self.sim.tutorial_observation),
                 engine,
                 &mut self.ui,
                 &self.input,
@@ -674,6 +688,7 @@ impl SowApp {
                     });
             let apply_intents_started_at = crate::diag::startup_perf_timer();
             let troops_spent = apply_intents_with_local_feedback(
+                observe_tutorial.then_some(&mut self.sim.tutorial_observation),
                 e,
                 &mut self.ui,
                 &self.input,

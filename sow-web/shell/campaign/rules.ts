@@ -467,6 +467,7 @@ export const ROUTE_FACTS: readonly string[] = Object.freeze([
     "defeated",
     "touch_controls",
     "coast_city_needed",
+    "top_city_military_camps",
 ]);
 export const FACTION_FIELDS: readonly string[] = Object.freeze([
     "id",
@@ -518,7 +519,8 @@ export function guideAction(step: CampaignStep): string | null {
     const trigger = (step && step.trigger) || {};
     if (!guide || guide.gesture !== "tap") return null;
     const target = guide.target;
-    if (trigger.type === "structure_level") return "upgrade_progress";
+    // A level goal on the upgrade button asks for the click; elsewhere it waits on progress.
+    if (trigger.type === "structure_level") return target === "upgrade_structure" ? "upgrade" : "upgrade_progress";
     if (trigger.type === "building_selected") return "select";
     if (trigger.type === "structure_upgrade") return "upgrade";
     if (trigger.type === "resource_transfer") return "send";

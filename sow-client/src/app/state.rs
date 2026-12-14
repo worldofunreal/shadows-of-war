@@ -94,6 +94,14 @@ pub struct LoadTelemetry {
 
 #[derive(Default)]
 pub struct TutorialObservation {
+    // Only accepted player orders, before the Council runs in tick().
+    pub manual_builds: u32,
+    pub manual_attacks: u32,
+    pub manual_expansions: u32,
+    pub manual_transports: u32,
+    pub manual_nukes: std::collections::BTreeSet<String>,
+    pub guide_focus: String,
+    pub guide_landing: Option<(u64, Option<u32>)>,
     pub seen_attacks: std::collections::HashSet<u64>,
     pub attacks_by_faction_id: std::collections::BTreeMap<String, u64>,
     pub incoming_attack_faction_ids: std::collections::BTreeSet<String>,
