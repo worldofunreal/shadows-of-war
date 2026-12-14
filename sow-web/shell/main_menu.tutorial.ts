@@ -429,7 +429,6 @@ interface TutorialRuntime {
             pool.some(
                 (leader) =>
                     !leader ||
-                    leader.rarity !== "common" ||
                     (leader.gender !== "female" && leader.gender !== "male"),
             )
         )
@@ -2082,7 +2081,7 @@ interface TutorialRuntime {
             Object.assign(fields, {
                 token: "story:" + runtime.generation + ":" + ++runtime.emoteSerial,
                 campaign_session_id: Number(tutorial.campaign_session_id) || 0,
-                message: tr(step.emote_text_key),
+                message: step.emote_text_key ? tr(step.emote_text_key) : undefined,
             });
         send("tutorial_emote", fields);
     }
@@ -2112,7 +2111,7 @@ interface TutorialRuntime {
                 kind: line.emote,
                 token: nativeToken,
                 campaign_session_id: cue.session,
-                message: tr(line.emote_text_key),
+                message: line.emote_text_key ? tr(line.emote_text_key) : undefined,
                 ...(faction !== "player" ? { faction_id: faction } : {}),
             })
         ) {

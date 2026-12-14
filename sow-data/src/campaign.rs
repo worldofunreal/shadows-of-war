@@ -7,14 +7,14 @@ pub const INTRO_EPISODE_ID: &str = "deploy_ffa";
 /// Common heroes offered in the intro's match-only opening draft.
 /// Keep four women and four men so each three-hero offer can balance genders.
 pub const INTRO_HERO_DRAFT_POOL: &[&str] = &[
-    "caesar",
-    "sun_tzu",
+    "vlad_iii",
+    "tenamaxtli",
+    "napoleon",
     "alexander",
-    "bolivar",
+    "joan",
+    "six_sky",
     "boudica",
-    "cleopatra",
-    "catherine_the_great",
-    "matoaka",
+    "gi",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

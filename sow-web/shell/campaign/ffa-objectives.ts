@@ -19,6 +19,7 @@ export const lessons = {
         "farm_ready",
         "trading_place",
         "trading_ready",
+        "era_offer",
     ],
     diplomacy: [
         "contact_calakmul",

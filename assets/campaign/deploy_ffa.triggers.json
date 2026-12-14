@@ -310,7 +310,7 @@
       "trigger": {
         "type": "ui",
         "scope": "step",
-        "action": "era_offer_chosen",
+        "action": "era_offer_card",
         "value": 1
       },
       "guide": {

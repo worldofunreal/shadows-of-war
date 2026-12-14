@@ -748,8 +748,10 @@ export function validate(
         if (named && !EMOTE_KINDS.includes(value.emote))
             issue(step, prefix + "emote", "Choose a known emote or clear.");
         if (named) {
-            text(step, prefix + "emote_text_key", value.emote_text_key, true);
-            checkEmoteText(step, prefix + "emote_text_key", value.emote_text_key);
+            if (own(value, "emote_text_key")) {
+                text(step, prefix + "emote_text_key", value.emote_text_key, true);
+                checkEmoteText(step, prefix + "emote_text_key", value.emote_text_key);
+            }
         } else if (own(value, "emote_text_key"))
             issue(step, prefix + "emote_text_key", "Only a named emote carries a bubble line.");
         const faction =

@@ -451,6 +451,7 @@ export const UI_TARGETS: Record<string, string> = {
     map_back: "#sow-hud [data-map-back]",
     rankings: '#sow-hud [data-command="toggle_leaderboard"]',
     deploy_timer: "#sow-hud-deploy-timer",
+    era_offer_card: ".sow-era:not(.hidden) .sow-era__card",
     rankings_close: '#sow-hud .sow-hud__close-btn[data-command="toggle_leaderboard"]',
     settings: '#sow-hud [data-command="toggle_settings"]',
 };
