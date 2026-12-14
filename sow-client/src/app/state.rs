@@ -181,6 +181,8 @@ pub enum TutorialPausedAction {
     QueueWarshipUntilStarted,
     QueueNukeUntilStarted,
     LaunchNukeUntilFired,
+    /// Deploy while the countdown stays frozen; redeploying is allowed until the step ends.
+    SpawnStayPaused,
 }
 
 #[derive(Default)]

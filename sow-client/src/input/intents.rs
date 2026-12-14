@@ -87,6 +87,9 @@ fn paused_tutorial_intent_allowed(
             Some(TutorialPausedAction::LaunchNukeUntilFired) => {
                 matches!(intent, GameplayIntent::LaunchNuke { .. })
             }
+            Some(TutorialPausedAction::SpawnStayPaused) => {
+                matches!(intent, GameplayIntent::Spawn { .. })
+            }
             None => false,
         }
 }

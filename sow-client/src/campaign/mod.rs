@@ -313,15 +313,12 @@ pub(crate) fn tutorial_camera_frame(
     let player_pt = if let Some((player_x, player_y)) = config.player_spawn {
         (player_x as f32 + 0.5, player_y as f32 + 0.5)
     } else if campaign.episode_id() == "deploy_ffa" {
-        // Manual deployment leaves `player_spawn` unset; frame Mesoamerica around the scripted roster
-        // instead of dropping the camera onto the center of the world map.
-        config
-            .scripted_spawns
-            .iter()
-            .find(|spawn| spawn.campaign_faction_id.as_deref() == Some("calakmul"))
-            .map_or((400.5, 319.5), |spawn| {
-                (spawn.x as f32 + 0.5, spawn.y as f32 + 0.5)
-            })
+        // Manual deployment leaves `player_spawn` unset: callers frame the land the player
+        // chose and take only this frame's readable zoom.
+        (
+            config.map_width as f32 * 0.5,
+            config.map_height as f32 * 0.5,
+        )
     } else {
         return None;
     };
@@ -510,7 +507,7 @@ fn valid_avatar_id(value: &str) -> bool {
         && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
 
-fn valid_campaign_entity_id(value: &str) -> bool {
+pub(crate) fn valid_campaign_entity_id(value: &str) -> bool {
     let mut chars = value.chars();
     matches!(chars.next(), Some('a'..='z'))
         && chars.count() < 96

@@ -587,6 +587,75 @@ impl SowEngine {
         None
     }
 
+    /// Gives each configured campaign role to the real opponent whose home is nearest the
+    /// human's, so a tutorial can teach diplomacy and combat wherever the player deployed.
+    pub(crate) fn bind_campaign_factions(&mut self) {
+        let roles = self.state.config.campaign_bound_factions.clone();
+        let Some((hx, hy)) = self
+            .state
+            .players
+            .iter()
+            .find(|player| {
+                player.player_type == crate::player::PlayerType::Human && !player.is_ai_controlled
+            })
+            .and_then(|player| player.home)
+        else {
+            return;
+        };
+        for role in roles {
+            let Some(id) = self
+                .state
+                .players
+                .iter()
+                .filter(|player| {
+                    player.alive
+                        && player.has_spawned
+                        && player.player_type != crate::player::PlayerType::Human
+                        && (!role.nation_only
+                            || player.player_type == crate::player::PlayerType::Nation)
+                        && !self.campaign_faction_ids.contains_key(&player.id)
+                })
+                .filter_map(|player| {
+                    let (x, y) = player.home?;
+                    let (dx, dy) = (i64::from(x) - i64::from(hx), i64::from(y) - i64::from(hy));
+                    Some((dx * dx + dy * dy, player.id))
+                })
+                .min()
+                .map(|(_, id)| id)
+            else {
+                log::warn!("bind_campaign_factions: no opponent for '{}'", role.faction_id);
+                continue;
+            };
+            self.campaign_faction_ids.insert(id, role.faction_id.clone());
+            if let Some((tiles, troops)) = self
+                .state
+                .player(id)
+                .map(|player| (player.tile_count, player.troops))
+            {
+                self.campaign_starting_tile_counts.insert(id, tiles);
+                self.campaign_starting_troops.insert(id, troops);
+            }
+            self.campaign_relations.insert(id, role.relation);
+            if let Some(team) = role.team
+                && let Some(player) = self.state.player_mut(id)
+            {
+                player.team = Some(team);
+            }
+            if let Some(can_attack) = role.can_attack_player {
+                self.campaign_can_attack_player.insert(id, can_attack);
+            }
+            if let Some(can_request) = role.can_request_alliance {
+                self.campaign_can_request_alliance.insert(id, can_request);
+            }
+            if role.accepts_alliance_requests {
+                self.campaign_accepts_alliance_requests_ids.insert(id);
+            }
+            if let Some(gold) = role.gold_loot_override.filter(|gold| *gold <= 1_000_000) {
+                self.campaign_gold_loot_override.insert(id, gold);
+            }
+        }
+    }
+
     pub fn spawn_scripted(&mut self) {
         use crate::player::Player;
         let spawns = self.state.config.scripted_spawns.clone();

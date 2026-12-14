@@ -106,6 +106,7 @@ export function validate(
                         "player_starting_troops",
                         "player_starting_gold",
                         "victory_territory_percent",
+                        "bound_factions",
                     ].includes(key),
             )
         )
@@ -441,6 +442,52 @@ export function validate(
                 "settings.campaign_support.after_defeated",
                 "Support milestone refers to an unknown faction.",
             );
+    }
+    // Roles a real opponent takes when deployment ends; steps target them like roster factions.
+    if (object(settings) && settings.bound_factions != null) {
+        if (!Array.isArray(settings.bound_factions) || settings.bound_factions.length > 8)
+            issue(null, "settings.bound_factions", "List at most 8 bound factions.");
+        else
+            settings.bound_factions.forEach((role: CampaignRecord) => {
+                if (!object(role) || !id(role.faction_id) || factions.has(role.faction_id)) {
+                    issue(null, "settings.bound_factions", "Bound faction IDs must be valid and unique.");
+                    return;
+                }
+                knownFields(
+                    role,
+                    [
+                        "faction_id",
+                        "nation_only",
+                        "relation",
+                        "team",
+                        "can_attack_player",
+                        "can_request_alliance",
+                        "accepts_alliance_requests",
+                        "gold_loot_override",
+                    ],
+                    null,
+                    "settings.bound_factions",
+                );
+                if (role.team != null && !["Red", "Blue"].includes(role.team))
+                    issue(null, "settings.bound_factions.team", "Choose Red, Blue or no team.");
+                if (role.relation != null && !["neutral", "enemy"].includes(role.relation))
+                    issue(null, "settings.bound_factions.relation", "Bind a neutral or enemy opponent.");
+                ["nation_only", "can_attack_player", "can_request_alliance", "accepts_alliance_requests"].forEach(
+                    (field) => {
+                        if (role[field] != null && typeof role[field] !== "boolean")
+                            issue(null, "settings.bound_factions." + field, field + " must be true or false.");
+                    },
+                );
+                if (
+                    role.gold_loot_override != null &&
+                    (!Number.isInteger(role.gold_loot_override) ||
+                        role.gold_loot_override < 0 ||
+                        role.gold_loot_override > 1000000)
+                )
+                    issue(null, "settings.bound_factions.gold_loot_override", "Choose 0–1000000 gold.");
+                factions.add(role.faction_id);
+                rosterFactions.add(role.faction_id);
+            });
     }
     const strings = definition.strings;
     if (strings != null) {

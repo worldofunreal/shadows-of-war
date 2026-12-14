@@ -346,6 +346,10 @@ export function create(
                 : reference.structure_levels || {};
             current = Number(currentLevels[kind] || 0) - Number(baselineLevels[kind] || 0);
             target = Number(trigger.value || 1);
+        } else if (trigger.type === "nuke_landed") {
+            // A state, not a count: every nuke the player fired has detonated or been shot down.
+            current = Number(facts.nukes_in_flight || 0) === 0 ? 1 : 0;
+            target = 1;
         } else if (trigger.type === "nuke" && trigger.rank_target === "second_place") {
             const currentCounts = facts.nukes_at_rank_target_by_kind || {};
             const baselineCounts = reference.nukes_at_rank_target_by_kind || {};

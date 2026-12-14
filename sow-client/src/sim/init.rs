@@ -109,13 +109,29 @@ impl SowApp {
             .map_or((map_w as f32 * 0.5, map_h as f32 * 0.5), |(x, y)| {
                 (x as f32 + 0.5, y as f32 + 0.5)
             });
-        let opening_frame = crate::campaign::tutorial_camera_frame(
-            self.ui.tutorial_campaign,
-            &config,
-            self.input.screen_w,
-            self.input.screen_h,
-        )
-        .or(zone_frame);
+        // A tutorial FFA deployment opens on the whole world: the player chooses where to land.
+        let whole_world = (config.tutorial && config.player_spawn.is_none() && zone_frame.is_none())
+            .then(|| {
+                (
+                    (map_w as f32 * 0.5, map_h as f32 * 0.5),
+                    crate::camera_zoom_lower_bound(
+                        self.input.screen_w,
+                        self.input.screen_h,
+                        map_w,
+                        map_h,
+                    ),
+                )
+            });
+        let opening_frame = whole_world
+            .or_else(|| {
+                crate::campaign::tutorial_camera_frame(
+                    self.ui.tutorial_campaign,
+                    &config,
+                    self.input.screen_w,
+                    self.input.screen_h,
+                )
+            })
+            .or(zone_frame);
         let focus = opening_frame.map_or(spawn_focus, |frame| frame.0);
         let target_zoom =
             opening_frame.map_or(if config.tutorial { 8.0 } else { 0.5 }, |frame| frame.1);

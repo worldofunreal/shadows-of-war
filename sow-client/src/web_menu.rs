@@ -4206,6 +4206,52 @@ fn tutorial_guide_tiles(
                 .copied()
                 .unwrap_or(max_nameplate_distance);
         }
+        // deploy_ffa later builds a Port district, which needs owned shore inside the City's
+        // Lv2 radius: when the territory has coast, only suggest City sites that reach it.
+        if build_kind == sow_core::game::BuildingKind::City
+            && app.ui.tutorial_campaign.episode_id() == "deploy_ffa"
+            && let Some(map) = map
+        {
+            let reach = sow_core::building::city_construction_radius(2, &app.sim.config) as i32;
+            let span = radius + reach;
+            let side = 2 * span + 1;
+            let mut near_shore = vec![false; (side * side) as usize];
+            for dy in -span..=span {
+                for dx in -span..=span {
+                    let (col, row) = (build_x + dx, build_y + dy);
+                    if col < 0 || row < 0 || col >= map_w as i32 || row >= map_h as i32 {
+                        continue;
+                    }
+                    let idx = (row as u32 * map_w + col as u32) as usize;
+                    if owners.get(idx).copied() != Some(my_pid)
+                        || !sow_core::building::is_shore_land_tile(map, col as u32, row as u32)
+                    {
+                        continue;
+                    }
+                    for ry in -reach..=reach {
+                        for rx in -reach..=reach {
+                            let (lx, ly) = (dx + rx + span, dy + ry + span);
+                            if rx * rx + ry * ry <= reach * reach
+                                && (0..side).contains(&lx)
+                                && (0..side).contains(&ly)
+                            {
+                                near_shore[(ly * side + lx) as usize] = true;
+                            }
+                        }
+                    }
+                }
+            }
+            let reaches_shore = |idx: u32| {
+                let lx = (idx % map_w) as i32 - build_x + span;
+                let ly = (idx / map_w) as i32 - build_y + span;
+                (0..side).contains(&lx)
+                    && (0..side).contains(&ly)
+                    && near_shore[(ly * side + lx) as usize]
+            };
+            if build_site_candidates.iter().any(|candidate| reaches_shore(candidate.3)) {
+                build_site_candidates.retain(|candidate| reaches_shore(candidate.3));
+            }
+        }
         tutorial_rank_build_site_candidates(&mut build_site_candidates);
         let observation = &mut app.sim.tutorial_observation;
         observation.guide_expand = expand;
@@ -4736,6 +4782,18 @@ fn tutorial_payload(app: &mut SowApp, my_pid: u16) -> serde_json::Value {
         facts.insert(
             "warship_patrol_orders".to_string(),
             serde_json::json!(observation.warship_patrol_orders),
+        );
+        facts.insert(
+            "nukes_in_flight".to_string(),
+            serde_json::json!(app.sim.engine.as_ref().map_or(0, |engine| engine
+                .projectiles
+                .iter()
+                .filter(|projectile| {
+                    projectile.owner_id == my_pid
+                        && projectile.active
+                        && matches!(projectile.kind, sow_core::game::ProjectileKind::Nuke { .. })
+                })
+                .count())),
         );
     }
     payload

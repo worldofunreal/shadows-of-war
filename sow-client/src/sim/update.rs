@@ -184,7 +184,11 @@ impl SowApp {
             && let Some(snap) = &self.sim.current_snapshot
             && let Some(player) = snap.players.iter().find(|p| p.id == pid)
         {
-            let is_playing = matches!(snap.phase, sow_core::game::GamePhase::Playing);
+            // A tutorial's manual deployment zooms to the chosen land as soon as it is placed.
+            let is_playing = matches!(snap.phase, sow_core::game::GamePhase::Playing)
+                || (self.ui.tutorial_active
+                    && self.sim.config.tutorial
+                    && self.sim.config.player_spawn.is_none());
             if player.tile_count > 0 && player.alive && is_playing {
                 // If user is panning/zooming during the animation, abort the animation
                 if self.input.is_pointer_gesture_active() {
@@ -198,7 +202,12 @@ impl SowApp {
                             self.input.screen_w,
                             self.input.screen_h,
                         ) {
-                            (x, y, zoom)
+                            // A manual deployment keeps the opening scale on the land the player chose.
+                            if self.sim.config.player_spawn.is_none() {
+                                (player_focus.0, player_focus.1, zoom)
+                            } else {
+                                (x, y, zoom)
+                            }
                         } else {
                             (
                                 player_focus.0,

@@ -12,7 +12,36 @@
     "all_hero_bots": true,
     "bot_iq": 60,
     "nuke_cost": 5000,
-    "victory_territory_percent": 50
+    "victory_territory_percent": 50,
+    "bound_factions": [
+      {
+        "faction_id": "rival",
+        "nation_only": true,
+        "relation": "enemy",
+        "can_attack_player": false,
+        "can_request_alliance": false,
+        "gold_loot_override": 35000
+      },
+      {
+        "faction_id": "first_ally",
+        "nation_only": true,
+        "relation": "neutral",
+        "team": "Red",
+        "can_attack_player": false,
+        "can_request_alliance": false,
+        "accepts_alliance_requests": true,
+        "gold_loot_override": 60000
+      },
+      {
+        "faction_id": "second_ally",
+        "nation_only": true,
+        "relation": "neutral",
+        "can_attack_player": false,
+        "can_request_alliance": false,
+        "accepts_alliance_requests": true,
+        "gold_loot_override": 85000
+      }
+    ]
   },
   "entry": "deploy_ffa_intro",
   "speakers": {
@@ -20,17 +49,17 @@
       "name": "Lady Six Sky",
       "avatar": "six_sky"
     },
-    "calakmul": {
-      "faction": "calakmul"
+    "first_ally": {
+      "faction": "first_ally"
     },
-    "tikal": {
-      "faction": "tikal"
+    "second_ally": {
+      "faction": "second_ally"
     },
     "player": {
       "name": "Your Hero"
     },
-    "dos_pilas": {
-      "faction": "dos_pilas"
+    "rival": {
+      "faction": "rival"
     }
   },
   "steps": [
@@ -74,11 +103,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
-      "marker": {
-        "target": "calakmul"
-      },
-      "next": "deploy_ffa_zoom"
+      "pause_game": true,
+      "next": "deploy_ffa_zoom",
+      "paused_action": "spawn_stay_paused"
     },
     {
       "id": "deploy_ffa_zoom",
@@ -114,11 +141,9 @@
       "title_key": "tutorial.campaign_deploy_ffa_pan_title",
       "hint_key": "tutorial.campaign_deploy_ffa_pan_hint",
       "trigger": {
-        "type": "camera_target",
-        "target": "dos_pilas",
-        "distance": 8,
-        "value": 1,
-        "scope": "step"
+        "type": "camera_drag",
+        "scope": "step",
+        "value": 1
       },
       "guide": {
         "kind": "world",
@@ -133,81 +158,8 @@
         "side": "auto"
       },
       "pause_game": true,
-      "next": "deploy_ffa_hover_dos_pilas",
-      "camera_only": true,
-      "marker": {
-        "target": "dos_pilas"
-      }
-    },
-    {
-      "id": "deploy_ffa_hover_dos_pilas",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_hover_dos_pilas_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_hover_dos_pilas_hint",
-      "trigger": {
-        "type": "hover",
-        "target": "dos_pilas",
-        "scope": "step",
-        "value": 1
-      },
-      "guide": {
-        "kind": "world",
-        "target": "player",
-        "gesture": "hover"
-      },
-      "marker": {
-        "target": "dos_pilas"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": true,
-      "camera_only": true,
-      "next": "deploy_ffa_zoom_in_dos_pilas"
-    },
-    {
-      "id": "deploy_ffa_zoom_in_dos_pilas",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_zoom_in_dos_pilas_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_zoom_in_dos_pilas_hint",
-      "trigger": {
-        "type": "zoom_in_complete",
-        "target": "dos_pilas",
-        "distance": 4,
-        "scope": "step",
-        "value": 1
-      },
-      "guide": {
-        "kind": "world",
-        "target": "player",
-        "gesture": "zoom_in"
-      },
-      "marker": {
-        "target": "dos_pilas"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": true,
-      "camera_only": true,
-      "exchange": [
-        {
-          "speaker": "dos_pilas",
-          "emote": "threat",
-          "emote_text_key": "tutorial.campaign_deploy_ffa_emote_dos_pilas_found"
-        }
-      ],
-      "next": "deploy_ffa_home"
+      "next": "deploy_ffa_home",
+      "camera_only": true
     },
     {
       "id": "deploy_ffa_home",
@@ -233,8 +185,9 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "next": "deploy_ffa_rankings_open"
+      "pause_game": true,
+      "next": "deploy_ffa_rankings_open",
+      "camera_only": true
     },
     {
       "id": "deploy_ffa_rankings_open",
@@ -495,7 +448,7 @@
       "trigger": {
         "type": "attack",
         "scope": "step",
-        "target": "dos_pilas",
+        "target": "rival",
         "value": 1
       },
       "guide": {
@@ -512,7 +465,7 @@
       },
       "pause_game": false,
       "marker": {
-        "target": "dos_pilas"
+        "target": "rival"
       },
       "next": "deploy_ffa_contact_calakmul"
     },
@@ -525,7 +478,7 @@
       "trigger": {
         "type": "contact",
         "scope": "total",
-        "target": "calakmul",
+        "target": "first_ally",
         "value": 1
       },
       "show_progress": true,
@@ -542,7 +495,7 @@
         "gesture": "tap"
       },
       "marker": {
-        "target": "calakmul"
+        "target": "first_ally"
       },
       "next": "deploy_ffa_calakmul_menu",
       "unavailable_next": "deploy_ffa_contact_tikal"
@@ -573,7 +526,7 @@
       },
       "pause_game": false,
       "marker": {
-        "target": "calakmul"
+        "target": "first_ally"
       },
       "next": "deploy_ffa_calakmul_request",
       "unavailable_next": "deploy_ffa_contact_tikal"
@@ -587,7 +540,7 @@
       "trigger": {
         "type": "alliance_request",
         "scope": "step",
-        "target": "calakmul",
+        "target": "first_ally",
         "value": 1
       },
       "guide": {
@@ -604,7 +557,7 @@
       },
       "pause_game": false,
       "marker": {
-        "target": "calakmul"
+        "target": "first_ally"
       },
       "next": "deploy_ffa_calakmul_allied",
       "unavailable_next": "deploy_ffa_contact_tikal"
@@ -618,7 +571,7 @@
       "trigger": {
         "type": "alliance",
         "scope": "total",
-        "target": "calakmul",
+        "target": "first_ally",
         "value": 1
       },
       "show_progress": true,
@@ -635,7 +588,7 @@
         "gesture": "tap"
       },
       "marker": {
-        "target": "calakmul"
+        "target": "first_ally"
       },
       "next": "deploy_ffa_calakmul_betray",
       "unavailable_next": "deploy_ffa_contact_tikal"
@@ -671,7 +624,7 @@
       "trigger": {
         "type": "incoming_attack",
         "scope": "episode",
-        "target": "calakmul",
+        "target": "first_ally",
         "value": 1
       },
       "show_progress": true,
@@ -688,7 +641,7 @@
         "gesture": "tap"
       },
       "marker": {
-        "target": "calakmul"
+        "target": "first_ally"
       },
       "next": "deploy_ffa_contact_tikal",
       "hold_after_complete_ms": 1000
@@ -702,7 +655,7 @@
       "trigger": {
         "type": "contact",
         "scope": "total",
-        "target": "tikal",
+        "target": "second_ally",
         "value": 1
       },
       "show_progress": true,
@@ -719,7 +672,7 @@
         "gesture": "tap"
       },
       "marker": {
-        "target": "tikal"
+        "target": "second_ally"
       },
       "next": "deploy_ffa_tikal_menu",
       "unavailable_next": "deploy_ffa_port_place"
@@ -750,7 +703,7 @@
       },
       "pause_game": false,
       "marker": {
-        "target": "tikal"
+        "target": "second_ally"
       },
       "next": "deploy_ffa_tikal_request",
       "unavailable_next": "deploy_ffa_port_place"
@@ -764,7 +717,7 @@
       "trigger": {
         "type": "alliance_request",
         "scope": "step",
-        "target": "tikal",
+        "target": "second_ally",
         "value": 1
       },
       "guide": {
@@ -781,7 +734,7 @@
       },
       "pause_game": false,
       "marker": {
-        "target": "tikal"
+        "target": "second_ally"
       },
       "next": "deploy_ffa_tikal_allied",
       "unavailable_next": "deploy_ffa_port_place"
@@ -795,7 +748,7 @@
       "trigger": {
         "type": "alliance",
         "scope": "total",
-        "target": "tikal",
+        "target": "second_ally",
         "value": 1
       },
       "show_progress": true,
@@ -812,7 +765,7 @@
         "gesture": "tap"
       },
       "marker": {
-        "target": "tikal"
+        "target": "second_ally"
       },
       "next": "deploy_ffa_tikal_transfer_menu",
       "unavailable_next": "deploy_ffa_port_place"
@@ -843,7 +796,7 @@
       },
       "pause_game": false,
       "marker": {
-        "target": "tikal"
+        "target": "second_ally"
       },
       "next": "deploy_ffa_tikal_transfer_choose",
       "unavailable_next": "deploy_ffa_port_place"
@@ -874,7 +827,7 @@
       },
       "pause_game": false,
       "marker": {
-        "target": "tikal"
+        "target": "second_ally"
       },
       "next": "deploy_ffa_tikal_transfer_send",
       "unavailable_next": "deploy_ffa_port_place"
@@ -888,7 +841,7 @@
       "trigger": {
         "type": "resource_transfer",
         "scope": "step",
-        "recipient": "tikal",
+        "recipient": "second_ally",
         "resources": [
           "gold",
           "troops"
@@ -937,7 +890,7 @@
       "trigger": {
         "type": "attack",
         "scope": "step",
-        "target": "tikal",
+        "target": "second_ally",
         "value": 1
       },
       "guide": {
@@ -954,7 +907,7 @@
       },
       "pause_game": false,
       "marker": {
-        "target": "tikal"
+        "target": "second_ally"
       },
       "next": "deploy_ffa_port_place"
     },
@@ -1384,7 +1337,7 @@
         ]
       },
       "next": "deploy_ffa_atom_launch",
-      "grant_gold_on_enter": 10000
+      "grant_gold_on_enter": 15000
     },
     {
       "id": "deploy_ffa_atom_launch",
@@ -1415,8 +1368,28 @@
       "marker": {
         "target": "rank_target"
       },
-      "next": "deploy_ffa_camp_select_hydrogen",
+      "next": "deploy_ffa_atom_watch",
       "hold_after_complete_ms": 1000
+    },
+    {
+      "id": "deploy_ffa_atom_watch",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_nuke_watch_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_nuke_watch_hint",
+      "trigger": {
+        "type": "nuke_landed",
+        "scope": "step",
+        "value": 1
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_camp_select_hydrogen"
     },
     {
       "id": "deploy_ffa_camp_select_hydrogen",
@@ -1514,7 +1487,7 @@
         ]
       },
       "next": "deploy_ffa_hydrogen_launch",
-      "grant_gold_on_enter": 50000
+      "grant_gold_on_enter": 65000
     },
     {
       "id": "deploy_ffa_hydrogen_launch",
@@ -1545,8 +1518,28 @@
       "marker": {
         "target": "rank_target"
       },
-      "next": "deploy_ffa_camp_select_mirv",
+      "next": "deploy_ffa_hydrogen_watch",
       "hold_after_complete_ms": 1000
+    },
+    {
+      "id": "deploy_ffa_hydrogen_watch",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_nuke_watch_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_nuke_watch_hint",
+      "trigger": {
+        "type": "nuke_landed",
+        "scope": "step",
+        "value": 1
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_camp_select_mirv"
     },
     {
       "id": "deploy_ffa_camp_select_mirv",
@@ -1644,7 +1637,7 @@
         ]
       },
       "next": "deploy_ffa_mirv_launch",
-      "grant_gold_on_enter": 220000
+      "grant_gold_on_enter": 260000
     },
     {
       "id": "deploy_ffa_mirv_launch",
@@ -1675,8 +1668,28 @@
       "marker": {
         "target": "rank_target"
       },
-      "next": "deploy_ffa_end",
+      "next": "deploy_ffa_mirv_watch",
       "hold_after_complete_ms": 2500
+    },
+    {
+      "id": "deploy_ffa_mirv_watch",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_nuke_watch_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_nuke_watch_hint",
+      "trigger": {
+        "type": "nuke_landed",
+        "scope": "step",
+        "value": 1
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_end"
     },
     {
       "id": "deploy_ffa_end",
@@ -1695,15 +1708,15 @@
   ],
   "reactions": [
     {
-      "id": "greet_calakmul",
+      "id": "greet_first_ally",
       "when": {
         "type": "contact",
-        "target": "calakmul"
+        "target": "first_ally"
       },
       "presentation": "exchange",
       "exchange": [
         {
-          "speaker": "calakmul",
+          "speaker": "first_ally",
           "emote": "greet",
           "emote_text_key": "tutorial.campaign_deploy_ffa_emote_calakmul_greet"
         },
@@ -1715,15 +1728,15 @@
       ]
     },
     {
-      "id": "greet_tikal",
+      "id": "greet_second_ally",
       "when": {
         "type": "contact",
-        "target": "tikal"
+        "target": "second_ally"
       },
       "presentation": "exchange",
       "exchange": [
         {
-          "speaker": "tikal",
+          "speaker": "second_ally",
           "emote": "greet",
           "emote_text_key": "tutorial.campaign_deploy_ffa_emote_tikal_greet"
         },

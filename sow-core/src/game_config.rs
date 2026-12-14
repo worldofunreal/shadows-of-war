@@ -164,6 +164,29 @@ pub enum BotDifficulty {
     Terminator,
 }
 
+/// A campaign role played by a real match opponent: when deployment ends, the opponent whose
+/// home is nearest the human's takes this faction id and its campaign flags.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CampaignBoundFaction {
+    pub faction_id: String,
+    /// Only a Nation (hero) can take the role, e.g. one that must answer diplomacy.
+    #[serde(default)]
+    pub nation_only: bool,
+    #[serde(default)]
+    pub relation: crate::protocol::CampaignRelation,
+    /// Team a scripted assault draws its attackers from.
+    #[serde(default)]
+    pub team: Option<crate::protocol::Team>,
+    #[serde(default)]
+    pub can_attack_player: Option<bool>,
+    #[serde(default)]
+    pub can_request_alliance: Option<bool>,
+    #[serde(default)]
+    pub accepts_alliance_requests: bool,
+    #[serde(default)]
+    pub gold_loot_override: Option<u32>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ScriptedSpawn {
     pub name: String,
@@ -510,6 +533,7 @@ const MATCH_OWNED_KEYS: &[&str] = &[
     "random_spawn",
     "player_leader",
     "scripted_spawns",
+    "campaign_bound_factions",
     "player_spawn",
     "player_team",
     "buildings_unlock_after_defeated",
@@ -774,6 +798,9 @@ pub struct GameConfig {
 
     #[serde(default)]
     pub scripted_spawns: Vec<ScriptedSpawn>,
+    /// Campaign roles bound to real opponents when deployment ends.
+    #[serde(default)]
+    pub campaign_bound_factions: Vec<CampaignBoundFaction>,
     #[serde(default)]
     pub player_spawn: Option<(u32, u32)>,
     #[serde(default)]
@@ -983,6 +1010,7 @@ impl Default for GameConfig {
             player_leader: crate::player::Leader::default(),
 
             scripted_spawns: Vec::new(),
+            campaign_bound_factions: Vec::new(),
             player_spawn: None,
             player_team: None,
             buildings_enabled: true,

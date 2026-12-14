@@ -256,6 +256,7 @@ impl SowEngine {
                         log::info!("Auto-spawned missing player {} at {}, {}", pid, sx, sy);
                     }
                 }
+                self.bind_campaign_factions();
             }
             if self.state.config.ranked_1v1 {
                 self.check_winner();

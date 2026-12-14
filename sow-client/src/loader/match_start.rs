@@ -86,6 +86,7 @@ impl SowApp {
                     | "player_starting_troops"
                     | "player_starting_gold"
                     | "victory_territory_percent"
+                    | "bound_factions"
             ) {
                 return Err(format!("Campaign setting is not allowed: {key}"));
             }
@@ -205,6 +206,28 @@ impl SowApp {
             })
             .transpose()?
             .unwrap_or_else(|| GameConfig::default().nuke_cost);
+        // Campaign roles played by real opponents, bound when deployment ends.
+        let campaign_bound_factions: Vec<sow_core::game_config::CampaignBoundFaction> = options
+            .get("bound_factions")
+            .map(|value| {
+                serde_json::from_value::<Vec<sow_core::game_config::CampaignBoundFaction>>(
+                    value.clone(),
+                )
+                .ok()
+                .filter(|roles| {
+                    roles.len() <= 8
+                        && roles.iter().enumerate().all(|(index, role)| {
+                            crate::campaign::valid_campaign_entity_id(&role.faction_id)
+                                && !factions.iter().any(|faction| faction.id == role.faction_id)
+                                && roles[..index]
+                                    .iter()
+                                    .all(|other| other.faction_id != role.faction_id)
+                        })
+                })
+                .ok_or_else(|| "Campaign bound_factions is invalid.".to_string())
+            })
+            .transpose()?
+            .unwrap_or_default();
         let resolve_faction_display_name = |reference: &str| {
             factions
                 .iter()
@@ -323,6 +346,7 @@ impl SowApp {
                 random_spawn: deployment_mode.is_none(),
                 player_leader: leader,
                 scripted_spawns: crate::campaign::to_scripted(&factions),
+                campaign_bound_factions,
                 player_spawn: deployment_mode.is_none().then_some(player_spawn),
                 player_team: (deployment_mode == Some("Teams"))
                     .then_some(sow_core::protocol::Team::RED),

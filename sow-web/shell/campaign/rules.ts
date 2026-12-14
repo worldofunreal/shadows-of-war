@@ -70,6 +70,7 @@ export const METRICS: Record<string, string> = {
     fleet: "fleets",
     landing: "landings",
     nuke: "nukes",
+    nuke_landed: "nukes_in_flight",
     elapsed: "elapsed_seconds",
     zoom_in: "zoom_in_events",
     zoom_out: "zoom_out_events",

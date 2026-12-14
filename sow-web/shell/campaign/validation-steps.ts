@@ -538,6 +538,8 @@ export function validateSteps(context: CampaignValidationContext) {
                 compatible = ["nuke_queue", "nuke_armed"].includes(triggerType);
             } else if (step.paused_action === "launch_nuke_until_fired") {
                 compatible = triggerType === "nuke";
+            } else if (step.paused_action === "spawn_stay_paused") {
+                compatible = triggerType === "deployed";
             }
             if (step.paused_action === "request_alliance_stay_paused")
                 compatible = triggerType === "alliance_request";

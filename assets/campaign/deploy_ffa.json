@@ -1,65 +1,10 @@
 {
-  "_comment": "World-map FFA after the hero mulligan. The player should deploy near Calakmul; the placeholder is not forced in deployment practice.",
+  "_comment": "World-map FFA after the hero mulligan. No scripted factions: settings.bound_factions gives the rival and ally roles to the real heroes nearest the player's landing. player_spawn is unused (manual deployment).",
   "map": "world",
   "player_spawn": [
-    400,
-    319
+    353,
+    317
   ],
   "player_color": "#f0902a",
-  "factions": [
-    {
-      "id": "calakmul",
-      "name": "Calakmul",
-      "x": 410,
-      "y": 321,
-      "starting_troops": 12000,
-      "relation": "neutral",
-      "team": "Red",
-      "can_request_alliance": false,
-      "can_attack_player": false,
-      "accepts_alliance_requests": true,
-      "gold_loot_override": 60000,
-      "color": "#47b66a",
-      "civ": "maya",
-      "leader": "yuknoom_took_kawiil",
-      "avatar": "yuknoom_took_kawiil",
-      "player_type": "Nation",
-      "iq": 60
-    },
-    {
-      "id": "tikal",
-      "name": "Tikal",
-      "x": 417,
-      "y": 330,
-      "starting_troops": 12000,
-      "relation": "neutral",
-      "can_request_alliance": false,
-      "can_attack_player": false,
-      "accepts_alliance_requests": true,
-      "gold_loot_override": 85000,
-      "color": "#dfc64a",
-      "civ": "maya",
-      "leader": "yikin_chan_kawiil",
-      "avatar": "yikin_chan_kawiil",
-      "player_type": "Nation",
-      "iq": 60
-    },
-    {
-      "id": "dos_pilas",
-      "name": "Dos Pilas",
-      "x": 399,
-      "y": 337,
-      "starting_troops": 12000,
-      "relation": "enemy",
-      "can_request_alliance": false,
-      "can_attack_player": false,
-      "gold_loot_override": 35000,
-      "color": "#9566b2",
-      "civ": "maya",
-      "leader": "itzamnaaj_kawiil",
-      "avatar": "itzamnaaj_kawiil",
-      "player_type": "Nation",
-      "iq": 60
-    }
-  ]
+  "factions": []
 }
