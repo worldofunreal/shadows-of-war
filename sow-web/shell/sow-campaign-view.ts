@@ -63,7 +63,7 @@ export function compactGuideMetric(step: CampaignStep, progress: CampaignRecord)
         const percent = (value: number) => Math.round(Math.max(0, Math.min(1, value)) * 100) + "%";
         return { text: percent(current) + " / " + percent(target) };
     }
-    if (target > 1 || step.show_progress === true)
+    if (target > 1)
         return { text: Math.floor(current).toLocaleString() + " / " + Math.ceil(target).toLocaleString() };
     return null;
 }
@@ -1224,7 +1224,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hint.hidden = !hint.textContent;
         const progress = model.progress;
         objective.querySelector<HTMLElement>(".sow-story__meter")!.hidden =
-            progress.target <= 1 && step.show_progress !== true;
+            progress.target <= 1;
         meter.max = Math.max(1, progress.target);
         meter.value = progress.current;
         meter.setAttribute("aria-label", t(step.title_key));

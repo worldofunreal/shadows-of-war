@@ -11557,6 +11557,38 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                     undefined,
                     SOW_t("hud.trade"),
                   );
+        if (reseed) {
+          hudRefs!.transfer.dataset.seededTarget = String(
+            transferLive.target_id,
+          );
+          hudRefs!.transfer.dataset.seededMode = modeKey;
+          (["troops", "gold"] as const).forEach(function (resource) {
+            const input =
+              resource === "troops"
+                ? hudRefs!.transferTroops
+                : hudRefs!.transferGold;
+            const asks =
+              transferRowSide(resource, transferLive, hud) === "request";
+            transferFollowsMax[resource] = asks;
+            if (asks) {
+              input.value = String(
+                transferPresetAmount(resource, "max", transferLive, hud),
+              );
+            } else {
+              const cap = transferCaps("send", transferLive, hud)[resource];
+              const preset = transferPresetAmount(
+                resource,
+                "25",
+                transferLive,
+                hud,
+              );
+              input.value = String(cap > 0 ? Math.max(1, preset) : 0);
+            }
+          });
+        }
+        // The open ASK panel receives a fresh HUD snapshot every simulation tick;
+        // updating here keeps the default max live without a separate polling loop.
+        syncTransferAmountLimits(transferLive, hud);
         // The panel carries one action, the one the rows add up to; the others are hidden, not greyed out.
         const ctas = [
           [hudRefs!.transferSend, "send"],
@@ -11573,34 +11605,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const hint = transferBlockReason(kind, transferLive, hud);
         hudRefs!.transferHint.textContent = hint ?? "";
         hudRefs!.transferHint.hidden = hint === null;
-        if (reseed) {
-          hudRefs!.transfer.dataset.seededTarget = String(
-            transferLive.target_id,
-          );
-          hudRefs!.transfer.dataset.seededMode = modeKey;
-          (["troops", "gold"] as const).forEach(function (resource) {
-            const input =
-              resource === "troops"
-                ? hudRefs!.transferTroops
-                : hudRefs!.transferGold;
-            const asks =
-              transferRowSide(resource, transferLive, hud) === "request";
-            transferFollowsMax[resource] = asks;
-            input.value = asks
-              ? String(
-                  transferPresetAmount(
-                    resource,
-                    "max",
-                    transferLive,
-                    hud,
-                  ),
-                )
-              : "0";
-          });
-        }
-        // The open ASK panel receives a fresh HUD snapshot every simulation tick;
-        // updating here keeps the default max live without a separate polling loop.
-        syncTransferAmountLimits(transferLive, hud);
         if (transferWasHidden) {
           const activeElement = document.activeElement;
           hudRefs!.transferReturnFocus =
