@@ -12,8 +12,6 @@ const BUILDING_CULL_FLOOR: f32 = 0.05;
 const BUILDING_MIN_MARKER_SIZE: f32 = 14.0;
 /// Quantized zoom bands per octave for world-anchored spatial thinning (zero panning flicker).
 const BUILDING_ZOOM_STEPS_PER_OCTAVE: f32 = 4.0;
-/// Keep work bars through every readable building LOD; hide only the last three far bands.
-const BUILDING_PROGRESS_HIDE_LOD_BANDS: i16 = 3;
 const BUILDING_FOOTPRINT_FILL: f32 = 0.9;
 const BUILDING_UPGRADE_SCALES: [f32; 4] = [1.0, 1.15, 1.3, 1.5];
 /// Cross-owner spacing ratio relative to `min_spacing_px` so frontline enemy structures stay visible.
@@ -312,12 +310,9 @@ impl BuildingLod {
         let quality_scale = quality.building_cull_zoom_scale();
         let dot_zoom = (setting("lod.building.dot_zoom").max(0.0) / boost) * quality_scale;
         let district_zoom = (setting("lod.building.district_zoom").max(0.0) / boost) * quality_scale;
-        let last_dot_band = (dot_zoom
+        let progress_bar_zoom = dot_zoom
             .min(sprite_zoom * BUILDING_MARKER_TRANSITION_RATIO)
-            .max(BUILDING_CULL_FLOOR)
-            .log2()
-            * BUILDING_ZOOM_STEPS_PER_OCTAVE)
-            .floor() as i16;
+            .max(BUILDING_CULL_FLOOR);
         Self {
             band,
             quantized_zoom,
@@ -327,7 +322,7 @@ impl BuildingLod {
             district_zoom,
             show_districts: zoom_scaled >= district_zoom
                 && (quality != crate::ui::settings::GraphicsQuality::Low || zoom_scaled >= sprite_zoom),
-            show_progress_bars: band >= last_dot_band + BUILDING_PROGRESS_HIDE_LOD_BANDS,
+            show_progress_bars: zoom_scaled > progress_bar_zoom,
             icon_px: setting("lod.building.icon_px").max(8.0),
             dot_px: setting("lod.building.dot_px").max(6.0),
             min_spacing_px: setting("lod.building.min_spacing_px").max(0.0),
@@ -426,7 +421,7 @@ impl BuildingLod {
         }
     }
 
-    /// Progress bars stay visible until the final three far building LOD bands.
+    /// Progress bars stay visible while building markers remain visible at this zoom.
     #[inline]
     pub(super) fn shows_progress_bars(self) -> bool {
         self.show_progress_bars
