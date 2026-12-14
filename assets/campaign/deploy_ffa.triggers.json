@@ -13,9 +13,20 @@
     "bot_iq": 60,
     "nuke_cost": 5000,
     "victory_territory_percent": 50,
+    "council_enabled": true,
     "bound_factions": [
       {
         "faction_id": "tribe",
+        "player_type": "Bot",
+        "relation": "enemy"
+      },
+      {
+        "faction_id": "tribe_2",
+        "player_type": "Bot",
+        "relation": "enemy"
+      },
+      {
+        "faction_id": "tribe_3",
         "player_type": "Bot",
         "relation": "enemy"
       },
@@ -272,7 +283,7 @@
       "pause_game": false,
       "guide": {
         "kind": "ui",
-        "target": "deploy_timer",
+        "target": "map_canvas",
         "gesture": "tap"
       },
       "next": "deploy_ffa_expand",
@@ -306,6 +317,11 @@
         "target": "tribe"
       },
       "paused_action": "expand_once_then_resume",
+      "unlocks": {
+        "actions": [
+          "transport_fleet"
+        ]
+      },
       "next": "deploy_ffa_contact_tribe"
     },
     {
@@ -380,7 +396,12 @@
       "trigger": {
         "type": "defeated",
         "scope": "total",
-        "target": "tribe"
+        "targets": [
+          "tribe",
+          "tribe_2",
+          "tribe_3"
+        ],
+        "value": 3
       },
       "show_progress": true,
       "host": {
@@ -1647,7 +1668,16 @@
       },
       "next": "deploy_ffa_camp_place",
       "grant_gold_on_enter": 100000,
-      "hold_after_complete_ms": 1000
+      "hold_after_complete_ms": 1000,
+      "routes": [
+        {
+          "when": {
+            "fact": "top_city_military_camps",
+            "gte": 1
+          },
+          "next": "deploy_ffa_camp_ready"
+        }
+      ]
     },
     {
       "id": "deploy_ffa_camp_place",
@@ -1712,7 +1742,12 @@
         "target": "player"
       },
       "next": "deploy_ffa_camp_select_era6",
-      "hold_after_complete_ms": 1000
+      "hold_after_complete_ms": 1000,
+      "unlocks": {
+        "buildings": {
+          "MilitaryCamp": 1
+        }
+      }
     },
     {
       "id": "deploy_ffa_camp_select_era6",
