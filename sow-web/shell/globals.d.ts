@@ -49,6 +49,8 @@ declare global {
         [key: `SOW${string}`]: unknown;
         SOWCampaign: CampaignApi;
         SOWCampaignView: CampaignViewApi;
+        /** Jest share-to-chat for the endgame card (sdk/jest_portals.ts); Jest build only. */
+        SOW_jestShareResult?: (button: HTMLElement) => void;
         /** Jest gem shop bridge (sdk/jest_portals.ts); absent outside the Jest build. */
         SOW_jestStore?: {
             available: () => boolean;

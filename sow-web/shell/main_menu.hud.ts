@@ -3072,6 +3072,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       " " +
       SOW_t("hud.continue_observing") +
       "</button>" +
+      '      <button class="sow-hud__endgame-secondary hidden" type="button" data-jest-share-result id="sow-hud-endgame-share">' +
+      SOW_t("hud.share") +
+      "</button>" +
       '      <button class="sow-hud__endgame-primary" type="button" data-command="confirm_endgame_leave">' +
       hudIcon("home", "sow-hud__inline-icon") +
       " " +
@@ -11898,6 +11901,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             : "defeat";
         const stats = hud.player_endgame_stats || {};
         if (hudRefs!.endgameCard) hudRefs!.endgameCard.dataset.result = result;
+        // Jest only: share a win or podium finish to chat (sdk/jest_portals.ts).
+        document
+          .getElementById("sow-hud-endgame-share")
+          ?.classList.toggle(
+            "hidden",
+            typeof window.SOW_jestShareResult !== "function" ||
+              (result !== "victory" && result !== "podium"),
+          );
         if (hudRefs!.endgameBanner)
           hudRefs!.endgameBanner.textContent = isWinner
             ? SOW_t("hud.victory")

@@ -564,6 +564,222 @@
         recover: recoverPurchases,
     };
 
+    // Screenshots and result sharing. The game draws to a GPU canvas whose
+    // buffer is discarded once a frame is presented, so it is read from inside
+    // the next animation frame, after the renderer's own callback. Menus are
+    // DOM over that canvas; when it has nothing to show, the splash art stands in.
+    const SHARE_MAX_EDGE = 960;
+    // Jest caps shared images at 2 MB; base64 adds a third.
+    const SHARE_MAX_DATA_URL = 2600000;
+
+    function gameCanvas() {
+        let best = null;
+        let bestArea = 0;
+        document.querySelectorAll("canvas").forEach(function (canvas) {
+            const area = canvas.width * canvas.height;
+            if (area > bestArea) {
+                best = canvas;
+                bestArea = area;
+            }
+        });
+        return best;
+    }
+
+    function scaledCanvas(width, height, maxEdge) {
+        const scale = Math.min(1, maxEdge / Math.max(width, height));
+        const out = document.createElement("canvas");
+        out.width = Math.max(1, Math.round(width * scale));
+        out.height = Math.max(1, Math.round(height * scale));
+        return out;
+    }
+
+    function looksBlank(ctx, width, height) {
+        try {
+            const data = ctx.getImageData(0, 0, width, height).data;
+            const step = 4 * Math.max(1, Math.floor(data.length / 4 / 256));
+            let lit = 0;
+            let samples = 0;
+            for (let i = 0; i < data.length; i += step) {
+                samples += 1;
+                if (data[i + 3] > 8 && data[i] + data[i + 1] + data[i + 2] > 24) lit += 1;
+            }
+            return lit < samples * 0.05;
+        } catch {
+            return true;
+        }
+    }
+
+    async function captureGameFrame() {
+        const source = gameCanvas();
+        if (!source || !source.width || !source.height) return null;
+        await new Promise(function (resolve) {
+            window.requestAnimationFrame(function () {
+                resolve(null);
+            });
+        });
+        const out = scaledCanvas(source.width, source.height, SHARE_MAX_EDGE);
+        const ctx = out.getContext("2d");
+        if (!ctx) return null;
+        try {
+            ctx.drawImage(source, 0, 0, out.width, out.height);
+        } catch {
+            return null;
+        }
+        return looksBlank(ctx, out.width, out.height) ? null : out;
+    }
+
+    async function splashArt() {
+        const name = window.innerHeight > window.innerWidth ? "sow-splash-mobile" : "sow-splash-desktop";
+        const img = await new Promise(function (resolve) {
+            const image = new Image();
+            image.onload = function () {
+                resolve(image);
+            };
+            image.onerror = function () {
+                resolve(null);
+            };
+            image.src = "./assets/shell/loader/" + name + ".webp";
+        });
+        if (!img || !img.naturalWidth) return null;
+        const out = scaledCanvas(img.naturalWidth, img.naturalHeight, SHARE_MAX_EDGE);
+        const ctx = out.getContext("2d");
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0, out.width, out.height);
+        return out;
+    }
+
+    function toPng(canvas) {
+        let current = canvas;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            const url = current.toDataURL("image/png");
+            if (url.length <= SHARE_MAX_DATA_URL) return url;
+            const smaller = scaledCanvas(
+                current.width,
+                current.height,
+                Math.round(Math.max(current.width, current.height) * 0.7),
+            );
+            const ctx = smaller.getContext("2d");
+            if (!ctx) return null;
+            ctx.drawImage(current, 0, 0, smaller.width, smaller.height);
+            current = smaller;
+        }
+        return null;
+    }
+
+    async function captureScreenshot() {
+        try {
+            const canvas = (await captureGameFrame()) || (await splashArt());
+            return canvas ? toPng(canvas) : null;
+        } catch (error) {
+            console.warn("Jest screenshot failed:", error);
+            return null;
+        }
+    }
+
+    // Endgame card image: the map behind the result, with the banner on top.
+    async function resultImage() {
+        const canvas = (await captureGameFrame()) || (await splashArt());
+        if (!canvas) return null;
+        const ctx = canvas.getContext("2d");
+        const banner = document.getElementById("sow-hud-endgame-banner");
+        const title = banner && banner.textContent ? banner.textContent.trim() : "";
+        if (ctx && title) {
+            const width = canvas.width;
+            const height = canvas.height;
+            const band = Math.round(height * 0.24);
+            const shade = ctx.createLinearGradient(0, height - band, 0, height);
+            shade.addColorStop(0, "rgba(0,0,0,0)");
+            shade.addColorStop(1, "rgba(0,0,0,0.8)");
+            ctx.fillStyle = shade;
+            ctx.fillRect(0, height - band, width, band);
+            const family = window.getComputedStyle(banner).fontFamily || "serif";
+            const unit = Math.min(width, height);
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#f3d27a";
+            ctx.font = "700 " + Math.round(unit * 0.09) + "px " + family;
+            ctx.fillText(title, width / 2, height - band * 0.42, width * 0.9);
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "600 " + Math.round(unit * 0.04) + "px " + family;
+            ctx.fillText("Shadows of War", width / 2, height - band * 0.14, width * 0.9);
+        }
+        return toPng(canvas);
+    }
+
+    let sharingResult = false;
+    function enableResultSharing(sdk) {
+        if (!sdk.social || typeof sdk.social.shareImage !== "function") return;
+        window.SOW_jestShareResult = async function (button) {
+            if (sharingResult) return;
+            sharingResult = true;
+            if (button) button.disabled = true;
+            try {
+                const image = await resultImage();
+                const result = await sdk.social.shareImage(
+                    Object.assign({ entryPayload: { source: "share_result" } }, image ? { image: image } : {}),
+                );
+                window.SOW_portalCaptureExperienceEvent({
+                    name: "share_result",
+                    props: { posted_to_chat: !!(result && result.canceled === false) },
+                });
+            } catch (error) {
+                console.warn("Jest share failed:", error);
+            } finally {
+                sharingResult = false;
+                if (button) button.disabled = false;
+            }
+        };
+    }
+
+    document.addEventListener(
+        "click",
+        function (event) {
+            const button =
+                event.target instanceof Element ? event.target.closest("[data-jest-share-result]") : null;
+            if (button && typeof window.SOW_jestShareResult === "function") window.SOW_jestShareResult(button);
+        },
+        true,
+    );
+
+    // Notification taps carry entryPayload.source = the notification id;
+    // open the screen its copy promises once the player is idle on Home.
+    const ENTRY_DESTINATIONS = {
+        sow_reengage_d1: "[data-command='open_missions']",
+        sow_reengage_d3: "[data-command='open_missions']",
+        sow_reengage_d5: "[data-command='open_missions']",
+        sow_reengage_d7: "[data-command='open_missions']",
+        sow_reengage_d2: "[data-nav-screen='heroes']",
+        sow_reengage_d4: "[data-nav-screen='heroes']",
+    };
+
+    function routeEntryPayload(sdk) {
+        if (typeof sdk.getEntryPayload !== "function") return;
+        let payload = null;
+        try {
+            payload = sdk.getEntryPayload();
+        } catch {
+            return;
+        }
+        const source = payload && typeof payload.source === "string" ? payload.source : "";
+        const selector = Object.prototype.hasOwnProperty.call(ENTRY_DESTINATIONS, source)
+            ? ENTRY_DESTINATIONS[source]
+            : "";
+        if (!selector) return;
+        let checks = 0;
+        let idle = 0;
+        const timer = window.setInterval(function () {
+            checks += 1;
+            idle = menuIdleOnHome() ? idle + 1 : 0;
+            if (idle >= 2) {
+                window.clearInterval(timer);
+                // Absent when the screen is still locked (missions open at Lv 3).
+                const target = document.querySelector(selector);
+                if (target instanceof HTMLElement) target.click();
+            } else if (checks >= 60) {
+                window.clearInterval(timer);
+            }
+        }, 1000);
+    }
+
     window.SOW_initPortalSdk = async function () {
         if (sdkInitPromise) return sdkInitPromise;
         refreshPortalFlags();
@@ -597,6 +813,11 @@
                     try {
                         if (typeof sdk.lifecycle.onHide === "function") sdk.lifecycle.onHide(muteGameAudio);
                         if (typeof sdk.lifecycle.onShow === "function") sdk.lifecycle.onShow(unmuteGameAudio);
+                        if (typeof sdk.lifecycle.onExitRequested === "function") {
+                            sdk.lifecycle.onExitRequested(function () {
+                                window.dispatchEvent(new Event("sow:portal-exit-requested"));
+                            });
+                        }
                     } catch {}
                 }
                 syncPlatformIdentity();
@@ -604,6 +825,13 @@
                 refreshEntrySource();
                 scheduleReengagement();
                 if (firstMilestonePending) markFirstMilestone();
+                if (sdk.social && typeof sdk.social.setScreenshotProvider === "function") {
+                    try {
+                        sdk.social.setScreenshotProvider(captureScreenshot);
+                    } catch {}
+                }
+                enableResultSharing(sdk);
+                routeEntryPayload(sdk);
             })
             .catch(function (error) {
                 console.warn("Jest SDK init failed; continuing anonymously:", error);

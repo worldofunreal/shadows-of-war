@@ -4323,6 +4323,10 @@ window.addEventListener("pagehide", function () {
     flushLeaderPersist();
 });
 
+// Portal exit flow (Jest lifecycle.onExitRequested): persist pending picks
+// without pausing anything, since the player may still cancel the exit.
+window.addEventListener("sow:portal-exit-requested", flushLeaderPersist);
+
 window.addEventListener("pageshow", function () {
     if (!menuMusic.pageHidden) return;
     menuMusic.pageHidden = false;
