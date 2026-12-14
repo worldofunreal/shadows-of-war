@@ -26,7 +26,7 @@ Manual lessons keep the Council disabled and give credit for confirmed actions, 
 
 ## Settings, text, and validation
 
-Campaign settings are checked in both `sow-web/shell/campaign/validation.ts` and `sow-client/src/loader/match_start.rs`; add new setting names and type checks in both places. `council_enabled` opts a campaign into Council automation without enabling era progression. `nuke_cost` can match offline practice to a live ruleset; pair it with enough `starting_gold`. Modern practice mirrors the live 10,000,000 Atom Bomb price.
+Campaign settings are checked in both `sow-web/shell/campaign/validation.ts` and `sow-client/src/loader/match_start.rs`; add new setting names and type checks in both places. `council_enabled` opts a campaign into Council automation without enabling era progression. `nuke_cost` can match offline practice to a live ruleset; pair it with enough `starting_gold`. Modern practice mirrors the live 10,000 Atom Bomb price.
 
 Campaign text keys are resolved through the locale files under `sow-i18n/strings/*/web.toml`. The campaign validator checks step shape, map bounds, faction references, guide targets, and text keys. Its implementation is split across `sow-web/shell/campaign/validation.ts`, `validation-steps.ts`, `validation-flow.ts`, and `validation-reactions.ts`.
 

@@ -181,13 +181,18 @@ impl NukeKind {
         }
     }
 
+    /// Each launch adds half the base price, and the price stops rising at this multiple.
+    pub const MAX_PRICE_MULTIPLIER: f64 = 5.0;
+
     pub fn gold_cost(self, previous_launches: u32) -> f64 {
         let base = match self {
             Self::AtomBomb => Self::DEFAULT_ATOM_BOMB_COST,
             Self::HydrogenBomb => Self::DEFAULT_ATOM_BOMB_COST * 5.0,
             Self::MIRV => Self::DEFAULT_ATOM_BOMB_COST * 20.0,
         };
-        base * (1.0 + 0.5 * f64::from(previous_launches))
+        let multiplier =
+            (1.0 + 0.5 * f64::from(previous_launches)).min(Self::MAX_PRICE_MULTIPLIER);
+        base * multiplier
     }
 }
 

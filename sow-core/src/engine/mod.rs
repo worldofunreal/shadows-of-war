@@ -1480,13 +1480,15 @@ impl SowEngine {
             .then(crate::campaign::CampaignUnlocks::default);
         let mut eras = crate::era::EraState::default();
         if state.config.tutorial && state.config.campaign_council_enabled {
+            let cards = if !state.config.random_spawn && state.config.player_spawn.is_none() {
+                crate::era::PlayerEraCards::for_deploy_ffa_practice()
+            } else {
+                crate::era::PlayerEraCards::for_campaign_practice()
+            };
             for player in state.players.iter().filter(|player| {
                 player.player_type == crate::player::PlayerType::Human && !player.is_ai_controlled
             }) {
-                eras.players.insert(
-                    player.id,
-                    crate::era::PlayerEraCards::for_campaign_practice(),
-                );
+                eras.players.insert(player.id, cards.clone());
             }
         }
         state.map.compute_shorelines();

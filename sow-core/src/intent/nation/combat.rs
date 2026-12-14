@@ -813,6 +813,11 @@ impl SowEngine {
                 if !assault_controls_attacks
                     && attack_style
                         .is_none_or(|style| style == crate::era::CouncilAttack::Aggressive)
+                    && !(self.state.config.tutorial
+                        && self.state.player(bot_id).is_some_and(|p| {
+                            p.player_type == crate::player::PlayerType::Human
+                                && !p.is_ai_controlled
+                        }))
                 {
                     let tick = self.current_tick_u32();
                     let betray_cd = self.alliance_betray_cooldown_until.get(&bot_id).copied();

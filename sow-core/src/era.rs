@@ -706,6 +706,18 @@ impl PlayerEraCards {
         }
     }
 
+    /// Open-world FFA practice enables balanced economy, sea landings/warships, and active combat while keeping nukes manual.
+    pub(crate) fn for_deploy_ffa_practice() -> Self {
+        Self {
+            mask: (CouncilEconomy::Balanced as u16)
+                | ((CouncilAttack::Aggressive as u16) << 2)
+                | (1 << 4)
+                | COUNCIL_SEA_ON
+                | COUNCIL_NUKES_OFF,
+            ..Self::default()
+        }
+    }
+
     pub fn can_launch_airdrop(&self) -> bool {
         self.slots[Era::Modern as usize] == Some(Card::ShockAndAwe)
             && !self.airdrop_used

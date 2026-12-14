@@ -476,6 +476,12 @@ impl SowEngine {
                 player.iq = iq;
             }
             self.state.register_player(player);
+            if config.tutorial && config.campaign_council_enabled && !is_ai_controlled {
+                self.eras.players.insert(
+                    player_id,
+                    crate::era::PlayerEraCards::for_deploy_ffa_practice(),
+                );
+            }
             return;
         }
 

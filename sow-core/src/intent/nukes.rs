@@ -24,29 +24,22 @@ impl SowEngine {
         self.nuclear_salvo_price(player_id, kind, 1)
     }
 
-    /// Total price for a salvo, including the escalating cost of each launch.
+    /// Total price for a salvo: each shot pays its own step of the escalating price.
     pub(crate) fn nuclear_salvo_price(
         &self,
         player_id: u16,
         kind: NukeKind,
         launches: usize,
     ) -> f64 {
-        if launches == 0 {
-            return 0.0;
-        }
         let previous_launches = self.nuke_launches.get(&player_id).copied().unwrap_or(0);
         let card = self
             .state
             .player(player_id)
             .map_or(1.0, |player| player.era_bonus.nuke_price_multiplier(kind));
-        let count = launches as f64;
-        let base = kind.gold_cost(0);
-        let increment = kind.gold_cost(1) - base;
-        let previous_cost_steps =
-            count * f64::from(previous_launches) + count * (count - 1.0) / 2.0;
-        (base * count + increment * previous_cost_steps)
-            * (self.state.config.nuke_cost / NukeKind::DEFAULT_ATOM_BOMB_COST)
-            * card
+        let gold: f64 = (0..launches)
+            .map(|shot| kind.gold_cost(previous_launches.saturating_add(shot as u32)))
+            .sum();
+        gold * (self.state.config.nuke_cost / NukeKind::DEFAULT_ATOM_BOMB_COST) * card
     }
 
     pub fn nuclear_charges(&self, building_id: u64, level: u8) -> u8 {

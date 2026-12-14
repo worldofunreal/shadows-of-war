@@ -6,7 +6,7 @@
   "settings": {
     "starting_troops": 9500,
     "starting_gold": 12000000,
-    "nuke_cost": 10000000
+    "nuke_cost": 10000
   },
   "entry": "six_sky_modern_open",
   "speakers": {
