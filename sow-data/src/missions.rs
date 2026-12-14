@@ -258,22 +258,6 @@ pub struct MissionView {
 
 pub const ONBOARDING_MISSIONS: &[MissionDefinition] = &[
     MissionDefinition {
-        id: "onboarding_0_moon_rabbit",
-        category: MissionCategory::Onboarding,
-        title_key: "store.skin_moon_rabbit",
-        description_key: "missions.onboarding_moon_rabbit_desc",
-        crowns_reward: 0,
-        gems_reward: 0,
-        target: 1,
-        requirement: MissionRequirement::CompleteTutorial,
-        icon: "shield",
-        order: 0,
-        lane: 0,
-        axis: PreferenceAxis::Onboarding,
-        tag: "moon_rabbit",
-        action_target: MissionActionTarget::CampaignTactics,
-    },
-    MissionDefinition {
         id: "onboarding_1_tutorial",
         category: MissionCategory::Onboarding,
         title_key: "missions.onboarding_tutorial_title",
@@ -283,48 +267,27 @@ pub const ONBOARDING_MISSIONS: &[MissionDefinition] = &[
         target: 1,
         requirement: MissionRequirement::CompleteTutorial,
         icon: "shield",
-        order: 1,
+        order: 0,
         lane: 0,
         axis: PreferenceAxis::Onboarding,
         tag: "tutorial",
         action_target: MissionActionTarget::CampaignTactics,
     },
     MissionDefinition {
-        id: "onboarding_2_tactics_economy",
+        id: "onboarding_0_moon_rabbit",
         category: MissionCategory::Onboarding,
-        title_key: "missions.onboarding_tactics_economy_title",
-        description_key: "missions.onboarding_tactics_economy_desc",
-        crowns_reward: 50,
-        gems_reward: 4,
-        target: 1,
-        requirement: MissionRequirement::CompleteCampaignEpisode {
-            episode_id: "six_sky_maya_01",
-        },
-        icon: "tower",
-        order: 2,
+        title_key: "store.skin_moon_rabbit",
+        description_key: "missions.onboarding_moon_rabbit_desc",
+        crowns_reward: 0,
+        gems_reward: 0,
+        target: 3,
+        requirement: MissionRequirement::PlayMatches { count: 3 },
+        icon: "shield",
+        order: 1,
         lane: 0,
         axis: PreferenceAxis::Onboarding,
-        tag: "tactics_economy",
-        action_target: MissionActionTarget::CampaignTactics,
-    },
-    MissionDefinition {
-        id: "onboarding_3_tactics_mastery",
-        category: MissionCategory::Onboarding,
-        title_key: "missions.onboarding_tactics_mastery_title",
-        description_key: "missions.onboarding_tactics_mastery_desc",
-        crowns_reward: 80,
-        gems_reward: 8,
-        target: 5,
-        requirement: MissionRequirement::CompleteCampaignSeries {
-            series_id: "lady_six_sky",
-            count: 5,
-        },
-        icon: "swords",
-        order: 3,
-        lane: 0,
-        axis: PreferenceAxis::Onboarding,
-        tag: "tactics_series",
-        action_target: MissionActionTarget::CampaignTactics,
+        tag: "moon_rabbit",
+        action_target: MissionActionTarget::Battle,
     },
     MissionDefinition {
         id: "onboarding_4_public_arena",
@@ -336,7 +299,7 @@ pub const ONBOARDING_MISSIONS: &[MissionDefinition] = &[
         target: 2,
         requirement: MissionRequirement::PlayMatches { count: 2 },
         icon: "globe",
-        order: 4,
+        order: 2,
         lane: 0,
         axis: PreferenceAxis::Onboarding,
         tag: "public_arena",
@@ -357,7 +320,7 @@ pub const ONBOARDING_MISSIONS: &[MissionDefinition] = &[
             count: 1,
         },
         icon: "shield",
-        order: 5,
+        order: 3,
         lane: 2,
         axis: PreferenceAxis::Onboarding,
         tag: "ffa_top3",
@@ -1875,7 +1838,7 @@ mod tests {
         assert!(
             views
                 .iter()
-                .find(|m| m.id == "onboarding_2_tactics_economy")
+                .find(|m| m.id == "onboarding_0_moon_rabbit")
                 .unwrap()
                 .locked
         );
@@ -1896,14 +1859,13 @@ mod tests {
         let views2 = build_all_missions_view(&stats, &saved, 100);
         let second = views2
             .iter()
-            .find(|m| m.id == "onboarding_2_tactics_economy")
+            .find(|m| m.id == "onboarding_0_moon_rabbit")
             .unwrap();
-        assert!(second.completed);
         assert!(!second.locked);
         assert!(
             views2
                 .iter()
-                .find(|m| m.id == "onboarding_3_tactics_mastery")
+                .find(|m| m.id == "onboarding_4_public_arena")
                 .unwrap()
                 .locked
         );
@@ -1937,11 +1899,10 @@ mod tests {
         assert!(records.keys().all(|k| !k.starts_with("daily_")));
         assert!(records.keys().all(|k| !k.starts_with("weekly_")));
 
-        // Claim first 3 onboarding steps so onboarding_4_public_arena is active.
+        // Claim first 2 onboarding steps so onboarding_4_public_arena is active.
         for id in [
             "onboarding_1_tutorial",
-            "onboarding_2_tactics_economy",
-            "onboarding_3_tactics_mastery",
+            "onboarding_0_moon_rabbit",
         ] {
             records.insert(
                 id.to_string(),

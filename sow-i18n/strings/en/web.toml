@@ -3753,7 +3753,7 @@ tier_immortal = "Immortal"
 tier_deity = "Deity"
 
 [missions]
-onboarding_moon_rabbit_desc = "Finish or skip the tutorial to claim the Moon Rabbit skin."
+onboarding_moon_rabbit_desc = "Complete 3 matches after the tutorial to claim the Moon Rabbit skin."
 directive_title = "Next Objective"
 directive_ready = "Reward Ready!"
 directive_view_all = "Missions"
@@ -3770,7 +3770,7 @@ onboarding_subtitle = "Clear Tactical Pass milestones to master command and unlo
 daily_subtitle = "Rotating daily goals. Swap out any objective you dislike."
 weekly_subtitle = "Bigger weekly goals resetting Tuesdays at 08:00 UTC."
 onboarding_tutorial_title = "Trial by Fire"
-onboarding_tutorial_desc = "Complete Boudica's initiation battle."
+onboarding_tutorial_desc = "Complete the tutorial."
 onboarding_structures_title = "Military Architecture"
 onboarding_structures_desc = "Deploy 5 tactical structures (Towers, Trading Posts, Cities, Military Camps, or Ports)."
 onboarding_rotation_title = "Free Banner"

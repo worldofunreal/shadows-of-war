@@ -2621,7 +2621,7 @@ tier_immortal = "Inmortal"
 tier_deity = "Deidad"
 
 [missions]
-onboarding_moon_rabbit_desc = "Completa o salta el tutorial para reclamar la skin Conejo Lunar."
+onboarding_moon_rabbit_desc = "Completa 3 partidas después del tutorial para reclamar la skin Conejo Lunar."
 directive_title = "Siguiente objetivo"
 directive_ready = "¡Recompensa lista!"
 directive_view_all = "Misiones"
@@ -2638,7 +2638,7 @@ onboarding_subtitle = "Supera los hitos del Pase Táctico para dominar el mando 
 daily_subtitle = "Misiones diarias rotatorias. Cambia la que no te guste."
 weekly_subtitle = "Metas semanales mayores; reinician el martes a las 08:00 UTC."
 onboarding_tutorial_title = "Bautismo de Fuego"
-onboarding_tutorial_desc = "Completa la batalla inicial de Boudica."
+onboarding_tutorial_desc = "Completa el tutorial."
 onboarding_structures_title = "Arquitectura Militar"
 onboarding_structures_desc = "Despliega 5 estructuras tácticas (Torres, Puestos comerciales, Ciudades, Campamentos militares o Puertos)."
 onboarding_rotation_title = "Estandarte Libre"

@@ -10689,30 +10689,47 @@ mod tests {
             .await;
         assert!(double_claim_err.is_err());
 
-        // 4. Claiming with doubled_by_ad: true doubles the reward using completed campaign episode
+        // 4. Claiming with doubled_by_ad: true doubles the reward using onboarding_0_moon_rabbit + onboarding_4_public_arena
         db.update_account_atomic(player, &[], |acc| {
-            acc.profile
-                .completed_episodes
-                .insert("tactics_01_economy".to_string());
+            acc.profile.missions_progress.insert(
+                "onboarding_0_moon_rabbit".to_string(),
+                crate::missions::MissionRecord {
+                    id: "onboarding_0_moon_rabbit".to_string(),
+                    progress: 3,
+                    completed: true,
+                    claimed: true,
+                    ..Default::default()
+                },
+            );
+            acc.profile.missions_progress.insert(
+                "onboarding_4_public_arena".to_string(),
+                crate::missions::MissionRecord {
+                    id: "onboarding_4_public_arena".to_string(),
+                    progress: 2,
+                    completed: true,
+                    claimed: false,
+                    ..Default::default()
+                },
+            );
         })
         .await
         .unwrap();
 
         let doubled = db
-            .claim_mission_reward(player, "onboarding_2_tactics_economy", true)
+            .claim_mission_reward(player, "onboarding_4_public_arena", true)
             .await
             .unwrap();
-        // onboarding_2_tactics_economy gives 50 Crowns, 4 Gems * 2 = 100 Crowns, 8 Gems
-        // 140 + 100 = 240, 53 + 8 = 61
-        assert_eq!(doubled.profile.crowns, 240);
-        assert_eq!(doubled.profile.gems, 61);
+        // onboarding_4_public_arena gives 60 Crowns, 5 Gems * 2 = 120 Crowns, 10 Gems
+        // 140 + 120 = 260, 53 + 10 = 63
+        assert_eq!(doubled.profile.crowns, 260);
+        assert_eq!(doubled.profile.gems, 63);
         let rec2 = doubled
             .profile
             .missions_progress
-            .get("onboarding_2_tactics_economy")
+            .get("onboarding_4_public_arena")
             .unwrap();
         assert!(rec2.claimed);
-        assert_eq!(rec2.progress, 1);
+        assert_eq!(rec2.progress, 2);
     }
 
     #[tokio::test]
