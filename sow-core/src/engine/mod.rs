@@ -2708,6 +2708,9 @@ impl SowEngine {
             !((attackers.contains(&proposal.proposer) && targets.contains(&proposal.target))
                 || (targets.contains(&proposal.proposer) && attackers.contains(&proposal.target)))
         });
+        let traitor_until = self
+            .current_tick_u32()
+            .saturating_add(crate::diplomacy::TRAITOR_STATUS_TICKS);
         for attacker_id in attackers {
             if !preserve_relation {
                 self.campaign_relations
@@ -2715,9 +2718,17 @@ impl SowEngine {
                 self.campaign_support_next_tick.remove(attacker_id);
             }
             for target_id in targets {
+                let mut betrayed = false;
                 if let Some(attacker) = self.state.player_mut(*attacker_id) {
-                    attacker.alliances.retain(|id| id != target_id);
+                    if attacker.alliances.contains(target_id) {
+                        betrayed = true;
+                        attacker.alliances.retain(|id| id != target_id);
+                    }
                     attacker.alliance_timers.remove(target_id);
+                    if !preserve_relation && betrayed {
+                        attacker.traitor = true;
+                        attacker.traitor_tick = traitor_until;
+                    }
                 }
                 if let Some(target) = self.state.player_mut(*target_id) {
                     target.alliances.retain(|id| id != attacker_id);

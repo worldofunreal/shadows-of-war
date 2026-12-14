@@ -864,10 +864,13 @@ pub struct CouncilStep {
 }
 
 impl SowEngine {
-    /// Eras run in regular matches only: not in tutorials, campaigns or legacy rule sets.
+    /// Eras run in regular matches and open-world FFA practice (`deploy_ffa`).
     pub fn eras_enabled(&self) -> bool {
-        !self.state.config.tutorial
-            && self.campaign_unlocks.is_none()
+        let deploy_ffa_eras = self.state.config.tutorial
+            && self.state.config.campaign_council_enabled
+            && !self.state.config.random_spawn
+            && self.state.config.player_spawn.is_none();
+        ((!self.state.config.tutorial && self.campaign_unlocks.is_none()) || deploy_ffa_eras)
             && !self.legacy_building_rules
     }
 

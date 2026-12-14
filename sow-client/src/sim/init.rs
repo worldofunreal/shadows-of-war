@@ -60,6 +60,7 @@ impl SowApp {
             ));
         }
         let council_mask = (new_engine.eras_enabled()
+            && !new_engine.state.config.tutorial
             && !self.ui.observing
             && !self.ui.is_spectating)
         .then(|| self.progress.council_mask)
