@@ -11,10 +11,10 @@ pub const INTRO_HERO_DRAFT_POOL: &[&str] = &[
     "tenamaxtli",
     "napoleon",
     "alexander",
-    "joan",
-    "six_sky",
+    "joan_of_arc",
+    "lady_six_sky",
     "boudica",
-    "gi",
+    "empress_gi",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -527,5 +527,24 @@ mod tests {
                 assert_eq!(Leader::of(choice_id).id(), *choice_id);
             }
         }
+    }
+
+    #[test]
+    fn intro_hero_draft_pool_has_four_men_and_four_women() {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut men = 0usize;
+        let mut women = 0usize;
+        for &id in INTRO_HERO_DRAFT_POOL {
+            assert!(seen.insert(id), "duplicate hero in draft pool: {id}");
+            let leader = crate::leaders::Leader::of(id);
+            assert_eq!(leader.id(), id, "unknown hero id in draft pool: {id}");
+            assert!(leader.is_enabled(), "disabled hero in draft pool: {id}");
+            match leader.character().gender {
+                Some(crate::geo_entities::Gender::Male) => men += 1,
+                Some(crate::geo_entities::Gender::Female) => women += 1,
+                other => panic!("unexpected gender {other:?} for {id}"),
+            }
+        }
+        assert_eq!((men, women), (4, 4));
     }
 }

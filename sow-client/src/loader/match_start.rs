@@ -281,8 +281,7 @@ impl SowApp {
                     .ok_or_else(|| "Campaign player_leader is unavailable.".to_string())?;
                 let is_intro_draft_hero = campaign.episode_id()
                     == sow_data::campaign::INTRO_EPISODE_ID
-                    && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&hero.id())
-                    && hero.rarity() == sow_data::geo_entities::Rarity::Common;
+                    && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&hero.id());
                 if !is_intro_draft_hero {
                     return Err("Campaign player_leader is not part of the intro draft.".to_string());
                 }
@@ -570,8 +569,7 @@ impl SowApp {
         let leader = sow_data::leaders::leader_from_id(leader_id)
             .ok_or_else(|| "Campaign player_leader is unavailable.".to_string())?;
         let is_intro_draft_hero = episode_id == sow_data::campaign::INTRO_EPISODE_ID
-            && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&leader.id())
-            && leader.rarity() == sow_data::geo_entities::Rarity::Common;
+            && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&leader.id());
         if !is_intro_draft_hero {
             return Err("Campaign player_leader is not part of the intro draft.".to_string());
         }
