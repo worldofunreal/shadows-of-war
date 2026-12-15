@@ -627,10 +627,10 @@ pub const COUNCIL_NUKE_ERA: Era = Era::Atomic;
 /// Values 0–2 retain their original meanings for saved settings; value 3 adds the 5 s rhythm.
 const COUNCIL_GOLD_TICKS: [u64; 4] = [300, 150, 600, 50];
 
-/// Council settings a new player starts with: Balanced economy, Passive attack, 15 s gold and
-/// military rhythms, defense and nukes on, sea automation off.
+/// Council settings a new player starts with: Balanced economy, Passive attack, 30 s gold and
+/// 15 s military rhythms, defense and nukes on, sea automation off.
 pub const DEFAULT_COUNCIL_MASK: u16 =
-    (CouncilEconomy::Balanced as u16) | ((CouncilAttack::Passive as u16) << 2) | (1 << 4);
+    (CouncilEconomy::Balanced as u16) | ((CouncilAttack::Passive as u16) << 2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PendingAirdrop {
@@ -711,7 +711,6 @@ impl PlayerEraCards {
         Self {
             mask: (CouncilEconomy::Balanced as u16)
                 | ((CouncilAttack::Aggressive as u16) << 2)
-                | (1 << 4)
                 | COUNCIL_SEA_ON
                 | COUNCIL_NUKES_OFF,
             ..Self::default()
