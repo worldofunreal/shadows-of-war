@@ -11062,13 +11062,14 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
 /* Compact dock: bottom-left, next to the left rail. City then the nukes (when
    unlocked) in one row; the spawn panel takes its own row while it shows. */
 #sow-hud[data-compact="true"] .sow-hud__dock {
+  left: auto;
+  right: auto;
   inset-inline-start: calc(
     var(--sow-hud-left-edge) + 52px * var(--sow-hud-density, 1)
   );
   inset-inline-end: auto;
-  left: auto;
-  right: auto;
   margin-inline: 0;
+  transform: none;
 }
 #sow-hud[data-compact="true"] .sow-hud__dock-inner {
   transform-origin: left bottom;
