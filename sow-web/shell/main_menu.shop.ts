@@ -1,3 +1,4 @@
+import { avatarImageAttribute } from "./avatar-presentation.ts";
 import { renderSkinCard, renderSkinPicker, skinIconAttributes, skinName } from "./main_menu.skins.ts";
 import { AudioCue, MenuSfx, playUiCue } from "./audio/index.ts";
 import {
@@ -561,7 +562,7 @@ function renderStoreBundleOfferCard(bundle: MenuStoreBundleOffer) {
                 (isSkin ? " is-skin" : "") +
                 (item.owned ? " is-owned" : "") +
                 "'><img " +
-                (isSkin ? skinIconAttributes(item.id, item.art) : "src='" + esc(item.art) + "'") +
+                (isSkin ? skinIconAttributes(item.id, item.art) : avatarImageAttribute(item.art)) +
                 " alt='" +
                 esc(item.name) +
                 "' width='72' height='72' loading='lazy'>" +
@@ -699,9 +700,9 @@ function renderStoreHero(offer: MenuLeaderOffer) {
         "<button type='button' class='sow-store__leader-inspect' data-command='open_hero_info' data-leader-id='" +
         esc(offer.id) +
         "' data-hero-info-tab='overview'>" +
-        "<span class='sow-store__leader-art'><img src='" +
-        esc(avatarImage(offer.id)) +
-        "' alt='' width='192' height='192' loading='lazy' decoding='async'></span>" +
+        "<span class='sow-store__leader-art'><img " +
+        avatarImageAttribute(avatarImage(offer.id)) +
+        " alt='' width='192' height='192' loading='lazy' decoding='async'></span>" +
         "<span class='sow-store__leader-copy'>" +
         (rarity
             ? "<em class='sow-store__leader-rarity'>" + esc(SOW_t("heroes.rarity_" + rarity)) + "</em>"
@@ -880,7 +881,7 @@ function renderPurchaseArt(
                         "'><img " +
                         (storeBundle.kind === "skin"
                             ? skinIconAttributes(item.id, item.art)
-                            : "src='" + esc(item.art) + "'") +
+                            : avatarImageAttribute(item.art)) +
                         " alt='" +
                         esc(item.name) +
                         "' width='88' height='88'></span>"

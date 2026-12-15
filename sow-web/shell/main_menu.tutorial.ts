@@ -1,4 +1,4 @@
-import { fillAvatarMarkup } from "./avatar-presentation.ts";
+import { fillAvatarMarkup, setAvatarImage } from "./avatar-presentation.ts";
 import { BUILDING_PICK_TARGETS, campaignBaseExpressions } from "./campaign/rules.ts";
 import { AudioCue, installSurfaceHoverPressAudio, playUiCue, UiBattleLaunchSubtype } from "./audio/index.ts";
 import {
@@ -311,7 +311,7 @@ interface TutorialRuntime {
         portraitWrap.className = "sow-hud__endgame-portrait-wrap";
         const portrait = document.createElement("img");
         portrait.className = "sow-hud__endgame-portrait";
-        portrait.src = asset("gameplay/avatars/" + (safeSlug || "null") + ".webp");
+        setAvatarImage(portrait, asset("gameplay/avatars/" + (safeSlug || "null") + ".webp"));
         portrait.alt = txt("hud.leader_avatar", "Leader avatar");
         portraitWrap.appendChild(portrait);
         const heroCopy = document.createElement("div");
