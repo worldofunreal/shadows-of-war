@@ -6779,6 +6779,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         !hudRefs.hoverCard.classList.contains("hidden")
       ) {
         positionHoverCard(hudRefs.hoverCard);
+        fitHoverNameToAvailableWidth();
       }
     };
     window.addEventListener("resize", invalidateRingGeometry, { passive: true });
@@ -10380,6 +10381,39 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       hudRefs.operations.hidden = hideOperations;
   }
 
+  function fitHoverNameToAvailableWidth(): void {
+    const nameElement = hudRefs?.hoverName;
+    const headerElement = nameElement?.parentElement;
+    if (!nameElement || !headerElement) return;
+
+    const fitKey = [
+      nameElement.textContent || "",
+      headerElement.clientWidth,
+      window.innerWidth,
+      window.innerHeight,
+      hudRefs?.hoverBadges?.textContent || "",
+      hudRefs?.hoverEra?.textContent || "",
+    ].join("\u001f");
+    if (nameElement.dataset.fitKey === fitKey) return;
+
+    nameElement.style.removeProperty("font-size");
+    const availableWidth = nameElement.clientWidth;
+    if (availableWidth <= 0) return;
+
+    const naturalWidth = nameElement.scrollWidth;
+    const baseFontSize = Number.parseFloat(
+      window.getComputedStyle(nameElement).fontSize,
+    );
+    if (naturalWidth > availableWidth && baseFontSize > 0) {
+      const fittedFontSize = Math.max(
+        14,
+        (baseFontSize * availableWidth * 0.98) / naturalWidth,
+      );
+      nameElement.style.fontSize = `${fittedFontSize}px`;
+    }
+    nameElement.dataset.fitKey = fitKey;
+  }
+
   function renderHoverCard(
     hov: NonNullable<MenuHudPayload["hovered"]> | null,
   ): void {
@@ -10409,7 +10443,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     );
 
     if (hudRefs.hoverName) {
-      hudRefs.hoverName.textContent = hov.name || SOW_t("hud.territory");
+      const name = hov.name || SOW_t("hud.territory");
+      hudRefs.hoverName.textContent = name;
+      hudRefs.hoverName.title = name;
     }
 
     if (hudRefs.hoverBadges) {
@@ -10426,11 +10462,14 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         badges.push(statusIcon("disconnected", "sow-hud__inline-icon"));
       }
       if (hov.team) {
+        const teamName = String(hov.team);
         badges.push(
-          '<span class="sow-hud__hover-team-pill">' +
+          '<span class="sow-hud__hover-team-pill" title="' +
+            esc(teamName) +
+            '">' +
             hudIcon("shield", "sow-hud__inline-icon") +
             "<b>" +
-            esc(String(hov.team)) +
+            esc(teamName) +
             "</b></span>",
         );
       }
@@ -10440,13 +10479,19 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
     if (hudRefs.hoverEra) {
       if (typeof hov.era_index === "number" && hov.era_index >= 0) {
+        const currentEraName = eraName(
+          hov.era_index,
+          window.SOW_LOCALE || "en",
+        );
         hudRefs.hoverEra.innerHTML =
-          '<span class="sow-hud__hover-era-pill" data-era="' +
+          '<span class="sow-hud__hover-era-pill" title="' +
+          esc(currentEraName) +
+          '" data-era="' +
           esc(hov.era_key || "") +
           '">' +
           hudIcon("upgrade", "sow-hud__inline-icon") +
           "<b>" +
-          esc(eraName(hov.era_index, window.SOW_LOCALE || "en")) +
+          esc(currentEraName) +
           "</b></span>";
         hudRefs.hoverEra.hidden = false;
       } else {
@@ -10454,6 +10499,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         hudRefs.hoverEra.hidden = true;
       }
     }
+    fitHoverNameToAvailableWidth();
 
     if (hudRefs.hoverPct) {
       hudRefs.hoverPct.textContent =
@@ -13024,12 +13070,17 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (t0 > 0) recordJsMetric("hud_leaderboard", performance.now() - t0);
   };
 
-  // The placement controls and radial menu follow the map every frame while panning.
+  // The placement controls, radial menu, and tracked tutorial movers follow the map every frame.
   window.SOW_world_anchor_update = function (raw) {
     if (!hudState || hudState.phase !== "Playing" || !hudState.hud || !hudRefs) return;
     const anchors = JSON.parse(raw) as {
       placement: Pick<HudBuildingPlacement, "anchor_x" | "anchor_y" | "arrows"> | null;
       ring: { x: number; y: number } | null;
+      tutorial_movers?: {
+        active_nuke?: unknown;
+        warship?: unknown;
+        active_boat?: unknown;
+      } | null;
     };
     const placement = hudState.hud.building_placement;
     if (anchors.placement && placement) {
@@ -13040,6 +13091,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (anchors.ring && ring.session && mapMenu) {
       Object.assign(mapMenu, anchors.ring);
       positionRing(hudRefs.mapMenu, mapMenu);
+    }
+    if (anchors.tutorial_movers && hudState.hud.tutorial) {
+      const movers = anchors.tutorial_movers;
+      if (movers.active_nuke !== undefined) hudState.hud.tutorial.active_nuke = movers.active_nuke;
+      if (movers.warship !== undefined) hudState.hud.tutorial.warship = movers.warship;
+      if (movers.active_boat !== undefined) hudState.hud.tutorial.active_boat = movers.active_boat;
+      if (typeof window.SOW_tutorial_mover_update === "function") {
+        window.SOW_tutorial_mover_update();
+      }
     }
   };
 

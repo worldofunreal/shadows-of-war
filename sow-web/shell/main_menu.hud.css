@@ -913,18 +913,18 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 6px;
   min-width: 0;
 }
 
 .sow-hud__hover-name {
-  flex: 1 1 100%;
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: visible;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 900;
   font-size: clamp(17px, 2.3cqi, 32px);
   line-height: 1.08;
@@ -937,6 +937,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   gap: 4px;
 }
@@ -951,15 +953,28 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-era {
   display: flex;
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
 }
 
 .sow-hud__hover-header :is(.sow-hud__hover-team-pill, .sow-hud__hover-era-pill) {
+  display: inline-flex;
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  max-width: min(100%, 18ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sow-hud__hover-header :is(.sow-hud__hover-team-pill, .sow-hud__hover-era-pill) b {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sow-hud__hover-building-preview {
@@ -1135,6 +1150,11 @@ html[dir="rtl"] #sow-hud-dev-layer {
   font-size: clamp(12px, 6.3cqi, 34px);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+#sow-hud-hover-troops,
+#sow-hud-hover-gold {
+  font-size: clamp(12px, 5.9cqi, 32px);
 }
 
 .sow-hud__hover-card .sow-hud__hover-stats :is(.sow-hud__inline-icon, .sow-hud__currency-icon) {
