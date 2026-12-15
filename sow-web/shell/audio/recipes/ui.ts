@@ -350,13 +350,23 @@ export function synthUiMatchFound(v: VoiceRenderCtx, _t: CueTrigger): void {
     playTimpani(v, { freq: 146.83, heavy: true, roll: true, decay: 1.05, gain: 0.56, wetSend: 0.4 });
     playWarHorn(v, {
         freq: 220.0,
-        freqEnd: 293.66,
-        delay: 0.055,
+        delay: 0.04,
+        attack: 0.024,
+        hold: 0.02,
+        decay: 0.14,
+        gain: 0.3,
+        warmth: 0.96,
+        width: 0.24,
+        hall: true,
+    });
+    playWarHorn(v, {
+        freq: 293.66,
+        delay: 0.15,
         attack: 0.032,
-        hold: 0.09,
-        decay: 0.65,
+        hold: 0.1,
+        decay: 0.68,
         gain: 0.38,
-        warmth: 1.04,
+        warmth: 1.06,
         width: 0.3,
         hall: true,
     });

@@ -771,8 +771,9 @@ export function playStringSwell(
     for (let i = 0; i < freqs.length; i++) {
         const basePan = freqs.length > 1 ? -spread + (2 * spread * i) / (freqs.length - 1) : 0;
         const f = Math.max(40, freqs[i]);
-        const cutStart = clamp(f * 2.2 * bright, 320, 4800);
-        const cutEnd = clamp(f * 4.2 * bright, 540, 8200);
+        const cutStart = clamp(f * 1.65 * bright, 280, 1450);
+        const cutPeak = clamp(f * 2.75 * bright, 460, 2600);
+        const cutEnd = clamp(f * 1.9 * bright, 320, 1750);
         const pairs = doublePair ? [-4.5, 4.5] : [i % 2 === 0 ? -4.0 : 4.0];
 
         for (let p = 0; p < pairs.length; p++) {
@@ -789,15 +790,33 @@ export function playStringSwell(
                 decay,
                 gain: perVoiceGain,
                 filterType: "lowpass",
-                filterFreq: cutStart,
+                filterFreqStart: cutStart,
+                filterFreq: cutPeak,
                 filterFreqEnd: cutEnd,
                 filterQ: 0.72,
+                vibratoHz: 5.0,
+                vibratoCents: 5.5,
+                vibratoDelay: 0.11,
                 pan,
                 wetSend: shimmer ? 0.14 : 0.38,
                 shimmerSend: shimmer ? 0.56 : 0.1,
             });
         }
     }
+
+    // Subtle bow-rosin onset texture so sustained notes breathe like acoustic strings
+    playFilteredNoise(v, {
+        color: "pink",
+        delay,
+        attack: 0.012,
+        decay: Math.min(0.11, attack * 1.6),
+        gain: opt.gain * 0.045,
+        filterType: "bandpass",
+        filterFreq: 1500,
+        filterFreqEnd: 950,
+        filterQ: 1.4,
+        wetSend: shimmer ? 0.12 : 0.28,
+    });
 }
 
 // ── 13. Cathedral Pipe Organ Chord ───────────────────────────────────────────
@@ -837,8 +856,8 @@ export function playOrganChord(
             decay,
             gain: perNoteGain,
             filterType: "lowpass",
-            filterFreq: clamp(f * 3.8 * bright, 420, 5200),
-            filterFreqEnd: clamp(f * 2.1 * bright, 280, 2600),
+            filterFreq: clamp(f * 2.8 * bright, 360, 2100),
+            filterFreqEnd: clamp(f * 1.7 * bright, 240, 1250),
             filterQ: 0.75,
             pan,
             wetSend: 0.58,
@@ -884,10 +903,11 @@ export function playBreathFlute(
     const breathMix = clamp(opt.breath ?? 0.28, 0.05, 0.65);
 
     playTone(v, {
-        type: "triangle",
+        wave: v.bank.fluteWave,
+        type: "sine",
         freq: f,
-        freqStart: f * 0.965,
-        pitchSnapTime: Math.min(0.038, attack * 0.9),
+        freqStart: f * 0.988,
+        pitchSnapTime: Math.min(0.032, attack * 0.8),
         freqEnd: opt.freqEnd,
         delay,
         attack,
@@ -895,8 +915,11 @@ export function playBreathFlute(
         decay,
         gain: opt.gain * 0.88,
         filterType: "lowpass",
-        filterFreq: clamp(f * 2.6, 260, 3200),
+        filterFreq: clamp(f * 2.1, 240, 2200),
         filterQ: 0.7,
+        vibratoHz: 5.2,
+        vibratoCents: 9,
+        vibratoDelay: 0.08,
         pan: opt.pan,
         wetSend: 0.32,
     });
@@ -952,29 +975,17 @@ export function playSciFiPad(
             decay,
             gain: perNoteGain,
             filterType: "lowpass",
-            filterFreq: sweepUp ? 750 : 3800,
-            filterFreqEnd: sweepUp ? 4400 : 950,
-            filterQ: 1.15,
+            filterFreq: sweepUp ? 620 : 2400,
+            filterFreqEnd: sweepUp ? 2400 : 760,
+            filterQ: 1.05,
+            vibratoHz: 4.2,
+            vibratoCents: 4.5,
+            vibratoDelay: 0.12,
             pan,
             wetSend: 0.16,
-            shimmerSend: 0.78,
+            shimmerSend: 0.72,
         });
     }
-
-    // Delicate octave-up harmonic plasma glint
-    const topF = Math.max(180, freqs[freqs.length - 1]) * 2;
-    playFmTone(v, {
-        carrierFreq: clamp(topF * 0.75, 220, 3200),
-        carrierFreqEnd: clamp(topF, 260, 3600),
-        modRatio: 2.0,
-        modIndex: 0.22,
-        modIndexEnd: 0.06,
-        delay: delay + 0.02,
-        attack: Math.max(0.02, attack * 0.8),
-        decay: decay * 0.75,
-        gain: opt.gain * 0.24,
-        shimmerSend: 0.82,
-    });
 }
 
 // ── 16. Modern Tactical Cinema Braam ─────────────────────────────────────────
@@ -1165,8 +1176,9 @@ export function playWarHorn(v: VoiceRenderCtx, opt: WarHornOptions): void {
         { cents: 3.5, pan: clamp(centerPan + width, -0.88, 0.88), gainScale: 0.5 },
     ];
 
-    const peakCutoff = clamp(opt.freq * 2.9 * warmth, 380, 1950);
-    const endCutoff = clamp(opt.freq * 1.55 * warmth, 220, 1050);
+    const startCutoff = clamp(opt.freq * 1.25, 220, 720);
+    const peakCutoff = clamp(opt.freq * 2.55 * warmth, 380, 1550);
+    const endCutoff = clamp(opt.freq * 1.4 * warmth, 220, 880);
 
     for (const voice of voices) {
         const f = opt.freq * Math.pow(2, voice.cents / 1200);
@@ -1174,8 +1186,8 @@ export function playWarHorn(v: VoiceRenderCtx, opt: WarHornOptions): void {
             wave: v.bank.hornWave,
             type: "sawtooth",
             freq: f,
-            freqStart: f * 0.989,
-            pitchSnapTime: 0.036,
+            freqStart: f * 0.992,
+            pitchSnapTime: 0.028,
             freqEnd: opt.freqEnd ? opt.freqEnd * Math.pow(2, voice.cents / 1200) : undefined,
             delay,
             attack,
@@ -1183,9 +1195,13 @@ export function playWarHorn(v: VoiceRenderCtx, opt: WarHornOptions): void {
             decay,
             gain: opt.gain * voice.gainScale,
             filterType: "lowpass",
+            filterFreqStart: startCutoff,
             filterFreq: peakCutoff,
             filterFreqEnd: endCutoff,
             filterQ: 0.78,
+            vibratoHz: 4.6,
+            vibratoCents: 6,
+            vibratoDelay: 0.12,
             pan: voice.pan,
             wetSend: opt.hall ? 0.14 : 0.34,
             shimmerSend: opt.hall ? 0.36 : 0.08,

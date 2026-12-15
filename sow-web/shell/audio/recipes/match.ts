@@ -175,26 +175,24 @@ export function synthVictory(v: VoiceRenderCtx, t: CueTrigger): void {
             wetSend: 0.44,
         });
 
-        playBreathFlute(v, {
-            freq: 440.0, // A4 -> D5
-            freqEnd: 587.33,
-            delay: 0.09,
-            attack: 0.045,
-            decay: 0.42,
-            gain: 0.3,
-            pan: -0.22,
-            breath: 0.28,
-        });
-        playBreathFlute(v, {
-            freq: 659.25, // E5 -> F#5
-            freqEnd: 739.99,
-            delay: 0.38,
-            attack: 0.05,
-            decay: 0.78,
-            gain: 0.3,
-            pan: 0.22,
-            breath: 0.26,
-        });
+        // Articulated 4-note pastoral flute melody (A4 -> D5 -> E5 -> F#5)
+        const flutePhrases = [
+            { f: 440.0, d: 0.08, len: 0.18, pan: -0.22, g: 0.26 },
+            { f: 587.33, d: 0.24, len: 0.24, pan: -0.08, g: 0.28 },
+            { f: 659.25, d: 0.44, len: 0.18, pan: 0.12, g: 0.28 },
+            { f: 739.99, d: 0.6, len: 0.68, pan: 0.22, g: 0.3 },
+        ];
+        for (const n of flutePhrases) {
+            playBreathFlute(v, {
+                freq: n.f,
+                delay: n.d,
+                attack: 0.038,
+                decay: n.len,
+                gain: n.g,
+                pan: n.pan,
+                breath: 0.26,
+            });
+        }
 
         playLuteStrum(v, [293.66, 440.0, 587.33, 739.99], {
             delay: 0.34,
@@ -258,12 +256,22 @@ export function synthVictory(v: VoiceRenderCtx, t: CueTrigger): void {
         hall: true,
     });
     playWarHorn(v, {
-        freq: 261.63, // C4 -> D4 Mixolydian heroic leap
-        freqEnd: 293.66,
-        delay: 0.34,
+        freq: 261.63, // C4 Mixolydian stepping note
+        delay: 0.3,
+        attack: 0.028,
+        hold: 0.02,
+        decay: 0.14,
+        gain: 0.32,
+        warmth: 1.02,
+        width: 0.26,
+        hall: true,
+    });
+    playWarHorn(v, {
+        freq: 293.66, // D4 heroic tonic resolution
+        delay: 0.42,
         attack: 0.032,
-        hold: 0.14,
-        decay: 1.05,
+        hold: 0.16,
+        decay: 1.0,
         gain: 0.42,
         warmth: 1.12,
         width: 0.32,
@@ -271,7 +279,7 @@ export function synthVictory(v: VoiceRenderCtx, t: CueTrigger): void {
     });
     playWarHorn(v, {
         freq: 440.0, // A4 crowning open fifth
-        delay: 0.44,
+        delay: 0.46,
         attack: 0.045,
         hold: 0.14,
         decay: 1.0,
@@ -377,41 +385,47 @@ export function synthDefeat(v: VoiceRenderCtx, t: CueTrigger): void {
         bright: 0.72,
     });
 
-    // Lone distant mourning war horn sigh (F3 -> D3 D-Phrygian gravity)
+    // Articulated distant mourning war horn cadence (F3 -> D3 D-Phrygian gravity)
     playWarHorn(v, {
         freq: 174.61,
-        freqEnd: 146.83,
         delay: 0.14,
-        attack: 0.08,
+        attack: 0.06,
+        hold: 0.06,
+        decay: 0.34,
+        gain: 0.26,
+        warmth: 0.64,
+        width: 0.18,
+        hall: false,
+    });
+    playWarHorn(v, {
+        freq: 146.83,
+        delay: 0.48,
+        attack: 0.07,
         hold: 0.12,
-        decay: 1.05,
+        decay: 0.92,
         gain: 0.28,
-        warmth: 0.62,
+        warmth: 0.6,
         width: 0.18,
         hall: false,
     });
 
-    // Mournful solo lament flute (F4 -> E4 -> D4)
-    playBreathFlute(v, {
-        freq: 349.23,
-        freqEnd: 329.63,
-        delay: 0.18,
-        attack: 0.06,
-        decay: 0.48,
-        gain: 0.26,
-        pan: -0.22,
-        breath: 0.34,
-    });
-    playBreathFlute(v, {
-        freq: 329.63,
-        freqEnd: 293.66,
-        delay: 0.68,
-        attack: 0.07,
-        decay: 0.88,
-        gain: 0.28,
-        pan: 0.14,
-        breath: 0.36,
-    });
+    // Articulated solo lament flute (F4 -> E4 -> D4)
+    const lamentFlutes = [
+        { f: 349.23, d: 0.18, len: 0.28, pan: -0.22, g: 0.25 },
+        { f: 329.63, d: 0.46, len: 0.28, pan: -0.04, g: 0.26 },
+        { f: 293.66, d: 0.74, len: 0.85, pan: 0.14, g: 0.28 },
+    ];
+    for (const n of lamentFlutes) {
+        playBreathFlute(v, {
+            freq: n.f,
+            delay: n.d,
+            attack: 0.055,
+            decay: n.len,
+            gain: n.g,
+            pan: n.pan,
+            breath: 0.34,
+        });
+    }
 
     // Dark cathedral pipe organ + hushed low-passed choir
     playOrganChord(v, [73.42, 146.83, 174.61], {

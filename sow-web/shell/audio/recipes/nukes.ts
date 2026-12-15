@@ -16,7 +16,6 @@
 import {
     playBuffer,
     playFilteredNoise,
-    playFmTone,
     playSubDrop,
     playTone,
     vary,
@@ -53,19 +52,25 @@ export function synthNukeArmed(v: VoiceRenderCtx, t: CueTrigger): void {
         hall: false,
     });
 
-    // Modern tactical radar/targeting FM lock pulses over mechanical bunker toggle
+    // Mechanical bunker switch clicks + steady bronze lock over subterranean horn swell
     const pulses = isMirv ? 3 : isHydro ? 2 : 1;
-    const lockFreqs = [880.0, 1174.66, 1479.98];
+    const bellFreqs = [440.0, 587.33, 440.0];
     for (let i = 0; i < pulses; i++) {
-        playFmTone(v, {
-            carrierFreq: lockFreqs[i],
-            modRatio: 2.0,
-            modIndex: 0.4,
-            delay: 0.026 + i * 0.064,
-            decay: 0.072,
-            gain: 0.17,
+        playBuffer(v, {
+            buffer: v.bank.brassLatch[0],
+            delay: 0.026 + i * 0.068,
+            rate: 1.08 + i * 0.12,
+            gain: 0.22,
             pan: pulses > 1 ? -0.28 + (0.56 * i) / (pulses - 1) : 0,
-            shimmerSend: 0.28,
+        });
+        playBronzeBell(v, {
+            freq: bellFreqs[i],
+            delay: 0.03 + i * 0.068,
+            decay: 0.22,
+            gain: 0.13,
+            pan: pulses > 1 ? -0.28 + (0.56 * i) / (pulses - 1) : 0,
+            hall: true,
+            bright: 0.88,
         });
     }
 }
@@ -109,16 +114,25 @@ export function synthNukeLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
         dest: drive,
     });
 
-    // Dramatic rising air-raid horn tension swell
+    // Articulated solemn air-raid war horn tension call (F3->C4 or A3->E4)
     playWarHorn(v, {
         freq: heavy ? 174.61 : 220.0,
-        freqEnd: heavy ? 261.63 : 329.63,
         delay: 0.05,
-        attack: 0.06,
+        attack: 0.04,
+        hold: 0.03,
+        decay: 0.2,
+        gain: 0.28,
+        warmth: 0.86,
+        hall: false,
+    });
+    playWarHorn(v, {
+        freq: heavy ? 261.63 : 329.63,
+        delay: 0.21,
+        attack: 0.045,
         hold: 0.08,
-        decay: heavy ? 0.62 : 0.46,
+        decay: 0.48,
         gain: 0.32,
-        warmth: 0.9,
+        warmth: 0.92,
         hall: false,
     });
 }
@@ -146,31 +160,19 @@ export function synthMirvSplit(v: VoiceRenderCtx, _t: CueTrigger): void {
     for (let i = 0; i < 4; i++) {
         const delay = 0.03 + i * 0.044;
         const startHz = vary(v.rng, 1680 - i * 130, 0.07);
-        // Atmospheric drag air-whistle (high-Q resonant noise + subtle harmonic glide — never raw NES blip!)
+        // Atmospheric drag air rush: broad low-Q noise sweep only (no pitched sine = no siren/whistle)
         playFilteredNoise(v, {
             color: "parchment",
             delay,
-            attack: 0.012,
-            decay: 0.28,
-            gain: 0.24,
+            attack: 0.014,
+            decay: 0.3,
+            gain: 0.26,
             filterType: "bandpass",
-            filterFreq: startHz * 1.4,
-            filterFreqEnd: startHz * 0.42,
-            filterQ: 4.2,
+            filterFreq: startHz * 0.9,
+            filterFreqEnd: startHz * 0.3,
+            filterQ: 1.3,
             pan: pans[i],
             wetSend: 0.44,
-        });
-        playTone(v, {
-            wave: v.bank.choirWave,
-            type: "sine",
-            freq: startHz,
-            freqEnd: startHz * 0.38,
-            delay,
-            attack: 0.01,
-            decay: 0.24,
-            gain: 0.08,
-            pan: pans[i],
-            wetSend: 0.38,
         });
     }
 }
@@ -180,24 +182,19 @@ export function synthSamIntercept(v: VoiceRenderCtx, _t: CueTrigger): void {
     const drive = v.createWarmDrive();
     drive.connect(v.out);
 
-    // Razor-sharp 2-pulse SAM radar lock chirp feeding the interception airburst
-    playFmTone(v, {
-        carrierFreq: 1560,
-        carrierFreqEnd: 2093,
-        modRatio: 2.0,
-        modIndex: 0.45,
-        decay: 0.045,
-        gain: 0.14,
+    // Crisp twin mechanical SAM launcher lock clicks feeding interception airburst
+    playBuffer(v, {
+        buffer: v.bank.brassLatch[0],
+        delay: 0.0,
+        rate: 1.18,
+        gain: 0.22,
         pan: -0.18,
     });
-    playFmTone(v, {
-        carrierFreq: 1760,
-        carrierFreqEnd: 2349,
-        modRatio: 2.0,
-        modIndex: 0.45,
-        delay: 0.016,
-        decay: 0.045,
-        gain: 0.14,
+    playBuffer(v, {
+        buffer: v.bank.brassLatch[0],
+        delay: 0.018,
+        rate: 1.28,
+        gain: 0.22,
         pan: 0.18,
     });
 

@@ -314,13 +314,22 @@ export function synthAttackStalled(v: VoiceRenderCtx, t: CueTrigger): void {
     });
     playWarHorn(v, {
         freq: vary(v.rng, 220.0, 0.006), // A3
-        freqEnd: 164.81, // E3
-        delay: 0.024,
+        delay: 0.02,
+        attack: 0.022,
+        hold: 0.015,
+        decay: 0.12,
+        gain: 0.22 + sev * 0.06,
+        warmth: 0.68,
+        hall: false,
+    });
+    playWarHorn(v, {
+        freq: 164.81, // E3
+        delay: 0.11,
         attack: 0.024,
         hold: 0.02,
-        decay: 0.28 + sev * 0.08,
+        decay: 0.26 + sev * 0.08,
         gain: 0.24 + sev * 0.08,
-        warmth: 0.65,
+        warmth: 0.62,
         hall: false,
     });
     playFilteredNoise(v, {
@@ -816,8 +825,17 @@ export function synthKillStreak(v: VoiceRenderCtx, t: CueTrigger): void {
         playSteelImpact(v, { heavy: false, pitch: 1.18, delay: 0.012, gain: 0.26, wetSend: 0.34 });
         playWarHorn(v, {
             freq: 293.66,
-            freqEnd: 369.99,
-            delay: 0.025,
+            delay: 0.02,
+            attack: 0.022,
+            hold: 0.025,
+            decay: 0.14,
+            gain: 0.3,
+            warmth: 0.98,
+            hall: true,
+        });
+        playWarHorn(v, {
+            freq: 369.99,
+            delay: 0.12,
             attack: 0.024,
             hold: 0.06,
             decay: 0.52,
@@ -827,7 +845,7 @@ export function synthKillStreak(v: VoiceRenderCtx, t: CueTrigger): void {
         });
         playWarHorn(v, {
             freq: 440.0,
-            delay: 0.135,
+            delay: 0.15,
             attack: 0.028,
             hold: 0.08,
             decay: 0.56,
@@ -1059,13 +1077,22 @@ export function synthStreakStinger(v: VoiceRenderCtx, t: CueTrigger): void {
         playTimpani(v, { freq: 146.83, delay: 0.006, decay: 0.72, gain: 0.36 });
         playWarHorn(v, {
             freq: root * 0.5,
-            freqEnd: fifth * 0.5,
-            delay: 0.018,
-            attack: 0.025,
+            delay: 0.015,
+            attack: 0.022,
+            hold: 0.02,
+            decay: 0.13,
+            gain: 0.24 + ratio * 0.04,
+            warmth: 0.9,
+            hall: true,
+        });
+        playWarHorn(v, {
+            freq: fifth * 0.5,
+            delay: 0.11,
+            attack: 0.024,
             hold: 0.04,
-            decay: 0.38,
+            decay: 0.36,
             gain: 0.28 + ratio * 0.05,
-            warmth: 0.92,
+            warmth: 0.95,
             hall: true,
         });
         playBronzeBell(v, { freq: topNote, delay: 0.03, decay: 0.95, gain: 0.18, pan: 0.26, hall: true, bright: 0.9 });
@@ -1086,8 +1113,7 @@ export function synthStreakStinger(v: VoiceRenderCtx, t: CueTrigger): void {
         playSteelImpact(v, { heavy: true, pitch: 0.86, delay: 0.01, gain: 0.3, wetSend: 0.34 });
         playTimpani(v, { freq: 110.0, heavy: true, delay: 0.014, decay: 0.95, gain: 0.48, wetSend: 0.42 });
         playWarHorn(v, {
-            freq: 146.83,
-            freqEnd: 155.56, // D3 -> Eb3 Phrygian tension
+            freq: 146.83, // steady solemn D3 war horn
             delay: 0.022,
             attack: 0.032,
             hold: 0.06,
@@ -1157,11 +1183,20 @@ export function synthStreakStinger(v: VoiceRenderCtx, t: CueTrigger): void {
         playTimpani(v, { freq: 146.83, delay: 0.085, decay: 0.72, gain: 0.38, pan: 0.2 });
         playWarHorn(v, {
             freq: 220.0,
-            freqEnd: 293.66,
-            delay: 0.032,
-            attack: 0.026,
+            delay: 0.025,
+            attack: 0.022,
+            hold: 0.02,
+            decay: 0.12,
+            gain: 0.24 + ratio * 0.04,
+            warmth: 0.94,
+            hall: true,
+        });
+        playWarHorn(v, {
+            freq: 293.66,
+            delay: 0.115,
+            attack: 0.024,
             hold: 0.05,
-            decay: 0.38,
+            decay: 0.36,
             gain: 0.28 + ratio * 0.05,
             warmth: 1.0,
             hall: true,

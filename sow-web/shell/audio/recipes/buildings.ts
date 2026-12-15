@@ -19,7 +19,6 @@ import {
     clamp,
     playBuffer,
     playFilteredNoise,
-    playFmTone,
     playSubDrop,
     playTone,
     vary,
@@ -28,7 +27,6 @@ import {
 import {
     playAnvilCraft,
     playBronzeBell,
-    playCasinoChime,
     playHarpPluck,
     playLiquidSplash,
     playLutePluck,
@@ -119,7 +117,7 @@ export function synthBuildingPlace(v: VoiceRenderCtx, t: CueTrigger): void {
             break;
 
         case BuildingAudioKind.SAM:
-            // Hydraulic pneumatic seat + double machined brass lock + crisp radar lock
+            // Hydraulic pneumatic seat + double machined brass lock + bronze radar chime
             playFilteredNoise(v, {
                 color: "pink",
                 attack: 0.004,
@@ -132,15 +130,13 @@ export function synthBuildingPlace(v: VoiceRenderCtx, t: CueTrigger): void {
             });
             playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.012, rate: 1.12, gain: 0.36 });
             playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.055, rate: 1.24, gain: 0.28 });
-            playFmTone(v, {
-                carrierFreq: 1174.66,
-                carrierFreqEnd: 1479.98,
-                modRatio: 2.0,
-                modIndex: 0.35,
+            playBronzeBell(v, {
+                freq: 587.33,
                 delay: 0.05,
-                decay: 0.14,
-                gain: 0.16,
-                shimmerSend: 0.32,
+                decay: 0.24,
+                gain: 0.14,
+                hall: true,
+                bright: 0.9,
             });
             break;
 
@@ -191,13 +187,22 @@ export function synthBuildingUpgrade(v: VoiceRenderCtx, t: CueTrigger): void {
             });
             playWarHorn(v, {
                 freq: 293.66,
-                freqEnd: 369.99,
-                delay: 0.025,
-                attack: 0.028,
+                delay: 0.02,
+                attack: 0.024,
+                hold: 0.02,
+                decay: 0.12,
+                gain: 0.24,
+                warmth: 0.94,
+                hall: true,
+            });
+            playWarHorn(v, {
+                freq: 369.99,
+                delay: 0.11,
+                attack: 0.024,
                 hold: 0.04,
-                decay: 0.4,
+                decay: 0.36,
                 gain: 0.26,
-                warmth: 0.96,
+                warmth: 0.98,
                 hall: true,
             });
             playBronzeBell(v, { freq: 587.33, delay: 0.07, decay: 0.85, gain: 0.18, hall: true, bright: 0.92 });
@@ -245,13 +250,22 @@ export function synthBuildingUpgrade(v: VoiceRenderCtx, t: CueTrigger): void {
             playLiquidSplash(v, { delay: 0.012, decay: 0.28, pitch: 1.04, gain: 0.24 });
             playWarHorn(v, {
                 freq: 220.0,
-                freqEnd: 293.66,
-                delay: 0.024,
-                attack: 0.028,
+                delay: 0.02,
+                attack: 0.024,
+                hold: 0.02,
+                decay: 0.12,
+                gain: 0.22,
+                warmth: 0.9,
+                hall: true,
+            });
+            playWarHorn(v, {
+                freq: 293.66,
+                delay: 0.11,
+                attack: 0.024,
                 hold: 0.04,
-                decay: 0.38,
+                decay: 0.36,
                 gain: 0.24,
-                warmth: 0.92,
+                warmth: 0.94,
                 hall: true,
             });
             playBronzeBell(v, { freq: 392.0, delay: 0.055, decay: 0.78, gain: 0.17, hall: true, bright: 0.9 });
@@ -262,11 +276,20 @@ export function synthBuildingUpgrade(v: VoiceRenderCtx, t: CueTrigger): void {
             playAnvilCraft(v, { pitch: 1.12, woodTap: true, delay: 0.01, gain: 0.26 });
             playWarHorn(v, {
                 freq: 293.66,
-                freqEnd: 440.0,
-                delay: 0.032,
+                delay: 0.025,
+                attack: 0.022,
+                hold: 0.02,
+                decay: 0.12,
+                gain: 0.24,
+                warmth: 0.98,
+                hall: true,
+            });
+            playWarHorn(v, {
+                freq: 440.0,
+                delay: 0.115,
                 attack: 0.024,
                 hold: 0.04,
-                decay: 0.38,
+                decay: 0.36,
                 gain: 0.26,
                 warmth: 1.02,
                 hall: true,
@@ -283,16 +306,14 @@ export function synthBuildingUpgrade(v: VoiceRenderCtx, t: CueTrigger): void {
 
         case BuildingAudioKind.SAM:
             playBuffer(v, { buffer: v.bank.brassLatch[0], rate: 1.16, decay: 0.055, gain: 0.22 });
-            playFmTone(v, {
-                carrierFreq: 880.0,
-                carrierFreqEnd: 1318.51,
-                modRatio: 1.5,
-                modIndex: 0.2,
-                modIndexEnd: 0.04,
-                delay: 0.01,
-                decay: 0.2,
-                gain: 0.16,
-                shimmerSend: 0.38,
+            playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.045, rate: 1.24, gain: 0.2 });
+            playBronzeBell(v, {
+                freq: 587.33,
+                delay: 0.05,
+                decay: 0.3,
+                gain: 0.15,
+                hall: true,
+                bright: 0.9,
             });
             playStringSwell(v, [392.0, 587.33, 880.0], {
                 delay: 0.016,
@@ -527,14 +548,13 @@ export function synthBuildingComplete(v: VoiceRenderCtx, t: CueTrigger): void {
         });
     } else if (isTactical) {
         playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.02, rate: 1.15, gain: 0.26 });
-        playFmTone(v, {
-            carrierFreq: 1479.98,
-            modRatio: 2.0,
-            modIndex: 0.28,
-            delay: 0.14,
-            decay: 0.22,
-            gain: 0.15,
-            shimmerSend: 0.36,
+        playBronzeBell(v, {
+            freq: 587.33,
+            delay: 0.08,
+            decay: 0.42,
+            gain: 0.16,
+            hall: true,
+            bright: 0.92,
         });
     } else {
         playAnvilCraft(v, { pitch: 0.96, woodTap: true, delay: 0.012, gain: 0.2 });
@@ -720,15 +740,14 @@ export function synthBuildingUpgradeProgress(v: VoiceRenderCtx, t: CueTrigger): 
         });
     }
 
-    // Subtle warm marimba accent on beat 2 (gentle craftsmanship cadence, no metallic clang)
+    // Subtle warm acoustic lute accent on beat 2 (gentle craftsmanship cadence, no metallic clang)
     if (beat === 2) {
-        playCasinoChime(v, {
-            freq: tech ? 880.0 : 587.33,
+        playLutePluck(v, {
+            freq: tech ? 440.0 : 293.66,
             delay: 0.016,
-            decay: 0.14,
-            gain: 0.075,
-            sparkle: 0.15,
-            shimmerSend: 0.2,
+            decay: 0.22,
+            gain: 0.09,
+            hall: true,
         });
     }
 }
@@ -762,13 +781,12 @@ export function synthBuildingModeEnter(v: VoiceRenderCtx, t: CueTrigger): void {
             gain: 0.24,
             shimmerSend: 0.12,
         });
-        playCasinoChime(v, {
-            freq: 587.33,
+        playLutePluck(v, {
+            freq: 440.0,
             delay: 0.006,
-            decay: 0.13,
-            gain: 0.12,
-            sparkle: 0.18,
-            shimmerSend: 0.22,
+            decay: 0.24,
+            gain: 0.14,
+            hall: true,
         });
         return;
     }
@@ -833,11 +851,26 @@ export function synthBuildingSelect(v: VoiceRenderCtx, t: CueTrigger): void {
             break;
         case BuildingAudioKind.SAM:
             playBuffer(v, { buffer: v.bank.brassLatch[0], delay: 0.008, rate: 1.18, gain: 0.22 });
-            playFmTone(v, { carrierFreq: 1318.51, modRatio: 2.0, modIndex: 0.3, delay: 0.016, decay: 0.08, gain: 0.11, shimmerSend: 0.22 });
+            playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.022, rate: 1.24, gain: 0.18 });
+            playBuffer(v, {
+                buffer: v.bank.steelClash[0],
+                delay: 0.014,
+                rate: vary(v.rng, 1.18, 0.04),
+                decay: 0.08,
+                gain: 0.12,
+                wetSend: 0.18,
+            });
             break;
         case BuildingAudioKind.MissileSilo:
             playBuffer(v, { buffer: v.bank.brassLatch[1], delay: 0.008, rate: 0.86, gain: 0.24, wetSend: 0.2 });
-            playFmTone(v, { carrierFreq: 523.25, modRatio: 1.5, modIndex: 0.35, delay: 0.018, decay: 0.1, gain: 0.11, wetSend: 0.2 });
+            playBuffer(v, {
+                buffer: v.bank.steelClash[0],
+                delay: 0.018,
+                rate: vary(v.rng, 0.88, 0.04),
+                decay: 0.08,
+                gain: 0.12,
+                wetSend: 0.2,
+            });
             break;
         case BuildingAudioKind.Tower:
         default:

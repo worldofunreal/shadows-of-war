@@ -463,7 +463,7 @@ export function genLutePluck(sr: number): Float32Array {
     const out = new Float32Array(len);
     const rng = createRng(0x4c555445);
 
-    const exactDelay = sr / LUTE_REF_HZ - 0.5;
+    const exactDelay = sr / LUTE_REF_HZ - 0.36;
     const nInt = Math.floor(exactDelay);
     const frac = exactDelay - nInt;
     const ringLen = nInt + 2;
@@ -523,12 +523,12 @@ export function genLutePluck(sr: number): Float32Array {
 }
 
 /**
- * Cast Bronze Citadel / Abbey Bell tuned to D4 (293.66 Hz).
- * Authentic hum/prime/minor-tierce/quint/nominal partials [0.5, 1.0, 1.189, 1.498, 2.0, 2.514, 3.0]
- * with subtle azimuthal beating (+/- 0.4 Hz) and an 8 ms lowpassed oak-clapper thud.
+ * Cast Bronze Citadel / Abbey Bell tuned cleanly to D4 (293.66 Hz).
+ * Consonant open-fifth / octave partials [0.5, 1.0, 1.5, 2.0, 3.0] with gentle unison
+ * beating (+/- 0.25 Hz) and an 8 ms oak-clapper strike — never clashes against D Major.
  */
 export function genBronzeBell(sr: number): Float32Array {
-    const dur = 1.85;
+    const dur = 1.65;
     const len = Math.floor(sr * dur);
     const out = new Float32Array(len);
     const rng = createRng(0x42524f4e);
@@ -540,28 +540,28 @@ export function genBronzeBell(sr: number): Float32Array {
     for (let i = 0; i < clapperLen; i++) {
         const env = Math.sin((Math.PI * i) / clapperLen);
         clapLP += 0.14 * ((rng() * 2 - 1) - clapLP);
-        out[i] += clapLP * env * 0.38;
+        out[i] += clapLP * env * 0.34;
     }
 
-    const ratios = [0.5, 1.0, 1.189, 1.498, 2.0, 2.514, 3.0];
-    const amps = [0.44, 0.92, 0.36, 0.28, 0.24, 0.11, 0.06];
-    const taus = [1.05, 0.88, 0.56, 0.44, 0.36, 0.22, 0.14];
+    const ratios = [0.5, 1.0, 1.5, 2.0, 3.0];
+    const amps = [0.38, 1.0, 0.28, 0.24, 0.08];
+    const taus = [0.95, 0.85, 0.42, 0.34, 0.16];
     const atk = Math.floor(sr * 0.0022);
 
     for (let m = 0; m < ratios.length; m++) {
         const f = f0 * ratios[m];
         addDampedPartial(out, sr, f, amps[m], taus[m], 0, rng() * Math.PI, atk);
-        // Subtle bronze casting asymmetry beating (+/- 0.4 Hz on core partials)
-        if (m >= 1 && m <= 4) {
-            const beat = (m % 2 === 0 ? 1 : -1) * 0.4;
-            addDampedPartial(out, sr, f + beat, amps[m] * 0.32, taus[m] * 0.92, 0, rng() * Math.PI, atk);
+        // Subtle bronze warmth beating (+/- 0.25 Hz on fundamental & octave only)
+        if (m === 1 || m === 3) {
+            const beat = (m === 1 ? -1 : 1) * 0.25;
+            addDampedPartial(out, sr, f + beat, amps[m] * 0.22, taus[m] * 0.9, 0, rng() * Math.PI, atk);
         }
     }
     return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.08));
 }
 
 /**
- * Pitched Orchestral Timpani / Kettle Drum tuned to D3 (146.83 Hz).
+ * Pitched Orchestral Timpani / Kettle Drum tuned cleanly to D3 (146.83 Hz).
  * `variant`: `0` = articulate felt mallet strike, `1` = deep resonant kettle boom.
  */
 export function genTimpaniHit(sr: number, variant: 0 | 1): Float32Array {
@@ -571,14 +571,14 @@ export function genTimpaniHit(sr: number, variant: 0 | 1): Float32Array {
     const rng = createRng(0x54494d50 + variant * 431);
     const f0 = TIMPANI_REF_HZ;
 
-    // Kettle-tuned preferred drumhead modes with gentle downward impact pitch drop (+4.5% -> 0%)
-    const pitchDrop = f0 * 0.045;
-    const dropMul = Math.exp(-1 / (0.055 * sr));
+    // Kettle-tuned preferred drumhead modes with tight impact pitch settle (+2.6% -> 0% over 26 ms)
+    const pitchDrop = f0 * 0.026;
+    const dropMul = Math.exp(-1 / (0.026 * sr));
     let bend = pitchDrop;
 
-    const ratios = [1.0, 1.504, 1.995, 2.44];
+    const ratios = [1.0, 1.5, 2.0, 2.5];
     const taus = variant === 1 ? [0.58, 0.34, 0.2, 0.1] : [0.42, 0.26, 0.16, 0.085];
-    const envs = variant === 1 ? [1.0, 0.42, 0.22, 0.1] : [0.95, 0.48, 0.28, 0.14];
+    const envs = variant === 1 ? [1.0, 0.36, 0.16, 0.06] : [0.95, 0.4, 0.2, 0.08];
     const muls = taus.map((tau) => Math.exp(-1 / (tau * sr)));
     const ph = new Float64Array(ratios.length);
 
@@ -646,11 +646,11 @@ export function genAnvilStrike(sr: number): Float32Array {
         out[i] = s;
     }
 
-    // Forged-iron modal partials anchored around 620 Hz (strictly < 3.5 kHz)
-    const ironBase = 620;
-    const ironRatios = [1.0, 1.62, 2.38, 3.19];
-    const ironAmps = [0.68, 0.44, 0.26, 0.14];
-    const ironTaus = [0.16, 0.11, 0.075, 0.045];
+    // Forged-iron modal partials anchored cleanly to D5 (587.33 Hz) so it blends in key
+    const ironBase = 587.33;
+    const ironRatios = [1.0, 1.5, 2.0, 2.98];
+    const ironAmps = [0.68, 0.4, 0.22, 0.1];
+    const ironTaus = [0.085, 0.055, 0.032, 0.018];
     const atk = Math.floor(sr * 0.0012);
     for (let m = 0; m < ironRatios.length; m++) {
         addDampedPartial(out, sr, ironBase * ironRatios[m], ironAmps[m], ironTaus[m], 0, rng() * Math.PI, atk);
@@ -1587,6 +1587,7 @@ export class AudioResourceBank {
 
     readonly brassWave: PeriodicWave | null;
     readonly hornWave: PeriodicWave | null;
+    readonly fluteWave: PeriodicWave | null;
     readonly choirWave: PeriodicWave | null;
     readonly marimbaWave: PeriodicWave | null;
     readonly stringWave: PeriodicWave | null;
@@ -1665,20 +1666,23 @@ export class AudioResourceBank {
             0, 1.0, 0.66, 0.4, 0.24, 0.13, 0.06, 0.025, 0.01, 0.004,
         ]);
         this.hornWave = buildPeriodicWave(ctx, [
-            0, 1.0, 0.78, 0.52, 0.3, 0.15, 0.06, 0.02, 0.008,
+            0, 1.0, 0.72, 0.42, 0.2, 0.08, 0.025, 0.008,
+        ]);
+        this.fluteWave = buildPeriodicWave(ctx, [
+            0, 1.0, 0.24, 0.065, 0.015,
         ]);
         this.choirWave = buildPeriodicWave(ctx, [
             0, 1.0, 0.46, 0.22, 0.11, 0.055, 0.028, 0.012,
         ]);
         this.marimbaWave = buildPeriodicWave(ctx, [0, 1.0, 0.06, 0.08, 0.18, 0.02]);
         this.stringWave = buildPeriodicWave(ctx, [
-            0, 1.0, 0.56, 0.38, 0.27, 0.2, 0.15, 0.11, 0.08, 0.055, 0.038, 0.025, 0.016,
+            0, 1.0, 0.52, 0.32, 0.19, 0.11, 0.06, 0.03, 0.015, 0.007,
         ]);
         this.organWave = buildPeriodicWave(ctx, [
-            0, 1.0, 0.74, 0.44, 0.58, 0.14, 0.34, 0.06, 0.24, 0.04, 0.12,
+            0, 1.0, 0.62, 0.32, 0.38, 0.08, 0.16, 0.03, 0.07,
         ]);
         this.synthPadWave = buildPeriodicWave(ctx, [
-            0, 1.0, 0.42, 0.52, 0.18, 0.36, 0.12, 0.24, 0.09, 0.16, 0.06, 0.11, 0.04,
+            0, 1.0, 0.38, 0.28, 0.12, 0.14, 0.05, 0.06, 0.02,
         ]);
 
         const curveLen = 1024;

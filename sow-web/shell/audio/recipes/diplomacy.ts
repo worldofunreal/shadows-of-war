@@ -196,25 +196,27 @@ export function synthResourceTransfer(v: VoiceRenderCtx, t: CueTrigger): void {
     const kind = Math.round(t.subtype);
 
     if (kind === ResourceAudioSubtype.HelpCall) {
-        // Urgent twin war-horn beacon + abbey bell cutting clearly through battle
-        for (let i = 0; i < 2; i++) {
-            const d = i * 0.15;
+        // Urgent articulated twin war-horn beacon (G4 -> B4) + abbey bells
+        const notes = [
+            { f: 392.0, d: 0.0, len: 0.14 },
+            { f: 493.88, d: 0.14, len: 0.24 },
+        ];
+        for (const n of notes) {
             playWarHorn(v, {
-                freq: 392.0,
-                freqEnd: 493.88,
-                delay: d,
+                freq: n.f,
+                delay: n.d,
                 attack: 0.02,
-                hold: 0.03,
-                decay: 0.18,
+                hold: 0.025,
+                decay: n.len,
                 gain: 0.26,
-                warmth: 1.12,
+                warmth: 1.06,
                 hall: false,
             });
             playBronzeBell(v, {
-                freq: 587.33,
-                delay: d,
+                freq: n.f,
+                delay: n.d,
                 decay: 0.42,
-                gain: 0.2,
+                gain: 0.19,
                 hall: true,
                 bright: 0.94,
             });
@@ -289,21 +291,30 @@ export function synthHeroAbility(v: VoiceRenderCtx, t: CueTrigger): void {
     const economy = family === AbilityAudioFamily.Income || family === AbilityAudioFamily.City;
 
     if (aggressive) {
-        // Warlord battle cry: kettle drum + blazing steel + rallying war horn + bronze clash
+        // Warlord battle cry: kettle drum + blazing steel + articulated D4 -> A4 war horn + bronze bell
         playTimpani(v, { freq: 146.83, heavy: true, decay: 0.88, gain: 0.5 });
         playSteelImpact(v, { heavy: false, pitch: 1.2, delay: 0.006, gain: 0.34, wetSend: 0.38 });
         playWarHorn(v, {
             freq: 293.66,
-            freqEnd: 440.0,
             delay: 0.015,
+            attack: 0.022,
+            hold: 0.02,
+            decay: 0.14,
+            gain: 0.34,
+            warmth: 1.04,
+            hall: true,
+        });
+        playWarHorn(v, {
+            freq: 440.0,
+            delay: 0.12,
             attack: 0.024,
             hold: 0.06,
-            decay: 0.46,
+            decay: 0.44,
             gain: 0.38,
             warmth: 1.1,
             hall: true,
         });
-        playBronzeBell(v, { freq: 587.33, delay: 0.045, decay: 0.85, gain: 0.2, hall: true, bright: 0.95 });
+        playBronzeBell(v, { freq: 587.33, delay: 0.12, decay: 0.85, gain: 0.2, hall: true, bright: 0.95 });
         return;
     }
 
@@ -387,35 +398,48 @@ export function synthEmote(v: VoiceRenderCtx, t: CueTrigger): void {
             playBronzeBell(v, { freq: 587.33, delay: 0.095, decay: 0.65, gain: 0.18, pan: 0.2, hall: true, bright: 0.92 });
             break;
 
-        case EmoteAudioKind.Help:
-            for (let i = 0; i < 2; i++) {
+        case EmoteAudioKind.Help: {
+            const helpNotes = [
+                { f: 392.0, d: 0.0, len: 0.12 },
+                { f: 493.88, d: 0.12, len: 0.22 },
+            ];
+            for (const n of helpNotes) {
                 playWarHorn(v, {
-                    freq: 392.0,
-                    freqEnd: 493.88,
-                    delay: i * 0.13,
+                    freq: n.f,
+                    delay: n.d,
                     attack: 0.018,
-                    hold: 0.025,
-                    decay: 0.16,
+                    hold: 0.02,
+                    decay: n.len,
                     gain: 0.24,
-                    warmth: 1.1,
+                    warmth: 1.04,
                     hall: false,
                 });
-                playBronzeBell(v, { freq: 587.33, delay: i * 0.13, decay: 0.36, gain: 0.18, hall: true, bright: 0.92 });
+                playBronzeBell(v, { freq: n.f, delay: n.d, decay: 0.36, gain: 0.18, hall: true, bright: 0.92 });
             }
             break;
+        }
 
         case EmoteAudioKind.Threat:
             playTimpani(v, { freq: 146.83, heavy: false, decay: 0.65, gain: 0.38 });
             playSteelImpact(v, { heavy: false, pitch: 1.02, delay: 0.012, gain: 0.26, wetSend: 0.32 });
             playWarHorn(v, {
                 freq: vary(v.rng, 196.0, 0.006),
-                freqEnd: 155.56,
-                delay: 0.018,
+                delay: 0.015,
                 attack: 0.02,
+                hold: 0.02,
+                decay: 0.12,
+                gain: 0.3,
+                warmth: 0.88,
+                hall: false,
+            });
+            playWarHorn(v, {
+                freq: 155.56,
+                delay: 0.115,
+                attack: 0.022,
                 hold: 0.04,
-                decay: 0.3,
+                decay: 0.28,
                 gain: 0.32,
-                warmth: 0.85,
+                warmth: 0.82,
                 hall: false,
             });
             break;

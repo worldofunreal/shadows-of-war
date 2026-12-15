@@ -304,9 +304,13 @@ export interface ToneOptions {
     gain: number;
     detuneCents?: number;
     filterType?: BiquadFilterType;
+    filterFreqStart?: number;
     filterFreq?: number;
     filterFreqEnd?: number;
     filterQ?: number;
+    vibratoHz?: number;
+    vibratoCents?: number;
+    vibratoDelay?: number;
     pan?: number;
     wetSend?: number;
     shimmerSend?: number;
@@ -360,7 +364,15 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
         const filterMax = maxFilterHz(v.ctx);
         const filter = v.ctx.createBiquadFilter();
         filter.type = opt.filterType;
-        filter.frequency.setValueAtTime(clamp(opt.filterFreq, 35, filterMax), start);
+        if (opt.filterFreqStart != null) {
+            filter.frequency.setValueAtTime(clamp(opt.filterFreqStart, 35, filterMax), start);
+            filter.frequency.exponentialRampToValueAtTime(
+                clamp(opt.filterFreq, 35, filterMax),
+                start + attack,
+            );
+        } else {
+            filter.frequency.setValueAtTime(clamp(opt.filterFreq, 35, filterMax), start);
+        }
         if (opt.filterFreqEnd != null) {
             filter.frequency.exponentialRampToValueAtTime(
                 clamp(opt.filterFreqEnd, 35, filterMax),
@@ -370,6 +382,22 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
         if (opt.filterQ != null) filter.Q.setValueAtTime(opt.filterQ, start);
         chain.connect(filter);
         chain = filter;
+    }
+
+    if (opt.vibratoHz && opt.vibratoCents && opt.vibratoCents > 0 && totalEnv > 0.18) {
+        const lfo = v.ctx.createOscillator();
+        lfo.type = "sine";
+        lfo.frequency.setValueAtTime(Math.max(0.5, opt.vibratoHz), start);
+        const lfoGain = v.ctx.createGain();
+        const vibStart = start + Math.min(totalEnv * 0.4, Math.max(0.01, opt.vibratoDelay ?? 0.09));
+        const vibPeak = Math.max(vibStart + 0.01, Math.min(start + totalEnv * 0.75, vibStart + 0.16));
+        lfoGain.gain.setValueAtTime(0, start);
+        lfoGain.gain.setValueAtTime(0, vibStart);
+        lfoGain.gain.linearRampToValueAtTime(opt.vibratoCents, vibPeak);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.detune);
+        lfo.start(start);
+        lfo.stop(end);
     }
 
     chain.connect(env);

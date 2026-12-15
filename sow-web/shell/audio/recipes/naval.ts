@@ -13,7 +13,6 @@ import {
     playBuffer,
     playFilteredNoise,
     playSubDrop,
-    playTone,
     vary,
     type VoiceRenderCtx,
 } from "../dsp.ts";
@@ -31,7 +30,7 @@ import {
 } from "../instruments.ts";
 import { FleetOrderSubtype, TradeDeliveryAudioSubtype, type CueTrigger } from "../types.ts";
 
-/** `TransportLaunch` — Hull timber splash into water + authentic breathy nautical bosun whistle. */
+/** `TransportLaunch` — Oak hull splash + canvas sail & rope snap + warm bronze dock bell (no rubber-duck whistle). */
 export function synthTransportLaunch(v: VoiceRenderCtx, _t: CueTrigger): void {
     playBuffer(v, {
         buffer: v.bank.woodThock[1],
@@ -41,33 +40,34 @@ export function synthTransportLaunch(v: VoiceRenderCtx, _t: CueTrigger): void {
     });
     playLiquidSplash(v, { delay: 0.01, decay: 0.36, pitch: 1.04, gain: 0.36, heavy: false });
 
-    // Breathy maritime bosun pipe (warm breath chiff + harmonic whistle sweep, never bare sine)
-    const f0 = vary(v.rng, 987.77, 0.005); // B5
-    playTone(v, {
-        wave: v.bank.choirWave,
-        type: "sine",
-        freq: f0,
-        freqEnd: f0 * 1.19,
-        delay: 0.02,
-        attack: 0.016,
-        hold: 0.02,
-        decay: 0.14,
-        gain: 0.14,
-        filterType: "bandpass",
-        filterFreq: 1400,
-        filterQ: 1.4,
-        shimmerSend: 0.28,
+    // Canvas sail unfurl & rigging leather snap
+    playBuffer(v, {
+        buffer: v.bank.leatherSnap,
+        delay: 0.014,
+        rate: vary(v.rng, 0.94, 0.04),
+        decay: 0.09,
+        gain: 0.24,
+        filterType: "lowpass",
+        filterFreq: 2400,
     });
     playFilteredNoise(v, {
         color: "parchment",
         delay: 0.018,
         attack: 0.014,
-        decay: 0.12,
-        gain: 0.1,
+        decay: 0.16,
+        gain: 0.15,
         filterType: "bandpass",
-        filterFreq: f0 * 1.1,
-        filterFreqEnd: f0 * 1.35,
-        filterQ: 4.5,
+        filterFreq: 540,
+        filterFreqEnd: 920,
+        filterQ: 1.4,
+    });
+    playBronzeBell(v, {
+        freq: 392.0,
+        delay: 0.02,
+        decay: 0.38,
+        gain: 0.13,
+        hall: true,
+        bright: 0.78,
     });
 }
 
@@ -161,7 +161,6 @@ export function synthWarshipSpawned(v: VoiceRenderCtx, _t: CueTrigger): void {
     // Deep stereo dry-dock naval horn (D3 + A3 fifth)
     playWarHorn(v, {
         freq: 146.83, // D3
-        freqEnd: 144.5,
         attack: 0.048,
         hold: 0.12,
         decay: 0.65,
@@ -353,16 +352,25 @@ export function synthTradeCaptured(v: VoiceRenderCtx, t: CueTrigger): void {
         return;
     }
 
-    // Tense raided horn drop
+    // Tense raided articulated descending horn call (A3 -> E3)
     playWarHorn(v, {
         freq: 220.0,
-        freqEnd: 164.81,
         delay: 0.02,
-        attack: 0.022,
+        attack: 0.02,
         hold: 0.02,
+        decay: 0.12,
+        gain: 0.22,
+        warmth: 0.72,
+        hall: false,
+    });
+    playWarHorn(v, {
+        freq: 164.81,
+        delay: 0.12,
+        attack: 0.022,
+        hold: 0.03,
         decay: 0.26,
         gain: 0.24,
-        warmth: 0.7,
+        warmth: 0.68,
         hall: false,
     });
 }
