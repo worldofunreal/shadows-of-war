@@ -174,7 +174,7 @@ export function create(
                 return { current: manual ? Number(facts.camera_pan_tiles || 0) : 0, target: facts.camera_pan_goal_tiles };
             }
             if (state.id === "deploy_ffa_dominate")
-                return { current: Math.floor(facts.territory_percent || 0), target: trigger.value };
+                return { current: Number(facts.territory_percent || 0), target: trigger.value };
             if (state.id === "deploy_ffa_cross") return { current: Number(!!facts.manual_transports), target: 1 };
             if (state.id === "deploy_ffa_expand") return { current: Number(!!facts.manual_expansions), target: 1 };
             if (trigger.type === "structure_level") {
@@ -248,7 +248,12 @@ export function create(
                     target = 1;
                 }
             } else if (trigger.action === "attack_ratio") {
-                current = inputCount > 0 && Math.abs(Number(facts.attack_ratio) - target) < 0.005 ? 1 : 0;
+                const ratio = Number(facts.attack_ratio);
+                const reached =
+                    step?.id === "deploy_ffa_ratio"
+                        ? ratio >= target - 0.005
+                        : Math.abs(ratio - target) < 0.005;
+                current = inputCount > 0 && reached ? 1 : 0;
                 target = 1;
             } else if (Object.hasOwn(COUNCIL_SELECTIONS, trigger.action)) {
                 const [mask, selected] = COUNCIL_SELECTIONS[trigger.action];

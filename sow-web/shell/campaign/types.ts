@@ -77,6 +77,7 @@ export interface CampaignViewOptions extends CampaignRecord {
 
 export interface CampaignView {
     render(view: CampaignMachineView | null, context?: CampaignRecord): void;
+    repositionGuide?(x: number, y: number): boolean;
     destroy(): void;
 }
 

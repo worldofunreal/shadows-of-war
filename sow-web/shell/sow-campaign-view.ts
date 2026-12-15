@@ -63,6 +63,12 @@ export function compactGuideMetric(step: CampaignStep, progress: CampaignRecord)
         const percent = (value: number) => Math.round(Math.max(0, Math.min(1, value)) * 100) + "%";
         return { text: percent(current) + " / " + percent(target) };
     }
+    if (trigger.type === "territory" && trigger.scope === "total" && !trigger.comparison) {
+        const pct = Math.max(0, Math.min(100, current)).toFixed(2);
+        return {
+            text: pct + "% / " + Math.ceil(target) + "%",
+        };
+    }
     if (target > 1)
         return { text: Math.floor(current).toLocaleString() + " / " + Math.ceil(target).toLocaleString() };
     return null;
@@ -999,7 +1005,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const step = model.step,
             line = model.line || step;
         footer.hidden = step.type === "choice" || !stepHasContinueAction(step, line);
-        const beatKey = JSON.stringify([step.id, model.state && model.state.line]);
+        const beatKey = step.id + "|" + String((model.state && model.state.line) ?? "");
         const beatChanged = Boolean(lastBeatKey && beatKey !== lastBeatKey);
         lastBeatKey = beatKey;
         if (beatChanged || step.type !== "choice") clearNudge();
@@ -1081,26 +1087,43 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const transition = !hasHost && actor?.avatar_transition
             ? (actor.avatar_transition as AvatarExpressionTransition)
             : null;
-        const key = JSON.stringify([
-            expression,
-            step.id,
-            model.state && model.state.line,
-            copyTitle,
-            copyBody,
-            speakerName,
-            character.avatar,
-            hasHost,
-            transition,
-            reducedMotionActive(),
-            step.presentation,
-            model.choices.map((c: CampaignRecord) => [
-                c.id,
-                t(c.label_key),
-                t(c.body_key),
-                c.gold_available,
-                c.gold_insufficient,
-            ]),
-        ]);
+        const key =
+            expression +
+            "|" +
+            step.id +
+            "|" +
+            String((model.state && model.state.line) ?? "") +
+            "|" +
+            copyTitle +
+            "|" +
+            copyBody +
+            "|" +
+            speakerName +
+            "|" +
+            String(character.avatar ?? "") +
+            "|" +
+            String(hasHost) +
+            "|" +
+            String(transition ?? "") +
+            "|" +
+            String(reducedMotionActive()) +
+            "|" +
+            String(step.presentation ?? "") +
+            "|" +
+            model.choices
+                .map(
+                    (c: CampaignRecord) =>
+                        c.id +
+                        ":" +
+                        t(c.label_key) +
+                        ":" +
+                        t(c.body_key) +
+                        ":" +
+                        String(c.gold_available) +
+                        ":" +
+                        String(c.gold_insufficient),
+                )
+                .join(";");
         if (renderKey !== key) {
             renderKey = key;
             conversation.scrollTop = 0;
@@ -1228,19 +1251,20 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         meter.max = Math.max(1, progress.target);
         meter.value = progress.current;
         meter.setAttribute("aria-label", t(step.title_key));
-        const unit =
+        const isTerritoryPercent =
             step.trigger?.type === "territory" &&
             step.trigger?.scope === "total" &&
-            !step.trigger?.comparison
-                ? "%"
-                : "";
+            !step.trigger?.comparison;
         setText(
             amount,
-            Math.floor(progress.current).toLocaleString() +
-                unit +
-                " / " +
-                Math.ceil(progress.target).toLocaleString() +
-                unit,
+            isTerritoryPercent
+                ? Math.max(0, Math.min(100, progress.current)).toFixed(2) +
+                      "% / " +
+                      Math.ceil(progress.target) +
+                      "%"
+                : Math.floor(progress.current).toLocaleString() +
+                      " / " +
+                      Math.ceil(progress.target).toLocaleString(),
         );
         const focus = find("[data-story-focus]");
         const hasMapTarget =
@@ -1594,8 +1618,22 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     );
     const keyboardTarget = options.guideSkipLabel ? doc : root;
     keyboardTarget.addEventListener("keydown", keys as EventListener, Boolean(options.guideSkipLabel));
+    function repositionGuide(x: number, y: number): boolean {
+        if (!guideWasVisible || gesture.hidden || !model || root.hidden) return false;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        if (x === guideX && y === guideY) return true;
+        gesture.style.transform = guideTransform(x, y);
+        gesture.dataset.handFlip = String(x + 64 > root.clientWidth);
+        guideX = x;
+        guideY = y;
+        if (!gestureLabel.hidden) {
+            positionGuideLabel({ x, y }, gesture.classList.contains("is-status"));
+        }
+        return true;
+    }
     return {
         render,
+        repositionGuide,
         destroy() {
             releaseFocus();
             clearHomeGuideAnimation();

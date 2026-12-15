@@ -98,6 +98,7 @@ declare global {
         SOW_diagnostics_update: (fps: number | null, ping: number | null) => void;
         SOW_hover_card_update: (raw: string) => void;
         SOW_tutorial_pointer_update: (raw: string) => void;
+        SOW_tutorial_mover_update?: () => void;
         SOW_world_anchor_update: (raw: string) => void;
         SOW_leaderboard_update: (raw: string) => void;
         /** Static emote data, set once by the engine before the first match HUD. */

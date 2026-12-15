@@ -186,6 +186,11 @@ pub struct TutorialObservation {
     pub camera_pan_last_center: Option<[f32; 2]>,
     pub camera_pan_last_zoom: f32,
     pub camera_pan_marker_id: Option<u16>,
+    /// Per-tick cache of resolved upgrade/upgrading building anchors so camera pans only re-project.
+    pub building_anchors_cache_key: Option<(u64, u16, usize)>,
+    pub cached_upgrade_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)>,
+    pub cached_upgrading_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)>,
+    pub cached_top_city_military_camps: usize,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, PartialEq, Eq)]

@@ -182,10 +182,10 @@ export function validateSteps(context: CampaignValidationContext) {
         if (
             own(step, "attack_ratio_on_enter") &&
             (!Number.isFinite(step.attack_ratio_on_enter) ||
-                step.attack_ratio_on_enter < 0.05 ||
+                step.attack_ratio_on_enter < 0.01 ||
                 step.attack_ratio_on_enter > 1)
         )
-            issue(step, "attack_ratio_on_enter", "Attack ratio must be between 0.05 and 1.");
+            issue(step, "attack_ratio_on_enter", "Attack ratio must be between 0.01 and 1.");
         if (own(step, "unlocks")) {
             const unlocks = step.unlocks;
             knownFields(unlocks, ["buildings", "actions"], step, "unlocks");

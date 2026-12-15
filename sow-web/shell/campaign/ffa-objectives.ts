@@ -8,10 +8,12 @@ export const lessons = {
     expansion: ["expand"],
     combat: ["ratio", "attack_tribe", "attack_dos_pilas"],
     development: [
+        "city_intro",
         "city_place",
         "city_ready",
         "tower_place",
         "tower_ready",
+        "era2_intro",
         "city_select_era2",
         "city_era2",
         "city_era2_ready",
@@ -22,6 +24,7 @@ export const lessons = {
         "era_offer",
     ],
     diplomacy: [
+        "diplomacy_intro",
         "contact_calakmul",
         "calakmul_menu",
         "calakmul_request",
@@ -37,8 +40,9 @@ export const lessons = {
         "betray_tikal",
         "attack_tikal",
     ],
-    navigation: ["cross"],
+    navigation: ["boat_intro", "cross"],
     naval: [
+        "naval_intro",
         "coast_city_place",
         "coast_city_ready",
         "port_place",
@@ -52,13 +56,16 @@ export const lessons = {
         "warship_patrol",
     ],
     nuclear: [
+        "nuclear_era_intro",
         "city_select_nuclear",
         "city_to_nuclear",
+        "nuclear_camp_intro",
         "camp_place",
         "camp_ready",
         "camp_select_era6",
         "camp_to_atom",
         "rankings_open",
+        "rankings_focus",
         "rankings_close",
         "atom_select",
         "atom_launch",
@@ -74,7 +81,7 @@ export const lessons = {
         "mirv_launch",
         "mirv_watch",
     ],
-    victory: ["dominate", "end"],
+    victory: ["automator_intro", "automator_open", "automator_config", "automator_close", "dominate", "end"],
 };
 const prefix = "deploy_ffa_";
 const objectiveFor = new Map(
@@ -98,6 +105,8 @@ export function createFfaObjectives() {
     let sawNukeInFlight = false;
     let boatSentAt = 0;
     let sawBoatInFlight = false;
+    let rankingsFocusedAt = 0;
+    let rankingsArrivedAt = 0;
 
     function shouldHoldAfterComplete(step: CampaignStep, cue: string): boolean {
         if (step.type === "scene") return false;
@@ -108,7 +117,11 @@ export function createFfaObjectives() {
             cue === "zoom" ||
             cue === "zoom_in" ||
             cue === "rankings_open" ||
+            cue === "rankings_focus" ||
             cue === "rankings_close" ||
+            cue === "automator_open" ||
+            cue === "automator_config" ||
+            cue === "automator_close" ||
             cue === "warship_select" ||
             cue === "warship_move_mode" ||
             cue.endsWith("_menu") ||
@@ -158,17 +171,19 @@ export function createFfaObjectives() {
             // A boxed-in spawn may only have hostile borders. Revisit free land when it appears.
             learned.add("expansion");
         }
-        if (ui.attack_ratio && Math.abs(Number(f.attack_ratio) - 0.65) < 0.005) learned.add("ratio");
+        if (ui.attack_ratio && Number(f.attack_ratio) >= 0.2 - 0.005) learned.add("ratio");
         if (!learned.has("ratio")) return "ratio";
         if (Number(f.manual_attacks || 0) < 3 && !learned.has("attack_tribe")) return "attack_tribe";
         learned.add("attack_tribe");
         if (!f.manual_attacks && !dead("rival")) return "attack_dos_pilas";
 
         if (!learned.has("development")) {
+            if (!learned.has("city_intro")) return "city_intro";
             if (!ready.City)
                 return busy.City?.level >= 1 ? "city_era2_ready" : busy.City ? "city_ready" : "city_place";
             if (!ready.Tower && !busy.Tower) return "tower_place";
             if (ready.City.level < 2) {
+                if (!learned.has("era2_intro")) return "era2_intro";
                 if (busy.City && busy.City.level >= ready.City.level) return "city_era2_ready";
                 return selected(ready.City) ? "city_era2" : "city_select_era2";
             }
@@ -179,6 +194,14 @@ export function createFfaObjectives() {
             if (!ready.TradingPost) return "trading_ready";
             if (!f.manual_builds) return "city_place";
             learned.add("development");
+        }
+
+        if (
+            !learned.has("diplomacy_intro") &&
+            !learned.has("calakmul_betray") &&
+            (!dead("first_ally") || !dead("second_ally"))
+        ) {
+            return "diplomacy_intro";
         }
 
         if (!dead("first_ally") && !learned.has("calakmul_betray")) {
@@ -248,6 +271,7 @@ export function createFfaObjectives() {
                 learned.add("cross_landed");
             } else {
                 if (f.guide_focus !== "navigation" || f.landing) {
+                    if (!learned.has("boat_intro")) return "boat_intro";
                     boatSentAt = 0;
                     sawBoatInFlight = false;
                     return "cross";
@@ -261,6 +285,9 @@ export function createFfaObjectives() {
                 if (!f.warship_move_orders)
                     return f.warship_move_targeting ? "warship_move" : "warship_move_mode";
                 return f.warship_move_settled ? "warship_patrol" : "warship_arrive";
+            }
+            if (ready.Port || busy.Port || (f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval"))) {
+                if (!learned.has("naval_intro")) return "naval_intro";
             }
             if (ready.Port) return ready.Port.queued ? "warship_ready" : "warship_queue";
             if (busy.Port) return "port_ready";
@@ -304,12 +331,16 @@ export function createFfaObjectives() {
                 }
                 continue;
             }
-            if (!ready.City && !busy.City) return "city_place";
             if (!ready.City || ready.City.level < 8) {
+                if (!learned.has("nuclear_era_intro")) return "nuclear_era_intro";
+                if (!ready.City && !busy.City) return "city_place";
                 if (busy.City && (!ready.City || busy.City.level >= ready.City.level)) return "city_to_nuclear";
                 return selected(ready.City) ? "city_to_nuclear" : "city_select_nuclear";
             }
             const camp = ready.MilitaryCamp;
+            if (!learned.has("nuclear_camp_intro") && (!camp || camp.cap < 8 || camp.level < 6)) {
+                return "nuclear_camp_intro";
+            }
             if (
                 busy.MilitaryCamp?.cap >= 8 &&
                 (!camp || camp.cap < 8 || (busy.MilitaryCamp.level >= camp.level && camp.level < index + 6))
@@ -317,15 +348,53 @@ export function createFfaObjectives() {
                 return "camp_ready";
             if (!camp || camp.cap < 8) return "camp_place";
             if (camp.level < index + 6) return selected(camp) ? "camp_to_" + name : "camp_select_" + select;
+            if (!learned.has("rankings")) {
+                if (f.leaderboard_open) {
+                    if (!learned.has("rankings_focus")) {
+                        if (!ui.rankings_second) {
+                            rankingsFocusedAt = 0;
+                            rankingsArrivedAt = 0;
+                            return "rankings_focus";
+                        }
+                        const now = Date.now();
+                        if (!rankingsFocusedAt) rankingsFocusedAt = now;
+                        const settled = !f.camera_motion_active || now - rankingsFocusedAt >= 1500;
+                        if (!settled) return "rankings_focus";
+                        if (!rankingsArrivedAt) rankingsArrivedAt = now;
+                        if (now - rankingsArrivedAt < 1000) return "rankings_focus";
+                        learned.add("rankings_focus");
+                    }
+                    return "rankings_close";
+                }
+                if (learned.has("rankings_focus") || ui.rankings_second) {
+                    learned.add("rankings_focus");
+                    learned.add("rankings");
+                } else {
+                    return "rankings_open";
+                }
+            }
             if (f.leaderboard_open) {
-                learned.add("rankings");
                 return "rankings_close";
             }
-            if (!learned.has("rankings") && !ui.rankings) return "rankings_open";
             if (f.selected_nuke !== kind) return name + "_select";
             if (f.guide_focus === "strike" && !f.strike_target) retryStrike = seconds + 5;
             if (seconds < retryStrike) break;
             return name + "_launch";
+        }
+        if (!learned.has("automator_intro")) return "automator_intro";
+        if (!learned.has("automator_config")) {
+            if (!f.council_open) return "automator_open";
+            const nukesOn = Number.isInteger(f.council_mask) && (Number(f.council_mask) & 1024) === 0;
+            if (nukesOn || ui.hud_council_nukes_on || f.council_configured) {
+                learned.add("automator_open");
+                learned.add("automator_config");
+            } else {
+                return "automator_config";
+            }
+        }
+        if (!learned.has("automator_close")) {
+            if (f.council_open) return "automator_close";
+            learned.add("automator_close");
         }
         return "dominate";
     }

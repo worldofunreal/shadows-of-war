@@ -20,6 +20,8 @@ export type TutorialAnchor = CampaignRecord & {
     y: number;
     offscreen?: boolean;
     cameraTracked?: boolean;
+    worldX?: number;
+    worldY?: number;
     toX?: number;
     toY?: number;
 };
@@ -176,26 +178,38 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         return text;
     }
 
+    function anchorWorld(point: CampaignRecord | null | undefined): { worldX?: number; worldY?: number } {
+        const worldX = Number(point?.world_x);
+        const worldY = Number(point?.world_y);
+        return Number.isFinite(worldX) && Number.isFinite(worldY) ? { worldX, worldY } : {};
+    }
+
     function targetNameplate(tutorial: CampaignRecord): TutorialAnchor | null {
         const target = tutorial.target_nameplate;
         return target &&
             !target.offscreen &&
             Number.isFinite(Number(target.x)) &&
             Number.isFinite(Number(target.y))
-            ? { x: Number(target.x), y: Number(target.y), cameraTracked: true }
+            ? { x: Number(target.x), y: Number(target.y), ...anchorWorld(target), cameraTracked: true }
             : null;
     }
 
     function playerAnchor(tutorial: CampaignRecord): TutorialAnchor | null {
         const player = tutorial.player;
         return player && Number.isFinite(Number(player.x)) && Number.isFinite(Number(player.y))
-            ? { x: Number(player.x), y: Number(player.y), cameraTracked: true }
+            ? { x: Number(player.x), y: Number(player.y), ...anchorWorld(player), cameraTracked: true }
             : null;
     }
 
     function mapGuideAnchor(point: CampaignRecord | null | undefined): TutorialAnchor | null {
         return point && Number.isFinite(point.x) && Number.isFinite(point.y)
-            ? { x: point.x, y: point.y, offscreen: point.offscreen, cameraTracked: true }
+            ? {
+                  x: point.x,
+                  y: point.y,
+                  offscreen: point.offscreen,
+                  ...anchorWorld(point),
+                  cameraTracked: true,
+              }
             : null;
     }
 
@@ -267,7 +281,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     };
                 }
             }
-            return controlAnchor(card?.querySelector<HTMLElement>(".sow-hud__building-card-close") ?? null, tr("menu.close"));
         }
 
         const city =
@@ -533,29 +546,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         const adaptive = runtime.episodeId === "deploy_ffa";
         const guide = step.guide?.target;
-        const building = menu?.open && menu.view === "building_details" ? menu.building : null;
         if (adaptive && hud?.building_placement && guide !== "build_site" && !hud.building_placement.pending) {
             const cancel = document.querySelector<HTMLElement>(
                 '#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel [data-placement-action="cancel"]',
             );
             if (cancel?.getClientRects().length)
                 return { ...window.SOWCampaignView.resolveUiAnchor(cancel), control: cancel, instruction: tr("lobbies.cancel") };
-        }
-        if (adaptive && building && (guide !== "build_site" || step.trigger.type === "city")) {
-            const expected = guide === "port_warship" ? "Port" :
-                guide === "upgrade_structure" || guide === "upgrade_building" ? step.trigger.kind || "City" : null;
-            const upgradeId = expected && hud?.tutorial?.upgrade_buildings?.[expected]?.id;
-            const upgradingId = expected && hud?.tutorial?.upgrading_buildings?.[expected]?.id;
-            if (
-                (!upgradeId || upgradeId !== building.building_id) &&
-                (!upgradingId || upgradingId !== building.building_id)
-            ) {
-                const close = document.querySelector<HTMLElement>(
-                    "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing) .sow-hud__building-card-close",
-                );
-                if (close?.getClientRects().length)
-                    return { ...window.SOWCampaignView.resolveUiAnchor(close), control: close, closePanel: true };
-            }
         }
         if (
             !adaptive &&
@@ -573,7 +569,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             !anchor.waiting &&
             (adaptive || (step?.guide && (step.guide.kind === "world" || step.guide.kind === "ui") &&
                 (step.guide.target !== "upgrade_structure" || anchor.control))) &&
-            document.elementFromPoint
+            document.elementFromPoint &&
+            document.querySelector(".sow-hud__sheet:not(.hidden), .sow-policies:not(.hidden), .sow-era:not(.hidden)")
         ) {
             const blocker = document.elementFromPoint(anchor.x, anchor.y);
             const panel = blocker?.closest<HTMLElement>(".sow-hud__sheet, .sow-policies, .sow-era");
@@ -660,7 +657,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         const guide = step.guide;
         if (step.id === "deploy_ffa_dominate")
             return mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand) || fallbackAnchor(step, tutorial);
-        if (guide.kind === "world" && ["landing", "warship", "warship_destination"].includes(guide.target))
+        if (guide.kind === "world" && guide.target === "landing") {
+            if (Number(tutorial.facts?.boats_in_flight || 0) > 0 && tutorial.active_boat) {
+                const boat = mapGuideAnchor(tutorial.active_boat);
+                if (boat) return { ...boat, instruction: tr(step.title_key) };
+            }
+            return mapGuideAnchor(tutorial.landing) || fallbackAnchor(step, tutorial);
+        }
+        if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
             return mapGuideAnchor(tutorial[guide.target]) || fallbackAnchor(step, tutorial);
         if (guide.kind === "world" && guide.target === "second_place_city") {
             const activeNuke =
@@ -743,7 +747,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (!action || action.offscreen || !["attack", "expand", "attack_path"].includes(mode)) {
                     return markedFallback();
                 }
-                return { x: action.x, y: action.y, cameraTracked: true };
+                return { x: action.x, y: action.y, ...anchorWorld(action), cameraTracked: true };
             }
             const targetEntity = mode === "attack" ? targetNameplate(tutorial) : null;
             if (targetEntity) return targetEntity;
@@ -759,6 +763,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                       x: Number(targetAction.x),
                       y: Number(targetAction.y),
                       offscreen: Boolean(targetAction.offscreen),
+                      ...anchorWorld(targetAction),
                       cameraTracked: true,
                   }
                 : markedFallback();
@@ -849,32 +854,48 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         let result;
         if (guide.kind === "world") {
             if (guide.target === "upgrade_structure") {
-                // A level goal takes the Max button (Lv.N in one order); +1 is for a single level.
-                const card = "#sow-hud-map-menu.is-building-card ";
-                const maxBtn =
-                    triggerType === "structure_level" && typeof document.querySelector === "function"
-                        ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure_max"]')
+                const openBuilding =
+                    hud?.map_menu?.open && hud.map_menu.view === "building_details"
+                        ? hud.map_menu.building
                         : null;
-                const upgradeBtn =
-                    maxBtn && !maxBtn.matches(":disabled") && maxBtn.getClientRects().length > 0
-                        ? maxBtn
-                        : typeof document.querySelector === "function"
-                          ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure"]')
-                          : null;
-                if (
-                    upgradeBtn && !upgradeBtn.matches(":disabled") &&
-                    typeof upgradeBtn.getClientRects === "function" &&
-                    upgradeBtn.getClientRects().length > 0 &&
-                    window.SOWCampaignView &&
-                    typeof window.SOWCampaignView.resolveUiAnchor === "function"
-                ) {
-                    const uiAnchor = window.SOWCampaignView.resolveUiAnchor(upgradeBtn, null);
+                const expectedKind = step.trigger?.kind || "City";
+                const expectedId = Number(tutorial.upgrade_buildings?.[expectedKind]?.id);
+                const upgradingId = Number(tutorial.upgrading_buildings?.[expectedKind]?.id);
+                const openMatchesTarget =
+                    Boolean(openBuilding) &&
+                    String(openBuilding.kind || "") === String(expectedKind) &&
+                    (runtime.episodeId !== "deploy_ffa" ||
+                        !Number.isFinite(expectedId) ||
+                        Number(openBuilding.building_id) === expectedId ||
+                        (Number.isFinite(upgradingId) && Number(openBuilding.building_id) === upgradingId));
+                if (openMatchesTarget) {
+                    // A level goal takes the Max button (Lv.N in one order); +1 is for a single level.
+                    const card = "#sow-hud-map-menu.is-building-card ";
+                    const maxBtn =
+                        triggerType === "structure_level" && typeof document.querySelector === "function"
+                            ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure_max"]')
+                            : null;
+                    const upgradeBtn =
+                        maxBtn && !maxBtn.matches(":disabled") && maxBtn.getClientRects().length > 0
+                            ? maxBtn
+                            : typeof document.querySelector === "function"
+                              ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure"]')
+                              : null;
                     if (
-                        uiAnchor &&
-                        Number.isFinite(Number(uiAnchor.x)) &&
-                        Number.isFinite(Number(uiAnchor.y))
+                        upgradeBtn && !upgradeBtn.matches(":disabled") &&
+                        typeof upgradeBtn.getClientRects === "function" &&
+                        upgradeBtn.getClientRects().length > 0 &&
+                        window.SOWCampaignView &&
+                        typeof window.SOWCampaignView.resolveUiAnchor === "function"
                     ) {
-                        result = uiAnchor;
+                        const uiAnchor = window.SOWCampaignView.resolveUiAnchor(upgradeBtn, null);
+                        if (
+                            uiAnchor &&
+                            Number.isFinite(Number(uiAnchor.x)) &&
+                            Number.isFinite(Number(uiAnchor.y))
+                        ) {
+                            result = uiAnchor;
+                        }
                     }
                 }
             }
@@ -889,7 +910,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         fallbackAnchor(step, tutorial)
                     );
                 }
-                result = { x: Number(point.x), y: Number(point.y) };
+                result = {
+                    x: Number(point.x),
+                    y: Number(point.y),
+                    ...(point.offscreen != null ? { offscreen: Boolean(point.offscreen) } : {}),
+                    ...anchorWorld(point),
+                };
             }
         } else {
             if (guide.target === "era_offer_card") {
@@ -946,11 +972,17 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             ) {
                 return fallbackAnchor(step, tutorial);
             }
+            if (
+                step.id === "deploy_ffa_rankings_focus" &&
+                Boolean((guideFacts || hud?.tutorial?.facts)?.rankings_second_clicked)
+            ) {
+                return null;
+            }
             const source = window.SOWCampaignView.resolveUiTarget(
                 guide.target,
                 document,
                 runtime.episodeId || undefined,
-                guideFacts,
+                guideFacts || hud?.tutorial?.facts,
             );
             if (!source || source.matches(":disabled") || source.getClientRects().length === 0) {
                 const panelKind = BUILDING_PANEL_TARGETS[guide.target];

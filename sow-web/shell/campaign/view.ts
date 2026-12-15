@@ -17,6 +17,15 @@ export function resolveUiTarget(
             ) || null
         );
     }
+    if (key === "rankings_second" && typeof root.querySelectorAll === "function") {
+        const cards = Array.from(root.querySelectorAll<HTMLElement>(selector));
+        const targetId = _facts?.rank_target_player_id;
+        if (targetId != null) {
+            const exact = cards.find((node) => Number(node.dataset.playerId) === Number(targetId));
+            if (exact) return exact;
+        }
+        return cards[1] || cards[0] || null;
+    }
     if (key === "hud_center_camera" && typeof root.querySelectorAll === "function") {
         const matches = root.querySelectorAll<HTMLElement>(selector);
         if (matches.length > 1) {

@@ -392,10 +392,10 @@ export const UI_TARGETS: Record<string, string> = {
     menu_campaign: '#sow-menu [data-command="open_campaign"]',
     campaign_replay: '#sow-menu [data-command="start_campaign_episode"][data-episode-id]',
     menu_lobby: "#sow-menu .sow-menu__home-public [data-lobby-card]",
-    menu_heroes: '#sow-menu [data-nav-screen="heroes"]',
+    menu_heroes: '#sow-menu .sow-menu__main-nav-item[data-nav-screen="heroes"]',
     menu_missions: '#sow-menu [data-command="open_missions"]',
     menu_ranked: '#sow-menu [data-command="quick_match"]',
-    menu_store: '#sow-menu [data-nav-screen="store"]',
+    menu_store: '#sow-menu .sow-menu__main-nav-item[data-nav-screen="store"]',
     menu_skins: '#sow-menu [data-command="open_skin_picker"]',
     menu_browser: '#sow-menu [data-command="open_browser"]',
     menu_create: '#sow-menu .sow-custom-hub__tab[data-command="open_create"]',
@@ -408,6 +408,7 @@ export const UI_TARGETS: Record<string, string> = {
     hud_council_attack_off: '#sow-hud [data-council-row="attack"] [data-council-value="0"]',
     hud_council_attack_aggressive:
         '#sow-hud .sow-council__row[data-council-row="attack"] [data-council-shift="2"][data-council-value="3"]',
+    hud_council_nukes_on: '#sow-hud [data-council-row="nukes"] [data-council-value="1"]',
     hud_council_close: "#sow-hud .sow-policies__close",
     hud_inbox: '#sow-hud [data-command="toggle_inbox"]',
     dock_city: '#sow-hud [data-command="select_building"][data-kind="City"]',
@@ -450,6 +451,7 @@ export const UI_TARGETS: Record<string, string> = {
     fleet_order_patrol: '#sow-hud-fleet-control [data-fleet-order="patrol"]',
     map_back: "#sow-hud [data-map-back]",
     rankings: '#sow-hud [data-command="toggle_leaderboard"]',
+    rankings_second: '#sow-hud-leaderboard .sow-hud__player-card[data-command="focus_player"]',
     deploy_timer: "#sow-hud-deploy-timer",
     era_offer_card: ".sow-era:not(.hidden) .sow-era__card",
     rankings_close: '#sow-hud .sow-hud__close-btn[data-command="toggle_leaderboard"]',
@@ -461,6 +463,7 @@ export const COUNCIL_SELECTIONS: Record<string, [number, number]> = {
     hud_council_attack_passive: [12, 4],
     hud_council_attack_off: [12, 0],
     hud_council_attack_aggressive: [12, 12],
+    hud_council_nukes_on: [1024, 0],
 };
 export const ROUTE_FACTS: readonly string[] = Object.freeze([
     ...Object.values(METRICS),
@@ -528,6 +531,7 @@ export function guideAction(step: CampaignStep): string | null {
     if (trigger.type === "resource_transfer") return "send";
     if (trigger.type === "resource_request") return "request";
     if (trigger.type === "alliance_request") return "select";
+    if (trigger.type === "nuke") return "nuke";
     if (["territory", "attack", "kills", "defeated", "eliminated"].includes(trigger.type)) {
         return trigger.type === "territory" ? "expand" : "attack";
     }

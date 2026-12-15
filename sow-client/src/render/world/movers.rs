@@ -777,6 +777,40 @@ impl MoverScene {
         Some(self.nuke_arcs.get(&key)?.point_at(slot.path_progress_curr))
     }
 
+    /// Exact interpolated world position of a live nuke along its curved Bezier arc.
+    pub(crate) fn interpolated_nuke_world(
+        &self,
+        nuke_id: u64,
+        linear_alpha: f32,
+    ) -> Option<[f32; 2]> {
+        let key = nuke_id | (1u64 << 63);
+        let slot = self.slots.get(*self.id_to_idx.get(&key)? as usize)?;
+        let alpha = linear_alpha.clamp(0.0, 1.0);
+        let progress =
+            slot.path_progress_prev + (slot.path_progress_curr - slot.path_progress_prev) * alpha;
+        if let Some(path) = self.nuke_arcs.get(&key) {
+            return Some(path.point_at(progress));
+        }
+        Some([
+            slot.prev_x + (slot.curr_x - slot.prev_x) * alpha,
+            slot.prev_y + (slot.curr_y - slot.prev_y) * alpha,
+        ])
+    }
+
+    /// Exact interpolated world position of a live fleet (Warship or TransportShip).
+    pub(crate) fn interpolated_fleet_world(
+        &self,
+        fleet_id: u64,
+        linear_alpha: f32,
+    ) -> Option<[f32; 2]> {
+        let slot = self.slots.get(*self.id_to_idx.get(&fleet_id)? as usize)?;
+        let alpha = linear_alpha.clamp(0.0, 1.0);
+        Some([
+            slot.prev_x + (slot.curr_x - slot.prev_x) * alpha,
+            slot.prev_y + (slot.curr_y - slot.prev_y) * alpha,
+        ])
+    }
+
     fn remove_dead_slots(&mut self, dead: &[u64]) {
         for &id in dead {
             let path = self.arc_paths.remove(&id);

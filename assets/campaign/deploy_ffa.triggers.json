@@ -19,7 +19,7 @@
     "starting_troops": 5000,
     "starting_gold": 100,
     "player_starting_troops": 50000,
-    "player_starting_gold": 3000,
+    "player_starting_gold": 200,
     "deployment_practice": "ffa",
     "all_hero_bots": true,
     "bot_iq": 60,
@@ -48,7 +48,7 @@
         "relation": "enemy",
         "can_attack_player": false,
         "can_request_alliance": false,
-        "gold_loot_override": 35000
+        "gold_loot_override": 1500
       },
       {
         "faction_id": "first_ally",
@@ -58,7 +58,7 @@
         "can_attack_player": false,
         "can_request_alliance": false,
         "accepts_alliance_requests": true,
-        "gold_loot_override": 60000
+        "gold_loot_override": 2500
       },
       {
         "faction_id": "second_ally",
@@ -67,7 +67,7 @@
         "can_attack_player": false,
         "can_request_alliance": false,
         "accepts_alliance_requests": true,
-        "gold_loot_override": 85000
+        "gold_loot_override": 4000
       }
     ]
   },
@@ -98,6 +98,7 @@
       "show_title": true,
       "speaker": "six_sky",
       "pause_game": true,
+      "attack_ratio_on_enter": 0.01,
       "title_key": "tutorial.campaign_deploy_ffa_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_intro_body",
       "host": {
@@ -363,7 +364,7 @@
         "type": "ui",
         "scope": "step",
         "action": "attack_ratio",
-        "value": 0.65
+        "value": 0.2
       },
       "guide": {
         "kind": "ui",
@@ -402,6 +403,22 @@
         "kind": "world",
         "target": "assault",
         "gesture": "tap"
+      }
+    },
+    {
+      "id": "deploy_ffa_city_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_city_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_city_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
       }
     },
     {
@@ -519,6 +536,22 @@
       }
     },
     {
+      "id": "deploy_ffa_era2_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_era2_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_era2_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
       "id": "deploy_ffa_city_select_era2",
       "type": "objective",
       "speaker": "six_sky",
@@ -573,7 +606,8 @@
       },
       "marker": {
         "target": "player"
-      }
+      },
+      "grant_gold_on_enter": 450
     },
     {
       "id": "deploy_ffa_city_era2_ready",
@@ -744,6 +778,22 @@
       "pause_game": false,
       "marker": {
         "target": "rival"
+      }
+    },
+    {
+      "id": "deploy_ffa_diplomacy_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_diplomacy_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_diplomacy_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
       }
     },
     {
@@ -1183,6 +1233,22 @@
       }
     },
     {
+      "id": "deploy_ffa_naval_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_naval_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_naval_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
       "id": "deploy_ffa_port_place",
       "type": "objective",
       "speaker": "six_sky",
@@ -1209,7 +1275,7 @@
       "marker": {
         "target": "player"
       },
-      "grant_gold_on_enter": 1500
+      "grant_gold_on_enter": 400
     },
     {
       "id": "deploy_ffa_port_ready",
@@ -1409,6 +1475,22 @@
       "pause_game": false
     },
     {
+      "id": "deploy_ffa_nuclear_era_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_nuclear_era_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_nuclear_era_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
       "id": "deploy_ffa_city_select_nuclear",
       "type": "objective",
       "speaker": "six_sky",
@@ -1465,7 +1547,23 @@
       "marker": {
         "target": "player"
       },
-      "grant_gold_on_enter": 100000
+      "grant_gold_on_enter": 85000
+    },
+    {
+      "id": "deploy_ffa_nuclear_camp_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_nuclear_camp_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_nuclear_camp_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
     },
     {
       "id": "deploy_ffa_camp_place",
@@ -1580,7 +1678,8 @@
       },
       "marker": {
         "target": "player"
-      }
+      },
+      "grant_gold_on_enter": 6000
     },
     {
       "id": "deploy_ffa_rankings_open",
@@ -1607,6 +1706,33 @@
         "side": "right"
       },
       "pause_game": false
+    },
+    {
+      "id": "deploy_ffa_rankings_focus",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_rankings_focus_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_rankings_focus_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "rankings_second",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "rankings_second",
+        "gesture": "tap"
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "left"
+      },
+      "pause_game": false,
+      "dim_outside": false
     },
     {
       "id": "deploy_ffa_rankings_close",
@@ -1640,7 +1766,6 @@
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_atom_select_title",
       "hint_key": "tutorial.campaign_deploy_ffa_atom_select_hint",
-      "grant_gold_on_enter": 5000,
       "trigger": {
         "type": "ui",
         "scope": "step",
@@ -1660,7 +1785,7 @@
         "side": "right"
       },
       "pause_game": false,
-      "grant_gold_on_enter": 15000
+      "grant_gold_on_enter": 8000
     },
     {
       "id": "deploy_ffa_atom_launch",
@@ -1772,7 +1897,8 @@
       },
       "marker": {
         "target": "player"
-      }
+      },
+      "grant_gold_on_enter": 6500
     },
     {
       "id": "deploy_ffa_hydrogen_select",
@@ -1780,7 +1906,6 @@
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_hydrogen_select_title",
       "hint_key": "tutorial.campaign_deploy_ffa_hydrogen_select_hint",
-      "grant_gold_on_enter": 10000,
       "trigger": {
         "type": "ui",
         "scope": "step",
@@ -1800,7 +1925,7 @@
         "side": "right"
       },
       "pause_game": false,
-      "grant_gold_on_enter": 65000
+      "grant_gold_on_enter": 50000
     },
     {
       "id": "deploy_ffa_hydrogen_launch",
@@ -1912,7 +2037,8 @@
       },
       "marker": {
         "target": "player"
-      }
+      },
+      "grant_gold_on_enter": 12000
     },
     {
       "id": "deploy_ffa_mirv_select",
@@ -1920,7 +2046,6 @@
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_mirv_select_title",
       "hint_key": "tutorial.campaign_deploy_ffa_mirv_select_hint",
-      "grant_gold_on_enter": 20000,
       "trigger": {
         "type": "ui",
         "scope": "step",
@@ -1940,7 +2065,7 @@
         "side": "right"
       },
       "pause_game": false,
-      "grant_gold_on_enter": 260000
+      "grant_gold_on_enter": 250000
     },
     {
       "id": "deploy_ffa_mirv_launch",
@@ -1997,6 +2122,22 @@
       "pause_game": false
     },
     {
+      "id": "deploy_ffa_boat_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_boat_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_boat_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
       "id": "deploy_ffa_cross",
       "type": "objective",
       "speaker": "six_sky",
@@ -2021,6 +2162,103 @@
         "target": "landing",
         "gesture": "tap"
       }
+    },
+    {
+      "id": "deploy_ffa_automator_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_automator_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_automator_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
+      "id": "deploy_ffa_automator_open",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_automator_open_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_automator_open_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council",
+        "gesture": "tap"
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "left"
+      },
+      "pause_game": false,
+      "dim_outside": false
+    },
+    {
+      "id": "deploy_ffa_automator_config",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_automator_config_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_automator_config_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_nukes_on",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_nukes_on",
+        "gesture": "tap"
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "left"
+      },
+      "pause_game": false,
+      "dim_outside": false
+    },
+    {
+      "id": "deploy_ffa_automator_close",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_automator_close_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_automator_close_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_close",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_close",
+        "gesture": "tap"
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "left"
+      },
+      "pause_game": false,
+      "dim_outside": false
     },
     {
       "id": "deploy_ffa_dominate",
