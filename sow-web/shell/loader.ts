@@ -533,6 +533,18 @@
         }
     }
 
+    function completeLoaderCycle(cycleId: number) {
+        completedLoaderCycleId = cycleId;
+        if (!loaderReadyDispatched) {
+            loaderReadyDispatched = true;
+            window.SOW_INITIAL_LOADER_READY = true;
+            window.dispatchEvent(new Event("sow:loader-ready"));
+        }
+        window.dispatchEvent(
+            new CustomEvent("sow:loader-cycle-ready", { detail: { cycle_id: cycleId } }),
+        );
+    }
+
     function finish(cycleId: number) {
         if (!root || !loaderVisible || cycleId !== activeLoaderCycleId || cycleId <= completedLoaderCycleId)
             return;
@@ -570,15 +582,7 @@
             loaderVisible = false;
             finishing = false;
             finishingLoaderCycleId = -1;
-            completedLoaderCycleId = cycleId;
-            if (!loaderReadyDispatched) {
-                loaderReadyDispatched = true;
-                window.SOW_INITIAL_LOADER_READY = true;
-                window.dispatchEvent(new Event("sow:loader-ready"));
-            }
-            window.dispatchEvent(
-                new CustomEvent("sow:loader-cycle-ready", { detail: { cycle_id: cycleId } }),
-            );
+            completeLoaderCycle(cycleId);
 
             if (isReducedMotion()) {
                 root.classList.remove("is-entering", "is-exiting");
@@ -646,7 +650,10 @@
         }
         if (state.intro_draft_prewarm === true) {
             latestLoaderState = state;
-            if (root && loaderVisible) {
+            // A new cycle can interrupt the previous fade after loaderVisible
+            // was cleared but before the element was actually hidden.
+            if (root && (loaderVisible || root.getAttribute("aria-hidden") !== "true")) {
+                cancelFinishTimers();
                 stopProgress();
                 root.classList.remove("is-entering", "is-exiting");
                 root.style.transition = "none";
@@ -669,7 +676,21 @@
         // The final Playing payload omits the hero catalog; keep this cycle's catalog so its art still resolves.
         if (!state.leaders && latestLoaderState && latestLoaderState.leaders && loaderCycleId(latestLoaderState) === cycleId)
             state = { ...state, leaders: latestLoaderState.leaders };
+        // The draft already hid this cycle. A ready map can be revealed directly
+        // while still notifying music and the menu that the cycle completed.
+        const readyBehindDraft =
+            !loaderVisible &&
+            state.loader_job === "EnterGame" &&
+            state.loader_done === true &&
+            latestLoaderState?.intro_draft_prewarm === true &&
+            loaderCycleId(latestLoaderState) === cycleId;
         latestLoaderState = state;
+        if (readyBehindDraft) {
+            syncLoaderArt(state);
+            window.SOW_trackExperienceEvent?.({ name: "shell_loaded" });
+            completeLoaderCycle(cycleId);
+            return;
+        }
         if (state.loader_done === true && state.loader_job === "Boot") {
             finish(cycleId);
             return;

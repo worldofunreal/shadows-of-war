@@ -33,6 +33,7 @@ import {
 const INTERACTIVE_SELECTOR = [
     "button",
     "[data-command]",
+    ".sow-story__hero-draft-card",
     "[role='button']",
     "[role='tab']",
     "[data-role='dropdown-option']",
@@ -125,6 +126,7 @@ function isSoftControl(el: HTMLElement): boolean {
 function isCardControl(el: HTMLElement): boolean {
     return (
         el.classList.contains("sow-heroes__card") ||
+        el.classList.contains("sow-story__hero-draft-card") ||
         el.classList.contains("sow-menu__lobby") ||
         el.classList.contains("sow-campaign__episode") ||
         el.classList.contains("sow-store__card") ||

@@ -1,6 +1,6 @@
 import { fillAvatarMarkup } from "./avatar-presentation.ts";
 import { BUILDING_PICK_TARGETS, campaignBaseExpressions } from "./campaign/rules.ts";
-import { AudioCue, playUiCue } from "./audio/index.ts";
+import { AudioCue, installSurfaceHoverPressAudio, playUiCue, UiBattleLaunchSubtype } from "./audio/index.ts";
 import {
     browserZoomInputMode,
     esc,
@@ -491,8 +491,14 @@ interface TutorialRuntime {
 
         const HERO_DRAFT_VERTICAL_MEDIA = "(orientation: portrait)";
         const focusBefore = document.activeElement;
+        // The campaign view replaces #sow-story as soon as gameplay starts.
+        // Keep the deal on its own layer until the chosen card finishes its exit.
+        const draft = document.createElement("div");
+        draft.id = "sow-story-root";
+        draft.className = "sow-story has-hero-draft";
         const backdrop = document.createElement("div");
         backdrop.className = "sow-story__hero-draft-backdrop";
+        draft.appendChild(backdrop);
         const panel = document.createElement("section");
         panel.className = "sow-story__hero-draft-panel";
         panel.setAttribute("role", "dialog");
@@ -503,27 +509,17 @@ interface TutorialRuntime {
 
         const head = document.createElement("header");
         head.className = "sow-story__hero-draft-head";
-        const headCopy = document.createElement("div");
-        headCopy.className = "sow-story__hero-draft-head-copy";
-        const titleRow = document.createElement("div");
-        titleRow.className = "sow-story__hero-draft-title-row";
         const heading = document.createElement("h1");
         heading.id = "sow-story-hero-draft-title";
         heading.className = "sow-story__hero-draft-title";
         heading.textContent = draftText("tutorial.hero_draft_title", "Choose your hero");
-        const rarity = document.createElement("span");
-        rarity.className = "sow-heroes__rarity-tag sow-story__hero-draft-rarity";
-        rarity.dataset.rarity = "common";
-        rarity.textContent = draftText("heroes.rarity_common", "Common");
-        titleRow.append(heading, rarity);
         const copy = document.createElement("p");
         copy.id = "sow-story-hero-draft-copy";
-        copy.className = "sow-story__hero-draft-copy";
+        copy.hidden = true;
         copy.textContent = draftText(
             "tutorial.hero_draft_body",
             "Choose one of three Common heroes for this match. You can reroll once; the new offer will be different.",
         );
-        headCopy.append(titleRow, copy);
 
         const cancel = document.createElement("button");
         cancel.type = "button";
@@ -531,82 +527,97 @@ interface TutorialRuntime {
         cancel.setAttribute("aria-label", draftText("menu.close", "Close"));
         cancel.innerHTML =
             "<svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' aria-hidden='true'><line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/></svg>";
-        head.append(headCopy, cancel);
 
         const cards = document.createElement("div");
         cards.className = "sow-story__hero-draft-cards";
         cards.setAttribute("role", "listbox");
         cards.setAttribute("aria-label", draftText("tutorial.hero_draft_title", "Choose your hero"));
 
-        const actions = document.createElement("div");
-        actions.className = "sow-story__hero-draft-actions";
+        let rerollUsed = false;
         const reroll = document.createElement("button");
         reroll.type = "button";
         reroll.className = "sow-story__hero-draft-reroll";
         reroll.innerHTML =
-            "<svg class='sow-story__hero-draft-btn-icon' viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='23 4 23 10 17 10'/><path d='M20.49 15a9 9 0 1 1-2.12-9.36L23 10'/></svg><span class='sow-story__hero-draft-reroll-label'></span>";
-        const rerollLabel = reroll.querySelector<HTMLSpanElement>(".sow-story__hero-draft-reroll-label")!;
-
-        const confirm = document.createElement("button");
-        confirm.type = "button";
-        confirm.className = "sow-story__hero-draft-confirm";
-        confirm.disabled = true;
-        confirm.innerHTML =
-            "<span class='sow-story__hero-draft-cta-sheen' aria-hidden='true'></span>" +
-            "<span class='sow-story__hero-draft-confirm-label'></span>" +
-            "<svg class='sow-story__hero-draft-btn-icon' viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polygon points='6 4 20 12 6 20 6 4' fill='currentColor' stroke='none'/></svg>";
-        const confirmLabel = confirm.querySelector<HTMLSpanElement>(".sow-story__hero-draft-confirm-label")!;
-        actions.append(reroll, confirm);
-        panel.append(head, cards, actions);
+            "<svg viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
+            "<path d='M3 10a9 9 0 0 1 15.4-4.4L21 8m0-5v5h-5M21 14a9 9 0 0 1-15.4 4.4L3 16m0 5v-5h5'/></svg>" +
+            "<span aria-hidden='true'>1</span>";
+        const updateReroll = () => {
+            reroll.disabled = rerollUsed;
+            reroll.title = draftText(
+                rerollUsed ? "tutorial.hero_draft_reroll_used" : "tutorial.hero_draft_reroll",
+                rerollUsed ? "Reroll used" : "Reroll once",
+            );
+            reroll.setAttribute("aria-label", reroll.title);
+            reroll.querySelector("span")!.textContent = rerollUsed ? "0" : "1";
+        };
+        head.append(reroll, heading, cancel);
+        panel.append(head, copy, cards);
+        installSurfaceHoverPressAudio(panel);
         backdrop.appendChild(panel);
 
         if (introDraftWorldReady) backdrop.classList.add("is-world-ready");
 
-        let rerollUsed = false;
         let draftClosed = false;
         let prewarmSent = false;
         let prewarmData: LoadedTutorialEpisode | null = null;
         let selectedSlug: string | null = null;
         const prefersReducedMotion = () =>
             Boolean(
-                window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+                menuUi.state?.settings?.reduced_motion ||
+                    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
                     document.documentElement.dataset.sowGpuTier === "low",
             );
-        const finalizeDraftClose = () => {
-            backdrop.remove();
-            if (heroDraftModal === backdrop) heroDraftModal = null;
-            root.classList.remove("is-modal", "has-hero-draft");
-            if (!runtime.machine) root.hidden = true;
-            if (focusBefore instanceof HTMLElement && focusBefore.isConnected)
-                focusBefore.focus({ preventScroll: true });
-        };
-        const closeDraft = (exitMode: "none" | "game" | "loader" = "none") => {
+        draft.classList.toggle("is-reduced", prefersReducedMotion());
+        const closeDraft = (launch: boolean) => {
             if (draftClosed) return;
             draftClosed = true;
             document.removeEventListener("keydown", onDraftKeyDown);
-            if (exitMode === "none" || prefersReducedMotion()) {
-                finalizeDraftClose();
+            panel.inert = true;
+            if (!launch) draft.removeAttribute("id"); // Release the draft music cue on cancel.
+            const finish = () => {
+                draft.remove();
+                if (heroDraftModal === backdrop) heroDraftModal = null;
+                if (!launch && focusBefore instanceof HTMLElement && focusBefore.isConnected)
+                    focusBefore.focus({ preventScroll: true });
+            };
+            if (draft.classList.contains("is-reduced") || prefersReducedMotion()) {
+                finish();
                 return;
             }
-            const exitMs = exitMode === "game" ? 270 : 210;
-            backdrop.classList.add(
-                exitMode === "game" ? "is-exiting-to-game" : "is-exiting-to-loader",
-            );
-            window.setTimeout(finalizeDraftClose, exitMs);
+            const duration = launch ? 520 : 160;
+            const chosen = cards.querySelector<HTMLElement>(".sow-story__hero-draft-card.is-selected");
+            if (launch && chosen) {
+                // Use layout coordinates even if a card is mid-deal or lifted on hover.
+                const x = (cards.clientWidth - chosen.offsetWidth) / 2 - chosen.offsetLeft + cards.scrollLeft;
+                const y = (cards.clientHeight - chosen.offsetHeight) / 2 - chosen.offsetTop + cards.scrollTop;
+                chosen.style.setProperty("--draft-x", x + "px");
+                chosen.style.setProperty("--draft-y", y + "px");
+            }
+            backdrop.style.setProperty("--draft-exit", duration + "ms");
+            backdrop.classList.add(launch ? "is-launching" : "is-closing");
+            // A suspended tab or a change to reduced motion can cancel animationend.
+            const fallback = window.setTimeout(finish, duration + 100);
+            backdrop.addEventListener("animationend", (event) => {
+                if (event.target !== backdrop || event.animationName !== "sow-draft-exit") return;
+                window.clearTimeout(fallback);
+                finish();
+            });
         };
         const cancelDraft = () => {
+            if (draftClosed) return;
             if (fromBoot) {
                 if (!send("cancel_intro_draft")) return;
             } else if (prewarmSent) {
                 send("cancel_intro_draft");
             }
             playUiCue(AudioCue.UiModalClose, 0, 0.35);
-            closeDraft("none");
+            closeDraft(false);
         };
         const choose = (hero: MenuLeader) => {
             if (draftClosed || !currentOffer.some((offered) => offered.slug === hero.slug)) return;
-            void window.SOW_prepareLeaderArt?.(leaderArtSlug(hero), "high", true);
-            playUiCue(AudioCue.UiBattleLaunch, 0, 0.45);
+            selectHero(hero, false);
+            playUiCue(AudioCue.UiBattleLaunch, UiBattleLaunchSubtype.Launch, 0.8);
+            closeDraft(true);
             if (prewarmSent && prewarmData) {
                 const chosenDefinition: CampaignDefinition = {
                     ...prewarmData.definition,
@@ -657,10 +668,8 @@ interface TutorialRuntime {
                     episode_id: episodeId,
                     player_leader: hero.slug,
                 });
-                closeDraft(introDraftWorldReady ? "game" : "loader");
                 return;
             }
-            closeDraft("loader");
             startEpisode(episodeId, fromBoot, hero.slug, preparedEpisode);
         };
         const syncSelectionUi = () => {
@@ -674,25 +683,9 @@ interface TutorialRuntime {
                 cardEl.classList.toggle("is-selected", isSelected);
                 cardEl.setAttribute("aria-selected", isSelected ? "true" : "false");
             }
-            reroll.disabled = rerollUsed;
-            rerollLabel.textContent = draftText(
-                rerollUsed ? "tutorial.hero_draft_reroll_used" : "tutorial.hero_draft_reroll",
-                rerollUsed ? "Reroll used" : "Reroll · 1 left",
-            );
-            confirm.disabled = !selectedHero;
-            if (selectedHero) {
-                const heroName = leaderDisplayName(selectedHero);
-                confirmLabel.textContent = draftText(
-                    "site.play_leader",
-                    "PLAY " + heroName,
-                    { name: heroName },
-                );
-            } else {
-                confirmLabel.textContent = draftText("site.play", "PLAY");
-            }
         };
         const selectHero = (hero: MenuLeader, playCue: boolean) => {
-            if (!currentOffer.some((offered) => offered.slug === hero.slug)) return;
+            if (draftClosed || !currentOffer.some((offered) => offered.slug === hero.slug)) return;
             const changed = selectedSlug !== hero.slug;
             selectedSlug = hero.slug;
             syncSelectionUi();
@@ -748,7 +741,6 @@ interface TutorialRuntime {
                 const onInteractive =
                     active === cancel ||
                     active === reroll ||
-                    active === confirm ||
                     Boolean(active instanceof Element && active.closest(".sow-story__hero-draft-card"));
                 if (selected && !onInteractive) {
                     event.preventDefault();
@@ -836,36 +828,29 @@ interface TutorialRuntime {
                         );
                     }
                 }
-                card.addEventListener("click", () => {
-                    if (selectedSlug === hero.slug) choose(hero);
-                    else selectHero(hero, true);
-                });
+                card.addEventListener("click", () => choose(hero));
                 card.addEventListener("keydown", (event) => {
                     if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
-                        if (selectedSlug === hero.slug) choose(hero);
-                        else selectHero(hero, true);
+                        if (!event.repeat) choose(hero);
                     }
                 });
                 cards.appendChild(card);
             });
             fillAvatarMarkup(cards);
-            syncSelectionUi();
+            updateReroll();
         };
         reroll.addEventListener("click", () => {
-            if (rerollUsed) return;
+            if (draftClosed || rerollUsed) return;
             const offerIds = new Set(firstOffer.map((hero) => hero.slug));
             const nextOffer = drawHeroOffer(pool, 3 - firstFemaleCount, offerIds);
             if (nextOffer.length !== 3) return;
             currentOffer = nextOffer;
             rerollUsed = true;
-            playUiCue(AudioCue.UiClick, 0, 0.4);
+            playUiCue(AudioCue.UiCelebrationFly, 0, 0.5);
+            cards.classList.add("is-redealt");
             renderOffer();
             panel.focus({ preventScroll: true });
-        });
-        confirm.addEventListener("click", () => {
-            const selected = currentOffer.find((offered) => offered.slug === selectedSlug);
-            if (selected) choose(selected);
         });
         cancel.addEventListener("click", cancelDraft);
         backdrop.addEventListener("click", (event) => {
@@ -873,9 +858,7 @@ interface TutorialRuntime {
         });
         document.addEventListener("keydown", onDraftKeyDown);
         heroDraftModal = backdrop;
-        root.classList.add("sow-story", "is-modal", "has-hero-draft");
-        root.hidden = false;
-        root.appendChild(backdrop);
+        document.body.appendChild(draft);
         renderOffer();
         // Prewarm the intro episode (map, engine, GPU pipelines) immediately while
         // the player reads cards; committing their choice swaps player_leader in <1ms.
@@ -2457,7 +2440,8 @@ interface TutorialRuntime {
     window.SOW_tutorial_exit_context = tutorialExitContext;
     window.SOW_tutorial_menu_state_update = function (state: CampaignRecord) {
         introDraftWorldReady = Boolean(state && state.intro_draft_ready);
-        if (heroDraftModal) heroDraftModal.classList.toggle("is-world-ready", introDraftWorldReady);
+        if (heroDraftModal && !heroDraftModal.classList.contains("is-launching"))
+            heroDraftModal.classList.toggle("is-world-ready", introDraftWorldReady);
         const phase = state && state.phase;
         if (phase !== "MainMenu") menuGuide.pause();
         if (phase === "MainMenu" && runtime.lastPhase !== "MainMenu" && !(state && state.boot_campaign)) {

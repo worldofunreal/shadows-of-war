@@ -988,7 +988,10 @@ function syncMenuMusic(nextState: MenuState | null, userGesture: boolean, volume
         return;
     }
     if (menuMusicResetOnMenuReturn(previousState, nextState)) menuMusicReset();
-    menuMusicSetTrack(nextState.phase === "Playing" ? "gameplay" : "menu");
+    const introDraftActive = Boolean(
+        document.getElementById("sow-story-root")?.classList.contains("has-hero-draft"),
+    );
+    menuMusicSetTrack(nextState.phase === "Playing" || introDraftActive ? "gameplay" : "menu");
     if (!menuMusicCanPlay()) {
         menuMusicPausePlayback();
         return;
