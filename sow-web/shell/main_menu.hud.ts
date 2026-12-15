@@ -2535,7 +2535,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '<aside class="sow-hud__left-rail" id="sow-hud-left-rail">' +
       '  <div class="sow-hud__rail-card">' +
       '    <div class="sow-hud__slider-vertical-wrap">' +
-      '      <input type="range" min="5" max="100" value="' +
+      '      <input type="range" min="1" max="100" value="' +
       String(DEFAULT_ATTACK_RATIO * 100) +
       '" step="1" class="sow-hud__range-vertical" id="sow-hud-slider" aria-label="' +
       SOW_t("hud.map_action_attack") +
@@ -3646,7 +3646,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const percent = Math.round(share * 100);
     if (hudRefs.armyRatio && hudRefs.armyRatio.textContent !== percent + "%")
       hudRefs.armyRatio.textContent = percent + "%";
-    const fill = ((percent - 5) / 95) * 100 + "%";
+    const fill = ((Math.max(1, percent) - 1) / 99) * 100 + "%";
     if (
       hudRefs.slider &&
       hudRefs.slider.style.getPropertyValue("--sow-ratio") !== fill
@@ -10588,6 +10588,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "--hover-building-columns",
           String(Math.max(1, Math.min(5, pills.length))),
         );
+        hudRefs.hoverBlds.style.setProperty(
+          "--hover-building-count",
+          String(Math.max(1, pills.length)),
+        );
         hudRefs.hoverBlds.hidden = pills.length === 0;
         hudRefs.hoverBlds.innerHTML = pills.join("");
       }
@@ -10654,20 +10658,21 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
                 '">' +
                 statusIcon(metric.icon, "sow-hud__hover-building-stat-icon") +
                 '<span class="sow-hud__hover-building-stat-copy">' +
-                valueHtml +
-                "<small>" +
+                (valueHtml || gainHtml) +
+                '<span class="sow-hud__hover-building-stat-detail"><small>' +
                 esc(name) +
                 "</small>" +
-                gainHtml +
-                "</span></span>"
+                (val ? gainHtml : "") +
+                "</span></span></span>"
               );
             })
             .join("");
           hudRefs.hoverBuildingPreview.innerHTML = metricHtml
             ? '<div class="sow-hud__hover-building-heading">' +
-              '<b class="sow-hud__hover-building-level">' +
+              buildingIcon(preview.kind, targetLevel, "sow-hud__building-icon sow-hud__hover-preview-sprite") +
+              '<span><b class="sow-hud__hover-building-level">' +
               esc(heading) +
-              '</b><span><strong>' +
+              '</b><strong>' +
               esc(tier.name) +
               '</strong><small>' +
               esc(tier.era) +
@@ -12091,11 +12096,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         hudRefs.mapMenu &&
         hudRefs.mapMenu.classList.contains("is-building-card") &&
         !hudRefs.mapMenu.classList.contains("hidden") &&
-        !hudRefs.mapMenu.contains(target) &&
-        !target.closest("#blade")
+        !hudRefs.mapMenu.contains(target)
       ) {
-        // Click-outside closes the building sheet. Map (canvas) clicks are left
-        // to Rust, which already opens/switches/closes the card on tile clicks.
         setHudPanel(null);
         renderHud();
       }

@@ -291,7 +291,7 @@ impl SfxDirector {
             AudioCue::AttackOrder,
             packed_subtype,
             spatial,
-            commitment.clamp(0.05, 1.0),
+            commitment.clamp(0.01, 1.0),
             None,
         );
     }

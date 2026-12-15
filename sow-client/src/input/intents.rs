@@ -415,7 +415,7 @@ impl SowApp {
                         self.ui.border_flashes.push(flash);
                     }
                 }
-                let commitment = self.ui.app.hud_state.attack_ratio.clamp(0.05, 1.0);
+                let commitment = self.ui.app.hud_state.attack_ratio.clamp(0.01, 1.0);
                 let target_archetype = if attack.target_owner == 0 {
                     0
                 } else {

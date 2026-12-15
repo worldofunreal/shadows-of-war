@@ -1801,7 +1801,7 @@ impl SowApp {
                     self.clamp_camera_to_map();
                 }
                 WebMenuCommand::SetAttackRatio { ratio } => {
-                    self.ui.app.hud_state.attack_ratio = ratio.clamp(0.05, 1.0);
+                    self.ui.app.hud_state.attack_ratio = ratio.clamp(0.01, 1.0);
                 }
                 WebMenuCommand::SpawnTroops => {
                     if let Some(player_id) = self.sim.my_player_id {
@@ -7074,7 +7074,7 @@ fn selected_counterattack_troops(
     if !ratio.is_finite() || !available_troops.is_finite() {
         return None;
     }
-    let troops = available_troops.max(0.0) * f64::from(ratio.clamp(0.05, 1.0));
+    let troops = available_troops.max(0.0) * f64::from(ratio.clamp(0.01, 1.0));
     (troops.is_finite() && troops >= minimum_troops).then_some(troops)
 }
 
