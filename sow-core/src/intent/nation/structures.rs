@@ -1,8 +1,8 @@
 use crate::building::{
     CITY_MIN_SPACING, CityAnchor, city_construction_radius, city_district_kind_limit,
-    count_district_kind_in_city, find_structure_site_near, nearest_match_structure_site_in_bounds,
-    nearest_site_in_city_bounds, structure_build_cost_gold, validate_city_spacing,
-    validate_structure_site,
+    city_has_coastal_water_in_range, count_district_kind_in_city, find_structure_site_near,
+    nearest_match_structure_site_in_bounds, nearest_site_in_city_bounds, structure_build_cost_gold,
+    validate_city_spacing, validate_structure_site,
 };
 use crate::engine::SowEngine;
 
@@ -451,10 +451,22 @@ pub(super) fn find_city_site_from_candidates(
     let map_h = map.height as i32;
     let bounds = (0, 0, map_w - 1, map_h - 1);
     let cfg = &engine.state.config;
+    // If no owned City can host a Port, prefer a coastal site from the same bounded sample.
+    let prefer_coast = !owned_cities.iter().any(|city| {
+        city.active_level > 0
+            && city_has_coastal_water_in_range(
+                map,
+                city.x,
+                city.y,
+                city_construction_radius(city.active_level, cfg),
+            )
+    });
+    let coastal_city_radius = city_construction_radius(1, cfg);
     let mut city_entries = owned_cities.to_vec();
     city_entries.sort_unstable_by_key(|city| city.x);
     let mut nearby = Vec::new();
-    let mut best: Option<(usize, u32)> = None;
+    let mut best: Option<(usize, bool, u32)> = None;
+    let mut inland_fallback = None;
     // Keep the same interior then border sample order. If the capital's area is dense,
     // compare the same bounded set of probes for a site with fewer neighbors.
     let probes = candidates
@@ -486,7 +498,11 @@ pub(super) fn find_city_site_from_candidates(
                 )
                 .is_ok()
             {
-                return Some(tile);
+                let coastal = city_has_coastal_water_in_range(map, ux, uy, coastal_city_radius);
+                if !prefer_coast || coastal {
+                    return Some(tile);
+                }
+                inland_fallback.get_or_insert(tile);
             }
         }
         let Some(site) = nearest_match_structure_site_in_bounds(
@@ -504,24 +520,37 @@ pub(super) fn find_city_site_from_candidates(
         ) else {
             continue;
         };
-        if density_radius == 0 {
-            return Some(site);
-        }
         let (sx, sy) = (site % w, site / w);
+        let coastal = city_has_coastal_water_in_range(map, sx, sy, coastal_city_radius);
+        if density_radius == 0 {
+            if !prefer_coast || coastal {
+                return Some(site);
+            }
+            inland_fallback.get_or_insert(site);
+            continue;
+        }
         let left = city_entries.partition_point(|c| c.x < sx.saturating_sub(density_radius));
         let density = city_entries[left..]
             .iter()
             .take_while(|c| c.x <= sx.saturating_add(density_radius))
             .filter(|c| city_within_radius(**c, sx, sy, density_radius))
             .count();
-        if density == 0 {
+        if density == 0 && (!prefer_coast || coastal) {
             return Some(site);
         }
-        if best.is_none_or(|(best_density, _)| density < best_density) {
-            best = Some((density, site));
+        if best.is_none_or(|(best_density, best_coastal, _)| {
+            let coastal_priority = prefer_coast && coastal;
+            let best_coastal_priority = prefer_coast && best_coastal;
+            if coastal_priority != best_coastal_priority {
+                coastal_priority
+            } else {
+                density < best_density
+            }
+        }) {
+            best = Some((density, coastal, site));
         }
     }
-    best.map(|(_, site)| site)
+    best.map(|(_, _, site)| site).or(inland_fallback)
 }
 
 pub(super) fn city_within_radius(city: CityAnchor, x: u32, y: u32, radius: u32) -> bool {

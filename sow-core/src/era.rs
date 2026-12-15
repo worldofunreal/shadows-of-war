@@ -552,19 +552,14 @@ impl CouncilEconomy {
         CouncilEconomy::Troops,
     ];
 
-    /// Whether this focus founds and upgrades `kind`. Ports and towers use separate modules.
+    /// Whether this focus founds and upgrades `kind`. Ports follow the active economy focus;
+    /// Council Sea settings control naval units, while Towers use the defense module.
     pub const fn builds(self, kind: BuildingKind) -> bool {
         match self {
             Self::Off => false,
-            Self::Balanced => !matches!(kind, BuildingKind::Port | BuildingKind::Tower),
-            Self::Gold => !matches!(
-                kind,
-                BuildingKind::Farm | BuildingKind::Port | BuildingKind::Tower
-            ),
-            Self::Troops => !matches!(
-                kind,
-                BuildingKind::TradingPost | BuildingKind::Port | BuildingKind::Tower
-            ),
+            Self::Balanced => !matches!(kind, BuildingKind::Tower),
+            Self::Gold => !matches!(kind, BuildingKind::Farm | BuildingKind::Tower),
+            Self::Troops => !matches!(kind, BuildingKind::TradingPost | BuildingKind::Tower),
         }
     }
 
@@ -779,7 +774,7 @@ impl PlayerEraCards {
             Skill::Warships => self.council_sea_enabled() && attack >= A::Balanced,
             Skill::Offensive => attack >= A::Balanced,
             Skill::Landings => self.council_sea_enabled() && attack == A::Aggressive,
-            Skill::Ports => self.council_sea_enabled(),
+            Skill::Ports => economy != E::Off,
             Skill::Farms | Skill::Factories | Skill::TradingPosts | Skill::Camps => skill
                 .building()
                 .is_some_and(|(kind, _)| economy.builds(kind)),
@@ -1194,10 +1189,10 @@ impl SowEngine {
                     let cap = if self.legacy_building_rules {
                         b.kind.max_level()
                     } else {
-                        covering
-                            .get(local_i)
-                            .copied()
-                            .map_or_else(|| self.building_upgrade_level_cap(*b), |c| b.kind.max_level().min(c))
+                        covering.get(local_i).copied().map_or_else(
+                            || self.building_upgrade_level_cap(*b),
+                            |c| b.kind.max_level().min(c),
+                        )
                     };
                     if cap >= silo {
                         best = Some((level, index));

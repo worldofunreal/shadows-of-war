@@ -98,12 +98,15 @@ impl SowEngine {
         let counts = &shared.city_district_counts_by_owner[pid];
         let covering = &shared.building_covering_level_by_owner[pid];
         let primary_kinds = council_primary_buildings(economy);
+        let ports_enabled = caps[BuildingKind::Port as usize] > 0;
+        let is_primary_kind =
+            |kind| primary_kinds.contains(&kind) || (ports_enabled && kind == BuildingKind::Port);
         let district_kinds = [
+            BuildingKind::Port,
             BuildingKind::Factory,
             BuildingKind::Farm,
             BuildingKind::TradingPost,
             BuildingKind::MilitaryCamp,
-            BuildingKind::Port,
             BuildingKind::Tower,
         ];
         let capital = indices
@@ -156,22 +159,25 @@ impl SowEngine {
             .unwrap_or(0);
         // A level-one start advances its first City before opening district construction.
         let primary_foundation_pending = highest_active >= 2
-            && primary_kinds.iter().any(|&kind| {
-                let kind_index = kind as usize;
-                caps[kind_index] > 0
-                    && cities.iter().enumerate().any(|(ci, city)| {
-                        city.active_level == highest_active
-                            && counts.get(ci).is_some_and(|counts| {
-                                u32::from(counts[kind_index])
-                                    < city_district_kind_limit(city.active_level)
-                            })
-                    })
-            });
-        let primary_build_pending = !primary_kinds.is_empty()
-            && indices.iter().any(|&index| {
-                let building = self.buildings[index];
-                building.under_construction && primary_kinds.contains(&building.kind)
-            });
+            && district_kinds
+                .iter()
+                .copied()
+                .filter(|&kind| is_primary_kind(kind))
+                .any(|kind| {
+                    let kind_index = kind as usize;
+                    caps[kind_index] > 0
+                        && cities.iter().enumerate().any(|(ci, city)| {
+                            city.active_level == highest_active
+                                && counts.get(ci).is_some_and(|counts| {
+                                    u32::from(counts[kind_index])
+                                        < city_district_kind_limit(city.active_level)
+                                })
+                        })
+                });
+        let primary_build_pending = indices.iter().any(|&index| {
+            let building = self.buildings[index];
+            building.under_construction && is_primary_kind(building.kind)
+        });
         if primary_build_pending {
             return;
         }
@@ -182,7 +188,10 @@ impl SowEngine {
         let mut primary_waiting_for_gold = false;
         let mut founded_primary = false;
         if primary_foundation_pending && !cities.is_empty() {
-            for &kind in primary_kinds {
+            for kind in std::iter::once(BuildingKind::Port)
+                .filter(|_| ports_enabled)
+                .chain(primary_kinds.iter().copied())
+            {
                 let kind_index = kind as usize;
                 let cap = caps[kind_index];
                 if cap == 0 {
@@ -519,6 +528,23 @@ impl SowEngine {
                     } else {
                         bot_structure_target_counts(city_equivalent, bot_iq, owned_cities)
                     };
+                    let district_counts = shared
+                        .city_district_counts_by_owner
+                        .get(pid)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    let has_coastal_port_city =
+                        owned_cities.iter().enumerate().any(|(ci, city)| {
+                            city.active_level > 0
+                                && district_counts.get(ci).is_none_or(|counts| {
+                                    u32::from(counts[BuildingKind::Port as usize])
+                                        < city_district_kind_limit(city.active_level)
+                                })
+                                && self.city_has_coastal_access(
+                                    city.y * self.state.map.width + city.x,
+                                    city_construction_radius(city.active_level, &self.state.config),
+                                )
+                        });
                     let mut all_owned_buildings_covered = false;
                     if sam_defense_enabled && !self.legacy_building_rules {
                         let width = self.state.map.width.max(1);
@@ -764,6 +790,7 @@ impl SowEngine {
                             BuildingKind::Factory,
                             BuildingKind::TradingPost,
                             BuildingKind::MilitaryCamp,
+                            BuildingKind::Port,
                         ]
                         .into_iter()
                         .any(|kind| {
@@ -771,6 +798,7 @@ impl SowEngine {
                                 && focus.builds(kind)
                                 && (kind != BuildingKind::City || can_found_city)
                                 && (kind != BuildingKind::TradingPost || all_structures > 0)
+                                && (kind != BuildingKind::Port || has_coastal_port_city)
                                 && agg.total_structures_of_kind(kind)
                                     < structure_targets[kind as usize]
                         });
@@ -785,7 +813,7 @@ impl SowEngine {
                     ];
                     let port_target_count = structure_targets[BuildingKind::Port as usize];
                     let prioritize_ports =
-                        city_equivalent >= 3 && agg.count_port < port_target_count;
+                        has_coastal_port_city && agg.count_port < port_target_count;
                     let reserved_city_counts =
                         (can_found_city || self.legacy_building_rules)
                             .then(|| self.city_level_counts_from_indices(owner_indices));
@@ -854,7 +882,8 @@ impl SowEngine {
                                             | BuildingKind::Port
                                     )
                                     && (k != BuildingKind::TradingPost || all_structures > 0)
-                                    && (k != BuildingKind::Port || all_structures >= 2)
+                                    && (k != BuildingKind::Port
+                                        || all_structures >= 1 && has_coastal_port_city)
                                     && agg.total_structures_of_kind(k)
                                         < structure_targets[k as usize]
                             };
@@ -1026,10 +1055,15 @@ impl SowEngine {
                                     let p = state.player_mut(bot_id).unwrap();
                                     scratch.border_scratch.clear();
                                     scratch.interior_scratch.clear();
+                                    let placement_attempts = if kind == BuildingKind::City {
+                                        PLACEMENT_ATTEMPTS * 2
+                                    } else {
+                                        PLACEMENT_ATTEMPTS
+                                    };
                                     let blocks_examined = {
                                         p.border_tiles.sample_ones(
                                             p.bot_rng.rand() as u32,
-                                            PLACEMENT_ATTEMPTS as usize,
+                                            placement_attempts as usize,
                                             &mut scratch.border_scratch,
                                         );
                                         (0, 0)
@@ -1041,7 +1075,7 @@ impl SowEngine {
                                         let cx = (p.sum_x / p.tile_count as u64) as i32;
                                         let cy = (p.sum_y / p.tile_count as u64) as i32;
                                         let radius = if p.tile_count > 500 { 41 } else { 13 };
-                                        for _ in 0..PLACEMENT_ATTEMPTS {
+                                        for _ in 0..placement_attempts {
                                             let dx = p.bot_rng.next_int(-radius + 1, radius);
                                             let dy = p.bot_rng.next_int(-radius + 1, radius);
                                             scratch.interior_scratch.push((cx + dx, cy + dy));

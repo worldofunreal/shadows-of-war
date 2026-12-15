@@ -233,9 +233,10 @@ impl SowEngine {
             let p = state.player_mut(bot_id)?;
             scratch.border_scratch.clear();
             scratch.interior_scratch.clear();
+            let city_placement_attempts = PLACEMENT_ATTEMPTS * 2;
             p.border_tiles.sample_ones(
                 p.bot_rng.rand() as u32,
-                (PLACEMENT_ATTEMPTS * 2) as usize,
+                city_placement_attempts as usize,
                 &mut scratch.border_scratch,
             );
             if p.tile_count > 0 {
@@ -246,7 +247,7 @@ impl SowEngine {
                 let cy = (p.sum_y / p.tile_count as u64) as i32;
                 scratch.interior_scratch.push((cx, cy));
                 let radius = if p.tile_count > 500 { 41 } else { 13 };
-                for _ in 0..PLACEMENT_ATTEMPTS {
+                for _ in 0..city_placement_attempts {
                     let dx = p.bot_rng.next_int(-radius + 1, radius);
                     let dy = p.bot_rng.next_int(-radius + 1, radius);
                     scratch.interior_scratch.push((cx + dx, cy + dy));
