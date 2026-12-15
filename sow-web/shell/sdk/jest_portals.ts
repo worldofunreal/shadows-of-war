@@ -53,8 +53,8 @@
     // UTC day, weekly free heroes, crowns toward heroes); Fund rule: <= 100
     // chars and an approved image (assetReference) on every notification.
     // Approved image from the Jest console image library (Manage images).
-    // Empty until it is uploaded and approved; Jest then uses the hero image.
-    const NOTIFICATION_ASSET_REFERENCE = "";
+    // Must stay an approved image reference in the game image library.
+    const NOTIFICATION_ASSET_REFERENCE = "sow-splash-mobile";
     const REENGAGE = [
         {
             id: "sow_reengage_d0",
@@ -143,7 +143,13 @@
             return;
         }
         const key = progressKeyFor(player.playerId);
-        let progress = safeLocalGet(key);
+        // Jest user data follows the player across devices; localStorage is
+        // the fallback when the SDK store is unavailable or empty.
+        let progress = platformProgress();
+        if (!progress) {
+            progress = safeLocalGet(key);
+            if (progress) savePlatformProgress(progress);
+        }
         if (!progress) {
             const legacyProgress = safeLocalGet(progressKey);
             if (legacyProgress && safeLocalSet(key, legacyProgress)) {
@@ -152,6 +158,27 @@
             }
         }
         window.SOW_PORTAL_PROGRESS_JSON = progress;
+    }
+
+    function platformProgress() {
+        const sdk = jestSdk();
+        if (!sdkReady || !sdk || !sdk.data || typeof sdk.data.get !== "function") return null;
+        try {
+            const value = sdk.data.get(progressKey);
+            return typeof value === "string" && value ? value : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function savePlatformProgress(json) {
+        const sdk = jestSdk();
+        if (!sdkReady || !sdk || !sdk.data || typeof sdk.data.set !== "function" || !json) return;
+        try {
+            sdk.data.set(progressKey, json);
+        } catch (error) {
+            console.warn("Jest user data write failed:", error);
+        }
     }
 
     function currentPlayer() {
@@ -315,6 +342,7 @@
         if (player && typeof player.playerId === "string" && player.playerId) {
             safeLocalSet(progressKeyFor(player.playerId), window.SOW_PORTAL_PROGRESS_JSON);
         }
+        savePlatformProgress(window.SOW_PORTAL_PROGRESS_JSON);
     };
     window.SOW_portalClearAuthChanged = function () {
         window.SOW_AUTH_CHANGED = false;
