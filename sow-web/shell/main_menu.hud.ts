@@ -11960,13 +11960,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             : "defeat";
         const stats = hud.player_endgame_stats || {};
         if (hudRefs!.endgameCard) hudRefs!.endgameCard.dataset.result = result;
-        // Jest only: share a win or podium finish to chat (sdk/jest_portals.ts).
+        // Jest only: invite friends with this match's result (sdk/jest_portals.ts).
         document
           .getElementById("sow-hud-endgame-share")
           ?.classList.toggle(
             "hidden",
             typeof window.SOW_jestShareResult !== "function" ||
-              (result !== "victory" && result !== "podium"),
+              result === "defeat",
           );
         if (hudRefs!.endgameBanner)
           hudRefs!.endgameBanner.textContent = isWinner

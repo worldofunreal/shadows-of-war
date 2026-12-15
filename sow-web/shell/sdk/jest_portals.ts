@@ -396,6 +396,8 @@
         if (name === "campaign_episode_complete") {
             queueRegistrationPrompt("tutorial_complete");
         } else if (name === "match_ended_client") {
+            // Same identifiers replace the old schedule, so D1-D7 restart from the latest match.
+            scheduleReengagement();
             const count = (Number(safeLocalGet(matchCountKey)) || 0) + 1;
             safeLocalSet(matchCountKey, String(count));
             if (count >= MATCHES_PER_PROMPT) queueRegistrationPrompt("match_milestone");
@@ -503,14 +505,15 @@
     function recoverPurchases() {
         if (recoveringPurchases) return recoveringPurchases;
         const sdk = jestSdk();
-        if (!paymentsReady() || typeof sdk.payments.getIncompletePurchases !== "function" || !anonymousCreds())
+        if (!paymentsReady() || typeof sdk.payments.getIncompletePurchases !== "function")
             return Promise.resolve(0);
         recoveringPurchases = (async function () {
             let delivered = 0;
             for (let page = 0; page < 10; page += 1) {
                 const result = await sdk.payments.getIncompletePurchases();
                 const purchases = (result && result.purchases) || [];
-                if (!purchases.length || !result.purchasesSigned) break;
+                // Without the account yet, the menu retries once it exists.
+                if (!purchases.length || !result.purchasesSigned || !anonymousCreds()) break;
                 const tokens = await deliverPurchases(result.purchasesSigned);
                 await completeDelivered(tokens);
                 delivered += tokens.length;
@@ -735,16 +738,31 @@
 
     let sharingResult = false;
     function enableResultSharing(sdk) {
-        if (!sdk.social || typeof sdk.social.shareImage !== "function") return;
+        const referral = sdk.referrals && typeof sdk.referrals.shareReferralLink === "function";
+        const social = sdk.social && typeof sdk.social.shareImage === "function";
+        if (!referral && !social) return;
         window.SOW_jestShareResult = async function (button) {
             if (sharingResult) return;
             sharingResult = true;
             if (button) button.disabled = true;
             try {
                 const image = await resultImage();
-                const result = await sdk.social.shareImage(
-                    Object.assign({ entryPayload: { source: "share_result" } }, image ? { image: image } : {}),
-                );
+                // Referral link: the friend lands in the game and the invite counts once they register.
+                const result = referral
+                    ? await sdk.referrals.shareReferralLink(
+                          Object.assign(
+                              {
+                                  reference: "match_result",
+                                  entryPayload: { source: "share_result" },
+                                  shareTitle: "Shadows of War",
+                                  shareText: "Join me in Shadows of War and conquer the map together.",
+                              },
+                              image ? { shareImage: image } : {},
+                          ),
+                      )
+                    : await sdk.social.shareImage(
+                          Object.assign({ entryPayload: { source: "share_result" } }, image ? { image: image } : {}),
+                      );
                 window.SOW_portalCaptureExperienceEvent({
                     name: "share_result",
                     props: { posted_to_chat: !!(result && result.canceled === false) },
@@ -850,6 +868,13 @@
                 }
                 syncPlatformIdentity();
                 loadPlayerProgress();
+                // Guest progress lives in Jest user data from the first session on.
+                if (window.SOW_PORTAL_PROGRESS_JSON) savePlatformProgress(window.SOW_PORTAL_PROGRESS_JSON);
+                if (sdk.data && typeof sdk.data.set === "function") {
+                    try {
+                        sdk.data.set("sow_last_session_at", Date.now());
+                    } catch {}
+                }
                 refreshEntrySource();
                 scheduleReengagement();
                 if (firstMilestonePending) markFirstMilestone();
@@ -859,6 +884,11 @@
                     } catch {}
                 }
                 enableResultSharing(sdk);
+                recoverPurchases();
+                // Our backend owns progress and purchases: fetch the signed player up front.
+                playerSigned().catch(function (error) {
+                    console.warn("Jest signed player unavailable:", error);
+                });
                 routeEntryPayload(sdk);
             })
             .catch(function (error) {
