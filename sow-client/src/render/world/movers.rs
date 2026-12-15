@@ -1355,7 +1355,12 @@ impl MoverScene {
         };
         let mut occupied = [0u32; 16];
         for slot in &self.slots {
-            if hide_projectiles && !slot.is_fleet {
+            let is_nuke_slot = slot.arc_trail
+                || matches!(
+                    slot.sprite,
+                    MoverSpriteId::AtomBomb | MoverSpriteId::HydrogenBomb | MoverSpriteId::Mirv
+                );
+            if hide_projectiles && !slot.is_fleet && !is_nuke_slot {
                 continue;
             }
             let id = &slot.id;

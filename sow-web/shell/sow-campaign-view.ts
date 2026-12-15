@@ -1228,11 +1228,19 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         meter.max = Math.max(1, progress.target);
         meter.value = progress.current;
         meter.setAttribute("aria-label", t(step.title_key));
+        const unit =
+            step.trigger?.type === "territory" &&
+            step.trigger?.scope === "total" &&
+            !step.trigger?.comparison
+                ? "%"
+                : "";
         setText(
             amount,
             Math.floor(progress.current).toLocaleString() +
+                unit +
                 " / " +
-                Math.ceil(progress.target).toLocaleString(),
+                Math.ceil(progress.target).toLocaleString() +
+                unit,
         );
         const focus = find("[data-story-focus]");
         const hasMapTarget =

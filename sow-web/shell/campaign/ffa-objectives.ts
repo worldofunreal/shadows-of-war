@@ -105,6 +105,8 @@ export function createFfaObjectives() {
             cue === "spawn" ||
             cue === "countdown" ||
             cue === "era_offer" ||
+            cue === "zoom" ||
+            cue === "zoom_in" ||
             cue === "rankings_open" ||
             cue === "rankings_close" ||
             cue === "warship_select" ||
@@ -158,7 +160,8 @@ export function createFfaObjectives() {
         }
         if (ui.attack_ratio && Math.abs(Number(f.attack_ratio) - 0.65) < 0.005) learned.add("ratio");
         if (!learned.has("ratio")) return "ratio";
-        if (!["tribe", "tribe_2", "tribe_3"].every(dead)) return "attack_tribe";
+        if (Number(f.manual_attacks || 0) < 3 && !learned.has("attack_tribe")) return "attack_tribe";
+        learned.add("attack_tribe");
         if (!f.manual_attacks && !dead("rival")) return "attack_dos_pilas";
 
         if (!learned.has("development")) {
@@ -178,34 +181,50 @@ export function createFfaObjectives() {
             learned.add("development");
         }
 
-        for (const [role, name] of [
-            ["first_ally", "calakmul"],
-            ["second_ally", "tikal"],
-        ]) {
-            const betrayal = name === "calakmul" ? "calakmul_betray" : "betray_tikal";
-            if (learned.has(betrayal)) {
-                if (role === "second_ally" && !dead(role) && f.live_allies?.includes(role))
-                    return "attack_tikal";
-                continue;
+        if (!dead("first_ally") && !learned.has("calakmul_betray")) {
+            if (!f.live_allies?.includes("first_ally")) {
+                if (!f.hostile_faction_ids?.includes("first_ally")) {
+                    if (f.alliance_request_faction_ids?.includes("first_ally")) {
+                        return "calakmul_allied";
+                    }
+                    if (f.menu_role === "first_ally") return "calakmul_request";
+                    return f.contact_faction_ids?.includes("first_ally")
+                        ? "calakmul_menu"
+                        : "contact_calakmul";
+                }
             }
-            if (dead(role)) continue;
-            if (active === betrayal) return betrayal;
-            const open = f.menu_role === role;
-            if (!f.live_allies?.includes(role)) {
-                if (f.hostile_faction_ids?.includes(role)) continue;
-                if (f.alliance_request_faction_ids?.includes(role)) return name + "_allied";
-                if (open) return name + "_request";
-                return f.contact_faction_ids?.includes(role) ? name + "_menu" : "contact_" + name;
+        }
+        if (
+            !dead("second_ally") &&
+            !learned.has("betray_tikal") &&
+            (f.live_allies?.includes("second_ally") || Number(f.any_allies_count || 0) < 2)
+        ) {
+            if (!f.live_allies?.includes("second_ally")) {
+                if (!f.hostile_faction_ids?.includes("second_ally")) {
+                    if (f.alliance_request_faction_ids?.includes("second_ally")) {
+                        return "tikal_allied";
+                    }
+                    if (f.menu_role === "second_ally") return "tikal_request";
+                    return f.contact_faction_ids?.includes("second_ally")
+                        ? "tikal_menu"
+                        : "contact_tikal";
+                }
+            } else if (!f.resource_transfers_by_recipient_faction_id?.["second_ally"]?.total) {
+                if (f.transfer_role === "second_ally") return "tikal_transfer_send";
+                return f.menu_role === "second_ally"
+                    ? "tikal_transfer_choose"
+                    : "tikal_transfer_menu";
             }
-            if (role === "first_ally") {
-                if (calakmulAlliedAt === 0) calakmulAlliedAt = seconds;
-                if (seconds - calakmulAlliedAt < 5) return "calakmul_allied";
-            }
-            if (role === "second_ally" && !f.resource_transfers_by_recipient_faction_id?.[role]?.total) {
-                if (f.transfer_role === role) return "tikal_transfer_send";
-                return open ? "tikal_transfer_choose" : "tikal_transfer_menu";
-            }
-            return betrayal;
+        }
+        if (
+            !dead("first_ally") &&
+            !learned.has("calakmul_betray") &&
+            (f.live_allies?.includes("first_ally") || active === "calakmul_betray")
+        ) {
+            return "calakmul_betray";
+        }
+        if (!dead("second_ally") && f.live_allies?.includes("second_ally")) {
+            return learned.has("betray_tikal") ? "attack_tikal" : "betray_tikal";
         }
 
         // A map probe is asynchronous. An old HUD with no anchor is not a
@@ -262,28 +281,26 @@ export function createFfaObjectives() {
             if (f.manual_nukes?.includes(kind)) {
                 const watchId = name + "_watch";
                 if (!learned.has(watchId)) {
-                    if (active === name + "_launch") {
-                        watchStepId = null;
-                        watchEnteredAt = 0;
-                        sawNukeInFlight = false;
+                    if (active !== watchId) {
+                        watchStepId = watchId;
+                        watchEnteredAt = Date.now();
+                        sawNukeInFlight = Boolean(f.nukes_in_flight);
                         return watchId;
                     }
-                    if (active === watchId) {
-                        if (watchStepId !== watchId) {
-                            watchStepId = watchId;
-                            watchEnteredAt = Date.now();
-                            sawNukeInFlight = Boolean(f.nukes_in_flight);
-                        }
-                        if (f.nukes_in_flight) {
-                            sawNukeInFlight = true;
-                            return watchId;
-                        }
-                        if (!sawNukeInFlight && Date.now() - watchEnteredAt < 3500) {
-                            return watchId;
-                        }
-                        if (!satisfied) return watchId;
-                        learned.add(watchId);
+                    if (watchStepId !== watchId) {
+                        watchStepId = watchId;
+                        watchEnteredAt = Date.now();
+                        sawNukeInFlight = Boolean(f.nukes_in_flight);
                     }
+                    if (f.nukes_in_flight) {
+                        sawNukeInFlight = true;
+                        return watchId;
+                    }
+                    if (!sawNukeInFlight && Date.now() - watchEnteredAt < 3500) {
+                        return watchId;
+                    }
+                    if (!satisfied) return watchId;
+                    learned.add(watchId);
                 }
                 continue;
             }
@@ -330,7 +347,7 @@ export function createFfaObjectives() {
             const now = Date.now();
             if (holdStepId !== step.id) {
                 holdStepId = step.id;
-                holdUntilMs = now + (cue.endsWith("_watch") ? 3000 : 1300);
+                holdUntilMs = now + (cue.endsWith("_watch") ? 1500 : 1300);
                 return step.id;
             }
             if (now < holdUntilMs) {
@@ -344,7 +361,7 @@ export function createFfaObjectives() {
             return objectiveFor.get(id);
         },
         focus(id: string) {
-            if (id.endsWith("_launch")) return "strike";
+            if (id.endsWith("_launch") || id.endsWith("_watch")) return "strike";
             if (id === prefix + "pan") return "pan";
             if (id.startsWith(prefix + "warship_") && !id.endsWith("_queue") && !id.endsWith("_ready"))
                 return id === prefix + "warship_move" ? "fleet_move" : "fleet";

@@ -1366,9 +1366,27 @@ impl SowApp {
                 WebMenuCommand::SetTutorialMarker { player_id, action, focus } => {
                     if self.ui.tutorial_active && self.net.is_offline {
                         if self.sim.tutorial_observation.guide_focus != focus {
-                            self.sim.tutorial_observation.guide_focus = focus;
+                            self.sim.tutorial_observation.guide_focus = focus.clone();
                             self.sim.tutorial_observation.guide_build_site_kind = None;
                             self.sim.last_synced_hud_key = None;
+                            if focus == "strike" {
+                                let strike_zoom =
+                                    (self.zoom_floor() * 2.2).clamp(self.zoom_floor(), 0.75);
+                                if self.input.target_zoom > strike_zoom {
+                                    self.input.target_zoom = strike_zoom;
+                                }
+                                if let Some(player_id) =
+                                    self.sim.tutorial_observation.rank_target_player_id
+                                    && let Some(tile) =
+                                        tutorial_rank_target_city_tile(self, player_id)
+                                    && self.sim.map_w > 0
+                                {
+                                    self.input.camera_focus_target = Some((
+                                        (tile % self.sim.map_w) as f32 + 0.5,
+                                        (tile / self.sim.map_w) as f32 + 0.5,
+                                    ));
+                                }
+                            }
                         }
                         self.ui.tutorial_marker_player_id = player_id.filter(|player_id| {
                             self.sim.current_snapshot.as_ref().is_some_and(|snapshot| {
@@ -4887,6 +4905,21 @@ fn tutorial_snapshot_payload(
     let (map_w, map_h) = (app.sim.map_w, app.sim.map_h);
     let viewport_w = app.input.screen_w / sf;
     let viewport_h = app.input.screen_h / sf;
+    let active_nuke_tile = if ffa && focus == "strike" {
+        app.sim.engine.as_ref().and_then(|engine| {
+            engine
+                .projectiles
+                .iter()
+                .find(|projectile| {
+                    projectile.owner_id == my_pid
+                        && projectile.active
+                        && matches!(projectile.kind, sow_core::game::ProjectileKind::Nuke { .. })
+                })
+                .and_then(|projectile| projectile.path.get(projectile.path_cursor).copied())
+        })
+    } else {
+        None
+    };
     let rank_target_city = app
         .sim
         .tutorial_observation
@@ -4995,7 +5028,7 @@ fn tutorial_snapshot_payload(
     let zoom_in_complete =
         app.input.camera_zoom.is_finite() && app.input.camera_zoom >= zoom_in_target;
     let tutorial_target_hovered = tutorial_target_under_pointer(app, marker_player_id);
-    const DEPLOY_FFA_PAN_GOAL_TILES: f64 = 30.0;
+    const DEPLOY_FFA_PAN_GOAL_TILES: f64 = 60.0;
     let camera_center = if app.input.camera_zoom > 0.0 {
         Some(
             app.input
@@ -5334,6 +5367,7 @@ fn tutorial_snapshot_payload(
         "target_action": guide_screen(target_tile),
         "target_action_mode": target_action_mode,
         "build_site": build_site_screen,
+        "active_nuke": guide_screen(active_nuke_tile),
         "rank_target_city": rank_target_city,
         "warship": warship_screen,
         "warship_destination": warship_destination_screen,
@@ -5460,6 +5494,7 @@ fn tutorial_snapshot_payload(
         facts["camera_pan_goal_tiles"] = serde_json::json!(DEPLOY_FFA_PAN_GOAL_TILES);
         facts["free_land"] = serde_json::json!(observation.guide_expand.is_some());
         facts["live_allies"] = serde_json::json!(live_allies);
+        facts["any_allies_count"] = serde_json::json!(me.map_or(0, |me| me.alliances.len()));
         facts["manual_builds"] = serde_json::json!(observation.manual_builds);
         facts["manual_expansions"] = serde_json::json!(observation.manual_expansions);
         facts["manual_attacks"] = serde_json::json!(observation.manual_attacks);

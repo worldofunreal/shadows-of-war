@@ -184,8 +184,8 @@ export function create(
                 return { current: Math.min(building?.level || 0, trigger.value), target: trigger.value };
             }
             if (state.id === "deploy_ffa_attack_tribe") {
-                const gone = new Set([...(facts.defeated_faction_ids || []), ...(facts.eliminated_faction_ids || [])]);
-                return { current: trigger.targets.filter((id: string) => gone.has(id)).length, target: 3 };
+                const goal = Number(trigger.value || 3);
+                return { current: Math.min(Number(facts.manual_attacks || 0), goal), target: goal };
             }
         }
         const reference =

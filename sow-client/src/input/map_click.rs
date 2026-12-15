@@ -1228,15 +1228,7 @@ impl SowApp {
                 else {
                     return;
                 };
-                let is_proposal = matches!(
-                    intent,
-                    sow_core::protocol::GameplayIntent::ProposeAlliance { .. }
-                );
                 self.send_intent(intent);
-                if is_proposal {
-                    // Keep the control visible when the next turn confirms the request.
-                    return;
-                }
             }
             MapMenuAction::BuildCity => {
                 self.start_building_from_map_menu(sow_core::game::BuildingKind::City, tile_idx);

@@ -662,12 +662,21 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand) || fallbackAnchor(step, tutorial);
         if (guide.kind === "world" && ["landing", "warship", "warship_destination"].includes(guide.target))
             return mapGuideAnchor(tutorial[guide.target]) || fallbackAnchor(step, tutorial);
-        if (guide.kind === "world" && guide.target === "second_place_city")
+        if (guide.kind === "world" && guide.target === "second_place_city") {
+            const activeNuke =
+                triggerType === "nuke_landed" ? mapGuideAnchor(tutorial.active_nuke) : null;
+            if (activeNuke) {
+                return {
+                    ...activeNuke,
+                    instruction: tr(step.title_key),
+                };
+            }
             return (
                 mapGuideAnchor(tutorial.rank_target_city) ||
                 targetNameplate(tutorial) ||
                 fallbackAnchor(step, tutorial)
             );
+        }
         const placingStructure = guide.target === "build_site" ||
             (guide.target === "upgrade_structure" && step.paused_action === "build_until_started" &&
                 hud?.building_placement);
@@ -694,7 +703,40 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 facts.live_allies.includes(targetRole),
             );
             if (targetIsAlly) {
-                return targetNameplate(tutorial) || markedFallback();
+                const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
+                if (targetMapMenuOpen(step, hud)) {
+                    const attackBtn = document.querySelector<HTMLElement>(
+                        '#sow-hud-map-menu:not(.hidden):not(.is-closing) [data-map-action="attack"]',
+                    );
+                    if (
+                        attackBtn &&
+                        attackBtn.getClientRects().length > 0 &&
+                        window.SOWCampaignView &&
+                        typeof window.SOWCampaignView.resolveUiAnchor === "function"
+                    ) {
+                        return {
+                            ...window.SOWCampaignView.resolveUiAnchor(attackBtn),
+                            control: attackBtn,
+                            instruction: tr(
+                                coarse ? "tutorial.hand_tap_attack" : "tutorial.hand_click_attack",
+                            ),
+                        };
+                    }
+                }
+                const anchor = targetNameplate(tutorial) || markedFallback();
+                if (anchor) {
+                    return {
+                        ...anchor,
+                        instruction: anchor.offscreen
+                            ? tr("tutorial.campaign_deploy_ffa_offscreen_hint")
+                            : tr(
+                                  coarse
+                                      ? "tutorial.campaign_deploy_ffa_deploy_ffa_tikal_menu_mobile_action"
+                                      : "tutorial.campaign_deploy_ffa_deploy_ffa_tikal_menu_desktop_action",
+                              ),
+                    };
+                }
+                return null;
             }
             if (usesPreciseAttackGuide(step) && window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches) {
                 const action = tutorial.target_action_precise;
@@ -726,6 +768,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             factionAction &&
             ["target_action", "nameplate", "player", "expand"].includes(guide.target)
         ) {
+            if (triggerType === "alliance") return null;
             return targetNameplate(tutorial) || fallbackAnchor(step, tutorial);
         }
 

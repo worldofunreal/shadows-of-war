@@ -324,7 +324,7 @@
         "idle": "point_bob",
         "side": "left"
       },
-      "pause_game": true,
+      "pause_game": false,
       "dim_outside": false
     },
     {
@@ -377,7 +377,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false
+      "pause_game": true
     },
     {
       "id": "deploy_ffa_attack_tribe",
@@ -386,13 +386,8 @@
       "title_key": "tutorial.campaign_deploy_ffa_attack_tribe_title",
       "hint_key": "tutorial.campaign_deploy_ffa_attack_tribe_hint",
       "trigger": {
-        "type": "defeated",
-        "scope": "total",
-        "targets": [
-          "tribe",
-          "tribe_2",
-          "tribe_3"
-        ],
+        "type": "attack",
+        "scope": "step",
         "value": 3
       },
       "show_progress": true,
@@ -405,11 +400,8 @@
       "pause_game": false,
       "guide": {
         "kind": "world",
-        "target": "target_action",
+        "target": "assault",
         "gesture": "tap"
-      },
-      "marker": {
-        "target": "tribe"
       }
     },
     {
@@ -1639,7 +1631,8 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false
+      "pause_game": false,
+      "dim_outside": false
     },
     {
       "id": "deploy_ffa_atom_select",
@@ -1647,6 +1640,7 @@
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_atom_select_title",
       "hint_key": "tutorial.campaign_deploy_ffa_atom_select_hint",
+      "grant_gold_on_enter": 5000,
       "trigger": {
         "type": "ui",
         "scope": "step",
@@ -1708,6 +1702,11 @@
         "type": "nuke_landed",
         "scope": "step",
         "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "second_place_city",
+        "gesture": "hover"
       },
       "host": {
         "sprite": "six_sky_pointing",
@@ -1781,6 +1780,7 @@
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_hydrogen_select_title",
       "hint_key": "tutorial.campaign_deploy_ffa_hydrogen_select_hint",
+      "grant_gold_on_enter": 10000,
       "trigger": {
         "type": "ui",
         "scope": "step",
@@ -1842,6 +1842,11 @@
         "type": "nuke_landed",
         "scope": "step",
         "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "second_place_city",
+        "gesture": "hover"
       },
       "host": {
         "sprite": "six_sky_pointing",
@@ -1915,6 +1920,7 @@
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_mirv_select_title",
       "hint_key": "tutorial.campaign_deploy_ffa_mirv_select_hint",
+      "grant_gold_on_enter": 20000,
       "trigger": {
         "type": "ui",
         "scope": "step",
@@ -1976,6 +1982,11 @@
         "type": "nuke_landed",
         "scope": "step",
         "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "second_place_city",
+        "gesture": "hover"
       },
       "host": {
         "sprite": "six_sky_pointing",
