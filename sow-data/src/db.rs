@@ -995,6 +995,69 @@ pub struct PlayerDb {
     leaderboard_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
+fn menu_guide_ids_due(account: &PlayerAccount) -> Vec<&'static str> {
+    if account.profile.menu_tips_disabled {
+        return Vec::new();
+    }
+    let tactics_done = crate::campaign::tactics_completed(&account.profile.completed_episodes);
+    let mut ids = Vec::new();
+    if account.profile.matches_played == 0 && !account.profile.menu_guides.contains_key("welcome") {
+        ids.push("welcome");
+    }
+    if (account.profile.matches_played >= 1 || tactics_done)
+        && !account
+            .profile
+            .menu_guides
+            .contains_key("post_match_missions")
+    {
+        ids.push("post_match_missions");
+    }
+    if tactics_done
+        && !account
+            .profile
+            .menu_guides
+            .contains_key("daily_ops_unlock")
+    {
+        ids.push("daily_ops_unlock");
+    }
+    if tactics_done
+        && account.profile.ranked_matches == 0
+        && !account
+            .profile
+            .menu_guides
+            .contains_key("weekly_ranked_unlock")
+    {
+        ids.push("weekly_ranked_unlock");
+    }
+    for guide_id in ["public_entry", "custom_entry", "store_entry", "skins_entry"] {
+        if !account.profile.menu_guides.contains_key(guide_id) {
+            ids.push(guide_id);
+        }
+    }
+    if account.profile.ranked_matches == 0
+        && !account.profile.menu_guides.contains_key("ranked_entry")
+    {
+        ids.push("ranked_entry");
+    }
+    ids
+}
+
+fn enroll_missing_menu_guides(account: &mut PlayerAccount) -> bool {
+    let missing = menu_guide_ids_due(account);
+    if missing.is_empty() {
+        return false;
+    }
+    for guide_id in missing {
+        let progress = if guide_id == "welcome" {
+            MenuGuideProgress::default()
+        } else {
+            crate::profile::default_guide_progress_for_id(guide_id)
+        };
+        account.profile.menu_guides.insert(guide_id.to_string(), progress);
+    }
+    true
+}
+
 impl PlayerDb {
     pub fn new(
         redis_url: &str,
@@ -2325,51 +2388,15 @@ impl PlayerDb {
                     account.profile.matches_played,
                 )
         });
-        let tips_on = !account.profile.menu_tips_disabled;
         let tactics_done = crate::campaign::tactics_completed(&account.profile.completed_episodes);
-        let enroll_welcome =
-            tips_on && welcome_saved.is_none() && account.profile.matches_played == 0;
-        let enroll_post_match = tips_on
-            && account.profile.matches_played >= 1
-            && !account
-                .profile
-                .menu_guides
-                .contains_key("post_match_missions");
-        let enroll_daily = tips_on
-            && tactics_done
-            && !account.profile.menu_guides.contains_key("daily_ops_unlock");
-        let enroll_weekly = tips_on
-            && tactics_done
-            && account.profile.ranked_matches == 0
-            && !account
-                .profile
-                .menu_guides
-                .contains_key("weekly_ranked_unlock");
-        let enroll_public = tips_on && !account.profile.menu_guides.contains_key("public_entry");
-        let enroll_custom = tips_on && !account.profile.menu_guides.contains_key("custom_entry");
-        let enroll_store = tips_on && !account.profile.menu_guides.contains_key("store_entry");
-        let enroll_skins = tips_on && !account.profile.menu_guides.contains_key("skins_entry");
-        let enroll_ranked = tips_on
-            && account.profile.ranked_matches == 0
-            && !account.profile.menu_guides.contains_key("ranked_entry");
+        let needs_guide_enroll = !menu_guide_ids_due(&account).is_empty();
         let needs_hand_sync = tactics_done
             && (account.profile.daily_missions_day != epoch_day
                 || account.profile.daily_mission_ids.len() < 3
                 || account.profile.weekly_missions_period != rotation_period
                 || account.profile.weekly_mission_ids.len() < 3);
 
-        if !welcome_needs_norm
-            && !enroll_welcome
-            && !enroll_post_match
-            && !enroll_daily
-            && !enroll_weekly
-            && !enroll_public
-            && !enroll_custom
-            && !enroll_store
-            && !enroll_skins
-            && !enroll_ranked
-            && !needs_hand_sync
-        {
+        if !welcome_needs_norm && !needs_guide_enroll && !needs_hand_sync {
             return Ok(account);
         }
 
@@ -2391,94 +2418,9 @@ impl PlayerDb {
                             *guide = normalized;
                             mutated = true;
                         }
-                    } else if !account.profile.menu_tips_disabled
-                        && account.profile.matches_played == 0
-                    {
-                        account
-                            .profile
-                            .menu_guides
-                            .insert("welcome".to_string(), MenuGuideProgress::default());
-                        mutated = true;
                     }
-
-                    if !account.profile.menu_tips_disabled {
-                        let tactics_done =
-                            crate::campaign::tactics_completed(&account.profile.completed_episodes);
-                        if account.profile.matches_played >= 1
-                            && !account
-                                .profile
-                                .menu_guides
-                                .contains_key("post_match_missions")
-                        {
-                            account.profile.menu_guides.insert(
-                                "post_match_missions".to_string(),
-                                crate::profile::default_guide_progress_for_id(
-                                    "post_match_missions",
-                                ),
-                            );
-                            mutated = true;
-                        }
-                        if tactics_done
-                            && !account.profile.menu_guides.contains_key("daily_ops_unlock")
-                        {
-                            account.profile.menu_guides.insert(
-                                "daily_ops_unlock".to_string(),
-                                crate::profile::default_guide_progress_for_id("daily_ops_unlock"),
-                            );
-                            mutated = true;
-                        }
-                        if tactics_done
-                            && account.profile.ranked_matches == 0
-                            && !account
-                                .profile
-                                .menu_guides
-                                .contains_key("weekly_ranked_unlock")
-                        {
-                            account.profile.menu_guides.insert(
-                                "weekly_ranked_unlock".to_string(),
-                                crate::profile::default_guide_progress_for_id(
-                                    "weekly_ranked_unlock",
-                                ),
-                            );
-                            mutated = true;
-                        }
-                        if !account.profile.menu_guides.contains_key("public_entry") {
-                            account.profile.menu_guides.insert(
-                                "public_entry".to_string(),
-                                crate::profile::default_guide_progress_for_id("public_entry"),
-                            );
-                            mutated = true;
-                        }
-                        if !account.profile.menu_guides.contains_key("custom_entry") {
-                            account.profile.menu_guides.insert(
-                                "custom_entry".to_string(),
-                                crate::profile::default_guide_progress_for_id("custom_entry"),
-                            );
-                            mutated = true;
-                        }
-                        if !account.profile.menu_guides.contains_key("store_entry") {
-                            account.profile.menu_guides.insert(
-                                "store_entry".to_string(),
-                                crate::profile::default_guide_progress_for_id("store_entry"),
-                            );
-                            mutated = true;
-                        }
-                        if !account.profile.menu_guides.contains_key("skins_entry") {
-                            account.profile.menu_guides.insert(
-                                "skins_entry".to_string(),
-                                crate::profile::default_guide_progress_for_id("skins_entry"),
-                            );
-                            mutated = true;
-                        }
-                        if account.profile.ranked_matches == 0
-                            && !account.profile.menu_guides.contains_key("ranked_entry")
-                        {
-                            account.profile.menu_guides.insert(
-                                "ranked_entry".to_string(),
-                                crate::profile::default_guide_progress_for_id("ranked_entry"),
-                            );
-                            mutated = true;
-                        }
+                    if enroll_missing_menu_guides(account) {
+                        mutated = true;
                     }
 
                     let playability = crate::missions::PlayabilityContext {
@@ -2553,7 +2495,6 @@ impl PlayerDb {
             .unwrap_or_default()
             .as_secs();
         let mut bot_account = false;
-        let mut guide_not_enrolled = false;
         let mut ops = Vec::new();
         let account = self
             .update_account_atomic(account_id, &[], |account| {
@@ -2581,10 +2522,6 @@ impl PlayerDb {
                     return;
                 }
                 let saved = account.profile.menu_guides.get(guide_id);
-                if saved.is_none() {
-                    guide_not_enrolled = true;
-                    return;
-                }
                 let was_terminal = saved.is_some_and(|s| s.status.is_terminal());
                 let merged =
                     crate::profile::merge_menu_guide_progress_for_id(guide_id, saved, &progress);
@@ -2612,9 +2549,6 @@ impl PlayerDb {
             .await?;
         if bot_account {
             return Err("menu guides are only available for human accounts".into());
-        }
-        if guide_not_enrolled {
-            return Err("menu guide is not enrolled".into());
         }
         self.record_mission_ops(&ops).await;
         Ok(account)
@@ -3997,14 +3931,8 @@ impl PlayerDb {
                     ) {
                         account.profile.owned_skins.insert(skin_id.to_string());
                     }
-                    if crate::campaign::tactics_completed(&account.profile.completed_episodes)
-                        && !account.profile.menu_tips_disabled
-                        && !account.profile.menu_guides.contains_key("daily_ops_unlock")
-                    {
-                        account.profile.menu_guides.insert(
-                            "daily_ops_unlock".to_string(),
-                            crate::profile::default_guide_progress_for_id("daily_ops_unlock"),
-                        );
+                    if crate::campaign::tactics_completed(&account.profile.completed_episodes) {
+                        enroll_missing_menu_guides(account);
                     }
                     account.profile.apply_reward_receipt(
                         &receipt_id,
@@ -10913,6 +10841,69 @@ mod tests {
                 .menu_guides
                 .values()
                 .all(|g| g.status.is_terminal())
+        );
+    }
+
+    #[tokio::test]
+    async fn tutorial_completion_enrolls_post_tutorial_guides_and_upsert_avoids_unenrolled_error() {
+        let temp = tempfile::tempdir().unwrap();
+        let metadata = std::sync::Arc::new(
+            crate::redb_store::init_database(temp.path().join("guide-upsert.redb")).unwrap(),
+        );
+        let db = PlayerDb::new("redis://127.0.0.1:6379/0", None, Some(metadata));
+        let player = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let account = test_account(AccountKind::Human);
+        let mut account = account;
+        account.id = player.to_string();
+        db.insert_account_sync(account).unwrap();
+
+        // Completing deploy_ffa enrolls post-tutorial menu guides immediately.
+        let completed = db
+            .complete_campaign_episode(player, "deploy_ffa")
+            .await
+            .unwrap();
+        for guide_id in [
+            "welcome",
+            "post_match_missions",
+            "daily_ops_unlock",
+            "weekly_ranked_unlock",
+            "ranked_entry",
+            "public_entry",
+            "custom_entry",
+            "store_entry",
+            "skins_entry",
+        ] {
+            assert!(
+                completed.profile.menu_guides.contains_key(guide_id),
+                "missing enrolled guide {guide_id}"
+            );
+        }
+
+        // Saving a validated known guide that is not yet in menu_guides succeeds instead of 400.
+        let mut bare = test_account(AccountKind::Human);
+        let bare_id = "cccccccccccccccccccccccccccccccc";
+        bare.id = bare_id.to_string();
+        db.insert_account_sync(bare).unwrap();
+        let saved = db
+            .save_menu_guide_progress(
+                bare_id,
+                "post_match_missions",
+                crate::profile::MenuGuideProgress {
+                    completed_steps: ["pm_missions", "pm_missions_complete"]
+                        .into_iter()
+                        .map(String::from)
+                        .collect(),
+                    current_step: None,
+                    status: crate::profile::MenuGuideStatus::Completed,
+                    selected_leader: None,
+                    source_match_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            saved.profile.menu_guides["post_match_missions"].status,
+            crate::profile::MenuGuideStatus::Completed
         );
     }
 

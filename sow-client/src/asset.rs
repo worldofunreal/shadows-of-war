@@ -1058,9 +1058,15 @@ impl SowApp {
                     }
                     if operation == "menu guide progress" {
                         self.menu_guide_save_pending = false;
-                        log::warn!(
-                            "[menu-guide] progress save failed status={status:?}; retry remains pending"
-                        );
+                        if status == Some(400) {
+                            log::warn!(
+                                "[menu-guide] progress save rejected status=400; not retrying"
+                            );
+                        } else {
+                            log::warn!(
+                                "[menu-guide] progress save failed status={status:?}; retry remains pending"
+                            );
+                        }
                         continue;
                     }
                     if operation == "council preference" {

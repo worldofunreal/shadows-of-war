@@ -87,3 +87,5 @@ sow-backfill/
 
 
 .qwen/
+# Menu bundle scratch copies left behind when a build is interrupted (sow-dist read_menu_bundle)
+.sow-menu-*/

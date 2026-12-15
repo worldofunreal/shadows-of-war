@@ -33,6 +33,9 @@ interface GuideDescriptor {
     targetKey: string;
     titleKey: string;
     hintKey: string;
+    overrideTitle?: string;
+    overrideHint?: string;
+    isBridge?: boolean;
 }
 
 interface PendingGuideSave {
@@ -55,8 +58,26 @@ const ENTRY_GUIDES = [
     "store_entry",
     "skins_entry",
 ];
-const PRE_MATCH_PRIORITY = ["welcome", ...ENTRY_GUIDES];
-const POST_MATCH_ORDER = [...POST_MATCH_PRIORITY, ...ENTRY_GUIDES];
+const PRE_MATCH_PRIORITY = [
+    "post_match_missions",
+    "welcome",
+    "ranked_entry",
+    "public_entry",
+    "custom_entry",
+    "store_entry",
+    "skins_entry",
+];
+const POST_MATCH_ORDER = [
+    "post_match_missions",
+    "daily_ops_unlock",
+    "welcome",
+    "ranked_entry",
+    "weekly_ranked_unlock",
+    "public_entry",
+    "custom_entry",
+    "store_entry",
+    "skins_entry",
+];
 const ALL_GUIDE_IDS = ["welcome", ...POST_MATCH_PRIORITY, ...ENTRY_GUIDES];
 
 // Screens where each guided control is actually present. The render gate uses
@@ -252,7 +273,43 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         }
     }
 
+    function ownedSkins(state: CampaignRecord): CampaignRecord[] {
+        const store = state.store as CampaignRecord | undefined;
+        const skins = store && Array.isArray(store.skins) ? (store.skins as CampaignRecord[]) : [];
+        return skins.filter((skin) => Boolean(skin?.owned));
+    }
+
+    function ownsMoonRabbit(state: CampaignRecord): boolean {
+        return ownedSkins(state).some((skin) => skin?.id === "moon_rabbit");
+    }
+
+    function equippedSkin(state: CampaignRecord): string | null {
+        return typeof state.selected_skin === "string" && state.selected_skin
+            ? state.selected_skin
+            : null;
+    }
+
+    function moonRabbitTitle(): string {
+        const label = tr("store.skin_moon_rabbit");
+        return label && label !== "store.skin_moon_rabbit" ? label : "";
+    }
+
+    function isEnrolledOnServer(state: CampaignRecord | null, guideId: string): boolean {
+        if (!state || !state.profile_ready) return false;
+        const guides = state.menu_guides as Record<string, CampaignRecord> | undefined;
+        return Boolean(guides && Object.prototype.hasOwnProperty.call(guides, guideId));
+    }
+
     function sendGuideSave(payload: PendingGuideSave) {
+        const isGlobalToggle =
+            payload.guide_id === "hide_all" ||
+            (payload.guide_id === "settings" && payload.menu_tips_disabled !== undefined);
+        if (!isGlobalToggle && !isEnrolledOnServer(latestState, payload.guide_id)) {
+            if (payload.status === "completed" || payload.status === "skipped") {
+                localTerminal[payload.guide_id] = true;
+            }
+            return;
+        }
         pendingSaves[payload.guide_id] = payload;
         if (payload.status === "completed" || payload.status === "skipped") {
             localTerminal[payload.guide_id] = true;
@@ -264,6 +321,10 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
     }
 
     function completeGuide(desc: GuideDescriptor) {
+        if (desc.isBridge) {
+            hideWhisper();
+            return;
+        }
         const steps = [desc.entryStep, desc.endStep].filter(function (value, idx, arr) {
             return Boolean(value) && arr.indexOf(value) === idx;
         });
@@ -273,18 +334,26 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             current_step: null,
             status: "completed",
         });
-        sessionSuppressed = true;
         hideWhisper();
     }
 
     function dismissGuide(desc: GuideDescriptor, disableAll: boolean) {
-        sendGuideSave({
-            guide_id: desc.guideId,
-            completed_steps: [],
-            current_step: desc.entryStep,
-            status: "skipped",
-            ...(disableAll ? { menu_tips_disabled: true } : {}),
-        });
+        if (disableAll) {
+            sendGuideSave({
+                guide_id: "hide_all",
+                completed_steps: [],
+                current_step: null,
+                status: "skipped",
+                menu_tips_disabled: true,
+            });
+        } else {
+            sendGuideSave({
+                guide_id: desc.guideId,
+                completed_steps: [],
+                current_step: desc.entryStep,
+                status: "skipped",
+            });
+        }
         sessionSuppressed = true;
         hideWhisper();
         if (disableAll) {
@@ -295,19 +364,10 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
 
     function isGuideTerminal(state: CampaignRecord, desc: GuideDescriptor): boolean {
         if (localTerminal[desc.guideId]) return true;
+        if (!state.profile_ready) return true;
         const guides = (state.menu_guides || {}) as Record<string, CampaignRecord>;
         const saved = guides[desc.guideId];
-        if (!saved) {
-            // Welcome, matchmaking, missions, store, and skins can guide even before map entry materializes.
-            return ![
-                "welcome",
-                "post_match_missions",
-                "ranked_entry",
-                "public_entry",
-                "store_entry",
-                "skins_entry",
-            ].includes(desc.guideId);
-        }
+        if (!saved) return true;
         const status = String(saved.status || "").toLowerCase();
         if (status === "completed" || status === "skipped") return true;
         const completed = normalizedSteps(saved.completed_steps);
@@ -318,6 +378,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         const screen = String(facts.screen || "");
         const missionsOpen = Boolean(facts.missionsOpen);
         const skinPickerOpen = Boolean(facts.skinPickerOpen);
+        const storeOpen = Boolean(facts.storeOpen);
         for (const guideId of ALL_GUIDE_IDS) {
             const desc = descriptorFor(guideId);
             if (!desc || isGuideTerminal(state, desc)) continue;
@@ -329,7 +390,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
                 completeGuide(desc);
             } else if (desc.targetKey === "menu_create" && screen === "create") {
                 completeGuide(desc);
-            } else if (desc.targetKey === "menu_store" && screen === "store") {
+            } else if (desc.targetKey === "menu_store" && (screen === "store" || storeOpen)) {
                 completeGuide(desc);
             } else if (desc.targetKey === "menu_skins" && skinPickerOpen) {
                 completeGuide(desc);
@@ -347,22 +408,29 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             state.missions.some((m: CampaignRecord) => Boolean(m?.completed && !m?.claimed));
         if (hasClaimableMission && screen === "home") {
             const missionsDesc = descriptorFor("post_match_missions");
-            if (missionsDesc && !localTerminal[missionsDesc.guideId]) return missionsDesc;
+            if (missionsDesc && !isGuideTerminal(state, missionsDesc)) return missionsDesc;
         }
-        const ownsMoonRabbit =
-            Array.isArray(state.owned_skins) && state.owned_skins.includes("moon_rabbit");
-        if (ownsMoonRabbit && state.equipped_skin !== "moon_rabbit") {
+        if (ownsMoonRabbit(state) && equippedSkin(state) !== "moon_rabbit") {
             const skinsDesc = descriptorFor("skins_entry");
             if (skinsDesc && !isGuideTerminal(state, skinsDesc)) {
-                if (screen === "heroes") return skinsDesc;
+                const skinTitle = moonRabbitTitle();
+                if (screen === "heroes") {
+                    return skinTitle ? { ...skinsDesc, overrideTitle: skinTitle } : skinsDesc;
+                }
                 if (screen === "home") {
-                    const heroesDesc = descriptorFor("welcome");
-                    if (heroesDesc) return heroesDesc;
+                    return {
+                        ...skinsDesc,
+                        targetKey: "menu_heroes",
+                        overrideTitle: skinTitle || whisperText(skinsDesc.titleKey),
+                        overrideHint: whisperText(skinsDesc.hintKey),
+                        isBridge: true,
+                    };
                 }
             }
         }
         const order = matchesPlayed >= 1 ? POST_MATCH_ORDER : PRE_MATCH_PRIORITY;
         for (const guideId of order) {
+            if (guideId === "skins_entry" && ownedSkins(state).length === 0) continue;
             const desc = descriptorFor(guideId);
             if (!desc) continue;
             if (isGuideTerminal(state, desc)) continue;
@@ -453,7 +521,14 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             facts.settingsOpen ||
             facts.heroInfoOpen ||
             facts.authModalOpen ||
-            facts.skinPickerOpen
+            facts.skinPickerOpen ||
+            facts.profileOpen ||
+            facts.storeOpen ||
+            facts.purchaseModalOpen ||
+            state.waiting ||
+            state.ranked_search_active ||
+            state.ranked_ffa_search_active ||
+            state.match_preparing
         ) {
             hideWhisper();
             return;
@@ -479,8 +554,8 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             return;
         }
 
-        const title = whisperText(candidate.titleKey);
-        const hint = whisperText(candidate.hintKey);
+        const title = candidate.overrideTitle || whisperText(candidate.titleKey);
+        const hint = candidate.overrideHint || whisperText(candidate.hintKey);
         const skipLabel = whisperText("menu.guide.skip") || "Dismiss";
         const hideAllLabel = whisperText("menu.guide.hide_all") || "Hide all tips";
         if (!title && !hint) {
@@ -533,6 +608,26 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             host.hidden = false;
         }
     }
+
+    let resizeRaf = 0;
+    window.addEventListener(
+        "resize",
+        function () {
+            if (!activeWhisper || !highlightedTarget || !whisperHost || whisperHost.hidden) return;
+            if (resizeRaf) return;
+            resizeRaf = requestAnimationFrame(function () {
+                resizeRaf = 0;
+                const menuEl = menuRoot();
+                if (!menuEl || !activeWhisper || !highlightedTarget) return;
+                if (latestFacts.screen === "browser") {
+                    if (spotlightEl) spotlightEl.hidden = true;
+                } else {
+                    positionSpotlight(menuEl, highlightedTarget);
+                }
+            });
+        },
+        { passive: true },
+    );
 
     document.addEventListener(
         "click",
