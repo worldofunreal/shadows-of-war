@@ -1553,10 +1553,10 @@ fn resolve_glyph_fill_rgb(in: VertexOutput) -> vec3<f32> {
 }
 
 fn shade_text(in: VertexOutput) -> vec4<f32> {
-    if (in.kind == KIND_PROGRESS_BAR) {
+    if (in.kind > 21.5) {
         return shade_progress_bar(in);
     }
-    if (in.kind == KIND_BUILDING_OUTLINE) {
+    if (in.kind > 20.5) {
         return shade_building_outline(in);
     }
     if (in.kind > 19.5) {

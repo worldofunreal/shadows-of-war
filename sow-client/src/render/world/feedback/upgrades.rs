@@ -1,6 +1,6 @@
 use super::{
     FeedbackLayout, MAX_FEEDBACK_ROWS, compact_feedback, draw_feedback_card,
-    transport_eta_baseline_offset_unit,
+    draw_feedback_card_with_outline, transport_eta_baseline_offset_unit,
 };
 use crate::app::{InputState, MapContextMenuView, SimState, UiState};
 use crate::render::dev_feedback_text_style;
@@ -31,10 +31,9 @@ const PROGRESS_BAR_SIZE: [f32; 2] = [132.0, 26.0];
 const PROGRESS_ICON_SIZE: f32 = 20.0;
 const PROGRESS_ICON_OFFSET_X: f32 = -51.0;
 const PROGRESS_TRACK_UV: [f32; 4] = [29.0 / 132.0, 4.0 / 26.0, 128.0 / 132.0, 22.0 / 26.0];
-const PROGRESS_CARD_RADIUS: f32 = 7.0;
 const PROGRESS_TRACK_RADIUS: f32 = 4.5;
 const PROGRESS_TEXT_OFFSET_X: f32 = 12.5;
-const PROGRESS_TEXT_FONT_SIZE: f32 = 10.5;
+const PROGRESS_TEXT_FONT_SIZE: f32 = 9.5;
 
 #[derive(Default)]
 pub(crate) struct UpgradeFeedback {
@@ -272,11 +271,11 @@ fn label_style(dev: &DevConfig, sf: f32) -> TextPaintStyle {
 
 fn bar_label_style(sf: f32, alpha: f32) -> TextPaintStyle {
     TextPaintStyle {
-        face_dilate: 0.22,
+        face_dilate: 0.04,
         outline: sow_render::text::OutlineStyle {
-            color: [0.03, 0.02, 0.01, 0.95 * alpha],
-            thickness: (2.0 * sf).max(1.2),
-            shadow_y: 0.9 * sf,
+            color: [0.03, 0.02, 0.01, 0.82 * alpha],
+            thickness: (1.0 * sf).max(0.9),
+            shadow_y: 0.45 * sf,
             ..sow_render::text::OutlineStyle::default()
         },
         underlay_softness: 0.2,
@@ -438,7 +437,7 @@ fn prepare_bar_label(
     } else {
         let _ = write!(&mut buf, "{seconds}s");
     }
-    let prepared = text.prepare_string(&buf, 1.0, 0.5);
+    let prepared = text.prepare_string(&buf, 1.1, 0.5);
     let baseline_offset_unit = transport_eta_baseline_offset_unit(&text.font_atlas_desc, &buf);
     (prepared, baseline_offset_unit)
 }
@@ -563,6 +562,7 @@ fn upsert_bar(
     progress: Progress,
     center: [f32; 2],
     focused: bool,
+    reduced_motion: bool,
     now: Instant,
 ) {
     if let Some(bar) = bars.iter_mut().find(|bar| bar.progress.id == progress.id) {
@@ -580,7 +580,11 @@ fn upsert_bar(
         bar.center = center;
         bar.focused = focused;
         bar.active = true;
-        bar.visibility = (bar.visibility + dt / ENTER_SECS).min(1.0);
+        bar.visibility = if reduced_motion {
+            1.0
+        } else {
+            (bar.visibility + dt / ENTER_SECS).min(1.0)
+        };
     } else {
         let (label, baseline_offset_unit) =
             prepare_bar_label(text, progress.label_level, progress.seconds);
@@ -590,7 +594,11 @@ fn upsert_bar(
             focused,
             label,
             baseline_offset_unit,
-            visibility: 0.0,
+            visibility: if reduced_motion {
+                1.0
+            } else {
+                (0.016 / ENTER_SECS).min(1.0)
+            },
             updated: now,
             active: true,
         });
@@ -606,7 +614,7 @@ fn draw_bar(
     reduced_motion: bool,
 ) {
     let alpha = ease_out(bar.visibility);
-    if alpha <= 0.001 || text.remaining_instance_capacity() < bar.label.instance_count() + 2 {
+    if alpha <= 0.001 || text.remaining_instance_capacity() < bar.label.instance_count() + 3 {
         return;
     }
     let mut center = bar.center;
@@ -616,19 +624,45 @@ fn draw_bar(
     let p = bar.progress;
     let border_px = (1.0 * sf).max(0.8);
     let accent_color = [accent[0], accent[1], accent[2], alpha];
-    text.push_progress_bar(
+    // Use the existing rounded-rect and rect primitives for the progress track. These are the
+    // same GPU text pipeline used by the visible feedback cards, so this stays independent of
+    // the custom progress-bar shader dispatch.
+    draw_feedback_card_with_outline(
+        text,
         center,
         size,
-        PROGRESS_TRACK_UV,
-        p.ratio,
-        PROGRESS_CARD_RADIUS * sf,
-        PROGRESS_TRACK_RADIUS * sf,
-        border_px,
         accent_color,
-        sf,
-        bar.focused,
-        reduced_motion,
+        alpha,
+        (if bar.focused { 1.35 } else { 1.0 }) * sf,
     );
+    let track_size = [
+        (PROGRESS_TRACK_UV[2] - PROGRESS_TRACK_UV[0]) * size[0],
+        (PROGRESS_TRACK_UV[3] - PROGRESS_TRACK_UV[1]) * size[1],
+    ];
+    let track_center = [
+        center[0] + ((PROGRESS_TRACK_UV[0] + PROGRESS_TRACK_UV[2]) * 0.5 - 0.5) * size[0],
+        center[1] + ((PROGRESS_TRACK_UV[1] + PROGRESS_TRACK_UV[3]) * 0.5 - 0.5) * size[1],
+    ];
+    let track_radius = (PROGRESS_TRACK_RADIUS * sf / track_size[1].max(1.0)).clamp(0.0, 0.5);
+    text.push_rounded_rect(
+        track_center,
+        track_size,
+        track_radius,
+        [0.006, 0.008, 0.012, alpha],
+        [0.24, 0.15, 0.05, alpha],
+        border_px,
+    );
+    let fill_width = (track_size[0] - 2.0 * border_px).max(0.0) * p.ratio.clamp(0.0, 1.0);
+    if fill_width > 0.5 * sf && text.remaining_instance_capacity() > bar.label.instance_count() + 1 {
+        text.push_rounded_rect(
+            [track_center[0] - track_size[0] * 0.5 + border_px + fill_width * 0.5, track_center[1]],
+            [fill_width, (track_size[1] - 2.0 * border_px).max(0.0)],
+            track_radius,
+            [1.0, 0.56, 0.10, alpha],
+            [1.0, 0.82, 0.46, alpha * 0.55],
+            (0.5 * sf).max(0.5),
+        );
+    }
     p.icon.draw(
         text,
         [center[0] + PROGRESS_ICON_OFFSET_X * sf, center[1]],
@@ -699,6 +733,7 @@ pub(super) fn render(
         .and_then(|tile| cache.work_entry_at_tile(tile))
         .filter(|entry| !entry.in_port_panel);
 
+    let reduced_motion = layout.reduced_motion;
     let feedback = &mut ui.upgrade_feedback;
     for bar in &mut feedback.bars {
         bar.active = false;
@@ -723,7 +758,15 @@ pub(super) fn render(
         };
         if let Some(center) = try_place_bar(entry, true, lod, zoom_scaled, input, layout, size) {
             *id_slot = Some(entry.id);
-            upsert_bar(&mut feedback.bars, text, progress, center, true, now);
+            upsert_bar(
+                &mut feedback.bars,
+                text,
+                progress,
+                center,
+                true,
+                reduced_motion,
+                now,
+            );
             placed_count += 1;
         }
     }
@@ -793,7 +836,15 @@ pub(super) fn render(
                 layout,
                 size,
             ) {
-                upsert_bar(&mut feedback.bars, text, progress, center, false, now);
+                upsert_bar(
+                    &mut feedback.bars,
+                    text,
+                    progress,
+                    center,
+                    false,
+                    reduced_motion,
+                    now,
+                );
                 placed_count += 1;
             }
         }
@@ -801,14 +852,17 @@ pub(super) fn render(
 
     for bar in &mut feedback.bars {
         if !bar.active {
-            let dt = age(now, bar.updated);
-            bar.updated = now;
-            bar.visibility -= dt / EXIT_SECS;
+            if reduced_motion {
+                bar.visibility = 0.0;
+            } else {
+                let dt = age(now, bar.updated);
+                bar.updated = now;
+                bar.visibility -= dt / EXIT_SECS;
+            }
         }
     }
-    feedback.bars.retain(|bar| bar.visibility > 0.0);
+    feedback.bars.retain(|bar| bar.active || bar.visibility > 0.0);
 
-    let reduced_motion = layout.reduced_motion;
     for bar in &feedback.bars {
         if !bar.focused {
             draw_bar(bar, text, sf, size, accent, reduced_motion);
