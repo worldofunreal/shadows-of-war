@@ -311,6 +311,14 @@ impl SowApp {
             player_spawn,
             &factions,
         );
+        // A valid retry must not publish the previous campaign failure alongside EnterGame.
+        let error = &mut self.ui.app.main_menu_state.error_message;
+        if matches!(
+            error.as_ref().map(|message| message.key),
+            Some("tutorial.invalid" | "tutorial.unavailable" | "menu.campaign_episode_locked")
+        ) {
+            *error = None;
+        }
         self.start_offline_match(
             GameConfig {
                 map_name: expected_map.to_string(),
@@ -562,9 +570,10 @@ impl SowApp {
         &mut self,
         episode_id: &str,
         leader_id: &str,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         if self.intro_draft_prewarm.as_deref() != Some(episode_id) {
-            return Ok(false);
+            // The draft is waiting for Playing. Surface a failed prewarm to its retry UI.
+            return Err("Intro episode was not prepared.".to_string());
         }
         let leader = sow_data::leaders::leader_from_id(leader_id)
             .ok_or_else(|| "Campaign player_leader is unavailable.".to_string())?;
@@ -623,6 +632,6 @@ impl SowApp {
             );
             self.sync_hud_player_state();
         }
-        Ok(true)
+        Ok(())
     }
 }

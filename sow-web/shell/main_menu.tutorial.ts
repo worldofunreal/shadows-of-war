@@ -55,6 +55,7 @@ interface TutorialRuntime {
     loading: Record<string, Promise<LoadedTutorialEpisode> | undefined>;
     latestHud: CampaignRecord | null;
     uiCounts: Record<string, number>;
+    councilConfigured: boolean;
     uiPaused: boolean | null;
     cameraOnly: boolean | null;
     pausedAction: string | null;
@@ -72,6 +73,8 @@ interface TutorialRuntime {
     cameraFocusKey: string | null;
     cameraFocusOwnerStepId: string | null;
     expandFocusStepId: string | null;
+    guideAutoFocusStepId: string | null;
+    guideAutoFocusKey: string | null;
     reactionHighlightPlayerId: number | null;
     stepRevealTimer: number | null;
     stepRevealStepId: string | null;
@@ -122,7 +125,7 @@ interface TutorialRuntime {
     root.hidden = true;
     document.body.appendChild(root);
     let heroDraftModal: HTMLElement | null = null;
-    let introDraftWorldReady = false;
+    let draftLaunch: { update(state: CampaignRecord): void; cancel(): void } | null = null;
 
     const runtime: TutorialRuntime = {
         generation: 0,
@@ -137,6 +140,7 @@ interface TutorialRuntime {
         loading: Object.create(null),
         latestHud: null,
         uiCounts: Object.create(null),
+        councilConfigured: false,
         uiPaused: false,
         cameraOnly: false,
         pausedAction: null,
@@ -154,6 +158,8 @@ interface TutorialRuntime {
         cameraFocusKey: null,
         cameraFocusOwnerStepId: null,
         expandFocusStepId: null,
+        guideAutoFocusStepId: null,
+        guideAutoFocusKey: null,
         reactionHighlightPlayerId: null,
         stepRevealTimer: null,
         stepRevealStepId: null,
@@ -555,8 +561,6 @@ interface TutorialRuntime {
         installSurfaceHoverPressAudio(panel);
         backdrop.appendChild(panel);
 
-        if (introDraftWorldReady) backdrop.classList.add("is-world-ready");
-
         let draftClosed = false;
         let prewarmSent = false;
         let prewarmData: LoadedTutorialEpisode | null = null;
@@ -574,34 +578,117 @@ interface TutorialRuntime {
             document.removeEventListener("keydown", onDraftKeyDown);
             panel.inert = true;
             if (!launch) draft.removeAttribute("id"); // Release the draft music cue on cancel.
+            const reduced = draft.classList.contains("is-reduced") || prefersReducedMotion();
+            const loader = launch ? document.getElementById("web-loader") : null;
+            let timer = 0;
+            let observer: ResizeObserver | undefined;
             const finish = () => {
+                window.clearTimeout(timer);
+                observer?.disconnect();
+                loader?.classList.remove("is-draft-loading", "is-draft-waiting", "is-draft-pending");
+                loader?.style.removeProperty("--draft-bar-bottom");
                 draft.remove();
+                if (draftLaunch?.cancel === finish) draftLaunch = null;
                 if (heroDraftModal === backdrop) heroDraftModal = null;
                 if (!launch && focusBefore instanceof HTMLElement && focusBefore.isConnected)
                     focusBefore.focus({ preventScroll: true });
             };
-            if (draft.classList.contains("is-reduced") || prefersReducedMotion()) {
-                finish();
+            const exit = () => {
+                if (reduced) {
+                    // Let the loader consume this same Playing payload before releasing its draft mode.
+                    queueMicrotask(finish);
+                    return;
+                }
+                const duration = launch ? 230 : 160;
+                backdrop.style.setProperty("--draft-exit", duration + "ms");
+                backdrop.classList.add(launch ? "is-revealing" : "is-closing");
+                timer = window.setTimeout(finish, duration + 100);
+                backdrop.addEventListener("animationend", (event) => {
+                    if (event.target === backdrop && event.animationName === "sow-draft-exit") finish();
+                });
+            };
+            if (!launch) {
+                exit();
                 return;
             }
-            const duration = launch ? 520 : 160;
-            const chosen = cards.querySelector<HTMLElement>(".sow-story__hero-draft-card.is-selected");
-            if (launch && chosen) {
-                // Use layout coordinates even if a card is mid-deal or lifted on hover.
-                const x = (cards.clientWidth - chosen.offsetWidth) / 2 - chosen.offsetLeft + cards.scrollLeft;
-                const y = (cards.clientHeight - chosen.offsetHeight) / 2 - chosen.offsetTop + cards.scrollTop;
+
+            const chosen = cards.querySelector<HTMLElement>(".sow-story__hero-draft-card.is-selected")!;
+            const bar = document.getElementById("loader-bar-wrap");
+            loader?.classList.add("is-draft-loading", "is-draft-pending");
+            backdrop.classList.add("is-launching");
+            const center = () => {
+                // Center the card and the real loader bar as a unit, independent of hover/deal transforms.
+                const bounds = backdrop.getBoundingClientRect();
+                const grid = cards.getBoundingClientRect();
+                const barHeight = bar?.offsetHeight ?? 0;
+                if (!chosen.offsetHeight || bounds.height <= barHeight + 32) return;
+                const scale = Math.min(1.04, (bounds.height - barHeight - 32) / chosen.offsetHeight);
+                const x = bounds.left + bounds.width / 2 - grid.left - chosen.offsetLeft - chosen.offsetWidth / 2;
+                const y = bounds.top + (bounds.height - barHeight) / 2 - grid.top
+                    - chosen.offsetTop - chosen.offsetHeight / 2;
                 chosen.style.setProperty("--draft-x", x + "px");
                 chosen.style.setProperty("--draft-y", y + "px");
+                chosen.style.setProperty("--draft-scale", String(scale));
+                const bottom = (bounds.height - chosen.offsetHeight * scale - barHeight) / 2;
+                loader?.style.setProperty("--draft-bar-bottom", bottom + "px");
+            };
+            center();
+            observer = new ResizeObserver(center);
+            observer.observe(backdrop);
+            observer.observe(chosen);
+            if (bar) observer.observe(bar);
+
+            // The card and the engine can arrive in either order. Only Playing releases the cover.
+            let centered = reduced;
+            let ready = false;
+            let entering = menuUi.state?.intro_draft_prewarm === true;
+            const advance = () => {
+                if (!centered) return;
+                loader?.classList.toggle("is-draft-waiting", !ready);
+                if (ready) {
+                    draftLaunch = null;
+                    exit();
+                }
+            };
+            draftLaunch = {
+                cancel: finish,
+                update(state) {
+                    const error = state.error?.key;
+                    if (
+                        error === "tutorial.invalid" ||
+                        error === "tutorial.unavailable" ||
+                        error === "menu.campaign_episode_locked"
+                    ) {
+                        showError(error, episodeId, undefined, undefined, error);
+                        return;
+                    }
+                    if (entering && (state.loader_job === "ExitGame" || state.phase === "MainMenu")) {
+                        finish();
+                        return;
+                    }
+                    if (state.loader_job !== "EnterGame") return;
+                    entering = true;
+                    if (!state.intro_draft_prewarm) loader?.classList.remove("is-draft-pending");
+                    if (state.phase === "Playing" && state.loader_done === true) {
+                        ready = true;
+                        advance();
+                    }
+                },
+            };
+            if (reduced) advance();
+            else {
+                const arrive = () => {
+                    if (centered || !draft.isConnected) return;
+                    window.clearTimeout(timer);
+                    centered = true;
+                    advance();
+                };
+                chosen.addEventListener("animationend", (event) => {
+                    if (event.target === chosen && event.animationName === "sow-draft-center") arrive();
+                });
+                // A suspended tab or a change to reduced motion can cancel animationend.
+                timer = window.setTimeout(arrive, 390);
             }
-            backdrop.style.setProperty("--draft-exit", duration + "ms");
-            backdrop.classList.add(launch ? "is-launching" : "is-closing");
-            // A suspended tab or a change to reduced motion can cancel animationend.
-            const fallback = window.setTimeout(finish, duration + 100);
-            backdrop.addEventListener("animationend", (event) => {
-                if (event.target !== backdrop || event.animationName !== "sow-draft-exit") return;
-                window.clearTimeout(fallback);
-                finish();
-            });
         };
         const cancelDraft = () => {
             if (draftClosed) return;
@@ -641,6 +728,7 @@ interface TutorialRuntime {
                 runtime.machine = null;
                 runtime.active = false;
                 runtime.uiCounts = Object.create(null);
+                runtime.councilConfigured = false;
                 runtime.uiPaused = null;
                 runtime.cameraOnly = null;
                 runtime.pausedAction = null;
@@ -651,6 +739,8 @@ interface TutorialRuntime {
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
                 runtime.expandFocusStepId = null;
+                runtime.guideAutoFocusStepId = null;
+                runtime.guideAutoFocusKey = null;
                 runtime.hoveredEntityId = null;
                 runtime.hoverStepId = null;
                 runtime.hoverStepRecorded = false;
@@ -664,10 +754,8 @@ interface TutorialRuntime {
                 runtime.lastActionStepId = null;
                 runtime.resolvedReactions = new Set();
                 if (fromBoot) runtime.bootEpisode = episodeId;
-                send("commit_intro_draft_hero", {
-                    episode_id: episodeId,
-                    player_leader: hero.slug,
-                });
+                if (!send("commit_intro_draft_hero", { episode_id: episodeId, player_leader: hero.slug }))
+                    showError("Campaign could not reach the game.", episodeId);
                 return;
             }
             startEpisode(episodeId, fromBoot, hero.slug, preparedEpisode);
@@ -1083,6 +1171,7 @@ interface TutorialRuntime {
         dismissAction?: () => void,
         messageKey = "tutorial.unavailable",
     ) {
+        draftLaunch?.cancel();
         console.error("[SOW CAMPAIGN]", error);
         if (runtime.latestHud && runtime.latestHud.tutorial && runtime.latestHud.tutorial.active) {
             runtime.uiPaused = true;
@@ -1231,6 +1320,7 @@ interface TutorialRuntime {
                 runtime.machine = null;
                 runtime.active = false;
                 runtime.uiCounts = Object.create(null);
+                runtime.councilConfigured = false;
                 runtime.uiPaused = null;
                 runtime.cameraOnly = null;
                 runtime.pausedAction = null;
@@ -1241,6 +1331,8 @@ interface TutorialRuntime {
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
                 runtime.expandFocusStepId = null;
+                runtime.guideAutoFocusStepId = null;
+                runtime.guideAutoFocusKey = null;
                 runtime.hoveredEntityId = null;
                 runtime.hoverStepId = null;
                 runtime.hoverStepRecorded = false;
@@ -1335,6 +1427,7 @@ interface TutorialRuntime {
                 runtime.active = true;
                 runtime.lastUnlockCommand = null;
                 runtime.uiCounts = Object.create(null);
+                runtime.councilConfigured = false;
                 runtime.uiPaused = null;
                 runtime.cameraOnly = null;
                 runtime.pausedAction = null;
@@ -1342,6 +1435,8 @@ interface TutorialRuntime {
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
                 runtime.expandFocusStepId = null;
+                runtime.guideAutoFocusStepId = null;
+                runtime.guideAutoFocusKey = null;
                 const hovered = runtime.latestHud.hovered;
                 runtime.hoveredEntityId =
                     hovered && !hovered.is_me && Number.isInteger(Number(hovered.id))
@@ -1393,6 +1488,7 @@ interface TutorialRuntime {
         mainlineTarget: string | null,
         markerId: number | null,
         markerAction: "expand" | "attack" | null,
+        precomputedAnchor?: TutorialAnchor | null,
     ) {
         const tutorial = hud.tutorial;
         const stepId = String(runtime.machine!.state.id || targetStep.id);
@@ -1465,6 +1561,7 @@ interface TutorialRuntime {
             }
             runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
             runtime.expandFocusStepId = null;
+            runtime.guideAutoFocusKey = null;
             return;
         }
         runtime.cameraReactionTarget = null;
@@ -1477,6 +1574,7 @@ interface TutorialRuntime {
             if (!inputBusy) syncCameraShot({ ...targetStep, camera: currentStepCue.camera }, hud);
             runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
             runtime.expandFocusStepId = null;
+            runtime.guideAutoFocusKey = null;
             return;
         }
 
@@ -1488,6 +1586,7 @@ interface TutorialRuntime {
             if (runtime.cameraShotStepId === stepId) {
                 runtime.cameraTargetKey = stepId + ":" + mainlineTarget;
                 runtime.expandFocusStepId = null;
+                runtime.guideAutoFocusKey = null;
                 return;
             }
         }
@@ -1608,6 +1707,56 @@ interface TutorialRuntime {
                         );
                     },
                 );
+        }
+
+        if (runtime.guideAutoFocusStepId !== stepId) {
+            runtime.guideAutoFocusStepId = stepId;
+            runtime.guideAutoFocusKey = null;
+            clearTutorialCameraMove("guide:");
+        }
+        const isCameraLesson =
+            targetStep.camera_only === true ||
+            ["zoom_in", "zoom_out", "drag", "hover"].includes(targetStep.guide?.gesture || "") ||
+            ["deploy_ffa_spawn", "deploy_ffa_countdown", "deploy_ffa_era_offer"].includes(stepId);
+        if (!isCameraLesson && !inputBusy && !moving) {
+            const guideAnchor =
+                precomputedAnchor !== undefined ? precomputedAnchor : anchorFor(targetStep, hud);
+            if (
+                guideAnchor &&
+                guideAnchor.offscreen &&
+                !guideAnchor.waiting &&
+                !guideAnchor.control &&
+                Number.isFinite(Number(guideAnchor.worldX)) &&
+                Number.isFinite(Number(guideAnchor.worldY))
+            ) {
+                const wx = Number(guideAnchor.worldX);
+                const wy = Number(guideAnchor.worldY);
+                const guideFocusKey = stepId + ":" + Math.round(wx / 24) + "," + Math.round(wy / 24);
+                if (runtime.guideAutoFocusKey !== guideFocusKey) {
+                    scheduleContextCameraMove(
+                        "guide:" + guideFocusKey,
+                        stepId,
+                        wx,
+                        wy,
+                        function () {
+                            const latest = runtime.latestHud;
+                            const current = runtime.machine?.view();
+                            if (
+                                !latest ||
+                                !current ||
+                                latest.tutorial?.camera?.motion_active ||
+                                runtime.machine?.state.id !== stepId
+                            ) {
+                                return false;
+                            }
+                            const liveAnchor = anchorFor(current.step, latest);
+                            if (!liveAnchor?.offscreen) return false;
+                            runtime.guideAutoFocusKey = guideFocusKey;
+                            return true;
+                        },
+                    );
+                }
+            }
         }
 
         if (inputBusy || moving || !mainlineTarget) return;
@@ -1740,6 +1889,10 @@ interface TutorialRuntime {
             attack_ratio: Number(hud.attack_ratio),
             council_mask: hud.era?.council_mask,
             target_action_mode: tutorial.target_action_mode,
+            camera_motion_active: Boolean(tutorial.camera?.motion_active),
+            rankings_second_clicked: Number(runtime.uiCounts.rankings_second || 0) > 0,
+            council_open: Boolean(document.querySelector("#sow-hud .sow-policies:not(.hidden)")),
+            council_configured: runtime.councilConfigured,
         });
         facts.resources_available = availableGold(hud) >= 1 || Number(facts.troops || 0) >= 1 ? 1 : 0;
         if (currentStep.trigger?.type === "ui" && !runtime.mapUiStepRecorded) {
@@ -1990,11 +2143,20 @@ interface TutorialRuntime {
             runtime.markerAction = markerAction;
             send("set_tutorial_marker", { player_id: markerId, action: markerAction, focus });
         }
-        resolveTutorialCamera(machineView, hud, targetStep, mainlineTarget, markerId, markerAction);
+        const resolvedAnchor = !runtime.modalOpen ? anchorFor(targetStep, hud) : null;
+        resolveTutorialCamera(
+            machineView,
+            hud,
+            targetStep,
+            mainlineTarget,
+            markerId,
+            markerAction,
+            resolvedAnchor,
+        );
         syncTutorialPause(machineView);
         syncTransferGuide(machineView.step);
         if (!runtime.modalOpen) {
-            redrawCampaign(machineView);
+            redrawCampaign(machineView, resolvedAnchor);
             if (machineView.waiting) {
                 scheduleCampaignWake(
                     machineView.step.id,
@@ -2216,6 +2378,11 @@ interface TutorialRuntime {
         if (!hud || !runtime.machine) return;
         clearTutorialCameraMove();
         const step = runtime.machine.view().step;
+        const anchor = anchorFor(step, hud);
+        if (anchor && Number.isFinite(Number(anchor.worldX)) && Number.isFinite(Number(anchor.worldY))) {
+            send("focus_world", { x: Number(anchor.worldX), y: Number(anchor.worldY) });
+            return;
+        }
         const target = markerTargetFor(step);
         const player =
             target === "player"
@@ -2270,7 +2437,7 @@ interface TutorialRuntime {
         }
     }
 
-    function redrawCampaign(currentView?: CampaignMachineView) {
+    function redrawCampaign(currentView?: CampaignMachineView, precomputedAnchor?: TutorialAnchor | null) {
         if (!runtime.machine || !runtime.view || runtime.modalOpen) return;
         if (!runtime.latestHud) return;
         const model = currentView || runtime.machine.view();
@@ -2282,7 +2449,9 @@ interface TutorialRuntime {
                 renderContext(
                     model.step,
                     runtime.latestHud,
-                    anchorFor(model.step, runtime.latestHud),
+                    precomputedAnchor !== undefined
+                        ? precomputedAnchor
+                        : anchorFor(model.step, runtime.latestHud),
                     model,
                 ),
             );
@@ -2348,7 +2517,21 @@ interface TutorialRuntime {
             currentStep.guide.target === "attack_ratio" &&
             currentStep.trigger?.type === "ui" &&
             currentStep.trigger.action === "attack_ratio";
-        Object.keys(window.SOWCampaign.UI_TARGETS).forEach(function (key) {
+        const candidateKeys = new Set<string>();
+        [
+            currentStep.guide?.target,
+            currentStep.trigger?.action,
+            "hud_center_camera",
+            "rankings",
+            "rankings_second",
+            "hud_council",
+            "hud_council_nukes_on",
+            "hud_council_close",
+            "attack_ratio",
+        ].forEach(function (candidate) {
+            if (candidate && window.SOWCampaign.UI_TARGETS[candidate]) candidateKeys.add(candidate);
+        });
+        candidateKeys.forEach(function (key) {
             // Placement and targeted map actions count only after the HUD confirms them.
             if (
                 BUILDING_PICK_TARGETS[key] ||
@@ -2365,6 +2548,7 @@ interface TutorialRuntime {
                 key,
                 document,
                 runtime.episodeId || undefined,
+                runtime.latestHud?.tutorial?.facts,
             );
             const actionEvent =
                 key === "attack_ratio" ? "input" : control?.matches("input") ? "change" : "click";
@@ -2400,11 +2584,12 @@ interface TutorialRuntime {
                     targetValue <= max &&
                     Math.abs(snappedValue / 100 - targetRatio) < 0.005;
                 const shouldSnap =
-                    (nearTarget &&
+                    currentStep.id !== "deploy_ffa_ratio" &&
+                    ((nearTarget &&
                         (!Number.isFinite(previousValue) ||
                             movingToward ||
                             currentValue === snappedValue)) ||
-                    crossedTarget;
+                        crossedTarget);
                 if (
                     targetReachable &&
                     shouldSnap
@@ -2426,10 +2611,39 @@ interface TutorialRuntime {
                 changed = true;
             }
         });
+        if (
+            currentStep.id === "deploy_ffa_automator_config" &&
+            event.type === "click" &&
+            eventTarget instanceof Element &&
+            eventTarget.closest("#sow-hud .sow-policies .sow-council__preset")
+        ) {
+            runtime.councilConfigured = true;
+            changed = true;
+        }
+        if (
+            event.type === "click" &&
+            eventTarget instanceof Element &&
+            eventTarget.closest(".sow-hud__era-entry, .sow-policies__close, .sow-policies")
+        ) {
+            window.requestAnimationFrame(function () {
+                if (runtime.active && runtime.latestHud) update(runtime.latestHud);
+            });
+        }
         if (changed && runtime.active && runtime.latestHud) update(runtime.latestHud);
     }
     document.addEventListener("pointerdown", rememberAttackRatioGuidePosition, true);
-    document.addEventListener("keydown", rememberAttackRatioGuidePosition, true);
+    document.addEventListener("keydown", function (event: KeyboardEvent) {
+        rememberAttackRatioGuidePosition(event);
+        if (
+            event.key === "Escape" &&
+            runtime.active &&
+            document.querySelector("#sow-hud .sow-policies:not(.hidden)")
+        ) {
+            window.requestAnimationFrame(function () {
+                if (runtime.active && runtime.latestHud) update(runtime.latestHud);
+            });
+        }
+    }, true);
     ["click", "input", "change"].forEach(function (type) {
         document.addEventListener(type, recordUiAction, true);
     });
@@ -2439,9 +2653,6 @@ interface TutorialRuntime {
     };
     window.SOW_tutorial_exit_context = tutorialExitContext;
     window.SOW_tutorial_menu_state_update = function (state: CampaignRecord) {
-        introDraftWorldReady = Boolean(state && state.intro_draft_ready);
-        if (heroDraftModal && !heroDraftModal.classList.contains("is-launching"))
-            heroDraftModal.classList.toggle("is-world-ready", introDraftWorldReady);
         const phase = state && state.phase;
         if (phase !== "MainMenu") menuGuide.pause();
         if (phase === "MainMenu" && runtime.lastPhase !== "MainMenu" && !(state && state.boot_campaign)) {
@@ -2449,14 +2660,42 @@ interface TutorialRuntime {
             runtime.pendingNextEpisode = null;
             reset();
             if (nextEpisodeId) {
+                draftLaunch?.cancel();
                 runtime.lastPhase = phase;
                 startEpisode(nextEpisodeId, false);
                 return;
             }
         }
         runtime.lastPhase = phase;
+        if (state) draftLaunch?.update(state);
         if (state && state.boot_campaign && runtime.bootEpisode !== state.boot_campaign)
             startEpisode(state.boot_campaign, true);
+    };
+    window.SOW_tutorial_mover_update = function () {
+        if (!runtime.active || runtime.modalOpen || !runtime.machine || !runtime.latestHud) return;
+        const step = runtime.machine.view().step;
+        const tutorial = runtime.latestHud.tutorial;
+        const guide = step?.guide;
+        if (!tutorial || guide?.kind !== "world") return;
+        let point: CampaignRecord | null = null;
+        if (guide.target === "landing" && Number(tutorial.facts?.boats_in_flight || 0) > 0) {
+            point = tutorial.active_boat;
+        } else if (guide.target === "warship") {
+            point = tutorial.warship;
+        } else if (guide.target === "second_place_city" && step.trigger?.type === "nuke_landed") {
+            point = tutorial.active_nuke;
+        } else {
+            return;
+        }
+        if (
+            point &&
+            Number.isFinite(Number(point.x)) &&
+            Number.isFinite(Number(point.y)) &&
+            runtime.view?.repositionGuide?.(Number(point.x), Number(point.y))
+        ) {
+            return;
+        }
+        redrawCampaign();
     };
     window.SOW_tutorial_state_update = function (state: CampaignRecord) {
         if (!state || state.phase !== "MainMenu") menuGuide.pause();
@@ -2526,12 +2765,15 @@ interface TutorialRuntime {
         }
         runtime.latestHud = null;
         runtime.uiPaused = false;
+        runtime.councilConfigured = false;
         runtime.cameraOnly = false;
         runtime.pausedAction = null;
         runtime.cameraTargetKey = null;
         runtime.cameraShotStepId = null;
         runtime.cameraCues = [];
         runtime.expandFocusStepId = null;
+        runtime.guideAutoFocusStepId = null;
+        runtime.guideAutoFocusKey = null;
         runtime.hoverEvents = 0;
         runtime.hoveredEntityId = null;
         runtime.hoverStepId = null;

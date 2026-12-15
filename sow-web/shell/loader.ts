@@ -635,6 +635,20 @@
         if (panel.dataset.markup !== markup) { panel.innerHTML = markup; panel.dataset.markup = markup; }
     }
 
+    function hideBehindDraft() {
+        if (!root) return;
+        cancelFinishTimers();
+        stopProgress();
+        root.classList.remove("is-entering", "is-exiting");
+        root.style.transition = "none";
+        root.style.opacity = "0";
+        root.style.visibility = "hidden";
+        root.style.pointerEvents = "none";
+        root.setAttribute("aria-hidden", "true");
+        root.setAttribute("aria-busy", "false");
+        loaderVisible = false;
+    }
+
     function sync(state: LoaderState | null | undefined) {
         if (!state) return;
         const cycleId = loaderCycleId(state);
@@ -653,16 +667,7 @@
             // A new cycle can interrupt the previous fade after loaderVisible
             // was cleared but before the element was actually hidden.
             if (root && (loaderVisible || root.getAttribute("aria-hidden") !== "true")) {
-                cancelFinishTimers();
-                stopProgress();
-                root.classList.remove("is-entering", "is-exiting");
-                root.style.transition = "none";
-                root.style.opacity = "0";
-                root.style.visibility = "hidden";
-                root.style.pointerEvents = "none";
-                root.setAttribute("aria-hidden", "true");
-                root.setAttribute("aria-busy", "false");
-                loaderVisible = false;
+                hideBehindDraft();
                 if (!loaderReadyDispatched) {
                     loaderReadyDispatched = true;
                     window.SOW_INITIAL_LOADER_READY = true;
@@ -676,16 +681,21 @@
         // The final Playing payload omits the hero catalog; keep this cycle's catalog so its art still resolves.
         if (!state.leaders && latestLoaderState && latestLoaderState.leaders && loaderCycleId(latestLoaderState) === cycleId)
             state = { ...state, leaders: latestLoaderState.leaders };
-        // The draft already hid this cycle. A ready map can be revealed directly
-        // while still notifying music and the menu that the cycle completed.
+        // Boot can hand off a still-visible loader. Its progress was hidden by the draft.
+        const draftLoading = state.loader_job === "EnterGame" && root?.classList.contains("is-draft-loading");
+        if (draftLoading && latestLoaderState?.loader_job !== "EnterGame") reportedProgress = null;
+        // The draft owns the reveal, even when an early choice made the bar visible.
+        // Never leave a second splash fading out underneath the chosen card.
         const readyBehindDraft =
-            !loaderVisible &&
             state.loader_job === "EnterGame" &&
             state.loader_done === true &&
-            latestLoaderState?.intro_draft_prewarm === true &&
-            loaderCycleId(latestLoaderState) === cycleId;
+            (draftLoading ||
+                (!loaderVisible &&
+                    latestLoaderState?.intro_draft_prewarm === true &&
+                    loaderCycleId(latestLoaderState) === cycleId));
         latestLoaderState = state;
         if (readyBehindDraft) {
+            hideBehindDraft();
             syncLoaderArt(state);
             window.SOW_trackExperienceEvent?.({ name: "shell_loaded" });
             completeLoaderCycle(cycleId);

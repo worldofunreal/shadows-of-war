@@ -2253,25 +2253,25 @@
     max(16px, env(safe-area-inset-bottom, 0px)) max(18px, var(--story-inset-left));
   overflow: hidden;
   pointer-events: auto;
-  background: linear-gradient(#060810ee, #080b12aa 48%, #05070cef);
-  animation: story-fade 180ms ease-out backwards;
 }
 
+/* The world renders underneath. Only the cards animate in, never the opaque cover. */
 .sow-story__hero-draft-backdrop::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at 50% 12%, #563516 0%, #16151a 45%, #06070b 85%);
-  transition: opacity 420ms ease-out;
+  background:
+    radial-gradient(ellipse at 50% 0%, #d58b383d, transparent 58%),
+    radial-gradient(circle at 50% 54%, transparent 43vmin, #e8b56330 calc(43vmin + 1px),
+      transparent calc(43vmin + 2px), transparent 46vmin, #e8b5631a calc(46vmin + 1px),
+      transparent calc(46vmin + 2px)),
+    radial-gradient(ellipse at 50% 30%, #39281c, #121219 60%, #06070b);
   pointer-events: none;
-}
-
-.sow-story__hero-draft-backdrop.is-world-ready::before {
-  opacity: 0.55;
 }
 
 .sow-story__hero-draft-panel {
   position: relative;
+  z-index: 1;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: clamp(12px, 2.5vh, 24px);
@@ -2645,34 +2645,88 @@
   transition-duration: 70ms;
 }
 
-/* The card already holds the decoded portrait. Carry it over the active loader or map. */
-.sow-story__hero-draft-backdrop:is(.is-launching, .is-closing) {
-  animation: sow-draft-exit var(--draft-exit) ease-in both;
+/* Only the existing footer rises above the draft, with its progress and retry control. */
+#web-loader.is-draft-loading {
+  background: transparent;
+  animation: none;
+  pointer-events: none !important;
+}
+
+#web-loader.is-draft-loading.is-draft-waiting {
+  z-index: 10002;
+}
+
+/* A very early pick can precede the first EnterGame payload. Never reuse Boot's fill. */
+#web-loader.is-draft-waiting.is-draft-pending {
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+#web-loader.is-draft-pending .loader-bar-fill {
+  width: 0 !important;
+}
+
+#web-loader.is-draft-pending .loader-map-error,
+#web-loader.is-draft-loading .splash-picture,
+#web-loader.is-draft-loading:not(.is-draft-waiting) .loader-footer {
+  visibility: hidden;
+}
+
+#web-loader.is-draft-loading .loader-footer {
+  bottom: max(var(--draft-bar-bottom, 0px), var(--sow-sab, 0px)) !important;
+}
+
+.sow-story__hero-draft-backdrop:is(.is-revealing, .is-closing) {
+  animation: sow-draft-exit var(--draft-exit) ease-in-out both;
+}
+
+.sow-story__hero-draft-backdrop.is-revealing::before {
+  animation: sow-draft-reveal var(--draft-exit) ease-in-out both;
+}
+
+.sow-story__hero-draft-backdrop.is-revealing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 54%, #ffe3a2aa, #f8ac4338 38%, transparent 70%);
+  pointer-events: none;
+  animation: sow-draft-light var(--draft-exit) ease-out both;
 }
 
 .sow-story__hero-draft-backdrop.is-closing .sow-story__hero-draft-panel {
   animation: sow-draft-withdraw var(--draft-exit) ease-in both;
 }
 
+.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-cards {
+  overflow: visible;
+}
+
 .sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-head,
-.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-card:not(.is-selected) {
+.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-cards.has-selection .sow-story__hero-draft-card:not(.is-selected) {
+  opacity: 0;
   animation: sow-draft-withdraw 180ms ease-out both;
 }
 
-.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-card.is-selected {
+.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-panel .sow-story__hero-draft-card.is-selected {
   z-index: 2;
   border-color: #fff1b7;
   box-shadow: 0 0 0 2px #ffc654, 0 0 48px #f5ab36a6, 0 16px 54px #000a;
-  animation: sow-draft-launch var(--draft-exit) both;
+  transform: translate(var(--draft-x), var(--draft-y)) scale(var(--draft-scale));
+  transition-property: border-color, box-shadow;
+  animation: sow-draft-center 290ms cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
 }
 
-.sow-story__hero-draft-backdrop.is-launching .is-selected picture img {
+.sow-story__hero-draft-backdrop.is-launching.is-revealing .sow-story__hero-draft-panel .sow-story__hero-draft-card.is-selected {
+  animation: sow-draft-launch var(--draft-exit) ease-in both;
+}
+
+.sow-story__hero-draft-backdrop.is-revealing .is-selected picture img {
   transform: scale(1.15);
   transition-duration: var(--draft-exit);
 }
 
-.sow-story__hero-draft-backdrop.is-launching .is-selected:not(.is-loading, .is-unavailable) .sow-story__hero-draft-card-copy {
-  animation: sow-draft-withdraw 160ms 210ms ease-in both;
+.sow-story__hero-draft-backdrop.is-revealing .is-selected:not(.is-loading, .is-unavailable) .sow-story__hero-draft-card-copy {
+  animation: sow-draft-withdraw 160ms ease-in both;
 }
 
 .sow-story__hero-draft-backdrop.is-launching .is-selected picture::after {
@@ -2689,19 +2743,33 @@
   to { transform: translateX(110%); }
 }
 
+@keyframes sow-draft-light {
+  0% { opacity: 0; transform: scale(0.6); }
+  56% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.15); }
+}
+
+@keyframes sow-draft-reveal {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
 @keyframes sow-draft-exit {
-  0%, 60% { opacity: 1; }
+  0%, 25% { opacity: 1; }
   100% { opacity: 0; }
 }
 
 @keyframes sow-draft-withdraw {
+  from { opacity: 1; }
   to { opacity: 0; transform: translateY(14px) scale(0.88); }
 }
 
+@keyframes sow-draft-center {
+  from { transform: scale(0.98); }
+}
+
 @keyframes sow-draft-launch {
-  0% { transform: scale(0.98); animation-timing-function: cubic-bezier(0.2, 0.8, 0.25, 1); }
-  56% { transform: translate(var(--draft-x), var(--draft-y)) scale(1.04); animation-timing-function: ease-in; }
-  100% { transform: translate(var(--draft-x), var(--draft-y)) scale(1.26); }
+  to { transform: translate(var(--draft-x), var(--draft-y)) scale(calc(var(--draft-scale) * 1.21)); }
 }
 
 /* Layout 2: Horizontal Compacto (compact phones/handhelds in landscape, zero vertical scroll) */

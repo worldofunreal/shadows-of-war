@@ -375,7 +375,6 @@ export interface MenuState {
     loader_done: boolean;
     boot_campaign: string | null;
     intro_draft_prewarm?: boolean;
-    intro_draft_ready?: boolean;
     first_run_onboarding_enabled?: boolean;
     connected: boolean;
     connecting: boolean;
@@ -884,6 +883,9 @@ export interface HudTutorial {
     effective_unlocks?: { buildings: Record<string, number>; actions: string[] };
     tick?: number;
     pointer?: { x: number; y: number; [key: string]: number | boolean | undefined } | null;
+    active_nuke?: unknown;
+    warship?: unknown;
+    active_boat?: unknown;
 }
 
 export type HudBuildingLodKey =
