@@ -321,7 +321,7 @@ fn valid_props(name: &str, props: &serde_json::Value) -> bool {
     if name == "match_ended_client" {
         return props.len() == 3
             && text("mode").is_some_and(is_match_mode)
-            && matches!(text("outcome"), Some("win" | "loss"))
+            && matches!(text("outcome"), Some("win" | "loss" | "placement"))
             && text("duration_bucket").is_some_and(is_match_duration_bucket);
     }
     if name == "match_exit" {

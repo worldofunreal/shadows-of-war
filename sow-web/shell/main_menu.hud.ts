@@ -2053,6 +2053,20 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const objective =
       story && story.querySelector<HTMLElement>(".sow-story__objective");
     const anchor = notificationAnchor(story, objective, hudRefs.nameplate, 12);
+    const portrait = isPortraitViewport();
+    const plateRect =
+      portrait && hudRefs.nameplate && !hudRefs.nameplate.hidden
+        ? hudRefs.nameplate.getBoundingClientRect()
+        : null;
+    let portraitWidth: number | null = null;
+    if (portrait && plateRect && plateRect.width > 0) {
+      const computedScale = window.getComputedStyle
+        ? parseFloat(window.getComputedStyle(notifications).scale || "1")
+        : 1;
+      const notifScale =
+        Number.isFinite(computedScale) && computedScale > 0 ? computedScale : 1;
+      portraitWidth = Math.max(120, Math.floor(plateRect.width / notifScale));
+    }
     let inlineStart = null;
     if (anchor.source !== "safe") {
       const direction = window.getComputedStyle
@@ -2064,7 +2078,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         window.innerWidth <= 720 ? 300 : 360,
         Math.max(0, window.innerWidth - 32),
       );
-      const notificationWidth = notifications.offsetWidth || fallbackWidth;
+      const notificationWidth =
+        portrait && plateRect && plateRect.width > 0
+          ? Math.round(plateRect.width)
+          : notifications.offsetWidth || fallbackWidth;
       inlineStart = Math.max(
         8,
         Math.min(inlineStart, window.innerWidth - notificationWidth - 8),
@@ -2074,7 +2091,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       anchor.source === "safe" ? null : Math.round(Math.max(0, anchor.top));
     const inlineStartValue =
       inlineStart == null ? null : Math.round(inlineStart);
-    const state = [anchor.source, topValue, inlineStartValue].join(":");
+    const state = [
+      anchor.source,
+      topValue,
+      inlineStartValue,
+      portraitWidth,
+    ].join(":");
     if (state === notificationLayoutState) return;
     notificationLayoutState = state;
     if (topValue == null)
@@ -2092,6 +2114,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       notifications.style.setProperty(
         "--sow-hud-notifications-inline-start",
         inlineStartValue + "px",
+      );
+    if (portraitWidth == null)
+      notifications.style.removeProperty("--sow-hud-notifications-portrait-width");
+    else
+      notifications.style.setProperty(
+        "--sow-hud-notifications-portrait-width",
+        portraitWidth + "px",
       );
     notifications.classList.toggle("is-positioned", inlineStartValue != null);
     const hasVisibleNotification =
@@ -6678,6 +6707,17 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     });
   }
 
+  function isPortraitViewport(): boolean {
+    if (typeof window === "undefined") return false;
+    if (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(orientation: portrait)").matches
+    ) {
+      return true;
+    }
+    return (window.innerHeight || 0) > (window.innerWidth || 0);
+  }
+
   function supportsDesktopHoverTooltip(): boolean {
     return (
       typeof window !== "undefined" &&
@@ -6700,6 +6740,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
     if (vw <= 0 || vh <= 0) return false;
+    if (isPortraitViewport()) {
+      card.classList.add("is-space-constrained");
+      card.setAttribute("aria-hidden", "true");
+      return false;
+    }
     const gutter = 8;
     const topbar = hudRefs.topbar;
     const topbarRect = topbar?.getBoundingClientRect();
@@ -10419,7 +10464,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   ): void {
     if (!hudRefs || !hudRefs.hoverCard) return;
     const card = hudRefs.hoverCard;
-    if (!supportsDesktopHoverTooltip()) {
+    if (!supportsDesktopHoverTooltip() || isPortraitViewport()) {
+      card.classList.remove("is-mobile-summary");
+      card.classList.add("hidden");
+      card.setAttribute("aria-hidden", "true");
       hideMobileEntitySummary();
       return;
     }

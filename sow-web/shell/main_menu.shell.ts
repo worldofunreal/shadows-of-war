@@ -1078,6 +1078,7 @@ function renderTopbar() {
                 " class='sow-menu__currency sow-menu__" +
                 kind +
                 (shop ? " sow-control-crest' type='button' data-command='main_nav' data-nav-screen='store'" : "'") +
+                (window.SOW_PORTAL === "jest" ? " data-store-tab='" + (kind === "gems" ? "gems" : "leaders") + "'" : "") +
                 " data-sow-tooltip='" +
                 esc(String(amount)) +
                 "' data-sow-tooltip-title='" +
@@ -1763,11 +1764,15 @@ export interface RenderOptions {
     forceReplace?: boolean;
 }
 
+// A trip to Gems should not lose the player's place in a long roster.
+const storeScrollByTab = new Map<string, number>();
+
 function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = false) {
     if (!menuUi.state) return;
     const stage = root.querySelector<HTMLElement>("[data-screen-stage]");
     if (!stage) return;
     if (screenChanged) {
+        storeScrollByTab.clear();
         const next = panelFromMarkup(renderScreenPanel(screen));
         if (!next) return;
         const settings = menuUi.state.settings;
@@ -1785,11 +1790,19 @@ function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = 
     const next = panelFromMarkup(renderScreenPanel(screen));
     if (!next) return;
     if (current && !forceReplace && current.dataset.screenPanel === screen) {
+        const oldPanel = screen === "store" && window.SOW_PORTAL === "jest"
+            ? current.querySelector<HTMLElement>("[data-store-tabpanel]") : null;
+        const previousTab = oldPanel?.dataset.storeTabpanel;
+        if (oldPanel && previousTab) storeScrollByTab.set(previousTab, oldPanel.scrollTop);
         patchElement(current, next, {
             preserveRootClasses: PANEL_RUNTIME_CLASSES,
             preserveElementClasses: OVERLAY_RUNTIME_CLASSES,
         });
         current.classList.add("is-active");
+        if (previousTab && previousTab !== menuUi.storeTab) {
+            const panel = current.querySelector<HTMLElement>("[data-store-tabpanel]");
+            if (panel) panel.scrollTop = storeScrollByTab.get(menuUi.storeTab) ?? 0;
+        }
     } else {
         if (current) current.replaceWith(next);
         else stage.appendChild(next);
@@ -4121,7 +4134,7 @@ function maybePresentRewards() {
     }
     if (menuUi.state.phase === "MainMenu") acknowledgeShownReceipts(menuUi.state.account_id);
     const destination = menuFlow.takeDestination();
-    if (destination === "store" && window.SOW_PORTAL !== "poki" && window.SOW_PORTAL !== "jest") {
+    if (destination === "store" && portalOffersStore()) {
         menuUi.storeOpen = true;
         render();
         return;
@@ -4604,6 +4617,9 @@ root.addEventListener("click", function (event) {
             return;
         }
         if (navScreen === "store") {
+            const destination = target.dataset.storeTab;
+            if (window.SOW_PORTAL === "jest" && (destination === "gems" || destination === "leaders"))
+                menuUi.storeTab = destination;
             menuUi.profileOpen = false;
             menuUi.heroesOpen = false;
             menuUi.storeOpen = true;
@@ -4632,7 +4648,7 @@ root.addEventListener("click", function (event) {
     if (command === "ranked_overview_mode") {
         const queue = target.dataset.rankedOverviewMode;
         if (queue === "Ranked1v1" || queue === "RankedFFA") {
-            const prevQueue = menuUi.profileOverviewQueue || "Ranked1v1";
+            const prevQueue = menuUi.profileOverviewQueue || "RankedFFA";
             MenuSfx.filterChip(target);
             menuUi.profileOverviewQueue = queue;
             if (target.dataset.jumpOverview === "1" && menuUi.profileTab !== "overview") {
@@ -4695,7 +4711,7 @@ root.addEventListener("click", function (event) {
         return;
     }
     if (command === "select_ranked_queue") {
-        const nextQueue = target.dataset.queue === "RankedFFA" ? "RankedFFA" : "Ranked1v1";
+        const nextQueue = target.dataset.queue === "Ranked1v1" ? "Ranked1v1" : "RankedFFA";
         const wasOpen = Boolean(menuUi.rankedQueuePickerOpen);
         MenuSfx.filterChip(target);
         menuUi.selectedRankedQueue = nextQueue;
@@ -4717,9 +4733,9 @@ root.addEventListener("click", function (event) {
         menuUi.profileOpen = menuUi.storeOpen = menuUi.heroesOpen = menuUi.campaignOpen = false;
         const outgoing =
             target.dataset.useSelectedQueue === "1"
-                ? menuUi.selectedRankedQueue === "RankedFFA"
-                    ? "quick_match_ffa"
-                    : "quick_match"
+                ? menuUi.selectedRankedQueue === "Ranked1v1"
+                    ? "quick_match"
+                    : "quick_match_ffa"
                 : command;
         send(outgoing);
         return;
@@ -5202,8 +5218,7 @@ root.addEventListener("click", function (event) {
         render();
         return;
     }
-    // Portal builds (Poki, Jest) have no store module; their hero cards
-    // unlock with earned currency after a second confirming tap.
+    // Poki uses the lightweight two-tap unlock instead of the shop modal.
     if (command === "portal_unlock_leader") {
         const leaderId = target.dataset.leaderId;
         const currency = target.dataset.currency === "gems" ? "gems" : "crowns";
@@ -5231,7 +5246,7 @@ root.addEventListener("click", function (event) {
         menuUi.storeTab = tab;
         render();
         triggerTabBodyTransition(
-            root.querySelector<HTMLElement>("[data-screen-panel='store'] [data-store-tabpanel]"),
+            activeScreenPanel()?.querySelector<HTMLElement>("[data-store-tabpanel]") ?? null,
             computeTabSlideDirection(STORE_TAB_ORDER, prevTab, tab, isRtlDoc()),
             { durationMs: 260, reducedMotion: Boolean(menuUi.state?.settings?.reduced_motion) },
         );
@@ -5254,7 +5269,8 @@ root.addEventListener("click", function (event) {
         return;
     }
     if (command === "confirm_purchase") {
-        if (!menuUi.purchaseModal || menuUi.purchaseModal.submitted) return;
+        if (!menuUi.purchaseModal || menuUi.purchaseModal.submitted || menuUi.state?.store_busy) return;
+        if (menuUi.state) menuUi.state.error = null;
         MenuSfx.purchaseConfirm();
         menuUi.purchaseModal.submitted = true;
         if (menuUi.purchaseModal.type === "leader") {

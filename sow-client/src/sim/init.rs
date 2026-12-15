@@ -99,6 +99,9 @@ impl SowApp {
         self.sim.offline_last_update = web_time::Instant::now();
         self.ui.mover_scene = crate::render::world::movers::MoverScene::new();
 
+        self.sim.map_w = map_w;
+        self.sim.map_h = map_h;
+
         // A team match zooms in on the team's whole deploy zone.
         let zone_frame = config
             .player_spawn
@@ -111,17 +114,16 @@ impl SowApp {
                 (x as f32 + 0.5, y as f32 + 0.5)
             });
         // A tutorial FFA deployment opens on the whole world: the player chooses where to land.
+        // Center northeast of (0.5, 0.5) on the world map so narrow portrait viewports frame
+        // Mediterranean/Eurasian land instead of Gulf of Guinea ocean.
         let whole_world = (config.tutorial && config.player_spawn.is_none() && zone_frame.is_none())
             .then(|| {
-                (
-                    (map_w as f32 * 0.5, map_h as f32 * 0.5),
-                    crate::camera_zoom_lower_bound(
-                        self.input.screen_w,
-                        self.input.screen_h,
-                        map_w,
-                        map_h,
-                    ),
-                )
+                let focus = if map_w == 1600 && map_h == 800 {
+                    (map_w as f32 * 0.54, map_h as f32 * 0.36)
+                } else {
+                    (map_w as f32 * 0.5, map_h as f32 * 0.5)
+                };
+                (focus, self.zoom_floor())
             });
         let opening_frame = whole_world
             .or_else(|| {
@@ -136,25 +138,25 @@ impl SowApp {
         let focus = opening_frame.map_or(spawn_focus, |frame| frame.0);
         let target_zoom =
             opening_frame.map_or(if config.tutorial { 8.0 } else { 0.5 }, |frame| frame.1);
-        self.input.camera_zoom = opening_frame.map_or(0.5, |frame| (frame.1 * 0.65).max(0.5));
+        let is_whole_world = whole_world.is_some();
+        self.input.camera_zoom = if is_whole_world {
+            target_zoom
+        } else {
+            opening_frame.map_or(0.5, |frame| (frame.1 * 0.65).max(0.5))
+        };
         self.input.target_zoom = target_zoom;
-        self.input.camera_x = self.input.screen_w * 0.5 - focus.0 * self.input.camera_zoom;
-        self.input.camera_y = self.input.screen_h * 0.5 - focus.1 * self.input.camera_zoom;
-        self.sim.map_w = map_w;
-        self.sim.map_h = map_h;
+        let [focus_bx, focus_by] = self.input.project_board([focus.0, focus.1]);
+        self.input.camera_x = self.input.screen_w * 0.5 - focus_bx * self.input.camera_zoom;
+        self.input.camera_y = self.input.screen_h * 0.5 - focus_by * self.input.camera_zoom;
         self.clamp_camera_to_map();
+        let arm_tutorial_focus = config.tutorial && !is_whole_world;
         self.input.has_snapped_camera_to_spawn = false;
-        self.input.tutorial_camera_focus = config.tutorial;
+        self.input.tutorial_camera_focus = arm_tutorial_focus;
         self.input.tutorial_zoom_in_events = 0;
         self.input.tutorial_zoom_out_events = 0;
-        self.input.camera_focus_target = config.tutorial.then_some(focus);
+        self.input.camera_focus_target = arm_tutorial_focus.then_some(focus);
         self.input.camera_focus_waiting_for_input_release = false;
         self.input.camera_shot = None;
-        if config.tutorial {
-            self.input.camera_x = self.input.screen_w * 0.5 - focus.0 * self.input.camera_zoom;
-            self.input.camera_y = self.input.screen_h * 0.5 - focus.1 * self.input.camera_zoom;
-            self.clamp_camera_to_map();
-        }
         self.ui.is_spectating = false;
         self.ui.observing = false;
         self.ui.endgame_cache = None;

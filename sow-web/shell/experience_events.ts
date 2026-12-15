@@ -234,7 +234,7 @@
             name === "match_ended_client" &&
             exactKeys(props, ["mode", "outcome", "duration_bucket"]) &&
             isOneOf(props.mode, MATCH_MODES) &&
-            isOneOf(props.outcome, ["win", "loss"]) &&
+            isOneOf(props.outcome, ["win", "loss", "placement"]) &&
             isOneOf(props.duration_bucket, MATCH_DURATION_BUCKETS)
         ) {
             return { mode: props.mode, outcome: props.outcome, duration_bucket: props.duration_bucket };

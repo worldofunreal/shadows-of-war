@@ -11,7 +11,7 @@
   --story-safe-bottom: max(20px, env(safe-area-inset-bottom, 0px));
   position: absolute;
   inset: 0;
-  z-index: 210;
+  z-index: 260;
   container-type: inline-size;
   pointer-events: none;
   color: var(--story-text);
@@ -622,7 +622,7 @@
 }
 .sow-story__gesture {
   position: absolute;
-  z-index: 3;
+  z-index: 10;
   left: 0;
   top: 0;
   width: 0;
@@ -2240,6 +2240,15 @@
     margin-bottom: 34px;
     max-width: min(240px, 56vw);
     padding: 9px 12px;
+  }
+}
+
+/* Portrait has no room for the host: Six Sky and her speech bubble stay
+   landscape-only; guide cards and the gesture hand still lead the lesson. */
+@media (orientation: portrait) {
+  .sow-story__host,
+  .sow-story__confetti {
+    display: none !important;
   }
 }
 

@@ -1,7 +1,5 @@
-// Stand-ins for the store and sign-in views. Poki and Jest builds leave those
-// modules out, so the portal surfaces re-export these names from here and the
-// shared shell still finds them. Each one does nothing where it cannot be shown.
-// Heroes stay unlockable with earned crowns and gems: that spends no money.
+// Portals omit web checkout and web sign-in. Only Poki also replaces the
+// in-game shop, retaining the lightweight hero unlock and owned skin picker.
 
 import { currencyAsset, esc, menuUi } from "./main_menu.core.ts";
 import type { MenuLeader } from "./main_menu.state.ts";

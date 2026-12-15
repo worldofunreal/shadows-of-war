@@ -961,9 +961,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (spots.length > 0) {
                     const spot = spots[Math.floor(Date.now() / 1600) % spots.length];
                     if (spot && Number.isFinite(Number(spot.x)) && Number.isFinite(Number(spot.y))) {
-                        return { x: Number(spot.x), y: Number(spot.y) };
+                        return {
+                            x: Number(spot.x),
+                            y: Number(spot.y),
+                            offscreen: Boolean(spot.offscreen),
+                            ...anchorWorld(spot),
+                        };
                     }
                 }
+                return null;
             }
             if (
                 (guide.target === "map_transfer" || guide.target === "map_request") &&

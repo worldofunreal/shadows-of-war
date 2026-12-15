@@ -40,7 +40,7 @@ export function rankOverview(
     ffaRating: ProfileRating | null,
     ladder: RankedLadder | null | undefined,
     own: boolean,
-    activeQueue: "Ranked1v1" | "RankedFFA" = "Ranked1v1",
+    activeQueue: "Ranked1v1" | "RankedFFA" = "RankedFFA",
 ): string {
     return renderRankedOverview({
         rating1v1: rating,

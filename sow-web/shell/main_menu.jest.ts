@@ -6,6 +6,7 @@
 // unlocked with gems or crowns as everywhere else.
 
 import { MenuSfx } from "./audio/index.ts";
+import { renderStoreTabs, type StoreTab } from "./main_menu.shop.ts";
 import {
     MAIN_NAV_ITEMS,
     asset,
@@ -36,25 +37,29 @@ export {
     abandonExternalPurchaseAttempt,
     beginStorePurchase,
     beginStoreRestore,
-    canDismissPurchaseModal,
     completeExternalPurchase,
     currentExternalPurchaseAttempt,
-    dismissPurchaseModal,
     isAndroidTwa,
+    renderAuthModal,
+    requestAuthOtp,
+    resetAuthFlow,
+    resumeExternalPurchaseDelivery,
+    verifyAuthOtp,
+} from "./main_menu.portal-stubs.ts";
+
+export {
+    canDismissPurchaseModal,
+    dismissPurchaseModal,
     openLeaderPurchase,
     openOfferPurchase,
     openSkinPurchase,
-    renderAuthModal,
     renderLeaderPurchase,
     renderPurchaseModal,
     renderSkinPickerModal,
     renderSkinsButton,
-    requestAuthOtp,
-    resetAuthFlow,
     resolvePurchaseModal,
-    resumeExternalPurchaseDelivery,
-    verifyAuthOtp,
-} from "./main_menu.portal-stubs.ts";
+    STORE_TAB_ORDER,
+} from "./main_menu.shop.ts";
 
 export function renderFeedback() {
     const error =
@@ -126,9 +131,11 @@ const jestShop: {
     loaded: boolean;
     retryAt: number;
     buying: string;
-    error: boolean;
+    outcome: "granted" | "cancel" | "error" | null;
     recovered: boolean;
-} = { packs: [], loading: false, loaded: false, retryAt: 0, buying: "", error: false, recovered: false };
+} = { packs: [], loading: false, loaded: false, retryAt: 0, buying: "", outcome: null, recovered: false };
+
+let receiptTimer: number | undefined;
 
 function refreshShop() {
     menuUi.lastRenderKey = "";
@@ -136,7 +143,20 @@ function refreshShop() {
 }
 
 // The shell calls this often; it fetches once per session and retries on failure.
+// Registered Jest players keep their Jest username in game. The server
+// validates the name; a rejected one is not retried this session.
+let jestNameSynced = "";
+function syncJestDisplayName() {
+    const identity = window.SOW_PLATFORM_IDENTITY;
+    const name = identity && identity.registered ? String(identity.username || "").trim() : "";
+    const state = menuUi.state;
+    if (!name || name === jestNameSynced || !state || !state.profile_ready || !state.player_name) return;
+    jestNameSynced = name;
+    if (name !== state.player_name) send("save_display_name", { name: name });
+}
+
 export function loadStoreCatalog() {
+    syncJestDisplayName();
     const store = window.SOW_jestStore;
     if (!store || !store.available()) return;
     if (!jestShop.recovered && menuUi.state && menuUi.state.account_id) {
@@ -152,6 +172,7 @@ export function loadStoreCatalog() {
         .then(function (packs) {
             jestShop.packs = packs;
             jestShop.loaded = true;
+            jestShop.retryAt = 0;
         })
         .catch(function (error) {
             jestShop.retryAt = Date.now() + 5000;
@@ -163,76 +184,119 @@ export function loadStoreCatalog() {
         });
 }
 
-function renderGemPack(pack: JestGemPack) {
-    const busy = jestShop.buying !== "";
-    return (
-        "<article class='sow-store__gem-pack'>" +
-        "<img class='sow-store__gem-pack-art' src='" +
-        esc(asset(pack.asset_path)) +
-        "' alt='' aria-hidden='true'>" +
-        "<strong class='sow-store__gem-pack-amount'><img class='sow-store__currency-icon' src='" +
-        esc(currencyAsset("gem")) +
-        "' alt='' aria-hidden='true'> " +
-        esc(SOW_t("store.gems_count", { amount: pack.gems })) +
-        "</strong>" +
-        (pack.bonus_percent > 0
-            ? "<span class='sow-store__gem-pack-bonus'>+" + esc(pack.bonus_percent) + "%</span>"
-            : "") +
-        "<button class='sow-store__buy sow-store__buy--primary' type='button' data-command='jest_buy_gems' data-product-id='" +
-        esc(pack.product_id) +
-        "'" +
-        (busy ? " disabled" : "") +
-        ">" +
-        esc(pack.price_label || SOW_t("store.buy")) +
-        "</button></article>"
-    );
+function renderGemPacks(packs: JestGemPack[]) {
+    const numbers = new Intl.NumberFormat(window.SOW_LOCALE);
+    const maxBonus = Math.max(...packs.map((pack) => pack.bonus_percent));
+    const cards = packs.map((pack, index) => {
+        const amount = numbers.format(pack.gems);
+        const price = pack.price_label || SOW_t("store.buy");
+        const bonus = pack.bonus_percent > 0 ? SOW_t("store.bonus_percent", { amount: pack.bonus_percent }) : "";
+        const featured = maxBonus > 0 && pack.bonus_percent === maxBonus;
+        const pending = jestShop.buying === pack.product_id;
+        const label = [
+            pending ? SOW_t("store.loading_checkout") : SOW_t("store.buy"),
+            SOW_t("store.gems_count", { amount }),
+            bonus,
+            pack.price_label,
+        ].filter(Boolean).join(", ");
+        return `<article class="sow-vault__pack${featured ? " is-featured" : ""}" style="--tier:${index}">
+            <div class="sow-vault__display" aria-hidden="true">
+                <span class="sow-vault__halo"></span>
+                <img src="${esc(asset(pack.asset_path))}" width="128" height="128" alt="">
+                <span class="sow-vault__spark"></span>
+            </div>
+            <div class="sow-vault__details">
+                <strong><img src="${esc(currencyAsset("gem"))}" alt="" width="28" height="28"><bdi>${esc(amount)}</bdi></strong>
+                ${bonus ? `<span class="sow-vault__bonus" title="${esc(bonus)}"><bdi dir="ltr">+${esc(pack.bonus_percent)}%</bdi></span>` : ""}
+            </div>
+            <button class="sow-store__buy sow-store__buy--primary" type="button"
+                data-jest-command="jest_buy_gems" data-product-id="${esc(pack.product_id)}"
+                aria-label="${esc(label)}" aria-busy="${pending}"${jestShop.buying ? " disabled" : ""}>
+                <bdi>${esc(price)}</bdi>
+            </button>
+        </article>`;
+    });
+    return `<div class="sow-vault__packs" style="--packs:${cards.length}">${cards.join("")}</div>`;
+}
+
+function renderCatalogStatus() {
+    const waiting = jestShop.loading || (!jestShop.loaded && !jestShop.retryAt && window.SOW_jestStore?.available());
+    if (waiting) return `<div class="sow-vault__message" role="status" aria-busy="true">${esc(SOW_t("menu.loading"))}</div>`;
+    return `<div class="sow-vault__message" role="status">
+        ${esc(SOW_t("store.offers_unavailable"))}
+        <button type="button" class="sow-menu__secondary" data-jest-command="jest_reload_packs">${esc(SOW_t("menu.retry_connection"))}</button>
+    </div>`;
+}
+
+// Small silhouettes stay distinct when the side dock leaves room only for the active label.
+const tabIcons: Record<StoreTab, string> = {
+    gems: "M3 9 7 4h10l4 5-9 11z M3 9h18 M12 20 8 9l4-5 4 5z",
+    leaders: "M4 13V9a8 8 0 0 1 16 0v4l-2 8-4-3v-5l4-2 M6 11l4 2v5l-4 3z M12 2v6",
+    skins: "M12 2 21 6v6q-1 6-9 10-8-4-9-10V6z M12 2v20 M3 6l9 7 9-7",
+    bundles: "M2 10V8a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v2z M3 10v10h18V10 M7 4v16 M17 4v16 M11 10h2v4h-2z",
+};
+
+function renderShopIcon(tab: StoreTab) {
+    return `<svg class="sow-vault__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${tabIcons[tab]}"/></svg>`;
+}
+
+function renderGems() {
+    const { packs, outcome } = jestShop;
+    const receipt = outcome === "granted" ? SOW_t("menu.purchase_received")
+        : outcome === "error" ? SOW_t("menu.purchase_failed") : "";
+    return `<div class="sow-vault">
+        <div role="status" class="sow-vault__receipt${outcome === "error" ? " is-error" : ""}">${esc(receipt)}</div>
+        ${packs.length ? renderGemPacks(packs) : renderCatalogStatus()}
+    </div>`;
 }
 
 export function renderStore() {
-    const packs = jestShop.packs;
-    const status = jestShop.error
-        ? "<div class='sow-menu__status sow-menu__status--error'>" + esc(SOW_t("store.store_unavailable")) + "</div>"
-        : "";
-    const body = packs.length
-        ? "<div class='sow-store__gem-packs'>" + packs.map(renderGemPack).join("") + "</div>"
-        : jestShop.loaded
-          ? "<p class='sow-store__empty'>" + esc(SOW_t("store.store_unavailable")) + "</p>"
-          : "";
-    return (
-        "<main class='sow-menu__main sow-menu__main--store' data-screen-panel='store'><section class='sow-menu__store-slot' data-store-slot aria-label='" +
-        esc(SOW_t("store.shop")) +
-        "'>" +
-        renderFeedback() +
-        status +
-        "<section class='sow-store__section'><h2>" +
-        esc(SOW_t("store.gems")) +
-        "</h2>" +
-        body +
-        "</section></section></main>"
-    );
+    return `<main class="sow-menu__main sow-menu__main--store sow-jest-shop" data-screen-panel="store">
+        <section class="sow-menu__store-slot" data-store-slot aria-label="${esc(SOW_t("store.shop"))}">
+            ${renderFeedback()}
+            ${renderStoreTabs({ body: renderGems, icon: renderShopIcon })}
+        </section>
+    </main>`;
 }
 
-document.addEventListener("click", function (event) {
-    const target =
-        event.target instanceof Element ? event.target.closest("[data-command='jest_buy_gems']") : null;
-    const store = window.SOW_jestStore;
-    if (!target || !store || jestShop.buying) return;
+document.addEventListener("click", async function (event) {
+    if (!(event.target instanceof Element)) return;
+    const target = event.target.closest<HTMLButtonElement>("[data-jest-command='jest_buy_gems'], [data-jest-command='jest_reload_packs']");
+    if (!target || target.disabled || jestShop.buying) return;
     event.preventDefault();
-    const sku = target.getAttribute("data-product-id") || "";
-    jestShop.buying = sku;
-    jestShop.error = false;
-    refreshShop();
-    store.buy(sku).then(function (outcome) {
-        jestShop.buying = "";
-        if (outcome === "granted") {
-            MenuSfx.purchaseConfirm();
-            send("refresh_profile");
-        } else if (outcome === "error") {
-            jestShop.error = true;
-            MenuSfx.purchaseDenied();
-        }
+    if (target.dataset.jestCommand === "jest_reload_packs") {
+        jestShop.loaded = false;
+        jestShop.retryAt = 0;
+        loadStoreCatalog();
         refreshShop();
-    });
+        return;
+    }
+    const store = window.SOW_jestStore;
+    const sku = target.dataset.productId;
+    if (!store || !sku) return;
+    window.clearTimeout(receiptTimer);
+    jestShop.buying = sku;
+    jestShop.outcome = null;
+    refreshShop();
+    try {
+        jestShop.outcome = await store.buy(sku);
+    } catch {
+        jestShop.outcome = "error";
+    }
+    jestShop.buying = "";
+    if (jestShop.outcome === "granted") {
+        MenuSfx.purchaseConfirm();
+        send("refresh_profile");
+    } else if (jestShop.outcome === "error") {
+        MenuSfx.purchaseDenied();
+    }
+    if (jestShop.outcome !== "cancel") {
+        receiptTimer = window.setTimeout(() => {
+            jestShop.outcome = null;
+            if (menuUi.storeOpen) refreshShop();
+        }, 4000);
+    }
+    if (menuUi.storeOpen) refreshShop();
 });
 
 function renderAccountControl() {
@@ -247,7 +311,7 @@ function renderAccountControl() {
         "</strong></div>" +
         (registered
             ? ""
-            : "<button class='sow-menu__secondary sow-menu__settings-signin' type='button' data-command='jest_login'>" +
+            : "<button class='sow-menu__secondary sow-menu__settings-signin' type='button' data-jest-command='jest_login'>" +
               esc(SOW_t("menu.sign_in")) +
               "</button>")
     );
@@ -313,7 +377,9 @@ export function renderSettings() {
         esc(SOW_t("menu.account")) +
         "</span></h3><div class='sow-menu__settings-account-deck'>" +
         renderAccountControl() +
-        "</div></section>" +
+        "</div><button class='sow-menu__secondary' type='button' data-jest-share-result>" +
+        esc(SOW_t("hud.share")) +
+        "</button></section>" +
         renderSettingsPrivacySection("") +
         "</div>" +
         "</div>" +
@@ -328,7 +394,7 @@ export function renderMenuAttribution() {
 
 document.addEventListener("click", function (event) {
     const target =
-        event.target instanceof Element ? event.target.closest("[data-command='jest_login']") : null;
+        event.target instanceof Element ? event.target.closest("[data-jest-command='jest_login']") : null;
     if (!target) return;
     event.preventDefault();
     if (typeof window.SOW_jestLogin === "function") {
@@ -337,6 +403,7 @@ document.addEventListener("click", function (event) {
 });
 
 window.addEventListener("sow:platform-identity-changed", function () {
+    syncJestDisplayName();
     const accountDeck = document.querySelector(".sow-menu__settings-account-deck");
     if (accountDeck) accountDeck.innerHTML = renderAccountControl();
 });

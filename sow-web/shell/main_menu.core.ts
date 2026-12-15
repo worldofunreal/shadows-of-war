@@ -124,7 +124,7 @@ interface MenuUi {
     profileLastPhase: string | null;
     profileNavStack: { accountId: string; tab: string }[];
     storeOpen: boolean;
-    storeTab: "leaders" | "skins" | "bundles";
+    storeTab: import("./main_menu.shop.ts").StoreTab;
     skinPickerOpen: boolean;
     heroInfoOpen: boolean;
     heroInfoTab: "overview" | "biography" | "achievements";
@@ -171,12 +171,12 @@ interface MenuUi {
 function readStoredRankedQueue(): "Ranked1v1" | "RankedFFA" {
     try {
         if (typeof window !== "undefined" && window.localStorage) {
-            return window.localStorage.getItem("sow_ranked_queue") === "RankedFFA"
-                ? "RankedFFA"
-                : "Ranked1v1";
+            return window.localStorage.getItem("sow_ranked_queue") === "Ranked1v1"
+                ? "Ranked1v1"
+                : "RankedFFA";
         }
     } catch {}
-    return "Ranked1v1";
+    return "RankedFFA";
 }
 
 export const menuUi: MenuUi = {
@@ -220,8 +220,8 @@ export const menuUi: MenuUi = {
     rankedRating: null,
     rankedFfaRating: null,
     rankedLadder: null,
-    profileRankedQueue: "Ranked1v1",
-    profileOverviewQueue: "Ranked1v1",
+    profileRankedQueue: "RankedFFA",
+    profileOverviewQueue: "RankedFFA",
     selectedRankedQueue: readStoredRankedQueue(),
     rankedQueuePickerOpen: false,
     profileHistoryQueueFilter: "all",
@@ -237,7 +237,7 @@ export const menuUi: MenuUi = {
     profileLastPhase: null,
     profileNavStack: [],
     storeOpen: false,
-    storeTab: "leaders",
+    storeTab: window.SOW_PORTAL === "jest" ? "gems" : "leaders",
     skinPickerOpen: false,
     heroInfoOpen: false,
     heroInfoTab: "overview",
@@ -320,7 +320,7 @@ export function esc(value: unknown): string {
 }
 
 export function renderQuickMatchButton(): string {
-    const queue = menuUi.selectedRankedQueue === "RankedFFA" ? "RankedFFA" : "Ranked1v1";
+    const queue = menuUi.selectedRankedQueue === "Ranked1v1" ? "Ranked1v1" : "RankedFFA";
     const r1v1 = menuUi.rankedRating;
     const rFfa = menuUi.rankedFfaRating;
     const activeRating = queue === "RankedFFA" ? rFfa : r1v1;
@@ -367,8 +367,8 @@ export function renderQuickMatchButton(): string {
         "'" +
         (pickerOpen ? "" : " hidden") +
         ">" +
-        optionMarkup("Ranked1v1", r1v1) +
         optionMarkup("RankedFFA", rFfa) +
+        optionMarkup("Ranked1v1", r1v1) +
         "</div>" +
         "<div class='sow-menu__ranked-queue-pair'>" +
         "<button class='sow-menu__primary sow-menu__quick-match' type='button' data-command='quick_match' data-use-selected-queue='1'>" +
@@ -1036,9 +1036,8 @@ export function portalOffersSignIn() {
     return ["poki", "jest", "crazygames"].indexOf(window.SOW_PORTAL) === -1;
 }
 
-// Poki and Jest builds ship without the shop (their surfaces drop it from the nav).
 export function portalOffersStore() {
-    return ["poki", "jest"].indexOf(window.SOW_PORTAL) === -1;
+    return window.SOW_PORTAL !== "poki";
 }
 
 export function currentScreen() {
@@ -1314,6 +1313,7 @@ export function screenRenderKey(screen: string): string {
             break;
 
         case "store":
+            base.storeTab = menuUi.storeTab;
             base.selected_skin = state.selected_skin;
             base.store_busy = state.store_busy;
             base.gems = state.gems;

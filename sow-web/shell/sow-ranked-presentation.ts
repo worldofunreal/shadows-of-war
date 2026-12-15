@@ -341,7 +341,7 @@ export interface RankedOverviewOptions {
 /** Renders the dual-mode Ranked Card keeping 1v1 & FFA ladders distinct while sharing the 10-league progression. */
 export function renderRankedOverview(options: RankedOverviewOptions): string {
     const activeQueue: "Ranked1v1" | "RankedFFA" =
-        options.activeQueue === "RankedFFA" ? "RankedFFA" : "Ranked1v1";
+        options.activeQueue === "Ranked1v1" ? "Ranked1v1" : "RankedFFA";
     const r1v1 = options.rating1v1 || null;
     const rFfa = options.ratingFfa || null;
     const primary = activeQueue === "RankedFFA" ? rFfa : r1v1;

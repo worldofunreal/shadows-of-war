@@ -712,6 +712,45 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     handImage.src = options.asset("gameplay/icons/tutorial_hand.webp");
     const dismissButtons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-story-dismiss]"));
     const t = (key: string) => (key ? options.translate(key) : "");
+    function avoidTopRightToolbar(x: number, y: number): { x: number; y: number } {
+        const toolbar = doc.querySelector<HTMLElement>("#sow-hud .sow-hud__status-right");
+        if (!toolbar || toolbar.hidden) return { x, y };
+        const rect = toolbar.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return { x, y };
+        const pad = 14;
+        if (
+            x < rect.left - pad ||
+            x > rect.right + pad ||
+            y < rect.top - pad ||
+            y > rect.bottom + pad
+        ) {
+            return { x, y };
+        }
+        const minCoord = 24;
+        const maxX = Math.max(minCoord, root.clientWidth - minCoord);
+        const maxY = Math.max(minCoord, root.clientHeight - minCoord);
+        const sideX = root.dir === "rtl" ? rect.right + 20 : rect.left - 20;
+        const sideY = Math.max(minCoord, Math.min(maxY, y));
+        const belowX = Math.max(minCoord, Math.min(maxX, x));
+        const belowY = rect.bottom + 20;
+        const candidates: { x: number; y: number }[] = [];
+        if (sideX >= minCoord && sideX <= maxX) {
+            candidates.push({ x: sideX, y: sideY });
+        }
+        if (belowY <= maxY) {
+            candidates.push({ x: belowX, y: belowY });
+        }
+        if (candidates.length === 0) {
+            return {
+                x: Math.max(minCoord, Math.min(maxX, sideX)),
+                y: Math.max(minCoord, Math.min(maxY, belowY)),
+            };
+        }
+        candidates.sort(
+            (a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y),
+        );
+        return candidates[0];
+    }
     function positionGuideLabel(anchor: CampaignAnchor, statusOnly: boolean) {
         if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return;
         const ratioGuide =
@@ -1410,13 +1449,22 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         if (!guideVisible || !homeGuide) clearHomeGuideAnimation();
         if (guideVisible) {
+            let targetX = anchor.x;
+            let targetY = anchor.y;
+            if (step.guide.kind === "world" && !anchor.control && !anchor.width) {
+                ({ x: targetX, y: targetY } = avoidTopRightToolbar(targetX, targetY));
+            }
+            const labelAnchor =
+                targetX !== anchor.x || targetY !== anchor.y
+                    ? { ...anchor, x: targetX, y: targetY }
+                    : anchor;
             const cameraTracking = anchor.cameraTracked === true;
             const guideAppeared = !guideWasVisible || guidePositionStepId !== step.id;
             gesture.classList.toggle("is-camera-following", cameraTracking);
             gesture.dataset.gesture = gestureType;
             gesture.dataset.zoomMode = context.zoomMode || "pinch";
             // A 60px hand hanging right of its fingertip would leave the screen.
-            gesture.dataset.handFlip = String(anchor.x + 64 > root.clientWidth);
+            gesture.dataset.handFlip = String(targetX + 64 > root.clientWidth);
             if (homeGuide) gesture.dataset.guideTarget = "hud_center_camera";
             else if (step.guide.kind === "ui" && step.guide.target === "attack_ratio")
                 gesture.dataset.guideTarget = "attack_ratio";
@@ -1424,14 +1472,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gesture.dataset.guidePath =
                 homeGuide || (anchor.toX != null && anchor.toY != null) ? "true" : "false";
             const animateHomeGuide = homeGuide && !reducedMotion;
-            const originX = animateHomeGuide ? root.clientWidth * 0.5 : anchor.x;
-            const originY = animateHomeGuide ? root.clientHeight * 0.5 : anchor.y;
+            const originX = animateHomeGuide ? root.clientWidth * 0.5 : targetX;
+            const originY = animateHomeGuide ? root.clientHeight * 0.5 : targetY;
             const homeMotionPending = animateHomeGuide && homeGuideAnimationStep !== step.id;
             const follow = !homeGuide && guideWasVisible && !wasHidden;
             gesture.classList.toggle("is-following", follow);
             if (homeMotionPending) {
                 gesture.style.transform = guideTransform(originX, originY);
-            } else moveGuideTo(anchor.x, anchor.y, step.id, !reducedMotion && !cameraTracking);
+            } else moveGuideTo(targetX, targetY, step.id, !reducedMotion && !cameraTracking);
             if (
                 guideAppeared &&
                 !reducedMotion &&
@@ -1448,19 +1496,19 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 );
             }
             guidePositionStepId = step.id;
-            guideX = anchor.x;
-            guideY = anchor.y;
+            guideX = targetX;
+            guideY = targetY;
             guideWasVisible = true;
             if (homeMotionPending) {
                 homeGuideAnimationStep = step.id;
-                gesture.style.transform = guideTransform(anchor.x, anchor.y);
+                gesture.style.transform = guideTransform(targetX, targetY);
                 gesture.style.opacity = "1";
                 if (typeof gesture.animate === "function") {
                     const animation = gesture.animate(
                         [
                             { transform: guideTransform(originX, originY), opacity: 0 },
                             { transform: guideTransform(originX, originY), opacity: 1, offset: 0.16 },
-                            { transform: guideTransform(anchor.x, anchor.y), opacity: 1 },
+                            { transform: guideTransform(targetX, targetY), opacity: 1 },
                         ],
                         { duration: 1100, easing: "cubic-bezier(.2,.7,.2,1)", fill: "both" },
                     );
@@ -1472,15 +1520,15 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     };
                 }
             }
-            if (labeledGesture) positionGuideLabel(anchor, statusDrawable);
+            if (labeledGesture) positionGuideLabel(labelAnchor, statusDrawable);
             const direction = root.dir === "rtl" ? -1 : 1;
             const localDragX = anchor.width ? Math.min(64, anchor.width * 0.35) * direction : 0;
             const guideDx = homeGuide
-                ? anchor.x - originX
-                : (anchor.toX == null ? anchor.x + localDragX : anchor.toX) - anchor.x;
+                ? targetX - originX
+                : (anchor.toX == null ? targetX + localDragX : anchor.toX) - targetX;
             const guideDy = homeGuide
-                ? anchor.y - originY
-                : (anchor.toY == null ? anchor.y : anchor.toY) - anchor.y;
+                ? targetY - originY
+                : (anchor.toY == null ? targetY : anchor.toY) - targetY;
             gesture.style.setProperty("--guide-dx", guideDx + "px");
             gesture.style.setProperty("--guide-dy", guideDy + "px");
             if (anchor.width) {

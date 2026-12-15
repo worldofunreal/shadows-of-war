@@ -1924,8 +1924,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "grant_gold_on_enter": 50000
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_hydrogen_launch",
@@ -2064,8 +2063,7 @@
         "idle": "point_bob",
         "side": "right"
       },
-      "pause_game": false,
-      "grant_gold_on_enter": 250000
+      "pause_game": false
     },
     {
       "id": "deploy_ffa_mirv_launch",

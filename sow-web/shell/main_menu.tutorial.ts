@@ -29,6 +29,18 @@ import type {
     CampaignView,
 } from "./campaign/types.ts";
 
+const TUTORIAL_NUKE_GOLD_STEPS: Record<
+    string,
+    { kind: "AtomBomb" | "HydrogenBomb" | "MIRV"; tierIdx: number }
+> = {
+    deploy_ffa_atom_select: { kind: "AtomBomb", tierIdx: 0 },
+    deploy_ffa_atom_launch: { kind: "AtomBomb", tierIdx: 0 },
+    deploy_ffa_hydrogen_select: { kind: "HydrogenBomb", tierIdx: 1 },
+    deploy_ffa_hydrogen_launch: { kind: "HydrogenBomb", tierIdx: 1 },
+    deploy_ffa_mirv_select: { kind: "MIRV", tierIdx: 2 },
+    deploy_ffa_mirv_launch: { kind: "MIRV", tierIdx: 2 },
+};
+
 interface LoadedTutorialEpisode {
     definition: CampaignDefinition;
     roster: CampaignRoster;
@@ -87,6 +99,7 @@ interface TutorialRuntime {
     observingAfterDefeat: boolean;
     rewardedCues: Set<string>;
     lastActionStepId: string | null;
+    lastNukeGoldTopUpAt: number;
     resolvedReactions: Set<string>;
     priorChoices: CampaignRecord;
     failedEpisode: string | null;
@@ -172,6 +185,7 @@ interface TutorialRuntime {
         observingAfterDefeat: false,
         rewardedCues: new Set(),
         lastActionStepId: null,
+        lastNukeGoldTopUpAt: 0,
         resolvedReactions: new Set(),
         priorChoices: Object.create(null),
         failedEpisode: null,
@@ -233,6 +247,7 @@ interface TutorialRuntime {
         runtime.completionSent = false;
         runtime.rewardedCues.clear();
         runtime.lastActionStepId = null;
+        runtime.lastNukeGoldTopUpAt = 0;
         runtime.lastUnlockCommand = null;
         runtime.resolvedReactions = new Set();
         runtime.priorChoices = Object.create(null);
@@ -752,6 +767,7 @@ interface TutorialRuntime {
                 runtime.analyticsCompletedStepIds = new Set();
                 runtime.rewardedCues.clear();
                 runtime.lastActionStepId = null;
+                runtime.lastNukeGoldTopUpAt = 0;
                 runtime.resolvedReactions = new Set();
                 if (fromBoot) runtime.bootEpisode = episodeId;
                 if (!send("commit_intro_draft_hero", { episode_id: episodeId, player_leader: hero.slug }))
@@ -1344,6 +1360,7 @@ interface TutorialRuntime {
                 runtime.analyticsCompletedStepIds = new Set();
                 runtime.rewardedCues.clear();
                 runtime.lastActionStepId = null;
+                runtime.lastNukeGoldTopUpAt = 0;
                 runtime.resolvedReactions = new Set();
                 if (
                     !send("start_campaign_episode", {
@@ -1452,6 +1469,7 @@ interface TutorialRuntime {
                 runtime.analyticsCompletedStepIds = new Set();
                 runtime.rewardedCues.clear();
                 runtime.lastActionStepId = null;
+                runtime.lastNukeGoldTopUpAt = 0;
                 runtime.resolvedReactions = new Set();
                 makeView();
                 update(runtime.latestHud);
@@ -1717,7 +1735,12 @@ interface TutorialRuntime {
         const isCameraLesson =
             targetStep.camera_only === true ||
             ["zoom_in", "zoom_out", "drag", "hover"].includes(targetStep.guide?.gesture || "") ||
-            ["deploy_ffa_spawn", "deploy_ffa_countdown", "deploy_ffa_era_offer"].includes(stepId);
+            [
+                "deploy_ffa_spawn",
+                "deploy_ffa_countdown",
+                "deploy_ffa_era_offer",
+                "deploy_ffa_dominate",
+            ].includes(stepId);
         if (!isCameraLesson && !inputBusy && !moving) {
             const guideAnchor =
                 precomputedAnchor !== undefined ? precomputedAnchor : anchorFor(targetStep, hud);
@@ -2076,11 +2099,37 @@ interface TutorialRuntime {
                     hold_last_tile: assault.hold_last_tile === true,
                 });
             }
+            const nukeStep = TUTORIAL_NUKE_GOLD_STEPS[machineView.step.id];
+            if (nukeStep) {
+                runtime.lastNukeGoldTopUpAt = Date.now();
+                send("grant_campaign_gold", {
+                    nuclear_kind: nukeStep.kind,
+                    campaign_session_id: Number(tutorial.campaign_session_id),
+                });
+            }
             const goldGrant = Number(machineView.step.grant_gold_on_enter);
             if (Number.isFinite(goldGrant) && goldGrant > 0 && !runtime.rewardedCues.has(machineView.step.id)) {
                 if (machineView.objective) runtime.rewardedCues.add(machineView.step.id);
                 send("grant_campaign_gold", {
                     amount: goldGrant,
+                    campaign_session_id: Number(tutorial.campaign_session_id),
+                });
+            }
+        }
+        const nukeGoldStep = TUTORIAL_NUKE_GOLD_STEPS[machineView.step.id];
+        if (nukeGoldStep) {
+            const livePrice = Number(hud.nuclear_prices?.[nukeGoldStep.tierIdx]);
+            const liveGold = Number(hud.gold);
+            if (
+                Number.isFinite(livePrice) &&
+                livePrice > 0 &&
+                Number.isFinite(liveGold) &&
+                liveGold < livePrice &&
+                Date.now() - runtime.lastNukeGoldTopUpAt >= 1000
+            ) {
+                runtime.lastNukeGoldTopUpAt = Date.now();
+                send("grant_campaign_gold", {
+                    nuclear_kind: nukeGoldStep.kind,
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
             }
@@ -2783,6 +2832,7 @@ interface TutorialRuntime {
         runtime.resolvedReactions = new Set();
         runtime.rewardedCues.clear();
         runtime.lastActionStepId = null;
+        runtime.lastNukeGoldTopUpAt = 0;
         runtime.failedEpisode = null;
         runtime.lastUnlockCommand = null;
         runtime.markerId = undefined;

@@ -1695,7 +1695,7 @@ export function createProfileController(
     let loading = true;
     let error = "";
     let activeTab: "overview" | "leaders" | "history" | "achievements" = options.initialTab || "overview";
-    let activeRankedQueue: "Ranked1v1" | "RankedFFA" = "Ranked1v1";
+    let activeRankedQueue: "Ranked1v1" | "RankedFFA" = "RankedFFA";
     let history: ProfileMatch[] = [];
     let historyCursor = 0;
     let historyHasMore = false;
@@ -1908,10 +1908,10 @@ export function createProfileController(
             historyHasMore = profileStat(data.matches_played) > history.length;
             const r1v1 = (data.ratings || []).find((r) => r.queue === "Ranked1v1");
             const rFfa = (data.ratings || []).find((r) => r.queue === "RankedFFA");
-            if ((!r1v1 || r1v1.games_played === 0) && rFfa && rFfa.games_played > 0) {
-                activeRankedQueue = "RankedFFA";
-            } else {
+            if ((!rFfa || rFfa.games_played === 0) && r1v1 && r1v1.games_played > 0) {
                 activeRankedQueue = "Ranked1v1";
+            } else {
+                activeRankedQueue = "RankedFFA";
             }
             options.onProfileLoaded?.(data);
         } catch {

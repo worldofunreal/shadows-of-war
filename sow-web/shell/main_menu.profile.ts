@@ -304,7 +304,7 @@ function applyProfileSnapshot(id: string, data: ProfileData) {
             (data.ratings || []).find(function (rating) {
                 return rating.queue === "RankedFFA" && rating.mode === "FFA";
             }) || null;
-        const activeQueue = menuUi.selectedRankedQueue === "RankedFFA" ? "RankedFFA" : "Ranked1v1";
+        const activeQueue = menuUi.selectedRankedQueue === "Ranked1v1" ? "Ranked1v1" : "RankedFFA";
         const activeRating = activeQueue === "RankedFFA" ? menuUi.rankedFfaRating : menuUi.rankedRating;
         const activeLabel = root.querySelector<HTMLElement>("[data-ranked-active-current]");
         if (activeLabel) activeLabel.textContent = rankScoreNumber(activeRating);
@@ -344,8 +344,8 @@ function applyProfileSnapshot(id: string, data: ProfileData) {
     if (menuUi.profileAccountId === id) {
         const r1 = (data.ratings || []).find((r) => r.queue === "Ranked1v1");
         const rFfa = (data.ratings || []).find((r) => r.queue === "RankedFFA");
-        if ((!r1 || r1.games_played === 0) && rFfa && rFfa.games_played > 0) {
-            menuUi.profileOverviewQueue = "RankedFFA";
+        if ((!rFfa || rFfa.games_played === 0) && r1 && r1.games_played > 0) {
+            menuUi.profileOverviewQueue = "Ranked1v1";
         }
         activateProfileEntry(id);
     }
@@ -553,7 +553,7 @@ export function openProfile(id: string | null, isNavigation = false) {
     menuUi.reportTarget = null;
     menuUi.reportSent = false;
     menuUi.deleteArmed = false;
-    menuUi.profileOverviewQueue = "Ranked1v1";
+    menuUi.profileOverviewQueue = "RankedFFA";
     menuUi.profileHistoryQueueFilter = "all";
     destroyGameLeaderboard();
     try {

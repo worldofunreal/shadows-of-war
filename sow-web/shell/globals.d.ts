@@ -30,6 +30,8 @@ declare global {
     interface SowPlatformIdentity {
         provider?: string;
         displayName?: string;
+        /** Platform username when the player has one (Jest), unlike displayName's fallback. */
+        username?: string | null;
         externalId?: string;
         registered?: boolean;
         avatarUrl?: string | null;

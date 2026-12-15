@@ -9196,6 +9196,7 @@
    "gender": "female",
    "avatar": "matoaka",
    "hero": {
+    "enabled": false,
     "rarity": "common",
     "price_crowns": 515,
     "name": "Matoaka",
@@ -9741,6 +9742,7 @@
    "wikipedia": "https://en.wikipedia.org/wiki/Thusnelda",
    "avatar": "thusnelda_cherusci",
    "hero": {
+    "enabled": false,
     "rarity": "epic",
     "price_crowns": 1075,
     "name": "Thusnelda",
@@ -10005,6 +10007,7 @@
    "wikipedia": "https://es.wikipedia.org/wiki/Juana_In%C3%A9s_de_la_Cruz",
    "avatar": "sor_juana",
    "hero": {
+    "enabled": false,
     "rarity": "common",
     "price_crowns": 526,
     "name": "Sor Juana",
@@ -10295,6 +10298,7 @@
    "wikipedia": "https://www.scielo.org.mx/scielo.php?pid=S0185-39292010000300004&script=sci_arttext",
    "avatar": "erendira",
    "hero": {
+    "enabled": false,
     "rarity": "legendary",
     "price_crowns": 1970,
     "name": "Eréndira",

@@ -236,8 +236,17 @@ export interface BuildingAtlasManifest {
 
 export type AssetResolver = (relativePath: string) => string;
 
-const defaultAssetResolver: AssetResolver = (relativePath) =>
-  "/assets/" + relativePath.replace(/^\/+/, "");
+// Same base as main_menu.core asset(): relative ("./assets") in portal bundles.
+const defaultAssetResolver: AssetResolver = (relativePath) => {
+  const base =
+    typeof window !== "undefined" && window.SOW_ASSETS_URL
+      ? String(window.SOW_ASSETS_URL).replace(/\/$/, "")
+      : "/assets";
+  const url = base + "/" + relativePath.replace(/^\/+/, "");
+  return typeof window !== "undefined" && window.SOW_assetUrl
+    ? window.SOW_assetUrl(url)
+    : url;
+};
 
 export function escapeAttr(value: unknown): string {
   return String(value ?? "").replace(/[&<>"']/g, (character) => {

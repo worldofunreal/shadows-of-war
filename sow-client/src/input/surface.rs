@@ -205,10 +205,25 @@ impl SowApp {
             self.gfx.configured_physical = physical_size;
         }
 
+        let prev_world_center = (self.sim.map_w > 0
+            && self.sim.map_h > 0
+            && self.input.screen_w > 0.0
+            && self.input.screen_h > 0.0
+            && self.input.camera_zoom > 0.0)
+            .then(|| {
+                self.input
+                    .screen_to_world([self.input.screen_w * 0.5, self.input.screen_h * 0.5])
+            });
+
         crate::viewport::Viewport::from_configured(self, sf).sync_to_app(self);
         let (zmin, zmax) = self.camera_zoom_bounds();
         self.input.camera_zoom = self.input.camera_zoom.clamp(zmin, zmax);
         self.input.target_zoom = self.input.target_zoom.clamp(zmin, zmax);
+        if let Some(center) = prev_world_center {
+            let [bx, by] = self.input.project_board(center);
+            self.input.camera_x = self.input.screen_w * 0.5 - bx * self.input.camera_zoom;
+            self.input.camera_y = self.input.screen_h * 0.5 - by * self.input.camera_zoom;
+        }
         self.clamp_camera_to_map();
 
         if needs_reconfigure && let Some(win) = self.gfx.window.as_ref() {

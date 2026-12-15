@@ -870,6 +870,13 @@ html[dir="rtl"] #sow-hud-dev-layer {
   }
 }
 
+@media (orientation: portrait) {
+  .sow-hud__hover-card,
+  .sow-hud__hover-card.is-mobile-summary {
+    display: none !important;
+  }
+}
+
 .sow-hud__hover-plate {
   display: grid;
   --hover-avatar-size: clamp(32px, calc(var(--hover-height, 92px) - 20px), 76px);
@@ -11292,6 +11299,23 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   }
   html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
     transform-origin: left top;
+  }
+}
+
+@media (orientation: portrait) {
+  .sow-hud__notifications,
+  #sow-hud[data-compact="true"] .sow-hud__notifications {
+    width: var(
+      --sow-hud-notifications-portrait-width,
+      min(224px, calc(100vw - 16px))
+    );
+    max-width: var(
+      --sow-hud-notifications-portrait-width,
+      min(224px, calc(100vw - 16px))
+    );
+  }
+  .sow-hud__notifications .sow-hud__notification {
+    min-width: 0;
   }
 }
 

@@ -4,7 +4,7 @@
 // and Compact Landscape Mobile without blocking the battlefield.
 import { AudioCue, eraPerkIdFromKey, playUiCue } from "./audio/index.ts";
 import { buildingLine, eraName } from "./building-lines.ts";
-import { esc } from "./main_menu.core.ts";
+import { asset, esc } from "./main_menu.core.ts";
 import {
   flyArcPointsToKeyframes,
   isLowEndGpuTier,
@@ -294,8 +294,7 @@ const ERA_ART = new Set(["ancient", "classical", "medieval", "industrial", "atom
 
 function eraArtSource(eraId: string): string | null {
   if (!ERA_ART.has(eraId)) return null;
-  const prefix = typeof window !== "undefined" && window.SOW_ASSET_BASE ? window.SOW_ASSET_BASE : "/assets/";
-  return prefix + "shell/eras/" + eraId + ".webp";
+  return asset("shell/eras/" + eraId + ".webp");
 }
 
 function eraArtUrl(eraId: string): string {

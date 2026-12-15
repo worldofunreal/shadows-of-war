@@ -3621,7 +3621,14 @@ impl PlayerDb {
                 return Err("account_id is invalid".into());
             }
             let account = self.load_account(account_id).await?;
-            if account.kind != AccountKind::Human || !account.linked_identities.is_empty() {
+            // A Jest purchase links the Jest playerId to the same anonymous account
+            // (one receipt can never pay two accounts); it stays device-owned.
+            if account.kind != AccountKind::Human
+                || account
+                    .linked_identities
+                    .iter()
+                    .any(|identity| identity.provider != "jest")
+            {
                 return Err("account is not anonymous".into());
             }
             if let Some(stored_hash) = account.auth_secret_hash.as_deref()

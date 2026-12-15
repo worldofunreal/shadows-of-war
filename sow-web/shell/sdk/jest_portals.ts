@@ -270,6 +270,7 @@
             window.SOW_PLATFORM_IDENTITY = {
                 provider: "jest",
                 displayName: player.username || "Player",
+                username: player.username || null,
                 externalId: player.playerId,
                 registered: player.registered === true,
                 avatarUrl: player.avatarUrl || null,
@@ -394,6 +395,7 @@
 
     function noteRegistrationMoment(name) {
         if (name === "campaign_episode_complete") {
+            scheduleReengagement();
             queueRegistrationPrompt("tutorial_complete");
         } else if (name === "match_ended_client") {
             // Same identifiers replace the old schedule, so D1-D7 restart from the latest match.

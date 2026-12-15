@@ -2667,8 +2667,19 @@ fn optimize_poki_thumbnail(src: &Path, dst: &Path, pipeline: &ArtPipeline) -> Re
 }
 
 fn copy_poki_assets(src: &Path, dst: &Path, pipeline: &ArtPipeline) -> Result<()> {
+    copy_portal_assets(src, dst, pipeline, false)
+}
+
+/// Jest sells gems through its own checkout, so it keeps the store art Poki drops.
+fn copy_portal_assets(
+    src: &Path,
+    dst: &Path,
+    pipeline: &ArtPipeline,
+    keep_store: bool,
+) -> Result<()> {
     copy_dir(src, dst)?;
-    for excluded in ["gameplay/store", "shell/brand", "site/media"] {
+    let store: &[&str] = if keep_store { &[] } else { &["gameplay/store"] };
+    for excluded in store.iter().copied().chain(["shell/brand", "site/media"]) {
         let path = dst.join(excluded);
         if path.is_dir() {
             fs::remove_dir_all(path)?;
@@ -2677,7 +2688,7 @@ fn copy_poki_assets(src: &Path, dst: &Path, pipeline: &ArtPipeline) -> Result<()
     let site = dst.join("site");
     let _ = fs::remove_dir(site);
     let store_nav = dst.join("shell/mobile-nav/store.webp");
-    if store_nav.is_file() {
+    if !keep_store && store_nav.is_file() {
         fs::remove_file(store_nav)?;
     }
     let campaign = dst.join("campaign");
@@ -3376,7 +3387,10 @@ fn read_menu_bundle(
             .with_context(|| format!("copy portal surface {surface}"))?;
         let shell_file = build.join("main_menu.shell.ts");
         let source = fs::read_to_string(&shell_file)?;
-        fs::write(&shell_file, strip_portal_menu_sections(&source)?)?;
+        fs::write(
+            &shell_file,
+            strip_portal_menu_sections(&source, surface == "main_menu.jest.ts")?,
+        )?;
     }
     let code = compile_browser_ts(&build.join("main_menu.ts"), "iife", "main menu")?;
     if !local_preview {
@@ -3416,16 +3430,20 @@ fn ensure_shell_entry_runs(manifest: &str, code: &str) -> Result<()> {
     Ok(())
 }
 
-fn strip_portal_menu_sections(source: &str) -> Result<String> {
+fn strip_portal_menu_sections(source: &str, keep_currency_shop: bool) -> Result<String> {
     let mut source = source.to_string();
+    // Jest shares in-game spending with web. Both portals omit web checkout and auth.
+    if !keep_currency_shop {
+        source = strip_marked_section(
+            &source,
+            "/* POKI_SHARED_STORE_UNLOCK_BEGIN */",
+            "/* POKI_SHARED_STORE_UNLOCK_END */",
+        )?;
+    }
     for (begin, end) in [
         (
             "/* POKI_SHARED_STORE_ACTIONS_BEGIN */",
             "/* POKI_SHARED_STORE_ACTIONS_END */",
-        ),
-        (
-            "/* POKI_SHARED_STORE_UNLOCK_BEGIN */",
-            "/* POKI_SHARED_STORE_UNLOCK_END */",
         ),
         (
             "/* POKI_SHARED_AUTH_ACTIONS_BEGIN */",
@@ -3727,28 +3745,32 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
         )?;
     }
     let loader = loader.replace("</script>", "<\\/script>");
+    let mut menu_styles = vec![
+        "sow-controls.css",
+        "sow-ranked.css",
+        "sow-profile.css",
+        "sow-buildings.css",
+        "main_menu.base.css",
+        "main_menu.layout.css",
+        "main_menu.lobbies.css",
+        "main_menu.create.css",
+        "main_menu.queue.css",
+        "main_menu.settings.css",
+        "main_menu.auth.css",
+        "main_menu.campaign.css",
+        "main_menu.hud.css",
+        "main_menu.tutorial.css",
+        "main_menu.profile.css",
+        "main_menu.missions.css",
+        "main_menu.celebration.css",
+    ];
+    if jest {
+        menu_styles.push("main_menu.jest.css");
+    }
     let menu_css = read_shell_bundle(
         &paths.shell,
         "main_menu.css",
-        &[
-            "sow-controls.css",
-            "sow-ranked.css",
-            "sow-profile.css",
-            "sow-buildings.css",
-            "main_menu.base.css",
-            "main_menu.layout.css",
-            "main_menu.lobbies.css",
-            "main_menu.create.css",
-            "main_menu.queue.css",
-            "main_menu.settings.css",
-            "main_menu.auth.css",
-            "main_menu.campaign.css",
-            "main_menu.hud.css",
-            "main_menu.tutorial.css",
-            "main_menu.profile.css",
-            "main_menu.missions.css",
-            "main_menu.celebration.css",
-        ],
+        &menu_styles,
         paths.is_local_preview(),
     )?;
     let menu_surface = if poki {
@@ -5796,10 +5818,11 @@ fn package_jest(
         out.join("sow_client_bg.wasm"),
     )?;
 
-    copy_poki_assets(
+    copy_portal_assets(
         &play_dir.join("assets"),
         &out.join("assets"),
         paths.art_pipeline()?,
+        true,
     )?;
     copy_portal_maps(
         &play_dir.join("maps"),

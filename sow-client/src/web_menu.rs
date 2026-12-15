@@ -82,7 +82,9 @@ enum WebMenuCommand {
         campaign_session_id: u32,
     },
     GrantCampaignGold {
+        #[serde(default)]
         amount: f64,
+        nuclear_kind: Option<sow_core::game::NukeKind>,
         campaign_session_id: u32,
     },
     SetTutorialPaused {
@@ -1292,23 +1294,34 @@ impl SowApp {
                 }
                 WebMenuCommand::GrantCampaignGold {
                     amount,
+                    nuclear_kind,
                     campaign_session_id,
                 } => {
                     if !self.ui.tutorial_active
                         || !self.net.is_offline
                         || campaign_session_id != self.ui.campaign_session_id
-                        || !amount.is_finite()
-                        || !(1.0..=20_000_000.0).contains(&amount)
+                        || match nuclear_kind {
+                            Some(_) => self.ui.tutorial_campaign.episode_id() != "deploy_ffa",
+                            None => !(1.0..=20_000_000.0).contains(&amount),
+                        }
                     {
                         continue;
                     }
                     let Some(human) = self.sim.my_player_id else {
                         continue;
                     };
-                    if let Some(engine) = self.sim.engine.as_mut()
-                        && let Some(player) = engine.state.player_mut(human)
-                    {
-                        let new_gold = (player.gold + amount).min(20_000_000.0);
+                    let Some(engine) = self.sim.engine.as_mut() else {
+                        continue;
+                    };
+                    let required_gold = nuclear_kind.map(|kind| engine.nuclear_price(human, kind));
+                    if let Some(player) = engine.state.player_mut(human) {
+                        let new_gold = match required_gold {
+                            Some(price) if price.is_finite() && player.gold < price => {
+                                (price * 1.15).ceil().min(20_000_000.0)
+                            }
+                            Some(_) => continue,
+                            None => (player.gold + amount).min(20_000_000.0),
+                        };
                         player.gold = new_gold;
                         self.ui.app.hud_state.gold = new_gold;
                         if let Some(snapshot) = self.sim.current_snapshot.as_mut()
@@ -5089,34 +5102,88 @@ fn tutorial_snapshot_payload(
             .iter()
             .find(|p| p.id == my_pid)
             .is_none_or(|p| p.tile_count == 0)
+        && map_w > 0
+        && map_h > 0
         && let Some(renderer) = app.gfx.map_renderer.as_ref()
     {
-        let mut spots = Vec::new();
-        let candidates = [
-            (0.30f32, 0.36f32),
-            (0.70, 0.42),
-            (0.40, 0.64),
-            (0.62, 0.30),
-            (0.26, 0.58),
-            (0.74, 0.62),
-            (0.48, 0.46),
-            (0.54, 0.68),
-        ];
-        for (fx, fy) in candidates {
-            if spots.len() >= 4 {
-                break;
+        let is_open_land_tile = |col: i32, row: i32| -> bool {
+            if col < 0 || row < 0 || (col as u32) >= map_w || (row as u32) >= map_h {
+                return false;
             }
-            let sx = fx * viewport_w;
-            let sy = fy * viewport_h;
-            let [wx, wy] = app.input.screen_to_world([sx * sf, sy * sf]);
-            let col = wx.floor() as i32;
-            let row = wy.floor() as i32;
-            if col >= 0 && row >= 0 && (col as u32) < map_w && (row as u32) < map_h {
-                let idx = (row as u32 * map_w + col as u32) as usize;
-                let free = renderer.owners.get(idx).copied() == Some(0);
-                let land = renderer.terrain.get(idx).is_some_and(|v| v & 0x80 != 0);
-                if free && land {
-                    spots.push(serde_json::json!({ "x": sx, "y": sy }));
+            let idx = (row as u32 * map_w + col as u32) as usize;
+            renderer.owners.get(idx).copied() == Some(0)
+                && renderer.terrain.get(idx).is_some_and(|v| v & 0x80 != 0)
+        };
+        let is_open_land_patch = |col: i32, row: i32| -> bool {
+            [(0, 0), (-6, 0), (6, 0), (0, -6), (0, 6)]
+                .into_iter()
+                .all(|(dx, dy)| is_open_land_tile(col + dx, row + dy))
+        };
+        let mut spots = Vec::new();
+        let mut chosen_coords: Vec<[f32; 2]> = Vec::new();
+        let x_fracs = [0.52f32, 0.38, 0.66, 0.24, 0.76];
+        let y_fracs = [0.40f32, 0.52, 0.28, 0.64];
+        'grid: for fy in y_fracs {
+            for fx in x_fracs {
+                let sx = fx * viewport_w;
+                let sy = fy * viewport_h;
+                if chosen_coords
+                    .iter()
+                    .any(|&[cx, cy]| (cx - sx).hypot(cy - sy) < 80.0)
+                {
+                    continue;
+                }
+                let [wx, wy] = app.input.screen_to_world([sx * sf, sy * sf]);
+                let col = wx.floor() as i32;
+                let row = wy.floor() as i32;
+                if is_open_land_patch(col, row) {
+                    chosen_coords.push([sx, sy]);
+                    spots.push(serde_json::json!({
+                        "x": sx,
+                        "y": sy,
+                        "offscreen": false,
+                        "world_x": wx,
+                        "world_y": wy,
+                    }));
+                    if spots.len() >= 4 {
+                        break 'grid;
+                    }
+                }
+            }
+        }
+        if spots.is_empty() {
+            let [center_wx, center_wy] =
+                app.input.screen_to_world([viewport_w * 0.5 * sf, viewport_h * 0.5 * sf]);
+            let mut best: Option<(f32, f32, f32)> = None;
+            let step = 16i32;
+            let mut row = 6i32;
+            while (row as u32) < map_h.saturating_sub(6) {
+                let mut col = 6i32;
+                while (col as u32) < map_w.saturating_sub(6) {
+                    if is_open_land_patch(col, row) {
+                        let wx = col as f32 + 0.5;
+                        let wy = row as f32 + 0.5;
+                        let dist_sq = (wx - center_wx).powi(2) + (wy - center_wy).powi(2);
+                        if best.is_none_or(|(best_d, _, _)| dist_sq < best_d) {
+                            best = Some((dist_sq, wx, wy));
+                        }
+                    }
+                    col += step;
+                }
+                row += step;
+            }
+            if let Some((_, wx, wy)) = best {
+                let point = crate::render::world::overlays::world_to_screen(wx, wy, &app.input, sf);
+                if let Some(([x, y], offscreen)) =
+                    tutorial_screen_anchor(point, viewport_w, viewport_h)
+                {
+                    spots.push(serde_json::json!({
+                        "x": x,
+                        "y": y,
+                        "offscreen": offscreen,
+                        "world_x": wx,
+                        "world_y": wy,
+                    }));
                 }
             }
         }
