@@ -479,6 +479,9 @@ impl SowApp {
                         crate::diag::start_startup_perf_window(
                             self.ui.nameplates.take_land_cache_build_stats(),
                         );
+                        // Loading ends when the loader fades out, also when the Hero Draft
+                        // modal opens first (portals require it before the first input).
+                        crate::store_portals::load_stop();
                         if self.intro_draft_prewarm.is_some() {
                             // Keep phase in Splash (`EnterGame` + `done`) while the simulation
                             // remains paused at tick 0 behind the Hero Draft modal until committed.
@@ -487,7 +490,6 @@ impl SowApp {
                             self.ui.app.splash_state.target_phase =
                                 Some(crate::ClientPhase::Playing);
                             self.portal_match_started_at = Some(web_time::Instant::now());
-                            crate::store_portals::load_stop();
                             crate::store_portals::gameplay_start();
                             crate::store_portals::track_product_event_with(
                                 "match_started_client",
