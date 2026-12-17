@@ -131,7 +131,8 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
         loadGame(webView)
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    // The web loader takes over before the last images finish downloading.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         spinner.stopAnimating()
     }
 
