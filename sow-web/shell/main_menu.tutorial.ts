@@ -127,6 +127,8 @@ interface TutorialRuntime {
     defeatModalNode: HTMLElement | null;
     pendingNextEpisode: string | null;
     completedSessionId: number;
+    draftLeaderId?: string | null;
+    lastCheckpointKey?: string | null;
 }
 
 (function () {
@@ -211,6 +213,8 @@ interface TutorialRuntime {
         defeatModalNode: null,
         pendingNextEpisode: null,
         completedSessionId: 0,
+        draftLeaderId: null,
+        lastCheckpointKey: null,
     };
 
     function removeDefeatModal() {
@@ -486,6 +490,71 @@ interface TutorialRuntime {
         return shuffled([...females.slice(0, femaleCount), ...males.slice(0, 3 - femaleCount)]);
     }
 
+    interface TutorialCheckpoint {
+        episode_id: string;
+        leader_id: string | null;
+        learned: string[];
+        updated_at: number;
+    }
+
+    const FALLBACK_CHECKPOINT_KEY = "sow_tutorial_checkpoint";
+
+    function readTutorialCheckpoint(): TutorialCheckpoint | null {
+        try {
+            const raw =
+                typeof window.SOW_loadTutorialCheckpoint === "function"
+                    ? window.SOW_loadTutorialCheckpoint()
+                    : window.localStorage?.getItem(FALLBACK_CHECKPOINT_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed.episode_id !== "string") return null;
+            return {
+                episode_id: parsed.episode_id,
+                leader_id: typeof parsed.leader_id === "string" ? parsed.leader_id : null,
+                learned: Array.isArray(parsed.learned)
+                    ? parsed.learned.filter((v: unknown): v is string => typeof v === "string")
+                    : [],
+                updated_at: Number(parsed.updated_at) || 0,
+            };
+        } catch {
+            return null;
+        }
+    }
+
+    function writeTutorialCheckpoint(checkpoint: TutorialCheckpoint) {
+        try {
+            const json = JSON.stringify(checkpoint);
+            if (typeof window.SOW_saveTutorialCheckpoint === "function") {
+                window.SOW_saveTutorialCheckpoint(json);
+            } else {
+                window.localStorage?.setItem(FALLBACK_CHECKPOINT_KEY, json);
+            }
+        } catch {}
+    }
+
+    function clearTutorialCheckpoint() {
+        runtime.lastCheckpointKey = null;
+        try {
+            if (typeof window.SOW_clearTutorialCheckpoint === "function") {
+                window.SOW_clearTutorialCheckpoint();
+            } else {
+                window.localStorage?.removeItem(FALLBACK_CHECKPOINT_KEY);
+            }
+        } catch {}
+    }
+
+    function syncTutorialCheckpoint(episodeId: string, leaderId: string | null, learned: string[]) {
+        const key = episodeId + ":" + (leaderId || "") + ":" + learned.join(",");
+        if (key === runtime.lastCheckpointKey) return;
+        runtime.lastCheckpointKey = key;
+        writeTutorialCheckpoint({
+            episode_id: episodeId,
+            leader_id: leaderId,
+            learned,
+            updated_at: Date.now(),
+        });
+    }
+
     function openIntroHeroDraft(episodeId: string, fromBoot: boolean) {
         if (heroDraftModal) return;
         window.SOW_TUTORIAL_FAST_BOOT = false;
@@ -720,6 +789,8 @@ interface TutorialRuntime {
             selectHero(hero, false);
             playUiCue(AudioCue.UiBattleLaunch, UiBattleLaunchSubtype.Launch, 0.8);
             closeDraft(true);
+            runtime.draftLeaderId = hero.slug;
+            syncTutorialCheckpoint(episodeId, hero.slug, []);
             if (prewarmSent && prewarmData) {
                 const chosenDefinition: CampaignDefinition = {
                     ...prewarmData.definition,
@@ -1290,9 +1361,27 @@ interface TutorialRuntime {
         const introDraftEpisode =
             menuUi.state?.campaign?.intro_hero_draft_episode || "deploy_ffa";
         if (episodeId === introDraftEpisode && !selectedHeroId) {
+            const alreadyCompleted = Boolean(
+                menuUi.state?.campaign?.completed_episodes?.includes(episodeId),
+            );
+            const checkpoint = !alreadyCompleted ? readTutorialCheckpoint() : null;
+            const pool = menuUi.state?.campaign?.intro_hero_draft_pool || [];
+            if (
+                checkpoint &&
+                checkpoint.episode_id === episodeId &&
+                checkpoint.leader_id &&
+                pool.includes(checkpoint.leader_id)
+            ) {
+                runtime.draftLeaderId = checkpoint.leader_id;
+                startEpisode(episodeId, fromBoot, checkpoint.leader_id, preparedEpisode);
+                return;
+            }
             if (fromBoot) runtime.bootEpisode = episodeId;
             openIntroHeroDraft(episodeId, fromBoot);
             return;
+        }
+        if (selectedHeroId) {
+            runtime.draftLeaderId = selectedHeroId;
         }
         if (
             !/^[a-z][a-z0-9_]{0,63}$/.test(episodeId) ||
@@ -1422,12 +1511,29 @@ interface TutorialRuntime {
                 clearTutorialCameraMove();
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
+                const completedIntro = Boolean(
+                    menuUi.state?.campaign?.completed_episodes?.includes(episodeId),
+                );
+                const checkpoint =
+                    episodeId === "deploy_ffa" && !completedIntro ? readTutorialCheckpoint() : null;
+                const initialLearned =
+                    checkpoint && checkpoint.episode_id === episodeId ? checkpoint.learned : [];
+                if (checkpoint?.leader_id && !runtime.draftLeaderId) {
+                    runtime.draftLeaderId = checkpoint.leader_id;
+                }
+                const spawnStepId = episodeId + "_spawn";
+                const resumeEntry =
+                    initialLearned.includes("intro") &&
+                    data.definition.steps.some((step) => step.id === spawnStepId)
+                        ? spawnStepId
+                        : undefined;
                 runtime.machine = window.SOWCampaign.create(
                     data.definition,
-                    undefined,
+                    resumeEntry,
                     data.roster,
                     undefined,
                     {
+                        initialLearned,
                         onStepComplete: applyStepEmote,
                         onCameraCue: function (cue: CampaignRecord) {
                             runtime.cameraCues.push({
@@ -1616,7 +1722,14 @@ interface TutorialRuntime {
             currentMarker &&
             Number(currentMarker.id) === markerId,
         );
+        const targetIsAlly = Boolean(
+            currentMarker?.is_allied ||
+                (mainlineTarget &&
+                    Array.isArray(tutorial.facts?.live_allies) &&
+                    tutorial.facts.live_allies.includes(mainlineTarget)),
+        );
         if (
+            !targetIsAlly &&
             usesPreciseAttackGuide(targetStep) &&
             window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches
         ) {
@@ -1946,6 +2059,16 @@ interface TutorialRuntime {
             if (Number.isFinite(targetDistance)) facts.camera_target_distance = targetDistance;
         }
         const machineView = runtime.machine.update(facts, runtime.uiCounts);
+        if (
+            runtime.episodeId === "deploy_ffa" &&
+            !machineView.done &&
+            !menuUi.state?.campaign?.completed_episodes?.includes("deploy_ffa")
+        ) {
+            const learned = runtime.machine.exportLearned?.() || [];
+            if (learned.length > 0 || runtime.draftLeaderId) {
+                syncTutorialCheckpoint("deploy_ffa", runtime.draftLeaderId || null, learned);
+            }
+        }
         if (machineView.required_target_lost && !(facts.eliminated_faction_ids || []).includes("player")) {
             if (!document.getElementById("sow-campaign-error")) {
                 showError(
@@ -2221,6 +2344,7 @@ interface TutorialRuntime {
         }
         if (machineView.done && !runtime.completionSent) {
             runtime.completionSent = true;
+            if (runtime.episodeId === "deploy_ffa") clearTutorialCheckpoint();
             const nextEpisodeId = runtime.pendingNextEpisode;
             runtime.pendingNextEpisode = null;
             try {
@@ -2570,7 +2694,6 @@ interface TutorialRuntime {
         [
             currentStep.guide?.target,
             currentStep.trigger?.action,
-            "hud_center_camera",
             "rankings",
             "rankings_second",
             "hud_council",
@@ -2648,13 +2771,19 @@ interface TutorialRuntime {
                 control.dataset.tutorialAttackRatioStep = currentStep.id;
                 control.dataset.tutorialAttackRatioPrevious = control.value;
             }
+            const nameplateCenterClick =
+                key === "hud_center_camera" &&
+                event.type === "click" &&
+                eventTarget instanceof Element &&
+                Boolean(eventTarget.closest('#sow-hud-nameplate[data-command="center_camera"]'));
             if (
                 event.type === actionEvent &&
-                control &&
-                !control.matches(":disabled") &&
-                control.getClientRects().length &&
-                eventTarget instanceof Node &&
-                (control === eventTarget || control.contains(eventTarget))
+                ((control &&
+                    !control.matches(":disabled") &&
+                    control.getClientRects().length &&
+                    eventTarget instanceof Node &&
+                    (control === eventTarget || control.contains(eventTarget))) ||
+                    nameplateCenterClick)
             ) {
                 runtime.uiCounts[key] = (runtime.uiCounts[key] || 0) + 1;
                 changed = true;
@@ -2716,6 +2845,9 @@ interface TutorialRuntime {
             }
         }
         runtime.lastPhase = phase;
+        if (state?.campaign?.completed_episodes?.includes("deploy_ffa") || state?.tutorial_skipped) {
+            clearTutorialCheckpoint();
+        }
         if (state) draftLaunch?.update(state);
         if (state && state.boot_campaign && runtime.bootEpisode !== state.boot_campaign)
             startEpisode(state.boot_campaign, true);

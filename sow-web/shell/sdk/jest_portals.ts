@@ -13,6 +13,9 @@
     let firstMilestonePending = false;
     let firstMilestoneMarked = false;
     const progressKey = "sow_player_progress";
+    const tutorialCheckpointKey = "sow_tutorial_checkpoint";
+    const lastGuestProgressKey = progressKey + ":last_guest";
+    const lastGuestCheckpointKey = tutorialCheckpointKey + ":last_guest";
     const ENTRY_SOURCE_TYPES = [
         "explore",
         "home",
@@ -136,6 +139,31 @@
         return progressKey + ":jest:" + encodeURIComponent(playerId);
     }
 
+    function checkpointKeyFor(playerId) {
+        return tutorialCheckpointKey + ":jest:" + encodeURIComponent(playerId);
+    }
+
+    function platformGet(key) {
+        const sdk = jestSdk();
+        if (!sdkReady || !sdk || !sdk.data || typeof sdk.data.get !== "function") return null;
+        try {
+            const value = sdk.data.get(key);
+            return typeof value === "string" && value ? value : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function platformSet(key, value) {
+        const sdk = jestSdk();
+        if (!sdkReady || !sdk || !sdk.data || typeof sdk.data.set !== "function") return;
+        try {
+            sdk.data.set(key, value);
+        } catch (error) {
+            console.warn("Jest user data write failed:", error);
+        }
+    }
+
     function loadPlayerProgress() {
         const player = currentPlayer();
         if (!player || typeof player.playerId !== "string" || !player.playerId) {
@@ -148,6 +176,10 @@
         let progress = platformProgress();
         if (!progress) {
             progress = safeLocalGet(key);
+            if (!progress && player.registered === true) {
+                progress = safeLocalGet(lastGuestProgressKey);
+                if (progress) safeLocalSet(key, progress);
+            }
             if (progress) savePlatformProgress(progress);
         }
         if (!progress) {
@@ -155,31 +187,62 @@
             if (legacyProgress && safeLocalSet(key, legacyProgress)) {
                 safeLocalRemove(progressKey);
                 progress = legacyProgress;
+                savePlatformProgress(progress);
             }
         }
         window.SOW_PORTAL_PROGRESS_JSON = progress;
     }
 
     function platformProgress() {
-        const sdk = jestSdk();
-        if (!sdkReady || !sdk || !sdk.data || typeof sdk.data.get !== "function") return null;
-        try {
-            const value = sdk.data.get(progressKey);
-            return typeof value === "string" && value ? value : null;
-        } catch {
-            return null;
-        }
+        return platformGet(progressKey);
     }
 
     function savePlatformProgress(json) {
-        const sdk = jestSdk();
-        if (!sdkReady || !sdk || !sdk.data || typeof sdk.data.set !== "function" || !json) return;
-        try {
-            sdk.data.set(progressKey, json);
-        } catch (error) {
-            console.warn("Jest user data write failed:", error);
-        }
+        if (!json) return;
+        platformSet(progressKey, json);
     }
+
+    window.SOW_loadTutorialCheckpoint = function () {
+        const player = currentPlayer();
+        const playerKey =
+            player && typeof player.playerId === "string" && player.playerId
+                ? checkpointKeyFor(player.playerId)
+                : "";
+        let checkpoint = platformGet(tutorialCheckpointKey);
+        if (!checkpoint && playerKey) checkpoint = safeLocalGet(playerKey);
+        if (!checkpoint && (!player || player.registered === true))
+            checkpoint = safeLocalGet(lastGuestCheckpointKey);
+        if (!checkpoint) checkpoint = safeLocalGet(tutorialCheckpointKey);
+        if (checkpoint) {
+            if (playerKey) safeLocalSet(playerKey, checkpoint);
+            if (!platformGet(tutorialCheckpointKey)) platformSet(tutorialCheckpointKey, checkpoint);
+        }
+        return checkpoint;
+    };
+
+    window.SOW_saveTutorialCheckpoint = function (json) {
+        const value = String(json || "");
+        if (!value) return;
+        const player = currentPlayer();
+        safeLocalSet(tutorialCheckpointKey, value);
+        if (player && typeof player.playerId === "string" && player.playerId) {
+            safeLocalSet(checkpointKeyFor(player.playerId), value);
+        }
+        if (!player || player.registered === false) {
+            safeLocalSet(lastGuestCheckpointKey, value);
+        }
+        platformSet(tutorialCheckpointKey, value);
+    };
+
+    window.SOW_clearTutorialCheckpoint = function () {
+        const player = currentPlayer();
+        safeLocalRemove(tutorialCheckpointKey);
+        safeLocalRemove(lastGuestCheckpointKey);
+        if (player && typeof player.playerId === "string" && player.playerId) {
+            safeLocalRemove(checkpointKeyFor(player.playerId));
+        }
+        platformSet(tutorialCheckpointKey, "");
+    };
 
     function currentPlayer() {
         const sdk = jestSdk();
@@ -343,6 +406,9 @@
         if (player && typeof player.playerId === "string" && player.playerId) {
             safeLocalSet(progressKeyFor(player.playerId), window.SOW_PORTAL_PROGRESS_JSON);
         }
+        if (!player || player.registered === false) {
+            safeLocalSet(lastGuestProgressKey, window.SOW_PORTAL_PROGRESS_JSON);
+        }
         savePlatformProgress(window.SOW_PORTAL_PROGRESS_JSON);
     };
     window.SOW_portalClearAuthChanged = function () {
@@ -413,10 +479,28 @@
         if (!sdk || typeof sdk.login !== "function") return Promise.resolve();
         const player = currentPlayer();
         if (!sdkReady || !player || player.registered !== false) return Promise.resolve();
+        const preLoginProgress =
+            window.SOW_PORTAL_PROGRESS_JSON ||
+            (player.playerId ? safeLocalGet(progressKeyFor(player.playerId)) : null) ||
+            safeLocalGet(lastGuestProgressKey);
+        const preLoginCheckpoint =
+            typeof window.SOW_loadTutorialCheckpoint === "function"
+                ? window.SOW_loadTutorialCheckpoint()
+                : null;
         const done = function () {
             const player = currentPlayer();
             syncPlatformIdentity();
             if (!player || !player.registered) return;
+            if (preLoginProgress && !platformProgress()) {
+                window.SOW_portalSaveProgress(preLoginProgress);
+            }
+            if (
+                preLoginCheckpoint &&
+                !platformGet(tutorialCheckpointKey) &&
+                typeof window.SOW_saveTutorialCheckpoint === "function"
+            ) {
+                window.SOW_saveTutorialCheckpoint(preLoginCheckpoint);
+            }
             window.SOW_AUTH_CHANGED = true;
             try {
                 if (typeof window.dispatchEvent === "function" && typeof window.Event === "function") {

@@ -443,7 +443,13 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     step.guide.kind === "world" &&
                     ["target_action", "nameplate", "player", "expand"].includes(step.guide.target) &&
                     step.trigger &&
-                    ["attack", "contact", "defeated", "eliminated"].includes(step.trigger.type);
+                    ["attack", "contact", "defeated", "eliminated"].includes(step.trigger.type) &&
+                    !Boolean(
+                        (step.trigger?.target || step.marker?.target) &&
+                        ((Array.isArray(facts?.live_allies) &&
+                            facts.live_allies.includes(step.trigger?.target || step.marker?.target)) ||
+                            targetPlayer(step, hud)?.is_allied),
+                    );
                 // A player walling off the target is attacked, so it reads as an attack.
                 const actionMode = tutorial.target_action_mode === "attack_path"
                     ? "attack"
@@ -518,7 +524,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         } else if (anchor?.closePanel || anchor?.instruction) {
             context.statusOnly = false;
             context.gestureLabel = anchor.closePanel ? tr("menu.close") : anchor.instruction;
-            context.gestureOverride = anchor.offscreen && !anchor.closePanel ? "drag" : "tap";
+            context.gestureOverride =
+                anchor.offscreen && !anchor.closePanel ? "drag" : anchor.gesture || "tap";
             context.forceGestureText = true;
         }
         return context;
@@ -702,15 +709,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const targetRole = step.trigger?.target || step.marker?.target;
             const facts = guideFacts || hud?.tutorial?.facts;
             const targetIsAlly = Boolean(
-                targetRole &&
-                Array.isArray(facts?.live_allies) &&
-                facts.live_allies.includes(targetRole),
+                (targetRole &&
+                    Array.isArray(facts?.live_allies) &&
+                    facts.live_allies.includes(targetRole)) ||
+                    targetPlayer(step, hud)?.is_allied,
             );
             if (targetIsAlly) {
                 const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
                 if (targetMapMenuOpen(step, hud)) {
                     const attackBtn = document.querySelector<HTMLElement>(
-                        '#sow-hud-map-menu:not(.hidden):not(.is-closing) [data-map-action="attack"]',
+                        '#sow-hud-map-menu:not(.hidden):not(.is-closing) [data-map-action="attack"]:not(:disabled)',
                     );
                     if (
                         attackBtn &&
@@ -721,9 +729,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         return {
                             ...window.SOWCampaignView.resolveUiAnchor(attackBtn),
                             control: attackBtn,
-                            instruction: tr(
-                                coarse ? "tutorial.hand_tap_attack" : "tutorial.hand_click_attack",
-                            ),
+                            gesture: "tap",
+                            instruction: tr("tutorial.campaign_deploy_ffa_attack_tikal_title"),
                         };
                     }
                 }
@@ -731,6 +738,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (anchor) {
                     return {
                         ...anchor,
+                        gesture: coarse ? "hold" : "tap",
                         instruction: anchor.offscreen
                             ? tr("tutorial.campaign_deploy_ffa_offscreen_hint")
                             : tr(

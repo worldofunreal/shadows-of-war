@@ -612,11 +612,10 @@ impl SowApp {
                     self.input.camera_x += dx;
                     self.input.camera_y += dy;
                 }
-                self.process_camera_zoom(
-                    1.0 + ((distance - last_distance) as f32 * 0.005),
-                    cx as f32,
-                    cy as f32,
-                );
+                if last_distance > 1.0 && distance > 1.0 {
+                    let zoom_factor = ((distance / last_distance) as f32).powf(1.85).clamp(0.35, 2.8);
+                    self.process_camera_zoom(zoom_factor, cx as f32, cy as f32);
+                }
             }
             self.input.last_pinch_state = Some((distance, cx, cy));
         } else if let Some(drag) = self.input.building_drag {

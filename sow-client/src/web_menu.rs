@@ -1506,6 +1506,34 @@ impl SowApp {
                         .progress
                         .completed_episodes
                         .contains(campaign.episode_id());
+                    if campaign.episode_id() == sow_data::campaign::INTRO_EPISODE_ID {
+                        let drafted = self
+                            .progress
+                            .intro_draft_leader
+                            .as_deref()
+                            .and_then(sow_data::commerce::leader_from_id)
+                            .unwrap_or(self.sim.config.player_leader);
+                        if sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&drafted.id()) {
+                            let canonical_id = sow_data::commerce::leader_id(drafted).to_string();
+                            if self.progress.intro_draft_leader.is_none() {
+                                self.progress.intro_draft_leader = Some(canonical_id.clone());
+                                progress_dirty = true;
+                            }
+                            if self.progress.owned_leaders.insert(canonical_id) {
+                                progress_dirty = true;
+                            }
+                            if !already_completed {
+                                self.progress.preferred_leader = Some(drafted);
+                                self.progress.prefer_random_leader = false;
+                                self.progress.leader_selection_pending = true;
+                                self.ui
+                                    .app
+                                    .main_menu_state
+                                    .set_selected_leader(drafted, true);
+                                progress_dirty = true;
+                            }
+                        }
+                    }
                     progress_dirty |= self.progress.complete_episode(campaign.episode_id());
                     if !campaign.is_server_owned_tutorial() {
                         self.progress.record_campaign_streak_win();
@@ -5208,8 +5236,9 @@ fn tutorial_snapshot_payload(
         })
         .unwrap_or(serde_json::Value::Null);
     let zoom_floor = app.zoom_floor();
-    let zoom_out_complete =
-        app.input.camera_zoom <= zoom_floor + 0.02 && app.input.target_zoom <= zoom_floor + 0.02;
+    let zoom_out_target = (zoom_floor * 1.45).max(zoom_floor + 0.35);
+    let zoom_out_complete = app.input.camera_zoom <= zoom_out_target + 0.02
+        && app.input.target_zoom <= zoom_out_target + 0.02;
     let opening_zoom = crate::campaign::tutorial_camera_frame(
         app.ui.tutorial_campaign,
         &app.sim.config,
@@ -5224,7 +5253,7 @@ fn tutorial_snapshot_payload(
     let zoom_in_complete =
         app.input.camera_zoom.is_finite() && app.input.camera_zoom >= zoom_in_target;
     let tutorial_target_hovered = tutorial_target_under_pointer(app, marker_player_id);
-    const DEPLOY_FFA_PAN_GOAL_TILES: f64 = 60.0;
+    const DEPLOY_FFA_PAN_GOAL_TILES: f64 = 25.0;
     let camera_center = if app.input.camera_zoom > 0.0 {
         Some(
             app.input
@@ -5721,6 +5750,25 @@ fn tutorial_snapshot_payload(
             .flat_map(|me| me.alliances.iter())
             .filter_map(|id| campaign_faction_ids?.get(id))
             .collect();
+        let bordering_faction_ids: Vec<_> = (|| {
+            let engine = app.sim.engine.as_ref()?;
+            let player = engine.state.player(my_pid)?;
+            let map = &engine.state.map;
+            let mut ids = std::collections::BTreeSet::new();
+            for tile in player.border_tiles.ones() {
+                map.for_each_neighbor(tile % map.width, tile / map.width, |nx, ny| {
+                    let owner = map.owner_id(nx, ny);
+                    if owner != 0
+                        && owner != my_pid
+                        && let Some(faction_id) = engine.campaign_faction_ids.get(&owner)
+                    {
+                        ids.insert(faction_id.clone());
+                    }
+                });
+            }
+            Some(ids.into_iter().collect::<Vec<_>>())
+        })()
+        .unwrap_or_default();
         let facts = &mut payload["facts"];
         let era_offer_open = app
             .sim
@@ -5734,6 +5782,7 @@ fn tutorial_snapshot_payload(
         facts["camera_pan_goal_tiles"] = serde_json::json!(DEPLOY_FFA_PAN_GOAL_TILES);
         facts["free_land"] = serde_json::json!(observation.guide_expand.is_some());
         facts["live_allies"] = serde_json::json!(live_allies);
+        facts["bordering_faction_ids"] = serde_json::json!(bordering_faction_ids);
         facts["any_allies_count"] = serde_json::json!(me.map_or(0, |me| me.alliances.len()));
         facts["manual_builds"] = serde_json::json!(observation.manual_builds);
         facts["manual_expansions"] = serde_json::json!(observation.manual_expansions);

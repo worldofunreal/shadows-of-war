@@ -157,6 +157,8 @@ struct CampaignCompleteRequest {
     #[serde(default)]
     auth_secret: Option<String>,
     episode_id: String,
+    #[serde(default)]
+    starter_leader_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -3617,7 +3619,11 @@ async fn handle_campaign_complete(
     };
     match state
         .db
-        .complete_campaign_episode(&account_id, payload.episode_id.trim())
+        .complete_campaign_episode_with_starter(
+            &account_id,
+            payload.episode_id.trim(),
+            payload.starter_leader_id.as_deref(),
+        )
         .await
     {
         Ok(account) => {

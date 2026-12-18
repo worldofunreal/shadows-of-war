@@ -328,7 +328,13 @@ impl SowApp {
         let Some((col, row)) = self.mouse_to_tile(x, y) else {
             return false;
         };
-        let tile_idx = (row * self.sim.map_w as i32 + col) as u32;
+        let mut tile_idx = (row * self.sim.map_w as i32 + col) as u32;
+        if let Some(target) = self.map_target(tile_idx)
+            && target.owner == target.my_id
+            && let Some(fallback_tile) = self.tutorial_expand_fallback_tile(x, y, tile_idx)
+        {
+            tile_idx = fallback_tile;
+        }
         let Some(target) = self.map_target(tile_idx) else {
             return false;
         };
@@ -1983,6 +1989,52 @@ impl SowApp {
         true
     }
 
+    fn tutorial_expand_fallback_tile(&self, x: f64, y: f64, tapped_tile: u32) -> Option<u32> {
+        if !self.ui.tutorial_active
+            || !self.net.is_offline
+            || self.ui.tutorial_paused_action
+                != Some(crate::app::TutorialPausedAction::ExpandOnceThenResume)
+        {
+            return None;
+        }
+        let sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
+        if let Some(guide_tile) = self.sim.tutorial_observation.guide_expand
+            && self.map_target(guide_tile).is_some_and(|t| t.is_land && t.owner == 0)
+            && self.can_attack(guide_tile, 0)
+            && let Some((col, row)) = self.tile_coords(guide_tile)
+        {
+            let pt = crate::render::world::overlays::world_to_screen(
+                col as f32 + 0.5,
+                row as f32 + 0.5,
+                &self.input,
+                sf,
+            );
+            let dx = pt[0] - (x as f32 / sf);
+            let dy = pt[1] - (y as f32 / sf);
+            if dx * dx + dy * dy <= 48.0 * 48.0 {
+                return Some(guide_tile);
+            }
+        }
+        let (col, row) = self.tile_coords(tapped_tile)?;
+        let map_w = self.sim.map_w as i32;
+        let map_h = self.sim.map_h as i32;
+        for (dc, dr) in LAND_BORDER_NEIGHBORS {
+            let (nc, nr) = (col + dc, row + dr);
+            if nc < 0 || nr < 0 || nc >= map_w || nr >= map_h {
+                continue;
+            }
+            let neighbor_idx = (nr * map_w + nc) as u32;
+            if self
+                .map_target(neighbor_idx)
+                .is_some_and(|t| t.is_land && t.owner == 0)
+                && self.can_attack(neighbor_idx, 0)
+            {
+                return Some(neighbor_idx);
+            }
+        }
+        None
+    }
+
     fn primary_target(&mut self, tile_idx: u32, x: f64, y: f64) {
         let Some(target) = self.map_target(tile_idx) else {
             return;
@@ -1994,6 +2046,9 @@ impl SowApp {
             return;
         }
         if target.owner == target.my_id {
+            if let Some(fallback_tile) = self.tutorial_expand_fallback_tile(x, y, tile_idx) {
+                self.attack_from_tile(fallback_tile);
+            }
             return;
         }
         if target.is_friendly() {

@@ -679,7 +679,10 @@
   animation-duration: 2s;
 }
 .sow-story__gesture[data-gesture="drag"] .sow-story__hand {
-  animation: story-hover 1.5s ease-in-out infinite;
+  animation: story-drag 1.8s ease-in-out infinite;
+}
+.sow-story__gesture[data-gesture="drag"]:not([data-guide-path="true"]) .sow-story__ripple {
+  display: none;
 }
 .sow-story__gesture[data-guide-path="true"] .sow-story__hand {
   animation: story-guide-path 2s ease-in-out infinite;
@@ -921,6 +924,9 @@
   color: var(--story-accent);
   font: 700 14px/1 sans-serif;
 }
+.sow-story__gesture-metric.is-distance.is-progress .sow-story__distance-target {
+  display: none;
+}
 .sow-story__gesture-metric.is-distance .sow-story__zoom-current,
 .sow-story__gesture-metric.is-distance .sow-story__zoom-target {
   font-size: 13px;
@@ -1076,6 +1082,21 @@
   }
   50% {
     transform: translateY(0);
+  }
+}
+@keyframes story-drag {
+  0%,
+  100% {
+    transform: translate(26px, 6px) scale(1);
+  }
+  18% {
+    transform: translate(26px, 6px) scale(0.92);
+  }
+  65% {
+    transform: translate(-26px, -6px) scale(0.92);
+  }
+  82% {
+    transform: translate(-26px, -6px) scale(1);
   }
 }
 @keyframes story-guide-path {

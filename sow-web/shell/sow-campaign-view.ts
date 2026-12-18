@@ -178,6 +178,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         gestureHint = find(".sow-story__gesture-hint");
     const gestureMetric = find(".sow-story__gesture-metric"),
         guideCurrent = find(".sow-story__zoom-current"),
+        guideArrow = gestureMetric.querySelector<HTMLElement>("i")!,
         guideTarget = find(".sow-story__zoom-target");
     function guideTransform(x: number, y: number) {
         return "translate3d(" + x + "px, " + y + "px, 0)";
@@ -890,14 +891,17 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gestureMetric.hidden = false;
             gestureMetric.classList.remove("is-text");
             gestureMetric.classList.add("is-distance");
+            const isProgress = metric.mode === "progress";
+            gestureMetric.classList.toggle("is-progress", isProgress);
             gestureLabel.classList.add("has-distance-metric");
             setText(
                 guideCurrent,
-                (metric.mode === "progress" ? Math.floor(current) : Math.ceil(current)).toLocaleString(),
+                (isProgress ? Math.floor(current) : Math.ceil(current)).toLocaleString(),
             );
+            setText(guideArrow, isProgress ? "/" : "→");
             setText(
                 guideTarget,
-                (metric.mode === "progress" ? "" : "≤") + Math.ceil(target).toLocaleString(),
+                (isProgress ? "" : "≤") + Math.ceil(target).toLocaleString(),
             );
             if (metric.label) {
                 gestureMetric.setAttribute("role", "img");
@@ -908,7 +912,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             }
             return;
         }
-        gestureMetric.classList.remove("is-distance");
+        gestureMetric.classList.remove("is-distance", "is-progress");
+        setText(guideArrow, "→");
         gestureLabel.classList.remove("has-distance-metric");
         gestureMetric.removeAttribute("role");
         gestureMetric.removeAttribute("aria-label");

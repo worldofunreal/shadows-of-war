@@ -57,6 +57,7 @@ export interface CampaignMachine {
     replaceDefinition(definition: CampaignDefinition): boolean;
     setPaused(paused: boolean): void;
     view(): CampaignMachineView;
+    exportLearned?(): string[];
     dispose(): void;
 }
 

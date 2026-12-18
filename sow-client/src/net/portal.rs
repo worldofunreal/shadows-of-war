@@ -16,7 +16,13 @@ impl SowApp {
                 self.ui.app.asset_loader.queue_portal_avatar(url);
             }
             if crate::store_portals::should_fetch_cloud_profile() {
-                self.fetch_cloud_progress();
+                if self.ui.app.phase == crate::ClientPhase::Playing && self.ui.tutorial_active {
+                    self.save_local_progress();
+                    self.profile_refresh_pending = true;
+                    self.identity_profile_retry_at = Some(web_time::Instant::now());
+                } else {
+                    self.fetch_cloud_progress();
+                }
             }
         }
     }

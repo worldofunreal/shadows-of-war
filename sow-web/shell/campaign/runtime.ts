@@ -85,7 +85,9 @@ export function create(
             .filter((faction) => faction.can_request_alliance === true)
             .map((faction) => faction.id),
     );
-    const planner = adaptiveFFA(definition) ? createFfaObjectives() : null;
+    const planner = adaptiveFFA(definition)
+        ? createFfaObjectives(Array.isArray(hooks?.initialLearned) ? hooks.initialLearned : undefined)
+        : null;
     const campaignEntry = entry || definition.entry;
     function emitCameraCue(cue: CampaignCameraCue) {
         if (typeof hooks?.onCameraCue === "function") hooks.onCameraCue(cue);
@@ -1401,7 +1403,11 @@ export function create(
             beginExchange(nextExchangeOwner.exchange, reactionForExchange);
         return true;
     }
-    enter(entry || definition.entry);
+    const initialEntry = entry || definition.entry;
+    enter(initialEntry);
+    if (initialEntry !== definition.entry) {
+        state.unlocks = campaignUnlocksAtStep(byId, definition.entry, initialEntry, state.choices, facts);
+    }
     return {
         get definition() {
             return definition;
@@ -1413,6 +1419,9 @@ export function create(
         replaceDefinition,
         setPaused,
         view,
+        exportLearned() {
+            return planner ? planner.exportLearned() : [];
+        },
         dispose,
     };
 }

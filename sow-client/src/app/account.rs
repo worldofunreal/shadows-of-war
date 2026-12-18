@@ -1069,11 +1069,19 @@ impl SowApp {
         if !account_switch && !self.progress.has_history() && portal.has_history() {
             self.progress = portal;
         }
-        self.progress.preferred_leader = Some(cloud_preferred_leader.unwrap_or_else(|| {
-            sow_core::player::Leader::all()
-                .find(|leader| leader.always_free())
-                .unwrap_or_default()
-        }));
+        let preserve_local_leader = self.progress.leader_selection_pending
+            || self
+                .progress
+                .pending_campaign_completions
+                .contains(sow_data::campaign::INTRO_EPISODE_ID)
+            || (self.ui.app.phase == crate::ClientPhase::Playing && self.ui.tutorial_active);
+        if !preserve_local_leader || self.progress.preferred_leader.is_none() {
+            self.progress.preferred_leader = Some(cloud_preferred_leader.unwrap_or_else(|| {
+                sow_core::player::Leader::all()
+                    .find(|leader| leader.always_free())
+                    .unwrap_or_default()
+            }));
+        }
         if !account_switch {
             self.progress
                 .pending_campaign_completions
@@ -1266,7 +1274,12 @@ impl SowApp {
             {
                 if sow_data::campaign::episode(&episode_id).is_some() {
                     self.profile_action_retry_at = Some(now + Duration::from_secs(2));
-                    let fields = serde_json::json!({ "episode_id": episode_id });
+                    let mut fields = serde_json::json!({ "episode_id": episode_id });
+                    if episode_id == sow_data::campaign::INTRO_EPISODE_ID
+                        && let Some(starter_leader_id) = self.progress.intro_draft_leader.as_deref()
+                    {
+                        fields["starter_leader_id"] = serde_json::json!(starter_leader_id);
+                    }
                     if let Some(fields) = fields.as_object() {
                         self.post_profile_action(
                             &format!("campaign completion:{episode_id}"),

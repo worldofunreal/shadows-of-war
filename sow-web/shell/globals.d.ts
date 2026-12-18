@@ -53,6 +53,9 @@ declare global {
         SOWCampaignView: CampaignViewApi;
         /** Jest share-to-chat for the endgame card (sdk/jest_portals.ts); Jest build only. */
         SOW_jestShareResult?: (button: HTMLElement) => void;
+        SOW_loadTutorialCheckpoint?: () => string | null;
+        SOW_saveTutorialCheckpoint?: (json: string) => void;
+        SOW_clearTutorialCheckpoint?: () => void;
         /** Jest gem shop bridge (sdk/jest_portals.ts); absent outside the Jest build. */
         SOW_jestStore?: {
             available: () => boolean;

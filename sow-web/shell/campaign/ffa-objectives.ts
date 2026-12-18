@@ -4,7 +4,7 @@ import type { CampaignRecord, CampaignStep } from "./types.ts";
 // back to a prerequisite without replaying its dialogue or its rewards.
 export const lessons = {
     deployment: ["intro", "spawn", "landed", "countdown"],
-    camera: ["zoom_in", "pan", "zoom", "home"],
+    camera: ["zoom_in", "pan", "home", "zoom"],
     expansion: ["expand"],
     combat: ["ratio", "attack_tribe", "attack_dos_pilas"],
     development: [
@@ -92,8 +92,8 @@ export function adaptiveFFA(definition: CampaignRecord) {
     return definition.episode_id === "deploy_ffa" && Array.isArray(definition.objectives);
 }
 
-export function createFfaObjectives() {
-    const learned = new Set<string>();
+export function createFfaObjectives(initialLearned?: Iterable<string>) {
+    const learned = new Set<string>(initialLearned || []);
     let retryLanding = 0,
         retryPort = 0;
     let retryStrike = 0;
@@ -114,6 +114,9 @@ export function createFfaObjectives() {
             cue === "spawn" ||
             cue === "countdown" ||
             cue === "era_offer" ||
+            cue === "home" ||
+            cue === "pan" ||
+            cue === "expand" ||
             cue === "zoom" ||
             cue === "zoom_in" ||
             cue === "rankings_open" ||
@@ -129,7 +132,8 @@ export function createFfaObjectives() {
             cue.endsWith("_select") ||
             cue.includes("_select_") ||
             cue.endsWith("_ready") ||
-            cue.endsWith("_launch")
+            cue.endsWith("_launch") ||
+            cue.endsWith("_place")
         ) {
             return false;
         }
@@ -152,7 +156,6 @@ export function createFfaObjectives() {
         if (satisfied && lessons.camera.includes(active)) learned.add(active);
         if (f.zoom_in_events && f.camera_zoom >= f.camera_zoom_target) learned.add("zoom_in");
         if (f.zoom_out_events && f.zoom_out_complete && learned.has("zoom_in")) learned.add("zoom");
-        if (ui.hud_center_camera) learned.add("home");
         if (
             !f.camera_pan_goal_tiles &&
             f.guide_focus === "pan" &&
@@ -163,7 +166,10 @@ export function createFfaObjectives() {
         const gesture = lessons.camera.find((cue) => !learned.has(cue));
         if (gesture) return gesture;
 
+        if (satisfied && active === "expand") learned.add("expansion_done");
+        if (f.manual_expansions) learned.add("expansion_done");
         if (
+            !learned.has("expansion_done") &&
             !f.manual_expansions &&
             (!learned.has("expansion") || (f.guide_focus === "combat" && f.free_land))
         ) {
@@ -175,85 +181,91 @@ export function createFfaObjectives() {
         if (!learned.has("ratio")) return "ratio";
         if (Number(f.manual_attacks || 0) < 3 && !learned.has("attack_tribe")) return "attack_tribe";
         learned.add("attack_tribe");
-        if (!f.manual_attacks && !dead("rival")) return "attack_dos_pilas";
+        if (satisfied && active === "attack_dos_pilas") learned.add("combat");
+        if (!learned.has("combat") && !f.manual_attacks && !dead("rival")) return "attack_dos_pilas";
+        learned.add("combat");
 
         if (!learned.has("development")) {
             if (!learned.has("city_intro")) return "city_intro";
             if (!ready.City)
                 return busy.City?.level >= 1 ? "city_era2_ready" : busy.City ? "city_ready" : "city_place";
             if (!ready.Tower && !busy.Tower) return "tower_place";
+            if (!ready.Tower) return "tower_ready";
             if (ready.City.level < 2) {
                 if (!learned.has("era2_intro")) return "era2_intro";
                 if (busy.City && busy.City.level >= ready.City.level) return "city_era2_ready";
                 return selected(ready.City) ? "city_era2" : "city_select_era2";
             }
             if (!ready.Farm && !busy.Farm) return "farm_place";
-            if (!ready.TradingPost && !busy.TradingPost) return "trading_place";
-            if (!ready.Tower) return "tower_ready";
             if (!ready.Farm) return "farm_ready";
+            if (!ready.TradingPost && !busy.TradingPost) return "trading_place";
             if (!ready.TradingPost) return "trading_ready";
             if (!f.manual_builds) return "city_place";
             learned.add("development");
         }
 
-        if (
-            !learned.has("diplomacy_intro") &&
-            !learned.has("calakmul_betray") &&
-            (!dead("first_ally") || !dead("second_ally"))
-        ) {
-            return "diplomacy_intro";
-        }
+        if (!learned.has("diplomacy")) {
+            if (
+                !learned.has("diplomacy_intro") &&
+                !learned.has("calakmul_betray") &&
+                (!dead("first_ally") || !dead("second_ally"))
+            ) {
+                return "diplomacy_intro";
+            }
 
-        if (!dead("first_ally") && !learned.has("calakmul_betray")) {
-            if (!f.live_allies?.includes("first_ally")) {
-                if (!f.hostile_faction_ids?.includes("first_ally")) {
-                    if (f.alliance_request_faction_ids?.includes("first_ally")) {
-                        return "calakmul_allied";
+            if (!dead("first_ally") && !learned.has("calakmul_betray")) {
+                if (!f.live_allies?.includes("first_ally")) {
+                    if (!f.hostile_faction_ids?.includes("first_ally")) {
+                        if (f.alliance_request_faction_ids?.includes("first_ally")) {
+                            return "calakmul_allied";
+                        }
+                        return f.menu_role === "first_ally" ? "calakmul_request" : "calakmul_menu";
                     }
-                    if (f.menu_role === "first_ally") return "calakmul_request";
-                    return f.contact_faction_ids?.includes("first_ally")
-                        ? "calakmul_menu"
-                        : "contact_calakmul";
                 }
             }
-        }
-        if (
-            !dead("second_ally") &&
-            !learned.has("betray_tikal") &&
-            (f.live_allies?.includes("second_ally") || Number(f.any_allies_count || 0) < 2)
-        ) {
-            if (!f.live_allies?.includes("second_ally")) {
-                if (!f.hostile_faction_ids?.includes("second_ally")) {
-                    if (f.alliance_request_faction_ids?.includes("second_ally")) {
-                        return "tikal_allied";
+            if (
+                !dead("second_ally") &&
+                !learned.has("betray_tikal") &&
+                (f.live_allies?.includes("second_ally") || Number(f.any_allies_count || 0) < 2)
+            ) {
+                if (!f.live_allies?.includes("second_ally")) {
+                    if (!f.hostile_faction_ids?.includes("second_ally")) {
+                        if (f.alliance_request_faction_ids?.includes("second_ally")) {
+                            return "tikal_allied";
+                        }
+                        return f.menu_role === "second_ally" ? "tikal_request" : "tikal_menu";
                     }
-                    if (f.menu_role === "second_ally") return "tikal_request";
-                    return f.contact_faction_ids?.includes("second_ally")
-                        ? "tikal_menu"
-                        : "contact_tikal";
+                } else if (!f.resource_transfers_by_recipient_faction_id?.["second_ally"]?.total) {
+                    if (f.transfer_role === "second_ally") return "tikal_transfer_send";
+                    return f.menu_role === "second_ally"
+                        ? "tikal_transfer_choose"
+                        : "tikal_transfer_menu";
                 }
-            } else if (!f.resource_transfers_by_recipient_faction_id?.["second_ally"]?.total) {
-                if (f.transfer_role === "second_ally") return "tikal_transfer_send";
-                return f.menu_role === "second_ally"
-                    ? "tikal_transfer_choose"
-                    : "tikal_transfer_menu";
             }
-        }
-        if (
-            !dead("first_ally") &&
-            !learned.has("calakmul_betray") &&
-            (f.live_allies?.includes("first_ally") || active === "calakmul_betray")
-        ) {
-            return "calakmul_betray";
-        }
-        if (!dead("second_ally") && f.live_allies?.includes("second_ally")) {
-            return learned.has("betray_tikal") ? "attack_tikal" : "betray_tikal";
+            if (
+                !dead("first_ally") &&
+                !learned.has("calakmul_betray") &&
+                (f.live_allies?.includes("first_ally") || active === "calakmul_betray")
+            ) {
+                return "calakmul_betray";
+            }
+            const canBetrayTikal = Array.isArray(f.bordering_faction_ids)
+                ? f.bordering_faction_ids.includes("second_ally")
+                : Boolean(f.contact_faction_ids?.includes("second_ally"));
+            if (!dead("second_ally") && f.live_allies?.includes("second_ally")) {
+                if (canBetrayTikal) {
+                    return learned.has("betray_tikal") ? "attack_tikal" : "betray_tikal";
+                }
+                learned.add("betray_tikal");
+            }
+            learned.add("diplomacy");
         }
 
         // A map probe is asynchronous. An old HUD with no anchor is not a
         // negative answer. Retry unreachable water later, without blocking land.
         if (
-            (!f.manual_transports || (active === "cross" && !learned.has("cross_landed"))) &&
+            !learned.has("cross_landed") &&
+            (!f.manual_transports || active === "cross") &&
             f.has_shore &&
             seconds >= retryLanding &&
             !f.placing &&
@@ -279,7 +291,9 @@ export function createFfaObjectives() {
                 retryLanding = seconds + 30;
             }
         }
-        if (!f.warship_move_orders || !f.warship_patrol_orders) {
+        if (satisfied && active === "warship_patrol") learned.add("naval");
+        if (f.warship_move_orders && f.warship_patrol_orders) learned.add("naval");
+        if (!learned.has("naval")) {
             if (f.warships_owned) {
                 if (!f.warships_selected) return "warship_select";
                 if (!f.warship_move_orders)
@@ -305,8 +319,9 @@ export function createFfaObjectives() {
             ["mirv", "MIRV", "mirv"],
         ];
         for (const [index, [name, kind, select]] of weapons.entries()) {
+            const watchId = name + "_watch";
+            if (learned.has(watchId)) continue;
             if (f.manual_nukes?.includes(kind)) {
-                const watchId = name + "_watch";
                 if (!learned.has(watchId)) {
                     if (active !== watchId) {
                         watchStepId = watchId;
@@ -435,6 +450,9 @@ export function createFfaObjectives() {
             if (id.startsWith(prefix + "warship_") && !id.endsWith("_queue") && !id.endsWith("_ready"))
                 return id === prefix + "warship_move" ? "fleet_move" : "fleet";
             return objectiveFor.get(id);
+        },
+        exportLearned() {
+            return Array.from(learned);
         },
     };
 }

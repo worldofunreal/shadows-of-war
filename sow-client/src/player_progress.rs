@@ -74,6 +74,8 @@ pub struct PlayerProgress {
     #[serde(default)]
     pub advanced_tactics_hero_claimed: Option<String>,
     #[serde(default)]
+    pub intro_draft_leader: Option<String>,
+    #[serde(default)]
     pub pending_campaign_completions: std::collections::BTreeSet<String>,
     /// Server-created match receipts used only for main-menu presentation.
     #[serde(default)]
@@ -367,6 +369,7 @@ impl PlayerProgress {
     pub fn merge_boot_profile(&mut self, cloud: PlayerProgress) {
         let local_intro_completed = self.intro_completed.unwrap_or(false);
         let local_tutorial_skipped = self.tutorial_skipped;
+        let local_intro_draft_leader = self.intro_draft_leader.clone();
         let local_episodes = std::mem::take(&mut self.completed_episodes);
         let local_pending_episodes = std::mem::take(&mut self.pending_campaign_completions);
         let local_selection = (
@@ -384,6 +387,16 @@ impl PlayerProgress {
         let server_claimed_achievements = cloud.claimed_achievements.clone();
         if cloud.has_history() || !self.has_history() {
             *self = cloud;
+        }
+        if self.intro_draft_leader.is_none() {
+            self.intro_draft_leader = local_intro_draft_leader.clone();
+        }
+        if let Some(draft_id) = local_intro_draft_leader.as_deref()
+            && (local_pending_episodes.contains(sow_data::campaign::INTRO_EPISODE_ID)
+                || local_episodes.contains(sow_data::campaign::INTRO_EPISODE_ID))
+            && !server_episodes.contains(sow_data::campaign::INTRO_EPISODE_ID)
+        {
+            self.owned_leaders.insert(draft_id.to_string());
         }
         if local_intro_completed || self.intro_completed.unwrap_or(false) {
             self.intro_completed = Some(true);

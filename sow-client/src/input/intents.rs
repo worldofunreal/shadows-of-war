@@ -494,7 +494,8 @@ impl SowApp {
                 let resume_after_attack = matches!(
                     self.ui.tutorial_paused_action,
                     Some(
-                        TutorialPausedAction::AttackOnceThenResume
+                        TutorialPausedAction::ExpandOnceThenResume
+                            | TutorialPausedAction::AttackOnceThenResume
                             | TutorialPausedAction::TransportFleetUntilLaunched
                             | TutorialPausedAction::QueueWarshipUntilStarted
                             | TutorialPausedAction::QueueNukeUntilStarted

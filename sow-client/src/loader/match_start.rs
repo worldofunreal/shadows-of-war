@@ -290,6 +290,22 @@ impl SowApp {
             .transpose()?
             .unwrap_or_else(|| campaign.advisor());
         self.ui.tutorial_campaign = campaign;
+        if campaign.episode_id() == sow_data::campaign::INTRO_EPISODE_ID
+            && self.intro_draft_prewarm.is_none()
+            && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&leader.id())
+        {
+            let canonical_id = sow_data::commerce::leader_id(leader).to_string();
+            self.progress.intro_draft_leader = Some(canonical_id.clone());
+            self.progress.owned_leaders.insert(canonical_id);
+            self.progress.preferred_leader = Some(leader);
+            self.progress.prefer_random_leader = false;
+            self.progress.leader_selection_pending = true;
+            self.ui
+                .app
+                .main_menu_state
+                .set_selected_leader(leader, true);
+            self.save_local_progress();
+        }
         self.portal_match_mode = if campaign.is_server_owned_tutorial() {
             "tutorial"
         } else {
@@ -587,6 +603,17 @@ impl SowApp {
         self.boot_campaign_pending = None;
         self.ui.app.splash_state.loader_leader = Some(leader);
         self.sim.config.player_leader = leader;
+        let canonical_id = sow_data::commerce::leader_id(leader).to_string();
+        self.progress.intro_draft_leader = Some(canonical_id.clone());
+        self.progress.owned_leaders.insert(canonical_id);
+        self.progress.preferred_leader = Some(leader);
+        self.progress.prefer_random_leader = false;
+        self.progress.leader_selection_pending = true;
+        self.ui
+            .app
+            .main_menu_state
+            .set_selected_leader(leader, true);
+        self.save_local_progress();
 
         if let Some(ref mut msg) = self.tasks.engine_init_queued_msg {
             msg.config.player_leader = leader;

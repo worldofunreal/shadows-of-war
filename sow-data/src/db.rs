@@ -3853,10 +3853,30 @@ impl PlayerDb {
         account_id: &str,
         episode_id: &str,
     ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
+        self.complete_campaign_episode_with_starter(account_id, episode_id, None)
+            .await
+    }
+
+    pub async fn complete_campaign_episode_with_starter(
+        &self,
+        account_id: &str,
+        episode_id: &str,
+        starter_leader_id: Option<&str>,
+    ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
         let episode = crate::campaign::episode(episode_id).ok_or("unknown campaign episode")?;
         if !crate::campaign::episode_is_published(episode.id) {
             return Err("campaign episode is not published".into());
         }
+        let starter_leader = (episode.id == crate::campaign::INTRO_EPISODE_ID)
+            .then_some(starter_leader_id)
+            .flatten()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .and_then(crate::commerce::leader_from_id)
+            .filter(|leader| {
+                leader.is_enabled()
+                    && crate::campaign::INTRO_HERO_DRAFT_POOL.contains(&leader.id())
+            });
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -3923,6 +3943,7 @@ impl PlayerDb {
                         episode.id,
                         &account.profile.completed_episodes,
                     )
+                    .or(starter_leader)
                     .filter(|leader| {
                         !crate::commerce::owns_leader(&account.profile.owned_leaders, *leader)
                     });
@@ -3931,6 +3952,11 @@ impl PlayerDb {
                             .profile
                             .owned_leaders
                             .insert(crate::commerce::leader_id(leader).to_string());
+                    }
+                    if let Some(leader) = starter_leader {
+                        account.profile.preferred_leader =
+                            Some(crate::commerce::leader_wire_id(leader).to_string());
+                        account.profile.prefer_random_leader = false;
                     }
                     if let Some(skin_id) = crate::campaign::earned_skin_for_episode(
                         episode.id,
