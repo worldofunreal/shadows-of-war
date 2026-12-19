@@ -190,80 +190,34 @@ impl SowApp {
                     && self.sim.config.tutorial
                     && self.sim.config.player_spawn.is_none());
             if player.tile_count > 0 && player.alive && is_playing {
-                // If user is panning/zooming during the animation, abort the animation
-                if self.input.is_pointer_gesture_active() {
-                    self.input.has_snapped_camera_to_spawn = true;
-                } else {
-                    let player_focus = (player.centroid_x + 0.5, player.centroid_y + 0.5);
-                    let (target_world_cx, target_world_cy, target_zoom) =
-                        if let Some(((x, y), zoom)) = crate::campaign::tutorial_camera_frame(
-                            self.ui.tutorial_campaign,
-                            &self.sim.config,
-                            self.input.screen_w,
-                            self.input.screen_h,
-                        ) {
-                            // A manual deployment keeps the opening scale on the land the player chose.
-                            if self.sim.config.player_spawn.is_none() {
-                                (player_focus.0, player_focus.1, zoom)
-                            } else {
-                                (x, y, zoom)
-                            }
-                        } else {
-                            (
-                                player_focus.0,
-                                player_focus.1,
-                                if self.input.tutorial_camera_focus {
-                                    45.0
-                                } else {
-                                    20.0
-                                },
-                            )
-                        };
-
-                    let [current_world_cx, current_world_cy] = self
-                        .input
-                        .screen_to_world([self.input.screen_w * 0.5, self.input.screen_h * 0.5]);
-
-                    let speed = if self.input.tutorial_camera_focus {
-                        0.04
+                let player_focus = (player.centroid_x + 0.5, player.centroid_y + 0.5);
+                let ((x, y), zoom) = crate::campaign::tutorial_camera_frame(
+                    self.ui.tutorial_campaign,
+                    &self.sim.config,
+                    self.input.screen_w,
+                    self.input.screen_h,
+                )
+                // A manual deployment keeps the opening scale on the land the player chose.
+                .map(|(frame, zoom)| {
+                    if self.sim.config.player_spawn.is_none() {
+                        (player_focus, zoom)
                     } else {
-                        0.01
-                    };
-                    let next_world_cx =
-                        current_world_cx + (target_world_cx - current_world_cx) * speed;
-                    let next_world_cy =
-                        current_world_cy + (target_world_cy - current_world_cy) * speed;
-                    let next_zoom =
-                        self.input.camera_zoom + (target_zoom - self.input.camera_zoom) * speed;
-
-                    self.input.camera_zoom = next_zoom;
-                    self.input.target_zoom = next_zoom;
-                    let [board_x, board_y] =
-                        self.input.project_board([next_world_cx, next_world_cy]);
-                    self.input.camera_x = self.input.screen_w * 0.5 - board_x * next_zoom;
-                    self.input.camera_y = self.input.screen_h * 0.5 - board_y * next_zoom;
-                    self.clamp_camera_to_map();
-
-                    if (target_zoom - next_zoom).abs() < 0.2
-                        && (target_world_cx - next_world_cx).abs() < 0.1
-                        && (target_world_cy - next_world_cy).abs() < 0.1
-                    {
-                        self.input.camera_zoom = target_zoom;
-                        self.input.target_zoom = target_zoom;
-                        let [board_x, board_y] =
-                            self.input.project_board([target_world_cx, target_world_cy]);
-                        self.input.camera_x = self.input.screen_w * 0.5 - board_x * target_zoom;
-                        self.input.camera_y = self.input.screen_h * 0.5 - board_y * target_zoom;
-                        self.clamp_camera_to_map();
-                        self.input.has_snapped_camera_to_spawn = true;
-                        log::info!(
-                            "Game started! Camera smoothly arrived at opening frame at ({}, {}), zoom={}",
-                            target_world_cx,
-                            target_world_cy,
-                            self.input.camera_zoom
-                        );
+                        (frame, zoom)
                     }
+                })
+                .unwrap_or((
+                    player_focus,
+                    if self.input.tutorial_camera_focus {
+                        45.0
+                    } else {
+                        20.0
+                    },
+                ));
+                // The same time-based glide as Home; a pan or pinch cancels it.
+                if !self.input.is_pointer_gesture_active() {
+                    self.focus_camera_on_world(x, y, zoom);
                 }
+                self.input.has_snapped_camera_to_spawn = true;
             }
         }
     }

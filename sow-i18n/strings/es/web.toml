@@ -108,8 +108,8 @@ guide_hide_all = "No mostrar más"
 open_rooms_count = "SALAS ABIERTAS ({count})"
 
 [tutorial]
-campaign_deploy_ffa_intro_title = "Empieza tu mundo"
-campaign_deploy_ffa_intro_body = "Tu héroe está listo. Despliega, construye, haz aliados y llega a la era nuclear. Yo guiaré cada paso."
+campaign_deploy_ffa_intro_title = "Fase de despliegue"
+campaign_deploy_ffa_intro_body = "Tu héroe está listo. Esta es la fase de despliegue: elige en el mapa dónde quieres aparecer. Toca tierra libre para aterrizar ahí."
 campaign_deploy_ffa_spawn_title = "Elige dónde aterrizar"
 campaign_deploy_ffa_spawn_hint = "Toca tierra libre."
 campaign_deploy_ffa_landed_title = "Ya tienes tierra"
