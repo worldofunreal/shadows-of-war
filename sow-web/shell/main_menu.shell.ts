@@ -33,6 +33,7 @@ import {
     renderRankedDuel,
 } from "./main_menu.ranked.ts";
 import menuFlowApi from "./main_menu.flow.ts";
+import { createSaveProgress } from "./main_menu.save-progress.ts";
 import {
     MAIN_NAV_ITEMS,
     asset,
@@ -260,6 +261,42 @@ let matchGoalSummaryCache: {
 let pendingCreateMode: string | null = null;
 const menuFlow = menuFlowApi.create();
 window.SOW_menu_flow = menuFlow;
+const saveProgress = createSaveProgress({
+    canPresent: function () {
+        return (
+            menuFlow.canGuide() &&
+            !root.hidden &&
+            currentScreen() === "home" &&
+            !rewardAnimationRunning &&
+            !activeRewardStage &&
+            !menuUi.profileOpen &&
+            !menuUi.storeOpen &&
+            !menuUi.heroesOpen &&
+            !menuUi.campaignOpen &&
+            !menuUi.settingsOpen &&
+            !menuUi.authModalOpen &&
+            !menuUi.missionsModalOpen &&
+            !menuUi.purchaseModal
+        );
+    },
+    openSignIn: function () {
+        menuUi.settingsOpen = false;
+        menuUi.signOutConfirmOpen = false;
+        resetAuthFlow();
+        menuUi.authModalOpen = true;
+        syncOverlaysOnly();
+    },
+    openSettings: function () {
+        MenuSfx.modalOpen();
+        menuUi.settingsOpen = true;
+        syncOverlaysOnly();
+    },
+    sync: function () {
+        syncOverlaysOnly();
+    },
+});
+window.SOW_saveProgressMoment = saveProgress.note;
+window.SOW_saveProgressHoldsGuides = saveProgress.holdsGuides;
 interface ProgressionValues {
     xp: number;
     level: number;
@@ -1538,6 +1575,7 @@ function syncAllOverlays() {
     );
     syncOverlay("missions", menuUi.missionsModalOpen ? renderMissionsModal() : "");
     syncOverlay("create-map", menuUi.createMapPickerOpen ? renderCreateMapPanel() : "");
+    syncOverlay("save-progress", saveProgress.render());
     syncOverlay("system-notice", renderSystemNotice());
 }
 
@@ -4100,6 +4138,7 @@ function maybePresentRewards() {
         receipts: pending,
         screen: currentScreen(),
     });
+    saveProgress.update();
     const guide = window.SOW_menu_guide;
     if (guide) guide.update(menuUi.state, menuGuideFacts());
     syncMatchGoalProfileBadge();
@@ -4486,14 +4525,6 @@ root.addEventListener("click", function (event) {
         menuUi.storeOpen = false;
         menuUi.campaignOpen = false;
         send("start_campaign_episode", { episode_id: "deploy_ffa" });
-        return;
-    }
-    if (command === "claim_campaign_hero") {
-        const leaderId = target.dataset.leaderId;
-        if (leaderId) {
-            MenuSfx.purchaseConfirm();
-            send("claim_campaign_hero", { leader_id: leaderId });
-        }
         return;
     }
     if (command === "close_campaign") {
@@ -5559,14 +5590,12 @@ root.addEventListener("click", function (event) {
 
         if (
             missionId === "onboarding_1_tutorial" ||
-            actionTarget === "campaign_tactics" ||
-            actionTarget === "campaign_advanced_tactics"
+            actionTarget === "campaign_tactics"
         ) {
             closeMissionPanels();
             menuUi.profileAccountId = null;
             menuUi.profileMatchDetail = null;
-            menuUi.selectedCampaignSaga =
-                actionTarget === "campaign_advanced_tactics" ? "advanced_tactics" : "tactics";
+            menuUi.selectedCampaignSaga = "deployment_practice";
             menuUi.selectedCampaignEpisode = "";
             menuUi.campaignOpen = true;
             render();

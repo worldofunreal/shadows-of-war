@@ -5003,3 +5003,188 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
     animation: none !important;
   }
 }
+
+/* Save-progress card (main_menu.save-progress.ts) */
+.sow-save-progress__card {
+  width: min(100%, 400px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 22px 18px;
+  text-align: center;
+}
+
+.sow-save-progress__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+  background: color-mix(in srgb, var(--sow-tactical-accent) 16%, transparent);
+  color: var(--sow-tactical-accent-bright);
+}
+
+.sow-save-progress__badge svg {
+  width: 26px;
+  height: 26px;
+}
+
+.sow-save-progress__card h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.2;
+}
+
+.sow-save-progress__body {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: #f5f1e8;
+}
+
+.sow-save-progress__note {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--sow-control-muted);
+}
+
+.sow-save-progress__actions {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.sow-save-progress__actions button {
+  min-height: 46px;
+}
+
+/* Portrait: thumb-reachable, primary action on top. */
+@media (orientation: portrait) {
+  .sow-save-progress__card {
+    width: min(100%, 360px);
+  }
+  .sow-save-progress__actions {
+    grid-template-columns: 1fr;
+  }
+  .sow-save-progress__actions [data-save-progress="accept"] {
+    order: -1;
+  }
+}
+
+/* Compact landscape: short screens keep the card inside the height. */
+@media (orientation: landscape) and (max-height: 620px) {
+  .sow-save-progress__card {
+    width: min(100%, 440px);
+    gap: 6px;
+    padding: 14px 18px 12px;
+  }
+  .sow-save-progress__badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .sow-save-progress__badge svg {
+    width: 20px;
+    height: 20px;
+  }
+  .sow-save-progress__card h2 {
+    font-size: 1.05rem;
+  }
+  .sow-save-progress__actions button {
+    min-height: 40px;
+  }
+}
+
+/* Settings tour bubble and saved toast. Positioned by script beside the
+   control in landscape, above or below it in portrait. */
+.sow-save-coach__ring {
+  position: fixed;
+  z-index: 10000;
+  border-radius: 10px;
+  border: 2px solid var(--sow-tactical-accent-bright);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--sow-tactical-accent) 24%, transparent),
+    0 0 22px color-mix(in srgb, var(--sow-tactical-accent) 40%, transparent);
+  pointer-events: none;
+  animation: sow-whisper-pulse 2s ease-in-out infinite;
+}
+
+.sow-save-coach {
+  position: fixed;
+  z-index: 10001;
+  width: min(280px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--sow-tactical-surface-radius);
+  background: var(--sow-tactical-surface-card-bg);
+  border: 1px solid var(--sow-tactical-surface-border);
+  border-top-color: var(--sow-tactical-surface-accent-border);
+  box-shadow: var(--sow-tactical-card-shadow);
+  color: #f5f1e8;
+  animation: sow-whisper-in 0.22s ease-out both;
+}
+
+.sow-save-coach[hidden],
+.sow-save-coach__ring[hidden] {
+  display: none;
+}
+
+.sow-save-coach[data-mode="toast"] {
+  left: 50%;
+  top: max(16px, env(safe-area-inset-top));
+  width: auto;
+  max-width: calc(100vw - 24px);
+  transform: translateX(-50%);
+  align-items: center;
+  pointer-events: none;
+}
+
+.sow-save-coach__title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--sow-tactical-accent-bright);
+}
+
+.sow-save-coach__hint {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: rgba(245, 241, 232, 0.82);
+}
+
+.sow-save-coach__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.sow-save-coach__count {
+  margin-right: auto;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--sow-control-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sow-save-coach__next {
+  min-height: 36px;
+  padding: 0 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sow-save-coach,
+  .sow-save-coach__ring {
+    animation: none !important;
+  }
+}

@@ -537,6 +537,10 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             hideWhisper();
             return;
         }
+        if (typeof window.SOW_saveProgressHoldsGuides === "function" && window.SOW_saveProgressHoldsGuides()) {
+            hideWhisper();
+            return;
+        }
 
         const screen = String(facts.screen || "");
         const matchesPlayed = Number(facts.matchesPlayed || 0);

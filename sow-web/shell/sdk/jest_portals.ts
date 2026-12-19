@@ -14,8 +14,11 @@
     let firstMilestoneMarked = false;
     const progressKey = "sow_player_progress";
     const tutorialCheckpointKey = "sow_tutorial_checkpoint";
-    const lastGuestProgressKey = progressKey + ":last_guest";
-    const lastGuestCheckpointKey = tutorialCheckpointKey + ":last_guest";
+    const loginKey = tutorialCheckpointKey + ":login";
+    // Only an explicit login may move a guest's data to a different player.
+    let activePlayerId = null;
+    let keepExistingProfile = false;
+    let keepExistingCheckpoint = false;
     const ENTRY_SOURCE_TYPES = [
         "explore",
         "home",
@@ -173,23 +176,8 @@
         const key = progressKeyFor(player.playerId);
         // Jest user data follows the player across devices; localStorage is
         // the fallback when the SDK store is unavailable or empty.
-        let progress = platformProgress();
-        if (!progress) {
-            progress = safeLocalGet(key);
-            if (!progress && player.registered === true) {
-                progress = safeLocalGet(lastGuestProgressKey);
-                if (progress) safeLocalSet(key, progress);
-            }
-            if (progress) savePlatformProgress(progress);
-        }
-        if (!progress) {
-            const legacyProgress = safeLocalGet(progressKey);
-            if (legacyProgress && safeLocalSet(key, legacyProgress)) {
-                safeLocalRemove(progressKey);
-                progress = legacyProgress;
-                savePlatformProgress(progress);
-            }
-        }
+        activePlayerId = player.playerId;
+        const progress = platformProgress() || safeLocalGet(key);
         window.SOW_PORTAL_PROGRESS_JSON = progress;
     }
 
@@ -202,47 +190,75 @@
         platformSet(progressKey, json);
     }
 
+    function checkpointTime(raw) {
+        try {
+            const entry = JSON.parse(raw);
+            if (entry?.episode_id === "deploy_ffa" && (entry.version ?? 1) === 1 &&
+                typeof entry.leader_id === "string" && Array.isArray(entry.learned) &&
+                Number.isFinite(entry.updated_at)) return entry.updated_at;
+        } catch {}
+        return -1;
+    }
+
     window.SOW_loadTutorialCheckpoint = function () {
-        const player = currentPlayer();
-        const playerKey =
-            player && typeof player.playerId === "string" && player.playerId
-                ? checkpointKeyFor(player.playerId)
-                : "";
-        let checkpoint = platformGet(tutorialCheckpointKey);
-        if (!checkpoint && playerKey) checkpoint = safeLocalGet(playerKey);
-        if (!checkpoint && (!player || player.registered === true))
-            checkpoint = safeLocalGet(lastGuestCheckpointKey);
-        if (!checkpoint) checkpoint = safeLocalGet(tutorialCheckpointKey);
-        if (checkpoint) {
-            if (playerKey) safeLocalSet(playerKey, checkpoint);
-            if (!platformGet(tutorialCheckpointKey)) platformSet(tutorialCheckpointKey, checkpoint);
+        const id = currentPlayer()?.playerId;
+        if (!id || id !== activePlayerId) return null;
+        const remote = platformGet(tutorialCheckpointKey);
+        const local = safeLocalGet(checkpointKeyFor(id));
+        const remoteTime = checkpointTime(remote), localTime = checkpointTime(local);
+        if (remoteTime < 0 && localTime < 0) return null;
+        if (localTime > remoteTime) {
+            platformSet(tutorialCheckpointKey, local);
+            return local;
         }
-        return checkpoint;
+        if (local !== remote) safeLocalSet(checkpointKeyFor(id), remote);
+        return remote;
     };
 
     window.SOW_saveTutorialCheckpoint = function (json) {
-        const value = String(json || "");
-        if (!value) return;
-        const player = currentPlayer();
-        safeLocalSet(tutorialCheckpointKey, value);
-        if (player && typeof player.playerId === "string" && player.playerId) {
-            safeLocalSet(checkpointKeyFor(player.playerId), value);
-        }
-        if (!player || player.registered === false) {
-            safeLocalSet(lastGuestCheckpointKey, value);
-        }
-        platformSet(tutorialCheckpointKey, value);
+        const id = currentPlayer()?.playerId;
+        if (!id || id !== activePlayerId || keepExistingCheckpoint || checkpointTime(json) < 0) return;
+        safeLocalSet(checkpointKeyFor(id), json);
+        platformSet(tutorialCheckpointKey, json);
     };
 
     window.SOW_clearTutorialCheckpoint = function () {
-        const player = currentPlayer();
-        safeLocalRemove(tutorialCheckpointKey);
-        safeLocalRemove(lastGuestCheckpointKey);
-        if (player && typeof player.playerId === "string" && player.playerId) {
-            safeLocalRemove(checkpointKeyFor(player.playerId));
-        }
+        const id = currentPlayer()?.playerId;
+        if (!id || id !== activePlayerId || keepExistingCheckpoint) return;
+        safeLocalRemove(checkpointKeyFor(id));
         platformSet(tutorialCheckpointKey, "");
     };
+
+    // Jest can return to this page or start a new one. Carry only a one-use
+    // correlation token through the platform, never a profile or account secret.
+    function resumeLogin(token, previous) {
+        const player = currentPlayer();
+        let pending = previous;
+        if (!pending) {
+            try { pending = JSON.parse(safeLocalGet(loginKey)); } catch {}
+        }
+        if (!token || !pending || pending.token !== token || !player?.registered || !player.playerId) return;
+        safeLocalRemove(loginKey);
+        if (Date.now() - pending.started > 15 * 60 * 1000) return;
+        const id = player.playerId;
+        const guest = pending.guest;
+        const progress = safeLocalGet(progressKeyFor(guest)) || pending.progress;
+        const checkpoint = safeLocalGet(checkpointKeyFor(guest)) || pending.checkpoint;
+        activePlayerId = id;
+        const existing = platformProgress() || safeLocalGet(progressKeyFor(id));
+        const saved = window.SOW_loadTutorialCheckpoint();
+        // On a live return the engine still has the guest's profile in memory.
+        // Don't let its next autosave replace a different registered profile.
+        keepExistingProfile = Boolean(previous && existing && existing !== progress && id !== guest);
+        keepExistingCheckpoint = Boolean(previous && saved && saved !== checkpoint && id !== guest);
+        if (!existing && progress) window.SOW_portalSaveProgress(progress);
+        if (!saved && checkpoint) window.SOW_saveTutorialCheckpoint(checkpoint);
+        if (existing) window.SOW_PORTAL_PROGRESS_JSON = existing;
+        if (guest !== id && checkpoint && (saved === checkpoint || !saved) &&
+            safeLocalGet(checkpointKeyFor(id)) === checkpoint) {
+            safeLocalRemove(checkpointKeyFor(guest));
+        }
+    }
 
     function currentPlayer() {
         const sdk = jestSdk();
@@ -401,35 +417,17 @@
     window.SOW_portalLeftRoom = function () {};
     window.SOW_portalHappytime = function () {};
     window.SOW_portalSaveProgress = function (json) {
-        window.SOW_PORTAL_PROGRESS_JSON = String(json || "");
         const player = currentPlayer();
+        if (keepExistingProfile || !player?.playerId || player.playerId !== activePlayerId) return;
+        window.SOW_PORTAL_PROGRESS_JSON = String(json || "");
         if (player && typeof player.playerId === "string" && player.playerId) {
             safeLocalSet(progressKeyFor(player.playerId), window.SOW_PORTAL_PROGRESS_JSON);
-        }
-        if (!player || player.registered === false) {
-            safeLocalSet(lastGuestProgressKey, window.SOW_PORTAL_PROGRESS_JSON);
         }
         savePlatformProgress(window.SOW_PORTAL_PROGRESS_JSON);
     };
     window.SOW_portalClearAuthChanged = function () {
         window.SOW_AUTH_CHANGED = false;
     };
-
-    // Contextual registration prompt (Fund checklist: after the tutorial or
-    // every few matches, never on a timer, guests only). It waits until the
-    // player is idle on Home so it never cuts into the match return order
-    // (confirmation, rewards, level-ups, guidance).
-    const MATCHES_PER_PROMPT = 3;
-    const matchCountKey = "sow_jest_matches_since_prompt";
-    let registrationPending = "";
-    let registrationPrompted = false;
-    let registrationTimer = null;
-    let idleChecks = 0;
-
-    function isGuest() {
-        const player = currentPlayer();
-        return !!(sdkReady && player && player.registered === false);
-    }
 
     function menuIdleOnHome() {
         if (!document.querySelector("[data-screen-panel='home']")) return false;
@@ -438,38 +436,11 @@
         );
     }
 
-    function queueRegistrationPrompt(source) {
-        if (registrationPrompted || !isGuest()) return;
-        registrationPending = source;
-        if (registrationTimer) return;
-        idleChecks = 0;
-        registrationTimer = window.setInterval(function () {
-            if (!isGuest() || registrationPrompted) {
-                window.clearInterval(registrationTimer);
-                registrationTimer = null;
-                return;
-            }
-            idleChecks = menuIdleOnHome() ? idleChecks + 1 : 0;
-            if (idleChecks < 3) return;
-            window.clearInterval(registrationTimer);
-            registrationTimer = null;
-            registrationPrompted = true;
-            safeLocalSet(matchCountKey, "0");
-            window.SOW_jestLogin(registrationPending);
-        }, 1000);
-    }
-
+    // Registration is asked by the menu's save-progress card
+    // (main_menu.save-progress.ts); this only refreshes the D1-D7 schedule.
     function noteRegistrationMoment(name) {
-        if (name === "campaign_episode_complete") {
-            scheduleReengagement();
-            queueRegistrationPrompt("tutorial_complete");
-        } else if (name === "match_ended_client") {
-            // Same identifiers replace the old schedule, so D1-D7 restart from the latest match.
-            scheduleReengagement();
-            const count = (Number(safeLocalGet(matchCountKey)) || 0) + 1;
-            safeLocalSet(matchCountKey, String(count));
-            if (count >= MATCHES_PER_PROMPT) queueRegistrationPrompt("match_milestone");
-        }
+        // Same identifiers replace the old schedule, so D1-D7 restart from the latest match.
+        if (name === "campaign_episode_complete" || name === "match_ended_client") scheduleReengagement();
     }
 
     // Registration entry point for the menu (settings save-progress button).
@@ -479,28 +450,24 @@
         if (!sdk || typeof sdk.login !== "function") return Promise.resolve();
         const player = currentPlayer();
         if (!sdkReady || !player || player.registered !== false) return Promise.resolve();
-        const preLoginProgress =
-            window.SOW_PORTAL_PROGRESS_JSON ||
-            (player.playerId ? safeLocalGet(progressKeyFor(player.playerId)) : null) ||
-            safeLocalGet(lastGuestProgressKey);
-        const preLoginCheckpoint =
-            typeof window.SOW_loadTutorialCheckpoint === "function"
-                ? window.SOW_loadTutorialCheckpoint()
-                : null;
+        const token = Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join("-");
+        const pending = { token, started: Date.now(), guest: player.playerId };
+        safeLocalSet(loginKey, JSON.stringify(pending));
+        const snapshot = {
+            ...pending,
+            progress: window.SOW_PORTAL_PROGRESS_JSON,
+            checkpoint: window.SOW_loadTutorialCheckpoint(),
+        };
         const done = function () {
             const player = currentPlayer();
             syncPlatformIdentity();
-            if (!player || !player.registered) return;
-            if (preLoginProgress && !platformProgress()) {
-                window.SOW_portalSaveProgress(preLoginProgress);
+            if (!player?.registered) {
+                safeLocalRemove(loginKey);
+                return;
             }
-            if (
-                preLoginCheckpoint &&
-                !platformGet(tutorialCheckpointKey) &&
-                typeof window.SOW_saveTutorialCheckpoint === "function"
-            ) {
-                window.SOW_saveTutorialCheckpoint(preLoginCheckpoint);
-            }
+            signedPlayer = null;
+            signedPlayerAt = 0;
+            resumeLogin(token, snapshot);
             window.SOW_AUTH_CHANGED = true;
             try {
                 if (typeof window.dispatchEvent === "function" && typeof window.Event === "function") {
@@ -511,7 +478,7 @@
         };
         try {
             return Promise.resolve(
-                sdk.login({ entryPayload: { source: typeof source === "string" ? source : "settings_save_progress" } }),
+                sdk.login({ entryPayload: { tutorialLogin: token, source: typeof source === "string" ? source : "settings_save_progress" } }),
             ).then(
                 done,
                 done,
@@ -953,6 +920,9 @@
                     } catch {}
                 }
                 syncPlatformIdentity();
+                let loginToken;
+                try { loginToken = sdk.getEntryPayload?.()?.tutorialLogin; } catch {}
+                resumeLogin(loginToken);
                 loadPlayerProgress();
                 // Guest progress lives in Jest user data from the first session on.
                 if (window.SOW_PORTAL_PROGRESS_JSON) savePlatformProgress(window.SOW_PORTAL_PROGRESS_JSON);

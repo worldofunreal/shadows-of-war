@@ -343,6 +343,11 @@
 
     window.SOW_trackExperienceEvent = function (payload) {
         const event = parseEvent(payload);
+        if (event && typeof window.SOW_saveProgressMoment === "function") {
+            try {
+                window.SOW_saveProgressMoment(event);
+            } catch {}
+        }
         if (!event || (typeof window.SOW_isAndroidTwa === "function" && window.SOW_isAndroidTwa())) return;
         if (window.SOW_PORTAL === "poki") {
             pokiMeasure(event);
