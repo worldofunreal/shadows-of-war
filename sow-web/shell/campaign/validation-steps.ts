@@ -60,6 +60,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "next",
             "routes",
             "attack_ratio_on_enter",
+            "camera_home_on_enter",
             "campaign_attack_on_enter",
             "campaign_halt_on_enter",
             "campaign_assault_on_enter",
@@ -87,6 +88,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "marker",
             "choices",
             "attack_ratio_on_enter",
+            "camera_home_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
             "pause_game",
@@ -117,6 +119,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "next",
             "routes",
             "attack_ratio_on_enter",
+            "camera_home_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
             "unlocks",
@@ -150,6 +153,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "next",
             "routes",
             "attack_ratio_on_enter",
+            "camera_home_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
             "unlocks",
@@ -169,6 +173,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "speaker",
             "presentation",
             "attack_ratio_on_enter",
+            "camera_home_on_enter",
             "pause_game",
             "unlocks",
             "host",
@@ -189,6 +194,8 @@ export function validateSteps(context: CampaignValidationContext) {
                 step.attack_ratio_on_enter > 1)
         )
             issue(step, "attack_ratio_on_enter", "Attack ratio must be between 0.01 and 1.");
+        if (own(step, "camera_home_on_enter") && step.camera_home_on_enter !== true)
+            issue(step, "camera_home_on_enter", "Use true to bring the camera home on entry.");
         if (own(step, "unlocks")) {
             const unlocks = step.unlocks;
             knownFields(unlocks, ["buildings", "actions"], step, "unlocks");
@@ -470,17 +477,18 @@ export function validateSteps(context: CampaignValidationContext) {
             const triggerType = step.trigger && step.trigger.type;
             let compatible = false;
             if (step.paused_action === "expand_once_then_resume") {
+                // Expanding and conquering are one tap outside the border (client: any Attack).
                 compatible =
-                    ["territory", "contact"].includes(triggerType) &&
+                    ["territory", "contact", "attack"].includes(triggerType) &&
                     step.guide &&
                     step.guide.kind === "world" &&
-                    step.guide.target === "expand";
+                    ["expand", "assault"].includes(step.guide.target);
             } else if (step.paused_action === "send_resources_stay_paused") {
                 compatible = triggerType === "resource_transfer";
             } else if (step.paused_action === "request_resources_stay_paused") {
                 compatible = triggerType === "resource_request";
             } else if (step.paused_action === "build_until_started") {
-                compatible = ["city", "farm", "trading_post", "military_camp", "port", "tower", "sam"].includes(triggerType);
+                compatible = ["city", "farm", "factory", "trading_post", "military_camp", "port", "tower", "sam"].includes(triggerType);
             } else if (step.paused_action === "upgrade_until_started") {
                 compatible = triggerType === "structure_upgrade";
             } else if (step.paused_action === "attack_ratio_only") {

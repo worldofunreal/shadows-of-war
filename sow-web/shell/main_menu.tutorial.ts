@@ -1,4 +1,5 @@
 import { fillAvatarMarkup, setAvatarImage } from "./avatar-presentation.ts";
+import { closeLayer, openLayer } from "./layer-motion.ts";
 import { BUILDING_PICK_TARGETS, campaignBaseExpressions } from "./campaign/rules.ts";
 import { AudioCue, installSurfaceHoverPressAudio, playUiCue, UiBattleLaunchSubtype } from "./audio/index.ts";
 import {
@@ -25,6 +26,7 @@ import type {
     CampaignMachineView,
     CampaignRecord,
     CampaignRoster,
+    CampaignSchoolCelebration,
     CampaignStep,
     CampaignView,
 } from "./campaign/types.ts";
@@ -222,9 +224,8 @@ interface TutorialRuntime {
 
     function removeDefeatModal() {
         runtime.defeatModalOpen = false;
-        if (runtime.defeatModalNode && runtime.defeatModalNode.parentNode) {
-            runtime.defeatModalNode.parentNode.removeChild(runtime.defeatModalNode);
-        }
+        const node = runtime.defeatModalNode;
+        if (node) closeLayer(node, () => node.remove());
         runtime.defeatModalNode = null;
     }
 
@@ -278,7 +279,7 @@ interface TutorialRuntime {
             window.SOW_hasText?.(key) ? String(window.SOW_t(key, vars)) : fallback;
 
         const backdrop = document.createElement("div");
-        backdrop.className = "sow-story__defeat-backdrop";
+        backdrop.className = "sow-story__defeat-backdrop sow-layer";
         const card = document.createElement("section");
         card.className = "sow-story__defeat-card sow-hud__endgame-card";
         card.dataset.result = "defeat";
@@ -364,6 +365,7 @@ interface TutorialRuntime {
         backdrop.appendChild(card);
         root.hidden = false;
         root.appendChild(backdrop);
+        openLayer(backdrop);
         runtime.defeatModalNode = backdrop;
         retry.focus({ preventScroll: true });
     }
@@ -1548,6 +1550,10 @@ interface TutorialRuntime {
                     {
                         initialLearned,
                         onStepComplete: applyStepEmote,
+                        onSchoolComplete: function (celebration: CampaignSchoolCelebration) {
+                            runtime.view?.celebrateSchool?.(celebration);
+                            playUiCue(AudioCue.UiCelebrationFanfare, 0, 0.5);
+                        },
                         onCameraCue: function (cue: CampaignRecord) {
                             runtime.cameraCues.push({
                                 ...cue,
@@ -2035,6 +2041,9 @@ interface TutorialRuntime {
             mapMenu && mapMenu.view === "building_details" && mapMenu.building
                 ? String(mapMenu.building.kind || "")
                 : "";
+        const outgoingAttacks: CampaignRecord[] = (Array.isArray(hud.operations) ? hud.operations : []).filter(
+            (operation: CampaignRecord) => operation?.kind === "attack" && operation.direction === "outgoing",
+        );
         const roleFor = (id: number | undefined) => id == null ? null :
             hud.players?.find((player: CampaignRecord) => player.id === id)?.campaign_faction_id;
         const facts = Object.assign({}, tutorial.facts || {}, {
@@ -2063,6 +2072,9 @@ interface TutorialRuntime {
             rankings_second_clicked: Number(runtime.uiCounts.rankings_second || 0) > 0,
             council_open: Boolean(document.querySelector("#sow-hud .sow-policies:not(.hidden)")),
             council_configured: runtime.councilConfigured,
+            // The player's own wilderness pushes, for the lesson that calls them back.
+            expanding: outgoingAttacks.filter((operation) => operation.neutral && !operation.retreating).length,
+            troops_returning: outgoingAttacks.filter((operation) => operation.retreating).length,
         });
         facts.resources_available = availableGold(hud) >= 1 || Number(facts.troops || 0) >= 1 ? 1 : 0;
         if (currentStep.trigger?.type === "ui" && !runtime.mapUiStepRecorded) {
@@ -2234,6 +2246,8 @@ interface TutorialRuntime {
             runtime.lastActionStepId = machineView.step.id;
             if (Number.isFinite(machineView.step.attack_ratio_on_enter))
                 send("set_attack_ratio", { ratio: machineView.step.attack_ratio_on_enter });
+            // The lesson is about the player's own border: start it looking at home.
+            if (machineView.step.camera_home_on_enter === true) send("center_camera");
             if (machineView.step.campaign_attack_on_enter) {
                 send("set_campaign_attack_permission", machineView.step.campaign_attack_on_enter);
             }

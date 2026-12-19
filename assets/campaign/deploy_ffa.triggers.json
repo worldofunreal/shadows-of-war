@@ -4,8 +4,9 @@
     "camera",
     "expansion",
     "combat",
-    "development",
+    "tribes",
     "diplomacy",
+    "development",
     "navigation",
     "naval",
     "nuclear",
@@ -112,6 +113,7 @@
           "City": 8,
           "Tower": 8,
           "Farm": 8,
+          "Factory": 8,
           "TradingPost": 8,
           "Port": 8,
           "MilitaryCamp": 8
@@ -158,6 +160,22 @@
       "pause_game": true,
       "title_key": "tutorial.campaign_deploy_ffa_landed_title",
       "body_key": "tutorial.campaign_deploy_ffa_landed_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
+      "id": "deploy_ffa_camera_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_camera_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_camera_intro_body",
       "host": {
         "sprite": "six_sky_pose",
         "enter": "slide_left",
@@ -339,7 +357,55 @@
         "scope": "step",
         "value": 1
       },
-      "show_progress": true,
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "guide": {
+        "kind": "world",
+        "target": "expand",
+        "gesture": "tap"
+      },
+      "paused_action": "expand_once_then_resume",
+      "attack_ratio_on_enter": 0.01,
+      "camera_home_on_enter": true
+    },
+    {
+      "id": "deploy_ffa_expand_watch",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_expand_watch_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_expand_watch_hint",
+      "trigger": {
+        "type": "deployment_over",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "right"
+      },
+      "pause_game": false
+    },
+    {
+      "id": "deploy_ffa_expand_again",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_expand_again_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_expand_again_hint",
+      "trigger": {
+        "type": "territory",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
@@ -353,6 +419,42 @@
         "gesture": "tap"
       },
       "paused_action": "expand_once_then_resume"
+    },
+    {
+      "id": "deploy_ffa_expand_spread",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_expand_spread_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_expand_spread_hint",
+      "trigger": {
+        "type": "deployment_over",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "right"
+      },
+      "pause_game": false
+    },
+    {
+      "id": "deploy_ffa_ratio_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_ratio_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_ratio_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
     },
     {
       "id": "deploy_ffa_ratio",
@@ -381,6 +483,159 @@
       "pause_game": true
     },
     {
+      "id": "deploy_ffa_tribe_reach",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_reach_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_tribe_reach_hint",
+      "trigger": {
+        "type": "contact",
+        "scope": "total",
+        "target": "tribe"
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "target_action",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "tribe"
+      }
+    },
+    {
+      "id": "deploy_ffa_tribe_found",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_found_title",
+      "body_key": "tutorial.campaign_deploy_ffa_tribe_found_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
+      "id": "deploy_ffa_tribe_spotted",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_spotted_title",
+      "body_key": "tutorial.campaign_deploy_ffa_tribe_spotted_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
+      "id": "deploy_ffa_tribe_recall",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_recall_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_tribe_recall_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_cancel_attack",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_cancel_attack",
+        "gesture": "tap"
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "right"
+      },
+      "pause_game": false
+    },
+    {
+      "id": "deploy_ffa_tribe_attack",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_attack_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_tribe_attack_hint",
+      "trigger": {
+        "type": "attack",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      },
+      "paused_action": "expand_once_then_resume"
+    },
+    {
+      "id": "deploy_ffa_tribe_conquer",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_conquer_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_tribe_conquer_hint",
+      "trigger": {
+        "type": "territory",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      }
+    },
+    {
+      "id": "deploy_ffa_tribe_eaten",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_eaten_title",
+      "body_key": "tutorial.campaign_deploy_ffa_tribe_eaten_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
       "id": "deploy_ffa_attack_tribe",
       "type": "guide",
       "speaker": "six_sky",
@@ -405,6 +660,23 @@
         "gesture": "tap"
       },
       "paused_action": "expand_once_then_resume"
+    },
+    {
+      "id": "deploy_ffa_gold_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "grant_gold_on_enter": 200,
+      "title_key": "tutorial.campaign_deploy_ffa_gold_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_gold_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
     },
     {
       "id": "deploy_ffa_city_intro",
@@ -477,6 +749,22 @@
       },
       "marker": {
         "target": "player"
+      }
+    },
+    {
+      "id": "deploy_ffa_tower_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_tower_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_tower_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
       }
     },
     {
@@ -640,6 +928,22 @@
       }
     },
     {
+      "id": "deploy_ffa_farm_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_farm_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_farm_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
       "id": "deploy_ffa_farm_place",
       "type": "objective",
       "speaker": "six_sky",
@@ -697,6 +1001,96 @@
       }
     },
     {
+      "id": "deploy_ffa_factory_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "grant_gold_on_enter": 200,
+      "title_key": "tutorial.campaign_deploy_ffa_factory_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_factory_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
+      "id": "deploy_ffa_factory_place",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_factory_place_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_factory_place_hint",
+      "trigger": {
+        "type": "factory",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      }
+    },
+    {
+      "id": "deploy_ffa_factory_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_factory_ready_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_factory_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "Factory",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      }
+    },
+    {
+      "id": "deploy_ffa_trading_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_trading_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_trading_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
       "id": "deploy_ffa_trading_place",
       "type": "objective",
       "speaker": "six_sky",
@@ -734,6 +1128,79 @@
         "type": "structure_level",
         "scope": "total",
         "kind": "TradingPost",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      }
+    },
+    {
+      "id": "deploy_ffa_camp_school_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_camp_school_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_camp_school_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
+      "id": "deploy_ffa_camp_school_place",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_camp_school_place_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_camp_school_place_hint",
+      "trigger": {
+        "type": "military_camp",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "build_site",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      }
+    },
+    {
+      "id": "deploy_ffa_camp_school_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_camp_school_ready_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_camp_school_ready_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "MilitaryCamp",
         "value": 1
       },
       "show_progress": true,

@@ -502,14 +502,22 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (
                 !step.guide ||
                 guideAction === "upgrade_progress" ||
-                (step.trigger?.type === "structure_level" && !upgradeButtonGuided)
+                (step.trigger?.type === "structure_level" && !upgradeButtonGuided) ||
+                (step.trigger?.type === "city_upgrade" && Boolean(tutorial.upgrading_buildings?.City))
             ) {
                 context.statusOnly = true;
-                const upgradingKind =
-                    step.trigger?.type === "structure_level" &&
-                    Boolean(tutorial.upgrading_buildings?.[step.trigger.kind]);
-                context.statusLabel = upgradingKind
-                    ? tr("hud.building_in_progress")
+                const progressKind =
+                    step.trigger?.type === "city_upgrade" ? "City" : step.trigger?.kind;
+                const upgradingEntry =
+                    (step.trigger?.type === "structure_level" ||
+                        step.trigger?.type === "city_upgrade") &&
+                    progressKind
+                        ? tutorial.upgrading_buildings?.[progressKind]
+                        : null;
+                context.statusLabel = upgradingEntry
+                    ? Number(upgradingEntry.level || 0) >= 1
+                        ? tr("tutorial.hand_upgrade_progress")
+                        : tr("hud.building_in_progress")
                     : context.gestureLabel || tr(step.hint_key || step.body_key || step.title_key);
             }
         }
@@ -810,11 +818,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const trigger = step.trigger || {};
             const buildingNames: Record<string, string> = { city_level: "City", port_level: "Port" };
             const buildingKind = trigger.kind || buildingNames[String(trigger.type)];
-            const anchors = ["structure_level", "city_level", "port_level"].includes(trigger.type)
+            const waitingProgress = ["structure_level", "city_level", "port_level"].includes(trigger.type);
+            const anchors = waitingProgress
                 ? tutorial.upgrading_buildings
                 : tutorial.upgrade_buildings;
             const buildingAnchor =
                 (anchors && anchors[buildingKind]) || (anchors && anchors.City);
+            const progressLabel = (entry: CampaignRecord | null | undefined) =>
+                Number(entry?.level || 0) >= 1
+                    ? tr("tutorial.hand_upgrade_progress")
+                    : tr("hud.building_in_progress");
             if (
                 !buildingAnchor ||
                 !Number.isFinite(Number(buildingAnchor.x)) ||
@@ -824,10 +837,24 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 return upgradeWaitPlayer &&
                     Number.isFinite(Number(upgradeWaitPlayer.x)) &&
                     Number.isFinite(Number(upgradeWaitPlayer.y))
-                    ? { x: Number(upgradeWaitPlayer.x), y: Number(upgradeWaitPlayer.y), cameraTracked: true }
+                    ? {
+                          x: Number(upgradeWaitPlayer.x),
+                          y: Number(upgradeWaitPlayer.y),
+                          cameraTracked: true,
+                          waiting: true,
+                          instruction: progressLabel(buildingAnchor),
+                      }
                     : fallbackAnchor(step, tutorial);
             }
-            return mapGuideAnchor(buildingAnchor);
+            const mapped = mapGuideAnchor(buildingAnchor);
+            if (waitingProgress && mapped) {
+                return {
+                    ...mapped,
+                    waiting: true,
+                    instruction: progressLabel(buildingAnchor),
+                };
+            }
+            return mapped;
         }
 
         if (guide.kind === "world" && guide.gesture === "zoom_out") {
@@ -888,8 +915,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         ? hud.map_menu.building
                         : null;
                 const expectedKind = step.trigger?.kind || "City";
-                const expectedId = Number(tutorial.upgrade_buildings?.[expectedKind]?.id);
-                const upgradingId = Number(tutorial.upgrading_buildings?.[expectedKind]?.id);
+                const readyEntry = tutorial.upgrade_buildings?.[expectedKind];
+                const busyEntry = tutorial.upgrading_buildings?.[expectedKind];
+                const expectedId = Number(readyEntry?.id);
+                const upgradingId = Number(busyEntry?.id);
+                const progressLabel = (level: unknown) =>
+                    Number(level || 0) >= 1
+                        ? tr("tutorial.hand_upgrade_progress")
+                        : tr("hud.building_in_progress");
                 const openMatchesTarget =
                     Boolean(openBuilding) &&
                     String(openBuilding.kind || "") === String(expectedKind) &&
@@ -898,6 +931,34 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         Number(openBuilding.building_id) === expectedId ||
                         (Number.isFinite(upgradingId) && Number(openBuilding.building_id) === upgradingId));
                 if (openMatchesTarget) {
+                    if (openBuilding.under_construction) {
+                        const cardEl =
+                            typeof document.querySelector === "function"
+                                ? document.querySelector<HTMLElement>(
+                                      "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing)",
+                                  )
+                                : null;
+                        if (
+                            cardEl &&
+                            cardEl.getClientRects().length > 0 &&
+                            window.SOWCampaignView &&
+                            typeof window.SOWCampaignView.resolveUiAnchor === "function"
+                        ) {
+                            return {
+                                ...window.SOWCampaignView.resolveUiAnchor(cardEl, null),
+                                waiting: true,
+                                instruction: progressLabel(openBuilding.level),
+                            };
+                        }
+                        const busyAnchor = mapGuideAnchor(busyEntry);
+                        if (busyAnchor) {
+                            return {
+                                ...busyAnchor,
+                                waiting: true,
+                                instruction: progressLabel(busyEntry?.level ?? openBuilding.level),
+                            };
+                        }
+                    }
                     // A level goal takes the Max button (Lv.N in one order); +1 is for a single level.
                     const card = "#sow-hud-map-menu.is-building-card ";
                     const maxBtn =
@@ -925,6 +986,22 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         ) {
                             result = uiAnchor;
                         }
+                    }
+                }
+                if (
+                    !result &&
+                    busyEntry &&
+                    (!readyEntry ||
+                        triggerType === "city_upgrade" ||
+                        Number(busyEntry.level || 0) >= Number(readyEntry.level || 0))
+                ) {
+                    const busyAnchor = mapGuideAnchor(busyEntry);
+                    if (busyAnchor) {
+                        return {
+                            ...busyAnchor,
+                            waiting: true,
+                            instruction: progressLabel(busyEntry.level),
+                        };
                     }
                 }
             }

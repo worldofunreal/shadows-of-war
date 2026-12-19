@@ -68,6 +68,13 @@ export interface CampaignAnchor extends CampaignRecord {
     height?: number;
 }
 
+export interface CampaignSchoolCelebration {
+    id: string;
+    index: number;
+    total: number;
+    nonce: number;
+}
+
 export interface CampaignViewOptions extends CampaignRecord {
     translate: (key: string) => string;
     asset: (path: string) => string;
@@ -78,6 +85,7 @@ export interface CampaignViewOptions extends CampaignRecord {
 
 export interface CampaignView {
     render(view: CampaignMachineView | null, context?: CampaignRecord): void;
+    celebrateSchool?(celebration: CampaignSchoolCelebration): void;
     repositionGuide?(x: number, y: number): boolean;
     destroy(): void;
 }

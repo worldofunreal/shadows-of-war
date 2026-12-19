@@ -99,6 +99,8 @@ pub struct TutorialObservation {
     pub manual_builds: u32,
     pub manual_attacks: u32,
     pub manual_expansions: u32,
+    /// The last wilderness tile the player tapped, so the next expansion lesson points elsewhere.
+    pub last_expand_tile: Option<u32>,
     pub manual_transports: u32,
     pub manual_nukes: std::collections::BTreeSet<String>,
     pub guide_focus: String,

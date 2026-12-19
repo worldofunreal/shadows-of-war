@@ -43,6 +43,7 @@ export const METRICS: Record<string, string> = {
     city: "cities",
     council_city: "council_cities",
     farm: "farms",
+    factory: "factories",
     military_camp: "military_camps",
     trading_post: "trading_posts",
     port: "ports",
@@ -103,6 +104,7 @@ export const WORLD_TARGETS = [
 export const STRUCTURE_LEVEL_LIMITS: Record<string, number> = {
     City: 8,
     Farm: 8,
+    Factory: 8,
     MilitaryCamp: 8,
     TradingPost: 8,
     Tower: 8,
@@ -122,6 +124,9 @@ export const BUILDING_METRIC_KINDS: Record<string, string> = {
     city: "City",
     council_city: "City",
     farm: "Farm",
+    factory: "Factory",
+    factory_level: "Factory",
+    factory_upgrade: "Factory",
     city_level: "City",
     city_upgrade: "City",
     military_camp: "MilitaryCamp",
@@ -143,6 +148,7 @@ export const BUILDING_METRIC_KINDS: Record<string, string> = {
 export const BUILDING_PICK_TARGETS: Record<string, string> = {
     dock_city: "City",
     district_farm: "Farm",
+    district_factory: "Factory",
     dock_military_camp: "MilitaryCamp",
     dock_trading_post: "TradingPost",
     dock_port: "Port",
@@ -401,6 +407,7 @@ export const UI_TARGETS: Record<string, string> = {
     menu_create: '#sow-menu .sow-custom-hub__tab[data-command="open_create"]',
     attack_ratio: "#sow-hud-slider",
     hud_center_camera: '#sow-hud [data-command="center_camera"]',
+    hud_cancel_attack: '#sow-hud-operations [data-command="cancel_attack"]',
     map_canvas: "#blade",
     hud_council: "#sow-hud .sow-hud__era-entry",
     hud_council_economy_balanced: '#sow-hud [data-council-row="economy"] [data-council-value="1"]',
@@ -413,10 +420,11 @@ export const UI_TARGETS: Record<string, string> = {
     hud_inbox: '#sow-hud [data-command="toggle_inbox"]',
     dock_city: '#sow-hud [data-command="select_building"][data-kind="City"]',
     district_farm: '#sow-hud [data-select-district="Farm"]',
+    district_factory: '#sow-hud [data-select-district="Factory"]',
     dock_trading_post: '#sow-hud [data-select-district="TradingPost"], #sow-hud [data-command="select_building"][data-kind="TradingPost"]',
     dock_port: '#sow-hud [data-select-district="Port"], #sow-hud [data-command="select_building"][data-kind="Port"]',
     dock_tower: '#sow-hud [data-select-district="Tower"], #sow-hud [data-command="select_building"][data-kind="Tower"]',
-    dock_military_camp: '#sow-hud [data-command="select_building"][data-kind="MilitaryCamp"]',
+    dock_military_camp: '#sow-hud [data-select-district="MilitaryCamp"], #sow-hud [data-command="select_building"][data-kind="MilitaryCamp"]',
     dock_missile_silo: '#sow-hud [data-command="select_building"][data-kind="MissileSilo"]',
     dock_sam: '#sow-hud [data-command="select_building"][data-kind="SAM"]',
     upgrade_structure: '#sow-hud-map-menu.is-building-card [data-map-action="upgrade_structure"]',
@@ -537,7 +545,7 @@ export function guideAction(step: CampaignStep): string | null {
         return trigger.type === "territory" ? "expand" : "attack";
     }
     if (["contact", "alliance"].includes(trigger.type)) return target === "expand" ? "expand" : "contact";
-    if (["city", "farm", "military_camp", "trading_post", "port", "tower"].includes(trigger.type)) return "build";
+    if (["city", "farm", "factory", "military_camp", "trading_post", "port", "tower"].includes(trigger.type)) return "build";
     if (trigger.type === "ui") {
         if (
             trigger.action === "map_transfer" ||

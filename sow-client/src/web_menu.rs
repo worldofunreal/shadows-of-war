@@ -3685,6 +3685,7 @@ fn tutorial_border_action_tiles(
     target_owner: u16,
     me: &sow_core::protocol::PlayerSnapshot,
     players: &[sow_core::protocol::PlayerSnapshot],
+    expand_away_from: Option<u32>,
 ) -> TutorialBorderActionTiles {
     if map_w == 0 || map_w.checked_mul(map_h).is_none() {
         return TutorialBorderActionTiles::default();
@@ -3727,9 +3728,19 @@ fn tutorial_border_action_tiles(
             }
 
             if owner == 0 {
-                let dx = i64::from(next_col - center_x);
-                let dy = i64::from(next_row - center_y);
-                let distance = dx * dx + dy * dy;
+                // Each expansion lesson aims away from the previous tap; the first, next to home.
+                let distance = match expand_away_from {
+                    Some(tile) => {
+                        let dx = i64::from(next_col) - i64::from(tile % map_w);
+                        let dy = i64::from(next_row) - i64::from(tile / map_w);
+                        -(dx * dx + dy * dy)
+                    }
+                    None => {
+                        let dx = i64::from(next_col - center_x);
+                        let dy = i64::from(next_row - center_y);
+                        dx * dx + dy * dy
+                    }
+                };
                 if expand.is_none_or(|(best_distance, _)| distance < best_distance) {
                     expand = Some((distance, next as u32));
                 }
@@ -4697,7 +4708,12 @@ fn tutorial_guide_tiles(
         let ffa = app.ui.tutorial_campaign.episode_id() == "deploy_ffa";
         let focus = app.sim.tutorial_observation.guide_focus.as_str();
         let border_actions = border_tiles
-            .filter(|_| !ffa || matches!(focus, "expansion" | "combat" | "diplomacy" | "victory"))
+            .filter(|_| {
+                !ffa || matches!(
+                    focus,
+                    "expansion" | "combat" | "tribes" | "diplomacy" | "victory"
+                )
+            })
             .map(|border_tiles| {
                 tutorial_border_action_tiles(
                     owners,
@@ -4709,6 +4725,10 @@ fn tutorial_guide_tiles(
                     target_owner,
                     me,
                     &snapshot.players,
+                    app.sim
+                        .tutorial_observation
+                        .last_expand_tile
+                        .filter(|_| ffa && focus == "expansion"),
                 )
             })
             .unwrap_or_default();
@@ -5048,7 +5068,7 @@ fn tutorial_snapshot_payload(
     let front = !ffa
         || matches!(
             focus.as_str(),
-            "expansion" | "combat" | "diplomacy" | "victory"
+            "expansion" | "combat" | "tribes" | "diplomacy" | "victory"
         );
     let (port_city_id, owned_coast_tile) = if ffa && focus == "naval" {
         tutorial_port_sites(app, snapshot, my_pid)
@@ -5264,7 +5284,7 @@ fn tutorial_snapshot_payload(
     let zoom_in_complete =
         app.input.camera_zoom.is_finite() && app.input.camera_zoom >= zoom_in_target;
     let tutorial_target_hovered = tutorial_target_under_pointer(app, marker_player_id);
-    const DEPLOY_FFA_PAN_GOAL_TILES: f64 = 25.0;
+    const DEPLOY_FFA_PAN_GOAL_TILES: f64 = 100.0;
     let camera_center = if app.input.camera_zoom > 0.0 {
         Some(
             app.input
@@ -5727,6 +5747,7 @@ fn tutorial_snapshot_payload(
             "buildings": observation.seen_structures.len(),
             "cities": observation.seen_cities.len(),
             "farms": observation.seen_buildings_by_kind.get("farms").map_or(0, |ids| ids.len()),
+            "factories": observation.seen_buildings_by_kind.get("factories").map_or(0, |ids| ids.len()),
             "military_camps": observation.seen_buildings_by_kind.get("military_camps").map_or(0, |ids| ids.len()),
             "trading_posts": observation.seen_buildings_by_kind.get("trading_posts").map_or(0, |ids| ids.len()),
             "ports": observation.seen_buildings_by_kind.get("ports").map_or(0, |ids| ids.len()),

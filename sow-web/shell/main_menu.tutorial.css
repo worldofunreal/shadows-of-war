@@ -56,7 +56,7 @@
   inset: 0;
   pointer-events: none;
   background: linear-gradient(0deg, rgb(4 9 12 / 88%), rgb(5 10 13 / 32%) 45%, rgb(5 10 13 / 8%) 72%);
-  animation: story-fade 220ms ease-out both;
+  /* Enters and leaves as a .sow-layer (layer-motion.ts). */
 }
 .sow-story__dialog {
   position: absolute;
@@ -533,6 +533,9 @@
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
 }
 .sow-story.is-chapter .sow-story__title,
+.sow-story__meter.is-bar-only output {
+  display: none;
+}
 .sow-story__meter output {
   -webkit-text-stroke: var(--sow-text-outline);
   paint-order: stroke fill;
@@ -575,6 +578,9 @@
   background: linear-gradient(90deg, var(--story-accent), color-mix(in srgb, var(--story-accent) 72%, white));
   box-shadow: 0 0 10px color-mix(in srgb, var(--story-accent) 42%, transparent);
 }
+.sow-story__meter.is-bar-only output {
+  display: none;
+}
 .sow-story__meter output {
   position: absolute;
   inset: 0;
@@ -613,12 +619,8 @@
     0 0 0 3px color-mix(in srgb, var(--story-accent) 8%, transparent),
     0 0 24px color-mix(in srgb, var(--story-accent) 13%, transparent);
   pointer-events: none;
-}
-.sow-story__spotlight.is-dimmed {
-  box-shadow:
-    0 0 0 9999px rgb(5 10 13 / 78%),
-    0 0 0 3px color-mix(in srgb, var(--story-accent) 8%, transparent),
-    0 0 24px color-mix(in srgb, var(--story-accent) 13%, transparent);
+  /* The dark layer is the shared guide dim (main_menu.base.css). */
+  --sow-guide-dim-color: rgb(5 10 13 / 78%);
 }
 .sow-story__gesture {
   position: absolute;
@@ -948,21 +950,40 @@
   color: var(--story-accent);
   font: 700 14px/1 sans-serif;
 }
-/* Drag progress uses the building upgrade bar: a bar only, no "0 / 25". */
+/* Drag progress bar: GPU-composited scaleX fill only, no confusing "0 / 100" number. */
 .sow-story__gesture-metric.is-distance.is-progress :is(.sow-story__zoom-current, .sow-story__zoom-target, i) {
   display: none;
 }
 .sow-story__gesture-metric.is-distance.is-progress .sow-story__distance-tile {
-  flex-basis: 132px;
-  width: 132px;
+  position: relative;
+  flex-basis: 152px;
+  width: 152px;
   height: 14px;
+  overflow: hidden;
   border: 1px solid var(--sow-tactical-track-accent-border);
   border-radius: var(--sow-tactical-track-radius);
-  background:
-    var(--sow-fill-construction-gradient) 0 0 / var(--drag-progress) 100% no-repeat,
-    var(--sow-tactical-track-bg);
+  background: var(--sow-tactical-track-bg);
   box-shadow: var(--sow-tactical-track-shadow);
-  transition: background-size 120ms linear;
+}
+.sow-story__gesture-metric.is-distance.is-progress .sow-story__distance-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sow-fill-construction-gradient);
+  transform-origin: left center;
+  transform: scaleX(var(--drag-progress-ratio, 0));
+  transition: transform 90ms linear;
+  will-change: transform;
+}
+#sow-story[dir="rtl"] .sow-story__gesture-metric.is-distance.is-progress .sow-story__distance-tile::before {
+  transform-origin: right center;
+}
+.sow-story__gesture-metric.is-distance.is-progress.is-complete .sow-story__distance-tile {
+  border-color: var(--story-accent);
+  box-shadow:
+    var(--sow-tactical-track-shadow),
+    0 0 12px color-mix(in srgb, var(--story-accent) 55%, transparent);
 }
 .sow-story__gesture-metric.is-distance.is-progress .sow-story__distance-target {
   display: none;
@@ -1761,7 +1782,6 @@
   background: rgb(4 9 12 / 80%);
   backdrop-filter: blur(6px);
   pointer-events: auto;
-  animation: story-fade 220ms ease-out both;
 }
 
 .sow-story__defeat-card {
@@ -2232,7 +2252,167 @@
   margin-top: 2px;
 }
 
-/* Confetti burst */
+/* School completion mastery banner (GPU-composited, non-blocking, landscape + portrait) */
+.sow-story__mastery {
+  position: fixed;
+  top: max(18px, calc(var(--story-inset-top) + 14px));
+  inset-inline: 0;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: min(calc(100vw - 32px), 380px);
+  margin-inline: auto;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid var(--sow-tactical-surface-accent-border);
+  border-radius: 999px;
+  background: var(--sow-tactical-surface-card-bg);
+  box-shadow:
+    var(--sow-tactical-modal-shadow),
+    0 0 24px color-mix(in srgb, var(--story-accent) 28%, transparent);
+  color: var(--story-text);
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.sow-story__mastery-beam {
+  position: absolute;
+  inset: -20% 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--story-accent) 42%, #fff),
+    transparent
+  );
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.sow-story__mastery-sparks {
+  position: absolute;
+  left: 30px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+#sow-story[dir="rtl"] .sow-story__mastery-sparks {
+  left: auto;
+  right: 30px;
+}
+.sow-story__mastery-sparks i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 2px;
+  background: var(--cc, var(--story-accent));
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.sow-story__mastery-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid var(--story-accent);
+  background: radial-gradient(
+    circle at 35% 30%,
+    color-mix(in srgb, var(--story-accent) 42%, #1d2723),
+    #111917 75%
+  );
+  color: var(--story-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--story-accent) 40%, transparent);
+}
+.sow-story__mastery-emblem svg {
+  position: relative;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sow-story__mastery-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--story-accent);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.sow-story__mastery-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.sow-story__mastery-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--story-accent);
+  line-height: 1.1;
+}
+.sow-story__mastery-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sow-story__mastery-count {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin-inline-start: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--story-accent) 38%, transparent);
+  background: color-mix(in srgb, var(--story-accent) 14%, transparent);
+  color: var(--story-text);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+@media (orientation: portrait) {
+  .sow-story__mastery {
+    top: max(76px, calc(var(--story-inset-top) + 64px));
+    max-width: min(calc(100vw - 24px), 320px);
+    padding: 8px 13px 8px 10px;
+    gap: 10px;
+  }
+  .sow-story__mastery-emblem {
+    flex-basis: 30px;
+    width: 30px;
+    height: 30px;
+  }
+  .sow-story__mastery-title {
+    font-size: 13.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sow-story__mastery-beam,
+  .sow-story__mastery-ring,
+  .sow-story__mastery-sparks {
+    display: none;
+  }
+}
+
+/* Confetti burst (WAAPI pooled, GPU-composited transform + opacity only) */
 .sow-story__confetti {
   position: absolute;
   left: clamp(110px, 16vw, 240px);
@@ -2248,20 +2428,7 @@
   border-radius: 2px;
   background: var(--cc, #f5c249);
   opacity: 0;
-  animation: host-confetti-burst 1250ms cubic-bezier(0.14, 0.84, 0.34, 1) var(--cd, 0ms) both;
-}
-@keyframes host-confetti-burst {
-  0% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.5);
-  }
-  30% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--cx, 60px), var(--cy, -140px), 0) rotate(var(--cr, 240deg)) scale(1.05);
-  }
+  will-change: transform, opacity;
 }
 
 @media (max-width: 780px), (max-height: 560px) {

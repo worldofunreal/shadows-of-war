@@ -176,9 +176,10 @@ export function create(
             trigger = step!.trigger;
         if (!trigger) return { current: 0, target: 0 };
         if (planner) {
-            if (facts.touch_controls && (state.id === "deploy_ffa_zoom_in" || state.id === "deploy_ffa_zoom")) {
-                // Measure one deliberate gesture from this lesson's starting scale.
-                // Accept an attempted pinch at the physical limit as well.
+            if (state.id === "deploy_ffa_zoom_in" || state.id === "deploy_ffa_zoom") {
+                // Jest #04: "One pinch out should be enough." One deliberate gesture from this
+                // lesson's starting scale passes, on touch, trackpad and wheel alike.
+                // Accept an attempted gesture at the physical limit as well.
                 const inward = state.id === "deploy_ffa_zoom_in";
                 const events = inward ? "zoom_in_events" : "zoom_out_events";
                 const start = Number(baseline.camera_zoom);
@@ -1255,6 +1256,8 @@ export function create(
             const result = progress();
             const satisfied = result.target > 0 && result.current >= result.target;
             const next = planner.next(facts, ui, current, satisfied);
+            const celebration = planner.takeCelebration?.();
+            if (celebration) hooks.onSchoolComplete?.(celebration);
             if (next !== state.id) {
                 if (satisfied && !state.completed.includes(state.id)) {
                     state.completed.push(state.id);

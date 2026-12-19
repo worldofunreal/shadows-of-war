@@ -1,28 +1,38 @@
-import type { CampaignRecord, CampaignStep } from "./types.ts";
+import type { CampaignRecord, CampaignSchoolCelebration, CampaignStep } from "./types.ts";
+
+// Ordered tutorial schools celebrated once each when completed live.
+export const SCHOOL_IDS = [
+    "deployment",
+    "camera",
+    "expansion",
+    "combat",
+    "tribes",
+    "diplomacy",
+    "development",
+    "navigation",
+    "naval",
+    "nuclear",
+    "automator",
+] as const;
+export type SchoolId = (typeof SCHOOL_IDS)[number];
 
 // These are presentation cues, not edges. One lesson can reuse a cue or go
 // back to a prerequisite without replaying its dialogue or its rewards.
 export const lessons = {
     deployment: ["intro", "spawn", "landed", "countdown"],
-    camera: ["zoom_in", "pan", "home", "zoom"],
-    // Expanding and attacking are one action, so they are one lesson.
-    expansion: ["expand", "attack_tribe"],
-    combat: ["ratio"],
-    development: [
-        "city_intro",
-        "city_place",
-        "city_ready",
-        "tower_place",
-        "tower_ready",
-        "era2_intro",
-        "city_select_era2",
-        "city_era2",
-        "city_era2_ready",
-        "farm_place",
-        "farm_ready",
-        "trading_place",
-        "trading_ready",
-        "era_offer",
+    camera: ["camera_intro", "zoom_in", "pan", "home", "zoom"],
+    // Owner's expansion school: a tap aims the troops, then they spread. A boxed-in spawn attacks instead.
+    expansion: ["expand", "expand_watch", "expand_again", "expand_spread", "attack_tribe"],
+    combat: ["ratio_intro", "ratio"],
+    // Tribes are the game's food: reach one, call the wilderness push back, then eat it.
+    tribes: [
+        "tribe_reach",
+        "tribe_found",
+        "tribe_spotted",
+        "tribe_recall",
+        "tribe_attack",
+        "tribe_conquer",
+        "tribe_eaten",
     ],
     diplomacy: [
         "diplomacy_intro",
@@ -33,6 +43,32 @@ export const lessons = {
         "tikal_transfer_menu",
         "tikal_transfer_choose",
         "tikal_transfer_send",
+    ],
+    development: [
+        "gold_intro",
+        "city_intro",
+        "city_place",
+        "city_ready",
+        "tower_intro",
+        "tower_place",
+        "tower_ready",
+        "era2_intro",
+        "city_select_era2",
+        "city_era2",
+        "city_era2_ready",
+        "farm_intro",
+        "farm_place",
+        "farm_ready",
+        "factory_intro",
+        "factory_place",
+        "factory_ready",
+        "trading_intro",
+        "trading_place",
+        "trading_ready",
+        "camp_school_intro",
+        "camp_school_place",
+        "camp_school_ready",
+        "era_offer",
     ],
     navigation: ["boat_intro", "cross"],
     naval: [
@@ -113,6 +149,73 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     let sawBoatInFlight = false;
     let rankingsFocusedAt = 0;
     let rankingsArrivedAt = 0;
+    // When each aimed tap landed: the troops get a few seconds on screen before the next lesson.
+    const tappedAt = new Map<string, number>();
+    const WATCH_MS = 3500;
+    let reachSince = 0;
+    let tribesAtFind: number | null = null;
+    const watching = (cue: string) => Date.now() - (tappedAt.get(cue) ?? 0) < WATCH_MS;
+    const celebratedSchools = new Set<string>();
+    let schoolsPrimed = false;
+    let celebrationNonce = 0;
+    let pendingCelebration: CampaignSchoolCelebration | null = null;
+
+    function isSchoolComplete(id: SchoolId, f: CampaignRecord): boolean {
+        switch (id) {
+            case "deployment":
+                return Boolean(f.deployed && learned.has("landed") && !f.deployment_active);
+            case "camera":
+                return ["zoom_in", "pan", "home", "zoom"].every((cue) => learned.has(cue));
+            case "expansion":
+                return learned.has("expansion_done");
+            case "combat":
+                return learned.has("combat");
+            case "tribes":
+                return (
+                    learned.has("tribes") &&
+                    (learned.has("tribe_conquer") || learned.has("tribe_eaten"))
+                );
+            case "diplomacy":
+                return (
+                    learned.has("diplomacy") &&
+                    (learned.has("tikal_allied") ||
+                        learned.has("tikal_transfer_send") ||
+                        Boolean(f.live_allies?.length))
+                );
+            case "development":
+                return learned.has("development");
+            case "navigation":
+                return learned.has("cross_landed");
+            case "naval":
+                return learned.has("naval");
+            case "nuclear":
+                return learned.has("mirv_watch");
+            case "automator":
+                return learned.has("automator_config") && learned.has("automator_close");
+        }
+    }
+
+    function recordSchoolCompletions(f: CampaignRecord) {
+        if (!schoolsPrimed) {
+            schoolsPrimed = true;
+            for (const id of SCHOOL_IDS) {
+                if (isSchoolComplete(id, f)) celebratedSchools.add(id);
+            }
+            return;
+        }
+        for (let i = 0; i < SCHOOL_IDS.length; i++) {
+            const id = SCHOOL_IDS[i];
+            if (celebratedSchools.has(id)) continue;
+            if (!isSchoolComplete(id, f)) continue;
+            celebratedSchools.add(id);
+            pendingCelebration = {
+                id,
+                index: i + 1,
+                total: SCHOOL_IDS.length,
+                nonce: ++celebrationNonce,
+            };
+        }
+    }
 
     function shouldHoldAfterComplete(step: CampaignStep, cue: string): boolean {
         // A paused guide (e.g. the troop slider) may have no more HUD frames.
@@ -124,6 +227,9 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             cue === "home" ||
             cue === "pan" ||
             cue === "expand" ||
+            cue === "expand_watch" ||
+            cue === "expand_spread" ||
+            cue === "tribe_recall" ||
             cue === "zoom" ||
             cue === "zoom_in" ||
             cue === "rankings_open" ||
@@ -171,45 +277,77 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             (f.camera_drag_events || f.camera_key_pan_events)
         )
             learned.add("pan");
-        const gesture = lessons.camera.find((cue) => !learned.has(cue));
-        if (gesture) return gesture;
-
-        // One tap outside the border teaches it, whoever owns that land.
-        if (satisfied && (active === "expand" || active === "attack_tribe")) learned.add("expansion_done");
-        if (f.manual_expansions || f.manual_attacks) learned.add("expansion_done");
-        if (!learned.has("expansion_done")) {
-            if (!learned.has("expansion") && (f.guide_focus !== "expansion" || f.can_expand)) return "expand";
-            // A boxed-in spawn only has neighbors: the same tap, aimed at one.
-            learned.add("expansion");
-            return "attack_tribe";
+        // Each dialogue announces what comes right after it (Jest #07: a promise, then something else).
+        const gestures = lessons.camera.filter((cue) => cue !== "camera_intro");
+        const gesture = gestures.find((cue) => !learned.has(cue));
+        if (gesture) {
+            // Announce the camera lessons once, when they actually start, never to a player resuming halfway.
+            if (!learned.has("camera_intro") && !gestures.some((cue) => learned.has(cue))) return "camera_intro";
+            return gesture;
         }
-        if (ui.attack_ratio && Number(f.attack_ratio) >= 0.2 - 0.005) learned.add("ratio");
-        if (!learned.has("ratio")) return "ratio";
-        learned.add("combat");
+
+        for (const cue of ["expand", "expand_again"]) {
+            if (satisfied && active === cue && !learned.has(cue)) {
+                learned.add(cue);
+                tappedAt.set(cue, Date.now());
+            }
+        }
+        if (satisfied && active === "attack_tribe") learned.add("expansion_done");
+        if (!learned.has("expansion_done")) {
+            // A boxed-in spawn only has neighbors: the same tap, aimed at one.
+            const boxedIn = f.guide_focus === "expansion" && !f.can_expand;
+            if (!learned.has("expand")) {
+                if (!boxedIn && !learned.has("expansion")) return "expand";
+                learned.add("expansion");
+                return "attack_tribe";
+            }
+            if (watching("expand")) return "expand_watch";
+            if (!learned.has("expand_again") && !boxedIn) return "expand_again";
+            if (watching("expand_again")) return "expand_spread";
+            learned.add("expansion_done");
+        }
+        if (!learned.has("combat")) {
+            if (ui.attack_ratio && Number(f.attack_ratio) >= 0.2 - 0.005) learned.add("ratio");
+            if (!learned.has("ratio")) return learned.has("ratio_intro") ? "ratio" : "ratio_intro";
+            learned.add("combat");
+        }
+
+        if (!learned.has("tribes")) {
+            const alive = ["tribe", "tribe_2", "tribe_3"].filter((role) => !dead(role));
+            const bordering: string[] = Array.isArray(f.bordering_faction_ids)
+                ? f.bordering_faction_ids
+                : f.contact_faction_ids || [];
+            const found = learned.has("tribe_found") || learned.has("tribe_spotted");
+            if (!found) {
+                if (alive.some((role) => bordering.includes(role)))
+                    // The dialogue promises a recall only when there is a push to call back.
+                    return f.expanding ? "tribe_found" : "tribe_spotted";
+                // A tribe out of reach (water, walled in) must not block the tutorial.
+                if (!reachSince) reachSince = seconds;
+                if (alive.includes("tribe") && seconds - reachSince < 120) return "tribe_reach";
+                learned.add("tribes");
+            } else if (!learned.has("tribe_conquer")) {
+                if (satisfied && active === "tribe_recall") learned.add("tribe_recall");
+                if (satisfied && active === "tribe_attack") learned.add("tribe_attack");
+                if (learned.has("tribe_found") && !learned.has("tribe_recall")) {
+                    if (f.expanding) return "tribe_recall";
+                    learned.add("tribe_recall");
+                }
+                // Attack with everyone home: wait for the recalled troops.
+                if (f.troops_returning && !learned.has("tribe_attack")) return "tribe_recall";
+                // Eaten: one tribe fewer than when it was found.
+                tribesAtFind ??= alive.length;
+                if (alive.length < tribesAtFind) learned.add("tribe_conquer");
+                else return learned.has("tribe_attack") ? "tribe_conquer" : "tribe_attack";
+            }
+            if (learned.has("tribe_conquer") && !learned.has("tribe_eaten")) return "tribe_eaten";
+            learned.add("tribes");
+        }
 
         if (restoreCity) {
             if (!ready.City) return busy.City ? "city_ready" : "city_place";
             restoreCity = false;
         }
-        if (!learned.has("development")) {
-            if (!learned.has("city_intro")) return "city_intro";
-            if (!ready.City)
-                return busy.City?.level >= 1 ? "city_era2_ready" : busy.City ? "city_ready" : "city_place";
-            if (!ready.Tower && !busy.Tower) return "tower_place";
-            if (!ready.Tower) return "tower_ready";
-            if (ready.City.level < 2) {
-                if (!learned.has("era2_intro")) return "era2_intro";
-                if (busy.City && busy.City.level >= ready.City.level) return "city_era2_ready";
-                return selected(ready.City) ? "city_era2" : "city_select_era2";
-            }
-            if (!ready.Farm && !busy.Farm) return "farm_place";
-            if (!ready.Farm) return "farm_ready";
-            if (!ready.TradingPost && !busy.TradingPost) return "trading_place";
-            if (!ready.TradingPost) return "trading_ready";
-            if (!f.manual_builds) return "city_place";
-            learned.add("development");
-        }
-
         if (!learned.has("diplomacy")) {
             if (!learned.has("diplomacy_intro") && (!dead("first_ally") || !dead("second_ally")))
                 return "diplomacy_intro";
@@ -240,6 +378,40 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             learned.add("diplomacy");
         }
 
+        if (!learned.has("development")) {
+            if (!learned.has("gold_intro") && !ready.City && !busy.City) return "gold_intro";
+            if (!learned.has("city_intro") && !ready.City && !busy.City) return "city_intro";
+            if (!ready.City)
+                return busy.City?.level >= 1 ? "city_era2_ready" : busy.City ? "city_ready" : "city_place";
+            if (!ready.Tower && !busy.Tower) {
+                return learned.has("tower_intro") ? "tower_place" : "tower_intro";
+            }
+            if (!ready.Tower) return "tower_ready";
+            if (ready.City.level < 2) {
+                if (!learned.has("era2_intro")) return "era2_intro";
+                if (busy.City && busy.City.level >= ready.City.level) return "city_era2_ready";
+                return selected(ready.City) ? "city_era2" : "city_select_era2";
+            }
+            if (!ready.Farm && !busy.Farm) {
+                return learned.has("farm_intro") ? "farm_place" : "farm_intro";
+            }
+            if (!ready.Farm) return "farm_ready";
+            if (!ready.Factory && !busy.Factory) {
+                return learned.has("factory_intro") ? "factory_place" : "factory_intro";
+            }
+            if (!ready.Factory) return "factory_ready";
+            if (!ready.TradingPost && !busy.TradingPost) {
+                return learned.has("trading_intro") ? "trading_place" : "trading_intro";
+            }
+            if (!ready.TradingPost) return "trading_ready";
+            if (!ready.MilitaryCamp && !busy.MilitaryCamp) {
+                return learned.has("camp_school_intro") ? "camp_school_place" : "camp_school_intro";
+            }
+            if (!ready.MilitaryCamp) return "camp_school_ready";
+            if (!f.manual_builds) return "city_place";
+            learned.add("development");
+        }
+
         // A map probe is asynchronous. An old HUD with no anchor is not a
         // negative answer. Retry unreachable water later, without blocking land.
         if (
@@ -248,7 +420,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             f.has_shore &&
             seconds >= retryLanding &&
             !f.placing &&
-            !(f.warships_owned && (!f.warship_move_orders || !f.warship_patrol_orders))
+            !(ready.Port && f.warships_owned && (!f.warship_move_orders || !f.warship_patrol_orders))
         ) {
             if (f.manual_transports) {
                 if (!boatSentAt) boatSentAt = Date.now();
@@ -273,22 +445,26 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         if (satisfied && active === "warship_patrol") learned.add("naval");
         if (f.warship_move_orders && f.warship_patrol_orders) learned.add("naval");
         if (!learned.has("naval")) {
-            if (f.warships_owned) {
-                if (!f.warships_selected) return "warship_select";
-                if (!f.warship_move_orders)
-                    return f.warship_move_targeting ? "warship_move" : "warship_move_mode";
-                return f.warship_move_settled ? "warship_patrol" : "warship_arrive";
-            }
-            if (ready.Port || busy.Port || (f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval"))) {
+            // Always teach building a coastal Port before warship orders, even if a warship already exists.
+            if (!ready.Port && !busy.Port && f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
                 if (!learned.has("naval_intro")) return "naval_intro";
             }
-            if (ready.Port) return ready.Port.queued ? "warship_ready" : "warship_queue";
-            if (busy.Port) return "port_ready";
-            if (f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
-                if (f.guide_focus !== "naval" || f.port_site_ready) return "port_place";
-                if (busy.City) return "coast_city_ready";
-                if (f.coast_city_needed) return "coast_city_place";
-                retryPort = seconds + 30;
+            if (!ready.Port) {
+                if (busy.Port) return "port_ready";
+                if (f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
+                    if (f.guide_focus !== "naval" || f.port_site_ready) return "port_place";
+                    if (busy.City) return "coast_city_ready";
+                    if (f.coast_city_needed) return "coast_city_place";
+                    retryPort = seconds + 30;
+                }
+            } else {
+                if (f.warships_owned) {
+                    if (!f.warships_selected) return "warship_select";
+                    if (!f.warship_move_orders)
+                        return f.warship_move_targeting ? "warship_move" : "warship_move_mode";
+                    return f.warship_move_settled ? "warship_patrol" : "warship_arrive";
+                }
+                return ready.Port.queued ? "warship_ready" : "warship_queue";
             }
         }
 
@@ -422,6 +598,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         next(f: CampaignRecord, ui: CampaignRecord, step: CampaignStep, satisfied: boolean) {
             const cue = step.id.slice(prefix.length);
             const targetId = prefix + choose(f, ui, cue, satisfied);
+            recordSchoolCompletions(f);
             if (targetId === step.id || !satisfied || !shouldHoldAfterComplete(step, cue)) {
                 if (holdStepId === step.id && targetId !== step.id) {
                     holdStepId = null;
@@ -451,6 +628,11 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             if (id.startsWith(prefix + "warship_") && !id.endsWith("_queue") && !id.endsWith("_ready"))
                 return id === prefix + "warship_move" ? "fleet_move" : "fleet";
             return objectiveFor.get(id);
+        },
+        takeCelebration(): CampaignSchoolCelebration | null {
+            const next = pendingCelebration;
+            pendingCelebration = null;
+            return next;
         },
         exportLearned() {
             return Array.from(learned);

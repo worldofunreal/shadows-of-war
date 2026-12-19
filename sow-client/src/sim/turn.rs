@@ -16,9 +16,11 @@ fn apply_intents_with_local_feedback(
     let mut turn_time = None;
     let mut expanded = 0;
     let mut attacked = 0;
+    let mut expand_tile = None;
     let spent = engine.apply_intents_with_troop_feedback(intents, Some(my_id), |attack| {
         if attack.target_owner == 0 {
             expanded += 1;
+            expand_tile = attack.target_tile.or(expand_tile);
         } else {
             attacked += 1;
         }
@@ -33,6 +35,9 @@ fn apply_intents_with_local_feedback(
     if let Some(manual) = manual {
         manual.manual_expansions += expanded;
         manual.manual_attacks += attacked;
+        if expand_tile.is_some() {
+            manual.last_expand_tile = expand_tile;
+        }
         for order in intents.iter().filter(|order| order.player_id == my_id) {
             use sow_core::protocol::GameplayIntent;
             match &order.intent {

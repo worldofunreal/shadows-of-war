@@ -1,4 +1,5 @@
 import { campaignBaseExpressions } from "./campaign/rules.ts";
+import { closeLayer, layerOpen, openLayer } from "./layer-motion.ts";
 import {
     avatarAtlasCell,
     loadAvatarImage,
@@ -17,6 +18,7 @@ import type {
     CampaignFaction,
     CampaignMachineView,
     CampaignRecord,
+    CampaignSchoolCelebration,
     CampaignStep,
     CampaignView,
     CampaignViewApi,
@@ -121,7 +123,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     root.classList.add("sow-story");
     root.classList.toggle("has-guide-skip", Boolean(options.guideSkipLabel));
     root.innerHTML =
-        '<div class="sow-story__shade" hidden></div>' +
+        '<div class="sow-story__shade sow-layer" hidden></div>' +
         '<article class="sow-story__dialog" tabindex="-1" hidden>' +
         '<div class="sow-story__main"><div class="sow-story__portrait" hidden><img alt="" draggable="false"><span class="sow-story__portrait-line" aria-hidden="true"></span></div>' +
         '<div class="sow-story__conversation"><header class="sow-story__heading"><button class="sow-story__close" type="button" data-story-dismiss>×</button></header>' +
@@ -138,7 +140,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         uid +
         '-hint"></p><div class="sow-story__meter"><progress></progress><output></output></div></div>' +
         '<button class="sow-story__locate" type="button" data-story-focus>⌖</button></aside>' +
-        '<div class="sow-story__spotlight" aria-hidden="true" hidden></div>' +
+        '<div class="sow-story__spotlight sow-layer sow-guide-dim" aria-hidden="true" hidden></div>' +
         '<div class="sow-story__stage" hidden>' +
         '<div class="sow-story__confetti" aria-hidden="true"></div>' +
         '<div class="sow-story__host" data-host-side="left" data-host-idle="none">' +
@@ -146,6 +148,19 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         '<div class="sow-story__host-figure"><span class="sow-story__host-shadow" aria-hidden="true"></span><img class="sow-story__host-sprite" alt="" draggable="false"></div>' +
         '<div class="sow-story__host-callout" role="status" aria-live="polite" hidden><p class="sow-story__host-callout-text"></p></div>' +
         "</div></div>" +
+        '<aside class="sow-story__mastery" role="status" aria-live="polite" aria-atomic="true" hidden>' +
+        '<span class="sow-story__mastery-beam" aria-hidden="true"></span>' +
+        '<span class="sow-story__mastery-sparks" aria-hidden="true"></span>' +
+        '<span class="sow-story__mastery-emblem" aria-hidden="true">' +
+        '<span class="sow-story__mastery-ring"></span>' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' +
+        '</span>' +
+        '<span class="sow-story__mastery-copy">' +
+        '<span class="sow-story__mastery-kicker"></span>' +
+        '<strong class="sow-story__mastery-title"></strong>' +
+        '</span>' +
+        '<span class="sow-story__mastery-count"></span>' +
+        '</aside>' +
         '<button class="sow-story__guide-skip" type="button" data-story-guide-skip hidden></button>' +
         '<div class="sow-story__gesture" data-tutorial-hand hidden><span class="sow-story__ripple" aria-hidden="true"></span><span class="sow-story__hand" aria-hidden="true"><img alt="" draggable="false" data-pose="point"><img alt="" draggable="false" data-pose="press"><img alt="" draggable="false" data-pose="pinch-closed"><img alt="" draggable="false" data-pose="pinch-mid"><img alt="" draggable="false" data-pose="pinch-open"></span><span class="sow-story__zoom" aria-hidden="true"><span class="sow-story__zoom-wheel"></span></span><span class="sow-story__pan-keys" aria-hidden="true"><kbd>↑</kbd><span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></span><span class="sow-story__gesture-label" role="status" aria-live="polite" aria-atomic="true" hidden><span class="sow-story__gesture-copy"></span><span class="sow-story__gesture-hint" hidden></span><span class="sow-story__gesture-metric" hidden><span class="sow-story__distance-tile" aria-hidden="true"></span><b class="sow-story__zoom-current"></b><i aria-hidden="true">→</i><span class="sow-story__distance-target" aria-hidden="true">⌖</span><b class="sow-story__zoom-target"></b></span></span></div>';
     const find = <T extends Element = HTMLElement>(selector: string): T => root.querySelector<T>(selector)!;
@@ -170,8 +185,16 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     const objective = find(".sow-story__objective"),
         objectiveTitle = objective.querySelector<HTMLHeadingElement>("h3")!,
         hint = objective.querySelector<HTMLParagraphElement>("p")!;
-    const meter = objective.querySelector<HTMLProgressElement>("progress")!,
+    const meterWrap = objective.querySelector<HTMLElement>(".sow-story__meter")!,
+        meter = objective.querySelector<HTMLProgressElement>("progress")!,
         amount = objective.querySelector<HTMLOutputElement>("output")!;
+    const mastery = find(".sow-story__mastery"),
+        masteryBeam = find(".sow-story__mastery-beam"),
+        masteryRing = find(".sow-story__mastery-ring"),
+        masterySparks = find(".sow-story__mastery-sparks"),
+        masteryKicker = find(".sow-story__mastery-kicker"),
+        masteryTitle = find(".sow-story__mastery-title"),
+        masteryCount = find(".sow-story__mastery-count");
     const gesture = find(".sow-story__gesture"),
         gestureLabel = find(".sow-story__gesture-label"),
         gestureCopy = find(".sow-story__gesture-copy"),
@@ -250,22 +273,227 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         stage.hidden = true;
         root.classList.remove("has-host");
     }
-    function spawnHostConfetti(count: number) {
-        hostConfetti.replaceChildren();
-        const colors = ["#f5c249", "#48c78e", "#ff6b6b", "#7ce8ff", "#fff1bd"];
-        const sparks = doc.createDocumentFragment();
-        for (let i = 0; i < count; i++) {
-            const spark = doc.createElement("i");
-            const angle = (-115 + (i / (count - 1)) * 140 + ((i % 3) - 1) * 8) * (Math.PI / 180);
-            const dist = 110 + (i % 4) * 48;
-            spark.style.setProperty("--cx", Math.round(Math.cos(angle) * dist) + "px");
-            spark.style.setProperty("--cy", Math.round(Math.sin(angle) * dist - 40) + "px");
-            spark.style.setProperty("--cr", ((i % 2 === 0 ? 1 : -1) * (140 + i * 24)) + "deg");
-            spark.style.setProperty("--cd", (i * 22) + "ms");
-            spark.style.setProperty("--cc", colors[i % colors.length]);
-            sparks.appendChild(spark);
+    let masteryTimer = 0,
+        masteryAnimations: Animation[] = [],
+        hostCelebrateTimer = 0,
+        hostCelebrateActive = false,
+        hostCelebrateRestoreSprite = "";
+    const hostConfettiPool: HTMLElement[] = [];
+    const masterySparkPool: HTMLElement[] = [];
+    function clearCelebrationTimers() {
+        if (masteryTimer) {
+            clearTimeout(masteryTimer);
+            masteryTimer = 0;
         }
-        hostConfetti.appendChild(sparks);
+        if (hostCelebrateTimer) {
+            clearTimeout(hostCelebrateTimer);
+            hostCelebrateTimer = 0;
+        }
+        hostCelebrateActive = false;
+        hostCelebrateRestoreSprite = "";
+        for (const anim of masteryAnimations) anim.cancel();
+        masteryAnimations = [];
+        mastery.hidden = true;
+    }
+    function ensureSparkPool(container: HTMLElement, pool: HTMLElement[], count: number) {
+        if (pool.length >= count) return;
+        const fragment = doc.createDocumentFragment();
+        while (pool.length < count) {
+            const node = doc.createElement("i");
+            node.style.opacity = "0";
+            pool.push(node);
+            fragment.appendChild(node);
+        }
+        container.appendChild(fragment);
+    }
+    function firePooledBurst(
+        container: HTMLElement,
+        pool: HTMLElement[],
+        count: number,
+        spreadDeg: number,
+        baseAngleDeg: number,
+        minDist: number,
+        stepDist: number,
+        durationMs: number,
+        liftY: number,
+    ) {
+        const colors = ["#f5c249", "#ffe39a", "#48c78e", "#7ce8ff", "#fff6d6"];
+        ensureSparkPool(container, pool, count);
+        for (let i = 0; i < pool.length; i++) {
+            const spark = pool[i];
+            if (i >= count) {
+                spark.style.opacity = "0";
+                continue;
+            }
+            const tPos = count > 1 ? i / (count - 1) : 0.5;
+            const angle = (baseAngleDeg + tPos * spreadDeg + ((i % 3) - 1) * 9) * (Math.PI / 180);
+            const dist = minDist + (i % 4) * stepDist;
+            const dx = Math.round(Math.cos(angle) * dist);
+            const dy = Math.round(Math.sin(angle) * dist + liftY);
+            const rot = (i % 2 === 0 ? 1 : -1) * (120 + i * 26);
+            spark.style.setProperty("--cc", colors[i % colors.length]);
+            if (typeof spark.animate === "function") {
+                const anim = spark.animate(
+                    [
+                        { opacity: 0, transform: "translate3d(0, 0, 0) rotate(0deg) scale(0.4)" },
+                        { opacity: 1, transform: `translate3d(${Math.round(dx * 0.25)}px, ${Math.round(dy * 0.25)}px, 0) rotate(${Math.round(rot * 0.25)}deg) scale(1)`, offset: 0.16 },
+                        { opacity: 1, transform: `translate3d(${Math.round(dx * 0.72)}px, ${Math.round(dy * 0.72)}px, 0) rotate(${Math.round(rot * 0.7)}deg) scale(0.95)`, offset: 0.65 },
+                        { opacity: 0, transform: `translate3d(${dx}px, ${dy + 26}px, 0) rotate(${rot}deg) scale(0.55)` },
+                    ],
+                    {
+                        duration: durationMs,
+                        delay: i * 18,
+                        easing: "cubic-bezier(.16, .84, .32, 1)",
+                        fill: "forwards",
+                    },
+                );
+                masteryAnimations.push(anim);
+            }
+        }
+    }
+    function spawnHostConfetti(count: number) {
+        firePooledBurst(hostConfetti, hostConfettiPool, count, 140, -115, 110, 48, 1250, -40);
+    }
+    function celebrateSchool(celebration: CampaignSchoolCelebration) {
+        if (destroyed || !model || root.hidden || model.step.type === "end") return;
+        const reducedMotion = reducedMotionActive();
+        const liteEffects = touchEffects?.matches === true;
+        clearCelebrationTimers();
+        const schoolKey = "tutorial.campaign_school_" + celebration.id;
+        const schoolName = t(schoolKey);
+        const kicker = t("tutorial.campaign_school_complete_kicker");
+        setText(masteryKicker, kicker && kicker !== "tutorial.campaign_school_complete_kicker" ? kicker : "School Complete");
+        setText(masteryTitle, schoolName && schoolName !== schoolKey ? schoolName : celebration.id);
+        setText(masteryCount, `${celebration.index} / ${celebration.total}`);
+        mastery.hidden = false;
+        if (!reducedMotion && typeof mastery.animate === "function") {
+            masteryAnimations.push(
+                mastery.animate(
+                    [
+                        { opacity: 0, transform: "translate3d(0, -18px, 0) scale(0.92)" },
+                        { opacity: 1, transform: "translate3d(0, 2px, 0) scale(1.025)", offset: 0.14 },
+                        { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)", offset: 0.22 },
+                        { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)", offset: 0.82 },
+                        { opacity: 0, transform: "translate3d(0, -10px, 0) scale(0.96)" },
+                    ],
+                    { duration: 2400, easing: "cubic-bezier(.2, .85, .3, 1)", fill: "forwards" },
+                ),
+            );
+            if (typeof masteryRing.animate === "function") {
+                masteryAnimations.push(
+                    masteryRing.animate(
+                        [
+                            { opacity: 0.9, transform: "scale(0.65)" },
+                            { opacity: 0, transform: "scale(2.1)" },
+                        ],
+                        { duration: 760, easing: "cubic-bezier(.16, .84, .32, 1)", fill: "forwards" },
+                    ),
+                );
+            }
+            if (typeof masteryBeam.animate === "function") {
+                masteryAnimations.push(
+                    masteryBeam.animate(
+                        [
+                            { opacity: 0, transform: "translate3d(-110%, 0, 0) skewX(-22deg)" },
+                            { opacity: 0.55, transform: "translate3d(0%, 0, 0) skewX(-22deg)", offset: 0.45 },
+                            { opacity: 0, transform: "translate3d(130%, 0, 0) skewX(-22deg)" },
+                        ],
+                        { duration: 860, delay: 90, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "forwards" },
+                    ),
+                );
+            }
+            firePooledBurst(
+                masterySparks,
+                masterySparkPool,
+                liteEffects ? 6 : 10,
+                320,
+                -160,
+                42,
+                22,
+                920,
+                -6,
+            );
+        } else if (typeof mastery.animate === "function") {
+            masteryAnimations.push(
+                mastery.animate(
+                    [
+                        { opacity: 0 },
+                        { opacity: 1, offset: 0.12 },
+                        { opacity: 1, offset: 0.85 },
+                        { opacity: 0 },
+                    ],
+                    { duration: 2100, fill: "forwards" },
+                ),
+            );
+        }
+        masteryTimer = setTimeout(() => {
+            masteryTimer = 0;
+            mastery.hidden = true;
+            masteryAnimations = [];
+        }, 2450);
+
+        const hostVisible =
+            !stage.hidden &&
+            root.classList.contains("has-host") &&
+            hostBox.dataset.hostModal === "false" &&
+            view?.matchMedia?.("(orientation: portrait)").matches !== true;
+        if (hostVisible && !reducedMotion) {
+            spawnHostConfetti(liteEffects ? 8 : 18);
+            if (typeof hostFigure.animate === "function") {
+                masteryAnimations.push(
+                    hostFigure.animate(
+                        [
+                            { transform: "translate3d(0, 0, 0) scale(1)" },
+                            { transform: "translate3d(0, -14px, 0) scale(1.045)", offset: 0.25 },
+                            { transform: "translate3d(0, 0, 0) scale(0.99)", offset: 0.5 },
+                            { transform: "translate3d(0, -7px, 0) scale(1.02)", offset: 0.72 },
+                            { transform: "translate3d(0, 0, 0) scale(1)" },
+                        ],
+                        { duration: 680, easing: "cubic-bezier(.2, .85, .3, 1)" },
+                    ),
+                );
+            }
+            const celebrateSrc = options.asset("campaign/sprites/six_sky_celebrate.webp");
+            const restoreSprite = lastHostSprite;
+            if (restoreSprite && restoreSprite !== "six_sky_celebrate") {
+                hostCelebrateActive = true;
+                hostCelebrateRestoreSprite = restoreSprite;
+                const reqId = ++hostPoseRequestId;
+                portraitImage(celebrateSrc, "six_sky", "school_celebrate", model.definition.episode_id).then(
+                    (sprite) => {
+                        if (destroyed || reqId !== hostPoseRequestId || !hostCelebrateActive || !sprite || root.hidden)
+                            return;
+                        sprite.className = hostSprite.className;
+                        sprite.dataset.pose = "six_sky_celebrate";
+                        hostSprite.replaceWith(sprite);
+                        hostSprite = sprite;
+                        hostSprite.hidden = false;
+                    },
+                );
+                hostCelebrateTimer = setTimeout(() => {
+                    hostCelebrateTimer = 0;
+                    if (!hostCelebrateActive || destroyed || root.hidden) return;
+                    const targetSprite = lastHostSprite || hostCelebrateRestoreSprite;
+                    hostCelebrateActive = false;
+                    hostCelebrateRestoreSprite = "";
+                    if (!targetSprite || targetSprite === "six_sky_celebrate" || !model) return;
+                    const restoreReq = ++hostPoseRequestId;
+                    portraitImage(
+                        options.asset("campaign/sprites/" + targetSprite + ".webp"),
+                        "six_sky",
+                        model.step.id,
+                        model.definition.episode_id,
+                    ).then((sprite) => {
+                        if (destroyed || restoreReq !== hostPoseRequestId || !sprite || root.hidden) return;
+                        sprite.className = hostSprite.className;
+                        sprite.dataset.pose = targetSprite;
+                        hostSprite.replaceWith(sprite);
+                        hostSprite = sprite;
+                        hostSprite.hidden = false;
+                    });
+                }, 1600);
+            }
+        }
     }
     function triggerHostPoke(hostConfig: CampaignRecord) {
         if (!model || !hostConfig || hostConfig.interactive !== true) return;
@@ -409,7 +637,13 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostSwapAnimation.cancel();
             hostSwapAnimation = null;
         }
-        hostConfetti.replaceChildren();
+        hostSwapAnimation = null;
+        if (hostCelebrateTimer) {
+            clearTimeout(hostCelebrateTimer);
+            hostCelebrateTimer = 0;
+        }
+        hostCelebrateActive = false;
+        hostCelebrateRestoreSprite = "";
         const playEntrance = () => {
             if (!reducedMotion && typeof hostBox.animate === "function") {
                 const enterKind = firstAppearance
@@ -557,6 +791,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     function preparePortraits(definition: CampaignDefinition) {
         if (preparedDefinitions.has(definition)) return;
         preparedDefinitions.add(definition);
+        if (definition.episode_id === "deploy_ffa") {
+            portraitImage(
+                options.asset("campaign/sprites/six_sky_celebrate.webp"),
+                "six_sky",
+                "preload_celebrate",
+                definition.episode_id,
+            );
+        }
         const roster = typeof options.roster === "function" ? options.roster() : options.roster;
         (Object.entries(definition.speakers || {}) as [string, CampaignRecord][]).forEach(
             ([key, character]) => {
@@ -895,9 +1137,13 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gestureMetric.classList.remove("is-text");
             gestureMetric.classList.add("is-distance");
             const isProgress = metric.mode === "progress";
+            const ratio = Math.max(0, Math.min(1, current / Math.max(1, target)));
             gestureMetric.classList.toggle("is-progress", isProgress);
-            if (isProgress)
-                gestureMetric.style.setProperty("--drag-progress", Math.min(100, 100 * current / Math.max(1, target)) + "%");
+            gestureMetric.classList.toggle("is-complete", isProgress && ratio >= 1);
+            if (isProgress) {
+                gestureMetric.style.setProperty("--drag-progress-ratio", ratio.toFixed(4));
+                gestureMetric.style.setProperty("--drag-progress", (ratio * 100).toFixed(2) + "%");
+            }
             gestureLabel.classList.add("has-distance-metric");
             setText(
                 guideCurrent,
@@ -917,7 +1163,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             }
             return;
         }
-        gestureMetric.classList.remove("is-distance", "is-progress");
+        gestureMetric.classList.remove("is-distance", "is-progress", "is-complete");
         setText(guideArrow, "→");
         gestureLabel.classList.remove("has-distance-metric");
         gestureMetric.removeAttribute("role");
@@ -1043,6 +1289,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             guidePositionStepId = null;
             clearHomeGuideAnimation();
             clearHostState();
+            closeLayer(spotlight);
+            closeLayer(shade);
             gesture.classList.remove("is-following", "is-camera-following", "is-status", "is-compact");
             clearNudge();
             clearGuideMetric();
@@ -1069,7 +1317,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             context.localeScript || doc.documentElement.dataset.localeScript || "latin";
         const modal = ["scene", "choice", "end"].includes(step.type);
         dialog.hidden = !modal;
-        shade.hidden = !modal;
+        if (modal) openLayer(shade);
+        else closeLayer(shade);
         root.classList.toggle("is-chapter", step.presentation === "chapter");
         // Authored titles stay visible unless explicitly hidden; chapter cards keep theirs.
         const showTitle =
@@ -1295,8 +1544,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         setText(hint, context.hintOverride || t(step.hint_key || step.body_key));
         hint.hidden = !hint.textContent;
         const progress = model.progress;
-        objective.querySelector<HTMLElement>(".sow-story__meter")!.hidden =
-            progress.target <= 1;
+        const barOnlyProgress = context.guideMetric?.mode === "progress";
+        meterWrap.hidden = progress.target <= 1;
+        meterWrap.classList.toggle("is-bar-only", barOnlyProgress);
         meter.max = Math.max(1, progress.target);
         meter.value = progress.current;
         meter.setAttribute("aria-label", t(step.title_key));
@@ -1306,14 +1556,16 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             !step.trigger?.comparison;
         setText(
             amount,
-            isTerritoryPercent
-                ? Math.max(0, Math.min(100, progress.current)).toFixed(2) +
-                      "% / " +
-                      Math.ceil(progress.target) +
-                      "%"
-                : Math.floor(progress.current).toLocaleString() +
-                      " / " +
-                      Math.ceil(progress.target).toLocaleString(),
+            barOnlyProgress
+                ? ""
+                : isTerritoryPercent
+                  ? Math.max(0, Math.min(100, progress.current)).toFixed(2) +
+                        "% / " +
+                        Math.ceil(progress.target) +
+                        "%"
+                  : Math.floor(progress.current).toLocaleString() +
+                        " / " +
+                        Math.ceil(progress.target).toLocaleString(),
         );
         const focus = find("[data-story-focus]");
         const hasMapTarget =
@@ -1418,8 +1670,17 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         gestureHint.hidden = !showGestureHint;
         if (showGestureHint)
             setText(gestureHint, cameraCue ? cameraCueHint : context.gestureHint || context.hintOverride);
+        // A tapped UI target is done: the guide leaves at once, even while the step lingers
+        // (e.g. Home keeps its step until the camera arrives).
+        const uiGuideDone = Boolean(
+            step.guide?.kind === "ui" &&
+            model.progress &&
+            model.progress.target > 0 &&
+            model.progress.current >= model.progress.target,
+        );
         const guideVisible = Boolean(
             !modal &&
+            !uiGuideDone &&
             !anchor?.waiting &&
             step.guide &&
             anchor &&
@@ -1442,16 +1703,18 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         gesture.classList.toggle("is-construction-waiting", anchor?.waiting === true);
         gesture.classList.toggle("is-status", statusDrawable);
         gesture.classList.toggle("is-compact", compactViewport);
-        spotlight.hidden = !guideVisible || !anchor.width;
-        spotlight.classList.toggle(
-            "is-dimmed",
-            // `dim_outside: false` keeps the map lit while the player still acts on it.
-            Boolean(guideVisible && step.dim_outside !== false && (anchor.dimOutside || step.guide.kind === "ui")),
-        );
+        if (guideVisible && anchor.width) {
+            openLayer(spotlight);
+            spotlight.classList.toggle(
+                "is-dimmed",
+                // `dim_outside: false` keeps the map lit while the player still acts on it.
+                step.dim_outside !== false && Boolean(anchor.dimOutside || step.guide.kind === "ui"),
+            );
+        } else closeLayer(spotlight);
         guideSkip.hidden = !(
             options.guideSkipLabel &&
             options.onDismiss &&
-            !spotlight.hidden &&
+            layerOpen(spotlight) &&
             spotlight.classList.contains("is-dimmed")
         );
         if (!guideSkip.hidden) {
@@ -1695,10 +1958,12 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     }
     return {
         render,
+        celebrateSchool,
         repositionGuide,
         destroy() {
             releaseFocus();
             clearHomeGuideAnimation();
+            clearCelebrationTimers();
             clearHostState();
             clearNudge();
             clearGuideMetric();
