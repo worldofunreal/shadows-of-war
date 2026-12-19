@@ -3007,7 +3007,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '</button><button class="sow-hud__betrayal-confirm" id="sow-hud-betrayal-confirm" type="button" data-command="confirm_betrayal">' +
       statusIcon("traitor", "sow-hud__inline-icon") +
       '<span id="sow-hud-betrayal-confirm-label">' +
-      SOW_t("hud.attack") +
+      SOW_t("hud.map_action_attack") +
       "</span>" +
       "</button></div>" +
       "  </section>" +
@@ -11739,7 +11739,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           betrayal.is_teammate ? "endgame.cancel" : "hud.keep_alliance",
         );
         hudRefs!.betrayalConfirmLabel.textContent = SOW_t(
-          betrayal.is_fleet ? "hud.map_action_fleet" : "hud.attack",
+          betrayal.is_fleet ? "hud.map_action_fleet" : "hud.map_action_attack",
         );
         renderPlayerIdentity(
           hudRefs!.betrayalIdentity,

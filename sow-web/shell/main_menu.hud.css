@@ -920,14 +920,14 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__hover-header {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px 6px;
   min-width: 0;
 }
 
 .sow-hud__hover-name {
-  flex: 1 1 auto;
+  flex: 0 0 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
