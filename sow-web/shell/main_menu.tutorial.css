@@ -648,11 +648,36 @@
   animation: story-hover 1.5s ease-in-out infinite;
 }
 .sow-story__hand img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
   transform-origin: 0 0;
+  opacity: 0;
+}
+/* One pose shows at a time: point at rest, press on contact, three pinch frames for zoom. */
+.sow-story__hand img[data-pose="point"] {
+  opacity: 1;
+}
+.sow-story__gesture[data-gesture="tap"] .sow-story__hand img[data-pose="point"] {
+  animation: story-tap-point 1.5s infinite;
+}
+.sow-story__gesture[data-gesture="tap"] .sow-story__hand img[data-pose="press"] {
+  animation: story-tap-press 1.5s infinite;
+}
+.sow-story__gesture[data-gesture="hold"] .sow-story__hand img[data-pose="point"] {
+  animation: story-hold-point 2s infinite;
+}
+.sow-story__gesture[data-gesture="hold"] .sow-story__hand img[data-pose="press"] {
+  animation: story-hold-press 2s infinite;
+}
+.sow-story__gesture[data-gesture="drag"]:not([data-guide-path="true"]) .sow-story__hand img[data-pose="point"] {
+  animation: story-drag-point 1.8s infinite;
+}
+.sow-story__gesture[data-gesture="drag"]:not([data-guide-path="true"]) .sow-story__hand img[data-pose="press"] {
+  animation: story-drag-press 1.8s infinite;
 }
 /* The hand points up-left; near the right edge it is mirrored to point inward and stay on screen.
    `scale` composes with the appear animation's `transform`. */
@@ -778,39 +803,27 @@
   display: none;
 }
 .sow-story__gesture[data-gesture^="zoom_"] .sow-story__hand {
+  animation: none;
+}
+.sow-story__gesture[data-gesture^="zoom_"] .sow-story__hand img[data-pose="point"] {
+  opacity: 0;
+}
+.sow-story__gesture[data-gesture="zoom_in"] .sow-story__hand img[data-pose="pinch-closed"],
+.sow-story__gesture[data-gesture="zoom_out"] .sow-story__hand img[data-pose="pinch-open"] {
+  animation: story-pinch-first 1.5s infinite;
+}
+.sow-story__gesture[data-gesture^="zoom_"] .sow-story__hand img[data-pose="pinch-mid"] {
+  animation: story-pinch-middle 1.5s infinite;
+}
+.sow-story__gesture[data-gesture="zoom_in"] .sow-story__hand img[data-pose="pinch-open"],
+.sow-story__gesture[data-gesture="zoom_out"] .sow-story__hand img[data-pose="pinch-closed"] {
+  animation: story-pinch-last 1.5s infinite;
+}
+.sow-story__gesture[data-gesture^="zoom_"][data-zoom-mode="wheel"] .sow-story__hand {
   display: none;
 }
-.sow-story__gesture[data-gesture^="zoom_"] .sow-story__zoom {
+.sow-story__gesture[data-gesture^="zoom_"][data-zoom-mode="wheel"] .sow-story__zoom {
   display: block;
-}
-.sow-story__zoom-fingers {
-  position: absolute;
-  inset: 20px 8px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.sow-story__zoom-fingers i {
-  width: 24px;
-  height: 40px;
-  border: 3px solid currentColor;
-  border-radius: 13px;
-  background: var(--sow-tactical-panel-base);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--story-accent) 35%, transparent);
-}
-.sow-story__zoom-fingers b {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  font: 800 24px/1 sans-serif;
-  transform: translate(-50%, -50%);
-  text-shadow: 0 0 8px #000;
-}
-.sow-story__zoom-fingers b::after {
-  content: "−";
-}
-.sow-story__gesture[data-gesture="zoom_in"] .sow-story__zoom-fingers b::after {
-  content: "+";
 }
 .sow-story__zoom-wheel {
   display: none;
@@ -1021,24 +1034,9 @@
   font-size: 18px;
   white-space: nowrap;
 }
-.sow-story__gesture[data-zoom-mode="wheel"] .sow-story__zoom-fingers {
-  display: none;
-}
 .sow-story__gesture[data-zoom-mode="wheel"] .sow-story__zoom-wheel {
   display: block;
   animation: story-wheel 1.2s ease-in-out infinite;
-}
-.sow-story__gesture[data-gesture="zoom_in"] .sow-story__zoom-fingers i:first-child {
-  animation: story-left-apart 1.5s ease-in-out infinite;
-}
-.sow-story__gesture[data-gesture="zoom_in"] .sow-story__zoom-fingers i:last-of-type {
-  animation: story-right-apart 1.5s ease-in-out infinite;
-}
-.sow-story__gesture[data-gesture="zoom_out"] .sow-story__zoom-fingers i:first-child {
-  animation: story-left-together 1.8s ease-in-out infinite;
-}
-.sow-story__gesture[data-gesture="zoom_out"] .sow-story__zoom-fingers i:last-of-type {
-  animation: story-right-together 1.8s ease-in-out infinite;
 }
 .sow-story__gesture[data-gesture="zoom_in"][data-zoom-mode="wheel"] .sow-story__zoom-wheel {
   animation-name: story-wheel-up;
@@ -1081,6 +1079,49 @@
   to {
     transform: scaleY(1);
   }
+}
+@keyframes story-tap-press {
+  0%, 30% { opacity: 0; }
+  30.1%, 50% { opacity: 1; }
+  50.1%, 100% { opacity: 0; }
+}
+@keyframes story-tap-point {
+  0%, 30% { opacity: 1; }
+  30.1%, 50% { opacity: 0; }
+  50.1%, 100% { opacity: 1; }
+}
+@keyframes story-hold-press {
+  0%, 20% { opacity: 0; }
+  20.1%, 80% { opacity: 1; }
+  80.1%, 100% { opacity: 0; }
+}
+@keyframes story-hold-point {
+  0%, 20% { opacity: 1; }
+  20.1%, 80% { opacity: 0; }
+  80.1%, 100% { opacity: 1; }
+}
+@keyframes story-drag-press {
+  0%, 18% { opacity: 0; }
+  18.1%, 82% { opacity: 1; }
+  82.1%, 100% { opacity: 0; }
+}
+@keyframes story-drag-point {
+  0%, 18% { opacity: 1; }
+  18.1%, 82% { opacity: 0; }
+  82.1%, 100% { opacity: 1; }
+}
+@keyframes story-pinch-first {
+  0%, 30% { opacity: 1; }
+  30.1%, 100% { opacity: 0; }
+}
+@keyframes story-pinch-middle {
+  0%, 30% { opacity: 0; }
+  30.1%, 55% { opacity: 1; }
+  55.1%, 100% { opacity: 0; }
+}
+@keyframes story-pinch-last {
+  0%, 55% { opacity: 0; }
+  55.1%, 100% { opacity: 1; }
 }
 @keyframes story-hold {
   0%,
@@ -1212,42 +1253,6 @@
   78% {
     opacity: 0;
     scale: 1.65;
-  }
-}
-@keyframes story-left-apart {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  50% {
-    transform: translateX(-8px);
-  }
-}
-@keyframes story-right-apart {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  50% {
-    transform: translateX(8px);
-  }
-}
-@keyframes story-left-together {
-  0%,
-  100% {
-    transform: translateX(-8px);
-  }
-  50% {
-    transform: translateX(0);
-  }
-}
-@keyframes story-right-together {
-  0%,
-  100% {
-    transform: translateX(8px);
-  }
-  50% {
-    transform: translateX(0);
   }
 }
 @keyframes story-wheel-up {

@@ -1007,7 +1007,9 @@ fn profile_for_distribution_path(path: &Path) -> Option<&'static str> {
     {
         return Some("ui_icon_128");
     }
-    if path == "gameplay/icons/tutorial_hand.webp" || path == "gameplay/icons/surrender_flag.webp" {
+    if path.starts_with("gameplay/icons/tutorial_hand")
+        || path == "gameplay/icons/surrender_flag.webp"
+    {
         return Some("ui_icon_256");
     }
     if path.starts_with("gameplay/atlas/") {
@@ -1217,7 +1219,7 @@ fn collect_art_preview_assets(root: &Path) -> Result<Vec<ArtPreviewAsset>> {
 }
 
 /// UI icon masters and their published path/profile.
-const ART_ICONS: [(&str, &str, &str, &str); 14] = [
+const ART_ICONS: [(&str, &str, &str, &str); 18] = [
     (
         "icons",
         "gold",
@@ -1247,6 +1249,30 @@ const ART_ICONS: [(&str, &str, &str, &str); 14] = [
         "icons",
         "tutorial-hand",
         "gameplay/icons/tutorial_hand.webp",
+        "ui_icon_256",
+    ),
+    (
+        "icons",
+        "tutorial-hand-press",
+        "gameplay/icons/tutorial_hand_press.webp",
+        "ui_icon_256",
+    ),
+    (
+        "icons",
+        "tutorial-hand-pinch-closed",
+        "gameplay/icons/tutorial_hand_pinch_closed.webp",
+        "ui_icon_256",
+    ),
+    (
+        "icons",
+        "tutorial-hand-pinch-mid",
+        "gameplay/icons/tutorial_hand_pinch_mid.webp",
+        "ui_icon_256",
+    ),
+    (
+        "icons",
+        "tutorial-hand-pinch-open",
+        "gameplay/icons/tutorial_hand_pinch_open.webp",
         "ui_icon_256",
     ),
     (

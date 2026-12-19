@@ -147,7 +147,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         '<div class="sow-story__host-callout" role="status" aria-live="polite" hidden><p class="sow-story__host-callout-text"></p></div>' +
         "</div></div>" +
         '<button class="sow-story__guide-skip" type="button" data-story-guide-skip hidden></button>' +
-        '<div class="sow-story__gesture" data-tutorial-hand hidden><span class="sow-story__ripple" aria-hidden="true"></span><span class="sow-story__hand" aria-hidden="true"><img alt="" draggable="false"></span><span class="sow-story__zoom" aria-hidden="true"><span class="sow-story__zoom-fingers"><i></i><i></i><b></b></span><span class="sow-story__zoom-wheel"></span></span><span class="sow-story__pan-keys" aria-hidden="true"><kbd>↑</kbd><span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></span><span class="sow-story__gesture-label" role="status" aria-live="polite" aria-atomic="true" hidden><span class="sow-story__gesture-copy"></span><span class="sow-story__gesture-hint" hidden></span><span class="sow-story__gesture-metric" hidden><span class="sow-story__distance-tile" aria-hidden="true"></span><b class="sow-story__zoom-current"></b><i aria-hidden="true">→</i><span class="sow-story__distance-target" aria-hidden="true">⌖</span><b class="sow-story__zoom-target"></b></span></span></div>';
+        '<div class="sow-story__gesture" data-tutorial-hand hidden><span class="sow-story__ripple" aria-hidden="true"></span><span class="sow-story__hand" aria-hidden="true"><img alt="" draggable="false" data-pose="point"><img alt="" draggable="false" data-pose="press"><img alt="" draggable="false" data-pose="pinch-closed"><img alt="" draggable="false" data-pose="pinch-mid"><img alt="" draggable="false" data-pose="pinch-open"></span><span class="sow-story__zoom" aria-hidden="true"><span class="sow-story__zoom-wheel"></span></span><span class="sow-story__pan-keys" aria-hidden="true"><kbd>↑</kbd><span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></span><span class="sow-story__gesture-label" role="status" aria-live="polite" aria-atomic="true" hidden><span class="sow-story__gesture-copy"></span><span class="sow-story__gesture-hint" hidden></span><span class="sow-story__gesture-metric" hidden><span class="sow-story__distance-tile" aria-hidden="true"></span><b class="sow-story__zoom-current"></b><i aria-hidden="true">→</i><span class="sow-story__distance-target" aria-hidden="true">⌖</span><b class="sow-story__zoom-target"></b></span></span></div>';
     const find = <T extends Element = HTMLElement>(selector: string): T => root.querySelector<T>(selector)!;
     const dialog = find(".sow-story__dialog"),
         shade = find(".sow-story__shade");
@@ -709,8 +709,11 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         portraitObserver.observe(conversation);
         portraitObserver.observe(root);
     }
-    const handImage = find<HTMLImageElement>(".sow-story__hand img");
-    handImage.src = options.asset("gameplay/icons/tutorial_hand.webp");
+    const handImage = find<HTMLElement>(".sow-story__hand");
+    for (const pose of handImage.querySelectorAll<HTMLImageElement>("img")) {
+        const suffix = pose.dataset.pose === "point" ? "" : "_" + pose.dataset.pose!.replace("-", "_");
+        pose.src = options.asset("gameplay/icons/tutorial_hand" + suffix + ".webp");
+    }
     const dismissButtons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-story-dismiss]"));
     const t = (key: string) => (key ? options.translate(key) : "");
     function avoidTopRightToolbar(x: number, y: number): { x: number; y: number } {
