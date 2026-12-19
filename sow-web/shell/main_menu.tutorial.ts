@@ -129,6 +129,7 @@ interface TutorialRuntime {
     completedSessionId: number;
     draftLeaderId?: string | null;
     lastCheckpointKey?: string | null;
+    closeGuide?: { step: string; control: HTMLElement } | null;
 }
 
 (function () {
@@ -490,25 +491,35 @@ interface TutorialRuntime {
         return shuffled([...females.slice(0, femaleCount), ...males.slice(0, 3 - femaleCount)]);
     }
 
+    function introFinished() {
+        const campaign = menuUi.state?.campaign;
+        return Boolean(campaign?.tutorial_completed || campaign?.tutorial_skipped);
+    }
+
     interface TutorialCheckpoint {
+        version: number;
         episode_id: string;
         leader_id: string | null;
         learned: string[];
         updated_at: number;
     }
 
-    const FALLBACK_CHECKPOINT_KEY = "sow_tutorial_checkpoint";
+    function localCheckpointKey() {
+        const account = menuUi.state?.account_id || window.SOW_PLATFORM_IDENTITY?.externalId;
+        return "sow_tutorial_checkpoint:" + encodeURIComponent(account || "anonymous");
+    }
 
     function readTutorialCheckpoint(): TutorialCheckpoint | null {
         try {
             const raw =
                 typeof window.SOW_loadTutorialCheckpoint === "function"
                     ? window.SOW_loadTutorialCheckpoint()
-                    : window.localStorage?.getItem(FALLBACK_CHECKPOINT_KEY);
+                    : window.localStorage?.getItem(localCheckpointKey());
             if (!raw) return null;
             const parsed = JSON.parse(raw);
-            if (!parsed || typeof parsed.episode_id !== "string") return null;
+            if (parsed?.episode_id !== "deploy_ffa" || (parsed.version ?? 1) !== 1) return null;
             return {
+                version: 1,
                 episode_id: parsed.episode_id,
                 leader_id: typeof parsed.leader_id === "string" ? parsed.leader_id : null,
                 learned: Array.isArray(parsed.learned)
@@ -527,7 +538,7 @@ interface TutorialRuntime {
             if (typeof window.SOW_saveTutorialCheckpoint === "function") {
                 window.SOW_saveTutorialCheckpoint(json);
             } else {
-                window.localStorage?.setItem(FALLBACK_CHECKPOINT_KEY, json);
+                window.localStorage?.setItem(localCheckpointKey(), json);
             }
         } catch {}
     }
@@ -538,7 +549,7 @@ interface TutorialRuntime {
             if (typeof window.SOW_clearTutorialCheckpoint === "function") {
                 window.SOW_clearTutorialCheckpoint();
             } else {
-                window.localStorage?.removeItem(FALLBACK_CHECKPOINT_KEY);
+                window.localStorage?.removeItem(localCheckpointKey());
             }
         } catch {}
     }
@@ -548,6 +559,7 @@ interface TutorialRuntime {
         if (key === runtime.lastCheckpointKey) return;
         runtime.lastCheckpointKey = key;
         writeTutorialCheckpoint({
+            version: 1,
             episode_id: episodeId,
             leader_id: leaderId,
             learned,
@@ -790,7 +802,7 @@ interface TutorialRuntime {
             playUiCue(AudioCue.UiBattleLaunch, UiBattleLaunchSubtype.Launch, 0.8);
             closeDraft(true);
             runtime.draftLeaderId = hero.slug;
-            syncTutorialCheckpoint(episodeId, hero.slug, []);
+            if (!introFinished()) syncTutorialCheckpoint(episodeId, hero.slug, []);
             if (prewarmSent && prewarmData) {
                 const chosenDefinition: CampaignDefinition = {
                     ...prewarmData.definition,
@@ -1361,10 +1373,7 @@ interface TutorialRuntime {
         const introDraftEpisode =
             menuUi.state?.campaign?.intro_hero_draft_episode || "deploy_ffa";
         if (episodeId === introDraftEpisode && !selectedHeroId) {
-            const alreadyCompleted = Boolean(
-                menuUi.state?.campaign?.completed_episodes?.includes(episodeId),
-            );
-            const checkpoint = !alreadyCompleted ? readTutorialCheckpoint() : null;
+            const checkpoint = !introFinished() ? readTutorialCheckpoint() : null;
             const pool = menuUi.state?.campaign?.intro_hero_draft_pool || [];
             if (
                 checkpoint &&
@@ -1511,22 +1520,24 @@ interface TutorialRuntime {
                 clearTutorialCameraMove();
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
-                const completedIntro = Boolean(
-                    menuUi.state?.campaign?.completed_episodes?.includes(episodeId),
-                );
                 const checkpoint =
-                    episodeId === "deploy_ffa" && !completedIntro ? readTutorialCheckpoint() : null;
+                    episodeId === "deploy_ffa" && !introFinished() ? readTutorialCheckpoint() : null;
                 const initialLearned =
-                    checkpoint && checkpoint.episode_id === episodeId ? checkpoint.learned : [];
-                if (checkpoint?.leader_id && !runtime.draftLeaderId) {
-                    runtime.draftLeaderId = checkpoint.leader_id;
-                }
+                    checkpoint?.leader_id && checkpoint.leader_id === runtime.draftLeaderId
+                        ? checkpoint.learned : [];
                 const spawnStepId = episodeId + "_spawn";
                 const resumeEntry =
                     initialLearned.includes("intro") &&
                     data.definition.steps.some((step) => step.id === spawnStepId)
                         ? spawnStepId
                         : undefined;
+                if (resumeEntry) {
+                    // Skipping the intro would also skip its initial 1% troop setting.
+                    const intro = data.definition.steps.find((step) => step.id === data.definition.entry);
+                    const ratio = data.definition.steps.find((step) => step.id === "deploy_ffa_ratio");
+                    const value = initialLearned.includes("ratio") ? ratio?.trigger?.value : intro?.attack_ratio_on_enter;
+                    if (Number.isFinite(value)) send("set_attack_ratio", { ratio: value });
+                }
                 runtime.machine = window.SOWCampaign.create(
                     data.definition,
                     resumeEntry,
@@ -1938,6 +1949,22 @@ interface TutorialRuntime {
         if (!root.isConnected) document.body.appendChild(root);
         const tutorial = hud.tutorial;
         const currentStep = runtime.machine.view().step;
+        // Once the hand asks for a close, don't replace the button under the
+        // player's finger with a dialogue when a building finishes.
+        const closeGuide = runtime.closeGuide;
+        if (closeGuide) {
+            const button = closeGuide.control;
+            if (closeGuide.step === currentStep.id && button.isConnected &&
+                button.getClientRects().length && !button.closest(".hidden, .is-closing") &&
+                !tutorial.facts?.era_offer_open && !tutorial.facts?.match_end &&
+                !tutorial.facts?.eliminated_faction_ids?.includes("player") && window.SOWCampaignView) {
+                redrawCampaign(runtime.machine.view(), {
+                    ...window.SOWCampaignView.resolveUiAnchor(button), control: button, closePanel: true,
+                });
+                return;
+            }
+            runtime.closeGuide = null;
+        }
         const stepChanged = runtime.hoverStepId !== currentStep.id;
         if (stepChanged) {
             runtime.hoverStepId = currentStep.id;
@@ -2013,6 +2040,11 @@ interface TutorialRuntime {
             busy: tutorial.upgrading_buildings,
             selected_building_id: selectedBuildingKind ? mapMenu.building.building_id : null,
             selected_nuke: hud.selected_nuke,
+            menu_attack_enabled: Array.isArray(mapMenu?.actions)
+                ? mapMenu.actions.includes("attack") &&
+                    !mapMenu.items?.some((item: CampaignRecord) => item.action === "attack" && item.disabled)
+                : undefined,
+            betrayal_prompt: Boolean(hud.betrayal),
             menu_role: mapMenu?.open && mapMenu.view === "radial" ? roleFor(mapMenu.target_player_id) : null,
             transfer_role: roleFor(hud.transfer?.target_id),
             can_expand: !!tutorial.expand,
@@ -2062,7 +2094,7 @@ interface TutorialRuntime {
         if (
             runtime.episodeId === "deploy_ffa" &&
             !machineView.done &&
-            !menuUi.state?.campaign?.completed_episodes?.includes("deploy_ffa")
+            !introFinished()
         ) {
             const learned = runtime.machine.exportLearned?.() || [];
             if (learned.length > 0 || runtime.draftLeaderId) {
@@ -2295,13 +2327,15 @@ interface TutorialRuntime {
             const marked = campaignPlayer(hud, markerTarget);
             if (marked && Number.isInteger(Number(marked.id))) markerId = Number(marked.id);
         }
+        const tribeAttack = machineView.step.id === "deploy_ffa_attack_tribe" && !machineView.exchange;
+        if (tribeAttack && Number(tutorial.assault_owner) > 0) markerId = Number(tutorial.assault_owner);
         const guideTarget = machineView.step.guide;
         const guideTrigger = machineView.step.trigger;
         const markerAction =
             markerId !== null &&
             machineView.exchange_phase !== "dialogue" &&
             guideTarget?.kind === "world" &&
-            ["target_action", "nameplate", "player", "expand"].includes(guideTarget.target) &&
+            (tribeAttack || ["target_action", "nameplate", "player", "expand"].includes(guideTarget.target)) &&
             guideTrigger &&
             ["attack", "contact", "defeated", "eliminated"].includes(guideTrigger.type)
                 ? guideTrigger.type === "contact"
@@ -2316,6 +2350,9 @@ interface TutorialRuntime {
             send("set_tutorial_marker", { player_id: markerId, action: markerAction, focus });
         }
         const resolvedAnchor = !runtime.modalOpen ? anchorFor(targetStep, hud) : null;
+        if (runtime.episodeId === "deploy_ffa" && resolvedAnchor?.closePanel && resolvedAnchor.control) {
+            runtime.closeGuide = { step: targetStep.id, control: resolvedAnchor.control };
+        }
         resolveTutorialCamera(
             machineView,
             hud,
@@ -2344,7 +2381,6 @@ interface TutorialRuntime {
         }
         if (machineView.done && !runtime.completionSent) {
             runtime.completionSent = true;
-            if (runtime.episodeId === "deploy_ffa") clearTutorialCheckpoint();
             const nextEpisodeId = runtime.pendingNextEpisode;
             runtime.pendingNextEpisode = null;
             try {
@@ -2685,6 +2721,12 @@ interface TutorialRuntime {
         if (eventTarget instanceof Node && root.contains(eventTarget)) return;
         let changed = false;
         const currentStep = runtime.machine.view().step;
+        if (currentStep.id === "deploy_ffa_attack_tikal" && event.type === "click" &&
+            eventTarget instanceof Element) {
+            const command = eventTarget.closest<HTMLElement>("[data-command]")?.dataset.command;
+            if (command === "cancel_betrayal") runtime.uiCounts.betrayal_cancelled = 1;
+            if (command === "confirm_betrayal") runtime.uiCounts.betrayal_confirmed = 1;
+        }
         const attackRatioGuide =
             currentStep.guide?.kind === "ui" &&
             currentStep.guide.target === "attack_ratio" &&
@@ -2807,7 +2849,13 @@ interface TutorialRuntime {
                 if (runtime.active && runtime.latestHud) update(runtime.latestHud);
             });
         }
-        if (changed && runtime.active && runtime.latestHud) update(runtime.latestHud);
+        if (changed && runtime.active && runtime.latestHud) {
+            if (currentStep.id === "deploy_ffa_home") {
+                // The capture listener runs before the HUD sends CenterCamera.
+                // Let the next game frame publish its motion, even when already centered.
+                scheduleCampaignWake(currentStep.id, 80);
+            } else update(runtime.latestHud);
+        }
     }
     document.addEventListener("pointerdown", rememberAttackRatioGuidePosition, true);
     document.addEventListener("keydown", function (event: KeyboardEvent) {
@@ -2845,7 +2893,10 @@ interface TutorialRuntime {
             }
         }
         runtime.lastPhase = phase;
-        if (state?.campaign?.completed_episodes?.includes("deploy_ffa") || state?.tutorial_skipped) {
+        // A local completion is queued for retry until the server acknowledges the episode.
+        if (state?.campaign && !state.campaign.intro_completion_pending &&
+            (state.campaign.tutorial_completed || state.campaign.tutorial_skipped) &&
+            (runtime.lastCheckpointKey || readTutorialCheckpoint())) {
             clearTutorialCheckpoint();
         }
         if (state) draftLaunch?.update(state);
@@ -2927,6 +2978,8 @@ interface TutorialRuntime {
         runtime.priorChoices = Object.create(null);
         removeDefeatModal();
         runtime.episodeId = null;
+        runtime.closeGuide = null;
+        runtime.draftLeaderId = null;
         runtime.roster = null;
         runtime.definition = null;
         runtime.machine = null;

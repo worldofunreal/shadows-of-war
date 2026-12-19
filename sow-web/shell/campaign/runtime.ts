@@ -89,6 +89,12 @@ export function create(
         ? createFfaObjectives(Array.isArray(hooks?.initialLearned) ? hooks.initialLearned : undefined)
         : null;
     const campaignEntry = entry || definition.entry;
+    // The adaptive planner has no "next" edges. Its intro grants apply to every entry point.
+    function unlocksFor(key: string, from: string) {
+        return planner
+            ? applyCampaignUnlocks(null, byId.get(definition.entry)?.unlocks)
+            : campaignUnlocksAtStep(byId, from, key, state.choices, facts);
+    }
     function emitCameraCue(cue: CampaignCameraCue) {
         if (typeof hooks?.onCameraCue === "function") hooks.onCameraCue(cue);
     }
@@ -170,6 +176,19 @@ export function create(
             trigger = step!.trigger;
         if (!trigger) return { current: 0, target: 0 };
         if (planner) {
+            if (facts.touch_controls && (state.id === "deploy_ffa_zoom_in" || state.id === "deploy_ffa_zoom")) {
+                // Measure one deliberate gesture from this lesson's starting scale.
+                // Accept an attempted pinch at the physical limit as well.
+                const inward = state.id === "deploy_ffa_zoom_in";
+                const events = inward ? "zoom_in_events" : "zoom_out_events";
+                const start = Number(baseline.camera_zoom);
+                const scale = Number(facts.camera_zoom);
+                const moved = Number(facts[events] || 0) > Number(baseline[events] || 0);
+                const reached = inward
+                    ? scale >= start * 1.2 || facts.zoom_in_complete
+                    : scale <= start / 1.2 || facts.zoom_out_complete;
+                return { current: moved && reached ? 1 : 0, target: 1 };
+            }
             if (state.id === "deploy_ffa_pan" && facts.camera_pan_goal_tiles > 0) {
                 const manual = facts.camera_drag_events > (baseline.camera_drag_events || 0) ||
                     facts.camera_key_pan_events > (baseline.camera_key_pan_events || 0);
@@ -1339,7 +1358,7 @@ export function create(
             )
                 state.choices[decisionId] = answerId;
         });
-        state.unlocks = campaignUnlocksAtStep(byId, campaignEntry, key, state.choices, facts);
+        state.unlocks = unlocksFor(key, campaignEntry);
         enter(key);
         return view();
     }
@@ -1403,11 +1422,8 @@ export function create(
             beginExchange(nextExchangeOwner.exchange, reactionForExchange);
         return true;
     }
-    const initialEntry = entry || definition.entry;
-    enter(initialEntry);
-    if (initialEntry !== definition.entry) {
-        state.unlocks = campaignUnlocksAtStep(byId, definition.entry, initialEntry, state.choices, facts);
-    }
+    if (campaignEntry !== definition.entry) state.unlocks = unlocksFor(campaignEntry, definition.entry);
+    enter(campaignEntry);
     return {
         get definition() {
             return definition;

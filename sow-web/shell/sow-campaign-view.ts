@@ -893,6 +893,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gestureMetric.classList.add("is-distance");
             const isProgress = metric.mode === "progress";
             gestureMetric.classList.toggle("is-progress", isProgress);
+            if (isProgress)
+                gestureMetric.style.setProperty("--drag-progress", Math.min(100, 100 * current / Math.max(1, target)) + "%");
             gestureLabel.classList.add("has-distance-metric");
             setText(
                 guideCurrent,
@@ -1348,7 +1350,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     : gestureType === "zoom_in"
                       ? "Spread"
                       : "Pinch"
-                : cameraCue && gestureType === "drag" && context.zoomMode === "wheel"
+                : cameraCue && gestureType === "drag" &&
+                    (step.id === "deploy_ffa_pan" || context.zoomMode === "wheel")
                   ? t(step.hint_key)
                   : cameraCue && gestureType === "hover" && context.zoomMode === "pinch"
                     ? "Hold"
@@ -1471,6 +1474,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             // A 60px hand hanging right of its fingertip would leave the screen.
             gesture.dataset.handFlip = String(targetX + 64 > root.clientWidth);
             if (homeGuide) gesture.dataset.guideTarget = "hud_center_camera";
+            else if (!anchor.control && gestureType === "tap" &&
+                (step.id === "deploy_ffa_expand" || step.id === "deploy_ffa_attack_tribe"))
+                gesture.dataset.guideTarget = anchor.landTarget || step.guide.target;
             else if (step.guide.kind === "ui" && step.guide.target === "attack_ratio")
                 gesture.dataset.guideTarget = "attack_ratio";
             else delete gesture.dataset.guideTarget;

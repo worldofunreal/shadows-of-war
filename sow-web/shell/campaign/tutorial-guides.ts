@@ -549,7 +549,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 window.SOWCampaignView &&
                 typeof window.SOWCampaignView.resolveUiAnchor === "function"
             )
-                return { ...window.SOWCampaignView.resolveUiAnchor(confirm), control: confirm };
+                return {
+                    ...window.SOWCampaignView.resolveUiAnchor(confirm),
+                    control: confirm,
+                    instruction: tr("tutorial.campaign_deploy_ffa_attack_tikal_title"),
+                };
         }
         const adaptive = runtime.episodeId === "deploy_ffa";
         const guide = step.guide?.target;
@@ -574,6 +578,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (
             anchor &&
             !anchor.waiting &&
+            // Passive construction progress needs no input behind a panel.
+            !(adaptive && step.id.endsWith("_ready")) &&
             (adaptive || (step?.guide && (step.guide.kind === "world" || step.guide.kind === "ui") &&
                 (step.guide.target !== "upgrade_structure" || anchor.control))) &&
             document.elementFromPoint &&
@@ -603,6 +609,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 anchor = {
                     ...window.SOWCampaignView.resolveUiAnchor(closeButton),
                     closePanel: true,
+                    control: closeButton,
                 };
             }
         }
@@ -662,6 +669,20 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return fallbackAnchor(step, tutorial);
         }
         const guide = step.guide;
+        if (step.id === "deploy_ffa_attack_tribe" && tutorial.assault_owner &&
+            tutorial.assault_owner === tutorial.marker_player_id) {
+            const plate = targetNameplate(tutorial);
+            if (plate) return plate;
+        }
+        if (step.id === "deploy_ffa_attack_tribe" && !tutorial.assault) {
+            // Until there is an enemy on the border, point only to free land.
+            const land = mapGuideAnchor(tutorial.expand);
+            return land && {
+                ...land,
+                instruction: tr(zoomMode() === "pinch" ? "tutorial.hand_tap_expand" : "tutorial.hand_click_expand"),
+                landTarget: "expand",
+            };
+        }
         if (step.id === "deploy_ffa_dominate")
             return mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand) || fallbackAnchor(step, tutorial);
         if (guide.kind === "world" && guide.target === "landing") {

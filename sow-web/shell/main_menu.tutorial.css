@@ -669,6 +669,17 @@
   box-shadow: 0 0 0 2px #0009;
   animation: story-ripple 1.5s ease-out infinite;
 }
+.sow-story__gesture[data-guide-target="expand"] .sow-story__ripple {
+  border-color: #9affb0;
+  background: #66ef8744;
+  box-shadow: 0 0 0 2px #092919, 0 0 12px #85ff9899;
+}
+.sow-story__gesture[data-guide-target="assault"] .sow-story__ripple {
+  border-color: #ffad80;
+  border-radius: 5px;
+  background: #ff563333;
+  box-shadow: 0 0 0 2px #400c00, 0 0 12px #ff582c99;
+}
 .sow-story__gesture[data-gesture="tap"] .sow-story__hand {
   animation: story-tap 1.5s ease-in-out infinite;
 }
@@ -923,6 +934,22 @@
   display: inline-block;
   color: var(--story-accent);
   font: 700 14px/1 sans-serif;
+}
+/* Drag progress uses the building upgrade bar: a bar only, no "0 / 25". */
+.sow-story__gesture-metric.is-distance.is-progress :is(.sow-story__zoom-current, .sow-story__zoom-target, i) {
+  display: none;
+}
+.sow-story__gesture-metric.is-distance.is-progress .sow-story__distance-tile {
+  flex-basis: 132px;
+  width: 132px;
+  height: 14px;
+  border: 1px solid var(--sow-tactical-track-accent-border);
+  border-radius: var(--sow-tactical-track-radius);
+  background:
+    var(--sow-fill-construction-gradient) 0 0 / var(--drag-progress) 100% no-repeat,
+    var(--sow-tactical-track-bg);
+  box-shadow: var(--sow-tactical-track-shadow);
+  transition: background-size 120ms linear;
 }
 .sow-story__gesture-metric.is-distance.is-progress .sow-story__distance-target {
   display: none;

@@ -384,12 +384,12 @@
       "id": "deploy_ffa_attack_tribe",
       "type": "guide",
       "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_attack_tribe_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_attack_tribe_hint",
+      "title_key": "tutorial.campaign_deploy_ffa_expand_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_expand_hint",
       "trigger": {
         "type": "attack",
         "scope": "step",
-        "value": 3
+        "value": 1
       },
       "show_progress": true,
       "host": {
@@ -398,12 +398,13 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
       "guide": {
         "kind": "world",
         "target": "assault",
         "gesture": "tap"
-      }
+      },
+      "paused_action": "expand_once_then_resume"
     },
     {
       "id": "deploy_ffa_city_intro",
@@ -753,34 +754,6 @@
       }
     },
     {
-      "id": "deploy_ffa_attack_dos_pilas",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_attack_dos_pilas_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_attack_dos_pilas_hint",
-      "trigger": {
-        "type": "defeated",
-        "scope": "total",
-        "target": "rival"
-      },
-      "guide": {
-        "kind": "world",
-        "target": "target_action",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "marker": {
-        "target": "rival"
-      }
-    },
-    {
       "id": "deploy_ffa_diplomacy_intro",
       "type": "scene",
       "presentation": "dialogue",
@@ -794,35 +767,6 @@
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
-      }
-    },
-    {
-      "id": "deploy_ffa_contact_calakmul",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_contact_calakmul_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_contact_calakmul_hint",
-      "trigger": {
-        "type": "contact",
-        "scope": "total",
-        "target": "first_ally",
-        "value": 1
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "expand",
-        "gesture": "tap"
-      },
-      "marker": {
-        "target": "first_ally"
       }
     },
     {
@@ -931,35 +875,6 @@
         "attacker_team": "Red",
         "target": "player",
         "preserve_relation": false
-      }
-    },
-    {
-      "id": "deploy_ffa_contact_tikal",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_contact_tikal_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_contact_tikal_hint",
-      "trigger": {
-        "type": "contact",
-        "scope": "total",
-        "target": "second_ally",
-        "value": 1
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "expand",
-        "gesture": "tap"
-      },
-      "marker": {
-        "target": "second_ally"
       }
     },
     {

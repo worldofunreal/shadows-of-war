@@ -184,12 +184,7 @@ export function validate(
                 settings.victory_territory_percent != null)
         )
             issue(null, "settings", "FFA practice settings are only available in deploy_ffa.");
-        const expectedDeploymentPractice =
-            definition.episode_id === "deploy_ffa"
-                ? "ffa"
-                : definition.episode_id === "deploy_tvt"
-                  ? "teams"
-                  : null;
+        const expectedDeploymentPractice = definition.episode_id === "deploy_ffa" ? "ffa" : null;
         if (expectedDeploymentPractice && settings.deployment_practice !== expectedDeploymentPractice)
             issue(
                 null,
@@ -205,23 +200,7 @@ export function validate(
     if (roster) {
         knownFields(roster, ["_comment", "map", "player_spawn", "player_color", "factions"], null, "roster");
         const EPISODE_MAPS: Record<string, [string, number, number]> = {
-            tactics_01_expand: ["europe", 1600, 920],
-            tactics_02_ask_ally: ["bajacalifornia", 1356, 1600],
-            tactics_03_military_camp_vs_city: ["europe", 1600, 920],
-            tactics_04_trading_post_gold: ["southeastasia", 1600, 952],
-            boudica: ["eastanglia", 1600, 900],
-            six_sky_maya_01: ["peten_clearing", 176, 100],
-            six_sky_peten: ["peten_relief", 1600, 900],
-            six_sky_maya_03: ["peten_yellow_rabbit", 224, 156],
-            six_sky_maya_04: ["peten_komkom", 224, 156],
-            six_sky_maya_05: ["peten_bahlam_jol", 224, 156],
-            six_sky_maya_06: ["peten_ucanal", 224, 156],
-            six_sky_maya_07: ["peten_dos_pilas", 224, 156],
-            six_sky_tikal: ["peten_tikal", 224, 156],
-            six_sky_modern: ["peten_relief", 1600, 900],
-            six_sky_council: ["peten_clearing", 176, 100],
             deploy_ffa: ["world", 1600, 800],
-            deploy_tvt: ["world", 1600, 800],
         };
         const expectedMap = EPISODE_MAPS[definition.episode_id];
         if (

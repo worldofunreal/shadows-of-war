@@ -5,8 +5,9 @@ import type { CampaignRecord, CampaignStep } from "./types.ts";
 export const lessons = {
     deployment: ["intro", "spawn", "landed", "countdown"],
     camera: ["zoom_in", "pan", "home", "zoom"],
-    expansion: ["expand"],
-    combat: ["ratio", "attack_tribe", "attack_dos_pilas"],
+    // Expanding and attacking are one action, so they are one lesson.
+    expansion: ["expand", "attack_tribe"],
+    combat: ["ratio"],
     development: [
         "city_intro",
         "city_place",
@@ -25,12 +26,10 @@ export const lessons = {
     ],
     diplomacy: [
         "diplomacy_intro",
-        "contact_calakmul",
         "calakmul_menu",
         "calakmul_request",
         "calakmul_allied",
         "calakmul_betray",
-        "contact_tikal",
         "tikal_menu",
         "tikal_request",
         "tikal_allied",
@@ -97,7 +96,9 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     let retryLanding = 0,
         retryPort = 0;
     let retryStrike = 0;
-    let calakmulAlliedAt = 0;
+    let betrayalPromptSeen = false;
+    // A fresh board keeps the lessons, not the previous board's buildings.
+    let restoreCity = learned.has("development");
     let holdStepId: string | null = null;
     let holdUntilMs = 0;
     let watchStepId: string | null = null;
@@ -109,7 +110,8 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     let rankingsArrivedAt = 0;
 
     function shouldHoldAfterComplete(step: CampaignStep, cue: string): boolean {
-        if (step.type === "scene") return false;
+        // A paused guide (e.g. the troop slider) may have no more HUD frames.
+        if (step.type === "scene" || step.pause_game) return false;
         if (
             cue === "spawn" ||
             cue === "countdown" ||
@@ -153,9 +155,10 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         if (f.deployment_active) return "countdown";
         if (f.era_offer_open) return "era_offer";
 
-        if (satisfied && lessons.camera.includes(active)) learned.add(active);
-        if (f.zoom_in_events && f.camera_zoom >= f.camera_zoom_target) learned.add("zoom_in");
-        if (f.zoom_out_events && f.zoom_out_complete && learned.has("zoom_in")) learned.add("zoom");
+        if (satisfied && lessons.camera.includes(active)) {
+            if (active === "home" && f.camera_motion_active) return "home";
+            learned.add(active);
+        }
         if (
             !f.camera_pan_goal_tiles &&
             f.guide_focus === "pan" &&
@@ -166,25 +169,23 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         const gesture = lessons.camera.find((cue) => !learned.has(cue));
         if (gesture) return gesture;
 
-        if (satisfied && active === "expand") learned.add("expansion_done");
-        if (f.manual_expansions) learned.add("expansion_done");
-        if (
-            !learned.has("expansion_done") &&
-            !f.manual_expansions &&
-            (!learned.has("expansion") || (f.guide_focus === "combat" && f.free_land))
-        ) {
-            if (f.guide_focus !== "expansion" || f.can_expand) return "expand";
-            // A boxed-in spawn may only have hostile borders. Revisit free land when it appears.
+        // One tap outside the border teaches it, whoever owns that land.
+        if (satisfied && (active === "expand" || active === "attack_tribe")) learned.add("expansion_done");
+        if (f.manual_expansions || f.manual_attacks) learned.add("expansion_done");
+        if (!learned.has("expansion_done")) {
+            if (!learned.has("expansion") && (f.guide_focus !== "expansion" || f.can_expand)) return "expand";
+            // A boxed-in spawn only has neighbors: the same tap, aimed at one.
             learned.add("expansion");
+            return "attack_tribe";
         }
         if (ui.attack_ratio && Number(f.attack_ratio) >= 0.2 - 0.005) learned.add("ratio");
         if (!learned.has("ratio")) return "ratio";
-        if (Number(f.manual_attacks || 0) < 3 && !learned.has("attack_tribe")) return "attack_tribe";
-        learned.add("attack_tribe");
-        if (satisfied && active === "attack_dos_pilas") learned.add("combat");
-        if (!learned.has("combat") && !f.manual_attacks && !dead("rival")) return "attack_dos_pilas";
         learned.add("combat");
 
+        if (restoreCity) {
+            if (!ready.City) return busy.City ? "city_ready" : "city_place";
+            restoreCity = false;
+        }
         if (!learned.has("development")) {
             if (!learned.has("city_intro")) return "city_intro";
             if (!ready.City)
@@ -205,6 +206,17 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         }
 
         if (!learned.has("diplomacy")) {
+            // Opening the explanation is not proof of a betrayal. The player
+            // can decline, and territory can change while the menu is open.
+            if (active === "attack_tikal" && f.betrayal_prompt) {
+                betrayalPromptSeen = true;
+                return active;
+            }
+            if (active === "attack_tikal" && betrayalPromptSeen) {
+                betrayalPromptSeen = false;
+                if (f.live_allies?.includes("second_ally") && !ui.betrayal_confirmed)
+                    learned.add("betrayal_skipped");
+            }
             if (
                 !learned.has("diplomacy_intro") &&
                 !learned.has("calakmul_betray") &&
@@ -253,10 +265,14 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 ? f.bordering_faction_ids.includes("second_ally")
                 : Boolean(f.contact_faction_ids?.includes("second_ally"));
             if (!dead("second_ally") && f.live_allies?.includes("second_ally")) {
-                if (canBetrayTikal) {
+                const unavailable = f.menu_role === "second_ally" && f.menu_attack_enabled === false;
+                if (canBetrayTikal && !unavailable && !learned.has("betrayal_skipped") &&
+                    !ui.betrayal_cancelled) {
                     return learned.has("betray_tikal") ? "attack_tikal" : "betray_tikal";
                 }
-                learned.add("betray_tikal");
+                learned.add("betrayal_skipped");
+            } else if (active === "attack_tikal" && ui.betrayal_confirmed) {
+                learned.add("attack_tikal");
             }
             learned.add("diplomacy");
         }
