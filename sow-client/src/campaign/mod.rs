@@ -9,7 +9,7 @@ use sow_core::protocol::{CampaignRelation, Team};
 pub(crate) const FIRST_RUN_ONBOARDING_ENABLED: bool = true;
 
 /// Which scripted campaign the running tutorial match belongs to. Lady Six Sky
-/// is the first-run teaching and onboarding campaign; Boudica remains replayable.
+/// hosts the first-run teaching and onboarding episode.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CampaignId(&'static sow_data::campaign::CampaignEpisode);
 
@@ -23,10 +23,6 @@ impl CampaignId {
     pub fn intro() -> Self {
         Self::from_episode_id(sow_data::campaign::INTRO_EPISODE_ID)
             .expect("intro campaign episode must exist in catalog")
-    }
-
-    pub fn is_boudica(self) -> bool {
-        self.0.id == "boudica"
     }
 
     pub fn all() -> impl Iterator<Item = CampaignId> {
@@ -56,10 +52,6 @@ impl CampaignId {
         (self.0.map_width, self.0.map_height)
     }
 
-    pub fn has_local_peten_map(self) -> bool {
-        self.0.has_local_peten_map()
-    }
-
     pub fn menu_title(self) -> &'static str {
         self.0.title
     }
@@ -80,26 +72,15 @@ impl CampaignId {
         self.0.marks_intro_completed
     }
 
-    pub fn is_server_owned_tutorial(self) -> bool {
-        self.0.server_owned_tutorial
-    }
-
     pub fn intro_completed(progress: &crate::player_progress::PlayerProgress) -> bool {
         progress.intro_completed.unwrap_or(false)
             || progress
                 .completed_episodes
                 .contains(sow_data::campaign::INTRO_EPISODE_ID)
-            || progress.completed_episodes.contains("boudica")
-            || progress.completed_episodes.contains("blitz_05")
     }
 
     pub fn is_completed(self, progress: &crate::player_progress::PlayerProgress) -> bool {
-        if self.0.server_owned_tutorial {
-            progress.intro_completed.unwrap_or(false)
-                || progress.completed_episodes.contains(self.0.id)
-        } else {
-            progress.completed_episodes.contains(self.0.id)
-        }
+        progress.completed_episodes.contains(self.0.id)
     }
 
     pub fn is_unlocked(self, progress: &crate::player_progress::PlayerProgress) -> bool {
@@ -323,13 +304,7 @@ pub(crate) fn tutorial_camera_frame(
         return None;
     };
     let target = config.scripted_spawns.iter().find(|spawn| {
-        if campaign.is_boudica() {
-            spawn.campaign_faction_id.as_deref() == Some("roman_outpost")
-        } else if campaign.episode_id() == "six_sky_maya_07" {
-            spawn.campaign_faction_id.as_deref() == Some("dos_pilas")
-        } else {
-            spawn.campaign_relation == Some(sow_core::protocol::CampaignRelation::Enemy)
-        }
+        spawn.campaign_relation == Some(sow_core::protocol::CampaignRelation::Enemy)
     });
     let target_pt = target.map_or(player_pt, |spawn| {
         (spawn.x as f32 + 0.5, spawn.y as f32 + 0.5)
@@ -348,12 +323,8 @@ pub(crate) fn tutorial_camera_frame(
     // zoom out. Keep that opening at the same readable scale as the first mission.
     let max_tile_css = if campaign == CampaignId::intro() && config.player_spawn.is_none() {
         11.0
-    } else if campaign == CampaignId::intro()
-        || campaign.episode_id() == "six_sky_peten"
-    {
+    } else if campaign == CampaignId::intro() {
         13.5
-    } else if campaign.has_local_peten_map() {
-        12.0
     } else {
         TUTORIAL_OPENING_MAX_TILE_CSS
     };

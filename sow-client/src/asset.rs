@@ -994,6 +994,17 @@ impl SowApp {
                         progress.completed_episodes.insert(episode.to_string());
                         progress.pending_campaign_completions.remove(episode);
                     }
+                    // An unrelated store response can arrive after a tutorial win,
+                    // before the pending completion posts its starter to the server.
+                    if progress.pending_campaign_completions.contains(sow_data::campaign::INTRO_EPISODE_ID)
+                        && let Some(starter) = self.progress.intro_draft_leader.as_deref()
+                    {
+                        progress.intro_draft_leader = Some(starter.to_owned());
+                        progress.owned_leaders.insert(starter.to_owned());
+                        progress.preferred_leader = sow_data::commerce::leader_from_id(starter);
+                        progress.prefer_random_leader = false;
+                        progress.intro_completed = Some(true);
+                    }
                     if operation == "leader selection" {
                         progress.leader_selection_pending = false;
                     } else if local_selection.2 {

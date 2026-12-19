@@ -57,7 +57,7 @@
   const query = new URLSearchParams(location.search);
   const episodeId = /^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(query.get("episode") || "")
     ? query.get("episode")
-    : "boudica";
+    : "deploy_ffa";
   const episodeName = (id: string) => id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   let MAPW = 896,
     MAPH = 504;

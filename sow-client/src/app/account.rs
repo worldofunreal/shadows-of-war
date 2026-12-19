@@ -950,7 +950,10 @@ impl SowApp {
         let cloud_intro_completed = cloud.intro_completed.unwrap_or(false);
         let retry_tutorial = !account_switch
             && (self.progress.intro_completed.unwrap_or(false) || self.progress.tutorial_skipped)
-            && !cloud_intro_completed;
+            && !cloud_intro_completed
+            // The campaign endpoint grants the chosen hero. Don't race it with the
+            // legacy tutorial reward, which can assign a different starter.
+            && !self.progress.completed_episodes.contains(sow_data::campaign::INTRO_EPISODE_ID);
         let retry_tutorial_skip = self.progress.tutorial_skipped;
         if account_changed {
             self.progress.reward_receipts.clear();
@@ -1681,24 +1684,6 @@ impl SowApp {
             serde_json::Value::String(achievement_id.to_string()),
         );
         self.post_profile_action("claim achievement", "/profile/achievements/claim", fields);
-    }
-
-    pub(crate) fn claim_campaign_hero(&mut self, leader_id: &str) {
-        if !sow_data::campaign::ADVANCED_TACTICS_HERO_CHOICES.contains(&leader_id)
-            || self.progress.advanced_tactics_hero_claimed.is_some()
-        {
-            return;
-        }
-        let mut fields = serde_json::Map::new();
-        fields.insert(
-            "leader_id".into(),
-            serde_json::Value::String(leader_id.to_string()),
-        );
-        self.post_profile_action(
-            "claim campaign hero",
-            "/profile/campaign/claim-hero",
-            fields,
-        );
     }
 
     pub(crate) fn complete_campaign_replay(&mut self, episode_id: &str) {

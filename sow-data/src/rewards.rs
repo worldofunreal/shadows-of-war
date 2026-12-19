@@ -93,7 +93,6 @@ pub struct AchievementTotals {
     pub empires_defeated: u64,
     pub tribes_defeated: u64,
     pub completed_episodes: u64,
-    pub advanced_tactics_completed: u64,
     pub owned_leaders_count: u64,
     pub owned_leaders: std::collections::BTreeSet<String>,
     pub skins_owned: u64,
@@ -202,9 +201,6 @@ pub fn achievement_progress(id: &str, totals: &AchievementTotals) -> u64 {
     }
 
     // 4. Campaign
-    if id == "grand_tactician" {
-        return totals.advanced_tactics_completed;
-    }
     if id.starts_with("campaign_") {
         return totals.completed_episodes;
     }
@@ -965,14 +961,6 @@ pub fn all_achievements() -> &'static [AchievementDefinition] {
                 description: "Complete 40 campaign episodes.",
                 points: 250,
                 target: 40,
-            },
-            AchievementDefinition {
-                id: "grand_tactician",
-                category: "campaign",
-                title: "Grand Tactician",
-                description: "Complete the Advanced Tactics campaign.",
-                points: 200,
-                target: 3,
             },
         ]);
 

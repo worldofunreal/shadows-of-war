@@ -8,7 +8,7 @@
   const query = new URLSearchParams(location.search);
   const episodeId = /^[a-z][a-z0-9_]{0,63}$/.test(query.get("episode") || "")
     ? query.get("episode")
-    : "boudica";
+    : "deploy_ffa";
   const rtlLanguages = new Set([
     "ar",
     "arc",
@@ -34,7 +34,6 @@
     externalChangeTag: string | null;
     dirty: boolean;
     saving: boolean;
-    demoBackup: CampaignRecord | null;
     selected: string | null;
     previewBranch: { stepId: string; routeIndex: number } | null;
     previewFocusActive: boolean;
@@ -75,7 +74,6 @@
     externalChangeTag: null,
     dirty: false,
     saving: false,
-    demoBackup: null,
     selected: null,
     previewBranch: null,
     previewFocusActive: false,
@@ -409,7 +407,6 @@
     });
   }
   function markDirty() {
-    if (state.demoBackup) return;
     state.dirty = true;
     const status = $("#saveStatus");
     status.textContent = "Unsaved changes";
@@ -3385,11 +3382,9 @@
     });
     function encounterGates(type) {
       const speakers = state.definition.speakers || {};
-      const boudica = speakers.boudica
-        ? "boudica"
-        : Object.keys(speakers).find(function (key) {
-            return !speakers[key].faction;
-          });
+      const host = Object.keys(speakers).find(function (key) {
+        return !speakers[key].faction;
+      });
       return state.definition.steps
         .filter(function (step) {
           const trigger = step.trigger || {};
@@ -3413,8 +3408,8 @@
                   reaction.during === step.id
                 );
               });
-              return !alreadyUsed && roman && (type !== "contact" || boudica)
-                ? { step: step, target: target, roman: roman, boudica: boudica }
+              return !alreadyUsed && roman && (type !== "contact" || host)
+                ? { step: step, target: target, roman: roman, host: host }
                 : null;
             })
             .filter(Boolean);
@@ -3446,10 +3441,10 @@
               delay_ms: window.SOWCampaign.EXCHANGE_DEFAULT_REPLY_DELAY_MS,
             },
             {
-              speaker: encounter.boudica,
+              speaker: encounter.host,
               presentation: "emote",
               emote: "threat",
-              emote_text_key: storyKey(responseId + "_boudica_reply"),
+              emote_text_key: storyKey(responseId + "_host_reply"),
               delay_ms: 0,
             },
           ],
@@ -3479,9 +3474,7 @@
         return ["objective", "guide"].includes(step.type);
       });
       const speakers = Object.keys(state.definition.speakers || {});
-      const speaker = speakers.find(function (id) {
-        return id === "boudica";
-      }) || speakers[0];
+      const speaker = speakers[0];
       if (!gate || !speaker) return;
       const responseId = uniqueId("campaign_timer", state.definition.reactions || []);
       state.definition.reactions = (state.definition.reactions || []).concat({
@@ -4569,8 +4562,6 @@
     paintExchangePreview(model);
     state.playingStep = model.step.id;
     const transferPanel = $("#sow-hud-transfer");
-    if (transferPanel && model.step.id === "boudica_transfer_send") transferPanel.hidden = false;
-    else if (transferPanel && previousStep === "boudica_transfer_send") transferPanel.hidden = true;
     const actionRatio = Number.isFinite(model.step.attack_ratio_on_enter)
       ? model.step.attack_ratio_on_enter
       : null;
@@ -4745,7 +4736,7 @@
         ? translated(model.exchange.body_key, state.previewLanguage)
         : translated(model.exchange.emote_text_key, state.previewLanguage));
     $("#previewStatus").textContent =
-      (state.demoBackup ? "Sample preview · not saved — " : "Previewing · ") +
+      "Previewing · " +
       previewTitle +
       (model.exchange
         ? " · " +
@@ -4855,15 +4846,9 @@
     if (!target || target.getClientRects().length === 0) return null;
     if (guide.kind === "world") target.classList.add("is-guide-target");
     const rect = target.getBoundingClientRect();
-    const spotlightPanel = step.id === "boudica_transfer_send" ? target.closest("#sow-hud-transfer") : null;
-    if (
-      step.id === "boudica_transfer_send" &&
-      (!spotlightPanel || spotlightPanel.getClientRects().length === 0)
-    )
-      return null;
     let anchor: CampaignRecord =
       guide.kind === "ui"
-        ? window.SOWCampaignView.resolveUiAnchor(target, spotlightPanel)
+        ? window.SOWCampaignView.resolveUiAnchor(target, null)
         : { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     const anchorRect = guide.kind === "ui" ? $("#previewRoot").getBoundingClientRect() : frameRect;
     if (
@@ -5911,7 +5896,7 @@
         });
       errors.appendChild(button);
     });
-    $("#exportBtn").disabled = state.saving || report.errors.length > 0 || Boolean(state.demoBackup);
+    $("#exportBtn").disabled = state.saving || report.errors.length > 0;
     if (!skipGraph) renderGraph();
   }
   function updateStepValidation() {
@@ -6018,7 +6003,7 @@
     $("[data-preview-episode-title]").textContent = previewEpisode;
     const replayButton = $("#sow-menu [data-command='start_campaign_episode']");
     replayButton.dataset.episodeId = episodeId;
-    replayButton.textContent = episodeId === "boudica" ? "REPLAY TUTORIAL" : "REPLAY EPISODE";
+    replayButton.textContent = episodeId === "deploy_ffa" ? "REPLAY TUTORIAL" : "REPLAY EPISODE";
     $("#flowSelect").value = state.flow;
     $("#mapLink").href = "index.html?episode=" + encodeURIComponent(episodeId);
     $("#logicLink").href = "logic.html?episode=" + encodeURIComponent(episodeId);
@@ -6031,7 +6016,6 @@
     status("Saved");
   }
   async function save() {
-    if (state.demoBackup) return false;
     const report = valid();
     if (report.errors.length) {
       status("Fix story errors before saving", "error");
@@ -6071,7 +6055,7 @@
     }
   }
   async function watchExternalFiles() {
-    if (state.demoBackup || document.visibilityState !== "visible" || !state.definition) return;
+    if (document.visibilityState !== "visible" || !state.definition) return;
     try {
       const responses = state.isMenuGuides
         ? [await fetch("/assets/guides/menu.triggers.json", { method: "HEAD", cache: "no-store" })]
@@ -6113,181 +6097,11 @@
     }
   }
   function download() {
-    if (state.demoBackup) return;
     const blob = new Blob([JSON.stringify(state.definition, null, 2) + "\n"], { type: "application/json" });
     const filename = state.isMenuGuides ? "menu.triggers.json" : episodeId + ".triggers.json";
     const anchor = el("a", { href: URL.createObjectURL(blob), download: filename });
     anchor.click();
     URL.revokeObjectURL(anchor.href);
-  }
-  function setDemoMode(active) {
-    $("#graphPanel").inert = active;
-    $("#inspectorPanel").inert = active;
-    $("#exportBtn").disabled = active || state.saving || state.validation.errors.length > 0;
-    $("#reloadBtn").disabled = active;
-    $("#episodeSelect").disabled = active;
-    $("#demoBtn").textContent = active ? "Return to episode" : "Preview branching sample";
-    $("#demoBtn").setAttribute("aria-pressed", String(active));
-    $(".simulation-badge").textContent = active ? "SAMPLE · PREVIEW ONLY" : "SIMULATION";
-  }
-  function demo() {
-    if (state.demoBackup) {
-      const previous = state.demoBackup;
-      state.demoBackup = null;
-      state.definition = previous.definition;
-      state.selected = previous.selected;
-      state.previewBranch = previous.previewBranch;
-      state.flow = previous.flow;
-      state.dirty = previous.dirty;
-      $("#flowSelect").value = state.flow;
-      renderSettings();
-      renderInspector();
-      refresh();
-      resetPreview();
-      status(state.dirty ? "Unsaved changes" : "Saved", state.dirty ? "dirty" : "");
-      setDemoMode(false);
-      return;
-    }
-    state.demoBackup = {
-      definition: JSON.parse(JSON.stringify(state.definition)),
-      selected: state.selected,
-      previewBranch: state.previewBranch,
-      flow: state.flow,
-      dirty: state.dirty,
-    };
-    const id = episodeId + "_studio_demo";
-    const oldSpeaker = Object.entries(state.definition.speakers || {})[0];
-    const leaderId = (oldSpeaker && oldSpeaker[0]) || "commander";
-    const speakers = {};
-    speakers[leaderId] = oldSpeaker ? Object.assign({}, oldSpeaker[1]) : { name: "Commander" };
-    let advisorId = "advisor";
-    while (advisorId === leaderId) advisorId += "_2";
-    speakers[advisorId] = { name: "Advisor" };
-    const key = function (name) {
-      return "tutorial.campaign_studio_demo_" + name;
-    };
-    state.definition = {
-      version: 2,
-      episode_id: episodeId,
-      settings: state.definition.settings,
-      entry: id + "_opening",
-      speakers: speakers,
-      layout: {},
-      steps: [
-        {
-          id: id + "_opening",
-          type: "scene",
-          title_key: key("opening_title"),
-          lines: [
-            { speaker: leaderId, body_key: key("opening_body") },
-            { speaker: advisorId, body_key: key("advisor_line") },
-          ],
-          presentation: "chapter",
-          next: id + "_decision",
-        },
-        {
-          id: id + "_decision",
-          type: "choice",
-          title_key: key("decision_title"),
-          body_key: key("decision_body"),
-          choices: [
-            { id: "gather", label_key: key("gather"), next: id + "_grow" },
-            { id: "strike", label_key: key("strike"), next: id + "_attack" },
-          ],
-        },
-        {
-          id: id + "_grow",
-          type: "objective",
-          title_key: key("grow_title"),
-          hint_key: key("grow_hint"),
-          trigger: { type: "territory", value: 300, scope: "step" },
-          guide: { kind: "world", target: "expand", gesture: "tap" },
-          next: id + "_recall",
-        },
-        {
-          id: id + "_attack",
-          type: "objective",
-          title_key: key("attack_title"),
-          hint_key: key("attack_hint"),
-          trigger: { type: "kills", value: 1, scope: "total" },
-          guide: { kind: "world", target: "assault", gesture: "tap" },
-          next: id + "_recall",
-        },
-        {
-          id: id + "_recall",
-          type: "scene",
-          title_key: key("recall_title"),
-          body_key: key("recall_body"),
-          next: id + "_turn",
-          routes: [
-            { when: { choice: id + "_decision", equals: "gather" }, next: id + "_gather_echo" },
-            { when: { choice: id + "_decision", equals: "strike" }, next: id + "_strike_echo" },
-          ],
-        },
-        {
-          id: id + "_gather_echo",
-          type: "scene",
-          title_key: key("gather_echo_title"),
-          body_key: key("gather_echo_body"),
-          next: id + "_turn",
-        },
-        {
-          id: id + "_strike_echo",
-          type: "scene",
-          title_key: key("strike_echo_title"),
-          body_key: key("strike_echo_body"),
-          next: id + "_turn",
-        },
-        {
-          id: id + "_turn",
-          type: "choice",
-          title_key: key("turn_title"),
-          body_key: key("turn_body"),
-          choices: [
-            { id: "press", label_key: key("press"), next: id + "_advance" },
-            { id: "secure", label_key: key("secure"), next: id + "_hold" },
-          ],
-        },
-        {
-          id: id + "_advance",
-          type: "objective",
-          title_key: key("advance_title"),
-          hint_key: key("advance_hint"),
-          trigger: { type: "territory", value: 100, scope: "step" },
-          guide: { kind: "world", target: "expand", gesture: "tap" },
-          next: id + "_ending",
-        },
-        {
-          id: id + "_hold",
-          type: "objective",
-          title_key: key("hold_title"),
-          hint_key: key("hold_hint"),
-          trigger: { type: "ui", action: "attack_ratio", scope: "step" },
-          guide: { kind: "ui", target: "attack_ratio", gesture: "drag" },
-          next: id + "_ending",
-        },
-        {
-          id: id + "_ending",
-          type: "end",
-          title_key: key("ending_title"),
-          body_key: key("ending_body"),
-          presentation: "chapter",
-        },
-      ],
-    };
-    state.definition.layout = {};
-    state.definition.steps.forEach(function (step, index) {
-      state.definition.layout[step.id] = { x: 70 + (index % 2) * 320, y: 70 + Math.floor(index / 2) * 220 };
-    });
-    state.flow = "episode";
-    $("#flowSelect").value = "episode";
-    state.selected = state.definition.entry;
-    renderSettings();
-    renderInspector();
-    refresh();
-    resetPreview();
-    status("Previewing sample · episode draft preserved", "preview");
-    setDemoMode(true);
   }
   function createMenuGuide() {
     if (state.definition.menu_guide) {
@@ -6361,10 +6175,9 @@
   function connectControls() {
     $("#exportBtn").addEventListener("click", save);
     $("#mapLink").addEventListener("click", async function (event) {
-      if (!state.dirty && !state.demoBackup) return;
+      if (!state.dirty) return;
       event.preventDefault();
       const href = event.currentTarget.href;
-      if (state.demoBackup) demo();
       if (!state.dirty) {
         location.href = href;
         return;
@@ -6379,7 +6192,6 @@
         });
     });
     $("#downloadBtn").addEventListener("click", download);
-    $("#demoBtn").addEventListener("click", demo);
     $("#menuGuideBtn").addEventListener("click", createMenuGuide);
     $("#flowSelect").addEventListener("change", function () {
       state.flow = this.value;

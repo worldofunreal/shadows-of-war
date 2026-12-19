@@ -275,12 +275,12 @@ recipe_version = 2
 format = "webp"
 max_width = 1024
 max_height = 576
-quality = 62
+quality = 72
 alpha = "strip"
 resample = "mitchell"
 lossless = false
 max_bytes = 250000
-recipe_version = 2
+recipe_version = 3
 
 [profiles.map_custom_preview]
 format = "webp"
@@ -295,14 +295,14 @@ recipe_version = 1
 
 [profiles.map_thumbnail]
 format = "webp"
-max_width = 512
-max_height = 288
+max_width = 768
+max_height = 432
 quality = 78
 alpha = "strip"
 resample = "mitchell"
 lossless = false
-max_bytes = 98304
-recipe_version = 3
+max_bytes = 131072
+recipe_version = 4
 
 [profiles.map_terrain_tile]
 format = "webp"

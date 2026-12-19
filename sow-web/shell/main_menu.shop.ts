@@ -494,11 +494,7 @@ function renderStoreSkinPromo(skin: MenuSkinOffer) {
                     ? SOW_t("missions.directive_view_all")
                     : achievementReward
                       ? SOW_t("profile.achievements")
-                      : SOW_t(
-                          introReward
-                              ? "lobbies.campaign_deploy_ffa_title"
-                              : "lobbies.campaign_advanced_tactics_title",
-                      ),
+                      : SOW_t("lobbies.campaign_deploy_ffa_title"),
             ) +
             "</button></div>";
     } else if (!skin.owned) {

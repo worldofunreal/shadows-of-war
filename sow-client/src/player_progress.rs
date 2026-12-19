@@ -72,8 +72,6 @@ pub struct PlayerProgress {
     #[serde(default)]
     pub completed_episodes: std::collections::BTreeSet<String>,
     #[serde(default)]
-    pub advanced_tactics_hero_claimed: Option<String>,
-    #[serde(default)]
     pub intro_draft_leader: Option<String>,
     #[serde(default)]
     pub pending_campaign_completions: std::collections::BTreeSet<String>,
@@ -397,6 +395,8 @@ impl PlayerProgress {
             && !server_episodes.contains(sow_data::campaign::INTRO_EPISODE_ID)
         {
             self.owned_leaders.insert(draft_id.to_string());
+            self.preferred_leader = sow_data::commerce::leader_from_id(draft_id);
+            self.prefer_random_leader = false;
         }
         if local_intro_completed || self.intro_completed.unwrap_or(false) {
             self.intro_completed = Some(true);

@@ -925,15 +925,7 @@ impl GameState {
 
     /// Radius (in tiles) of this match's deployment spawn footprint.
     pub fn spawn_radius(&self) -> i32 {
-        if self.config.tutorial
-            && sow_data::campaign::CAMPAIGN_EPISODES.iter().any(|episode| {
-                episode.map_id == self.config.map_name && episode.has_local_peten_map()
-            })
-        {
-            6
-        } else {
-            config::SPAWN_RADIUS as i32
-        }
+        config::SPAWN_RADIUS as i32
     }
 
     /// Euclidean pixel-center circle (`r + 0.5`): eliminates 1-tile cardinal spikes while keeping

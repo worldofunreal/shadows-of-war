@@ -106,7 +106,6 @@ pub enum MissionActionTarget {
     #[default]
     Battle,
     CampaignTactics,
-    CampaignAdvancedTactics,
     Ranked,
     HeroesOceania,
     HeroesEurope,
@@ -129,13 +128,6 @@ pub enum MissionActionTarget {
 #[serde(rename_all = "snake_case")]
 pub enum MissionRequirement {
     CompleteTutorial,
-    CompleteCampaignEpisode {
-        episode_id: &'static str,
-    },
-    CompleteCampaignSeries {
-        series_id: &'static str,
-        count: u32,
-    },
     BuildStructures {
         count: u32,
     },
@@ -1133,10 +1125,6 @@ pub struct MissionStats {
     pub player_level: u32,
     pub tutorial_completed: bool,
     pub tactics_completed: bool,
-    pub tactics_episodes_completed: u32,
-    pub adv_tactics_episodes_completed: u32,
-    pub six_sky_maya_01_completed: bool,
-    pub lady_six_sky_episodes_completed: u32,
     pub total_structures_built: u32,
     pub free_rotation_matches: u32,
     pub team_matches: u32,
@@ -1234,22 +1222,6 @@ pub fn evaluate_mission_progress(
             } else {
                 0
             }
-        }
-        MissionRequirement::CompleteCampaignEpisode { episode_id } => {
-            let done = (episode_id == "six_sky_maya_01" && stats.six_sky_maya_01_completed)
-                || saved_progress
-                    .map(|r| r.completed || r.progress >= 1)
-                    .unwrap_or(false);
-            u32::from(done)
-        }
-        MissionRequirement::CompleteCampaignSeries { series_id, .. } => {
-            let series_count = match series_id {
-                "tactics" => stats.tactics_episodes_completed,
-                "advanced_tactics" => stats.adv_tactics_episodes_completed,
-                "lady_six_sky" => stats.lady_six_sky_episodes_completed,
-                _ => 0,
-            };
-            series_count.max(saved_val)
         }
         MissionRequirement::DistinctHeroes { .. } => saved_progress
             .map(|r| r.progress.max(r.seen_keys.len() as u32))
@@ -1451,9 +1423,7 @@ pub fn select_swap_replacement(
 
 fn match_delta_for_requirement(req: MissionRequirement, ctx: &MatchMissionContext) -> u32 {
     match req {
-        MissionRequirement::CompleteTutorial
-        | MissionRequirement::CompleteCampaignEpisode { .. }
-        | MissionRequirement::CompleteCampaignSeries { .. } => 0,
+        MissionRequirement::CompleteTutorial => 0,
         MissionRequirement::BuildStructures { .. } => ctx.structures_built,
         MissionRequirement::PlayFreeRotationHero { .. } => u32::from(ctx.used_free_rotation),
         MissionRequirement::PlayMode { mode, .. } => u32::from(ctx.mode == mode),
@@ -1824,8 +1794,6 @@ mod tests {
         let stats = MissionStats {
             player_level: 1,
             tutorial_completed: true,
-            six_sky_maya_01_completed: true,
-            lady_six_sky_episodes_completed: 1,
             ..Default::default()
         };
         let views = build_all_missions_view(&stats, &Default::default(), 100);

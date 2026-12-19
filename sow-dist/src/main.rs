@@ -2993,7 +2993,7 @@ fn refresh_map_thumbnails(
             let rendered = rendered_sources
                 .get(&source_path)
                 .expect("source inserted above");
-            sow_map::write_rendered_source_thumbnail(rendered, frame, &raw_render)
+            sow_map::write_rendered_source_preview_render(rendered, frame, &raw_render)
                 .map_err(|error| anyhow::anyhow!("write {} thumbnail: {error}", dir.display()))?;
             Some((rendered, frame))
         } else if terrain_art.is_file() {
@@ -3007,7 +3007,7 @@ fn refresh_map_thumbnails(
                 .with_context(|| format!("write {} thumbnail from terrain art", dir.display()))?;
             None
         } else {
-            sow_map::write_map_thumbnail(&map, &raw_render)
+            sow_map::write_map_preview_render(&map, &raw_render)
                 .map_err(|error| anyhow::anyhow!("write {} thumbnail: {error}", dir.display()))?;
             None
         };
@@ -7181,8 +7181,8 @@ mod tests {
             "shell/mobile-nav/battle.webp",
             "shell/mobile-nav/store.webp",
             "site/media/discord.svg",
-            "campaign/boudica.json",
-            "campaign/boudica.triggers.json",
+            "campaign/deploy_ffa.json",
+            "campaign/deploy_ffa.triggers.json",
         ];
         for relative in files {
             let path = source.join(relative);
@@ -7198,8 +7198,8 @@ mod tests {
         copy_poki_assets(&source, &packaged, &pipeline)?;
 
         let expected = [
-            "campaign/boudica.json",
-            "campaign/boudica.triggers.json",
+            "campaign/deploy_ffa.json",
+            "campaign/deploy_ffa.triggers.json",
             "gameplay/avatars/caesar.webp",
             "gameplay/buildings/atlas.webp",
             "gameplay/icons/abilities/caesar.webp",
@@ -8027,8 +8027,8 @@ shortArticle = true
         let tutorial_js_path = paths.root.join("sow-web/shell/main_menu.tutorial.ts");
         let html_path = paths.root.join("sow-web/site/index.html");
         let other_map_path = paths.root.join("assets/maps/europe/map.bin.br");
-        let roster_path = paths.root.join("assets/campaign/boudica.json");
-        let campaign_path = paths.root.join("assets/campaign/boudica.triggers.json");
+        let roster_path = paths.root.join("assets/campaign/deploy_ffa.json");
+        let campaign_path = paths.root.join("assets/campaign/deploy_ffa.triggers.json");
         let previous = vec![
             LocalFileStamp {
                 path: rust_path.clone(),

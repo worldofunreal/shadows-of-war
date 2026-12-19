@@ -830,35 +830,35 @@ mod tests {
     fn tutorial_funnel_accepts_bounded_step_identity_and_actions() {
         let mut event = sample("tutorial_step");
         event.props = Some(serde_json::json!({
-            "episode_id": "boudica",
+            "episode_id": "deploy_ffa",
             "step_id": "claim-wilderness",
             "step_index": 3,
             "action": "complete"
         }));
         assert!(event.validate(NOW_MS).is_ok());
         event.props = Some(serde_json::json!({
-            "episode_id": "boudica",
+            "episode_id": "deploy_ffa",
             "step_id": "last-step",
             "step_index": 511,
             "action": "start"
         }));
         assert!(event.validate(NOW_MS).is_ok());
         event.props = Some(serde_json::json!({
-            "episode_id": "boudica",
+            "episode_id": "deploy_ffa",
             "step_id": "past-end",
             "step_index": 512,
             "action": "start"
         }));
         assert_eq!(event.validate(NOW_MS), Err("unsupported event properties"));
         event.props = Some(serde_json::json!({
-            "episode_id": "boudica",
+            "episode_id": "deploy_ffa",
             "step_id": "claim-wilderness",
             "step_index": 3,
             "action": "skipped"
         }));
         assert_eq!(event.validate(NOW_MS), Err("unsupported event properties"));
         event.props = Some(serde_json::json!({
-            "episode_id": "boudica",
+            "episode_id": "deploy_ffa",
             "step_id": "claim-wilderness",
             "step_index": 3,
             "action": "start",
@@ -870,7 +870,7 @@ mod tests {
     #[test]
     fn accepts_episode_events_and_new_shared_outcomes() {
         let mut event = sample("tutorial_start");
-        event.props = Some(serde_json::json!({"episode_id": "boudica"}));
+        event.props = Some(serde_json::json!({"episode_id": "deploy_ffa"}));
         assert!(event.validate(NOW_MS).is_ok());
         event.name = "lobby_join_failed".into();
         event.props = None;
@@ -878,31 +878,31 @@ mod tests {
         event.name = "match_loading_start".into();
         assert!(event.validate(NOW_MS).is_ok());
         event.name = "campaign_episode_complete".into();
-        event.props = Some(serde_json::json!({"episode_id": "boudica"}));
+        event.props = Some(serde_json::json!({"episode_id": "deploy_ffa"}));
         assert!(event.validate(NOW_MS).is_ok());
     }
 
     #[test]
-    fn tutorial_exit_accepts_legacy_episode_and_bounded_failed_step() {
+    fn tutorial_exit_accepts_episode_and_bounded_failed_step() {
         let mut event = sample("tutorial_exit_early");
-        event.props = Some(serde_json::json!({"episode_id": "boudica"}));
+        event.props = Some(serde_json::json!({"episode_id": "deploy_ffa"}));
         assert!(event.validate(NOW_MS).is_ok());
         event.props = Some(serde_json::json!({
-            "episode_id": "boudica",
+            "episode_id": "deploy_ffa",
             "step_id": "claim-wilderness",
             "step_index": 3,
             "action": "fail"
         }));
         assert!(event.validate(NOW_MS).is_ok());
         event.props = Some(serde_json::json!({
-            "episode_id": "boudica",
+            "episode_id": "deploy_ffa",
             "step_id": "claim-wilderness",
             "step_index": 3,
             "action": "complete"
         }));
         assert_eq!(event.validate(NOW_MS), Err("unsupported event properties"));
         event.props = Some(serde_json::json!({
-            "episode_id": "boudica",
+            "episode_id": "deploy_ffa",
             "step_id": "claim-wilderness",
             "step_index": 3,
             "action": "fail",

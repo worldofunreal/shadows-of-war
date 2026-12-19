@@ -59,7 +59,6 @@ const PRIMARY_COMMANDS = new Set([
     "confirm_purchase",
     "claim_mission",
     "claim_mission_double",
-    "claim_campaign_hero",
     "buy_product",
 ]);
 

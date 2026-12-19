@@ -133,9 +133,6 @@ enum WebMenuCommand {
         #[serde(default)]
         stay_in_campaign: bool,
     },
-    ClaimCampaignHero {
-        leader_id: String,
-    },
     CreateGame {
         config: serde_json::Value,
         #[serde(default)]
@@ -1487,15 +1484,8 @@ impl SowApp {
                         );
                         continue;
                     }
-                    if campaign.is_server_owned_tutorial() {
-                        if !stay_in_campaign {
-                            self.begin_exit_to_main_menu();
-                        }
-                        continue;
-                    }
-                    let mut progress_dirty = false;
                     if campaign.is_intro_tutorial() {
-                        progress_dirty |= self.progress.mark_tutorial_completed();
+                        self.progress.mark_tutorial_completed();
                     }
                     if !sow_data::campaign::episode_is_published(campaign.episode_id()) {
                         self.ui.app.main_menu_state.error_message =
@@ -1506,42 +1496,24 @@ impl SowApp {
                         .progress
                         .completed_episodes
                         .contains(campaign.episode_id());
-                    if campaign.episode_id() == sow_data::campaign::INTRO_EPISODE_ID {
-                        let drafted = self
-                            .progress
-                            .intro_draft_leader
-                            .as_deref()
-                            .and_then(sow_data::commerce::leader_from_id)
-                            .unwrap_or(self.sim.config.player_leader);
-                        if sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&drafted.id()) {
-                            let canonical_id = sow_data::commerce::leader_id(drafted).to_string();
-                            if self.progress.intro_draft_leader.is_none() {
-                                self.progress.intro_draft_leader = Some(canonical_id.clone());
-                                progress_dirty = true;
-                            }
-                            if self.progress.owned_leaders.insert(canonical_id) {
-                                progress_dirty = true;
-                            }
-                            if !already_completed {
-                                self.progress.preferred_leader = Some(drafted);
-                                self.progress.prefer_random_leader = false;
-                                self.progress.leader_selection_pending = true;
-                                self.ui
-                                    .app
-                                    .main_menu_state
-                                    .set_selected_leader(drafted, true);
-                                progress_dirty = true;
-                            }
-                        }
+                    // The draft is a match choice. Only a first completion awards the starter.
+                    let drafted = self.sim.config.player_leader;
+                    if !already_completed
+                        && campaign.episode_id() == sow_data::campaign::INTRO_EPISODE_ID
+                        && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&drafted.id())
+                    {
+                        let id = sow_data::commerce::leader_id(drafted).to_string();
+                        self.progress.intro_draft_leader = Some(id.clone());
+                        self.progress.owned_leaders.insert(id);
+                        self.progress.preferred_leader = Some(drafted);
+                        self.progress.prefer_random_leader = false;
+                        // The completion endpoint commits ownership and preference together.
+                        self.progress.leader_selection_pending = false;
+                        self.ui.app.main_menu_state.set_selected_leader(drafted, true);
                     }
-                    progress_dirty |= self.progress.complete_episode(campaign.episode_id());
-                    if !campaign.is_server_owned_tutorial() {
-                        self.progress.record_campaign_streak_win();
-                        progress_dirty = true;
-                    }
-                    if progress_dirty {
-                        self.save_local_progress();
-                    }
+                    self.progress.complete_episode(campaign.episode_id());
+                    self.progress.record_campaign_streak_win();
+                    self.save_local_progress();
                     self.pending_campaign_exit = None;
                     if already_completed {
                         self.complete_campaign_replay(campaign.episode_id());
@@ -1680,9 +1652,6 @@ impl SowApp {
                 }
                 WebMenuCommand::ClaimAchievementReward { achievement_id } => {
                     self.claim_achievement_reward(&achievement_id);
-                }
-                WebMenuCommand::ClaimCampaignHero { leader_id } => {
-                    self.claim_campaign_hero(&leader_id);
                 }
                 WebMenuCommand::SwapMission {
                     mission_id,
@@ -5322,6 +5291,12 @@ fn tutorial_snapshot_payload(
     }
     let camera_target_complete =
         camera_target_distance.is_some_and(|distance| distance <= camera_target_radius);
+    // Bind the first attack to the same reachable opponent as the border probe.
+    // The marker enables both nameplate hit-testing and the actual attack tile.
+    let assault_owner = assault_tile.and_then(|tile| {
+        let renderer = app.gfx.map_renderer.as_ref()?;
+        renderer.owners.get(tile as usize).copied().filter(|id| *id != 0 && *id != my_pid)
+    });
     let guide_screen = |tile: Option<u32>| {
         project_tile_with_world(tile)
             .map(|(x, y, offscreen, world_x, world_y)| {
@@ -5630,6 +5605,7 @@ fn tutorial_snapshot_payload(
         "expand": guide_screen(expand_tile),
         "expand_target": expand_target,
         "assault": guide_screen(assault_tile),
+        "assault_owner": assault_owner,
         "target_action": guide_screen(target_tile),
         "target_action_mode": target_action_mode,
         "build_site": build_site_screen,
@@ -8635,13 +8611,11 @@ fn campaign_payload(progress: &crate::player_progress::PlayerProgress) -> serde_
         });
     serde_json::json!({
         "tutorial_completed": CampaignId::intro_completed(progress),
+        "tutorial_skipped": progress.tutorial_skipped,
+        "intro_completion_pending": progress.pending_campaign_completions.contains(sow_data::campaign::INTRO_EPISODE_ID),
         "tactics_completed": sow_data::campaign::tactics_completed(&progress.completed_episodes),
-        "advanced_tactics_completed": sow_data::campaign::advanced_tactics_completed(&progress.completed_episodes),
-        "advanced_tactics_hero_claimed": progress.advanced_tactics_hero_claimed,
-        "hero_choice_pool": sow_data::campaign::ADVANCED_TACTICS_HERO_CHOICES,
         "intro_hero_draft_episode": sow_data::campaign::INTRO_EPISODE_ID,
         "intro_hero_draft_pool": sow_data::campaign::INTRO_HERO_DRAFT_POOL,
-        "reward_skin_id": "imperial_vanguard",
         "conquest_streak": progress.conquest_streak,
         "best_conquest_streak": progress.best_conquest_streak,
         "supercharger_tier": progress.supercharger_tier(),
@@ -9403,18 +9377,6 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
     let deal_salt =
         sow_data::missions::account_deal_salt(inputs.account_id.as_deref().unwrap_or(""));
     let tactics_completed = sow_data::campaign::tactics_completed(&progress.completed_episodes);
-    let tactics_episodes_completed =
-        sow_data::campaign::series_completed_count("tactics", &progress.completed_episodes);
-    let adv_tactics_episodes_completed = sow_data::campaign::series_completed_count(
-        "advanced_tactics",
-        &progress.completed_episodes,
-    );
-    let six_sky_maya_01_completed = progress.completed_episodes.contains("six_sky_maya_01")
-        || progress
-            .completed_episodes
-            .contains(sow_data::campaign::INTRO_EPISODE_ID);
-    let lady_six_sky_episodes_completed =
-        sow_data::campaign::series_completed_count("lady_six_sky", &progress.completed_episodes);
     sow_data::missions::sync_hands_for_periods(
         sow_data::missions::HandSyncState {
             records: &mut period_records,
@@ -9437,10 +9399,6 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         player_level: progress.level.max(1),
         tutorial_completed: CampaignId::intro_completed(progress),
         tactics_completed,
-        tactics_episodes_completed,
-        adv_tactics_episodes_completed,
-        six_sky_maya_01_completed,
-        lady_six_sky_episodes_completed,
         total_structures_built: progress.total_structures_built,
         matches_played: progress.matches_played,
         kills: progress.kills,

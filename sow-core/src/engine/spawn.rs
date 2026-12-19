@@ -1258,19 +1258,6 @@ impl SowEngine {
         ))
     }
 
-    /// Seeds a local campaign lesson with completed buildings at the player's home.
-    pub fn seed_campaign_buildings(
-        &mut self,
-        owner_id: u16,
-        items: &[(crate::game::BuildingKind, u8)],
-    ) {
-        if self.state.config.tutorial
-            && let Some((x, y)) = self.state.player(owner_id).and_then(|player| player.home)
-        {
-            self.place_prebuilt_structures(owner_id, x, y, items);
-        }
-    }
-
     pub(crate) fn place_prebuilt_structures(
         &mut self,
         owner_id: u16,

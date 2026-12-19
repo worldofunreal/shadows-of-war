@@ -17,8 +17,8 @@ impl SowApp {
             }
             if crate::store_portals::should_fetch_cloud_profile() {
                 if self.ui.app.phase == crate::ClientPhase::Playing && self.ui.tutorial_active {
-                    self.save_local_progress();
-                    self.profile_refresh_pending = true;
+                    // Login already transferred the guest save. Don't overwrite the
+                    // destination with the pre-login profile or refresh mid-match.
                     self.identity_profile_retry_at = Some(web_time::Instant::now());
                 } else {
                     self.fetch_cloud_progress();

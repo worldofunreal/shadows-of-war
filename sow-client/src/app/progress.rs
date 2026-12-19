@@ -1,16 +1,6 @@
 use super::state::SowApp;
 
 impl SowApp {
-    pub(crate) fn complete_boudica_tutorial(&mut self) {
-        if self.progress.mark_tutorial_completed() {
-            self.save_local_progress();
-        }
-        // A local completion marker is not proof that the server paid the reward.
-        if !self.progress.reward_receipts.contains_key("tutorial") {
-            self.persist_tutorial_completion(false);
-        }
-    }
-
     pub(crate) fn skip_intro_tutorial(&mut self) {
         if self.progress.mark_tutorial_skipped() {
             self.save_local_progress();
@@ -73,18 +63,9 @@ impl SowApp {
         );
         let defeats = self.progress_session_defeats;
         let (kills, deaths, assists) = (me.kills, me.deaths, me.assists);
-        let server_owned_tutorial = self.progress_account_id.is_some()
-            && self.net.is_offline
-            && self.sim.config.tutorial
-            && self.ui.tutorial_campaign.is_server_owned_tutorial();
-        let server_owned_match =
-            self.progress_account_id.is_some() && (!self.net.is_offline || server_owned_tutorial);
-        // The relay/database own online results; the database owns the one-time
-        // Boudica tutorial reward.
-        if server_owned_match {
-            if !self.net.is_offline {
-                self.prepare_match_result(snap.tick.saturating_sub(1));
-            }
+        // The relay/database own online results.
+        if self.progress_account_id.is_some() && !self.net.is_offline {
+            self.prepare_match_result(snap.tick.saturating_sub(1));
             log::info!(
                 "Server-owned result detected (winner={winner_id}); preparing rewards while the endgame panel remains open"
             );

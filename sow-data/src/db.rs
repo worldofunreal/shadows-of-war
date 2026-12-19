@@ -382,6 +382,7 @@ pub struct PlayerProfile {
     pub council_mask: Option<u16>,
     #[serde(default)]
     pub completed_episodes: std::collections::BTreeSet<String>,
+    /// Retired Advanced Tactics reward claim; kept so stored profiles round-trip unchanged.
     #[serde(default)]
     pub advanced_tactics_hero_claimed: Option<String>,
     #[serde(default)]
@@ -691,14 +692,6 @@ impl PlayerProfile {
             empires_defeated: self.empires_defeated as u64,
             tribes_defeated: self.tribes_defeated as u64,
             completed_episodes: self.completed_episodes.len() as u64,
-            advanced_tactics_completed: [
-                "adv_tactics_01_naval",
-                "adv_tactics_02_atomic",
-                "adv_tactics_03_skirmish",
-            ]
-            .iter()
-            .filter(|id| self.completed_episodes.contains(**id))
-            .count() as u64,
             owned_leaders_count: owned_set.len() as u64,
             owned_leaders: owned_set,
             skins_owned: skins_set.len() as u64,
@@ -3926,18 +3919,10 @@ impl PlayerDb {
                     if episode.marks_intro_completed {
                         account.profile.intro_completed = true;
                     }
-                    let bonus_gems = match episode.id {
-                        "tactics_01_economy" | "tactics_02_defense" => 10,
-                        "tactics_03_amphibious" => 25,
-                        "adv_tactics_01_naval" | "adv_tactics_02_atomic" => 15,
-                        "adv_tactics_03_skirmish" => 35,
-                        _ => 0,
-                    };
-                    let mut reward = crate::rewards::calculate(crate::rewards::RewardInput {
+                    let reward = crate::rewards::calculate(crate::rewards::RewardInput {
                         tutorial: true,
                         ..Default::default()
                     });
-                    reward.gems = reward.gems.saturating_add(bonus_gems);
                     let receipt_id = format!("campaign:{}", episode.id);
                     let unlocked_leader = crate::campaign::earned_leader_for_episode(
                         episode.id,
@@ -3970,7 +3955,7 @@ impl PlayerDb {
                     account.profile.apply_reward_receipt(
                         &receipt_id,
                         &receipt_id,
-                        episode.advisor().name(),
+                        starter_leader.unwrap_or_else(|| episode.advisor()).name(),
                         reward,
                         now,
                     );
@@ -3984,66 +3969,6 @@ impl PlayerDb {
                     account.updated_at = now;
                 },
             )
-            .await?;
-        if let Some(error) = failure {
-            return Err(error.into());
-        }
-        Ok(account)
-    }
-
-    pub async fn claim_advanced_tactics_hero(
-        &self,
-        account_id: &str,
-        leader_id: &str,
-    ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
-        let leader_id = leader_id.trim();
-        if !crate::campaign::ADVANCED_TACTICS_HERO_CHOICES.contains(&leader_id) {
-            return Err("invalid hero selection".into());
-        }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let mut failure = None;
-        let account = self
-            .update_account_atomic(account_id, &["campaign:advanced_tactics:hero"], |account| {
-                if account.kind != AccountKind::Human {
-                    failure = Some("campaign progress requires a human account");
-                    return;
-                }
-                if !crate::campaign::advanced_tactics_completed(&account.profile.completed_episodes)
-                {
-                    failure = Some("complete Advanced Tactics first");
-                    return;
-                }
-                if account.profile.advanced_tactics_hero_claimed.is_some() {
-                    failure = Some("reward hero already claimed");
-                    return;
-                }
-                let leader = crate::leaders::Leader::of(leader_id);
-                let canonical = crate::commerce::leader_id(leader).to_string();
-                let already_owned =
-                    crate::commerce::owns_leader(&account.profile.owned_leaders, leader);
-                account.profile.owned_leaders.insert(canonical.clone());
-                account.profile.advanced_tactics_hero_claimed = Some(canonical.clone());
-                let receipt_id = "campaign:advanced_tactics:hero";
-                account.profile.apply_reward_receipt(
-                    receipt_id,
-                    receipt_id,
-                    leader.name(),
-                    crate::rewards::MatchReward {
-                        gems: if already_owned { 150 } else { 0 },
-                        ..Default::default()
-                    },
-                    now,
-                );
-                if !already_owned
-                    && let Some(receipt) = account.profile.reward_receipts.get_mut(receipt_id)
-                {
-                    receipt.unlocked_leaders.push(canonical);
-                }
-                account.updated_at = now;
-            })
             .await?;
         if let Some(error) = failure {
             return Err(error.into());
@@ -5449,28 +5374,7 @@ impl PlayerDb {
                     || account
                         .profile
                         .completed_episodes
-                        .contains(crate::campaign::INTRO_EPISODE_ID)
-                    || account.profile.completed_episodes.contains("boudica");
-                let tactics_episodes_completed = crate::campaign::series_completed_count(
-                    "tactics",
-                    &account.profile.completed_episodes,
-                );
-                let adv_tactics_episodes_completed = crate::campaign::series_completed_count(
-                    "advanced_tactics",
-                    &account.profile.completed_episodes,
-                );
-                let six_sky_maya_01_completed = account
-                    .profile
-                    .completed_episodes
-                    .contains("six_sky_maya_01")
-                    || account
-                        .profile
-                        .completed_episodes
                         .contains(crate::campaign::INTRO_EPISODE_ID);
-                let lady_six_sky_episodes_completed = crate::campaign::series_completed_count(
-                    "lady_six_sky",
-                    &account.profile.completed_episodes,
-                );
 
                 let record = account
                     .profile
@@ -5486,10 +5390,6 @@ impl PlayerDb {
                     player_level,
                     tutorial_completed,
                     tactics_completed,
-                    tactics_episodes_completed,
-                    adv_tactics_episodes_completed,
-                    six_sky_maya_01_completed,
-                    lady_six_sky_episodes_completed,
                     ..Default::default()
                 };
 
@@ -10705,13 +10605,10 @@ mod tests {
         account.id = player.to_string();
         account.profile.xp = 500; // level 5
         account.profile.sync_level();
-        for ep in [
-            "tactics_01_economy",
-            "tactics_02_defense",
-            "tactics_03_amphibious",
-        ] {
-            account.profile.completed_episodes.insert(ep.to_string());
-        }
+        account
+            .profile
+            .completed_episodes
+            .insert(crate::campaign::INTRO_EPISODE_ID.to_string());
         db.insert_account_sync(account).unwrap();
 
         let ensured = db
@@ -10821,13 +10718,10 @@ mod tests {
         account.profile.matches_played = 1;
         account.profile.xp = 500;
         account.profile.sync_level();
-        for ep in [
-            "tactics_01_economy",
-            "tactics_02_defense",
-            "tactics_03_amphibious",
-        ] {
-            account.profile.completed_episodes.insert(ep.to_string());
-        }
+        account
+            .profile
+            .completed_episodes
+            .insert(crate::campaign::INTRO_EPISODE_ID.to_string());
         db.insert_account_sync(account).unwrap();
 
         // First onboarding check enrolls post_match_missions + daily/weekly guides.

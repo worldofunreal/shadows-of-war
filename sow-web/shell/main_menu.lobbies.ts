@@ -1511,18 +1511,7 @@ export function campaignEpisodeHeroSlug(episodeId: string): string {
     const id = String(episodeId || "").trim();
     const featuredSlug = menuUi.state?.campaign?.episodes?.find((episode) => episode.id === id)?.hero_slug;
     if (typeof featuredSlug === "string" && /^[a-z0-9_]+$/.test(featuredSlug)) return featuredSlug;
-    if (id === "boudica") return "boudica";
-    if (id === "deploy_ffa" || id === "deploy_tvt") return "lady_six_sky";
-    if (id.startsWith("tactics_") || id.startsWith("adv_tactics_")) return "sun_tzu";
-    if (id.startsWith("blitz_")) return "caesar";
-    if (id.startsWith("six_sky")) return "lady_six_sky";
-    const prefixMatch = id.match(/^([a-z0-9_]+)_(?:ep\d+|\d+)$/);
-    const candidate = prefixMatch ? prefixMatch[1] : id;
-    if (candidate === "six_sky") return "lady_six_sky";
-    if (/^[a-z0-9_]+$/.test(candidate)) return candidate;
-    const leader = leaderById(candidate);
-    if (leader) return leaderArtSlug(leader);
-    return "boudica";
+    return "lady_six_sky";
 }
 
 function campaignEpisodeHeroName(episodeId: string, heroSlug: string): string {
@@ -1532,57 +1521,9 @@ function campaignEpisodeHeroName(episodeId: string, heroSlug: string): string {
     return leader ? leaderDisplayName(leader) : heroSlug;
 }
 
-const BLITZ_MAP_ROTATION = ["europe", "bajacalifornia", "southeastasia", "africa", "northamerica"];
-
-function blitzNodeNumber(episodeId: string): number | null {
-    const m = episodeId.match(/^blitz_(\d+)$/);
-    return m ? Number(m[1]) : null;
-}
-
-function blitzArchetypeTag(episodeId: string): { label: string; kind: string } | null {
-    const n = blitzNodeNumber(episodeId);
-    if (n === null) return null;
-    if (n % 5 === 0) return { label: "Boss", kind: "boss" };
-    const slot = n % 5;
-    if (slot === 1) return { label: "Cascade", kind: "cascade" };
-    if (slot === 2) return { label: "Flank", kind: "flank" };
-    if (slot === 3) return { label: "Eco Rush", kind: "eco" };
-    return { label: "High Stakes", kind: "tense" };
-}
-
-export function campaignEpisodeMapName(episodeId: string): string {
-    const id = String(episodeId || "").trim();
-    if (id === "boudica") return "eastanglia";
-    if (id === "tactics_01_economy" || id === "tactics_03_amphibious") return "europe";
-    if (id === "tactics_02_defense") return "bajacalifornia";
-    if (id === "adv_tactics_01_naval") return "southeastasia";
-    if (id === "adv_tactics_02_atomic") return "northamerica";
-    if (id === "adv_tactics_03_skirmish") return "africa";
-    const blitzMatch = id.match(/^blitz_(\d+)$/);
-    if (blitzMatch) {
-        const idx = Math.max(0, Number(blitzMatch[1]) - 5) % BLITZ_MAP_ROTATION.length;
-        return BLITZ_MAP_ROTATION[idx];
-    }
-    if (id === "six_sky_maya_01") return "peten_clearing";
-    if (id === "six_sky_peten" || id === "six_sky_modern") return "peten_relief";
-    if (id === "six_sky_maya_03") return "peten_yellow_rabbit";
-    if (id === "six_sky_maya_04") return "peten_komkom";
-    if (id === "six_sky_maya_05") return "peten_bahlam_jol";
-    if (id === "six_sky_maya_06") return "peten_ucanal";
-    if (id === "six_sky_maya_07") return "peten_dos_pilas";
-    if (id === "six_sky_tikal") return "peten_tikal";
-    if (id.startsWith("six_sky")) return "peten_clearing";
-    return "world";
-}
-
 export function campaignEpisodeSagaId(episodeId: string): string {
     const id = String(episodeId || "").trim();
-    if (id === "boudica") return "boudica";
-    if (id === "deploy_ffa" || id === "deploy_tvt") return "deployment_practice";
-    if (id.startsWith("tactics_")) return "tactics";
-    if (id.startsWith("adv_tactics_")) return "advanced_tactics";
-    if (id.startsWith("blitz_")) return "conquest_blitz";
-    if (id.startsWith("six_sky")) return "six_sky";
+    if (id === "deploy_ffa") return "deployment_practice";
     const prefixMatch = id.match(/^([a-z0-9_]+)_(?:ep\d+|\d+)$/);
     return prefixMatch ? prefixMatch[1] : id;
 }
@@ -1591,14 +1532,6 @@ export function campaignSagaTitle(sagaId: string): string {
     if (sagaId === "all") return SOW_t("lobbies.the_saga") || "The Saga";
     if (sagaId === "deployment_practice")
         return SOW_t("lobbies.campaign_deployment_practice_title") || "Match Practice";
-    if (sagaId === "boudica") return SOW_t("lobbies.campaign_boudica_title") || "Rise of the Iceni";
-    if (sagaId === "tactics") return SOW_t("lobbies.campaign_tactics_title") || "Tactics";
-    if (sagaId === "advanced_tactics")
-        return SOW_t("lobbies.campaign_advanced_tactics_title") || "Advanced Tactics";
-    if (sagaId === "conquest_blitz") return SOW_t("lobbies.campaign_blitz_title") || "Conquest Blitz";
-    if (sagaId === "six_sky") {
-        return leaderDisplayName(leaderById("lady_six_sky")) || "Lady Six Sky";
-    }
     const leader = leaderById(sagaId);
     if (leader) return leaderDisplayName(leader);
     return sagaId.charAt(0).toUpperCase() + sagaId.slice(1).replace(/_/g, " ");
@@ -1612,7 +1545,7 @@ export function campaignEpisodeHeroArt(heroSlug: string) {
 }
 
 export function campaignBackdropArt() {
-    const episode = menuUi.selectedCampaignEpisode || "blitz_05";
+    const episode = menuUi.selectedCampaignEpisode || "deploy_ffa";
     return campaignEpisodeHeroArt(campaignEpisodeHeroSlug(episode));
 }
 
@@ -1804,7 +1737,7 @@ export function updateCampaignSelection(episodeId: string): boolean {
         }
     }
 
-    const mapName = episode.map_name || campaignEpisodeMapName(episodeId);
+    const mapName = episode.map_name || "world";
     const nextMapSrc = lobbyThumb({ map_name: mapName });
     const mapThumb = featured.querySelector<HTMLImageElement>(".sow-campaign__map-thumb");
     if (mapThumb && mapThumb.getAttribute("src") !== nextMapSrc) {
@@ -1893,7 +1826,7 @@ function renderCampaignEpisode(
     const isNext = unlocked && !completed && episode.id === continueId;
     const title = localizedText(episode.title);
     const subtitle = localizedText(episode.subtitle);
-    const mapName = episode.map_name || campaignEpisodeMapName(episode.id);
+    const mapName = episode.map_name || "world";
     const mapArt = lobbyThumb({ map_name: mapName });
     const heroSlug = campaignEpisodeHeroSlug(episode.id);
     const avatar = asset("gameplay/avatars/" + leaderArtSlug(heroSlug) + ".webp");
@@ -1920,10 +1853,6 @@ function renderCampaignEpisode(
         : "<button class='sow-menu__secondary sow-campaign__play' type='button' disabled>" +
           esc(SOW_t("lobbies.locked")) +
           "</button>";
-    const archetype = blitzArchetypeTag(episode.id);
-    const archetypeHtml = archetype
-        ? `<span class='sow-campaign__archetype-tag is-${esc(archetype.kind)}'>${esc(archetype.label)}</span>`
-        : "";
     return (
         "<article class='sow-campaign__episode" +
         (completed ? " is-complete" : unlocked ? " is-unlocked" : " is-locked") +
@@ -1941,7 +1870,6 @@ function renderCampaignEpisode(
         " alt='' loading='lazy' decoding='async'></div>" +
         "<div class='sow-campaign__episode-copy'><div class='sow-campaign__episode-status'>" +
         esc(status) +
-        archetypeHtml +
         "</div>" +
         "<h2>" +
         esc(title) +
@@ -2019,7 +1947,7 @@ export function renderCampaign() {
         const heroSlug = campaignEpisodeHeroSlug(selectedEpisode.id);
         const heroArt = campaignEpisodeHeroArt(heroSlug);
         const heroName = campaignEpisodeHeroName(selectedEpisode.id, heroSlug);
-        const mapName = selectedEpisode.map_name || campaignEpisodeMapName(selectedEpisode.id);
+        const mapName = selectedEpisode.map_name || "world";
         const mapThumb = lobbyThumb({ map_name: mapName });
         const mapDisplayName = formatMapName(mapName);
         const avatar = asset("gameplay/avatars/" + leaderArtSlug(heroSlug) + ".webp");
@@ -2208,93 +2136,6 @@ export function renderCampaign() {
         "</div>" +
         "</section>";
 
-    const heroChoicePool =
-        campaign && Array.isArray(campaign.hero_choice_pool) && campaign.hero_choice_pool.length
-            ? campaign.hero_choice_pool
-            : ["joan_of_arc", "lakshmibai", "alexander"];
-    const advCompleted = Boolean(campaign && campaign.advanced_tactics_completed);
-    const heroClaimed = (campaign && campaign.advanced_tactics_hero_claimed) || "";
-    const rewardBanner =
-        activeSaga === "tactics" || (!tacticsDone && activeSaga === "all")
-            ? "<section class='sow-campaign__tier-banner'>" +
-              "<strong>" +
-              esc(SOW_t("lobbies.campaign_tactics_reward_title") || "Tactics Rewards") +
-              "</strong>" +
-              "<span>" +
-              esc(
-                  SOW_t("lobbies.campaign_tactics_reward_desc") ||
-                      "Unlocks Daily & Weekly Ops + Sun Tzu + Gems & Hero XP",
-              ) +
-              (tacticsDone ? " · ✓" : "") +
-              "</span></section>"
-            : activeSaga === "advanced_tactics" || advCompleted
-              ? "<section class='sow-campaign__reward-claim" +
-                (advCompleted && !heroClaimed ? " is-claimable" : "") +
-                "'>" +
-                "<div class='sow-campaign__reward-head'>" +
-                "<img class='sow-campaign__reward-skin' src='" +
-                esc(asset("gameplay/skins/imperial_vanguard.svg")) +
-                "' alt='' width='42' height='42'>" +
-                "<div><strong>" +
-                esc(SOW_t("lobbies.campaign_adv_reward_title") || "Advanced Tactics Grand Prize") +
-                "</strong><p>" +
-                esc(
-                    SOW_t("lobbies.campaign_adv_reward_desc") ||
-                        "Imperial Vanguard Skin + Grand Tactician Achievement + Choose 1 of 3 Common Heroes",
-                ) +
-                "</p></div></div>" +
-                "<div class='sow-campaign__hero-choices'>" +
-                heroChoicePool
-                    .map((slug) => {
-                        const leader = leaderById(slug);
-                        const artSlug = leaderArtSlug(leader || slug);
-                        const name = leader ? leaderDisplayName(leader) : slug;
-                        const avatarSrc = asset("gameplay/avatars/" + artSlug + ".webp");
-                        const isChosen = heroClaimed === slug;
-                        const isClaimable = advCompleted && !heroClaimed;
-                        const disabled = !isClaimable;
-                        const badgeText = isChosen
-                            ? SOW_t("missions.claimed") || "Claimed"
-                            : isClaimable
-                              ? SOW_t("missions.claim") || "Claim"
-                              : SOW_t("lobbies.locked") || "Locked";
-                        return (
-                            "<button type='button' class='sow-heroes__featured sow-campaign__hero-choice" +
-                            (isChosen ? " is-chosen" : "") +
-                            (isClaimable ? " is-claimable" : "") +
-                            "' data-command='claim_campaign_hero' data-leader-id='" +
-                            esc(slug) +
-                            "' data-rarity='" +
-                            esc((leader && leader.rarity) || "common") +
-                            "' aria-label='" +
-                            esc(name + " · " + badgeText) +
-                            "' style='--sow-hero-featured-placeholder:url(" +
-                            esc(JSON.stringify(avatarSrc)) +
-                            ")'" +
-                            (disabled ? " disabled" : "") +
-                            ">" +
-                            "<picture>" +
-                            "<source media='(orientation: portrait)' width='1920' height='1080' srcset='" +
-                            esc(leaderArtUrl(artSlug, "desktop")) +
-                            "'>" +
-                            "<img src='" +
-                            esc(leaderArtUrl(artSlug, "mobile")) +
-                            "' alt='' width='1080' height='1920' loading='lazy' decoding='async'>" +
-                            "</picture>" +
-                            "<span class='sow-campaign__hero-choice-badge" +
-                            (isChosen ? " is-chosen" : isClaimable ? " is-claimable" : "") +
-                            "'>" +
-                            esc(badgeText) +
-                            "</span>" +
-                            "<div class='sow-heroes__featured-copy sow-campaign__hero-choice-copy'>" +
-                            renderHeroBriefing(leader || slug, "draft") +
-                            "</div></button>"
-                        );
-                    })
-                    .join("") +
-                "</div></section>"
-              : "";
-
     return (
         "<main class='sow-menu__main sow-campaign' data-screen-panel='campaign'>" +
         "<header class='sow-campaign__intro'>" +
@@ -2323,7 +2164,6 @@ export function renderCampaign() {
         "</h2></div>" +
         continueButton +
         "</div>" +
-        rewardBanner +
         superchargerBar +
         "<div class='sow-campaign__episodes'>" +
         (filteredEpisodes.length

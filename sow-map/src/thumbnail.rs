@@ -12,6 +12,10 @@ use sow_core::map_file::MapFile;
 pub const THUMBNAIL_SIZE: u32 = 512;
 pub const THUMBNAIL_WIDTH: u32 = 512;
 pub const THUMBNAIL_HEIGHT: u32 = 288;
+/// Master render the release publisher compresses into the thumbnail and
+/// the 1024-wide preview. A 512 master stretched on 2-3x phone screens.
+pub const PREVIEW_RENDER_WIDTH: u32 = 1024;
+pub const PREVIEW_RENDER_HEIGHT: u32 = 576;
 
 /// A 16:9 source rectangle in authoring-image pixels.
 ///
@@ -42,6 +46,27 @@ pub fn write_square_thumbnail(img: &DynamicImage, path: &Path) -> Result<(), Str
 pub fn write_map_thumbnail(map: &MapFile, path: &Path) -> Result<(), String> {
     let preview = terrain_preview_image(map.width, map.height, &map.terrain);
     write_wide_thumbnail(&preview, path)
+}
+
+/// Render the release master for the thumbnail and preview from packed terrain data.
+pub fn write_map_preview_render(map: &MapFile, path: &Path) -> Result<(), String> {
+    let preview = terrain_preview_image(map.width, map.height, &map.terrain);
+    write_wide_render(&preview, path, PREVIEW_RENDER_WIDTH, PREVIEW_RENDER_HEIGHT)
+}
+
+/// Render the release master for one authored frame.
+pub fn write_rendered_source_preview_render(
+    source: &RgbaImage,
+    frame: SourceFrame,
+    path: &Path,
+) -> Result<(), String> {
+    let framed = sample_source_frame(source, frame);
+    write_wide_render(
+        &DynamicImage::ImageRgba8(framed),
+        path,
+        PREVIEW_RENDER_WIDTH,
+        PREVIEW_RENDER_HEIGHT,
+    )
 }
 
 /// Generate a canonical 16:9 thumbnail from an authoring source image.
@@ -135,12 +160,15 @@ pub fn encode_terrain_tile(byte: u8) -> [u8; 4] {
 
 /// Write a 16:9 thumbnail without cropping the input image.
 pub fn write_wide_thumbnail(img: &DynamicImage, path: &Path) -> Result<(), String> {
-    let background =
-        RgbaImage::from_pixel(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, image::Rgba(DEEP_OCEAN_RGBA));
-    let resized = img.resize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, FilterType::Lanczos3);
+    write_wide_render(img, path, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+}
+
+fn write_wide_render(img: &DynamicImage, path: &Path, width: u32, height: u32) -> Result<(), String> {
+    let background = RgbaImage::from_pixel(width, height, image::Rgba(DEEP_OCEAN_RGBA));
+    let resized = img.resize(width, height, FilterType::Lanczos3);
     let mut canvas = DynamicImage::ImageRgba8(background).to_rgba8();
-    let x = (THUMBNAIL_WIDTH.saturating_sub(resized.width())) / 2;
-    let y = (THUMBNAIL_HEIGHT.saturating_sub(resized.height())) / 2;
+    let x = (width.saturating_sub(resized.width())) / 2;
+    let y = (height.saturating_sub(resized.height())) / 2;
     image::imageops::overlay(&mut canvas, &resized.to_rgba8(), x.into(), y.into());
     let bytes = encode_lossless_webp(&canvas)?;
     std::fs::write(path, bytes).map_err(|e| e.to_string())

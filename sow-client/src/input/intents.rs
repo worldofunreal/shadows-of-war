@@ -27,8 +27,10 @@ fn paused_tutorial_intent_allowed(
 ) -> bool {
     is_tutorial_control_intent(intent)
         || match action {
+            // Expanding and attacking are one action: any tap outside the
+            // border counts, whoever owns the land.
             Some(TutorialPausedAction::ExpandOnceThenResume) => {
-                matches!(intent, GameplayIntent::Attack(attack) if attack.target_owner == 0)
+                matches!(intent, GameplayIntent::Attack(_))
             }
             Some(TutorialPausedAction::AttackOnceThenResume) => marker_player_id.is_some_and(|target| {
                 matches!(intent, GameplayIntent::Attack(attack) if attack.target_owner == target)

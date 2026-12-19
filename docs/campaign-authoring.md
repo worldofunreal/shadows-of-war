@@ -9,7 +9,7 @@ Each campaign episode has a roster and a trigger file.
 
 Reuse a campaign map ID when its terrain fits the scene. Keep every player and faction spawn inside the dimensions registered for that episode in `sow-web/shell/campaign/validation.ts`. Set relations and colors in the roster; `alliance_group` links scripted allies to one another. A new faction in the roster changes the match setup without changing the underlying map binary.
 
-Map source and presentation are separate from the roster. `assets/maps/SOURCES.toml` records source-map import and terrain-art recipes. `assets/maps/_sources/thumbnail_frames.json` controls campaign thumbnail framing. The campaign terrain renderer lives in `scripts/campaign-terrain/`; only rebake it when the scene needs a terrain-art change.
+Map source and presentation are separate from the roster. `assets/maps/SOURCES.toml` records source-map import and terrain-art recipes. `assets/maps/_sources/thumbnail_frames.json` controls campaign thumbnail framing.
 
 ## World FFA
 
@@ -26,13 +26,13 @@ Use a graph of small actions rather than long dialogue. Put only major story bea
 - A guided HUD action uses a `ui` trigger and `guide.kind: "ui"`. Add its selector to `UI_TARGETS` in `sow-web/shell/campaign/rules.ts`; the trigger action and guide target must match that key.
 - `unlocks` grants campaign actions/buildings from that step onward. This lets a scenario give the Council a City unlock while the player focuses on the map or manual combat.
 
-`assets/campaign/boudica.triggers.json` is the reference for camera lessons. The main Lady Six Sky route goes from the clearing through Petén, Tikal, modern practice, and the Council. The other historical episodes are available from the campaign menu. Use the pointing hand and a short action label for each new control, and use live objectives and emotes to leave time between major scenes.
+`deploy_ffa` is the only published episode; restore retired episodes from git history if needed. Use the pointing hand and a short action label for each new control, and use live objectives and emotes to leave time between major scenes.
 
-Manual lessons keep the Council disabled and give credit for confirmed actions, such as an accepted attack or a completed resource transfer. A required faction objective can be retried if its target disappears before the action. The last episode starts with both Council policies off, waits for the selected policy to take effect, and observes a City completed by the Council while the player gives the attack order.
+Manual lessons keep the Council disabled and give credit for confirmed actions, such as an accepted attack or a completed resource transfer. A required faction objective can be retried if its target disappears before the action.
 
 ## Settings, text, and validation
 
-Campaign settings are checked in both `sow-web/shell/campaign/validation.ts` and `sow-client/src/loader/match_start.rs`; add new setting names and type checks in both places. `council_enabled` opts a campaign into Council automation without enabling era progression. `nuke_cost` can match offline practice to a live ruleset; pair it with enough `starting_gold`. Modern practice mirrors the live 10,000 Atom Bomb price.
+Campaign settings are checked in both `sow-web/shell/campaign/validation.ts` and `sow-client/src/loader/match_start.rs`; add new setting names and type checks in both places. `council_enabled` opts a campaign into Council automation without enabling era progression. `nuke_cost` can match offline practice to a live ruleset; pair it with enough `starting_gold`.
 
 Campaign text keys are resolved through the locale files under `sow-i18n/strings/*/web.toml`. The campaign validator checks step shape, map bounds, faction references, guide targets, and text keys. Its implementation is split across `sow-web/shell/campaign/validation.ts`, `validation-steps.ts`, `validation-flow.ts`, and `validation-reactions.ts`.
 

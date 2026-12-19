@@ -328,13 +328,7 @@ impl SowApp {
         let Some((col, row)) = self.mouse_to_tile(x, y) else {
             return false;
         };
-        let mut tile_idx = (row * self.sim.map_w as i32 + col) as u32;
-        if let Some(target) = self.map_target(tile_idx)
-            && target.owner == target.my_id
-            && let Some(fallback_tile) = self.tutorial_expand_fallback_tile(x, y, tile_idx)
-        {
-            tile_idx = fallback_tile;
-        }
+        let tile_idx = (row * self.sim.map_w as i32 + col) as u32;
         let Some(target) = self.map_target(tile_idx) else {
             return false;
         };
@@ -344,6 +338,11 @@ impl SowApp {
         // Out-of-range targets are handled on pointer release, where the full
         // click path can try a fleet without dispatching the same click twice.
         if !self.can_attack(tile_idx, target.owner) {
+            return false;
+        }
+        // Too few troops is reported once, by the click on release.
+        let troops = self.ui.app.hud_state.troops * self.ui.app.hud_state.attack_ratio as f64;
+        if troops <= 0.0 || !attack_troops_meet_minimum(troops, self.sim.config.attack_cost_neutral) {
             return false;
         }
         self.attack_from_tile(tile_idx)
@@ -1989,52 +1988,6 @@ impl SowApp {
         true
     }
 
-    fn tutorial_expand_fallback_tile(&self, x: f64, y: f64, tapped_tile: u32) -> Option<u32> {
-        if !self.ui.tutorial_active
-            || !self.net.is_offline
-            || self.ui.tutorial_paused_action
-                != Some(crate::app::TutorialPausedAction::ExpandOnceThenResume)
-        {
-            return None;
-        }
-        let sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
-        if let Some(guide_tile) = self.sim.tutorial_observation.guide_expand
-            && self.map_target(guide_tile).is_some_and(|t| t.is_land && t.owner == 0)
-            && self.can_attack(guide_tile, 0)
-            && let Some((col, row)) = self.tile_coords(guide_tile)
-        {
-            let pt = crate::render::world::overlays::world_to_screen(
-                col as f32 + 0.5,
-                row as f32 + 0.5,
-                &self.input,
-                sf,
-            );
-            let dx = pt[0] - (x as f32 / sf);
-            let dy = pt[1] - (y as f32 / sf);
-            if dx * dx + dy * dy <= 48.0 * 48.0 {
-                return Some(guide_tile);
-            }
-        }
-        let (col, row) = self.tile_coords(tapped_tile)?;
-        let map_w = self.sim.map_w as i32;
-        let map_h = self.sim.map_h as i32;
-        for (dc, dr) in LAND_BORDER_NEIGHBORS {
-            let (nc, nr) = (col + dc, row + dr);
-            if nc < 0 || nr < 0 || nc >= map_w || nr >= map_h {
-                continue;
-            }
-            let neighbor_idx = (nr * map_w + nc) as u32;
-            if self
-                .map_target(neighbor_idx)
-                .is_some_and(|t| t.is_land && t.owner == 0)
-                && self.can_attack(neighbor_idx, 0)
-            {
-                return Some(neighbor_idx);
-            }
-        }
-        None
-    }
-
     fn primary_target(&mut self, tile_idx: u32, x: f64, y: f64) {
         let Some(target) = self.map_target(tile_idx) else {
             return;
@@ -2046,9 +1999,8 @@ impl SowApp {
             return;
         }
         if target.owner == target.my_id {
-            if let Some(fallback_tile) = self.tutorial_expand_fallback_tile(x, y, tile_idx) {
-                self.attack_from_tile(fallback_tile);
-            }
+            // Conquest starts outside the border; a tap inside says so instead of doing nothing.
+            self.add_map_feedback(crate::ui::UiText::new("hud.conquer_outside_border"));
             return;
         }
         if target.is_friendly() {
@@ -2074,11 +2026,9 @@ impl SowApp {
             return false;
         }
         let troops = self.ui.app.hud_state.troops * self.ui.app.hud_state.attack_ratio as f64;
-        if troops <= 0.0 {
-            return false;
-        }
         let minimum_troops = self.sim.config.attack_cost_neutral;
-        if !attack_troops_meet_minimum(troops, minimum_troops) {
+        if troops <= 0.0 || !attack_troops_meet_minimum(troops, minimum_troops) {
+            self.add_map_feedback(crate::ui::UiText::new("hud.not_enough_troops"));
             return false;
         }
         let intent = sow_core::protocol::GameplayIntent::Attack(sow_core::protocol::AttackIntent {
@@ -2447,47 +2397,15 @@ impl SowApp {
                 .screen_to_world([self.input.screen_w * 0.5, self.input.screen_h * 0.45]);
             (ox as i32, oy as i32)
         });
-        let tutorial_site = if self.ui.tutorial_active
-            && self.ui.tutorial_campaign.is_boudica()
-            && kind == sow_core::game::BuildingKind::City
-        {
-            self.sim
-                .current_snapshot
-                .as_ref()
-                .filter(|snapshot| {
-                    !snapshot
-                        .buildings
-                        .iter()
-                        .any(|building| building.owner_id == my_id && building.kind == kind)
-                })
-                .and_then(|snapshot| {
-                    let observation = &self.sim.tutorial_observation;
-                    (self.sim.map_w > 0
-                        && observation.guide_tick == snapshot.tick
-                        && observation.guide_build_site_kind == Some(kind))
-                    .then(|| {
-                        observation
-                            .guide_build_site_candidates
-                            .iter()
-                            .max_by_key(|candidate| (candidate.0, candidate.3 % self.sim.map_w))
-                            .map(|candidate| candidate.3)
-                    })
-                    .flatten()
-                })
-        } else {
-            None
-        };
         let requested_x = origin_x.clamp(0, map_w as i32 - 1);
         let requested_y = origin_y.clamp(0, map_h as i32 - 1);
         let requested_tile = requested_y as u32 * map_w + requested_x as u32;
-        let site = tutorial_site.or_else(|| {
-            let bounds = city_center
-                .map(|(_, _, bounds)| bounds)
-                .or_else(|| self.visible_building_anchor_bounds(kind));
-            bounds.and_then(|bounds| {
+        let site = city_center
+            .map(|(_, _, bounds)| bounds)
+            .or_else(|| self.visible_building_anchor_bounds(kind))
+            .and_then(|bounds| {
                 self.nearest_building_site_in_bounds(kind, origin_x, origin_y, bounds, city_id)
-            })
-        });
+            });
         if automatic {
             let Some(tile_idx) = site else {
                 self.add_map_feedback(crate::ui::UiText::new("hud.build_no_space"));

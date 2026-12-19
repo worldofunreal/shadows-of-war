@@ -101,8 +101,7 @@ impl SowApp {
             .transpose()?;
         let deployment_mode = match (campaign.episode_id(), deployment_practice) {
             ("deploy_ffa", Some("ffa")) => Some("FFA"),
-            ("deploy_tvt", Some("teams")) => Some("Teams"),
-            ("deploy_ffa" | "deploy_tvt", _) | (_, Some(_)) => {
+            ("deploy_ffa", _) | (_, Some(_)) => {
                 return Err("Campaign deployment_practice does not match this episode.".into());
             }
             (_, None) => None,
@@ -290,35 +289,10 @@ impl SowApp {
             .transpose()?
             .unwrap_or_else(|| campaign.advisor());
         self.ui.tutorial_campaign = campaign;
-        if campaign.episode_id() == sow_data::campaign::INTRO_EPISODE_ID
-            && self.intro_draft_prewarm.is_none()
-            && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&leader.id())
-        {
-            let canonical_id = sow_data::commerce::leader_id(leader).to_string();
-            self.progress.intro_draft_leader = Some(canonical_id.clone());
-            self.progress.owned_leaders.insert(canonical_id);
-            self.progress.preferred_leader = Some(leader);
-            self.progress.prefer_random_leader = false;
-            self.progress.leader_selection_pending = true;
-            self.ui
-                .app
-                .main_menu_state
-                .set_selected_leader(leader, true);
-            self.save_local_progress();
-        }
-        self.portal_match_mode = if campaign.is_server_owned_tutorial() {
-            "tutorial"
-        } else {
-            "campaign"
-        };
+        self.portal_match_mode = "campaign";
         let campaign_streak_tier = match campaign.episode_id() {
             // These lessons verify specific buildings and actions from a fixed starting state.
-            "six_sky_peten"
-            | "six_sky_tikal"
-            | "six_sky_modern"
-            | "six_sky_council"
-            | "deploy_ffa"
-            | "deploy_tvt" => 0,
+            "deploy_ffa" => 0,
             _ => self.progress.supercharger_tier(),
         };
         crate::campaign::log_plan_for(
@@ -485,10 +459,7 @@ impl SowApp {
                 .insert(map_id.clone(), payload);
         }
         self.ui.app.asset_loader.terrain_art_in_flight = false;
-        if tutorial
-            && (self.ui.tutorial_campaign.has_local_peten_map()
-                || matches!(config.map_name.as_str(), "peten_clearing" | "bital_pass"))
-        {
+        if tutorial && matches!(config.map_name.as_str(), "peten_clearing" | "bital_pass") {
             let cached_for_map = self
                 .ui
                 .app
@@ -603,17 +574,6 @@ impl SowApp {
         self.boot_campaign_pending = None;
         self.ui.app.splash_state.loader_leader = Some(leader);
         self.sim.config.player_leader = leader;
-        let canonical_id = sow_data::commerce::leader_id(leader).to_string();
-        self.progress.intro_draft_leader = Some(canonical_id.clone());
-        self.progress.owned_leaders.insert(canonical_id);
-        self.progress.preferred_leader = Some(leader);
-        self.progress.prefer_random_leader = false;
-        self.progress.leader_selection_pending = true;
-        self.ui
-            .app
-            .main_menu_state
-            .set_selected_leader(leader, true);
-        self.save_local_progress();
 
         if let Some(ref mut msg) = self.tasks.engine_init_queued_msg {
             msg.config.player_leader = leader;

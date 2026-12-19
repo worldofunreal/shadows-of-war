@@ -150,12 +150,7 @@ function missionActionTooltipAttrs(actionTarget: string | undefined, missionId?:
     const labels: Record<string, { text: string; icon: string; tone: string }> = {
         battle: { text: SOW_t("lobbies.matchmaking"), icon: "play", tone: "gold" },
         campaign_tactics: {
-            text: SOW_t("lobbies.campaign_tactics_title") || SOW_t("menu.campaign"),
-            icon: "play",
-            tone: "gold",
-        },
-        campaign_advanced_tactics: {
-            text: SOW_t("lobbies.campaign_advanced_tactics_title") || SOW_t("menu.campaign"),
+            text: SOW_t("menu.campaign"),
             icon: "play",
             tone: "gold",
         },
@@ -429,7 +424,7 @@ export function renderMissionsModal(): string {
         "Complete Tactics in Campaign to unlock Daily & Weekly Operations.";
     const tacticsUnlockBadge =
         SOW_t("missions.unlock_tactics_short") ||
-        SOW_t("lobbies.campaign_tactics_title") ||
+        SOW_t("menu.campaign") ||
         "Tactics";
 
     let subtitle = SOW_t("missions.onboarding_subtitle");

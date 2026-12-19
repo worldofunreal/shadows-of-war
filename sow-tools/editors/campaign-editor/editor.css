@@ -1431,24 +1431,8 @@ body.logic-editor {
   padding: 4px 9px;
   background: #c9ae7112;
 }
-.sample-toggle {
-  margin-inline-start: auto;
-  padding: 7px 11px;
-  border: 1px solid #c9ae7166;
-  border-radius: 999px;
-  color: #e7d29c;
-  background: linear-gradient(135deg, #c9ae711c, #c9ae7108);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-.sample-toggle[aria-pressed="true"] {
-  border-color: #e4c57b;
-  color: #fff1c2;
-  background: #c9ae7126;
-  box-shadow: 0 0 18px #c9ae711c;
-}
 .simulation-badge {
+  margin-inline-start: auto;
   white-space: nowrap;
 }
 button,

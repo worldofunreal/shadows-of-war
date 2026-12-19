@@ -280,24 +280,13 @@ impl SowApp {
             && self.sim.my_player_id.is_some())
         .then(|| self.sim.my_lobby_id)
         .flatten();
-        let tutorial_reward_id = (was_playing
-            && was_offline
-            && !was_spectating
-            && self.ui.tutorial_active
-            && self.ui.tutorial_campaign.is_server_owned_tutorial())
-        .then(|| "tutorial".to_string());
         let intro_tutorial_skipped = was_playing
             && was_offline
             && !was_spectating
             && self.ui.tutorial_active
             && self.ui.tutorial_campaign.is_intro_tutorial()
-            && !self.ui.tutorial_campaign.is_server_owned_tutorial()
             && !crate::campaign::CampaignId::intro_completed(&self.progress);
-        // Every active tutorial exit joins the same one-time server reward and
-        // welcome handoff, including the HUD's Leave tutorial button.
-        if tutorial_reward_id.is_some() {
-            self.complete_boudica_tutorial();
-        } else if intro_tutorial_skipped {
+        if intro_tutorial_skipped {
             self.skip_intro_tutorial();
         }
         let exit_leader = self.ui.app.splash_state.loader_leader;
@@ -374,13 +363,10 @@ impl SowApp {
         self.reset_progress_session();
 
         let campaign_receipt_id = campaign_episode.map(|episode| format!("campaign:{episode}"));
-        let receipt_id = tutorial_reward_id
+        let receipt_id = campaign_receipt_id
             .clone()
-            .or_else(|| campaign_receipt_id.clone())
             .or_else(|| reward_match_id.map(|id| id.to_string()));
-        let source = if tutorial_reward_id.is_some() {
-            "tutorial"
-        } else if campaign_receipt_id.is_some() {
+        let source = if campaign_receipt_id.is_some() {
             "campaign"
         } else if reward_match_id.is_some() {
             "multiplayer"
