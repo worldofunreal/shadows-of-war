@@ -26,18 +26,13 @@ export const lessons = {
     ],
     diplomacy: [
         "diplomacy_intro",
-        "calakmul_menu",
-        "calakmul_request",
-        "calakmul_allied",
-        "calakmul_betray",
         "tikal_menu",
         "tikal_request",
         "tikal_allied",
+        "calakmul_offer",
         "tikal_transfer_menu",
         "tikal_transfer_choose",
         "tikal_transfer_send",
-        "betray_tikal",
-        "attack_tikal",
     ],
     navigation: ["boat_intro", "cross"],
     naval: [
@@ -80,7 +75,18 @@ export const lessons = {
         "mirv_launch",
         "mirv_watch",
     ],
-    victory: ["automator_intro", "automator_open", "automator_config", "automator_close", "dominate", "end"],
+    victory: [
+        "automator_intro",
+        "automator_open",
+        "automator_config",
+        "automator_close",
+        "betray_tikal",
+        "reach_tikal",
+        "attack_tikal",
+        "allies_turn",
+        "dominate",
+        "end",
+    ],
 };
 const prefix = "deploy_ffa_";
 const objectiveFor = new Map(
@@ -96,7 +102,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     let retryLanding = 0,
         retryPort = 0;
     let retryStrike = 0;
-    let betrayalPromptSeen = false;
     // A fresh board keeps the lessons, not the previous board's buildings.
     let restoreCity = learned.has("development");
     let holdStepId: string | null = null;
@@ -206,73 +211,31 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         }
 
         if (!learned.has("diplomacy")) {
-            // Opening the explanation is not proof of a betrayal. The player
-            // can decline, and territory can change while the menu is open.
-            if (active === "attack_tikal" && f.betrayal_prompt) {
-                betrayalPromptSeen = true;
-                return active;
-            }
-            if (active === "attack_tikal" && betrayalPromptSeen) {
-                betrayalPromptSeen = false;
-                if (f.live_allies?.includes("second_ally") && !ui.betrayal_confirmed)
-                    learned.add("betrayal_skipped");
-            }
-            if (
-                !learned.has("diplomacy_intro") &&
-                !learned.has("calakmul_betray") &&
-                (!dead("first_ally") || !dead("second_ally"))
-            ) {
+            if (!learned.has("diplomacy_intro") && (!dead("first_ally") || !dead("second_ally")))
                 return "diplomacy_intro";
-            }
-
-            if (!dead("first_ally") && !learned.has("calakmul_betray")) {
-                if (!f.live_allies?.includes("first_ally")) {
-                    if (!f.hostile_faction_ids?.includes("first_ally")) {
-                        if (f.alliance_request_faction_ids?.includes("first_ally")) {
-                            return "calakmul_allied";
-                        }
-                        return f.menu_role === "first_ally" ? "calakmul_request" : "calakmul_menu";
-                    }
-                }
-            }
+            // The player asks for one alliance...
             if (
                 !dead("second_ally") &&
-                !learned.has("betray_tikal") &&
-                (f.live_allies?.includes("second_ally") || Number(f.any_allies_count || 0) < 2)
+                !f.live_allies?.includes("second_ally") &&
+                !f.hostile_faction_ids?.includes("second_ally")
             ) {
-                if (!f.live_allies?.includes("second_ally")) {
-                    if (!f.hostile_faction_ids?.includes("second_ally")) {
-                        if (f.alliance_request_faction_ids?.includes("second_ally")) {
-                            return "tikal_allied";
-                        }
-                        return f.menu_role === "second_ally" ? "tikal_request" : "tikal_menu";
-                    }
-                } else if (!f.resource_transfers_by_recipient_faction_id?.["second_ally"]?.total) {
-                    if (f.transfer_role === "second_ally") return "tikal_transfer_send";
-                    return f.menu_role === "second_ally"
-                        ? "tikal_transfer_choose"
-                        : "tikal_transfer_menu";
-                }
+                if (f.alliance_request_faction_ids?.includes("second_ally")) return "tikal_allied";
+                return f.menu_role === "second_ally" ? "tikal_request" : "tikal_menu";
             }
+            // ...and accepts another, so there are allies to lose later.
             if (
                 !dead("first_ally") &&
-                !learned.has("calakmul_betray") &&
-                (f.live_allies?.includes("first_ally") || active === "calakmul_betray")
+                !f.live_allies?.includes("first_ally") &&
+                !f.hostile_faction_ids?.includes("first_ally")
+            )
+                return "calakmul_offer";
+            if (
+                !dead("second_ally") &&
+                f.live_allies?.includes("second_ally") &&
+                !f.resource_transfers_by_recipient_faction_id?.["second_ally"]?.total
             ) {
-                return "calakmul_betray";
-            }
-            const canBetrayTikal = Array.isArray(f.bordering_faction_ids)
-                ? f.bordering_faction_ids.includes("second_ally")
-                : Boolean(f.contact_faction_ids?.includes("second_ally"));
-            if (!dead("second_ally") && f.live_allies?.includes("second_ally")) {
-                const unavailable = f.menu_role === "second_ally" && f.menu_attack_enabled === false;
-                if (canBetrayTikal && !unavailable && !learned.has("betrayal_skipped") &&
-                    !ui.betrayal_cancelled) {
-                    return learned.has("betray_tikal") ? "attack_tikal" : "betray_tikal";
-                }
-                learned.add("betrayal_skipped");
-            } else if (active === "attack_tikal" && ui.betrayal_confirmed) {
-                learned.add("attack_tikal");
+                if (f.transfer_role === "second_ally") return "tikal_transfer_send";
+                return f.menu_role === "second_ally" ? "tikal_transfer_choose" : "tikal_transfer_menu";
             }
             learned.add("diplomacy");
         }
@@ -426,6 +389,28 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         if (!learned.has("automator_close")) {
             if (f.council_open) return "automator_close";
             learned.add("automator_close");
+        }
+        // The betrayal comes last, with a reason: the ally holds the land that wins.
+        if (!learned.has("betrayal")) {
+            // The consequences are on screen until the player confirms or cancels.
+            if (active === "attack_tikal" && f.betrayal_prompt) return active;
+            if (!dead("second_ally") && f.live_allies?.includes("second_ally")) {
+                if (!learned.has("betray_tikal")) return "betray_tikal";
+                const bordering = Array.isArray(f.bordering_faction_ids)
+                    ? f.bordering_faction_ids.includes("second_ally")
+                    : Boolean(f.contact_faction_ids?.includes("second_ally"));
+                const unavailable = f.menu_role === "second_ally" && f.menu_attack_enabled === false;
+                return bordering && !unavailable ? "attack_tikal" : "reach_tikal";
+            }
+            // A traitor loses every ally: the others turn on the player.
+            if (
+                learned.has("betray_tikal") &&
+                !learned.has("allies_turn") &&
+                !dead("first_ally") &&
+                f.live_allies?.includes("first_ally")
+            )
+                return "allies_turn";
+            learned.add("betrayal");
         }
         return "dominate";
     }

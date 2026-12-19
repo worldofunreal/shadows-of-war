@@ -100,6 +100,7 @@ interface TutorialRuntime {
     rewardedCues: Set<string>;
     lastActionStepId: string | null;
     lastNukeGoldTopUpAt: number;
+    lastAllianceOfferAt: number;
     resolvedReactions: Set<string>;
     priorChoices: CampaignRecord;
     failedEpisode: string | null;
@@ -189,6 +190,7 @@ interface TutorialRuntime {
         rewardedCues: new Set(),
         lastActionStepId: null,
         lastNukeGoldTopUpAt: 0,
+        lastAllianceOfferAt: 0,
         resolvedReactions: new Set(),
         priorChoices: Object.create(null),
         failedEpisode: null,
@@ -2244,6 +2246,7 @@ interface TutorialRuntime {
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
             }
+            if (machineView.step.campaign_offer_alliance_on_enter) runtime.lastAllianceOfferAt = 0;
             if (machineView.step.campaign_assault_on_enter) {
                 const assault = machineView.step.campaign_assault_on_enter;
                 send("activate_campaign_assault", {
@@ -2270,6 +2273,20 @@ interface TutorialRuntime {
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
             }
+        }
+        const offer = machineView.step.campaign_offer_alliance_on_enter;
+        // The request card can expire or be dismissed; the faction asks again.
+        if (
+            offer &&
+            !(facts.alliance_offer_faction_ids || []).includes(offer.faction_id) &&
+            !(facts.live_allies || []).includes(offer.faction_id) &&
+            Date.now() - runtime.lastAllianceOfferAt > 3000
+        ) {
+            runtime.lastAllianceOfferAt = Date.now();
+            send("offer_campaign_alliance", {
+                faction_id: offer.faction_id,
+                campaign_session_id: Number(tutorial.campaign_session_id),
+            });
         }
         const nukeGoldStep = TUTORIAL_NUKE_GOLD_STEPS[machineView.step.id];
         if (nukeGoldStep) {

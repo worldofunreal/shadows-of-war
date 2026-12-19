@@ -770,75 +770,22 @@
       }
     },
     {
-      "id": "deploy_ffa_calakmul_menu",
+      "id": "deploy_ffa_calakmul_offer",
       "type": "guide",
       "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_calakmul_menu_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_calakmul_menu_hint",
-      "trigger": {
-        "type": "ui",
-        "scope": "step",
-        "action": "map_menu_open",
-        "value": 1
-      },
-      "guide": {
-        "kind": "world",
-        "target": "nameplate",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "marker": {
-        "target": "first_ally"
-      }
-    },
-    {
-      "id": "deploy_ffa_calakmul_request",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_calakmul_request_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_calakmul_request_hint",
-      "trigger": {
-        "type": "alliance_request",
-        "scope": "step",
-        "target": "first_ally",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "map_alliance",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "right"
-      },
-      "pause_game": false,
-      "marker": {
-        "target": "first_ally"
-      }
-    },
-    {
-      "id": "deploy_ffa_calakmul_allied",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_calakmul_allied_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_calakmul_allied_hint",
+      "title_key": "tutorial.campaign_deploy_ffa_calakmul_offer_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_calakmul_offer_hint",
       "trigger": {
         "type": "alliance",
         "scope": "total",
         "target": "first_ally",
         "value": 1
       },
+      "guide": {
+        "kind": "ui",
+        "target": "alliance_accept",
+        "gesture": "tap"
+      },
       "show_progress": true,
       "host": {
         "sprite": "six_sky_pointing",
@@ -847,34 +794,11 @@
         "side": "auto"
       },
       "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "nameplate",
-        "gesture": "tap"
-      },
       "marker": {
         "target": "first_ally"
-      }
-    },
-    {
-      "id": "deploy_ffa_calakmul_betray",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_calakmul_betray_title",
-      "body_key": "tutorial.campaign_deploy_ffa_calakmul_betray_body",
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
       },
-      "campaign_assault_on_enter": {
-        "attacker_team": "Red",
-        "target": "player",
-        "preserve_relation": false
+      "campaign_offer_alliance_on_enter": {
+        "faction_id": "first_ally"
       }
     },
     {
@@ -1094,6 +1018,55 @@
       "pause_game": false,
       "marker": {
         "target": "second_ally"
+      }
+    },
+    {
+      "id": "deploy_ffa_reach_tikal",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_reach_tikal_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_reach_tikal_hint",
+      "trigger": {
+        "type": "contact",
+        "scope": "total",
+        "target": "second_ally"
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "target_action",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "second_ally"
+      }
+    },
+    {
+      "id": "deploy_ffa_allies_turn",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_allies_turn_title",
+      "body_key": "tutorial.campaign_deploy_ffa_allies_turn_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "campaign_assault_on_enter": {
+        "attacker_team": "Red",
+        "target": "player",
+        "preserve_relation": false
       }
     },
     {

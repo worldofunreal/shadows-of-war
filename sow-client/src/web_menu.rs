@@ -81,6 +81,10 @@ enum WebMenuCommand {
         faction_id: String,
         campaign_session_id: u32,
     },
+    OfferCampaignAlliance {
+        faction_id: String,
+        campaign_session_id: u32,
+    },
     GrantCampaignGold {
         #[serde(default)]
         amount: f64,
@@ -1284,6 +1288,44 @@ impl SowApp {
                         self.apply_paused_tutorial_intent_as(
                             actor,
                             sow_core::protocol::GameplayIntent::AcceptAlliance {
+                                target_player: human,
+                            },
+                        );
+                    }
+                }
+                WebMenuCommand::OfferCampaignAlliance {
+                    faction_id,
+                    campaign_session_id,
+                } => {
+                    if !self.ui.tutorial_active
+                        || !self.net.is_offline
+                        || campaign_session_id != self.ui.campaign_session_id
+                    {
+                        continue;
+                    }
+                    let Some(human) = self.sim.my_player_id else {
+                        continue;
+                    };
+                    // The faction asks the player; an expired request is asked again.
+                    let actor = self.sim.engine.as_mut().and_then(|engine| {
+                        let actor = engine.campaign_player_id(&faction_id)?;
+                        let allied = engine
+                            .state
+                            .player(actor)
+                            .is_some_and(|player| player.alliances.contains(&human));
+                        if !engine.state.config.tutorial
+                            || allied
+                            || engine.has_alliance_proposal(actor, human)
+                        {
+                            return None;
+                        }
+                        engine.alliance_request_cooldown_until.remove(&(actor, human));
+                        Some(actor)
+                    });
+                    if let Some(actor) = actor {
+                        self.apply_paused_tutorial_intent_as(
+                            actor,
+                            sow_core::protocol::GameplayIntent::ProposeAlliance {
                                 target_player: human,
                             },
                         );
@@ -5758,6 +5800,20 @@ fn tutorial_snapshot_payload(
         facts["camera_pan_goal_tiles"] = serde_json::json!(DEPLOY_FFA_PAN_GOAL_TILES);
         facts["free_land"] = serde_json::json!(observation.guide_expand.is_some());
         facts["live_allies"] = serde_json::json!(live_allies);
+        let alliance_offer_faction_ids: Vec<String> = app
+            .sim
+            .engine
+            .as_ref()
+            .map(|engine| {
+                engine
+                    .alliances_proposed
+                    .iter()
+                    .filter(|proposal| proposal.target == my_pid)
+                    .filter_map(|proposal| engine.campaign_faction_ids.get(&proposal.proposer).cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        facts["alliance_offer_faction_ids"] = serde_json::json!(alliance_offer_faction_ids);
         facts["bordering_faction_ids"] = serde_json::json!(bordering_faction_ids);
         facts["any_allies_count"] = serde_json::json!(me.map_or(0, |me| me.alliances.len()));
         facts["manual_builds"] = serde_json::json!(observation.manual_builds);

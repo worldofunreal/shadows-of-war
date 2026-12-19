@@ -70,6 +70,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "exchange",
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
+            "campaign_offer_alliance_on_enter",
             "grant_gold_on_enter",
             "host",
         ],
@@ -122,6 +123,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "exchange",
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
+            "campaign_offer_alliance_on_enter",
             "grant_gold_on_enter",
             "host",
         ],
@@ -154,6 +156,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "exchange",
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
+            "campaign_offer_alliance_on_enter",
             "grant_gold_on_enter",
             "host",
         ],
@@ -395,6 +398,18 @@ export function validateSteps(context: CampaignValidationContext) {
                     "campaign_accept_alliance_on_enter",
                     "Wait for this faction's confirmed alliance.",
                 );
+        }
+        if (own(step, "campaign_offer_alliance_on_enter")) {
+            const action = step.campaign_offer_alliance_on_enter;
+            knownFields(action, ["faction_id"], step, "campaign_offer_alliance_on_enter");
+            if (!object(action) || !rosterFactions.has(action.faction_id))
+                issue(step, "campaign_offer_alliance_on_enter", "Choose the faction asking for the alliance.");
+            if (
+                !step.trigger ||
+                step.trigger.type !== "alliance" ||
+                step.trigger.target !== (action && action.faction_id)
+            )
+                issue(step, "campaign_offer_alliance_on_enter", "Wait for this faction's confirmed alliance.");
         }
         if (own(step, "campaign_halt_on_enter")) {
             const action = step.campaign_halt_on_enter;
@@ -1011,6 +1026,8 @@ export function validateSteps(context: CampaignValidationContext) {
                         !expandsToContact &&
                         !launchesFromMenu &&
                         !step.campaign_accept_alliance_on_enter &&
+                        // The faction asks; the hand points at its request card.
+                        !(step.campaign_offer_alliance_on_enter && step.guide?.target === "alliance_accept") &&
                         (!step.guide ||
                             step.guide.kind !== "world" ||
                             !["target_action", "nameplate", "player"].includes(step.guide.target))
