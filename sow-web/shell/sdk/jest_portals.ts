@@ -15,6 +15,8 @@
     const progressKey = "sow_player_progress";
     const tutorialCheckpointKey = "sow_tutorial_checkpoint";
     const loginKey = tutorialCheckpointKey + ":login";
+    // The guest who last played on this device, for logins started by Jest's own prompts.
+    const guestKey = tutorialCheckpointKey + ":guest";
     // Only an explicit login may move a guest's data to a different player.
     let activePlayerId = null;
     let keepExistingProfile = false;
@@ -220,7 +222,29 @@
         if (!id || id !== activePlayerId || keepExistingCheckpoint || checkpointTime(json) < 0) return;
         safeLocalSet(checkpointKeyFor(id), json);
         platformSet(tutorialCheckpointKey, json);
+        noteGuest();
     };
+
+    function noteGuest() {
+        const player = currentPlayer();
+        if (!player?.playerId || player.registered !== false) return;
+        const token = Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join("-");
+        safeLocalSet(guestKey, JSON.stringify({ token, started: Date.now(), guest: player.playerId }));
+    }
+
+    // Jest's timed login prompts finish over SMS and reopen the app without our token
+    // (Jest #12: "Logged in mid tutorial, had to entirely restart"). A guest who played
+    // here minutes ago and returns registered as another player is that same person.
+    function resumePlatformLogin() {
+        const player = currentPlayer();
+        let recent = null;
+        try { recent = JSON.parse(safeLocalGet(guestKey)); } catch {}
+        if (!player?.registered || !player.playerId || !recent?.guest || !recent.token) return;
+        safeLocalRemove(guestKey);
+        if (recent.guest === player.playerId) return; // a new registration keeps the guest's id
+        safeLocalSet(loginKey, JSON.stringify(recent));
+        resumeLogin(recent.token);
+    }
 
     window.SOW_clearTutorialCheckpoint = function () {
         const id = currentPlayer()?.playerId;
@@ -239,6 +263,7 @@
         }
         if (!token || !pending || pending.token !== token || !player?.registered || !player.playerId) return;
         safeLocalRemove(loginKey);
+        safeLocalRemove(guestKey);
         if (Date.now() - pending.started > 15 * 60 * 1000) return;
         const id = player.playerId;
         const guest = pending.guest;
@@ -922,8 +947,10 @@
                 syncPlatformIdentity();
                 let loginToken;
                 try { loginToken = sdk.getEntryPayload?.()?.tutorialLogin; } catch {}
-                resumeLogin(loginToken);
+                if (loginToken) resumeLogin(loginToken);
+                else resumePlatformLogin();
                 loadPlayerProgress();
+                noteGuest();
                 // Guest progress lives in Jest user data from the first session on.
                 if (window.SOW_PORTAL_PROGRESS_JSON) savePlatformProgress(window.SOW_PORTAL_PROGRESS_JSON);
                 if (sdk.data && typeof sdk.data.set === "function") {
