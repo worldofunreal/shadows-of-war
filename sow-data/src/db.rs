@@ -3846,7 +3846,7 @@ impl PlayerDb {
         account_id: &str,
         episode_id: &str,
     ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
-        self.complete_campaign_episode_with_starter(account_id, episode_id, None)
+        self.complete_campaign_episode_with_starter(account_id, episode_id, None, true)
             .await
     }
 
@@ -3855,6 +3855,7 @@ impl PlayerDb {
         account_id: &str,
         episode_id: &str,
         starter_leader_id: Option<&str>,
+        replay_reward: bool,
     ) -> Result<PlayerAccount, Box<dyn std::error::Error + Send + Sync>> {
         let episode = crate::campaign::episode(episode_id).ok_or("unknown campaign episode")?;
         if !crate::campaign::episode_is_published(episode.id) {
@@ -3885,6 +3886,9 @@ impl PlayerDb {
                         return;
                     }
                     if account.profile.completed_episodes.contains(episode.id) {
+                        if !replay_reward {
+                            return;
+                        }
                         // Rumble-style replayable hero XP & resource farming for single-player episodes.
                         let target_leader = account
                             .profile

@@ -60,6 +60,8 @@ struct AppState {
     leaderboard_cache: tokio::sync::RwLock<HashMap<String, CachedLeaderboard>>,
     public_profile_cache: std::sync::Mutex<HashMap<String, CachedPublicProfile>>,
     public_api_rate_limits: std::sync::Mutex<HashMap<String, PublicRateLimitState>>,
+    /// Last campaign completion per account; replays inside the cooldown earn nothing.
+    campaign_completions: std::sync::Mutex<HashMap<String, Instant>>,
 }
 
 #[derive(Clone)]
@@ -91,6 +93,7 @@ struct LeaderRateLimitState {
     suspension_expires_at: Option<Instant>,
 }
 
+const CAMPAIGN_REPLAY_REWARD_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 const PLAYGAMES_HANDOFF_TTL: Duration = Duration::from_secs(60);
 const PLAYGAMES_SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -2050,6 +2053,7 @@ async fn main() {
         leaderboard_cache: tokio::sync::RwLock::new(HashMap::new()),
         public_profile_cache: std::sync::Mutex::new(HashMap::new()),
         public_api_rate_limits: std::sync::Mutex::new(HashMap::new()),
+        campaign_completions: std::sync::Mutex::new(HashMap::new()),
     });
 
     tokio::spawn(match_exit::worker(
@@ -3605,12 +3609,32 @@ async fn handle_campaign_complete(
         Ok(account_id) => account_id,
         Err(response) => return response.into_response(),
     };
+    // Same per-account limiter as hero selection: blocks request spam outright.
+    if let Err((status, message)) = state.check_leader_rate_limit(&account_id) {
+        return (status, Json(ErrorResponse { error: message })).into_response();
+    }
+    // A replay reward needs a real match in between; no tutorial finishes this fast.
+    let now = Instant::now();
+    let replay_reward = {
+        let mut completions = state.campaign_completions.lock().unwrap();
+        if completions.len() > 10_000 {
+            completions.retain(|_, at| now.duration_since(*at) < CAMPAIGN_REPLAY_REWARD_COOLDOWN);
+        }
+        let allowed = completions
+            .get(&account_id)
+            .is_none_or(|at| now.duration_since(*at) >= CAMPAIGN_REPLAY_REWARD_COOLDOWN);
+        if allowed {
+            completions.insert(account_id.clone(), now);
+        }
+        allowed
+    };
     match state
         .db
         .complete_campaign_episode_with_starter(
             &account_id,
             payload.episode_id.trim(),
             payload.starter_leader_id.as_deref(),
+            replay_reward,
         )
         .await
     {
@@ -5532,6 +5556,7 @@ mod public_leaderboard_security_tests {
             leaderboard_cache: tokio::sync::RwLock::new(HashMap::new()),
             public_profile_cache: std::sync::Mutex::new(HashMap::new()),
             public_api_rate_limits: std::sync::Mutex::new(HashMap::new()),
+        campaign_completions: std::sync::Mutex::new(HashMap::new()),
         })
     }
 
