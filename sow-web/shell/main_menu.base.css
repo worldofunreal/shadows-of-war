@@ -3013,11 +3013,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   pointer-events: auto;
 }
 
-#sow-menu .sow-menu__overlay.is-entering {
-  will-change: opacity;
-  animation: sow-menu-overlay-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 #sow-menu .sow-menu__overlay.is-entering .sow-menu__modal:not(.is-success) {
   will-change: transform, opacity;
   animation: sow-menu-modal-in 270ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
@@ -3044,24 +3039,9 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   animation: sow-modal-rim-glint 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
 }
 
-#sow-menu .sow-menu__overlay.is-closing {
-  pointer-events: none;
-  will-change: opacity;
-  animation: sow-menu-overlay-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
-}
-
 #sow-menu .sow-menu__overlay.is-closing .sow-menu__modal {
   will-change: transform, opacity;
   animation: sow-menu-modal-out 170ms cubic-bezier(0.55, 0, 1, 0.45) both;
-}
-
-@keyframes sow-menu-overlay-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 @keyframes sow-menu-modal-in {
@@ -3091,12 +3071,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   100% {
     opacity: 0;
     transform: translate3d(calc(var(--sow-nav-dir, 1) * 18%), 0, 0) scaleX(0.25);
-  }
-}
-
-@keyframes sow-menu-overlay-out {
-  to {
-    opacity: 0;
   }
 }
 
@@ -4200,10 +4174,8 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   .sow-purchase-modal.is-success .sow-purchase-modal__effects i,
   .sow-purchase-modal__pending i,
   .sow-purchase-modal__spend i,
-  #sow-menu .sow-menu__overlay.is-entering,
   #sow-menu .sow-menu__overlay.is-entering .sow-menu__modal,
   #sow-menu .sow-menu__overlay.is-entering .sow-menu__modal::before,
-  #sow-menu .sow-menu__overlay.is-closing,
   #sow-menu .sow-menu__overlay.is-closing .sow-menu__modal,
   #sow-menu .is-tab-entering,
   #sow-menu .is-ach-refreshing,
@@ -4213,10 +4185,8 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   }
 }
 
-#sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-entering,
 #sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-entering .sow-menu__modal,
 #sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-entering .sow-menu__modal::before,
-#sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-closing,
 #sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-closing .sow-menu__modal,
 #sow-menu[data-reduced-motion="true"] .is-tab-entering,
 #sow-menu[data-reduced-motion="true"] .is-ach-refreshing,
@@ -4631,6 +4601,60 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   flex: 0 0 auto;
 }
 
+/* Layer motion (layer-motion.ts): every layer over the menu or the game, dark backdrops
+ * included, fades in and out the same way. Only opacity animates: compositor-only. */
+.sow-layer.is-entering {
+  animation: sow-layer-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+.sow-layer.is-closing {
+  pointer-events: none;
+  animation: sow-layer-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes sow-layer-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sow-layer-out {
+  to {
+    opacity: 0;
+  }
+}
+/* Guide dim: a layer whose dark is a cutout around what the guide points at. */
+.sow-guide-dim::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 9999px var(--sow-guide-dim-color, rgb(5 10 13 / 70%));
+  opacity: 0;
+  transition: opacity 220ms cubic-bezier(0.2, 0, 0, 1);
+  pointer-events: none;
+}
+.sow-guide-dim.is-dimmed::before {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sow-layer.is-entering,
+  .sow-layer.is-entering *,
+  .sow-layer.is-closing,
+  .sow-layer.is-closing *,
+  .sow-guide-dim::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+#sow-menu[data-reduced-motion="true"] .sow-layer.is-entering,
+#sow-menu[data-reduced-motion="true"] .sow-layer.is-entering *,
+#sow-menu[data-reduced-motion="true"] .sow-layer.is-closing,
+#sow-menu[data-reduced-motion="true"] .sow-layer.is-closing *,
+#sow-hud.is-reduced-motion .sow-layer.is-entering,
+#sow-hud.is-reduced-motion .sow-layer.is-entering *,
+#sow-hud.is-reduced-motion .sow-layer.is-closing,
+#sow-hud.is-reduced-motion .sow-layer.is-closing * {
+  animation: none !important;
+}
+
 /* Guided Advisor Spotlight & Floating Whisper */
 .sow-menu-whisper-spotlight {
   position: fixed;
@@ -4638,11 +4662,11 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   border-radius: 10px;
   border: 1.5px solid var(--sow-tactical-accent-bright);
   box-shadow:
-    0 0 0 9999px rgba(5, 10, 13, 0.62),
     0 0 0 3px color-mix(in srgb, var(--sow-tactical-accent) 20%, transparent),
     0 0 24px color-mix(in srgb, var(--sow-tactical-accent) 34%, transparent);
   pointer-events: none;
   transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease;
+  --sow-guide-dim-color: rgb(5 10 13 / 62%);
 }
 
 .sow-menu-whisper-spotlight[hidden] {

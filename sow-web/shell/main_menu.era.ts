@@ -4,6 +4,7 @@
 // and Compact Landscape Mobile without blocking the battlefield.
 import { AudioCue, eraPerkIdFromKey, playUiCue } from "./audio/index.ts";
 import { buildingLine, eraName } from "./building-lines.ts";
+import { closeLayer, openLayer } from "./layer-motion.ts";
 import { asset, esc } from "./main_menu.core.ts";
 import {
   flyArcPointsToKeyframes,
@@ -358,8 +359,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   let current: HudEra | null = null;
   let lastEraId = "";
   let lastAnnouncedEra = "";
-  let overlayEnterTimer = 0;
-  let overlayCloseTimer = 0;
   let offerShowTimer = 0;
   let herald: HTMLElement | null = null;
   let heraldExitTimer = 0;
@@ -429,8 +428,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   }
 
   function finalizeHide(): void {
-    overlayCloseTimer = 0;
-    overlay.classList.remove("is-closing", "is-minimizing", "is-entering");
+    overlay.classList.remove("is-minimizing");
     overlay.classList.add("hidden");
   }
 
@@ -735,18 +733,8 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       tree.hidden = true;
       tree.classList.add("hidden");
     }
-    window.clearTimeout(overlayCloseTimer);
-    overlayCloseTimer = 0;
-    window.clearTimeout(overlayEnterTimer);
-    overlayEnterTimer = 0;
-    overlay.classList.remove("is-closing", "is-minimizing", "hidden");
-    if (!isReducedMotion()) {
-      overlay.classList.add("is-entering");
-      overlayEnterTimer = window.setTimeout(() => {
-        overlayEnterTimer = 0;
-        overlay.classList.remove("is-entering");
-      }, 360);
-    }
+    overlay.classList.remove("is-minimizing");
+    openLayer(overlay);
     hudRoot.dataset.eraOpen = "true";
     stopTimer();
     tick();
@@ -769,22 +757,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       (document.activeElement as HTMLElement).blur();
       if (restoreFocus && restoreFocus.isConnected) restoreFocus.focus({ preventScroll: true });
     }
-    if (!wasVisible || isReducedMotion()) {
-      window.clearTimeout(overlayCloseTimer);
-      finalizeHide();
-      return;
-    }
-    if (overlay.classList.contains("is-closing")) {
-      overlay.classList.toggle("is-minimizing", minimize);
-      return;
-    }
-    window.clearTimeout(overlayEnterTimer);
-    overlayEnterTimer = 0;
-    overlay.classList.remove("is-entering");
-    overlay.classList.add("is-closing");
+    if (!wasVisible) return;
     overlay.classList.toggle("is-minimizing", minimize);
-    window.clearTimeout(overlayCloseTimer);
-    overlayCloseTimer = window.setTimeout(finalizeHide, 200);
+    closeLayer(overlay, finalizeHide);
   }
 
   function choose(slot: number): void {

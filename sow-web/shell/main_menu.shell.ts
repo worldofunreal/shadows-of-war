@@ -1,4 +1,5 @@
 import { patchElement } from "./dom-patch.ts";
+import { closeLayer, openLayer } from "./layer-motion.ts";
 import { skinIconAttributes, skinName, syncMenuSkinTheme } from "./main_menu.skins.ts";
 import {
     AudioCue,
@@ -1362,44 +1363,7 @@ function settingsRenderKey(): string {
     return surfaceSettingsRenderKey(deleteBusy, deleteError);
 }
 
-const overlayEnterTimers = new WeakMap<HTMLElement, number>();
-const overlayCloseTimers = new WeakMap<HTMLElement, number>();
-
-function clearOverlayTimers(el: HTMLElement) {
-    const enterTimer = overlayEnterTimers.get(el);
-    if (enterTimer !== undefined) {
-        window.clearTimeout(enterTimer);
-        overlayEnterTimers.delete(el);
-    }
-    const closeTimer = overlayCloseTimers.get(el);
-    if (closeTimer !== undefined) {
-        window.clearTimeout(closeTimer);
-        overlayCloseTimers.delete(el);
-    }
-}
-
-function armOverlayEnter(el: HTMLElement) {
-    const prevTimer = overlayEnterTimers.get(el);
-    if (prevTimer !== undefined) {
-        window.clearTimeout(prevTimer);
-        overlayEnterTimers.delete(el);
-    }
-    if (reducedRewardMotion() || (typeof document !== "undefined" && document.hidden)) {
-        el.classList.remove("is-entering");
-        return;
-    }
-    el.classList.add("is-entering");
-    overlayEnterTimers.set(
-        el,
-        window.setTimeout(function () {
-            overlayEnterTimers.delete(el);
-            el.classList.remove("is-entering");
-        }, 470),
-    );
-}
-
 function removeOverlay(current: HTMLElement, key: string) {
-    clearOverlayTimers(current);
     current.remove();
     if (key === "settings") lastSettingsKey = "";
     if (key === "system-notice") {
@@ -1482,30 +1446,14 @@ function syncOverlay(key: string, markup: string) {
     const current = root.querySelector<HTMLElement>(selector);
     if (!markup) {
         if (current) {
-            const animateClose = key !== "system-notice";
-            if (animateClose && !reducedRewardMotion() && !(typeof document !== "undefined" && document.hidden)) {
-                if (!current.classList.contains("is-closing")) {
-                    clearOverlayTimers(current);
-                    current.classList.remove("is-entering");
-                    current.inert = true;
-                    current.setAttribute("aria-hidden", "true");
-                    current.classList.add("is-closing");
-                    const finishClose = function () {
-                        if (current.isConnected && current.classList.contains("is-closing")) removeOverlay(current, key);
-                    };
-                    current.addEventListener("animationend", function (event) {
-                        if (event.target === current && event.animationName === "sow-menu-overlay-out") finishClose();
-                    });
-                    overlayCloseTimers.set(current, window.setTimeout(finishClose, 230));
-                }
-            } else {
-                removeOverlay(current, key);
-            }
+            if (key === "system-notice") removeOverlay(current, key);
+            else closeLayer(current, () => current.isConnected && removeOverlay(current, key));
         }
         return;
     }
     const next = panelFromMarkup(markup);
     if (!next) return;
+    if (key !== "system-notice") next.classList.add("sow-layer");
     if (!current) {
         if (key === "settings") {
             lastSettingsKey = settingsRenderKey();
@@ -1523,33 +1471,22 @@ function syncOverlay(key: string, markup: string) {
             ) {
                 overlayReturnFocus.set(next, document.activeElement);
             }
-            armOverlayEnter(next);
             root.appendChild(next);
+            openLayer(next);
         }
         return;
     }
-    const wasClosing = current.classList.contains("is-closing");
-    if (wasClosing) {
-        clearOverlayTimers(current);
-        current.classList.remove("is-closing");
-        current.inert = false;
-        current.removeAttribute("aria-hidden");
-    }
+    // Reopened on its way out: play the entrance again.
+    if (current.classList.contains("is-closing")) openLayer(current);
     if (key === "settings") {
         const newKey = settingsRenderKey();
-        if (newKey === lastSettingsKey) {
-            if (wasClosing) armOverlayEnter(current);
-            return;
-        }
+        if (newKey === lastSettingsKey) return;
         lastSettingsKey = newKey;
     }
     patchElement(current, next, {
         preserveRootClasses: OVERLAY_RUNTIME_CLASSES,
         preserveElementClasses: OVERLAY_RUNTIME_CLASSES,
     });
-    if (wasClosing && key !== "system-notice") {
-        armOverlayEnter(current);
-    }
     if (key === "system-notice") {
         const primary = current.querySelector<HTMLButtonElement>("button");
         if (primary) primary.focus({ preventScroll: true });

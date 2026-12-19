@@ -1,4 +1,5 @@
 import { buildingLine, buildingPageText, eraName } from "./building-lines.ts";
+import { closeLayer, layerOpen, openLayer } from "./layer-motion.ts";
 import {
   profilerActive,
   recordHudCounts,
@@ -527,9 +528,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let lastSurrenderExitTotal = 0;
   let surrenderShiftTimer = 0;
   let wasEndgameOpen = false;
-  let surrenderEnterTimer = 0;
-  let surrenderCloseTimer = 0;
-  let endgameCloseTimer = 0;
   let mapMenuCloseTimer = 0;
   let mapMenuAnimTimer = 0;
   let lastBuildingCardSession = "";
@@ -2983,7 +2981,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "</span></button>" +
       "</div>" +
       "</aside>" +
-      '<div class="sow-hud__modal-backdrop sow-hud__betrayal-backdrop hidden" id="sow-hud-betrayal-modal">' +
+      '<div class="sow-hud__modal-backdrop sow-hud__betrayal-backdrop sow-layer hidden" id="sow-hud-betrayal-modal">' +
       '  <section class="sow-hud__dialog sow-hud__betrayal" role="dialog" aria-modal="true" aria-labelledby="sow-hud-betrayal-title" aria-describedby="sow-hud-betrayal-copy">' +
       '    <div class="sow-hud__sheet-header sow-hud__transfer-header">' +
       '      <div class="sow-hud__sheet-title-group">' +
@@ -3012,7 +3010,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "</button></div>" +
       "  </section>" +
       "</div>" +
-      '<div class="sow-hud__endgame-backdrop hidden" id="sow-hud-surrender-modal">' +
+      '<div class="sow-hud__endgame-backdrop sow-layer hidden" id="sow-hud-surrender-modal">' +
       '  <section class="sow-hud__endgame-card sow-hud__exit-card" data-result="exit" role="dialog" aria-modal="true" aria-labelledby="sow-hud-surrender-banner" aria-describedby="sow-hud-surrender-note">' +
       '    <div class="sow-hud__endgame-hero">' +
       '      <div class="sow-hud__endgame-portrait-wrap">' +
@@ -3050,7 +3048,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "    </div>" +
       "  </section>" +
       "</div>" +
-      '<div class="sow-hud__endgame-backdrop hidden" id="sow-hud-endgame-modal">' +
+      '<div class="sow-hud__endgame-backdrop sow-layer hidden" id="sow-hud-endgame-modal">' +
       '  <section class="sow-hud__endgame-card" role="dialog" aria-modal="true" aria-labelledby="sow-hud-endgame-banner" aria-describedby="sow-hud-endgame-reason">' +
       '    <div class="sow-hud__endgame-fx" aria-hidden="true">' +
       '      <span class="sow-hud__endgame-rays"></span>' +
@@ -11722,10 +11720,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
     }
     if (hudRefs!.betrayal) {
-      const betrayalWasHidden = hudRefs!.betrayal.classList.contains("hidden");
+      const betrayalWasHidden = !layerOpen(hudRefs!.betrayal);
       const betrayal = hud.betrayal;
       betrayalOpen = Boolean(betrayal);
-      hudRefs!.betrayal.classList.toggle("hidden", !betrayalOpen);
+      if (betrayalOpen) openLayer(hudRefs!.betrayal);
+      else closeLayer(hudRefs!.betrayal);
       if (betrayal) {
         hudRefs!.betrayalTitle.textContent = SOW_t(
           betrayal.is_teammate ? "hud.betray_teammate" : "hud.break_alliance",
@@ -11825,8 +11824,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     // Surrender Modal
     if (hudRefs!.surrender) {
       const finalizeSurrenderClose = () => {
-        surrenderCloseTimer = 0;
-        hudRefs?.surrender.classList.remove("is-closing", "is-entering");
         hudRefs?.surrender.classList.add("hidden");
         hudRefs?.surrenderCard.classList.remove("is-ffa-exit");
         if (hudRefs?.surrenderCard) delete hudRefs.surrenderCard.dataset.ffaTier;
@@ -11836,25 +11833,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         lastSurrenderExitTotal = 0;
       };
       if (surrenderModalOpen) {
-        if (surrenderCloseTimer) {
-          window.clearTimeout(surrenderCloseTimer);
-          surrenderCloseTimer = 0;
-        }
-        hudRefs!.surrender.classList.remove("is-closing", "hidden");
-        if (!wasSurrenderModalOpen) {
-          if (surrenderEnterTimer) {
-            window.clearTimeout(surrenderEnterTimer);
-            surrenderEnterTimer = 0;
-          }
-          hudRefs!.surrender.classList.remove("is-entering");
-          if (!isHudMotionReduced()) {
-            hudRefs!.surrender.classList.add("is-entering");
-            surrenderEnterTimer = window.setTimeout(function () {
-              surrenderEnterTimer = 0;
-              hudRefs?.surrender.classList.remove("is-entering");
-            }, 300);
-          }
-        }
+        openLayer(hudRefs!.surrender);
         const tutorialActive = Boolean(hud.tutorial && hud.tutorial.active);
         const surrenderLeader = leaderById(
           (hud && hud.player_leader) || (hudState && hudState.selected_leader),
@@ -11928,24 +11907,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       } else if (wasSurrenderModalOpen) {
         window.clearTimeout(surrenderShiftTimer);
         surrenderShiftTimer = 0;
-        if (surrenderEnterTimer) {
-          window.clearTimeout(surrenderEnterTimer);
-          surrenderEnterTimer = 0;
-        }
-        hudRefs!.surrender.classList.remove("is-entering");
-        if (
-          isHudMotionReduced() ||
-          hudRefs!.surrender.classList.contains("hidden")
-        ) {
-          window.clearTimeout(surrenderCloseTimer);
-          finalizeSurrenderClose();
-        } else {
-          hudRefs!.surrender.classList.add("is-closing");
-          window.clearTimeout(surrenderCloseTimer);
-          surrenderCloseTimer = window.setTimeout(finalizeSurrenderClose, 180);
-        }
-      } else if (!surrenderCloseTimer) {
-        hudRefs!.surrender.classList.add("hidden");
+        closeLayer(hudRefs!.surrender, finalizeSurrenderClose);
       }
       wasSurrenderModalOpen = surrenderModalOpen;
     }
@@ -11956,42 +11918,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       const endgameJustOpened = isOver && !wasEndgameOpen;
       if (endgameJustOpened) hideMatchAnalytics();
       if (isOver) {
-        if (endgameCloseTimer) {
-          window.clearTimeout(endgameCloseTimer);
-          endgameCloseTimer = 0;
-        }
-        hudRefs!.endgame.classList.remove("is-closing", "hidden");
-        if (endgameJustOpened) {
-          hudRefs!.endgame.classList.remove("is-entering");
-          if (!isHudMotionReduced()) {
-            hudRefs!.endgame.classList.add("is-entering");
-          }
-        }
+        // The staged entrance (rays, shockwave, crest) holds its last frame.
+        openLayer(hudRefs!.endgame, true);
       } else if (wasEndgameOpen) {
-        hudRefs!.endgame.classList.remove("is-entering");
         endgameRollupCancel?.();
         endgameRollupCancel = null;
-        if (
-          isHudMotionReduced() ||
-          hudRefs!.endgame.classList.contains("hidden")
-        ) {
-          if (endgameCloseTimer) {
-            window.clearTimeout(endgameCloseTimer);
-            endgameCloseTimer = 0;
-          }
-          hudRefs!.endgame.classList.remove("is-closing");
-          hudRefs!.endgame.classList.add("hidden");
-        } else {
-          hudRefs!.endgame.classList.add("is-closing");
-          window.clearTimeout(endgameCloseTimer);
-          endgameCloseTimer = window.setTimeout(function () {
-            endgameCloseTimer = 0;
-            hudRefs?.endgame.classList.remove("is-closing");
-            hudRefs?.endgame.classList.add("hidden");
-          }, 200);
-        }
-      } else if (!endgameCloseTimer) {
-        hudRefs!.endgame.classList.add("hidden");
+        closeLayer(hudRefs!.endgame);
       }
       wasEndgameOpen = isOver;
       if (isOver) {

@@ -1,4 +1,5 @@
 import { UI_TARGETS } from "./campaign/rules.ts";
+import { closeLayer, openLayer } from "./layer-motion.ts";
 import type { TutorialAnchor } from "./campaign/tutorial-guides.ts";
 import type {
     CampaignDefinition,
@@ -173,9 +174,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         clearHighlight();
         activeWhisper = null;
         lastRenderedKey = "";
-        if (spotlightEl) {
-            spotlightEl.hidden = true;
-        }
+        if (spotlightEl) closeLayer(spotlightEl);
         if (whisperHost) {
             whisperHost.hidden = true;
             whisperHost.innerHTML = "";
@@ -465,7 +464,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             return existing;
         }
         const el = document.createElement("div");
-        el.className = "sow-menu-whisper-spotlight";
+        el.className = "sow-menu-whisper-spotlight sow-layer sow-guide-dim is-dimmed";
         el.setAttribute("aria-hidden", "true");
         el.hidden = true;
         menuEl.appendChild(el);
@@ -477,7 +476,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         const el = ensureSpotlightEl(menuEl);
         const rect = targetEl.getBoundingClientRect();
         if (!rect || rect.width <= 0 || rect.height <= 0) {
-            el.hidden = true;
+            closeLayer(el);
             return;
         }
         const pad = 6;
@@ -485,7 +484,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         el.style.top = Math.round(rect.top - pad) + "px";
         el.style.width = Math.round(rect.width + pad * 2) + "px";
         el.style.height = Math.round(rect.height + pad * 2) + "px";
-        el.hidden = false;
+        openLayer(el);
     }
 
     function targetSelectorFor(targetKey: string): string {
@@ -575,7 +574,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         }
         if (screen === "browser") {
             // Keep the Create Game hint without dimming the live lobby list.
-            if (spotlightEl) spotlightEl.hidden = true;
+            if (spotlightEl) closeLayer(spotlightEl);
         } else {
             positionSpotlight(menuEl, targetEl);
         }
@@ -624,7 +623,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
                 const menuEl = menuRoot();
                 if (!menuEl || !activeWhisper || !highlightedTarget) return;
                 if (latestFacts.screen === "browser") {
-                    if (spotlightEl) spotlightEl.hidden = true;
+                    if (spotlightEl) closeLayer(spotlightEl);
                 } else {
                     positionSpotlight(menuEl, highlightedTarget);
                 }

@@ -2658,11 +2658,6 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
   animation: none;
 }
 
-#sow-menu .sow-profile__detail-backdrop.is-entering {
-  will-change: opacity;
-  animation: sow-menu-overlay-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 #sow-menu .sow-profile__detail-backdrop.is-entering .sow-profile__detail {
   will-change: transform, opacity;
   animation: sow-menu-modal-in 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
@@ -2687,12 +2682,6 @@ html[dir="rtl"] .sow-profile-host .sow-profile__match-blade {
   );
   will-change: transform, opacity;
   animation: sow-modal-rim-glint 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
-}
-
-#sow-menu .sow-profile__detail-backdrop.is-closing {
-  pointer-events: none;
-  will-change: opacity;
-  animation: sow-menu-overlay-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 #sow-menu .sow-profile__detail-backdrop.is-closing .sow-profile__detail {

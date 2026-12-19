@@ -5874,9 +5874,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   filter: saturate(0.72) contrast(1.06);
 }
 
-#sow-hud-endgame-modal.is-entering {
-  animation: sow-endgame-backdrop-in 340ms ease-out both;
-}
 
 #sow-hud-endgame-modal.is-entering
   .sow-hud__endgame-card[data-result="victory"],
@@ -5986,15 +5983,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 
 #sow-hud-endgame-modal.is-entering .sow-hud__endgame-actions {
   animation: sow-endgame-rise-in 360ms cubic-bezier(0.16, 1, 0.3, 1) 460ms both;
-}
-
-@keyframes sow-endgame-backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 @keyframes sow-endgame-card-victory {
@@ -6150,22 +6138,8 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
 }
 
-#sow-hud-endgame-modal.is-closing {
-  pointer-events: none;
-  animation: sow-endgame-backdrop-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-
 #sow-hud-endgame-modal.is-closing .sow-hud__endgame-card {
   animation: sow-endgame-card-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-
-@keyframes sow-endgame-backdrop-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
 }
 
 @keyframes sow-endgame-card-out {
@@ -6177,10 +6151,6 @@ html[dir="rtl"] .sow-hud__dev-play::before {
     opacity: 0;
     transform: scale(0.95) translateY(10px);
   }
-}
-
-#sow-hud-surrender-modal.is-entering {
-  animation: sow-surrender-backdrop-in 180ms ease-out both;
 }
 
 #sow-hud-surrender-modal.is-entering .sow-hud__exit-card {
@@ -6202,31 +6172,8 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   animation: sow-hud-rim-sweep 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-#sow-hud-surrender-modal.is-closing {
-  pointer-events: none;
-  animation: sow-surrender-backdrop-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-
 #sow-hud-surrender-modal.is-closing .sow-hud__exit-card {
   animation: sow-surrender-card-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-
-@keyframes sow-surrender-backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes sow-surrender-backdrop-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
 }
 
 @keyframes sow-surrender-card-in {
