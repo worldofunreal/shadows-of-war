@@ -159,6 +159,7 @@ export function validateFlow(context: CampaignValidationContext) {
                 "fleet",
                 "resource_transfer",
                 "resource_request",
+                "resource_request_rejected",
                 "camera_target",
                 "hover",
                 "zoom_in_complete",

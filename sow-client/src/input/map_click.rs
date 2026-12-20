@@ -17,7 +17,7 @@ pub(crate) const LAND_BORDER_NEIGHBORS: [(i32, i32); 8] = [
 const MAP_CLICK_MAX_DISTANCE_SQ: f64 = 400.0;
 const WARSHIP_TAP_RADIUS_CSS: f32 = 24.0;
 /// Phone taps on water reach boats this far (CSS px): boats are small.
-const WARSHIP_WATER_TAP_RADIUS_CSS: f32 = 36.0;
+const WARSHIP_WATER_TAP_RADIUS_CSS: f32 = 72.0;
 /// Drag and tap snap the preview to a legal foundation within this many tiles.
 const PLACEMENT_SNAP_RADIUS: i32 = 6;
 /// Arrow keys look this far ahead for the next legal foundation.
@@ -390,6 +390,8 @@ impl SowApp {
             return;
         }
 
+        // Warship hit testing stays behind active command modes and only grows on water.
+        // Land taps still reach attack, transport, alliance, and building selection unchanged.
         if self
             .sim
             .current_snapshot

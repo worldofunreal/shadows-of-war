@@ -178,47 +178,41 @@ impl SowApp {
                 }
             }
         }
+        // A tutorial's manual deployment keeps the camera where the player chose to land.
+        if self.ui.tutorial_active
+            && self.sim.config.tutorial
+            && self.sim.config.player_spawn.is_none()
+        {
+            self.input.has_snapped_camera_to_spawn = true;
+        }
         if self.ui.app.phase == crate::ClientPhase::Playing
             && !self.input.has_snapped_camera_to_spawn
             && let Some(pid) = self.sim.my_player_id
             && let Some(snap) = &self.sim.current_snapshot
             && let Some(player) = snap.players.iter().find(|p| p.id == pid)
+            && player.tile_count > 0
+            && player.alive
+            && matches!(snap.phase, sow_core::game::GamePhase::Playing)
         {
-            // A tutorial's manual deployment zooms to the chosen land as soon as it is placed.
-            let is_playing = matches!(snap.phase, sow_core::game::GamePhase::Playing)
-                || (self.ui.tutorial_active
-                    && self.sim.config.tutorial
-                    && self.sim.config.player_spawn.is_none());
-            if player.tile_count > 0 && player.alive && is_playing {
-                let player_focus = (player.centroid_x + 0.5, player.centroid_y + 0.5);
-                let ((x, y), zoom) = crate::campaign::tutorial_camera_frame(
-                    self.ui.tutorial_campaign,
-                    &self.sim.config,
-                    self.input.screen_w,
-                    self.input.screen_h,
-                )
-                // A manual deployment keeps the opening scale on the land the player chose.
-                .map(|(frame, zoom)| {
-                    if self.sim.config.player_spawn.is_none() {
-                        (player_focus, zoom)
-                    } else {
-                        (frame, zoom)
-                    }
-                })
-                .unwrap_or((
-                    player_focus,
-                    if self.input.tutorial_camera_focus {
-                        45.0
-                    } else {
-                        20.0
-                    },
-                ));
-                // The same time-based glide as Home; a pan or pinch cancels it.
-                if !self.input.is_pointer_gesture_active() {
-                    self.focus_camera_on_world(x, y, zoom);
-                }
-                self.input.has_snapped_camera_to_spawn = true;
+            let ((x, y), zoom) = crate::campaign::tutorial_camera_frame(
+                self.ui.tutorial_campaign,
+                &self.sim.config,
+                self.input.screen_w,
+                self.input.screen_h,
+            )
+            .unwrap_or((
+                (player.centroid_x + 0.5, player.centroid_y + 0.5),
+                if self.input.tutorial_camera_focus {
+                    45.0
+                } else {
+                    20.0
+                },
+            ));
+            // The same time-based glide as Home; a pan or pinch cancels it.
+            if !self.input.is_pointer_gesture_active() {
+                self.focus_camera_on_world(x, y, zoom);
             }
+            self.input.has_snapped_camera_to_spawn = true;
         }
     }
 

@@ -371,6 +371,9 @@ export function create(
             const baselineCounts =
                 (reference.resource_transfers_by_recipient_faction_id || {})[trigger.recipient] || {};
             current = Number(currentCounts[resources] || 0) - Number(baselineCounts[resources] || 0);
+        } else if (trigger.type === "resource_request_rejected" && trigger.target) {
+            current = (facts.resource_requests_rejected_faction_ids || []).includes(trigger.target) ? 1 : 0;
+            target = 1;
         } else if (trigger.type === "resource_request" && (trigger.target || trigger.recipient)) {
             const targetFaction = String(trigger.target || trigger.recipient);
             if (Array.isArray(trigger.resources) && trigger.resources.length) {

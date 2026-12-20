@@ -60,7 +60,6 @@ export function validateSteps(context: CampaignValidationContext) {
             "next",
             "routes",
             "attack_ratio_on_enter",
-            "camera_home_on_enter",
             "campaign_attack_on_enter",
             "campaign_halt_on_enter",
             "campaign_assault_on_enter",
@@ -72,6 +71,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
             "campaign_offer_alliance_on_enter",
+            "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
             "host",
         ],
@@ -88,7 +88,6 @@ export function validateSteps(context: CampaignValidationContext) {
             "marker",
             "choices",
             "attack_ratio_on_enter",
-            "camera_home_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
             "pause_game",
@@ -119,7 +118,6 @@ export function validateSteps(context: CampaignValidationContext) {
             "next",
             "routes",
             "attack_ratio_on_enter",
-            "camera_home_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
             "unlocks",
@@ -127,6 +125,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
             "campaign_offer_alliance_on_enter",
+            "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
             "host",
         ],
@@ -153,7 +152,6 @@ export function validateSteps(context: CampaignValidationContext) {
             "next",
             "routes",
             "attack_ratio_on_enter",
-            "camera_home_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
             "unlocks",
@@ -161,6 +159,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "unavailable_next",
             "campaign_accept_alliance_on_enter",
             "campaign_offer_alliance_on_enter",
+            "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
             "host",
         ],
@@ -173,7 +172,6 @@ export function validateSteps(context: CampaignValidationContext) {
             "speaker",
             "presentation",
             "attack_ratio_on_enter",
-            "camera_home_on_enter",
             "pause_game",
             "unlocks",
             "host",
@@ -194,8 +192,6 @@ export function validateSteps(context: CampaignValidationContext) {
                 step.attack_ratio_on_enter > 1)
         )
             issue(step, "attack_ratio_on_enter", "Attack ratio must be between 0.01 and 1.");
-        if (own(step, "camera_home_on_enter") && step.camera_home_on_enter !== true)
-            issue(step, "camera_home_on_enter", "Use true to bring the camera home on entry.");
         if (own(step, "unlocks")) {
             const unlocks = step.unlocks;
             knownFields(unlocks, ["buildings", "actions"], step, "unlocks");
@@ -417,6 +413,26 @@ export function validateSteps(context: CampaignValidationContext) {
                 step.trigger.target !== (action && action.faction_id)
             )
                 issue(step, "campaign_offer_alliance_on_enter", "Wait for this faction's confirmed alliance.");
+        }
+        if (own(step, "campaign_offer_resource_request_on_enter")) {
+            const action = step.campaign_offer_resource_request_on_enter;
+            knownFields(action, ["faction_id"], step, "campaign_offer_resource_request_on_enter");
+            if (!object(action) || !rosterFactions.has(action.faction_id))
+                issue(
+                    step,
+                    "campaign_offer_resource_request_on_enter",
+                    "Choose the ally asking for gold and troops.",
+                );
+            if (
+                !step.trigger ||
+                step.trigger.type !== "resource_request_rejected" ||
+                step.trigger.target !== (action && action.faction_id)
+            )
+                issue(
+                    step,
+                    "campaign_offer_resource_request_on_enter",
+                    "Wait for the player to decline this faction's resource request.",
+                );
         }
         if (own(step, "campaign_halt_on_enter")) {
             const action = step.campaign_halt_on_enter;
@@ -963,7 +979,7 @@ export function validateSteps(context: CampaignValidationContext) {
                     )
                         issue(step, "trigger.resources", "Choose gold, troops, or both.");
                 }
-                if (["contact", "defeated", "alliance", "resource_transfer", "resource_request"].includes(trigger.type)) {
+                if (["contact", "defeated", "alliance", "resource_transfer", "resource_request", "resource_request_rejected"].includes(trigger.type)) {
                     const factionTarget = trigger.target || trigger.recipient;
                     if (trigger.recipient != null && trigger.type !== "resource_transfer")
                         issue(step, "trigger.recipient", "Only resource transfers have a recipient.");

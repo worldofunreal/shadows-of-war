@@ -455,6 +455,16 @@ impl TutorialObservation {
                     }
                 }
             }
+            if let GameEvent::ResourceRequestRejected {
+                rejector_id,
+                requester_id,
+            } = event
+                && *rejector_id == my_id
+                && let Some(faction_id) = engine.campaign_faction_ids.get(requester_id)
+            {
+                self.resource_requests_rejected_faction_ids
+                    .insert(faction_id.clone());
+            }
             if let GameEvent::ResourceTransferred {
                 sender_id,
                 receiver_id,

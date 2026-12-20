@@ -159,6 +159,7 @@ pub struct TutorialObservation {
     pub resource_requests_by_target_faction_id: std::collections::BTreeMap<String, u64>,
     pub resource_requests_by_target_resources:
         std::collections::BTreeMap<String, ResourceRequestCounts>,
+    pub resource_requests_rejected_faction_ids: std::collections::BTreeSet<String>,
     pub seen_alliances: std::collections::HashSet<u16>,
     pub seen_alliance_faction_ids: std::collections::HashSet<String>,
     pub alliances_formed: u64,
@@ -183,8 +184,8 @@ pub struct TutorialObservation {
     pub guide_build_site_nameplate_tile: Option<(i32, i32)>,
     /// Per tick: the finished City that can take a Port now, else the owned shore nearest home.
     pub port_sites: Option<(u64, Option<u64>, Option<u32>)>,
-    /// Cumulative tiles panned during the direction-agnostic camera move lesson.
-    pub camera_pan_tiles: f64,
+    /// Cumulative drag during the direction-agnostic camera move lesson, in views (the shorter side).
+    pub camera_pan_views: f64,
     pub camera_pan_last_center: Option<[f32; 2]>,
     pub camera_pan_last_zoom: f32,
     pub camera_pan_marker_id: Option<u16>,

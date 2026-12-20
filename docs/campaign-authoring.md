@@ -15,6 +15,10 @@ Map source and presentation are separate from the roster. `assets/maps/SOURCES.t
 
 `deploy_ffa` lists ten objectives. Its steps are reusable cues without `next` links. The selector in `sow-web/shell/campaign/ffa-objectives.ts` evaluates the current HUD, manual orders and confirmed lessons on each update. The opening scene grants access to the mechanics so the player and Council can act early.
 
+While the deployment clock runs, the `map_canvas` guide keeps pointing at free land (`deploy_spots` in `sow-client/src/web_menu.rs`), so the player can still relocate. The server re-spawns on each tap until the clock ends.
+
+Each sealed alliance gets its beat at once (`deploy_ffa_ally_sealed` for a request, `deploy_ffa_offer_sealed` for an offer): the camera travels to that ally and the beat holds 3.5 s before the next lesson. The hold rule for `_sealed` cues and the skip of the sealing step's hold are in `sow-web/shell/campaign/ffa-objectives.ts`.
+
 The client provides separate ready and busy buildings. Use the same building ID for the hand, open panel and level counter. A missing sea route defers navigation until the map changes. Wait for the HUD to acknowledge the requested focus before interpreting an absent anchor. Only the human's accepted orders count as manual practice. A victory can end the lesson at any time.
 
 ## Guided steps
@@ -23,12 +27,37 @@ Use a graph of small actions rather than long dialogue. Put only major story bea
 
 - A map interaction pairs a `trigger`, a `guide`, and a `marker`. For example, zoom steps use `zoom_out_complete` with `gesture: "zoom_out"`; faction inspection uses `hover` with the same faction in `trigger.target` and `marker.target`.
 - Set `pause_game: true` when the player needs time to read or act. Add `camera_only: true` for zoom, pan, and hover lessons that should not advance the battle.
+- Six Sky's sprite (`host.side`): use `"auto"` on guide steps so she stands away from the target, and `"left"` or `"right"` only on dialogue steps. A side change between steps slides her across the screen.
 - A guided HUD action uses a `ui` trigger and `guide.kind: "ui"`. Add its selector to `UI_TARGETS` in `sow-web/shell/campaign/rules.ts`; the trigger action and guide target must match that key.
 - `unlocks` grants campaign actions/buildings from that step onward. This lets a scenario give the Council a City unlock while the player focuses on the map or manual combat.
 
 `deploy_ffa` is the only published episode; restore retired episodes from git history if needed. Use the pointing hand and a short action label for each new control, and use live objectives and emotes to leave time between major scenes.
 
 Manual lessons keep the Council disabled and give credit for confirmed actions, such as an accepted attack or a completed resource transfer. A required faction objective can be retried if its target disappears before the action.
+
+## Tutorial camera
+
+The tutorial moves the camera on its own only toward something the player must act on: a tile to expand to, a target to attack, a faction to talk to or ally with, a boat, a nuclear target. It never flies back to the player's own land: Home is the player's button, taught once in the camera school. The one exception is the end of the match. `awayFromHome` in `sow-web/shell/main_menu.tutorial.ts` enforces this for every automatic move.
+
+Moves that remain, each owned by `resolveTutorialCamera` unless noted:
+
+| When | Destination | Shot |
+|---|---|---|
+| "Tap here to expand" (`deploy_ffa_expand`, `deploy_ffa_expand_again`), hand point off the central 56% of the screen or zoomed out past Home's scale | the tile, at Home's scale (zoom 10) at least | Home's glide, once per step |
+| Other expansion steps, target tile off screen | the tile | 1.5 s, once per step |
+| Marked attack on mobile, tile off screen | the legal attack tile, zoom no closer than the opening frame | 1 s, once per step and target |
+| Step marks another faction (attack, alliance, menu) off screen | its territory | 1.5 s, once per step and target |
+| Hand points off screen (not in camera, spawn, countdown, era or dominate steps) | the hand's point | 1.5 s, again only after the point moves about 24 tiles |
+| Dialogue box or exchange spoken by an ally or rival off screen | that faction | 1.5 s, once per step and speaker |
+| First contact with an ally | that ally | 1.5 s, once per contact |
+| Alliance sealed (`deploy_ffa_ally_sealed`, `deploy_ffa_offer_sealed`) | that ally | Link, 2–2.8 s, once per alliance; the beat holds 3.5 s before the next lesson |
+| Navigation, while a transport is at sea | follows the boat (`sow-client/src/web_menu.rs`) | continuous until the player touches the map |
+| Nuclear launch and watch | zooms out and frames the target city (`web_menu.rs`) | once per focus change |
+| End of match | the player's land at zoom 10 (`sow-client/src/render/frame/ui.rs`) | `ENDGAME_REVEAL_DELAY_SECS` |
+
+Every move waits 110 ms (`TUTORIAL_CAMERA_MOVE_DELAY_MS`) and is dropped if the player is touching the map, placing a building, has the radial menu or a transfer open, or the camera is already moving. Offline tutorial shots stretch with distance to `1.15 + 0.7 × screens` seconds, at most 2.8 s. Six Sky's guide sprite and its hints never move the camera. Manual deployment keeps the camera where the player landed.
+
+The "Drag the map" lesson fills after the view has moved 1.5 screens (the shorter side; `DEPLOY_FFA_PAN_GOAL_VIEWS` in `sow-client/src/web_menu.rs`). The bar shows tiles at the current zoom, so the same finger movement counts the same on a phone and a desktop.
 
 ## Settings, text, and validation
 

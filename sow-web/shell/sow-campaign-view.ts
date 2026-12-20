@@ -1260,6 +1260,16 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             return true;
         return step.pause_game !== true;
     }
+    function placeContinueInline(inline: boolean) {
+        if (inline) {
+            if (continueButton.parentElement !== scrollContent)
+                scrollContent.appendChild(continueButton);
+            if (lines.parentElement !== heading) heading.insertBefore(lines, heading.firstChild);
+        } else {
+            if (lines.parentElement !== footer) footer.appendChild(lines);
+            if (continueButton.parentElement !== footer) footer.appendChild(continueButton);
+        }
+    }
     function focusAction() {
         if (!model) return;
         const line = model.line || model.step;
@@ -1278,6 +1288,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         renderedWidth = root.clientWidth;
         renderedHeight = root.clientHeight;
         compactViewport = isCompactViewport(root, renderedWidth, renderedHeight);
+        placeContinueInline(
+            renderedWidth > renderedHeight && renderedWidth >= 840 && renderedHeight >= 480,
+        );
         const wasHidden = root.hidden;
         root.hidden = !model || model.done;
         if (!model || root.hidden) {
@@ -1302,6 +1315,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const step = model.step,
             line = model.line || step;
         footer.hidden = step.type === "choice" || !stepHasContinueAction(step, line);
+        // Inline mode lives outside the footer, so the footer's hidden flag must carry over.
+        continueButton.hidden = footer.hidden;
         const beatKey = step.id + "|" + String((model.state && model.state.line) ?? "");
         const beatChanged = Boolean(lastBeatKey && beatKey !== lastBeatKey);
         lastBeatKey = beatKey;

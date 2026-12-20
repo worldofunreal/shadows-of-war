@@ -20,6 +20,8 @@ export type TutorialAnchor = CampaignRecord & {
     y: number;
     offscreen?: boolean;
     cameraTracked?: boolean;
+    // Building targets re-focus whenever they drift offscreen, not just once per step.
+    refocus?: boolean;
     worldX?: number;
     worldY?: number;
     toX?: number;
@@ -291,7 +293,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const instruction = city.offscreen
                 ? "tutorial.campaign_deploy_ffa_offscreen_hint"
                 : "tutorial.campaign_practice_open_city_title";
-            return { ...city, instruction: tr(instruction) };
+            return { ...city, refocus: true, instruction: tr(instruction) };
         }
         const buildingCity = mapGuideAnchor(tutorial.upgrading_buildings?.City);
         if (buildingCity) return { ...buildingCity, instruction: tr("hud.building_in_progress"), waiting: true };
@@ -560,7 +562,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 return {
                     ...window.SOWCampaignView.resolveUiAnchor(confirm),
                     control: confirm,
-                    instruction: tr("tutorial.campaign_deploy_ffa_attack_tikal_title"),
+                    instruction: tr("tutorial.campaign_deploy_ffa_betrayal_attack_title"),
                 };
         }
         const adaptive = runtime.episodeId === "deploy_ffa";
@@ -759,7 +761,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                             ...window.SOWCampaignView.resolveUiAnchor(attackBtn),
                             control: attackBtn,
                             gesture: "tap",
-                            instruction: tr("tutorial.campaign_deploy_ffa_attack_tikal_title"),
+                            instruction: tr("tutorial.campaign_deploy_ffa_betrayal_attack_title"),
                         };
                     }
                 }
@@ -772,8 +774,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                             ? tr("tutorial.campaign_deploy_ffa_offscreen_hint")
                             : tr(
                                   coarse
-                                      ? "tutorial.campaign_deploy_ffa_deploy_ffa_tikal_menu_mobile_action"
-                                      : "tutorial.campaign_deploy_ffa_deploy_ffa_tikal_menu_desktop_action",
+                                      ? "tutorial.campaign_deploy_ffa_deploy_ffa_ally_menu_mobile_action"
+                                      : "tutorial.campaign_deploy_ffa_deploy_ffa_ally_menu_desktop_action",
                               ),
                     };
                 }
@@ -854,7 +856,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     instruction: progressLabel(buildingAnchor),
                 };
             }
-            return mapped;
+            return mapped && { ...mapped, refocus: true };
         }
 
         if (guide.kind === "world" && guide.gesture === "zoom_out") {
@@ -1008,13 +1010,17 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (!result) {
                 const point = tutorial[guide.target];
                 if (!point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) {
-                    const kind = triggerType === "structure_level" ? step.trigger.kind : null;
-                    return (
-                        (kind &&
-                            (mapGuideAnchor(tutorial.upgrading_buildings?.[kind]) ||
-                                mapGuideAnchor(tutorial.upgrade_buildings?.[kind]))) ||
-                        fallbackAnchor(step, tutorial)
-                    );
+                    const kind =
+                        triggerType === "structure_level"
+                            ? step.trigger.kind
+                            : guide.target === "upgrade_structure"
+                              ? step.trigger?.kind || "City"
+                              : null;
+                    const building =
+                        kind &&
+                        (mapGuideAnchor(tutorial.upgrading_buildings?.[kind]) ||
+                            mapGuideAnchor(tutorial.upgrade_buildings?.[kind]));
+                    return building ? { ...building, refocus: true } : fallbackAnchor(step, tutorial);
                 }
                 result = {
                     x: Number(point.x),
@@ -1090,31 +1096,45 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             ) {
                 return null;
             }
+            const isRequestAction =
+                guide.target === "alliance_accept" || guide.target === "resource_request_reject";
+            const requestFactionId = isRequestAction
+                ? step.campaign_offer_alliance_on_enter?.faction_id ||
+                  step.campaign_offer_resource_request_on_enter?.faction_id ||
+                  step.trigger?.target
+                : null;
+            const requestPlayer = requestFactionId ? campaignPlayer(hud ?? null, requestFactionId) : null;
+            const lookupFacts =
+                requestPlayer && Number.isFinite(Number(requestPlayer.id))
+                    ? { ...(guideFacts || hud?.tutorial?.facts || {}), request_target_player_id: Number(requestPlayer.id) }
+                    : guideFacts || hud?.tutorial?.facts;
             const source = window.SOWCampaignView.resolveUiTarget(
                 guide.target,
                 document,
                 runtime.episodeId || undefined,
-                guideFacts || hud?.tutorial?.facts,
+                lookupFacts,
             );
             if (!source || source.matches(":disabled") || source.getClientRects().length === 0) {
                 const panelKind = BUILDING_PANEL_TARGETS[guide.target];
                 return (
                     (panelKind && mapGuideAnchor(tutorial.upgrade_buildings?.[panelKind])) ||
-                    fallbackAnchor(step, tutorial)
+                    (isRequestAction ? null : fallbackAnchor(step, tutorial))
                 );
             }
             const isTransferSpotlight =
                 guide.target === "transfer_send" || guide.target === "transfer_request";
-            const spotlightPanel =
-                isTransferSpotlight && source.closest
-                    ? (source.closest("#sow-hud-transfer") as HTMLElement | null)
-                    : null;
+            const spotlightPanel = isTransferSpotlight && source.closest
+                ? (source.closest("#sow-hud-transfer") as HTMLElement | null)
+                : isRequestAction && source.closest
+                  ? (source.closest(".sow-hud__request-card") as HTMLElement | null)
+                  : null;
             if (
                 isTransferSpotlight &&
                 (!spotlightPanel || spotlightPanel.getClientRects().length === 0)
             )
                 return fallbackAnchor(step, tutorial);
             result = window.SOWCampaignView.resolveUiAnchor(source, spotlightPanel);
+            if (isRequestAction) result.control = source;
             if (
                 guide.target === "attack_ratio" &&
                 step.trigger &&

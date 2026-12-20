@@ -22,10 +22,11 @@ export const lessons = {
     deployment: ["intro", "spawn", "landed", "countdown"],
     camera: ["camera_intro", "zoom_in", "pan", "home", "zoom"],
     // Owner's expansion school: a tap aims the troops, then they spread. A boxed-in spawn attacks instead.
-    expansion: ["expand", "expand_watch", "expand_again", "expand_spread", "attack_tribe"],
+    expansion: ["expand_intro", "expand", "expand_watch", "expand_again", "expand_spread", "attack_tribe"],
     combat: ["ratio_intro", "ratio"],
     // Tribes are the game's food: reach one, call the wilderness push back, then eat it.
     tribes: [
+        "tribe_reach_intro",
         "tribe_reach",
         "tribe_found",
         "tribe_spotted",
@@ -36,13 +37,15 @@ export const lessons = {
     ],
     diplomacy: [
         "diplomacy_intro",
-        "tikal_menu",
-        "tikal_request",
-        "tikal_allied",
-        "calakmul_offer",
-        "tikal_transfer_menu",
-        "tikal_transfer_choose",
-        "tikal_transfer_send",
+        "ally_menu",
+        "ally_request",
+        "ally_pending",
+        "ally_sealed",
+        "offer_intro",
+        "offer_accept",
+        "offer_sealed",
+        "resource_request_intro",
+        "resource_reject",
     ],
     development: [
         "gold_intro",
@@ -73,13 +76,16 @@ export const lessons = {
     navigation: ["boat_intro", "cross"],
     naval: [
         "naval_intro",
+        "coast_city_intro",
         "coast_city_place",
         "coast_city_ready",
         "port_place",
         "port_ready",
+        "warship_intro",
         "warship_queue",
         "warship_ready",
         "warship_select",
+        "warship_orders_intro",
         "warship_move_mode",
         "warship_move",
         "warship_arrive",
@@ -94,19 +100,23 @@ export const lessons = {
         "camp_ready",
         "camp_select_era6",
         "camp_to_atom",
+        "rankings_intro",
         "rankings_open",
         "rankings_focus",
         "rankings_close",
+        "atom_intro",
         "atom_select",
         "atom_launch",
         "atom_watch",
         "camp_select_hydrogen",
         "camp_to_hydrogen",
+        "hydrogen_intro",
         "hydrogen_select",
         "hydrogen_launch",
         "hydrogen_watch",
         "camp_select_mirv",
         "camp_to_mirv",
+        "mirv_intro",
         "mirv_select",
         "mirv_launch",
         "mirv_watch",
@@ -116,10 +126,11 @@ export const lessons = {
         "automator_open",
         "automator_config",
         "automator_close",
-        "betray_tikal",
-        "reach_tikal",
-        "attack_tikal",
+        "betrayal_intro",
+        "betrayal_reach",
+        "betrayal_attack",
         "allies_turn",
+        "dominate_intro",
         "dominate",
         "end",
     ],
@@ -178,8 +189,8 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             case "diplomacy":
                 return (
                     learned.has("diplomacy") &&
-                    (learned.has("tikal_allied") ||
-                        learned.has("tikal_transfer_send") ||
+                    (learned.has("ally_pending") ||
+                        learned.has("resource_reject") ||
                         Boolean(f.live_allies?.length))
                 );
             case "development":
@@ -264,7 +275,11 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         if (!f.deployed) return "spawn";
         if (!learned.has("landed")) return "landed";
         if (f.deployment_active) return "countdown";
-        if (f.era_offer_open) return "era_offer";
+        const busyWithPlacement =
+            Boolean(f.placing) ||
+            ["city_place", "tower_place", "farm_place", "factory_place", "trading_place", "camp_school_place", "port_place", "coast_city_place"].includes(active);
+        if (f.era_offer_open && !busyWithPlacement)
+            return "era_offer";
 
         if (satisfied && lessons.camera.includes(active)) {
             if (active === "home" && f.camera_motion_active) return "home";
@@ -294,6 +309,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         }
         if (satisfied && active === "attack_tribe") learned.add("expansion_done");
         if (!learned.has("expansion_done")) {
+            if (!learned.has("expand_intro")) return "expand_intro";
             // A boxed-in spawn only has neighbors: the same tap, aimed at one.
             const boxedIn = f.guide_focus === "expansion" && !f.can_expand;
             if (!learned.has("expand")) {
@@ -324,7 +340,8 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                     return f.expanding ? "tribe_found" : "tribe_spotted";
                 // A tribe out of reach (water, walled in) must not block the tutorial.
                 if (!reachSince) reachSince = seconds;
-                if (alive.includes("tribe") && seconds - reachSince < 120) return "tribe_reach";
+                if (alive.includes("tribe") && seconds - reachSince < 120)
+                    return learned.has("tribe_reach_intro") ? "tribe_reach" : "tribe_reach_intro";
                 learned.add("tribes");
             } else if (!learned.has("tribe_conquer")) {
                 if (satisfied && active === "tribe_recall") learned.add("tribe_recall");
@@ -349,31 +366,41 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             restoreCity = false;
         }
         if (!learned.has("diplomacy")) {
-            if (!learned.has("diplomacy_intro") && (!dead("first_ally") || !dead("second_ally")))
+            if (!learned.has("diplomacy_intro") && (!dead("offering_ally") || !dead("requested_ally")))
                 return "diplomacy_intro";
             // The player asks for one alliance...
             if (
-                !dead("second_ally") &&
-                !f.live_allies?.includes("second_ally") &&
-                !f.hostile_faction_ids?.includes("second_ally")
+                !dead("requested_ally") &&
+                !f.live_allies?.includes("requested_ally") &&
+                !f.hostile_faction_ids?.includes("requested_ally")
             ) {
-                if (f.alliance_request_faction_ids?.includes("second_ally")) return "tikal_allied";
-                return f.menu_role === "second_ally" ? "tikal_request" : "tikal_menu";
+                if (f.alliance_request_faction_ids?.includes("requested_ally")) return "ally_pending";
+                return f.menu_role === "requested_ally" ? "ally_request" : "ally_menu";
+            }
+            // A sealed alliance gets its own beat (the camera travels to that ally) before the next lesson.
+            if (f.live_allies?.includes("requested_ally") && !learned.has("ally_sealed")) {
+                if (active !== "ally_sealed") return "ally_sealed";
+                learned.add("ally_sealed");
             }
             // ...and accepts another, so there are allies to lose later.
             if (
-                !dead("first_ally") &&
-                !f.live_allies?.includes("first_ally") &&
-                !f.hostile_faction_ids?.includes("first_ally")
+                !dead("offering_ally") &&
+                !f.live_allies?.includes("offering_ally") &&
+                !f.hostile_faction_ids?.includes("offering_ally")
             )
-                return "calakmul_offer";
+                return learned.has("offer_intro") ? "offer_accept" : "offer_intro";
+            if (f.live_allies?.includes("offering_ally") && !learned.has("offer_sealed")) {
+                if (active !== "offer_sealed") return "offer_sealed";
+                learned.add("offer_sealed");
+            }
             if (
-                !dead("second_ally") &&
-                f.live_allies?.includes("second_ally") &&
-                !f.resource_transfers_by_recipient_faction_id?.["second_ally"]?.total
+                !dead("requested_ally") &&
+                f.live_allies?.includes("requested_ally") &&
+                !f.resource_requests_rejected_faction_ids?.includes("requested_ally")
             ) {
-                if (f.transfer_role === "second_ally") return "tikal_transfer_send";
-                return f.menu_role === "second_ally" ? "tikal_transfer_choose" : "tikal_transfer_menu";
+                return learned.has("resource_request_intro")
+                    ? "resource_reject"
+                    : "resource_request_intro";
             }
             learned.add("diplomacy");
         }
@@ -454,17 +481,23 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 if (f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
                     if (f.guide_focus !== "naval" || f.port_site_ready) return "port_place";
                     if (busy.City) return "coast_city_ready";
-                    if (f.coast_city_needed) return "coast_city_place";
+                    if (f.coast_city_needed)
+                        return learned.has("coast_city_intro") ? "coast_city_place" : "coast_city_intro";
                     retryPort = seconds + 30;
                 }
             } else {
                 if (f.warships_owned) {
                     if (!f.warships_selected) return "warship_select";
                     if (!f.warship_move_orders)
-                        return f.warship_move_targeting ? "warship_move" : "warship_move_mode";
+                        return f.warship_move_targeting
+                            ? "warship_move"
+                            : learned.has("warship_orders_intro")
+                              ? "warship_move_mode"
+                              : "warship_orders_intro";
                     return f.warship_move_settled ? "warship_patrol" : "warship_arrive";
                 }
-                return ready.Port.queued ? "warship_ready" : "warship_queue";
+                if (ready.Port.queued) return "warship_ready";
+                return learned.has("warship_intro") ? "warship_queue" : "warship_intro";
             }
         }
 
@@ -540,13 +573,14 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                     learned.add("rankings_focus");
                     learned.add("rankings");
                 } else {
-                    return "rankings_open";
+                    return learned.has("rankings_intro") ? "rankings_open" : "rankings_intro";
                 }
             }
             if (f.leaderboard_open) {
                 return "rankings_close";
             }
-            if (f.selected_nuke !== kind) return name + "_select";
+            if (f.selected_nuke !== kind)
+                return learned.has(name + "_intro") ? name + "_select" : name + "_intro";
             if (f.guide_focus === "strike" && !f.strike_target) retryStrike = seconds + 5;
             if (seconds < retryStrike) break;
             return name + "_launch";
@@ -569,26 +603,26 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         // The betrayal comes last, with a reason: the ally holds the land that wins.
         if (!learned.has("betrayal")) {
             // The consequences are on screen until the player confirms or cancels.
-            if (active === "attack_tikal" && f.betrayal_prompt) return active;
-            if (!dead("second_ally") && f.live_allies?.includes("second_ally")) {
-                if (!learned.has("betray_tikal")) return "betray_tikal";
+            if (active === "betrayal_attack" && f.betrayal_prompt) return active;
+            if (!dead("requested_ally") && f.live_allies?.includes("requested_ally")) {
+                if (!learned.has("betrayal_intro")) return "betrayal_intro";
                 const bordering = Array.isArray(f.bordering_faction_ids)
-                    ? f.bordering_faction_ids.includes("second_ally")
-                    : Boolean(f.contact_faction_ids?.includes("second_ally"));
-                const unavailable = f.menu_role === "second_ally" && f.menu_attack_enabled === false;
-                return bordering && !unavailable ? "attack_tikal" : "reach_tikal";
+                    ? f.bordering_faction_ids.includes("requested_ally")
+                    : Boolean(f.contact_faction_ids?.includes("requested_ally"));
+                const unavailable = f.menu_role === "requested_ally" && f.menu_attack_enabled === false;
+                return bordering && !unavailable ? "betrayal_attack" : "betrayal_reach";
             }
             // A traitor loses every ally: the others turn on the player.
             if (
-                learned.has("betray_tikal") &&
+                learned.has("betrayal_intro") &&
                 !learned.has("allies_turn") &&
-                !dead("first_ally") &&
-                f.live_allies?.includes("first_ally")
+                !dead("offering_ally") &&
+                f.live_allies?.includes("offering_ally")
             )
                 return "allies_turn";
             learned.add("betrayal");
         }
-        return "dominate";
+        return learned.has("dominate_intro") ? "dominate" : "dominate_intro";
     }
 
     return {
@@ -599,7 +633,13 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             const cue = step.id.slice(prefix.length);
             const targetId = prefix + choose(f, ui, cue, satisfied);
             recordSchoolCompletions(f);
-            if (targetId === step.id || !satisfied || !shouldHoldAfterComplete(step, cue)) {
+            // An alliance's beat replaces the step that sealed it at once; the beat holds itself (below).
+            if (
+                targetId === step.id ||
+                !satisfied ||
+                !shouldHoldAfterComplete(step, cue) ||
+                targetId.endsWith("_sealed")
+            ) {
                 if (holdStepId === step.id && targetId !== step.id) {
                     holdStepId = null;
                     holdUntilMs = 0;
@@ -609,7 +649,8 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             const now = Date.now();
             if (holdStepId !== step.id) {
                 holdStepId = step.id;
-                holdUntilMs = now + (cue.endsWith("_watch") ? 1500 : 1300);
+                // A sealed alliance stays up while the camera travels to the ally (up to 2.8 s), then a moment to read it.
+                holdUntilMs = now + (cue.endsWith("_sealed") ? 3500 : cue.endsWith("_watch") ? 1500 : 1300);
                 return step.id;
             }
             if (now < holdUntilMs) {

@@ -66,6 +66,7 @@ export const METRICS: Record<string, string> = {
     port_level: "port_levels",
     resource_transfer: "resource_transfers",
     resource_request: "resource_requests",
+    resource_request_rejected: "resource_requests_rejected_faction_ids",
     alliance: "alliances_formed",
     support: "ally_support_deliveries",
     alliance_request: "alliance_requests_submitted",
@@ -446,7 +447,10 @@ export const UI_TARGETS: Record<string, string> = {
     map_request: '#sow-hud [data-map-action="request"]',
     map_fleet: '#sow-hud [data-map-action="fleet"]',
     map_alliance: '#sow-hud [data-map-action="alliance"]',
-    alliance_accept: '#sow-hud-request-toasts [data-command="accept_alliance"]',
+    alliance_accept:
+        '#sow-hud-request-toasts [data-command="accept_alliance"], #sow-hud-inbox [data-command="accept_alliance"]',
+    resource_request_reject:
+        '#sow-hud-request-toasts [data-command="reject_resource_request"], #sow-hud-inbox [data-command="reject_resource_request"]',
     map_build: '#sow-hud [data-map-group="build"]',
     map_nuke: '#sow-hud [data-map-action="nuke"]',
     map_build_city: '#sow-hud [data-map-action="build_city"]',
@@ -675,6 +679,8 @@ export function factionReferenceIds(definition: CampaignDefinition): Set<string>
             add(step.campaign_accept_alliance_on_enter.faction_id);
         if (object(step.campaign_offer_alliance_on_enter))
             add(step.campaign_offer_alliance_on_enter.faction_id);
+        if (object(step.campaign_offer_resource_request_on_enter))
+            add(step.campaign_offer_resource_request_on_enter.faction_id);
         if (
             object(step.campaign_assault_on_enter) &&
             step.campaign_assault_on_enter.target !== "player_and_allies"
@@ -785,6 +791,11 @@ export function removeFactionReferences(
             removed.has(step.campaign_offer_alliance_on_enter.faction_id)
         )
             delete step.campaign_offer_alliance_on_enter;
+        if (
+            object(step.campaign_offer_resource_request_on_enter) &&
+            removed.has(step.campaign_offer_resource_request_on_enter.faction_id)
+        )
+            delete step.campaign_offer_resource_request_on_enter;
         if (object(step.camera) && removed.has(step.camera.to)) delete step.camera;
         if (object(step.camera) && removed.has(step.camera.from)) delete step.camera.from;
     });

@@ -219,6 +219,8 @@ impl SowApp {
             self.input.camera_focus_waiting_for_input_release = false;
             let rate = if self.input.tutorial_camera_focus {
                 2.0
+            } else if self.ui.tutorial_active && self.net.is_offline {
+                4.5
             } else if self.ui.app.hud_state.building_placement.is_some()
                 && crate::web_canvas::has_mobile_pointer()
             {
@@ -369,7 +371,9 @@ impl SowApp {
         let now = Instant::now();
         self.ui.app.main_menu_state.wait_timer_secs =
             (self.ui.app.main_menu_state.wait_timer_secs - dt).max(0.0);
-        if let Some(timer) = &mut self.ui.app.hud_state.spawn_timer_secs {
+        if !self.sim.paused
+            && let Some(timer) = &mut self.ui.app.hud_state.spawn_timer_secs
+        {
             *timer = (*timer - dt).max(0.0);
         }
         if let Some(sync) = &mut self.ui.app.hud_state.sync_state {

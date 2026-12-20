@@ -35,7 +35,7 @@ pub struct HudMapFeedback {
     pub position: [f32; 2],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BuildingPlacement {
     pub kind: sow_core::game::BuildingKind,
     pub tile_idx: u32,

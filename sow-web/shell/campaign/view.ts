@@ -26,6 +26,27 @@ export function resolveUiTarget(
         }
         return cards[1] || cards[0] || null;
     }
+    if (
+        (key === "alliance_accept" || key === "resource_request_reject") &&
+        typeof root.querySelectorAll === "function"
+    ) {
+        const candidates = Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+            (node) => node.getClientRects().length > 0 && !node.matches(":disabled"),
+        );
+        if (!candidates.length) return null;
+        const targetId = _facts?.request_target_player_id;
+        const matched =
+            targetId != null
+                ? candidates.filter((node) => Number(node.dataset.playerId) === Number(targetId))
+                : candidates;
+        const pool = matched.length ? matched : candidates;
+        return (
+            pool.find((node) => Boolean(node.closest("#sow-hud-inbox:not(.hidden)"))) ||
+            pool.find((node) => Boolean(node.closest(".sow-hud__request-toast.is-front"))) ||
+            pool[0] ||
+            null
+        );
+    }
     if (key === "hud_center_camera" && typeof root.querySelectorAll === "function") {
         const matches = root.querySelectorAll<HTMLElement>(selector);
         if (matches.length > 1) {

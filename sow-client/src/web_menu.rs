@@ -85,6 +85,10 @@ enum WebMenuCommand {
         faction_id: String,
         campaign_session_id: u32,
     },
+    OfferCampaignResourceRequest {
+        faction_id: String,
+        campaign_session_id: u32,
+    },
     GrantCampaignGold {
         #[serde(default)]
         amount: f64,
@@ -515,6 +519,9 @@ enum WebMenuCommand {
         shot: Option<CameraShotRequest>,
         #[serde(default)]
         require_owned_fleet: bool,
+        /// Glide like Home and zoom in to its scale if farther out (a tile to tap).
+        #[serde(default)]
+        readable: bool,
     },
 }
 
@@ -1327,6 +1334,60 @@ impl SowApp {
                             actor,
                             sow_core::protocol::GameplayIntent::ProposeAlliance {
                                 target_player: human,
+                            },
+                        );
+                    }
+                }
+                WebMenuCommand::OfferCampaignResourceRequest {
+                    faction_id,
+                    campaign_session_id,
+                } => {
+                    if !self.ui.tutorial_active
+                        || !self.net.is_offline
+                        || campaign_session_id != self.ui.campaign_session_id
+                    {
+                        continue;
+                    }
+                    let Some(human) = self.sim.my_player_id else {
+                        continue;
+                    };
+                    // An ally asks the player for gold and troops; a dismissed toast is asked again.
+                    let request = self.sim.engine.as_mut().and_then(|engine| {
+                        let actor = engine.campaign_player_id(&faction_id)?;
+                        let allied = engine
+                            .state
+                            .player(actor)
+                            .is_some_and(|player| player.alliances.contains(&human));
+                        let pending = engine.resource_requests_proposed.iter().any(|req| {
+                            req.proposer == actor && req.target == human && !req.is_trade()
+                        });
+                        if !engine.state.config.tutorial || !allied || pending {
+                            return None;
+                        }
+                        let (human_gold, human_troops) = engine
+                            .state
+                            .player(human)
+                            .map_or((0.0, 0.0), |p| (p.gold, p.troops));
+                        let gold = (human_gold * 0.15).floor().max(100.0).min(human_gold.max(0.0));
+                        let troops = (human_troops * 0.15)
+                            .floor()
+                            .max(200.0)
+                            .min((human_troops - 1.0).max(0.0));
+                        if gold <= 0.0 && troops <= 0.0 {
+                            return None;
+                        }
+                        engine.resource_request_cooldown_until.remove(&(actor, human));
+                        engine.ai_help_ask_cooldown_until.remove(&actor);
+                        engine.ai_recipient_ask_cooldown_until.remove(&human);
+                        Some((actor, gold, troops))
+                    });
+                    if let Some((actor, gold, troops)) = request {
+                        self.apply_paused_tutorial_intent_as(
+                            actor,
+                            sow_core::protocol::GameplayIntent::RequestResources {
+                                target_player: human,
+                                gold,
+                                troops,
                             },
                         );
                     }
@@ -2738,6 +2799,7 @@ impl SowApp {
                     shot,
                     fleet_id,
                     require_owned_fleet,
+                    readable,
                 } => {
                     let on_map = |x: f32, y: f32| {
                         x.is_finite()
@@ -2829,9 +2891,13 @@ impl SowApp {
                             let screens = ((x - screen.0 * 0.5) / screen.0.max(1.0))
                                 .hypot((y - screen.1 * 0.5) / screen.1.max(1.0));
                             // Long pans need more time to ease in and out at a readable speed.
-                            seconds = seconds.max((0.9 + screens * 0.55).min(2.2));
+                            seconds = seconds.max((1.15 + screens * 0.7).min(2.8));
                         }
                         self.start_camera_shot(vec![key], seconds, shot.machinima);
+                    } else if readable {
+                        // Home's glide, at least at Home's scale.
+                        self.input.tutorial_camera_focus = false;
+                        self.focus_camera_on_world(x, y, self.input.camera_zoom.max(10.0));
                     } else {
                         let tutorial_focus = self.ui.tutorial_active && self.net.is_offline;
                         self.input.has_snapped_camera_to_spawn = true;
@@ -5154,13 +5220,10 @@ fn tutorial_snapshot_payload(
         .filter(|point| tutorial_screen_point_visible(*point, viewport_w, viewport_h))
         .map(|[x, y]| serde_json::json!({ "x": x, "y": y }))
         .unwrap_or(serde_json::Value::Null);
+    // Relocating is allowed for the whole deployment clock (the server re-spawns on each tap),
+    // so the hand keeps offering free land after the first landing.
     let deploy_spots = if ffa
         && matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. })
-        && snapshot
-            .players
-            .iter()
-            .find(|p| p.id == my_pid)
-            .is_none_or(|p| p.tile_count == 0)
         && map_w > 0
         && map_h > 0
         && let Some(renderer) = app.gfx.map_renderer.as_ref()
@@ -5284,7 +5347,12 @@ fn tutorial_snapshot_payload(
     let zoom_in_complete =
         app.input.camera_zoom.is_finite() && app.input.camera_zoom >= zoom_in_target;
     let tutorial_target_hovered = tutorial_target_under_pointer(app, marker_player_id);
-    const DEPLOY_FFA_PAN_GOAL_TILES: f64 = 100.0;
+    // The drag goal is a share of the view, not a tile count: the same finger movement counts
+    // the same on a phone and a desktop, at any zoom. Tiles are reported at the current zoom.
+    const DEPLOY_FFA_PAN_GOAL_VIEWS: f64 = 1.5;
+    let pan_view_px = f64::from(app.input.screen_w.min(app.input.screen_h).max(1.0));
+    let pan_zoom = f64::from(app.input.camera_zoom.max(0.001));
+    let pan_tiles_per_view = pan_view_px / pan_zoom;
     let camera_center = if app.input.camera_zoom > 0.0 {
         Some(
             app.input
@@ -5297,12 +5365,12 @@ fn tutorial_snapshot_payload(
     {
         let observation = &mut app.sim.tutorial_observation;
         if !free_pan_mode {
-            observation.camera_pan_tiles = 0.0;
+            observation.camera_pan_views = 0.0;
             observation.camera_pan_last_center = camera_center;
             observation.camera_pan_last_zoom = app.input.camera_zoom;
             observation.camera_pan_marker_id = None;
         } else if observation.camera_pan_marker_id != Some(marker_player_id) {
-            observation.camera_pan_tiles = 0.0;
+            observation.camera_pan_views = 0.0;
             observation.camera_pan_last_center = camera_center;
             observation.camera_pan_last_zoom = app.input.camera_zoom;
             observation.camera_pan_marker_id = Some(marker_player_id);
@@ -5319,12 +5387,14 @@ fn tutorial_snapshot_payload(
                 (camera_center, observation.camera_pan_last_center)
             {
                 let delta = f64::from((cx - lx).hypot(cy - ly));
-                if delta >= 40.0 {
+                // A whole view in one step is a focus jump, not a drag.
+                if delta >= pan_tiles_per_view {
                     observation.camera_pan_last_center = camera_center;
                     observation.camera_pan_last_zoom = app.input.camera_zoom;
                 } else if delta >= 0.05 {
-                    observation.camera_pan_tiles =
-                        (observation.camera_pan_tiles + delta).min(DEPLOY_FFA_PAN_GOAL_TILES);
+                    observation.camera_pan_views = (observation.camera_pan_views
+                        + delta * pan_zoom / pan_view_px)
+                        .min(DEPLOY_FFA_PAN_GOAL_VIEWS);
                     observation.camera_pan_last_center = camera_center;
                     observation.camera_pan_last_zoom = app.input.camera_zoom;
                 }
@@ -5346,8 +5416,8 @@ fn tutorial_snapshot_payload(
             .max(12.0);
     if free_pan_mode {
         camera_target_distance = Some(
-            (DEPLOY_FFA_PAN_GOAL_TILES - app.sim.tutorial_observation.camera_pan_tiles).max(0.0)
-                as f32,
+            ((DEPLOY_FFA_PAN_GOAL_VIEWS - app.sim.tutorial_observation.camera_pan_views).max(0.0)
+                * pan_tiles_per_view) as f32,
         );
         camera_target_radius = 1.0_f32;
     }
@@ -5817,8 +5887,10 @@ fn tutorial_snapshot_payload(
             .is_some_and(|mine| mine.offer.is_some() && mine.offered.is_some());
         facts["era_offer_open"] = serde_json::json!(era_offer_open);
         facts["guide_focus"] = serde_json::json!(focus);
-        facts["camera_pan_tiles"] = serde_json::json!(observation.camera_pan_tiles);
-        facts["camera_pan_goal_tiles"] = serde_json::json!(DEPLOY_FFA_PAN_GOAL_TILES);
+        facts["camera_pan_tiles"] =
+            serde_json::json!(observation.camera_pan_views * pan_tiles_per_view);
+        facts["camera_pan_goal_tiles"] =
+            serde_json::json!(DEPLOY_FFA_PAN_GOAL_VIEWS * pan_tiles_per_view);
         facts["free_land"] = serde_json::json!(observation.guide_expand.is_some());
         facts["live_allies"] = serde_json::json!(live_allies);
         let alliance_offer_faction_ids: Vec<String> = app
@@ -5835,6 +5907,22 @@ fn tutorial_snapshot_payload(
             })
             .unwrap_or_default();
         facts["alliance_offer_faction_ids"] = serde_json::json!(alliance_offer_faction_ids);
+        let resource_offer_faction_ids: Vec<String> = app
+            .sim
+            .engine
+            .as_ref()
+            .map(|engine| {
+                engine
+                    .resource_requests_proposed
+                    .iter()
+                    .filter(|req| req.target == my_pid && !req.is_trade())
+                    .filter_map(|req| engine.campaign_faction_ids.get(&req.proposer).cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        facts["resource_offer_faction_ids"] = serde_json::json!(resource_offer_faction_ids);
+        facts["resource_requests_rejected_faction_ids"] =
+            serde_json::json!(observation.resource_requests_rejected_faction_ids);
         facts["bordering_faction_ids"] = serde_json::json!(bordering_faction_ids);
         facts["any_allies_count"] = serde_json::json!(me.map_or(0, |me| me.alliances.len()));
         facts["manual_builds"] = serde_json::json!(observation.manual_builds);
