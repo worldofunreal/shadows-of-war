@@ -2010,6 +2010,7 @@
   overflow: hidden;
 }
 .sow-story__host {
+  --host-live-height: clamp(180px, 32svh, 300px);
   position: absolute;
   bottom: max(6px, env(safe-area-inset-bottom, 0px));
   display: flex;
@@ -2018,6 +2019,13 @@
   max-width: calc(100% - 24px);
   pointer-events: none;
   transition: left 260ms cubic-bezier(0.2, 0.8, 0.2, 1), right 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sow-story__host[data-host-behind-hud="true"]::before {
+  content: "";
+  flex: 0 0 auto;
+  height: var(--host-live-height);
+  aspect-ratio: 720 / 1200;
+  pointer-events: none;
 }
 .sow-story__host[data-host-side="left"] {
   left: max(10px, var(--story-inset-left));
@@ -2034,7 +2042,8 @@
   aspect-ratio: 720 / 1200;
   display: grid;
   place-items: end center;
-  transform-origin: 50% 94%;
+  transform-origin: 50% 96%;
+  will-change: transform;
   pointer-events: none;
 }
 .sow-story__host[data-host-interactive="true"] .sow-story__host-figure {
@@ -2042,7 +2051,7 @@
   cursor: pointer;
 }
 .sow-story__host[data-host-modal="false"] .sow-story__host-figure {
-  height: clamp(180px, 32svh, 300px);
+  height: var(--host-live-height);
 }
 .sow-story__host-shadow {
   position: absolute;
@@ -2050,8 +2059,7 @@
   width: 66%;
   height: 18px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgb(0 0 0 / 56%), transparent 72%);
-  filter: blur(4px);
+  background: radial-gradient(ellipse at center, rgb(0 0 0 / 52%), transparent 72%);
   pointer-events: none;
 }
 .sow-story__host-sprite {
@@ -2061,42 +2069,58 @@
   height: 100%;
   object-fit: contain;
   object-position: bottom center;
-  filter: drop-shadow(0 10px 22px rgb(0 0 0 / 62%)) drop-shadow(0 0 1px rgb(245 194 73 / 45%));
+  filter: none;
+  backface-visibility: hidden;
 }
 .sow-story__host[data-host-flip="true"] .sow-story__host-sprite {
   transform: scaleX(-1);
 }
 .sow-story__host[data-host-idle="breathe"] .sow-story__host-figure {
-  animation: host-idle-breathe 3.4s ease-in-out infinite;
+  animation: host-idle-breathe 3.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
 .sow-story__host[data-host-idle="point_bob"] .sow-story__host-figure {
-  animation: host-idle-point 1.65s ease-in-out infinite;
+  animation: host-idle-point 1.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 .sow-story__host[data-host-idle="cheer"] .sow-story__host-figure {
-  animation: host-idle-cheer 1.15s ease-in-out infinite;
+  animation: host-idle-cheer 1.1s cubic-bezier(0.34, 1.35, 0.64, 1) infinite;
 }
 @keyframes host-idle-breathe {
   0%, 100% {
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
   }
-  50% {
-    transform: translateY(-2px) scale(1.006, 1.01);
+  28% {
+    transform: translate3d(0, 0.5px, 0) scale(1.006, 0.994) rotate(-0.25deg);
+  }
+  62% {
+    transform: translate3d(0, -2.5px, 0) scale(0.995, 1.012) rotate(0.3deg);
   }
 }
 @keyframes host-idle-point {
   0%, 100% {
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
   }
-  50% {
-    transform: translate3d(2px, -3px, 0);
+  22% {
+    transform: translate3d(-1px, 1.5px, 0) scale(1.012, 0.988) rotate(-0.6deg);
+  }
+  58% {
+    transform: translate3d(3px, -3.5px, 0) scale(0.992, 1.014) rotate(0.9deg);
+  }
+  82% {
+    transform: translate3d(1px, 0.5px, 0) scale(1.004, 0.996) rotate(0.2deg);
   }
 }
 @keyframes host-idle-cheer {
   0%, 100% {
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1, 1);
   }
-  50% {
-    transform: translateY(-5px) scale(1.01, 1.015);
+  14% {
+    transform: translate3d(0, 2px, 0) scale(1.032, 0.962);
+  }
+  44% {
+    transform: translate3d(0, -10px, 0) scale(0.972, 1.038);
+  }
+  74% {
+    transform: translate3d(0, 1px, 0) scale(1.024, 0.974);
   }
 }
 .sow-story__host-poke {
@@ -2122,7 +2146,7 @@
 .sow-story__host-callout {
   position: relative;
   align-self: flex-start;
-  margin-top: clamp(24px, 6svh, 56px);
+  margin-top: calc(var(--host-live-height) * 0.2);
   max-width: min(320px, 54vw);
   padding: 12px 15px;
   border-radius: 14px;
@@ -2130,8 +2154,26 @@
   background: #fffdf6;
   box-shadow: 0 8px 20px rgb(0 0 0 / 28%), inset 0 1px 0 rgb(255 255 255 / 90%);
   color: #17231f;
+  transform-origin: left 78%;
   pointer-events: none;
-  animation: story-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: story-callout-pop 280ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+.sow-story__host[data-host-side="right"] .sow-story__host-callout {
+  transform-origin: right 78%;
+}
+@keyframes story-callout-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-4px, 6px, 0) scale(0.88);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
 }
 .sow-story__host-callout.is-nudged {
   border-color: #b8861d;
@@ -2450,8 +2492,9 @@
   .sow-story.has-host.is-modal .sow-story__host-figure {
     height: clamp(180px, 40svh, 280px);
   }
-  .sow-story__host[data-host-modal="false"] .sow-story__host-figure {
-    height: clamp(160px, 28svh, 240px);
+  .sow-story__host,
+  .sow-story-host-backdrop {
+    --host-live-height: clamp(200px, 44svh, 320px);
   }
   .sow-story.has-host.is-modal .sow-story__dialog {
     left: max(12px, var(--story-inset-left));
@@ -2477,10 +2520,12 @@
   }
 }
 
-/* Portrait: Six Sky's sprite renders behind #sow-hud (z-index: 40 < 90) so HUD
-   buttons and panels always stay visible and clickable on top; only her speech
-   bubble stays on the top layer (#sow-story, z-index: 260). */
+/* Live steps: Six Sky's sprite renders behind #sow-hud and overlays (z-index: 40 < 90/210)
+   so HUD buttons, cards, and panels always stay visible and clickable on top; only her
+   speech bubble stays on the top layer (#sow-story, z-index: 260). */
 .sow-story-host-backdrop {
+  --host-live-height: clamp(200px, 34svh, 300px);
+  --host-live-bottom: max(68px, calc(env(safe-area-inset-bottom, 0px) + 60px));
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -2489,10 +2534,10 @@
 }
 .sow-story-host-backdrop .sow-story__host-figure {
   position: absolute;
-  bottom: max(68px, calc(env(safe-area-inset-bottom, 0px) + 60px));
-  height: clamp(200px, 34svh, 300px);
-  opacity: 0.92;
-  transition: left 260ms cubic-bezier(0.2, 0.8, 0.2, 1), right 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  bottom: var(--host-live-bottom);
+  height: var(--host-live-height);
+  opacity: 0.96;
+  transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1), right 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .sow-story-host-backdrop[data-host-side="left"] .sow-story__host-figure {
   left: max(4px, var(--sow-sal, env(safe-area-inset-left, 0px)));
@@ -2500,17 +2545,36 @@
 .sow-story-host-backdrop[data-host-side="right"] .sow-story__host-figure {
   right: max(4px, var(--sow-sar, env(safe-area-inset-right, 0px)));
 }
+@media (orientation: landscape) {
+  .sow-story-host-backdrop {
+    --host-live-height: clamp(180px, 32svh, 300px);
+    --host-live-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  }
+  .sow-story-host-backdrop .sow-story__host-figure {
+    bottom: var(--host-live-bottom);
+    height: var(--host-live-height);
+    opacity: 1;
+  }
+  .sow-story-host-backdrop[data-host-side="left"] .sow-story__host-figure {
+    left: max(10px, var(--sow-sal, env(safe-area-inset-left, 0px)));
+    right: auto;
+  }
+  .sow-story-host-backdrop[data-host-side="right"] .sow-story__host-figure {
+    right: max(10px, var(--sow-sar, env(safe-area-inset-right, 0px)));
+    left: auto;
+  }
+}
 .sow-story-host-backdrop[data-host-flip="true"] .sow-story__host-sprite {
   transform: scaleX(-1);
 }
 .sow-story-host-backdrop[data-host-idle="breathe"] .sow-story__host-figure {
-  animation: host-idle-breathe 3.4s ease-in-out infinite;
+  animation: host-idle-breathe 3.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
 .sow-story-host-backdrop[data-host-idle="point_bob"] .sow-story__host-figure {
-  animation: host-idle-point 1.65s ease-in-out infinite;
+  animation: host-idle-point 1.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 .sow-story-host-backdrop[data-host-idle="cheer"] .sow-story__host-figure {
-  animation: host-idle-cheer 1.15s ease-in-out infinite;
+  animation: host-idle-cheer 1.1s cubic-bezier(0.34, 1.35, 0.64, 1) infinite;
 }
 @media (orientation: portrait) {
   .sow-story__confetti {
@@ -2519,16 +2583,37 @@
   .sow-story.is-modal .sow-story__host {
     display: none !important;
   }
+  .sow-story__host[data-host-behind-hud="true"] {
+    --host-live-height: clamp(200px, 34svh, 300px);
+    --host-live-bottom: max(68px, calc(env(safe-area-inset-bottom, 0px) + 60px));
+  }
   .sow-story__host[data-host-modal="false"] {
-    bottom: max(124px, calc(env(safe-area-inset-bottom, 0px) + 116px));
+    /* Anchor bubble bottom at Six Sky's mouth/jaw (~60% up her sprite height). */
+    bottom: calc(var(--host-live-bottom) + var(--host-live-height) * 0.6);
+  }
+  .sow-story__host[data-host-modal="false"][data-host-side="left"] {
+    left: calc(max(4px, var(--story-inset-left)) + var(--host-live-height) * 0.44);
+    right: auto;
+  }
+  .sow-story__host[data-host-modal="false"][data-host-side="right"] {
+    right: calc(max(4px, var(--story-inset-right)) + var(--host-live-height) * 0.44);
+    left: auto;
+  }
+  .sow-story__host[data-host-behind-hud="true"]::before {
+    display: none;
   }
   .sow-story__host[data-host-modal="false"] .sow-story__host-callout {
     margin-top: 0;
-    max-width: min(260px, 68vw);
+    max-width: min(220px, calc(100vw - var(--host-live-height) * 0.44 - 24px));
+    padding: 9px 12px;
   }
   .sow-story__host[data-host-modal="false"] .sow-story__host-callout::before,
   .sow-story__host[data-host-modal="false"] .sow-story__host-callout::after {
-    display: none;
+    top: auto;
+    bottom: 10px;
+  }
+  .sow-story__host[data-host-modal="false"] .sow-story__host-callout::after {
+    bottom: 11px;
   }
 }
 
@@ -3425,10 +3510,10 @@
     width: auto;
     max-width: none;
     margin-inline: 0;
-    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
     grid-template-rows: auto auto auto auto;
-    gap: 10px 12px;
-    padding: 14px 16px;
+    gap: 12px 14px;
+    padding: 16px 18px;
     align-items: start;
   }
   .sow-story.has-portrait .sow-story__conversation,
@@ -3448,8 +3533,8 @@
     grid-column: 1;
     grid-row: 1;
     align-self: center;
-    inline-size: 56px;
-    block-size: 56px;
+    inline-size: 64px;
+    block-size: 64px;
     aspect-ratio: 1;
     border: 1px solid color-mix(in srgb, var(--story-accent) 45%, var(--story-line));
     border-radius: 12px;
@@ -3460,22 +3545,28 @@
   .sow-story.has-host.has-portrait .sow-story__portrait::after {
     display: none;
   }
+  .sow-story__dialog .sow-story__title,
   .sow-story.has-portrait .sow-story__title,
   .sow-story.has-host.has-portrait .sow-story__title {
     grid-column: 2;
     grid-row: 1;
     align-self: center;
     margin: 0;
-    font-size: clamp(18px, 5vw, 22px);
+    font-size: clamp(21px, 5.8vw, 26px);
     line-height: 1.15;
   }
+  .sow-story__dialog .sow-story__body,
   .sow-story.has-portrait .sow-story__body,
   .sow-story.has-host.has-portrait .sow-story__body {
     grid-column: 1 / -1;
     grid-row: 2;
     display: block;
-    font-size: clamp(14px, 3.8vw, 16px);
-    line-height: 1.45;
+    font-size: clamp(16px, 4.4vw, 19px);
+    line-height: 1.46;
+    color: #e8eeec;
+  }
+  .sow-story__dialog .sow-story__choice {
+    font-size: clamp(15px, 4.1vw, 17.5px);
   }
   .sow-story.has-portrait .sow-story__dialog:has(.sow-story__title[hidden]) .sow-story__body,
   .sow-story.has-host.has-portrait .sow-story__dialog:has(.sow-story__title[hidden]) .sow-story__body {
@@ -3499,8 +3590,8 @@
   }
 }
 
-/* Centering and the mid-screen host only where they fit without overlapping the
-   HUD or each other; compact landscape and portrait keep the bottom anchor. */
+/* Center modal hosts beside centered modal dialogs; live steps anchor cleanly at the
+   bottom behind #sow-hud so Six Sky stands tall without obstructing controls. */
 @media (orientation: landscape) and (min-width: 840px) and (min-height: 480px) {
   .sow-story__dialog {
     bottom: 50%;
@@ -3511,29 +3602,61 @@
     bottom: 50%;
     transform: translateY(50%);
   }
-  .sow-story__host {
+  .sow-story.has-host.is-modal .sow-story__host {
     top: 50%;
     bottom: auto;
     translate: 0 -50%;
+  }
+  .sow-story__host[data-host-behind-hud="true"],
+  .sow-story-host-backdrop {
+    --host-live-height: clamp(230px, 44svh, 420px);
+  }
+  .sow-story__host[data-host-behind-hud="true"],
+  .sow-story-host-backdrop .sow-story__host-figure {
+    top: auto;
+    bottom: max(0px, env(safe-area-inset-bottom, 0px));
+    translate: none;
   }
   .sow-story__confetti {
     top: 50%;
     bottom: auto;
   }
 }
-/* Shorter landscape viewports: keep Six Sky grounded below the top-left nameplate
-   instead of centering her head onto the gold/troops panel or jumping between steps. */
+/* Compact horizontal: anchor Six Sky tall at the bottom behind #sow-hud, except while
+   the bottom Era policy sheet is open so she sits cleanly in the middle above its cards. */
 @media (orientation: landscape) and (max-height: 620px) {
-  .sow-story__host,
+  .sow-story__host[data-host-behind-hud="true"],
+  .sow-story-host-backdrop {
+    --host-live-height: clamp(200px, 50svh, 300px);
+  }
   .sow-story.has-host.is-modal .sow-story__host {
     top: auto;
     bottom: clamp(78px, 16svh, 112px);
     translate: none;
   }
+  .sow-story__host[data-host-behind-hud="true"],
+  .sow-story-host-backdrop .sow-story__host-figure {
+    top: auto;
+    bottom: max(0px, env(safe-area-inset-bottom, 0px));
+    translate: none;
+  }
+  .sow-story__host[data-host-behind-hud="true"] .sow-story__host-callout {
+    margin-top: calc(var(--host-live-height) * 0.2);
+  }
   .sow-story.has-host.is-modal .sow-story__host-figure {
     height: clamp(180px, 44svh, 280px);
   }
-  .sow-story__host[data-host-modal="false"] .sow-story__host-figure {
-    height: clamp(150px, 32svh, 220px);
+  .sow-story__host[data-host-era="true"],
+  .sow-story-host-backdrop[data-host-era="true"] {
+    --host-live-height: clamp(132px, 30svh, 200px);
+  }
+  .sow-story__host[data-host-era="true"],
+  .sow-story-host-backdrop[data-host-era="true"] .sow-story__host-figure {
+    top: 46%;
+    bottom: auto;
+    translate: 0 -50%;
+  }
+  .sow-story__host[data-host-era="true"] .sow-story__host-callout {
+    margin-top: clamp(6px, 2svh, 18px);
   }
 }

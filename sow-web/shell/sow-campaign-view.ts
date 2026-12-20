@@ -265,8 +265,11 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         if (hostBackdrop) {
             hostBackdrop.hidden = true;
+            delete hostBackdrop.dataset.hostEra;
             if (hostFigure.parentElement === hostBackdrop) hostBox.insertBefore(hostFigure, hostCallout);
         }
+        delete hostBox.dataset.hostBehindHud;
+        delete hostBox.dataset.hostEra;
         hostNudgeStepId = null;
         hostNudgeFired = false;
         lastHostStepId = null;
@@ -279,8 +282,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         root.classList.remove("has-host");
     }
     let hostBackdrop: HTMLElement | null = null;
-    function syncHostLayer(portraitBehindHud: boolean) {
-        if (portraitBehindHud) {
+    function syncHostLayer(behindHud: boolean) {
+        if (behindHud) {
             if (!hostBackdrop) {
                 hostBackdrop = doc.createElement("div");
                 hostBackdrop.className = "sow-story-host-backdrop";
@@ -291,6 +294,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostBackdrop.dataset.hostSide = hostBox.dataset.hostSide || "left";
             hostBackdrop.dataset.hostFlip = hostBox.dataset.hostFlip || "false";
             hostBackdrop.dataset.hostIdle = hostBox.dataset.hostIdle || "none";
+            hostBackdrop.dataset.hostEra = hostBox.dataset.hostEra || "false";
             if (hostFigure.parentElement !== hostBackdrop) hostBackdrop.appendChild(hostFigure);
             hostBackdrop.hidden = false;
         } else {
@@ -527,12 +531,13 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             if (hostPokeAnimation) hostPokeAnimation.cancel();
             hostPokeAnimation = hostFigure.animate(
                 [
-                    { transform: "scale(1) rotate(0deg)" },
-                    { transform: "scale(1.025, 0.98) translateY(3px) rotate(-1deg)", offset: 0.28 },
-                    { transform: "scale(0.99, 1.02) translateY(-5px) rotate(1deg)", offset: 0.62 },
-                    { transform: "scale(1) rotate(0deg)" },
+                    { transform: "translate3d(0, 0, 0) scale(1, 1) rotate(0deg)" },
+                    { transform: "translate3d(0, 4px, 0) scale(1.045, 0.945) rotate(-1.4deg)", offset: 0.24 },
+                    { transform: "translate3d(0, -9px, 0) scale(0.965, 1.045) rotate(1.2deg)", offset: 0.56 },
+                    { transform: "translate3d(0, 1px, 0) scale(1.015, 0.985) rotate(-0.3deg)", offset: 0.8 },
+                    { transform: "translate3d(0, 0, 0) scale(1, 1) rotate(0deg)" },
                 ],
-                { duration: 340, easing: "cubic-bezier(.2,.85,.3,1)" },
+                { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
             );
             hostPokeAnimation.onfinish = () => {
                 hostPokeAnimation = null;
@@ -615,10 +620,16 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostBox.dataset.hostInteractive = modal && hostConfig.interactive === true ? "true" : "false";
         // Host sprites face right, so a host on the right is mirrored to point into the screen.
         hostBox.dataset.hostFlip = String(side === "right");
-        // In portrait live steps, Six Sky's sprite moves behind #sow-hud while her callout stays on top.
-        const portraitBehindHud =
-            !modal && view?.matchMedia?.("(orientation: portrait)").matches === true;
-        syncHostLayer(portraitBehindHud);
+        // Keep Six Sky's sprite behind #sow-hud and overlays (z-index 40 < 90/210) on all live
+        // steps so she never covers HUD controls, while her speech bubble stays on top (#sow-story).
+        const behindHud = !modal;
+        const eraOfferOpen =
+            !modal &&
+            (step.id === "deploy_ffa_era_offer" ||
+                Boolean(doc.querySelector(".sow-era:not(.hidden):not(.is-closing)")));
+        hostBox.dataset.hostBehindHud = String(behindHud);
+        hostBox.dataset.hostEra = String(eraOfferOpen);
+        syncHostLayer(behindHud);
 
         if (stepChanged) {
             lastHostStepId = step.id;
@@ -720,25 +731,41 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     : hostConfig.enter || "swap_pop";
                 if (firstAppearance || enterKind === "slide_left" || enterKind === "slide_right" || enterKind === "pop_up") {
                     const startX =
-                        enterKind === "slide_left" ? "-42%" : enterKind === "slide_right" ? "42%" : "0%";
-                    const startY = enterKind === "pop_up" ? "32%" : "8%";
-                    hostSwapAnimation = hostBox.animate(
-                        [
-                            { opacity: 0, transform: `translate3d(${startX}, ${startY}, 0) scale(0.94)` },
-                            { opacity: 1, transform: "translate3d(0, -3px, 0) scale(1.01)", offset: 0.72 },
-                            { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
-                        ],
-                        { duration: 380, easing: "cubic-bezier(.2, .85, .3, 1)" },
-                    );
-                    if (firstAppearance) options.onHostCue?.("enter");
-                } else if (spriteChanged) {
+                        enterKind === "slide_left" ? "-36%" : enterKind === "slide_right" ? "36%" : "0%";
+                    const startY = enterKind === "pop_up" ? "26%" : "10%";
+                    const tilt = enterKind === "slide_left" ? "-2.2deg" : enterKind === "slide_right" ? "2.2deg" : "0deg";
+                    // Animate hostFigure directly so portrait backdrop mode moves Six Sky cleanly (not just the bubble).
+                    // Anticipation → arc overshoot → volume-preserving settle (no blur/filter).
                     hostSwapAnimation = hostFigure.animate(
                         [
-                            { transform: "scale(0.97, 1.02) translateY(3px)" },
-                            { transform: "scale(1.015, 0.99) translateY(-3px)", offset: 0.5 },
-                            { transform: "scale(1, 1) translateY(0)" },
+                            { opacity: 0, transform: `translate3d(${startX}, ${startY}, 0) scale(0.95, 1.04) rotate(${tilt})` },
+                            { opacity: 1, transform: "translate3d(0, -8px, 0) scale(0.985, 1.028) rotate(0.6deg)", offset: 0.62 },
+                            { opacity: 1, transform: "translate3d(0, 2px, 0) scale(1.018, 0.982) rotate(-0.3deg)", offset: 0.82 },
+                            { opacity: 1, transform: "translate3d(0, 0, 0) scale(1, 1) rotate(0deg)" },
                         ],
-                        { duration: 240, easing: "cubic-bezier(.2, .85, .3, 1)" },
+                        { duration: 460, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+                    );
+                    if (!hostCallout.hidden && typeof hostCallout.animate === "function") {
+                        hostCallout.animate(
+                            [
+                                { opacity: 0, transform: "translate3d(-4px, 6px, 0) scale(0.86)" },
+                                { opacity: 1, transform: "translate3d(0, -2px, 0) scale(1.04)", offset: 0.7 },
+                                { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+                            ],
+                            { duration: 300, delay: 90, easing: "cubic-bezier(0.22, 1.25, 0.36, 1)", fill: "backwards" },
+                        );
+                    }
+                    if (firstAppearance) options.onHostCue?.("enter");
+                } else if (spriteChanged) {
+                    // Anticipation squash → arc pop stretch → settle.
+                    hostSwapAnimation = hostFigure.animate(
+                        [
+                            { transform: "translate3d(0, 4px, 0) scale(1.04, 0.94)" },
+                            { transform: "translate3d(0, -8px, 0) scale(0.96, 1.05)", offset: 0.42 },
+                            { transform: "translate3d(0, 1px, 0) scale(1.015, 0.985)", offset: 0.76 },
+                            { transform: "translate3d(0, 0, 0) scale(1, 1)" },
+                        ],
+                        { duration: 340, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
                     );
                 }
                 if (hostSwapAnimation) {
