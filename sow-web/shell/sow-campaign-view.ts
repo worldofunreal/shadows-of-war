@@ -126,14 +126,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         '<div class="sow-story__shade sow-layer" hidden></div>' +
         '<article class="sow-story__dialog" tabindex="-1" hidden>' +
         '<div class="sow-story__main"><div class="sow-story__portrait" hidden><img alt="" draggable="false"><span class="sow-story__portrait-line" aria-hidden="true"></span></div>' +
-        '<div class="sow-story__conversation"><header class="sow-story__heading"><button class="sow-story__close" type="button" data-story-dismiss>×</button></header>' +
+        '<div class="sow-story__conversation"><header class="sow-story__heading"><span class="sow-story__lines" aria-hidden="true"></span><button class="sow-story__close" type="button" data-story-dismiss>×</button></header>' +
         '<div class="sow-story__scroll"><h2 class="sow-story__title" id="' +
         uid +
         '-title"></h2><p class="sow-story__body" id="' +
         uid +
-        '-body" aria-live="polite" aria-atomic="true"></p></div></div></div>' +
-        '<div class="sow-story__actions"><div class="sow-story__choices"></div><footer class="sow-story__footer"><span class="sow-story__lines" aria-hidden="true"></span>' +
-        '<button class="sow-story__continue" type="button" data-story-continue><span class="sow-story__continue-copy"><small hidden></small><span></span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 7 7-7 7"/></svg></button></footer></div>' +
+        '-body" aria-live="polite" aria-atomic="true"></p>' +
+        '<button class="sow-story__continue" type="button" data-story-continue><span class="sow-story__continue-copy"><small hidden></small><span></span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 7 7-7 7"/></svg></button></div></div></div>' +
+        '<div class="sow-story__actions"><div class="sow-story__choices"></div><footer class="sow-story__footer"></footer></div>' +
         "</article>" +
         '<aside class="sow-story__objective" hidden>' +
         '<div class="sow-story__objective-copy"><h3></h3><p id="' +
@@ -1260,16 +1260,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             return true;
         return step.pause_game !== true;
     }
-    function placeContinueInline(inline: boolean) {
-        if (inline) {
-            if (continueButton.parentElement !== scrollContent)
-                scrollContent.appendChild(continueButton);
-            if (lines.parentElement !== heading) heading.insertBefore(lines, heading.firstChild);
-        } else {
-            if (lines.parentElement !== footer) footer.appendChild(lines);
-            if (continueButton.parentElement !== footer) footer.appendChild(continueButton);
-        }
-    }
     function focusAction() {
         if (!model) return;
         const line = model.line || model.step;
@@ -1288,9 +1278,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         renderedWidth = root.clientWidth;
         renderedHeight = root.clientHeight;
         compactViewport = isCompactViewport(root, renderedWidth, renderedHeight);
-        placeContinueInline(
-            renderedWidth > renderedHeight && renderedWidth >= 840 && renderedHeight >= 480,
-        );
         const wasHidden = root.hidden;
         root.hidden = !model || model.done;
         if (!model || root.hidden) {
@@ -1547,7 +1534,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const dismissContinues = modal && step.type !== "choice" && model.choices.length === 0;
         // Modal dialogs close through Continue or Escape; the X stays only for the non-modal guide skip.
         const dismissVisible = !modal && (step.type === "choice" || Boolean(options.onDismiss));
-        heading.hidden = !dismissVisible;
+        // The heading also carries the line-progress dashes; keep it while they exist.
+        heading.hidden = !dismissVisible && lines.childElementCount === 0;
         dismissButtons.forEach((button) => {
             button.hidden = !dismissVisible;
             button.setAttribute(

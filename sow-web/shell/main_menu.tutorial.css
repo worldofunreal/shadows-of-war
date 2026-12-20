@@ -670,10 +670,10 @@
   animation: story-tap-press 1.5s infinite;
 }
 .sow-story__gesture[data-gesture="hold"] .sow-story__hand img[data-pose="point"] {
-  animation: story-hold-point 2s infinite;
+  animation: story-hold-point 3s infinite;
 }
 .sow-story__gesture[data-gesture="hold"] .sow-story__hand img[data-pose="press"] {
-  animation: story-hold-press 2s infinite;
+  animation: story-hold-press 3s infinite;
 }
 .sow-story__gesture[data-gesture="drag"]:not([data-guide-path="true"]) .sow-story__hand img[data-pose="point"] {
   animation: story-drag-point 1.8s infinite;
@@ -711,10 +711,10 @@
   animation: story-tap 1.5s ease-in-out infinite;
 }
 .sow-story__gesture[data-gesture="hold"] .sow-story__hand {
-  animation: story-hold 2s ease-in-out infinite;
+  animation: story-hold 3s ease-in-out infinite;
 }
 .sow-story__gesture[data-gesture="hold"] .sow-story__ripple {
-  animation-duration: 2s;
+  animation-duration: 3s;
 }
 .sow-story__gesture[data-gesture="drag"] .sow-story__hand {
   animation: story-drag 1.8s ease-in-out infinite;
@@ -812,14 +812,14 @@
 }
 .sow-story__gesture[data-gesture="zoom_in"] .sow-story__hand img[data-pose="pinch-closed"],
 .sow-story__gesture[data-gesture="zoom_out"] .sow-story__hand img[data-pose="pinch-open"] {
-  animation: story-pinch-first 1.5s infinite;
+  animation: story-pinch-first 900ms linear infinite;
 }
 .sow-story__gesture[data-gesture^="zoom_"] .sow-story__hand img[data-pose="pinch-mid"] {
-  animation: story-pinch-middle 1.5s infinite;
+  animation: story-pinch-middle 900ms linear infinite;
 }
 .sow-story__gesture[data-gesture="zoom_in"] .sow-story__hand img[data-pose="pinch-open"],
 .sow-story__gesture[data-gesture="zoom_out"] .sow-story__hand img[data-pose="pinch-closed"] {
-  animation: story-pinch-last 1.5s infinite;
+  animation: story-pinch-last 900ms linear infinite;
 }
 .sow-story__gesture[data-gesture^="zoom_"][data-zoom-mode="wheel"] .sow-story__hand {
   display: none;
@@ -1112,14 +1112,14 @@
   50.1%, 100% { opacity: 1; }
 }
 @keyframes story-hold-press {
-  0%, 20% { opacity: 0; }
-  20.1%, 80% { opacity: 1; }
-  80.1%, 100% { opacity: 0; }
+  0%, 10% { opacity: 0; }
+  10.1%, 60% { opacity: 1; }
+  60.1%, 100% { opacity: 0; }
 }
 @keyframes story-hold-point {
-  0%, 20% { opacity: 1; }
-  20.1%, 80% { opacity: 0; }
-  80.1%, 100% { opacity: 1; }
+  0%, 10% { opacity: 1; }
+  10.1%, 60% { opacity: 0; }
+  60.1%, 100% { opacity: 1; }
 }
 @keyframes story-drag-press {
   0%, 18% { opacity: 0; }
@@ -1132,25 +1132,26 @@
   82.1%, 100% { opacity: 1; }
 }
 @keyframes story-pinch-first {
-  0%, 30% { opacity: 1; }
-  30.1%, 100% { opacity: 0; }
+  0%, 15% { opacity: 1; }
+  28%, 100% { opacity: 0; }
 }
 @keyframes story-pinch-middle {
-  0%, 30% { opacity: 0; }
-  30.1%, 55% { opacity: 1; }
-  55.1%, 100% { opacity: 0; }
+  0%, 14% { opacity: 0; }
+  25%, 35% { opacity: 1; }
+  48%, 100% { opacity: 0; }
 }
 @keyframes story-pinch-last {
-  0%, 55% { opacity: 0; }
-  55.1%, 100% { opacity: 1; }
+  0%, 35% { opacity: 0; }
+  48%, 70% { opacity: 1; }
+  82%, 100% { opacity: 0; }
 }
 @keyframes story-hold {
   0%,
   100% {
     transform: translateY(-8px);
   }
-  20%,
-  80% {
+  10%,
+  60% {
     transform: translateY(0) scale(0.94);
   }
 }
@@ -3231,122 +3232,145 @@
   }
 }
 
-/* Landscape with room for the centered 640px panel plus a side host; below this
-   (phone landscape) the compact bottom-anchored layout stays to avoid overlap. */
+/* One dialogue system for every aspect (full landscape, compact landscape/embeds,
+   portrait): real type that scales with the viewport, full-height speaker column,
+   continue riding the text flow. The HUD density scale shrinks copy but not
+   hit-target-zoomed buttons, which is what made the button dwarf the text. */
+.sow-story__dialog {
+  --story-copy-size: clamp(16px, 2.2cqw, 22px);
+  width: min(100% - 24px, max(640px, 46cqw));
+  grid-template-rows: auto auto;
+}
+.sow-story__dialog:has(.sow-story__choices:not(:empty)) {
+  width: min(100% - 24px, max(820px, 54cqw));
+}
+.sow-story__title {
+  font-size: clamp(20px, 3.2cqw, 34px);
+}
+#sow-story[data-compact="true"] .sow-story__dialog {
+  scale: 1;
+  transform-origin: center;
+}
+#sow-story[data-compact="true"] :is(.sow-story__choice, .sow-story__continue) {
+  zoom: 1;
+}
+#sow-story[data-compact="true"] .sow-story__conversation {
+  padding: 16px 18px;
+}
+#sow-story[data-compact="true"] .sow-story__actions {
+  padding: 0 18px;
+}
+.sow-story__conversation {
+  padding: 16px 18px;
+}
+.sow-story__actions {
+  padding: 0 18px;
+}
+/* Footer never renders: its children live in the heading and the text flow. */
+.sow-story__footer {
+  display: none;
+}
+.sow-story__body {
+  display: inline;
+}
+.sow-story__continue {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-block-start: 10px;
+  margin-inline-start: 12px;
+  min-height: 44px;
+  font-size: 14px !important;
+}
+/* Title-only steps: the chip rides the title line instead of an orphan row. */
+.sow-story__scroll:has(.sow-story__body[hidden]) .sow-story__title,
+.sow-story__scroll:has(.sow-story__body:empty) .sow-story__title {
+  display: inline;
+}
+/* Full-height speaker column instead of the inline title avatar, in every aspect. */
+.sow-story.has-portrait .sow-story__dialog,
+.sow-story.has-host.has-portrait .sow-story__dialog {
+  grid-template-columns: clamp(110px, 14cqw, 200px) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.sow-story.has-portrait .sow-story__conversation,
+.sow-story.has-portrait .sow-story__scroll,
+.sow-story.has-host.has-portrait .sow-story__conversation,
+.sow-story.has-host.has-portrait .sow-story__scroll {
+  display: block;
+}
+.sow-story.has-portrait .sow-story__heading,
+.sow-story.has-host.has-portrait .sow-story__heading {
+  grid-column: auto;
+  grid-row: auto;
+  margin-bottom: 13px;
+}
+.sow-story.has-portrait .sow-story__portrait,
+.sow-story.has-host.has-portrait .sow-story__portrait {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  align-self: stretch;
+  inline-size: auto;
+  aspect-ratio: auto;
+  border: 0;
+  border-inline-end: 1px solid var(--story-line);
+  border-radius: 0;
+}
+.sow-story.has-portrait .sow-story__portrait-line,
+.sow-story.has-portrait .sow-story__portrait::after,
+.sow-story.has-host.has-portrait .sow-story__portrait-line,
+.sow-story.has-host.has-portrait .sow-story__portrait::after {
+  display: block;
+}
+.sow-story.has-portrait .sow-story__title,
+.sow-story.has-host.has-portrait .sow-story__title {
+  grid-column: auto;
+  grid-row: auto;
+  align-self: auto;
+  margin-bottom: 6px;
+}
+.sow-story.has-portrait .sow-story__body,
+.sow-story.has-host.has-portrait .sow-story__body {
+  grid-column: auto;
+  grid-row: auto;
+}
+.sow-story.has-portrait .sow-story__dialog:has(.sow-story__title[hidden]) .sow-story__body,
+.sow-story.has-host.has-portrait .sow-story__dialog:has(.sow-story__title[hidden]) .sow-story__body {
+  grid-column: auto;
+  grid-row: auto;
+  align-self: auto;
+}
+.sow-story.has-portrait .sow-story__actions,
+.sow-story.has-host.has-portrait .sow-story__actions {
+  grid-column: 2;
+  grid-row: 2;
+  padding: 0 18px;
+}
+/* The speech-bubble modal keeps readable width and horizontal centering. */
+.sow-story.has-host.is-modal .sow-story__dialog {
+  inset-inline: 12px;
+  left: auto;
+  width: min(100% - 24px, max(640px, 46cqw));
+  max-width: none;
+}
+.sow-story.has-host.is-modal .sow-story__dialog:has(.sow-story__choices:not(:empty)) {
+  width: min(100% - 24px, max(820px, 54cqw));
+}
+
+/* Centering and the mid-screen host only where they fit without overlapping the
+   HUD or each other; compact landscape and portrait keep the bottom anchor. */
 @media (orientation: landscape) and (min-width: 840px) and (min-height: 480px) {
   .sow-story__dialog {
     bottom: 50%;
     transform: translateY(50%);
-    --story-copy-size: clamp(16px, 1.8cqw, 18px);
-  }
-  .sow-story__title {
-    font-size: clamp(20px, 2.6cqw, 28px);
   }
   .sow-story.has-host.is-modal .sow-story__dialog,
   .sow-story.has-host.is-chapter .sow-story__dialog {
     bottom: 50%;
     transform: translateY(50%);
   }
-  /* Real sizes here: the HUD density scale shrinks copy but not hit-target-zoomed
-     buttons, which is what made the button dwarf the text. */
-  #sow-story[data-compact="true"] .sow-story__dialog {
-    scale: 1;
-    transform-origin: center;
-  }
-  #sow-story[data-compact="true"] :is(.sow-story__choice, .sow-story__continue) {
-    zoom: 1;
-  }
-  #sow-story[data-compact="true"] .sow-story__conversation {
-    padding-bottom: 16px;
-  }
-  #sow-story[data-compact="true"] .sow-story__actions {
-    padding: 0 14px;
-  }
-  .sow-story__conversation {
-    padding-bottom: 16px;
-  }
-  .sow-story__actions {
-    padding: 0 20px;
-  }
-  /* Footer never renders here: its children live in the heading and the text flow. */
-  .sow-story__footer {
-    display: none;
-  }
-  .sow-story__dialog {
-    grid-template-rows: auto auto;
-  }
-  /* Continue rides the last text line instead of owning a full-width row. */
-  .sow-story__body {
-    display: inline;
-  }
-  .sow-story__continue {
-    display: inline-flex;
-    vertical-align: middle;
-    margin-block-start: 10px;
-    margin-inline-start: 12px;
-    min-height: 44px;
-    font-size: 14px !important;
-  }
-  /* Title-only steps: the chip rides the title line instead of an orphan row. */
-  .sow-story__scroll:has(.sow-story__body[hidden]) .sow-story__title,
-  .sow-story__scroll:has(.sow-story__body:empty) .sow-story__title {
-    display: inline;
-  }
-  /* Full-height speaker column instead of the inline title avatar. */
-  .sow-story.has-host.has-portrait .sow-story__dialog {
-    grid-template-columns: clamp(98px, 16cqw, 148px) minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    gap: 0;
-    padding: 0;
-    overflow: hidden;
-  }
-  .sow-story.has-host.has-portrait .sow-story__conversation,
-  .sow-story.has-host.has-portrait .sow-story__scroll {
-    display: block;
-  }
-  .sow-story.has-host.has-portrait .sow-story__heading {
-    grid-column: auto;
-    grid-row: auto;
-    margin-bottom: 13px;
-  }
-  .sow-story.has-host.has-portrait .sow-story__portrait {
-    grid-column: 1;
-    grid-row: 1 / 3;
-    align-self: stretch;
-    inline-size: auto;
-    aspect-ratio: auto;
-    border: 0;
-    border-inline-end: 1px solid var(--story-line);
-    border-radius: 0;
-  }
-  .sow-story.has-host.has-portrait .sow-story__portrait-line,
-  .sow-story.has-host.has-portrait .sow-story__portrait::after {
-    display: block;
-  }
-  .sow-story.has-host.has-portrait .sow-story__title {
-    grid-column: auto;
-    grid-row: auto;
-    align-self: auto;
-    margin-bottom: 6px;
-  }
-  .sow-story.has-host.has-portrait .sow-story__body {
-    grid-column: auto;
-    grid-row: auto;
-  }
-  .sow-story.has-host.has-portrait .sow-story__dialog:has(.sow-story__title[hidden]) .sow-story__body {
-    grid-column: auto;
-    grid-row: auto;
-    align-self: auto;
-  }
-  .sow-story.has-host.has-portrait .sow-story__actions {
-    grid-column: 2;
-    grid-row: 2;
-    padding: 0 20px;
-  }
-  .sow-story.has-host.has-portrait .sow-story__choices:empty + .sow-story__footer {
-    margin-top: 12px;
-  }
-  /* Host stands mid-screen: the bottom band belongs to the HUD panels. */
   .sow-story__host {
     top: 50%;
     bottom: auto;
