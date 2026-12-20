@@ -103,6 +103,7 @@ pub struct TutorialObservation {
     pub last_expand_tile: Option<u32>,
     pub manual_transports: u32,
     pub manual_nukes: std::collections::BTreeSet<String>,
+    pub manual_emotes_by_kind: std::collections::BTreeMap<String, u64>,
     pub guide_focus: String,
     pub guide_landing: Option<(u64, Option<u32>)>,
     pub seen_attacks: std::collections::HashSet<u64>,
@@ -160,6 +161,10 @@ pub struct TutorialObservation {
     pub resource_requests_by_target_resources:
         std::collections::BTreeMap<String, ResourceRequestCounts>,
     pub resource_requests_rejected_faction_ids: std::collections::BTreeSet<String>,
+    pub resource_requests_accepted_faction_ids: std::collections::BTreeSet<String>,
+    /// The exact scripted incoming request the deploy_ffa lesson is waiting for.
+    pub campaign_resource_request: Option<(u16, u16, u32)>,
+    pub alliances_broken_faction_ids: std::collections::BTreeSet<String>,
     pub seen_alliances: std::collections::HashSet<u16>,
     pub seen_alliance_faction_ids: std::collections::HashSet<String>,
     pub alliances_formed: u64,
@@ -182,6 +187,8 @@ pub struct TutorialObservation {
     pub guide_build_site_kind: Option<sow_core::game::BuildingKind>,
     pub guide_build_site_city_id: Option<u64>,
     pub guide_build_site_nameplate_tile: Option<(i32, i32)>,
+    /// Viewport center tile ranking victory-focus targets; panning re-ranks them.
+    pub guide_camera_tile: Option<(i32, i32)>,
     /// Per tick: the finished City that can take a Port now, else the owned shore nearest home.
     pub port_sites: Option<(u64, Option<u64>, Option<u32>)>,
     /// Cumulative drag during the direction-agnostic camera move lesson, in views (the shorter side).

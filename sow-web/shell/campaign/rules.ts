@@ -67,6 +67,9 @@ export const METRICS: Record<string, string> = {
     resource_transfer: "resource_transfers",
     resource_request: "resource_requests",
     resource_request_rejected: "resource_requests_rejected_faction_ids",
+    resource_request_resolved: "resource_request_outcomes",
+    alliance_broken: "alliances_broken_faction_ids",
+    emote: "manual_emotes_by_kind",
     alliance: "alliances_formed",
     support: "ally_support_deliveries",
     alliance_request: "alliance_requests_submitted",
@@ -451,6 +454,11 @@ export const UI_TARGETS: Record<string, string> = {
         '#sow-hud-request-toasts [data-command="accept_alliance"], #sow-hud-inbox [data-command="accept_alliance"]',
     resource_request_reject:
         '#sow-hud-request-toasts [data-command="reject_resource_request"], #sow-hud-inbox [data-command="reject_resource_request"]',
+    resource_request_card: "#sow-hud-request-toasts .sow-hud__request-card, #sow-hud-inbox .sow-hud__request-card",
+    map_emote: '#sow-hud-map-menu [data-map-group="emote"]',
+    emote_greet: '#sow-hud-map-menu [data-emote-kind="greet"]',
+    emote_help: '#sow-hud-map-menu [data-emote-kind="help"]',
+    emote_threat: '#sow-hud-map-menu [data-emote-kind="threat"]',
     map_build: '#sow-hud [data-map-group="build"]',
     map_nuke: '#sow-hud [data-map-action="nuke"]',
     map_build_city: '#sow-hud [data-map-action="build_city"]',
@@ -545,9 +553,10 @@ export function guideAction(step: CampaignStep): string | null {
     if (trigger.type === "resource_request") return "request";
     if (trigger.type === "alliance_request") return "select";
     if (trigger.type === "nuke") return "nuke";
-    if (["territory", "attack", "kills", "defeated", "eliminated"].includes(trigger.type)) {
+    if (["territory", "attack", "kills", "defeated", "eliminated", "alliance_broken"].includes(trigger.type)) {
         return trigger.type === "territory" ? "expand" : "attack";
     }
+    if (["resource_request_resolved", "emote"].includes(trigger.type)) return "select";
     if (["contact", "alliance"].includes(trigger.type)) return target === "expand" ? "expand" : "contact";
     if (["city", "farm", "factory", "military_camp", "trading_post", "port", "tower"].includes(trigger.type)) return "build";
     if (trigger.type === "ui") {

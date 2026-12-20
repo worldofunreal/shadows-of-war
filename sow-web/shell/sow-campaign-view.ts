@@ -1705,7 +1705,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const statusDrawable = Boolean(compactStatusVisible && statusLabel);
         const guideMetric =
             context.guideMetric ||
-            ((guideVisible || statusDrawable) ? compactGuideMetric(step, progress) : null);
+            ((guideVisible || statusDrawable) && step.id !== "deploy_ffa_dominate"
+                ? compactGuideMetric(step, progress)
+                : null);
         renderGuideMetric(
             // Camera cues keep only the distance left to a camera target.
             cameraCue && guideMetric?.kind !== "distance"

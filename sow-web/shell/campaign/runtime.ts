@@ -190,11 +190,6 @@ export function create(
                     : scale <= start / 1.2 || facts.zoom_out_complete;
                 return { current: moved && reached ? 1 : 0, target: 1 };
             }
-            if (state.id === "deploy_ffa_pan" && facts.camera_pan_goal_tiles > 0) {
-                const manual = facts.camera_drag_events > (baseline.camera_drag_events || 0) ||
-                    facts.camera_key_pan_events > (baseline.camera_key_pan_events || 0);
-                return { current: manual ? Number(facts.camera_pan_tiles || 0) : 0, target: facts.camera_pan_goal_tiles };
-            }
             if (state.id === "deploy_ffa_dominate")
                 return { current: Number(facts.territory_percent || 0), target: trigger.value };
             if (state.id === "deploy_ffa_cross") return { current: Number(!!facts.manual_transports), target: 1 };
@@ -374,6 +369,21 @@ export function create(
         } else if (trigger.type === "resource_request_rejected" && trigger.target) {
             current = (facts.resource_requests_rejected_faction_ids || []).includes(trigger.target) ? 1 : 0;
             target = 1;
+        } else if (trigger.type === "resource_request_resolved" && trigger.target) {
+            current =
+                (facts.resource_requests_rejected_faction_ids || []).includes(trigger.target) ||
+                (facts.resource_requests_accepted_faction_ids || []).includes(trigger.target)
+                    ? 1
+                    : 0;
+            target = 1;
+        } else if (trigger.type === "alliance_broken" && trigger.target) {
+            current = (facts.alliances_broken_faction_ids || []).includes(trigger.target) ? 1 : 0;
+            target = 1;
+        } else if (trigger.type === "emote" && trigger.kind) {
+            current =
+                Number((facts.manual_emotes_by_kind || {})[trigger.kind] || 0) -
+                Number((reference.manual_emotes_by_kind || {})[trigger.kind] || 0);
+            target = Number(trigger.value || 1);
         } else if (trigger.type === "resource_request" && (trigger.target || trigger.recipient)) {
             const targetFaction = String(trigger.target || trigger.recipient);
             if (Array.isArray(trigger.resources) && trigger.resources.length) {

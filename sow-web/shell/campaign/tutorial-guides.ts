@@ -525,7 +525,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (runtime.episodeId === "deploy_ffa" && anchor?.offscreen && !anchor.closePanel && !anchor.waiting) {
             context.gestureLabel = tr("tutorial.campaign_deploy_ffa_offscreen_hint");
-            context.gestureOverride = "drag";
+            // A pointing hand, never a drag: the camera already moved once, so this only reminds.
+            context.gestureOverride = "hover";
             context.forceGestureText = true;
             context.statusOnly = false;
         } else if (anchor?.waiting) {
@@ -547,7 +548,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         guideFacts?: CampaignRecord,
     ): TutorialAnchor | null {
         const menu = hud?.map_menu;
-        if (["attack", "defeated"].includes(step?.trigger?.type) && hud?.betrayal) {
+        if (["attack", "defeated", "alliance_broken"].includes(step?.trigger?.type) && hud?.betrayal) {
             const target = targetPlayer(step, hud);
             const confirm = document.querySelector<HTMLElement>(
                 '#sow-hud-betrayal-modal [data-command="confirm_betrayal"]',
@@ -567,6 +568,49 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         const adaptive = runtime.episodeId === "deploy_ffa";
         const guide = step.guide?.target;
+        const tutorial = (hud && hud.tutorial) || {};
+        if (adaptive && step.trigger?.type === "emote" && step.guide?.kind === "ui") {
+            const player = playerAnchor(tutorial);
+            if (!player) return fallbackAnchor(step, tutorial);
+            const cooldown = Number(hud?.emote_cooldown_seconds || 0);
+            const menu = document.querySelector<HTMLElement>(
+                "#sow-hud-map-menu:not(.hidden):not(.is-closing)",
+            );
+            const emoteSelector = window.SOWCampaign?.UI_TARGETS?.[step.guide.target];
+            const emote = emoteSelector ? menu?.querySelector<HTMLElement>(emoteSelector.replace("#sow-hud-map-menu ", "")) : null;
+            if (cooldown > 0 || hud?.emote_locked || emote?.matches(":disabled")) {
+                return {
+                    ...player,
+                    waiting: true,
+                    instruction: tr("tutorial.campaign_deploy_ffa_emote_wait_hint"),
+                };
+            }
+            if (!menu || !hud?.map_menu?.open) {
+                return {
+                    ...player,
+                    instruction: tr("tutorial.campaign_deploy_ffa_emote_open_hint"),
+                };
+            }
+            if (emote && emote.getClientRects().length > 0 && window.SOWCampaignView?.resolveUiAnchor) {
+                return {
+                    ...window.SOWCampaignView.resolveUiAnchor(emote),
+                    control: emote,
+                    instruction: tr(step.hint_key || step.title_key),
+                };
+            }
+            const group = menu.querySelector<HTMLElement>('[data-map-group="emote"]');
+            if (group?.getClientRects().length && window.SOWCampaignView?.resolveUiAnchor) {
+                return {
+                    ...window.SOWCampaignView.resolveUiAnchor(group),
+                    control: group,
+                    instruction: tr("tutorial.campaign_deploy_ffa_emote_group_hint"),
+                };
+            }
+            return {
+                ...player,
+                instruction: tr("tutorial.campaign_deploy_ffa_emote_open_hint"),
+            };
+        }
         if (adaptive && hud?.building_placement && guide !== "build_site" && !hud.building_placement.pending) {
             const cancel = document.querySelector<HTMLElement>(
                 '#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel [data-placement-action="cancel"]',
@@ -702,8 +746,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 landTarget: "expand",
             };
         }
-        if (step.id === "deploy_ffa_dominate")
-            return mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand) || fallbackAnchor(step, tutorial);
+        if (step.id === "deploy_ffa_dominate") {
+            // Conquest finale: point only at what the current view can act on, never offscreen.
+            const anchor = mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand);
+            return anchor && !anchor.offscreen ? anchor : null;
+        }
         if (guide.kind === "world" && guide.target === "landing") {
             if (Number(tutorial.facts?.boats_in_flight || 0) > 0 && tutorial.active_boat) {
                 const boat = mapGuideAnchor(tutorial.active_boat);
@@ -741,7 +788,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             guide.kind === "world" &&
             ["target_action", "nameplate", "player", "expand"].includes(guide.target) &&
             step.trigger &&
-            ["attack", "contact", "defeated", "eliminated"].includes(triggerType);
+            ["attack", "contact", "defeated", "eliminated", "alliance_broken"].includes(triggerType);
         if (dynamicFactionAction) {
             const mode = tutorial.target_action_mode;
             const markedFallback = () =>
@@ -783,8 +830,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                             ? tr("tutorial.campaign_deploy_ffa_offscreen_hint")
                             : tr(
                                   coarse
-                                      ? "tutorial.campaign_deploy_ffa_deploy_ffa_ally_menu_mobile_action"
-                                      : "tutorial.campaign_deploy_ffa_deploy_ffa_ally_menu_desktop_action",
+                                      ? "tutorial.campaign_deploy_ffa_ally_menu_mobile_action"
+                                      : "tutorial.campaign_deploy_ffa_ally_menu_desktop_action",
                               ),
                     };
                 }
@@ -1106,7 +1153,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 return null;
             }
             const isRequestAction =
-                guide.target === "alliance_accept" || guide.target === "resource_request_reject";
+                guide.target === "alliance_accept" ||
+                guide.target === "resource_request_reject" ||
+                guide.target === "resource_request_card";
             const requestFactionId = isRequestAction
                 ? step.campaign_offer_alliance_on_enter?.faction_id ||
                   step.campaign_offer_resource_request_on_enter?.faction_id ||

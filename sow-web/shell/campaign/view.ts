@@ -39,7 +39,8 @@ export function resolveUiTarget(
             targetId != null
                 ? candidates.filter((node) => Number(node.dataset.playerId) === Number(targetId))
                 : candidates;
-        const pool = matched.length ? matched : candidates;
+        if (targetId != null && !matched.length) return null;
+        const pool = matched;
         return (
             pool.find((node) => Boolean(node.closest("#sow-hud-inbox:not(.hidden)"))) ||
             pool.find((node) => Boolean(node.closest(".sow-hud__request-toast.is-front"))) ||
@@ -47,14 +48,38 @@ export function resolveUiTarget(
             null
         );
     }
+    if (key === "resource_request_card" && typeof root.querySelectorAll === "function") {
+        const cards = Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+            (node) => node.getClientRects().length > 0,
+        );
+        if (!cards.length) return null;
+        const targetId = _facts?.request_target_player_id;
+        const matched =
+            targetId != null
+                ? cards.filter((card) =>
+                      Array.from(card.querySelectorAll<HTMLElement>("[data-player-id]")).some(
+                          (button) => Number(button.dataset.playerId) === Number(targetId),
+                      ),
+                  )
+                : cards;
+        if (targetId != null && !matched.length) return null;
+        const pool = matched;
+        return (
+            pool.find((node) => node.closest(".sow-hud__request-toast.is-front")) ||
+            pool.find((node) => node.closest("#sow-hud-inbox:not(.hidden)")) ||
+            pool[0] ||
+            null
+        );
+    }
     if (key === "hud_center_camera" && typeof root.querySelectorAll === "function") {
-        const matches = root.querySelectorAll<HTMLElement>(selector);
-        if (matches.length > 1) {
-            return (
-                Array.from(matches).find((node) => node.classList.contains("sow-hud__icon-btn")) ||
-                matches[matches.length - 1]
-            );
-        }
+        const matches = Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+            (node) => node.getClientRects().length > 0 && !node.matches(":disabled"),
+        );
+        return (
+            matches.find((node) => node.classList.contains("sow-hud__icon-btn")) ||
+            matches[0] ||
+            null
+        );
     }
     return typeof root.querySelector === "function" ? root.querySelector<HTMLElement>(selector) : null;
 }

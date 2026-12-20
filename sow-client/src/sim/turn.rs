@@ -17,6 +17,51 @@ fn apply_intents_with_local_feedback(
     let mut expanded = 0;
     let mut attacked = 0;
     let mut expand_tile = None;
+    let previous_emote_event = engine
+        .state
+        .player(my_id)
+        .and_then(|player| player.active_emote.map(|emote| emote.event_id));
+    let campaign_resource_request = manual
+        .as_ref()
+        .and_then(|observation| observation.campaign_resource_request);
+    let accepted_resource_targets: std::collections::HashSet<u16> = intents
+        .iter()
+        .filter(|order| order.player_id == my_id)
+        .filter_map(|order| match &order.intent {
+            sow_core::protocol::GameplayIntent::AcceptResourceRequest { target_player }
+                if campaign_resource_request.is_some_and(|(proposer, target, created_tick)| {
+                    proposer == *target_player
+                        && target == my_id
+                        && engine.resource_requests_proposed.iter().any(|request| {
+                            request.proposer == proposer
+                                && request.target == target
+                                && request.created_tick == created_tick
+                                && !request.is_trade()
+                        })
+                }) => Some(target_player),
+            _ => None,
+        })
+        .map(|target_player| *target_player)
+        .collect();
+    let rejected_resource_targets: std::collections::HashSet<u16> = intents
+        .iter()
+        .filter(|order| order.player_id == my_id)
+        .filter_map(|order| match &order.intent {
+            sow_core::protocol::GameplayIntent::RejectResourceRequest { target_player }
+                if campaign_resource_request.is_some_and(|(proposer, target, created_tick)| {
+                    proposer == *target_player
+                        && target == my_id
+                        && engine.resource_requests_proposed.iter().any(|request| {
+                            request.proposer == proposer
+                                && request.target == target
+                                && request.created_tick == created_tick
+                                && !request.is_trade()
+                        })
+                }) => Some(target_player),
+            _ => None,
+        })
+        .map(|target_player| *target_player)
+        .collect();
     let spent = engine.apply_intents_with_troop_feedback(intents, Some(my_id), |attack| {
         if attack.target_owner == 0 {
             expanded += 1;
@@ -66,6 +111,59 @@ fn apply_intents_with_local_feedback(
                             _ => continue,
                         };
                         manual.manual_nukes.insert(kind.to_string());
+                    }
+                }
+                GameplayIntent::ExpressEmote { .. } => {
+                    if let Some(emote) = engine
+                        .state
+                        .player(my_id)
+                        .and_then(|player| player.active_emote)
+                        .filter(|emote| !emote.scripted && Some(emote.event_id) != previous_emote_event)
+                    {
+                        let count = manual
+                            .manual_emotes_by_kind
+                            .entry(emote.kind.id().to_string())
+                            .or_default();
+                        *count = count.saturating_add(1);
+                    }
+                }
+                GameplayIntent::AcceptResourceRequest { target_player }
+                    if accepted_resource_targets.contains(target_player)
+                        && engine.state.events.iter().any(|event| matches!(event,
+                            GameEvent::ResourceTransferred { sender_id, receiver_id, .. }
+                                if *sender_id == my_id && receiver_id == target_player
+                        )) =>
+                {
+                    if let Some(faction_id) = engine.campaign_faction_ids.get(target_player) {
+                        manual
+                            .resource_requests_accepted_faction_ids
+                            .insert(faction_id.clone());
+                        manual.campaign_resource_request = None;
+                    }
+                }
+                GameplayIntent::RejectResourceRequest { target_player }
+                    if rejected_resource_targets.contains(target_player)
+                        && engine.state.events.iter().any(|event| matches!(event,
+                            GameEvent::ResourceRequestRejected { rejector_id, requester_id }
+                                if *rejector_id == my_id && requester_id == target_player
+                        )) =>
+                {
+                    if let Some(faction_id) = engine.campaign_faction_ids.get(target_player) {
+                        manual
+                            .resource_requests_rejected_faction_ids
+                            .insert(faction_id.clone());
+                        manual.campaign_resource_request = None;
+                    }
+                }
+                GameplayIntent::BreakAlliance { target_player }
+                    if engine.state.player(my_id).is_some_and(|player| {
+                        !player.alliances.contains(target_player)
+                    }) =>
+                {
+                    if let Some(faction_id) = engine.campaign_faction_ids.get(target_player) {
+                        manual
+                            .alliances_broken_faction_ids
+                            .insert(faction_id.clone());
                     }
                 }
                 _ => {}
@@ -454,16 +552,6 @@ impl TutorialObservation {
                         }
                     }
                 }
-            }
-            if let GameEvent::ResourceRequestRejected {
-                rejector_id,
-                requester_id,
-            } = event
-                && *rejector_id == my_id
-                && let Some(faction_id) = engine.campaign_faction_ids.get(requester_id)
-            {
-                self.resource_requests_rejected_faction_ids
-                    .insert(faction_id.clone());
             }
             if let GameEvent::ResourceTransferred {
                 sender_id,

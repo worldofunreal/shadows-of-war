@@ -1358,11 +1358,13 @@ impl SowApp {
                             .state
                             .player(actor)
                             .is_some_and(|player| player.alliances.contains(&human));
-                        let pending = engine.resource_requests_proposed.iter().any(|req| {
-                            req.proposer == actor && req.target == human && !req.is_trade()
-                        });
-                        if !engine.state.config.tutorial || !allied || pending {
+                        if !engine.state.config.tutorial || !allied {
                             return None;
+                        }
+                        if engine.resource_requests_proposed.iter().any(|req| {
+                            req.proposer == actor && req.target == human && !req.is_trade()
+                        }) {
+                            return Some((actor, None));
                         }
                         let (human_gold, human_troops) = engine
                             .state
@@ -1379,17 +1381,35 @@ impl SowApp {
                         engine.resource_request_cooldown_until.remove(&(actor, human));
                         engine.ai_help_ask_cooldown_until.remove(&actor);
                         engine.ai_recipient_ask_cooldown_until.remove(&human);
-                        Some((actor, gold, troops))
+                        Some((actor, Some((gold, troops))))
                     });
-                    if let Some((actor, gold, troops)) = request {
-                        self.apply_paused_tutorial_intent_as(
-                            actor,
-                            sow_core::protocol::GameplayIntent::RequestResources {
-                                target_player: human,
-                                gold,
-                                troops,
-                            },
-                        );
+                    if let Some((actor, new_amounts)) = request {
+                        if let Some((gold, troops)) = new_amounts {
+                            self.apply_paused_tutorial_intent_as(
+                                actor,
+                                sow_core::protocol::GameplayIntent::RequestResources {
+                                    target_player: human,
+                                    gold,
+                                    troops,
+                                },
+                            );
+                        }
+                        self.sim.tutorial_observation.campaign_resource_request = self
+                            .sim
+                            .engine
+                            .as_ref()
+                            .and_then(|engine| {
+                                engine.resource_requests_proposed.iter().find_map(|request| {
+                                    (request.proposer == actor
+                                        && request.target == human
+                                        && !request.is_trade())
+                                        .then_some((
+                                            request.proposer,
+                                            request.target,
+                                            request.created_tick,
+                                        ))
+                                })
+                            });
                     }
                 }
                 WebMenuCommand::GrantCampaignGold {
@@ -3752,6 +3772,7 @@ fn tutorial_border_action_tiles(
     me: &sow_core::protocol::PlayerSnapshot,
     players: &[sow_core::protocol::PlayerSnapshot],
     expand_away_from: Option<u32>,
+    camera_center: Option<(i32, i32)>,
 ) -> TutorialBorderActionTiles {
     if map_w == 0 || map_w.checked_mul(map_h).is_none() {
         return TutorialBorderActionTiles::default();
@@ -3767,7 +3788,9 @@ fn tutorial_border_action_tiles(
     let (goal_x, goal_y) = target
         .map(|target| (target.centroid_x as i32, target.centroid_y as i32))
         .unwrap_or((0, 0));
-    let (center_x, center_y) = (me.centroid_x as i32, me.centroid_y as i32);
+    // Victory lessons recommend from wherever the player is looking, not from home.
+    let (center_x, center_y) =
+        camera_center.unwrap_or((me.centroid_x as i32, me.centroid_y as i32));
     let mut expand: Option<(i64, u32)> = None;
     let mut assault_tribe: Option<(i64, u32)> = None;
     let mut assault_hero: Option<(i64, u32)> = None;
@@ -4729,6 +4752,20 @@ fn tutorial_guide_tiles(
         || (app.ui.tutorial_campaign.episode_id() != "deploy_ffa" && !snapshot.buildings.iter().any(|building| {
             building.owner_id == my_pid && building.kind == sow_core::game::BuildingKind::City
         }));
+    // The conquest finale ranks targets from the current view, so panning re-ranks.
+    let camera_tile = if app.ui.tutorial_campaign.episode_id() == "deploy_ffa"
+        && app.sim.tutorial_observation.guide_focus == "victory"
+    {
+        let [wx, wy] = app
+            .input
+            .screen_to_world([app.input.screen_w * 0.5, app.input.screen_h * 0.5]);
+        Some((
+            wx.floor().clamp(0.0, map_w.saturating_sub(1) as f32) as i32,
+            wy.floor().clamp(0.0, map_h.saturating_sub(1) as f32) as i32,
+        ))
+    } else {
+        None
+    };
     let cache_hit = {
         let observation = &app.sim.tutorial_observation;
         let tick_fresh = if needs_build_sites {
@@ -4742,6 +4779,7 @@ fn tutorial_guide_tiles(
             && observation.guide_build_site_kind == Some(build_kind)
             && observation.guide_build_site_city_id == build_city_id
             && observation.guide_build_site_nameplate_tile == Some(nameplate_tile)
+            && observation.guide_camera_tile == camera_tile
     };
     if !cache_hit {
         {
@@ -4752,6 +4790,7 @@ fn tutorial_guide_tiles(
             observation.guide_build_site_kind = Some(build_kind);
             observation.guide_build_site_city_id = build_city_id;
             observation.guide_build_site_nameplate_tile = Some(nameplate_tile);
+            observation.guide_camera_tile = camera_tile;
             observation.guide_expand = None;
             observation.guide_assault = None;
             observation.guide_target_action = None;
@@ -4795,6 +4834,7 @@ fn tutorial_guide_tiles(
                         .tutorial_observation
                         .last_expand_tile
                         .filter(|_| ffa && focus == "expansion"),
+                    camera_tile,
                 )
             })
             .unwrap_or_default();
@@ -5886,6 +5926,9 @@ fn tutorial_snapshot_payload(
             .and_then(|engine| engine.eras.player(my_pid))
             .is_some_and(|mine| mine.offer.is_some() && mine.offered.is_some());
         facts["era_offer_open"] = serde_json::json!(era_offer_open);
+        facts["building_panel_open"] = serde_json::json!(app.input.map_context_menu.is_some_and(
+            |menu| menu.view == MapContextMenuView::BuildingDetails
+        ));
         facts["guide_focus"] = serde_json::json!(focus);
         facts["camera_pan_tiles"] =
             serde_json::json!(observation.camera_pan_views * pan_tiles_per_view);
@@ -5923,6 +5966,11 @@ fn tutorial_snapshot_payload(
         facts["resource_offer_faction_ids"] = serde_json::json!(resource_offer_faction_ids);
         facts["resource_requests_rejected_faction_ids"] =
             serde_json::json!(observation.resource_requests_rejected_faction_ids);
+        facts["resource_requests_accepted_faction_ids"] =
+            serde_json::json!(observation.resource_requests_accepted_faction_ids);
+        facts["alliances_broken_faction_ids"] =
+            serde_json::json!(observation.alliances_broken_faction_ids);
+        facts["manual_emotes_by_kind"] = serde_json::json!(observation.manual_emotes_by_kind);
         facts["bordering_faction_ids"] = serde_json::json!(bordering_faction_ids);
         facts["any_allies_count"] = serde_json::json!(me.map_or(0, |me| me.alliances.len()));
         facts["manual_builds"] = serde_json::json!(observation.manual_builds);

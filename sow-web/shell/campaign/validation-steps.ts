@@ -425,13 +425,13 @@ export function validateSteps(context: CampaignValidationContext) {
                 );
             if (
                 !step.trigger ||
-                step.trigger.type !== "resource_request_rejected" ||
+                step.trigger.type !== "resource_request_resolved" ||
                 step.trigger.target !== (action && action.faction_id)
             )
                 issue(
                     step,
                     "campaign_offer_resource_request_on_enter",
-                    "Wait for the player to decline this faction's resource request.",
+                    "Wait for the player to accept or decline this faction's resource request.",
                 );
         }
         if (own(step, "campaign_halt_on_enter")) {
@@ -450,9 +450,17 @@ export function validateSteps(context: CampaignValidationContext) {
             if (object(camera) && own(camera, "machinima") && typeof camera.machinima !== "boolean")
                 issue(step, "camera.machinima", "Machinima must be true or false.");
             ["from", "to"].forEach((field) => {
+                // The pan lesson films the picked neighbour, which is not a campaign faction.
+                const pickedNeighbour =
+                    object(camera) &&
+                    field === "to" &&
+                    camera[field] === "pan_target" &&
+                    step.trigger?.type === "camera_target" &&
+                    step.trigger.target === "pan_target";
                 if (
                     object(camera) &&
                     (field === "to" || own(camera, field)) &&
+                    !pickedNeighbour &&
                     (typeof camera[field] !== "string" ||
                         (roster && !factions.has(camera[field]) && !allowMissingFactionReferences))
                 )
@@ -979,7 +987,21 @@ export function validateSteps(context: CampaignValidationContext) {
                     )
                         issue(step, "trigger.resources", "Choose gold, troops, or both.");
                 }
-                if (["contact", "defeated", "alliance", "resource_transfer", "resource_request", "resource_request_rejected"].includes(trigger.type)) {
+                if (
+                    trigger.type === "emote" &&
+                    !["greet", "help", "threat"].includes(trigger.kind)
+                )
+                    issue(step, "trigger.kind", "Choose a manual greet, help, or threat emote.");
+                if ([
+                    "contact",
+                    "defeated",
+                    "alliance",
+                    "alliance_broken",
+                    "resource_transfer",
+                    "resource_request",
+                    "resource_request_rejected",
+                    "resource_request_resolved",
+                ].includes(trigger.type)) {
                     const factionTarget = trigger.target || trigger.recipient;
                     if (trigger.recipient != null && trigger.type !== "resource_transfer")
                         issue(step, "trigger.recipient", "Only resource transfers have a recipient.");
@@ -1026,6 +1048,8 @@ export function validateSteps(context: CampaignValidationContext) {
                         "attack",
                         "contact",
                         "alliance",
+                        "alliance_broken",
+                        "resource_request_resolved",
                         "defeated",
                         "fleet",
                         "camera_target",
@@ -1046,12 +1070,13 @@ export function validateSteps(context: CampaignValidationContext) {
                         step.guide?.kind === "ui" &&
                         step.guide.target === "map_fleet";
                     if (
-                        ["attack", "contact", "alliance", "defeated", "fleet"].includes(trigger.type) &&
+                        ["attack", "contact", "alliance", "alliance_broken", "resource_request_resolved", "defeated", "fleet"].includes(trigger.type) &&
                         !expandsToContact &&
                         !launchesFromMenu &&
                         !step.campaign_accept_alliance_on_enter &&
                         // The faction asks; the hand points at its request card.
                         !(step.campaign_offer_alliance_on_enter && step.guide?.target === "alliance_accept") &&
+                        !(step.campaign_offer_resource_request_on_enter && step.guide?.target === "resource_request_card") &&
                         (!step.guide ||
                             step.guide.kind !== "world" ||
                             !["target_action", "nameplate", "player"].includes(step.guide.target))

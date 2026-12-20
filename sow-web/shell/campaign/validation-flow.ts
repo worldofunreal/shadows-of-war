@@ -160,6 +160,8 @@ export function validateFlow(context: CampaignValidationContext) {
                 "resource_transfer",
                 "resource_request",
                 "resource_request_rejected",
+                "resource_request_resolved",
+                "alliance_broken",
                 "camera_target",
                 "hover",
                 "zoom_in_complete",

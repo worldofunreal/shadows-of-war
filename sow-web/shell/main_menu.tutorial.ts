@@ -2416,6 +2416,7 @@ interface TutorialRuntime {
             resourceOffer &&
             !(facts.resource_offer_faction_ids || []).includes(resourceOffer.faction_id) &&
             !(facts.resource_requests_rejected_faction_ids || []).includes(resourceOffer.faction_id) &&
+            !(facts.resource_requests_accepted_faction_ids || []).includes(resourceOffer.faction_id) &&
             (facts.live_allies || []).includes(resourceOffer.faction_id) &&
             Date.now() - runtime.lastResourceOfferAt > 3000
         ) {
@@ -2882,7 +2883,7 @@ interface TutorialRuntime {
         if (eventTarget instanceof Node && root.contains(eventTarget)) return;
         let changed = false;
         const currentStep = runtime.machine.view().step;
-        if (currentStep.id === "deploy_ffa_betrayal_attack" && event.type === "click" &&
+        if (currentStep.id.startsWith("deploy_ffa_betrayal_attack_") && event.type === "click" &&
             eventTarget instanceof Element) {
             const command = eventTarget.closest<HTMLElement>("[data-command]")?.dataset.command;
             if (command === "cancel_betrayal") runtime.uiCounts.betrayal_cancelled = 1;
