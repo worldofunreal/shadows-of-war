@@ -216,7 +216,7 @@
     },
     {
       "id": "deploy_ffa_pan",
-    "type": "guide",
+      "type": "guide",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_pan_title",
       "hint_key": "tutorial.campaign_deploy_ffa_pan_hint",
@@ -225,13 +225,13 @@
         "scope": "step",
         "target": "pan_target",
         "distance": 40,
-      "required": true,
+        "required": true,
         "value": 1
       },
-    "guide": {
-      "kind": "world",
-      "target": "player",
-      "gesture": "drag"
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "drag"
       },
       "host": {
         "sprite": "six_sky_pointing",
@@ -239,9 +239,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-    "show_progress": true,
-    "pause_game": true,
-    "camera_only": true,
+      "show_progress": true,
+      "pause_game": true,
+      "camera_only": true,
       "marker": {
         "target": "pan_target"
       }
@@ -373,9 +373,9 @@
       "trigger": {
         "type": "territory",
         "scope": "step",
-        "value": 1
+        "value": 5
       },
-      "show_progress": false,
+      "show_progress": true,
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
@@ -389,7 +389,7 @@
         "gesture": "tap"
       },
       "paused_action": "expand_once_then_resume",
-      "attack_ratio_on_enter": 0.01
+      "attack_ratio_on_enter": 0.1
     },
     {
       "id": "deploy_ffa_expand_watch",
@@ -1504,6 +1504,11 @@
         "target": "resource_request_card",
         "gesture": "tap"
       },
+      "camera": {
+        "shot": "link",
+        "to": "requested_ally",
+        "seconds": 2
+      },
       "show_progress": true,
       "host": {
         "sprite": "six_sky_pointing",
@@ -1561,7 +1566,7 @@
         "side": "left"
       },
       "campaign_assault_on_enter": {
-        "attacker_team": "Blue",
+        "attacker_faction_id": "requested_ally",
         "target": "player",
         "preserve_relation": false
       }
@@ -1587,7 +1592,7 @@
         "side": "left"
       },
       "campaign_assault_on_enter": {
-        "attacker_team": "Red",
+        "attacker_faction_id": "offering_ally",
         "target": "player",
         "preserve_relation": false
       }
@@ -1750,7 +1755,7 @@
         "side": "left"
       },
       "campaign_assault_on_enter": {
-        "attacker_team": "Red",
+        "attacker_faction_id": "offering_ally",
         "target": "player",
         "preserve_relation": false
       }
@@ -1776,7 +1781,7 @@
         "side": "left"
       },
       "campaign_assault_on_enter": {
-        "attacker_team": "Blue",
+        "attacker_faction_id": "requested_ally",
         "target": "player",
         "preserve_relation": false
       }
@@ -3197,6 +3202,11 @@
         "kind": "ui",
         "target": "emote_threat",
         "gesture": "tap"
+      },
+      "camera": {
+        "shot": "link",
+        "to": "player",
+        "seconds": 2
       },
       "show_progress": true,
       "host": {

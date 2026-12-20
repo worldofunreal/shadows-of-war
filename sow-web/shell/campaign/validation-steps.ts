@@ -255,15 +255,42 @@ export function validateSteps(context: CampaignValidationContext) {
             const assault = step.campaign_assault_on_enter;
             knownFields(
                 assault,
-                ["attacker_team", "target", "preserve_relation", "reinforcement", "hold_last_tile"],
+                [
+                    "attacker_team",
+                    "attacker_faction_id",
+                    "target",
+                    "preserve_relation",
+                    "reinforcement",
+                    "hold_last_tile",
+                ],
                 step,
                 "campaign_assault_on_enter",
             );
-            if (!object(assault) || !TEAMS.includes(assault.attacker_team))
+            const hasAttackerTeam = own(assault, "attacker_team");
+            const hasAttackerFaction = own(assault, "attacker_faction_id");
+            if (!hasAttackerTeam && !hasAttackerFaction)
                 issue(
                     step,
-                    "campaign_assault_on_enter.attacker_team",
-                    "Choose the Red or Blue campaign team.",
+                    "campaign_assault_on_enter.attacker_faction_id",
+                    "Choose one campaign team or one exact campaign faction as the attacker.",
+                );
+            if (hasAttackerTeam && !TEAMS.includes(assault.attacker_team))
+                issue(step, "campaign_assault_on_enter.attacker_team", "Choose the Red or Blue campaign team.");
+            if (
+                hasAttackerFaction &&
+                (!id(assault.attacker_faction_id) ||
+                    (roster && !rosterFactions.has(assault.attacker_faction_id) && !allowMissingFactionReferences))
+            )
+                issue(
+                    step,
+                    "campaign_assault_on_enter.attacker_faction_id",
+                    "Choose an existing campaign faction as the exact attacker.",
+                );
+            if (hasAttackerTeam && hasAttackerFaction)
+                issue(
+                    step,
+                    "campaign_assault_on_enter.attacker_faction_id",
+                    "Choose either a campaign team or one exact faction, not both.",
                 );
             if (
                 !object(assault) ||
@@ -352,7 +379,7 @@ export function validateSteps(context: CampaignValidationContext) {
                 roster &&
                 Array.isArray(roster.factions) &&
                 roster.factions.find((faction) => faction.id === assault.target);
-            if (targetFaction && targetFaction.team === assault.attacker_team)
+            if (targetFaction && hasAttackerTeam && targetFaction.team === assault.attacker_team)
                 issue(
                     step,
                     "campaign_assault_on_enter.target",

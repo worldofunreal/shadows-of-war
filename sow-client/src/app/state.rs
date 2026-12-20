@@ -99,7 +99,7 @@ pub struct TutorialObservation {
     pub manual_builds: u32,
     pub manual_attacks: u32,
     pub manual_expansions: u32,
-    /// The last wilderness tile the player tapped, so the next expansion lesson points elsewhere.
+    /// The last wilderness tile the player tapped. The five-tap lesson pushes on that way; the next lesson aims away.
     pub last_expand_tile: Option<u32>,
     pub manual_transports: u32,
     pub manual_nukes: std::collections::BTreeSet<String>,
@@ -164,6 +164,9 @@ pub struct TutorialObservation {
     pub resource_requests_accepted_faction_ids: std::collections::BTreeSet<String>,
     /// The exact scripted incoming request the deploy_ffa lesson is waiting for.
     pub campaign_resource_request: Option<(u16, u16, u32)>,
+    /// Faction-specific campaign assault readiness cached once per simulation tick.
+    pub campaign_assault_readiness_tick: Option<u64>,
+    pub campaign_assault_ready_faction_ids: std::collections::BTreeSet<String>,
     pub alliances_broken_faction_ids: std::collections::BTreeSet<String>,
     pub seen_alliances: std::collections::HashSet<u16>,
     pub seen_alliance_faction_ids: std::collections::HashSet<String>,

@@ -2646,6 +2646,80 @@ impl SowEngine {
         attackers.len()
     }
 
+    /// Whether one named campaign faction can currently send an attack to a target.
+    /// Checks its standing troops and a real land or naval route before a tutorial
+    /// announces a scripted betrayal or retaliation.
+    pub fn campaign_faction_can_assault(&mut self, faction_id: &str, target_id: PlayerId) -> bool {
+        let Some(attacker_id) = self.campaign_player_id(faction_id) else {
+            return false;
+        };
+        if attacker_id == target_id {
+            return false;
+        }
+        let min_attack = self.state.config.attack_cost_neutral;
+        if !min_attack.is_finite() || min_attack <= 0.0 {
+            return false;
+        }
+        let Some((attacker_troops, attacker_border)) = self
+            .state
+            .player(attacker_id)
+            .filter(|player| player.alive && player.tile_count > 0)
+            .map(|player| (player.troops.max(0.0), player.border_tiles.clone()))
+        else {
+            return false;
+        };
+        let Some(target_border) = self
+            .state
+            .player(target_id)
+            .filter(|player| player.alive && player.tile_count > 0)
+            .map(|player| player.border_tiles.clone())
+        else {
+            return false;
+        };
+        if attacker_troops < min_attack {
+            return false;
+        }
+        if self.has_campaign_land_front(attacker_id, target_id) {
+            return true;
+        }
+        let Some(target_tile) = target_border
+            .first_one_from(self.state.tick.wrapping_add(u64::from(attacker_id)) as u32)
+        else {
+            return false;
+        };
+        crate::warp_fleet::resolve_fleet_route(
+            &self.state.map,
+            &self.water,
+            &mut self.path_scratch,
+            attacker_id,
+            (target_id, target_tile),
+            &attacker_border,
+            Some(&target_border),
+        )
+        .is_ok()
+    }
+
+    /// Starts a campaign assault from one exact faction, avoiding team-wide retaliation.
+    pub fn activate_campaign_faction_assault(
+        &mut self,
+        faction_id: &str,
+        target_id: PlayerId,
+        preserve_relation: bool,
+    ) -> usize {
+        let Some(attacker_id) = self.campaign_player_id(faction_id) else {
+            return 0;
+        };
+        if !self.campaign_faction_can_assault(faction_id, target_id) {
+            return 0;
+        }
+        let attackers = [attacker_id];
+        let targets = [target_id];
+        self.break_campaign_assault_alliances(&attackers, &targets, preserve_relation);
+        self.campaign_assault_targets
+            .insert(attacker_id, vec![target_id]);
+        1
+    }
+
     fn resolve_campaign_assault_targets(
         &self,
         root_id: PlayerId,

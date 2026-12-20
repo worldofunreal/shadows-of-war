@@ -148,6 +148,13 @@ export const lessons = {
     ],
 };
 const prefix = "deploy_ffa_";
+const AID_MILESTONE_CUES = [
+    "city_era2_ready",
+    "tower_ready",
+    "farm_ready",
+    "cross_landed",
+    "factory_ready",
+] as const;
 const objectiveFor = new Map(
     Object.entries(lessons).flatMap(([name, cues]) => cues.map((cue) => [prefix + cue, name] as const)),
 );
@@ -182,6 +189,62 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     let schoolsPrimed = false;
     let celebrationNonce = 0;
     let pendingCelebration: CampaignSchoolCelebration | null = null;
+
+    function aidChoice(f: CampaignRecord): "accepted" | "rejected" | null {
+        if (learned.has("aid_choice_rejected")) return "rejected";
+        if (learned.has("aid_choice_accepted")) return "accepted";
+        const rejected = f.resource_requests_rejected_faction_ids?.includes("requested_ally") === true;
+        const accepted = f.resource_requests_accepted_faction_ids?.includes("requested_ally") === true;
+        if (rejected === accepted) return null;
+        const choice = rejected ? "rejected" : "accepted";
+        const traitor = rejected ? "requested_ally" : "offering_ally";
+        learned.add("aid_choice_" + choice);
+        learned.add("aid_traitor_" + traitor);
+        for (const cue of AID_MILESTONE_CUES) {
+            if (!learned.has(cue)) learned.add("aid_pending_" + cue);
+        }
+        return choice;
+    }
+
+    function countPostAidLessons(): number {
+        return AID_MILESTONE_CUES.filter((cue) => learned.has("aid_completed_" + cue)).length;
+    }
+
+    function hasHeroContact(f: CampaignRecord): boolean {
+        return (f.contact_faction_ids || []).some(
+            (id: string) => !["tribe", "tribe_2", "tribe_3", "player"].includes(id),
+        );
+    }
+
+    function firstBetrayalNext(f: CampaignRecord): string | null {
+        if (!aidChoice(f) || learned.has("betrayal_done")) return null;
+        for (const cue of AID_MILESTONE_CUES) {
+            const pending = "aid_pending_" + cue;
+            if (learned.has(pending) && learned.has(cue)) {
+                learned.delete(pending);
+                learned.add("aid_completed_" + cue);
+            }
+        }
+        if (countPostAidLessons() < 2) return null;
+        const traitor = learned.has("aid_traitor_requested_ally")
+            ? "requested_ally"
+            : "offering_ally";
+        const dead = f.eliminated_faction_ids?.includes(traitor) || f.defeated_faction_ids?.includes(traitor);
+        if (dead) {
+            learned.add("betrayal_done");
+            return null;
+        }
+        if (!f.live_allies?.includes(traitor)) {
+            // If the pact ended outside this lesson, do not blame the other ally.
+            if (f.hostile_faction_ids?.includes(traitor)) learned.add("betrayal_done");
+            return null;
+        }
+        if (!f.campaign_assault_ready_faction_ids?.includes(traitor)) return null;
+        const cue = traitor === "requested_ally" ? "betray_requested_intro" : "betray_offering_intro";
+        if (!learned.has(cue)) return cue;
+        learned.add("betrayal_done");
+        return learned.has("emote_threat") ? null : "emote_threat";
+    }
 
     function isSchoolComplete(id: SchoolId, f: CampaignRecord): boolean {
         switch (id) {
@@ -222,8 +285,14 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     function recordSchoolCompletions(f: CampaignRecord) {
         if (!schoolsPrimed) {
             schoolsPrimed = true;
-            for (const id of SCHOOL_IDS) {
-                if (isSchoolComplete(id, f)) celebratedSchools.add(id);
+            for (let i = 0; i < SCHOOL_IDS.length; i++) {
+                const id = SCHOOL_IDS[i];
+                const priorComplete = SCHOOL_IDS.slice(0, i).every(
+                    (prior) => celebratedSchools.has(prior) || isSchoolComplete(prior, f),
+                );
+                if (isSchoolComplete(id, f) && (id !== "emojis" || priorComplete)) {
+                    celebratedSchools.add(id);
+                }
             }
             return;
         }
@@ -231,6 +300,13 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             const id = SCHOOL_IDS[i];
             if (celebratedSchools.has(id)) continue;
             if (!isSchoolComplete(id, f)) continue;
+            if (
+                id === "emojis" &&
+                !SCHOOL_IDS.slice(0, i).every(
+                    (prior) => celebratedSchools.has(prior) || isSchoolComplete(prior, f),
+                )
+            )
+                continue;
             celebratedSchools.add(id);
             pendingCelebration = {
                 id,
@@ -301,8 +377,12 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         }
         if (satisfied && lessons.emojis.includes(active)) learned.add(active);
         if (satisfied && active === "resource_decision") learned.add(active);
-        if (satisfied && ["city_era2_ready", "farm_ready", "factory_ready"].includes(active))
+        if (
+            satisfied &&
+            ["city_era2_ready", "tower_ready", "farm_ready", "factory_ready"].includes(active)
+        )
             learned.add(active);
+        aidChoice(f);
         if (
             !f.camera_pan_goal_tiles &&
             f.guide_focus === "pan" &&
@@ -329,7 +409,8 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         if (!learned.has("expansion_done")) {
             if (!learned.has("expand_intro")) return "expand_intro";
             // A boxed-in spawn only has neighbors: the same tap, aimed at one.
-            const boxedIn = f.guide_focus === "expansion" && !f.can_expand;
+            const boxedIn =
+                (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") && !f.can_expand;
             if (!learned.has("expand")) {
                 if (!boxedIn && !learned.has("expansion")) return "expand";
                 learned.add("expansion");
@@ -379,12 +460,15 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             learned.add("tribes");
         }
 
+        if (!learned.has("emote_greet") && hasHeroContact(f)) return "emote_greet";
+
         if (restoreCity) {
             if (!ready.City) return busy.City ? "city_ready" : "city_place";
             restoreCity = false;
         }
 
         if (!learned.has("diplomacy")) {
+            if (!learned.has("emote_greet") && hasHeroContact(f)) return "emote_greet";
             if (!learned.has("diplomacy_intro") && (!dead("offering_ally") || !dead("requested_ally")))
                 return "diplomacy_intro";
             // The player asks for one alliance...
@@ -400,6 +484,9 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             if (f.live_allies?.includes("requested_ally") && !learned.has("ally_sealed")) {
                 if (active !== "ally_sealed") return "ally_sealed";
                 learned.add("ally_sealed");
+            }
+            if (f.live_allies?.includes("requested_ally") && !learned.has("emote_help")) {
+                return "emote_help";
             }
             // ...and accepts another, so there are allies to lose later.
             if (
@@ -444,6 +531,8 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 return learned.has("farm_intro") ? "farm_place" : "farm_intro";
             }
             if (!ready.Farm) return "farm_ready";
+            const betrayalAfterFarm = firstBetrayalNext(f);
+            if (betrayalAfterFarm) return betrayalAfterFarm;
             // Complete the City upgrade after the first districts, before moving on.
             if (ready.City.level < 3) {
                 if (!learned.has("era3_intro")) return "era3_intro";
@@ -479,33 +568,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 }
             }
 
-            const aidResolved =
-                f.resource_requests_rejected_faction_ids?.includes("requested_ally") ||
-                f.resource_requests_accepted_faction_ids?.includes("requested_ally");
-            if (aidResolved && !learned.has("betrayal_done")) {
-                const postAidLessons = [
-                    learned.has("city_era2_ready"),
-                    learned.has("cross_landed"),
-                    learned.has("farm_ready"),
-                    learned.has("factory_ready"),
-                ].filter(Boolean).length;
-                const traitor = f.resource_requests_rejected_faction_ids?.includes("requested_ally")
-                    ? "requested_ally"
-                    : "offering_ally";
-                const betrayalCue = traitor === "requested_ally" ? "betray_requested_intro" : "betray_offering_intro";
-                if (
-                    postAidLessons >= 2 &&
-                    !dead(traitor) &&
-                    (f.live_allies?.includes(traitor) || learned.has(betrayalCue))
-                ) {
-                    if (!learned.has(betrayalCue)) return betrayalCue;
-                    learned.add("betrayal_done");
-                } else if (dead(traitor) || (postAidLessons >= 2 && !f.live_allies?.includes(traitor))) {
-                    // If the scripted ally is gone, keep the lesson moving without aiming at a dead hero.
-                    learned.add("betrayal_done");
-                }
-            }
-
             if (!ready.Factory && !busy.Factory) {
                 return learned.has("factory_intro") ? "factory_place" : "factory_intro";
             }
@@ -521,6 +583,9 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             if (!f.manual_builds) return "city_place";
             learned.add("development");
         }
+
+        const betrayalAfterDevelopment = firstBetrayalNext(f);
+        if (betrayalAfterDevelopment) return betrayalAfterDevelopment;
 
         // A map probe is asynchronous. An old HUD with no anchor is not a
         // negative answer. Retry unreachable water later, without blocking land.
@@ -587,6 +652,9 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 return learned.has("warship_intro") ? "warship_queue" : "warship_intro";
             }
         }
+
+        const betrayalAfterNaval = firstBetrayalNext(f);
+        if (betrayalAfterNaval) return betrayalAfterNaval;
 
         const weapons = [
             ["atom", "AtomBomb", "era6"],
@@ -691,8 +759,14 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         // betray them after the aid decision. Keep this separate from the
         // first betrayal and target only a living ally whose pact still exists.
         if (!learned.has("player_betrayal_done")) {
-            const aidWasRejected = f.resource_requests_rejected_faction_ids?.includes("requested_ally");
-            const firstTraitor = aidWasRejected ? "requested_ally" : "offering_ally";
+            const choice = aidChoice(f);
+            const firstTraitor = learned.has("aid_traitor_requested_ally")
+                ? "requested_ally"
+                : learned.has("aid_traitor_offering_ally")
+                  ? "offering_ally"
+                  : choice === "rejected"
+                    ? "requested_ally"
+                    : "offering_ally";
             const remainingAlly = firstTraitor === "requested_ally" ? "offering_ally" : "requested_ally";
             const remainingAlive = !dead(remainingAlly);
             const remainingLive = f.live_allies?.includes(remainingAlly);
@@ -701,10 +775,14 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             const retaliationCue = "allies_turn_" + roleSuffix;
 
             if (remainingAlive && pactWasBroken) {
-                if (!learned.has(retaliationCue)) return retaliationCue;
+                if (
+                    f.campaign_assault_ready_faction_ids?.includes(remainingAlly) &&
+                    !learned.has(retaliationCue)
+                )
+                    return retaliationCue;
                 learned.add("player_betrayal_done");
             } else if (remainingAlive && remainingLive) {
-                const intro = aidWasRejected ? "betrayal_intro" : "betrayal_help_intro";
+                const intro = firstTraitor === "requested_ally" ? "betrayal_intro" : "betrayal_help_intro";
                 if (!learned.has(intro)) return intro;
                 const bordering = Array.isArray(f.bordering_faction_ids)
                     ? f.bordering_faction_ids.includes(remainingAlly)
@@ -718,8 +796,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 learned.add("player_betrayal_done");
             }
         }
-        const nextEmoteLesson = lessons.emojis.find((cue) => !learned.has(cue));
-        if (nextEmoteLesson) return nextEmoteLesson;
         return learned.has("dominate_intro") ? "dominate" : "dominate_intro";
     }
 
@@ -766,6 +842,9 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         focus(id: string) {
             if (id.endsWith("_launch") || id.endsWith("_watch")) return "strike";
             if (id === prefix + "pan") return "pan";
+            // The request decision is answered from the inbox; the HUD opens it for this focus.
+            if (id === prefix + "resource_decision") return "requests";
+            if (id === prefix + "expand") return "expansion_follow";
             if (id.startsWith(prefix + "warship_") && !id.endsWith("_queue") && !id.endsWith("_ready"))
                 return id === prefix + "warship_move" ? "fleet_move" : "fleet";
             return objectiveFor.get(id);

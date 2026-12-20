@@ -193,7 +193,12 @@ export function create(
             if (state.id === "deploy_ffa_dominate")
                 return { current: Number(facts.territory_percent || 0), target: trigger.value };
             if (state.id === "deploy_ffa_cross") return { current: Number(!!facts.manual_transports), target: 1 };
-            if (state.id === "deploy_ffa_expand") return { current: Number(!!facts.manual_expansions), target: 1 };
+            if (state.id === "deploy_ffa_expand") {
+                // Taps made during this step, so earlier orders never pre-fill the goal.
+                const goal = Number(trigger.value || 1);
+                const taps = Number(facts.manual_expansions || 0) - Number(baseline.manual_expansions || 0);
+                return { current: Math.min(Math.max(taps, 0), goal), target: goal };
+            }
             if (trigger.type === "structure_level") {
                 const ready = facts.ready?.[trigger.kind], busy = facts.busy?.[trigger.kind];
                 const building = !ready || (busy && (busy.cap > ready.cap ||

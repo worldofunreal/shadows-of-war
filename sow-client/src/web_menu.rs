@@ -68,7 +68,10 @@ enum WebMenuCommand {
     },
     ResetConquestStreak,
     ActivateCampaignAssault {
-        attacker_team: sow_core::protocol::Team,
+        #[serde(default)]
+        attacker_team: Option<sow_core::protocol::Team>,
+        #[serde(default)]
+        attacker_faction_id: Option<String>,
         target_faction_id: String,
         #[serde(default)]
         preserve_relation: bool,
@@ -462,6 +465,7 @@ enum WebMenuCommand {
     RequestEndgameStats,
     ClearEndgameStats,
     ContinueObserving,
+    CancelTutorialCameraMove,
     ZoomIn,
     ZoomOut,
     CenterCamera,
@@ -1454,6 +1458,7 @@ impl SowApp {
                 }
                 WebMenuCommand::ActivateCampaignAssault {
                     attacker_team,
+                    attacker_faction_id,
                     target_faction_id,
                     preserve_relation,
                     reinforcement,
@@ -1479,15 +1484,30 @@ impl SowApp {
                             let reinforcement = reinforcement.map(|settings| {
                                 (settings.capacity_ratio, settings.interval_seconds)
                             });
-                            if engine.activate_campaign_assault(
-                                attacker_team,
-                                target_player_id,
-                                preserve_relation,
-                                target_allies,
-                                reinforcement,
-                                hold_last_tile,
-                            ) == 0
+                            let attackers = if let Some(faction_id) = attacker_faction_id.as_deref()
                             {
+                                if target_allies || reinforcement.is_some() || hold_last_tile {
+                                    0
+                                } else {
+                                    engine.activate_campaign_faction_assault(
+                                        faction_id,
+                                        target_player_id,
+                                        preserve_relation,
+                                    )
+                                }
+                            } else if let Some(team) = attacker_team {
+                                engine.activate_campaign_assault(
+                                    team,
+                                    target_player_id,
+                                    preserve_relation,
+                                    target_allies,
+                                    reinforcement,
+                                    hold_last_tile,
+                                )
+                            } else {
+                                0
+                            };
+                            if attackers == 0 {
                                 log::warn!(
                                     "[CAMPAIGN] assault had no valid scripted attackers or target"
                                 );
@@ -2813,6 +2833,22 @@ impl SowApp {
                         self.focus_camera_on_world(tile_x as f32 + 0.5, tile_y as f32 + 0.5, 10.0);
                     }
                 }
+                WebMenuCommand::CancelTutorialCameraMove => {
+                    if self.ui.tutorial_active && self.net.is_offline {
+                        self.input.camera_focus_target = None;
+                        self.input.camera_focus_waiting_for_input_release = false;
+                        self.input.tutorial_camera_focus = false;
+                        if self
+                            .input
+                            .camera_shot
+                            .as_ref()
+                            .is_some_and(|shot| !shot.machinima)
+                        {
+                            self.input.camera_shot = None;
+                        }
+                        self.input.target_zoom = self.input.camera_zoom;
+                    }
+                }
                 WebMenuCommand::FocusWorld {
                     mut x,
                     mut y,
@@ -3724,6 +3760,15 @@ struct TutorialTargetActionTiles {
     general: Option<u32>,
 }
 
+/// Where the neutral expansion tile is aimed. The first tap sits next to home; the five-tap
+/// lesson keeps pushing the way the last tap went; the next lesson aims away from it.
+#[derive(Clone, Copy)]
+enum ExpandAim {
+    Home,
+    AwayFrom(u32),
+    FollowFrom(u32),
+}
+
 #[derive(Default)]
 struct TutorialBorderActionTiles {
     expand: Option<u32>,
@@ -3771,7 +3816,7 @@ fn tutorial_border_action_tiles(
     target_owner: u16,
     me: &sow_core::protocol::PlayerSnapshot,
     players: &[sow_core::protocol::PlayerSnapshot],
-    expand_away_from: Option<u32>,
+    expand_aim: ExpandAim,
     camera_center: Option<(i32, i32)>,
 ) -> TutorialBorderActionTiles {
     if map_w == 0 || map_w.checked_mul(map_h).is_none() {
@@ -3791,6 +3836,15 @@ fn tutorial_border_action_tiles(
     // Victory lessons recommend from wherever the player is looking, not from home.
     let (center_x, center_y) =
         camera_center.unwrap_or((me.centroid_x as i32, me.centroid_y as i32));
+    // The way the last tap went, measured from the territory's centre.
+    let (centroid_x, centroid_y) = (me.centroid_x as i32, me.centroid_y as i32);
+    let follow = match expand_aim {
+        ExpandAim::FollowFrom(tile) => (
+            i64::from(tile % map_w) - i64::from(centroid_x),
+            i64::from(tile / map_w) - i64::from(centroid_y),
+        ),
+        _ => (0, 0),
+    };
     let mut expand: Option<(i64, u32)> = None;
     let mut assault_tribe: Option<(i64, u32)> = None;
     let mut assault_hero: Option<(i64, u32)> = None;
@@ -3817,14 +3871,21 @@ fn tutorial_border_action_tiles(
             }
 
             if owner == 0 {
-                // Each expansion lesson aims away from the previous tap; the first, next to home.
-                let distance = match expand_away_from {
-                    Some(tile) => {
+                // The first tap sits next to home. The five-tap lesson keeps pushing the way
+                // the last tap went; the next lesson aims away from it.
+                let distance = match expand_aim {
+                    ExpandAim::AwayFrom(tile) => {
                         let dx = i64::from(next_col) - i64::from(tile % map_w);
                         let dy = i64::from(next_row) - i64::from(tile / map_w);
                         -(dx * dx + dy * dy)
                     }
-                    None => {
+                    ExpandAim::FollowFrom(_) if follow != (0, 0) => {
+                        // Furthest along that way, so the tip moves on as each tap lands.
+                        let dx = i64::from(next_col - centroid_x);
+                        let dy = i64::from(next_row - centroid_y);
+                        -(dx * follow.0 + dy * follow.1)
+                    }
+                    _ => {
                         let dx = i64::from(next_col - center_x);
                         let dy = i64::from(next_row - center_y);
                         dx * dx + dy * dy
@@ -4812,11 +4873,16 @@ fn tutorial_guide_tiles(
             .map(|player| &player.border_tiles);
         let ffa = app.ui.tutorial_campaign.episode_id() == "deploy_ffa";
         let focus = app.sim.tutorial_observation.guide_focus.as_str();
+        let expand_aim = match (app.sim.tutorial_observation.last_expand_tile, focus) {
+            (Some(tile), "expansion") if ffa => ExpandAim::AwayFrom(tile),
+            (Some(tile), "expansion_follow") if ffa => ExpandAim::FollowFrom(tile),
+            _ => ExpandAim::Home,
+        };
         let border_actions = border_tiles
             .filter(|_| {
                 !ffa || matches!(
                     focus,
-                    "expansion" | "combat" | "tribes" | "diplomacy" | "victory"
+                    "expansion" | "expansion_follow" | "combat" | "tribes" | "diplomacy" | "victory"
                 )
             })
             .map(|border_tiles| {
@@ -4830,10 +4896,7 @@ fn tutorial_guide_tiles(
                     target_owner,
                     me,
                     &snapshot.players,
-                    app.sim
-                        .tutorial_observation
-                        .last_expand_tile
-                        .filter(|_| ffa && focus == "expansion"),
+                    expand_aim,
                     camera_tile,
                 )
             })
@@ -5174,7 +5237,7 @@ fn tutorial_snapshot_payload(
     let front = !ffa
         || matches!(
             focus.as_str(),
-            "expansion" | "combat" | "tribes" | "diplomacy" | "victory"
+            "expansion" | "expansion_follow" | "combat" | "tribes" | "diplomacy" | "victory"
         );
     let (port_city_id, owned_coast_tile) = if ffa && focus == "naval" {
         tutorial_port_sites(app, snapshot, my_pid)
@@ -5532,7 +5595,7 @@ fn tutorial_snapshot_payload(
     let need_buildings = !ffa
         || !matches!(
             focus.as_str(),
-            "" | "deployment" | "camera" | "pan" | "expansion" | "victory"
+            "" | "deployment" | "camera" | "pan" | "expansion" | "expansion_follow" | "victory"
         );
     let cache_key = (snapshot.tick, my_pid, snapshot.buildings.len());
     let (upgrade_buildings, upgrading_buildings, top_city_military_camps) = if need_buildings {
@@ -5641,6 +5704,24 @@ fn tutorial_snapshot_payload(
         .and_then(|id| snapshot.buildings.iter().find(|building| building.id == id))
         .and_then(city_anchor)
         .unwrap_or(serde_json::Value::Null);
+    let campaign_assault_ready_faction_ids = if ffa {
+        let (engine, observation) = (&mut app.sim.engine, &mut app.sim.tutorial_observation);
+        if observation.campaign_assault_readiness_tick != Some(snapshot.tick) {
+            let mut ready = std::collections::BTreeSet::new();
+            if let Some(engine) = engine.as_mut() {
+                for faction_id in ["requested_ally", "offering_ally"] {
+                    if engine.campaign_faction_can_assault(faction_id, my_pid) {
+                        ready.insert(faction_id.to_string());
+                    }
+                }
+            }
+            observation.campaign_assault_ready_faction_ids = ready;
+            observation.campaign_assault_readiness_tick = Some(snapshot.tick);
+        }
+        observation.campaign_assault_ready_faction_ids.clone()
+    } else {
+        std::collections::BTreeSet::new()
+    };
     let observation = &app.sim.tutorial_observation;
     let attacks_by_faction_id = observation
         .attacks_by_faction_id
@@ -5936,6 +6017,8 @@ fn tutorial_snapshot_payload(
             serde_json::json!(DEPLOY_FFA_PAN_GOAL_VIEWS * pan_tiles_per_view);
         facts["free_land"] = serde_json::json!(observation.guide_expand.is_some());
         facts["live_allies"] = serde_json::json!(live_allies);
+        facts["campaign_assault_ready_faction_ids"] =
+            serde_json::json!(campaign_assault_ready_faction_ids);
         let alliance_offer_faction_ids: Vec<String> = app
             .sim
             .engine

@@ -79,6 +79,7 @@ interface TutorialRuntime {
     hoverStepRecorded: boolean;
     hoverPointerAway: boolean;
     mapUiStepRecorded: boolean;
+    cameraStepId: string | null;
     cameraTargetKey: string | null;
     cameraShotStepId: string | null;
     actionFocusKey: string | null;
@@ -170,6 +171,7 @@ interface TutorialRuntime {
         hoverStepRecorded: false,
         hoverPointerAway: false,
         mapUiStepRecorded: false,
+        cameraStepId: null,
         cameraTargetKey: null,
         cameraShotStepId: null,
         actionFocusKey: null,
@@ -838,6 +840,7 @@ interface TutorialRuntime {
                 runtime.pausedAction = null;
                 runtime.observingAfterDefeat = false;
                 runtime.hoverEvents = 0;
+                runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
                 runtime.cameraCues = [];
@@ -1465,6 +1468,7 @@ interface TutorialRuntime {
                 runtime.pausedAction = null;
                 runtime.observingAfterDefeat = false;
                 runtime.hoverEvents = 0;
+                runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
                 runtime.cameraCues = [];
@@ -1595,6 +1599,7 @@ interface TutorialRuntime {
                 runtime.cameraOnly = null;
                 runtime.pausedAction = null;
                 runtime.hoverEvents = 0;
+                runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
                 runtime.expandFocusStepId = null;
@@ -1662,6 +1667,12 @@ interface TutorialRuntime {
     ) {
         const tutorial = hud.tutorial;
         const stepId = String(runtime.machine!.state.id || targetStep.id);
+        if (runtime.cameraStepId === "deploy_ffa_expand" && stepId === "deploy_ffa_expand_watch") {
+            // The first expansion order advances the lesson while its old target focus can
+            // still be easing in native code. Stop that move as soon as the attack is issued.
+            send("cancel_tutorial_camera_move");
+        }
+        runtime.cameraStepId = stepId;
         const cues = runtime.cameraCues;
         runtime.cameraCues = [];
         const session = Number(tutorial.campaign_session_id) || 0;
@@ -2372,7 +2383,9 @@ interface TutorialRuntime {
             if (machineView.step.campaign_assault_on_enter) {
                 const assault = machineView.step.campaign_assault_on_enter;
                 send("activate_campaign_assault", {
-                    attacker_team: assault.attacker_team,
+                    ...(assault.attacker_faction_id
+                        ? { attacker_faction_id: assault.attacker_faction_id }
+                        : { attacker_team: assault.attacker_team }),
                     target_faction_id: assault.target,
                     preserve_relation: assault.preserve_relation === true,
                     reinforcement: assault.reinforcement || null,
@@ -3164,6 +3177,7 @@ interface TutorialRuntime {
         runtime.councilConfigured = false;
         runtime.cameraOnly = false;
         runtime.pausedAction = null;
+        runtime.cameraStepId = null;
         runtime.cameraTargetKey = null;
         runtime.cameraShotStepId = null;
         runtime.cameraCues = [];
