@@ -216,7 +216,7 @@
     },
     {
       "id": "deploy_ffa_pan",
-      "type": "guide",
+      "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_pan_title",
       "hint_key": "tutorial.campaign_deploy_ffa_pan_hint",
@@ -225,13 +225,12 @@
         "scope": "step",
         "target": "pan_target",
         "distance": 40,
-        "required": true,
         "value": 1
       },
-      "guide": {
-        "kind": "world",
-        "target": "player",
-        "gesture": "drag"
+      "camera": {
+        "shot": "reveal",
+        "to": "pan_target",
+        "seconds": 2
       },
       "host": {
         "sprite": "six_sky_pointing",
@@ -239,9 +238,7 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "show_progress": true,
-      "pause_game": true,
-      "camera_only": true,
+      "pause_game": false,
       "marker": {
         "target": "pan_target"
       }

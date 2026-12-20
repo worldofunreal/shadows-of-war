@@ -38,14 +38,14 @@ Manual lessons keep the Council disabled and give credit for confirmed actions, 
 
 ## Tutorial camera
 
-The tutorial moves the camera on its own only toward something the player must act on: a tile to expand to, a target to attack, a faction to talk to or ally with, a boat, or a nuclear target. The pan lesson is manual: after Home, the player drags toward a marked neighbor while a progress bar fills. It never flies back to the player's own land: Home is the player's button, taught once in the camera school. The one exception is the end of the match. `awayFromHome` in `sow-web/shell/main_menu.tutorial.ts` enforces this for every automatic move.
+The tutorial moves the camera on its own only toward something the player must act on: a tile to expand to, a target to attack, a faction to talk to or ally with, a boat, a nuclear target, or the neighbor the pan lesson shows. Nothing in `deploy_ffa` asks the player to drag the map: the pan lesson flies to that neighbor and completes once it is in view. It never flies back to the player's own land: Home is the player's button, taught once in the camera school. The one exception is the end of the match. `awayFromHome` in `sow-web/shell/main_menu.tutorial.ts` enforces this for every automatic move.
 
 Moves that remain, each owned by `resolveTutorialCamera` unless noted:
 
 | When | Destination | Shot |
 |---|---|---|
 | "Tap here to expand" (`deploy_ffa_expand`, `deploy_ffa_expand_again`), hand point off the central 56% of the screen or zoomed out past Home's scale | the tile, at Home's scale (zoom 10) at least | Home's glide, once per step |
-| Pan lesson (`deploy_ffa_pan`), after Home | the marked neighbor | The player drags the map; the progress bar fills after 1.5 viewport lengths |
+| Pan lesson (`deploy_ffa_pan`), after Home | the neighbor it shows | Reveal, 2 s, once per step; the lesson completes when that neighbor is centered in view |
 | Other expansion steps, target tile off screen | the tile | 1.5 s, once per step |
 | Marked attack on mobile, tile off screen | the legal attack tile, zoom no closer than the opening frame | 1 s, once per step and target |
 | Step marks another faction (attack, alliance, menu) off screen | its territory | 1.5 s, once per step and target |
@@ -60,7 +60,7 @@ Moves that remain, each owned by `resolveTutorialCamera` unless noted:
 
 Every move waits 110 ms (`TUTORIAL_CAMERA_MOVE_DELAY_MS`) and is dropped if the player is touching the map, placing a building, has the radial menu or a transfer open, or the camera is already moving. Offline tutorial shots stretch with distance to `1.15 + 0.7 × screens` seconds, at most 2.8 s. Six Sky's guide sprite and its hints never move the camera. Manual deployment keeps the camera where the player landed.
 
-After the player taps Home, `deploy_ffa_pan` asks them to drag the map toward a marked neighbor. Its progress bar measures 1.5 viewport lengths, without a confusing tile-count target. The battle pauses while camera input remains available. When another `deploy_ffa` target is off screen, the edge hand points with a `hover` gesture and the label "It's over there." instead of implying that the player should drag toward it.
+After the player taps Home, `deploy_ffa_pan` flies the camera to a neighbor and completes when that neighbor is centered in view. The battle keeps running, and nothing asks the player to drag. When another `deploy_ffa` target is off screen, the edge hand points with a `hover` gesture and the label "It's over there." instead of implying that the player should drag toward it.
 
 ## Settings, text, and validation
 
