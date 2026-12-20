@@ -508,6 +508,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let matchAnalyticsData: MatchAnalyticsPayload | null = null;
   let hudScreenSize: HudScreenSize | null = null;
   let activeHudPanel: HudPanel = null;
+  let requestDecisionInboxOpened = false;
   let betrayalOpen = false;
   let emoteTextKey = "";
   let emoteTextTarget: Window["SOW_menu_command"] | null = null;
@@ -2752,7 +2753,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '            <span class="sow-hud__deploy-status" id="sow-hud-deploy-status" hidden>' +
       SOW_t("hud.ready") +
       "</span>" +
-      '            <button type="button" class="sow-hud__deploy-locate" id="sow-hud-deploy-locate" hidden></button>' +
+      '            <button type="button" class="sow-hud__deploy-locate" id="sow-hud-deploy-locate" hidden>' +
+      hudIcon("search", "sow-hud__deploy-locate-icon") +
+      '<span class="sow-hud__deploy-locate-label"></span></button>' +
       "          </div>" +
       '          <div class="sow-hud__deploy-track" aria-hidden="true">' +
       '            <i class="sow-hud__deploy-fill" id="sow-hud-deploy-fill"></i>' +
@@ -11275,7 +11278,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       locateBtn.hidden = !locate;
       if (locate) {
         const label = SOW_t(locate.labelKey);
-        if (locateBtn.textContent !== label) locateBtn.textContent = label;
+        const labelEl = locateBtn.querySelector(".sow-hud__deploy-locate-label");
+        if (labelEl && labelEl.textContent !== label) {
+          labelEl.textContent = label;
+          // Portrait shows the icon alone; the name stays in aria and the tooltip.
+          locateBtn.setAttribute("aria-label", label);
+          SOWTooltip.set(locateBtn, label);
+        }
         locateBtn.toggleAttribute("disabled", !locate.enabled);
         locateBtn.dataset.command = locate.command;
         locateBtn.dataset.team = locate.team ?? "";
@@ -11416,6 +11425,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           });
         }
       });
+    }
+    // A request decision is answered from the inbox, so the tutorial opens it once and the
+    // player keeps control of it after that (guide focus "requests", set by ffa-objectives).
+    const requestDecisionFocus = hud.tutorial?.facts?.guide_focus === "requests";
+    if (requestDecisionFocus && !requestDecisionInboxOpened) {
+      requestDecisionInboxOpened = true;
+      if (activeHudPanel !== "inbox") setHudPanel("inbox");
+    } else if (!requestDecisionFocus) {
+      requestDecisionInboxOpened = false;
     }
     const fleetControlEl = document.getElementById("sow-hud-fleet-control");
     if (fleetControlEl) {

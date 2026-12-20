@@ -2701,6 +2701,22 @@ html[dir="rtl"] #sow-hud-dev-layer {
   cursor: pointer;
 }
 
+.sow-hud__deploy-locate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sow-hud__deploy-locate[hidden] {
+  display: none;
+}
+
+.sow-hud__deploy-locate-icon {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+}
+
 .sow-hud__deploy-locate:disabled {
   opacity: 0.45;
   cursor: default;
@@ -10523,6 +10539,57 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   }
   .sow-hud__slider-vertical-wrap {
     height: 120px;
+  }
+}
+
+/* Portrait spawn panel: the dock sits between both rails, so three columns
+   (flag, text, boxed timer) left the title a few letters wide. Two rows
+   instead: title, ready pill and locate icon on top; bar and timer below. */
+@media (orientation: portrait) and (max-width: 959px) {
+  .sow-hud__deploy-panel {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "head head"
+      "track timer";
+    align-items: center;
+    gap: 5px 8px;
+    min-height: 50px;
+    padding: 6px 10px;
+  }
+  .sow-hud__deploy-badge {
+    display: none;
+  }
+  .sow-hud__deploy-body {
+    display: contents;
+  }
+  .sow-hud__deploy-header {
+    grid-area: head;
+  }
+  .sow-hud__deploy-track {
+    grid-area: track;
+  }
+  .sow-hud__deploy-title {
+    font-size: 12px;
+    letter-spacing: 0.04em;
+  }
+  .sow-hud__deploy-locate {
+    padding: 3px 7px;
+  }
+  .sow-hud__deploy-locate-label {
+    display: none;
+  }
+  .sow-hud__deploy-timer-wrap,
+  .sow-hud__deploy-panel[data-urgency] .sow-hud__deploy-timer-wrap {
+    grid-area: timer;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .sow-hud__deploy-timer {
+    font-size: 16px;
   }
 }
 
