@@ -8,10 +8,9 @@ import type {
 
 export const TUTORIAL_HOVER_RADIUS = 72;
 
-export function usesPreciseAttackGuide(step: CampaignStep) {
-    return step.guide?.kind === "world" &&
-        step.guide.target === "target_action" &&
-        step.trigger?.type === "defeated";
+export function usesPreciseAttackGuide(_step: CampaignStep) {
+    // Follow Boudica's rule: attacks always target the entity's nameplate, never a border pixel.
+    return false;
 }
 
 
@@ -483,6 +482,26 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                               ? tr(step.title_key)
                               : "";
             }
+            // A counted expansion: Six Sky reacts to every tap (`_tap_<n>`, `_tap_last`) and the bar fills.
+            const taps = machineView && machineView.progress;
+            if (
+                step.paused_action === "expand_once_then_resume" &&
+                step.trigger?.type === "territory" &&
+                taps &&
+                Number(taps.target) > 1
+            ) {
+                const target = Math.ceil(Number(taps.target));
+                const current = Math.min(target, Math.floor(Number(taps.current)));
+                context.guideMetric = {
+                    kind: "distance",
+                    mode: "progress",
+                    current,
+                    target,
+                    label: `${current} / ${target}`,
+                };
+                const tapKey = stepTextKey(step, current >= target - 1 ? "_tap_last" : "_tap_" + current);
+                if (current > 0 && hasText(tapKey)) context.hintOverride = tr(tapKey);
+            }
             if (step.trigger && step.trigger.type === "ui" && step.trigger.action === "map_menu_open") {
                 context.gestureOverride = context.zoomMode === "pinch" ? "hold" : "tap";
             }
@@ -736,8 +755,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return fallbackAnchor(step, tutorial);
         }
         const guide = step.guide;
-        if (step.id === "deploy_ffa_attack_tribe" && tutorial.assault_owner &&
-            tutorial.assault_owner === tutorial.marker_player_id) {
+        if (guide.kind === "world" && guide.target === "assault") {
+            // Boudica pattern: always point at the enemy's nameplate, never a corner of its border.
             const plate = targetNameplate(tutorial);
             if (plate) return plate;
         }
@@ -752,7 +771,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (step.id === "deploy_ffa_dominate") {
             // Conquest finale: point only at what the current view can act on, never offscreen.
-            const anchor = mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand);
+            const anchor = targetNameplate(tutorial) || mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand);
             return anchor && !anchor.offscreen ? anchor : null;
         }
         if (guide.kind === "world" && guide.target === "landing") {

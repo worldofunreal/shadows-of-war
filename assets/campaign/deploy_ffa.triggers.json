@@ -625,6 +625,9 @@
         "target": "assault",
         "gesture": "tap"
       },
+      "marker": {
+        "target": "tribe"
+      },
       "paused_action": "expand_once_then_resume"
     },
     {
@@ -650,6 +653,9 @@
         "kind": "world",
         "target": "assault",
         "gesture": "tap"
+      },
+      "marker": {
+        "target": "tribe"
       }
     },
     {
@@ -691,6 +697,9 @@
         "kind": "world",
         "target": "assault",
         "gesture": "tap"
+      },
+      "marker": {
+        "target": "tribe"
       },
       "paused_action": "expand_once_then_resume"
     },

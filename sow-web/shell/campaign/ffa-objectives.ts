@@ -21,7 +21,7 @@ export type SchoolId = (typeof SCHOOL_IDS)[number];
 // back to a prerequisite without replaying its dialogue or its rewards.
 export const lessons = {
     deployment: ["intro", "spawn", "landed", "countdown"],
-    camera: ["camera_intro", "zoom_in", "home", "pan", "zoom"],
+    camera: ["camera_intro", "zoom_in", "pan", "zoom", "home"],
     // Owner's expansion school: a tap aims the troops, then they spread. A boxed-in spawn attacks instead.
     expansion: ["expand_intro", "expand", "expand_watch", "expand_again", "expand_spread", "attack_tribe"],
     combat: ["ratio_intro", "ratio"],
@@ -251,7 +251,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             case "deployment":
                 return Boolean(f.deployed && learned.has("landed") && !f.deployment_active);
             case "camera":
-                return ["zoom_in", "pan", "home", "zoom"].every((cue) => learned.has(cue));
+                return ["zoom_in", "pan", "zoom", "home"].every((cue) => learned.has(cue));
             case "expansion":
                 return learned.has("expansion_done");
             case "combat":
