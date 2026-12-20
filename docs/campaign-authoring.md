@@ -36,6 +36,10 @@ Use a graph of small actions rather than long dialogue. Put only major story bea
 
 Manual lessons keep the Council disabled and give credit for confirmed actions, such as an accepted attack or a completed resource transfer. A required faction objective can be retried if its target disappears before the action.
 
+## Hero reactions
+
+Tutorial map heroes (Ghost or Nation, never Tribes) answer the player with the normal game's emotes, only when `config.tutorial` is on. `ai_emote_tutorial_react` in `sow-core/src/intent/nation/emote_personality.rs` sends each beat once per player and hero, privately, with no dice roll: first border contact and an alliance request send Greet, the player's attack sends Threat, an attack that has taken a tenth of the hero's peak land sends Help (the sad face), and a sealed alliance sends Celebrate. `TutorialBeat` in `sow-core/src/engine/mod.rs` lists the beats; a new one needs a case there and a call at the event.
+
 ## Tutorial camera
 
 The camera school starts after deployment. `deploy_ffa_camera_focus` sends the same action as Home, then waits for the camera to settle before showing `deploy_ffa_camera_intro`. The player then learns to zoom out, drag the map, zoom in, and press Home, in that order. The drag lesson is required and points toward a nearby rival as a reference; it does not fly the camera there. Other automatic moves frame a target the player must act on, such as a tile to expand to, a faction to talk to or ally with, a boat, or a nuclear target. `awayFromHome` in `sow-web/shell/main_menu.tutorial.ts` enforces this for dialogue and other automatic moves.

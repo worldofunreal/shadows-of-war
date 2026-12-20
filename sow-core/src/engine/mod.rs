@@ -546,6 +546,19 @@ pub(crate) struct BotNavalComponentCursor {
     pub shoreline_cursor: usize,
 }
 
+/// A moment of a tutorial where a map hero answers the player with an emote, once per pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub(crate) enum TutorialBeat {
+    /// The player's border first touches the hero's: Greet.
+    Contact,
+    /// The player sends the hero an alliance request: Greet.
+    Request,
+    /// The player attacks the hero: Threat.
+    Attacked,
+    /// The player's attack is eating the hero's land: Help.
+    Eaten,
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct SowEngine {
     #[serde(with = "checkpoint::state")]
@@ -640,9 +653,9 @@ pub struct SowEngine {
     /// AI id → tick when the hard one-emote-per-window limit (~5s) lifts.
     #[serde(default)]
     pub(crate) ai_emote_window_until: std::collections::HashMap<PlayerId, u32>,
-    /// Tutorial-only `(human_id, bot_id)` pairs where a map hero already greeted on border contact.
+    /// Tutorial-only `(human_id, bot_id, beat)` moments a map hero already reacted to.
     #[serde(default)]
-    pub(crate) tutorial_greeted_bots: std::collections::BTreeSet<(PlayerId, PlayerId)>,
+    pub(crate) tutorial_reacted: std::collections::BTreeSet<(PlayerId, PlayerId, TutorialBeat)>,
     #[serde(default)]
     pub next_help_call_id: u64,
     /// `(proposer, target, created_tick)` resource requests silently ignored by a Ghost.
@@ -1559,7 +1572,7 @@ impl SowEngine {
             ai_resource_ask_cooldown_until: std::collections::HashMap::new(),
             ai_emote_cooldown_until: std::collections::HashMap::new(),
             ai_emote_window_until: std::collections::HashMap::new(),
-            tutorial_greeted_bots: std::collections::BTreeSet::new(),
+            tutorial_reacted: std::collections::BTreeSet::new(),
             next_help_call_id: 1,
             ghost_resource_request_ignored: std::collections::BTreeSet::new(),
             campaign_unlocks,
@@ -2324,8 +2337,8 @@ impl SowEngine {
         self.ai_resource_ask_cooldown_until.remove(&player_id);
         self.ai_emote_cooldown_until.remove(&player_id);
         self.ai_emote_window_until.remove(&player_id);
-        self.tutorial_greeted_bots
-            .retain(|&(human, bot)| human != player_id && bot != player_id);
+        self.tutorial_reacted
+            .retain(|&(human, bot, _)| human != player_id && bot != player_id);
         self.clear_campaign_assaults_for(player_id);
     }
 

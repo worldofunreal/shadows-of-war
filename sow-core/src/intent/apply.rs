@@ -902,6 +902,12 @@ impl SowEngine {
                     if let Some(out) = committed_troops {
                         *out = committed;
                     }
+                    // Tutorial: the attacked hero answers with a Threat (once per pair).
+                    self.ai_emote_tutorial_react(
+                        owner,
+                        stamped.player_id,
+                        crate::engine::TutorialBeat::Attacked,
+                    );
                 }
             }
             GameplayIntent::BuildStructure { kind, target_tile } => {
@@ -1076,6 +1082,12 @@ impl SowEngine {
                     self.form_campaign_alliance(proposer, target);
                 } else if self.can_send_alliance_request(proposer, target) {
                     self.push_alliance_proposal(proposer, target);
+                    // Tutorial: the hero greets the request once.
+                    self.ai_emote_tutorial_react(
+                        target,
+                        proposer,
+                        crate::engine::TutorialBeat::Request,
+                    );
                 }
             }
             GameplayIntent::AcceptAlliance { target_player } => {

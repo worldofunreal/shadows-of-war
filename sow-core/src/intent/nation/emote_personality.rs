@@ -11,7 +11,7 @@
 //! diplomacy or balance side effects.
 
 use crate::emote::EmoteKind;
-use crate::engine::SowEngine;
+use crate::engine::{SowEngine, TutorialBeat};
 use crate::game::GamePhase;
 use crate::game_config::AiEmoteTuning;
 use crate::protocol::GameplayIntent;
@@ -172,9 +172,8 @@ impl SowEngine {
         }
         let tick = self.state.tick;
         let tick_u32 = self.current_tick_u32();
-        let tick_rate_ms = self.state.config.tick_rate_ms;
         if self.state.config.tutorial {
-            self.ai_emote_tutorial_border_greets(tick, tick_rate_ms);
+            self.ai_emote_tutorial_pass();
         }
         let fresh = u64::from(cfg.reciprocate_fresh_ticks);
         let min = cfg.check_window[0].max(1);
@@ -519,9 +518,46 @@ impl SowEngine {
         }
     }
 
-    /// Tutorial-only: greet each map hero (Ghost/Nation, never Tribes) the first time
-    /// a live human player's border touches theirs.
-    fn ai_emote_tutorial_border_greets(&mut self, tick: u64, tick_rate_ms: f32) {
+    /// Tutorial-only: a map hero (Ghost/Nation, never Tribes) answers the player once per
+    /// `beat` with the emote that fits it, privately to that player. Same emote, text and
+    /// avatar face as the normal game; no roll, so every lesson action gets its reaction.
+    /// Returns whether the beat is settled.
+    pub(crate) fn ai_emote_tutorial_react(
+        &mut self,
+        bot_id: u16,
+        human_id: u16,
+        beat: TutorialBeat,
+    ) -> bool {
+        if !self.state.config.tutorial
+            || !self.state.config.ai.emote.enabled
+            || !self.ai_emote_tier_ok(bot_id)
+            || !self.ai_emote_target_ok(human_id)
+            || self.tutorial_reacted.contains(&(human_id, bot_id, beat))
+        {
+            return false;
+        }
+        let kind = match beat {
+            TutorialBeat::Contact | TutorialBeat::Request => EmoteKind::Greet,
+            TutorialBeat::Attacked => EmoteKind::Threat,
+            TutorialBeat::Eaten => EmoteKind::Help,
+        };
+        let tick = self.state.tick;
+        let tick_rate_ms = self.state.config.tick_rate_ms;
+        // A scripted lesson exchange owns the hero's face; the beat is settled without a second emote.
+        let scripted_active = self.state.player(bot_id).is_some_and(|p| {
+            p.active_emote
+                .is_some_and(|e| e.scripted && !e.expired(tick, tick_rate_ms))
+        });
+        if scripted_active || self.ai_emote_start(bot_id, kind, Some(human_id)) {
+            self.tutorial_reacted.insert((human_id, bot_id, beat));
+            return true;
+        }
+        false
+    }
+
+    /// Tutorial-only periodic beats: first border contact, and a hero losing land to the
+    /// player's attack. Both are cheap scans (neighbor entries, the live attack list).
+    fn ai_emote_tutorial_pass(&mut self) {
         let humans: Vec<u16> = self
             .state
             .players
@@ -539,20 +575,22 @@ impl SowEngine {
                 .filter(|&id| id != 0)
                 .collect();
             for bot_id in neighbors {
-                if self.tutorial_greeted_bots.contains(&(human_id, bot_id))
-                    || !self.ai_emote_tier_ok(bot_id)
-                {
-                    continue;
-                }
-                let scripted_active = self.state.player(bot_id).is_some_and(|p| {
-                    p.active_emote
-                        .is_some_and(|e| e.scripted && !e.expired(tick, tick_rate_ms))
-                });
-                if scripted_active || self.ai_emote_start(bot_id, EmoteKind::Greet, Some(human_id))
-                {
-                    self.tutorial_greeted_bots.insert((human_id, bot_id));
-                }
+                self.ai_emote_tutorial_react(bot_id, human_id, TutorialBeat::Contact);
             }
+        }
+        // Eaten: a live attack by the player against a hero that already lost a tenth of its peak land.
+        let eaten: Vec<(u16, u16)> = self
+            .attacks
+            .iter()
+            .filter(|a| a.troops > 0.0 && !a.retreating)
+            .filter_map(|a| {
+                let hero = self.state.player(a.target_owner)?;
+                (hero.max_tile_count > 0 && hero.tile_count * 10 <= hero.max_tile_count * 9)
+                    .then_some((a.target_owner, a.owner_id))
+            })
+            .collect();
+        for (bot_id, human_id) in eaten {
+            self.ai_emote_tutorial_react(bot_id, human_id, TutorialBeat::Eaten);
         }
     }
 
