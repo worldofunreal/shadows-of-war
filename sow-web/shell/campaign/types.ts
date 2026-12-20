@@ -57,7 +57,6 @@ export interface CampaignMachine {
     replaceDefinition(definition: CampaignDefinition): boolean;
     setPaused(paused: boolean): void;
     view(): CampaignMachineView;
-    exportLearned?(): string[];
     dispose(): void;
 }
 
@@ -165,6 +164,7 @@ export interface CampaignApi {
         options?: CampaignRecord,
     ): CampaignValidationReport;
     validateMenuGuides(definition: CampaignDefinition): CampaignValidationReport;
+    blocksLoad(issue: CampaignValidationIssue): boolean;
     create(
         definition: CampaignDefinition,
         entry?: string,

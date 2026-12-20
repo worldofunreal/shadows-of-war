@@ -324,6 +324,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             reducedMotion: Boolean(hud && hud.settings && hud.settings.reduced_motion),
             direction: document.documentElement.dir,
         };
+        if (step?.id === "deploy_ffa_camera_focus") context.hideObjective = true;
         if (step && step.guide) {
             context.zoomMode = zoomMode();
             const cameraCue =
@@ -938,13 +939,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return mapped && { ...mapped, refocus: true };
         }
 
-        if (guide.kind === "world" && guide.gesture === "zoom_out") {
-            // Zooming out acts on the whole view, so the cue sits mid-screen wherever the last pan left it.
+        if (guide.kind === "world" && (guide.gesture === "zoom_out" || guide.target === "pan_target")) {
+            // Panning and zooming out act on the whole view, so keep the cue fixed mid-screen.
             const camera = tutorial.camera || {};
             const scale = Math.max(Number(camera.scale) || 1, 0.01);
             const width = Number(camera.width) / scale,
                 height = Number(camera.height) / scale;
             if (width > 0 && height > 0) return { x: width / 2, y: height / 2 };
+            if (window.innerWidth > 0 && window.innerHeight > 0)
+                return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
         }
         if (
             guide.kind === "world" &&
@@ -974,13 +977,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     }
                     return { x: Number(nameplate.x), y: Number(nameplate.y), cameraTracked: true };
                 }
-            }
-            if (step.trigger.type === "camera_target" && step.trigger.target === "pan_target") {
-                const camera = tutorial.camera || {};
-                const scale = Math.max(Number(camera.scale) || 1, 0.01);
-                const width = Number(camera.width) / scale,
-                    height = Number(camera.height) / scale;
-                if (width > 0 && height > 0) return { x: width / 2, y: height / 2 };
             }
             const cameraTarget = cameraTargetAnchor(step, hud);
             if (cameraTarget) {

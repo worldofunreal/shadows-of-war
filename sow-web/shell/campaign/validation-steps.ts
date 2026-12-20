@@ -719,7 +719,9 @@ export function validateSteps(context: CampaignValidationContext) {
                 );
             } else checkDialogueSpeaker(step, step.speaker);
         }
-        if (!step.title_key && !step.body_key && !step.lines && !step.exchange)
+        // Silent camera steps (Home, then wait for the camera) show no objective text.
+        const silentCameraHome = step.type === "objective" && step.trigger?.type === "camera_home";
+        if (!silentCameraHome && !step.title_key && !step.body_key && !step.lines && !step.exchange)
             issue(step, "title_key", "Add a title, text, conversation or exchange.");
         if (step.type === "end") {
             if (step.next || step.routes || step.choices)

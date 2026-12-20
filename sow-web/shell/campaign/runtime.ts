@@ -86,7 +86,7 @@ export function create(
             .map((faction) => faction.id),
     );
     const planner = adaptiveFFA(definition)
-        ? createFfaObjectives(Array.isArray(hooks?.initialLearned) ? hooks.initialLearned : undefined)
+        ? createFfaObjectives()
         : null;
     const campaignEntry = entry || definition.entry;
     // The adaptive planner has no "next" edges. Its intro grants apply to every entry point.
@@ -289,6 +289,9 @@ export function create(
             }
         } else if (trigger.type === "building_selected") {
             current = facts.selected_building_kind === trigger.kind ? 1 : 0;
+            target = 1;
+        } else if (trigger.type === "camera_home") {
+            current = facts.camera_home === true ? 1 : 0;
             target = 1;
         } else if (trigger.type === "zoom_out_complete") {
             current = zoomOutProgress(facts);
@@ -1456,9 +1459,6 @@ export function create(
         replaceDefinition,
         setPaused,
         view,
-        exportLearned() {
-            return planner ? planner.exportLearned() : [];
-        },
         dispose,
     };
 }

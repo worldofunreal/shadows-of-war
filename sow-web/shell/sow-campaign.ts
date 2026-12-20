@@ -1,5 +1,5 @@
 import * as rules from "./campaign/rules.ts";
-import { validate } from "./campaign/validation.ts";
+import { validate, blocksLoad } from "./campaign/validation.ts";
 import { validateMenuGuides } from "./campaign/menu-guide-validation.ts";
 import { create } from "./campaign/runtime.ts";
 import type { CampaignApi } from "./campaign/types.ts";
@@ -33,6 +33,7 @@ const api: CampaignApi = {
     replaceFactionStoryNames: rules.replaceFactionStoryNames,
     factionReferenceIds: rules.factionReferenceIds,
     validate,
+    blocksLoad,
     validateMenuGuides,
     create,
     campaignBaseExpressions: rules.campaignBaseExpressions,

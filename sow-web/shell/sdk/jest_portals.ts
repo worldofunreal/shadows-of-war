@@ -13,12 +13,10 @@
     let firstMilestonePending = false;
     let firstMilestoneMarked = false;
     const progressKey = "sow_player_progress";
-    const tutorialCheckpointKey = "sow_tutorial_checkpoint";
-    const loginKey = tutorialCheckpointKey + ":login";
+    const loginKey = "sow_tutorial_checkpoint:login";
     // Only an explicit login may move a guest's data to a different player.
     let activePlayerId = null;
     let keepExistingProfile = false;
-    let keepExistingCheckpoint = false;
     const ENTRY_SOURCE_TYPES = [
         "explore",
         "home",
@@ -35,7 +33,6 @@
         "boot_start",
         "tutorial_start",
         "tutorial_hero_selected",
-        "tutorial_resume",
         "tutorial_step",
         "matchmaking_joined",
         "matchmaking_cancelled",
@@ -144,10 +141,6 @@
         return progressKey + ":jest:" + encodeURIComponent(playerId);
     }
 
-    function checkpointKeyFor(playerId) {
-        return tutorialCheckpointKey + ":jest:" + encodeURIComponent(playerId);
-    }
-
     function platformGet(key) {
         const sdk = jestSdk();
         if (!sdkReady || !sdk || !sdk.data || typeof sdk.data.get !== "function") return null;
@@ -192,45 +185,6 @@
         platformSet(progressKey, json);
     }
 
-    function checkpointTime(raw) {
-        try {
-            const entry = JSON.parse(raw);
-            if (entry?.episode_id === "deploy_ffa" && (entry.version ?? 1) === 1 &&
-                typeof entry.leader_id === "string" && Array.isArray(entry.learned) &&
-                Number.isFinite(entry.updated_at)) return entry.updated_at;
-        } catch {}
-        return -1;
-    }
-
-    window.SOW_loadTutorialCheckpoint = function () {
-        const id = currentPlayer()?.playerId;
-        if (!id || id !== activePlayerId) return null;
-        const remote = platformGet(tutorialCheckpointKey);
-        const local = safeLocalGet(checkpointKeyFor(id));
-        const remoteTime = checkpointTime(remote), localTime = checkpointTime(local);
-        if (remoteTime < 0 && localTime < 0) return null;
-        if (localTime > remoteTime) {
-            platformSet(tutorialCheckpointKey, local);
-            return local;
-        }
-        if (local !== remote) safeLocalSet(checkpointKeyFor(id), remote);
-        return remote;
-    };
-
-    window.SOW_saveTutorialCheckpoint = function (json) {
-        const id = currentPlayer()?.playerId;
-        if (!id || id !== activePlayerId || keepExistingCheckpoint || checkpointTime(json) < 0) return;
-        safeLocalSet(checkpointKeyFor(id), json);
-        platformSet(tutorialCheckpointKey, json);
-    };
-
-    window.SOW_clearTutorialCheckpoint = function () {
-        const id = currentPlayer()?.playerId;
-        if (!id || id !== activePlayerId || keepExistingCheckpoint) return;
-        safeLocalRemove(checkpointKeyFor(id));
-        platformSet(tutorialCheckpointKey, "");
-    };
-
     // Jest can return to this page or start a new one. Carry only a one-use
     // correlation token through the platform, never a profile or account secret.
     function resumeLogin(token, previous) {
@@ -245,21 +199,13 @@
         const id = player.playerId;
         const guest = pending.guest;
         const progress = safeLocalGet(progressKeyFor(guest)) || pending.progress;
-        const checkpoint = safeLocalGet(checkpointKeyFor(guest)) || pending.checkpoint;
         activePlayerId = id;
         const existing = platformProgress() || safeLocalGet(progressKeyFor(id));
-        const saved = window.SOW_loadTutorialCheckpoint();
         // On a live return the engine still has the guest's profile in memory.
         // Don't let its next autosave replace a different registered profile.
         keepExistingProfile = Boolean(previous && existing && existing !== progress && id !== guest);
-        keepExistingCheckpoint = Boolean(previous && saved && saved !== checkpoint && id !== guest);
         if (!existing && progress) window.SOW_portalSaveProgress(progress);
-        if (!saved && checkpoint) window.SOW_saveTutorialCheckpoint(checkpoint);
         if (existing) window.SOW_PORTAL_PROGRESS_JSON = existing;
-        if (guest !== id && checkpoint && (saved === checkpoint || !saved) &&
-            safeLocalGet(checkpointKeyFor(id)) === checkpoint) {
-            safeLocalRemove(checkpointKeyFor(guest));
-        }
     }
 
     function currentPlayer() {
@@ -458,7 +404,6 @@
         const snapshot = {
             ...pending,
             progress: window.SOW_PORTAL_PROGRESS_JSON,
-            checkpoint: window.SOW_loadTutorialCheckpoint(),
         };
         const done = function () {
             const player = currentPlayer();

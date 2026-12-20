@@ -154,6 +154,17 @@
       "paused_action": "spawn_stay_paused"
     },
     {
+      "id": "deploy_ffa_camera_focus",
+      "type": "objective",
+      "trigger": {
+        "type": "camera_home",
+        "scope": "step",
+        "value": 1
+      },
+      "pause_game": true,
+      "camera_only": true
+    },
+    {
       "id": "deploy_ffa_camera_intro",
       "type": "scene",
       "presentation": "dialogue",
@@ -167,64 +178,6 @@
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
-      }
-    },
-    {
-      "id": "deploy_ffa_zoom_in",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_zoom_in_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_zoom_in_hint",
-      "trigger": {
-        "type": "zoom_in_complete",
-        "scope": "step",
-        "value": 1
-      },
-      "guide": {
-        "kind": "world",
-        "target": "player",
-        "gesture": "zoom_in"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": true,
-      "camera_only": true,
-      "marker": {
-        "target": "player"
-      }
-    },
-    {
-      "id": "deploy_ffa_pan",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_pan_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_pan_hint",
-      "trigger": {
-        "type": "camera_target",
-        "scope": "step",
-        "target": "pan_target",
-        "distance": 40,
-        "value": 1
-      },
-      "camera": {
-        "shot": "reveal",
-        "to": "pan_target",
-        "seconds": 2
-      },
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "marker": {
-        "target": "pan_target"
       }
     },
     {
@@ -257,6 +210,38 @@
       }
     },
     {
+      "id": "deploy_ffa_pan",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_pan_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_pan_hint",
+      "trigger": {
+        "type": "camera_target",
+        "scope": "step",
+        "target": "pan_target",
+        "distance": 40,
+        "value": 1,
+        "required": true
+      },
+      "guide": {
+        "kind": "world",
+        "target": "pan_target",
+        "gesture": "drag"
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "camera_only": true,
+      "marker": {
+        "target": "pan_target"
+      }
+    },
+    {
       "id": "deploy_ffa_home",
       "type": "guide",
       "speaker": "six_sky",
@@ -282,6 +267,35 @@
       },
       "pause_game": true,
       "camera_only": true
+    },
+    {
+      "id": "deploy_ffa_zoom_in",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_zoom_in_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_zoom_in_hint",
+      "trigger": {
+        "type": "zoom_in_complete",
+        "scope": "step",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "player",
+        "gesture": "zoom_in"
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "camera_only": true,
+      "marker": {
+        "target": "player"
+      }
     },
     {
       "id": "deploy_ffa_countdown",
@@ -369,8 +383,7 @@
         "target": "expand",
         "gesture": "tap"
       },
-      "paused_action": "expand_once_then_resume",
-      "attack_ratio_on_enter": 0.1
+      "paused_action": "expand_once_then_resume"
     },
     {
       "id": "deploy_ffa_expand_watch",
@@ -464,7 +477,7 @@
         "type": "ui",
         "scope": "step",
         "action": "attack_ratio",
-        "value": 0.2
+        "value": 0.25
       },
       "guide": {
         "kind": "ui",
@@ -522,38 +535,6 @@
       },
       "marker": {
         "target": "tribe"
-      }
-    },
-    {
-      "id": "deploy_ffa_tribe_found",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_tribe_found_title",
-      "body_key": "tutorial.campaign_deploy_ffa_tribe_found_body",
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
-      }
-    },
-    {
-      "id": "deploy_ffa_tribe_spotted",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_tribe_spotted_title",
-      "body_key": "tutorial.campaign_deploy_ffa_tribe_spotted_body",
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
       }
     },
     {
@@ -3123,32 +3104,6 @@
       "marker": {
         "target": "player"
       }
-    },
-    {
-      "id": "deploy_ffa_emote_greet",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_emote_greet_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_emote_greet_hint",
-      "trigger": {
-        "type": "emote",
-        "scope": "step",
-        "kind": "greet",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "emote_greet",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false
     },
     {
       "id": "deploy_ffa_emote_help",

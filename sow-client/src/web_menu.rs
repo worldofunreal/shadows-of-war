@@ -776,6 +776,7 @@ struct HudScalarKey {
     tutorial_target_hovered: bool,
     tutorial_camera_motion_active: bool,
     tutorial_camera_user_interacting: bool,
+    tutorial_camera_home: bool,
     tutorial_camera_viewport: Option<(u32, u32, u32, u32)>,
     tutorial_event_hash: u64,
     map_menu_view: Option<MapContextMenuView>,
@@ -3557,6 +3558,7 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         tutorial_camera_motion_active: tutorial_active
             && (app.input.camera_shot.is_some() || app.input.camera_focus_target.is_some()),
         tutorial_camera_user_interacting: tutorial_active && tutorial_camera_user_interacting(app),
+        tutorial_camera_home: tutorial_active && tutorial_camera_is_home(app, my_pid, snapshot),
         tutorial_camera_viewport: tutorial_active.then_some((
             app.input.camera_x.to_bits(),
             app.input.camera_y.to_bits(),
@@ -5156,6 +5158,61 @@ fn tutorial_target_under_pointer(app: &SowApp, marker_player_id: u16) -> bool {
         )
 }
 
+fn tutorial_camera_is_home(
+    app: &SowApp,
+    my_pid: u16,
+    snapshot: Option<&sow_core::protocol::SimSnapshot>,
+) -> bool {
+    let Some(snapshot) = snapshot else {
+        return false;
+    };
+    let Some(player) = snapshot.players.iter().find(|player| player.id == my_pid) else {
+        return false;
+    };
+    if !player.alive || player.tile_count == 0 || app.sim.map_w == 0 || app.sim.map_h == 0 {
+        return false;
+    }
+    let [world_x, world_y] = app
+        .ui
+        .nameplates
+        .anchor_for(my_pid)
+        .unwrap_or([player.centroid_x, player.centroid_y]);
+    let [focus_x, focus_y] = app.input.project_board([world_x, world_y]);
+    let zoom_floor = app.zoom_floor();
+    let home_zoom = 10.0_f32.clamp(
+        zoom_floor,
+        crate::camera_zoom_upper_bound(app.input.screen_w, app.input.screen_h).max(zoom_floor),
+    );
+    let board_height = (app.sim.map_h as f32 * app.input.board_y_scale()).ceil();
+    let (target_x, target_y) = if app.ui.app.settings_state.free_zoom_out
+        && home_zoom <= zoom_floor + 0.001
+    {
+        (
+            (app.input.screen_w - app.sim.map_w as f32 * home_zoom) * 0.5,
+            (app.input.screen_h - board_height * home_zoom) * 0.5,
+        )
+    } else {
+        (
+            crate::input::surface::clamp_camera_offset(
+                app.input.screen_w,
+                app.sim.map_w as f32 * home_zoom,
+                app.input.screen_w * 0.5 - focus_x * home_zoom,
+            ),
+            crate::input::surface::clamp_camera_offset(
+                app.input.screen_h,
+                board_height * home_zoom,
+                app.input.screen_h * 0.5 - focus_y * home_zoom,
+            ),
+        )
+    };
+    (app.input.camera_x - target_x).abs() < 3.0
+        && (app.input.camera_y - target_y).abs() < 3.0
+        && (app.input.camera_zoom - home_zoom).abs() < 0.05
+        && (app.input.target_zoom - home_zoom).abs() < 0.05
+        && app.input.camera_focus_target.is_none()
+        && app.input.camera_shot.is_none()
+}
+
 fn tutorial_camera_user_interacting(app: &SowApp) -> bool {
     let input = &app.input;
     input.is_pointer_gesture_active()
@@ -5743,6 +5800,7 @@ fn tutorial_snapshot_payload(
         .collect::<Vec<_>>();
     alliance_faction_ids.sort_unstable();
     let me = snapshot.players.iter().find(|player| player.id == my_pid);
+    let camera_home = tutorial_camera_is_home(app, my_pid, Some(snapshot));
     let campaign_faction_ids = app
         .sim
         .engine
@@ -5926,6 +5984,7 @@ fn tutorial_snapshot_payload(
             "camera_target": camera_target_complete,
             "camera_target_distance": camera_target_distance,
             "camera_target_radius": camera_target_radius,
+            "camera_home": camera_home,
             "camera_drag_events": app.input.tutorial_camera_drag_events,
             "camera_key_pan_events": app.input.tutorial_camera_key_pan_events,
             "troops": me.map(|player| player.troops).unwrap_or(0.0),

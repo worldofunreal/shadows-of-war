@@ -220,6 +220,28 @@ pub fn identity_profile_load_succeeded() {
     call_window_hook("SOW_identityProfileLoadSucceeded");
 }
 
+/// The shell leaves this flag when the page closes or refreshes during the intro tutorial, when no
+/// Rust code can run. The next boot reads it once and treats the tutorial as exited.
+pub fn take_tutorial_abandoned() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let Some(storage) = window().and_then(|window| window.local_storage().ok().flatten())
+        else {
+            return false;
+        };
+        let key = "sow_tutorial_abandoned";
+        let flagged = storage.get_item(key).ok().flatten().is_some();
+        if flagged {
+            let _ = storage.remove_item(key);
+        }
+        flagged
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
 pub fn load_portal_progress() -> Option<crate::player_progress::PlayerProgress> {
     #[cfg(target_arch = "wasm32")]
     {

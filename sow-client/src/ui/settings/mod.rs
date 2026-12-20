@@ -355,7 +355,7 @@ impl Default for SettingsState {
             mute_all: false,
             reduced_motion: false,
             reduced_motion_is_explicit: false,
-            free_zoom_out: true,
+            free_zoom_out: false,
             graphics_quality: GraphicsQuality::Medium,
             graphics_quality_is_explicit: false,
             terrain_relief: true,

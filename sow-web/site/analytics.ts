@@ -53,7 +53,6 @@
     "match_ended_client",
     "tutorial_start",
     "tutorial_hero_selected",
-    "tutorial_resume",
     "tutorial_step",
     "tutorial_dialog_choice",
     "tutorial_exit_early",
@@ -253,17 +252,6 @@
       /^[a-z][a-z0-9_]{0,63}$/.test(props.hero_id)
     ) {
       return { episode_id: props.episode_id, hero_id: props.hero_id };
-    }
-    if (
-      name === "tutorial_resume" &&
-      Object.keys(props).length === 2 &&
-      typeof props.episode_id === "string" &&
-      /^[a-z][a-z0-9_]{0,63}$/.test(props.episode_id) &&
-      Number.isInteger(props.learned_steps) &&
-      props.learned_steps >= 0 &&
-      props.learned_steps < 512
-    ) {
-      return { episode_id: props.episode_id, learned_steps: props.learned_steps };
     }
     if (name === "landing_visit" && Object.keys(props).length === 1 && /^[a-z0-9_-]{1,32}$/.test(props.ref))
       return { ref: props.ref };

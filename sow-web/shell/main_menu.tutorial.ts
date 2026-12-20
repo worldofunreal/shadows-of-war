@@ -82,6 +82,8 @@ interface TutorialRuntime {
     cameraStepId: string | null;
     cameraTargetKey: string | null;
     cameraShotStepId: string | null;
+    lastCameraFocusRetryAt: number;
+    cameraFocusRetryTimer: number | null;
     actionFocusKey: string | null;
     cameraFocusTimer: number | null;
     cameraFocusToken: number;
@@ -133,7 +135,6 @@ interface TutorialRuntime {
     pendingNextEpisode: string | null;
     completedSessionId: number;
     draftLeaderId?: string | null;
-    lastCheckpointKey?: string | null;
     closeGuide?: { step: string; control: HTMLElement } | null;
 }
 
@@ -174,6 +175,8 @@ interface TutorialRuntime {
         cameraStepId: null,
         cameraTargetKey: null,
         cameraShotStepId: null,
+        lastCameraFocusRetryAt: 0,
+        cameraFocusRetryTimer: null,
         actionFocusKey: null,
         cameraFocusTimer: null,
         cameraFocusToken: 0,
@@ -223,7 +226,6 @@ interface TutorialRuntime {
         pendingNextEpisode: null,
         completedSessionId: 0,
         draftLeaderId: null,
-        lastCheckpointKey: null,
     };
 
     function removeDefeatModal() {
@@ -504,77 +506,6 @@ interface TutorialRuntime {
         return Boolean(campaign?.tutorial_completed || campaign?.tutorial_skipped);
     }
 
-    interface TutorialCheckpoint {
-        version: number;
-        episode_id: string;
-        leader_id: string | null;
-        learned: string[];
-        updated_at: number;
-    }
-
-    function localCheckpointKey() {
-        const account = menuUi.state?.account_id || window.SOW_PLATFORM_IDENTITY?.externalId;
-        return "sow_tutorial_checkpoint:" + encodeURIComponent(account || "anonymous");
-    }
-
-    function readTutorialCheckpoint(): TutorialCheckpoint | null {
-        try {
-            const raw =
-                typeof window.SOW_loadTutorialCheckpoint === "function"
-                    ? window.SOW_loadTutorialCheckpoint()
-                    : window.localStorage?.getItem(localCheckpointKey());
-            if (!raw) return null;
-            const parsed = JSON.parse(raw);
-            if (parsed?.episode_id !== "deploy_ffa" || (parsed.version ?? 1) !== 1) return null;
-            return {
-                version: 1,
-                episode_id: parsed.episode_id,
-                leader_id: typeof parsed.leader_id === "string" ? parsed.leader_id : null,
-                learned: Array.isArray(parsed.learned)
-                    ? parsed.learned.filter((v: unknown): v is string => typeof v === "string")
-                    : [],
-                updated_at: Number(parsed.updated_at) || 0,
-            };
-        } catch {
-            return null;
-        }
-    }
-
-    function writeTutorialCheckpoint(checkpoint: TutorialCheckpoint) {
-        try {
-            const json = JSON.stringify(checkpoint);
-            if (typeof window.SOW_saveTutorialCheckpoint === "function") {
-                window.SOW_saveTutorialCheckpoint(json);
-            } else {
-                window.localStorage?.setItem(localCheckpointKey(), json);
-            }
-        } catch {}
-    }
-
-    function clearTutorialCheckpoint() {
-        runtime.lastCheckpointKey = null;
-        try {
-            if (typeof window.SOW_clearTutorialCheckpoint === "function") {
-                window.SOW_clearTutorialCheckpoint();
-            } else {
-                window.localStorage?.removeItem(localCheckpointKey());
-            }
-        } catch {}
-    }
-
-    function syncTutorialCheckpoint(episodeId: string, leaderId: string | null, learned: string[]) {
-        const key = episodeId + ":" + (leaderId || "") + ":" + learned.join(",");
-        if (key === runtime.lastCheckpointKey) return;
-        runtime.lastCheckpointKey = key;
-        writeTutorialCheckpoint({
-            version: 1,
-            episode_id: episodeId,
-            leader_id: leaderId,
-            learned,
-            updated_at: Date.now(),
-        });
-    }
-
     function openIntroHeroDraft(episodeId: string, fromBoot: boolean) {
         if (heroDraftModal) return;
         window.SOW_TUTORIAL_FAST_BOOT = false;
@@ -810,7 +741,6 @@ interface TutorialRuntime {
             playUiCue(AudioCue.UiBattleLaunch, UiBattleLaunchSubtype.Launch, 0.8);
             closeDraft(true);
             runtime.draftLeaderId = hero.slug;
-            if (!introFinished()) syncTutorialCheckpoint(episodeId, hero.slug, []);
             trackExperience("tutorial_hero_selected", {
                 episode_id: episodeId,
                 hero_id: hero.slug,
@@ -847,6 +777,7 @@ interface TutorialRuntime {
                 runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
+                clearCameraFocusRetry();
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
                 runtime.expandFocusStepId = null;
@@ -1098,6 +1029,14 @@ interface TutorialRuntime {
     const TUTORIAL_CAMERA_MOVE_DELAY_MS = 110;
     const WARSHIP_SELECT_CAMERA_DELAY_MS = 360;
 
+    function clearCameraFocusRetry() {
+        runtime.lastCameraFocusRetryAt = 0;
+        if (runtime.cameraFocusRetryTimer !== null && typeof window.clearTimeout === "function") {
+            window.clearTimeout(runtime.cameraFocusRetryTimer);
+            runtime.cameraFocusRetryTimer = null;
+        }
+    }
+
     function clearTutorialCameraMove(keyPrefix?: string) {
         if (keyPrefix && !runtime.cameraFocusKey?.startsWith(keyPrefix)) return;
         runtime.cameraFocusToken++;
@@ -1285,14 +1224,15 @@ interface TutorialRuntime {
                     return window.SOWCampaign.replaceFactionStoryNames(value, definition, roster);
                 },
             });
-            if (result.errors.length)
-                throw new Error(
-                    result.errors
-                        .map(function (issue) {
-                            return issue.message;
-                        })
-                        .join("\n"),
-                );
+            const describe = function (issue: { step?: string | null; field?: string; message: string }) {
+                return (issue.step ? issue.step + (issue.field ? "." + issue.field : "") + ": " : "") + issue.message;
+            };
+            const blocking = result.errors.filter(window.SOWCampaign.blocksLoad);
+            const advice = result.errors.filter(function (issue) {
+                return !blocking.includes(issue);
+            });
+            if (advice.length) console.warn("[SOW CAMPAIGN] " + episodeId + " validator notes (not blocking):\n" + advice.map(describe).join("\n"));
+            if (blocking.length) throw new Error(blocking.map(describe).join("\n"));
             return { roster: roster, definition: definition };
         });
         runtime.loading[episodeId] = request;
@@ -1413,22 +1353,6 @@ interface TutorialRuntime {
         const introDraftEpisode =
             menuUi.state?.campaign?.intro_hero_draft_episode || "deploy_ffa";
         if (episodeId === introDraftEpisode && !selectedHeroId) {
-            const checkpoint = !introFinished() ? readTutorialCheckpoint() : null;
-            const pool = menuUi.state?.campaign?.intro_hero_draft_pool || [];
-            if (
-                checkpoint &&
-                checkpoint.episode_id === episodeId &&
-                checkpoint.leader_id &&
-                pool.includes(checkpoint.leader_id)
-            ) {
-                runtime.draftLeaderId = checkpoint.leader_id;
-                trackExperience("tutorial_resume", {
-                    episode_id: episodeId,
-                    learned_steps: checkpoint.learned.length,
-                });
-                startEpisode(episodeId, fromBoot, checkpoint.leader_id, preparedEpisode);
-                return;
-            }
             if (fromBoot) runtime.bootEpisode = episodeId;
             openIntroHeroDraft(episodeId, fromBoot);
             return;
@@ -1487,6 +1411,7 @@ interface TutorialRuntime {
                 runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
+                clearCameraFocusRetry();
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
                 runtime.expandFocusStepId = null;
@@ -1565,31 +1490,12 @@ interface TutorialRuntime {
                 clearTutorialCameraMove();
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
-                const checkpoint =
-                    episodeId === "deploy_ffa" && !introFinished() ? readTutorialCheckpoint() : null;
-                const initialLearned =
-                    checkpoint?.leader_id && checkpoint.leader_id === runtime.draftLeaderId
-                        ? checkpoint.learned : [];
-                const spawnStepId = episodeId + "_spawn";
-                const resumeEntry =
-                    initialLearned.includes("intro") &&
-                    data.definition.steps.some((step) => step.id === spawnStepId)
-                        ? spawnStepId
-                        : undefined;
-                if (resumeEntry) {
-                    // Skipping the intro would also skip its initial 1% troop setting.
-                    const intro = data.definition.steps.find((step) => step.id === data.definition.entry);
-                    const ratio = data.definition.steps.find((step) => step.id === "deploy_ffa_ratio");
-                    const value = initialLearned.includes("ratio") ? ratio?.trigger?.value : intro?.attack_ratio_on_enter;
-                    if (Number.isFinite(value)) send("set_attack_ratio", { ratio: value });
-                }
                 runtime.machine = window.SOWCampaign.create(
                     data.definition,
-                    resumeEntry,
+                    undefined,
                     data.roster,
                     undefined,
                     {
-                        initialLearned,
                         onStepComplete: applyStepEmote,
                         onSchoolComplete: function (celebration: CampaignSchoolCelebration) {
                             runtime.view?.celebrateSchool?.(celebration);
@@ -1618,6 +1524,7 @@ interface TutorialRuntime {
                 runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
+                clearCameraFocusRetry();
                 runtime.expandFocusStepId = null;
                 runtime.guideAutoFocusStepId = null;
                 runtime.guideAutoFocusKey = null;
@@ -1666,10 +1573,10 @@ interface TutorialRuntime {
         );
     }
 
-    // The tutorial moves the camera only toward something to act on, never back home on its
-    // own: Home is the player's button. Exception: the camera-school intro glides home when
-    // the deployment countdown ends (owner 2026-12-20), swift at 1 s. Rules and numbers:
-    // docs/campaign-authoring.md.
+    // After deployment, deploy_ffa_camera_focus sends the same action as Home and waits for
+    // the camera to settle before the camera lesson begins. The lesson then asks the player
+    // to zoom out, pan, zoom in, and press Home. Other automatic moves only frame a target
+    // the player needs to act on. Rules and numbers: docs/campaign-authoring.md.
     function awayFromHome(target: string | null): target is string {
         return Boolean(target && target !== "player");
     }
@@ -1700,6 +1607,39 @@ interface TutorialRuntime {
         const camera = tutorial.camera || {};
         const moving = camera.motion_active === true;
         const inputBusy = cameraInputActive(hud);
+        if (stepId === "deploy_ffa_camera_focus") {
+            runtime.cameraTargetKey = null;
+            runtime.expandFocusStepId = null;
+            runtime.guideAutoFocusKey = null;
+            const atHome = hud.tutorial?.facts?.camera_home === true;
+            if (!atHome && !moving && !inputBusy) {
+                const now = Date.now();
+                const elapsed = now - runtime.lastCameraFocusRetryAt;
+                if (elapsed >= 250) {
+                    if (send("center_camera")) {
+                        runtime.cameraShotStepId = stepId;
+                        runtime.lastCameraFocusRetryAt = now;
+                    }
+                } else if (
+                    runtime.cameraFocusRetryTimer === null &&
+                    typeof window.setTimeout === "function"
+                ) {
+                    const generation = runtime.generation;
+                    runtime.cameraFocusRetryTimer = window.setTimeout(function () {
+                        runtime.cameraFocusRetryTimer = null;
+                        if (
+                            runtime.generation === generation &&
+                            runtime.active &&
+                            runtime.machine?.state.id === "deploy_ffa_camera_focus" &&
+                            runtime.latestHud
+                        )
+                            update(runtime.latestHud);
+                    }, Math.max(20, 255 - elapsed));
+                }
+            }
+            return;
+        }
+        clearCameraFocusRetry();
         const dialogueReaction = machineView.reactionData;
         const exchangeDialogue = machineView.exchange_phase === "dialogue" && machineView.exchange;
         const line = machineView.line || targetStep;
@@ -1730,7 +1670,7 @@ interface TutorialRuntime {
                 if (dialogueStepCue && !inputBusy)
                     syncCameraShot({ ...targetStep, camera: dialogueStepCue.camera }, hud);
             } else if (
-                (awayFromHome(dialogueTarget) || stepId === "deploy_ffa_camera_intro") &&
+                awayFromHome(dialogueTarget) &&
                 runtime.cameraReactionTarget !== stepId + ":" + dialogueTarget
             ) {
                 runtime.cameraReactionTarget = stepId + ":" + dialogueTarget;
@@ -1755,21 +1695,13 @@ interface TutorialRuntime {
                                       : current.step.id === targetStep.id),
                             );
                         };
-                        if (stepId === "deploy_ffa_camera_intro" && dialogueTarget === "player")
-                            scheduleTutorialCameraMove(
-                                "dialogue:" + stepId + ":" + dialogueTarget,
-                                stepId,
-                                homeReturnFields(x, y),
-                                stillCurrent,
-                            );
-                        else
-                            scheduleContextCameraMove(
-                                "dialogue:" + stepId + ":" + dialogueTarget,
-                                stepId,
-                                x,
-                                y,
-                                stillCurrent,
-                            );
+                        scheduleContextCameraMove(
+                            "dialogue:" + stepId + ":" + dialogueTarget,
+                            stepId,
+                            x,
+                            y,
+                            stillCurrent,
+                        );
                     }
                 }
             }
@@ -1860,7 +1792,6 @@ interface TutorialRuntime {
             "deploy_ffa_expand_watch",
             "deploy_ffa_expand_spread",
             "deploy_ffa_attack_tribe",
-            "deploy_ffa_tribe_attack",
             "deploy_ffa_tribe_conquer",
             "deploy_ffa_dominate",
         ].includes(stepId);
@@ -2255,16 +2186,6 @@ interface TutorialRuntime {
             if (Number.isFinite(targetDistance)) facts.camera_target_distance = targetDistance;
         }
         const machineView = runtime.machine.update(facts, runtime.uiCounts);
-        if (
-            runtime.episodeId === "deploy_ffa" &&
-            !machineView.done &&
-            !introFinished()
-        ) {
-            const learned = runtime.machine.exportLearned?.() || [];
-            if (learned.length > 0 || runtime.draftLeaderId) {
-                syncTutorialCheckpoint("deploy_ffa", runtime.draftLeaderId || null, learned);
-            }
-        }
         if (machineView.required_target_lost && !(facts.eliminated_faction_ids || []).includes("player")) {
             if (!document.getElementById("sow-campaign-error")) {
                 showError(
@@ -2883,6 +2804,17 @@ interface TutorialRuntime {
         if (event.target instanceof Element && event.target.matches(".sow-hud__building-sheet-body"))
             redrawCampaign();
     }, { capture: true, passive: true });
+    // A refresh or closed tab runs no game code. Leave a flag the next boot reads as "exited the tutorial".
+    const abandonKey = "sow_tutorial_abandoned";
+    const flagAbandoned = function (on: boolean) {
+        try {
+            if (on && runtime.active && runtime.episodeId === "deploy_ffa" && !introFinished())
+                window.localStorage?.setItem(abandonKey, "1");
+            else if (!on) window.localStorage?.removeItem(abandonKey);
+        } catch {}
+    };
+    window.addEventListener("pagehide", function () { flagAbandoned(true); });
+    window.addEventListener("pageshow", function () { flagAbandoned(false); });
     document.addEventListener("visibilitychange", function () {
         if (!runtime.machine) return;
         if (document.hidden) runtime.cameraCues = [];
@@ -3098,12 +3030,6 @@ interface TutorialRuntime {
             }
         }
         runtime.lastPhase = phase;
-        // A local completion is queued for retry until the server acknowledges the episode.
-        if (state?.campaign && !state.campaign.intro_completion_pending &&
-            (state.campaign.tutorial_completed || state.campaign.tutorial_skipped) &&
-            (runtime.lastCheckpointKey || readTutorialCheckpoint())) {
-            clearTutorialCheckpoint();
-        }
         if (state) draftLaunch?.update(state);
         if (state && state.boot_campaign && runtime.bootEpisode !== state.boot_campaign)
             startEpisode(state.boot_campaign, true);
@@ -3210,6 +3136,7 @@ interface TutorialRuntime {
         runtime.cameraStepId = null;
         runtime.cameraTargetKey = null;
         runtime.cameraShotStepId = null;
+        clearCameraFocusRetry();
         runtime.cameraCues = [];
         runtime.expandFocusStepId = null;
         runtime.guideAutoFocusStepId = null;

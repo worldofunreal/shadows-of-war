@@ -21,7 +21,7 @@ export type SchoolId = (typeof SCHOOL_IDS)[number];
 // back to a prerequisite without replaying its dialogue or its rewards.
 export const lessons = {
     deployment: ["intro", "spawn", "countdown"],
-    camera: ["camera_intro", "zoom_in", "pan", "zoom", "home"],
+    camera: ["camera_focus", "camera_intro", "zoom", "pan", "zoom_in", "home"],
     // Owner's expansion school: a tap aims the troops, then they spread. A boxed-in spawn attacks instead.
     expansion: ["expand_intro", "expand", "expand_watch", "expand_again", "expand_spread", "attack_tribe"],
     combat: ["ratio_intro", "ratio"],
@@ -29,8 +29,6 @@ export const lessons = {
     tribes: [
         "tribe_reach_intro",
         "tribe_reach",
-        "tribe_found",
-        "tribe_spotted",
         "tribe_recall",
         "tribe_attack",
         "tribe_conquer",
@@ -58,7 +56,7 @@ export const lessons = {
         "allies_turn_offering",
         "allies_turn_requested",
     ],
-    emojis: ["emote_greet", "emote_help", "emote_threat"],
+    emojis: ["emote_help", "emote_threat"],
     development: [
         "gold_intro",
         "city_intro",
@@ -210,12 +208,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         return AID_MILESTONE_CUES.filter((cue) => learned.has("aid_completed_" + cue)).length;
     }
 
-    function hasHeroContact(f: CampaignRecord): boolean {
-        return (f.contact_faction_ids || []).some(
-            (id: string) => !["tribe", "tribe_2", "tribe_3", "player"].includes(id),
-        );
-    }
-
     function firstBetrayalNext(f: CampaignRecord): string | null {
         if (!aidChoice(f) || learned.has("betrayal_done")) return null;
         for (const cue of AID_MILESTONE_CUES) {
@@ -251,7 +243,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             case "deployment":
                 return Boolean(f.deployed && !f.deployment_active);
             case "camera":
-                return ["zoom_in", "pan", "zoom", "home"].every((cue) => learned.has(cue));
+                return ["camera_focus", "zoom", "pan", "zoom_in", "home"].every((cue) => learned.has(cue));
             case "expansion":
                 return learned.has("expansion_done");
             case "combat":
@@ -367,13 +359,12 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             Boolean(f.placing) ||
             Boolean(f.building_panel_open) ||
             ["city_place", "tower_place", "farm_place", "factory_place", "trading_place", "camp_school_place", "port_place", "coast_city_place"].includes(active);
-        if (f.era_offer_open && !busyWithPlacement)
-            return "era_offer";
 
         if (satisfied && lessons.camera.includes(active)) {
             if (active === "home" && f.camera_motion_active) return "home";
             learned.add(active);
         }
+        if (!learned.has("camera_focus")) return "camera_focus";
         if (satisfied && lessons.emojis.includes(active)) learned.add(active);
         if (satisfied && active === "resource_decision") learned.add(active);
         if (
@@ -381,7 +372,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             ["city_era2_ready", "tower_ready", "farm_ready", "factory_ready"].includes(active)
         )
             learned.add(active);
-        aidChoice(f);
         if (
             !f.camera_pan_goal_tiles &&
             f.guide_focus === "pan" &&
@@ -390,13 +380,15 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         )
             learned.add("pan");
         // Each dialogue announces what comes right after it (Jest #07: a promise, then something else).
-        const gestures = lessons.camera.filter((cue) => cue !== "camera_intro");
+        const gestures = lessons.camera.filter((cue) => !["camera_focus", "camera_intro"].includes(cue));
         const gesture = gestures.find((cue) => !learned.has(cue));
         if (gesture) {
             // Announce the camera lessons once, when they actually start, never to a player resuming halfway.
             if (!learned.has("camera_intro") && !gestures.some((cue) => learned.has(cue))) return "camera_intro";
             return gesture;
         }
+        if (f.era_offer_open && !busyWithPlacement) return "era_offer";
+        aidChoice(f);
 
         for (const cue of ["expand", "expand_again"]) {
             if (satisfied && active === cue && !learned.has(cue)) {
@@ -424,7 +416,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             learned.add("expansion_done");
         }
         if (!learned.has("combat")) {
-            if (ui.attack_ratio && Number(f.attack_ratio) >= 0.2 - 0.005) learned.add("ratio");
+            if (ui.attack_ratio && Number(f.attack_ratio) >= 0.25 - 0.005) learned.add("ratio");
             if (!learned.has("ratio")) return learned.has("ratio_intro") ? "ratio" : "ratio_intro";
             learned.add("combat");
         }
@@ -434,11 +426,16 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             const bordering: string[] = Array.isArray(f.bordering_faction_ids)
                 ? f.bordering_faction_ids
                 : f.contact_faction_ids || [];
+            // The ratio lesson already announced the tribe, so contact goes straight to the attack.
+            // `tribe_found` marks a wilderness push to call back first; `tribe_spotted` has none.
+            if (
+                !learned.has("tribe_found") &&
+                !learned.has("tribe_spotted") &&
+                alive.some((role) => bordering.includes(role))
+            )
+                learned.add(f.expanding ? "tribe_found" : "tribe_spotted");
             const found = learned.has("tribe_found") || learned.has("tribe_spotted");
             if (!found) {
-                if (alive.some((role) => bordering.includes(role)))
-                    // The dialogue promises a recall only when there is a push to call back.
-                    return f.expanding ? "tribe_found" : "tribe_spotted";
                 // A tribe out of reach (water, walled in) must not block the tutorial.
                 if (!reachSince) reachSince = seconds;
                 if (alive.includes("tribe") && seconds - reachSince < 120)
@@ -462,15 +459,12 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             learned.add("tribes");
         }
 
-        if (!learned.has("emote_greet") && hasHeroContact(f)) return "emote_greet";
-
         if (restoreCity) {
             if (!ready.City) return busy.City ? "city_ready" : "city_place";
             restoreCity = false;
         }
 
         if (!learned.has("diplomacy")) {
-            if (!learned.has("emote_greet") && hasHeroContact(f)) return "emote_greet";
             if (!learned.has("diplomacy_intro") && (!dead("offering_ally") || !dead("requested_ally")))
                 return "diplomacy_intro";
             // The player asks for one alliance...

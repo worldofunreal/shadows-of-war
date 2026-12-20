@@ -23,6 +23,19 @@ const {
     id,
 } = rules;
 
+// Only issues that would crash or strand the player stop an episode from loading; every other
+// validator issue is guidance that the editor and the build still report, and the game logs.
+const LOAD_BLOCKING: readonly RegExp[] = [
+    /^Campaign logic must use version 2/,
+    /^Use between 1 and 512 steps/,
+    /^Step IDs must be valid and unique/,
+    /^Select an existing opening step/,
+    /^Unknown destination/,
+    /^Automatic steps form a loop/,
+];
+export const blocksLoad = (issue: CampaignValidationIssue) =>
+    LOAD_BLOCKING.some((pattern) => pattern.test(issue.message));
+
 export function validate(
     definition: CampaignDefinition,
     roster: CampaignRoster,

@@ -401,6 +401,15 @@ impl SowApp {
         if let Some(portal) = crate::store_portals::load_portal_progress() {
             sow_app.progress = portal;
         }
+        // Leaving the page mid-tutorial counts as exiting it: the account still gets its rewards.
+        if crate::store_portals::take_tutorial_abandoned()
+            && !crate::campaign::CampaignId::intro_completed(&sow_app.progress)
+        {
+            // The cloud profile load retries the skip once the account is known.
+            if sow_app.progress.mark_tutorial_skipped() {
+                sow_app.save_local_progress();
+            }
+        }
         #[cfg(target_arch = "wasm32")]
         {
             if crate::store_portals::should_fetch_cloud_profile() {

@@ -32,7 +32,6 @@
         "match_ended_client",
         "tutorial_start",
         "tutorial_hero_selected",
-        "tutorial_resume",
         "tutorial_step",
         "tutorial_dialog_choice",
         "tutorial_exit_early",
@@ -145,16 +144,6 @@
             isId(props.hero_id)
         ) {
             return { episode_id: props.episode_id, hero_id: props.hero_id };
-        }
-        if (
-            name === "tutorial_resume" &&
-            exactKeys(props, ["episode_id", "learned_steps"]) &&
-            isId(props.episode_id) &&
-            Number.isInteger(props.learned_steps) &&
-            Number(props.learned_steps) >= 0 &&
-            Number(props.learned_steps) < 512
-        ) {
-            return { episode_id: props.episode_id, learned_steps: props.learned_steps };
         }
         if (name === "tutorial_step") {
             if (exactKeys(props, ["step_index"]) && isIndex(props.step_index)) {
@@ -319,9 +308,7 @@
 
     function pokiMeasure(event: { name: string; props: EventProps | null }) {
         let mapped: string[] | undefined = POKI_EVENTS[event.name];
-        if (event.name === "tutorial_resume" && event.props) {
-            mapped = ["tutorial", String(event.props.episode_id), "resume"];
-        } else if (event.name === "tutorial_hero_selected" && event.props) {
+        if (event.name === "tutorial_hero_selected" && event.props) {
             mapped = ["tutorial", String(event.props.episode_id) + "_hero", "select"];
         } else if (event.name === "tutorial_exit_early" && event.props && event.props.step_id) {
             mapped = ["tutorial", event.props.episode_id + "_" + event.props.step_id, "fail"];

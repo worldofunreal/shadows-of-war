@@ -58,9 +58,6 @@ declare global {
         /** Save-progress funnel hooks (main_menu.save-progress.ts). */
         SOW_saveProgressMoment?: (event: { name: string; props: { [key: string]: unknown } | null }) => void;
         SOW_saveProgressHoldsGuides?: () => boolean;
-        SOW_loadTutorialCheckpoint?: () => string | null;
-        SOW_saveTutorialCheckpoint?: (json: string) => void;
-        SOW_clearTutorialCheckpoint?: () => void;
         /** Jest gem shop bridge (sdk/jest_portals.ts); absent outside the Jest build. */
         SOW_jestStore?: {
             available: () => boolean;

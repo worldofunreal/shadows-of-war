@@ -170,6 +170,7 @@ export function validateFlow(context: CampaignValidationContext) {
         return (
             trigger.type === "elapsed" ||
             trigger.type === "troops" ||
+            trigger.type === "camera_home" ||
             trigger.scope !== "step" ||
             canLoseTarget
         );

@@ -90,6 +90,7 @@ export const METRICS: Record<string, string> = {
     zoom_out_complete: "zoom_out_complete",
     zoom_in_complete: "zoom_in_complete",
     camera_target: "camera_target",
+    camera_home: "camera_home",
 };
 export const WORLD_TARGETS = [
     "landing",
@@ -104,6 +105,7 @@ export const WORLD_TARGETS = [
     "warship",
     "warship_destination",
     "second_place_city",
+    "pan_target",
 ];
 export const STRUCTURE_LEVEL_LIMITS: Record<string, number> = {
     City: 8,
@@ -456,7 +458,6 @@ export const UI_TARGETS: Record<string, string> = {
         '#sow-hud-request-toasts [data-command="reject_resource_request"], #sow-hud-inbox [data-command="reject_resource_request"]',
     resource_request_card: "#sow-hud-request-toasts .sow-hud__request-card, #sow-hud-inbox .sow-hud__request-card",
     map_emote: '#sow-hud-map-menu [data-map-group="emote"]',
-    emote_greet: '#sow-hud-map-menu [data-emote-kind="greet"]',
     emote_help: '#sow-hud-map-menu [data-emote-kind="help"]',
     emote_threat: '#sow-hud-map-menu [data-emote-kind="threat"]',
     map_build: '#sow-hud [data-map-group="build"]',
