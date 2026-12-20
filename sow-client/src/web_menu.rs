@@ -3207,6 +3207,8 @@ fn era_payload(app: &SowApp, my_pid: u16) -> serde_json::Value {
             "safe_slot": SAFE_SLOT,
             "remaining_ms": remaining_ticks as f64 * tick_ms,
             "total_ms": OFFER_SECONDS as f64 * 1000.0,
+            // The offer's clock is the simulation's; a paused game holds it.
+            "paused": app.sim.paused,
         })
     });
     let unlock_eras = serde_json::json!({

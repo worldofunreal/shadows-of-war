@@ -352,6 +352,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   let deadline = 0;
   let total = 1;
   let timer = 0;
+  // A paused game holds the offer's clock: the number and the bar stop where the simulation stopped.
+  let offerFrozen = false;
+  let frozenMs = 0;
   let countdown: HTMLElement | null = null;
   let goldPreviews: (HTMLElement | null)[] = [];
   let displayedGold: HudEraOffer["gold_amounts"];
@@ -404,7 +407,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   function tick(): void {
     timer = 0;
     if (!countdown || !isOpen()) return;
-    const remaining = Math.max(0, deadline - performance.now());
+    const remaining = offerFrozen ? frozenMs : Math.max(0, deadline - performance.now());
     const seconds = Math.ceil(remaining / 1000);
     syncOdometerValue(countdown, String(seconds), {
       urgent: seconds <= 5,
@@ -412,7 +415,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       reduced: isReducedMotion(),
     });
     overlay.classList.toggle("is-urgent", seconds <= 5);
-    if (seconds > 0) {
+    if (seconds > 0 && !offerFrozen) {
       const nextSecond = remaining - (seconds - 1) * 1000;
       timer = window.setTimeout(tick, Math.max(1, Math.ceil(nextSecond)));
     }
@@ -421,6 +424,13 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   function stopTimer(): void {
     if (timer) window.clearTimeout(timer);
     timer = 0;
+  }
+
+  function setOfferFrozen(frozen: boolean): void {
+    offerFrozen = frozen;
+    overlay.classList.toggle("is-paused", frozen);
+    stopTimer();
+    tick();
   }
 
   function isOpen(): boolean {
@@ -1207,9 +1217,17 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     }
     const key = offer.era + ":" + offer.id;
     if (key === offerKey) {
-      if (Math.abs(offer.remaining_ms - (deadline - performance.now())) > 800) {
+      const frozen = offer.paused === true;
+      if (frozen) frozenMs = Math.max(0, offer.remaining_ms);
+      if (
+        frozen ||
+        frozen !== offerFrozen ||
+        Math.abs(offer.remaining_ms - (deadline - performance.now())) > 800
+      ) {
         deadline = performance.now() + Math.max(0, offer.remaining_ms);
       }
+      if (frozen !== offerFrozen) setOfferFrozen(frozen);
+      else if (frozen) tick();
       if (isOpen() && renderedOfferKey === key && !overlay.dataset.chosen) {
         if (locale() !== offerLocale) {
           renderOffer(current!);
@@ -1229,6 +1247,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     offerKey = key;
     total = Math.max(1, offer.total_ms);
     deadline = performance.now() + Math.max(0, offer.remaining_ms);
+    offerFrozen = offer.paused === true;
+    frozenMs = Math.max(0, offer.remaining_ms);
+    overlay.classList.toggle("is-paused", offerFrozen);
     stopTimer();
     if (isOpen()) hide(false, true);
     delete overlay.dataset.chosen;

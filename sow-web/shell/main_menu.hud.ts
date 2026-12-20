@@ -730,11 +730,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const catalog = window.SOW_EMOTE_CATALOG;
     if (!hud || !catalog || catalog.emotes.length !== 4) return;
     const tutorialActive = hud.tutorial && hud.tutorial.active;
-    const locale = String(tutorialActive ? "en" : window.SOW_LOCALE || "en");
+    const locale = String(window.SOW_LOCALE || "en");
     const texts = catalog.emotes.map(function (definition) {
-      return tutorialActive && typeof definition.fallback === "string"
-        ? definition.fallback
-        : SOW_t(definition.bubble_key);
+      return SOW_t(definition.bubble_key);
     });
     // The catalog never changes, so the localized hero lines depend only on these two.
     const nextHeroEmoteTextsKey = locale + (tutorialActive ? ":tutorial" : "");

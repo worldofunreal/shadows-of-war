@@ -811,6 +811,8 @@ export interface HudEraOffer {
   safe_slot: number;
   remaining_ms: number;
   total_ms: number;
+  /** The simulation is paused, so the offer's clock holds. */
+  paused?: boolean;
 }
 
 export interface HudEra {

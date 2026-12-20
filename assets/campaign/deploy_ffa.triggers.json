@@ -340,8 +340,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
-      "dim_outside": false
+      "pause_game": true,
+      "paused_action": "era_offer_stay_paused",
+      "dim_outside": true
     },
     {
       "id": "deploy_ffa_expand",
@@ -754,7 +755,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -827,7 +830,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -901,7 +906,8 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "upgrade_building",
@@ -929,7 +935,9 @@
         "idle": "point_bob",
         "side": "left"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "upgrade_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "upgrade_structure",
@@ -1003,7 +1011,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -1077,7 +1087,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -1150,7 +1162,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -1223,7 +1237,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -1819,7 +1835,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -1886,7 +1904,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -2161,7 +2181,8 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "upgrade_building",
@@ -2235,7 +2256,9 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "build_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "build_site",
@@ -2293,7 +2316,8 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "upgrade_building",
@@ -2544,7 +2568,8 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "upgrade_building",
@@ -2699,7 +2724,8 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "upgrade_building",
@@ -3065,7 +3091,8 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "upgrade_building",
@@ -3093,7 +3120,9 @@
         "idle": "point_bob",
         "side": "left"
       },
-      "pause_game": false,
+      "pause_game": true,
+      "paused_action": "upgrade_until_started",
+      "dim_outside": true,
       "guide": {
         "kind": "world",
         "target": "upgrade_structure",

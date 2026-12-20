@@ -92,6 +92,9 @@ fn paused_tutorial_intent_allowed(
             Some(TutorialPausedAction::SpawnStayPaused) => {
                 matches!(intent, GameplayIntent::Spawn { .. })
             }
+            Some(TutorialPausedAction::EraOfferStayPaused) => {
+                matches!(intent, GameplayIntent::ChooseEraCard { .. })
+            }
             None => false,
         }
 }

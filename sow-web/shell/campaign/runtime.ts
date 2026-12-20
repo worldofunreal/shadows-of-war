@@ -823,9 +823,12 @@ export function create(
         const dynamicAttackPause =
             targetAttackPause && !nonBlockingContactReaction && activeReaction?.reaction.pause_game !== false;
         const targetedFactionStep = targetedFactionActionStep(step!);
+        // The simulation opens the era offer on its own ticks and a paused game never ticks, so this
+        // pause starts only once the offer is open.
+        const eraOfferWait = step!.paused_action === "era_offer_stay_paused" && !facts.era_offer_open;
         const stepPaused = targetedFactionStep
             ? step!.trigger?.type !== "contact" && dynamicAttackPause
-            : pausesForStep(step!) && !expansionStarted;
+            : pausesForStep(step!) && !expansionStarted && !eraOfferWait;
         const stepPausedAction = stepPaused
             ? targetAttackPause
                 ? "attack_once_then_resume"

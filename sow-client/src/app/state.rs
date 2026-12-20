@@ -223,6 +223,8 @@ pub enum TutorialPausedAction {
     LaunchNukeUntilFired,
     /// Deploy while the countdown stays frozen; redeploying is allowed until the step ends.
     SpawnStayPaused,
+    /// Holds the game while the era card offer is open; choosing a card is the only action.
+    EraOfferStayPaused,
 }
 
 #[derive(Default)]

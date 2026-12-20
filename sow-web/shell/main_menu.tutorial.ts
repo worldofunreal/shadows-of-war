@@ -1189,9 +1189,9 @@ interface TutorialRuntime {
         return Number.isFinite(gold) ? Math.max(0, gold) : 0;
     }
 
-    function tr(key: string) {
+    function tr(key: string, values?: Record<string, unknown>) {
         const definition = runtime.definition;
-        const value = typeof window.SOW_t === "function" ? window.SOW_t(key) : "[" + key + "]";
+        const value = typeof window.SOW_t === "function" ? window.SOW_t(key, values) : "[" + key + "]";
         if (!value || value === "[" + key + "]") return key;
         return window.SOWCampaign && definition && runtime.roster
             ? window.SOWCampaign.replaceFactionStoryNames(value, definition, runtime.roster)
@@ -2806,6 +2806,25 @@ interface TutorialRuntime {
         }
     }
 
+    // A guided control inside a panel that is still animating in is measured mid-transform, since
+    // getBoundingClientRect() includes it. Only a HUD or pointer update measures again, so once the
+    // animations above the control end, run one more update to land the hand on the settled control.
+    function redrawWhenAnimationsEnd(control: Element | null | undefined) {
+        if (!control || typeof control.getAnimations !== "function") return;
+        const running: Animation[] = [];
+        for (let node: Element | null = control; node; node = node.parentElement) {
+            for (const animation of node.getAnimations()) {
+                // Infinite pulses never end, and a finished fill is no longer running.
+                const infinite = animation.effect?.getComputedTiming().iterations === Infinity;
+                if (animation.playState === "running" && !infinite) running.push(animation);
+            }
+        }
+        if (!running.length) return;
+        Promise.all(running.map((animation) => animation.finished.catch(() => undefined))).then(() => {
+            if (runtime.latestHud) update(runtime.latestHud);
+        });
+    }
+
     function redrawCampaign(currentView?: CampaignMachineView, precomputedAnchor?: TutorialAnchor | null) {
         if (!runtime.machine || !runtime.view || runtime.modalOpen) return;
         if (!runtime.latestHud) return;
@@ -2813,17 +2832,12 @@ interface TutorialRuntime {
         if (model.waiting && !waitingForEmoteGuide(model)) runtime.view.render(null);
         else {
             revealGuidedUiTarget(model.step);
-            runtime.view.render(
-                model,
-                renderContext(
-                    model.step,
-                    runtime.latestHud,
-                    precomputedAnchor !== undefined
-                        ? precomputedAnchor
-                        : anchorFor(model.step, runtime.latestHud),
-                    model,
-                ),
-            );
+            const anchor =
+                precomputedAnchor !== undefined
+                    ? precomputedAnchor
+                    : anchorFor(model.step, runtime.latestHud);
+            runtime.view.render(model, renderContext(model.step, runtime.latestHud, anchor, model));
+            redrawWhenAnimationsEnd(anchor?.control);
         }
     }
     window.addEventListener(

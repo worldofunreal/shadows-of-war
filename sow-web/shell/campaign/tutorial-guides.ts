@@ -33,6 +33,7 @@ export type TutorialRenderContext = CampaignRecord & {
     direction: string;
     zoomMode?: string;
     hintOverride?: string;
+    hintValues?: Record<string, string>;
     gestureHint?: string;
     gestureLabel?: string;
     gestureOverride?: string;
@@ -302,7 +303,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (city) {
             const instruction = city.offscreen
                 ? "tutorial.campaign_deploy_ffa_offscreen_hint"
-                : "tutorial.campaign_practice_open_city_title";
+                : zoomMode() === "pinch"
+                  ? "tutorial.campaign_practice_tap_city"
+                  : "tutorial.campaign_practice_click_city";
             return { ...city, refocus: true, instruction: tr(instruction) };
         }
         const buildingCity = mapGuideAnchor(tutorial.upgrading_buildings?.City);
@@ -336,6 +339,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             facts: (hud && hud.tutorial && hud.tutorial.facts) || {},
             reducedMotion: Boolean(hud && hud.settings && hud.settings.reduced_motion),
             direction: document.documentElement.dir,
+        };
+        // A hint can name the step's target ("Ask {name} to ally."); an unnamed target reads as a neighbor.
+        const target = targetPlayer(step, hud);
+        context.hintValues = {
+            name: target?.name ? String(target.name) : tr("tutorial.campaign_deploy_ffa_ally_unnamed"),
         };
         if (step?.id === "deploy_ffa_camera_focus") context.hideObjective = true;
         if (step && step.guide) {
@@ -717,8 +725,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (anchor && step && step.dim_outside === true) {
             anchor.dimOutside = true;
             if (!Number.isFinite(Number(anchor.width))) {
+                // A building on the map gets a round cutout; a panel control keeps its own frame.
                 anchor.width = 92;
                 anchor.height = 92;
+                anchor.round = true;
             }
         }
         return anchor;
@@ -1153,7 +1163,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 ) {
                     const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
                     return {
-                        ...window.SOWCampaignView.resolveUiAnchor(picked),
+                        // The spotlight frames the whole offer, so the background darkens and the
+                        // cards stay bright; the hand still points at the card.
+                        ...window.SOWCampaignView.resolveUiAnchor(picked, eraOverlay),
                         control: picked,
                         instruction: recommend
                             ? tr("tutorial.campaign_deploy_ffa_era_offer_recommended")

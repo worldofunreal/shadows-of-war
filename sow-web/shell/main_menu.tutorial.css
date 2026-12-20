@@ -620,7 +620,10 @@
     0 0 24px color-mix(in srgb, var(--story-accent) 13%, transparent);
   pointer-events: none;
   /* The dark layer is the shared guide dim (main_menu.base.css). */
-  --sow-guide-dim-color: rgb(5 10 13 / 50%);
+  --sow-guide-dim-color: rgb(5 10 13 / 68%);
+}
+.sow-story__spotlight.is-round {
+  border-radius: 50%;
 }
 .sow-story__gesture {
   position: absolute;
@@ -2012,6 +2015,7 @@
 .sow-story__host {
   --host-live-height: clamp(180px, 32svh, 300px);
   position: absolute;
+  z-index: 2;
   bottom: max(6px, env(safe-area-inset-bottom, 0px));
   display: flex;
   align-items: flex-end;
@@ -2533,6 +2537,14 @@
   z-index: 40;
   pointer-events: none;
   overflow: hidden;
+}
+/* While the guide darkbg is active, hostBackdrop mounts inside .sow-story__stage (z-index: 3):
+   above .sow-story__spotlight (z-index: 2), below .sow-story__host bubble (z-index: 2) and hand (z-index: 10). */
+.sow-story-host-backdrop[data-host-front="true"] {
+  z-index: 1;
+}
+.sow-story-host-backdrop[data-host-front="true"] .sow-story__host-figure {
+  opacity: 1;
 }
 .sow-story-host-backdrop .sow-story__host-figure {
   position: absolute;

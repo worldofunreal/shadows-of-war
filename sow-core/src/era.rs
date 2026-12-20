@@ -701,11 +701,12 @@ impl PlayerEraCards {
         }
     }
 
-    /// Open-world FFA practice enables balanced economy, sea landings/warships, and active combat while keeping nukes manual.
+    /// Open-world FFA practice enables balanced economy and sea landings/warships, keeps attack passive
+    /// (the automator only defends; the lessons teach every attack) and keeps nukes manual.
     pub(crate) fn for_deploy_ffa_practice() -> Self {
         Self {
             mask: (CouncilEconomy::Balanced as u16)
-                | ((CouncilAttack::Aggressive as u16) << 2)
+                | ((CouncilAttack::Passive as u16) << 2)
                 | COUNCIL_SEA_ON
                 | COUNCIL_NUKES_OFF,
             ..Self::default()

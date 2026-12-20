@@ -263,10 +263,18 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostPokeAnimation.cancel();
             hostPokeAnimation = null;
         }
+        if (hostFrontTimer) {
+            clearTimeout(hostFrontTimer);
+            hostFrontTimer = 0;
+        }
+        hostFrontActive = false;
         if (hostBackdrop) {
             hostBackdrop.hidden = true;
             delete hostBackdrop.dataset.hostEra;
             delete hostBackdrop.dataset.hostModal;
+            delete hostBackdrop.dataset.hostFront;
+            const homeParent = root.parentElement || doc.body;
+            if (hostBackdrop.parentElement !== homeParent) homeParent.insertBefore(hostBackdrop, root);
             if (hostFigure.parentElement === hostBackdrop) hostBox.insertBefore(hostFigure, hostCallout);
         }
         delete hostBox.dataset.hostBehindHud;
@@ -283,6 +291,35 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         root.classList.remove("has-host");
     }
     let hostBackdrop: HTMLElement | null = null;
+    let hostFrontActive = false;
+    let hostFrontTimer = 0;
+    function setHostFront(front: boolean) {
+        if (!hostBackdrop || hostBackdrop.hidden) return;
+        if (front) {
+            if (hostFrontTimer) {
+                clearTimeout(hostFrontTimer);
+                hostFrontTimer = 0;
+            }
+            if (hostFrontActive && hostBackdrop.parentElement === stage) return;
+            hostFrontActive = true;
+            hostBackdrop.dataset.hostFront = "true";
+            // First child of stage (z-index: 3): above spotlight darkbg (2), below bubble (2, later) & hand (10).
+            if (hostBackdrop.parentElement !== stage) stage.insertBefore(hostBackdrop, stage.firstChild);
+        } else {
+            if (!hostFrontActive || hostFrontTimer) return;
+            const drop = () => {
+                hostFrontTimer = 0;
+                hostFrontActive = false;
+                if (!hostBackdrop) return;
+                delete hostBackdrop.dataset.hostFront;
+                const homeParent = root.parentElement || doc.body;
+                if (hostBackdrop.parentElement !== homeParent) homeParent.insertBefore(hostBackdrop, root);
+            };
+            // Wait for the guide dim's 220ms fade-out before dropping Six Sky back behind the HUD.
+            if (reducedMotionActive() || doc.hidden || !view) drop();
+            else hostFrontTimer = view.setTimeout(drop, 240);
+        }
+    }
     function syncHostLayer(behindHud: boolean) {
         if (behindHud) {
             if (!hostBackdrop) {
@@ -300,7 +337,17 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             if (hostFigure.parentElement !== hostBackdrop) hostBackdrop.appendChild(hostFigure);
             hostBackdrop.hidden = false;
         } else {
-            if (hostBackdrop) hostBackdrop.hidden = true;
+            if (hostFrontTimer) {
+                clearTimeout(hostFrontTimer);
+                hostFrontTimer = 0;
+            }
+            hostFrontActive = false;
+            if (hostBackdrop) {
+                delete hostBackdrop.dataset.hostFront;
+                const homeParent = root.parentElement || doc.body;
+                if (hostBackdrop.parentElement !== homeParent) homeParent.insertBefore(hostBackdrop, root);
+                hostBackdrop.hidden = true;
+            }
             if (hostFigure.parentElement !== hostBox) hostBox.insertBefore(hostFigure, hostCallout);
         }
     }
@@ -1057,7 +1104,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         pose.src = options.asset("gameplay/icons/tutorial_hand" + suffix + ".webp");
     }
     const dismissButtons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-story-dismiss]"));
-    const t = (key: string) => (key ? options.translate(key) : "");
+    const t = (key: string, values?: Record<string, unknown>) => (key ? options.translate(key, values) : "");
     function avoidTopRightToolbar(x: number, y: number): { x: number; y: number } {
         const toolbar = doc.querySelector<HTMLElement>("#sow-hud .sow-hud__status-right");
         if (!toolbar || toolbar.hidden) return { x, y };
@@ -1644,7 +1691,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             );
         });
         setText(objectiveTitle, t(step.title_key));
-        setText(hint, context.hintOverride || t(step.hint_key || step.body_key));
+        setText(hint, context.hintOverride || t(step.hint_key || step.body_key, context.hintValues));
         hint.hidden = !hint.textContent;
         const progress = model.progress;
         const barOnlyProgress = context.guideMetric?.mode === "progress";
@@ -1816,6 +1863,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 step.dim_outside !== false && Boolean(anchor.dimOutside || step.guide.kind === "ui"),
             );
         } else closeLayer(spotlight);
+        setHostFront(layerOpen(spotlight) && spotlight.classList.contains("is-dimmed"));
         guideSkip.hidden = !(
             options.guideSkipLabel &&
             options.onDismiss &&
@@ -1922,6 +1970,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 const spotlightHeight = Number.isFinite(anchor.spotlightHeight)
                     ? anchor.spotlightHeight
                     : anchor.height;
+                spotlight.classList.toggle("is-round", anchor.round === true);
                 spotlight.style.width = spotlightWidth + 12 + "px";
                 spotlight.style.height = spotlightHeight + 12 + "px";
                 spotlight.style.left = spotlightX - spotlightWidth / 2 - 6 + "px";

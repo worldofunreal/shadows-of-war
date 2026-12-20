@@ -11034,6 +11034,20 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   }
 }
 
+/* Compact horizontal sheets leave a 52px gutter for the right rail. Keep its
+   bottom controls visible while the side-mounted settings panels are open. */
+@media (orientation: landscape) and (max-height: 600px),
+  (orientation: landscape) and (max-width: 899px) {
+  #sow-hud[data-compact="true"][data-overlay-open="true"]:has(
+      .sow-hud__leaderboard:not(.hidden),
+      .sow-hud__inbox:not(.hidden),
+      .sow-hud__settings:not(.hidden)
+    )
+    .sow-hud__right-rail {
+    display: flex;
+  }
+}
+
 /* Scale only screen-anchored HUD surfaces; map-positioned feedback stays in map pixels. */
 #sow-hud[data-compact="true"] .sow-hud__status-right,
 #sow-hud[data-compact="true"] .sow-hud__nameplate,
@@ -12738,6 +12752,7 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 
 .sow-era.is-urgent .sow-era__count { color: #ff6b5a; animation: sow-era-pulse 1s ease-in-out infinite; }
 .sow-era.is-urgent .sow-era__timer i { background: #ff6b5a; }
+.sow-era.is-paused .sow-era__timer i { animation-play-state: paused; }
 
 .sow-era__map-pill {
   padding: 6px 12px;

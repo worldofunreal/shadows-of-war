@@ -541,7 +541,7 @@ export function validateSteps(context: CampaignValidationContext) {
             } else if (step.paused_action === "build_until_started") {
                 compatible = ["city", "farm", "factory", "trading_post", "military_camp", "port", "tower", "sam"].includes(triggerType);
             } else if (step.paused_action === "upgrade_until_started") {
-                compatible = triggerType === "structure_upgrade";
+                compatible = ["structure_upgrade", "city_upgrade"].includes(triggerType);
             } else if (step.paused_action === "attack_ratio_only") {
                 compatible = triggerType === "ui" && step.trigger && step.trigger.action === "attack_ratio";
             } else if (step.paused_action === "transport_fleet_until_launched") {
@@ -554,6 +554,8 @@ export function validateSteps(context: CampaignValidationContext) {
                 compatible = triggerType === "nuke";
             } else if (step.paused_action === "spawn_stay_paused") {
                 compatible = triggerType === "deployed";
+            } else if (step.paused_action === "era_offer_stay_paused") {
+                compatible = triggerType === "ui" && step.trigger?.action === "era_offer_card";
             }
             if (step.paused_action === "request_alliance_stay_paused")
                 compatible = triggerType === "alliance_request";
