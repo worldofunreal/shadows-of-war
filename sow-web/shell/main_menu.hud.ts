@@ -10898,6 +10898,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     syncCompactHudDensity(hudScreen);
 
     const hud = hudState.hud;
+    const eraForRender =
+      hud.tutorial?.episode_id === "deploy_ffa" &&
+      hud.map_menu?.open &&
+      hud.map_menu.view === "building_details" &&
+      hud.era?.offer
+        ? { ...hud.era, offer: null }
+        : hud.era;
     const settings = hudState.settings || DEFAULT_HUD_SETTINGS;
     const settingsOpen = activeHudPanel === "settings";
     const inboxOpen = activeHudPanel === "inbox";
@@ -10923,12 +10930,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     });
     if (profilerActive()) {
       const tEra0 = performance.now();
-      eraView.render(hudState.hud.era);
+      eraView.render(eraForRender);
       const dtEra = performance.now() - tEra0;
       hudSubMs += dtEra;
       recordJsMetric("hud_era_view", dtEra);
     } else {
-      eraView.render(hudState.hud.era);
+      eraView.render(eraForRender);
     }
     const explicitSkin =
       hudState.selected_skin !== undefined
