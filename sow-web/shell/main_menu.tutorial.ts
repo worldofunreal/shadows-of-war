@@ -1944,21 +1944,30 @@ interface TutorialRuntime {
                 stepId === "deploy_ffa_warship_select" &&
                 targetStep.guide?.kind === "world" &&
                 targetStep.guide.target === "warship";
+            // The sailing wait tracks the hull: it is a waiting anchor, so it needs the same
+            // framing pass as the selection guide to keep the ship on screen while it moves.
+            const isWarshipSailGuide =
+                stepId === "deploy_ffa_warship_arrive" &&
+                targetStep.trigger?.type === "warship_arrived";
+            const isWarshipGuide = isWarshipSelectionGuide || isWarshipSailGuide;
             const needsWarshipFrame =
-                isWarshipSelectionGuide && !warshipGuideAnchorIsFramed(guideAnchor, hud);
+                isWarshipGuide && !warshipGuideAnchorIsFramed(guideAnchor, hud);
             if (
                 guideAnchor &&
                 (guideAnchor.offscreen || needsWarshipFrame) &&
-                !guideAnchor.waiting &&
-                !guideAnchor.control &&
+                (!guideAnchor.waiting || isWarshipSailGuide) &&
+                (!guideAnchor.control || isWarshipSailGuide) &&
                 Number.isFinite(Number(guideAnchor.worldX)) &&
                 Number.isFinite(Number(guideAnchor.worldY))
             ) {
                 const wx = Number(guideAnchor.worldX);
                 const wy = Number(guideAnchor.worldY);
-                const guideFocusKey = stepId + ":" + Math.round(wx / 24) + "," + Math.round(wy / 24);
+                // A moving ship re-keys on a finer cell so the camera keeps up with it.
+                const focusCell = isWarshipGuide ? 6 : 24;
+                const guideFocusKey =
+                    stepId + ":" + Math.round(wx / focusCell) + "," + Math.round(wy / focusCell);
                 if (runtime.guideAutoFocusKey !== guideFocusKey || guideAnchor.refocus) {
-                    if (isWarshipSelectionGuide) {
+                    if (isWarshipGuide) {
                         scheduleTutorialCameraMove(
                             "guide:" + guideFocusKey,
                             stepId,
@@ -2495,7 +2504,14 @@ interface TutorialRuntime {
             send("set_tutorial_marker", { player_id: markerId, action: markerAction, focus });
         }
         const resolvedAnchor = !runtime.modalOpen ? anchorFor(targetStep, hud) : null;
-        if (runtime.episodeId === "deploy_ffa" && resolvedAnchor?.closePanel && resolvedAnchor.control) {
+        if (
+            runtime.episodeId === "deploy_ffa" &&
+            // A wait never sticks to a close button: the panel closes on its own when the
+            // order lands (patrol), so the hand must keep following the real objective.
+            targetStep.guide &&
+            resolvedAnchor?.closePanel &&
+            resolvedAnchor.control
+        ) {
             runtime.closeGuide = { step: targetStep.id, control: resolvedAnchor.control };
         }
         resolveTutorialCamera(

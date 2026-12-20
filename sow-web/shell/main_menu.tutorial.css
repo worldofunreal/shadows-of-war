@@ -3268,8 +3268,15 @@
   .sow-story__actions {
     padding: 0 20px;
   }
-  .sow-story__footer:empty {
+  /* Footer never renders here: its children live in the heading and the text flow. */
+  .sow-story__footer {
     display: none;
+  }
+  .sow-story__dialog {
+    grid-template-rows: auto auto;
+  }
+  .sow-story__conversation {
+    overflow: visible;
   }
   /* Continue rides the last text line instead of owning a full-width row. */
   .sow-story__body {
@@ -3283,10 +3290,15 @@
     min-height: 44px;
     font-size: 14px !important;
   }
+  /* Title-only steps: the chip rides the title line instead of an orphan row. */
+  .sow-story__scroll:has(.sow-story__body[hidden]) .sow-story__title,
+  .sow-story__scroll:has(.sow-story__body:empty) .sow-story__title {
+    display: inline;
+  }
   /* Full-height speaker column instead of the inline title avatar. */
   .sow-story.has-host.has-portrait .sow-story__dialog {
     grid-template-columns: clamp(98px, 16cqw, 148px) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
     gap: 0;
     padding: 0;
     overflow: hidden;

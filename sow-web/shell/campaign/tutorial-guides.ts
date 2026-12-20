@@ -588,6 +588,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (
             anchor &&
             !anchor.waiting &&
+            // Only a step that asks for a tap may be redirected to a panel's close button.
+            // Objectives that just wait (a ship under way, a City rising) must keep waiting.
+            step?.guide &&
             // Passive construction progress needs no input behind a panel.
             !(adaptive && step.id.endsWith("_ready")) &&
             (adaptive || (step?.guide && (step.guide.kind === "world" || step.guide.kind === "ui") &&
@@ -654,9 +657,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (port) return port;
             }
             if (triggerType === "warship_arrived") {
-                // The ship is sailing to the chosen water; the wait follows it.
+                // The ship is sailing to the chosen water; the wait follows it. A wait is
+                // never a "close the panel" instruction: patrol closes the sheet by itself.
                 const ship = mapGuideAnchor(tutorial.warship);
-                if (ship) return ship;
+                if (ship)
+                    return {
+                        ...ship,
+                        waiting: true,
+                        instruction: tr(step.hint_key || step.title_key),
+                    };
             }
             if (triggerType === "port_site") {
                 // The coastal City is still rising; the wait points at it.
