@@ -22,23 +22,25 @@ recipe_version = 3
 format = "webp"
 max_width = 128
 max_height = 128
-quality = 62
+quality = 76
 alpha = "preserve"
-resample = "mitchell"
+alpha_quality = 88
+resample = "lanczos"
 lossless = false
 max_bytes = 65536
-recipe_version = 2
+recipe_version = 3
 
 [profiles.avatar_portrait_256]
 format = "webp"
-max_width = 192
-max_height = 192
-quality = 65
+max_width = 256
+max_height = 256
+quality = 80
 alpha = "preserve"
-resample = "mitchell"
+alpha_quality = 90
+resample = "lanczos"
 lossless = false
-max_bytes = 65536
-recipe_version = 2
+max_bytes = 98304
+recipe_version = 3
 
 # CrazyGames avatar sheets: up to 2048 px square, holding many 128 or 192 px portraits.
 # Same quality as the loose portraits they replace.
@@ -81,23 +83,23 @@ recipe_version = 1
 format = "webp"
 max_width = 1280
 max_height = 720
-quality = 60
+quality = 75
 alpha = "strip"
-resample = "mitchell"
+resample = "lanczos"
 lossless = false
-max_bytes = 250000
-recipe_version = 2
+max_bytes = 350000
+recipe_version = 3
 
 [profiles.fullbleed_tall]
 format = "webp"
 max_width = 720
 max_height = 1280
-quality = 60
+quality = 75
 alpha = "strip"
-resample = "mitchell"
+resample = "lanczos"
 lossless = false
-max_bytes = 250000
-recipe_version = 2
+max_bytes = 350000
+recipe_version = 3
 
 # CrazyGames hero scenes: between the web (1280x720) and Poki (800x450) sizes.
 [profiles.cg_leader_wide]
@@ -336,6 +338,18 @@ resample = "mitchell"
 lossless = false
 max_bytes = 250000
 recipe_version = 2
+
+[profiles.campaign_sprite]
+format = "webp"
+max_width = 1200
+max_height = 1200
+quality = 82
+alpha = "preserve"
+alpha_quality = 90
+resample = "lanczos"
+lossless = false
+max_bytes = 327680
+recipe_version = 1
 
 [profiles.poki_thumbnail]
 format = "png"

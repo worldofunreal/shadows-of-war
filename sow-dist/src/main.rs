@@ -1052,6 +1052,9 @@ fn profile_for_distribution_path(path: &Path) -> Option<&'static str> {
             },
         );
     }
+    if path.starts_with("campaign/sprites/") {
+        return Some("campaign_sprite");
+    }
     if path.starts_with("campaign/") && name.ends_with(".poster.webp") {
         return Some("video_poster");
     }
@@ -1358,7 +1361,7 @@ const GENERATED_FILES: [(&str, &str); 4] = [
     ),
 ];
 const PORTRAIT_PX: u32 = 128;
-const HERO_PORTRAIT_PX: u32 = 192;
+const HERO_PORTRAIT_PX: u32 = 256;
 /// Landing shots (assets/site/media/<stem>.webp): until the owner drops a
 /// capture, each slot publishes current game art (dir, stem) so nothing stale shows.
 const SITE_STILLS: [(&str, (&str, &str)); 12] = [
