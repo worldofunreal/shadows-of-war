@@ -145,11 +145,8 @@ fn used_nation_palette_slots(players: &[Player]) -> Vec<bool> {
 }
 
 /// Campaign diplomacy colors are visual state only; they do not assign gameplay teams.
+/// Only allies change color (blue: your side). Everyone else keeps their own color.
 #[inline]
 pub fn campaign_relation_rgb(relation: crate::protocol::CampaignRelation) -> Option<[f32; 3]> {
-    match relation {
-        crate::protocol::CampaignRelation::Neutral => None,
-        crate::protocol::CampaignRelation::Allied => Some([0.2, 0.5, 1.0]),
-        crate::protocol::CampaignRelation::Enemy => Some([1.0, 0.2, 0.2]),
-    }
+    (relation == crate::protocol::CampaignRelation::Allied).then_some([0.2, 0.5, 1.0])
 }

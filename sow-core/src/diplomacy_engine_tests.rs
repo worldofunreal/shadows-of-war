@@ -326,6 +326,7 @@ mod alliance_lifecycle_tests {
             engine.campaign_relations.get(&2),
             Some(&crate::protocol::CampaignRelation::Enemy)
         );
+        // An enemy keeps its own color; only allies turn blue.
         let snapshot = engine.build_snapshot();
         assert_eq!(
             snapshot
@@ -334,7 +335,7 @@ mod alliance_lifecycle_tests {
                 .find(|player| player.id == 2)
                 .unwrap()
                 .color,
-            [1.0, 0.2, 0.2]
+            engine.state.player(2).unwrap().color
         );
     }
 
@@ -457,6 +458,7 @@ mod alliance_lifecycle_tests {
             engine.campaign_relations.get(&2),
             Some(&crate::protocol::CampaignRelation::Enemy)
         );
+        // An enemy keeps its own color; only allies turn blue.
         let snapshot = engine.build_snapshot();
         assert_eq!(
             snapshot
@@ -465,7 +467,7 @@ mod alliance_lifecycle_tests {
                 .find(|player| player.id == 2)
                 .unwrap()
                 .color,
-            [1.0, 0.2, 0.2]
+            engine.state.player(2).unwrap().color
         );
     }
 
@@ -498,6 +500,7 @@ mod alliance_lifecycle_tests {
             engine.campaign_relations.get(&2),
             Some(&crate::protocol::CampaignRelation::Enemy)
         );
+        // An enemy keeps its own color; only allies turn blue.
         let snapshot = engine.build_snapshot();
         assert_eq!(
             snapshot
@@ -506,7 +509,7 @@ mod alliance_lifecycle_tests {
                 .find(|player| player.id == 2)
                 .unwrap()
                 .color,
-            [1.0, 0.2, 0.2]
+            engine.state.player(2).unwrap().color
         );
     }
 
