@@ -555,6 +555,24 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         options.onHostCue?.("poke");
     }
+    /** Returns `"right"` or `"left"` when an open HUD sheet occupies that edge instead of a full-width bottom sheet. */
+    function openSidePanelSide(): "left" | "right" | null {
+        const viewW = root.clientWidth || doc.documentElement.clientWidth || 0;
+        if (viewW <= 0) return null;
+        const panels = doc.querySelectorAll<HTMLElement>(
+            ".sow-hud__sheet:not(.hidden):not(.is-closing), " +
+                ".sow-policies:not(.hidden):not(.is-closing), " +
+                ".sow-era:not(.hidden):not(.is-closing)",
+        );
+        for (const panel of panels) {
+            if (panel.hidden) continue;
+            const rect = panel.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0 || rect.width >= viewW * 0.72) continue;
+            if (rect.left >= viewW * 0.32 && rect.right >= viewW * 0.6) return "right";
+            if (rect.right <= viewW * 0.68 && rect.left <= viewW * 0.4) return "left";
+        }
+        return null;
+    }
     function renderHost(
         step: CampaignStep,
         modal: boolean,
@@ -575,11 +593,18 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
 
         let side = hostConfig.side === "right" ? "right" : "left";
         const anchor = context && context.anchor;
-        if (!modal && hostConfig.side === "auto") {
-            if (!firstAppearance && !spriteChanged && hostBox.dataset.hostModal === "false") {
+        const panelSide = !modal ? openSidePanelSide() : null;
+        if (panelSide) {
+            side = panelSide === "right" ? "left" : "right";
+        } else if (!modal && hostConfig.side === "auto") {
+            const viewW = root.clientWidth;
+            const anchorOnRight = viewW > 0 && Number.isFinite(anchor?.x) && anchor.x > viewW * 0.55;
+            if (anchorOnRight) {
+                side = "left";
+            } else if (!firstAppearance && !spriteChanged && hostBox.dataset.hostModal === "false") {
                 // An attack and its follow-up use the same pose as the frontier moves.
                 side = hostBox.dataset.hostSide === "right" ? "right" : "left";
-            } else if (Number.isFinite(anchor?.x) && anchor.x < root.clientWidth * 0.45) {
+            } else if (viewW > 0 && Number.isFinite(anchor?.x) && anchor.x < viewW * 0.45) {
                 side = "right";
             }
         }
