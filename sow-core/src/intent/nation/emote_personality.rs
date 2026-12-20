@@ -172,6 +172,10 @@ impl SowEngine {
         }
         let tick = self.state.tick;
         let tick_u32 = self.current_tick_u32();
+        let tick_rate_ms = self.state.config.tick_rate_ms;
+        if self.state.config.tutorial {
+            self.ai_emote_tutorial_border_greets(tick, tick_rate_ms);
+        }
         let fresh = u64::from(cfg.reciprocate_fresh_ticks);
         let min = cfg.check_window[0].max(1);
         let max = cfg.check_window[1].max(min);
@@ -511,12 +515,52 @@ impl SowEngine {
         }
     }
 
+    /// Tutorial-only: greet each map hero (Ghost/Nation, never Tribes) the first time
+    /// a live human player's border touches theirs.
+    fn ai_emote_tutorial_border_greets(&mut self, tick: u64, tick_rate_ms: f32) {
+        let humans: Vec<u16> = self
+            .state
+            .players
+            .iter()
+            .filter(|p| p.is_live_human() && p.alive && p.has_spawned)
+            .map(|p| p.id)
+            .collect();
+        for human_id in humans {
+            let neighbors: Vec<u16> = self
+                .state
+                .map
+                .neighbor_entries(human_id)
+                .iter()
+                .map(|&(id, _)| id)
+                .filter(|&id| id != 0)
+                .collect();
+            for bot_id in neighbors {
+                if self.tutorial_greeted_bots.contains(&(human_id, bot_id))
+                    || !self.ai_emote_tier_ok(bot_id)
+                {
+                    continue;
+                }
+                let scripted_active = self.state.player(bot_id).is_some_and(|p| {
+                    p.active_emote
+                        .is_some_and(|e| e.scripted && !e.expired(tick, tick_rate_ms))
+                });
+                if scripted_active || self.ai_emote_start(bot_id, EmoteKind::Greet, Some(human_id))
+                {
+                    self.tutorial_greeted_bots.insert((human_id, bot_id));
+                }
+            }
+        }
+    }
+
     /// Greet on a freshly formed alliance (canonical formation point, both directions):
     /// a private handshake notice to the live-human party. Bot↔bot alliances stay silent.
+    /// In tutorial matches, map heroes celebrate (`EmoteKind::Celebrate`) without being
+    /// gated by prior greeting cooldowns.
     pub(crate) fn ai_emote_alliance_formed(&mut self, a: u16, b: u16) {
         if !self.state.config.ai.emote.enabled {
             return;
         }
+        let tutorial = self.state.config.tutorial;
         for (bot_id, other) in [(a, b), (b, a)] {
             if self.ai_emote_tier_ok(bot_id)
                 && self
@@ -524,7 +568,11 @@ impl SowEngine {
                     .player(other)
                     .is_some_and(|p| p.alive && p.is_live_human())
             {
-                self.ai_emote_emit_directed(bot_id, EmoteKind::Greet, other, true);
+                if tutorial {
+                    self.ai_emote_start(bot_id, EmoteKind::Celebrate, Some(other));
+                } else {
+                    self.ai_emote_emit_directed(bot_id, EmoteKind::Greet, other, true);
+                }
             }
         }
     }
