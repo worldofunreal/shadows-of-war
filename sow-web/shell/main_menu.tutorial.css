@@ -2448,7 +2448,7 @@
 
 @media (max-width: 780px), (max-height: 560px) {
   .sow-story.has-host.is-modal .sow-story__host-figure {
-    height: clamp(300px, 56svh, 520px);
+    height: clamp(180px, 40svh, 280px);
   }
   .sow-story__host[data-host-modal="false"] .sow-story__host-figure {
     height: clamp(160px, 28svh, 240px);
@@ -2477,12 +2477,58 @@
   }
 }
 
-/* Portrait has no room for the host: Six Sky and her speech bubble stay
-   landscape-only; guide cards and the gesture hand still lead the lesson. */
+/* Portrait: Six Sky's sprite renders behind #sow-hud (z-index: 40 < 90) so HUD
+   buttons and panels always stay visible and clickable on top; only her speech
+   bubble stays on the top layer (#sow-story, z-index: 260). */
+.sow-story-host-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  overflow: hidden;
+}
+.sow-story-host-backdrop .sow-story__host-figure {
+  position: absolute;
+  bottom: max(68px, calc(env(safe-area-inset-bottom, 0px) + 60px));
+  height: clamp(200px, 34svh, 300px);
+  opacity: 0.92;
+  transition: left 260ms cubic-bezier(0.2, 0.8, 0.2, 1), right 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sow-story-host-backdrop[data-host-side="left"] .sow-story__host-figure {
+  left: max(4px, var(--sow-sal, env(safe-area-inset-left, 0px)));
+}
+.sow-story-host-backdrop[data-host-side="right"] .sow-story__host-figure {
+  right: max(4px, var(--sow-sar, env(safe-area-inset-right, 0px)));
+}
+.sow-story-host-backdrop[data-host-flip="true"] .sow-story__host-sprite {
+  transform: scaleX(-1);
+}
+.sow-story-host-backdrop[data-host-idle="breathe"] .sow-story__host-figure {
+  animation: host-idle-breathe 3.4s ease-in-out infinite;
+}
+.sow-story-host-backdrop[data-host-idle="point_bob"] .sow-story__host-figure {
+  animation: host-idle-point 1.65s ease-in-out infinite;
+}
+.sow-story-host-backdrop[data-host-idle="cheer"] .sow-story__host-figure {
+  animation: host-idle-cheer 1.15s ease-in-out infinite;
+}
 @media (orientation: portrait) {
-  .sow-story__host,
   .sow-story__confetti {
     display: none !important;
+  }
+  .sow-story.is-modal .sow-story__host {
+    display: none !important;
+  }
+  .sow-story__host[data-host-modal="false"] {
+    bottom: max(124px, calc(env(safe-area-inset-bottom, 0px) + 116px));
+  }
+  .sow-story__host[data-host-modal="false"] .sow-story__host-callout {
+    margin-top: 0;
+    max-width: min(260px, 68vw);
+  }
+  .sow-story__host[data-host-modal="false"] .sow-story__host-callout::before,
+  .sow-story__host[data-host-modal="false"] .sow-story__host-callout::after {
+    display: none;
   }
 }
 
@@ -3270,36 +3316,41 @@
 .sow-story__footer {
   display: none;
 }
+.sow-story__scroll {
+  display: flow-root;
+}
 .sow-story__body {
   display: inline;
 }
 .sow-story__continue {
+  float: inline-end;
   display: inline-flex;
-  vertical-align: middle;
-  margin-block-start: 10px;
-  margin-inline-start: 12px;
+  margin-block: 4px 0;
+  margin-inline: 12px 0;
   min-height: 44px;
   font-size: 14px !important;
 }
-/* Title-only steps: the chip rides the title line instead of an orphan row. */
+/* Title-only steps: let the chip share the title line at the far end. */
 .sow-story__scroll:has(.sow-story__body[hidden]) .sow-story__title,
 .sow-story__scroll:has(.sow-story__body:empty) .sow-story__title {
   display: inline;
 }
-/* Full-height speaker column instead of the inline title avatar, in every aspect. */
+/* Full-height speaker column on landscape; portrait switches to a 1:1 avatar header below. */
 .sow-story.has-portrait .sow-story__dialog,
 .sow-story.has-host.has-portrait .sow-story__dialog {
-  grid-template-columns: clamp(110px, 14cqw, 200px) minmax(0, 1fr);
+  grid-template-columns: clamp(124px, 14cqw, 168px) minmax(0, 1fr);
   grid-template-rows: auto auto;
   gap: 0;
   padding: 0;
   overflow: hidden;
 }
 .sow-story.has-portrait .sow-story__conversation,
-.sow-story.has-portrait .sow-story__scroll,
-.sow-story.has-host.has-portrait .sow-story__conversation,
-.sow-story.has-host.has-portrait .sow-story__scroll {
+.sow-story.has-host.has-portrait .sow-story__conversation {
   display: block;
+}
+.sow-story.has-portrait .sow-story__scroll,
+.sow-story.has-host.has-portrait .sow-story__scroll {
+  display: flow-root;
 }
 .sow-story.has-portrait .sow-story__heading,
 .sow-story.has-host.has-portrait .sow-story__heading {
@@ -3348,15 +3399,104 @@
   grid-row: 2;
   padding: 0 18px;
 }
-/* The speech-bubble modal keeps readable width and horizontal centering. */
+/* Center the modal cleanly in BOTH full and compact landscape (`left: auto` previously
+   cancelled inset-inline's start edge and pinned the card hard to the right). */
 .sow-story.has-host.is-modal .sow-story__dialog {
-  inset-inline: 12px;
-  left: auto;
-  width: min(100% - 24px, max(640px, 46cqw));
-  max-width: none;
+  inset-inline: 0;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: min(calc(100% - 24px), max(560px, 46cqw));
+  max-width: min(calc(100% - 24px), 740px);
 }
 .sow-story.has-host.is-modal .sow-story__dialog:has(.sow-story__choices:not(:empty)) {
-  width: min(100% - 24px, max(820px, 54cqw));
+  width: min(calc(100% - 24px), max(680px, 54cqw));
+  max-width: min(calc(100% - 24px), 860px);
+}
+
+/* Portrait: keep a crisp 1:1 rounded avatar beside the title so it never stretches
+   into a narrow 9:16 strip, and give the body text full card width below. */
+@media (orientation: portrait) {
+  .sow-story.has-portrait .sow-story__dialog,
+  .sow-story.has-host.has-portrait .sow-story__dialog {
+    inset-inline: 12px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    margin-inline: 0;
+    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    gap: 10px 12px;
+    padding: 14px 16px;
+    align-items: start;
+  }
+  .sow-story.has-portrait .sow-story__conversation,
+  .sow-story.has-portrait .sow-story__scroll,
+  .sow-story.has-host.has-portrait .sow-story__conversation,
+  .sow-story.has-host.has-portrait .sow-story__scroll {
+    display: contents;
+  }
+  .sow-story.has-portrait .sow-story__heading,
+  .sow-story.has-host.has-portrait .sow-story__heading {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-bottom: 0;
+  }
+  .sow-story.has-portrait .sow-story__portrait,
+  .sow-story.has-host.has-portrait .sow-story__portrait {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    inline-size: 56px;
+    block-size: 56px;
+    aspect-ratio: 1;
+    border: 1px solid color-mix(in srgb, var(--story-accent) 45%, var(--story-line));
+    border-radius: 12px;
+  }
+  .sow-story.has-portrait .sow-story__portrait-line,
+  .sow-story.has-portrait .sow-story__portrait::after,
+  .sow-story.has-host.has-portrait .sow-story__portrait-line,
+  .sow-story.has-host.has-portrait .sow-story__portrait::after {
+    display: none;
+  }
+  .sow-story.has-portrait .sow-story__title,
+  .sow-story.has-host.has-portrait .sow-story__title {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    margin: 0;
+    font-size: clamp(18px, 5vw, 22px);
+    line-height: 1.15;
+  }
+  .sow-story.has-portrait .sow-story__body,
+  .sow-story.has-host.has-portrait .sow-story__body {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: block;
+    font-size: clamp(14px, 3.8vw, 16px);
+    line-height: 1.45;
+  }
+  .sow-story.has-portrait .sow-story__dialog:has(.sow-story__title[hidden]) .sow-story__body,
+  .sow-story.has-host.has-portrait .sow-story__dialog:has(.sow-story__title[hidden]) .sow-story__body {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+  }
+  .sow-story.has-portrait .sow-story__continue,
+  .sow-story.has-host.has-portrait .sow-story__continue {
+    float: none;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: end;
+    margin: 4px 0 0;
+  }
+  .sow-story.has-portrait .sow-story__actions,
+  .sow-story.has-host.has-portrait .sow-story__actions {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    padding: 0;
+  }
 }
 
 /* Centering and the mid-screen host only where they fit without overlapping the
@@ -3379,5 +3519,21 @@
   .sow-story__confetti {
     top: 50%;
     bottom: auto;
+  }
+}
+/* Shorter landscape viewports: keep Six Sky grounded below the top-left nameplate
+   instead of centering her head onto the gold/troops panel or jumping between steps. */
+@media (orientation: landscape) and (max-height: 620px) {
+  .sow-story__host,
+  .sow-story.has-host.is-modal .sow-story__host {
+    top: auto;
+    bottom: clamp(78px, 16svh, 112px);
+    translate: none;
+  }
+  .sow-story.has-host.is-modal .sow-story__host-figure {
+    height: clamp(180px, 44svh, 280px);
+  }
+  .sow-story__host[data-host-modal="false"] .sow-story__host-figure {
+    height: clamp(150px, 32svh, 220px);
   }
 }

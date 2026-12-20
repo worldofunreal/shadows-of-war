@@ -115,6 +115,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostNudgeStepId: string | null = null,
         hostNudgeFired = false,
         lastHostStepId: string | null = null,
+        lastCalloutText = "",
         lastHostSprite: string | null = null,
         hostPoseRequestId = 0,
         hostPokeIndex = 0,
@@ -262,6 +263,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostPokeAnimation.cancel();
             hostPokeAnimation = null;
         }
+        if (hostBackdrop) {
+            hostBackdrop.hidden = true;
+            if (hostFigure.parentElement === hostBackdrop) hostBox.insertBefore(hostFigure, hostCallout);
+        }
         hostNudgeStepId = null;
         hostNudgeFired = false;
         lastHostStepId = null;
@@ -272,6 +277,26 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostConfetti.replaceChildren();
         stage.hidden = true;
         root.classList.remove("has-host");
+    }
+    let hostBackdrop: HTMLElement | null = null;
+    function syncHostLayer(portraitBehindHud: boolean) {
+        if (portraitBehindHud) {
+            if (!hostBackdrop) {
+                hostBackdrop = doc.createElement("div");
+                hostBackdrop.className = "sow-story-host-backdrop";
+                hostBackdrop.setAttribute("aria-hidden", "true");
+                hostBackdrop.hidden = true;
+                (root.parentElement || doc.body).insertBefore(hostBackdrop, root);
+            }
+            hostBackdrop.dataset.hostSide = hostBox.dataset.hostSide || "left";
+            hostBackdrop.dataset.hostFlip = hostBox.dataset.hostFlip || "false";
+            hostBackdrop.dataset.hostIdle = hostBox.dataset.hostIdle || "none";
+            if (hostFigure.parentElement !== hostBackdrop) hostBackdrop.appendChild(hostFigure);
+            hostBackdrop.hidden = false;
+        } else {
+            if (hostBackdrop) hostBackdrop.hidden = true;
+            if (hostFigure.parentElement !== hostBox) hostBox.insertBefore(hostFigure, hostCallout);
+        }
     }
     let masteryTimer = 0,
         masteryAnimations: Animation[] = [],
@@ -565,6 +590,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostBox.dataset.hostInteractive = modal && hostConfig.interactive === true ? "true" : "false";
         // Host sprites face right, so a host on the right is mirrored to point into the screen.
         hostBox.dataset.hostFlip = String(side === "right");
+        // In portrait live steps, Six Sky's sprite moves behind #sow-hud while her callout stays on top.
+        const portraitBehindHud =
+            !modal && view?.matchMedia?.("(orientation: portrait)").matches === true;
+        syncHostLayer(portraitBehindHud);
 
         if (stepChanged) {
             lastHostStepId = step.id;
@@ -594,6 +623,21 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             setText(hostCalloutText, calloutText);
             hostCallout.hidden = !calloutText;
             hostCallout.classList.toggle("is-nudged", hostNudgeFired);
+            // A step that talks again (the next tap of a count) gets the same hop as a nudge.
+            if (!stepChanged && lastCalloutText && calloutText && calloutText !== lastCalloutText) {
+                if (!reducedMotion && !liteEffects && typeof hostFigure.animate === "function")
+                    hostFigure.animate(
+                        [
+                            { transform: "translateY(0)" },
+                            { transform: "translateY(-14px) scale(1.04)", offset: 0.35 },
+                            { transform: "translateY(0)", offset: 0.65 },
+                            { transform: "translateY(-8px)", offset: 0.82 },
+                            { transform: "translateY(0)" },
+                        ],
+                        { duration: 520, easing: "cubic-bezier(.2,.8,.3,1)" },
+                    );
+            }
+            lastCalloutText = calloutText;
             if (
                 hostConfig.nudge_key &&
                 !hostNudgeFired &&
@@ -1970,6 +2014,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             clearHomeGuideAnimation();
             clearCelebrationTimers();
             clearHostState();
+            if (hostBackdrop) {
+                hostBackdrop.remove();
+                hostBackdrop = null;
+            }
             clearNudge();
             clearGuideMetric();
             destroyed = true;
