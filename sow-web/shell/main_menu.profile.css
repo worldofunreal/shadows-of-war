@@ -4320,7 +4320,20 @@ button.sow-heroes__rarity-tag:focus-visible {
   }
 
   #sow-menu [data-screen-panel="heroes"] .sow-heroes__grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    /* Readability floor: the card spends 68px of art + 20px padding + 12px gap before
+       any text, so a 150px track left ~50px for the name, civilization and weekly badge.
+       210px keeps every column wide enough to read; narrow rosters drop to one column. */
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
     gap: 8px;
+  }
+
+  /* A long civilization ("TIERRAS ALTAS DE ETIOPÍA") still does not fit one line at this
+     width, so it takes a second line instead of being cut to "TIERRA...". */
+  #sow-menu [data-screen-panel="heroes"] .sow-heroes__card-copy small {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    line-height: 1.25;
   }
 }
