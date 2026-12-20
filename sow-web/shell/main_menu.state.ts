@@ -884,6 +884,7 @@ export interface HudTutorial {
     active_nuke?: unknown;
     warship?: unknown;
     active_boat?: unknown;
+    facts?: { guide_focus?: string; [key: string]: unknown };
 }
 
 export type HudBuildingLodKey =

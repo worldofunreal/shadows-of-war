@@ -11417,6 +11417,16 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       // Fleet is a payload-derived sheet: it holds the panel slot while warships
       // are selected and no other sheet is open. Moving it into a sheet never
       // clears the selection; it only yields the slot to another panel.
+      // While the tutorial guides Move/Patrol the sheet must stay reachable, so it takes
+      // the slot back instead of leaving the order buttons hidden behind another panel.
+      const fleetGuideFocus = hud.tutorial?.facts?.guide_focus;
+      if (
+        fleetSelected &&
+        activeHudPanel !== "fleet" &&
+        (fleetGuideFocus === "fleet" || fleetGuideFocus === "fleet_move")
+      ) {
+        setHudPanel("fleet");
+      }
       if (fleetSelected && activeHudPanel === null) activeHudPanel = "fleet";
       else if (!fleetSelected && activeHudPanel === "fleet") activeHudPanel = null;
       const fleetVisible =

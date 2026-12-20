@@ -3275,9 +3275,6 @@
   .sow-story__dialog {
     grid-template-rows: auto auto;
   }
-  .sow-story__conversation {
-    overflow: visible;
-  }
   /* Continue rides the last text line instead of owning a full-width row. */
   .sow-story__body {
     display: inline;

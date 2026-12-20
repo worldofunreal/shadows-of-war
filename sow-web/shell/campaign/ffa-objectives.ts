@@ -470,15 +470,19 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             }
         }
         if (satisfied && active === "warship_patrol") learned.add("naval");
-        if (f.warship_move_orders && f.warship_patrol_orders) learned.add("naval");
+        // Only the completed patrol lesson marks the school learned. Cumulative move/patrol
+        // counters would skip the whole chain (coast City -> Port -> warship orders) on an
+        // account that once ordered a ship without ever being taught it.
         if (!learned.has("naval")) {
+            // An actionable coastal site teaches even when the shoreline flag is stale.
+            const coastalSite = f.has_shore || f.port_site_ready || f.coast_city_needed;
             // Always teach building a coastal Port before warship orders, even if a warship already exists.
-            if (!ready.Port && !busy.Port && f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
+            if (!ready.Port && !busy.Port && coastalSite && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
                 if (!learned.has("naval_intro")) return "naval_intro";
             }
             if (!ready.Port) {
                 if (busy.Port) return "port_ready";
-                if (f.has_shore && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
+                if (coastalSite && seconds >= retryPort && (!f.placing || f.guide_focus === "naval")) {
                     if (f.guide_focus !== "naval" || f.port_site_ready) return "port_place";
                     if (busy.City) return "coast_city_ready";
                     if (f.coast_city_needed)
