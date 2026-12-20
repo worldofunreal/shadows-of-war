@@ -21,9 +21,9 @@ export type SchoolId = (typeof SCHOOL_IDS)[number];
 // back to a prerequisite without replaying its dialogue or its rewards.
 export const lessons = {
     deployment: ["intro", "spawn", "countdown"],
-    camera: ["camera_focus", "camera_intro", "zoom", "pan", "zoom_in", "home"],
-    // Owner's expansion school: a tap aims the troops, then they spread. A boxed-in spawn attacks instead.
-    expansion: ["expand_intro", "expand", "expand_watch", "expand_again", "expand_spread", "attack_tribe"],
+    camera: ["camera_focus", "camera_intro", "zoom", "pan", "home", "zoom_in"],
+    // Owner's expansion school: 3 guided taps teach expansion, then troops spread. A boxed-in spawn attacks instead.
+    expansion: ["expand", "expand_watch", "attack_tribe"],
     combat: ["ratio_intro", "ratio"],
     // Tribes are the game's food: reach one, call the wilderness push back, then eat it.
     tribes: [
@@ -32,6 +32,10 @@ export const lessons = {
         "tribe_recall",
         "tribe_attack",
         "tribe_conquer",
+        "tribe_return_intro",
+        "tribe_hunt",
+        "tribe_hunt_2",
+        "tribe_hunt_3",
         "tribe_eaten",
     ],
     diplomacy: [
@@ -170,6 +174,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     let restoreCity = learned.has("development");
     let holdStepId: string | null = null;
     let holdUntilMs = 0;
+    let holdStartedMs = 0;
     let watchStepId: string | null = null;
     let watchEnteredAt = 0;
     let sawNukeInFlight = false;
@@ -179,9 +184,10 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     let rankingsArrivedAt = 0;
     // When each aimed tap landed: the troops get a few seconds on screen before the next lesson.
     const tappedAt = new Map<string, number>();
-    const WATCH_MS = 3500;
+    const WATCH_MS = 2400;
     let reachSince = 0;
     let tribesAtFind: number | null = null;
+    const huntSince: Record<string, number> = {};
     const watching = (cue: string) => Date.now() - (tappedAt.get(cue) ?? 0) < WATCH_MS;
     const celebratedSchools = new Set<string>();
     let schoolsPrimed = false;
@@ -235,7 +241,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         const cue = traitor === "requested_ally" ? "betray_requested_intro" : "betray_offering_intro";
         if (!learned.has(cue)) return cue;
         learned.add("betrayal_done");
-        return learned.has("emote_threat") ? null : "emote_threat";
+        return null;
     }
 
     function isSchoolComplete(id: SchoolId, f: CampaignRecord): boolean {
@@ -309,21 +315,21 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         }
     }
 
+    function isCameraReactionCue(cue: string): boolean {
+        return cue === "zoom" || cue === "pan" || cue === "home" || cue === "zoom_in";
+    }
+
     function shouldHoldAfterComplete(step: CampaignStep, cue: string): boolean {
+        if (isCameraReactionCue(cue)) return true;
         // A paused guide (e.g. the troop slider) may have no more HUD frames.
         if (step.type === "scene" || step.pause_game) return false;
         if (
             cue === "spawn" ||
             cue === "countdown" ||
             cue === "era_offer" ||
-            cue === "home" ||
-            cue === "pan" ||
             cue === "expand" ||
             cue === "expand_watch" ||
-            cue === "expand_spread" ||
             cue === "tribe_recall" ||
-            cue === "zoom" ||
-            cue === "zoom_in" ||
             cue === "rankings_open" ||
             cue === "rankings_focus" ||
             cue === "rankings_close" ||
@@ -390,30 +396,31 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         if (f.era_offer_open && !busyWithPlacement) return "era_offer";
         aidChoice(f);
 
-        for (const cue of ["expand", "expand_again"]) {
-            if (satisfied && active === cue && !learned.has(cue)) {
-                learned.add(cue);
-                tappedAt.set(cue, Date.now());
-            }
+        if (satisfied && active === "expand" && !learned.has("expand")) {
+            learned.add("expand");
+            tappedAt.set("expand", Date.now());
         }
         if (satisfied && active === "attack_tribe") learned.add("expansion_done");
         if (!learned.has("expansion_done")) {
-            if (!learned.has("expand_intro")) return "expand_intro";
             // A boxed-in spawn only has neighbors: the same tap, aimed at one.
             const boxedIn =
                 (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") && !f.can_expand;
             // Walled in after at least one tap (no wilderness frontier left): the lesson is done, move on.
             if (boxedIn && Number(f.wilderness_orders_accepted || 0) > 0)
-                for (const cue of ["expand", "expand_again", "expansion"]) learned.add(cue);
+                for (const cue of ["expand", "expansion"]) learned.add(cue);
             if (!learned.has("expand")) {
                 if (!boxedIn && !learned.has("expansion")) return "expand";
                 learned.add("expansion");
                 return "attack_tribe";
             }
             if (watching("expand")) return "expand_watch";
-            if (!learned.has("expand_again") && !boxedIn) return "expand_again";
-            if (watching("expand_again")) return "expand_spread";
             learned.add("expansion_done");
+        }
+        // Build the first City right after expanding so its Ancient Era policy offer lands before tribe combat.
+        if (!ready.City && !learned.has("development")) {
+            if (!learned.has("gold_intro") && !busy.City) return "gold_intro";
+            if (!learned.has("city_intro") && !busy.City) return "city_intro";
+            return busy.City?.level >= 1 ? "city_era2_ready" : busy.City ? "city_ready" : "city_place";
         }
         if (!learned.has("combat")) {
             if (ui.attack_ratio && Number(f.attack_ratio) >= 0.25 - 0.005) learned.add("ratio");
@@ -455,6 +462,16 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 if (alive.length < tribesAtFind) learned.add("tribe_conquer");
                 else return learned.has("tribe_attack") ? "tribe_conquer" : "tribe_attack";
             }
+            // Three tribes in all before alliances; one out of reach must not block the tutorial.
+            if (learned.has("tribe_conquer")) {
+                if (!learned.has("tribe_return_intro")) return "tribe_return_intro";
+                for (const [role, cue] of [["tribe", "tribe_hunt"], ["tribe_2", "tribe_hunt_2"], ["tribe_3", "tribe_hunt_3"]]) {
+                    if (learned.has(cue)) continue;
+                    huntSince[cue] ??= seconds;
+                    if (dead(role) || seconds - huntSince[cue] > 240) learned.add(cue);
+                    else return cue;
+                }
+            }
             if (learned.has("tribe_conquer") && !learned.has("tribe_eaten")) return "tribe_eaten";
             learned.add("tribes");
         }
@@ -480,9 +497,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             if (f.live_allies?.includes("requested_ally") && !learned.has("ally_sealed")) {
                 if (active !== "ally_sealed") return "ally_sealed";
                 learned.add("ally_sealed");
-            }
-            if (f.live_allies?.includes("requested_ally") && !learned.has("emote_help")) {
-                return "emote_help";
             }
             // ...and accepts another, so there are allies to lose later.
             if (
@@ -715,7 +729,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                         const settled = !f.camera_motion_active || now - rankingsFocusedAt >= 1500;
                         if (!settled) return "rankings_focus";
                         if (!rankingsArrivedAt) rankingsArrivedAt = now;
-                        if (now - rankingsArrivedAt < 1000) return "rankings_focus";
+                        if (now - rankingsArrivedAt < 350) return "rankings_focus";
                         learned.add("rankings_focus");
                     }
                     return "rankings_close";
@@ -815,22 +829,71 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 if (holdStepId === step.id && targetId !== step.id) {
                     holdStepId = null;
                     holdUntilMs = 0;
+                    holdStartedMs = 0;
                 }
                 return targetId;
             }
             const now = Date.now();
             if (holdStepId !== step.id) {
                 holdStepId = step.id;
-                // A sealed alliance stays up while the camera travels to the ally (up to 2.8 s), then a moment to read it.
-                holdUntilMs = now + (cue.endsWith("_sealed") ? 3500 : cue.endsWith("_watch") ? 1500 : 1300);
+                holdStartedMs = now;
+                // Give each completed step a brief reaction beat so actions feel felt, not instant jumps.
+                const holdMs = cue.endsWith("_sealed")
+                    ? 2600
+                    : cue === "home"
+                      ? 180
+                      : cue === "pan"
+                        ? 180
+                        : cue === "zoom"
+                          ? 180
+                          : cue === "zoom_in"
+                            ? 180
+                            : cue.endsWith("_watch")
+                              ? 500
+                              : 350;
+                holdUntilMs = now + holdMs;
                 return step.id;
             }
-            if (now < holdUntilMs) {
+            // Wait for the Home camera glide to finish (capped at 1.5 s so it can never stall).
+            const homeGliding = cue === "home" && f.camera_motion_active === true && now - holdStartedMs < 1500;
+            if (now < holdUntilMs || homeGliding) {
                 return step.id;
             }
             holdStepId = null;
             holdUntilMs = 0;
+            holdStartedMs = 0;
             return targetId;
+        },
+        holdRemainingMs(stepId: string): number | null {
+            const now = Date.now();
+            const waits: number[] = [];
+            if (holdStepId === stepId) {
+                if (holdUntilMs > now) waits.push(holdUntilMs - now);
+                if (stepId === prefix + "home" && holdStartedMs > 0 && now - holdStartedMs < 1500) {
+                    waits.push(holdStartedMs + 1500 - now);
+                }
+            }
+            if (stepId === prefix + "expand_watch") {
+                const tapAt = tappedAt.get("expand");
+                if (tapAt != null && tapAt + WATCH_MS > now) waits.push(tapAt + WATCH_MS - now);
+            }
+            if (stepId === prefix + "rankings_focus") {
+                if (rankingsArrivedAt > 0 && rankingsArrivedAt + 350 > now) {
+                    waits.push(rankingsArrivedAt + 350 - now);
+                } else if (rankingsFocusedAt > 0 && rankingsFocusedAt + 1500 > now) {
+                    waits.push(rankingsFocusedAt + 1500 - now);
+                }
+            }
+            if (
+                stepId !== prefix + "expand_watch" &&
+                stepId.endsWith("_watch") &&
+                !sawNukeInFlight &&
+                watchEnteredAt > 0 &&
+                watchEnteredAt + 3500 > now
+            ) {
+                waits.push(watchEnteredAt + 3500 - now);
+            }
+            return waits.length ? Math.max(1, Math.min(...waits)) : null;
         },
         objective(id: string) {
             return objectiveFor.get(id);

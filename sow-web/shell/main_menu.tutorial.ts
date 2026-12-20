@@ -43,6 +43,15 @@ const TUTORIAL_NUKE_GOLD_STEPS: Record<
     deploy_ffa_mirv_launch: { kind: "MIRV", tierIdx: 2 },
 };
 
+// Attacks on whichever tribe or hero touches the border: the marker follows that border.
+// The hunts stay pinned to tribe, tribe_2 and tribe_3 on purpose, so they are not listed.
+const TUTORIAL_BORDER_ATTACK_STEPS = [
+    "deploy_ffa_attack_tribe",
+    "deploy_ffa_tribe_attack",
+    "deploy_ffa_tribe_conquer",
+    "deploy_ffa_dominate",
+];
+
 interface LoadedTutorialEpisode {
     definition: CampaignDefinition;
     roster: CampaignRoster;
@@ -1107,11 +1116,13 @@ interface TutorialRuntime {
         );
     }
 
-    function focusWorldFields(x: number, y: number) {
+    function focusWorldFields(x: number, y: number, readable = false) {
         return {
             x,
             y,
             shot: { kind: "link", from_x: x, from_y: y, seconds: 2.0 },
+            // The native side zooms in until districts draw (build and upgrade targets).
+            ...(readable ? { readable: true } : {}),
         };
     }
 
@@ -1129,8 +1140,9 @@ interface TutorialRuntime {
         x: number,
         y: number,
         isCurrent: () => boolean,
+        readable = false,
     ) {
-        return scheduleTutorialCameraMove(key, stepId, focusWorldFields(x, y), isCurrent);
+        return scheduleTutorialCameraMove(key, stepId, focusWorldFields(x, y, readable), isCurrent);
     }
 
     function trackExperience(name: string, props?: CampaignRecord) {
@@ -1790,13 +1802,11 @@ interface TutorialRuntime {
         clearTutorialCameraMove("action:");
         const isActiveBorderStep = [
             "deploy_ffa_expand_watch",
-            "deploy_ffa_expand_spread",
             "deploy_ffa_attack_tribe",
             "deploy_ffa_tribe_conquer",
             "deploy_ffa_dominate",
         ].includes(stepId);
-        const isGuidedExpandStep =
-            stepId === "deploy_ffa_expand" || stepId === "deploy_ffa_expand_again";
+        const isGuidedExpandStep = stepId === "deploy_ffa_expand";
         const expansionAction = Boolean(
             targetStep.guide?.kind === "world" && targetStep.guide.target === "expand" ||
             (markerIsCurrent &&
@@ -1924,9 +1934,26 @@ interface TutorialRuntime {
             const isWarshipGuide = isWarshipSelectionGuide || isWarshipSailGuide;
             const needsWarshipFrame =
                 isWarshipGuide && !warshipGuideAnchorIsFramed(guideAnchor, hud);
+            // Build and upgrade lessons take the camera to the building once, on screen or not,
+            // and zoom in until districts draw (the native side picks the zoom from the LOD).
+            const buildGuide = ["build_site", "upgrade_building", "upgrade_structure"].includes(
+                String(targetStep.guide?.target),
+            );
+            const buildFocusKey =
+                buildGuide &&
+                guideAnchor &&
+                Number.isFinite(Number(guideAnchor.worldX)) &&
+                Number.isFinite(Number(guideAnchor.worldY))
+                    ? stepId +
+                      ":" +
+                      Math.round(Number(guideAnchor.worldX) / 24) +
+                      "," +
+                      Math.round(Number(guideAnchor.worldY) / 24)
+                    : null;
+            const buildFocusPending = Boolean(buildFocusKey && runtime.guideAutoFocusKey !== buildFocusKey);
             if (
                 guideAnchor &&
-                (guideAnchor.offscreen || needsWarshipFrame) &&
+                (guideAnchor.offscreen || needsWarshipFrame || buildFocusPending) &&
                 (!guideAnchor.waiting || isWarshipSailGuide) &&
                 (!guideAnchor.control || isWarshipSailGuide) &&
                 Number.isFinite(Number(guideAnchor.worldX)) &&
@@ -1985,10 +2012,16 @@ interface TutorialRuntime {
                                     return false;
                                 }
                                 const liveAnchor = anchorFor(current.step, latest);
-                                if (!liveAnchor?.offscreen) return false;
+                                // On screen, a build target is focused once per spot, not on every `refocus` tick.
+                                if (
+                                    !liveAnchor?.offscreen &&
+                                    !(buildGuide && runtime.guideAutoFocusKey !== guideFocusKey)
+                                )
+                                    return false;
                                 runtime.guideAutoFocusKey = guideFocusKey;
                                 return true;
                             },
+                            buildGuide,
                         );
                     }
                 }
@@ -2446,15 +2479,16 @@ interface TutorialRuntime {
             const marked = campaignPlayer(hud, markerTarget);
             if (marked && Number.isInteger(Number(marked.id))) markerId = Number(marked.id);
         }
-        const tribeAttack = machineView.step.id === "deploy_ffa_attack_tribe" && !machineView.exchange;
-        if (tribeAttack && Number(tutorial.assault_owner) > 0) markerId = Number(tutorial.assault_owner);
+        const borderAttack =
+            TUTORIAL_BORDER_ATTACK_STEPS.includes(machineView.step.id) && !machineView.exchange;
+        if (borderAttack && Number(tutorial.assault_owner) > 0) markerId = Number(tutorial.assault_owner);
         const guideTarget = machineView.step.guide;
         const guideTrigger = machineView.step.trigger;
         const markerAction =
             markerId !== null &&
             machineView.exchange_phase !== "dialogue" &&
             guideTarget?.kind === "world" &&
-            (tribeAttack || ["target_action", "nameplate", "player", "expand"].includes(guideTarget.target)) &&
+            (borderAttack || ["target_action", "nameplate", "player", "expand"].includes(guideTarget.target)) &&
             guideTrigger &&
             ["attack", "contact", "defeated", "eliminated"].includes(guideTrigger.type)
                 ? guideTrigger.type === "contact"

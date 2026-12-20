@@ -5,7 +5,8 @@ import type { CampaignRecord, CampaignStep } from "./campaign/types.ts";
 // Everything before the naval school, already learned, so `choose` reaches the naval branch.
 const PRIOR_SCHOOLS = [
     "intro",
-    "landed",
+    "camera_focus",
+    "camera_intro",
     "zoom_in",
     "pan",
     "home",

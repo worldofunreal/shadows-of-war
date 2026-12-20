@@ -482,7 +482,11 @@ impl SowEngine {
             GameplayIntent::BreakAlliance { target_player } => {
                 let target = *target_player;
                 if self.ai_emote_target_ok(target) {
-                    self.ai_emote_emit_directed(bot_id, EmoteKind::Threat, target, true);
+                    if self.state.config.tutorial {
+                        self.ai_emote_start(bot_id, EmoteKind::Threat, Some(target));
+                    } else {
+                        self.ai_emote_emit_directed(bot_id, EmoteKind::Threat, target, true);
+                    }
                 } else {
                     self.ai_emote_emit(bot_id, EmoteKind::Threat, true);
                 }

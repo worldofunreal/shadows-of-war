@@ -763,6 +763,10 @@ export function create(
                 );
             }
         }
+        if (planner && !state.done && !dialogueActive && !exchange) {
+            const holdDelay = planner.holdRemainingMs?.(state.id);
+            if (holdDelay != null && Number.isFinite(holdDelay)) remaining.push(holdDelay);
+        }
         return remaining.length ? Math.max(1, Math.min(...remaining)) : null;
     }
     function pausesForStep(step: CampaignStep) {

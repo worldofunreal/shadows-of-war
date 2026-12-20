@@ -195,6 +195,17 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             : null;
     }
 
+    // The guide's nameplate unless it is the player's own: an attack never points at your own land.
+    function enemyNameplate(
+        tutorial: CampaignRecord,
+        hud: CampaignRecord | null | undefined,
+    ): TutorialAnchor | null {
+        const plate = targetNameplate(tutorial);
+        const me = campaignPlayer(hud || null, "player");
+        const ownPlate = Boolean(me) && Number(tutorial.target_nameplate?.player_id) === Number(me?.id);
+        return ownPlate ? null : plate;
+    }
+
     function playerAnchor(tutorial: CampaignRecord): TutorialAnchor | null {
         const player = tutorial.player;
         return player && Number.isFinite(Number(player.x)) && Number.isFinite(Number(player.y))
@@ -300,6 +311,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     }
 
     function fallbackAnchor(step: CampaignStep, tutorial: CampaignRecord): TutorialAnchor | null {
+        // An attack with no enemy on the border has nothing to point at: show no hand, never the player's land.
+        if (step.guide?.kind === "world" && step.guide.target === "assault") return null;
         const target = step.marker?.target || step.trigger?.target || step.trigger?.recipient;
         if (target && target !== "player") {
             const targetAnchor = targetNameplate(tutorial);
@@ -502,6 +515,13 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 };
                 const tapKey = stepTextKey(step, current >= target - 1 ? "_tap_last" : "_tap_" + current);
                 if (current > 0 && hasText(tapKey)) context.hintOverride = tr(tapKey);
+                // The hand names the next tap: first "click to expand", then "again", then "one last time".
+                const handKey = stepTextKey(
+                    step,
+                    (context.zoomMode === "pinch" ? "_mobile" : "_desktop") +
+                        (current >= target - 1 ? "_last_action" : current > 0 ? "_repeat_action" : "_action"),
+                );
+                if (current > 0 && hasText(handKey)) context.gestureLabel = tr(handKey);
             }
             if (step.trigger && step.trigger.type === "ui" && step.trigger.action === "map_menu_open") {
                 context.gestureOverride = context.zoomMode === "pinch" ? "hold" : "tap";
@@ -758,7 +778,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         const guide = step.guide;
         if (guide.kind === "world" && guide.target === "assault") {
             // Boudica pattern: always point at the enemy's nameplate, never a corner of its border.
-            const plate = targetNameplate(tutorial);
+            const plate = enemyNameplate(tutorial, hud);
             if (plate) return plate;
         }
         if (step.id === "deploy_ffa_attack_tribe" && !tutorial.assault) {
@@ -772,7 +792,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (step.id === "deploy_ffa_dominate") {
             // Conquest finale: point only at what the current view can act on, never offscreen.
-            const anchor = targetNameplate(tutorial) || mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand);
+            const anchor = enemyNameplate(tutorial, hud) || mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand);
             return anchor && !anchor.offscreen ? anchor : null;
         }
         if (guide.kind === "world" && guide.target === "landing") {

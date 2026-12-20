@@ -240,7 +240,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: 0;
   pointer-events: auto;
 }
 
@@ -672,6 +672,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   flex-direction: column;
   align-items: stretch;
   gap: 3px;
+  margin-top: 6px;
 }
 .sow-hud__diagnostics[hidden] {
   display: none !important;
@@ -1580,7 +1581,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
   inset-inline-end: max(16px, var(--sow-sar));
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  align-items: stretch;
+  gap: 0;
   pointer-events: auto;
   z-index: 50;
 }
@@ -1590,7 +1592,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   position: relative;
   isolation: isolate;
   width: 44px;
-  height: 44px;
+  height: 48px;
   border-radius: 9px;
   background:
     radial-gradient(
@@ -1682,12 +1684,35 @@ html[dir="rtl"] #sow-hud-dev-layer {
 }
 
 .sow-hud__icon-btn .sow-hud__action-icon {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
   transition:
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     filter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#sow-hud :is(.sow-hud__status-right, .sow-hud__right-rail)
+  > .sow-hud__icon-btn:not(.hidden):not([hidden])
+  ~ .sow-hud__icon-btn {
+  margin-top: -1px;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+#sow-hud :is(.sow-hud__status-right, .sow-hud__right-rail)
+  > .sow-hud__icon-btn:has(~ .sow-hud__icon-btn:not(.hidden):not([hidden])) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+#sow-hud :is(.sow-hud__status-right, .sow-hud__right-rail) > .sow-hud__exit-pill {
+  z-index: 1;
+}
+
+#sow-hud :is(.sow-hud__status-right, .sow-hud__right-rail)
+  > .sow-hud__icon-btn:is(:hover, :focus-visible, .active, [aria-expanded="true"], .is-holding) {
+  z-index: 2;
 }
 
 .sow-control-crest,
@@ -10047,7 +10072,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     font-size: 12px;
   }
   .sow-hud__status-right {
-    gap: 6px;
     padding: 0;
   }
   .sow-hud__icon-pill {
@@ -10072,12 +10096,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   .sow-hud__right-rail {
     inset-inline-end: 6px;
     bottom: calc(max(8px, var(--sow-sab)) + var(--sow-dock-reserve));
-    gap: 6px;
-  }
-
-  .sow-hud__icon-btn {
-    width: 44px;
-    height: 44px;
   }
 
   .sow-hud__dock {
@@ -10204,7 +10222,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   }
   .sow-hud__right-rail {
     inset-inline-end: max(6px, var(--sow-sar));
-    gap: 6px;
   }
   .sow-hud__rail-card {
     width: 44px;
@@ -10215,10 +10232,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   }
   .sow-hud__allocation-detail {
     max-width: min(240px, calc(100vw - 94px));
-  }
-  .sow-hud__icon-btn {
-    width: 44px;
-    height: 44px;
   }
 
   .sow-hud__dock {
@@ -10608,7 +10621,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     inset-inline: var(--sow-hud-left-edge) var(--sow-hud-right-edge);
   }
   #sow-hud[data-compact="true"] .sow-hud__status-right {
-    gap: 6px;
     padding: 0;
   }
   #sow-hud[data-compact="true"] .sow-hud__icon-pill {
@@ -10666,20 +10678,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   }
   #sow-hud[data-compact="true"] .sow-hud__right-rail {
     inset-inline-end: var(--sow-hud-right-edge);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  #sow-hud[data-compact="true"] .sow-hud__right-rail .sow-hud__icon-btn {
-    width: 36px;
-    height: 36px;
-    min-inline-size: 36px;
-    min-block-size: 36px;
-    border-radius: 8px;
-  }
-  #sow-hud[data-compact="true"] .sow-hud__icon-btn {
-    width: 44px;
-    height: 44px;
   }
   #sow-hud[data-compact="true"] .sow-hud__dock-stack {
     display: contents;
@@ -10796,7 +10794,7 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     left: auto;
     right: auto;
     inset-inline-start: auto;
-    inset-inline-end: calc(var(--sow-hud-right-edge) + 76px);
+    inset-inline-end: calc(var(--sow-hud-right-edge) + 52px);
     margin-inline: 0;
     width: min(
       440px,
@@ -10926,7 +10924,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     inset-inline-start: var(--sow-hud-left-edge);
   }
   #sow-hud[data-compact="true"] .sow-hud__status-right {
-    gap: 6px;
     padding: 0;
   }
   #sow-hud[data-compact="true"] .sow-hud__left-rail,
@@ -10938,10 +10935,6 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   }
   #sow-hud[data-compact="true"] .sow-hud__right-rail {
     inset-inline-end: var(--sow-hud-right-edge);
-  }
-  #sow-hud[data-compact="true"] .sow-hud__icon-btn {
-    width: 44px;
-    height: 44px;
   }
   #sow-hud[data-compact="true"] .sow-hud__dock {
     bottom: var(--sow-hud-bottom-edge);
@@ -10977,7 +10970,7 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     right: auto;
     inset-inline-start: auto;
     inset-inline-end: calc(
-      var(--sow-hud-right-edge) + 76px * var(--sow-hud-density, 1)
+      var(--sow-hud-right-edge) + 52px * var(--sow-hud-density, 1)
     );
     margin-inline: 0;
     width: min(
@@ -11121,33 +11114,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__dock-inner {
   bottom: calc(100% + 8px);
 }
 
-/* Compact right rail: Automation and Home are each half a dock tile (68 x 34),
-   so the pair stacks to one tile's height. */
-#sow-hud[data-compact="true"] .sow-hud__right-rail {
-  align-items: stretch;
-  gap: 0;
-}
-#sow-hud[data-compact="true"] .sow-hud__right-rail .sow-hud__icon-btn {
-  width: 68px;
-  height: 34px;
-  min-inline-size: 68px;
-  min-block-size: 34px;
-  margin: 0;
-  padding: 0;
-}
-#sow-hud[data-compact="true"] .sow-hud__right-rail .sow-hud__icon-btn:first-child {
-  border-end-start-radius: 0;
-  border-end-end-radius: 0;
-}
-#sow-hud[data-compact="true"] .sow-hud__right-rail .sow-hud__icon-btn:last-child {
-  margin-top: -1px;
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
-}
-#sow-hud[data-compact="true"] .sow-hud__right-rail .sow-hud__action-icon {
-  width: 24px;
-  height: 24px;
-}
 #sow-hud[data-compact="true"] .sow-hud__slider-vertical-wrap {
   height: 132px;
 }

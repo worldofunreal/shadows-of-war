@@ -2020,7 +2020,7 @@
   pointer-events: none;
   transition: left 260ms cubic-bezier(0.2, 0.8, 0.2, 1), right 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.sow-story__host[data-host-behind-hud="true"]::before {
+.sow-story__host[data-host-behind-hud="true"][data-host-modal="false"]::before {
   content: "";
   flex: 0 0 auto;
   height: var(--host-live-height);
@@ -2145,8 +2145,9 @@
 }
 .sow-story__host-callout {
   position: relative;
-  align-self: flex-start;
-  margin-top: calc(var(--host-live-height) * 0.2);
+  align-self: flex-end;
+  margin-top: 0;
+  margin-bottom: calc(var(--host-live-height) * 0.66);
   max-width: min(320px, 54vw);
   padding: 12px 15px;
   border-radius: 14px;
@@ -2183,7 +2184,8 @@
 .sow-story__host-callout::after {
   content: "";
   position: absolute;
-  top: calc(50% - 9px);
+  top: auto;
+  bottom: 10px;
   width: 0;
   height: 0;
   border-top: 9px solid transparent;
@@ -2195,7 +2197,7 @@
 }
 .sow-story__host[data-host-side="left"] .sow-story__host-callout::after {
   left: -8px;
-  top: calc(50% - 8px);
+  bottom: 11px;
   border-top-width: 8px;
   border-bottom-width: 8px;
   border-right: 9px solid #fffdf6;
@@ -2206,7 +2208,7 @@
 }
 .sow-story__host[data-host-side="right"] .sow-story__host-callout::after {
   right: -8px;
-  top: calc(50% - 8px);
+  bottom: 11px;
   border-top-width: 8px;
   border-bottom-width: 8px;
   border-left: 9px solid #fffdf6;
@@ -2512,7 +2514,7 @@
   }
   .sow-story.has-host.is-modal .sow-story__host {
     left: max(-12px, var(--story-inset-left));
-    bottom: clamp(110px, 20svh, 190px);
+    bottom: max(0px, env(safe-area-inset-bottom, 0px));
   }
   .sow-story__host-callout {
     max-width: min(240px, 56vw);
@@ -2580,7 +2582,8 @@
   .sow-story__confetti {
     display: none !important;
   }
-  .sow-story.is-modal .sow-story__host {
+  .sow-story.is-modal .sow-story__host,
+  .sow-story-host-backdrop[data-host-modal="true"] {
     display: none !important;
   }
   .sow-story__host[data-host-behind-hud="true"] {
@@ -2588,8 +2591,8 @@
     --host-live-bottom: max(68px, calc(env(safe-area-inset-bottom, 0px) + 60px));
   }
   .sow-story__host[data-host-modal="false"] {
-    /* Anchor bubble bottom at Six Sky's mouth/jaw (~60% up her sprite height). */
-    bottom: calc(var(--host-live-bottom) + var(--host-live-height) * 0.6);
+    /* Anchor bubble bottom at Six Sky's mouth/head height (~66% up her sprite height). */
+    bottom: calc(var(--host-live-bottom) + var(--host-live-height) * 0.66);
   }
   .sow-story__host[data-host-modal="false"][data-host-side="left"] {
     left: calc(max(4px, var(--story-inset-left)) + var(--host-live-height) * 0.44);
@@ -2604,6 +2607,7 @@
   }
   .sow-story__host[data-host-modal="false"] .sow-story__host-callout {
     margin-top: 0;
+    margin-bottom: 0;
     max-width: min(220px, calc(100vw - var(--host-live-height) * 0.44 - 24px));
     padding: 9px 12px;
   }
@@ -3491,12 +3495,12 @@
   left: 0;
   right: 0;
   margin-inline: auto;
-  width: min(calc(100% - 24px), max(560px, 46cqw));
-  max-width: min(calc(100% - 24px), 740px);
+  width: min(calc(100% - 24px), max(560px, 58cqw));
+  max-width: min(calc(100% - 24px), 840px);
 }
 .sow-story.has-host.is-modal .sow-story__dialog:has(.sow-story__choices:not(:empty)) {
-  width: min(calc(100% - 24px), max(680px, 54cqw));
-  max-width: min(calc(100% - 24px), 860px);
+  width: min(calc(100% - 24px), max(680px, 64cqw));
+  max-width: min(calc(100% - 24px), 940px);
 }
 
 /* Portrait: keep a crisp 1:1 rounded avatar beside the title so it never stretches
@@ -3590,60 +3594,45 @@
   }
 }
 
-/* Center modal hosts beside centered modal dialogs; live steps anchor cleanly at the
-   bottom behind #sow-hud so Six Sky stands tall without obstructing controls. */
+/* Landscape keeps the dialogue and Six Sky anchored at the bottom, like compact and
+   portrait; only the chapter card is centered. Live steps keep her sprite behind
+   #sow-hud so she stands tall without obstructing controls. */
 @media (orientation: landscape) and (min-width: 840px) and (min-height: 480px) {
-  .sow-story__dialog {
-    bottom: 50%;
-    transform: translateY(50%);
-  }
-  .sow-story.has-host.is-modal .sow-story__dialog,
   .sow-story.has-host.is-chapter .sow-story__dialog {
     bottom: 50%;
     transform: translateY(50%);
-  }
-  .sow-story.has-host.is-modal .sow-story__host {
-    top: 50%;
-    bottom: auto;
-    translate: 0 -50%;
   }
   .sow-story__host[data-host-behind-hud="true"],
   .sow-story-host-backdrop {
     --host-live-height: clamp(230px, 44svh, 420px);
   }
-  .sow-story__host[data-host-behind-hud="true"],
+  .sow-story-host-backdrop[data-host-modal="true"] .sow-story__host-figure {
+    height: clamp(260px, 52svh, 500px);
+  }
+  .sow-story__host,
+  .sow-story.has-host.is-modal .sow-story__host,
   .sow-story-host-backdrop .sow-story__host-figure {
     top: auto;
     bottom: max(0px, env(safe-area-inset-bottom, 0px));
     translate: none;
   }
-  .sow-story__confetti {
-    top: 50%;
-    bottom: auto;
-  }
 }
-/* Compact horizontal: anchor Six Sky tall at the bottom behind #sow-hud, except while
-   the bottom Era policy sheet is open so she sits cleanly in the middle above its cards. */
+/* Compact horizontal: anchor Six Sky tall at the bottom, except while the bottom Era
+   policy sheet is open so she sits cleanly in the middle above its cards. */
 @media (orientation: landscape) and (max-height: 620px) {
   .sow-story__host[data-host-behind-hud="true"],
   .sow-story-host-backdrop {
     --host-live-height: clamp(200px, 50svh, 300px);
   }
-  .sow-story.has-host.is-modal .sow-story__host {
-    top: auto;
-    bottom: clamp(78px, 16svh, 112px);
-    translate: none;
-  }
-  .sow-story__host[data-host-behind-hud="true"],
+  .sow-story__host,
+  .sow-story.has-host.is-modal .sow-story__host,
   .sow-story-host-backdrop .sow-story__host-figure {
     top: auto;
     bottom: max(0px, env(safe-area-inset-bottom, 0px));
     translate: none;
   }
-  .sow-story__host[data-host-behind-hud="true"] .sow-story__host-callout {
-    margin-top: calc(var(--host-live-height) * 0.2);
-  }
-  .sow-story.has-host.is-modal .sow-story__host-figure {
+  .sow-story.has-host.is-modal .sow-story__host-figure,
+  .sow-story-host-backdrop[data-host-modal="true"] .sow-story__host-figure {
     height: clamp(180px, 44svh, 280px);
   }
   .sow-story__host[data-host-era="true"],
@@ -3655,8 +3644,5 @@
     top: 46%;
     bottom: auto;
     translate: 0 -50%;
-  }
-  .sow-story__host[data-host-era="true"] .sow-story__host-callout {
-    margin-top: clamp(6px, 2svh, 18px);
   }
 }

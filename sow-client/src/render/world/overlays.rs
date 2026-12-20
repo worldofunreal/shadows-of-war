@@ -1865,6 +1865,24 @@ pub(super) fn building_lod(
     BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params, quality)
 }
 
+/// Camera zoom (device px per tile) from which districts draw: the exact cutoff of
+/// `BuildingLod::show_districts`, including the phone boost and the quality scale.
+pub(crate) fn district_camera_zoom(
+    input: &InputState,
+    sf: f32,
+    dev: &DevConfig,
+    quality: crate::ui::settings::GraphicsQuality,
+) -> f32 {
+    let sf = sf.max(0.01);
+    let lod = building_lod(1.0, input, sf, dev, quality);
+    let css_per_tile = if quality == crate::ui::settings::GraphicsQuality::Low {
+        lod.district_zoom.max(lod.sprite_zoom)
+    } else {
+        lod.district_zoom
+    };
+    css_per_tile * sf
+}
+
 #[inline]
 pub(super) fn building_screen_anchor_bottom_with_lod(
     bx: f32,

@@ -1528,8 +1528,9 @@ impl SowApp {
                             self.sim.tutorial_observation.guide_build_site_kind = None;
                             self.sim.last_synced_hud_key = None;
                             if focus == "strike" {
-                                let strike_zoom =
-                                    (self.zoom_floor() * 2.2).clamp(self.zoom_floor(), 0.75);
+                                let zoom_floor = self.zoom_floor();
+                                let strike_zoom = (zoom_floor * 2.2)
+                                    .clamp(zoom_floor, zoom_floor.max(0.75));
                                 if self.input.target_zoom > strike_zoom {
                                     self.input.target_zoom = strike_zoom;
                                 }
@@ -2941,6 +2942,21 @@ impl SowApp {
                                 )
                                 .unwrap_or((to, zoom));
                                 (to, zoom.min(opening_zoom).max(self.zoom_floor()))
+                            }
+                            CameraShotKind::Link if readable => {
+                                // A build or upgrade target: close enough that districts draw.
+                                let quality = self.ui.app.settings_state.graphics_quality;
+                                let dpr = crate::web_canvas::device_pixel_ratio() as f32;
+                                let districts = crate::theme::dev_config::DevConfig::with(|dev| {
+                                    crate::render::world::overlays::district_camera_zoom(
+                                        &self.input,
+                                        dpr,
+                                        dev,
+                                        quality,
+                                    )
+                                });
+                                // 10% past the cutoff so easing never stops on its edge.
+                                (to, zoom.max(districts * 1.1).min(zoom_ceiling))
                             }
                             CameraShotKind::Link => (to, zoom),
                         };
@@ -5209,7 +5225,6 @@ fn tutorial_camera_is_home(
         && (app.input.camera_y - target_y).abs() < 3.0
         && (app.input.camera_zoom - home_zoom).abs() < 0.05
         && (app.input.target_zoom - home_zoom).abs() < 0.05
-        && app.input.camera_focus_target.is_none()
         && app.input.camera_shot.is_none()
 }
 
@@ -5488,6 +5503,7 @@ fn tutorial_snapshot_payload(
                     "offscreen": offscreen,
                     "world_x": world_x,
                     "world_y": world_y,
+                    "player_id": marker_player_id,
                 })
             })
         })

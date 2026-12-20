@@ -133,6 +133,7 @@ impl SowApp {
                         // Not deployed yet: home frames the team's whole deploy zone.
                         self.focus_camera_on_world(world_x, world_y, zoom);
                     }
+                    self.input.home_camera_glide = self.input.camera_focus_target.is_some();
                 }
                 UiAction::FocusTile(col, row) => {
                     self.input.camera_focus_target = None;

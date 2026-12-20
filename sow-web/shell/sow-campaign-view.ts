@@ -266,6 +266,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         if (hostBackdrop) {
             hostBackdrop.hidden = true;
             delete hostBackdrop.dataset.hostEra;
+            delete hostBackdrop.dataset.hostModal;
             if (hostFigure.parentElement === hostBackdrop) hostBox.insertBefore(hostFigure, hostCallout);
         }
         delete hostBox.dataset.hostBehindHud;
@@ -294,6 +295,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostBackdrop.dataset.hostSide = hostBox.dataset.hostSide || "left";
             hostBackdrop.dataset.hostFlip = hostBox.dataset.hostFlip || "false";
             hostBackdrop.dataset.hostIdle = hostBox.dataset.hostIdle || "none";
+            hostBackdrop.dataset.hostModal = hostBox.dataset.hostModal || "false";
             hostBackdrop.dataset.hostEra = hostBox.dataset.hostEra || "false";
             if (hostFigure.parentElement !== hostBackdrop) hostBackdrop.appendChild(hostFigure);
             hostBackdrop.hidden = false;
@@ -620,9 +622,11 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostBox.dataset.hostInteractive = modal && hostConfig.interactive === true ? "true" : "false";
         // Host sprites face right, so a host on the right is mirrored to point into the screen.
         hostBox.dataset.hostFlip = String(side === "right");
-        // Keep Six Sky's sprite behind #sow-hud and overlays (z-index 40 < 90/210) on all live
-        // steps so she never covers HUD controls, while her speech bubble stays on top (#sow-story).
-        const behindHud = !modal;
+        // Keep Six Sky's sprite behind #sow-hud and overlays (z-index 40 < 90/210) on every step
+        // except portrait modals (where her full-body sprite is hidden anyway), so HUD buttons
+        // stay unobstructed while only her dialog/speech bubble renders on top (#sow-story).
+        const isPortrait = view?.matchMedia?.("(orientation: portrait)").matches === true;
+        const behindHud = !(modal && isPortrait);
         const eraOfferOpen =
             !modal &&
             (step.id === "deploy_ffa_era_offer" ||

@@ -30,7 +30,7 @@ Use a graph of small actions rather than long dialogue. Put only major story bea
 - Six Sky's sprite (`host.side`): use `"auto"` on guide steps so she stands away from the target, and `"left"` or `"right"` only on dialogue steps. A side change between steps slides her across the screen.
 - A guided HUD action uses a `ui` trigger and `guide.kind: "ui"`. Add its selector to `UI_TARGETS` in `sow-web/shell/campaign/rules.ts`; the trigger action and guide target must match that key.
 - `unlocks` grants campaign actions/buildings from that step onward. This lets a scenario give the Council a City unlock while the player focuses on the map or manual combat.
-- `deploy_ffa_expand` needs five tap orders on free land. It counts them from the step's start (`manual_expansions` in `sow-web/shell/campaign/runtime.ts`), and its hand moves along the frontier in the direction of the last tap. The camera does not chase the hand.
+- `deploy_ffa_expand` needs three tap orders on free land. It counts them from the step's start (`manual_expansions` in `sow-web/shell/campaign/runtime.ts`), and its hand moves along the frontier in the direction of the last tap. The camera does not chase the hand.
 
 `deploy_ffa` is the only published episode; restore retired episodes from git history if needed. Use the pointing hand and a short action label for each new control, and use live objectives and emotes to leave time between major scenes.
 
@@ -44,7 +44,7 @@ Moves that remain, each owned by `resolveTutorialCamera` unless noted:
 
 | When | Destination | Shot |
 |---|---|---|
-| "Tap here to expand" (`deploy_ffa_expand`, `deploy_ffa_expand_again`), hand point off the central 56% of the screen or zoomed out past Home's scale | the tile, at Home's scale (zoom 10) at least | Home's glide, once per step |
+| "Tap here to expand" (`deploy_ffa_expand`), hand point off the central 56% of the screen or zoomed out past Home's scale | the tile, at Home's scale (zoom 10) at least | Home's glide, once per step |
 | After deployment (`deploy_ffa_camera_focus`) | the player's home, using the Home action | Once; the next dialogue waits until the camera reaches Home |
 | Pan lesson (`deploy_ffa_pan`), after zooming out | player drags toward the marked neighbor | Required manual camera movement; no scripted camera shot |
 | Other expansion steps, target tile off screen | the tile | 1.5 s, once per step |

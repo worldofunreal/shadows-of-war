@@ -204,6 +204,9 @@ impl SowApp {
         } else {
             self.input.touch_pan_residual = (0.0, 0.0);
         }
+        if self.input.camera_focus_target.is_none() {
+            self.input.home_camera_glide = false;
+        }
         let pointer_gesture_active = self.input.is_pointer_gesture_active();
         let is_building_drag = self.input.building_drag.is_some();
         if pointer_gesture_active
@@ -219,6 +222,8 @@ impl SowApp {
             self.input.camera_focus_waiting_for_input_release = false;
             let rate = if self.input.tutorial_camera_focus {
                 2.0
+            } else if self.input.home_camera_glide {
+                12.0
             } else if self.ui.tutorial_active && self.net.is_offline {
                 4.5
             } else if self.ui.app.hud_state.building_placement.is_some()

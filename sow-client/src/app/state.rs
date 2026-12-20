@@ -426,6 +426,8 @@ pub struct InputState {
     pub camera_focus_target: Option<(f32, f32)>,
     pub camera_focus_waiting_for_input_release: bool,
     pub tutorial_camera_focus: bool,
+    /// The HUD Home glide in progress: it keeps its quick rate inside the tutorial too.
+    pub home_camera_glide: bool,
     pub camera_shot: Option<CameraShot>,
     pub tutorial_zoom_in_events: u64,
     pub tutorial_zoom_out_events: u64,

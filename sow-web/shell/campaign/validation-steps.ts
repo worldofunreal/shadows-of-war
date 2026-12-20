@@ -1103,6 +1103,8 @@ export function validateSteps(context: CampaignValidationContext) {
                         !expandsToContact &&
                         !launchesFromMenu &&
                         !step.campaign_accept_alliance_on_enter &&
+                        // An already-sealed alliance beat watches the camera/emote; there is nothing to tap.
+                        !(trigger.type === "alliance" && step.id.endsWith("_sealed")) &&
                         // The faction asks; the hand points at its request card.
                         !(step.campaign_offer_alliance_on_enter && step.guide?.target === "alliance_accept") &&
                         !(step.campaign_offer_resource_request_on_enter && step.guide?.target === "resource_request_card") &&

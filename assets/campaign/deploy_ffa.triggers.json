@@ -101,7 +101,7 @@
       "show_title": true,
       "speaker": "six_sky",
       "pause_game": true,
-      "attack_ratio_on_enter": 0.01,
+      "attack_ratio_on_enter": 0.05,
       "title_key": "tutorial.campaign_deploy_ffa_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_intro_body",
       "host": {
@@ -344,22 +344,6 @@
       "dim_outside": false
     },
     {
-      "id": "deploy_ffa_expand_intro",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_expand_intro_title",
-      "body_key": "tutorial.campaign_deploy_ffa_expand_intro_body",
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
-      }
-    },
-    {
       "id": "deploy_ffa_expand",
       "type": "objective",
       "speaker": "six_sky",
@@ -368,7 +352,7 @@
       "trigger": {
         "type": "territory",
         "scope": "step",
-        "value": 5
+        "value": 3
       },
       "show_progress": true,
       "host": {
@@ -391,52 +375,6 @@
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_expand_watch_title",
       "hint_key": "tutorial.campaign_deploy_ffa_expand_watch_hint",
-      "trigger": {
-        "type": "deployment_over",
-        "scope": "step",
-        "value": 1
-      },
-      "show_progress": false,
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "swap_pop",
-        "idle": "breathe",
-        "side": "right"
-      },
-      "pause_game": false
-    },
-    {
-      "id": "deploy_ffa_expand_again",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_expand_again_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_expand_again_hint",
-      "trigger": {
-        "type": "territory",
-        "scope": "step",
-        "value": 1
-      },
-      "show_progress": false,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": true,
-      "guide": {
-        "kind": "world",
-        "target": "expand",
-        "gesture": "tap"
-      },
-      "paused_action": "expand_once_then_resume"
-    },
-    {
-      "id": "deploy_ffa_expand_spread",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_expand_spread_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_expand_spread_hint",
       "trigger": {
         "type": "deployment_over",
         "scope": "step",
@@ -618,6 +556,106 @@
       },
       "marker": {
         "target": "tribe"
+      }
+    },
+    {
+      "id": "deploy_ffa_tribe_return_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_return_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_tribe_return_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
+      "id": "deploy_ffa_tribe_hunt",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
+      "trigger": {
+        "type": "territory",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "tribe"
+      }
+    },
+    {
+      "id": "deploy_ffa_tribe_hunt_2",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
+      "trigger": {
+        "type": "territory",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "tribe_2"
+      }
+    },
+    {
+      "id": "deploy_ffa_tribe_hunt_3",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
+      "trigger": {
+        "type": "territory",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "tribe_3"
       }
     },
     {
@@ -1304,20 +1342,15 @@
       "marker": {
         "target": "offering_ally"
       },
-      "guide": {
-        "kind": "world",
-        "target": "nameplate",
-        "gesture": "tap"
-      },
       "camera": {
         "shot": "link",
         "to": "offering_ally",
         "seconds": 2
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_celebrate",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "cheer",
         "side": "auto"
       },
       "pause_game": false
@@ -1424,20 +1457,15 @@
       "marker": {
         "target": "requested_ally"
       },
-      "guide": {
-        "kind": "world",
-        "target": "nameplate",
-        "gesture": "tap"
-      },
       "camera": {
         "shot": "link",
         "to": "requested_ally",
         "seconds": 2
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_celebrate",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "cheer",
         "side": "auto"
       },
       "pause_game": false
