@@ -5,7 +5,7 @@
  *   - `synth`:      Procedural Web Audio recipe function.
  *   - `category`:   Budget group (`combat`, `naval`, `building`, `nuke`, `diplomacy`, `match`, `ui`).
  *   - `priority`:   Determines whether soft polyphony limits or ducking apply.
- *   - `spatial`:    If true, applies StereoPanner + air-absorption LPF + distance reverb send.
+ *   - `spatial`:    If true, applies StereoPanner + air-absorption LPF + distance softening.
  *   - `cooldownMs`: Minimum time between repeats of this exact cue inside JS (safety net).
  *   - `gain`:       Default mix trim so every family sits balanced below the master limiter.
  */
@@ -150,7 +150,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: true,
         cooldownMs: 110,
-        gain: 0.78,
+        gain: 0.71,
     },
     [AudioCue.AttackStalled]: {
         synth: synthAttackStalled,
@@ -299,7 +299,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "background",
         spatial: true,
         cooldownMs: 420,
-        gain: 0.72,
+        gain: 0.79,
     },
     [AudioCue.TradeCaptured]: {
         synth: synthTradeCaptured,
@@ -317,7 +317,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: true,
         cooldownMs: 140,
-        gain: 0.8,
+        gain: 0.69,
     },
     [AudioCue.BuildingUpgrade]: {
         synth: synthBuildingUpgrade,
@@ -686,7 +686,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 75,
-        gain: 0.78,
+        gain: 0.64,
     },
     [AudioCue.UiEraAdvance]: {
         synth: synthUiEraAdvance,

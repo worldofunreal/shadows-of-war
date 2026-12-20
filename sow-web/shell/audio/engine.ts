@@ -1,33 +1,7 @@
 /**
- * Procedural Audio Engine — Studio Mastering Graph & Zero-Copy Voice Scheduler.
- *
- * STUDIO SIGNAL GRAPH
- * ===================
- *   [Spatial SFX Voice] ─► airLPF ─► StereoPanner ─► sfxBus ─► sfxToneEQ ────────┐
- *   [UI / UX Voice]     ───────────────────────────► uiBus  ─► uiToneEQ  ────────┤
- *   [Menu Music Decks]  ───────────────────────────► musicBus ───────────────────┼─► GlueCompressor ─► SoftLimiter ─► masterGain ─► destination
- *   [Arena Sends]       ─► Convolver (0.85 s) ─────► arenaReturn  ───────────────┤
- *   [Golden Hall Sends] ─► Convolver (1.65 s) ─────► casinoReturn ───────────────┘
- *
- * TONE SHAPING
- * ============
- * - `sfxToneEQ`: HPF 28 Hz (clears sub mud) → +2.6 dB @ 105 Hz (laptop/mobile chest punch)
- *   → -1.8 dB @ 320 Hz (removes boxy plastic mids) → +2.2 dB @ 4.8 kHz (crisp air).
- * - `uiToneEQ`:  HPF 55 Hz → +1.8 dB @ 2.6 kHz (wood/stone/glass tactile clarity)
- *   → +2.8 dB @ 6.5 kHz (luxury Supercell / casino sparkle).
- * - `SoftLimiter`: Transparent soft-ceiling WaveShaper keeps dense battles & jackpot
- *   cascades loud, warm, and broadcast-clean with zero digital clipping.
- *
- * PERFORMANCE GUARANTEES
- * ======================
- * 1. `flushWasmBatch(Float32Array)` reads WASM linear memory directly with a plain index
- *    loop — zero intermediate arrays, zero JSON, zero string keys.
- * 2. Active voice tracking uses a flat expiration table pruned on demand — zero `setTimeout`.
- * 3. Hidden tabs (`visibilitychange`) smoothly mute and discard queued batches.
- * 4. Portal ad-breaks (`SOW_adPlaying`) and portal mute (`SOW_PORTAL_MUTE_AUDIO`)
- *    silence `masterGain` directly without overwriting saved player preferences.
+ * Micelio uses dry, self-contained layers. Position and distance are applied
+ * to the whole gesture, before the existing SFX/UI EQ and master limiter.
  */
-
 import {
     AudioResourceBank,
     clamp,
@@ -160,11 +134,6 @@ export class AudioEngine implements SowAudioPublicApi {
     private criticalBus: GainNode | null = null;
     private uiBus: GainNode | null = null;
     private musicBus: GainNode | null = null;
-    private arenaConvolver: ConvolverNode | null = null;
-    private arenaReturn: GainNode | null = null;
-    private casinoConvolver: ConvolverNode | null = null;
-    private casinoReturn: GainNode | null = null;
-
     private muteAll = false;
     private sfxVolume = 0.6;
     private musicVolume = 0.4;
@@ -243,7 +212,7 @@ export class AudioEngine implements SowAudioPublicApi {
         return head ?? dest;
     }
 
-    /** Lazily creates the single shared `AudioContext`, mastering chain, dual IRs, and foley bank. */
+    /** Lazily creates the single shared `AudioContext`, mastering chain and Micelio bank. */
     ensureContext(): AudioContext | null {
         if (this.ctx) return this.ctx;
         if (typeof window === "undefined" || typeof window.AudioContext !== "function") {
@@ -265,7 +234,7 @@ export class AudioEngine implements SowAudioPublicApi {
             }
         }
 
-        const bank = new AudioResourceBank(ctx, { reverbs: !this.isMobile });
+        const bank = new AudioResourceBank(ctx);
 
         // Master broadcast glue compressor
         const compressor = ctx.createDynamicsCompressor();
@@ -283,7 +252,7 @@ export class AudioEngine implements SowAudioPublicApi {
         const masterGain = ctx.createGain();
         masterGain.gain.value = this.effectiveMasterGain();
 
-        // Bus 1: Gameplay SFX -> Warm Studio Punch & Velvet Presence EQ -> Compressor
+        // Bus 1: Gameplay SFX -> EQ -> Compressor
         const sfxBus = ctx.createGain();
         sfxBus.gain.value = this.sfxVolume;
         const sfxEqStages = this.isMobile
@@ -326,51 +295,6 @@ export class AudioEngine implements SowAudioPublicApi {
         musicBus.gain.value = this.musicVolume;
         musicBus.connect(compressor);
 
-        // Dual stereo convolution spaces: Fortress Arena (0.72 s) + Golden Royal Hall (1.45 s)
-        // Skipped on mobile/Android so the real-time audio callback meets tight hardware deadlines.
-        let arenaConvolver: ConvolverNode | null = null;
-        let arenaReturn: GainNode | null = null;
-        let casinoConvolver: ConvolverNode | null = null;
-        let casinoReturn: GainNode | null = null;
-        if (!this.isMobile) {
-            try {
-                arenaConvolver = ctx.createConvolver();
-                arenaConvolver.buffer = bank.arenaImpulse;
-                arenaReturn = ctx.createGain();
-                arenaReturn.gain.value = this.sfxVolume * 0.3;
-                const arenaEq = this.buildEqStrip(
-                    ctx,
-                    [
-                        { type: "highpass", freq: 160, q: 0.7 },
-                        { type: "lowpass", freq: 4200, q: 0.7 },
-                    ],
-                    arenaReturn,
-                );
-                arenaConvolver.connect(arenaEq);
-                arenaReturn.connect(compressor);
-
-                casinoConvolver = ctx.createConvolver();
-                casinoConvolver.buffer = bank.casinoHallImpulse;
-                casinoReturn = ctx.createGain();
-                casinoReturn.gain.value = this.sfxVolume * 0.28;
-                const casinoEq = this.buildEqStrip(
-                    ctx,
-                    [
-                        { type: "highpass", freq: 220, q: 0.7 },
-                        { type: "lowpass", freq: 3400, q: 0.7 },
-                    ],
-                    casinoReturn,
-                );
-                casinoConvolver.connect(casinoEq);
-                casinoReturn.connect(compressor);
-            } catch {
-                arenaConvolver = null;
-                arenaReturn = null;
-                casinoConvolver = null;
-                casinoReturn = null;
-            }
-        }
-
         compressor.connect(softLimiter);
         softLimiter.connect(masterGain);
         masterGain.connect(ctx.destination);
@@ -382,10 +306,6 @@ export class AudioEngine implements SowAudioPublicApi {
         this.criticalBus = criticalBus;
         this.uiBus = uiBus;
         this.musicBus = musicBus;
-        this.arenaConvolver = arenaConvolver;
-        this.arenaReturn = arenaReturn;
-        this.casinoConvolver = casinoConvolver;
-        this.casinoReturn = casinoReturn;
         return ctx;
     }
 
@@ -443,12 +363,6 @@ export class AudioEngine implements SowAudioPublicApi {
         }
         if (this.musicBus) {
             this.musicBus.gain.setTargetAtTime(this.musicVolume, now, ramp);
-        }
-        if (this.arenaReturn) {
-            this.arenaReturn.gain.setTargetAtTime(this.sfxVolume * 0.3, now, ramp);
-        }
-        if (this.casinoReturn) {
-            this.casinoReturn.gain.setTargetAtTime(this.sfxVolume * 0.28, now, ramp);
         }
     }
 
@@ -559,7 +473,7 @@ export class AudioEngine implements SowAudioPublicApi {
     }
 
     /**
-     * Taps the post-EQ, post-reverb, post-limiter `masterGain` into an external
+     * Taps the post-EQ, post-limiter `masterGain` into an external
      * read-only monitor node (such as an `AnalyserNode` in Sound Studio).
      */
     connectMonitor(node: AudioNode): boolean {
@@ -612,12 +526,6 @@ export class AudioEngine implements SowAudioPublicApi {
         }
         tail.connect(targetBus);
 
-        // Lazy dual spatial reverb sends (only allocated when a recipe actually sends to them)
-        const arenaConvolver = this.arenaConvolver;
-        const casinoConvolver = this.casinoConvolver;
-        let wetGain: GainNode | null = null;
-        let shimmerGain: GainNode | null = null;
-
         if (def.priority === "critical" && def.category !== "ui") {
             this.triggerCriticalDuck(now);
         }
@@ -631,41 +539,12 @@ export class AudioEngine implements SowAudioPublicApi {
             bank,
             rng: createRng(trigger.seed || 1),
             out: voiceGain,
-            get wet(): GainNode | null {
-                if (!arenaConvolver) return null;
-                if (!wetGain) {
-                    wetGain = ctx.createGain();
-                    const arenaSend = def.spatial
-                        ? 0.38 + (1 - perspective.dryGain) * 0.44
-                        : 0.48;
-                    wetGain.gain.setValueAtTime(clamp(def.gain * arenaSend, 0.05, 0.9), now);
-                    wetGain.connect(arenaConvolver);
-                }
-                return wetGain;
-            },
-            get shimmer(): GainNode | null {
-                if (!casinoConvolver) return null;
-                if (!shimmerGain) {
-                    shimmerGain = ctx.createGain();
-                    const hallSend = def.spatial ? 0.58 * perspective.dryGain : 0.72;
-                    shimmerGain.gain.setValueAtTime(clamp(def.gain * hallSend, 0.05, 0.85), now);
-                    shimmerGain.connect(casinoConvolver);
-                }
-                return shimmerGain;
-            },
             perspective,
-            createWarmDrive: () => {
-                const shaper = ctx.createWaveShaper();
-                shaper.curve = bank.warmCurve;
-                shaper.oversample = this.isMobile ? "none" : "2x";
-                return shaper;
-            },
-            createPanNode: (panOffset: number, dest?: AudioNode) => {
-                const target = dest ?? voiceGain;
-                if (typeof ctx.createStereoPanner !== "function") return target;
+            createPanNode: (panOffset: number) => {
+                if (typeof ctx.createStereoPanner !== "function") return voiceGain;
                 const p = ctx.createStereoPanner();
                 p.pan.setValueAtTime(clamp(panOffset * spatialWidthScale, -0.92, 0.92), now);
-                p.connect(target);
+                p.connect(voiceGain);
                 return p;
             },
             registerDuration: (seconds: number) => {
