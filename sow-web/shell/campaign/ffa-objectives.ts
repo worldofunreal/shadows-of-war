@@ -416,6 +416,13 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             if (watching("expand")) return "expand_watch";
             learned.add("expansion_done");
         }
+        // Troops come home first: explain the return, then recall the wilderness push.
+        if (!learned.has("tribe_recall")) {
+            if (satisfied && active === "tribe_recall") learned.add("tribe_recall");
+            else if (!f.expanding) for (const cue of ["tribe_return_intro", "tribe_recall"]) learned.add(cue);
+            else if (!learned.has("tribe_return_intro")) return "tribe_return_intro";
+            else return "tribe_recall";
+        }
         // Build the first City right after expanding so its Ancient Era policy offer lands before tribe combat.
         if (!ready.City && !learned.has("development")) {
             if (!learned.has("gold_intro") && !busy.City) return "gold_intro";
@@ -464,7 +471,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             }
             // Three tribes in all before alliances; one out of reach must not block the tutorial.
             if (learned.has("tribe_conquer")) {
-                if (!learned.has("tribe_return_intro")) return "tribe_return_intro";
                 for (const [role, cue] of [["tribe", "tribe_hunt"], ["tribe_2", "tribe_hunt_2"], ["tribe_3", "tribe_hunt_3"]]) {
                     if (learned.has(cue)) continue;
                     huntSince[cue] ??= seconds;
