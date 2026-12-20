@@ -20,7 +20,7 @@ export type SchoolId = (typeof SCHOOL_IDS)[number];
 // These are presentation cues, not edges. One lesson can reuse a cue or go
 // back to a prerequisite without replaying its dialogue or its rewards.
 export const lessons = {
-    deployment: ["intro", "spawn", "landed", "countdown"],
+    deployment: ["intro", "spawn", "countdown"],
     camera: ["camera_intro", "zoom_in", "pan", "zoom", "home"],
     // Owner's expansion school: a tap aims the troops, then they spread. A boxed-in spawn attacks instead.
     expansion: ["expand_intro", "expand", "expand_watch", "expand_again", "expand_spread", "attack_tribe"],
@@ -249,7 +249,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     function isSchoolComplete(id: SchoolId, f: CampaignRecord): boolean {
         switch (id) {
             case "deployment":
-                return Boolean(f.deployed && learned.has("landed") && !f.deployment_active);
+                return Boolean(f.deployed && !f.deployment_active);
             case "camera":
                 return ["zoom_in", "pan", "zoom", "home"].every((cue) => learned.has(cue));
             case "expansion":
@@ -362,7 +362,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         const seconds = Number(f.elapsed_seconds || 0);
         if (!learned.has("intro")) return "intro";
         if (!f.deployed) return "spawn";
-        if (!learned.has("landed")) return "landed";
         if (f.deployment_active) return "countdown";
         const busyWithPlacement =
             Boolean(f.placing) ||
@@ -411,6 +410,9 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             // A boxed-in spawn only has neighbors: the same tap, aimed at one.
             const boxedIn =
                 (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") && !f.can_expand;
+            // Walled in after at least one tap (no wilderness frontier left): the lesson is done, move on.
+            if (boxedIn && Number(f.wilderness_orders_accepted || 0) > 0)
+                for (const cue of ["expand", "expand_again", "expansion"]) learned.add(cue);
             if (!learned.has("expand")) {
                 if (!boxedIn && !learned.has("expansion")) return "expand";
                 learned.add("expansion");

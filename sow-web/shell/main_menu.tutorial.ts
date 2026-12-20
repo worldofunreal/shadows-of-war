@@ -1176,6 +1176,14 @@ interface TutorialRuntime {
         };
     }
 
+    function homeReturnFields(x: number, y: number) {
+        return {
+            x,
+            y,
+            shot: { kind: "link", from_x: x, from_y: y, seconds: 1.0, swift: true },
+        };
+    }
+
     function scheduleContextCameraMove(
         key: string,
         stepId: string,
@@ -1659,7 +1667,9 @@ interface TutorialRuntime {
     }
 
     // The tutorial moves the camera only toward something to act on, never back home on its
-    // own: Home is the player's button. Rules and numbers: docs/campaign-authoring.md.
+    // own: Home is the player's button. Exception: the camera-school intro glides home when
+    // the deployment countdown ends (owner 2026-12-20), swift at 1 s. Rules and numbers:
+    // docs/campaign-authoring.md.
     function awayFromHome(target: string | null): target is string {
         return Boolean(target && target !== "player");
     }
@@ -1720,35 +1730,47 @@ interface TutorialRuntime {
                 if (dialogueStepCue && !inputBusy)
                     syncCameraShot({ ...targetStep, camera: dialogueStepCue.camera }, hud);
             } else if (
-                awayFromHome(dialogueTarget) &&
+                (awayFromHome(dialogueTarget) || stepId === "deploy_ffa_camera_intro") &&
                 runtime.cameraReactionTarget !== stepId + ":" + dialogueTarget
             ) {
                 runtime.cameraReactionTarget = stepId + ":" + dialogueTarget;
                 const anchor = cameraTargetAnchor({ marker: { target: dialogueTarget } }, hud);
                 if (!inputBusy && anchor?.offscreen) {
                     const player = campaignPlayer(hud, dialogueTarget);
-                    if (onMap(player))
-                        scheduleContextCameraMove(
-                            "dialogue:" + stepId + ":" + dialogueTarget,
-                            stepId,
-                            Number(player.centroid_x) + 0.5,
-                            Number(player.centroid_y) + 0.5,
-                            function () {
-                                const machine = runtime.machine;
-                                const current = machine?.view();
-                                return Boolean(
-                                    current &&
-                                    machine?.state.id === stepId &&
-                                    (dialogueReaction
-                                        ? current.reactionInstance === machineView.reactionInstance &&
-                                          current.reactionTarget === dialogueTarget
-                                        : exchangeDialogue
-                                          ? current.exchange_phase === "dialogue" &&
-                                            current.exchange_token === machineView.exchange_token
-                                          : current.step.id === targetStep.id),
-                                );
-                            },
-                        );
+                    if (onMap(player)) {
+                        const x = Number(player.centroid_x) + 0.5;
+                        const y = Number(player.centroid_y) + 0.5;
+                        const stillCurrent = function () {
+                            const machine = runtime.machine;
+                            const current = machine?.view();
+                            return Boolean(
+                                current &&
+                                machine?.state.id === stepId &&
+                                (dialogueReaction
+                                    ? current.reactionInstance === machineView.reactionInstance &&
+                                      current.reactionTarget === dialogueTarget
+                                    : exchangeDialogue
+                                      ? current.exchange_phase === "dialogue" &&
+                                        current.exchange_token === machineView.exchange_token
+                                      : current.step.id === targetStep.id),
+                            );
+                        };
+                        if (stepId === "deploy_ffa_camera_intro" && dialogueTarget === "player")
+                            scheduleTutorialCameraMove(
+                                "dialogue:" + stepId + ":" + dialogueTarget,
+                                stepId,
+                                homeReturnFields(x, y),
+                                stillCurrent,
+                            );
+                        else
+                            scheduleContextCameraMove(
+                                "dialogue:" + stepId + ":" + dialogueTarget,
+                                stepId,
+                                x,
+                                y,
+                                stillCurrent,
+                            );
+                    }
                 }
             }
             runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;

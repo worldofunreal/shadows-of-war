@@ -539,6 +539,9 @@ struct CameraShotRequest {
     /// Code-directed move: the player cannot break it with drag, zoom or key pan.
     #[serde(default)]
     machinima: bool,
+    /// Hard duration ceiling: skip the offline distance stretch (the 1 s home return).
+    #[serde(default)]
+    swift: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -2941,7 +2944,7 @@ impl SowApp {
                             CameraShotKind::Link => (to, zoom),
                         };
                         let mut seconds = shot.seconds.clamp(1.0, 5.0);
-                        if !shot.machinima && self.ui.tutorial_active && self.net.is_offline {
+                        if !shot.machinima && !shot.swift && self.ui.tutorial_active && self.net.is_offline {
                             let ((world_x, world_y), _) = key;
                             let [x, y] = self.input.world_to_screen([world_x, world_y]);
                             let screens = ((x - screen.0 * 0.5) / screen.0.max(1.0))

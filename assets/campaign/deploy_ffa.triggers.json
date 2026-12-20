@@ -154,22 +154,6 @@
       "paused_action": "spawn_stay_paused"
     },
     {
-      "id": "deploy_ffa_landed",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_landed_title",
-      "body_key": "tutorial.campaign_deploy_ffa_landed_body",
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
-      }
-    },
-    {
       "id": "deploy_ffa_camera_intro",
       "type": "scene",
       "presentation": "dialogue",
@@ -924,7 +908,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false,
       "guide": {
@@ -2059,7 +2043,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false
     },
@@ -2129,7 +2113,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false
     },
@@ -2195,7 +2179,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false,
       "guide": {
@@ -2327,7 +2311,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false,
       "guide": {
@@ -2378,7 +2362,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false
     },
@@ -2430,7 +2414,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false,
       "dim_outside": false
@@ -2578,7 +2562,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false,
       "guide": {
@@ -2733,7 +2717,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false,
       "guide": {
@@ -3098,7 +3082,7 @@
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
         "idle": "point_bob",
-        "side": "auto"
+        "side": "left"
       },
       "pause_game": false,
       "guide": {
