@@ -811,6 +811,10 @@ interface TutorialRuntime {
             closeDraft(true);
             runtime.draftLeaderId = hero.slug;
             if (!introFinished()) syncTutorialCheckpoint(episodeId, hero.slug, []);
+            trackExperience("tutorial_hero_selected", {
+                episode_id: episodeId,
+                hero_id: hero.slug,
+            });
             if (prewarmSent && prewarmData) {
                 const chosenDefinition: CampaignDefinition = {
                     ...prewarmData.definition,
@@ -1410,6 +1414,10 @@ interface TutorialRuntime {
                 pool.includes(checkpoint.leader_id)
             ) {
                 runtime.draftLeaderId = checkpoint.leader_id;
+                trackExperience("tutorial_resume", {
+                    episode_id: episodeId,
+                    learned_steps: checkpoint.learned.length,
+                });
                 startEpisode(episodeId, fromBoot, checkpoint.leader_id, preparedEpisode);
                 return;
             }

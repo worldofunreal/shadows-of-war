@@ -34,6 +34,8 @@
     const SOURCE_ATTRIBUTED_EVENTS = new Set([
         "boot_start",
         "tutorial_start",
+        "tutorial_hero_selected",
+        "tutorial_resume",
         "tutorial_step",
         "matchmaking_joined",
         "matchmaking_cancelled",
