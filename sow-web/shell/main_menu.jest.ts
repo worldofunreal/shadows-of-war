@@ -313,7 +313,9 @@ function renderAccountControl() {
             ? ""
             : "<button class='sow-menu__secondary sow-menu__settings-signin' type='button' data-jest-command='jest_login'>" +
               esc(SOW_t("menu.sign_in")) +
-              "</button>")
+              "</button><p class='sow-menu__settings-hint'>" +
+              esc(SOW_t("menu.save_progress_existing_note")) +
+              "</p>")
     );
 }
 

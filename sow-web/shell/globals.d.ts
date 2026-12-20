@@ -54,7 +54,7 @@ declare global {
         /** Jest share-to-chat for the endgame card (sdk/jest_portals.ts); Jest build only. */
         SOW_jestShareResult?: (button: HTMLElement) => void;
         /** Jest login popup for guests (sdk/jest_portals.ts); Jest build only. */
-        SOW_jestLogin?: (source?: string) => Promise<void>;
+        SOW_jestLogin?: (source?: string) => Promise<boolean>;
         /** Save-progress funnel hooks (main_menu.save-progress.ts). */
         SOW_saveProgressMoment?: (event: { name: string; props: { [key: string]: unknown } | null }) => void;
         SOW_saveProgressHoldsGuides?: () => boolean;

@@ -1,8 +1,8 @@
-// Guest save-progress funnel: asked once when the tutorial match ends and one
-// last time at the third match after it. "Not now" opens Settings on the login
-// button; the third match also tours Settings. Registered players are never
-// asked. Runs only in the menu "guide" phase, after confirmation, rewards and
-// level-ups, and holds the menu guides while it is on screen.
+// Jest guests are asked once when the tutorial ends, then once after three
+// later matches. Declining the first prompt or closing Jest's login dialog
+// shows the Settings login control. The third prompt is the final reminder.
+// Registered players are never asked. Runs in the menu guide phase, after the
+// match return sequence, and holds other menu guides while it is on screen.
 
 import { MenuSfx } from "./audio/index.ts";
 import { esc, menuUi, portalOffersSignIn } from "./main_menu.core.ts";
@@ -15,7 +15,6 @@ interface SaveRecord {
     tutorialAsked?: boolean;
     matches?: number;
     thirdAsked?: boolean;
-    settingsToured?: boolean;
 }
 
 interface Dependencies {
@@ -117,7 +116,6 @@ export function createSaveProgress(deps: Dependencies) {
             else {
                 record.thirdAsked = true;
                 save(record);
-                startSettingsTour();
             }
         }
     }
@@ -164,12 +162,22 @@ export function createSaveProgress(deps: Dependencies) {
         closePrompt();
         loginStarted = true;
         if (isJest() && typeof window.SOW_jestLogin === "function") {
-            void window.SOW_jestLogin(kind === "third" ? "third_match" : "tutorial_end");
+            void Promise.resolve()
+                .then(() => window.SOW_jestLogin!(kind === "third" ? "third_match" : "tutorial_end"))
+                .then((registered) => {
+                    if (registered || kind !== "tutorial") return;
+                    loginStarted = false;
+                    startTour("account", accountStops());
+                })
+                .catch(() => {
+                    if (kind === "tutorial") {
+                        loginStarted = false;
+                        startTour("account", accountStops());
+                    }
+                });
         } else {
             deps.openSignIn();
         }
-        // A login the player cancels still counts: the third match tours Settings.
-        if (kind === "third") markToured();
     }
 
     function decline() {
@@ -177,7 +185,7 @@ export function createSaveProgress(deps: Dependencies) {
         MenuSfx.modalClose();
         closePrompt();
         if (kind === "tutorial") startTour("account", accountStops());
-        else startSettingsTour();
+        // The third-match reminder is the last nudge. "Not now" simply closes it.
     }
 
     function accountStops(): Stop[] {
@@ -188,25 +196,6 @@ export function createSaveProgress(deps: Dependencies) {
                 hint: t("menu.save_progress_tour_account_hint", "Your progress stays on this account."),
             },
         ];
-    }
-
-    function startSettingsTour() {
-        markToured();
-        const stops: Stop[] = [
-            {
-                target: ".sow-menu__settings-section--preferences",
-                title: t("menu.save_progress_tour_prefs_title", "Sound and graphics"),
-                hint: t("menu.save_progress_tour_prefs_hint", "Music, effects, quality and zoom."),
-            },
-        ];
-        if (guestState()) stops.push(...accountStops());
-        startTour("settings", stops);
-    }
-
-    function markToured() {
-        const record = load();
-        record.settingsToured = true;
-        save(record);
     }
 
     function startTour(kind: Tour, stops: Stop[]) {
@@ -348,18 +337,17 @@ export function createSaveProgress(deps: Dependencies) {
         const body = jest
             ? t("menu.save_progress_body_jest", "Log in with Jest to keep your heroes, gems and campaign.")
             : t("menu.save_progress_body", "Log in to keep your heroes, gems and campaign.");
-        // Outside Jest the email sign-in can land on an account that already
-        // plays; that account's game is the one kept.
-        const note = jest
-            ? ""
-            : "<p class='sow-save-progress__note'>" +
-              esc(
-                  t(
-                      "menu.save_progress_existing_note",
-                      "If your account already has a game, that game is kept and this guest progress is replaced.",
-                  ),
-              ) +
-              "</p>";
+        // A login can land on an account that already plays; that account's game is
+        // the one kept. A new account just keeps this guest's game.
+        const note =
+            "<p class='sow-save-progress__note'>" +
+            esc(
+                t(
+                    "menu.save_progress_existing_note",
+                    "If your account already has a game, that game is kept and this guest progress is replaced.",
+                ),
+            ) +
+            "</p>";
         const last = third
             ? "<p class='sow-save-progress__note'>" +
               esc(t("menu.save_progress_last_note", "We won't ask again. You can log in from Settings.")) +

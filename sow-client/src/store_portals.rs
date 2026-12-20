@@ -158,6 +158,21 @@ pub fn is_portal_embed() -> bool {
     }
 }
 
+/// Jest's signed player (JWS), set by the Jest bridge. The data service uses it to tie
+/// this device's account to the Jest player.
+pub fn jest_player_signed() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        get_window_value("SOW_JEST_PLAYER_SIGNED")
+            .and_then(|value| value.as_string())
+            .filter(|token| !token.is_empty())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
+}
+
 pub fn is_jest() -> bool {
     #[cfg(target_arch = "wasm32")]
     {

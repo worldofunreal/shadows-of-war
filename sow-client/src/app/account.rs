@@ -130,6 +130,10 @@ fn fetch_anonymous_profile_request(
     request
         .headers
         .insert("X-SOW-Identity-Request", request_id.to_string());
+    if let Some(token) = crate::store_portals::jest_player_signed() {
+        request.headers.insert("X-Platform-Auth", token);
+        request.headers.insert("X-Platform-Provider", "jest");
+    }
     log::info!(
         "[identity] profile request id={request_id} start account={} reset_stale_id={reset_stale_id}",
         account_hint(account_id.as_deref())

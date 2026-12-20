@@ -459,6 +459,11 @@
   background: var(--sow-tactical-surface-compact-bg);
 }
 
+.sow-menu__settings-account-deck .sow-menu__settings-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .sow-menu__settings-account {
   display: flex;
   align-items: center;

@@ -3687,13 +3687,15 @@ impl PlayerDb {
         }
     }
 
-    /// Mint an anonymous account secret if the account has none yet. Persists
-    /// only the BLAKE3 hash; returns the plaintext exactly once (the caller
+    /// Mint an anonymous account secret if the account has none yet, or always when
+    /// `replace` (a verified platform owner opening the account on another device).
+    /// Persists only the BLAKE3 hash; returns the plaintext exactly once (the caller
     /// hands it to the client, which stores it as its ownership proof).
-    /// Idempotent: an account that already has a secret returns `None`.
+    /// Without `replace` it is idempotent: an account that already has a secret returns `None`.
     pub async fn ensure_auth_secret(
         &self,
         account_id: &str,
+        replace: bool,
     ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
         let plain = format!(
             "{:032x}{:032x}",
@@ -3703,7 +3705,7 @@ impl PlayerDb {
         let hash = blake3::hash(plain.as_bytes()).to_hex().to_string();
         let mut revealed: Option<String> = None;
         self.update_account_atomic(account_id, &[], |account| {
-            if account.auth_secret_hash.is_none() {
+            if replace || account.auth_secret_hash.is_none() {
                 account.auth_secret_hash = Some(hash.clone());
                 account.updated_at = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)

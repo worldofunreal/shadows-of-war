@@ -3378,21 +3378,87 @@ async fn handle_anonymous_profile(
             .map(|name| name.chars().count())
             .unwrap_or(0)
     );
-    match state
-        .db
-        .get_or_create_anonymous(
-            payload.account_id.as_deref(),
-            payload.display_name.as_deref(),
-            payload.auth_secret.as_deref(),
-        )
-        .await
-    {
+    // Jest: a guest keeps its playerId when it registers, so the device's account is
+    // simply associated with that player. A player who already has a SOW account
+    // opens it here instead, on any device; nothing is copied between accounts.
+    let jest_player = (headers
+        .get("x-platform-provider")
+        .and_then(|value| value.to_str().ok())
+        == Some("jest"))
+    .then(|| platform_auth_token(&headers))
+    .flatten()
+    .zip(state.jest.as_ref())
+    .and_then(|(token, config)| {
+        config
+            .verify_player(&token, sow_data::commerce::unix_now())
+            .map_err(|error| warn!("[identity] jest proof rejected id={request_id}: {error}"))
+            .ok()
+    })
+    .map(|player| player.player_id);
+    let jest_owner = match jest_player.as_ref() {
+        Some(player_id) => match state
+            .db
+            .get_existing_identity("jest".to_string(), player_id.clone())
+            .await
+        {
+            Ok(owner) => owner,
+            Err(error) => {
+                error!("[identity] jest owner lookup failed id={request_id}: {error}");
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(ErrorResponse {
+                        error: "identity unavailable".to_string(),
+                    }),
+                )
+                    .into_response();
+            }
+        },
+        None => None,
+    };
+    let holds_owner = match (jest_owner.as_ref(), payload.auth_secret.as_deref()) {
+        (Some(owner), Some(secret)) => {
+            payload.account_id.as_deref() == Some(owner.id.as_str())
+                && state
+                    .db
+                    .verify_anonymous_secret(&owner.id, secret)
+                    .await
+                    .is_ok()
+        }
+        _ => false,
+    };
+    // ponytail: one secret per account, so opening it on a second device re-keys the
+    // first; that device re-keys back through the same Jest proof on its next load.
+    let rekey = jest_owner.is_some() && !holds_owner;
+    let link = jest_player.filter(|_| jest_owner.is_none());
+    let account = match jest_owner.filter(|_| rekey) {
+        Some(owner) => Ok(owner),
+        None => {
+            state
+                .db
+                .get_or_create_anonymous(
+                    payload.account_id.as_deref(),
+                    payload.display_name.as_deref(),
+                    payload.auth_secret.as_deref(),
+                )
+                .await
+        }
+    };
+    let account = match (account, link) {
+        (Ok(account), Some(player_id)) => {
+            state
+                .db
+                .resolve_verified_identity("jest", "production", &player_id, Some(&account.id))
+                .await
+        }
+        (account, _) => account,
+    };
+    match account {
         Ok(account) => {
             // Mint the ownership secret on first sight; the plaintext travels
             // exactly once.
             let revealed_secret = state
                 .db
-                .ensure_auth_secret(&account.id)
+                .ensure_auth_secret(&account.id, rekey)
                 .await
                 .map_err(|e| {
                     warn!(
