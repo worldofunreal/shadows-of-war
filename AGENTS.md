@@ -25,6 +25,11 @@ Workspace rules: `../AGENTS.md`. This file holds only what is specific to this g
 - When a command fails, inspect its actual failure, correct the underlying cause, and retry through the owning workflow. Keep progressing through independent work; ask the user only for a product decision or external authority that cannot be inferred or recovered safely.
 - Report completion cleanly and digestibly: behavior changed, player-facing effect, next options, and a brief pass confirmation without dumping raw test logs or crate-by-crate counts unless something failed. Distinguish measured outcomes from expected retention impact.
 
+## Prototyping
+
+- The game evolves constantly. Do not add design patterns, rules or constraints that hinder prototyping or changes: they cost creativity and the paths to solve problems.
+- For a behavior that already exists, reuse its code path (for example, the command a HUD button already sends) instead of writing a parallel one.
+
 ## Game invariants
 
 - Conquest pace (tiles per tick, every knob, where it lives, how to diagnose a pace complaint): `docs/conquest-pace.md`. Read it before touching combat pace, and update it in the same change as any of those knobs.
