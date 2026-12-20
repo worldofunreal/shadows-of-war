@@ -440,7 +440,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     : context.zoomMode === "pinch"
                       ? "_mobile_action"
                       : "_desktop_action";
-                const actionKey = stepTextKey(step, actionSuffix);
+                // A step's own `_action` label names what the tap does, on every platform; the
+                // desktop/mobile pair overrides it, and the generic "Click here" family is last.
+                const actionKey = hasText(stepTextKey(step, actionSuffix))
+                    ? stepTextKey(step, actionSuffix)
+                    : stepTextKey(step, "_action");
                 const dynamicFactionAction =
                     step.guide.kind === "world" &&
                     ["target_action", "nameplate", "player", "expand"].includes(step.guide.target) &&
