@@ -919,6 +919,11 @@ html[dir="rtl"] #sow-hud-dev-layer {
   gap: 4px;
 }
 
+.sow-hud__hover-name-row {
+  width: 100%;
+  min-width: 0;
+}
+
 .sow-hud__hover-header {
   display: flex;
   flex-wrap: wrap;
@@ -928,7 +933,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
 }
 
 .sow-hud__hover-name {
-  flex: 0 0 100%;
+  display: block;
+  width: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

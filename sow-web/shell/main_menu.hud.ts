@@ -2525,10 +2525,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '      <span class="sow-hud__notification-emblem" id="sow-hud-hover-emblem" hidden></span>' +
       "    </span>" +
       '    <div class="sow-hud__hover-identity">' +
-      '      <div class="sow-hud__hover-header">' +
+      '      <div class="sow-hud__hover-name-row">' +
       '        <b class="sow-hud__hover-name" id="sow-hud-hover-name">' +
       SOW_t("hud.territory") +
       "</b>" +
+      "      </div>" +
+      '      <div class="sow-hud__hover-header">' +
       '        <span class="sow-hud__hover-badges" id="sow-hud-hover-badges"></span>' +
       '        <div class="sow-hud__hover-era" id="sow-hud-hover-era" hidden></div>' +
       "      </div>" +
