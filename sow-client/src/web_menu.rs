@@ -1596,8 +1596,9 @@ impl SowApp {
                             self.ui.campaign_gold_loan_seq =
                                 self.ui.campaign_gold_loan_seq.wrapping_add(1);
                             self.ui.campaign_gold_loan_amount = lent;
-                            self.sim.last_synced_hud_key = None;
                         }
+                        // The game is often paused here: without this the panel keeps the old gold.
+                        self.invalidate_paused_hud_state();
                     }
                 }
                 WebMenuCommand::ActivateCampaignAssault {
@@ -4807,9 +4808,27 @@ fn tutorial_port_sites(
     snapshot: &sow_core::protocol::SimSnapshot,
     my_pid: u16,
 ) -> (Option<u64>, Option<u32>) {
-    if let Some((tick, bcount, city, coast)) = app.sim.tutorial_observation.port_sites
+    let tile_count = snapshot
+        .players
+        .iter()
+        .find(|player| player.id == my_pid)
+        .map_or(0, |player| player.tile_count);
+    let max_city_level = snapshot
+        .buildings
+        .iter()
+        .filter(|building| {
+            building.owner_id == my_pid
+                && building.kind == sow_core::game::BuildingKind::City
+                && !building.under_construction
+        })
+        .map(|building| building.active_level())
+        .max()
+        .unwrap_or(0);
+    if let Some((tick, bcount, tiles, city_lv, city, coast)) = app.sim.tutorial_observation.port_sites
         && snapshot.tick.saturating_sub(tick) < 10
         && bcount == snapshot.buildings.len()
+        && tiles == tile_count
+        && city_lv == max_city_level
     {
         return (city, coast);
     }
@@ -4913,7 +4932,7 @@ fn tutorial_port_sites(
             })
     };
     app.sim.tutorial_observation.port_sites =
-        Some((snapshot.tick, snapshot.buildings.len(), port_city, coast));
+        Some((snapshot.tick, snapshot.buildings.len(), tile_count, max_city_level, port_city, coast));
     (port_city, coast)
 }
 
@@ -5137,7 +5156,7 @@ fn tutorial_guide_tiles(
             .filter(|_| {
                 !ffa || matches!(
                     focus,
-                    "expansion" | "expansion_follow" | "combat" | "tribes" | "diplomacy" | "victory"
+                    "expansion" | "expansion_follow" | "combat" | "tribes" | "diplomacy" | "nuclear" | "victory"
                 )
             })
             .map(|border_tiles| {
@@ -5546,14 +5565,19 @@ fn tutorial_snapshot_payload(
     let front = !ffa
         || matches!(
             focus.as_str(),
-            "expansion" | "expansion_follow" | "combat" | "tribes" | "diplomacy" | "victory"
+            "expansion" | "expansion_follow" | "combat" | "tribes" | "diplomacy" | "nuclear" | "victory"
         );
     let has_port = snapshot
         .buildings
         .iter()
         .any(|b| b.owner_id == my_pid && b.kind == sow_core::game::BuildingKind::Port);
+    // Keep port site readiness fresh across school handoffs (e.g. navigation -> br_has_port)
+    // so a stale focus never skips Port straight to City Lv 8.
     let (port_city_id, owned_coast_tile) =
-        if ffa && (focus == "naval" || (focus == "development" && !has_port)) {
+        if ffa
+            && !has_port
+            && !matches!(focus.as_str(), "" | "deployment" | "camera" | "pan" | "victory")
+        {
             tutorial_port_sites(app, snapshot, my_pid)
         } else {
             (None, None)
@@ -5595,7 +5619,24 @@ fn tutorial_snapshot_payload(
         Some((x, y, offscreen, world_x, world_y))
     };
     let active_nuke_screen = active_nuke_world
-        .and_then(project_world_anchor)
+        .and_then(|(world, board)| {
+            // The hand rides the drawn nuke at its air height, not the relief under it.
+            let point = board.map_or_else(
+                || crate::render::world::overlays::world_to_screen(world[0], world[1], &app.input, sf),
+                |board| {
+                    let [x, y] = app.input.board_to_screen(board);
+                    [x / sf, y / sf]
+                },
+            );
+            let ([x, y], offscreen) = tutorial_screen_anchor(point, viewport_w, viewport_h)?;
+            Some(serde_json::json!({
+                "x": x,
+                "y": y,
+                "offscreen": offscreen,
+                "world_x": world[0],
+                "world_y": world[1],
+            }))
+        })
         .unwrap_or(serde_json::Value::Null);
     let active_boat_screen = active_boat_world
         .and_then(project_world_anchor)
@@ -6224,6 +6265,7 @@ fn tutorial_snapshot_payload(
             "width": app.input.screen_w,
             "height": app.input.screen_h,
             "scale": sf,
+            "board_y_scale": app.input.board_y_scale(),
             "motion_active": app.input.camera_shot.is_some() || app.input.camera_focus_target.is_some(),
             "user_interacting": tutorial_camera_user_interacting(app),
         },
@@ -9318,7 +9360,12 @@ fn publish_json_channel(
 }
 
 pub(crate) fn publish_hover_card(app: &SowApp) {
-    let (_, hovered_owner) = app.hovered_tile_owner();
+    // Aiming a nuke needs the whole map in view: the territory card stays away until it is fired or cancelled.
+    let hovered_owner = if app.ui.app.hud_state.selected_nuke_kind.is_some() {
+        0
+    } else {
+        app.hovered_tile_owner().1
+    };
     let my_pid = app
         .sim
         .my_player_id
@@ -9447,10 +9494,17 @@ fn placement_screen_anchors(
     })
 }
 
+/// The tracked nuke as `(world point, board point)`: the board point carries its air height.
+type TutorialNukePosition = ([f32; 2], Option<[f32; 2]>);
+
 fn tutorial_mover_world_positions(
     app: &SowApp,
     linear_alpha: f32,
-) -> (Option<[f32; 2]>, Option<[f32; 2]>, Option<[f32; 2]>) {
+) -> (
+    Option<TutorialNukePosition>,
+    Option<[f32; 2]>,
+    Option<[f32; 2]>,
+) {
     if !app.ui.tutorial_active || !app.net.is_offline {
         return (None, None, None);
     }
@@ -9473,7 +9527,8 @@ fn tutorial_mover_world_positions(
                         && matches!(projectile.kind, sow_core::game::ProjectileKind::Nuke { .. })
                 })
                 .and_then(|projectile| {
-                    app.ui
+                    let world = app
+                        .ui
                         .mover_scene
                         .interpolated_nuke_world(projectile.id, linear_alpha)
                         .or_else(|| {
@@ -9482,7 +9537,13 @@ fn tutorial_mover_world_positions(
                                 map_w,
                                 map_h,
                             )
-                        })
+                        })?;
+                    let board = app.ui.mover_scene.nuke_board_world(
+                        projectile.id,
+                        linear_alpha,
+                        app.input.tabletop.as_deref(),
+                    );
+                    Some((world, board))
                 })
         })
     } else {
@@ -9571,7 +9632,30 @@ pub(crate) fn publish_world_anchors(app: &SowApp) {
                 "world_y": world[1],
             }))
         };
-        let active_nuke = project(nuke_world);
+        let active_nuke = nuke_world.and_then(|(world, board)| {
+            let point = board.map_or_else(
+                || {
+                    crate::render::world::overlays::world_to_screen(
+                        world[0],
+                        world[1],
+                        &app.input,
+                        screen_scale,
+                    )
+                },
+                |board| {
+                    let [x, y] = app.input.board_to_screen(board);
+                    [x / screen_scale, y / screen_scale]
+                },
+            );
+            let ([x, y], offscreen) = tutorial_screen_anchor(point, viewport_w, viewport_h)?;
+            Some(serde_json::json!({
+                "x": x,
+                "y": y,
+                "offscreen": offscreen,
+                "world_x": world[0],
+                "world_y": world[1],
+            }))
+        });
         let warship = project(warship_world);
         let active_boat = project(boat_world);
         (active_nuke.is_some() || warship.is_some() || active_boat.is_some()).then(|| {

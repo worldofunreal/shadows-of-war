@@ -134,6 +134,8 @@ interface TutorialRuntime {
     cameraStepId: string | null;
     cameraTargetKey: string | null;
     cameraShotStepId: string | null;
+    // Faction the camera keeps in view across steps (`camera.follow`), until it leaves the map.
+    cameraFollow: string | null;
     lastCameraFocusRetryAt: number;
     cameraFocusRetryTimer: number | null;
     actionFocusKey: string | null;
@@ -239,6 +241,7 @@ interface TutorialRuntime {
         cameraStepId: null,
         cameraTargetKey: null,
         cameraShotStepId: null,
+        cameraFollow: null,
         lastCameraFocusRetryAt: 0,
         cameraFocusRetryTimer: null,
         actionFocusKey: null,
@@ -863,6 +866,7 @@ interface TutorialRuntime {
                 runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
+                runtime.cameraFollow = null;
                 clearCameraFocusRetry();
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
@@ -1203,21 +1207,24 @@ interface TutorialRuntime {
         );
     }
 
-    function warshipGuideAnchorIsFramed(anchor: TutorialAnchor | null, hud: CampaignRecord) {
+    // On screen and inside the middle of the view.
+    function anchorIsCentered(anchor: TutorialAnchor | null, hud: CampaignRecord) {
         if (!anchor || anchor.offscreen) return false;
         const camera = hud.tutorial?.camera || {};
         const scale = Math.max(Number(camera.scale) || 1, 0.01);
         const width = Number(camera.width) / scale;
         const height = Number(camera.height) / scale;
-        const zoom = Number(camera.zoom);
         return (
             Number.isFinite(width) &&
             Number.isFinite(height) &&
-            Number.isFinite(zoom) &&
-            zoom >= 9.5 &&
             Math.abs(anchor.x - width * 0.5) <= width * 0.28 &&
             Math.abs(anchor.y - height * 0.5) <= height * 0.28
         );
+    }
+
+    function warshipGuideAnchorIsFramed(anchor: TutorialAnchor | null, hud: CampaignRecord) {
+        const zoom = Number(hud.tutorial?.camera?.zoom);
+        return Number.isFinite(zoom) && zoom >= 9.5 && anchorIsCentered(anchor, hud);
     }
 
     function focusWorldFields(x: number, y: number, readable = false) {
@@ -1455,6 +1462,7 @@ interface TutorialRuntime {
                 else if (kind === "poke") playUiCue(AudioCue.UiClick, 0, 0.4);
                 else if (kind === "nudge") playUiCue(AudioCue.UiToast, 0, 0.35);
                 else if (kind === "celebrate") playUiCue(AudioCue.Victory, 0, 0.45);
+                else if (kind === "say") playUiCue(AudioCue.Emote, 0, 0.5);
             },
         });
     }
@@ -1527,6 +1535,7 @@ interface TutorialRuntime {
                 runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
+                runtime.cameraFollow = null;
                 clearCameraFocusRetry();
                 runtime.cameraCues = [];
                 runtime.cameraReactionTarget = null;
@@ -1640,6 +1649,7 @@ interface TutorialRuntime {
                 runtime.cameraStepId = null;
                 runtime.cameraTargetKey = null;
                 runtime.cameraShotStepId = null;
+                runtime.cameraFollow = null;
                 clearCameraFocusRetry();
                 runtime.expandFocusStepId = null;
                 runtime.guideAutoFocusStepId = null;
@@ -1735,6 +1745,8 @@ interface TutorialRuntime {
             send("close_map_context_menu");
         }
         const inputBusy = cameraInputActive(hud);
+        if (typeof targetStep.camera?.follow === "boolean")
+            runtime.cameraFollow = targetStep.camera.follow ? String(targetStep.camera.to || "") : null;
         if (stepId === "deploy_ffa_camera_focus") {
             runtime.cameraTargetKey = null;
             runtime.expandFocusStepId = null;
@@ -1840,6 +1852,36 @@ interface TutorialRuntime {
         }
         runtime.cameraReactionTarget = null;
         clearTutorialCameraMove("dialogue:");
+
+        // `camera.follow` keeps the camera on `camera.to` across steps: `true` starts it, `false`
+        // ends it, no key leaves it as it was. Pulled away by the player or by an order, the camera
+        // eases back once their hands are off the map. It replaces the one-off shots and the
+        // off-screen hand moves, and ends for good when the subject leaves the map.
+        const followId = runtime.cameraFollow || "";
+        const followed = followId ? campaignPlayer(hud, followId) : null;
+        if (followId && !onMap(followed)) runtime.cameraFollow = null;
+        else if (followed) {
+            runtime.cameraTargetKey = null;
+            runtime.expandFocusStepId = null;
+            runtime.guideAutoFocusKey = null;
+            const sentRecently =
+                runtime.cameraFocusSentStepId === stepId &&
+                Date.now() - runtime.cameraFocusSentAt < CAMERA_FOCUS_ACK_MS;
+            if (
+                !inputBusy &&
+                !moving &&
+                !sentRecently &&
+                !anchorIsCentered(cameraTargetAnchor({ marker: { target: followId } }, hud), hud)
+            ) {
+                scheduleTutorialCameraMove(
+                    "follow:" + stepId,
+                    stepId,
+                    homeReturnFields(Number(followed.centroid_x) + 0.5, Number(followed.centroid_y) + 0.5),
+                    () => onMap(campaignPlayer(runtime.latestHud, followId)),
+                );
+            }
+            return;
+        }
 
         const currentStepCue = currentCues.find(
             (cue) => cue.kind === "step" && cue.stepId === stepId && cue.camera,
@@ -2082,9 +2124,11 @@ interface TutorialRuntime {
                 isWarshipGuide && !warshipGuideAnchorIsFramed(guideAnchor, hud);
             // Build and upgrade lessons take the camera to the building once, on screen or not,
             // and zoom in until districts draw (the native side picks the zoom from the LOD).
-            const buildGuide = ["build_site", "upgrade_building", "upgrade_structure"].includes(
-                String(targetStep.guide?.target),
-            );
+            const buildGuide =
+                !guideAnchor?.conquestWhileWaiting &&
+                ["build_site", "upgrade_building", "upgrade_structure"].includes(
+                    String(targetStep.guide?.target),
+                );
             const buildFocusKey =
                 buildGuide &&
                 guideAnchor &&
@@ -3520,6 +3564,7 @@ interface TutorialRuntime {
         runtime.cameraStepId = null;
         runtime.cameraTargetKey = null;
         runtime.cameraShotStepId = null;
+        runtime.cameraFollow = null;
         clearCameraFocusRetry();
         runtime.cameraCues = [];
         runtime.expandFocusStepId = null;

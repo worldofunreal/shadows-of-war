@@ -91,7 +91,7 @@ export interface CampaignViewOptions extends CampaignRecord {
     asset: (path: string) => string;
     onDismiss?: () => void;
     onContinueNext?: (episodeId: string) => void;
-    onHostCue?: (kind: "enter" | "poke" | "celebrate" | "nudge") => void;
+    onHostCue?: (kind: "enter" | "poke" | "celebrate" | "nudge" | "say") => void;
 }
 
 export interface CampaignView {

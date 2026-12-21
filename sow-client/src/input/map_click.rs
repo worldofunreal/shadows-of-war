@@ -785,11 +785,15 @@ impl SowApp {
                 crate::ui::UiText::new("hud.fleet_invalid_target")
             }
             Error::SelfTarget => crate::ui::UiText::new("hud.fleet_own_target"),
-            Error::NoWaterAccess | Error::NoLaunchShore { .. } => {
-                crate::ui::UiText::new("hud.fleet_no_water_access")
+            // No shore or sea route: the order was heard and has nowhere to go. A tap and a menu
+            // pick answer the same way as a tap on your own land, with no text and no error tone.
+            Error::NoWaterAccess
+            | Error::NoLaunchShore { .. }
+            | Error::NoLandingShore
+            | Error::NoWaterPath => {
+                self.sfx.play_tap_idle(web_time::Instant::now());
+                return;
             }
-            Error::NoLandingShore => crate::ui::UiText::new("hud.fleet_no_landing_shore"),
-            Error::NoWaterPath => crate::ui::UiText::new("hud.fleet_no_water_path"),
         };
         self.add_map_feedback(text);
     }
@@ -2012,8 +2016,8 @@ impl SowApp {
             return;
         }
         if target.owner == target.my_id {
-            // Conquest starts outside the border; a tap inside says so instead of doing nothing.
-            self.add_map_feedback(crate::ui::UiText::new("hud.conquer_outside_border"));
+            // Conquest starts outside the border; a tap on your own land only acknowledges.
+            self.sfx.play_tap_idle(web_time::Instant::now());
             return;
         }
         // TEMP tap-debug: remove with the other [tap-debug] lines.

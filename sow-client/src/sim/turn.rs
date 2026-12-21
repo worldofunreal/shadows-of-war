@@ -534,6 +534,24 @@ impl TutorialObservation {
             if matches!(event, GameEvent::TransportShipLanded { owner_id, .. } if *owner_id == my_id) {
                 self.transport_landings = self.transport_landings.saturating_add(1);
             }
+            // A rejected resource request is recorded from the event itself, whoever answered:
+            // the player turning down an ally's ask or an ally turning down the player's.
+            if let GameEvent::ResourceRequestRejected {
+                rejector_id,
+                requester_id,
+            } = event
+            {
+                let other = if *requester_id == my_id {
+                    Some(rejector_id)
+                } else if *rejector_id == my_id {
+                    Some(requester_id)
+                } else {
+                    None
+                };
+                if let Some(faction_id) = other.and_then(|id| engine.campaign_faction_ids.get(id)) {
+                    self.resource_requests_rejected_faction_ids.insert(faction_id.clone());
+                }
+            }
             if matches!(event, GameEvent::AllianceRequestLifecycle { proposer_id, status: sow_core::game::AllianceRequestStatus::Submitted, .. } if *proposer_id == my_id)
             {
                 self.alliance_requests_submitted =
@@ -700,6 +718,14 @@ impl SowApp {
         self.apply_paused_tutorial_intent_as(self.sim.my_player_id.unwrap_or(0), intent);
     }
 
+    /// A paused change (an action, a gold loan) leaves the snapshot tick as it was, so every HUD
+    /// and cost cache keyed by tick must be dropped or the panels keep the values from before it.
+    pub(crate) fn invalidate_paused_hud_state(&mut self) {
+        crate::web_menu::invalidate_paused_hud_caches();
+        self.sim.last_synced_cost_tick = None;
+        self.sim.last_synced_hud_key = None;
+    }
+
     pub(crate) fn apply_paused_tutorial_intent_as(
         &mut self,
         actor_id: u16,
@@ -806,10 +832,8 @@ impl SowApp {
         self.sim.current_snapshot = Some(snap);
         // Paused actions replace the snapshot without advancing its tick.
         self.ui.building_render_cache = Default::default();
-        crate::web_menu::invalidate_paused_hud_caches();
+        self.invalidate_paused_hud_state();
         self.ui.railway_render_state.invalidate_snapshot();
-        self.sim.last_synced_cost_tick = None;
-        self.sim.last_synced_hud_key = None;
         if let Some(cache) = self.gfx.player_palette_cache.as_mut() {
             cache.dirty = true;
         }

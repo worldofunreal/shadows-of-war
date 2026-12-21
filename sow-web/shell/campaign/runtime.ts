@@ -210,15 +210,18 @@ export function create(
             city_building: Boolean(busy.City),
             city_level: Number(ready.City?.level || 0),
             city_selected: selected(ready.City),
-            has_tower: Boolean(ready.Tower),
+            // District lessons check player-finished counts (`StructureReady` while owned) so
+            // captured bot/tribe buildings never skip teaching a district. Live structural
+            // prerequisites (`has_city`, `city_level`, `has_port`, `has_camp_cap8`) stay on `ready`.
+            has_tower: Number(f.towers || 0) > 0,
             tower_building: Boolean(busy.Tower),
-            has_farm: Boolean(ready.Farm),
+            has_farm: Number(f.farms || 0) > 0,
             farm_building: Boolean(busy.Farm),
-            has_factory: Boolean(ready.Factory),
+            has_factory: Number(f.factories || 0) > 0,
             factory_building: Boolean(busy.Factory),
-            has_trading: Boolean(ready.TradingPost),
+            has_trading: Number(f.trading_posts || 0) > 0,
             trading_building: Boolean(busy.TradingPost),
-            has_camp: Boolean(camp),
+            has_camp: Number(f.military_camps || 0) > 0,
             camp_building: Boolean(busy.MilitaryCamp),
             camp_level: Number(camp?.level || 0),
             camp_cap: Number(camp?.cap || 0),
@@ -986,9 +989,19 @@ export function create(
         // The simulation opens the era offer on its own ticks and a paused game never ticks, so this
         // pause starts only once the offer is open.
         const eraOfferWait = step!.paused_action === "era_offer_stay_paused" && !facts.era_offer_open;
-        const stepPaused = targetedFactionStep
-            ? step!.trigger?.type !== "contact" && dynamicAttackPause
-            : pausesForStep(step!) && !expansionStarted && !eraOfferWait;
+        // Post-completion holds on `*_then_resume` steps must run unpaused so the player sees the
+        // action they just triggered (patrol, recall, aid response) play out instead of freezing.
+        const holdingResumeStep =
+            waitKind === "hold" &&
+            waitUntilMs !== null &&
+            currentTimeMs < waitUntilMs &&
+            typeof step!.paused_action === "string" &&
+            step!.paused_action.endsWith("_then_resume");
+        const stepPaused = holdingResumeStep
+            ? false
+            : targetedFactionStep
+              ? step!.trigger?.type !== "contact" && dynamicAttackPause
+              : pausesForStep(step!) && !expansionStarted && !eraOfferWait;
         const stepPausedAction = stepPaused
             ? targetAttackPause
                 ? "attack_once_then_resume"

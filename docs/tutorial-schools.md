@@ -73,6 +73,8 @@ Two mechanisms exist, both **confirmed**:
 1. **Fixed grant** — `grant_gold_on_enter` on a step. Once per step (`runtime.rewardedCues`).
 2. **Dynamic loan** — `tutorialGoldSpec` in `main_menu.tutorial.ts` sends `grant_campaign_gold`. It covers one nuke, one building placement, or one upgrade (`upgrade_kind`, optional `target_level`). The engine raises gold to the quote plus 15% when the player is short, and the HUD shows one of four rotating Six Sky lines (`campaign_gold_loan_0..3`). When an upgrade card is open, the client sends its displayed price on entry and rechecks it after 1.5 s; the server covers the larger of that price and its own quote.
 
+**Pause and the panel.** The loan changes the player's gold, not the snapshot tick. A paused game never advances the tick, and the HUD and cost caches are keyed by it, so a loan made under pause must drop them or the panel keeps the old gold and the Upgrade or Build button stays "short". `App::invalidate_paused_hud_state` (`sow-client/src/sim/turn.rs`) does that; the loan and every paused action call it. Any new campaign command that changes gold, troops or requests while paused must call it too.
+
 Gap: the dynamic loan does not cover **Upgrade All / MAX ALL** (a plan over many buildings, not one quote). Plan: for those lessons use `grant_gold_on_enter`, sized from the cost the card displays, and keep the loan for single upgrades. **Decision needed from the owner** if he wants the loan voice (the four lines) on plan purchases too; that would be a new loan kind.
 
 Rule for every school step that spends gold: name which mechanism covers it in the step, and never rely on gold the player might not have.

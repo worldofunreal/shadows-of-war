@@ -154,6 +154,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         swapToken: number;
         anim: Animation | null;
         hintAnim: Animation | null;
+        swapOut: Animation | null;
+        swapApply: (() => void) | null;
     };
     const hostBubbleState: BubbleState = {
         text: "",
@@ -163,6 +165,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         swapToken: 0,
         anim: null,
         hintAnim: null,
+        swapOut: null,
+        swapApply: null,
     };
     const handBubbleState: BubbleState = {
         text: "",
@@ -172,6 +176,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         swapToken: 0,
         anim: null,
         hintAnim: null,
+        swapOut: null,
+        swapApply: null,
     };
     const KINETIC_MAX_STAGGER = 7;
     const KINETIC_ACCENT_RE = /[!\u00a1\u061f%\d]/;
@@ -370,54 +376,64 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             }
             animateHint(enterDelay);
         } else if (textChanged) {
-            const token = ++state.swapToken;
-            if (state.anim) {
-                state.anim.cancel();
-                state.anim = null;
-            }
-            if (state.hintAnim) {
-                state.hintAnim.cancel();
-                state.hintAnim = null;
-            }
-            if (!canAnimate) {
+            const apply = () => {
                 bubble.style.setProperty("--k-delay", "0ms");
                 renderKineticText(textEl, text, mode, kineticAnimated);
                 animateHint(0);
                 params.onTextSwapped?.();
+            };
+            if (canAnimate && state.swapOut && state.anim === state.swapOut) {
+                // A swap is already leaving: let it finish and land on the newest text. Restarting it
+                // would snap the bubble back to full opacity and the pop would never be seen.
+                state.swapApply = apply;
             } else {
-                const outAnim = bubble.animate(
-                    [{ opacity: 0.12, scale: "0.86 1.08", translate: "0 -6px" }],
-                    {
-                        duration: 90,
-                        easing: "cubic-bezier(0.4, 0, 1, 1)",
-                        fill: "forwards",
-                    },
-                );
-                state.anim = outAnim;
-                outAnim.onfinish = () => {
-                    if (state.swapToken !== token || state.anim !== outAnim || !state.visible || destroyed) return;
-                    outAnim.cancel();
-                    bubble.style.setProperty("--k-delay", "0ms");
-                    renderKineticText(textEl, text, mode, kineticAnimated);
-                    animateHint(0);
-                    params.onTextSwapped?.();
-                    const inAnim = bubble.animate(
-                        [
-                            { opacity: 0, scale: "0.82 1.12", translate: "0 10px" },
-                            { opacity: 1, scale: "1.07 0.95", translate: "0 -3px", offset: 0.54 },
-                            { opacity: 1, scale: "0.985 1.015", translate: "0 1px", offset: 0.80 },
-                            { opacity: 1, scale: "1 1", translate: "0 0" },
-                        ],
+                const token = ++state.swapToken;
+                if (state.anim) {
+                    state.anim.cancel();
+                    state.anim = null;
+                }
+                if (state.hintAnim) {
+                    state.hintAnim.cancel();
+                    state.hintAnim = null;
+                }
+                if (!canAnimate) {
+                    apply();
+                } else {
+                    const outAnim = bubble.animate(
+                        [{ opacity: 0.12, scale: "0.86 1.08", translate: "0 -6px" }],
                         {
-                            duration: 240,
-                            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                            duration: 90,
+                            easing: "cubic-bezier(0.4, 0, 1, 1)",
+                            fill: "forwards",
                         },
                     );
-                    state.anim = inAnim;
-                    inAnim.onfinish = () => {
-                        if (state.swapToken === token && state.anim === inAnim) state.anim = null;
+                    state.anim = outAnim;
+                    state.swapOut = outAnim;
+                    state.swapApply = apply;
+                    outAnim.onfinish = () => {
+                        if (state.swapToken !== token || state.anim !== outAnim || !state.visible || destroyed) return;
+                        outAnim.cancel();
+                        state.swapOut = null;
+                        state.swapApply?.();
+                        state.swapApply = null;
+                        const inAnim = bubble.animate(
+                            [
+                                { opacity: 0, scale: "0.82 1.12", translate: "0 10px" },
+                                { opacity: 1, scale: "1.07 0.95", translate: "0 -3px", offset: 0.54 },
+                                { opacity: 1, scale: "0.985 1.015", translate: "0 1px", offset: 0.80 },
+                                { opacity: 1, scale: "1 1", translate: "0 0" },
+                            ],
+                            {
+                                duration: 240,
+                                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                            },
+                        );
+                        state.anim = inAnim;
+                        inAnim.onfinish = () => {
+                            if (state.swapToken === token && state.anim === inAnim) state.anim = null;
+                        };
                     };
-                };
+                }
             }
         } else if (hintChanged && !state.anim) {
             animateHint(0);
@@ -1060,6 +1076,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                         { duration: 520, easing: "cubic-bezier(.2,.8,.3,1)" },
                     );
             }
+            // Every new line of hers ticks like an emote bubble changing (her entrance has its own cue).
+            if (!firstAppearance && calloutText && calloutText !== lastCalloutText) options.onHostCue?.("say");
             lastCalloutText = calloutText;
             if (
                 hostConfig.nudge_key &&
@@ -1641,7 +1659,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gestureMetric.classList.add("is-distance");
             const isProgress = metric.mode === "progress";
             const ratio = Math.max(0, Math.min(1, current / Math.max(1, target)));
+            const hasProgressText = isProgress && typeof metric.text === "string" && metric.text.length > 0;
             gestureMetric.classList.toggle("is-progress", isProgress);
+            gestureMetric.classList.toggle("has-progress-text", hasProgressText);
             gestureMetric.classList.toggle("is-complete", isProgress && ratio >= 1);
             if (isProgress) {
                 gestureMetric.style.setProperty("--drag-progress-ratio", ratio.toFixed(4));
@@ -1655,7 +1675,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             setText(guideArrow, isProgress ? "/" : "→");
             setText(
                 guideTarget,
-                (isProgress ? "" : "≤") + Math.ceil(target).toLocaleString(),
+                hasProgressText
+                    ? metric.text
+                    : (isProgress ? "" : "≤") + Math.ceil(target).toLocaleString(),
             );
             if (metric.label) {
                 gestureMetric.setAttribute("role", "img");
@@ -1666,7 +1688,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             }
             return;
         }
-        gestureMetric.classList.remove("is-distance", "is-progress", "is-complete");
+        gestureMetric.classList.remove("is-distance", "is-progress", "has-progress-text", "is-complete");
         setText(guideArrow, "→");
         gestureLabel.classList.remove("has-distance-metric");
         gestureMetric.removeAttribute("role");
@@ -2053,17 +2075,23 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         setText(objectiveTitle, t(step.title_key));
         setText(hint, context.hintOverride || t(step.hint_key || step.body_key, context.hintValues));
         hint.hidden = !hint.textContent;
-        const progress = model.progress;
-        const barOnlyProgress = context.guideMetric?.mode === "progress";
+        const territoryProgress = context.territoryProgress;
+        const progress = territoryProgress || model.progress;
+        const barOnlyProgress = !territoryProgress && context.guideMetric?.mode === "progress";
         meterWrap.hidden = progress.target <= 1;
         meterWrap.classList.toggle("is-bar-only", barOnlyProgress);
         meter.max = Math.max(1, progress.target);
         meter.value = progress.current;
-        meter.setAttribute("aria-label", t(step.title_key));
-        const isTerritoryPercent =
-            step.trigger?.type === "territory" &&
-            step.trigger?.scope === "total" &&
-            !step.trigger?.comparison;
+        meter.setAttribute(
+            "aria-label",
+            territoryProgress ? t("tutorial.campaign_deploy_ffa_dominate_title") : t(step.title_key),
+        );
+        const isTerritoryPercent = Boolean(
+            territoryProgress ||
+                (step.trigger?.type === "territory" &&
+                    step.trigger?.scope === "total" &&
+                    !step.trigger?.comparison),
+        );
         setText(
             amount,
             barOnlyProgress
@@ -2224,8 +2252,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         });
         const guideMetric =
             context.guideMetric ||
-            (showGesture && step.id !== "deploy_ffa_dominate"
-                ? compactGuideMetric(step, progress)
+            (showGesture && !territoryProgress && step.id !== "deploy_ffa_dominate"
+                ? compactGuideMetric(step, model.progress)
                 : null);
         renderGuideMetric(
             // Camera cues keep only the distance left to a camera target.

@@ -478,11 +478,13 @@ export function validateSteps(context: CampaignValidationContext) {
         }
         if (own(step, "camera")) {
             const camera = step.camera;
-            knownFields(camera, ["shot", "from", "to", "seconds", "machinima"], step, "camera");
+            knownFields(camera, ["shot", "from", "to", "seconds", "machinima", "follow"], step, "camera");
             if (!object(camera) || !CAMERA_SHOTS.includes(camera.shot))
                 issue(step, "camera.shot", "Choose a reveal, threat or link shot.");
             if (object(camera) && own(camera, "machinima") && typeof camera.machinima !== "boolean")
                 issue(step, "camera.machinima", "Machinima must be true or false.");
+            if (object(camera) && own(camera, "follow") && typeof camera.follow !== "boolean")
+                issue(step, "camera.follow", "Follow must be true or false.");
             ["from", "to"].forEach((field) => {
                 // The pan lesson films the picked neighbour, which is not a campaign faction.
                 const pickedNeighbour =

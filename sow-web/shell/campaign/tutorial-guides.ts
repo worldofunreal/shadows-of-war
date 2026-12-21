@@ -1,5 +1,6 @@
 import { BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS } from "./rules.ts";
 import type {
+    CampaignDefinition,
     CampaignMachine,
     CampaignMachineView,
     CampaignRecord,
@@ -47,6 +48,10 @@ export type TutorialRenderContext = CampaignRecord & {
         direction?: string;
         label?: string;
     };
+    territoryProgress?: {
+        current: number;
+        target: number;
+    };
     statusOnly?: boolean;
     statusLabel?: string;
     deferFocus?: boolean;
@@ -54,6 +59,7 @@ export type TutorialRenderContext = CampaignRecord & {
 
 interface TutorialGuideState {
     episodeId: string | null;
+    definition: CampaignDefinition | null;
     latestHud: CampaignRecord | null;
     machine: CampaignMachine | null;
     cameraShotStepId: string | null;
@@ -158,6 +164,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         const zoom = Number(camera.zoom),
             width = Number(camera.width),
             height = Number(camera.height);
+        const boardYScale =
+            Number.isFinite(Number(camera.board_y_scale)) && Number(camera.board_y_scale) > 0
+                ? Number(camera.board_y_scale)
+                : 1;
         if (
             !player ||
             !Number.isFinite(Number(player.centroid_x)) ||
@@ -169,7 +179,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         )
             return null;
         const centerX = (width * 0.5 - Number(camera.x || 0)) / zoom;
-        const centerY = (height * 0.5 - Number(camera.y || 0)) / zoom;
+        const centerY = (height * 0.5 - Number(camera.y || 0)) / (zoom * boardYScale);
         return Math.hypot(Number(player.centroid_x) - centerX, Number(player.centroid_y) - centerY);
     }
 
@@ -178,9 +188,31 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         hud: CampaignRecord | null | undefined,
     ): TutorialAnchor | null {
         const player = targetPlayer(step, hud),
-            camera = (hud && hud.tutorial && hud.tutorial.camera) || {};
+            tutorial = (hud && hud.tutorial) || {},
+            camera = tutorial.camera || {};
+        // Reuse the client's projected nameplate when targeting the active marker so tabletop tilt
+        // and elevation never report an on-screen hero as offscreen.
+        const plate = tutorial.target_nameplate;
+        if (
+            player &&
+            plate &&
+            Number(plate.player_id) === Number(player.id) &&
+            typeof plate.offscreen === "boolean" &&
+            Number.isFinite(Number(plate.x)) &&
+            Number.isFinite(Number(plate.y))
+        ) {
+            return {
+                x: Number(plate.x),
+                y: Number(plate.y),
+                offscreen: plate.offscreen,
+            };
+        }
         const zoom = Number(camera.zoom),
             scale = Math.max(Number(camera.scale) || 1, 0.01);
+        const boardYScale =
+            Number.isFinite(Number(camera.board_y_scale)) && Number(camera.board_y_scale) > 0
+                ? Number(camera.board_y_scale)
+                : 1;
         const width = Number(camera.width) / scale,
             height = Number(camera.height) / scale;
         if (
@@ -194,7 +226,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         )
             return null;
         const x = (Number(camera.x || 0) + Number(player.centroid_x) * zoom) / scale;
-        const y = (Number(camera.y || 0) + Number(player.centroid_y) * zoom) / scale;
+        const y = (Number(camera.y || 0) + Number(player.centroid_y) * boardYScale * zoom) / scale;
         const margin = Math.min(80, Math.max(24, Math.min(width, height) * 0.35));
         return {
             x: Math.max(margin, Math.min(width - margin, x)),
@@ -255,6 +287,21 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                   cameraTracked: true,
               }
             : null;
+    }
+
+    // Shared conquest hand for `deploy_ffa_dominate` and long `structure_level` waits:
+    // points only at an onscreen enemy or free land target, never yanking the camera.
+    function conquestGuideAnchor(
+        tutorial: CampaignRecord,
+        hud: CampaignRecord | null | undefined,
+    ): TutorialAnchor | null {
+        const plate = enemyNameplate(tutorial, hud);
+        if (plate && !plate.offscreen) return { ...plate, landTarget: "attack" };
+        const assault = mapGuideAnchor(tutorial.assault);
+        if (assault && !assault.offscreen) return { ...assault, landTarget: "attack" };
+        const expand = mapGuideAnchor(tutorial.expand);
+        if (expand && !expand.offscreen) return { ...expand, landTarget: "expand" };
+        return null;
     }
 
     function constructionAnchor(
@@ -877,6 +924,29 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 context.gestureHint = anchor.hintOverride;
             }
         }
+        if (context.anchor?.conquestWhileWaiting === true) {
+            const targetPct = Number(runtime.definition?.settings?.victory_territory_percent) || 40;
+            const curPct = Math.max(0, Math.min(100, Number(context.facts.territory_percent || 0)));
+            context.territoryProgress = {
+                current: curPct,
+                target: targetPct,
+            };
+            // A step may say its own line while the work cooks (`<step>_wait_hint`).
+            const waitHint = stepTextKey(step, "_wait_hint");
+            if (hasText(waitHint)) context.hintOverride = tr(waitHint);
+            const verb = context.anchor.landTarget === "expand" ? "expand" : "attack";
+            const tap = context.zoomMode === "pinch" ? "tap" : "click";
+            context.gestureLabel = tr(`tutorial.hand_${tap}_${verb}`);
+            const pctText = `${curPct.toFixed(1).replace(/\.0$/, "")}% / ${Math.ceil(targetPct)}%`;
+            context.guideMetric = {
+                kind: "distance",
+                mode: "progress",
+                current: curPct,
+                target: targetPct,
+                text: pctText,
+                label: pctText,
+            };
+        }
         return context;
     }
 
@@ -1097,8 +1167,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (step.id === "deploy_ffa_dominate") {
             // Conquest finale: point only at what the current view can act on, never offscreen.
-            const anchor = enemyNameplate(tutorial, hud) || mapGuideAnchor(tutorial.assault) || mapGuideAnchor(tutorial.expand);
-            return anchor && !anchor.offscreen ? anchor : null;
+            return conquestGuideAnchor(tutorial, hud);
         }
         if (guide.kind === "world" && guide.target === "landing") {
             if (step.id === "deploy_ffa_cross_menu") {
@@ -1326,8 +1395,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         Number(openBuilding.building_id) === expectedId ||
                         (Number.isFinite(upgradingId) && Number(openBuilding.building_id) === upgradingId));
                 if (openMatchesTarget) {
-                    // The open card shows its own construction bar: no hand over it.
-                    if (openBuilding.under_construction) return null;
+                    // The open card shows its own construction bar: no hand over it. A level goal
+                    // still being built falls through to the conquest hand below.
+                    if (openBuilding.under_construction && triggerType !== "structure_level") return null;
                     // A level goal takes the Max button (Lv.N in one order); +1 is for a single level.
                     const card = "#sow-hud-map-menu.is-building-card ";
                     const maxBtn =
@@ -1341,6 +1411,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                               ? document.querySelector<HTMLElement>(card + '[data-map-action="upgrade_structure"]')
                               : null;
                     if (
+                        !openBuilding.under_construction &&
                         upgradeBtn && !upgradeBtn.matches(":disabled") &&
                         typeof upgradeBtn.getClientRects === "function" &&
                         upgradeBtn.getClientRects().length > 0 &&
@@ -1359,6 +1430,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 }
             }
             if (!result) {
+                if (triggerType === "structure_level") {
+                    const kind = step.trigger?.kind || "City";
+                    const busyEntry = tutorial.upgrading_buildings?.[kind];
+                    if (busyEntry) {
+                        // Already under construction: reuse the conquest hand and territory bar
+                        // instead of slapping "Click to upgrade" over the construction bar.
+                        const conquest = conquestGuideAnchor(tutorial, hud);
+                        return conquest ? { ...conquest, conquestWhileWaiting: true } : null;
+                    }
+                }
                 const point = tutorial[guide.target];
                 if (!point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) {
                     const kind =

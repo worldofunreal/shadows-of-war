@@ -1258,7 +1258,8 @@
       "camera": {
         "shot": "link",
         "to": "offering_ally",
-        "seconds": 2
+        "seconds": 2,
+        "follow": true
       },
       "show_progress": true,
       "host": {
@@ -1295,7 +1296,8 @@
       "camera": {
         "shot": "link",
         "to": "offering_ally",
-        "seconds": 2
+        "seconds": 2,
+        "follow": true
       },
       "show_progress": true,
       "host": {
@@ -1373,6 +1375,7 @@
         "after_ms": 3000
       },
       "unavailable_next": "br_city_lv3",
+      "hold_after_complete_ms": 2600,
       "next": "deploy_ffa_betrayal_intro",
       "objective": "diplomacy"
     },
@@ -2031,6 +2034,12 @@
         "target": "offering_ally",
         "value": 1
       },
+      "camera": {
+        "shot": "link",
+        "to": "offering_ally",
+        "seconds": 1,
+        "follow": true
+      },
       "guide": {
         "kind": "world",
         "target": "target_action",
@@ -2069,6 +2078,12 @@
         "side": "auto"
       },
       "pause_game": false,
+      "camera": {
+        "shot": "link",
+        "to": "offering_ally",
+        "seconds": 1,
+        "follow": true
+      },
       "guide": {
         "kind": "world",
         "target": "assault",
@@ -2077,6 +2092,38 @@
       "marker": {
         "target": "offering_ally"
       },
+      "hold_after_complete_ms": 1500,
+      "next": "deploy_ffa_betrayal_finish",
+      "objective": "diplomacy"
+    },
+    {
+      "id": "deploy_ffa_betrayal_finish",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_betrayal_finish_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_betrayal_finish_hint",
+      "trigger": {
+        "type": "eliminated",
+        "scope": "step",
+        "target": "offering_ally"
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "marker": {
+        "target": "offering_ally"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      },
+      "hold_after_complete_ms": 1500,
       "next": "deploy_ffa_allies_turn_offering",
       "objective": "diplomacy"
     },
@@ -2092,7 +2139,8 @@
       "camera": {
         "shot": "threat",
         "to": "requested_ally",
-        "seconds": 2
+        "seconds": 2,
+        "follow": false
       },
       "host": {
         "sprite": "six_sky_pose",
@@ -2490,6 +2538,7 @@
       },
       "pause_game": true,
       "paused_action": "patrol_warships_then_resume",
+      "hold_after_complete_ms": 2600,
       "next": "br_city_lv8",
       "objective": "naval",
       "focus": "fleet"
@@ -4946,6 +4995,10 @@
     },
     "deploy_ffa_betrayal_hits": {
       "x": 5330,
+      "y": 2060
+    },
+    "deploy_ffa_betrayal_finish": {
+      "x": 5660,
       "y": 2060
     }
   }
