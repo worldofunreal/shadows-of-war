@@ -786,6 +786,7 @@ impl SowApp {
         self.sim.current_snapshot = Some(snap);
         // Paused actions replace the snapshot without advancing its tick.
         self.ui.building_render_cache = Default::default();
+        crate::web_menu::invalidate_paused_hud_caches();
         self.ui.railway_render_state.invalidate_snapshot();
         self.sim.last_synced_cost_tick = None;
         self.sim.last_synced_hud_key = None;
