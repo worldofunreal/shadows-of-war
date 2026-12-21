@@ -83,9 +83,19 @@ impl SowEngine {
     }
 
     /// Starts one personality emote and marks both anti-spam layers, without checking
-    /// any cooldown (the caller gates). `directed_to = Some(human)` aims the emote at that
-    /// human via `express_ai_directed`; `None` has no addressee (`express_ai`). Both are public.
+    /// any cooldown (the caller gates). `private = true` keeps the emote strictly between
+    /// `bot_id` and `directed_to` (e.g. alliance celebrations).
     fn ai_emote_start(&mut self, bot_id: u16, kind: EmoteKind, directed_to: Option<u16>) -> bool {
+        self.ai_emote_start_inner(bot_id, kind, directed_to, false)
+    }
+
+    fn ai_emote_start_inner(
+        &mut self,
+        bot_id: u16,
+        kind: EmoteKind,
+        directed_to: Option<u16>,
+        private: bool,
+    ) -> bool {
         if let Some(target) = directed_to
             && !self
                 .state
@@ -105,11 +115,14 @@ impl SowEngine {
         if !crate::emote::can_ai_express(player, &phase) {
             return false;
         }
-        match directed_to {
-            Some(target) => {
+        match (directed_to, private) {
+            (Some(target), true) => {
+                crate::emote::express_ai_private(player, kind, target, &phase, tick, seed)
+            }
+            (Some(target), false) => {
                 crate::emote::express_ai_directed(player, kind, target, &phase, tick, seed)
             }
-            None => crate::emote::express_ai(player, kind, &phase, tick, seed),
+            (None, _) => crate::emote::express_ai(player, kind, &phase, tick, seed),
         }
         self.ai_emote_window_until
             .insert(bot_id, tick_u32.saturating_add(cfg.hard_window_ticks));
@@ -122,7 +135,7 @@ impl SowEngine {
     /// always applies; `soft_gate` also applies the per-bot cooldown. Returns whether
     /// an emote was started.
     pub(crate) fn ai_emote_emit(&mut self, bot_id: u16, kind: EmoteKind, soft_gate: bool) -> bool {
-        self.ai_emote_emit_inner(bot_id, kind, None, soft_gate)
+        self.ai_emote_emit_inner(bot_id, kind, None, soft_gate, false)
     }
 
     /// Emits one personality emote aimed at a live human. Public like any AI emote.
@@ -134,7 +147,17 @@ impl SowEngine {
         target: u16,
         soft_gate: bool,
     ) -> bool {
-        self.ai_emote_emit_inner(bot_id, kind, Some(target), soft_gate)
+        self.ai_emote_emit_inner(bot_id, kind, Some(target), soft_gate, false)
+    }
+
+    fn ai_emote_emit_private(
+        &mut self,
+        bot_id: u16,
+        kind: EmoteKind,
+        target: u16,
+        soft_gate: bool,
+    ) -> bool {
+        self.ai_emote_emit_inner(bot_id, kind, Some(target), soft_gate, true)
     }
 
     fn ai_emote_emit_inner(
@@ -143,6 +166,7 @@ impl SowEngine {
         kind: EmoteKind,
         directed_to: Option<u16>,
         soft_gate: bool,
+        private: bool,
     ) -> bool {
         let tick_u32 = self.current_tick_u32();
         if self
@@ -160,7 +184,7 @@ impl SowEngine {
         {
             return false;
         }
-        self.ai_emote_start(bot_id, kind, directed_to)
+        self.ai_emote_start_inner(bot_id, kind, directed_to, private)
     }
 
     /// Periodic personality sweep, invoked from `execute_ai_think` with its own per-bot
@@ -536,10 +560,12 @@ impl SowEngine {
         {
             return false;
         }
-        let kind = match beat {
-            TutorialBeat::Contact | TutorialBeat::Request => EmoteKind::Greet,
-            TutorialBeat::Attacked => EmoteKind::Threat,
-            TutorialBeat::Eaten => EmoteKind::Help,
+        let (kind, private) = match beat {
+            TutorialBeat::Contact | TutorialBeat::Request => (EmoteKind::Greet, false),
+            TutorialBeat::Attacked => (EmoteKind::Threat, false),
+            TutorialBeat::Eaten => (EmoteKind::Help, false),
+            TutorialBeat::AidAccepted => (EmoteKind::Celebrate, true),
+            TutorialBeat::AidRejected => (EmoteKind::Threat, true),
         };
         let tick = self.state.tick;
         let tick_rate_ms = self.state.config.tick_rate_ms;
@@ -548,7 +574,7 @@ impl SowEngine {
             p.active_emote
                 .is_some_and(|e| e.scripted && !e.expired(tick, tick_rate_ms))
         });
-        if scripted_active || self.ai_emote_start(bot_id, kind, Some(human_id)) {
+        if scripted_active || self.ai_emote_start_inner(bot_id, kind, Some(human_id), private) {
             self.tutorial_reacted.insert((human_id, bot_id, beat));
             return true;
         }
@@ -594,10 +620,10 @@ impl SowEngine {
         }
     }
 
-    /// Greet on a freshly formed alliance (canonical formation point, both directions):
-    /// a public Greet aimed at the live-human party. Bot↔bot alliances stay silent.
+    /// Private alliance-formed reaction (canonical formation point, both directions):
+    /// visible only to the two parties involved (never public, never shown to third parties).
     /// In tutorial matches, map heroes celebrate (`EmoteKind::Celebrate`) without being
-    /// gated by prior greeting cooldowns.
+    /// gated by prior greeting cooldowns. Bot↔bot alliances stay silent.
     pub(crate) fn ai_emote_alliance_formed(&mut self, a: u16, b: u16) {
         if !self.state.config.ai.emote.enabled {
             return;
@@ -611,9 +637,9 @@ impl SowEngine {
                     .is_some_and(|p| p.alive && p.is_live_human())
             {
                 if tutorial {
-                    self.ai_emote_start(bot_id, EmoteKind::Celebrate, Some(other));
+                    self.ai_emote_start_inner(bot_id, EmoteKind::Celebrate, Some(other), true);
                 } else {
-                    self.ai_emote_emit_directed(bot_id, EmoteKind::Greet, other, true);
+                    self.ai_emote_emit_private(bot_id, EmoteKind::Greet, other, true);
                 }
             }
         }
@@ -717,8 +743,38 @@ impl SowEngine {
             (EmoteKind::Greet, cfg.aid_thanks_pct)
         };
         if emote_roll_pct(self.state.seed, bot_id, self.state.tick, SALT_AID, pct) {
-            self.ai_emote_emit_directed(bot_id, kind, human_id, true);
+            self.ai_emote_emit_private(bot_id, kind, human_id, true);
         }
+    }
+
+    /// Private reaction from a Ghost/Nation requester when a live human accepts or rejects
+    /// its resource request. Guaranteed (no roll, bypasses soft cooldown) in tutorials, and
+    /// reliable (normal anti-spam window only) in multiplayer/normal matches.
+    pub(crate) fn ai_emote_on_resource_request_response(
+        &mut self,
+        bot_id: u16,
+        human_id: u16,
+        accepted: bool,
+    ) {
+        if self.state.config.tutorial {
+            let beat = if accepted {
+                TutorialBeat::AidAccepted
+            } else {
+                TutorialBeat::AidRejected
+            };
+            self.ai_emote_tutorial_react(bot_id, human_id, beat);
+            return;
+        }
+        let cfg = self.state.config.ai.emote;
+        if !cfg.enabled || !self.ai_emote_tier_ok(bot_id) || !self.ai_emote_target_ok(human_id) {
+            return;
+        }
+        let kind = if accepted {
+            EmoteKind::Celebrate
+        } else {
+            EmoteKind::Threat
+        };
+        self.ai_emote_emit_private(bot_id, kind, human_id, true);
     }
 
     /// Victory confirmation (`end_game`, phase still Playing): the winning bot celebrates,

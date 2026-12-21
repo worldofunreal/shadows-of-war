@@ -1609,6 +1609,7 @@ impl NameplateSystem {
     fn observe_emotes(
         &mut self,
         snapshot: &SimSnapshot,
+        my_id: u16,
         tick_secs: f32,
         now: Instant,
         reduced: bool,
@@ -1639,7 +1640,10 @@ impl NameplateSystem {
                     .get(&player.id)
                     .copied()
                     .unwrap_or(AvatarExpression::Calm);
-                if let Some(event) = player.active_emote {
+                if let Some(event) = player
+                    .active_emote
+                    .filter(|_| sow_core::emote::is_visible(&snapshot.players, player, my_id))
+                {
                     if old.is_some_and(|old| {
                         old.event.event_id == event.event_id
                             && old.event.kind == event.kind
@@ -1881,6 +1885,7 @@ pub(super) fn render_nameplates(
     let transitions_touched = system.advance_avatar_transitions(snapshot, now, reduced_motion);
     system.observe_emotes(
         snapshot,
+        my_id,
         (sim.config.tick_rate_ms / 1000.0).max(0.001),
         now,
         reduced_motion,

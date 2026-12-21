@@ -125,6 +125,10 @@ pub enum AutoEmoteEvent {
     TerritoryLost = 1,
     /// Two players formed an alliance.
     AllianceFormed = 2,
+    /// A player accepted a resource request (private Celebrate to the pair).
+    AidAccepted = 3,
+    /// A player rejected a resource request (private Threat to the pair).
+    AidRejected = 4,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,17 +141,20 @@ pub struct AutoEmoteRule {
     pub cooldown_secs: f32,
     /// Whether the emote records `directed_to`.
     pub directed: bool,
+    /// If true, only the speaker and `directed_to` see the emote (never third-party allies/team).
+    pub only_directed: bool,
     /// If true (unit-bark style), repeated clicks rotate hero lines and escalate to annoyed lines.
     pub escalates_on_repeat: bool,
 }
 
-pub const AUTO_EMOTE_RULES: [AutoEmoteRule; 3] = [
+pub const AUTO_EMOTE_RULES: [AutoEmoteRule; 5] = [
     AutoEmoteRule {
         event: AutoEmoteEvent::AttackOrdered,
         emote: EmoteKind::Threat,
         priority: 2,
         cooldown_secs: 0.9,
         directed: true,
+        only_directed: false,
         escalates_on_repeat: true,
     },
     AutoEmoteRule {
@@ -156,6 +163,7 @@ pub const AUTO_EMOTE_RULES: [AutoEmoteRule; 3] = [
         priority: 3,
         cooldown_secs: 6.0,
         directed: false,
+        only_directed: false,
         escalates_on_repeat: false,
     },
     AutoEmoteRule {
@@ -164,6 +172,25 @@ pub const AUTO_EMOTE_RULES: [AutoEmoteRule; 3] = [
         priority: 4,
         cooldown_secs: 1.0,
         directed: true,
+        only_directed: true,
+        escalates_on_repeat: false,
+    },
+    AutoEmoteRule {
+        event: AutoEmoteEvent::AidAccepted,
+        emote: EmoteKind::Celebrate,
+        priority: 4,
+        cooldown_secs: 1.0,
+        directed: true,
+        only_directed: true,
+        escalates_on_repeat: false,
+    },
+    AutoEmoteRule {
+        event: AutoEmoteEvent::AidRejected,
+        emote: EmoteKind::Threat,
+        priority: 4,
+        cooldown_secs: 1.0,
+        directed: true,
+        only_directed: true,
         escalates_on_repeat: false,
     },
 ];
@@ -182,7 +209,7 @@ pub struct EmotePlayerState {
     variant_order: [[u8; EMOTE_VARIANT_COUNT]; 4],
     variant_cursor: [u8; 4],
     variant_cycle: [u32; 4],
-    auto_last_tick: [u64; 3],
+    auto_last_tick: [u64; 5],
     auto_priority: u8,
     auto_burst_count: u8,
 }
@@ -195,7 +222,7 @@ impl Default for EmotePlayerState {
             variant_order: [[0, 1, 2]; 4],
             variant_cursor: [EMOTE_VARIANT_COUNT as u8; 4],
             variant_cycle: [0; 4],
-            auto_last_tick: [0; 3],
+            auto_last_tick: [0; 5],
             auto_priority: 0,
             auto_burst_count: 0,
         }
@@ -255,9 +282,12 @@ pub struct ActiveEmote {
     /// Broadcast AI personality emotes: every viewer of the nameplate sees them.
     #[serde(default)]
     pub public: bool,
-    /// Who the emote answers (`None` = nobody in particular). Never limits who sees it.
+    /// Who the emote answers (`None` = nobody in particular). Limits visibility when `only_directed`.
     #[serde(default)]
     pub directed_to: Option<u16>,
+    /// If true, only the speaker and `directed_to` see the emote/expression (private pair event).
+    #[serde(default)]
+    pub only_directed: bool,
     pub started_tick: u64,
     pub event_id: u64,
 }
@@ -310,6 +340,7 @@ fn express_with_seed(
                 scripted,
                 public: false,
                 directed_to: None,
+                only_directed: false,
                 started_tick: tick,
                 event_id: player.emote_event_id,
             })
@@ -421,6 +452,7 @@ pub fn express_auto_rule(
     express_with_seed(player, Some(rule.emote), false, false, tick, variant_seed);
     if let Some(active) = player.active_emote.as_mut() {
         active.directed_to = if rule.directed { directed_to } else { None };
+        active.only_directed = rule.only_directed && active.directed_to.is_some();
         active.annoyed_variant = annoyed_variant;
     }
     player.emote_state.auto_last_tick[idx] = tick;
@@ -509,22 +541,50 @@ pub fn express_ai_directed(
     if let Some(emote) = player.active_emote.as_mut() {
         emote.public = true;
         emote.directed_to = Some(target);
+        emote.only_directed = false;
     }
 }
 
-/// The same audience is used by map bubbles and HUD notices; camera visibility is separate.
+/// Starts a private AI emote visible solely to the AI sender and `target` (e.g. a newly
+/// formed alliance). Neither third-party players nor spectators see the bubble or face change.
+pub fn express_ai_private(
+    player: &mut crate::player::Player,
+    kind: EmoteKind,
+    target: u16,
+    phase: &crate::game::GamePhase,
+    tick: u64,
+    seed: u64,
+) {
+    if !can_ai_express(player, phase) {
+        return;
+    }
+    express_with_seed(player, Some(kind), false, false, tick, seed);
+    if let Some(emote) = player.active_emote.as_mut() {
+        emote.public = false;
+        emote.directed_to = Some(target);
+        emote.only_directed = true;
+    }
+}
+
+/// The same audience is used by map bubbles, avatar expressions, and HUD notices; camera visibility is separate.
 /// Whether `viewer` sees `sender`'s emote: scripted campaign lines and broadcast AI emotes
-/// and every AI emote (aimed at someone or not) are for everyone, human player emotes for
-/// allies and team (and for whoever they are aimed at).
+/// are for everyone; `only_directed` emotes (e.g. alliance celebrations) are strictly for the
+/// speaker and `directed_to`; other human emotes are for allies, team, and `directed_to`.
 pub fn is_visible(
     players: &[crate::protocol::PlayerSnapshot],
     sender: &crate::protocol::PlayerSnapshot,
     viewer: u16,
 ) -> bool {
-    sender
-        .active_emote
-        .is_some_and(|emote| emote.scripted || emote.public || emote.directed_to == Some(viewer))
-        || is_recipient(players, sender.id, viewer)
+    let Some(emote) = sender.active_emote else {
+        return is_recipient(players, sender.id, viewer);
+    };
+    if emote.scripted || emote.public {
+        return true;
+    }
+    if emote.only_directed {
+        return viewer != 0 && (sender.id == viewer || emote.directed_to == Some(viewer));
+    }
+    emote.directed_to == Some(viewer) || is_recipient(players, sender.id, viewer)
 }
 
 pub fn is_recipient(players: &[crate::protocol::PlayerSnapshot], sender: u16, viewer: u16) -> bool {
@@ -657,6 +717,7 @@ mod tests {
                 scripted: false,
                 public: false,
                 directed_to: None,
+                only_directed: false,
                 started_tick: 5,
                 event_id: 1,
             };
@@ -687,5 +748,77 @@ mod tests {
         assert!(is_recipient(&snapshot.players, 3, 1));
         assert!(!is_recipient(&snapshot.players, 4, 1));
         assert!(!is_recipient(&snapshot.players, 1, 0));
+    }
+
+    #[test]
+    fn alliance_celebrate_is_only_visible_to_the_two_parties() {
+        let mut engine = engine();
+        let config = engine.state.config.clone();
+        for id in 2..=4 {
+            let mut player =
+                crate::player::Player::new_human(id, format!("Hero {id}"), [1.0; 3], &config);
+            player.has_spawned = true;
+            engine.state.register_player(player);
+        }
+        // 1 is allied to 2 AND shares a team with 3; 4 is a stranger.
+        engine.state.player_mut(1).unwrap().alliances.push(2);
+        engine.state.player_mut(1).unwrap().team = Some(crate::protocol::Team::RED);
+        engine.state.player_mut(3).unwrap().team = Some(crate::protocol::Team::RED);
+        let phase = crate::game::GamePhase::Playing;
+        let emitted = express_auto_rule(
+            engine.state.player_mut(1).unwrap(),
+            AutoEmoteEvent::AllianceFormed,
+            Some(2),
+            &phase,
+            10,
+            100.0,
+            7,
+        );
+        assert!(emitted);
+        let snapshot = engine.build_snapshot();
+        let sender = snapshot.players.iter().find(|p| p.id == 1).unwrap();
+        assert!(is_visible(&snapshot.players, sender, 1));
+        assert!(is_visible(&snapshot.players, sender, 2));
+        assert!(!is_visible(&snapshot.players, sender, 3));
+        assert!(!is_visible(&snapshot.players, sender, 4));
+        assert!(!is_visible(&snapshot.players, sender, 0));
+    }
+
+    #[test]
+    fn aid_accept_and_reject_are_private_to_the_pair() {
+        let phase = crate::game::GamePhase::Playing;
+        for (event, expected_kind) in [
+            (AutoEmoteEvent::AidAccepted, EmoteKind::Celebrate),
+            (AutoEmoteEvent::AidRejected, EmoteKind::Threat),
+        ] {
+            let mut engine = engine();
+            let config = engine.state.config.clone();
+            for id in 2..=4 {
+                let mut player =
+                    crate::player::Player::new_human(id, format!("Hero {id}"), [1.0; 3], &config);
+                player.has_spawned = true;
+                engine.state.register_player(player);
+            }
+            engine.state.player_mut(1).unwrap().alliances.push(2);
+            engine.state.player_mut(1).unwrap().team = Some(crate::protocol::Team::RED);
+            engine.state.player_mut(3).unwrap().team = Some(crate::protocol::Team::RED);
+            assert!(express_auto_rule(
+                engine.state.player_mut(1).unwrap(),
+                event,
+                Some(2),
+                &phase,
+                10,
+                100.0,
+                7,
+            ));
+            let snapshot = engine.build_snapshot();
+            let sender = snapshot.players.iter().find(|p| p.id == 1).unwrap();
+            assert_eq!(sender.active_emote.unwrap().kind, expected_kind);
+            assert!(is_visible(&snapshot.players, sender, 1));
+            assert!(is_visible(&snapshot.players, sender, 2));
+            assert!(!is_visible(&snapshot.players, sender, 3));
+            assert!(!is_visible(&snapshot.players, sender, 4));
+            assert!(!is_visible(&snapshot.players, sender, 0));
+        }
     }
 }

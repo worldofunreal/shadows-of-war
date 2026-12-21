@@ -1349,8 +1349,16 @@ impl SowEngine {
                     let (actual_g, actual_t) =
                         self.transfer_resources_clamped(acceptor, target, req.gold, req.troops);
                     self.on_human_resolved_ai_aid(acceptor, target, true);
-                    // Private personality thank-you to the human responder.
-                    self.ai_emote_on_human_aid(target, acceptor, actual_g, actual_t);
+                    // Private reaction to the human responder (auto-emote for human requesters,
+                    // private personality Celebrate for bot requesters).
+                    if actual_g > 0.0 || actual_t > 0.0 {
+                        self.trigger_auto_emote(
+                            target,
+                            crate::emote::AutoEmoteEvent::AidAccepted,
+                            Some(acceptor),
+                        );
+                        self.ai_emote_on_resource_request_response(target, acceptor, true);
+                    }
                 }
             }
             GameplayIntent::RejectResourceRequest { target_player } => {
@@ -1364,6 +1372,12 @@ impl SowEngine {
                     let removed = self.resource_requests_proposed.remove(pos);
                     if !removed.is_trade() {
                         self.on_human_resolved_ai_aid(rejector, target, false);
+                        self.trigger_auto_emote(
+                            target,
+                            crate::emote::AutoEmoteEvent::AidRejected,
+                            Some(rejector),
+                        );
+                        self.ai_emote_on_resource_request_response(target, rejector, false);
                     }
                     self.state
                         .events

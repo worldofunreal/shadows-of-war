@@ -557,6 +557,10 @@ pub(crate) enum TutorialBeat {
     Attacked,
     /// The player's attack is eating the hero's land: Help.
     Eaten,
+    /// The player accepted the hero's resource request: private Celebrate.
+    AidAccepted,
+    /// The player rejected the hero's resource request: private Threat.
+    AidRejected,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
